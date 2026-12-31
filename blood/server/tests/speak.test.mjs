@@ -2,7 +2,7 @@
 //   CORE_WASM=core-check.wasm node --test blood/server/tests/speak.test.mjs
 
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -11,14 +11,14 @@ import { Files } from "../files.js";
 import { Outside } from "../outside.js";
 import { newest, ownVoice, readWave, serviceOf, Speaker, VOICES, waveOf, wordsIn } from "../speak.js";
 import { speakHandler } from "../speak-http.js";
-import { fakeVoices, GOOGLE_KEY, ROUTER_KEY, servicesAt } from "./fake-voices.mjs";
+import { fakeVoices, GOOGLE_KEY, GROQ_KEY, ROUTER_KEY, saidIn, servicesAt } from "./fake-voices.mjs";
 import { fileText, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 const TIME = { timeout: 60000 };
 const WIRED = { timeout: 60000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 const FAKE = fileURLToPath(new URL("./fake-tts.mjs", import.meta.url));
 const own = (...how) => [process.execPath, FAKE, ...how];
-const NOWHERE = { command: [], voiceModel: "", wordsModel: "" };
+const NOWHERE = { command: [], voiceModel: "", wordsModel: "", groqFile: "", ffmpeg: "no-ffmpeg", pause: 1 };
 
 /** A speaker whose services are a server on this computer. */
 async function speakerAt(t, root, how = {}) {
@@ -235,4 +235,67 @@ test("an agent has words spoken and a text read aloud, whose words then have the
 	assert.deepEqual([fields.voiced[0].media, fields.voiced[0].length, fields.voiced[0].words[0]], [voice.mediaId, 1.2, ["Who", 0, 0.3]]);
 	await assert.rejects(agents.neededBy("film", "sound.speak", {}, { needs: ["voiced"], texts: [{ text: "So" }], stop: true }), ({ message, stopped }) => stopped === true && message === "This is not being worked on.");
 	assert.deepEqual(readdirSync(outside.copies("film")).filter((name) => name.endsWith(".part")), []);
+});
+
+test("a service writes down what is said, with a key of its own", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const { service, speaker } = await speakerAt(t, root, { busy: 2 });
+	const none = { by: null, name: "", hint: "", from: "" };
+	const sound = saidIn("so this is it");
+	// A key for a voice alone sends no recording anywhere.
+	await speaker.setKey(GOOGLE_KEY);
+	assert.deepEqual(await speaker.wordsState(), none);
+	await assert.rejects(speaker.hear(sound), /There is no key yet/);
+	await speaker.setKey("");
+	await assert.rejects(speaker.setKey(GROQ_KEY), /Groq has no voice/);
+	await assert.rejects(speaker.setWordsKey("made-up"), /This is no key of Groq/);
+	await speaker.setWordsKey(GROQ_KEY);
+	assert.deepEqual(await speaker.wordsState(), { by: "groq", name: "Groq", hint: "5678", from: "here" });
+	assert.equal((await speaker.state()).by, null);
+	await speaker.test({ words: true });
+	// It is busy twice, and asked again. What it made up stands apart, for the rules to tell.
+	const { segments } = await speaker.hear(sound, { language: "id", names: " Ubud,  Sanur " });
+	assert.deepEqual(segments, [
+		{ nobody: 0.01, sure: -0.2, words: [["w1", 0, 0.3], ["w2", 0.4, 0.7], ["w3", 0.8, 1.1], ["w4", 1.2, 1.5]] },
+		{ nobody: 0.9, sure: -1.4, words: [["Thanks", 1.6, 1.6]] },
+	]);
+	const asked = service.calls.filter(({ body }) => body);
+	assert.deepEqual([asked.length, asked[2].body.model, asked[2].body.language, asked[2].body.prompt], [3, "whisper-large-v3", "id", "Ubud, Sanur"]);
+	for (const [bad, how, why] of [[Buffer.from("no sound"), {}, /no WAV file/], [waveOf(Buffer.alloc(901 * 2000), { rate: 1000 }), {}, /At most 15 minutes/], [sound, { language: "Indonesian" }, /is a code/]]) await assert.rejects(speaker.hear(bad, how), why);
+	// The other two do it with the key that speaks as well.
+	for (const key of [GOOGLE_KEY, ROUTER_KEY]) {
+		await speaker.setWordsKey(key);
+		assert.ok((await speaker.state()).by);
+		const wave = `${root}/so.wav`;
+		await speaker.speak("So this", {}, wave);
+		assert.deepEqual((await speaker.hear(readFileSync(wave))).segments, [{ nobody: 0, sure: 0, words: [["So", 0, 0.3], ["this", 0.4, 0.7]] }]);
+	}
+	await speaker.setWordsKey("");
+	assert.deepEqual(await speaker.wordsState(), none);
+	// Or the key lies in a file somewhere else.
+	const file = `${root}/groq.key`;
+	writeFileSync(file, `${GROQ_KEY}\n`);
+	assert.deepEqual(await new Speaker({ root, ...NOWHERE, groqFile: file }).wordsState(), { by: "groq", name: "Groq", hint: "5678", from: "setting" });
+});
+
+test("a page sends a sound to be heard, and only its own pages may", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const { speaker } = await speakerAt(t, root);
+	const speak = speakHandler({ speaker });
+	const server = createServer(async (request, response) => (await speak(request, response)) || response.writeHead(404).end());
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	t.after(() => server.close());
+	const at = `http://127.0.0.1:${server.address().port}/speak`;
+	const { serviceAt } = await import("../../web/speech/service.js");
+	assert.equal(await serviceAt(at)(), null);
+	const kept = await (await fetch(`${at}/words`, { method: "POST", body: JSON.stringify({ key: GROQ_KEY }) })).json();
+	assert.deepEqual(kept, { ok: true, by: "groq", name: "Groq", hint: "5678", from: "here" });
+	assert.equal((await fetch(`${at}/words`, { method: "POST", body: '{"test":true}' })).status, 200);
+	const service = await serviceAt(at)();
+	assert.equal(service.name, "Groq");
+	const segments = await service.hear(new Float32Array(32000).fill(0.4), { language: "id", names: "Ubud" });
+	assert.deepEqual(segments[0].words[0], ["w1", 0, 0.3]);
+	await assert.rejects(service.hear(new Float32Array(16000), { language: "?" }), /is a code/);
+	assert.equal((await fetch(`${at}/hear`, { method: "POST", body: "x", headers: { origin: "http://elsewhere.example" } })).status, 403);
+	assert.equal((await fetch(`${at}/hear`)).status, 405);
 });

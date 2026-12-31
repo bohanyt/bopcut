@@ -42,7 +42,7 @@ class Fake {
 const reply = (status, value) => ({ status, ok: status < 300, json: async () => value });
 
 /** The engine on recordings by their id, with the rules of the real module. What it keeps is in `kept`. */
-async function engine(t, files, { fetched = [reply(200, { ok: true })], slow, memory } = {}) {
+async function engine(t, files, { fetched = [reply(200, { ok: true })], slow, memory, service } = {}) {
 	const rooms = makeRooms(await tempRoot(t));
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0 });
 	t.after(async () => {
@@ -71,6 +71,7 @@ async function engine(t, files, { fetched = [reply(200, { ok: true })], slow, me
 		fetch: async () => fetched[Math.min(turn++, fetched.length - 1)],
 		pause: 1,
 		memory,
+		service,
 	});
 	return { speech, kept, read };
 }
@@ -175,6 +176,27 @@ test("one file that can't be read does not stop the others; a model that can't b
 	const away = await engine(t, {}, { fetched: [reply(202, { ok: true, fetching: { part: 0.5, bytes: 5, of: 10, left: 3 } }), reply(502, { ok: false, kind: "away", why: "There is no internet." })] });
 	await assert.rejects(away.speech.listen({ hear: [{ media: "take", from: 0, until: 1 }], told: (state) => states.push(state) }).done, (error) => error.code === "away" && /no internet/.test(error.message));
 	assert.deepEqual(states, [{ stage: "model", part: 0.5, bytes: 5, of: 10, left: 3 }]);
+});
+
+test("a service hears long stretches, cut where it is quiet, and what it made up is left out", TIME, async (t) => {
+	const files = { take: recording(610, [[5, 580], [590, 600]], [[590.2, 590.6]]), still: new Float32Array(20 * RATE) };
+	const asked = [];
+	const hear = async (sound, { language, names }) => {
+		asked.push([sound.length / RATE, language, names]);
+		return [{ nobody: 0, sure: -0.2, words: [["so", 6, 6.4], ["this", 7, 7.3]] }, { nobody: 0.9, sure: -1.5, words: [["Thanks", 2, 2.4]] }];
+	};
+	const { speech, kept } = await engine(t, files, { service: async () => ({ name: "Made up", hear }) });
+	const got = await speech.listen({ hear: [{ media: "take", from: 0, until: 610 }, { media: "still", from: 0, until: 20 }], language: "id", names: "Ubud", model: "service" }).done;
+	assert.deepEqual([got.failed, got.heard, asked.length, asked[0].slice(1)], [[], 630, 2, ["id", "Ubud"]]);
+	assert.ok(asked[0][0] > 590.2 && asked[0][0] < 590.6, `${asked[0][0]}`);
+	assert.deepEqual(kept[0].words.map(([text]) => text), ["so", "this"]);
+	assert.deepEqual(kept.at(-1), { file: "still", words: [], heard: [[0, 20]] });
+	assert.equal(kept[0].heard[0][1], kept[1].heard[0][0]);
+
+	const busy = await engine(t, files, { service: async () => ({ name: "Made up", hear: () => Promise.reject(Error("Enough for now.")) }) });
+	await assert.rejects(busy.speech.listen({ hear: [{ media: "take", from: 0, until: 5 }], model: "service" }).done, ({ code, message }) => code === "service" && message === "Enough for now.");
+	const gone = await engine(t, files);
+	await assert.rejects(gone.speech.listen({ hear: [{ media: "take", from: 0, until: 5 }], model: "service" }).done, ({ code }) => code === "service");
 });
 
 test("how loud a sound is, and its samples from bytes", () => {

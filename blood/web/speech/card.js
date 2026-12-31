@@ -89,8 +89,12 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 		}
 	};
 
-	/** The model to listen with, or null when the card was closed. Asked for as long as none is here. */
+	/** The person wants this computer to listen although there is a service, as long as the page is open. */
+	let isOwn = false;
+
+	/** What to listen with, or null when the card was closed: a service the person has a key for, else a model. Asked for as long as none is here. */
 	async function chosen() {
+		if (!isOwn && (await speech.service?.())) return "service";
 		const models = await speech.known();
 		const before = models.find(({ id, ready }) => ready && id === recall());
 		if (before) return before.id;
@@ -171,6 +175,7 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 				words.scrollTop = words.scrollHeight;
 			}
 		};
+		if (model === "service") speech.service().then((by) => by && line.isConnected && line.after(make("p", { className: "quiet", textContent: say(`${by.name} listens: the sound goes there.`, `${by.name} yang mendengarkan: suaranya dikirim ke sana.`) })));
 		const { done, stop } = speech.listen({ hear, language, names, model, told });
 		run.stop = stop;
 		try {
@@ -196,6 +201,14 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 			const why = make("p", { textContent: say(error.message, error.indonesian ?? error.message) });
 			why.setAttribute("role", "alert");
 			body.append(why);
+			// The service is busy, or has no credit left: the captions need not wait for it.
+			if (error.code === "service")
+				foot.append(
+					button(say("Listen on this computer", "Dengarkan di komputer ini"), () => {
+						isOwn = true;
+						done(true);
+					}),
+				);
 			foot.append(button(say("Try again", "Coba lagi"), () => done(true), true));
 		});
 

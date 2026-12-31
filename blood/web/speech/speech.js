@@ -9,10 +9,14 @@ const STRETCH = 600;
 /** The steps of the loudness: for finding speech, and for the edges of words. */
 const COARSE = 0.05;
 const FINE = 0.01;
+/** Where a stretch is cut for a service: at the quietest place of its last seconds, so that no word is. */
+const LAST = 20;
+/** Below this there is nothing to hear, in decibels. */
+const SILENT = -60;
 /** The language is taken from so many parts with speech. */
 const VOTES = 3;
 
-/** Why nothing more is heard: `code` is "stopped", "away", "full", "model" or "broken". `indonesian` is `why` for a page in that language. */
+/** Why nothing more is heard: `code` is "stopped", "away", "full", "model", "service" or "broken". `indonesian` is `why` for a page in that language. */
 export class Unheard extends Error {
 	constructor(code, why, indonesian = why) {
 		super(why);
@@ -36,10 +40,12 @@ export class Speech {
 	 * - `sound(file, from, until, signal)`: that sound as a Float32Array (sound.js).
 	 * - `keep(file, words, heard)`: `media.words` with `"heard"`.
 	 * - `start()`: a new worker. `models`: the address of the models.
+	 * - `service()`: who hears in place of a model here, `{ name, hear(sound, { language, names, signal }) }`, or null. `hear`
+	 *   answers `segments` as `text.heard` takes them, in seconds of that sound, or fails with the reason.
 	 * - `memory`: a storage as `localStorage`, for how fast this computer was the last time.
 	 */
-	constructor({ rules, sound, keep, start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/speech", fetch = globalThis.fetch.bind(globalThis), pause = 500, memory = null, during = (work) => work }) {
-		Object.assign(this, { rules, sound, keep, start, models, fetch, pause, memory, during });
+	constructor({ rules, sound, keep, start = () => new Worker(new URL("./worker.js", import.meta.url), { type: "module" }), models = "/models/speech", fetch = globalThis.fetch.bind(globalThis), pause = 500, memory = null, service = async () => null, during = (work) => work }) {
+		Object.assign(this, { rules, sound, keep, start, models, fetch, pause, memory, service, during });
 	}
 
 	/** What is heard now, or null. */
@@ -85,7 +91,7 @@ export class Speech {
 	 * `{ stage: "listen", file, name, done, of, left }`, all in seconds or bytes, and
 	 * `{ stage: "words", file, name, words }` with the words of each part once they are kept.
 	 *
-	 * `names` are names and special words that may be said, in one text.
+	 * `names` are names and special words that may be said, in one text. `model` is one of the server, or "service".
 	 *
 	 * Answers `{ done, stop }`. `done` is `{ heard, words, failed: [{ media, name, why }] }`, and fails with
 	 * `Unheard`. One thing at a time: a second call while the first one runs is refused.
@@ -118,24 +124,19 @@ class Run {
 	}
 
 	async all() {
-		const { hear, signal } = this;
-		await this.#model();
-		this.told({ stage: "start" });
-		this.worker = this.speech.start();
-		this.worker.onmessage = ({ data }) => this.#answered(data);
-		this.worker.onerror = (event) => this.#fail(new Unheard("broken", event?.message || "The speech model stopped.", "Model ucapan berhenti."));
-		signal.addEventListener("abort", () => this.#fail(signal.reason), { once: true });
-		signal.throwIfAborted();
-		await this.#ask("load", { from: new URL(`${this.speech.models}/`, globalThis.location?.href ?? "http://localhost/").href, name: this.model }).catch((error) => {
-			throw error instanceof Unheard ? error : new Unheard("model", `The speech model does not run here: ${error.message}`, `Model ucapan tidak jalan di sini: ${error.message}`);
-		});
+		const { signal } = this;
+		if (this.model === "service") {
+			this.service = await this.speech.service();
+			if (!this.service) throw new Unheard("service", "There is no key for a service any more.", "Kunci layanannya sudah tidak ada.");
+			this.told({ stage: "start" });
+		} else await this.#engine(signal);
 		this.began = performance.now();
 		const got = { heard: 0, words: 0, failed: [] };
-		for (const row of hear) {
+		for (const row of this.hear) {
 			const before = this.done;
 			this.file = row;
 			try {
-				got.words += await this.#file(row);
+				got.words += await (this.service ? this.#sent(row) : this.#file(row));
 				got.heard += row.until - row.from;
 			} catch (error) {
 				signal.throwIfAborted();
@@ -148,6 +149,20 @@ class Run {
 		const speed = this.#speed();
 		if (speed) this.speech.remember(this.model, speed);
 		return got;
+	}
+
+	/** The model in its worker, ready to listen. */
+	async #engine(signal) {
+		await this.#model();
+		this.told({ stage: "start" });
+		this.worker = this.speech.start();
+		this.worker.onmessage = ({ data }) => this.#answered(data);
+		this.worker.onerror = (event) => this.#fail(new Unheard("broken", event?.message || "The speech model stopped.", "Model ucapan berhenti."));
+		signal.addEventListener("abort", () => this.#fail(signal.reason), { once: true });
+		signal.throwIfAborted();
+		await this.#ask("load", { from: new URL(`${this.speech.models}/`, globalThis.location?.href ?? "http://localhost/").href, name: this.model }).catch((error) => {
+			throw error instanceof Unheard ? error : new Unheard("model", `The speech model does not run here: ${error.message}`, `Model ucapan tidak jalan di sini: ${error.message}`);
+		});
 	}
 
 	close() {
@@ -221,6 +236,45 @@ class Run {
 		const done = Math.min(this.of, this.done + more);
 		const speed = this.#speed(done);
 		this.told({ stage: "listen", file: this.file.media, name: this.file.name ?? this.file.media, done, of: this.of, ...(speed > 0 && { left: Math.round((this.of - done) / speed) }) });
+	}
+
+	/** One entry of `hear`, heard by a service: a long stretch at a time. Answers how many words there were. */
+	async #sent({ media, from, until }) {
+		const { speech, signal, service, language, names } = this;
+		let count = 0;
+		for (let at = from; at < until - 0.01; ) {
+			this.#tell(at - from);
+			const end = Math.min(until, at + STRETCH);
+			const sound = await speech.sound(media, at, end, signal);
+			const real = Math.min(end, at + sound.length / RATE);
+			// The file is shorter than somebody said.
+			if (real - at < 0.05) {
+				await speech.keep(media, [], [[at, until]]);
+				break;
+			}
+			const loud = levels(sound, RATE, COARSE);
+			const cutAt = real === end && end < until ? at + quietest(loud) * COARSE : real;
+			const next = real < end ? until : cutAt;
+			if (Math.max(...loud) < SILENT) await speech.keep(media, [], [[at, next]]);
+			else {
+				const own = cut(sound, at, at, cutAt);
+				const segments = await service.hear(own, { language, names, signal }).catch((error) => {
+					signal.throwIfAborted();
+					throw error instanceof Unheard ? error : new Unheard("service", error.english ?? error.message, error.message);
+				});
+				const clean = await speech.rules("heard", {
+					from: at, until: next, hear: [at, cutAt], step: FINE, levels: levels(own, RATE, FINE),
+					segments: segments.map(({ words, ...more }) => ({ ...more, words: words.map(([text, a, b]) => [text, round(at + a), round(at + b)]) })),
+				});
+				signal.throwIfAborted();
+				await speech.keep(media, clean.words, clean.heard);
+				count += clean.words.length;
+				this.wrote = true;
+				if (clean.words.length) this.told({ stage: "words", file: media, name: this.file.name ?? media, words: clean.words });
+			}
+			at = next;
+		}
+		return count;
 	}
 
 	/** One entry of `hear`. Answers how many words there were. */
@@ -310,5 +364,13 @@ class Run {
 }
 
 const lengthOf = (hear) => hear.reduce((sum, { from, until }) => sum + until - from, 0);
+/** Which of these steps is the middle of the quietest third of a second near the end. */
+function quietest(loud) {
+	const wide = Math.round(0.3 / COARSE);
+	const over = (i) => Math.max(...loud.slice(i, i + wide));
+	let best = loud.length - wide;
+	for (let i = best - 1; i >= Math.max(0, loud.length - LAST / COARSE); i--) if (over(i) < over(best)) best = i;
+	return Math.max(1, best + wide / 2);
+}
 const round = (x) => Math.round(x * 1000) / 1000;
 const cut = (sound, from, a, b) => sound.slice(Math.round((a - from) * RATE), Math.round((b - from) * RATE));

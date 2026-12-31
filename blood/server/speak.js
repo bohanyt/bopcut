@@ -8,6 +8,11 @@
 // more, to be heard for its words. Which model speaks and which one listens is looked up in the service's own list, so a
 // new one needs no new version of this. BLOOD_VOICE_MODEL and BLOOD_WORDS_MODEL name others.
 //
+// The words of a recording can come from a service too, when the person gave a key for that: of one of these two or of
+// Groq, which has no voice. It lies beside the other one, in `.keys/words.key`, or in a file that BLOOD_GROQ_KEY_FILE
+// names. Without one the page listens by itself and no recording leaves this computer; a key for a voice alone changes
+// nothing about that. A key for words reads aloud as well where its service can.
+//
 // The setting BLOOD_TTS names a program, a path or a command line with quoted parts. It is called as
 //
 //   PROGRAM --text-file IN.txt --out OUT.wav --words OUT.json [--voice ID] [--speed 0.5..2]
@@ -43,10 +48,16 @@ export const VOICES = ["Kore", "Puck", "Charon", "Gacrux", "Sulafat", "Leda", "A
 const SERVICES = {
 	google: { name: "Google", at: "https://generativelanguage.googleapis.com/v1beta" },
 	openrouter: { name: "OpenRouter", at: "https://openrouter.ai/api/v1" },
+	groq: { name: "Groq", at: "https://api.groq.com/openai/v1", isDumb: true },
 };
+/** So much sound a service hears at once, in seconds. */
+export const LONGEST_SOUND = 900;
+/** A busy service is asked so often, and so long it is waited for at most, in milliseconds. */
+const TRIES = 4;
+const LONGEST_WAIT = 60_000;
 
 /** Whose key it is, by how it begins. */
-export const serviceOf = (key) => (/^sk-or-/.test(key) ? "openrouter" : /^(AIza|AQ\.)/.test(key) ? "google" : null);
+export const serviceOf = (key) => (/^sk-or-/.test(key) ? "openrouter" : /^(AIza|AQ\.)/.test(key) ? "google" : /^gsk_/.test(key) ? "groq" : null);
 
 export const NO_VOICE = "Nothing here can speak yet. A person opens \"Voice from text\" in the Sounds tab and pastes a key of Google or OpenRouter, or names a program with BLOOD_TTS. Go on without a voice.";
 
@@ -120,14 +131,45 @@ export function wordsIn(list, seconds) {
 	return out.length ? out : null;
 }
 
+/** The words of an answer as `[text, from, to]`, none that can't be: a long recording has some that lie over each other. */
+function heardIn(list, seconds) {
+	const time = (value) => (value === undefined ? 0 : typeof value === "string" ? Number.parseFloat(value) : value);
+	const out = [];
+	for (const one of Array.isArray(list) ? list : []) {
+		const text = String(one?.text ?? one?.word ?? "").trim().slice(0, 200);
+		const [from, to] = [time(one?.start ?? one?.start_offset), time(one?.end ?? one?.end_offset)];
+		if (!text || !(from >= 0) || !(to >= from) || from > seconds + 0.5) continue;
+		out.push([text, Math.round(from * 1000) / 1000, Math.round(Math.min(to, seconds) * 1000) / 1000]);
+	}
+	return out.sort((a, b) => a[1] - b[1]);
+}
+
+/** These words by what the service says of each part: how likely nobody speaks there, and how sure it is of the words. */
+function partsOf(words, segments) {
+	const parts = (Array.isArray(segments) ? segments : [])
+		.filter((one) => Number.isFinite(one?.start) && Number.isFinite(one?.end))
+		.map((one) => ({ from: one.start, to: one.end, nobody: Number(one.no_speech_prob) || 0, sure: Number(one.avg_logprob) || 0, words: [] }));
+	const rest = { nobody: 0, sure: 0, words: [] };
+	for (const word of words) {
+		const middle = (word[1] + word[2]) / 2;
+		(parts.find(({ from, to }) => middle >= from && middle < to) ?? rest).words.push(word);
+	}
+	return [...parts, rest].filter((part) => part.words.length).map(({ nobody, sure, words }) => ({ nobody, sure, words }));
+}
+
 export class Speaker {
 	#file;
+	#wordsFile;
 	#found = new Map();
 	#asked = null;
 
 	/** `root` is the folder of the projects. `services` and `fetch` are for the checks. */
-	constructor({ root, command = ownVoice(), services = {}, fetch = (...all) => globalThis.fetch(...all), patience = PATIENCE, asking = ASKING, voiceModel = setting("VOICE_MODEL"), wordsModel = setting("WORDS_MODEL") }) {
+	constructor({ root, command = ownVoice(), services = {}, fetch = (...all) => globalThis.fetch(...all), patience = PATIENCE, asking = ASKING, voiceModel = setting("VOICE_MODEL"), wordsModel = setting("WORDS_MODEL"), groqFile = setting("GROQ_KEY_FILE"), ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg", pause = 5000 }) {
 		this.#file = join(root, ".keys", "speech.key");
+		this.#wordsFile = join(root, ".keys", "words.key");
+		this.groqFile = groqFile;
+		this.ffmpeg = ffmpeg;
+		this.pause = pause;
 		this.command = command;
 		this.services = Object.fromEntries(Object.entries(SERVICES).map(([id, one]) => [id, { ...one, ...(services[id] && { at: services[id] }) }]));
 		this.fetch = fetch;
@@ -137,26 +179,59 @@ export class Speaker {
 		this.wordsModel = wordsModel;
 	}
 
-	async #key() {
-		const text = await readFile(this.#file, "utf8").catch((error) => {
+	async #read(file) {
+		const text = await readFile(file, "utf8").catch((error) => {
 			if (error.code === "ENOENT") return "";
 			throw new Refusal("call", `The key can't be read (${error.code}).`);
 		});
 		return text.trim();
 	}
 
-	/** Keeps the key, or forgets it when it is empty. */
+	/** The key for a voice: its own, or the one for words when that service speaks. */
+	async #key() {
+		const own = await this.#read(this.#file);
+		if (own) return own;
+		const other = await this.#read(this.#wordsFile);
+		return other && !SERVICES[serviceOf(other)]?.isDumb ? other : "";
+	}
+
+	/** The key for words, and whether it was kept "here" or comes from the "setting". */
+	async #wordsKey() {
+		const own = await this.#read(this.#wordsFile);
+		if (own) return { key: own, from: "here" };
+		const other = this.groqFile ? await this.#read(this.groqFile).catch(() => "") : "";
+		return serviceOf(other) ? { key: other, from: "setting" } : { key: "", from: "" };
+	}
+
+	/** Keeps the key for a voice, or forgets it when it is empty. */
 	async setKey(text) {
 		const key = String(text ?? "").trim();
+		if (serviceOf(key) === "groq") throw new Refusal("call", "Groq has no voice. Paste a key of Google or OpenRouter.");
+		await this.#keep(this.#file, key, "This is no key of Google or OpenRouter. Theirs begin with AIza, AQ. or sk-or-.");
+	}
+
+	/** The same for the key with which a service writes down what is said. */
+	setWordsKey(text) {
+		return this.#keep(this.#wordsFile, String(text ?? "").trim(), "This is no key of Groq, Google or OpenRouter. Theirs begin with gsk_, AIza, AQ. or sk-or-.");
+	}
+
+	async #keep(file, key, wrong) {
 		this.#found.clear();
-		if (!key) return rm(this.#file, { force: true });
-		if (key.length > 500 || !/^[\x21-\x7e]+$/.test(key) || !serviceOf(key)) throw new Refusal("call", "This is no key of Google or OpenRouter. Theirs begin with AIza, AQ. or sk-or-.");
-		await mkdir(join(this.#file, ".."), { recursive: true, mode: 0o700 });
-		const part = `${this.#file}.part`;
+		if (!key) return rm(file, { force: true });
+		if (key.length > 500 || !/^[\x21-\x7e]+$/.test(key) || !serviceOf(key)) throw new Refusal("call", wrong);
+		await mkdir(join(file, ".."), { recursive: true, mode: 0o700 });
+		const part = `${file}.part`;
 		await writeFile(part, `${key}\n`, { mode: 0o600 });
 		// Of a file that was there already the mode stays.
 		await chmod(part, 0o600).catch(() => {});
-		await renameSoon(part, this.#file);
+		await renameSoon(part, file);
+	}
+
+	/** Who writes down what is said, for a page: `{ by, name, hint, from }`. `by` is null when the page listens itself. */
+	async wordsState() {
+		const { key, from } = await this.#wordsKey();
+		const by = key ? serviceOf(key) : null;
+		return { by, name: by ? this.services[by].name : "", hint: key.slice(-4), from };
 	}
 
 	/** What a page may know: `{ by, hint, voices: [{ id, name }], style, speed }`. `by` is "command", a service, or null. */
@@ -178,12 +253,85 @@ export class Speaker {
 		return key ? `${serviceOf(key)} ${this.voiceModel}` : "";
 	}
 
-	/** Asks the service whether it takes the key. Nothing is spoken for that. */
-	async test({ signal } = {}) {
-		const key = await this.#key();
+	/** Asks the service whether it takes the key. Nothing is spoken or sent to be heard for that. */
+	async test({ signal, words = false } = {}) {
+		const key = words ? (await this.#wordsKey()).key : await this.#key();
 		const id = key && serviceOf(key);
 		if (!id) throw new Refusal("call", "There is no key yet.");
-		await this.#ask(id, key, id === "google" ? "/models?pageSize=1" : "/key", { signal });
+		await this.#ask(id, key, { google: "/models?pageSize=1", openrouter: "/key", groq: "/models" }[id], { signal });
+	}
+
+	/**
+	 * Has the service write down what is said in `sound`, a WAV file: `{ segments: [{ nobody, sure, words }] }`, each word as
+	 * `[text, from, to]` in seconds of it. `language` as "id", or nothing for the service to find it; `names` is a text with
+	 * names that may be said. A service that is busy is asked again after a while.
+	 */
+	async hear(sound, { language = "", names = "", signal } = {}) {
+		const { key } = await this.#wordsKey();
+		const id = key && serviceOf(key);
+		if (!id) throw new Refusal("call", "There is no key yet.");
+		const wave = readWave(sound);
+		if (!(wave?.seconds > 0)) throw new Refusal("call", "This is no WAV file.");
+		if (wave.seconds > LONGEST_SOUND) throw new Refusal("call", `At most ${LONGEST_SOUND / 60} minutes are heard at once.`);
+		if (language && !/^[a-z]{2,3}$/.test(language)) throw new Refusal("call", '"language" is a code, as "id".');
+		const late = AbortSignal.timeout(this.patience);
+		const ends = signal ? AbortSignal.any([signal, late]) : late;
+		const { name } = this.services[id];
+		try {
+			const small = await this.#smaller(sound, ends);
+			const asked = { language, names: names.replace(/\s+/g, " ").trim().slice(0, 800), signal: ends };
+			for (let n = 1; ; n += 1) {
+				try {
+					const { words, segments } = await this.#words(id, key, small, asked);
+					if (!Array.isArray(words)) throw new Refusal("call", `${name} told no times for the words.`);
+					return { segments: partsOf(heardIn(words, wave.seconds), segments) };
+				} catch (error) {
+					if (error?.wait === undefined || n === TRIES) throw error;
+					await rest(Math.min(LONGEST_WAIT, error.wait || this.pause * n), ends);
+				}
+			}
+		} catch (error) {
+			if (signal?.aborted) throw new Refusal("call", "It was stopped.");
+			if (late.aborted) throw new Refusal("call", `${name} did not answer within ${Math.round(this.patience / 60000)} minutes.`);
+			throw error;
+		}
+	}
+
+	/** A recording as MP3, a fifth as large, or as it is where there is no FFmpeg. */
+	#smaller(sound, signal) {
+		return new Promise((done) => {
+			const as = (data, type) => done({ data, type, format: type === "audio/mpeg" ? "mp3" : "wav" });
+			const child = spawn(this.ffmpeg, ["-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", "pipe:1"], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"], signal });
+			const parts = [];
+			child.stdout.on("data", (part) => parts.push(part));
+			child.stdin.on("error", () => {});
+			child.on("error", () => as(sound, "audio/wav"));
+			child.on("close", (code) => (code === 0 && parts.length ? as(Buffer.concat(parts), "audio/mpeg") : as(sound, "audio/wav")));
+			child.stdin.end(sound);
+		});
+	}
+
+	/** One question to a service: `{ words, segments }` as it writes them. */
+	async #words(id, key, { data, type, format }, { language, names, signal }) {
+		const model = this.wordsModel || (await this.#model(id, key, "listens", signal));
+		if (id === "google") {
+			const mode = { type: "verbatim", timestamp_granularities: ["word"] };
+			const asked = { model, store: false, input: [{ type: "audio", data: data.toString("base64"), mime_type: type }], generation_config: { transcription_config: { mode, ...(language && { language_codes: [language] }) } } };
+			const all = contents(jsonOf(await this.#ask(id, key, "/interactions", { body: asked, signal }), "Google"));
+			const words = all.flatMap((one) => (Array.isArray(one?.annotations) ? one.annotations : [])).filter((one) => one?.type === "word_info");
+			// Words without times are not the same as nobody who speaks.
+			return { words: !words.length && all.some(({ text }) => typeof text === "string" && text.trim()) ? null : words };
+		}
+		const more = { model, response_format: "verbose_json", ...(language && { language }), ...(names && { prompt: names }) };
+		if (id === "openrouter") {
+			const asked = { ...more, input_audio: { data: data.toString("base64"), format }, timestamp_granularities: ["word", "segment"] };
+			return jsonOf(await this.#ask(id, key, "/audio/transcriptions", { body: asked, signal }), "OpenRouter");
+		}
+		const form = new FormData();
+		form.append("file", new Blob([data], { type }), `sound.${format}`);
+		for (const [name, value] of Object.entries({ ...more, temperature: "0" })) form.append(name, value);
+		for (const each of ["word", "segment"]) form.append("timestamp_granularities[]", each);
+		return jsonOf(await this.#ask(id, key, "/audio/transcriptions", { body: form, signal }), "Groq");
 	}
 
 	/** The choice a program of the person's own offers. One that does not answer has none. */
@@ -318,6 +466,9 @@ export class Speaker {
 				names.push(...(models ?? []).map(({ name }) => String(name).replace(/^models\//, "")));
 				if (!(page = nextPageToken ?? "")) break;
 			}
+		} else if (id === "groq") {
+			const { data } = jsonOf(await this.#ask(id, key, "/models", { signal }), "Groq");
+			names = (data ?? []).filter((one) => one?.active !== false).map((one) => String(one?.id)).filter((name) => /whisper/.test(name));
 		} else {
 			const { data } = jsonOf(await this.#ask(id, key, what === "speaks" ? "/audio/speech/models" : "/audio/transcriptions/models", { signal }), "OpenRouter");
 			const fits = (one) => (what === "speaks" ? String(one?.id).startsWith("google/") : JSON.stringify(one).includes("timestamp_granularities"));
@@ -332,12 +483,12 @@ export class Speaker {
 	/** Asks a service and answers the bytes it sends. What it refuses is said in its own words, without the key. */
 	async #ask(id, key, path, { body, signal } = {}) {
 		const { name, at } = this.services[id];
-		const headers = { ...(id === "google" ? { "x-goog-api-key": key } : { authorization: `Bearer ${key}` }), ...(body && { "content-type": "application/json" }) };
+		const headers = { ...(id === "google" ? { "x-goog-api-key": key } : { authorization: `Bearer ${key}` }), ...(body && !(body instanceof FormData) && { "content-type": "application/json" }) };
 		let response;
 		let bytes;
 		try {
 			// An address the service sends one on to would get the key too.
-			response = await this.fetch(`${at}${path}`, { method: body ? "POST" : "GET", headers, redirect: "error", ...(body && { body: JSON.stringify(body) }), signal: signal ?? AbortSignal.timeout(this.asking) });
+			response = await this.fetch(`${at}${path}`, { method: body ? "POST" : "GET", headers, redirect: "error", ...(body && { body: body instanceof FormData ? body : JSON.stringify(body) }), signal: signal ?? AbortSignal.timeout(this.asking) });
 			bytes = await bytesOf(response);
 		} catch (error) {
 			if (signal?.aborted || error?.name === "Refusal") throw error;
@@ -347,10 +498,27 @@ export class Speaker {
 		const why = reasonIn(bytes, key);
 		if (response.status === 401 || response.status === 403 || (response.status === 400 && /api.?key/i.test(why))) throw new Refusal("call", `${name} does not take this key${why}`);
 		if (response.status === 402) throw new Refusal("call", `There is no credit left at ${name}${why}`);
-		if (response.status === 429) throw new Refusal("call", `${name} has had enough for now. Try again in a while${why}`);
-		throw new Refusal("call", `${name} refused this (${response.status})${why}`);
+		// How long it wants to be left alone, for who asks again.
+		const wait = (Number(response.headers.get("retry-after")) || 0) * 1000;
+		if (response.status === 429) throw Object.assign(new Refusal("call", `${name} has had enough for now. Try again in a while${why}`), { wait });
+		throw Object.assign(new Refusal("call", `${name} refused this (${response.status})${why}`), response.status === 503 && { wait });
 	}
 }
+
+/** Waits, unless it is ended before. */
+const rest = (time, signal) =>
+	new Promise((done, fail) => {
+		const end = () => {
+			clearTimeout(timer);
+			fail(signal.reason);
+		};
+		const timer = setTimeout(() => {
+			signal.removeEventListener("abort", end);
+			done();
+		}, time);
+		if (signal.aborted) end();
+		else signal.addEventListener("abort", end, { once: true });
+	});
 
 /** The bytes of an answer, as many as there may be. */
 async function bytesOf(response) {

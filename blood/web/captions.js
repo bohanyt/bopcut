@@ -20,7 +20,7 @@ export const captionsCard = () =>
 	}));
 
 async function makeCard() {
-	const [{ speechCard }, { Speech }, { soundOf }] = await Promise.all([import("./speech/card.js"), import("./speech/speech.js"), import("./speech/sound.js")]);
+	const [{ speechCard }, { Speech }, { soundOf }, { serviceAt }] = await Promise.all([import("./speech/card.js"), import("./speech/speech.js"), import("./speech/sound.js"), import("./speech/service.js")]);
 	styleFrom(new URL("./speech/card.css", import.meta.url).href);
 	let memory = null;
 	try {
@@ -58,6 +58,8 @@ async function makeCard() {
 		}),
 		keep: (file, words, heard) => post("media.words", { media: file, words, heard }),
 		models: new URL("../models/speech", location.href).pathname,
+		// A project that is edited alone has no server, and so no key.
+		service: async () => (serverAddress("voice", "") ? serviceAt(new URL("../speak", location.href).pathname, { refused: refusedFor })() : null),
 		memory,
 		during: (work) => heldWhile("speech", work),
 	});
