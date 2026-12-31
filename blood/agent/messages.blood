@@ -887,6 +887,11 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     c.agent_id = .Some(if id.is_empty() { "agent" } else { id.clone() })
     if shows_words {
         c.params.set("content", .Text(words.clone()))
+        // As text.add does: thin white letters are lost on a bright picture.
+        c.params.set("fontWeight", .Text("bold"))
+        c.params.set("shadow.offsetY", .Number(4.0))
+        c.params.set("shadow.blur", .Number(12.0))
+        c.params.set("shadow.opacity", .Number(0.7))
         // Its letters have the usual size, and get smaller where the words would leave the frame.
         let frame = s.canvas ?? p.settings.canvas
         c.params.set("fit.width", .Number(std.f64.round(frame.width * if frame.height > frame.width { 0.75 } else { 0.8 })))

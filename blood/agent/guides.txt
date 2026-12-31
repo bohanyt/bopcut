@@ -130,7 +130,7 @@ A product in a few seconds, to music. In this order, with your names and times:
 7. The logo in a corner: {"do":"place","media":"logo","start":0,"duration":15,"track":"new","scale":0.15,"id":"logo"} {"do":"place.align","clip":"logo","to":["left","bottom"],"within":"safe"}
 8. check.
 == countdown
-Clips with a number each, the best one last. (Only a timer, as for sport: text.add with "count":[15,1] in place of "text".) In this order, with your names and times:
+Clips with a number each, the best one last. (Only a timer: text.add with "count":[5,1] for "text", one number a second.) In this order, with your names and times:
 1. {"do":"new","name":"Top 5","shape":"tall"} and media.add for each file.
 2. The clips in a row, "from" in seconds of the file: {"do":"place","media":"fall","from":10,"duration":5,"insert":true,"fill":true,"id":"five"} {"do":"place","media":"win","from":12,"duration":4,"insert":true,"fill":true,"id":"one"}
 Then its seconds 16 to 17 at half speed: {"do":"place","media":"win","parts":[[16,17]],"rate":0.5,"insert":true,"fill":true,"id":"slow"}

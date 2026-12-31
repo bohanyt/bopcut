@@ -105,6 +105,7 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if title { c.params.set("transform.positionY", .Number(0.0 - std.f64.round(frame.height * 0.25))) }
     let look = asked.look.clone()
     wear(mut look, asked.own, false)
+    if !title && asked.name.is_empty() && !(field_flag(ask, "person")? ?? false) { stand_out(mut c.params, look) }
     wear(mut c.params, look, false)
     if !asked.name.is_empty() { c.params.set(WORN, .Text(asked.name.clone())) }
     // One that nobody gave a size starts inside the frame, and stays there when its words change.
@@ -164,6 +165,16 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
         if pile is .Some(all) { if all.sizes[all.n] is .Some(sent) { if (sent - c_size).abs() > 0.05 { v.text("smaller", "size ${num(sent)} was too large for that room") } } }
     }
     made(if title { "Add title" } else { "Add text" }, move edits, v)?
+}
+
+/// Thin white letters are lost on a bright picture, and who sends a text can't always look. A person starts with plain
+/// ones, and sees it.
+priv fn stand_out(mut params: project.Params, look: project.Params) {
+    params.set("fontWeight", .Text("bold"))
+    if look.flag("background.enabled") == Option.Some(true) { return }
+    params.set("shadow.offsetY", .Number(4.0))
+    params.set("shadow.blur", .Number(12.0))
+    params.set("shadow.opacity", .Number(0.7))
 }
 
 /// The largest letters that words in a corner are given.
