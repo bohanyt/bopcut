@@ -1010,6 +1010,9 @@ describe("saving does not re-render the editor", () => {
 });
 
 describe("navigation and thumbnails", () => {
+	/** A track with one title of two seconds. */
+	const titleTrack = () => [{ id: "t-title", name: "Text", type: "text", hidden: false, elements: [{ id: "title", type: "text", name: "Title", startTime: 0, duration: 240_000, trimStart: 0, trimEnd: 0, params: { content: "Hi" } }] }] as never;
+
 	const view = (scrollLeft: number) => ({ zoomLevel: 2, scrollLeft, playheadTime: roundMediaTime({ time: 0 }) });
 
 	test("coalesces navigation and writes it for the outgoing project without saving its timeline", async () => {
@@ -1362,18 +1365,95 @@ describe("navigation and thumbnails", () => {
 		}
 	});
 
+	test("a project gets its card with the first save that shows something, when nobody watches, records or exports", async () => {
+		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+		const originalIdle = Object.getOwnPropertyDescriptor(globalThis, "requestIdleCallback");
+		Object.defineProperty(globalThis, "document", {
+			configurable: true,
+			value: { createElement: () => ({
+				width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })),
+				getContext: () => ({ drawImage() {}, getImageData: () => ({ data: pixels }) }),
+			}) },
+		});
+		const black = new Uint8ClampedArray(64);
+		const drawn = new Uint8ClampedArray(64).fill(200, 0, 32);
+		let pixels = drawn;
+		const idle: (() => void)[] = [];
+		Object.defineProperty(globalThis, "requestIdleCallback", { configurable: true, value: (callback: () => void) => idle.push(callback) });
+		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async () => {});
+		const saving = mock(async () => "/api/storage/projects/new/thumbnail?v=1");
+		try {
+			const stored = project("new", new Date(0));
+			stored.metadata.thumbnail = undefined;
+			const editor = await load(stored);
+			stub({ saveProjectThumbnail: saving });
+			const save = async (whileWaiting = () => {}) => {
+				expect(await editor.project.persistProject(editor.project.snapshotActive()!)).toBeNull();
+				whileWaiting();
+				idle.splice(0).forEach((run) => run());
+				await wait(20);
+			};
+			const show = (from: number) => {
+				const [scene] = editor.scenes.getScenes();
+				const [track] = titleTrack() as unknown as { elements: { startTime: number }[] }[];
+				track.elements[0].startTime = from;
+				editor.scenes.setScenes({ scenes: [{ ...scene, tracks: { ...scene.tracks, overlay: [track] as never } }], activeSceneId: scene.id });
+			};
+			await editor.project.ensureThumbnail();
+			await save();
+			// Something, but not at the start: its picture would be as black.
+			show(600_000);
+			await save();
+			expect(render).not.toHaveBeenCalled();
+			show(0);
+			const playing = spyOn(editor.playback, "getIsPlaying").mockReturnValue(true);
+			await save();
+			playing.mockRestore();
+			const exporting = spyOn(editor.renderer, "isExportRunning").mockReturnValue(true);
+			await save();
+			exporting.mockRestore();
+			const recording = spyOn(editor.voiceOver, "isCapturing").mockReturnValue(true);
+			await save();
+			recording.mockRestore();
+			let started: { mockRestore(): void } | undefined;
+			await save(() => { started = spyOn(editor.playback, "getIsPlaying").mockReturnValue(true); });
+			started?.mockRestore();
+			expect(render).not.toHaveBeenCalled();
+			// Its title still fades in at the start: black, so it is not kept.
+			pixels = black;
+			await save();
+			expect([render.mock.calls.length, saving.mock.calls.length]).toEqual([1, 0]);
+			pixels = drawn;
+			await save();
+			expect(saving).toHaveBeenCalledTimes(1);
+			expect(editor.project.getActive().metadata.thumbnail).toBe("/api/storage/projects/new/thumbnail?v=1");
+			await save();
+			expect(render).toHaveBeenCalledTimes(2);
+		} finally {
+			render.mockRestore();
+			for (const [key, original] of [["document", originalDocument], ["requestIdleCallback", originalIdle]] as const) {
+				if (original) Object.defineProperty(globalThis, key, original);
+				else Reflect.deleteProperty(globalThis, key);
+			}
+		}
+	});
+
 	test("opening a 4K project completes before the mounted editor renders its compact thumbnail", async () => {
 		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 		const encode = mock((callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })));
 		Object.defineProperty(globalThis, "document", {
 			configurable: true,
-			value: { createElement: () => ({ width: 0, height: 0, toBlob: encode }) },
+			value: { createElement: () => ({
+				width: 0, height: 0, toBlob: encode,
+				getContext: () => ({ drawImage() {}, getImageData: () => ({ data: Uint8ClampedArray.of(0, 0, 0, 255, 200, 0, 0, 255) }) }),
+			}) },
 		});
 		const rendering = gate();
 		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(() => rendering.promise);
 		const saving = mock(async () => "/api/storage/projects/4k/thumbnail");
 		const uploading = Promise.withResolvers<string>();
 		const stored = project("4k", new Date(0));
+		stored.scenes[0].tracks.overlay = titleTrack();
 		stored.metadata.thumbnail = undefined;
 		stored.settings.canvasSize = { width: 3840, height: 2160 };
 		const disk = memoryDisk([stored]);
