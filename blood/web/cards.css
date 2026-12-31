@@ -362,6 +362,9 @@
 #voice-during:is([data-phase="count"], [data-phase="starting"]) { grid-template-columns: minmax(0, 1fr) auto; }
 #voice-during:is([data-phase="count"], [data-phase="starting"]) .buttons { grid-area: 1 / 2; }
 #voice-during:is([data-phase="count"], [data-phase="starting"]) :is(.mic, [role="status"]) { grid-column: 1 / -1; }
+#voice-during .takes { display: flex; flex-wrap: wrap; gap: 4px; max-height: 100px; overflow: auto; }
+#voice-during .takes button { height: 28px; padding: 0 10px; }
+#voice-during .takes [aria-pressed="true"] { border-color: transparent; background: var(--ink); color: var(--panel); }
 #voice-during .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 #voice-during .buttons:empty { display: none; }
 #voice-during .buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }

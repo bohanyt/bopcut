@@ -168,7 +168,7 @@ const parts = {
 		const state = await one.until("recovery");
 		check("it is found again", state.told === "before" && state.retry, JSON.stringify(state));
 		await one.does("retry");
-		await one.until("idle");
+		await one.until("review");
 		const take = samplesIn(bins.get("again")[0]);
 		const rate = rateOf(bins.get("again")[0]);
 		within("nothing that was said is lost", take.length / rate, said - 0.1, said + 1.2, " s");
@@ -184,26 +184,23 @@ const parts = {
 		await one.wait(2500);
 		mood = "cut";
 		await one.does("stop");
-		await one.until("review");
-		await one.does("keep");
 		check("in the middle of sending", (await one.until("recovery")).told === "away");
 		await one.does("file");
 		check("it can be saved as a file meanwhile", await one.page.evaluate(() => window.check.log.at(-1).size > 200000));
 		mood = "";
-		await one.until("idle", 15000);
+		await one.until("review", 15000);
 		check("it goes there by itself when the server is back", bins.get("away").length === 1);
 		mood = "deaf";
 		await begin(one);
 		await one.wait(1500);
 		await one.does("stop");
-		await one.does("keep");
 		await one.until("recovery");
 		mood = "";
 		bins.get("away").shift();
 		// The browser itself may have sent it more than once.
 		const before = bins.get("away").length;
 		await one.does("retry");
-		await one.until("idle");
+		await one.until("review");
 		check("a file whose answer got lost is not sent twice", bins.get("away").length === before, `${before}, ${bins.get("away").length}`);
 		await one.page.close();
 	},

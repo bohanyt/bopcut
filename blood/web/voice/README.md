@@ -13,6 +13,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - An answer with `{"recorder":{"do":"start"}}` goes to `recorder.do(answer.recorder)`.
 - `recorder.key()` is the key for recording (Shift+R): it opens the microphone, starts, stops.
 - `recorder.do({ do: "now" })` is one button for all of it: it opens the microphone and begins, and pressed again it ends the take. `"onward"` then keeps the take and leaves the playhead at its end.
+- A take goes into the project as soon as it is made, so it lies on the timeline and can be heard there. `"review"` then lasts until a person is done with it: `{ do: "again" }` makes another take of the same clip, `{ do: "swap", value: 1 }` lets another one play, and `{ do: "keep" }` ends it, with its pauses closed when that was asked for. A take that nobody wants is undone or deleted as any clip.
 - `recorder.do({ do: "over" })` is for a line that was misread: what was said so far goes, and the take begins again where it began, with the microphone on all the while. `recorder.goesBack` is true until the film plays again.
 - `recorder.stop()` when the film is paused or the playhead moved while it records. Not when the film just ends: people speak on.
 - `recorder.busy` says that something was said which is not in the project yet: ask before the page closes.
@@ -38,10 +39,10 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 
 ## Nothing that was said gets lost
 
-- **While it records,** ten pieces a second go from the thread of the sound (`capture.js`) into the store of the browser (`keep.js`). The server is not needed until somebody keeps the take. A page that dies loses a tenth of a second at most, and `look()` finds the rest. A second page leaves it alone as long as the first one is there: the first holds a Web Lock, and a browser gives both the microphone and Web Locks only to a page that is `https` or `localhost`, so there is no recording without the lock.
+- **While it records,** ten pieces a second go from the thread of the sound (`capture.js`) into the store of the browser (`keep.js`). The server is not needed until the take is ended. A page that dies loses a tenth of a second at most, and `look()` finds the rest. A second page leaves it alone as long as the first one is there: the first holds a Web Lock, and a browser gives both the microphone and Web Locks only to a page that is `https` or `localhost`, so there is no recording without the lock.
 - **When the store is full or closed,** as in a private window, the pieces stay in memory until the page closes.
 - **When it is saved,** the browser forgets a take only after the project has its clip. Each step can be done again: the file is looked up by its name before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
-- **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Throw away" and "Start over" throw it away, and "Record it again" keeps the last one as another take.
+- **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Start over", and "Throw away" where it could not be saved, throw it away, and "Record it again" keeps the last one as another take.
 
 ## In its place in time
 

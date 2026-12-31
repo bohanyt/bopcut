@@ -76,11 +76,16 @@ priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
         "saving" => add_hint(mut sheet, "record:told", "Saving…"),
         "review" => {
             if !told.is_empty() { add_hint(mut sheet, "record:told", told_line(told)) }
+            let many = number_in(now, "takes").to_u64()
+            if many > 1 {
+                let keys: Vec<str> = []
+                for i in 0..many { keys.push("${i + 1}") }
+                add_choice(mut sheet, "record:swap", "Take", word_in(now, "take"), keys)
+            }
             if number_in(now, "saves") > 0.0 { add_toggle(mut sheet, "record:tighten", "Tighten its pauses when I keep it", flag_in(now, "tighten")) }
             add_button(mut sheet, "record:keep", "Keep", "", true)
             add_button(mut sheet, "record:next", "Keep, and record the next", "", true)
             add_button(mut sheet, "record:again", "Record it again", "", true)
-            add_button(mut sheet, "record:discard", "Throw away", "", true)
         }
         "recovery" => {
             add_hint(mut sheet, "record:told", told_line(told))

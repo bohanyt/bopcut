@@ -32,7 +32,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.beep` | `parts`, or `from` and `to`; `clip`, `clips`, `volume`, `typing` | A tone in place of what is said then, on the track `Beep` or the first of `Beep 2`, … that is free. The clips that say it are silent for that long: those that are named, or what is heard then on the main track. Without an end it is 0.6 s |
 | `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
 | `sound.takes` | `clip` | The voices that were recorded here, each with its takes. A voice cut into pieces is one voice: "in 3 clips" |
-| `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file |
+| `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file. Answers how long it is |
 | `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`: only when nobody changed the clip since |
 | `sound.line_up` | `clips`; `places`, `move` | Recordings of one moment in place by what they heard. `"move":false` only says how far each is off |
 | `sound.find` | `query`; `kind`, `sources` | Sounds (`effect`) or songs (`music`) by name, the best first, with what to send for each |
@@ -99,7 +99,7 @@ The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beat
 The recorder is in the page, `web/voice`: microphone, countdown, file, upload. Here are its parts in the tab, and what a take does to the timeline. The page sends what the recorder is doing with `sound.panel`, `sound.press` and `sound.typed`:
 
 ```json
-{"recorder":{"phase":"review","told":"take-quiet","saves":2.4,"tighten":false}}
+{"recorder":{"phase":"review","told":"take-quiet","take":2,"takes":2,"saves":2.4,"tighten":false}}
 ```
 
 | Field | What |
@@ -109,6 +109,7 @@ The recorder is in the page, `web/voice`: microphone, countdown, file, upload. H
 | `devices`, `device` | `[{"id":"a","name":"Desk"}]`, and the chosen one |
 | `countIn`, `quieter`, `ready` | Seconds to count down, less noise, whether "Record" can be pressed |
 | `count`, `seconds` | What the countdown shows, how long it records already |
+| `take`, `takes` | Which of the takes of this clip plays, from 1, and how many there are |
 | `saves`, `tighten` | How many seconds of pauses it would take out, and whether it will |
 | `retry` | Whether saving can be tried again |
 

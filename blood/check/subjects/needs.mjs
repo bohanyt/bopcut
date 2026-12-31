@@ -155,6 +155,7 @@ export default async function (first, check, { steps }) {
 		});
 		await part("countIn").locator("select").selectOption("none");
 		await page.look("voice");
+		const before = (await read()).scenes[0].tracks.audio.flatMap((row) => row.elements).length;
 		await part("start").click();
 		await page.until(() => editor.report().playhead > 4 * 120_000, "the film to play", 10000);
 		await page.look("recording");
@@ -165,7 +166,6 @@ export default async function (first, check, { steps }) {
 			throw Error(`the take is not there to keep. The recorder shows ${says || "nothing"}. The page says "${await note()}"`);
 		});
 		await page.look("take");
-		const before = (await read()).scenes[0].tracks.audio.flatMap((row) => row.elements).length;
 		await part("keep").click();
 		let all = [];
 		for (let i = 0; i < 80 && all.length <= before; i++) {

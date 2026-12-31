@@ -352,6 +352,21 @@ async function voices(first, check, steps) {
 		await page.look("voice-recording");
 		await button("#voice-during", "Stop recording").click();
 		await button("#voice-during", "Done").waitFor({ timeout: 8000 });
+		// It lies there already, to be heard and compared with another one.
+		const [first] = await kept(1);
+		await button("#voice-during", "Retake").click();
+		await button("#voice-during", "Stop recording").waitFor({ timeout: 8000 });
+		await page.wait(1200);
+		await button("#voice-during", "Stop recording").click();
+		await button("#voice-during", "Take 2").waitFor({ timeout: 8000 });
+		const plays = async (media) => {
+			for (let i = 0; i < 50 && (await spoken())[0].mediaId !== media; i++) await page.wait(100);
+			equal((await spoken()).map((clip) => clip.mediaId).join(), media, "the take that plays");
+		};
+		if ((await spoken())[0].mediaId === first.mediaId) throw Error("the new take does not play");
+		await button("#voice-during", "Take 1").click();
+		await plays(first.mediaId);
+		equal(await button("#voice-during", "Take 1").getAttribute("aria-pressed"), "true", "the button of the first take");
 		await page.look("voice-done");
 		await button("#voice-during", "Done").click();
 		const [one] = await kept(1);

@@ -178,7 +178,7 @@ export function recordVoices(view) {
 let letGo = null;
 
 function tell() {
-	if (recorder.busy) letGo ??= holdUpdate("recording");
+	if (recorder.busy || recorder.state.phase === "review") letGo ??= holdUpdate("recording");
 	else {
 		letGo?.();
 		letGo = null;

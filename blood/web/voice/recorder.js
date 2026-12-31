@@ -50,6 +50,12 @@ export class Recorder {
 	#writes = new Set();
 	/** The take when it is done: `{ parts, rate, from, to, length, problem, pauses, saves }`. */
 	#made = null;
+	/**
+	 * The takes of one clip that a person compares until they are done: `{ project, scene, at, clip, take, takes, sounds }`. `take`
+	 * is the number of the one that plays, `takes` how many there are, and `sounds` has by number what was heard in those that
+	 * were made here: `{ length, told, pauses, saves }`.
+	 */
+	#review = null;
 	/** The clip that the next take is another take of. */
 	#again = null;
 	/** Where that clip begins, in seconds, when the playhead can be elsewhere. */
@@ -78,14 +84,17 @@ export class Recorder {
 		if (["setup", "count", "starting", "recording"].includes(this.#phase) && this.#mic) state.mic = this.#name;
 		if (this.#phase === "count") state.count = this.#count;
 		if (this.#phase === "recording") state.seconds = this.seconds;
-		if (this.#phase === "review") Object.assign(state, { saves: this.#made.saves, tighten });
+		if (this.#phase === "review") {
+			const { take, takes, sounds } = this.#review;
+			Object.assign(state, { take, takes, saves: sounds.get(take)?.saves ?? 0, tighten });
+		}
 		if (this.#phase === "recovery") state.retry = this.#told !== "take-silent";
 		return state;
 	}
 
 	/** Whether something was said that is not in the project yet: ask before the page closes. */
 	get busy() {
-		return ["starting", "recording", "saving", "review", "recovery"].includes(this.#phase);
+		return ["starting", "recording", "saving", "recovery"].includes(this.#phase);
 	}
 
 	/** Whether the film goes back for a take that starts over: that is nobody who stopped it. */
@@ -111,13 +120,14 @@ export class Recorder {
 			start: () => this.#start(),
 			stop: () => (this.#phase === "count" ? this.close() : this.stop()),
 			over: () => this.#startOver(),
-			keep: () => this.#save(""),
-			next: () => this.#save("next"),
-			onward: () => this.#save("onward"),
+			keep: () => this.#done(""),
+			next: () => this.#done("next"),
+			onward: () => this.#done("onward"),
+			swap: () => this.#swap(Number(value)),
 			now: () => this.#rightNow(),
 			muted: () => this.#choose({ muted: !this.#choice.muted }),
-			again: () => (this.#phase === "review" ? this.#save("again") : this.#setup(value ?? null, ticks === undefined ? null : ticks / SECOND)),
-			retry: () => this.#save(""),
+			again: () => (this.#phase === "review" && (value ?? this.#review.clip) === this.#review.clip ? this.#done("again") : this.#setup(value ?? null, ticks === undefined ? null : ticks / SECOND)),
+			retry: () => this.#phase === "recovery" && this.#put(),
 			file: () => this.#asFile(),
 			files: () => this.#allFiles(),
 			discard: () => this.#discard(),
@@ -162,6 +172,7 @@ export class Recorder {
 	async #setup(again, from = null) {
 		if (this.busy) return;
 		const turn = ++this.#turn;
+		if (this.#review?.clip !== again) this.#review = null;
 		this.#again = again;
 		this.#from = from;
 		await this.#release();
@@ -240,11 +251,11 @@ export class Recorder {
 	/** Closes the microphone. A take that is being made is ended and kept, never thrown away. */
 	async close() {
 		if (this.#phase === "recording" || this.#phase === "starting") return this.stop();
+		if (this.#phase === "review") return this.#done("");
 		if (this.busy) return;
 		this.#turn++;
-		this.#again = null;
 		await this.#release();
-		this.#show("idle");
+		this.#rest();
 	}
 
 	// ---- a take
@@ -348,13 +359,13 @@ export class Recorder {
 		await this.#finish(take, why);
 	}
 
-	/** Puts the pieces together and looks at what they are. */
+	/** Puts the pieces together, looks at what they are, and gives them to the project. */
 	async #finish(take, why) {
 		const made = await this.#build(take);
 		if (made.length < NOTHING) return this.#forget();
 		this.#made = made;
 		if (made.problem === "take-silent") return this.#show("recovery", "take-silent");
-		this.#show("review", why || made.problem);
+		await this.#put(why || made.problem);
 	}
 
 	async #build(take) {
@@ -370,14 +381,21 @@ export class Recorder {
 		const take = this.#take;
 		this.#take = null;
 		this.#made = null;
+		if (take) await this.#keep.drop(take.id);
+		this.#rest();
+	}
+
+	/** Nothing is being made: back to the takes that are compared, if there are some. */
+	#rest() {
 		this.#again = null;
 		this.#from = null;
-		if (take) await this.#keep.drop(take.id);
-		this.#show("idle");
+		const { take, sounds } = this.#review ?? {};
+		if (take) this.#show("review", sounds.get(take)?.told);
+		else this.#show("idle");
 	}
 
 	async #discard() {
-		if (this.#phase !== "review" && this.#phase !== "recovery") return;
+		if (this.#phase !== "recovery") return;
 		this.#turn++;
 		await this.#forget();
 		await this.look();
@@ -390,34 +408,82 @@ export class Recorder {
 		return new Blob(wav(parts, rate, from, to), { type: "audio/wav" });
 	}
 
-	/** Sends the take to the project. Everything here can be done again: a step that went through is not done twice. */
-	async #save(then) {
-		if (this.#phase !== "review" && this.#phase !== "recovery") return;
+	/**
+	 * Gives the take to the project as soon as it is made: it lies on the timeline and can be heard there while a person decides.
+	 * Everything here can be done again: a step that went through is not done twice.
+	 */
+	async #put(why = this.#made?.problem ?? "") {
 		if (!this.#made || this.#told === "take-silent") return;
 		const take = this.#take;
 		const turn = ++this.#turn;
-		const tighten = this.#choice.tighten && this.#made.saves > 0;
 		this.#show("saving");
-		let end;
+		let got;
 		try {
-			end = await this.#send(take, tighten);
+			got = await this.#send(take);
 		} catch (error) {
 			if (turn !== this.#turn) return;
 			const refused = error instanceof Refused;
 			this.#show("recovery", refused ? "failed" : "away");
-			if (!refused) this.#retryLater(turn, then);
+			if (!refused) this.#retryLater(turn, why);
 			return;
 		}
 		if (turn !== this.#turn) return;
-		const { scene, at } = take;
-		this.#page.kept?.(end.clip);
+		const { length, pauses, saves } = this.#made;
+		const { project, scene, at } = take;
+		const { clip, take: number = 1, takes = 1 } = got;
+		const sounds = this.#review?.clip === clip ? this.#review.sounds : new Map();
+		sounds.set(number, { length, told: why, pauses, saves });
+		this.#review = { project, scene, at, clip, take: number, takes, sounds };
+		this.#page.kept?.(clip);
 		await this.#forget();
-		if (then === "onward") await this.#page.seek?.(end.end, scene);
+	}
+
+	/** Another of the takes plays. */
+	async #swap(number) {
+		const kept = this.#review;
+		if (this.#phase !== "review" || !(number >= 1 && number <= kept.takes) || number === kept.take) return;
+		const turn = ++this.#turn;
+		try {
+			const { length } = await this.#page.send(kept.project, { do: "sound.choose_take", scene: kept.scene, clip: kept.clip, take: number, person: true });
+			kept.sounds.set(number, { told: "", saves: 0, ...kept.sounds.get(number), length });
+			kept.take = number;
+		} catch (error) {
+			this.#page.say?.(error.message);
+		}
+		if (turn === this.#turn) this.#rest();
+	}
+
+	/** The take that plays is the one. `then` says what comes: "next" or "again" for another take, "onward" for its end. */
+	async #done(then) {
+		const kept = this.#review;
+		if (this.#phase !== "review" || !kept) return;
+		const { project, scene, at, clip, take, sounds } = kept;
+		const { length = 0, pauses, saves = 0 } = sounds.get(take) ?? {};
+		const turn = ++this.#turn;
+		let end = at + length;
+		// Before another take it stays whole: that one gets its place.
+		if (then !== "again" && this.#choice.tighten && saves > 0) {
+			this.#show("saving");
+			try {
+				const done = await this.#page.send(project, { do: "sound.tighten", scene, clip, whole: true, at, pauses, person: true });
+				if (done.end > 0) end = done.end;
+			} catch (error) {
+				// Somebody changed it, or nothing is long enough: the take is there, whole.
+				if (!(error instanceof Refused)) return void (turn === this.#turn && this.#show("review", "away"));
+			}
+			if (turn !== this.#turn) return;
+		}
+		if (then !== "again") this.#review = null;
 		if (then === "next" || then === "again") {
-			await this.#page.seek?.(then === "next" ? end.end : at, scene);
-			this.#again = then === "again" ? end.clip : null;
+			this.#show("setup", "opening");
+			await this.#page.seek?.(then === "next" ? end : at, scene);
+			if (turn !== this.#turn) return;
+			this.#again = then === "again" ? clip : null;
+			this.#from = null;
 			return this.#next();
 		}
+		this.#rest();
+		if (then === "onward") await this.#page.seek?.(end, scene);
 		await this.look();
 	}
 
@@ -427,13 +493,13 @@ export class Recorder {
 		if (await this.#listen(turn)) await this.#begin(turn);
 	}
 
-	async #retryLater(turn, then) {
+	async #retryLater(turn, why) {
 		await this.#wait(AGAIN);
-		if (turn === this.#turn && this.#phase === "recovery") await this.#save(then);
+		if (turn === this.#turn && this.#phase === "recovery") await this.#put(why);
 	}
 
-	/** Answers `{ clip, end }`: the clip of the take, and where the last of it is. */
-	async #send(take, tighten) {
+	/** Answers `{ clip, take, takes }`: the clip of the take, its number there, and how many that clip has. */
+	async #send(take) {
 		const { project, scene, at, again, lines } = take;
 		const length = this.#made.length;
 		if (!take.name) {
@@ -449,22 +515,25 @@ export class Recorder {
 			take.media = (there ?? (await this.#page.upload(project, file, length, this.#blob()))).id;
 			await this.#note(take);
 		}
-		const { clip } = await this.#page.send(project, { do: "sound.take", scene, media: take.media, name: take.name, length, at, ...(again && { again }), person: true });
-		let end = at + length;
-		if (tighten) {
-			try {
-				const done = await this.#page.send(project, { do: "sound.tighten", scene, clip, whole: true, at, pauses: this.#made.pauses, person: true });
-				if (done.end > 0) end = done.end;
-			} catch (error) {
-				// Somebody changed it, or nothing is long enough: the take is there, whole.
-				if (!(error instanceof Refused)) throw error;
-			}
+		const says = { do: "sound.take", scene, media: take.media, name: take.name, length, at, person: true };
+		if (!again) return this.#page.send(project, says);
+		try {
+			return await this.#page.send(project, { ...says, again });
+		} catch (error) {
+			// That clip was deleted meanwhile: the take gets one of its own.
+			if (error instanceof Refused) return this.#page.send(project, says);
+			throw error;
 		}
-		return { clip, end };
 	}
 
 	/** Looks for a take that never reached the project, as after a crash. The page calls it when a project is open. */
 	async look() {
+		// Takes of another project are not compared here.
+		if (this.#phase === "review" && this.#review.project !== this.#page.place().project) {
+			this.#turn++;
+			this.#review = null;
+			this.#rest();
+		}
 		if (this.#phase !== "idle") return;
 		const turn = this.#turn;
 		for (const kept of await this.#keep.left(this.#page.place().project)) {

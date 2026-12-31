@@ -85,10 +85,11 @@ export function voiceCard(recorder, script) {
 	const takeBar = bar();
 	const micName = make("span");
 	const mic = make("p", { className: "mic quiet" }, sign("record"), micName);
+	const takes = make("div", { className: "takes", role: "group" });
 	const line = make("p", { role: "status" });
 	const tighten = tick("tighten");
 	const buttons = make("div", { className: "buttons" });
-	const during = make("section", { id: "voice-during", role: "region", hidden: true }, make("header", {}, make("i"), title, time), takeBar, mic, line, tighten.row, buttons);
+	const during = make("section", { id: "voice-during", role: "region", hidden: true }, make("header", {}, make("i"), title, time), takeBar, mic, takes, line, tighten.row, buttons);
 	document.body.append(before, during);
 
 	const shut = () => recorder.state.phase === "setup" && void recorder.close();
@@ -146,15 +147,28 @@ export function voiceCard(recorder, script) {
 		count: [["stop", "Stop recording", "Berhenti merekam"]],
 		starting: [["stop", "Stop recording", "Berhenti merekam"]],
 		recording: [["stop", "Stop recording", "Berhenti merekam", true], ["over", "Start over", "Ulang dari awal"]],
-		review: [["discard", "Discard", "Buang"], ["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
+		review: [["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
 		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true]],
 	};
-	function drawDuring({ phase, told: what, mic: open = "", count: left, seconds = 0, saves = 0, tighten: tightens, retry }) {
+	/** One button for each take of this clip: the one that is pressed plays. */
+	function drawTakes(many, now) {
+		takes.hidden = !many;
+		takes.ariaLabel = say("Which take plays", "Take yang dipakai");
+		while (takes.children.length > many) takes.lastChild.remove();
+		while (takes.children.length < many) {
+			const number = takes.children.length + 1;
+			const one = button(does("swap", number));
+			one.textContent = `Take ${number}`;
+			takes.append(one);
+		}
+		[...takes.children].forEach((one, i) => (one.ariaPressed = String(i + 1 === now)));
+	}
+	function drawDuring({ phase, told: what, mic: open = "", count: left, seconds = 0, saves = 0, take = 0, takes: many = 0, tighten: tightens, retry }) {
 		during.ariaLabel = say("Record a voice", "Rekam suara");
 		during.dataset.phase = phase;
 		title.textContent = {
 			count: say(`Recording in ${left}`, `Mulai merekam dalam ${left}`), starting: say("Starting…", "Memulai…"), recording: say("Recording", "Sedang merekam"),
-			saving: say("Keeping it…", "Menyimpan…"), review: say("Take done", "Take selesai"), recovery: say("Not kept yet", "Belum tersimpan"),
+			saving: say("Keeping it…", "Menyimpan…"), review: say("Voice takes", "Take suara"), recovery: say("Not kept yet", "Belum tersimpan"),
 		}[phase] ?? "";
 		time.textContent = phase === "recording" ? `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}` : "";
 		takeBar.hidden = phase !== "recording";
@@ -163,6 +177,7 @@ export function voiceCard(recorder, script) {
 			micName.textContent = micName.title = open;
 			mic.ariaLabel = `${say("Microphone", "Mikrofon")}: ${open}`;
 		}
+		drawTakes(phase === "review" ? many : 0, take);
 		// Its text is read meanwhile: only what is wrong.
 		line.textContent = ["review", "recovery"].includes(phase) || isTrouble(what) ? toldLine(what) : "";
 		line.classList.toggle("trouble", isTrouble(what));
