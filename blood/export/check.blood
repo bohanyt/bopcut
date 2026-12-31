@@ -222,7 +222,9 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         if end > quiet { quiet = end; clip = outer_of(x) }
     }
     if quiet.sub(last) >= grid.frame() {
-        let say = "Only sound plays from ${sec(last)} to ${sec(quiet)} s. Send {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(last)}}, or put a picture there."
+        let trim = "{\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(last)}}"
+        // A voice under a cover that shows for a moment is not to be cut down to it.
+        let say = if s.tracks.main.clips.is_empty() && quiet.sub(last) > last.sub(look.part.from) { "Only sound plays from ${sec(last)} to ${sec(quiet)} s. Put a picture there, make the last one longer, or end the sound with ${trim}." } else { "Only sound plays from ${sec(last)} to ${sec(quiet)} s. Send ${trim}, or put a picture there." }
         out.push(Finding { kind: "empty-end", from: last, to: quiet, clip, say })
     }
     if look.part.to.sub(quiet) >= grid.frame() {

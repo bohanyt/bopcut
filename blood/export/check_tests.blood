@@ -182,6 +182,8 @@ test "a sound that goes on after the last picture, with nothing on the main trac
     let p = film(640.0, 360.0, [], [words("t", "TEA", 0.0, 14.0, 0.0, 0.0)], [sound("ting", 9.0, 180.0)])
     assert found(p, "{}") == "empty-end 14-189 ting"
     assert found(film(640.0, 360.0, [], [words("t", "TEA", 0.0, 14.0, 0.0, 0.0)], [sound("song", 0.0, 14.0)]), "{}") == "nothing"
+    // A voice under a cover that shows for a moment is not to be cut down to it.
+    assert told(film(640.0, 360.0, [], [words("t", "TALK", 0.0, 3.0, 0.0, 0.0)], [sound("voice", 0.0, 60.0)]), "{}") == "Only sound plays from 3 to 60 s. Put a picture there, make the last one longer, or end the sound with {\"do\":\"agent.trim\",\"clip\":\"voice\",\"end\":3}."
 }
 
 test "words that come and go with a gap of the main track are a card" {
@@ -277,6 +279,9 @@ test "words in a dark or strong color right on a picture are told, once for all 
     let card = project.Clip { id: "card", content: .Graphic("ellipse"), start: at(0.0), duration: at(4.0) }
     on_card.scenes[0].tracks.overlay.push(project.Track { id: "t-card", name: "card", kind: .Graphic, clips: [move card] })
     assert found(on_card, files) == "nothing"
+    // One in a corner is not.
+    for (key, to) in [("transform.scaleX", 0.1f64), ("transform.scaleY", 0.1), ("transform.positionY", 800.0)] { on_card.scenes[0].tracks.overlay[1].clips[0].params.set(key, .Number(to)) }
+    assert found(on_card, files) == "faint 0-2 no"
 }
 
 test "on a tall frame, texts under the buttons of an app" {

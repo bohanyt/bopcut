@@ -130,7 +130,8 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
     if field_number(ask, "lines")? is .Some(most) {
         if !(most >= 1.0 && most <= 8.0 && most == std.f64.round(most)) { fail stop("\"lines\" is the most lines the words take, from 1 to 8, as {\"lines\":1}: longer words get smaller.") }
         c.params.set("fit.width", .Number(c.params.number("fit.width") ?? std.f64.round(frame.width * width_share(frame))))
-        c.params.set("fit.lines", .Number(most))
+        // Lines that were sent as lines stay that many.
+        c.params.set("fit.lines", .Number(std.f64.max(most, std.text.split(words, "\n").len().to_f64())))
     }
     let pile = pile_of(ask, p)?
     if pile is .Some(all) {

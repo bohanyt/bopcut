@@ -91,6 +91,8 @@ priv fn run_along(mut c: project.Clip, frame: project.Size) {
     channel.keys = [run_key(c.id, tempo.Time.ZERO, 0.0), run_key(c.id, tempo.Time.seconds(1.0), std.f64.round(pace_of(c, frame)))]
     let beyond = project.Params.new()
     beyond.set("after", .Text("linear"))
+    // Also before it, for a clip that begins earlier than it did.
+    beyond.set("before", .Text("linear"))
     channel.extrapolation = .Some(beyond)
     c.animations.retain({ a => a.path != ALONG })
     c.animations.push(project.Animation { path: ALONG, channels: .One(move channel) })
@@ -108,12 +110,43 @@ priv fn running_width(words: str, loud: bool) -> f64 {
 priv fn restyled(s: project.Scene, c: project.Clip, look: project.Params, whole: bool, frame: project.Size) -> Vec<project.Edit> {
     let own = project.Params.new()
     for e in look.entries_view() { if !(e.key == "transform.positionX" || e.key == "textAlign" || e.key == "fit.width" || e.key == "fit.lines") { own.set(e.key, e.value.clone()) } }
-    let edits = look_edits(s, c, own, whole)
     let new = c.clone()
     wear(mut new.params, own, whole)
-    if new.params.number("fontSize") == c.params.number("fontSize") && new.params.text("textCase") == c.params.text("textCase") { return edits }
+    if new.params.number("fontSize") == c.params.number("fontSize") && new.params.text("textCase") == c.params.text("textCase") { return look_edits(s, c, own, whole) }
+    if is_older_run(c) {
+        let once = told_once(c.params.text("content") ?? "")
+        own.set("content", .Text(once.clone()))
+        new.params.set("content", .Text(once))
+    }
+    let edits = look_edits(s, c, own, whole)
     run_along(mut new, frame)
     edits.append_move(new_way(s, new))
+    if is_older_run(c) { edits.push(without_older_way(s, c)) }
+    edits
+}
+
+/// A line that an older editor made: it has its words several times, and its place goes from right to left again and
+/// again. It is drawn as it was until its letters or its words change.
+priv fn is_older_run(c: project.Clip) -> bool { c.params.number(TICKER).is_some() && !c.animations.any({ a => a.path == ALONG }) && c.animations.any({ a => a.path == ACROSS }) }
+
+priv const ACROSS: str = "transform.positionX"
+
+/// The words of such a line, once.
+priv fn told_once(words: str) -> str {
+    let parts = std.text.split(words, BETWEEN)
+    if parts.all({ x => x == parts[0] }) { parts[0].trim().clone() } else { words.clone() }
+}
+
+priv fn without_older_way(s: project.Scene, c: project.Clip) -> project.Edit { project.Edit.set_clip(s.id, c.id, .Animation(project.AnimationChange { path: ACROSS, channels: .None })) }
+
+/// Gives a line of an older editor the way it has now, when `new` says something else: the old one is as long as the
+/// words it had.
+priv fn run_as_now(s: project.Scene, old: project.Clip, new: project.Clip, frame: project.Size) -> Vec<project.Edit> {
+    if !is_older_run(old) || words_text(new) == words_text(old) { return [] }
+    let now = new.clone()
+    run_along(mut now, frame)
+    let edits = new_way(s, now)
+    edits.push(without_older_way(s, old))
     edits
 }
 

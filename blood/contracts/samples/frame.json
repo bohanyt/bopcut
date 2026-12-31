@@ -97,7 +97,7 @@
 					"fit.width": 0,
 					"fit.lines": 0,
 					"fit.grow": "both",
-					"ticker.at": -1,
+					"ticker.at": -1000000,
 					"stroke.inner.color": "#000000ff",
 					"stroke.inner.width": 0,
 					"stroke.inner.widthPx": 0,

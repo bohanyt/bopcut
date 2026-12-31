@@ -42,3 +42,24 @@ test "words run along the frame, as fast as they are read well" {
     assert send(mut c, "ticker", r#"{"text":" ","start":0}"#).starts_with("Send \"text\" with the words that run along the bottom")
     assert send(mut c, "ticker", r#"{"text":"a","speed":9}"#).starts_with("\"speed\" is 1 for the usual one")
 }
+
+test "a line of an older editor keeps its way until its letters or its words change" {
+    let made = tall()
+    assert send(mut made, "ticker", r#"{"text":"Fish doubles","start":0,"duration":20,"id":"run"}"#).starts_with("ok ")
+    let p = made.project.clone()
+    assert p.scenes[0].tracks.overlay[0].clips[0].id == "run"
+    let channel = project.Channel {}
+    channel.keys = [run_key("run", tempo.Time.ZERO, 900.0), run_key("run", tempo.Time.seconds(9.0), -900.0)]
+    p.scenes[0].tracks.overlay[0].clips[0].animations = [project.Animation { path: "transform.positionX", channels: .One(move channel) }]
+    p.scenes[0].tracks.overlay[0].clips[0].params.set("content", .Text("Fish doubles   •   Fish doubles"))
+    let c = project.Client.alone(p.clone())
+    assert send(mut c, "style", r#"{"clip":"run","color":"yellow"}"#).starts_with("ok ") && way_of(c, "run") == "still"
+    assert send(mut c, "style", r#"{"clip":"run","size":6}"#).starts_with("ok ") && way_of(c, "run").starts_with("0:0 1:")
+    assert c.project.scenes[0].clip("run") is .Some(now) && now.params.text("content") == Option.Some("Fish doubles") && now.animations.len() == 1
+    // Other words: all of them, and one that was written wrong.
+    for body in [r#"{"clip":"run","text":"Rice doubles"}"#, r#"{"heard":"Fish","written":"Rice"}"#] {
+        let other = project.Client.alone(p.clone())
+        assert send(mut other, "fix", body).starts_with("ok ") && way_of(other, "run").starts_with("0:0 1:")
+        assert other.project.scenes[0].clip("run") is .Some(fixed) && fixed.params.text("content") == Option.Some("Rice doubles") && fixed.animations.len() == 1
+    }
+}

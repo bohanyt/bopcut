@@ -159,7 +159,11 @@ function eachTime(op) {
 	const boxes = op?.do === "shapes.add" && Array.isArray(op.area) && op.area.length && op.area.every(Array.isArray);
 	if (boxes && !Array.isArray(op.start)) return eachTime({ ...op, start: op.area.map(() => op.start) });
 	// Several texts, each with its own place, are there at one time.
-	if (/^text\.(?:add|title)$/.test(op?.do) && Array.isArray(op.text) && op.text.length && !Array.isArray(op.start) && (Array.isArray(op.x) || Array.isArray(op.y))) return eachTime({ ...op, start: op.text.map(() => op.start ?? 0) });
+	if (/^text\.(?:add|title)$/.test(op?.do) && Array.isArray(op.text) && op.text.length && !Array.isArray(op.start) && (Array.isArray(op.x) || Array.isArray(op.y))) {
+		const short = ["x", "y", "size", "color", "id", "duration", "end"].find((key) => Array.isArray(op[key]) && op[key].length !== op.text.length);
+		if (short) return [{ do: op.do, [REFUSED]: `"text" has ${op.text.length} texts and "${short}" ${op[short].length}: send as many of both, or one "${short}" for all.` }];
+		return eachTime({ ...op, start: op.text.map(() => op.start ?? 0) });
+	}
 	if (!Array.isArray(op?.start) || !op.start.length) return [op];
 	const lists = [...WITH_TIMES, ...(boxes ? ["area"] : [])].filter((key) => Array.isArray(op[key]));
 	const other = lists.find((key) => op[key].length !== op.start.length);

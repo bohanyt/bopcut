@@ -17,6 +17,8 @@ const STANDS = [0];
 const GAP = "   ";
 /** A line that runs starts this share of the frame's width from the left edge, and what came before it is seen there too. */
 const RUN_FROM = 0.3;
+/** How far a text has run that does not run. Less than none is where one is that began earlier than its keys. */
+const STILL = -1e6;
 /** The largest side of a painted text, in pixels of its canvas. */
 const MOST = 4096;
 /** A text is painted for the next of these sizes above the one it has on the screen: each is this much larger than the last. */
@@ -149,7 +151,7 @@ const SETTINGS = [
 	["fit.width", 0],
 	["fit.lines", 0],
 	["fit.grow", "both"],
-	["ticker.at", -1],
+	["ticker.at", STILL],
 	["stroke.inner.color", "#000000ff"],
 	["stroke.inner.width", 0],
 	["stroke.inner.widthPx", 0],
@@ -335,7 +337,7 @@ export class Texts {
 
 	#styleOf({ style }, layer) {
 		for (const [name, rest] of SETTINGS) style[name] = layer.settings.get(name, rest);
-		if (style["ticker.at"] >= 0) {
+		if (style["ticker.at"] > STILL) {
 			style.content = `${String(style.content ?? "").trim().replace(/\s*\n\s*/g, `${GAP}•${GAP}`)}${GAP}•`;
 			style.textAlign = "center";
 			style["background.shape"] = "block";
@@ -593,7 +595,7 @@ export class Texts {
 	#paint(entry, style, layer, frame, sharp) {
 		const made = this.#layout(style, layer, frame);
 		const { px, lines } = made;
-		const runs = style["ticker.at"] >= 0 ? running(made, frame.width, style["ticker.at"], this.#width(GAP)) : STANDS;
+		const runs = style["ticker.at"] > STILL ? running(made, frame.width, style["ticker.at"], this.#width(GAP)) : STANDS;
 		const ringOf = (name) => (style[`stroke.${name}.widthPx`] > 0 ? style[`stroke.${name}.widthPx`] : (style[`stroke.${name}.width`] || 0) * px);
 		const outer = ringOf("outer");
 		const inner = ringOf("inner");

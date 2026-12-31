@@ -61,7 +61,7 @@ test("the box of a clip that is turned, and of one that is cut off too", () => {
 	const said = ({ x, y, turn, width, height }, shows = [width, height]) => {
 		const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([right, down]) => turned([(right * shows[0]) / 2, (down * shows[1]) / 2], turn));
 		const [xs, ys] = [corners.map(([dx]) => x + dx), corners.map(([, dy]) => y + dy)];
-		const box = [Math.min(...xs) / 1920 + 0.5, Math.min(...ys) / 1080 + 0.5, Math.max(...xs) / 1920 + 0.5, Math.max(...ys) / 1080 + 0.5];
+		const box = [Math.min(...xs) / 1920 + 0.5, Math.min(...ys) / 1080 + 0.5, (Math.max(...xs) - Math.min(...xs)) / 1920, (Math.max(...ys) - Math.min(...ys)) / 1080];
 		return JSON.stringify({ v: 1, ok: true, got: { placed: [{ clip: "a", turn, width, height, box }] } });
 	};
 	for (const [turn, shows] of [[0, [400, 300]], [30, [400, 300]], [30, [250, 300]], [-100, [400, 120]], [45, [400, 300]]]) {

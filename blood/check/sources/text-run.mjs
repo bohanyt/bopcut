@@ -47,7 +47,7 @@ try {
 		t.check(isSame, `${name} for half the size against the whole one made as small`, `${half.psnr.toFixed(1)} dB, ${(half.ink * 100).toFixed(1)} % of the ink, its weight ${half.moved.toFixed(2)} pixels away, sizes in the frame ${half.apart.toFixed(2)} apart`);
 	}
 	const line = { frame: { width: 1920, height: 1080 }, settings: { content: "The price of fish doubles", fontSize: 3.5, fontWeight: "bold" }, words: [], typed: 1, letters: null, scale: 1, look: 1 };
-	const runs = await tab.evaluate(([x, ways]) => window.check.runs(x, ways), [line, [0, 137.5, 1000, 4321, 98765.4]]);
+	const runs = await tab.evaluate(([x, ways]) => window.check.runs(x, ways), [line, [-250, 0, 137.5, 1000, 4321, 98765.4]]);
 	t.check(runs.every(({ width, empty }) => width >= 1920 && width < 2100 && empty < 160), "a line that runs fills the frame from side to side, however far it has run", runs.map(({ width, empty }) => `${Math.round(width)} wide, ${Math.round(empty)} empty`).join("; "));
 	const changes = await tab.evaluate((x) => window.check.changes(x), CASES.find((c) => c.name === "caption"));
 	t.check(changes.still === 0, "a text that stands still is painted once", `${changes.still} more`);

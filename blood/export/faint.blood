@@ -61,10 +61,20 @@ priv fn behind_on(t: project.Track, look: Look, c: project.Clip) -> Option<bool>
     let at = c.start.add(c.duration.div(2))
     for one in t.clips {
         if one.hidden || one.start > at || one.end() <= at { continue }
-        if one.content.kind() == "graphic" || one.content.kind() == "sticker" { return .Some(false) }
+        if one.content.kind() == "graphic" || one.content.kind() == "sticker" {
+            if is_around(one, look.frame, x, y) { return .Some(false) }
+            continue
+        }
         if !is_picture(one) { continue }
         let field = field_at_middle(look, one) ?? continue
         if x >= field.0 && x <= field.2 && y >= field.1 && y <= field.3 { return .Some(true) }
     }
     .None
+}
+
+/// Whether a shape or a sticker is around this point. At scale 1 it is as wide and as high as the shorter side of the
+/// frame, and one that stands askew may reach a little less far.
+priv fn is_around(c: project.Clip, frame: project.Size, x: f64, y: f64) -> bool {
+    let side = std.f64.min(frame.width, frame.height) / 2.0
+    (x - middle_of(c, "transform.positionX", 0.0)).abs() <= side * middle_of(c, "transform.scaleX", 1.0).abs() && (y - middle_of(c, "transform.positionY", 0.0)).abs() <= side * middle_of(c, "transform.scaleY", 1.0).abs()
 }

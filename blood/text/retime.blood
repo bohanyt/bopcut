@@ -170,9 +170,11 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
             if !was.is_empty() && was != now { fail stop("Word ${nth.to_u64()} of \"${id}\" is \"${now}\" by now, not \"${was}\". Read it again with text.review.") }
             stay_low(c, mut new, frame_of(p, s))
             v.text("clip", id)
-            return step(ask, p, "Fix word", caption_edits(s, c, new), v)?
+            let fixed = caption_edits(s, c, new)
+            fixed.append_move(run_as_now(s, c, new, frame_of(p, s)))
+            return step(ask, p, "Fix word", move fixed, v)?
         }
-        say(mut new, given)
+        say(mut new, if is_older_run(c) { told_once(given) } else { given.clone() })
         if ask.get("words") is .Some(list) {
             let length = c.trim_start.add(c.duration).add(c.trim_end).to_seconds()
             new.content = .Text(.Some(project.Caption { words: checked_words(given, read_words(list)?, length)? }))
@@ -180,7 +182,9 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         stay_low(c, mut new, frame_of(p, s))
         v.text("clip", id)
         if c.params.number(TICKER).is_some() { note_cut(mut v, one_run(new, frame_of(p, s)), new.duration) }
-        return step(ask, p, "Fix text", caption_edits(s, c, new), v)?
+        let changed = caption_edits(s, c, new)
+        changed.append_move(run_as_now(s, c, new, frame_of(p, s)))
+        return step(ask, p, "Fix text", move changed, v)?
     }
     let ids = if feature.has(ask, "clip") || feature.has(ask, "track") { texts_of(ask, s)? } else { in_time(s, { c => is_text(c) && !is_shut(s, c) }) }
     let edits: Vec<project.Edit> = []
@@ -192,7 +196,9 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         if n == 0 { continue }
         count += n
         stay_low(c, mut new, frame_of(p, s))
+        if is_older_run(c) { new.params.set("content", .Text(told_once(words_text(new)))) }
         edits.append_move(caption_edits(s, c, new))
+        edits.append_move(run_as_now(s, c, new, frame_of(p, s)))
     }
     if count == 0 { fail stop("No text here has \"${std.text.join(fixes[0].heard, " ")}\". text.list shows what they say.") }
     v.count("fixed", count)
