@@ -28,6 +28,7 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
         return out
     }
     let c = s.only_picked() ?? {
+        if s.docked() && s.picked.is_empty() { return s.film_parts() }
         let hint = s.hint()
         if !hint.is_empty() { out.push(text_part("hint", hint, "empty")) }
         return out
@@ -43,6 +44,22 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
     out
 }
 
+/// With nothing selected: what to do, and what the film is like.
+priv fn Editor.film_parts(s: Editor) -> Vec<Part> {
+    let frame = s.scene().canvas ?? s.work.project.settings.canvas
+    let rate = std.f64.round(s.work.project.settings.fps.per_second() * 100.0) / 100.0
+    let shape = s.shape_now()
+    let size = "${frame.width.to_i64()} × ${frame.height.to_i64()}"
+    let about = if shape.contains(":") { "$shape · $size" } else { size }
+    [
+        text_part("nothing", s.t("Nothing selected"), "empty head")
+        text_part("hint", s.t(if s.clips > 0 { "Click a clip on the timeline to change it" } else { "Drop a video, a picture or a sound on the timeline" }), "empty")
+        text_part("about", s.fill("Frame {1}", "$about · ${if rate == std.f64.round(rate) { "${rate.to_i64()}" } else { "$rate" }} fps"), "empty plain")
+        text_part("long", s.fill("Length {1}", time(s.length).text(.Clock, tempo.Rate.USUAL)), "empty")
+        press_part("frame", s.t("Change frame"), true)
+    ]
+}
+
 /// The clip that belongs to the one that is selected, a face or the clip of a face, or "".
 fn Editor.partner_id(s: Editor) -> str {
     let c = s.only_picked() ?? return ""
@@ -53,6 +70,7 @@ fn Editor.partner_id(s: Editor) -> str {
 /// What a button of the row sends.
 fn details_msg(s: Editor, key: str) -> Option<Msg> {
     if key == "done" { return .Some(Msg.ResolveNote) }
+    if key == "frame" { return .Some(Msg.OpenFrame) }
     if key == "range" { return .Some(Msg.SpanNote) }
     if key == "box" { return .Some(Msg.BoxNote) }
     if key == "keep" || key == "reject" { return .Some(Msg.Choose(Command.Answer { keep: key == "keep" })) }
