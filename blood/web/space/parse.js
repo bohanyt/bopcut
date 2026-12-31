@@ -1,9 +1,10 @@
-// Reads the bytes of a model into three.js: .glb, and .gltf that holds all it needs. What a file names outside itself
-// is never fetched, so a model cannot make the editor ask another address.
+// Reads the bytes of a model into three.js. A .glb is read as it is, and other kinds are made into one first
+// (other.js). What a file names outside itself is never fetched, so a model cannot make the editor ask another address.
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { LoadingManager } from "three";
+import { drawPoints } from "./cloud.js";
 
 /** What a file may ask to be laid out in memory. It can name far more numbers than it holds. */
 const MOST = 512 * 1024 * 1024;
@@ -11,19 +12,24 @@ const NUMBERS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 
 const BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 /** Kinds of packed data that are not read yet. */
 const PACKED = { KHR_draco_mesh_compression: "Draco", KHR_texture_basisu: "KTX2" };
+const isGlb = (bytes) => bytes.byteLength > 20 && new DataView(bytes).getUint32(0, true) === 0x46546c67;
+
+/** The bytes of a model of any kind, an ArrayBuffer, as those of a .glb. */
+export const asGlb = async (bytes) => (isGlb(bytes) ? bytes : (await import("./other.js")).glbFrom(bytes));
+
 /** The description in a file: that of a .glb begins at byte 20, a .gltf is nothing else. */
 function described(bytes) {
 	const view = new DataView(bytes);
-	const isGlb = bytes.byteLength > 20 && view.getUint32(0, true) === 0x46546c67;
-	if (isGlb && 20 + view.getUint32(12, true) > bytes.byteLength) throw Error("the file is not whole");
-	const part = isGlb ? new Uint8Array(bytes, 20, view.getUint32(12, true)) : new Uint8Array(bytes);
+	const isWhole = isGlb(bytes);
+	if (isWhole && 20 + view.getUint32(12, true) > bytes.byteLength) throw Error("the file is not whole");
+	const part = isWhole ? new Uint8Array(bytes, 20, view.getUint32(12, true)) : new Uint8Array(bytes);
 	try {
 		const json = JSON.parse(new TextDecoder().decode(part));
 		if (json && typeof json === "object") return json;
 	} catch {
 		// Said below.
 	}
-	throw Error(isGlb ? "the file is damaged" : "only .glb and .gltf files are read so far");
+	throw Error("the file is damaged");
 }
 
 /** Fails for a file that cannot be drawn, before anything of it is laid out. */
@@ -56,9 +62,8 @@ export function shapesOnly(bytes) {
 			delete primitive.extensions?.KHR_materials_variants;
 		}
 	const view = new DataView(all);
-	const isGlb = view.getUint32(0, true) === 0x46546c67;
 	const text = new TextEncoder().encode(JSON.stringify(json));
-	if (!isGlb) return text.buffer;
+	if (!isGlb(all)) return text.buffer;
 	const said = Math.ceil(text.length / 4) * 4;
 	// The numbers of the shapes come after the description.
 	const rest = new Uint8Array(all, 20 + view.getUint32(12, true));
@@ -71,10 +76,12 @@ export function shapesOnly(bytes) {
 }
 
 /** `{ root, animations, isNode }` of a file's bytes; `isNode(object)` tells what is a node of the file itself. */
-export async function parse(bytes) {
+export async function parse(given) {
+	const bytes = await asGlb(given);
 	check(bytes);
 	const manager = new LoadingManager();
 	manager.setURLModifier((url) => (/^(blob|data):/i.test(url) ? url : "data:,"));
 	const { scene, animations, parser } = await new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes, "");
+	drawPoints(scene);
 	return { root: scene, animations, isNode: (object) => parser.associations.get(object)?.nodes !== undefined };
 }

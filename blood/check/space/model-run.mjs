@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { keep, open, scratch, serve, tally } from "../sources/lib.mjs";
-import { apart, crane, dice, plainBall, SIDES } from "./made-up.mjs";
+import { apart, bricks, crane, dice, plainBall, SIDES } from "./made-up.mjs";
 
 const media = path.join(scratch, "media");
 fs.mkdirSync(media, { recursive: true });
@@ -18,6 +18,7 @@ write("crane.glb", crane());
 write("change.glb", dice());
 write("cut.glb", crane().subarray(0, 900));
 write("apart.gltf", apart());
+for (const [name, bytes] of Object.entries(bricks())) write(name, bytes);
 write("words.glb", "this is no model");
 
 const t = tally();
@@ -176,8 +177,28 @@ try {
 		}
 	});
 
+	await part("models of other programs", async () => {
+		for (const name of Object.keys(bricks())) {
+			const isScan = name === "scan.ply";
+			const out = await model({ name, at: middle, png: true });
+			if (out.none) {
+				t.fail(`${name}: ${out.notes.join(" ")}`);
+				continue;
+			}
+			keep("model", `${name.replace(".", "-")}.png`, out.png);
+			// The scan is flat, so it stands half a brick further away. Its points are wider than where they are.
+			const [w, h] = [share(2, isScan ? 3.5 : 3), share(1, isScan ? 3.5 : 3)];
+			t.check(near(wide(out.box), w, isScan ? 0.04 : 0.006) && near(high(out.box), h, isScan ? 0.04 : 0.006), `${name} is a brick, twice as wide as high`, `${wide(out.box).toFixed(4)} by ${high(out.box).toFixed(4)} of ${w.toFixed(4)} by ${h.toFixed(4)}`);
+			const [r, g, b] = out.colors[0];
+			const isGrey = /obj|stl/.test(name);
+			t.check(isGrey ? Math.abs(r - g) < 30 && r > 60 : r > g * 2 && r > b * 2 && r > 60, `${name} has the color of its file`, String(out.colors[0]));
+		}
+		const [low, up] = [await model({ name: "brick.fbx", seconds: 0, settings: { modelAnimationName: "rise", modelPlacement: "file", cameraDistance: 16 } }), await model({ name: "brick.fbx", seconds: 0.99, settings: { modelAnimationName: "rise", modelPlacement: "file", cameraDistance: 16 } })];
+		t.check(low.box && up.box && low.box[1] - up.box[1] > 0.2, "the animation in an FBX plays", `${low.box?.[1]}, ${up.box?.[1]}`);
+	});
+
 	await part("files that cannot be drawn", async () => {
-		for (const [name, why] of [["missing.glb", "404"], ["words.glb", "only .glb"], ["cut.glb", "not whole"], ["apart.gltf", "other files"]]) {
+		for (const [name, why] of [["missing.glb", "404"], ["words.glb", "no 3D model"], ["cut.glb", "not whole"], ["apart.gltf", "other files"]]) {
 			const out = await model({ name });
 			t.check(out.none && out.notes.length === 1 && out.notes[0].includes(why), `${name} is left out and says why`, out.notes?.join(" "));
 		}

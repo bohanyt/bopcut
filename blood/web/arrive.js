@@ -1,6 +1,6 @@
 // A video or a link that a person puts on a page of projects: it gets a new project, and the editor opens with it
 // (arrived.js). Nothing of the editor itself is loaded for it, so that the first page can use it too.
-import { isForServer, openFile } from "./open-file.js";
+import { asKnown, isForServer, openFile } from "./open-file.js";
 import { sendFile } from "./send-file.js";
 import { withTool } from "./tools.js";
 import { say } from "./words.js";
@@ -46,8 +46,10 @@ export async function arrive({ files = [], link }, tell) {
 		const there = [];
 		const missed = [];
 		let hasWhole = false;
-		for (const file of files) {
+		for (const given of files) {
+			let file = given;
 			try {
+				file = await asKnown(given);
 				const far = (part) => tell(`${file.name}: ${Math.floor(part * 100)}%`);
 				if (isWhole(file)) {
 					far(0);

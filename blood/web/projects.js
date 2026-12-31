@@ -17,7 +17,7 @@ import {
 } from "./bridge.js";
 import { take } from "./host/keep.js";
 import { media } from "./media.js";
-import { isForServer, openFile } from "./open-file.js";
+import { asKnown, isForServer, openFile } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
 import { saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
@@ -306,8 +306,9 @@ async function askOnce(fields, { tell = tellFar, goesOn = () => true } = {}) {
  * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
  * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`.
  */
-export async function takeIn(file, role) {
+export async function takeIn(given, role) {
 	const project = report()?.opened;
+	const file = await asKnown(given);
 	const opened = shared && isForServer(file) ? {} : await openFile(file);
 	const isSame = () => report()?.opened === project;
 	if (!shared) {

@@ -1,7 +1,7 @@
 // The first page (app/home.html) as a page of a website, with no server behind it. The projects are those of this browser.
 // A file that is put here is kept first, and the editor opens with it.
 import { MISSED } from "../arrive.js";
-import { openFile } from "../open-file.js";
+import { asKnown, openFile } from "../open-file.js";
 import { onlyInstalled, say } from "../words.js";
 import { ask, askToKeep, newId } from "./ask.js";
 import { bringAllBack } from "./late.js";
@@ -65,8 +65,10 @@ export async function arrive({ files = [], link }, tell) {
 	// added to `files` meanwhile come too.
 	const there = [];
 	let project = { text: new Uint8Array(0), files: [], beside: [] };
-	for (const file of files) {
+	for (const given of files) {
+		let file = given;
 		try {
+			file = await asKnown(given);
 			if (/\.(json|bopcut)$/i.test(file.name)) {
 				if (project.text.length) throw Error(say("one project at a time", "satu proyek dulu"));
 				project = await projectIn(file, far(file));

@@ -11,7 +11,10 @@ export const isTable = (file) => /\.cube$/i.test(file.name);
 
 /** What the server reads and a browser does not: photos with their light, 3D models, buildings of blocks, fonts. */
 export const FOR_SERVER = [".ttf", ".otf", ".woff", ".woff2", ".hdr", ".glb", ".heic", ".litematic", ".schem", ".schematic", ".nbt"];
-export const isForServer = (file) => FOR_SERVER.some((ending) => file.name.toLowerCase().endsWith(ending));
+export const isForServer = (file) => [...FOR_SERVER, ...OTHER_MODELS].some((ending) => file.name.toLowerCase().endsWith(ending));
+
+/** 3D models of other programs. They are made into a .glb before they come in (`asKnown`). */
+export const OTHER_MODELS = [".gltf", ".vrm", ".fbx", ".obj", ".dae", ".stl", ".ply"];
 
 const lottieIn = async (file) => (file.size > LARGEST_LOTTIE ? null : lottieFacts(new Uint8Array(await file.arrayBuffer())));
 
@@ -19,6 +22,15 @@ const lottieIn = async (file) => (file.size > LARGEST_LOTTIE ? null : lottieFact
 export async function lottieOf(file) {
 	if (!/\.json$/i.test(file.name) || !(await lottieIn(file))) return null;
 	return new File([file], file.name.replace(/\.json$/i, ".lottie"), { lastModified: file.lastModified });
+}
+
+/** The file as the editor keeps it: a 3D model of another program as a .glb, any other file as it is. */
+export async function asKnown(file) {
+	const ending = OTHER_MODELS.find((one) => file.name.toLowerCase().endsWith(one));
+	if (!ending) return file;
+	const { asGlb } = await import("./space/parse.js");
+	const bytes = await asGlb(await file.arrayBuffer());
+	return new File([bytes], `${file.name.slice(0, -ending.length)}.glb`, { type: "model/gltf-binary", lastModified: file.lastModified });
 }
 
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */

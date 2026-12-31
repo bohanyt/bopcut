@@ -261,3 +261,139 @@ export const ODD_PARTS = Object.fromEntries(Object.keys(JOINTS).map((name) => [n
 
 /** One that keeps its shapes in another file. */
 export const apart = () => Buffer.from(JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "https://example.com/shapes.bin", byteLength: 4 }] }));
+
+/** The corners of a brick, 2 wide and 1 high and deep, three for each triangle: the shape of all the kinds below. */
+function brick() {
+	const { places, corners } = box([2, 1, 1]);
+	return corners.map((corner) => places.slice(corner * 3, corner * 3 + 3));
+}
+const RED = [204, 26, 26];
+const threes = (all) => Array.from({ length: all.length / 3 }, (_, i) => [i * 3, i * 3 + 1, i * 3 + 2]);
+
+function stl() {
+	const all = brick();
+	const out = Buffer.alloc(84 + (all.length / 3) * 50);
+	// Some programs begin this kind as the written one.
+	out.write("solid brick");
+	out.writeUInt32LE(all.length / 3, 80);
+	for (const [i, triangle] of threes(all).entries()) triangle.forEach((corner, k) => all[corner].forEach((n, axis) => out.writeFloatLE(n, 84 + i * 50 + 12 + k * 12 + axis * 4)));
+	return out;
+}
+
+const ply = (all, hasFaces) =>
+	[
+		"ply",
+		"format ascii 1.0",
+		`element vertex ${all.length}`,
+		...["x", "y", "z"].map((name) => `property float ${name}`),
+		...["red", "green", "blue"].map((name) => `property uchar ${name}`),
+		...(hasFaces ? [`element face ${all.length / 3}`, "property list uchar int vertex_indices"] : []),
+		"end_header",
+		...all.map((place) => [...place, ...RED].join(" ")),
+		...(hasFaces ? threes(all).map((each) => ["3", ...each].join(" ")) : []),
+		"",
+	].join("\n");
+
+/** The points of a scan of the front of the brick. */
+const cloud = () => ply(Array.from({ length: 5151 }, (_, i) => [(i % 101) / 50 - 1, Math.floor(i / 101) / 50 - 0.5, 0]), false);
+
+/** A picture that is named and is not in the file is left white. */
+const collada = (all) => `<?xml version="1.0"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><asset><unit name="meter" meter="1"/><up_axis>Y_UP</up_axis></asset>
+<library_images><image id="wood"><init_from>wood.png</init_from></image></library_images>
+<library_effects><effect id="look"><profile_COMMON><technique sid="common"><lambert><diffuse><color>${RED.map((c) => c / 255).join(" ")} 1</color></diffuse></lambert></technique></profile_COMMON></effect></library_effects>
+<library_materials><material id="red" name="red"><instance_effect url="#look"/></material></library_materials>
+<library_geometries><geometry id="brick"><mesh><source id="at"><float_array id="numbers" count="${all.length * 3}">${all.flat().join(" ")}</float_array><technique_common><accessor source="#numbers" count="${all.length}" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+<vertices id="corners"><input semantic="POSITION" source="#at"/></vertices><triangles material="red" count="${all.length / 3}"><input semantic="VERTEX" source="#corners" offset="0"/><p>${all.map((_, i) => i).join(" ")}</p></triangles></mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="all"><node id="brick" name="brick"><instance_geometry url="#brick"><bind_material><technique_common><instance_material symbol="red" target="#red"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#all"/></scene></COLLADA>`;
+
+/** In a second the brick goes from where it is to 4 further up. */
+const fbx = (all) => `; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "",1
+		P: "UnitScaleFactor", "double", "Number", "",1
+	}
+}
+Objects:  {
+	Geometry: 100, "Geometry::brick", "Mesh" {
+		Vertices: *${all.length * 3} {
+			a: ${all.flat().join(",")}
+		}
+		PolygonVertexIndex: *${all.length} {
+			a: ${all.map((_, i) => (i % 3 === 2 ? -i - 1 : i)).join(",")}
+		}
+		LayerElementMaterial: 0 {
+			MappingInformationType: "AllSame"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: *1 {
+				a: 0
+			}
+		}
+	}
+	Model: 200, "Model::brick", "Mesh" {
+		Version: 232
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",0,0,0
+		}
+	}
+	Material: 300, "Material::red", "" {
+		ShadingModel: "phong"
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A",${RED.map((c) => c / 255).join(",")}
+		}
+	}
+	AnimationStack: 400, "AnimStack::rise", "" {
+	}
+	AnimationLayer: 500, "AnimLayer::base", "" {
+	}
+	AnimationCurveNode: 600, "AnimCurveNode::T", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A",0
+			P: "d|Y", "Number", "", "A",0
+			P: "d|Z", "Number", "", "A",0
+		}
+	}
+	AnimationCurve: 700, "AnimCurve::", "" {
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0,4
+		}
+	}
+}
+Connections:  {
+	C: "OO",200,0
+	C: "OO",100,200
+	C: "OO",300,200
+	C: "OO",500,400
+	C: "OO",600,500
+	C: "OP",600,200, "Lcl Translation"
+	C: "OP",700,600, "d|Y"
+}
+`;
+
+/** A model in every kind that is not a .glb, by the name of its file. All but the scan are the same brick. */
+export function bricks() {
+	const all = brick();
+	const whole = glb({ nodes: [{ name: "brick", shapes: [[box([2, 1, 1]), 0]] }], materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.6, 0.01, 0.01, 1], metallicFactor: 0 } }], top: [0] });
+	const said = whole.readUInt32LE(12);
+	const json = JSON.parse(whole.subarray(20, 20 + said));
+	json.buffers[0].uri = `data:application/octet-stream;base64,${whole.subarray(28 + said).toString("base64")}`;
+	return {
+		"brick.gltf": JSON.stringify(json),
+		"brick.obj": ["mtllib brick.mtl", "o brick", ...all.map((place) => `v ${place.join(" ")}`), ...threes(all).map((each) => `f ${each.map((i) => i + 1).join(" ")}`), ""].join("\n"),
+		"brick.stl": stl(),
+		"brick.ply": ply(all, true),
+		"brick.dae": collada(all),
+		"brick.fbx": fbx(all),
+		"scan.ply": cloud(),
+	};
+}
