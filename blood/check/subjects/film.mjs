@@ -135,6 +135,14 @@ export default async function (first, check, { steps }) {
 			for (let i = 0; i < 160 && kept().join() !== name; i++) await page.wait(250);
 			equal(kept().join(), name, `the picture in its folder (${sent.join()})`);
 		};
+		/** The colour near a corner of the picture that is kept, after its width and height. */
+		const colourOf = (guest) =>
+			guest.tab.evaluate(async (id) => {
+				const bitmap = await createImageBitmap(await (await fetch(new URL(`../projects/${id}/picture`, location.href))).blob());
+				const ink = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+				ink.drawImage(bitmap, 0, 0);
+				return [bitmap.width, bitmap.height, ...ink.getImageData(20, 20, 1, 1).data.slice(0, 3)];
+			}, other);
 		let took = 0;
 		await visit(async (guest, sent) => {
 			// While somebody plays or moves nothing is drawn.
@@ -145,14 +153,10 @@ export default async function (first, check, { steps }) {
 			const began = Date.now();
 			await arrives("picture-0.webp", sent);
 			took = Date.now() - began;
-			const colour = await guest.tab.evaluate(async (id) => {
-				const bitmap = await createImageBitmap(await (await fetch(new URL(`../projects/${id}/picture`, location.href))).blob());
-				const ink = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
-				ink.drawImage(bitmap, 0, 0);
-				return [bitmap.width, bitmap.height, ...ink.getImageData(20, 20, 1, 1).data.slice(0, 3)];
-			}, other);
+			const colour = await colourOf(guest);
 			equal(Math.max(...colour.slice(0, 2)), 320, "its longer side");
-			sameColor(colour.slice(2), [255, 0, 0], "in it, at 1 s", 30);
+			// One colour fills the frame until the words come.
+			sameColor(colour.slice(2), [0, 0, 255], "in it, where the words are", 30);
 			equal(steps.stored(other), before, "the project's file");
 			equal(await guest.tab.evaluate(() => editor.seat().host.seen), 0, "steps");
 			// A look around is no change.
@@ -164,6 +168,8 @@ export default async function (first, check, { steps }) {
 		await visit(async (guest, sent) => {
 			await arrives("picture-1.webp", sent);
 			equal(sent.join(), "GET,PUT", "what it asked");
+			// Nothing but one colour anywhere: the beginning.
+			sameColor((await colourOf(guest)).slice(2), [255, 0, 0], "in it, at 1 s", 30);
 		});
 		await visit(async (guest, sent) => {
 			await guest.wait(12000);

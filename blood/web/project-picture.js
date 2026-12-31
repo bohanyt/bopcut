@@ -8,9 +8,13 @@ import { keptHere, openId, projectsAddress, sharedSeat } from "./projects.js";
 import { refusedFor } from "./refusals.js";
 import { copiesRest } from "./small.js";
 
-/** Its longer side, in points, and the second of the film it shows; of a shorter film the middle. */
+/** Its longer side, in points. */
 const LONGER = 320;
-const MOMENT = 1;
+/** The seconds of the film it may show. It shows the first that is not of one color, as a film often opens in black, and the very first when all of them are. */
+const momentsOf = (seconds) => [Math.min(1, seconds / 2), ...[3, 8, 20].filter((at) => at < seconds / 2), seconds / 2, seconds * 0.8];
+/** How far a color may be from the first one and still be the same, and how many points are looked at along each side. */
+const SAME = 6;
+const SIDE = 48;
 /** Milliseconds without a hand on the page before it is drawn: the first one since the page opened, so that a short visit leaves one too, and any later one. */
 const FIRST_REST = 3_000;
 const REST = 10_000;
@@ -107,6 +111,14 @@ export function keepProjectPicture(view) {
 	onFrame(see);
 }
 
+/** Whether a picture has one color all over: it shows nothing. */
+function isPlain(picture) {
+	const small = new OffscreenCanvas(SIDE, SIDE).getContext("2d", { willReadFrequently: true });
+	small.drawImage(picture, 0, 0, SIDE, SIDE);
+	const { data } = small.getImageData(0, 0, SIDE, SIDE);
+	return data.every((one, i) => Math.abs(one - data[i % 4]) <= SAME);
+}
+
 /** Draws the picture and has it kept, when there is none of the last step. Answers "drawn", "busy" when somebody came back, or "none". */
 async function draw(view, isBusy) {
 	const keeper = keeps();
@@ -121,10 +133,20 @@ async function draw(view, isBusy) {
 		if (!(seconds > 0)) return "none";
 		const share = Math.min(1, LONGER / Math.max(width, height));
 		const [wide, high] = [width, height].map((side) => Math.max(1, Math.round(side * share)));
-		const picture = await view.still({ film, seconds: Math.min(MOMENT, seconds / 2), width: wide, height: high });
 		const flat = new OffscreenCanvas(wide, high);
-		flat.getContext("2d", { alpha: false }).drawImage(picture, 0, 0);
-		picture.close();
+		const paper = flat.getContext("2d", { alpha: false });
+		const show = async (at) => {
+			const picture = await view.still({ film, seconds: at, width: wide, height: high });
+			paper.drawImage(picture, 0, 0);
+			picture.close();
+		};
+		const moments = momentsOf(seconds);
+		for (const at of moments) {
+			await show(at);
+			if (!isPlain(flat)) break;
+			if (isBusy()) return "busy";
+		}
+		if (isPlain(flat)) await show(moments[0]);
 		const body = await flat.convertToBlob({ type: "image/webp", quality: 0.8 });
 		await keeper.keep(step, body);
 		return "drawn";
