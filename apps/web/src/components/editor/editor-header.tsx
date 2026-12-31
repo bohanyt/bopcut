@@ -29,7 +29,7 @@ import { CommandIcon, FileExportIcon, Logout05Icon, WorkHistoryIcon } from "@hug
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShortcutsDialog } from "@/actions/components/shortcuts-dialog";
 import Image from "next/image";
-import { Copy } from "lucide-react";
+import { ArrowLeft, Copy } from "lucide-react";
 import { useOpenTabs } from "@/agent/open-tabs";
 import { cn } from "@/utils/ui";
 import { FeedbackButton } from "@/components/feedback-button";
@@ -218,6 +218,11 @@ export function ProjectDropdown() {
 
 	return (
 		<>
+			<IconTooltip label={t("editor.allProjects")}>
+				<Button variant="ghost" size="icon" className="hidden size-8 shrink-0 rounded-sm sm:inline-flex" aria-label={t("editor.allProjects")} disabled={isExiting} onPointerEnter={prefetchHome} onClick={askExit} data-all-projects>
+					<ArrowLeft className="size-4" />
+				</Button>
+			</IconTooltip>
 			<DropdownMenu onOpenChange={(open) => { if (open) prefetchHome(); }}>
 				<IconTooltip label={t("projects.menu")}>
 					<DropdownMenuTrigger asChild>

@@ -68,7 +68,7 @@ test("opening the project menu fetches the project list ahead of Exit", async ()
 	await act(async () => { root.render(<LocaleProvider initialLocale="en"><ProjectDropdown /></LocaleProvider>); });
 	expect(prefetched).toEqual([]);
 
-	const trigger = dom.document.querySelector("button") as unknown as HTMLElement;
+	const trigger = dom.document.querySelector("button[aria-label='Project menu']") as unknown as HTMLElement;
 	await act(async () => {
 		trigger.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }) as unknown as Event);
 	});

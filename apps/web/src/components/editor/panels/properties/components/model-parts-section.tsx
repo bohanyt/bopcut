@@ -48,9 +48,10 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 	const picked = posing ? pose.part : chosen;
 	useEffect(() => { if (posing) setChosen(pose.part); }, [posing, pose.part]);
 	const part = picked && names?.includes(picked) ? picked : names?.find((name) => moved.has(name)) ?? names?.[0] ?? null;
+	// A part picked here is about to be turned: without posing, a drag in the preview moves the whole model.
 	const choose = (name: string) => {
 		setChosen(name);
-		if (posing) pose.setPart(name);
+		pose.start(element.id, name, true);
 	};
 	// The parts hidden at the playhead, read as the list opens: they cannot be picked in the preview.
 	const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
@@ -89,7 +90,8 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 								</SelectTrigger>
 								<SelectContent>
 									{names.map((name) => (
-										<SelectItem key={name} value={name}>
+										// Also the part that is already shown: the list itself only tells of another one.
+										<SelectItem key={name} value={name} onPointerUp={(event) => { if (event.pointerType === "mouse" && !event.defaultPrevented) choose(name); }} onClick={() => choose(name)} onKeyDown={(event) => { if (event.key === "Enter") choose(name); }}>
 											{hidden.has(name) ? t("properties.modelPartHidden", { name }) : moved.has(name) ? `${name} •` : name}
 										</SelectItem>
 									))}
@@ -106,7 +108,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 							>
 								{t(posing ? "properties.modelPoseStop" : "properties.modelPose")}
 							</Button>
-							{posing && <p className="text-muted-foreground text-xs">{t("properties.modelPoseHint")}</p>}
+							{posing && <p className="text-muted-foreground text-xs">{t(pose.isChosen ? "properties.modelPoseHintChosen" : "properties.modelPoseHint")}</p>}
 						</div>
 						{[...PART_CHANNELS, ...PART_SURFACE].filter((channel) => (channel !== "visible" && channel !== "wet" && channel !== "puddles") || drawn.has(part)).map((channel) => {
 							const param = partParamDefinition(part, channel);

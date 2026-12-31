@@ -153,7 +153,9 @@ export class ProjectList {
 		this.change(() => {
 			const index = this.projects.findIndex(({ id }) => id === metadata.id);
 			if (this.projects[index] === metadata) return;
-			this.projects = index === -1 ? [metadata, ...this.projects] : this.projects.with(index, metadata);
+			// The project's own metadata does not say whether it has a 3D scene: the list's last read does.
+			const entry = this.projects[index]?.has3dScene && !metadata.has3dScene ? { ...metadata, has3dScene: true as const } : metadata;
+			this.projects = index === -1 ? [entry, ...this.projects] : this.projects.with(index, entry);
 		});
 	}
 

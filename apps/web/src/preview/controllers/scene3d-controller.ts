@@ -7,7 +7,7 @@ import type { TimelineManager } from "@/core/managers/timeline-manager";
 import type { MediaAsset } from "@/media/types";
 import { usePoseStore } from "@/model3d/pose-store";
 import type { PreviewPointerCapture } from "@/preview/pointer-capture";
-import { poseGesturePatch, type PoseSession, startScenePose } from "@/preview/pose-gesture";
+import { boxOf, poseGesturePatch, type PoseSession, startScenePose, takesPress } from "@/preview/pose-gesture";
 import { SNAP_THRESHOLD_SCREEN_PIXELS, snapRotation } from "@/preview/preview-snap";
 import { buildTransformGesturePatch, captureGestureTarget, type GestureTarget } from "@/preview/transform-gesture";
 import type { SceneCamera } from "@/space3d/camera";
@@ -16,7 +16,7 @@ import { arrowOf, asideDrag, AXES, type Axis, floorDrag, moveDrag, scaleDrag, si
 import { footOf } from "@/space3d/floor";
 import { aimedAt, cameraShape, orbited, panned, viewValues, zoomedAt } from "@/space3d/free-view";
 import { withoutCarried } from "@/attach/follow";
-import { cameraOf, lightOf, objectsAt, type SceneObject } from "@/space3d/scene-objects";
+import { cameraOf, lightOf, objectsAt, outlineOf, type SceneObject } from "@/space3d/scene-objects";
 import type { Point, Sight, Vec } from "@/space3d/sight";
 import { along, minus } from "@/space3d/sight";
 import { snapPlace, type SnapLine3d } from "@/space3d/snap";
@@ -221,14 +221,18 @@ export class Scene3dController {
 
 	/** In pose mode a press on that model takes the part under it, or in the rest of its box the one already chosen; false when it is next to it. */
 	private pose(event: ReactPointerEvent, start: Point): boolean {
-		const { elementId, part, setPart } = usePoseStore.getState();
+		const { elementId, part, setPart, isChosen } = usePoseStore.getState();
 		const { scene } = this.deps;
 		const object = elementId ? scene.getObjects().find((each) => each.elementId === elementId) : undefined;
 		if (!object) return false;
 		const sight = scene.getSight();
+		// On its surface, which a pose can take out of the box around it at rest, or else in that box.
+		const at = [scene.hitModel, undefined].map((hitModel) => objectsAt(sight, scene.getObjects(), start, hitModel)).find((hits) => hits.some((hit) => same(hit, object)));
+		const box = boxOf(outlineOf(sight, object.corners), sight.canvas);
+		if (at?.slice(0, at.findIndex((hit) => same(hit, object))).some((front) => takesPress(boxOf(outlineOf(sight, front.corners), sight.canvas), box))) return false;
 		const { element } = object;
 		const session = startScenePose({
-			object, sight, at: start, timelineTime: scene.getTime(), fallbackPart: objectsAt(sight, [object], start).length > 0 ? part : null,
+			object, sight, at: start, timelineTime: scene.getTime(), isChosen, fallbackPart: at ? part : null,
 			mediaAsset: element.type === "image" ? scene.getMediaAssets().find(({ id }) => id === element.mediaId) : undefined,
 		});
 		if (!session) return false;
@@ -456,6 +460,7 @@ export class Scene3dController {
 		}
 		this.last = null;
 		this.finish();
+		if (gesture.kind === "pose" && gesture.pressed && gesture.session.under) usePoseStore.getState().setPart(gesture.session.under);
 		if (gesture.kind === "move" || gesture.kind === "turn" || gesture.kind === "scale" || gesture.kind === "pose") this.deps.timeline.commitPreview();
 		if (gesture.kind !== "pending") return;
 		const { topmost } = gesture;

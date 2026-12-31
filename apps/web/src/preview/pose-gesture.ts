@@ -27,6 +27,8 @@ export interface PoseSession {
 	readonly trackId: string;
 	readonly elementId: string;
 	readonly part: string;
+	/** The part under the pointer, which a click without a drag picks. */
+	readonly under?: string | null;
 	readonly origin: Point;
 	/** The part's pivot on the canvas. */
 	readonly pivot: Point;
@@ -43,6 +45,20 @@ export interface PoseSession {
 	/** The part's rotation channels when the drag began. */
 	readonly baseline: Record<string, number>;
 }
+
+/** The box around some points, as far as it is in the frame. */
+export function boxOf(points: readonly Point[], frame: { width: number; height: number }) {
+	const within = (value: number, size: number) => Math.min(size, Math.max(0, value));
+	const [xs, ys] = [points.map(({ x }) => within(x, frame.width)), points.map(({ y }) => within(y, frame.height))];
+	return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+}
+
+/**
+ * Whether a press on a posed model is meant for a clip in front of it (a caption, a sticker). Not for one that
+ * covers all of the model, such as a see-through picture over the whole frame: the model could never be pressed.
+ */
+export const takesPress = (front: ReturnType<typeof boxOf>, model: ReturnType<typeof boxOf>): boolean =>
+	front.left > model.left + 1 || front.right < model.right - 1 || front.top > model.top + 1 || front.bottom < model.bottom - 1;
 
 /** A canvas point as a point of the clip's picture (-1..1 across and up). */
 export function canvasToNdc(point: Point, bounds: ElementBounds): Ndc {
@@ -64,11 +80,12 @@ export function ndcToCanvas(ndc: Ndc, bounds: ElementBounds): Point {
 
 /**
  * A pose drag pressed at `point` on the posed clip: the part under it (or `fallbackPart` when the press
- * misses every part), or null when nothing can be posed (not a loaded model, no part).
+ * misses every part, and wherever it is when that one is chosen), or null when nothing can be posed (not a
+ * loaded model, no part).
  */
-export function startPoseSession({ trackId, element, bounds, stand, point, timelineTime, mediaAsset, canvasSize, fallbackPart }: {
+export function startPoseSession({ trackId, element, bounds, stand, point, timelineTime, mediaAsset, canvasSize, fallbackPart, isChosen }: {
 	trackId: string; element: TimelineElement; bounds: ElementBounds; point: Point; timelineTime: number;
-	stand?: Stand; mediaAsset: MediaAsset | undefined; canvasSize: { width: number; height: number }; fallbackPart: string | null;
+	stand?: Stand; mediaAsset: MediaAsset | undefined; canvasSize: { width: number; height: number }; fallbackPart: string | null; isChosen?: boolean;
 }): PoseSession | null {
 	if (element.type !== "image" || !mediaAsset?.file || !isModelFile(mediaAsset.file)) return null;
 	// A model can only be loaded once the model code is: until then there is nothing to pose.
@@ -81,7 +98,10 @@ export function startPoseSession({ trackId, element, bounds, stand, point, timel
 	const state = model3dState(params);
 	const seconds = modelSourceSeconds(localTime, element.trimStart);
 	const aspect = state.placement === "file" ? canvasSize.width / canvasSize.height : 1;
-	const part = pickPart({ model, state, time: seconds, ndc: canvasToNdc(point, bounds), aspect, stand }) ?? fallbackPart;
+	const under = pickPart({ model, state, time: seconds, ndc: canvasToNdc(point, bounds), aspect, stand });
+	// Turning a hidden part would show nothing.
+	const canTurn = isChosen && fallbackPart && model.parts.has(fallbackPart) && params[partParamKey(fallbackPart, "visible")] !== false;
+	const part = (canTurn ? fallbackPart : under) ?? fallbackPart;
 	if (!part) return null;
 	const pivot = partPivot({ model, state, time: seconds, part, aspect, stand });
 	if (!pivot) return null;
@@ -90,7 +110,7 @@ export function startPoseSession({ trackId, element, bounds, stand, point, timel
 		return [partParamKey(part, channel), typeof value === "number" ? value : 0];
 	}));
 	return {
-		trackId, elementId: element.id, part, origin: point, pivot: ndcToCanvas(pivot, bounds), bounds, stand, model, state, seconds, localTime,
+		trackId, elementId: element.id, part, under, origin: point, pivot: ndcToCanvas(pivot, bounds), bounds, stand, model, state, seconds, localTime,
 		isWithinRange: timelineTime >= element.startTime && timelineTime <= element.startTime + element.duration,
 		animations: element.animations, baseline,
 	};
@@ -98,7 +118,7 @@ export function startPoseSession({ trackId, element, bounds, stand, point, timel
 
 /** A pose drag on a model that stands in an open 3D scene; `at` is a point of the scene's picture. */
 export function startScenePose({ object: { trackId, element, kind, at: [x, y], place, scale }, sight: { canvas, camera }, at, ...rest }: {
-	object: SceneObject; sight: Sight; at: Point; timelineTime: number; mediaAsset: MediaAsset | undefined; fallbackPart: string | null;
+	object: SceneObject; sight: Sight; at: Point; timelineTime: number; mediaAsset: MediaAsset | undefined; fallbackPart: string | null; isChosen?: boolean;
 }): PoseSession | null {
 	if (kind !== "model") return null;
 	return startPoseSession({

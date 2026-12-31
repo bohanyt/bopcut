@@ -37,9 +37,29 @@ function summarize(id: string, project: SerializedProject | null): ProjectSummar
 		metadata: {
 			id, name, duration: Number.isFinite(duration) ? duration : legacyDuration(project), createdAt, updatedAt,
 			...(isProjectMode(mode) && { mode }),
+			...(has3dScene(project.scenes) && { has3dScene: true as const }),
 			thumbnail: inlineThumbnail(thumbnail) ? thumbnailUrl(id) : storedThumbnail(thumbnail),
 		},
 	};
+}
+
+/** Whether a 3D scene is on one of the timelines. One whose clip was deleted stays in the file, out of use. */
+function has3dScene(stored: unknown): boolean {
+	const scenes = Array.isArray(stored) ? stored.filter(isRecord) : [];
+	const used = new Set(scenes.filter(({ kind }) => kind !== "compound"));
+	// Those that are added on the way are looked through too.
+	for (const scene of used) {
+		if (scene.space === "3d") return true;
+		if (!isRecord(scene.tracks)) continue;
+		for (const track of Object.values(scene.tracks).flat()) {
+			if (!isRecord(track) || !Array.isArray(track.elements)) continue;
+			for (const element of track.elements) {
+				const nested = isRecord(element) && typeof element.sceneId === "string" && scenes.find(({ id }) => id === element.sceneId);
+				if (nested) used.add(nested);
+			}
+		}
+	}
+	return false;
 }
 
 function legacyDuration(project: SerializedProject): number {
@@ -111,11 +131,16 @@ function stamp(stat: Stats) {
 const sameFile = (a: Stats, b: Stats) =>
 	a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.birthtimeMs === b.birthtimeMs;
 
-type SummaryCache = { stamp: string; summary: ProjectSummary | null };
+/** Goes up when summaries say more than before: those kept by an older version are made again. 2: 3D scenes. */
+const SUMMARY_FORMAT = 2;
+type SummaryCache = { stamp: string; format?: number; summary: ProjectSummary | null };
+
+/** Whether a kept summary still says what the project's file does. */
+const isFresh = (cached: SummaryCache | null, stat: Stats): cached is SummaryCache => cached?.stamp === stamp(stat) && cached.format === SUMMARY_FORMAT;
 
 async function cacheSummary(id: string, stat: Stats, summary: ProjectSummary | null) {
 	try {
-		await atomicWrite(summaryFile(id), JSON.stringify({ stamp: stamp(stat), summary }));
+		await atomicWrite(summaryFile(id), JSON.stringify({ stamp: stamp(stat), format: SUMMARY_FORMAT, summary }));
 	} catch (error) {
 		// The project is authoritative. Recover a missing or stale summary on the next listing.
 		console.error(`Could not cache project summary (${id}):`, error);
@@ -130,13 +155,13 @@ export async function readProjectSummary(id: string): Promise<ProjectSummary | n
 	const stat = await statFile(projectFile(id));
 	if (!stat) return null;
 	const cached: SummaryCache | null = await readJson(summaryFile(id)).catch(() => null);
-	const summary = cached?.stamp === stamp(stat)
+	const summary = isFresh(cached, stat)
 		? cached.summary
 		: await withProjectLock(id, async () => {
 			const current = await statFile(projectFile(id));
 			if (!current) return null;
 			const fresh: SummaryCache | null = await readJson(summaryFile(id)).catch(() => null);
-			if (fresh?.stamp === stamp(current)) return fresh.summary;
+			if (isFresh(fresh, current)) return fresh.summary;
 			const project: SerializedProject | null = await readJson(projectFile(id));
 			const summary = summarize(id, project);
 			await preserveInlineThumbnail(id, project?.metadata?.thumbnail);

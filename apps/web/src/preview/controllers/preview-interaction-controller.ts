@@ -14,7 +14,7 @@ import {
 	pointInRotatedRect,
 	resolvePreferredHit,
 } from "@/preview/hit-test";
-import { type PoseSession, poseGesturePatch, startPoseSession } from "@/preview/pose-gesture";
+import { boxOf, ndcToCanvas, type PoseSession, poseGesturePatch, startPoseSession, takesPress } from "@/preview/pose-gesture";
 import { usePoseStore } from "@/model3d/pose-store";
 import {
 	SNAP_THRESHOLD_SCREEN_PIXELS,
@@ -90,6 +90,8 @@ interface DraggingGesture extends CapturedPointerState {
 interface PosingGesture extends CapturedPointerState {
 	readonly kind: "posing";
 	readonly session: PoseSession;
+	/** The pointer has moved: a drag, no longer a click. */
+	readonly isTurning?: boolean;
 }
 
 type GestureSession =
@@ -228,6 +230,12 @@ function buildDragSelection({
 		),
 	];
 }
+
+/** A press that moves less than this, in screen pixels, is a click on a part, as in a 3D scene. */
+const POSE_SLOP = 3;
+
+/** The upright box around a clip's own, which may be turned. */
+const boundsBox = (bounds: ElementWithBounds["bounds"], frame: { width: number; height: number }) => boxOf([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => ndcToCanvas({ x, y }, bounds)), frame);
 
 function movedPastDragThreshold({
 	current,
@@ -492,6 +500,9 @@ export class PreviewInteractionController {
 
 		if (this.gesture.kind === "posing") {
 			const { session } = this.gesture;
+			const slop = this.deps.viewport.screenPixelsToLogicalThreshold({ screenPixels: POSE_SLOP });
+			if (!this.gesture.isTurning && Math.abs(currentPos.x - session.origin.x) <= slop.x && Math.abs(currentPos.y - session.origin.y) <= slop.y) return;
+			this.gesture = { ...this.gesture, isTurning: true };
 			this.deps.timeline.previewElements(
 				[{ trackId: session.trackId, elementId: session.elementId, updates: poseGesturePatch(session, currentPos, { trackball: this.deps.input.isShiftHeld() }) }],
 				{ replace: true },
@@ -528,6 +539,7 @@ export class PreviewInteractionController {
 			this.cancel();
 			return;
 		}
+		if (this.gesture.kind === "posing" && !this.gesture.isTurning && this.gesture.session.under) usePoseStore.getState().setPart(this.gesture.session.under);
 		if (this.gesture.kind === "dragging" || this.gesture.kind === "posing") {
 			this.finishGesture();
 			this.deps.timeline.commitPreview();
@@ -575,12 +587,16 @@ export class PreviewInteractionController {
 		if (!pose.elementId) return false;
 		const target = this.getVisibleElementsWithBounds().find(({ elementId }) => elementId === pose.elementId);
 		if (!target || !pointInRotatedRect({ px: point.x, py: point.y, ...target.bounds })) return false;
+		const hits = getHitElements({ canvasX: point.x, canvasY: point.y, elementsWithBounds: this.getVisibleElementsWithBounds() });
+		const frame = this.deps.scene.getCanvasSize();
+		const box = boundsBox(target.bounds, frame);
+		if (hits.slice(0, Math.max(0, hits.findIndex(({ elementId }) => elementId === target.elementId))).some((front) => takesPress(boundsBox(front.bounds, frame), box))) return false;
 		const mediaId = (target.element as { mediaId?: string }).mediaId;
 		const session = startPoseSession({
 			trackId: target.trackId, element: target.element, bounds: target.bounds, point,
 			timelineTime: this.deps.scene.getCurrentTime(),
 			mediaAsset: this.deps.scene.getMediaAssets().find(({ id }) => id === mediaId),
-			canvasSize: this.deps.scene.getCanvasSize(), fallbackPart: pose.part,
+			canvasSize: this.deps.scene.getCanvasSize(), fallbackPart: pose.part, isChosen: pose.isChosen,
 		});
 		if (!session) return false;
 		if (session.part !== pose.part) pose.setPart(session.part);

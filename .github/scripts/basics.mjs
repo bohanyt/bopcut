@@ -314,7 +314,7 @@ await run("a voice recorded", async (start) => {
 	const record = page.getByRole("button", { name: "Record", exact: true });
 	await record.waitFor(); await page.waitForFunction(() => document.querySelector("[data-mic-check]")); await page.waitForTimeout(800);
 	const first = await page.locator("[data-radix-popper-content-wrapper] select option").first().textContent();
-	check("the system default names its microphone", /System default: \S/.test(first), first);
+	check("the system default names its microphone", /\S \(system default\)/.test(first), first);
 	await page.locator("[data-radix-popper-content-wrapper] select").nth(1).selectOption("1");
 	await page.screenshot({ path: path.join(OUT, "voice-setup.png") });
 	await record.click(); await page.locator("[data-start-over]").waitFor();
@@ -327,6 +327,53 @@ await run("a voice recorded", async (start) => {
 	check("Start over leaves only what came after it", voice.length === 1 && voice[0][0] === 0 && voice[0][1] > 0.7 && voice[0][1] < 1.9, voice);
 	check("the clip on Main was not deleted by Backspace", (await clips(page)).some((c) => c.includes("red 0.00+3.00")), await clips(page));
 	await page.getByRole("button", { name: "Done", exact: true }).click();
+	check("no error on the page", !o.errors.length, o.errors);
+});
+
+await run("a 3D character", async (start) => {
+	fs.copyFileSync("apps/web/public/characters/streamer.glb", path.join(filesRoot, "character.glb"));
+	const o = await start(); const { page } = o;
+	// Every picture of the scene is drawn on the processor: clicks wait for it.
+	page.setDefaultTimeout(90_000);
+	const drawn = () => page.evaluate(() => new Promise((resolve) => requestIdleCallback(() => resolve(), { timeout: 60_000 })));
+	await newProject(o);
+	await draft(o, [{ op: "compound", agent_id: "stage", name: "Stage", start: 0, space: "3d", track: { name: "Main" }, elements: [
+		{ agent_id: "floor", name: "Ground", graphic: { definitionId: "ground3d", params: {} }, start: 0, duration: 4, track: { name: "Ground" } },
+		{ agent_id: "hero", name: "Hero", asset: { path: "character.glb", type: "model", name: "character" }, start: 0, duration: 4, track: { name: "Hero" } },
+	] }]);
+	await page.waitForFunction(() => window.agent.ready().mediaLoaded, null, { timeout: 60_000 });
+	await page.evaluate(async () => {
+		const { editor } = window.agent; const track = editor.scenes.getActiveScene().tracks.main;
+		await editor.scenes.enterCompound({ trackId: track.id, elementId: track.elements[0].id });
+		const { tracks } = editor.scenes.getActiveScene();
+		const holder = [...tracks.overlay, tracks.main].find((one) => one.elements.some((element) => element.name === "Hero"));
+		editor.selection.setSelectedElements({ elements: [{ trackId: holder.id, elementId: holder.elements.find((element) => element.name === "Hero").id }] });
+	});
+	const hero = () => page.evaluate(() => { const { tracks } = window.agent.editor.scenes.getActiveScene(); return [...tracks.overlay, tracks.main].flatMap((track) => track.elements).find((element) => element.name === "Hero").params; });
+	const layer = page.locator("[data-scene3d-layer]"); await layer.waitFor(); await page.waitForTimeout(4000); await drawn();
+	await page.getByRole("button", { name: "3D", exact: true }).first().click(); await page.waitForTimeout(500);
+	const list = page.getByRole("combobox", { name: "Part", exact: true });
+	const folded = page.locator("[aria-expanded=false]", { hasText: /^Parts$/ });
+	if (await folded.count()) await folded.first().click();
+	await page.waitForTimeout(800); await drawn();
+	// Not waiting for a picture that stands still: they come slowly here.
+	await list.click({ force: true });
+	const picked = "Head"; const option = page.getByRole("option", { name: picked, exact: true });
+	await option.waitFor(); await page.waitForTimeout(800); await option.click({ force: true }); await page.waitForTimeout(500); await drawn();
+	check("the part is picked", (await list.textContent()) === picked, await list.textContent());
+	const before = await hero(); const box = await layer.boundingBox();
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.4); await page.mouse.down();
+	await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height * 0.4, { steps: 8 });
+	await page.screenshot({ path: path.join(OUT, "part-turned.png") }); await page.mouse.up(); await page.waitForTimeout(500);
+	const after = await hero();
+	const changed = Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]));
+	check("a part picked in the list is turned by a drag, and the character stays where it is", changed.length > 0 && changed.every((key) => key.startsWith(`part.${picked}.rotation`)), { picked, changed });
+	await page.locator("[data-free-view-toggle]").click({ force: true }); await page.waitForTimeout(1200); await drawn();
+	const note = page.locator("[data-free-view-note]"); const said = await note.textContent(); const place = await note.boundingBox();
+	check("the free view says how to move in it", /Drag/.test(said) && place.x >= box.x - 1 && place.x + place.width <= box.x + box.width + 1, { said, place, box });
+	await page.screenshot({ path: path.join(OUT, "free-view.png") });
+	await page.locator("[data-all-projects]").click(); await page.locator("[data-3d-badge]").first().waitFor();
+	await page.screenshot({ path: path.join(OUT, "project-list.png") });
 	check("no error on the page", !o.errors.length, o.errors);
 });
 

@@ -368,8 +368,9 @@ export function Scene3dLayer({ editText, textEditor }: { editText: Scene3dDeps["
 			{isFree && (
 				<>
 					<div className="pointer-events-none absolute inset-0 border-2 border-amber-500" />
-					<div role="status" className="pointer-events-none absolute top-0 left-1/2 max-w-full -translate-x-1/2 truncate rounded-b-md bg-amber-500 px-2.5 py-0.5 text-xs font-medium text-black" data-free-view-note>
-						{t("scene3d.freeViewNote")}
+					<div role="status" className="pointer-events-none absolute top-0 left-1/2 w-max max-w-full -translate-x-1/2 rounded-b-md bg-amber-500 px-2.5 py-0.5 text-center text-xs leading-snug font-medium text-black" data-free-view-note>
+						{t(coarse ? "scene3d.freeViewMovesTouch" : "scene3d.freeViewMoves")}
+						<span className="block opacity-75">{t("scene3d.freeViewNote")}</span>
 					</div>
 				</>
 			)}
