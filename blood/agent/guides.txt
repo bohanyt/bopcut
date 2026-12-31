@@ -11,8 +11,8 @@ ad: a product
 rating: pros, cons
 catalog: prices
 collage: 2 to 4 at once
-countdown: top 5, timer
-tier: ranked S to D
+countdown: top 5, facts, timer
+tier: S to D
 before: and after
 quote: on a picture
 green: off a green screen

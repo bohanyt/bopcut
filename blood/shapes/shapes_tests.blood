@@ -39,9 +39,9 @@ test "without a time it is as long as the clip at most, and it starts with it" {
     assert send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.1,0.1,0.1,0.1],"start":9,"duration":4}"#).contains("stands still")
     // Counted from the clip it is taken like that, and said.
     let _ = try c.run("set", [project.Edit.set_clip("s", "cam", .Start(seconds(5.0)))], .Strict)
-    assert send(mut c, "add", r#"{"kind":"circle","on":"cam","point":[0.5,0.5],"start":1,"duration":1,"id":"late"}"#).contains("It was taken from the start of the clip: 6 s.")
+    assert send(mut c, "add", r#"{"kind":"circle","on":"cam","point":[0.5,0.5],"start":1,"duration":1,"id":"late"}"#).contains("So it was read as seconds of the clip, and the shape starts at 6 s.")
     // Also when it would reach into the clip.
-    assert send(mut c, "add", r#"{"kind":"circle","on":"cam","point":[0.5,0.5],"start":2,"duration":4,"id":"reaches"}"#).contains("It was taken from the start of the clip: 7 s.")
+    assert send(mut c, "add", r#"{"kind":"circle","on":"cam","point":[0.5,0.5],"start":2,"duration":4,"id":"reaches"}"#).contains("So it was read as seconds of the clip, and the shape starts at 7 s.")
     assert clip(c, "late").start == seconds(6.0)
 }
 
@@ -343,7 +343,7 @@ test "an emoji by its word or as itself" {
     assert clip(c, "w").content is .Sticker { sticker, .. } && sticker == "emoji:👨‍💻" && box_said(c, "w", 0.0) == "108 -327 324 -111"
     assert clip(c, "w").links.attached.is_some()
     assert send(mut c, "emoji", r#"{"emoji":"noto:cat-face"}"#).contains("nothing is fetched")
-    assert send(mut c, "emoji", r#"{"emoji":"check mark button","id":"tick"}"#).starts_with("ok {\"clip\":\"tick\",\"emoji\":\"✅\"")
+    assert send(mut c, "emoji", r#"{"emoji":"check mark button","id":"tick"}"#).starts_with("{\"clip\":\"tick\",\"emoji\":\"✅\"")
     assert send(mut c, "emoji", r#"{"emoji":"nothing button"}"#).starts_with("There is no word \"nothing button\"")
     assert send(mut c, "emoji", r#"{"emoji":"firetruck"}"#).contains("fire")
     assert send(mut c, "emoji", r#"{"emoji":"cat","color":"red"}"#).contains("has no color")

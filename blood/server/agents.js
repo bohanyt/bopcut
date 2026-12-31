@@ -283,14 +283,26 @@ function withSound(op) {
  * The operations to run for those that were `sent`, and what each is called in the answer: one that became several is
  * told as 6.1, 6.2 and so on, so an agent finds in its own list where it stopped.
  */
+/** The packages by the names they are often called: "shape.add" is shapes.add. */
+const PACKS = new Map([["shape", "shapes"], ["look", "looks"], ["effect", "looks"], ["effects", "looks"], ["scene", "scenes"], ["moment", "moments"], ["texts", "text"], ["sounds", "sound"], ["audio", "sound"], ["animations", "animation"], ["exports", "export"]]);
+function inItsPackage(op) {
+	const [, pack, rest] = /^([a-z]+)\.(\w+)$/.exec(op?.do) ?? [];
+	return PACKS.has(pack) ? { ...op, do: `${PACKS.get(pack)}.${rest}` } : op;
+}
 function spread(sent) {
 	const names = [];
 	const ops = sent.flatMap((op, i) => {
-		const parts = eachTime(turned(op)).flatMap(ofSeveral).flatMap(withSound);
+		const parts = eachTime(turned(inItsPackage(op))).flatMap(ofSeveral).flatMap(withSound);
 		parts.forEach((_, n) => names.push({ of: i, name: parts.length > 1 ? `${i + 1}.${n + 1}` : `${i + 1}` }));
 		return parts;
 	});
 	return { ops, names };
+}
+/** How many operations of the list are done, all of each. */
+function doneOf(results, names) {
+	const of = (i) => (names[i] ?? names.at(-1))?.of;
+	const failed = new Set(results.flatMap((result, i) => (result.ok ? [] : [of(i)])));
+	return new Set(results.flatMap((result, i) => (result.ok && !failed.has(of(i)) ? [of(i)] : []))).size;
 }
 /** A name as it is compared with what somebody makes of it: "Take 1.mp4" and "take-1-mp4". */
 const alike = (name) => String(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-");
@@ -1135,7 +1147,8 @@ export class Agents {
 		return {
 			ok: !failed,
 			...(id && { project: id }),
-			done: results.filter((result) => result.ok).length,
+			// Those of the list that was sent, however many steps the editor made of one.
+			done: doneOf(results, names),
 			results: results.map(({ seq, unkept, back, ...result }) => result),
 			text: lines.join("\n"),
 		};

@@ -522,6 +522,12 @@ for (const [topic, title, names, has] of [
 		// A share where pixels are meant is said, and nothing is put on what stands in the middle.
 		const share = await agents.tool("do", { ops: [{ do: "text.add", text: "late", start: 3, duration: 2, y: 0.12 }] });
 		assert.match(share.text ?? share.why, /"y" is in pixels from the middle of the frame, not a share of it/);
+		// A package by its other name; and what is done is counted as it was sent, not in the steps the editor makes of it.
+		const near = await agents.tool("do", { ops: [{ do: "shape.add", kind: "circle", start: 3, duration: 1, id: "ring" }, { do: "place", media: "boom", start: [6, 7], track: "new" }, { do: "delete", clip: "nobody" }] });
+		assert.match(near.text, /shapes\.add: ok clip=ring/);
+		assert.equal(near.done, 2);
+		assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
+		assert.equal((await agents.tool("do", { ops: [{ do: "undo" }, { do: "undo" }] })).ok, true);
 	}
 	if (topic === "tier") {
 		// At the end each one stands in its row, small.
