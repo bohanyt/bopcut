@@ -994,7 +994,7 @@ export class Agents {
 			if (what === "check") {
 				const { got, text } = this.#checked(seat, id, { got: answer.got, text: plainly(said) }, args.scene);
 				const others = args.scene === undefined ? this.#otherCuts(seat, id) : null;
-				if (!others?.length) return { ok: true, project: id, ...got, text: text || "Nothing is wrong. The file is made when the person presses Export: no operation does that." };
+				if (!others?.length) return { ok: true, project: id, ...got, text: text || "Nothing is wrong. The file is made when the person presses Export, at the top: no operation does that." };
 				return { ok: true, project: id, ...this.#checkedAll(seat, id, { got, text }, others) };
 			}
 			// A cut that was opened hides the others from who reads only this.

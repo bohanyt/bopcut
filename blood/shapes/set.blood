@@ -53,7 +53,7 @@ priv fn moved(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c
     let at = moment_for(s, c, on)
     let now = timeline.seen_at(s, timeline.stilled(c), at)
     if std.f64.abs(now.scale_x) < 0.0001 || std.f64.abs(now.scale_y) < 0.0001 { fail animation.stop("\"${c.id}\" has no size at ${animation.sec(at)} s, as it grows or goes then. Send place.set with \"at\".") }
-    let body = Body { kind: kind.clone(), line: line_of(kind, c.params), outline: is_outline(kind, c.params), width: std.f64.abs(now.scale_x) * shorter, height: std.f64.abs(now.scale_y) * shorter, bend: .None }
+    let body = Body { kind: kind.clone(), line: line_of(kind, c.params), outline: is_outline(kind, c.params), width: std.f64.abs(now.scale_x) * shorter, height: std.f64.abs(now.scale_y) * shorter, bend: .None, is_under: !on.is_empty() || FORMS.any({ x => x.name == "underline" && (x.en == c.name || x.id == c.name) }) }
     if c.params.number("bend") is .Some(bend) { body.bend = .Some(if set.contains("bend") { bend } else { std.f64.abs(bend) }) }
     let goal = goal_of(ask, p, s, on, at, body, frame, mut notes)?
     // In the frame, what isn't sent stays. So does a mirrored one, but not an arrow that got two new ends.

@@ -31,7 +31,7 @@ priv fn usual_body(asked: Asked, params: project.Params, frame: project.Size) ->
     let kind = kind_asked(asked)
     let form = asked.form
     let shorter = std.f64.min(frame.width, frame.height)
-    let body = Body { kind: kind.clone(), line: line_of(kind, params), outline: is_outline(kind, params), width: FORMS[form].wide * shorter, height: FORMS[form].high * shorter, bend: params.number("bend") }
+    let body = Body { kind: kind.clone(), line: line_of(kind, params), outline: is_outline(kind, params), width: FORMS[form].wide * shorter, height: FORMS[form].high * shorter, bend: params.number("bend"), is_under: FORMS[form].name == "underline" }
     if kind == "speed-lines" {
         body.width = frame.width
         body.height = frame.height

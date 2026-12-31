@@ -289,8 +289,12 @@ test "in the frame: a place in pixels, shares of it, and a size that keeps its p
     let _ = send(mut c, "add", r#"{"kind":"line","area":[0,0.975,1,0.01],"line":16,"start":0,"duration":10,"draw":10,"id":"way"}"#)
     assert near(seen(c, "way", 0.0).y, 921.6) && near(drawn_at(c, "way", 5.0), 0.5) && near(drawn_at(c, "way", 9.0), 0.9)
     // A small word gets its underline below it.
-    let _ = send(mut c, "add", r#"{"kind":"underline","area":[0,0.975,1,0.01],"line":16,"id":"word"}"#)
+    let _ = send(mut c, "add", r#"{"kind":"Underline","area":[0,0.975,1,0.01],"line":16,"id":"word"}"#)
     assert seen(c, "word", 0.0).y > 930.0
+    // Also when it gets another place; the bar stays where it is sent.
+    let _ = send(mut c, "set", r#"{"clip":"word","area":[0,0.875,1,0.01]}"#)
+    let _ = send(mut c, "set", r#"{"clip":"way","area":[0,0.875,1,0.01]}"#)
+    assert seen(c, "word", 0.0).y > 738.0 && near(seen(c, "way", 0.0).y, 729.6)
     // Below a thing that is higher than the line, as below a word.
     let _ = send(mut c, "add", r#"{"kind":"line","area":[0.2,0.4,0.6,0.1],"line":10,"id":"under"}"#)
     assert seen(c, "under", 0.0).y > 0.0

@@ -142,6 +142,8 @@ priv struct Body {
     height: f64
     /// -1 to 1, of an arrow drawn by hand.
     bend: Option<f64>
+    /// It goes under a word, however low that is.
+    is_under: bool = false
 }
 
 /// Where a shape is seen, and for an arrow the bend that lets it bow upward.
@@ -193,11 +195,8 @@ priv fn laid(ask: std.json.DocNode, spot: Spot, body: Body, frame: project.Size,
     let middle = b.y()
     if is_thin(body.kind) && !spot.is_point {
         wide = sent_wide ?? b.wide()
-        // Under a thing, as below a word. An area no higher than a line is the place of the line itself, unless it is a
-        // small word that gets its underline.
-        let word = animation.field_text(ask, "kind")? ?? ""
-        let is_itself = body.kind == "line" && word != "underline" && (word == "line" || !feature.has(ask, "on"))
-        middle = if is_itself && b.high() <= body.line * 3.0 { b.y() } else { b.bottom + body.line * 1.5 }
+        // Under a thing, as below a word. An area no higher than a line is the place of the line itself.
+        middle = if body.kind == "line" && !body.is_under && b.high() <= body.line * 3.0 { b.y() } else { b.bottom + body.line * 1.5 }
     }
     let own = picture.Place { x: b.x(), y: middle, turn, scale_x: wide / shorter, scale_y: high / shorter }
     Laid { at: picture.placed(spot.plane, own) }
