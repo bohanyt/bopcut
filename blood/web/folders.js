@@ -28,12 +28,23 @@ async function look(folder) {
 	return { ...folder, entries, more };
 }
 
+/** The last look at them. An older one that is answered after it says nothing. */
+let looking = null;
+
 /** Looks what lies in the folders now. */
-export async function lookInFolders() {
+export function lookInFolders() {
+	const mine = lookAll(() => mine === looking).then(() => (mine === looking ? undefined : looking));
+	looking = mine;
+	return mine;
+}
+
+async function lookAll(isLast) {
 	const address = folderAddress();
 	of = address ?? "";
 	let found = [];
 	let does = false;
+	// Whoever asks has to be known as the last one first.
+	await null;
 	if (address)
 		try {
 			const { folders } = await ask();
@@ -42,7 +53,7 @@ export async function lookInFolders() {
 		} catch {
 			// An older server opens no folders.
 		}
-	if (of !== (folderAddress() ?? "") || (does === can && JSON.stringify(found) === JSON.stringify(opened))) return;
+	if (!isLast() || of !== (folderAddress() ?? "") || (does === can && JSON.stringify(found) === JSON.stringify(opened))) return;
 	can = does;
 	opened = found;
 	media.changes++;

@@ -221,7 +221,8 @@ export default async function (page, check, { steps }) {
 			// High enough for all tracks, also with cards.
 			await tab.setViewportSize({ width: 1100, height: 900 });
 			await page.setStyle("capcut", "id");
-			await page.openMenu(...(await middle("Sticker")));
+			// There a text is called what it says.
+			await page.openMenu(...(await middle("Mine again")));
 			equal((await lines()).includes("Izinkan AI mengubah ini lagi"), true, "the line in Indonesian");
 			await page.look("allow-id");
 			equal(await tab.evaluate(() => [...document.querySelectorAll("#menu .label")].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent).join()), "", "lines that are cut off");

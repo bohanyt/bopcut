@@ -7,7 +7,19 @@ const SITE = "https://videos.test";
 
 export const seconds = 240;
 
-export default async function (page, check, { steps }) {
+export default async function (page, check, given) {
+	// What the program below brings is no video: nothing may look into it.
+	const looks = process.env.BLOOD_FFPROBE;
+	process.env.BLOOD_FFPROBE = "no-ffprobe";
+	try {
+		await run(page, check, given);
+	} finally {
+		if (looks === undefined) delete process.env.BLOOD_FFPROBE;
+		else process.env.BLOOD_FFPROBE = looks;
+	}
+}
+
+async function run(page, check, { steps }) {
 	if (!steps) {
 		await check("the server of the steps runs", () => {
 			throw Error("CORE_WASM is not set: see check/run.mjs");
@@ -173,7 +185,8 @@ export default async function (page, check, { steps }) {
 	await check("of a stream that still runs it takes the last minutes", async () => {
 		let asked = null;
 		await tab.route("**/media/**", async (route) => {
-			const sent = route.request().postDataJSON?.();
+			// A file that is sent is no message.
+			const sent = JSON.parse(/^\{/.test(route.request().postData() ?? "") ? route.request().postData() : "{}");
 			if (sent?.do === "link") return route.fulfill({ json: { ok: true, title: "Now", by: "Ann", live: true, from: 0, to: 7200, long: 7200 } });
 			if (sent?.do !== "fetch") return route.fallback();
 			asked = sent;

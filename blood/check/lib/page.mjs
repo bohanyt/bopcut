@@ -444,7 +444,7 @@ export class EditorPage {
 					button.querySelector(".label")?.textContent ??
 					button.textContent;
 				const off = (button) =>
-					button.disabled || button.ariaDisabled === "true";
+					button.disabled || button.ariaDisabled === "true" || !button.getClientRects().length;
 				for (const root of document.querySelectorAll(inside))
 					for (const button of root.querySelectorAll("button"))
 						if (says(button) === name && !off(button)) {

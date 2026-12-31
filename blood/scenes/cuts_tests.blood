@@ -61,7 +61,7 @@ test "a new cut is refused with what to send" {
     assert send(mut c, "new", r#"{"name":"Main"}"#) == "There is a cut or a compound clip called \"Main\" already. Send another \"name\"."
     assert send(mut c, "new", r#"{"name":"  "}"#) == "\"name\" is blank. Send a name, or leave it out."
     assert send(mut c, "new", r#"{"from":"x"}"#) == "There is no cut \"x\". Send one of: s (Main)."
-    assert send(mut c, "new", r#"{"size":"big"}"#) == "There is no size \"big\". Send one of: 9:16, 16:9, 1:1, 4:5, or \"width\" and \"height\"."
+    assert send(mut c, "new", r#"{"size":"big"}"#) == "There is no size \"big\". Send one of: 9:16, 16:9, 1:1, 4:3, 4:5, or \"width\" and \"height\"."
     for wrong in ["\"width\":100", "\"width\":1.5,\"height\":100", "\"width\":0,\"height\":100", "\"width\":9000,\"height\":100"] {
         assert send(mut c, "new", "{${wrong}}").starts_with("Send \"width\" and \"height\", both whole pixels")
     }

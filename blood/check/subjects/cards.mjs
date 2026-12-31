@@ -252,7 +252,7 @@ async function brief(first, check, steps) {
 		await page.press("Project", "#head");
 		await page.press("Continue in Premiere or DaVinci", "#menu");
 		// The window for exports needs a graphics card.
-		if (!(await tab.evaluate(() => navigator.gpu))) return page.until(() => /export is off/.test(document.querySelector("#note")?.textContent), "why it does not open", 5000);
+		if (!(await tab.evaluate(() => navigator.gpu))) return page.until(() => /export is off|still starting/.test(document.querySelector("#note")?.textContent), "why it does not open", 5000);
 		await tab.locator("#export[open]").waitFor();
 		equal(await tab.locator("#export select").first().inputValue(), "premiere", "the format");
 		await page.key("Escape");

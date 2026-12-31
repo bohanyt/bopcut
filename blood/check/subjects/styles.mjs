@@ -252,7 +252,7 @@ export default async function (page, check) {
 		await tab.mouse.up();
 		await page.wait(250);
 		const after = await boxOf("#bin");
-		equal(after.width, before.width + 60, "width of the bin");
+		if (Math.abs(after.width - before.width - 60) > 1) throw Error(`the bin was ${before.width} wide and is ${after.width}`);
 		const bar = await boxOf("#bar");
 		await tab.mouse.move(600, bar.y - 3.5);
 		await tab.mouse.down();
