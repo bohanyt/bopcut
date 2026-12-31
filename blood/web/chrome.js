@@ -338,25 +338,24 @@ export function showPageChrome(surface, player, recordKey) {
 		inBin.classList.toggle("as-list", isList());
 		binPanel.show("media", [...binParts(words), ...guests]);
 	}
-	/** All but the row under the preview, as it was laid out last, and when that was. */
+	/** All but the rows that tell the time, as it was laid out last while it played, and when that was. */
 	let rest = "";
 	let restAt = 0;
-	/** While it plays, a frame that has only another time in the row under the preview leaves the rest of the page alone. */
+	/** While it plays, a frame that has only another time in those rows leaves the rest of the page alone. */
 	function onlyTime(laid) {
-		const row = laid.rooms.find(({ key }) => key === "player");
-		const now = JSON.stringify({ ...laid, rooms: laid.rooms.filter((one) => one !== row) });
-		const isSame = now === rest && performance.now() - restAt < AGAIN;
-		if (!row || !isSame) {
+		const now = JSON.stringify({ ...laid, rooms: laid.rooms.map((one) => (TIMED.includes(one.key) ? one.key : one)) });
+		if (now !== rest || performance.now() - restAt >= AGAIN) {
 			rest = now;
 			restAt = performance.now();
 			return false;
 		}
-		rooms.find(({ key }) => key === "player").show(row.parts);
+		for (const { key, parts } of laid.rooms) if (TIMED.includes(key)) rooms.find((one) => one.key === key).show(parts);
 		return true;
 	}
 	onFrame(({ state, surfaces }) => {
 		corner = surface.getBoundingClientRect();
 		let changed = state.chrome !== seen;
+		if (!state.playing) rest = "";
 		if (changed) {
 			seen = state.chrome;
 			const laid = chrome();
@@ -457,6 +456,8 @@ function setLook(look) {
 
 /** In a film that plays the page is laid out whole at least this often, in milliseconds: something on it may have changed by itself. */
 const AGAIN = 500;
+/** The rows that may show the time: which of them does depends on the style. */
+const TIMED = ["player", "corner", "stage"];
 
 /** Where the surface is on the page, in this frame: the free edges of a phone move it (phone.css). */
 let corner = null;

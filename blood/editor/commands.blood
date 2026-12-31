@@ -158,7 +158,7 @@ priv fn Editor.view_items(s: Editor) -> Vec<Item> {
     out.push(Item { key: "copy", label: s.t("Copy picture"), on: s.length > 0, does: .CopyFrame })
     out.push(Item { key: "ground", label: s.t("Transparent background"), side: if s.clear_ground { "now" } else { "" }, does: .ClearGround })
     out.push(Item { key: "small", label: s.t("Small copies"), does: .SmallCopies })
-    out.push(Item { key: "cover", label: s.t("Make a cover"), on: s.length > 0, does: .MakeCover })
+    out.push(Item { key: "cover", label: s.t("Make a cover"), on: s.length > 0 && !s.scene().is_compound(), does: .MakeCover })
     out
 }
 

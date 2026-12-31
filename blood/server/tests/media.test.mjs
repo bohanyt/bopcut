@@ -214,9 +214,11 @@ test("what is kept outside a project's text comes back as it was put, under plai
 	assert.throws(() => outside.library("../x"), /no name of a package/);
 });
 
-test("the folder of all projects was moved: a project finds its own files in it", async (t) => {
-	const root = await tempRoot(t);
-	const own = `${root.replaceAll("\\", "/")}/film/media`;
+test("the folder of all projects was moved: a project finds its own files in it, under the name they have on the disk", async (t) => {
+	const root = `${await tempRoot(t)}/link`;
+	const real = (await realpath(await tempRoot(t))).replaceAll("\\", "/");
+	await symlink(real, root, "junction");
+	const own = `${real}/film/media`;
 	await mkdir(own, { recursive: true });
 	await writeFile(`${own}/shot.mp4`, "video");
 	const outside = new Outside({ root });

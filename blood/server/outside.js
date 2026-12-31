@@ -15,7 +15,7 @@
 // one. They are read and written in one go, without waiting: they are small, and a call that is
 // given one is made in the same breath (agents.js).
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { isDevice, line, safeName } from "./names.js";
 import { Refusal } from "./refusal.js";
@@ -69,6 +69,15 @@ export function put(file, text) {
 	}
 }
 
+/** The one name of a folder that files.js answers for what is in it, too. */
+function realOf(folder) {
+	try {
+		return realpathSync.native(folder);
+	} catch {
+		return resolve(folder);
+	}
+}
+
 /**
  * The bin of a project with its own files where they are now: `folder` is the project's. Whoever moves all projects to
  * another disk or computer takes the files along, and the bin still names the old place. A file that is still where
@@ -77,7 +86,7 @@ export function put(file, text) {
  */
 export function atHome(bin, folder) {
 	if (!Array.isArray(bin?.files)) return bin;
-	const own = `${resolve(folder).replaceAll("\\", "/")}/media/`;
+	const own = `${realOf(folder).replaceAll("\\", "/")}/media/`;
 	let moved = false;
 	const files = bin.files.map((file) => {
 		if (!file?.copied || typeof file.path !== "string") return file;

@@ -119,6 +119,11 @@ test "the menu of the preview makes a cover, for which the page saves the frame 
     let revision = p.app.work.project.revision
     p.command("cover")
     assert p.app.menu.is_none() && p.app.note == "" && p.app.work.project.revision == revision && p.app.made[p.app.made.len() - 1].call.contains("scenes.press")
+    // The inside of a compound clip has none.
+    let inside = open_with(nested("inner"))
+    inside.says("bar", "view")
+    let l = editor.read_laid(inside.app.laid) ?? { assert false; return }
+    assert l.menu[8].key == "cover" && !l.menu[8].on
 }
 
 test "the picture at the playhead is copied, and its background is left out until it is turned on again" {
