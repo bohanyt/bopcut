@@ -1,0 +1,89 @@
+name: Side by side
+
+# The editor of main and the one in blood/, with the same made-up project in windows of the same size: pictures of both in
+# every state a person meets (blood/check/beside). For the eye, so nothing here fails when they differ.
+on:
+  workflow_dispatch:
+  push:
+    branches: [beside-looks]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: side-by-side-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    name: pictures of both
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Get the editor of main
+        run: |
+          base=https://github.com/${{ github.repository }}/releases/download/editor-builds
+          mkdir -p "$RUNNER_TEMP/editor"
+          commit=$(curl -fsSL "$base/newest.txt" | grep -oE '[0-9a-f]{7,40}' | head -1)
+          curl -fsSL "$base/bopcut-$commit-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/editor"
+          echo "$commit"
+
+      - name: Install the compiler
+        run: sh blood/check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      - name: Keep what the compiler knows
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/blood-db
+          key: side-by-side-${{ github.sha }}
+          restore-keys: side-by-side-
+
+      - name: Build this editor
+        working-directory: blood
+        run: |
+          blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o core.wasm &
+          blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
+          wait
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "mediabunny@$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')" "three@$(node -p 'JSON.parse(fs.readFileSync("web/space/package.json", "utf8")).dependencies.three')"
+          mkdir -p web/vendor/three/build web/vendor/three/examples
+          cp "$RUNNER_TEMP/reader/node_modules/mediabunny/dist/bundles/mediabunny.mjs" web/vendor/
+          cp "$RUNNER_TEMP"/reader/node_modules/three/build/three.module.js "$RUNNER_TEMP"/reader/node_modules/three/build/three.core.js web/vendor/three/build/
+          cp -r "$RUNNER_TEMP/reader/node_modules/three/examples/jsm" web/vendor/three/examples/
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Take the pictures
+        run: |
+          sh blood/check/packages.sh libvulkan1 ffmpeg
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          mkdir -p "$RUNNER_TEMP"/{data,work,files,next}
+          sh blood/check/beside/media.sh "$RUNNER_TEMP/files"
+          server=$(find "$RUNNER_TEMP/editor" -name server.js -path "*apps/web/server.js" | head -1)
+          (cd "$(dirname "$server")" && PORT=3111 HOSTNAME=127.0.0.1 BOPENCUT_LIVE_SYNC=1 BOPENCUT_DATA="$RUNNER_TEMP/data" AGENT_WORKSPACE="$RUNNER_TEMP/work" AGENT_FILES_ROOT="$RUNNER_TEMP/files" node server.js > "$RUNNER_TEMP/editor.log" 2>&1 &)
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
+          export DATA="$RUNNER_TEMP/data" DRIVER="$RUNNER_TEMP/driver" WORK="$RUNNER_TEMP/work"
+          id=$(node blood/check/beside/beside.mjs make)
+          mkdir -p "$RUNNER_TEMP/work/scripts"
+          printf 'A01. We started at the harbour, before anybody was awake.\n\nA02. Then the market opened, and everything smelled of oranges.\n\nA03. The last train was late. So we walked home.\n' > "$RUNNER_TEMP/work/scripts/$id.md"
+          node blood/app/takeover.js --from "$RUNNER_TEMP/data" --data "$RUNNER_TEMP/next" --do "$id" --copy
+          BROWSER=none node blood/app/app.js --data "$RUNNER_TEMP/next" --port 4861 > "$RUNNER_TEMP/next.log" 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:4861/alive && break; sleep 1; done
+          timeout 900 node blood/check/beside/beside.mjs look "$RUNNER_TEMP/pictures" "$id"
+          cat "$RUNNER_TEMP/next.log" | tail -20
+        env:
+          VK_DRIVER_FILES: /opt/google/chrome/vk_swiftshader_icd.json
+          VK_ICD_FILENAMES: /opt/google/chrome/vk_swiftshader_icd.json
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: beside
+          path: ${{ runner.temp }}/pictures
+          retention-days: 5
+          if-no-files-found: ignore
