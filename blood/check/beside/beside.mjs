@@ -120,7 +120,7 @@ async function look() {
 		await context.close();
 	};
 
-	const main = (size, tail) => side(`main${tail}`, size, async ({ page, step, press }) => {
+	const main = (size, tail) => side(`main${tail}`, size, async ({ page, step, press, voice }) => {
 		await page.goto(`${EDITOR}/editor/${id}`);
 		await page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90000 });
 		await page.waitForTimeout(6000);
@@ -148,7 +148,7 @@ async function look() {
 		for (const [state, name] of [["bin-text", "Text"], ["bin-sounds", /^(Sounds|Audio)/], ["bin-effects", /^Effects/], ["bin-ai", /^(AI|Agent|Candidates)/]]) await step(state, () => press(name, "tab").catch(() => press(name)));
 		await voice(() => press("Record voice-over"));
 	});
-	const next = (size, tail) => side(`next${tail}`, size, async ({ page, step, press }) => {
+	const next = (size, tail) => side(`next${tail}`, size, async ({ page, step, press, voice }) => {
 		await page.goto(`${NEXT}/web/?shared=${id}`);
 		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
 		await page.waitForTimeout(6000);
