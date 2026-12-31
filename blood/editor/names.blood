@@ -63,7 +63,7 @@ priv fn without_ending(name: str) -> str {
     let parts = std.text.split(name, ".")
     let last = parts[parts.len() - 1]
     if parts.len() < 2 || last.is_empty() || last.len() > 4 { return name.clone() }
-    name[0..name.len() - last.len() - 1].to_owned()
+    name[0..name.len() - last.len() - 1]
 }
 
 /// With more clips than this on a track nobody looks whether they are called the same.
