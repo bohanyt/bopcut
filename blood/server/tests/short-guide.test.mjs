@@ -340,6 +340,9 @@ for (const [topic, title, names, has] of [
 	["reply", "an answer is such a list: a question on a card, a bar as long as the video, a moment closer", ["me.mp4", "song.mp3"], [
 		/me video 0-16 of me [^|]*zoom/, /graphic 0-5 [^|]*#ffffff/, /text 0-5 "how do you stay so calm\?"/, /graphic 0-16 [^|]*#ffd60a/, /text 13-16 "PART 2 TOMORROW"/,
 	]],
+	["facts", "facts are such a list: a title, a photo with a number and a line for each, and a ring around a thing", ["one.jpg", "two.jpg", "three.jpg", "whoosh.mp3", "song.mp3"], [
+		/top image 0-2\.5 of one [^|]*\| p-1 image 2\.5-6\.5 of one [^|]*\| p-2 image 6\.5-10\.5 of two [^|]*\| p-3 image 10\.5-14\.5 of three [^|]*\| end image 14\.5-17 of three /, /text 6\.5-10\.5 "2" x -400 y -620/, /text 10\.5-14\.5 "they jump 6 times their height"/, /graphic 6\.5-9\.5 /, /audio 0-17 of song/,
+	]],
 	["versus", "one against another is such a list: a half for each, rounds, and a score that grows", ["tea.jpg", "coffee.jpg", "ting.mp3", "song.mp3"], [
 		/tea image 0-14 of tea [^|\n]*fills the left half/, /coffee image 0-14 of coffee [^|\n]*fills the right half/, /text 4-7 "TASTE: A DRAW"/, /text 3-14 "1" x -270/, /text 9-14 "1" x 270/,
 	]],
@@ -453,7 +456,7 @@ for (const [topic, title, names, has] of [
 	for (const name of names) await writeFile(`${folder}/${name}`, name);
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
-	const lengths = async (path) => (/(boom|tick|ding|ting)\.mp3$/.test(path) ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
+	const lengths = async (path) => (/(boom|tick|ding|ting|whoosh)\.mp3$/.test(path) ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
 	const still = async (_path, _seconds, to) => {
 		await writeFile(to, "a picture");
 		return true;

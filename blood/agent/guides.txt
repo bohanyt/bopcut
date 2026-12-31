@@ -11,7 +11,8 @@ ad: a product
 rating: pros, cons
 catalog: prices
 collage: 2 to 4 at once
-countdown: top 5, facts, timer
+countdown: top 5, timer
+facts: with numbers
 tier: S to D
 before: and after
 quote: on a picture
@@ -37,14 +38,14 @@ screen: a tutorial
 game: with your face
 replay: a goal
 notice: only words
-invite: photo, words
+invite: a party
 wish: new year, birthday
 trailer: of a film
 tale: typed, on photos
 cast: names on a freeze
 any: the rest
-change: one that is there
-joke: there, a sound at a word
+change: a finished one
+joke: a sound at a word
 meme: a turn, a boom
 Changing one: read shows the timeline, do changes it, check says what is wrong. The person exports it.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
@@ -146,6 +147,14 @@ Then its seconds 16 to 17 at half speed: {"do":"place","media":"win","parts":[[1
 4. For each clip a large number with a sound, then a small one with its name in the corner: {"do":"text.add","text":"5","start":{"clip":"five"},"duration":0.8,"size":22,"y":-100,"in":"pop"} {"do":"place","media":"boom","start":{"clip":"five"}} {"do":"text.add","text":"5  fell off a chair","start":{"clip":"five","plus":0.8},"end":{"endOf":"five"},"size":4,"x":-460,"y":-700,"align":"left","background":"#000000"} The last text stays until {"endOf":"slow"}.
 5. {"do":"place","media":"song","start":0,"end":{"endOf":"slow"},"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":2}
 6. check.
+== facts
+Things to know, each with its number and a photo. In order, your names and times:
+1. {"do":"new","name":"Cats","shape":"tall"} and media.add for each file.
+2. {"do":"place","media":"one","duration":2.5,"fill":true,"id":"top"} {"do":"place","media":["one","two","three"],"start":2.5,"duration":4,"insert":true,"fill":true,"id":"p"} {"do":"place","media":"three","duration":2.5,"insert":true,"fill":true,"id":"end"} {"do":"animation.zoom","clips":["top","p-1","p-2","p-3","end"],"slow":true,"amount":112}
+3. {"do":"text.title","text":["3 THINGS ABOUT CATS","FOLLOW FOR MORE"],"start":[0,14.5],"duration":2.5,"y":0}
+4. {"do":"text.add","text":["1","2","3"],"start":[2.5,6.5,10.5],"duration":4,"x":-400,"y":-620,"size":18,"color":"#ffd60a","outline":"#000000","in":"pop"} {"do":"text.add","text":["they sleep 16 hours","no two noses are alike","they jump 6 times their height"],"start":[2.5,6.5,10.5],"duration":4,"y":420,"size":5,"background":"#000000"}
+5. A ring around a thing. Where it is: media.look with "of":["two"],"grid":true. {"do":"shapes.add","kind":"circle","on":"p-2","area":[0.4,0.4,0.2,0.15],"color":"#ff3b30","duration":3}
+6. {"do":"place","media":"whoosh","start":[2.5,6.5,10.5],"track":"new"} {"do":"place","media":"song","duration":17,"volume":-10,"fadeOut":1}. check.
 == wish
 A wish for new year or a birthday: pictures, a count, then the big moment. In this order, with your names and times:
 1. {"do":"new","name":"New year","shape":"tall"} and media.add for each file.
@@ -181,7 +190,7 @@ People named one by one: each stops without color, and the name comes with a boo
 2. Each for 3 s, one after the other: {"do":"place","media":["ann","ben","cat"],"duration":3,"fill":true,"id":"p"}
 3. The last one stops first, so that the times of the others stay: {"do":"freeze","clip":"p-3","at":9,"duration":2.5,"id":"stop-3"} {"do":"freeze","clip":"p-2","at":6,"duration":2.5,"id":"stop-2"} {"do":"freeze","clip":"p-1","at":3,"duration":2.5,"id":"stop-1"}
 4. {"do":"looks.effect","clips":["stop-1","stop-2","stop-3"],"effect":"black-white"} {"do":"animation.zoom","clips":["stop-1","stop-2","stop-3"],"slow":true,"amount":110}
-5. Now the stops are at 3, 8.5 and 14 s: {"do":"text.title","text":["ANN","BEN","CAT"],"start":[3,8.5,14],"duration":2.5,"size":16,"y":-150,"in":"pop"} {"do":"text.add","text":["always asleep","queen of drama","always late"],"start":[3,8.5,14],"duration":2.5,"size":7,"y":150}
+5. Now the stops are at 3, 8.5 and 14 s: {"do":"text.title","text":["ANN","BEN","CAT"],"start":[3,8.5,14],"duration":2.5,"size":16,"y":-150,"in":"pop"} {"do":"text.add","text":["always asleep","queen of drama","always late"],"start":[3,8.5,14],"duration":2.5,"size":7,"y":170,"lines":1}
 6. {"do":"place","media":"boom","start":[3,8.5,14],"track":"new"}
 7. {"do":"place","media":"song","duration":16.5,"volume":-10,"fadeOut":1}. check.
 == reply
