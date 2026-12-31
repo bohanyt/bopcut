@@ -39,3 +39,15 @@ test "a camera gets the view somebody looked from, the short way round, and one 
     assert own_number(c, id, "cameraOrbit") == -185.0
     assert own_number(c, id, "transform.positionX") == 60.0
 }
+
+test "a model on the flat timeline is turned to the side and over, from where it is" {
+    let c = film()
+    let turned = r#"{"scene":"s","clips":["robot"],"at":1,"lang":"en","person":true,"mode":"forced","spin":"#
+    let first = message(c.project, "drag", "${turned}[30,0]}")
+    assert carried_out(mut c, first) == "ok Turn"
+    let second = message(c.project, "drag", "${turned}[15.5,-10]}")
+    assert carried_out(mut c, second) == "ok Turn"
+    if c.project.scenes[0].clip("robot") is .Some(x) { assert (x.params.number("rotationY") ?? 0.0) == 45.5 && (x.params.number("rotationX") ?? 0.0) == -10.0 } else { assert false }
+    let none = message(c.project, "drag", "${turned}[0,0]}")
+    assert carried_out(mut c, none).starts_with("says")
+}

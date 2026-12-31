@@ -20,12 +20,14 @@ priv fn moved_part(mut to: picture.Place, name: str, x: f64) {
     }
 }
 
+/// `{"spin":[30,0]}` turns the selected clips by so many degrees, to the side and over, and does so in a flat scene too.
 /// `{"to":{"CLIP":{"x":120}},"set":{"CLIP":{"rotationY":30}}}`, or `{"view":{"cameraOrbit":30,"x":0}}`. "at" is the second of the scene.
 priv fn drag(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
-    if !s.is_3d() { return .Unknown }
     let sheet = animation.sheet_of(ask)?
     let at = tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)
+    if ask.get("spin") is .Some(by) { return spin(ask, by, sheet, p, s, at)? }
+    if !s.is_3d() { return .Unknown }
     if ask.get("view") is .Some(view) { return see_from(ask, view, sheet, p, s, at)? }
     let t = animation.turn_of(p)
     let what = animation.field_text(ask, "what")? ?? ""
@@ -74,6 +76,25 @@ priv fn put_all(mut t: animation.Turn, values: std.json.DocNode, sheet: animatio
         if now.value is .Some(was) { if std.f64.abs((was.number() ?? 0.0) - x) < 0.0005 { continue } }
         t.set(sheet, p, s, ids, key, at, .Number(within(now.limits, x)))?
     }
+}
+
+/// Turns what stands in 3D by so many degrees from where it is: to the side, then over.
+priv fn spin(ask: std.json.DocNode, by: std.json.DocNode, sheet: animation.Sheet, p: project.Project, s: project.Scene, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    let t = animation.turn_of(p)
+    for id in animation.picked(ask, s)? {
+        let ids: Vec<str> = [id.clone()]
+        sheet.need_free(s, ids)?
+        for i in 0..2 {
+            let key = if i == 0 { "rotationY" } else { "rotationX" }
+            let one = by.at(i) ?? continue
+            let turned = one.as_f64() ?? continue
+            if !turned.is_finite() || turned == 0.0 { continue }
+            let now = animation.setting_now(p, s, ids, key, at) ?? continue
+            let was = if now.value is .Some(x) { x.number() ?? 0.0 } else { 0.0 }
+            t.set(sheet, p, s, ids, key, at, .Number(within(now.limits, was + turned)))?
+        }
+    }
+    t.done("Turn")
 }
 
 /// Whether a clip goes with one of these, also by way of others.

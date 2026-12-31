@@ -137,7 +137,9 @@
 /* Under the preview. */
 .cards #player { container-type: inline-size; gap: 10px; padding: 4px 20px 0; background: none; }
 /* A narrow card keeps every button, and leaves out how long the film is. */
-@container (width < 540px) { .cards #player .time:not(.now) { display: none; } }
+@container (width < 500px) { .cards #player .time:not(.now) { display: none; } }
+/* The steps beside play need that room earlier. */
+@container (width < 640px) { .cards #player:has([data-key="to-start"]) .time:not(.now) { display: none; } }
 /* In the middle of the card, whatever stands beside it, while there is room for that. */
 @container (width >= 640px) { .cards #player [data-key="play"] { position: absolute; left: 50%; translate: -50% 0; } }
 /* The steps beside it stay with it. */

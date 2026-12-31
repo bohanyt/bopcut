@@ -43,7 +43,7 @@ test("a full brief takes nothing more from an agent, and lets the person write a
 	assert.throws(() => savedBy(full, { goal: "", sources: Array.from({ length: 500 }, (_, i) => link(`n${i}`)), base: 0, began: "" }), /full/);
 });
 
-test("a page and an agent write to one brief", async (t) => {
+test("a page and an agent write to one brief", { skip: process.env.CORE_WASM ? false : "reads the project with the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const rooms = makeRooms(root);
 	const agents = new Agents({ rooms, outside: new Outside({ root }) });

@@ -1,6 +1,7 @@
 // Recording a voice in a style with cards: a small window at the microphone's button with what is chosen before, and one at
 // the corner while a take is made and until it is kept. What is done is the recorder's (voice/recorder.js); in the other
 // styles, and on a phone, the same parts stand in the tab of the sounds (sound/recorder.blood).
+import { projectText } from "./bridge.js";
 import { held } from "./hands.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
@@ -201,6 +202,9 @@ export function voiceCard(recorder, script) {
 		before.style.top = `${over >= 8 ? over : Math.max(8, Math.min((from?.bottom ?? 0) + 6, innerHeight - h - 8))}px`;
 	}
 
+	/** How loud it was a moment ago: a short sound stays to be seen, and goes down by itself. */
+	let loudest = 0;
+
 	return {
 		/** After every change of the recorder. `isQuick`: the button of the script began it, which shows no choices. */
 		draw(isQuick) {
@@ -213,6 +217,8 @@ export function voiceCard(recorder, script) {
 			// The microphone in the bar is red as long as it hears.
 			document.body.classList.toggle("records", isDuring && ["starting", "count", "recording"].includes(state.phase));
 			const wasHidden = before.hidden;
+			// Only where something was recorded already.
+			if (isBefore && wasHidden) files.hidden = !/"(voice\.)?takes"/.test(projectText());
 			before.hidden = !isBefore;
 			during.hidden = !isDuring;
 			if (isBefore) stand();
@@ -226,8 +232,9 @@ export function voiceCard(recorder, script) {
 		},
 		/** How loud the microphone is now, from 0 to 1. */
 		level(peak) {
-			meter.style.width = `${Math.min(100, Math.sqrt(peak) * 100)}%`;
-			meter.classList.toggle("high", peak > 0.85);
+			loudest = Math.max(peak, loudest * 0.88);
+			meter.style.width = `${Math.min(100, Math.sqrt(loudest) * 100)}%`;
+			meter.classList.toggle("high", loudest > 0.85);
 		},
 	};
 }

@@ -25,6 +25,12 @@ export function kindOf(clip) {
 	return places.get(clip)?.kind ?? null;
 }
 
+/** Whether it stands in 3D by itself: a model, or a text with a depth. */
+export function isDeep(clip) {
+	fresh();
+	return !!places.get(clip)?.isDeep;
+}
+
 /** The clips whose picture is at a place of the film, in its pixels from the middle; the highest first. */
 export function clipsAt([x, y], textSizes) {
 	fresh();
@@ -62,7 +68,7 @@ function look(playhead) {
 		for (const one of [layer, from, to]) if (one) places.set(one.clip, placed(one, frame));
 }
 
-function placed({ name, time, width, height, look, source }, frame) {
+function placed({ name, time, width, height, look, source, settings }, frame) {
 	const file = media.get(name);
 	const wide = (width ?? file?.width ?? frame.width) * look.scaleX;
 	const high = (height ?? file?.height ?? frame.height) * look.scaleY;
@@ -75,6 +81,7 @@ function placed({ name, time, width, height, look, source }, frame) {
 		name,
 		time,
 		kind: source,
+		isDeep: file?.what === "model" || (source === "text" && settings.get("text3d.enabled", false) === true),
 		size: [Math.abs(wide), Math.abs(high)],
 		has(x, y, size) {
 			const [dx, dy] = [x - lookX, y - lookY];

@@ -40,10 +40,10 @@ fn Editor.hold_picture(mut s: Editor, does: str, fields: str, held: bool) {
     if s.sliding { s.drop_step() }
     s.sliding = false
     s.panels_for = ""
-    // In a 3D scene the page works out the places itself (web/scene-hands.js).
+    // In a 3D scene the page works out the places itself (web/scene-hands.js). "scene-spin" turns a model anywhere.
     let deep = does.starts_with("scene-")
     let how = std.text.strip_prefix(does, "scene-") ?? does.clone()
-    let label = if deep && how == "view" { "Camera" } else if how == "drag" { "Move in the picture" } else if how == "resize" { "Change size" } else if how == "turn" { "Turn" } else { return }
+    let label = if deep && how == "view" { "Camera" } else if how == "drag" { "Move in the picture" } else if how == "resize" { "Change size" } else if how == "turn" || how == "spin" { "Turn" } else { return }
     if !fields.starts_with("{") || !fields.ends_with("}") || fields.len() < 3 || fields.contains("\n") { return }
     let ids = s.holdable()
     if ids.is_empty() && !(deep && how == "view") { return }

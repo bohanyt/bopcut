@@ -884,6 +884,19 @@ export default async function (first, check, { steps }) {
 		await page.look("model-settings");
 		const names = await tab.locator('#settings [data-key="pick:modelAnimationName"] option').allTextContents();
 		if (!names.includes("swing")) throw Error(`its animations: ${names.join()}`);
+		// The handle under it turns it to the side, and one undo turns it back.
+		const turned = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements[1].params);
+		const at3d = await tab.locator('#handles [data-handle="spin"]').boundingBox();
+		const [grabX, grabY] = [at3d.x + at3d.width / 2, at3d.y + at3d.height / 2];
+		await tab.mouse.move(grabX, grabY);
+		await tab.mouse.down();
+		await tab.mouse.move(grabX + 80, grabY + 6, { steps: 5 });
+		await page.look("model-turns");
+		await tab.mouse.up();
+		await page.wait(100);
+		equal([(await turned()).rotationY, (await turned()).rotationX ?? 0].join(), "40,0", "its turns");
+		await page.key("Control+z");
+		equal((await turned()).rotationY ?? 0, 0, "after undo");
 		await page.key("Control+z");
 		return `${colors.size} colors, animations ${names.join()}`;
 	});

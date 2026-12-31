@@ -254,6 +254,8 @@ export default async function (first, check, { steps }) {
 		await (await chooser).setFiles({ name: "dice.glb", mimeType: "model/gltf-binary", buffer: Buffer.from(dice()) });
 		const tile = tab.locator('#bin .tile[aria-label^="dice.glb"]');
 		await tile.waitFor({ timeout: 10000 });
+		// Its picture is made when the tile is seen.
+		await tile.scrollIntoViewIfNeeded();
 		await settles(async () => !(await tile.locator("svg.kind").count()), "only a cube", 200);
 		await page.look("model-in-the-bin");
 		const colours = await tile.locator("canvas").evaluate((canvas) => new Set(new Uint32Array(canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.buffer)).size);

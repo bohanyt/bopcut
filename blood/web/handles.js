@@ -4,15 +4,19 @@
 import { report, send } from "./bridge.js";
 import { ABOVE, boxesOf, cursorOf, held, isIn, turned } from "./box.js";
 import { isBusy, isChanging, onOver } from "./over.js";
-import { clipsAt, kindOf } from "./placed.js";
+import { clipsAt, isDeep, kindOf } from "./placed.js";
 import { isPosing, onPosing } from "./posing.js";
 import { cutsOf } from "./stand.js";
+import { say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** Points: how far the pointer goes before a press is a drag, how near a line pulls, and the same in degrees for a turn. */
 const SLACK = 3;
 const PULL = 7;
 const PULL_TURN = 4;
+/** Turning in 3D: degrees for each point the pointer goes, and the points up or down that do nothing yet, so that a turn to the side stays one. */
+const SPIN = 0.5;
+const LEVEL = 12;
 /** So far around the preview a handle can still be seen and held. */
 const MARGIN = 7;
 const CORNERS = { "top-left": [-1, -1], "top-right": [1, -1], "bottom-right": [1, 1], "bottom-left": [-1, 1] };
@@ -34,8 +38,11 @@ export function showHandles(surface, player) {
 	const corners = Object.keys(CORNERS).map((name) => draw("circle", { class: "handle", "data-handle": name, r: 4.5 }));
 	const turner = draw("g", { class: "handle turner", "data-handle": "turn" });
 	turner.append(draw("circle", { r: 8.5 }), draw("path", { d: "M3.4-2.2A4 4 0 1 0 4 .6M3.6-4.6v2.6H1" }));
+	const spinner = draw("g", { class: "handle turner", "data-handle": "spin" });
+	const spins = draw("title");
+	spinner.append(spins, draw("circle", { r: 8.5 }), draw("path", { d: "M4.6-1.4C3.8-2.5 2-3 0-3-2.8-3-5-1.7-5 0S-2.8 3 0 3M0 3l-1.9-1.9M0 3l-1.9 1.9M5 0c0 .9-.6 1.7-1.7 2.3" }));
 	const ground = draw("rect", { class: "ground" });
-	layer.append(ground, lines, boxes, stem, ...sides, ...corners, turner);
+	layer.append(ground, lines, boxes, stem, ...sides, ...corners, turner, spinner);
 	layer.style.display = "none";
 	document.body.append(layer);
 
@@ -90,7 +97,7 @@ export function showHandles(surface, player) {
 		boxes.replaceChildren(...list.map((one) => draw("polygon", { class: "box", points: cornersOf(one).map((point) => point.map((v) => v.toFixed(1)).join()).join(" ") })));
 		shown = list.length === 1 ? list[0] : around(list, cornersOf, on, scale);
 		const kind = list.length === 1 ? kindOf(list[0].clip) : null;
-		for (const one of [...sides, ...corners, turner, stem]) one.style.display = shown ? "" : "none";
+		for (const one of [...sides, ...corners, turner, stem, spinner]) one.style.display = shown ? "" : "none";
 		lines.replaceChildren();
 		if (!shown) return;
 		const [halfWide, halfHigh] = [(shown.width * scale) / 2, (shown.height * scale) / 2];
@@ -118,6 +125,10 @@ export function showHandles(surface, player) {
 		put(turner, handle);
 		turner.style.display = press?.isDrag && press.handle !== "turn" ? "none" : "";
 		stem.style.display = turner.style.display;
+		// Under it, for what stands in 3D.
+		spinner.style.display = list.length === 1 && isDeep(list[0].clip) && (!press?.isDrag || press.handle === "spin") ? "" : "none";
+		spins.textContent = say("Turn in 3D", "Putar 3D");
+		put(spinner, held(spot(0, halfHigh + ABOVE), [width, height], press?.touch));
 		for (const [name, value] of Object.entries({ x1: edge[0], y1: edge[1], x2: handle[0], y2: handle[1] })) stem.setAttribute(name, value.toFixed(1));
 		if (!press?.isDrag) return;
 		for (const { vertical, horizontal } of JSON.parse(answer || "{}").got?.lines ?? []) {
@@ -135,7 +146,11 @@ export function showHandles(surface, player) {
 		const near = event.ctrlKey || event.metaKey ? {} : { snap: Math.round(reach * 100) / 100, others: true };
 		let does = "drag";
 		let fields = { from, to, ...(event.shiftKey && { line: true }), ...near };
-		if (handle === "turn") {
+		if (handle === "spin") {
+			const [aside, over] = [event.clientX - press.x, event.clientY - press.y];
+			does = "scene-spin";
+			fields = { spin: [aside, Math.sign(over) * Math.max(0, Math.abs(over) - LEVEL)].map((points) => Math.round(points * SPIN * 10) / 10 + 0) };
+		} else if (handle === "turn") {
 			does = "turn";
 			fields = { from, to, ...(near.snap && { snap: PULL_TURN }) };
 		} else if (handle) {
