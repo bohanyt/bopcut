@@ -583,7 +583,7 @@ await step("it zooms in with two keyframes", async () => {
 	const [first] = await mainClips();
 	await page.mouse.click(...(await onClip(TALK)));
 	await goTo(first.startTime / S + 1);
-	const mark = page.locator('#settings [data-key="scale"] .mark');
+	const mark = page.locator('#settings [data-key="scale"] .mark').first();
 	await mark.scrollIntoViewIfNeeded();
 	const box = await mark.boundingBox();
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -693,7 +693,7 @@ await step("the song ends with the video", async () => {
 });
 await step("the song is quieter while somebody speaks", async () => {
 	await page.mouse.click(...(await onClip("song.mp3")));
-	await press("Audio", "#title");
+	await press(t("Sound", "Audio"), "#title");
 	await press(t("Quieter while somebody speaks", "Pelankan saat ada yang bicara"), "#settings");
 	await becomes("a quieter song", (scene) => /duck/i.test(JSON.stringify(scene.tracks.audio)), null, 45000);
 	const song = (await allClips()).find(({ type }) => type === "audio");

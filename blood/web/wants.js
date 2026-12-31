@@ -27,6 +27,9 @@ export const fileList = () => [
 	...media.gone.map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),
 ];
 
+/** How large the picture of each file is. A 3D model has no size: it is seen in a picture as large as the frame. */
+export const sizesOf = (files) => files.flatMap(({ id, kind, width, height }) => (kind === "model" ? [{ id, frame: true }] : width > 0 && height > 0 ? [{ id, width, height }] : []));
+
 /** What a window that starts again has to hear again, by its field. */
 const lasting = new Map();
 
@@ -102,7 +105,7 @@ export function tellFiles() {
 		// The listener is called in the middle of a frame.
 		setTimeout(() => {
 			const files = fileList();
-			know("files", files.filter((file) => file.width).map(({ id, width, height }) => ({ id, width, height })));
+			know("files", sizesOf(files));
 			const own = media.all().filter(({ font }) => font).map(({ info, font, url }) => ({ id: info.id, ...font, url }));
 			taken = new Set([...own.map(({ family }) => family), ...fonts.shipped, PLAIN].map((family) => String(family).toLowerCase()));
 			fonts.own([...own, ...media.shelf.filter(({ family }) => !taken.has(family.toLowerCase()))]);

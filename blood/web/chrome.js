@@ -214,9 +214,10 @@ export function showPageChrome(surface, player, recordKey) {
 			else if (room.key !== "bin" && room.key !== "settings" && room.key !== "script" && room.key !== "space") room.show(now.parts);
 		}
 		angles.show(laid.angles);
+		// What the panels show depends on it.
+		document.body.classList.toggle("cards", laid.cards.length > 0);
 		showPanels(laid);
 		showCards(laid.cards);
-		document.body.classList.toggle("cards", laid.cards.length > 0);
 		// The own style has its tabs as signs in a column, the others by name in a row.
 		const { style } = JSON.parse(laid.kept);
 		const inColumn = laid.cards.length > 0 && style === "bopcut";
@@ -298,6 +299,12 @@ export function showPageChrome(surface, player, recordKey) {
 		if (sample?.place === "bin") binPanel.show("sample", sample.parts);
 		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? places.only(laid.open, inPlace) : empty);
 		else showFiles();
+		// Another tab begins at its top, however far the one before was rolled.
+		const place = `${laid.open} ${places.part(laid.open)}`;
+		if (inBin.dataset.place !== place) {
+			inBin.dataset.place = place;
+			inBin.scrollTop = 0;
+		}
 		const beside = (feature) => {
 			const parts = partsOf("settings", feature);
 			if (feature === "looks") {

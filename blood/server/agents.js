@@ -2794,7 +2794,7 @@ export class Agents {
 				if (inside) filled.models[id] = inside;
 			}
 		}
-		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
+		if (things.has("files")) filled.files = (bin.files ?? []).flatMap(({ id, kind, width, height }) => (kind === "model" ? [{ id, frame: true }] : width > 0 && height > 0 ? [{ id, width, height }] : []));
 		// Several files in one message: what each of them is.
 		if (things.has("facts") && Array.isArray(sent.media)) {
 			const facts = ({ id, kind, duration, width, height }) => ({ id, kind, ...(duration !== undefined && { length: duration }), ...(width !== undefined && { width, height }) });

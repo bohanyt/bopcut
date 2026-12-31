@@ -12,6 +12,13 @@ priv fn squares() -> project.Client {
     c
 }
 
+test "a 3D model has no size of its own, and is held by a box as large as the frame" {
+    let c = project.Client.alone(film())
+    let seen = ran(mut c, bare(c.project, "read", r#"{"clips":["head"],"at":1,"files":[{"id":"photo","width":4,"height":3},{"id":"head","frame":true}]}"#))
+    assert seen.contains(r#""box":[0,0,1,1]"#)
+    assert !ran(mut c, bare(c.project, "read", r#"{"clips":["head"],"at":1,"files":[{"id":"head"}]}"#)).contains("\"box\"")
+}
+
 test "a drag moves clips, keyed at the playhead" {
     let c = squares()
     assert send(mut c, "drag", r#"{"clip":"box","from":[10,10],"to":[45,0]}"#).starts_with(r#"{"dx":35,"dy":-10,"clip":"box""#)

@@ -32,6 +32,8 @@ export class EditorPage {
 	/** The step of `ZOOM` the timeline has. A project opens with the one that shows all of it. */
 	zoom = 7;
 	errors = [];
+	/** Who asked for each address. */
+	asked = new Map();
 
 	/** The pages that are open now. */
 	static all = new Set();
@@ -53,12 +55,25 @@ export class EditorPage {
 		this.picture = picture;
 		tab.on("console", (message) => {
 			// A file that did not come: which one is in the place of the message, not in its words.
-			const where = message.text().startsWith("Failed to load resource") ? ` ${message.location().url}` : "";
+			const { url } = message.location();
+			const where = message.text().startsWith("Failed to load resource") ? ` ${url}${this.asked.has(url) ? `, asked for ${this.asked.get(url)}` : ""}` : "";
 			if (message.type() === "error") this.errors.push(message.text() + where);
 			if (message.type() === "warning")
 				console.log(`  warning: ${message.text().slice(0, 200)}`);
 		});
 		tab.on("pageerror", (error) => this.errors.push(String(error)));
+		this.#follow();
+	}
+
+	/** Remembers which line asked for each address. Only Chrome tells it. */
+	async #follow() {
+		const wire = await this.tab.context().newCDPSession(this.tab).catch(() => null);
+		if (!wire) return;
+		wire.on("Network.requestWillBeSent", ({ request, initiator: { type, stack, url = "" }, type: kind }) => {
+			const frames = (stack?.callFrames ?? []).slice(0, 3).map(({ url, lineNumber, functionName }) => `${url.replace(/^.*\/web\//, "")}:${lineNumber + 1} ${functionName}`);
+			this.asked.set(request.url, `by a ${kind} of ${frames.join(" < ") || url || type}`);
+		});
+		await wire.send("Network.enable").catch(() => {});
 	}
 
 	/** Opens the page, and `project` in it. */
@@ -504,6 +519,8 @@ export class EditorPage {
 
 	async press(name, inside) {
 		if (inside === "#menu") {
+			// It opens in the next frame, which can take a while without a graphics card.
+			await this.tab.waitForFunction(() => document.querySelector("#menu")?.getClientRects().length > 0, null, { timeout: 5000 }).catch(() => {});
 			const group = await this.groupOf(name);
 			if (group) await this.press(group, inside);
 		}

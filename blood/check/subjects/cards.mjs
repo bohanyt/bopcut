@@ -146,10 +146,15 @@ export default async function (page, check, { steps }) {
 		const before = await boxOf("#preview");
 		const [x, y] = [before.x + before.width / 4, before.y + before.height / 4];
 		const share = (box) => [(x - box.x) / box.width, (y - box.y) / box.height];
+		const way = [];
 		const closer = async (times) => {
 			await tab.mouse.move(x, y);
 			await tab.keyboard.down("Control");
-			for (let i = 0; i < times; i++) await tab.mouse.wheel(0, -120);
+			for (let i = 0; i < times; i++) {
+				await tab.mouse.wheel(0, -120);
+				const now = await boxOf("#preview");
+				way.push(`${now.width}: ${share(now).map((one) => one.toFixed(3))}`);
+			}
 			await tab.keyboard.up("Control");
 			await page.wait(300);
 			return boxOf("#preview");
@@ -160,7 +165,7 @@ export default async function (page, check, { steps }) {
 		await page.look("closer");
 		if (!(after.width > before.width * 1.8)) throw Error(`${before.width} wide, then ${after.width}`);
 		share(after).forEach((now, i) => {
-			if (Math.abs(now - share(middle)[i]) > 0.02) throw Error(`the point under the pointer went from ${share(middle)} to ${share(after)}`);
+			if (Math.abs(now - share(middle)[i]) > 0.02) throw Error(`the point under the pointer went from ${share(middle)} to ${share(after)}, by way of ${way.join("; ")}; at ${x},${y} from ${JSON.stringify(before)}`);
 		});
 		await tab.mouse.wheel(0, 60);
 		await page.wait(200);

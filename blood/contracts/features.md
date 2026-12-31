@@ -180,7 +180,7 @@ The project's text has no place for the data of a package, and the module reads 
 | `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them. With `"voice"` naming a clip they are the words of what that clip plays, left out when there are none; a 3D model has none |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
 | `opened` | `"opened"`: what lies in the opened folders and is not in the project yet, `[{"folder","files","more"}]`; left out unless the project has no files or the message has `"folders":true` |
-| `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
+| `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]`; a 3D model has no size and is seen in a picture as large as the frame: `{"id","frame":true}` |
 | `media` | `"media"`: every file of the project, `[{"id","name","kind","length","missing","width","height","silent","audio"}]`; `kind` is video, image or audio, `length` in seconds, `missing` for one that is not where it was, `silent` for a video without sound, `audio` how many audio tracks it has when there are several |
 | `found` | `"found"`: what the sources of sounds have by the name in `"query"`. Always the server's own. It takes time: an agent may be told to send the call again, and a page gets 202 with `"fetching"` |
 | `fetched` | `"fetched"`: the sound that `"source"` and `"ref"` name, brought into the project's files: `{"id","name","length","credit"}`. Always the server's own, and it takes time |
