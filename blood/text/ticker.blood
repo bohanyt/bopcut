@@ -70,9 +70,9 @@ priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
 priv fn run_along(mut c: project.Clip, one: str, frame: project.Size, repeats: bool) -> f64 {
     let pace = c.params.number(TICKER) ?? 1.0
     let letter = (c.params.number("fontSize") ?? 3.5) * frame.height / 90.0 * RUNNING_LETTER
-    // A few words come more than once, so that the line is as long as the frame is wide.
+    // A few words come more than once, until the line is as long as the frame is wide.
     let words = one.clone()
-    while repeats && (words.char_count() + BETWEEN.char_count() + one.char_count()).to_f64() * letter < frame.width * 1.1 { words = "${words}${BETWEEN}${one}" }
+    while repeats && words.char_count().to_f64() * letter < frame.width { words = "${words}${BETWEEN}${one}" }
     c.params.set("content", .Text(words.clone()))
     // Out of the frame on the right, then out on the left, and so again: whole runs only, so that none is cut off.
     let edge = std.f64.round((frame.width + words.char_count().to_f64() * letter) / 2.0)
