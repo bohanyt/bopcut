@@ -56,6 +56,8 @@ export class Screen {
 	#speaker = null;
 	#silent = false;
 	#from = null;
+	/** Pictures of the film in a second. */
+	#rate = 30;
 
 	/** Answers a screen in this box. Fails where the browser has no graphics card to draw films with. */
 	static async open(inside) {
@@ -100,6 +102,7 @@ export class Screen {
 
 	show(state, size) {
 		this.#asked = [state, size];
+		this.#rate = state.fps || 30;
 		const film = openFilm();
 		if (film !== this.#film) this.#use(film);
 		const show = this.#show;
@@ -166,10 +169,15 @@ export class Screen {
 			send({ kind: "pause" });
 			send({ kind: "note", text: error.message });
 		});
+		let last = -1;
 		const follow = () => {
 			if (!this.#plays || show !== this.#show) return;
 			const at = Math.round(show.time * SECOND);
-			if (at !== this.#at) {
+			// The interface is drawn once for each picture of the film: more often costs as much as the film itself. On a
+			// phone the tracks run under the playhead, as smoothly as the screen can. The end lies between two pictures.
+			const picture = Math.floor((at / SECOND) * this.#rate + 0.001);
+			if (at !== this.#at && (picture !== last || held().phone || !show.playing)) {
+				last = picture;
 				this.#at = at;
 				sendQuick({ kind: "playedTo", at });
 			}
