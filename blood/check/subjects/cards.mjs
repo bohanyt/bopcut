@@ -155,7 +155,7 @@ export default async function (page, check, { steps }) {
 			return boxOf("#preview");
 		};
 		// While it is smaller than the card, either way, it stays in the middle of it.
-		const middle = await closer(7);
+		const middle = await closer(10);
 		const after = await closer(2);
 		await page.look("closer");
 		if (!(after.width > before.width * 1.8)) throw Error(`${before.width} wide, then ${after.width}`);
@@ -251,6 +251,8 @@ async function brief(first, check, steps) {
 		if (!name.endsWith(".bopcut")) throw Error(name);
 		await page.press("Project", "#head");
 		await page.press("Continue in Premiere or DaVinci", "#menu");
+		// The window for exports needs a graphics card.
+		if (!(await tab.evaluate(() => navigator.gpu))) return page.until(() => /export is off/.test(document.querySelector("#note")?.textContent), "why it does not open", 5000);
 		await tab.locator("#export[open]").waitFor();
 		equal(await tab.locator("#export select").first().inputValue(), "premiere", "the format");
 		await page.key("Escape");

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { equal } from "./checks.mjs";
 import { FILES, SAMPLE } from "./project.mjs";
 
@@ -32,8 +33,21 @@ export class EditorPage {
 	zoom = 7;
 	errors = [];
 
+	/** The pages that are open now. */
+	static all = new Set();
+
+	/** What is on the screen when a check fails, as `failed-<number>-….png` beside the other pictures. */
+	static async seen(number) {
+		for (const page of [...EditorPage.all].slice(-4)) {
+			const [folder, name] = [path.dirname(page.picture), path.basename(page.picture)];
+			if (page.tab.isClosed()) EditorPage.all.delete(page);
+			else await page.tab.screenshot({ path: `${folder}/failed-${number}-${name}-${[...EditorPage.all].indexOf(page)}.png`, timeout: 5000 }).catch(() => {});
+		}
+	}
+
 	/** `eye` is a second tab that reads the pictures. */
 	constructor(tab, eye, picture) {
+		EditorPage.all.add(this);
 		this.tab = tab;
 		this.eye = eye;
 		this.picture = picture;
@@ -184,14 +198,14 @@ export class EditorPage {
 	}
 
 	/**
-	 * Pictures of what lies over the editor at `inside`, in CapCut's style, in both languages and in a narrow and a wide
-	 * window. `open(say)` opens it, with `say(english, indonesian)` for the names it presses, and Escape closes it.
+	 * Pictures of what lies over the editor at `inside`, in CapCut's style or another one, in both languages and in a
+	 * narrow and a wide window. `open(say)` opens it, with `say(english, indonesian)` for the names it presses, and Escape closes it.
 	 * Fails when a control goes out of it.
 	 */
-	async pictures(name, inside, open) {
+	async pictures(name, inside, open, style = "capcut") {
 		try {
 			for (const lang of ["en", "id"]) {
-				await this.setStyle("capcut", lang);
+				await this.setStyle(style, lang);
 				for (const [width, height] of [[1100, 720], [1920, 1080]]) {
 					await this.tab.setViewportSize({ width, height });
 					await this.wait(300);
@@ -479,7 +493,20 @@ export class EditorPage {
 		throw error;
 	}
 
+	/** A line of a menu may be in a group that opens beside it: the group is opened first, as a person would. */
+	groupOf(name) {
+		return this.tab.evaluate((name) => {
+			for (const line of document.querySelectorAll("#menu .beside[hidden] button"))
+				if (line.querySelector(".label")?.textContent === name) return line.parentNode.previousElementSibling.querySelector(".label").textContent;
+			return null;
+		}, name);
+	}
+
 	async press(name, inside) {
+		if (inside === "#menu") {
+			const group = await this.groupOf(name);
+			if (group) await this.press(group, inside);
+		}
 		const box = await this.button(name, inside).catch((error) => this.buttonElsewhere(name, inside, error));
 		await this.click(box.x + box.width / 2, box.y + box.height / 2);
 	}

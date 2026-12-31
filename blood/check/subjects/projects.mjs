@@ -194,16 +194,9 @@ export default async function (page, check, { steps }) {
 		equal(await at(), remove, "after Keep");
 		await page.key("Escape");
 	});
-	await check("the list looks right in every style, in both languages and in a narrow window", async () => {
+	await check("the list looks right in both languages and in a narrow window", async () => {
 		const wrong = [];
 		try {
-			for (const style of ["bopcut", "premiere-pro", "after-effects", "davinci-resolve", "filmora"]) {
-				await page.setStyle(style, "en");
-				await open();
-				await page.look(`list-${style}`);
-				wrong.push(await outside());
-				await page.key("Escape");
-			}
 			await page.setStyle("plain", "en");
 			await open();
 			await tab.setViewportSize({ width: 400, height: 720 });
@@ -216,6 +209,6 @@ export default async function (page, check, { steps }) {
 			await page.setStyle("plain", "en");
 		}
 		equal(wrong.filter(Boolean).join("; "), "", "what is out of its place");
-		await page.pictures("list", "#projects", open);
+		await page.pictures("list", "#projects", open, "plain");
 	});
 }

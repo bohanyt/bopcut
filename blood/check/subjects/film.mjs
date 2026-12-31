@@ -1000,6 +1000,24 @@ export default async function (first, check, { steps }) {
 		return said;
 	});
 
+	await check("the menu of the logo opens the export for another editor, and the next one is a film again", async () => {
+		const format = () => tab.locator("#export select").first().inputValue();
+		try {
+			await page.setStyle("capcut", "en");
+			await page.press("Project", "#head");
+			await page.press("Continue in Premiere or DaVinci", "#menu");
+			await tab.locator("#export[open]").waitFor({ timeout: 5000 });
+			equal(await format(), "premiere", "the format");
+			await page.key("Escape");
+			await page.press("Export", "#head");
+			await tab.locator("#export[open]").waitFor({ timeout: 5000 });
+			equal(await format(), "mp4", "the format of the next export");
+			await page.key("Escape");
+		} finally {
+			await page.setStyle("plain", "en");
+		}
+	});
+
 	await check("the captions are saved as .srt and as .vtt, in both languages", async () => {
 		const line = (id, start, content) => ({ id, name: content, type: "text", startTime: start * S, duration: S, ...whole, params: { content }, caption: { words: [{ text: content, start: 0, end: 1 }] } });
 		await steps.make("lines", JSON.stringify(project("Lines", [scene("s", "Main scene", [track("t1", "Captions", "text", [line("k1", 0, "Good morning"), line("k2", 2, "Off we go")])], track("t2", "Video", "video", []), [], { isMain: true })])));

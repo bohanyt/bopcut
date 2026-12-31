@@ -149,8 +149,9 @@ export default async function (page, check) {
 
 	await check("the card for captions speaks the language of the page", async () => {
 		await settle("capcut", "id");
-		await tab.locator('#tabs button[data-key]', { hasText: "Teks" }).first().click();
-		await page.wait();
+		await page.press("Teks", "#tabs");
+		// With cards the captions are a part of that tab.
+		await page.press("Caption", "#bin-places");
 		const make = tab.locator('#bin button[data-key="caption"]');
 		equal(await make.count(), 1, "the button for captions");
 		await make.click();

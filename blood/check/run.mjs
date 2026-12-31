@@ -25,6 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openBrowser } from "./lib/browser.mjs";
 import { clear } from "./lib/lasting.mjs";
+import { EditorPage } from "./lib/page.mjs";
 import { serve } from "./lib/server.mjs";
 import { startSteps } from "./lib/steps.mjs";
 import { Checks } from "./lib/checks.mjs";
@@ -48,6 +49,7 @@ if (!fs.existsSync(path.join(web, "editor.wasm")))
 
 const started = Date.now();
 const checks = new Checks();
+checks.seen = (number) => EditorPage.seen(number);
 // The page is at /web/: it finds the server's own files beside it, as on a real server.
 const steps = process.env.CORE_WASM
 	? await startSteps(process.env.CORE_WASM)

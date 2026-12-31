@@ -11,6 +11,8 @@ export default async function (_, check, { steps }) {
 	const browser = await lastingBrowser("kept-list");
 	const page = await browser.tab(site.address);
 	const { tab } = page;
+	// Its list is a window over the editor. With cards it is the first page.
+	await page.setStyle("plain", "en");
 	const settled = () => tab.evaluate(() => editor.here.settled());
 	const note = () => page.texts().then((texts) => texts.at(-1));
 	const said = (words, what = words) => page.until((words) => editor.texts().some(({ text }) => text.includes(words)), `"${what}"`, 15000, words);
@@ -149,7 +151,7 @@ export default async function (_, check, { steps }) {
 			equal([answer.ok, answer.name, answer.media, answer.missing?.length].join(), "true,Untitled,1,0", `its answer ${JSON.stringify(answer)}`);
 		});
 	await check("it looks right in both languages, wide and narrow", async () => {
-		await page.pictures("list", "#projects", list);
+		await page.pictures("list", "#projects", list, "plain");
 		try {
 			for (const lang of ["en", "id"]) {
 				await page.setStyle("plain", lang);

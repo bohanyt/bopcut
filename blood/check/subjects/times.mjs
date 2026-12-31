@@ -92,6 +92,10 @@ export default async function (page, check) {
 		const y = box.y + box.height / 2;
 		await page.drag([at, y], [at + by, y]);
 	};
+	const pick = async (name) => {
+		const { x, y, height } = await page.clip(name);
+		await page.click(x + 10, y + height / 2);
+	};
 	const wholeFrames = (ticks) => ticks !== 0 && ticks % FRAME === 0;
 
 	await check("roll moves the cut between touching clips by whole frames", async () => {
@@ -144,7 +148,7 @@ export default async function (page, check) {
 		if (!(await tab.evaluate(() => JSON.parse(editor.projectText()).settings.ripplesMain)))
 			throw Error("ripplesMain did not open as true");
 		const before = await byName();
-		await page.click((await page.clip("Two")).x + 10, FILM);
+		await pick("Two");
 		await page.key("Delete");
 		const after = await byName();
 		equal(after.One.start, before.One.start, "the first clip");
@@ -156,7 +160,7 @@ export default async function (page, check) {
 	await check("with gaps closing off, deleting leaves empty time", async () => {
 		await page.openProject(withRipple(false));
 		const before = await byName();
-		await page.click((await page.clip("Two")).x + 10, FILM);
+		await pick("Two");
 		await page.key("Delete");
 		const after = await byName();
 		equal(after.Three.start, before.Three.start, "the last clip stays");
@@ -265,7 +269,7 @@ export default async function (page, check) {
 			}
 		await page.setStyle("plain", "en");
 		await page.press("Close gaps", "#bar");
-		await page.click((await page.clip("Two")).x + 10, FILM);
+		await pick("Two");
 		await page.key("Delete");
 		equal((await byName()).Three.start, (await byName()).One.duration, "the last clip after deleting the one before it");
 	});

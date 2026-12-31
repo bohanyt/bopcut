@@ -164,6 +164,8 @@ jobs:
         run: |
           sudo apt-get install -y -qq --no-install-recommends fonts-lohit-deva > /dev/null || echo "no font for Hindi"
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          # The first start of the editor reads a video with it.
+          sh check/packages.sh ffmpeg
           node check/run.mjs
         env:
           PART: ${{ matrix.part }}/3
@@ -177,6 +179,16 @@ jobs:
         with:
           name: blood-pictures-${{ matrix.part }}
           path: blood/check/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+      # Small, and there at once: what was on the screen when a check failed.
+      - name: Keep the pictures of failures
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-failed-${{ matrix.part }}
+          path: blood/check/pictures/failed-*.png
           retention-days: 3
           if-no-files-found: ignore
 
@@ -275,6 +287,16 @@ jobs:
         with:
           name: blood-pictures-film-${{ matrix.part }}
           path: blood/check/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+      # Small, and there at once: what was on the screen when a check failed.
+      - name: Keep the pictures of failures
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-failed-film-${{ matrix.part }}
+          path: blood/check/pictures/failed-*.png
           retention-days: 3
           if-no-files-found: ignore
 

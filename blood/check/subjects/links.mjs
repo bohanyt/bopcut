@@ -31,7 +31,9 @@ export default async function (page, check, { steps }) {
 	};
 	/** By the field of the bin, where a part is chosen. */
 	const looks = async (link, title) => {
-		const field = tab.locator('#bin [data-key="link"] input, #bin input[data-key="link"]').first();
+		// In a style with cards it is a button, which opens the window with its own field.
+		if (await tab.evaluate(() => document.body.classList.contains("cards"))) await tab.locator('#bin-head [data-key="link"]').click();
+		const field = tab.locator('#links[open] #links-field, #bin [data-key="link"] input, #bin input[data-key="link"]').first();
 		await field.fill(link);
 		await field.press("Enter");
 		await window.waitFor();
@@ -247,7 +249,8 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("a pasted picture goes where the playhead is", async () => {
-		await page.seek(1000);
+		await page.go(1);
+		await page.settle();
 		await tab.evaluate(async () => {
 			const canvas = new OffscreenCanvas(64, 36);
 			canvas.getContext("2d").fillRect(0, 0, 64, 36);

@@ -2,6 +2,8 @@
 export class Checks {
 	count = 0;
 	failed = 0;
+	/** Called with the number of a failure, to keep what is on the screen. */
+	seen = null;
 
 	begin(subject) {
 		console.log(`\n${subject}`);
@@ -16,7 +18,9 @@ export class Checks {
 		} catch (error) {
 			this.failed++;
 			const [why] = String(error?.message ?? error).split("\n");
-			console.log(`  FAIL  ${what}  (${why})`);
+			const line = /subjects[\\/]([\w-]+\.mjs:\d+)/.exec(error?.stack)?.[1];
+			console.log(`  FAIL  ${what}  (${why})${line ? `  at ${line}` : ""}`);
+			await this.seen?.(this.failed);
 		}
 	}
 

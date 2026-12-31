@@ -218,6 +218,8 @@ export default async function (page, check, { steps }) {
 		await until(() => its().humanFields?.length, "it to be the person's again");
 		equal(its().params.content, "Mine again", "the words after the undo");
 		try {
+			// High enough for all tracks, also with cards.
+			await tab.setViewportSize({ width: 1100, height: 900 });
 			await page.setStyle("capcut", "id");
 			await page.openMenu(...(await middle("Sticker")));
 			equal((await lines()).includes("Izinkan AI mengubah ini lagi"), true, "the line in Indonesian");
@@ -225,6 +227,7 @@ export default async function (page, check, { steps }) {
 			equal(await tab.evaluate(() => [...document.querySelectorAll("#menu .label")].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent).join()), "", "lines that are cut off");
 			await page.key("Escape");
 		} finally {
+			await tab.setViewportSize({ width: 1100, height: 720 });
 			await page.setStyle("plain", "en");
 		}
 		id = first;

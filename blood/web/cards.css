@@ -155,6 +155,14 @@
 .cards #player [data-key="view"] { position: static; }
 .cards #player :is([data-key="sharp"], [data-key="closer"]) { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px var(--letters); }
 .cards #player :is([data-key="sharp"], [data-key="closer"]):hover { background: var(--button-hover); }
+/* Its buttons stand closer together before one of them goes. */
+@container (width < 600px) {
+	.cards #player > * + * { margin-left: -5px; }
+	.cards #player > :first-child { margin-left: -10px; }
+	.cards #player > :last-child { margin-right: -10px; }
+	.cards #player :is([data-key="sharp"], [data-key="closer"]) { min-width: 46px; padding: 0 7px; }
+}
+@container (width < 480px) { .cards #player :is([data-key="frame-back"], [data-key="frame-on"]) { display: none; } }
 
 /* The loudness beside the tools: two bars and a number. */
 .cards #bar .levels .meter { gap: 10px; font-size: 11.5px; }
