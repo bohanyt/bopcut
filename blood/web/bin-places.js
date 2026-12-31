@@ -12,6 +12,11 @@ const SPLITS = {
 		{ part: "templates", name: () => say("Templates", "Template"), from: ["mine"], keys: /^(saveTemplate$|template:|forget-template:)/ },
 		{ part: "captions", name: () => say("Captions", "Caption"), from: ["captions"], keys: /^fillers$/, folds: ["listen"] },
 	],
+	sound: [
+		{ part: "", name: () => say("Library", "Pustaka") },
+		{ part: "music", name: () => say("Music", "Musik"), keys: /^find:music$/ },
+		{ part: "voice", name: () => say("Voice", "Suara"), keys: /^speak$/ },
+	],
 	looks: [
 		{ part: "", name: () => say("Effects", "Efek") },
 		{ part: "cuts", name: () => say("Transitions", "Transisi"), from: ["cuts"], keys: /^cut:/ },
@@ -22,7 +27,10 @@ const SPLITS = {
 function partsOf(split, parts) {
 	let under = "";
 	let fold = null;
+	// What was found stands with the field it was typed in.
+	const isMusic = parts.some(({ key, side }) => key === "find:music" && side);
 	return parts.map((one) => {
+		if (isMusic && one.key.startsWith("found")) return "music";
 		if (one.kind === "text" && one.side === "title") under = split.find(({ from }) => from?.includes(one.key))?.part ?? "";
 		if (one.kind === "more") {
 			fold = split.find(({ folds }) => folds?.includes(one.key))?.part ?? null;
@@ -33,6 +41,13 @@ function partsOf(split, parts) {
 		return at;
 	});
 }
+
+/** What to type in the fields that look for something, which are as wide as the tab. */
+const HINTS = {
+	"find:effect": () => say("Search sounds, e.g. vine boom", "Cari suara, misalnya vine boom"),
+	"find:music": () => say("Search songs, e.g. nocturne op 9", "Cari lagu, misalnya nocturne op 9"),
+};
+const searching = (parts) => parts.map((one) => (HINTS[one.key] ? { ...one, wide: true, hint: HINTS[one.key]() } : one));
 
 /** The texts as tiles first, each drawn in its style, and the plain one before them. */
 function stylesFirst(parts) {
@@ -148,7 +163,7 @@ export function binPlaces(press, again) {
 					seen.push(one);
 				}
 			});
-			return feature === "text" && !now ? stylesFirst(seen) : seen;
+			return feature === "text" && !now ? stylesFirst(seen) : searching(seen);
 		},
 		/** Before a part is looked for: shows where it is. */
 		turnTo(feature, parts, key) {

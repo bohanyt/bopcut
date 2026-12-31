@@ -512,9 +512,11 @@ const KINDS = {
 		return {
 			element,
 			typing,
-			set({ label, side = "", on }) {
+			set({ label, side = "", hint = "", wide, on }) {
 				setText(name, label);
+				element.classList.toggle("wide", !!wide);
 				input.ariaLabel = label;
+				input.placeholder = hint;
 				input.disabled = on === false;
 				set(side);
 			},

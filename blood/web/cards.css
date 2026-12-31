@@ -252,6 +252,10 @@
 .level i { display: block; width: 0; height: 100%; border-radius: 4px; background: #3ecf6f; transition: width 80ms linear; }
 .level i.high { background: #ee3b34; }
 
+/* A field that looks for something is as wide as the tab, and says itself what to type. */
+.cards .panel .field.wide .name { display: none; }
+.cards .panel .field.wide > input { grid-column: 1 / -1; height: 34px; padding: 0 12px; border-radius: 8px; }
+
 /* Texts as tiles, each in its style. */
 .cards #bin .panel .samples { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .cards #bin .panel button.sample { height: 74px; border-radius: 6px; background: var(--button); }
