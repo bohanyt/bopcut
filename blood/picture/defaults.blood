@@ -112,7 +112,7 @@ priv const TEXT: [Setting; 51] = [
     Setting { key: "fit.width", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100000.0 } },
     Setting { key: "fit.lines", rest: .Number(0.0), limits: Limits { min: 0.0, max: 8.0 } },
     Setting { key: "fit.grow", rest: .Text("both") },
-    // How far a line that runs along the frame has come, in pixels. Below 0 the text stands.
+    // How far a line that runs along the frame has come, in pixels. Below 0 is one that begins before its keys. This one stands.
     Setting { key: "ticker.at", rest: .Number(-1000000.0) },
     Setting { key: "stroke.inner.color", rest: .Text("#000000") },
     Setting { key: "stroke.inner.width", rest: .Number(0.0), limits: Limits { min: 0.0, max: 2.0 } },

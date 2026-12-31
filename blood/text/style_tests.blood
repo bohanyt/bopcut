@@ -243,6 +243,8 @@ test "a count is one text that says another number each second, or runs" {
     assert send(mut c, "add", r#"{"count":[0,5],"text":"people"}"#).starts_with("In \"text\" write {n}")
     assert send(mut c, "title", r#"{"text":"a headline that is long","size":6,"lines":1,"id":"news","start":60}"#).starts_with("ok ")
     assert c.project.scenes[0].clip("news") is .Some(news) && news.params.number("fit.lines") == Option.Some(1.0) && (news.params.number("fit.width") ?? 0.0) > 100.0
+    // Words that were sent on two lines stay on two.
+    assert send(mut c, "title", r#"{"text":"GAME\nOVER","lines":1,"id":"over","start":70}"#).starts_with("ok ") && setting(c.project, "over", "fit.lines").contains("2")
     assert send(mut c, "title", r#"{"text":"a","lines":0,"start":60}"#).starts_with("\"lines\" is the most lines")
     // The first number written as the text is meant as the number.
     assert send(mut c, "add", r#"{"text":"5","count":[5,1],"id":"five","start":50,"duration":5}"#).contains(r#""count":"5 to 1 in 5 s""#)

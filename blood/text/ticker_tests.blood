@@ -32,6 +32,8 @@ test "words run along the frame, as fast as they are read well" {
     assert way_of(c, "run") != slow && way_of(c, "run").split(" ").len() == 2
     // Other words run on as they did.
     let once = way_of(c, "run")
+    // It goes on past its keys on both sides: the clip may begin earlier than it did, or end later.
+    assert c.project.scenes[0].clip("run") is .Some(it) && it.animations[0].channels is .One(along) && along.extrapolation is .Some(beyond) && beyond.text("before") == Option.Some("linear") && beyond.text("after") == Option.Some("linear")
     assert send(mut c, "fix", r#"{"clip":"run","text":"The price of fish doubles, and nobody knows for how long that will go on or who is to blame for it"}"#) == r#"ok {"clip":"run"}"#
     assert way_of(c, "run") == once
     // What no longer fits is said.
@@ -56,6 +58,16 @@ test "a line of an older editor keeps its way until its letters or its words cha
     assert send(mut c, "style", r#"{"clip":"run","color":"yellow"}"#).starts_with("ok ") && way_of(c, "run") == "still"
     assert send(mut c, "style", r#"{"clip":"run","size":6}"#).starts_with("ok ") && way_of(c, "run").starts_with("0:0 1:")
     assert c.project.scenes[0].clip("run") is .Some(now) && now.params.text("content") == Option.Some("Fish doubles") && now.animations.len() == 1
+    // A line of two, and one that a person moved: that one keeps their way.
+    let two = p.clone()
+    two.scenes[0].tracks.overlay[0].clips[0].params.set("content", .Text("Fish   •   Rice   •   Fish   •   Rice"))
+    let both = project.Client.alone(move two)
+    assert send(mut both, "style", r#"{"clip":"run","size":6}"#).starts_with("ok ")
+    assert both.project.scenes[0].clip("run") is .Some(line) && line.params.text("content") == Option.Some("Fish   •   Rice")
+    let moved = p.clone()
+    moved.scenes[0].tracks.overlay[0].clips[0].human_fields = .Some(["keyframes.transform.positionX"])
+    let theirs = project.Client.alone(move moved)
+    assert send(mut theirs, "style", r#"{"clip":"run","size":6}"#).starts_with("ok ") && way_of(theirs, "run") == "still"
     // Other words: all of them, and one that was written wrong.
     for body in [r#"{"clip":"run","text":"Rice doubles"}"#, r#"{"heard":"Fish","written":"Rice"}"#] {
         let other = project.Client.alone(p.clone())

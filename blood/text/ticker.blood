@@ -112,7 +112,7 @@ priv fn restyled(s: project.Scene, c: project.Clip, look: project.Params, whole:
     for e in look.entries_view() { if !(e.key == "transform.positionX" || e.key == "textAlign" || e.key == "fit.width" || e.key == "fit.lines") { own.set(e.key, e.value.clone()) } }
     let new = c.clone()
     wear(mut new.params, own, whole)
-    if new.params.number("fontSize") == c.params.number("fontSize") && new.params.text("textCase") == c.params.text("textCase") { return look_edits(s, c, own, whole) }
+    if new.params.number("fontSize") == c.params.number("fontSize") && new.params.text("textCase") == c.params.text("textCase") || (is_of_before(c) && !is_older_run(c)) { return look_edits(s, c, own, whole) }
     if is_older_run(c) {
         let once = told_once(c.params.text("content") ?? "")
         own.set("content", .Text(once.clone()))
@@ -126,15 +126,20 @@ priv fn restyled(s: project.Scene, c: project.Clip, look: project.Params, whole:
 }
 
 /// A line that an older editor made: it has its words several times, and its place goes from right to left again and
-/// again. It is drawn as it was until its letters or its words change.
-priv fn is_older_run(c: project.Clip) -> bool { c.params.number(TICKER).is_some() && !c.animations.any({ a => a.path == ALONG }) && c.animations.any({ a => a.path == ACROSS }) }
+/// again. It is drawn as it was until its letters or its words change. One that a person moved keeps their way.
+priv fn is_older_run(c: project.Clip) -> bool { is_of_before(c) && c.animations.any({ a => a.path == ACROSS }) && !["params", "keyframes"].any({ part => timeline.is_persons(c, "${part}.${ACROSS}") }) }
+priv fn is_of_before(c: project.Clip) -> bool { c.params.number(TICKER).is_some() && !c.animations.any({ a => a.path == ALONG }) }
 
 priv const ACROSS: str = "transform.positionX"
 
-/// The words of such a line, once.
+/// The words of such a line, once: the fewest parts of which it is made again and again.
 priv fn told_once(words: str) -> str {
     let parts = std.text.split(words, BETWEEN)
-    if parts.all({ x => x == parts[0] }) { parts[0].trim().clone() } else { words.clone() }
+    for n in 1..parts.len() {
+        if parts.len() % n != 0 || ![i for i in n..parts.len() if parts[i] != parts[i - n]].is_empty() { continue }
+        return std.text.join([parts[i].trim() for i in 0..n], BETWEEN)
+    }
+    words.clone()
 }
 
 priv fn without_older_way(s: project.Scene, c: project.Clip) -> project.Edit { project.Edit.set_clip(s.id, c.id, .Animation(project.AnimationChange { path: ACROSS, channels: .None })) }
