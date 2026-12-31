@@ -114,14 +114,22 @@ export default async function (page, check, { steps }) {
 		tab.tab.evaluate(() => new TextDecoder().decode(editor.host().save({ length: true }).text));
 	const seenBy = (tab) => tab.tab.evaluate(() => editor.host().seen);
 	const last = async () => {
-		const response = await fetch(`${steps.address()}/${id}`);
+		const response = await fetch(`${steps.address()}/${id}`, { signal: AbortSignal.timeout(10000) });
 		return JSON.parse((await response.text()).split("\n", 1)[0]).last;
+	};
+	/** What a promise gives, or a failure that says what was waited for. */
+	const within = (promise, wait, what) => {
+		let timer;
+		const late = new Promise((_, fail) => (timer = setTimeout(() => fail(Error(`waited too long for ${what}`)), wait)));
+		return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 	};
 	/** Waits until the server has every step, and every writer every step of the server. */
 	const everybodyHasAll = async (tabs) => {
 		const until = Date.now() + 20000;
 		for (;;) {
-			await Promise.all([...tabs.map((tab) => tab.settled()), agent.settled()]);
+			const all = [...tabs.map((tab) => tab.settled()), agent.settled()];
+			const names = [...tabs.map((_, i) => `tab ${i + 1}`), "the agent"];
+			await Promise.all(all.map((one, i) => within(one, until - Date.now() + 5000, `${names[i]} to have every answer of the server`)));
 			const at = await last();
 			const seen = await Promise.all(tabs.map(seenBy));
 			if ([...seen, agent.host.seen].every((number) => number === at)) return at;
@@ -134,7 +142,7 @@ export default async function (page, check, { steps }) {
 	const allTheSame = async (tabs) => {
 		const at = await everybodyHasAll(tabs);
 		const texts = await Promise.all(tabs.map(textOf));
-		const saved = await fetch(`${steps.address()}/${id}/save`, { method: "POST" });
+		const saved = await fetch(`${steps.address()}/${id}/save`, { method: "POST", signal: AbortSignal.timeout(10000) });
 		equal(saved.ok, true, "the server stored it");
 		// The server writes the length in when it stores; a writer's own text keeps the one it was opened with, or none.
 		const less = (text) => text.replace(/("metadata":\{[^{}]*?),"duration":[-+.\deE]+/, "$1");

@@ -26,7 +26,7 @@ export class LinkError extends Error {
  * steps. A page with an interface module gives the hash of that module; the server is told of it
  * when it starts (`builds` of `Rooms`, `--with` of run.js).
  */
-export function httpLink(base, id, { build = "", fetch: given, Socket = given ? undefined : globalThis.WebSocket } = {}) {
+export function httpLink(base, id, { build = "", fetch: given, Socket = given ? undefined : globalThis.WebSocket, handshake = 10000 } = {}) {
 	const fetch = given ?? globalThis.fetch;
 	/** So often in a row the server was there and took no socket. Once can be chance, when it was just starting. */
 	let refused = Socket ? 0 : 2;
@@ -80,6 +80,7 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 			/** Hears it all through a socket. Answers whether there was one. */
 			const bySocket = () =>
 				new Promise((done) => {
+					let late;
 					const url = new URL(address, globalThis.location?.href);
 					url.protocol = url.protocol.replace("http", "ws");
 					let opened = false;
@@ -87,6 +88,7 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 					socket.binaryType = "arraybuffer";
 					socket.onopen = () => {
 						opened = true;
+						clearTimeout(late);
 						refused = 0;
 					};
 					socket.onmessage = ({ data }) => {
@@ -97,7 +99,14 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 							socket.close();
 						}
 					};
-					socket.onclose = () => done(opened);
+					socket.onclose = () => (clearTimeout(late), done(opened));
+					// One that is neither taken nor refused would keep the seat from asking again.
+					late = setTimeout(() => {
+						if (opened) return;
+						done(false);
+						socket.close();
+					}, handshake);
+					late.unref?.();
 				});
 			(async () => {
 				try {
