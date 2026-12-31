@@ -143,6 +143,9 @@ priv fn told_once(words: str) -> str {
     words.clone()
 }
 
+/// How often such a line has its words.
+priv fn times_told(words: str) -> u64 { std.text.split(words, "•").len() / std.text.split(told_once(words), "•").len() }
+
 priv fn without_older_way(s: project.Scene, c: project.Clip) -> project.Edit { project.Edit.set_clip(s.id, c.id, .Animation(project.AnimationChange { path: ACROSS, channels: .None })) }
 
 /// Gives a line of an older editor the way it has now, when `new` says something else: the old one is as long as the

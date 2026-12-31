@@ -68,6 +68,10 @@ test "a line of an older editor keeps its way until its letters or its words cha
     moved.scenes[0].tracks.overlay[0].clips[0].human_fields = .Some(["keyframes.transform.positionX"])
     let theirs = project.Client.alone(move moved)
     assert send(mut theirs, "style", r#"{"clip":"run","size":6}"#).starts_with("ok ") && way_of(theirs, "run") == "still"
+    // What is sent with repeats of its own keeps them.
+    let again = project.Client.alone(p.clone())
+    assert send(mut again, "fix", r#"{"clip":"run","text":"Go • Go • Go"}"#).starts_with("ok ")
+    assert again.project.scenes[0].clip("run") is .Some(thrice) && thrice.params.text("content") == Option.Some("Go • Go • Go")
     // Other words: all of them, and one that was written wrong.
     for body in [r#"{"clip":"run","text":"Rice doubles"}"#, r#"{"heard":"Fish","written":"Rice"}"#] {
         let other = project.Client.alone(p.clone())

@@ -164,7 +164,7 @@ test "pictures that go on after the music is over" {
     let short = video("a", 0.0, 10.0)
     short.params.set("muted", .Flag(true))
     assert found(film(640.0, 360.0, [short.clone()], [words("t", "ROOM 13", 10.0, 3.5, 0.0, 0.0)], [sound("song", 0.0, 9.6), sound("boom", 10.0, 1.0)]), "{}") == "nothing"
-    assert found(film(640.0, 360.0, [short.clone()], [words("t", "ROOM 13", 10.0, 6.0, 0.0, 0.0)], [sound("song", 0.0, 9.6), sound("boom", 10.0, 1.0)]), "{}") == "silent-end 11-16 boom"
+    assert found(film(640.0, 360.0, [short.clone()], [words("t", "ROOM 13", 10.0, 7.0, 0.0, 0.0)], [sound("song", 0.0, 9.6), sound("boom", 10.0, 1.0)]), "{}") == "silent-end 11-17 boom"
     assert found(film(640.0, 360.0, [short], [words("t", "ROOM 13", 5.0, 8.0, 0.0, 0.0)], [sound("song", 0.0, 10.0)]), "{}") != "nothing"
     // Two songs, one after the other, whichever was put there first; and one with a hole before it.
     assert found(film(640.0, 360.0, main.clone(), [], [sound("one", 0.0, 10.0), sound("two", 10.0, 5.0)]), "{}") == "silent-end 15-20 two"
