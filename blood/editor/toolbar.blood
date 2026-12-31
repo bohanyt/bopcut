@@ -54,6 +54,9 @@ fn zoom_msg(key: str) -> Option<Msg> {
 fn tool_msg(tool: str) -> Option<Msg> {
     match tool {
         "play" => .Some(Msg.Play)
+        "play-on" => .Some(Msg.Choose(Command.Shuttle { by: 1 }))
+        "play-back" => .Some(Msg.Choose(Command.Shuttle { by: -1 }))
+        "play-stop" => .Some(Msg.Choose(Command.Shuttle { by: 0 }))
         "split" => .Some(Msg.Split)
         "delete" => .Some(Msg.Delete)
         "undo" => .Some(Msg.Undo)

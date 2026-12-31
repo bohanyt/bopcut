@@ -76,12 +76,12 @@ export class Mix {
 		this.rate = context?.sampleRate ?? rate;
 	}
 
-	/** Plays from `seconds` of the timeline. Resolves when the first sound is on its way to the loudspeaker. */
-	async play(seconds = 0) {
+	/** Plays from `seconds` of the timeline, `speed` times as fast: 1, 2 or 4. Resolves when the first sound is on its way to the loudspeaker. */
+	async play(seconds = 0, speed = 1) {
 		this.stop();
 		this.#context ??= new AudioContext({ sampleRate: this.rate, latencyHint: "interactive" });
 		const context = this.#context;
-		const run = { context, from: seconds, base: null, next: 0, epoch: 0, feeding: false, strips: new Map(), nodes: new Set(), timer: null, out: this.#output(context) };
+		const run = { context, from: seconds, speed, base: null, next: 0, epoch: 0, feeding: false, strips: new Map(), nodes: new Set(), timer: null, out: this.#output(context) };
 		this.#run = run;
 		if (context.state !== "running") {
 			// Without a click before it, this waits for one as long as it takes.
@@ -100,7 +100,7 @@ export class Mix {
 		let first;
 		for (let epoch = -1; epoch !== run.epoch; ) {
 			epoch = run.epoch;
-			first = await this.#window(seconds, frames);
+			first = await this.#window(seconds, frames * speed);
 			if (this.#run !== run) return;
 		}
 		// The clock starts now: this moment of the context, on a whole sample, is `seconds` of the timeline.
@@ -147,7 +147,7 @@ export class Mix {
 		const run = this.#run;
 		if (!run || run.base === null) return null;
 		const late = Number.isFinite(run.context.outputLatency) ? run.context.outputLatency : 0;
-		return run.from + Math.max(0, run.context.currentTime - run.base - late);
+		return run.from + Math.max(0, run.context.currentTime - run.base - late) * run.speed;
 	}
 
 	get playing() {
@@ -188,7 +188,7 @@ export class Mix {
 			const lead = Math.min(Math.round(past * rate), begin);
 			const before = lead + EARLY;
 			const context = new OfflineAudioContext(2, end - begin + before, rate);
-			const run = { context, from: (begin - lead) / rate, strips: new Map(), nodes: new Set(), out: context.destination, base: EARLY / rate };
+			const run = { context, from: (begin - lead) / rate, speed: 1, strips: new Map(), nodes: new Set(), out: context.destination, base: EARLY / rate };
 			if (past > 0) await this.#ready(run);
 			// A second at a time is taken from the files and put on its place in the piece.
 			for (let at = begin - lead; at < end; at += rate) {
@@ -255,7 +255,7 @@ export class Mix {
 			while (this.#run === run && run.next * WINDOW < run.context.currentTime - run.base + AHEAD) {
 				const index = run.next++;
 				const { epoch } = run;
-				const parts = await this.#window(run.from + index * WINDOW, frames);
+				const parts = await this.#window(run.from + index * WINDOW * run.speed, frames * run.speed);
 				if (this.#run !== run) return;
 				// Changed meanwhile: this piece is on the list once more.
 				if (run.epoch === epoch) this.#schedule(run, parts, index * WINDOW, frames, index);
@@ -355,16 +355,20 @@ export class Mix {
 		return kept;
 	}
 
-	/** Puts the parts of a window on their place in the context, each through the effects of its clip and tracks. */
+	/**
+	 * Puts the parts of a window on their place in the context, each through the effects of its clip and tracks. Faster,
+	 * a window holds that many more samples, and they are played that much faster.
+	 */
 	#schedule(run, parts, at, frames, index = 0) {
-		const { context } = run;
+		const { context, speed } = run;
 		for (const { sound, left, right } of parts) {
-			const buffer = context.createBuffer(2, frames, this.rate);
+			const buffer = context.createBuffer(2, frames * speed, this.rate);
 			buffer.copyToChannel(left, 0);
 			buffer.copyToChannel(right, 1);
 			const node = context.createBufferSource();
 			node.buffer = buffer;
 			node.window = index;
+			if (speed !== 1) node.playbackRate.value = speed;
 			const { input, late } = this.#strip(run, sound, at + frames / this.rate);
 			node.connect(input);
 			// What the effects hold back is given to them that much earlier.
@@ -378,7 +382,7 @@ export class Mix {
 				when += skip;
 				this.late++;
 			}
-			if (skip < frames / this.rate) node.start(when, skip);
+			if (skip < frames / this.rate) node.start(when, skip * speed);
 			run.nodes.add(node);
 			node.onended = () => {
 				node.disconnect();
@@ -438,7 +442,7 @@ export class Mix {
 			chain.unshift(made(`bus:${bus.key}`, bus.settings, `track ${bus.key}`, next, null, ["track", bus.track]));
 			next = chain[0].input;
 		}
-		const clip = made(`clip:${sound.key}`, sound.settings, sound.clip, next, run.base + sound.end / SECOND - run.from, ["clip", sound.clip]);
+		const clip = made(`clip:${sound.key}`, sound.settings, sound.clip, next, run.base + (sound.end / SECOND - run.from) / run.speed, ["clip", sound.clip]);
 		// Each lives until what comes into it has ended and rung out.
 		let ends = run.base + until;
 		for (const strip of [clip, ...chain]) ends = strip.until = Math.max(strip.until, ends + strip.tail);

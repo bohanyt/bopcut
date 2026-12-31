@@ -138,25 +138,26 @@ fn Editor.picked_here(s: Editor) -> bool {
 }
 
 /// Cuts the selected clips at the playhead and keeps one side.
-/// With `closes` what comes after closes up; else the project's own setting decides, but in the style of CapCut the
-/// main track always does.
+/// With `closes` what comes after closes up, and without a selection it is all that plays there; else the project's own
+/// setting decides, but in the style of CapCut the main track closes in a project that says nothing of it.
 fn Editor.cut_side(mut s: Editor, keep: timeline.Keep, label: str, closes: bool) {
     let how = timeline.How.of(s.work.project)
-    if closes { how.ripple = .All } else if s.settings.kind == .CapCut && how.ripple == .Off && keep != .RightAtStart { how.ripple = .Main }
+    if closes { how.ripple = .All } else if s.settings.kind == .CapCut && !s.work.project.settings.says_closing() && keep != .RightAtStart { how.ripple = .Main }
     let at = time(s.playhead)
-    let ids = s.picked.items()
+    let here = timeline.clips_to_split(s.scene(), how, at)
+    let ids = if closes && s.picked.is_empty() { here.clone() } else { s.picked.items() }
     if ids.is_empty() { s.note = "Select a clip first"; return }
     let edits = timeline.split(s.work.project.scenes[s.here], how, mut s.ids, ids, at, keep) catch { why => { s.note = why.message(); return } }
     if !s.run(label, move edits) || keep == .Left { return }
     // The rest came closer: the playhead goes with it, so that playing on shows the join.
     let join = at
-    for id in ids { if s.scene().clip(id) is .Some(c) { if c.start < join { join = c.start } } }
+    for id in here { if ids.contains(id) { if s.scene().clip(id) is .Some(c) { if c.start < join { join = c.start } } } }
     if join < at { s.show_time(join.ticks) }
 }
 
 /// Deletes the selected clips, and what comes after them on their tracks closes up.
 fn Editor.delete_close(mut s: Editor) {
-    if s.picked.is_empty() { return }
+    if s.picked.is_empty() { if s.noted.is_some() { s.delete_note() }; return }
     let how = timeline.How.of(s.work.project)
     how.ripple = .All
     let edits = try timeline.delete(s.work.project.scenes[s.here], how, mut s.ids, s.picked.items())
@@ -184,6 +185,19 @@ fn Editor.select_here(mut s: Editor, after: bool) {
     s.select_all(move ids)
 }
 
+/// Hides the selected clips when one of them shows, else shows them. Sounds and locked clips don't count.
+fn Editor.hide_clips(mut s: Editor) {
+    let first = ""
+    let shows = false
+    for id in s.picked.items() {
+        let c = s.scene().clip(id) ?? continue
+        if c.locked || c.content is .Sound(_) | .LibrarySound(_) { continue }
+        if first.is_empty() || (!shows && !c.hidden) { first = id.clone() }
+        if !c.hidden { shows = true }
+    }
+    if !first.is_empty() { s.switch_clips(first, .Hidden) }
+}
+
 /// Gives the sound of the selected videos clips of its own, or puts it back when it has them already.
 fn Editor.sound_apart(mut s: Editor) {
     let inside = false
@@ -195,7 +209,13 @@ fn Editor.sound_apart(mut s: Editor) {
 /// The selected clips as one, with a scene of its own.
 fn Editor.make_compound(mut s: Editor) {
     if s.picked.is_empty() { return }
-    s.message("bin", "scenes", "compound", "\"clips\":${std.json.encode(s.picked.items())}", "")
+    s.note = ""
+    let ids = s.picked.items()
+    timeline.need_unlocked(s.scene(), ids) catch { why => { s.note = why.message(); return } }
+    let was = s.work.project.revision
+    s.message("bin", "scenes", "compound", "\"clips\":${std.json.encode(ids)}", "")
+    if s.work.project.revision == was { return }
+    if s.made_clip() is .Some(id) { s.look(); s.picked = set_of([id]) }
 }
 
 /// The clips of the selected compound clip, back on the timeline.
@@ -208,13 +228,48 @@ fn Editor.open_compound(mut s: Editor) {
     }
 }
 
-/// Puts the transition that was used last at the cut nearest to the playhead, on the track of the selected clip or else
-/// on the main one.
+/// The cuts of a track: when the later clip begins, both clips, and the later one first. Transitions stand on tracks of
+/// their own, and captions that touch are no cut.
+priv fn cuts_in(t: project.Track) -> Vec<(i64, str, str)> {
+    let out: Vec<(i64, str, str)> = []
+    for c in t.clips {
+        if !can_join(c) { continue }
+        for b in t.clips { if b.start < c.start && b.end().sub(c.start).abs().ticks <= 2 && can_join(b) { out.push((c.start.ticks, c.id.clone(), b.id.clone())); break } }
+    }
+    out
+}
+priv fn can_join(c: project.Clip) -> bool { !c.hidden && c.links.transition_of.is_none() && !(c.content is .Text(_) | .Sound(_) | .LibrarySound(_)) }
+/// Further than any film is long.
+const FAR: i64 = 1_000_000_000_000_000
+
+/// Where the next transition goes, by its track and time: the cut into a selected clip, else that out of it, else the one
+/// nearest to the playhead on the main track, else on the others.
+priv fn Editor.next_cut(s: Editor) -> Option<(str, i64)> {
+    for id in s.picked.items() {
+        let own = s.track_id(id)
+        let cuts = cuts_in(s.scene().track(own) ?? continue)
+        for one in cuts { if one.1 == id { return .Some((own, one.0)) } }
+        for one in cuts { if one.2 == id { return .Some((own, one.0)) } }
+    }
+    let near: Option<(str, i64)> = .None
+    let far = FAR
+    for one in cuts_in(s.scene().tracks.main) { if distance(one.0, s.playhead) < far { far = distance(one.0, s.playhead); near = .Some((s.scene().tracks.main.id.clone(), one.0)) } }
+    if near.is_some() { return near }
+    for t in s.scene().tracks.overlay { for one in cuts_in(t) { if distance(one.0, s.playhead) < far { far = distance(one.0, s.playhead); near = .Some((t.id.clone(), one.0)) } } }
+    near
+}
+
+priv fn distance(a: i64, b: i64) -> i64 { if a > b { a - b } else { b - a } }
+
+/// Puts the transition that was used last at the next cut. What is selected stays so.
 fn Editor.last_transition(mut s: Editor) {
-    let track = ""
-    for id in s.picked.items() { if s.scene().clip(id) is .Some(c) { if !(c.content is .Sound(_) | .LibrarySound(_)) { track = s.track_id(id); break } } }
+    let (track, at) = s.next_cut() ?? (s.scene().tracks.main.id.clone(), s.playhead)
+    let picked = s.picked.items()
     s.note = ""
-    s.message("bin", "looks", "drop", "\"place\":\"bin\",\"key\":\"cut:${s.settings.transition}\",\"track\":${std.json.encode(track)},${s.about(s.playhead)}", "")
+    let cuts = s.transitions()
+    s.message("bin", "looks", "drop", "\"place\":\"bin\",\"key\":\"cut:${s.settings.transition}\",\"track\":${std.json.encode(track)},${s.about(at)}", "")
+    s.picked = set_of([id.clone() for id in picked if s.scene().clip(id).is_some()])
+    s.play_new(cuts)
 }
 
 /// Shift+Delete: takes the part between In and Out out of all tracks. Without In and Out it deletes the

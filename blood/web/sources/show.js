@@ -202,6 +202,7 @@ export class Show {
 	#made;
 	#seconds = 0;
 	#playing = 0;
+	#speed = 1;
 	#runs = 0;
 	/** It was stopped, and nobody has asked for another moment since. */
 	#justStopped = false;
@@ -375,10 +376,11 @@ export class Show {
 		if (!this.#isClosed && name === "still" && videos.hasLight) this.#again();
 	}
 
-	/** Plays from a second on, else from where it stands. Resolves when the sound starts. */
-	async play(seconds = this.time) {
+	/** Plays from a second on, else from where it stands, `speed` times as fast (1, 2 or 4). Resolves when the sound starts. */
+	async play(seconds = this.time, speed = this.#speed) {
 		const run = ++this.#runs;
 		this.#mix.stop();
+		this.#speed = speed;
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
 		this.#lookAnew();
@@ -388,7 +390,7 @@ export class Show {
 		this.#draw(this.#fit());
 		this.#look(this.#seconds);
 		try {
-			await this.#mix.play(this.#seconds);
+			await this.#mix.play(this.#seconds, speed);
 		} catch (e) {
 			if (this.#playing === run) this.stop();
 			throw e;

@@ -35,6 +35,7 @@ const REPORT = [
 	"height",
 	"fps",
 	"cut",
+	"pace",
 ];
 const BUFFER_BYTES = 256;
 /** Ticks of the timeline in a second. */

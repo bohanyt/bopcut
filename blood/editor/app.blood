@@ -239,10 +239,14 @@ pub struct Editor {
     wish: str = ""
     wished: u64 = 0
     pub playing: bool = false
+    /// How many times as fast as it is the film plays: 1, 2 or 4, or less than 0 backwards, without sound.
+    pub pace: i64 = 1
     /// The parts that play one after another, the first one now. Empty when the film just plays on.
     tour: Vec<(i64, i64)> = []
     /// The parts began while the film played, so the page may tell once more of where it was.
     tour_jumps: bool = false
+    /// Where the playhead goes when the parts are over. None: it stays at their end.
+    tour_back: Option<i64> = .None
     waiting: Vec<Waiting> = []
     /// The clips that were taken along to paste.
     pub copied: Option<timeline.Copied> = .None
@@ -290,7 +294,7 @@ fn Editor.ticks(s: Editor, pt: f32) -> i64 { tempo.Time.seconds(pt.to_f64() / s.
 fn Editor.can_zoom_in(s: Editor) -> bool { s.zoom + 1 < ZOOM.len() }
 
 /// What the page reads after every frame, see `web/bridge.js`. Times are in ticks.
-pub fn Editor.report(s: Editor) -> [f64; 17] {
+pub fn Editor.report(s: Editor) -> [f64; 18] {
     let canvas = s.scene().canvas ?? s.work.project.settings.canvas
     let fps = s.work.project.settings.fps
     [
@@ -299,7 +303,7 @@ pub fn Editor.report(s: Editor) -> [f64; 17] {
         s.path.len().to_f64(), s.work.project.revision.to_f64(), s.saves.to_f64(), s.opened.to_f64()
         s.laid_rev.to_f64(), canvas.width, canvas.height, fps.per_second()
         // Which of the scenes is open. To go to another one is no change of the project.
-        s.here.to_f64()
+        s.here.to_f64(), s.pace.to_f64()
     ]
 }
 
@@ -347,12 +351,30 @@ fn Editor.seek(mut s: Editor, at: i64) {
 
 priv fn Editor.play(mut s: Editor) {
     s.playing = !s.playing && s.length > 0
+    s.pace = 1
     s.tour = []
     if s.playing && s.playhead >= s.length {
         s.playhead = 0
         s.scroll_to(0)
     }
     if !s.playing { s.seek(s.playhead) }
+}
+
+const FASTEST: i64 = 4
+
+/// J and L: plays that way, and twice as fast with each press more, up to four times. K stops.
+fn Editor.shuttle(mut s: Editor, by: i64) {
+    s.note = ""
+    if by == 0 { if s.playing { s.play() }; return }
+    if s.length == 0 { return }
+    let pace = if s.playing && (s.pace > 0) == (by > 0) { by * std.num.min(FASTEST, s.pace * by * 2) } else { by }
+    if !s.playing {
+        if by < 0 && s.playhead == 0 { return }
+        s.play()
+    }
+    s.tour = []
+    s.pace = pace
+    if pace != 1 { s.note = "${pace}×" }
 }
 
 /// Moves the playhead while playing, turns the page when it leaves the view, stops at the end. Where only parts play,
@@ -370,13 +392,14 @@ priv fn Editor.played_to(mut s: Editor, told: i64) {
             let _ = try s.tour.remove(0)
             if s.tour.is_empty() {
                 s.playing = false
+                if std.mem.replace(mut s.tour_back, .None) is .Some(back) { s.show_time(back); return }
                 s.show_time(std.num.max(end - s.work.project.settings.fps.grid().frame().ticks, from))
                 return
             }
             at = s.tour[0].0
         }
     }
-    if at >= s.length { s.playing = false }
+    if at >= s.length || (s.pace < 0 && at <= 0) { s.playing = false }
     s.playhead = std.num.clamp(at, 0, s.length)
     let x = s.x_of(s.playhead)
     if x < 0.0 || x > tracks_w(s) { s.scroll_to(s.playhead) }

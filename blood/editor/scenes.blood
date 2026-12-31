@@ -174,7 +174,37 @@ fn Editor.play_parts(mut s: Editor, scene: str, parts: Vec<i64>) {
     s.show_time(all[0].0)
     s.tour = move all
     s.tour_jumps = s.playing
+    s.tour_back = .None
+    s.pace = 1
     s.playing = true
+}
+
+/// The parts of transitions in the open scene.
+fn Editor.transitions(s: Editor) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in s.rows { if s.scene().track_at(r.place) is .Some(t) { for c in t.clips { if c.links.transition_of.is_some() { out.push(c.id.clone()) } } } }
+    out
+}
+
+/// Plays once around the first transition that is not one of `was`, and goes back to where the playhead stood. Only in
+/// the styles whose programs do that.
+fn Editor.play_new(mut s: Editor, was: Vec<str>) {
+    if s.playing || !(s.settings.kind is .Own | .CapCut | .Filmora) { return }
+    s.look()
+    let from: i64 = 0
+    let to: i64 = 0
+    for r in s.rows {
+        let t = s.scene().track_at(r.place) ?? continue
+        for c in t.clips {
+            if c.links.transition_of.is_none() || was.any({ id => id == c.id }) { continue }
+            if to == 0 || c.start.ticks < from { from = c.start.ticks; to = c.end().ticks }
+        }
+    }
+    if to == 0 { return }
+    let back = s.playhead
+    let scene = s.scene().id.clone()
+    s.play_parts(scene, [std.num.max(from - SECOND / 2, 0), to + SECOND / 2])
+    s.tour_back = .Some(back)
 }
 
 /// Looks again at what changed since the last time. Call it after everything that can change the project.

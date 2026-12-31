@@ -379,6 +379,29 @@ export default async function (first, check, { steps }) {
 		return `1.1 s in ${took} ms, ${loud} LUFS`;
 	});
 
+	await check("L plays twice as fast at the second press, J goes back, and K stops", async () => {
+		await page.seek(500);
+		/** The seconds of film within one of the clock, from when it moves. */
+		const speed = async () => {
+			const at = () => tab.evaluate(() => [editor.report().playhead / 120_000, performance.now() / 1000]);
+			await page.wait(500);
+			const [from, began] = await at();
+			await page.wait(700);
+			const [to, now] = await at();
+			return (to - from) / (now - began);
+		};
+		await page.key("l");
+		await page.key("l");
+		const fast = await speed();
+		await page.key("j");
+		const back = await speed();
+		await page.key("k");
+		equal((await page.report()).playing, false, "playing after K");
+		if (!(fast > 1.5 && fast < 2.5)) throw Error(`after L twice it plays at ${fast.toFixed(2)}`);
+		if (!(back > -1.4 && back < -0.6)) throw Error(`after J it plays at ${back.toFixed(2)}`);
+		return `${fast.toFixed(2)} and ${back.toFixed(2)} of its speed`;
+	});
+
 	await check("it ends at the end of the film", async () => {
 		await page.seek(5500);
 		await page.key("Space");

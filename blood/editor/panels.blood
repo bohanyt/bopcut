@@ -48,6 +48,14 @@ priv fn to_show(answer: str) -> Option<i64> {
     if at.as_f64() is .Some(ticks) { .Some(ticks.to_i64()) } else { .None }
 }
 
+/// The clip that the last message made, as its answer names it.
+fn Editor.made_clip(s: Editor) -> Option<str> {
+    if s.made.is_empty() { return .None }
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(first_line(s.made[s.made.len() - 1].answer))) catch { _bad => return .None }
+    let clip = doc.root().get("got")?.get("clip")?
+    clip.as_str()
+}
+
 /// What every message of a panel says about where the person is.
 fn Editor.about(s: Editor, at: i64) -> str {
     let ids = s.picked.items()
@@ -227,7 +235,9 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     }
     let about = s.about(s.playhead)
     let was = s.work.project.current_scene.clone()
+    let cuts = s.transitions()
     s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", d.text)
+    if d.does == "press" && d.key.starts_with("cut:") { s.play_new(cuts) }
     if d.feature != "scenes" { return }
     s.follow_cut(was)
     // The project may have that cut open already, by another person or a program, while this page shows another.
@@ -244,7 +254,9 @@ fn Editor.panel_drop(mut s: Editor, feature: str, key: str, x: f32, y: f32) {
     let (at, track) = s.spot_at(x, y)
     let more = "\"place\":\"bin\",\"key\":${std.json.encode(key)},\"track\":${std.json.encode(track)}"
     let about = s.about(at)
+    let cuts = s.transitions()
     s.message("bin", feature, "drop", "$more,$about", "")
+    if key.starts_with("cut:") { s.play_new(cuts) }
 }
 
 /// Sends a message of a panel and shows why it was refused. The answer can name clips to select and a moment for

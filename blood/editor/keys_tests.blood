@@ -44,6 +44,28 @@ test "Q and E take away what is left or right of the playhead, and what follows 
     assert p.app.clips == 10 && p.spot(2) == (3000, 4200) && p.app.note == "Select a clip first"
 }
 
+test "L and J play on and back, twice as fast with each press, and K stops" {
+    let p = open()
+    p.letter('j', 0)
+    assert !p.app.playing
+    p.letter('l', 0)
+    assert p.app.playing && p.app.pace == 1 && p.app.note == ""
+    p.letter('l', 0)
+    p.letter('l', 0)
+    p.letter('l', 0)
+    assert p.app.pace == 4 && p.app.report()[17] == 4.0 && p.app.note == "4×"
+    p.letter('j', 0)
+    assert p.app.playing && p.app.pace == -1
+    p.tell("{\"kind\":\"playedTo\",\"at\":0}")
+    assert !p.app.playing && p.app.playhead == 0
+    p.letter('l', 0)
+    p.letter('l', 0)
+    p.letter('k', 0)
+    assert !p.app.playing
+    p.key(32, 0)
+    assert p.app.playing && p.app.pace == 1
+}
+
 test "W cuts only the selected clip, S all that plays there" {
     let p = open()
     p.press(clip(1, 2))
@@ -95,9 +117,37 @@ test "Alt+G makes one clip of the selected ones, and with Shift it comes apart" 
     assert p.app.work.undo_label() == .Some("Compound clip") && p.app.work.project.scenes.len() == 2
     let made: Vec<str> = [c.id.clone() for c in p.app.scene().tracks.main.clips if c.content is .Compound { .. }]
     assert made.len() == 1
-    p.app.picked = editor.set_of(made)
+    assert p.picked() == made[0]
     p.letter('g', ALT_SHIFT)
     assert !p.app.scene().tracks.main.clips.any({ c => c.content is .Compound { .. } })
+}
+
+test "T goes to the next cut each time, the selected clip's first, and the second time there says so" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.seek(5000)
+    p.letter('w', 0)
+    p.app.picked = editor.set_of(["c2"])
+    p.letter('t', 0)
+    let first = p.app.transitions()
+    assert !first.is_empty() && p.picked() == "c2" && p.app.playing
+    p.letter('k', 0)
+    p.app.picked = Set.new()
+    p.seek(5200)
+    p.letter('t', 0)
+    assert p.app.transitions().len() > first.len()
+    let all = p.app.transitions().len()
+    p.letter('k', 0)
+    p.letter('t', 0)
+    assert p.app.transitions().len() == all && p.app.note != ""
+}
+
+test "Q with everything selected takes the playhead to the join of what it cut" {
+    let p = open()
+    p.letter('a', CTRL)
+    p.seek(5000)
+    p.tool("close-left")
+    assert p.app.playhead > 0 && p.app.playhead < 600000
 }
 
 test "Shift with an arrow goes five seconds, Shift+L one" {

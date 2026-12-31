@@ -156,10 +156,16 @@ function plainView(inside) {
 		show(state, size) {
 			clock(state);
 			// What plays only changes with these.
-			const now = [state.playhead, state.playing, state.revision, state.opened, state.path, state.cut, media.changes, size].join();
+			const now = [state.playhead, state.playing, state.pace, state.revision, state.opened, state.path, state.cut, media.changes, size].join();
 			if (now === last) return;
 			last = now;
-			player.show(silent ? plays().map((one) => ({ ...one, gain: 0 })) : plays(), state.playing, size);
+			// Backwards no file plays: its picture is gone to again and again.
+			const pace = state.pace ?? 1;
+			player.show(
+				plays().map((one) => ({ ...one, rate: one.rate * pace, ...(silent && { gain: 0 }) })),
+				state.playing && pace > 0,
+				size,
+			);
 		},
 		pause: () => player.pause(),
 		get clock() {
@@ -237,11 +243,11 @@ function playClock() {
 	function tick(now) {
 		next = 0;
 		if (!state?.playing) return;
-		const { playhead } = state;
+		const { playhead, pace = 1 } = state;
 		// Someone else moved the playhead: go on from there.
-		if (playhead !== start?.last) start = { now, playhead, last: playhead };
+		if (playhead !== start?.last || pace !== start.pace) start = { now, playhead, last: playhead, pace };
 		const passed = (Math.max(0, now - start.now) * SECOND) / 1000;
-		const at = Math.round(start.playhead + passed);
+		const at = Math.max(0, Math.round(start.playhead + passed * pace));
 		start.last = at;
 		next = requestAnimationFrame(tick);
 		sendQuick({ kind: "playedTo", at });

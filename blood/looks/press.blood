@@ -277,6 +277,9 @@ priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let track = animation.field_text(ask, "track")? ?? ""
     let ids: Vec<str> = if clip_at(s, track, at) is .Some(id) { [id] } else { [] }
     let cuts: Vec<str> = if near_cut(s, if track.is_empty() { s.tracks.main.id.clone() } else { track }, at) is .Some(id) { [id] } else { [] }
+    if animation.after_word(key, "cut:") is .Some(kind) { if cuts.get_view(0) is .Some(cut) { if wish_now(s, cut) is .Some(now) { if now.kind == kind {
+        fail sheet.stop("This cut has that transition already.", "Potongan ini sudah punya transisi itu.")
+    } } } }
     put_on(sheet, p, s, key, ids, cuts, at)?
 }
 

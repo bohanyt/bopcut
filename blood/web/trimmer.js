@@ -448,6 +448,7 @@ function place() {
 
 function playOrPause() {
 	if (!screen.paused) return screen.pause();
+	screen.playbackRate = 1;
 	if (screen.currentTime < now.from || screen.currentTime >= now.to - frame() / 2) screen.currentTime = now.from;
 	screen.play().catch((error) => error.name === "AbortError" || note(error.message));
 }
@@ -593,6 +594,13 @@ function drawStrip(canvas, wide, high) {
 /** What the keys of the editor do here, as the person set them. */
 const KEYS = {
 	play: playOrPause,
+	"play-on": () => {
+		// Twice as fast with each press more, up to four times.
+		if (screen.paused) return playOrPause();
+		screen.playbackRate = Math.min(4, screen.playbackRate * 2);
+	},
+	"play-stop": () => screen.pause(),
+	"play-back": () => goTo(screen.currentTime - 1),
 	"mark-in": () => mark("from"),
 	"mark-out": () => mark("to"),
 	"frame-back": () => goTo(screen.currentTime - frame()),

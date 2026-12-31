@@ -44,6 +44,10 @@ export class Screen {
 	#seen = "";
 	#size = "";
 	#plays = false;
+	/** How fast it plays, less than 0 backwards: `pace` of the report. */
+	#pace = 1;
+	/** Backwards: since when, and from which second. */
+	#back = null;
 	/** The playhead this told the interface, or was told by it. */
 	#at = -1;
 	#told = new Set();
@@ -137,8 +141,13 @@ export class Screen {
 		this.#at = state.playhead;
 		const seconds = state.playhead / SECOND;
 		const stops = !state.playing && this.#plays;
-		if (stops) this.pause();
-		if (state.playing && !this.#plays) this.#play(show, seconds);
+		const pace = state.pace ?? 1;
+		if (stops || (this.#plays && pace !== this.#pace)) this.pause();
+		this.#pace = pace;
+		if (state.playing && !this.#plays) {
+			if (pace < 0) this.#playBack(show, seconds);
+			else this.#play(show, seconds, pace);
+		} else if (jumped && this.#back) this.#back = { since: performance.now(), from: seconds };
 		else if (jumped || stops) show.at(seconds);
 		const now = `${state.opened}/${state.revision}/${state.path}/${state.cut}`;
 		if (now !== this.#seen) {
@@ -161,10 +170,28 @@ export class Screen {
 		}, 50);
 	}
 
-	#play(show, seconds) {
+	/** Backwards there is no sound to follow: each picture is gone to, as when the playhead is dragged. */
+	#playBack(show, seconds) {
+		this.#plays = true;
+		this.#back = { since: performance.now(), from: seconds };
+		const follow = (now) => {
+			if (!this.#plays || !this.#back || show !== this.#show) return;
+			const { since, from } = this.#back;
+			const at = Math.max(0, Math.round((from + (Math.max(0, now - since) / 1000) * this.#pace) * SECOND));
+			if (at !== this.#at) {
+				this.#at = at;
+				show.at(at / SECOND);
+				sendQuick({ kind: "playedTo", at });
+			}
+			requestAnimationFrame(follow);
+		};
+		requestAnimationFrame(follow);
+	}
+
+	#play(show, seconds, pace) {
 		this.#plays = true;
 		levelsPlay(true);
-		show.play(seconds).catch((error) => {
+		show.play(seconds, pace).catch((error) => {
 			if (show !== this.#show || !this.#plays) return;
 			send({ kind: "pause" });
 			send({ kind: "note", text: error.message });
@@ -190,6 +217,7 @@ export class Screen {
 	pause() {
 		if (this.#plays) levelsPlay(false);
 		this.#plays = false;
+		this.#back = null;
 		this.#show?.stop();
 	}
 

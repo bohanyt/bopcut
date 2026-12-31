@@ -29,7 +29,7 @@ priv fn group_of(s: project.Scene, id: str) -> Option<str> {
 }
 
 /// For what is done to all of the clips or to none.
-priv fn need_unlocked(s: project.Scene, clips: Vec<str>) fails { Refusal } {
+pub fn need_unlocked(s: project.Scene, clips: Vec<str>) fails { Refusal } {
     let w = work_on(s)
     for id in clips { if find_piece(s, w, id) is .Some(i) { if w.pieces[i].locked { fail .Locked } } }
 }

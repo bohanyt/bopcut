@@ -124,6 +124,11 @@ priv const SETTINGS_FIELDS: [str; 10] = [
     "background", "shutterAngle", "audioTracks",
 ]
 
+/// Whether the project says anything about gaps on its main track: that they close, or that a person turned it off.
+pub fn Settings.says_closing(s: Settings) -> bool {
+    s.ripples_main || (if index_of_name(SETTINGS_FIELDS, "ripplesMain") is .Some(i) { has_field(s.layout, i) } else { false })
+}
+
 priv fn read_settings(mut r: Reader, n: std.json.DocNode) -> Settings fails { Damage } {
     let s = Settings { fps: tempo.Rate.AT_30, canvas: DEFAULT_CANVAS }
     s.layout = read_fields(mut r, n, SETTINGS_FIELDS) { r, key, at =>

@@ -56,7 +56,7 @@ pub enum Command {
     CutOut, MarkIn, MarkOut
     NextCut, PreviousCut, NextNote, PreviousNote
     /// The playhead by frames, and to either end of the film.
-    FrameBack, FrameOn, FrameFarBack, FrameFarOn, ToStart, ToEnd, BySeconds { by: i64 }
+    FrameBack, FrameOn, FrameFarBack, FrameFarOn, ToStart, ToEnd, BySeconds { by: i64 }, Shuttle { by: i64 }
     /// One frame, or five.
     NudgeBack, NudgeOn, NudgeFarBack, NudgeFarOn
     SelectTrack, SelectAfter, SelectBefore, SelectAll
@@ -463,7 +463,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .CloseRight => s.cut_side(.Left, "Delete right", true)
         .DeleteClose => s.delete_close()
         .ClearMarks => s.marks = timeline.Marks {}
-        .HideClips => { if s.picked.items().len() > 0 { let first = s.picked.items()[0].clone(); s.switch_clips(first, .Hidden) } }
+        .HideClips => s.hide_clips()
         .SoundApart => s.sound_apart()
         .MakeCompound => s.make_compound()
         .OpenCompound => s.open_compound()
@@ -483,6 +483,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .FrameFarOn => s.go_frames(FAR_NUDGE)
         .ToStart => s.show_time(0)
         .ToEnd => s.show_time(s.length)
+        .Shuttle { by } => s.shuttle(by)
         .BySeconds { by } => s.show_time(std.num.clamp(s.playhead + by * SECOND, 0, std.num.max(s.length, s.playhead)))
         .NudgeBack => s.nudge(-1)
         .NudgeOn => s.nudge(1)

@@ -44,7 +44,8 @@ priv fn bind(tool: str, keys: Vec<str>) -> Bind { Bind { tool: tool.clone(), key
 /// Every tool that can have a key, with its keys in the own style, in the order of the list of shortcuts.
 pub fn own_keys() -> Vec<Bind> {
     [
-        bind("play", ["space"]), bind("split", ["s"]), bind("split-picked", ["w"])
+        bind("play", ["space"]), bind("play-back", ["j"]), bind("play-stop", ["k"]), bind("play-on", ["l"])
+        bind("split", ["s"]), bind("split-picked", ["w"])
         bind("delete", ["delete"]), bind("delete-close", [])
         bind("delete-left", ["q"]), bind("delete-right", ["e"]), bind("cut-start", ["shift+q"])
         bind("close-left", []), bind("close-right", [])
@@ -81,7 +82,7 @@ pub fn style_keys(kind: Kind) -> Vec<Bind> {
         .Premiere => [
             bind("split-picked", ["ctrl+k"]), bind("split", ["ctrl+shift+k"]), bind("show-all", ["\\"])
             bind("delete-left", ["alt+q"]), bind("delete-right", ["ctrl+alt+w"]), bind("close-left", ["q"]), bind("close-right", ["w"])
-            bind("delete-close", ["shift+delete", "alt+backspace"]), bind("cut-out", ["'"]), bind("clear-marks", ["ctrl+shift+x"])
+            bind("delete-close", ["shift+delete", "alt+backspace"]), bind("cut-out", ["'", "shift+backspace"]), bind("clear-marks", ["ctrl+shift+x"])
             bind("paste-settings", ["ctrl+alt+v"]), bind("snap", ["s"]), bind("transition", ["shift+d"]), bind("hide-clips", ["shift+e"])
             bind("select", ["v"]), bind("roll", ["n"]), bind("slip", ["y"]), bind("slide", ["u"])
         ]
@@ -270,7 +271,7 @@ pub fn key_text(key: str) -> str {
 /// What a tool is called, in English: the text the table of words has.
 pub fn tool_name(tool: str) -> str {
     match tool {
-        "play" => "Play", "split" => "Split", "delete" => "Delete", "delete-left" => "Delete left", "delete-right" => "Delete right"
+        "play" => "Play", "play-on" => "Play forwards, faster with each press", "play-back" => "Play backwards, faster with each press", "play-stop" => "Stop playing", "split" => "Split", "delete" => "Delete", "delete-left" => "Delete left", "delete-right" => "Delete right"
         "split-picked" => "Split the selected clips", "delete-close" => "Delete and close the gap"
         "close-left" => "Delete left and close the gap", "close-right" => "Delete right and close the gap", "clear-marks" => "Clear In and Out"
         "compound" => "Make a compound clip", "uncompound" => "Take the compound clip apart", "transition" => "Transition at the nearest cut"
