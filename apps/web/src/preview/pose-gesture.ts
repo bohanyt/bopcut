@@ -46,9 +46,10 @@ export interface PoseSession {
 	readonly baseline: Record<string, number>;
 }
 
-/** The box around some points. */
-export function boxOf(points: readonly Point[]) {
-	const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
+/** The box around some points, as far as it is in the frame. */
+export function boxOf(points: readonly Point[], frame: { width: number; height: number }) {
+	const within = (value: number, size: number) => Math.min(size, Math.max(0, value));
+	const [xs, ys] = [points.map(({ x }) => within(x, frame.width)), points.map(({ y }) => within(y, frame.height))];
 	return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
 }
 
@@ -57,7 +58,7 @@ export function boxOf(points: readonly Point[]) {
  * covers all of the model, such as a see-through picture over the whole frame: the model could never be pressed.
  */
 export const takesPress = (front: ReturnType<typeof boxOf>, model: ReturnType<typeof boxOf>): boolean =>
-	front.left > model.left || front.right < model.right || front.top > model.top || front.bottom < model.bottom;
+	front.left > model.left + 1 || front.right < model.right - 1 || front.top > model.top + 1 || front.bottom < model.bottom - 1;
 
 /** A canvas point as a point of the clip's picture (-1..1 across and up). */
 export function canvasToNdc(point: Point, bounds: ElementBounds): Ndc {

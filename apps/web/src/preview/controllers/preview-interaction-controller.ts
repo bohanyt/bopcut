@@ -235,7 +235,7 @@ function buildDragSelection({
 const POSE_SLOP = 3;
 
 /** The upright box around a clip's own, which may be turned. */
-const boundsBox = (bounds: ElementWithBounds["bounds"]) => boxOf([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => ndcToCanvas({ x, y }, bounds)));
+const boundsBox = (bounds: ElementWithBounds["bounds"], frame: { width: number; height: number }) => boxOf([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => ndcToCanvas({ x, y }, bounds)), frame);
 
 function movedPastDragThreshold({
 	current,
@@ -588,8 +588,9 @@ export class PreviewInteractionController {
 		const target = this.getVisibleElementsWithBounds().find(({ elementId }) => elementId === pose.elementId);
 		if (!target || !pointInRotatedRect({ px: point.x, py: point.y, ...target.bounds })) return false;
 		const hits = getHitElements({ canvasX: point.x, canvasY: point.y, elementsWithBounds: this.getVisibleElementsWithBounds() });
-		const box = boundsBox(target.bounds);
-		if (hits.slice(0, Math.max(0, hits.findIndex(({ elementId }) => elementId === target.elementId))).some((front) => takesPress(boundsBox(front.bounds), box))) return false;
+		const frame = this.deps.scene.getCanvasSize();
+		const box = boundsBox(target.bounds, frame);
+		if (hits.slice(0, Math.max(0, hits.findIndex(({ elementId }) => elementId === target.elementId))).some((front) => takesPress(boundsBox(front.bounds, frame), box))) return false;
 		const mediaId = (target.element as { mediaId?: string }).mediaId;
 		const session = startPoseSession({
 			trackId: target.trackId, element: target.element, bounds: target.bounds, point,

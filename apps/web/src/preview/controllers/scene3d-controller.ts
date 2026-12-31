@@ -228,8 +228,8 @@ export class Scene3dController {
 		const sight = scene.getSight();
 		// On its surface, which a pose can take out of the box around it at rest, or else in that box.
 		const at = [scene.hitModel, undefined].map((hitModel) => objectsAt(sight, scene.getObjects(), start, hitModel)).find((hits) => hits.some((hit) => same(hit, object)));
-		const box = boxOf(outlineOf(sight, object.corners));
-		if (at?.slice(0, at.findIndex((hit) => same(hit, object))).some((front) => takesPress(boxOf(outlineOf(sight, front.corners)), box))) return false;
+		const box = boxOf(outlineOf(sight, object.corners), sight.canvas);
+		if (at?.slice(0, at.findIndex((hit) => same(hit, object))).some((front) => takesPress(boxOf(outlineOf(sight, front.corners), sight.canvas), box))) return false;
 		const { element } = object;
 		const session = startScenePose({
 			object, sight, at: start, timelineTime: scene.getTime(), isChosen, fallbackPart: at ? part : null,
