@@ -45,7 +45,7 @@ priv fn bind(tool: str, keys: Vec<str>) -> Bind { Bind { tool: tool.clone(), key
 pub fn own_keys() -> Vec<Bind> {
     [
         bind("play", ["space"]), bind("split", ["s"]), bind("delete", ["delete"])
-        bind("delete-left", ["q"]), bind("delete-right", ["w"]), bind("cut-start", ["shift+q"])
+        bind("delete-left", ["q"]), bind("delete-right", ["e"]), bind("cut-start", ["shift+q"])
         bind("cut-out", ["shift+delete"]), bind("mark-in", ["i"]), bind("mark-out", ["o"])
         bind("undo", ["ctrl+z"]), bind("redo", ["ctrl+shift+z", "ctrl+y"]), bind("save", ["ctrl+s"])
         bind("cut", ["ctrl+x"]), bind("copy", ["ctrl+c"]), bind("paste", ["ctrl+v"]), bind("duplicate", ["ctrl+d"])

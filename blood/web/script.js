@@ -162,13 +162,13 @@ export function scriptCard(place, surface) {
 	/** The lines as buttons, with room above the first and below the last, so that each can stand in the middle. */
 	function lay() {
 		list.replaceChildren(
-			make("li", { ariaHidden: "true", className: "room" }),
+			make("li", { ariaHidden: "true", className: "apart" }),
 			...lines.map(({ code, text }, i) => {
 				const button = make("button", { type: "button" }, ...(code ? [make("small", { textContent: code })] : []), text);
 				button.addEventListener("click", () => go(i));
 				return make("li", {}, button);
 			}),
-			make("li", { ariaHidden: "true", className: "room" }),
+			make("li", { ariaHidden: "true", className: "apart" }),
 		);
 		mark();
 	}

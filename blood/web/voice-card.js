@@ -158,7 +158,7 @@ export function voiceCard(recorder, script) {
 		const shorter = Math.round(saves * 10) / 10;
 		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
 		const under = (UNDER[phase] ?? []).filter(([key]) => key !== "retry" || retry);
-		const wanted = under.map(([key]) => key).join() + document.documentElement.lang;
+		const wanted = under.map(([, english]) => english).join() + document.documentElement.lang;
 		if (buttons.dataset.has === wanted) return;
 		buttons.dataset.has = wanted;
 		buttons.replaceChildren(

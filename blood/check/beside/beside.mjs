@@ -91,6 +91,7 @@ async function look() {
 		});
 		const page = await context.newPage();
 		page.setDefaultTimeout(6000);
+		page.on("console", (line) => line.text().startsWith("The take ends") && console.log(`${name}: ${line.text()}`));
 		page.on("pageerror", (error) => console.log(`${name}: ${String(error).slice(0, 300)}`));
 		const keep = async (state, isMeasured = true) => {
 			await page.screenshot({ path: join(out, `${state}.${name}.png`) });
@@ -161,7 +162,7 @@ async function look() {
 		await context.close();
 	};
 
-	const main = (size, tail) => side(`main${tail}`, size, async ({ page, step, press, voice }) => {
+	const main = (size, tail) => side(`main${tail}`, size, async ({ page, step, press, voice, space }) => {
 		await page.goto(`${EDITOR}/editor/${id}`);
 		await page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90000 });
 		await page.waitForTimeout(6000);
@@ -194,7 +195,7 @@ async function look() {
 		await page.waitForTimeout(4000);
 		await space((name, twice) => clip(name)[twice ? "dblclick" : "click"](on));
 	});
-	const next = (size, tail) => side(`next${tail}`, size, async ({ page, step, press, voice }) => {
+	const next = (size, tail) => side(`next${tail}`, size, async ({ page, step, press, voice, space }) => {
 		await page.goto(`${NEXT}/web/?shared=${id}`);
 		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
 		await page.waitForTimeout(6000);

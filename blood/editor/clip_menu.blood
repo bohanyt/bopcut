@@ -109,7 +109,7 @@ const SIGNS: [Sign; 7] = [
     Sign { key: "delete-left", sign: "keep-right" }
     Sign { key: "delete-right", sign: "keep-left" }
     Sign { key: "cut-start", sign: "cut-start" }
-    Sign { key: "close-here", sign: "close" }
+    Sign { key: "close-here", sign: "shrink" }
     Sign { key: "freeze", sign: "freeze", after: true }
     Sign { key: "frame", sign: "camera" }
     Sign { key: "copy", sign: "duplicate" }

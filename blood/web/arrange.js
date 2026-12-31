@@ -2,13 +2,13 @@
 // place of words where a drawing says it. Nothing else changes: each part keeps its key, and does the same.
 
 /** The signs on the quick tools, by their key. */
-const QUICK = { face: "face", clean: "voice", captions: "captions", fade: "transitions" };
+const QUICK = { tighten: "shrink", face: "face", clean: "voice", captions: "captions", duck: "volume", beats: "own-sound", fade: "wave" };
 /** A press lines the clips up with the frame. */
 const ALIGN = { left: "align-left", "center-x": "align-across", right: "align-right", top: "align-top", "center-y": "align-down", bottom: "align-bottom" };
 
 /** The parts of a feature's panel as they stand there. */
 export function arranged(feature, parts) {
-	if (feature === "moments") return parts.map((part) => (part.kind === "button" ? { ...part, sign: QUICK[part.key.split(" ").at(-1)] ?? "" } : part));
+	if (feature === "moments") return parts.map((part) => (part.kind === "button" ? { ...part, sign: QUICK[part.key.split(/[ :]/).at(-1)] ?? "" } : part));
 	if (feature === "place") return placeFirst(parts);
 	return parts;
 }

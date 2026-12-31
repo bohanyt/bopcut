@@ -13,7 +13,7 @@ const DELETE: i32 = 63272
 /// Where a clip starts, in ticks.
 fn Page.start(p: Page, id: u64) -> i64 { if p.app.scene().clip("c$id") is .Some(c) { c.start.ticks } else { -1 } }
 
-test "Q and W take away what is left or right of the playhead, and what follows closes up" {
+test "Q and E take away what is left or right of the playhead, and what follows closes up" {
     let p = open()
     p.press(clip(1, 2))
     p.seek(5000)
@@ -21,7 +21,7 @@ test "Q and W take away what is left or right of the playhead, and what follows 
     assert p.app.clips == 10 && p.spot(2).1 == 2200 && p.spot(3).0 < 8000
     assert p.app.work.undo_label() == .Some("Delete left")
     p.tool("undo")
-    p.letter('w', 0)
+    p.letter('e', 0)
     assert p.app.clips == 10 && p.spot(2) == (3000, 2000) && p.spot(3).0 < 8000
     p.tool("undo")
     // With Shift the rest goes back to where the clip began, and nothing else moves.

@@ -440,7 +440,7 @@ await step("what is right of the playhead goes", async () => {
 	// The first piece is made short: the video is to be a Short.
 	await goTo(8);
 	const [first] = await mainClips();
-	await key("w");
+	await key("e");
 	await becomes("a first piece of 8 seconds", (scene, _, was) => scene.tracks.main.elements[0].duration < was, first.duration);
 	const now = await mainClips();
 	if (Math.abs(now[1].startTime - now[0].duration) > 1) throw Error(`it does not close up: ${now.map(span).join(" ")}`);
@@ -477,7 +477,7 @@ await step("the third piece cut to four seconds", async () => {
 	await page.waitForTimeout(500);
 	const all = await mainClips();
 	await goTo(all[2].startTime / S + 4);
-	await key("w");
+	await key("e");
 	await becomes("a short third piece", (scene) => scene.tracks.main.elements[2].duration < 5 * 120_000);
 	await key("Shift+z");
 	await page.waitForTimeout(500);
@@ -528,7 +528,7 @@ await step("the street ends with the talk", async () => {
 	const end = (all.at(-1).startTime + all.at(-1).duration) / S;
 	await page.mouse.click(...(await onClip(STREET)));
 	await goTo(end - 0.5);
-	await key("w");
+	await key("e");
 	await becomes("a shorter street", (_, clips, end) => clips.every((clip) => clip.startTime + clip.duration <= end + 1), end * S);
 	await key("Shift+z");
 	return (await allClips()).map((clip) => `${clip.name} ${span(clip)}`).join(", ");
@@ -671,7 +671,7 @@ await step("the song ends with the video", async () => {
 	await page.waitForTimeout(500);
 	await page.mouse.click(...(await onClip("song.mp3")));
 	await goTo((all.at(-1).startTime + all.at(-1).duration) / S);
-	await key("w");
+	await key("e");
 	await becomes("a short song", (scene) => scene.tracks.audio.flatMap((track) => track.elements).every(({ duration }) => duration < 100 * 120_000));
 	await key("Shift+z");
 	await page.waitForTimeout(500);

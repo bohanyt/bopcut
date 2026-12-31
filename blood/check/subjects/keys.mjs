@@ -79,14 +79,14 @@ export default async function (page, check) {
 		await page.key("Control+z");
 		equal(await from("Stream start"), first, "after Undo");
 	});
-	await check("Q and W take away one side of the playhead, I, O and Shift+Delete the part between", async () => {
+	await check("Q and E take away one side of the playhead, I, O and Shift+Delete the part between", async () => {
 		await page.click(700, FILM);
 		await page.seek(13000);
 		await page.key("q");
 		equal(await span("Reaction"), "0:11.0 to 0:14.0", "after Q");
 		await page.key("Control+z");
-		await page.key("w");
-		equal(await span("Reaction"), "0:11.0 to 0:13.0", "after W");
+		await page.key("e");
+		equal(await span("Reaction"), "0:11.0 to 0:13.0", "after E");
 		await page.key("Control+z");
 		// On a Russian keyboard too.
 		await press("й", "KeyQ");

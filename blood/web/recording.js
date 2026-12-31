@@ -144,7 +144,10 @@ export function recordVoices(view) {
 			return;
 		}
 		const now = { at: state.playhead / SECOND, playing: state.playing, time: performance.now() / 1000 };
-		if (was && isStopped(was, now, state)) setTimeout(() => recorder.stop());
+		if (was && isStopped(was, now, state)) {
+			console.info(`The take ends with the film: ${JSON.stringify([was, now])}`);
+			setTimeout(() => recorder.stop());
+		}
 		was = now;
 	});
 }
