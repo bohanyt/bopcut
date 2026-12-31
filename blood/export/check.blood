@@ -213,7 +213,6 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         }
         out.push(Finding { kind: "empty-start", from: look.part.from, to: start, clip: "", say })
     }
-    if s.tracks.main.clips.is_empty() { return }
     find_left_alone(s, look, mut out)
     let quiet = last
     let clip = ""

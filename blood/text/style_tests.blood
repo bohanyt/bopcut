@@ -107,7 +107,7 @@ test "a person's own change is marked, so that an agent leaves it" {
 
 test "refusals of a look say what to send" {
     let c = tall()
-    assert send(mut c, "style", r#"{"style":"Bold"}"#) == "There are no captions here. Send \"clip\" with the id of a text, or text.caption first."
+    assert send(mut c, "style", r#"{"style":"Bold"}"#) == "There are no captions here. Send \"clip\" with the id of a text, \"clips\" for several, or text.caption first."
     let _ = send(mut c, "add", r#"{"text":"Hi","id":"a"}"#)
     assert send(mut c, "style", r#"{"clip":"zz","style":"Bold"}"#) == "There is no clip \"zz\". Send one of: a."
     assert send(mut c, "style", r#"{"clip":"take","style":"Bold"}"#) == "The clip \"take\" is audio, not a text. Send one of: a."

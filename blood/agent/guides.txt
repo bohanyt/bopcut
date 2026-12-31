@@ -6,8 +6,8 @@ short: best of a long recording
 talk: people
 vlog: person, pictures over it
 day: in clips, a trip
-ad: a product, a price
-catalog: a menu, prices
+ad: a product
+catalog: prices
 collage: 2 to 4 at once
 countdown: top 5, timer
 tier: ranked S to D
@@ -30,7 +30,7 @@ lyrics: of a song
 quiz: questions
 versus: rounds, a score
 chat: messages
-news: headline, ticker
+news: headline
 screen: a tutorial
 game: with your face
 replay: a goal
@@ -38,6 +38,7 @@ notice: only words
 invite: photo, words
 wish: new year, birthday
 trailer: of a film
+tale: typed, on photos
 any: the rest
 change: one that is there
 joke: there, a sound at a word
@@ -160,6 +161,16 @@ Slow, then faster, words on black between, the title last. In order, your names 
 5. Cold and dark: {"do":"looks.look","clips":["a","b","c","d-1","d-2","e-1","e-2"],"look":"cold"}
 6. Bars of a cinema: {"do":"shapes.add","kind":"rectangle","area":[[0,0,1,0.12],[0,0.88,1,0.12]],"color":"#000000","start":0,"duration":23.4}
 7. The song stops before the title: {"do":"place","media":"song","start":0,"end":19.1,"id":"song"} {"do":"sound.set","clip":"song","volume":-6,"fadeOut":0.3}
+8. check.
+== tale
+A story in lines that type themselves, over photos that come slowly closer. No voice. In order, your names and times:
+1. {"do":"new","name":"The door","shape":"tall"} and media.add for each file.
+2. A photo for one line or two: {"do":"place","media":"house","duration":8,"fill":true,"id":"a"} {"do":"place","media":"stairs","start":8,"duration":8,"fill":true,"id":"b"} {"do":"animation.zoom","clips":["a","b"],"slow":true,"amount":125} {"do":"looks.transition","clip":"b","kind":"crossfade","seconds":0.5}
+3. The lines, 3 to 5 s each: {"do":"text.add","text":["I was alone that night.","At 2 somebody knocked.","Nobody was there.","Only wet footprints."],"start":[0,4,8,12],"duration":4,"y":0,"in":"typewriter","out":"fade","id":"line"}
+4. A click for each letter: {"do":"sound.typing","clips":["line-1","line-2","line-3","line-4"],"volume":-8}
+5. The light flickers and goes out, in seconds of that photo: {"do":"animation.keys","clip":"b","set":"opacity","keys":[[6.8,1],[7,0.2],[7.2,1],[7.4,0.1],[7.7,1],[8,0]]}
+6. The end on black: {"do":"text.title","text":"TO BE CONTINUED","start":16,"duration":3,"y":0} {"do":"place","media":"boom","start":16,"track":"new"}
+7. {"do":"place","media":"rain","duration":19,"volume":-10,"id":"rain"} {"do":"sound.set","clip":"rain","fadeOut":2}
 8. check.
 == versus
 Two things against each other, in rounds, with a score. In order, your names and times:

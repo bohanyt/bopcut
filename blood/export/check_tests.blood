@@ -178,6 +178,12 @@ test "a gap under a voice is not answered with the cut alone, and one that a pic
     assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), video("c", 8.0, 4.0)], [video("over", 3.0, 6.0)], []), "{}") == "nothing"
 }
 
+test "a sound that goes on after the last picture, with nothing on the main track" {
+    let p = film(640.0, 360.0, [], [words("t", "TEA", 0.0, 14.0, 0.0, 0.0)], [sound("ting", 9.0, 180.0)])
+    assert found(p, "{}") == "empty-end 14-189 ting"
+    assert found(film(640.0, 360.0, [], [words("t", "TEA", 0.0, 14.0, 0.0, 0.0)], [sound("song", 0.0, 14.0)]), "{}") == "nothing"
+}
+
 test "words that come and go with a gap of the main track are a card" {
     let main: Vec<project.Clip> = [video("a", 0.0, 4.0), video("c", 6.0, 6.0)]
     assert found(film(640.0, 360.0, main.clone(), [words("card", "THIS YEAR", 4.0, 2.0, 0.0, 0.0)], []), "{}") == "nothing"

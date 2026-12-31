@@ -143,7 +143,7 @@ priv fn texts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { St
         return ids
     }
     let ids = in_time(s, { c => is_caption(c) && !is_shut(s, c) })
-    if ids.is_empty() { fail stop("There are no captions here. Send \"clip\" with the id of a text, or text.caption first.") }
+    if ids.is_empty() { fail stop("There are no captions here. Send \"clip\" with the id of a text, \"clips\" for several, or text.caption first.") }
     ids
 }
 

@@ -138,6 +138,8 @@ function eachTime(op) {
 		return /bottom/i.test(op.corner) ? each.reverse() : each;
 	}
 	if (op?.do === "text.style" && (Array.isArray(op.clips) || Array.isArray(op.clip))) return ofEach(op);
+	// The clicks of each text that types itself.
+	if (op?.do === "sound.typing" && Array.isArray(op.clips) && op.clip === undefined) return op.clips.length ? op.clips.map((clip) => { const { clips: _, ...rest } = op; return { ...rest, clip }; }) : [{ do: op.do, [REFUSED]: '"clips" is empty: name the texts, as read tells them.' }];
 	if (Array.isArray(op?.clips) && op.start === undefined && LABELS.has(op.do) && Array.isArray(op[LABELS.get(op.do)])) return overClips(op);
 	if (op?.grid === true && SHARES.test(op.do)) return inGrid(op);
 	if ((op?.stack === true || op?.stack === "top" || op?.stack === "bottom") && Array.isArray(op.text) && op.text.length) {

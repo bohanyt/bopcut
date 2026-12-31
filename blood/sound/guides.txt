@@ -95,7 +95,7 @@ Makes long silences inside a recording short, and moves its parts up. "pauses" i
 {"do":"sound.tighten","clip":"take","pauses":[[0.9,2.1]]}
 Silences from "longest" (0.6 s) on are cut down to "leave" (0.3 s). Clips on other tracks stay where they are.
 == sound.typing
-A click for each letter of a text that types itself (animation "typewriter"). Send it again after the text changed. "volume" in dB.
+A click for each letter of a text that types itself (animation "typewriter"). Send it again after the text changed. "volume" in dB; "clips" for several texts.
 {"do":"sound.typing","clip":"title","volume":-4}
 == sound.unheard
 Which short sound effects nobody hears under the voice or the music, and what to send for each.

@@ -328,6 +328,9 @@ for (const [topic, title, names, has] of [
 		/a video 0-5 of one [^|]*\| b video 6\.5-10 of two [^|]*\| c video 11\.5-14 of three [^|]*\| d-1 video 14-16 of four from 2 [^|]*\| d-2 video 16-17\.5 [^|]*\| e-1 video 17\.5-18\.5 [^|]*\| e-2 video 18\.5-19\.1 of one from 9 /,
 		/text 5-6\.5 "THIS YEAR"[^|]*\| \S+ text 10-11\.5 "DO NOT OPEN IT"/, /text 19\.4-23\.4 "ROOM 13"/, /song audio 0-19\.1 of song/,
 	]],
+	["tale", "a told story is such a list: lines that type themselves over photos, a light that goes out, and an end on black", ["house.jpg", "stairs.jpg", "boom.mp3", "rain.mp3"], [
+		/a image 0-8 of house moves with zoom fills the frame \| b image 8-16 of stairs [^|]*crossfade/, /line-1 text 0-4 "I was alone that night\."[^|]*in "typewriter" out "fade"/, /text 16-19 "TO BE CONTINUED"/, /rain audio 0-19 of rain/,
+	]],
 	["versus", "one against another is such a list: a half for each, rounds, and a score that grows", ["tea.jpg", "coffee.jpg", "ting.mp3", "song.mp3"], [
 		/tea image 0-14 of tea [^|\n]*fills the left half/, /coffee image 0-14 of coffee [^|\n]*fills the right half/, /text 4-7 "TASTE: A DRAW"/, /text 3-14 "1" x -270/, /text 9-14 "1" x 270/,
 	]],
@@ -441,7 +444,7 @@ for (const [topic, title, names, has] of [
 	for (const name of names) await writeFile(`${folder}/${name}`, name);
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
-	const lengths = async (path) => (/(boom|tick|ding)\.mp3$/.test(path) ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
+	const lengths = async (path) => (/(boom|tick|ding|ting)\.mp3$/.test(path) ? { kind: "audio", duration: 1.2, audio: 1 } : probe(path));
 	const still = async (_path, _seconds, to) => {
 		await writeFile(to, "a picture");
 		return true;
