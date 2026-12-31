@@ -41,7 +41,8 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Loop, a round, how far | `sway` with `how` | a loop, how long and how far |
 | Scale, position, rotation, opacity, and behind "more" the clip's own settings | `set`, or a keyframe at the playhead when it has some; the mark adds or takes one | keyframes at the playhead; a size keeps its proportion |
 | Previous and next keyframe | Answers `"at"` in ticks: the page puts the playhead there | keyframes at the playhead |
-| Curve, repeat, remove all keyframes | `ease`, `loop`, `clear` | keyframes at the playhead |
+| Easing: the way from the keyframe at the playhead to the next one, as a graph with two handles (`web/easing.js`) and the ready ones under it | `ease`, with a name or the four numbers of the handles | keyframes at the playhead |
+| Repeat, remove all keyframes | `loop`, `clear` | keyframes at the playhead |
 | Handheld camera, its strength | `held` | filmed by hand in the tab |
 | Shake at the playhead, one more, strength, speed | `shake` | shakes at the playhead |
 | Motion blur, go along with a clip, with what, how much later | `blur`, `follow` with `keep` | a clip goes along with another one |
