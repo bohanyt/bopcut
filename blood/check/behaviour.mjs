@@ -29,7 +29,7 @@ export function compare(theirs, ours, read) {
 	for (const title of here) if (!there.includes(title)) wrong.push(`check/BEHAVIOUR.md has a row that docs/behaviour.md has not: "${title}".`);
 	for (const [n, title] of here.entries()) if (here.indexOf(title) !== n) wrong.push(`"${title}" is there twice.`);
 	for (const [title, , held = ""] of rowsOf(ours)) {
-		const tests = [...held.matchAll(/`([\w/.-]+_tests\.blood|[\w/.-]+\.mjs)` "([^"]+)"/g)];
+		const tests = [...held.matchAll(/`([\w/.-]+_tests\.blood|[\w/.-]+\.(?:mjs|ps1))` "([^"]+)"/g)];
 		if (!tests.length && !/^open: \S/.test(held)) wrong.push(`"${title}" names no test and is not open.`);
 		for (const [, file, name] of tests) {
 			const text = read(file);
