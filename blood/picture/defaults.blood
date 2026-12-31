@@ -84,7 +84,7 @@ pub fn each_setting(owner: Owner, name: str, f: Setting -> ()) {
 
 priv fn run(list: [Setting], f: Setting -> ()) { for s in list { f(s) } }
 
-priv const TEXT: [Setting; 50] = [
+priv const TEXT: [Setting; 51] = [
     Setting { key: "content", rest: .Text("Default text") },
     Setting { key: "fontFamily", rest: .Text("Arial") },
     Setting { key: "fontSize", rest: .Number(15.0), limits: Limits { min: 1.0 } },
@@ -112,6 +112,8 @@ priv const TEXT: [Setting; 50] = [
     Setting { key: "fit.width", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100000.0 } },
     Setting { key: "fit.lines", rest: .Number(0.0), limits: Limits { min: 0.0, max: 8.0 } },
     Setting { key: "fit.grow", rest: .Text("both") },
+    // How far a line that runs along the frame has come, in pixels. Below 0 the text stands.
+    Setting { key: "ticker.at", rest: .Number(-1.0) },
     Setting { key: "stroke.inner.color", rest: .Text("#000000") },
     Setting { key: "stroke.inner.width", rest: .Number(0.0), limits: Limits { min: 0.0, max: 2.0 } },
     Setting { key: "stroke.inner.widthPx", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },

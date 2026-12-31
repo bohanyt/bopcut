@@ -128,6 +128,21 @@ report.half = (c) => {
 	};
 };
 
+/**
+ * A line that runs along the frame, after it has run so far each time: how wide its picture is in the frame, and the
+ * widest strip of the frame without a letter.
+ */
+report.runs = (c, ways) =>
+	ways.map((at) => {
+		const { image, size } = new Texts().source(layerOf({ ...c, settings: { ...c.settings, "ticker.at": at } }), c.frame, 1);
+		const { data } = boundsOf(image);
+		const seen = new Array(image.width).fill(false);
+		for (let i = 3; i < data.length; i += 4) if (data[i] > 40) seen[((i - 3) / 4) % image.width] = true;
+		let [empty, most] = [0, 0];
+		for (const one of seen) most = Math.max(most, (empty = one ? 0 : empty + 1));
+		return { width: size[0], empty: (most * size[0]) / image.width };
+	});
+
 /** What is painted while things change: a word that comes in, a text that grows. */
 report.changes = (c) => {
 	const mine = new Texts();

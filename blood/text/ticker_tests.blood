@@ -1,40 +1,39 @@
 /// Words that run along the bottom.
 namespace text
 
-/// The way of a clip as "seconds:x".
+/// How far a line has run, as "seconds:pixels".
 priv fn way_of(c: project.Client, id: str) -> str {
     let clip = c.project.scenes[0].clip(id) ?? return "no such clip"
-    for a in clip.animations { if a.path == "transform.positionX" && a.channels is .One(channel) { return std.text.join(["${sec(k.time)}:${num(k.value.number() ?? 0.0)}" for k in channel.keys], " ") } }
+    for a in clip.animations { if a.path == "ticker.at" && a.channels is .One(channel) { return std.text.join(["${sec(k.time)}:${num(k.value.number() ?? 0.0)}" for k in channel.keys], " ") } }
     "still"
 }
 
-test "words run from the right edge out on the left, as often as they are read well" {
+test "words run along the frame, as fast as they are read well" {
     let c = tall()
     let before = project.save(c.project)
-    assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":4,"id":"run"}"#).starts_with(r#"ok {"clip":"run","cut":"the words need "#)
-    // So few words stand there more than once, and in one line.
-    assert c.project.scenes[0].clip("run") is .Some(clip) && (clip.params.text("content") ?? "").starts_with("The price of fish doubles   •   The price of fish doubles")
+    assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":4,"id":"run"}"#) == r#"ok {"clip":"run"}"#
+    // The text has them once: they are drawn as often as the frame is wide.
+    assert c.project.scenes[0].clip("run") is .Some(clip) && clip.params.text("content") == Option.Some("The price of fish doubles")
     let way = way_of(c, "run")
-    assert way.starts_with("-") && way.split(" ").len() == 2
+    assert way.starts_with("0:0 1:") && way.split(" ").len() == 2
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
-    // For a long time it comes again and again, twice as often when it is fast.
     assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run"}"#).starts_with("ok ")
     let slow = way_of(c, "run")
     // Another color doesn't touch it, and the same look again is no step.
     assert send(mut c, "style", r#"{"clip":"run","color":"yellow"}"#).starts_with("ok ") && way_of(c, "run") == slow
     let _ = try c.undo(.Strict)
-    // Larger letters take a longer way, and a place from left to right is none of its own.
-    assert send(mut c, "style", r#"{"clip":"run","size":6,"x":0}"#).starts_with("ok ") && way_of(c, "run") != slow && way_of(c, "run").starts_with("-")
+    // Larger letters go faster, so that as many come in a second.
+    assert send(mut c, "style", r#"{"clip":"run","size":6,"x":0}"#).starts_with("ok ") && way_of(c, "run") != slow && way_of(c, "run").starts_with("0:0 ")
     let _ = try c.undo(.Strict)
     assert way_of(c, "run") == slow
     let _ = try c.undo(.Strict)
     assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run","speed":2}"#).starts_with("ok ")
     assert way_of(c, "run") != slow && way_of(c, "run").split(" ").len() == 2
-    // Other words go all the way too.
+    // Other words run on as they did.
     let once = way_of(c, "run")
     assert send(mut c, "fix", r#"{"clip":"run","text":"The price of fish doubles, and nobody knows for how long that will go on or who is to blame for it"}"#) == r#"ok {"clip":"run"}"#
-    assert way_of(c, "run") != once && way_of(c, "run").starts_with("-")
+    assert way_of(c, "run") == once
     // What no longer fits is said.
     let many = std.text.join(["nobody knows how long" for _ in 0..120], " ")
     assert send(mut c, "fix", "{\"clip\":\"run\",\"text\":\"${many}\"}").contains(r#""cut":"the words need "#)

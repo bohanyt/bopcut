@@ -11,6 +11,12 @@ import { gradientFor } from "../gpu/gradient.js";
 
 /** A text of `fontSize` 1 is this share of the canvas height: docs/agent/captions.md. */
 export const SIZE_STEPS = 90;
+/** Where a text stands that doesn't run along the frame. */
+const STANDS = [0];
+/** Between the end of a line that runs along the frame, a dot, and where it begins again. */
+const GAP = "   ";
+/** A line that runs starts this share of the frame's width from the left edge, and what came before it is seen there too. */
+const RUN_FROM = 0.3;
 /** The largest side of a painted text, in pixels of its canvas. */
 const MOST = 4096;
 /** A text is painted for the next of these sizes above the one it has on the screen: each is this much larger than the last. */
@@ -143,6 +149,7 @@ const SETTINGS = [
 	["fit.width", 0],
 	["fit.lines", 0],
 	["fit.grow", "both"],
+	["ticker.at", -1],
 	["stroke.inner.color", "#000000ff"],
 	["stroke.inner.width", 0],
 	["stroke.inner.widthPx", 0],
@@ -328,6 +335,11 @@ export class Texts {
 
 	#styleOf({ style }, layer) {
 		for (const [name, rest] of SETTINGS) style[name] = layer.settings.get(name, rest);
+		if (style["ticker.at"] >= 0) {
+			style.content = `${String(style.content ?? "").trim().replace(/\s*\n\s*/g, `${GAP}•${GAP}`)}${GAP}•`;
+			style.textAlign = "center";
+			style["background.shape"] = "block";
+		}
 		return style;
 	}
 
@@ -342,6 +354,7 @@ export class Texts {
 		sign.begin();
 		const s = layer.settings;
 		for (const [name, rest] of SETTINGS) sign.value(s.get(name, rest));
+		sign.number(frame.width);
 		sign.number(frame.height);
 		sign.number(sharp);
 		sign.number(this.fontsSeen);
@@ -580,6 +593,7 @@ export class Texts {
 	#paint(entry, style, layer, frame, sharp) {
 		const made = this.#layout(style, layer, frame);
 		const { px, lines } = made;
+		const runs = style["ticker.at"] >= 0 ? running(made, frame.width, style["ticker.at"], this.#width(GAP)) : STANDS;
 		const ringOf = (name) => (style[`stroke.${name}.widthPx`] > 0 ? style[`stroke.${name}.widthPx`] : (style[`stroke.${name}.width`] || 0) * px);
 		const outer = ringOf("outer");
 		const inner = ringOf("inner");
@@ -665,12 +679,12 @@ export class Texts {
 		for (const pass of ["outer", "inner", "fill"]) {
 			const wide = pass === "outer" ? outer : pass === "inner" ? inner : 0;
 			if (pass !== "fill" && !(wide > 0)) continue;
-			for (const p of pieces) {
+			for (const along of runs) for (const p of pieces) {
 				if (!(p.alpha > 0) || p.text === "" || !(p.pen > 0)) continue;
 				ink.save();
 				ink.globalAlpha = p.alpha;
 				if (p.blur > 0 && "filter" in ink) ink.filter = `blur(${p.blur * q}px)`;
-				ink.translate(p.cx, p.cy + p.dy);
+				ink.translate(p.cx + along, p.cy + p.dy);
 				ink.scale(p.grow, p.grow);
 				ink.translate(-p.cx, -p.cy);
 				ink.direction = p.isRight ? "rtl" : "ltr";
@@ -706,11 +720,11 @@ export class Texts {
 			const decoration = String(style.textDecoration || "none");
 			const bars = [];
 			if (isWhole && decoration !== "none")
-				for (const line of lines) {
+				for (const along of runs) for (const line of lines) {
 					if (!line.words.length) continue;
 					const thick = px * LINE * line.grow;
-					if (decoration.includes("underline")) bars.push([line.left, line.base + px * UNDER * line.grow, line.width, thick]);
-					if (decoration.includes("line-through")) bars.push([line.left, line.base - made.ascent * 0.32 * line.grow, line.width, thick]);
+					if (decoration.includes("underline")) bars.push([line.left + along, line.base + px * UNDER * line.grow, line.width, thick]);
+					if (decoration.includes("line-through")) bars.push([line.left + along, line.base - made.ascent * 0.32 * line.grow, line.width, thick]);
 				}
 			const caret = this.#caret(made, style, layer, pieces);
 			if (caret) bars.push(caret);
@@ -1042,6 +1056,20 @@ function reorder(line, space) {
 		x += word.width + (k < seen.length - 1 ? space * Math.max(word.scale, words[seen[k + 1]].scale) : 0);
 	}
 	line.width = x;
+}
+
+/**
+ * A line that has run `at` pixels along a frame of `width`: how far from its place it stands each time it is in the
+ * picture. From here on `made` is as wide as the frame, as a box behind it is.
+ */
+function running(made, width, at, gap) {
+	const every = Math.max(made.width + gap, made.px);
+	const first = (RUN_FROM - 0.5) * width - at;
+	const out = [];
+	for (let x = first - Math.ceil((first + width / 2) / every) * every; x < width / 2; x += every) out.push(x - made.left);
+	made.left = -width / 2;
+	made.width = width;
+	return out;
 }
 
 /**

@@ -16,6 +16,7 @@ pub fn label_of(key: str) -> Option<(str, str)> {
         "fontSize" => ("Font size", "Ukuran font"),
         "color" => ("Color", "Warna"),
         "letterSpacing" => ("Letter spacing", "Jarak huruf"),
+        "ticker.at" => ("Runs along", "Berjalan"),
         "background.color" => ("Background", "Latar belakang"),
         "stroke.inner.color" => ("Outline color", "Warna garis tepi"),
         "fill" => ("Fill color", "Warna isi"),

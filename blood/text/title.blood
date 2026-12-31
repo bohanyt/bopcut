@@ -63,7 +63,7 @@ priv fn counted(c: Count, x: f64) -> str { c.words.replace("{n}", num(x)) }
 /// Puts in a text: `"text"`, or what follows the first line. With `title` it is one in the style "Title", high in the
 /// frame, unless the message says otherwise.
 priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: bool) -> feature.Reply fails { Stop } {
-    check_names(ask, "text count seconds start duration id track style stack corner grid alike", true)?
+    check_names(ask, "text count seconds start duration id track style stack corner grid alike lines", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let count = count_in(ask)?
     let words = if count is .Some(n) { counted(n, n.from) } else if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
@@ -125,6 +125,12 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
         // One with a size keeps it as long as its words are inside the frame on a few lines.
         c.params.set("fit.width", .Number(std.f64.round(frame.width * width_share(frame))))
         c.params.set("fit.lines", .Number(std.f64.max(3.0, std.text.split(words, "\n").len().to_f64())))
+    }
+    // No more lines than these: longer words get smaller, down to half their size.
+    if field_number(ask, "lines")? is .Some(most) {
+        if !(most >= 1.0 && most <= 8.0 && most == std.f64.round(most)) { fail stop("\"lines\" is the most lines the words take, from 1 to 8, as {\"lines\":1}: longer words get smaller.") }
+        c.params.set("fit.width", .Number(c.params.number("fit.width") ?? std.f64.round(frame.width * width_share(frame))))
+        c.params.set("fit.lines", .Number(most))
     }
     let pile = pile_of(ask, p)?
     if pile is .Some(all) {

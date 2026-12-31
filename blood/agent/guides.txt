@@ -349,10 +349,10 @@ News on TV, or a joke that looks like it. One list, with your names and words, h
 2. {"do":"place","media":"me","duration":16,"fill":true,"id":"me"}
 3. A picture at the top right while it is talked of: {"do":"place","media":"cat","start":4,"end":10,"track":"new","scale":0.35,"id":"cat"} {"do":"place.align","clip":"cat","to":["right","top"]}
 4. Two strips: {"do":"shapes.add","kind":"rectangle","area":[0,0.77,1,0.13],"color":"#c00000","start":0,"duration":16} {"do":"shapes.add","kind":"rectangle","area":[0,0.9,1,0.1],"color":"#101820","start":0,"duration":16}
-5. The headline on the first: {"do":"text.title","text":"BREAKING NEWS: CAT STEALS FISH","size":6,"y":362,"start":0,"duration":16}
+5. The headline on the first, in one line however long: {"do":"text.title","text":"BREAKING NEWS: CAT STEALS FISH","size":6,"lines":1,"y":362,"start":0,"duration":16}
 6. Words that run on the second: {"do":"text.ticker","text":"The price of fish doubles"}
 7. {"do":"text.title","text":"LIVE","corner":"top left","background":"#e00000","size":5,"start":0,"duration":16}
-8. check. A tall one: strips at 0.62 and 0.72 with 0.1 and 0.06 of height, the headline "size":3 at "y":326.
+8. check. A tall one: strips at 0.62 and 0.72 with 0.1 and 0.06 of height, the headline "size":3 at "y":326 with "lines":2.
 == photos
 Photos and videos to a song. In this order, your names and times:
 1. {"do":"new","name":"Trip","shape":"tall"} (or wide) and media.add for each file.
