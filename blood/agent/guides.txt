@@ -7,6 +7,7 @@ talk: people
 vlog: person, pictures over it
 day: in clips, a trip
 ad: a product
+rating: pros, cons
 catalog: prices
 collage: 2 to 4 at once
 countdown: top 5, timer
@@ -20,14 +21,14 @@ reaction: to a film
 photos: to a song
 beat: photos jump to a song
 velocity: a dance, slow on beats
-steps: cooking, a craft
-fix: dark, noisy, turned
+steps: cooking, craft
+fix: dark, noisy
 censor: plate, bad word
 join: several as one
 translate: another language
 audio: voice, wave
 lyrics: of a song
-quiz: questions
+quiz: ask
 versus: rounds, a score
 chat: messages
 news: headline
@@ -243,6 +244,15 @@ A number plate, a mail address or a bad word hidden. One list, with your names a
 3. Where it is: media.look with "of":[{"media":"take","at":5}],"grid":true gives a picture with lines to read it from. "area" is left, top, width and height, shares of the picture from 0 to 1: {"do":"looks.erase","clip":"t","area":[0.44,0.64,0.12,0.08],"fill":"pixelate"} "fill" is also "blur" or "around". It moves? Add "at", a second at which the box fits, and "follow":true.
 4. A beep in place of what is said, in seconds of the timeline: {"do":"sound.beep","parts":[[12,12.8],[21.5,22.1]]} Only where it begins is known? [21.5] beeps for 0.6 s.
 5. check.
+== rating
+A review: the good, the bad, a score, a price. Your names and times:
+1. {"do":"new","name":"Phone","shape":"tall"} and media.add for each file.
+2. {"do":"place","media":"front","duration":3,"fill":true,"id":"a"} {"do":"place","media":"used","duration":10,"insert":true,"fill":true,"id":"b"} {"do":"place","media":"front","duration":5,"insert":true,"fill":true,"id":"c"}
+3. {"do":"text.title","text":"WORTH IT?","start":0,"duration":3}
+4. The good, on a card: {"do":"shapes.add","kind":"rectangle","area":[0.08,0.2,0.84,0.34],"color":"#ffffff","cornerRadius":10,"start":3,"duration":10} {"do":"text.add","text":["Great camera","Lasts long","Bright"],"start":[3.3,4.8,6.3],"end":8,"x":-290,"align":"left","y":[-420,-270,-120],"size":4.5,"lines":1,"color":"#111111"} {"do":"shapes.emoji","emoji":"check","start":[3.3,4.8,6.3],"end":8,"x":-370,"y":[-420,-270,-120],"width":0.1}
+5. The bad: {"do":"text.add","text":["Gets hot","No charger"],"start":[8.2,10],"end":13,"x":-290,"align":"left","y":[-350,-190],"size":4.5,"color":"#111111"} {"do":"shapes.emoji","emoji":"cross","start":[8.2,10],"end":13,"x":-370,"y":[-350,-190],"width":0.1}
+6. {"do":"text.title","text":["8/10","★★★★☆","$199"],"start":13,"end":18,"size":[14,8,8],"color":"#ffd60a","stack":true}
+7. {"do":"place","media":"song","duration":18,"volume":-10,"fadeOut":1}. check.
 == catalog
 Several things, each with a name and a price: a menu, a shop. One list, with your names, words and times:
 1. {"do":"new","name":"Menu","shape":"tall"}, media.add for each file, {"do":"scenes.background","color":"#fff1dc"}

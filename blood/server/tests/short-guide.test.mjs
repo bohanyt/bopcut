@@ -331,6 +331,9 @@ for (const [topic, title, names, has] of [
 	["tale", "a told story is such a list: lines that type themselves over photos, a light that goes out, and an end on black", ["house.jpg", "stairs.jpg", "boom.mp3", "rain.mp3"], [
 		/a image 0-8 of house moves with zoom fills the frame \| b image 8-16 of stairs [^|]*crossfade/, /line-1 text 0-4 "I was alone that night\."[^|]*in "typewriter" out "fade"/, /text 16-19 "TO BE CONTINUED"/, /rain audio 0-19 of rain/,
 	]],
+	["rating", "a review is such a list: ticks and crosses beside what is good and not, a score and a price", ["front.jpg", "used.mp4", "song.mp3"], [
+		/a image 0-3 of front/, /b video 3-13 of used/, /text 6\.3-8 "Bright" x -290 y -120/, /text 10-13 "No charger"/, /"8\/10"/, /"\$199"/, /audio 0-18 of song volume -10 dB/,
+	]],
 	["versus", "one against another is such a list: a half for each, rounds, and a score that grows", ["tea.jpg", "coffee.jpg", "ting.mp3", "song.mp3"], [
 		/tea image 0-14 of tea [^|\n]*fills the left half/, /coffee image 0-14 of coffee [^|\n]*fills the right half/, /text 4-7 "TASTE: A DRAW"/, /text 3-14 "1" x -270/, /text 9-14 "1" x 270/,
 	]],
@@ -460,7 +463,7 @@ for (const [topic, title, names, has] of [
 	assert.equal(first.ok, true, first.why);
 	for (const name of names) assert.ok(first.text.includes(JSON.stringify(name)), first.text);
 	const got = await agents.tool("do", { ops: listOf(topic, names) });
-	assert.equal(got.ok, true, got.text);
+	assert.equal(got.ok, true, got.text ?? got.why);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
 	for (const one of has) assert.match(text, one);

@@ -249,6 +249,36 @@ priv fn at_place(id: str, size: f64, x: f64, y: f64) -> project.Project {
     film(1080.0, 1920.0, [video("a", 0.0, 2.0)], [move c], [])
 }
 
+test "words in a dark or strong color right on a picture are told, once for all of them" {
+    let files = r#"{"media":[{"id":"m-a","name":"A.jpg","width":1080,"height":1920}]}"#
+    let red = words("no", "TOO HOT", 0.0, 2.0, 0.0, -300.0)
+    red.params.set("color", .Text("#e4004f"))
+    let black = words("two", "NO CHARGER", 2.0, 2.0, 0.0, -300.0)
+    black.params.set("color", .Text("#000000"))
+    let p = film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [red.clone(), black.clone()], [])
+    assert told(p, files) == "\"no\" is #e4004f right on a picture, and is lost where that is dark or of such a color, and 1 more like it. Send {\"do\":\"text.style\",\"clips\":[\"no\",\"two\"],\"outline\":\"#ffffff\"}, or leave it if it is easy to read."
+    // Light ones, one with an edge or a box, one that a person colored, and one beside the picture.
+    let light = red.clone()
+    light.params.set("color", .Text("#ffd60a"))
+    let edged = red.clone()
+    edged.params.set("stroke.inner.width", .Number(0.12))
+    let boxed = red.clone()
+    boxed.params.set("background.enabled", .Flag(true))
+    let chosen = red.clone()
+    chosen.human_fields = .Some(["params.color"])
+    for one in [light, edged, boxed, chosen] { assert found(film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [one.clone()], []), files) == "nothing" }
+    let small = video("a", 0.0, 4.0)
+    for side in ["X", "Y"] { small.params.set("transform.scale${side}", .Number(0.3)) }
+    let beside = red.clone()
+    beside.params.set("transform.positionY", .Number(500.0))
+    assert found(film(1080.0, 1920.0, [small], [beside], []), files) == "nothing"
+    // A shape under the words is their card.
+    let on_card = film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [red], [])
+    let card = project.Clip { id: "card", content: .Graphic("ellipse"), start: at(0.0), duration: at(4.0) }
+    on_card.scenes[0].tracks.overlay.push(project.Track { id: "t-card", name: "card", kind: .Graphic, clips: [move card] })
+    assert found(on_card, files) == "nothing"
+}
+
 test "on a tall frame, texts under the buttons of an app" {
     assert told(at_place("low", 3.0, 0.0, 650.0), "{}") == "The text \"low\" (Hello there) at 0 s is where a phone app covers the bottom of the video. Send {\"do\":\"text.style\",\"clip\":\"low\",\"y\":576}."
     assert told(at_place("side", 1.0, 440.0, 200.0), "{}") == "The text \"side\" (i) at 0 s is where a phone app has its buttons, on the right. Send {\"do\":\"text.style\",\"clip\":\"side\",\"x\":383}."

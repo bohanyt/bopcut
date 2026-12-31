@@ -57,6 +57,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     find_fonts(s, look, mut timed)
     find_bars(s, look, mut timed)
     find_covered(s, look, mut timed)
+    find_faint(s, look, mut timed)
     find_notes(s, look, mut timed)
     find_no_captions(s, look, mut timed)
     timed.sort_by({ a, b => a.from.cmp(b.from) })

@@ -1,0 +1,70 @@
+/// Words that get lost on the picture behind them. No pixel is looked at here: white and light letters carry a dark
+/// shadow and are read nearly everywhere, dark ones and strong reds and blues are not.
+namespace export
+
+/// Letters with less light than this, from 0 (black) to 1 (white), are lost on a picture that is dark or of their color.
+priv const LIGHT: f64 = 0.3
+
+/// Texts in such a color right on a photo or a video, with nothing that parts them from it.
+priv fn find_faint(s: project.Scene, look: Look, mut out: Vec<Finding>) {
+    if s.is_3d() { return }
+    let ids: Vec<str> = []
+    let color = ""
+    let (from, to) = (look.part.to, look.part.from)
+    for i in 0..s.tracks.overlay.len() {
+        let t = s.tracks.overlay[i]
+        if t.hidden { continue }
+        for c in t.clips {
+            if c.start >= look.part.to || c.end() <= look.part.from || !is_dark_and_bare(c) || is_locked(s, c.id) { continue }
+            if !is_right_on_picture(s, look, i, c) { continue }
+            if ids.is_empty() { color = (c.params.text("color") ?? "").clone() }
+            ids.push(c.id.clone())
+            from = from.min(c.start.max(look.part.from))
+            to = to.max(c.end().min(look.part.to))
+        }
+    }
+    if ids.is_empty() { return }
+    let named = std.text.join([feature.quoted(id) for id in ids], ",")
+    let more = if ids.len() > 1 { ", and ${ids.len() - 1} more like it" } else { "" }
+    out.push(Finding { kind: "faint", from, to, clip: ids[0].clone(), say: "\"${ids[0]}\" is ${color} right on a picture, and is lost where that is dark or of such a color${more}. Send {\"do\":\"text.style\",\"clips\":[${named}],\"outline\":\"#ffffff\"}, or leave it if it is easy to read." })
+}
+
+/// A text that nobody gave an edge, a box or a light of another color, in a color without much light. What a person
+/// colored was seen by them.
+priv fn is_dark_and_bare(c: project.Clip) -> bool {
+    if c.hidden || c.content.kind() != "text" || is_caption(c) || (c.params.text("content") ?? "").trim().is_empty() { return false }
+    if (c.human_fields.clone() ?? []).contains("params.color") || c.animations.any({ a => a.path == "color" }) { return false }
+    if c.params.flag("background.enabled") == Option.Some(true) { return false }
+    for key in ["stroke.inner.width", "stroke.outer.width", "stroke.outer.widthPx"] { if (c.params.number(key) ?? 0.0) > 0.0 { return false } }
+    // A light around the letters.
+    if (c.params.number("shadow.opacity") ?? 0.0) > 0.0 { if picture.Color.read(c.params.text("shadow.color") ?? "#000000") is .Some(cast) { if light_of(cast) >= LIGHT { return false } } }
+    let color = picture.Color.read(c.params.text("color") ?? "#ffffff") ?? return false
+    color.a > 0.0 && light_of(color) < LIGHT
+}
+
+priv fn light_of(x: picture.Color) -> f64 { x.r * 0.2126 + x.g * 0.7152 + x.b * 0.0722 }
+
+/// Whether a photo or a video is the next thing behind the middle of this text, half way through. A shape or a sticker
+/// there may be its card.
+priv fn is_right_on_picture(s: project.Scene, look: Look, layer: u64, c: project.Clip) -> bool {
+    for i in layer + 1..s.tracks.overlay.len() {
+        if behind_on(s.tracks.overlay[i], look, c) is .Some(is_bare) { return is_bare }
+    }
+    behind_on(s.tracks.main, look, c) ?? false
+}
+
+/// What this track has behind the middle of the text: true for a photo or a video, false for a shape or a sticker.
+priv fn behind_on(t: project.Track, look: Look, c: project.Clip) -> Option<bool> {
+    if t.hidden { return .None }
+    let x = middle_of(c, "transform.positionX", 0.0)
+    let y = middle_of(c, "transform.positionY", 0.0)
+    let at = c.start.add(c.duration.div(2))
+    for one in t.clips {
+        if one.hidden || one.start > at || one.end() <= at { continue }
+        if one.content.kind() == "graphic" || one.content.kind() == "sticker" { return .Some(false) }
+        if !is_picture(one) { continue }
+        let field = field_at_middle(look, one) ?? continue
+        if x >= field.0 && x <= field.2 && y >= field.1 && y <= field.3 { return .Some(true) }
+    }
+    .None
+}
