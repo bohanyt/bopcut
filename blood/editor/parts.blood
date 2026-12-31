@@ -13,7 +13,7 @@ pub const PATH_SLOT: u32 = 3
 /// "time", "title", or "empty" for the name of a place with nothing in it), or "open" for the open tab. A
 /// button that is not `on` can't be pressed. `says` is its name for a screen reader when that is not its
 /// label. A button with a `sign` shows that drawing (web/signs.js) and has its label as a tip, with `hint` on a line below:
-/// what it does. `held` is "on" or "off" for a switch.
+/// what it does; with a plus before the name the drawing stands before the label. `held` is "on" or "off" for a switch.
 @derive(Eq, Show, std.Json)
 pub struct Part { pub kind: str, pub key: str, pub label: str, pub side: str, pub on: bool, pub says: str = "", pub sign: str = "", pub held: str = "", pub hint: str = "" }
 
@@ -132,7 +132,7 @@ priv fn Editor.bin_words(s: Editor) -> Vec<str> {
 
 /// What a menu is about, for a screen reader.
 fn about_name(about: About) -> str {
-    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Fine { .. } => "Fine trim", .Leaders { .. } => "Attach to…", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview", .Cuts => "More ways to cut", .Hands => "Fine trim", .Frame => "Frame size", .Sharp => "Preview quality", .Closer => "Preview zoom" }
+    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Fine { .. } => "Fine trim", .Leaders { .. } => "Attach to…", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview", .Cuts => "More ways to cut", .Hands => "Fine trim", .Frame => "Frame size", .Sharp => "Preview quality", .Closer => "Preview zoom", .Notes => "Notes" }
 }
 
 /// Reads what `Editor.laid` holds.

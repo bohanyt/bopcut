@@ -20,6 +20,8 @@ priv fn Editor.dock_area(s: Editor) -> shell.Area {
 /// The cards as they stand now, for another size, another style, or after one was moved or pulled.
 fn Editor.stand_cards(mut s: Editor) {
     if !s.docked() { s.cards = []; return }
+    // A window with room gives the tracks more of it, until a person moves the line.
+    if s.style.stands.name_over { s.style.stands.upper_part = if s.height < ROOMY { 0.5 } else { 0.38 } }
     s.cards = s.settings.dock(s.settings.kind, s.style.stands).boxes(s.dock_area(), s.theme.dock_gap)
 }
 
@@ -31,6 +33,8 @@ fn Editor.timeline_x(s: Editor) -> f32 { if s.docked() { s.card(.Timeline).x + C
 fn Editor.timeline_w(s: Editor) -> f32 { if s.docked() { std.num.max(s.card(.Timeline).w - 2.0 * CARD_LINE, 1.0) } else { s.width - s.stage_beside() } }
 /// The line around a card.
 const CARD_LINE: f32 = 1.0
+/// From this height on a window has room for more tracks, in points.
+const ROOMY: f32 = 860.0
 
 /// The row with the way back is only there inside a compound clip.
 fn Editor.path_h(s: Editor) -> f32 { if s.path.len() > 1 { s.theme.path_h } else { 0.0 } }

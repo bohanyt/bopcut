@@ -224,6 +224,11 @@ export function showPageChrome(surface, player, recordKey) {
 			const field = [...details.querySelectorAll("input")].find(
 				(input) => input.dataset.key === laid.focus,
 			);
+			// The name of a clip is only there while it is written, in a style with cards.
+			if (field && details.contains(field)) {
+				details.classList.add("names");
+				field.addEventListener("blur", () => details.classList.remove("names"), { once: true });
+			}
 			field?.focus({ preventScroll: true });
 			field?.setSelectionRange(field.value.length, field.value.length);
 			// Or for a part of a panel. Its room is there after this frame.
@@ -482,6 +487,8 @@ function build({ kind, side, sign: drawn }) {
 		return button;
 	}
 	button.append(make("span", { className: "label" }));
+	// With a plus the drawing stands before the words.
+	if (drawn?.startsWith("+")) button.append(sign(drawn.slice(1)));
 	if (side === NOW) {
 		// The one of several that is in use.
 		const mark = make("span", { className: "side", ariaHidden: "true" });

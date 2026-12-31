@@ -20,6 +20,9 @@
 .cards #head [data-key="frame"] { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; color: var(--quiet); font: 400 12.6px system-ui, sans-serif; }
 .cards #head [data-key="frame"]:hover { color: var(--ink); background: var(--button); }
 .cards #head [data-key="export"] {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	height: 33px;
 	margin: 0 8px;
 	padding: 0 16px;
@@ -29,6 +32,7 @@
 	background: linear-gradient(270deg, #2567ec, #37b6f7);
 	box-shadow: 0 1px 3px rgb(0 0 0 / 0.65), inset 0 0 0 1px rgb(255 255 255 / 0.22);
 }
+.cards #head [data-key="export"] svg { order: -1; width: 16px; height: 16px; }
 .cards #head [data-key="export"]:hover { filter: brightness(1.08); }
 .cards #head [data-key="export"][aria-disabled="true"] { opacity: 0.5; }
 
@@ -232,3 +236,5 @@
 /* What is selected stands small over its settings. */
 .cards #details:not(:has([data-key="nothing"])) { padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .cards #details:empty { display: none; }
+.cards #details:not(.names):has([data-key^="name "]) :is([data-key^="name "], [data-key="label"], [data-key="span"]) { display: none; }
+.cards #details:not(.names):has([data-key^="name "]):not(:has([data-key="open"], [data-key="with"])) { display: none; }

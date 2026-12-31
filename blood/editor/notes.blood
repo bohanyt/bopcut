@@ -122,6 +122,21 @@ fn Editor.pick_note(mut s: Editor, id: str) {
     s.noted = .Some(id.clone())
 }
 
+/// All notes of the open cut with their times, those that are done at the end.
+fn Editor.note_items(s: Editor) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for done in [false, true] {
+        for n in s.scene().notes {
+            if n.resolved != done { continue }
+            let text = "${n.text ?? ""}"
+            let id = "${n.key}"
+            out.push(Item { key: "note $id", label: if text.is_empty() { "Note" } else { text }, side: if done { s.fill("{1}, done", clock_text(n.time.ticks)) } else { clock_text(n.time.ticks) }, does: .GoToNote { id } })
+        }
+    }
+    if out.is_empty() { out.push(Item { key: "none", label: "No notes yet", on: false, does: .NextNote }) }
+    out
+}
+
 /// Puts a note at the playhead and selects it, or takes away the notes that are on that frame. The text
 /// is not asked for: a key that marks moments while the video plays must stay that key.
 fn Editor.add_note(mut s: Editor) {

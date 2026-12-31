@@ -255,7 +255,7 @@ priv fn own() -> Style {
         }
         stands: Stands {
             docks: true, name_over: true, fine_ruler: true, preview_name: false, upper_part: 0.5, bin_part: 0.25, settings_part: 0.25
-            bar: ["record", "script", "undo", "redo", "|", "split", "cuts", "fine", "duplicate", "delete", "|", "note", "~", "levels", "snap", "close-gaps", "|", "zoom-out", "zoom", "zoom-in"]
+            bar: ["record", "script", "undo", "redo", "|", "split", "cuts", "fine", "duplicate", "delete", "|", "note", "notes", "~", "levels", "snap", "close-gaps", "|", "zoom-out", "zoom", "zoom-in"]
         }
     }
 }

@@ -20,6 +20,8 @@ fn Editor.bar_parts(s: Editor) -> Vec<Part> {
             out.push(Part { kind: "button", key: "cuts", label: s.t("More ways to cut"), side: "", on: true, sign: "open" })
         } else if tool == "fine" {
             out.push(Part { kind: "button", key: "fine", label: s.t("Fine trim"), side: "", on: true, sign: if s.hand == .Select { "roll" } else { s.hand.key() }, held: if s.hand == .Select { "" } else { "on" } })
+        } else if tool == "notes" {
+            out.push(Part { kind: "button", key: "notes", label: s.t("Notes"), side: "", on: true, sign: "notes" })
         } else if tool == "time" {
             out.push(text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time"))
             out.push(levels_part())
@@ -32,7 +34,7 @@ fn Editor.bar_parts(s: Editor) -> Vec<Part> {
 }
 
 fn bar_msg(key: str) -> Option<Msg> {
-    match key { "view" => .Some(Msg.OpenView), "cuts" => .Some(Msg.OpenCuts), "fine" => .Some(Msg.OpenHands), _ => tool_msg(key) }
+    match key { "view" => .Some(Msg.OpenView), "cuts" => .Some(Msg.OpenCuts), "fine" => .Some(Msg.OpenHands), "notes" => .Some(Msg.OpenNotes), _ => tool_msg(key) }
 }
 
 /// The step of the zoom at a place of its slider, from 0 to 100. Nothing for a key that is another one's.

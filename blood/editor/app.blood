@@ -84,8 +84,8 @@ pub enum Msg {
     /// The menus of the header, and closing the list of shortcuts or the page of projects.
     OpenGear, OpenProject, OpenView, CloseOverlay
     /// Menus of a button, beside which the page puts them: the other cuts at the playhead, the tools for a fine trim, the
-    /// shape of the frame, and how sharp and how large the preview is.
-    OpenCuts, OpenHands, OpenFrame, OpenSharp, OpenCloser
+    /// shape of the frame, and how sharp and how large the preview is, and the notes there are.
+    OpenCuts, OpenHands, OpenFrame, OpenSharp, OpenCloser, OpenNotes
     ZoomTo(u64)
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
@@ -551,6 +551,7 @@ impl ui.App<Msg> for Editor {
             .OpenFrame => s.menu = beside_button(.Frame)
             .OpenSharp => s.menu = beside_button(.Sharp)
             .OpenCloser => s.menu = beside_button(.Closer)
+            .OpenNotes => s.menu = beside_button(.Notes)
             .ZoomTo(step) => { if step < ZOOM.len() { s.zoom_to(step) } }
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone(); s.open_drawer(.Bin) } }
