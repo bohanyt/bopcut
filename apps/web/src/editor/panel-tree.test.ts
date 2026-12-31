@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PANEL_CONFIG } from "@/panels/layout";
-import { DOCK_PANELS, isDockTree, landing, movePanel, neighborOf, panelsIn, resizeAt, sideAt, timelineColumn, treeOf, withTimeline, type DockNode, type DockSide } from "./panel-tree";
+import { DOCK_PANELS, isDockTree, landing, movePanel, neighborOf, panelsIn, resizeAt, besideTimeline, sideAt, timelineColumn, treeOf, withTimeline, type DockNode, type DockSide } from "./panel-tree";
 
 const classic = treeOf({ layout: "classic", ...PANEL_CONFIG }, 40);
 /** The tree in one line: rows as [a b], columns as (a b). */
@@ -60,6 +60,10 @@ describe("the arrangement of the panels", () => {
 		const right = treeOf({ layout: "preview-right", ...PANEL_CONFIG }, 50);
 		expect(timelineColumn(right)).toEqual({ path: [0], part: 1 });
 		expect(sizes(withTimeline(right, 70))[1]).toEqual([30, 70]);
+		// Pulled in footage work: the others are kept, and the height of the timeline in other projects stays.
+		const three = movePanel(classic, { panel: "assets", onto: "timeline", side: "above" });
+		expect(sizes(three)[0]).toEqual([60, 20, 20]);
+		expect(sizes(besideTimeline(three, [10, 30, 60]))[0]).toEqual([20, 60, 20]);
 		// Beside all others it has the whole height.
 		const beside = movePanel(classic, { panel: "timeline", onto: "assets", side: "left" });
 		expect(timelineColumn(beside)).toBeNull();

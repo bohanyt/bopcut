@@ -3,7 +3,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { PANEL_CONFIG } from "@/panels/layout";
 import { useLayoutEffect } from "react";
 import type { EditorStyle } from "./editor-style";
-import { type DockNode, type DockPanel, type DockSide, isDockTree, movePanel, resizeAt, treeOf } from "./panel-tree";
+import { besideTimeline, type DockNode, type DockPanel, type DockSide, isDockTree, movePanel, resizeAt, treeOf } from "./panel-tree";
 
 export interface PanelSizes {
 	tools: number;
@@ -40,6 +40,8 @@ interface PanelState {
 	moveDockPanel: (args: { panel: DockPanel; onto: DockPanel; side: DockSide; timeline: number }) => void;
 	/** The sizes of the group of `dock` that `path` leads to. */
 	setDockSizes: (path: number[], sizes: number[]) => void;
+	/** Those of the column the timeline is in, pulled where the timeline has a height of its own: that one is kept apart. */
+	setSizesBesideTimeline: (sizes: number[]) => void;
 	/**
 	 * The editor style the panels are arranged for. Kept here, not only in the style's cookie: the
 	 * arrangement being left is saved under it even when the cookie changed elsewhere (another tab).
@@ -129,6 +131,7 @@ export const createPanelStore = (
 					const dock = movePanel(from, move);
 					return dock === from ? {} : { dock, layoutVersion: state.layoutVersion + 1 };
 				}),
+			setSizesBesideTimeline: (sizes) => set((state) => (state.dock ? { dock: besideTimeline(state.dock, sizes) } : {})),
 			setDockSizes: (path, sizes) => set((state) => (state.dock ? { dock: resizeAt(state.dock, path, sizes) } : {})),
 			style: "bopcut",
 			styleLayouts: {},

@@ -116,6 +116,14 @@ export function withTimeline(tree: DockNode, height: number): DockNode {
 	return resizeAt(tree, column.path, at.parts.map(({ size }, i) => (i === column.part ? height : (size / others) * (100 - height))));
 }
 
+/** Pulled sizes of the timeline's column, with the height the timeline has in `tree`: the others keep their shares of the rest. */
+export function besideTimeline(tree: DockNode, sizes: number[]): DockNode {
+	const column = timelineColumn(tree);
+	if (!column) return tree;
+	const at = column.path.reduce<DockNode>((node, part) => (node as DockGroup).parts[part].node, tree) as DockGroup;
+	return withTimeline(resizeAt(tree, column.path, sizes), at.parts[column.part].size);
+}
+
 /** What letting go at this point of a panel means: its outer quarter is beside it, the rest is its place. */
 export function sideAt({ x, y }: { x: number; y: number }, rect: Rect): DockSide {
 	const [across, down] = [(x - rect.left) / rect.width, (y - rect.top) / rect.height];

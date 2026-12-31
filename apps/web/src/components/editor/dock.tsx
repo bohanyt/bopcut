@@ -38,7 +38,6 @@ function timelineShare(isEditing: boolean) {
  */
 export function DockPlace({ panel, children }: { panel: DockPanel; children: ReactNode }) {
 	const { t } = useI18n();
-	const isEditing = useEditor(isEditingNow);
 	// The preview would be made anew while its frames are written.
 	const isExportRunning = useEditor((editor) => editor.renderer.isExportRunning());
 	const press = useRef<{ x: number; y: number; isDrag: boolean } | null>(null);
@@ -50,6 +49,13 @@ export function DockPlace({ panel, children }: { panel: DockPanel; children: Rea
 		setTarget(null);
 		setIsDragging(false);
 	};
+	// The grip goes while an export runs, and with it the end of a pull.
+	useEffect(() => {
+		if (!isExportRunning) return;
+		press.current = null;
+		setTarget(null);
+		setIsDragging(false);
+	}, [isExportRunning]);
 	useEffect(() => {
 		if (!isDragging) return;
 		const cancel = (event: globalThis.KeyboardEvent) => {
@@ -64,7 +70,8 @@ export function DockPlace({ panel, children }: { panel: DockPanel; children: Rea
 		return () => window.removeEventListener("keydown", cancel, true);
 	}, [isDragging]);
 
-	const move = (onto: DockPanel, side: DockSide) => usePanelStore.getState().moveDockPanel({ panel, onto, side, timeline: timelineShare(isEditing) });
+	// The height of ordinary projects, in footage work too: that one puts its own in place when the groups are drawn.
+	const move = (onto: DockPanel, side: DockSide) => usePanelStore.getState().moveDockPanel({ panel, onto, side, timeline: timelineShare(false) });
 	const targetAt = (x: number, y: number) => {
 		const place = document.elementsFromPoint(x, y).map((element) => element.closest<HTMLElement>("[data-dock]")).find(Boolean);
 		const onto = place?.dataset.dock as DockPanel | undefined;
@@ -154,9 +161,10 @@ export function DockGroups({ panels }: { panels: Record<DockPanel, ReactNode> })
 	});
 	const column = tree && isEditing ? timelineColumn(tree) : null;
 	const keepSizes = (path: number[], sizes: number[]) => {
-		const { setDockSizes, setEditingTimeline } = usePanelStore.getState();
-		if (column && path.join() === column.path.join()) setEditingTimeline({ layout: layoutKey(), size: sizes[column.part] });
-		else setDockSizes(path, sizes);
+		const { setDockSizes, setEditingTimeline, setSizesBesideTimeline } = usePanelStore.getState();
+		if (!column || path.join() !== column.path.join()) return setDockSizes(path, sizes);
+		setEditingTimeline({ layout: layoutKey(), size: sizes[column.part] });
+		setSizesBesideTimeline(sizes);
 	};
 	const draw = (node: DockNode, path: number[]): ReactNode =>
 		typeof node === "string" ? (
