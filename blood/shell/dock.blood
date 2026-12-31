@@ -88,7 +88,7 @@ pub fn Dock.is_whole(d: Dock) -> bool {
 pub fn Dock.has_script(d: Dock) -> bool { d.places().any({ one => one == .Script }) }
 
 /// How much of the preview's room the script takes when it opens, in percent.
-const SCRIPT_SHARE: f32 = 36.0
+const SCRIPT_SHARE: f32 = 40.0
 
 /// The cards with the one of the script, left of the preview when it was not there.
 pub fn Dock.with_script(d: Dock) -> Dock {

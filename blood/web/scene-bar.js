@@ -24,7 +24,7 @@ export function sceneBar(did) {
 	};
 	const tools = make("div", { className: "tools" }, button("move", "all-ways"), button("turn", "spin"), button("scale", "resize"));
 	const hint = make("p", { role: "status" });
-	const views = make("div", { className: "views" }, button("frame", "area", "bare"), button("give", "camera3d"), button("free", "orbit", "toggle"));
+	const views = make("div", { className: "views" }, button("frame", "aim", "bare"), button("give", "camera3d"), button("free", "orbit", "toggle"));
 	tools.role = views.role = "group";
 	const bar = make("div", { className: "scene-bar" }, tools, hint, views);
 	bar.addEventListener("pointerdown", (event) => event.stopPropagation());

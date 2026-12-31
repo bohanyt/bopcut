@@ -67,10 +67,9 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
     if s.space_h() > 0.0 { out.push(Room { slot: SPACE_SLOT, key: "space", name: s.t("3D scene"), parts: [] }) }
     if s.docked() && s.settings.script { out.push(Room { slot: SCRIPT_SLOT, key: "script", name: s.t("Script"), parts: [] }) }
     if s.stage_name_h() > 0.0 {
-        let name = s.t("Preview")
-        out.push(Room { slot: STAGE_SLOT, key: "stage", name: name.clone(), parts: [text_part("name", name, "title")] })
+        out.push(Room { slot: STAGE_SLOT, key: "stage", name: s.t("Preview"), parts: s.stage_parts() })
     }
-    if !st.corner.is_empty() { out.push(Room { slot: CORNER_SLOT, key: "corner", name: s.t("Timeline"), parts: [s.tool_part(tool) for tool in st.corner] }) }
+    if st.time_beside && !s.phone { out.push(Room { slot: CORNER_SLOT, key: "corner", name: s.t("Timeline"), parts: s.time_parts() }) } else if !st.corner.is_empty() { out.push(Room { slot: CORNER_SLOT, key: "corner", name: s.t("Timeline"), parts: [s.tool_part(tool) for tool in st.corner] }) }
     if s.phone { out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: s.phone_player() }) } else if s.docked() { out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: s.card_player() }) } else if st.player {
         out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: [
             text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time")
@@ -82,15 +81,47 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
     out
 }
 
+/// The name of the preview: with the scene in it where the style's program says that, and in one of them between how long the film
+/// is and the time.
+priv fn Editor.stage_parts(s: Editor) -> Vec<Part> {
+    let own = s.t("Preview")
+    let scene = s.t(scene_name(s.scene()))
+    let rate = s.work.project.settings.fps
+    match s.settings.kind {
+        .Premiere => [text_part("name", "$own: $scene", "title")]
+        .AfterEffects => [text_part("name", "$own $scene", "title")]
+        .Resolve => [text_part("whole", time(s.length).text(.Frames, rate), "time"), space_part("left"), text_part("name", scene, "title"), space_part("right"), text_part("now", time(s.playhead).text(.Frames, rate), "time")]
+        _ => [text_part("name", own, "title")]
+    }
+}
+
+/// The time of the playhead beside the ruler. One program has the number of the frame under it.
+priv fn Editor.time_parts(s: Editor) -> Vec<Part> {
+    let rate = s.work.project.settings.fps
+    let out = [text_part("now", time(s.playhead).text(.Frames, rate), "time now")]
+    if s.settings.kind == .AfterEffects {
+        let hundredths = std.f64.round(rate.per_second() * 100.0).to_i64()
+        let after = hundredths % 100
+        let count = std.f64.round(s.playhead.to_f64() / rate.grid().frame().ticks.to_f64()).to_i64()
+        out.push(text_part("frames", "$count (${hundredths / 100}.${if after < 10 { "0$after" } else { "$after" }} fps)", "time small"))
+    }
+    out
+}
+
 /// The row under the preview of a style with cards: the time to the frame, play in the middle, and what is about the view.
 priv fn Editor.card_player(s: Editor) -> Vec<Part> {
     let rate = s.work.project.settings.fps
-    [
+    let steps = s.style.stands.steps
+    let out: Vec<Part> = [
         text_part("now", time(s.playhead).text(.Frames, rate), "time now")
         text_part("of", "/", "time")
         text_part("whole", time(s.length).text(.Frames, rate), "time")
         space_part("left")
-        s.tool_part("play")
+    ]
+    if steps { out.append_move([s.tool_part("to-start"), s.tool_part("frame-back")]) }
+    out.push(s.tool_part("play"))
+    if steps { out.append_move([s.tool_part("frame-on"), s.tool_part("to-end")]) }
+    out.append_move([
         space_part("right")
         Part { kind: "button", key: "sharp", label: s.sharp_short(), side: "", on: true, says: s.t("Preview quality") }
         Part { kind: "button", key: "closer", label: s.closer_short(), side: "", on: true, says: s.t("Preview zoom") }
@@ -99,7 +130,8 @@ priv fn Editor.card_player(s: Editor) -> Vec<Part> {
         Part { kind: "gap", key: "gap", label: "", side: "", on: true }
         Part { kind: "button", key: "right", label: s.t("Preview on right"), side: "", on: true, sign: "panel-right", held: if s.is_preview_right() { "on" } else { "off" } }
         Part { kind: "button", key: "whole-screen", label: s.t("Full screen"), side: "", on: true, sign: "whole-screen" }
-    ]
+    ])
+    out
 }
 
 /// How sharp the preview is, in one word or sign.
@@ -134,6 +166,7 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
         if waits + stays > 0 { out.push(Part { kind: "button", key: "waiting", label: "${waits + stays}", side: "", on: true, says: if waits > 0 { s.fill("{1} edits to check", "$waits") } else { s.fill("{1} rejected edits left", "$stays") } }) }
     } else if waits > 0 { out.push(press_part("waiting", if waits == 1 { s.t("1 edit to check") } else { s.fill("{1} edits to check", "$waits") }, true)) } else if stays > 0 { out.push(press_part("waiting", if stays == 1 { s.t("1 rejected edit left") } else { s.fill("{1} rejected edits left", "$stays") }, true)) }
     if s.docked() {
+        if !s.phone { out.push(Part { kind: "ai", key: "ai", label: "", side: "", on: true }) }
         out.push(Part { kind: "button", key: "export", label: s.t("Export"), side: "", on: s.length > 0, sign: if s.docked() { "+export" } else { "" } })
         out.push(Part { kind: "button", key: "feedback", label: s.t("Feedback"), side: "", on: true, sign: "feedback" })
         out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "settings" })
@@ -184,6 +217,7 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "player" && key == "closer" { return .Some(Msg.OpenCloser) }
     if part == "player" && key == "area" { return .Some(Msg.PointArea) }
     if part == "player" && key == "right" { return .Some(Msg.PreviewRight) }
+    if part == "player" && s.style.stands.steps && (key == "to-start" || key == "frame-back" || key == "frame-on" || key == "to-end") { return tool_msg(key) }
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {
@@ -351,22 +385,23 @@ priv fn Editor.house_items(s: Editor) -> Vec<Item> {
 }
 
 fn Editor.project_items(s: Editor) -> Vec<Item> {
-    let all: Vec<Item> = [Item { key: "projects", label: s.t("Projects"), does: .Projects }]
-    let rest: Vec<Item> = [
+    if s.docked() {
+        return [
+            Item { key: "projects", label: s.t("All your projects"), does: .Home }
+            Item { key: "versions", label: s.t("Earlier versions"), does: .Versions }
+            Item { key: "pack", label: s.t("Save as one file"), does: .OneFile { media: true } }
+            Item { key: "pack-text", label: s.t("Save as one file, without media"), does: .OneFile { media: false } }
+            Item { key: "handover", label: s.t("Continue in Premiere or DaVinci"), does: .Handover }
+            Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts }
+        ]
+    }
+    [
         Item { key: "new", label: s.t("New project"), does: .NewProject }
         Item { key: "file", label: s.t("Open a project file"), does: .OpenFile }
         Item { key: "save", label: s.t("Save"), side: s.key_of("save"), does: .SaveFile }
         Item { key: "versions", label: s.t("Earlier versions"), does: .Versions }
+        Item { key: "projects", label: s.t("Projects"), does: .Projects }
     ]
-    let out: Vec<Item> = []
-    if s.docked() {
-        out.append_move(all)
-        out.append_move(rest)
-    } else {
-        out.append_move(rest)
-        out.append_move(all)
-    }
-    out
 }
 
 fn Editor.set_shade(mut s: Editor, shade: shell.Shade) {

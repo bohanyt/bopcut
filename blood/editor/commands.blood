@@ -64,6 +64,10 @@ pub enum Command {
     Feedback
     /// The page with all projects.
     Home
+    /// The project as one file, with its videos, pictures and sounds in it or without them.
+    OneFile { media: bool }
+    /// The window of the export, on the files other editors open.
+    Handover
     /// The cards as the style has them.
     ResetLayout
     /// Opens the card of the script, or shuts it.
@@ -480,6 +484,8 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .OpenFile => s.ask_page("file")
         .Export => s.ask_page("export")
         .Versions => s.ask_page("versions")
+        .OneFile { media } => s.ask_page(if media { "pack all" } else { "pack text" })
+        .Handover => s.ask_page("export premiere")
         .SmallCopies => s.ask_page("small")
         .Rules => s.ask_page("rules")
         .Feedback => s.ask_page("feedback")

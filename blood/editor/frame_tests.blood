@@ -84,7 +84,7 @@ test "the style changes where things stand and what they are called" {
     assert p.app.track_code(0) == "V2" && p.app.track_code(1) == "V1" && p.app.track_code(2) == "A1"
     p.tell(kept("capcut", "id"))
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert room(cap, "stage")[0].label == "Pemutar" && room(l, "stage")[0].label == "Program"
+    assert room(cap, "stage")[0].label == "Pemutar" && room(l, "stage")[0].label.starts_with("Program: ") && room(l, "corner")[0].key == "now" && !l.path.is_empty() && cap.path.is_empty()
     assert !cap.upright && cap.lang == "id" && room(cap, "player")[4].sign == "play"
     // Its own names for Undo, in its own language.
     assert cap.bar[2].label == "Urungkan" && cap.bar[2].sign == "undo" && cap.bar[5].label == "Bagi" && cap.bar[5].side == "Ctrl+B"
@@ -208,6 +208,20 @@ test "the arrow before the logo asks for the page with all projects, and the pag
     assert p.app.lay_out().act.starts_with("home") && !p.app.projects
     p.says("header", "projects")
     assert p.app.projects
+}
+
+test "in a style with cards the logo opens what is done with the project as a whole" {
+    let p = open()
+    p.tell(kept("bopcut", "en"))
+    p.says("header", "menu")
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    let names: Vec<str> = l.menu.map({ one => one.label.clone() })
+    assert std.text.join(names, "|") == "All your projects|Earlier versions|Save as one file|Save as one file, without media|Continue in Premiere or DaVinci|Keyboard shortcuts"
+    p.says("menu", "pack-text")
+    assert p.app.lay_out().act == "pack text"
+    p.says("header", "menu")
+    p.says("menu", "handover")
+    assert p.app.lay_out().act == "export premiere"
 }
 
 test "the settings the page kept come back, and nonsense changes nothing" {

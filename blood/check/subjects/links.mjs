@@ -256,8 +256,8 @@ export default async function (page, check, { steps }) {
 		});
 		await page.key("Control+v");
 		await page.until(() => editor.report().clips === 2, "the picture on the timeline", 15000);
-		const { main, overlay } = (await tab.evaluate(() => JSON.parse(editor.projectText()))).scenes[0].tracks;
-		const all = [main, ...overlay].flatMap((row) => row.elements.map(({ type, startTime }) => `${type} ${startTime}`));
+		const { scenes } = await tab.evaluate(() => JSON.parse(editor.projectText()));
+		const all = scenes.flatMap(({ tracks: { main, overlay } }) => [main, ...overlay].flatMap((row) => row.elements.map(({ type, startTime }) => `${type} ${startTime}`)));
 		equal(all.filter((one) => one === "image 120000").length, 1, `a picture at the playhead, of ${all.join(", ")}`);
 	});
 }

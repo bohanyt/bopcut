@@ -105,7 +105,7 @@ fn Editor.item_part(s: Editor, one: Item, sign: str) -> Part { Part { kind: "ite
 /// The signs of the lines in the menus of buttons. `after` has a line above it.
 struct Sign { key: str, sign: str, after: bool = false }
 
-const SIGNS: [Sign; 24] = [
+const SIGNS: [Sign; 25] = [
     Sign { key: "delete-left", sign: "keep-right" }
     Sign { key: "delete-right", sign: "keep-left" }
     Sign { key: "cut-start", sign: "cut-start" }
@@ -118,8 +118,9 @@ const SIGNS: [Sign; 24] = [
     Sign { key: "file", sign: "folder-open" }
     Sign { key: "save", sign: "save-file" }
     Sign { key: "versions", sign: "versions" }
+    Sign { key: "pack", sign: "save-file" }
     Sign { key: "lang", sign: "language" }
-    Sign { key: "shortcuts", sign: "keyboard" }
+    Sign { key: "shortcuts", sign: "command" }
     Sign { key: "rules", sign: "ai", after: true }
     Sign { key: "storage", sign: "disk" }
     Sign { key: "paste", sign: "cut" }

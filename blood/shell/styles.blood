@@ -131,6 +131,15 @@ pub enum Tools { Above, Beside, Top, Below }
 @derive(Copy, Eq, Show)
 pub enum TrackNames { ByKind, Lettered, Numbered }
 
+/// Where the signs of a track stand (muted, hidden, locked): after its name, before it, or under it on a track with room.
+/// `Quiet` shows them after the name while the pointer is on the track, and those that are on.
+@derive(Copy, Eq, Show)
+pub enum Heads { Quiet, After, Before, Under }
+
+/// Where the name of the open scene stands: only inside another scene, over the tools of the timeline, or under them.
+@derive(Copy, Eq, Show)
+pub enum SceneRow { Inside, OverTools, UnderTools }
+
 /// Where things stand.
 @derive(Eq, Show)
 pub struct Stands {
@@ -155,6 +164,12 @@ pub struct Stands {
     pub bin_part: f32 = 0.24
     pub settings_part: f32 = 0.24
     pub names: TrackNames = .ByKind
+    pub heads: Heads = .After
+    pub scene_row: SceneRow = .Inside
+    /// The time of the playhead stands beside the ruler.
+    pub time_beside: bool = false
+    /// Buttons to the frames beside the playhead, to the start and to the end stand on both sides of play.
+    pub steps: bool = false
     /// The name of a clip is under its pictures, not over them.
     pub name_below: bool = false
     /// How long a clip is stands beside its name.
@@ -297,7 +312,7 @@ priv fn own() -> Style {
             radius: 5.6, clip_radius: 5.6, menu_radius: 10.0, dock_pad: 12.0, dock_gap: 9.0, card_radius: 5.6, rail_w: 41.0, tick_text: 10.0, clip_text: 10.0
         }
         stands: Stands {
-            docks: true, name_over: true, fine_ruler: true, preview_name: false, upper_part: 0.5, bin_part: 0.25, settings_part: 0.25
+            docks: true, name_over: true, heads: .Quiet, fine_ruler: true, preview_name: false, upper_part: 0.5, bin_part: 0.25, settings_part: 0.25
             bar: bar_whole()
         }
     }
@@ -328,13 +343,13 @@ priv fn premiere() -> Style {
             state_on: 0x4a9bf7, state_off: 0x797979, tick: 0x4b4b4b, note: 0x57b86a, marked: 0x6f9fd8
         }
         sizes: Sizes {
-            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 30.0, player_h: 46.0, toolbar_h: 38.0, ruler_h: 38.0, side_w: 150.0
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 30.0, player_h: 46.0, toolbar_h: 38.0, ruler_h: 38.0, side_w: 160.0
             row_h: 30.0, film_row_h: 54.0, sound_row_h: 48.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0
             radius: 3.0, clip_radius: 2.0, menu_radius: 4.0, playhead_w: 1.0, dock_pad: 2.0, dock_gap: 5.0, card_radius: 0.0
         }
         stands: Stands {
-            docks: true, fine_ruler: true, bin_below: true, whole_bar: true, plain_numbers: true, upper_part: 0.52, bin_part: 0.28, settings_part: 0.42
-            names: .Lettered, closes_gaps: false
+            docks: true, fine_ruler: true, bin_below: true, whole_bar: true, plain_numbers: true, bin_part: 0.3, settings_part: 0.4
+            names: .Lettered, scene_row: .OverTools, time_beside: true, steps: true, closes_gaps: false
             // Its hands stand among the tools, so nothing opens them as a list.
             bar: ["select", "roll", "slip", "slide", "|", "record", "script", "undo", "redo", "|", "split", "cuts", "delete", "|", "note", "notes", "graph", "~", "levels", "snap", "close-gaps", "|", "zoom-out", "zoom", "zoom-in"]
         }
@@ -355,12 +370,12 @@ priv fn after_effects() -> Style {
             state_on: 0x3a8ee6, state_off: 0x707070, tick: 0x4a4a4a, note: 0x7fb85a, marked: 0x7fa6d8
         }
         sizes: Sizes {
-            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 28.0, player_h: 44.0, toolbar_h: 36.0, ruler_h: 38.0, side_w: 188.0
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 28.0, player_h: 44.0, toolbar_h: 36.0, ruler_h: 38.0, side_w: 160.0
             row_h: 24.0, film_row_h: 24.0, sound_row_h: 34.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0
             radius: 3.0, clip_radius: 1.0, menu_radius: 4.0, playhead_w: 1.0, dock_pad: 2.0, dock_gap: 5.0, card_radius: 0.0
         }
         stands: Stands {
-            docks: true, fine_ruler: true, plain_numbers: true, upper_part: 0.58, bin_part: 0.22, settings_part: 0.24, names: .Numbered, closes_gaps: false, bar: bar_whole()
+            docks: true, fine_ruler: true, plain_numbers: true, bin_part: 0.2, settings_part: 0.22, names: .Numbered, heads: .Before, scene_row: .OverTools, time_beside: true, steps: true, closes_gaps: false, bar: bar_whole()
         }
     }
 }
@@ -379,12 +394,12 @@ priv fn resolve() -> Style {
             state_on: 0xf0594c, state_off: 0x7f7f85, tick: 0x55565c, note: 0x4fa6d8, marked: 0x9aa4b8
         }
         sizes: Sizes {
-            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 34.0, player_h: 44.0, toolbar_h: 40.0, ruler_h: 38.0, side_w: 150.0
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 34.0, player_h: 44.0, toolbar_h: 40.0, ruler_h: 38.0, side_w: 160.0
             row_h: 30.0, film_row_h: 58.0, sound_row_h: 48.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0
             radius: 3.0, clip_radius: 3.0, menu_radius: 4.0, playhead_w: 1.0, dock_pad: 0.0, dock_gap: 5.0, card_radius: 0.0
         }
         stands: Stands {
-            docks: true, fine_ruler: true, whole_bar: true, upper_part: 0.52, bin_part: 0.24, settings_part: 0.24, name_below: true, closes_gaps: false, bar: bar_whole()
+            docks: true, fine_ruler: true, whole_bar: true, bin_part: 0.24, settings_part: 0.24, names: .Lettered, heads: .Under, scene_row: .UnderTools, time_beside: true, steps: true, name_below: true, closes_gaps: false, bar: bar_whole()
         }
     }
 }
@@ -403,12 +418,12 @@ priv fn filmora() -> Style {
             state_on: 0x55e5c5, state_off: 0x6b7278, tick: 0x3a3e41, note: 0xf0b84a, marked: 0x55e5c5
         }
         sizes: Sizes {
-            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 44.0, tabs_h: 48.0, player_h: 46.0, toolbar_h: 42.0, ruler_h: 38.0, side_w: 140.0
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 44.0, tabs_h: 48.0, player_h: 46.0, toolbar_h: 42.0, ruler_h: 38.0, side_w: 160.0
             row_h: 30.0, film_row_h: 60.0, sound_row_h: 48.0, row_gap: 4.0, clip_title_h: 16.0, control_h: 28.0
             radius: 6.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 2.0, dock_pad: 0.0, dock_gap: 5.0, card_radius: 0.0
         }
         stands: Stands {
-            docks: true, fine_ruler: true, whole_bar: true, upper_part: 0.55, bin_part: 0.3, settings_part: 0.25, scissors: true, bar: bar_whole()
+            docks: true, fine_ruler: true, whole_bar: true, bin_part: 0.3, settings_part: 0.25, heads: .Under, steps: true, scissors: true, bar: bar_whole()
         }
     }
 }
@@ -432,7 +447,7 @@ priv fn capcut() -> Style {
             radius: 4.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 1.0, dock_pad: 4.0, dock_gap: 5.0, card_radius: 6.0
         }
         stands: Stands {
-            docks: true, fine_ruler: true, upper_part: 0.55, bin_part: 0.26, settings_part: 0.26, lengths: true, cover: true, bar: bar_whole()
+            docks: true, fine_ruler: true, bin_part: 0.26, settings_part: 0.26, heads: .Before, lengths: true, cover: true, bar: bar_whole()
         }
     }
 }

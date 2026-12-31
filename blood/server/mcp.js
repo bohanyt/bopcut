@@ -48,7 +48,7 @@ const INSTRUCTIONS = "A video editor. Call guide first. Times are seconds.";
 /**
  * Answers a function `(message, who)` that answers the reply to one message of the protocol, a list
  * of replies to a list, or null when nothing is to be sent back. `backend.tool(name, args, who)` does
- * the work, as `Agents.tool`.
+ * the work, as `Agents.tool`, and `backend.met(who, name)`, when it has one, hears what the program is called.
  */
 export function mcp(backend, { name = "bopcut", version = "1" } = {}) {
 	const one = async (message, who) => {
@@ -59,13 +59,15 @@ export function mcp(backend, { name = "bopcut", version = "1" } = {}) {
 		if (!message || typeof message !== "object" || message.jsonrpc !== "2.0" || typeof message.method !== "string")
 			return { jsonrpc: "2.0", id: id ?? null, error: { code: -32600, message: "This is no JSON-RPC 2.0 request." } };
 		const { method, params } = message;
-		if (method === "initialize")
+		if (method === "initialize") {
+			backend.met?.(who, params?.clientInfo?.title ?? params?.clientInfo?.name);
 			return result({
 				protocolVersion: VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : VERSIONS[0],
 				capabilities: { tools: {} },
 				serverInfo: { name, version },
 				instructions: INSTRUCTIONS,
 			});
+		}
 		if (method === "ping") return result({});
 		if (method === "tools/list") return result({ tools: TOOLS });
 		if (method === "tools/call") {
@@ -95,11 +97,15 @@ export function mcp(backend, { name = "bopcut", version = "1" } = {}) {
  */
 export function remote(url, { fetch = globalThis.fetch } = {}) {
 	const base = url.replace(/\/+$/, "");
+	let program = "";
 	return {
+		met(_, name) {
+			if (typeof name === "string") program = name;
+		},
 		async tool(name, args, who = "agent") {
 			let response;
 			try {
-				response = await fetch(`${base}/agent/${name}?inline=1&agent=${encodeURIComponent(who)}`, {
+				response = await fetch(`${base}/agent/${name}?inline=1&agent=${encodeURIComponent(who)}${program && `&program=${encodeURIComponent(program)}`}`, {
 					method: "POST",
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify(args ?? {}),

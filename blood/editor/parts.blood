@@ -117,7 +117,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
         dialog = s.dialog_parts(d)
         title = s.fill("Rename {1}", d.name)
     }
-    let path: Vec<Part> = if s.path.len() > 1 { s.path_parts() } else { [] }
+    let path: Vec<Part> = if s.path_h() > 0.0 { s.path_parts() } else { [] }
     let keys: Vec<KeyOf> = []
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {

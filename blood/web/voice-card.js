@@ -180,7 +180,7 @@ export function voiceCard(recorder, script) {
 				one.textContent = say(english, indonesian);
 				if (key === "stop" && isFirst) one.prepend(make("i"));
 				if (key === "over") {
-					one.prepend(sign("turn-again"));
+					one.prepend(sign("again"));
 					one.append(make("kbd", { textContent: "Backspace" }));
 					one.dataset.tip = overTip();
 					// The button that ends the take keeps the focus.
@@ -210,6 +210,8 @@ export function voiceCard(recorder, script) {
 			const isDuring = has && !["idle", "setup"].includes(state.phase);
 			if (isBefore) drawBefore(state);
 			if (isDuring) drawDuring(state);
+			// The microphone in the bar is red as long as it hears.
+			document.body.classList.toggle("records", isDuring && ["starting", "count", "recording"].includes(state.phase));
 			const wasHidden = before.hidden;
 			before.hidden = !isBefore;
 			during.hidden = !isDuring;

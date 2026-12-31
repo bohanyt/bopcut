@@ -21,7 +21,7 @@ priv fn Editor.dock_area(s: Editor) -> shell.Area {
 fn Editor.stand_cards(mut s: Editor) {
     if !s.docked() { s.cards = []; return }
     // A window with room gives the tracks more of it, until a person moves the line.
-    if s.style.stands.name_over { s.style.stands.upper_part = if s.height < ROOMY { 0.5 } else { 0.38 } }
+    s.style.stands.upper_part = if s.height < ROOMY { 0.5 } else { 0.38 }
     s.cards = s.settings.dock(s.settings.kind, s.style.stands).boxes(s.dock_area(), s.theme.dock_gap)
 }
 
@@ -37,8 +37,8 @@ const CARD_LINE: f32 = 1.0
 const ROOMY: f32 = 860.0
 const SPACE_BAR: f32 = 36.0
 
-/// The row with the way back is only there inside a compound clip.
-fn Editor.path_h(s: Editor) -> f32 { if s.path.len() > 1 { s.theme.path_h } else { 0.0 } }
+/// The row with the way back is only there inside a compound clip, unless the style always has the name of the scene there.
+fn Editor.path_h(s: Editor) -> f32 { if s.path.len() > 1 || !(s.style.stands.scene_row == .Inside) { s.theme.path_h } else { 0.0 } }
 
 /// The row of tools above the timeline, where the style has it there.
 fn Editor.bar_h(s: Editor) -> f32 { if s.style.stands.tools == .Above { s.theme.toolbar_h } else { 0.0 } }
@@ -102,7 +102,7 @@ fn Editor.space_h(s: Editor) -> f32 { if s.docked() && s.scene().is_3d() { SPACE
 fn Editor.stage_name_h(s: Editor) -> f32 { if s.style.stands.preview_name { std.num.min(s.theme.tabs_h, s.places_h()) } else { 0.0 } }
 
 /// A bin beside the timeline, and the tools as a column: what stands left of the names of the tracks.
-fn Editor.bin_beside(s: Editor) -> f32 { shell.bin_beside(s.style.stands, s.shares_kept(), s.width) }
+fn Editor.bin_beside(s: Editor) -> f32 { if s.docked() { 0.0 } else { shell.bin_beside(s.style.stands, s.shares_kept(), s.width) } }
 fn Editor.tools_beside(s: Editor) -> f32 { if s.style.stands.tools == .Beside { s.theme.tools_w } else { 0.0 } }
 pub fn Editor.left(s: Editor) -> f32 {
     if s.docked() { return s.timeline_x() + s.tools_beside() }

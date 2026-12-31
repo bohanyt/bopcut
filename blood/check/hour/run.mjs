@@ -157,17 +157,17 @@ const press = async (words, inside, how) => {
 	await page.mouse.click(x, y, how);
 };
 const key = (name) => page.keyboard.press(name);
-/** In the own style several tabs stand in one place, and the key that cuts what is on the right is another. */
+/** Several tabs stand in one place, and the keys that cut are other ones in the own style. */
 const isOwn = process.env.STYLE === "bopcut";
-const CUT_RIGHT = isOwn ? "e" : "w";
-const OWN_PLACES = { Scenes: ["AI", "Scenes"], Captions: ["Text", "Captions"], Transitions: ["Effects", "Transitions"], Shapes: ["Media", "Shapes"], Text: ["Text", "Text"], Media: ["Media", "Media"] };
+const [SPLIT, CUT_RIGHT] = isOwn ? ["s", "e"] : ["Control+b", "w"];
+const PLACES = { Scenes: ["AI", "AI"], Captions: ["Text", "Teks"], Transitions: ["Effects", "Efek"], Shapes: ["Media", "Media"], Text: ["Text", "Teks"], Media: ["Media", "Media"] };
 /** Opens a tab of the bin. */
 async function openTab(english, indonesian = english) {
-	if (!isOwn) return press(t(english === "Captions" ? "Text" : english, indonesian), "#tabs");
-	const [place, name] = OWN_PLACES[english];
-	await press(place, "#tabs");
+	// Two styles have the transitions as a tab of their own.
+	if (!isOwn && english === "Transitions") return press(t(english, indonesian), "#tabs");
+	await press(t(...PLACES[english]), "#tabs");
 	await page.waitForTimeout(150);
-	await press(name, "#bin-places");
+	await press(t(english, indonesian), "#bin-places");
 }
 
 /** Where a second of the film is on the screen, by the times that stand in the ruler. */
@@ -421,7 +421,7 @@ await step("cut in six places with the key", async () => {
 	const places = [30, 45, 70, 90, 120, 150];
 	const said = await answers(places.length, async (i) => {
 		await goTo(places[i]);
-		await key("Control+b");
+		await key(SPLIT);
 	}, (i) => becomes(`${i + 2} pieces`, (scene, _, wanted) => scene.tracks.main.elements.length === wanted, i + 2));
 	return `${said}: ${(await mainClips()).map(span).join(" ")}`;
 });
@@ -644,7 +644,7 @@ await step("captions from the words of the talk", async () => {
 	// The page hears of it from the server.
 	await page.waitForTimeout(1500);
 	await key("Escape");
-	await openTab("Captions", "Teks");
+	await openTab("Captions", "Caption");
 	const { length } = await allClips();
 	await press(t("Add captions", "Buat caption"), "#bin");
 	await becomes("captions", (_, clips, length) => clips.length > length + 3, length).catch(async (error) => {

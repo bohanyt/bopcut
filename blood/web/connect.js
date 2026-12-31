@@ -25,8 +25,8 @@ function copied(text, name) {
 	return make("div", { className: "copy" }, code, button);
 }
 
-/** Opens the window. `at` is the editor's address, as "http://127.0.0.1:4870". */
-export function showConnect(at) {
+/** Opens the window. `at` is the editor's address, as "http://127.0.0.1:4870". `now`: what is known of a program that is here, first. */
+export function showConnect(at, now = "") {
 	const title = make("h2", { id: "connect-title", textContent: say("Let an AI edit too", "Biar AI ikut mengedit") });
 	const part = (name, ...inside) => make("section", {}, make("h3", { textContent: name }), ...inside);
 	const [talk, server] = [say("Say this to it", "Bilang ini ke AI-nya"), say("If it asks for an MCP server", "Kalau diminta server MCP")];
@@ -36,12 +36,13 @@ export function showConnect(at) {
 		"dialog",
 		{ id: "connect" },
 		title,
+		...(now ? [make("p", { className: "now", textContent: now })] : []),
 		make("p", { textContent: say("It sees your projects and changes them while you watch. The editor has to be open.", "AI-nya melihat proyekmu dan mengubahnya sambil kamu lihat. Editornya harus terbuka.") }),
 		part(talk, copied(say(`Edit my video in bopcut. ${at}/agent tells you how.`, `Edit videoku di bopcut. Caranya ada di ${at}/agent`), talk)),
 		part(server, copied(address, server), copied(JSON.stringify({ mcpServers: { bopcut: { type: "http", url: address } } }), say("settings", "pengaturan"))),
 		part(
 			say("If it is a chat app on the desktop", "Kalau itu aplikasi chat di desktop"),
-			make("p", {}, make("a", { href: "bopcut.mcpb", download: "bopcut.mcpb", textContent: say("Download the extension", "Unduh ekstensinya") }), say(", then open the file with that app.", ", lalu buka filenya dengan aplikasi itu.")),
+			make("p", {}, make("a", { href: new URL("../bopcut.mcpb", import.meta.url).href, download: "bopcut.mcpb", textContent: say("Download the extension", "Unduh ekstensinya") }), say(", then open the file with that app.", ", lalu buka filenya dengan aplikasi itu.")),
 		),
 		make("footer", {}, close),
 	);

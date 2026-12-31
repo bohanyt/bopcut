@@ -7,6 +7,7 @@
 import { anglesRow } from "./angles.js";
 import { selectedNow } from "./aside.js";
 import { binDid, binParts, chooseCaptions, chooseFiles } from "./bin.js";
+import { aiSign } from "./ai-sign.js";
 import { binHead, isList } from "./bin-head.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog } from "./export.js";
@@ -35,7 +36,7 @@ import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
 import { answerEdit, waitingCard } from "./waiting.js";
 import { canOpenFolders, lookInFolders } from "./folders.js";
-import { isShared } from "./projects.js";
+import { isShared, saveAsOne } from "./projects.js";
 import { besideMenu, drawMenu, isDrawn } from "./menu.js";
 import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
@@ -171,7 +172,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const waits = waitingCard(surface);
 	awayCard(surface, versions);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, swap: swapDialog(surface), freeze: freezeFrame, home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, swap: swapDialog(surface), freeze: freezeFrame, home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -498,6 +499,7 @@ function build({ kind, side, sign: drawn }) {
 	if (kind === "gap") return make("span", { className: "gap" });
 	if (kind === "levels") return levels;
 	if (kind === "saved") return saved;
+	if (kind === "ai") return aiSign;
 	if (kind === "range") return make("input", { type: "range", min: "0", max: "100", step: "any" });
 	if (kind === "text") return make("span", { className: "text" });
 	if (kind === "mark") return make("span", { className: "mark", ariaHidden: "true" });
@@ -549,7 +551,7 @@ function fill(box, parts, role) {
 				: `${kind}/${key}`,
 	);
 	// The meter is one element: another bar may have taken it since.
-	const lost = (levels.parentNode !== box && parts.some(({ kind }) => kind === "levels")) || (saved.parentNode !== box && parts.some(({ kind }) => kind === "saved"));
+	const lost = Object.entries({ levels, saved, ai: aiSign }).some(([own, element]) => element.parentNode !== box && parts.some(({ kind }) => kind === own));
 	if (lost || box.dataset.shape !== String(shape)) {
 		box.dataset.shape = shape;
 		box.replaceChildren(
@@ -578,7 +580,7 @@ function fill(box, parts, role) {
 			element.style.setProperty("--at", `${element.value}%`);
 			return;
 		}
-		if (["space", "gap", "levels", "saved"].includes(kind)) return;
+		if (["space", "gap", "levels", "saved", "ai"].includes(kind)) return;
 		const signed = element.className === "signed";
 		if (signed) {
 			if (element.dataset.sign !== drawn) {

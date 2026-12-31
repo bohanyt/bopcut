@@ -27,6 +27,7 @@ pub fn table() -> Vec<Word> {
         word("Preview quality", "Kualitas preview"), word("Preview zoom", "Zoom preview"), word("Point at an area", "Tunjuk area gambar"), word("Preview on right", "Preview di kanan"), word("Notes", "Catatan"), word("3D scene", "Adegan 3D"), word("No notes yet", "Belum ada catatan"), word("{1}, done", "{1}, selesai"), word("Fit", "Paskan"), word("More preview actions", "Menu preview lainnya"), word("Full screen", "Layar penuh")
         word("Auto", "Auto"), word("Full", "Penuh"), word("Reset layout", "Kembalikan tata letak"), word("Theme", "Tema"), word("As the computer", "Ikut komputer"), word("Light theme", "Tema terang"), word("Dark theme", "Tema gelap")
         word("Nothing selected", "Belum ada yang dipilih"), word("Click a clip on the timeline to change it", "Klik klip di timeline untuk mengubahnya")
+        word("Save as one file", "Simpan jadi satu file"), word("Save as one file, without media", "Simpan jadi satu file, tanpa media"), word("Continue in Premiere or DaVinci", "Lanjutkan di Premiere atau DaVinci")
         word("Drop a video, a picture or a sound on the timeline", "Taruh video, gambar, atau suara di timeline")
         word("Frame {1}", "Frame {1}"), word("Length {1}", "Durasi {1}"), word("Change frame", "Ganti frame")
         word("Script", "Naskah"), word("Move the script", "Pindahkan naskah"), word("Move the media", "Pindahkan media"), word("Move the preview", "Pindahkan preview")

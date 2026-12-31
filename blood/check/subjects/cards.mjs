@@ -60,6 +60,7 @@ export default async function (page, check, { steps }) {
 		equal((await kept()).docks[0].dock.includes("settings 25 preview 50 bin 25"), true, "what the browser keeps");
 		await page.press("Settings", "#head");
 		await page.press("Reset layout", "#menu");
+		await page.wait(300);
 		equal([await boxOf("#bin"), await boxOf("#settings")].map(({ x }) => x).join(), before.map(({ x }) => x).join(), "back in their places");
 	});
 
@@ -76,6 +77,7 @@ export default async function (page, check, { steps }) {
 		equal(await tab.locator("#settings .settings-list section").count() > 2, true, "the settings of the clip are one list");
 		await page.press("Settings", "#head");
 		await page.press("Reset layout", "#menu");
+		await page.wait(300);
 	});
 
 	await check("the line between two cards is pulled", async () => {
@@ -152,8 +154,8 @@ export default async function (page, check, { steps }) {
 			await page.wait(300);
 			return boxOf("#preview");
 		};
-		// While it is smaller than the card it stays in the middle of it.
-		const middle = await closer(4);
+		// While it is smaller than the card, either way, it stays in the middle of it.
+		const middle = await closer(7);
 		const after = await closer(2);
 		await page.look("closer");
 		if (!(after.width > before.width * 1.8)) throw Error(`${before.width} wide, then ${after.width}`);
@@ -233,6 +235,29 @@ async function brief(first, check, steps) {
 		equal(await tab.locator("#brief li").count(), 1, "sources");
 		const { text } = await steps.edit(id, [{ do: "brief.read" }]);
 		if (/example\.com/.test(text) || !/about a minute[^]*Which price\?/.test(text)) throw Error(text);
+	});
+	await check("the header says how an AI gets in", async () => {
+		await tab.locator("#head .ai").click();
+		await tab.locator("#connect").waitFor();
+		equal(await tab.locator("#connect a").getAttribute("href").then((at) => new URL(at).pathname.endsWith("/bopcut.mcpb")), true, "the extension");
+		await page.key("Escape");
+	});
+	await check("the logo has the project as one file, and what goes on in another editor", async () => {
+		const got = tab.waitForEvent("download", { timeout: 8000 });
+		await page.press("Project", "#head");
+		await page.look("menu-project");
+		await page.press("Save as one file, without media", "#menu");
+		const name = (await got).suggestedFilename();
+		if (!name.endsWith(".bopcut")) throw Error(name);
+		await page.press("Project", "#head");
+		await page.press("Continue in Premiere or DaVinci", "#menu");
+		await tab.locator("#export[open]").waitFor();
+		equal(await tab.locator("#export select").first().inputValue(), "premiere", "the format");
+		await page.key("Escape");
+		await page.press("Export", "#head");
+		await tab.locator("#export[open]").waitFor();
+		equal(await tab.locator("#export select").first().inputValue(), "mp4", "the format of the next export");
+		await page.key("Escape");
 	});
 	await check("no errors in the page of the brief", () => page.noErrors());
 	await page.close();

@@ -486,7 +486,8 @@ function hear(from, { kind, why: english, label, got }) {
 	// The window of the earlier versions asks when it opens, and the page says itself that it is connected again.
 	if (kind === "script" || kind === "online") for (const listener of scriptListeners) listener();
 	if (kind === "brief" || kind === "online") for (const listener of briefListeners) listener();
-	if (["versions", "script", "brief", "online", "newer"].includes(kind)) return;
+	if (kind === "ai" || kind === "online") for (const listener of aiListeners) listener();
+	if (["versions", "script", "brief", "ai", "online", "newer"].includes(kind)) return;
 	// It is away because it changes, and `changing` says so.
 	if (isUpdating() && ["offline", "build", "loaded"].includes(kind)) return;
 	if (kind === "build") lookForUpdate();
@@ -536,6 +537,9 @@ const scriptListeners = new Set();
 /** The same for the brief. */
 export const onBrief = (listener) => void briefListeners.add(listener);
 const briefListeners = new Set();
+/** The same for what a program with an AI does here. */
+export const onAi = (listener) => void aiListeners.add(listener);
+const aiListeners = new Set();
 
 /** Why the server does not take what is changed, or null. */
 export const troubleNow = () => trouble;
@@ -593,6 +597,15 @@ export function offerSaves() {
 		// The listener is called in the middle of a frame.
 		setTimeout(shared ? saveShared : keeper ? keeper.save : save);
 	});
+}
+
+/** The project as one file, with its videos, pictures and sounds in it when `what` is "all". */
+export async function saveAsOne(what) {
+	const withMedia = what === "all";
+	if (!shared) return withMedia && keeper ? keeper.saveFile() : save();
+	await seat?.settled().catch(() => {});
+	Object.assign(document.createElement("a"), { href: `${projectsAddress()}/${encodeURIComponent(shared.id)}/file${withMedia ? "" : "?media=0"}`, download: "" }).click();
+	send({ kind: "note", text: withMedia ? say("The project file is on its way to your downloads", "File proyek sedang diunduh") : say("The project file is on its way to your downloads. The media stay out.", "File proyek sedang diunduh, tanpa medianya") });
 }
 
 /** Asks the server to store the project now. It stores it by itself too. */

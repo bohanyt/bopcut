@@ -7,6 +7,7 @@
 //   GET  {prefix}/check?project=        what is wrong
 //   POST {prefix}/do                    {"ops":[{"do":"split","clip":"a1","at":3}],"one":false,"project":…}
 //   GET  {prefix}/look/3.png            the picture an answer of media.look names, one of the last few
+//   GET  {prefix}/now?project=          who works here and what was done last (present.js), for the page
 //   POST {prefix}/mcp                   the same four as tools of the Model Context Protocol (mcp.js)
 //
 // `?agent=name` tells two programs apart: each has its own undo. An answer is JSON, `{ "ok": true,
@@ -20,6 +21,7 @@
 import { randomUUID } from "node:crypto";
 import { bodyOf, foreign } from "./http.js";
 import { mcp } from "./mcp.js";
+import { Present } from "./present.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -53,7 +55,16 @@ function send(response, status, value, headers) {
 /** Answers a function `(request, response)` that answers true when the request was for the agents. */
 export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = {}) {
 	const base = prefix.replace(/\/+$/, "");
-	const protocol = mcp(agents);
+	const present = new Present((project) => (project === undefined ? agents.rooms.tellAll?.({ e: "ai" }) : agents.rooms.tell?.(project, { e: "ai" })));
+	/** A call of a program: the pages that show its project see that it works there. */
+	const call = async (what, args, who) => {
+		const asked = typeof args?.project === "string" && agents.rooms.isOpen?.(args.project) ? args.project : null;
+		present.begins(who, asked, what, args);
+		const answer = await agents.tool(what, args, who);
+		if (answer.project) present.did(who, answer.project, what, args, answer.ok);
+		return answer;
+	};
+	const protocol = mcp({ tool: call, met: (who, name) => present.met(who, name) });
 	/** The programs that speak the protocol over HTTP, each an agent of its own: session to name. */
 	const sessions = new Map();
 	let count = 0;
@@ -135,6 +146,7 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			if (notLocal(request)) send(response, 403, { ok: false, why: "Only programs on this computer may ask for this." });
 			else if (foreign(request)) send(response, 403, { ok: false, why: "Only this editor's own pages may ask for this." });
 			else if (what === "mcp") await speak(request, response);
+			else if (what === "now") send(response, 200, { ok: true, now: Date.now(), ...present.of(url.searchParams.get("project")) });
 			else if (what.startsWith("look/")) {
 				const picture = looks.get(what.slice(5));
 				if (!picture) send(response, 404, { ok: false, why: "This picture is gone. Send media.look again." });
@@ -151,14 +163,15 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			}
 			else if (request.method !== "GET" && request.method !== "POST") send(response, 405, { ok: false, why: "Send GET or POST." }, { allow: "GET, POST" });
 			else {
-				const { agent = "agent", inline, results, ...asked } = Object.fromEntries(url.searchParams);
+				const { agent = "agent", program, inline, results, ...asked } = Object.fromEntries(url.searchParams);
 				const sent = request.method === "POST" ? await json(request, response) : {};
 				// A bare list is a list of operations.
 				const args = Array.isArray(sent) ? { ...asked, ops: sent } : sent && typeof sent === "object" ? { ...asked, ...sent } : sent;
 				if (topic !== null && args && typeof args === "object") args.topic = topic;
 				// Operations posted to the first address are meant to be done.
 				if (url.pathname === base && request.method === "POST" && args?.ops !== undefined) what = "do";
-				const answer = await agents.tool(what, args, agent);
+				if (program) present.met(agent, program);
+				const answer = await call(what, args, agent);
 				// Where the four calls are: only a program that came over HTTP needs to hear it.
 				if (what === "guide" && answer.ok && !answer.topic)
 					answer.text = `${answer.text}\nOver HTTP: GET ${base}/read, POST ${base}/do with {"ops":[...]}, GET ${base}/check, GET ${base}/guide/TOPIC.`;

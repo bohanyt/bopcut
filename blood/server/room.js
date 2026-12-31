@@ -223,6 +223,7 @@ export class Room {
 	 *   { e: "versions" }      the earlier versions changed: the same
 	 *   { e: "script" }        the script of the project changed: the same
 	 *   { e: "brief" }         what the person wants to make, and its sources, changed: the same
+	 *   { e: "ai" }            a program with an AI began something here, or is done with it: the same (present.js)
 	 *   { e: "asks", got }     an agent's message needs what only a page can make: `got` is what it answered (a cutout)
 	 *   { e: "again" }         the project closes here: listen again
 	 * `after` is the number of the last step the writer has, `line` the line of steps it follows.

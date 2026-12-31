@@ -310,6 +310,7 @@ export class Seat {
 			case "versions":
 			case "script":
 			case "brief":
+			case "ai":
 			case "update":
 			case "newer":
 				this.#tell({ kind: head.e });

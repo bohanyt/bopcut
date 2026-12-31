@@ -18,7 +18,11 @@ async function find() {
 		const at = there.findIndex(Boolean);
 		if (at >= 0) port = PORTS[at];
 	}
-	return remote(`http://${HERE}:${port}`);
+	const there = remote(`http://${HERE}:${port}`);
+	there.met("", program);
+	return there;
 }
+/** What the chat program calls itself. */
+let program = "";
 
-await stdio(mcp({ tool: async (name, args, who) => (await find()).tool(name, args, who) }), { who: "chat" });
+await stdio(mcp({ met: (_, name) => (program = name), tool: async (name, args, who) => (await find()).tool(name, args, who) }), { who: "chat" });

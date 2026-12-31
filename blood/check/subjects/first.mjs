@@ -1,5 +1,6 @@
 // The first minutes of a new person: the editor as it is started (app/app.js), with an empty data folder, no FFmpeg and
 // no yt-dlp. Nothing is fetched from anywhere: what "comes" after a yes is made here.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -48,7 +49,9 @@ export default async function (page, check) {
 	const names = { ffmpeg: ["ffmpeg", "ffprobe"], "yt-dlp": ["yt-dlp"] };
 	const env = Object.fromEntries(Object.values(names).flat().map((name) => [`BLOOD_${name.replace("-", "").toUpperCase()}`, `${data}/tools/${name}`]));
 	env.FAKE_CALLS = `${data}/calls.txt`;
-	env.FAKE_FILM = process.env.FILM ?? "";
+	env.FAKE_FILM = process.env.FILM || `${data}/film.mp4`;
+	// What comes is read by the FFmpeg of this computer: that makes it too.
+	if (!process.env.FILM) execFileSync(process.env.BLOOD_FFMPEG ?? "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:d=2", "-pix_fmt", "yuv420p", env.FAKE_FILM]);
 	const before = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
 	Object.assign(process.env, env);
 

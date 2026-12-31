@@ -49,6 +49,12 @@ const HINTS = {
 	"find:effect": () => say("Search sounds, e.g. vine boom", "Cari suara, misalnya vine boom"),
 	"find:music": () => say("Search songs, e.g. nocturne op 9", "Cari lagu, misalnya nocturne op 9"),
 };
+/** What stands under a field until something was looked for: where it looks. */
+const WHERE = {
+	"find:effect": () => say("Search your own sound folders, Myinstants and Openverse (only sounds free for commercial use). Added sounds are kept with your own.", "Cari di folder suaramu, Myinstants, dan Openverse (hanya suara yang boleh dipakai komersial). Suara yang ditambahkan disimpan di foldermu."),
+	"find:music": () => say("Search your own music folders, online (sound only) or Openverse (only songs free for commercial use). Fetched songs are evened out in loudness and kept with your own.", "Cari di folder musikmu, secara online (audio saja), atau di Openverse (hanya lagu yang boleh dipakai komersial). Volume lagu yang diunduh diratakan dan lagunya disimpan di foldermu."),
+};
+const withWhere = (parts) => (parts.some(({ key }) => key.startsWith("found")) ? parts : parts.flatMap((one) => (WHERE[one.key] ? [one, { kind: "text", key: `where ${one.key}`, label: WHERE[one.key](), side: "quiet where" }] : [one])));
 const searching = (parts) => parts.map((one) => (HINTS[one.key] ? { ...one, wide: true, hint: HINTS[one.key]() } : one));
 
 /** Letters with a thickness, as well as a tile can show them. */
@@ -201,7 +207,7 @@ export function binPlaces(press, again, has = {}) {
 				}
 			});
 			if (feature === "text") return now === "captions" ? asForm(seen) : now ? seen : stylesFirst(seen);
-			return searching(seen);
+			return searching(withWhere(seen));
 		},
 		/** Before a part is looked for: shows where it is. */
 		turnTo(feature, parts, key) {

@@ -65,7 +65,7 @@ test "where a card is let go, and the one beside it for the arrow keys" {
 test "the script is a card while it is open, and the others are as before when it goes" {
     let d = own_dock()
     let open = d.with_script()
-    assert open.is_whole() && open.has_script() && open.text() == "col 100 ( row 50 ( bin 25 script 18 preview 32 settings 25 ) timeline 50 )"
+    assert open.is_whole() && open.has_script() && open.text() == "col 100 ( row 50 ( bin 25 script 20 preview 30 settings 25 ) timeline 50 )"
     assert open.with_script() == open && open.without_script().is_whole() && !open.without_script().has_script()
     let moved = open.moved(.Script, .Timeline, .Left)
     assert moved.is_whole() && read_dock(moved.text()) is .Some(again) && again.text() == moved.text()

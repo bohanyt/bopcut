@@ -52,8 +52,11 @@ priv fn draw_card(s: Editor, place: shell.Place, a: shell.Area, mut v: ui.View<M
         match place {
             .Preview => draw_stage(s, w, h, mut v)
             .Timeline => {
+                let over = s.style.stands.scene_row == .OverTools
+                if over { draw_path(s, mut v) }
                 if s.bar_h() > 0.0 { v.surface("bar", BAR_SLOT, .Fill, px(s.bar_h())) }
-                draw_lower(s, mut v)
+                if !over { draw_path(s, mut v) }
+                draw_tracks(s, mut v)
             }
             .Script => v.surface("script", SCRIPT_SLOT, .Fill, px(h))
             .Bin | .Settings if th.rail_w <= 0.0 => {
@@ -97,7 +100,13 @@ priv fn dock_input(s: Editor, line: shell.DockLine, move e: ui.InputEvent) -> ui
 
 /// The way back out of a scene, the timeline and its bar.
 priv fn draw_lower(s: Editor, mut v: ui.View<Msg>) {
-    if s.path.len() > 1 { v.surface("path", PATH_SLOT, .Fill, px(s.theme.path_h)) }
+    draw_path(s, mut v)
+    draw_tracks(s, mut v)
+}
+
+priv fn draw_path(s: Editor, mut v: ui.View<Msg>) { if s.path_h() > 0.0 { v.surface("path", PATH_SLOT, .Fill, px(s.path_h())) } }
+
+priv fn draw_tracks(s: Editor, mut v: ui.View<Msg>) {
     draw_timeline(s, mut v)
     draw_scroll_bar(s, mut v)
 }

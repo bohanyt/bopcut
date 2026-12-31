@@ -199,9 +199,8 @@ export default async function (page, check) {
 		await page.press("Settings", "#head");
 		equal(await tab.getAttribute("#menu", "aria-label"), "Settings", "what the menu is about");
 		const items = await tab.locator("#menu .label").allTextContents();
-		equal(items.join(), ["Editor style", ...STYLES.map(([, name]) => name), "Rules for the AI", "Storage", "Keyboard shortcuts"].join(), "the menu");
+		equal(items.join(), [...STYLES.map(([, name]) => name), "Rules for the AI", "Storage", "Keyboard shortcuts"].join(), "the menu");
 		equal(await tab.locator('#menu [aria-current="true"]').count(), 0, "the plain style is on no menu");
-		await page.press("Editor style", "#menu");
 		await page.press("CapCut", "#menu");
 		equal((await kept()).style, "capcut", "the style the browser keeps");
 		equal(await tab.getAttribute('#bar [data-key="split"]', "data-tip"), "Split  Ctrl+B", "the tip of Split");

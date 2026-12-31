@@ -116,6 +116,8 @@ export function exportDialog(surface, view) {
 	let last = null;
 	/** The format that was chosen before a cover was opened here, or nothing. */
 	let beforeCover = "";
+	/** That before the menu of the project opened it on another editor's timeline, or nothing. */
+	let beforeOther = "";
 	/** Whether the window shows that it is ready, and not the form. */
 	const isReady = () => !ready.hidden;
 
@@ -442,7 +444,8 @@ export function exportDialog(surface, view) {
 		draw();
 	}
 
-	async function open() {
+	/** `as`: the format to begin with, where something else than the button of the export opens it. */
+	async function open(as) {
 		if (!view.export) {
 			note(view.missing);
 			return;
@@ -460,6 +463,8 @@ export function exportDialog(surface, view) {
 			plan = null;
 			line.textContent = "";
 			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
+			if (beforeOther) [choice.as, beforeOther] = [beforeOther, ""];
+			if (as in EDITORS) [beforeOther, choice.as] = [choice.as, as];
 			// A cover is a picture, and what comes after it is a film again.
 			const isCover = /^cover/.test(where().scene) && view.draws;
 			if (isCover && !beforeCover) [beforeCover, choice.as] = [choice.as, "png"];
