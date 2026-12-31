@@ -36,11 +36,22 @@ const clock = (seconds) => {
 };
 
 let pen = null;
-/** A picture as 64 by 36 cells, three numbers each. */
+/** Pens for 128 by 72 points, 256 by 144 and so on. */
+const halves = [];
+/**
+ * A picture as 64 by 36 cells, three numbers each. It is halved again and again: made that small in one go, a graphics
+ * card skips points in the frame of a video that it does not skip in a canvas, and thin letters were another picture.
+ */
 function small(image) {
 	pen ??= new OffscreenCanvas(WIDE, HIGH).getContext("2d", { alpha: false, willReadFrequently: true });
-	pen.imageSmoothingQuality = "high";
-	pen.drawImage(image, 0, 0, WIDE, HIGH);
+	const [width, height] = [image.displayWidth ?? image.width, image.displayHeight ?? image.height];
+	let from = image;
+	for (let i = Math.ceil(Math.log2(Math.max(width / WIDE, height / HIGH))) - 2; i >= 0; i--) {
+		const half = (halves[i] ??= new OffscreenCanvas(WIDE << (i + 1), HIGH << (i + 1)).getContext("2d", { alpha: false }));
+		half.drawImage(from, 0, 0, half.canvas.width, half.canvas.height);
+		from = half.canvas;
+	}
+	pen.drawImage(from, 0, 0, WIDE, HIGH);
 	const { data } = pen.getImageData(0, 0, WIDE, HIGH);
 	const out = new Uint8Array(CELLS * 3);
 	for (let i = 0; i < CELLS; i++) for (let k = 0; k < 3; k++) out[i * 3 + k] = data[i * 4 + k];
