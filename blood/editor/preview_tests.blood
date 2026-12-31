@@ -70,6 +70,24 @@ test "the preview has a place in the shape of the picture in the middle of its p
     assert tall.rect.w == 138.0 && tall.rect.h == 245.0
 }
 
+test "what is under the pointer stays there, however close the picture comes" {
+    let p = open()
+    p.app.settle_in(shell.Settings {})
+    p.app.lay()
+    p.redraw()
+    let .Some(whole) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    let x = whole.rect.x + whole.rect.w / 4.0
+    let y = whole.rect.y + whole.rect.h / 4.0
+    // Until it fills the card either way, the picture stays in the middle of it.
+    p.tell("{\"kind\":\"closer\",\"by\":1.8,\"x\":$x,\"y\":$y}")
+    let .Some(near) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    p.tell("{\"kind\":\"closer\",\"by\":3,\"x\":$x,\"y\":$y}")
+    let .Some(far) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    assert far.rect.w > near.rect.w * 2.0 && far.rect.h > near.rect.h * 2.0
+    assert std.f32.abs((x - far.rect.x) / far.rect.w - (x - near.rect.x) / near.rect.w) < 0.01
+    assert std.f32.abs((y - far.rect.y) / far.rect.h - (y - near.rect.y) / near.rect.h) < 0.01
+}
+
 test "Space plays and pauses, and playing stops at the end" {
     let p = open()
     p.tell("{\"kind\":\"playedTo\",\"at\":108000}")

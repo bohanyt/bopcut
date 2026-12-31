@@ -110,13 +110,16 @@ fn Editor.closer_items(s: Editor) -> Vec<Item> {
     out
 }
 
-/// The picture where it lies, cut off at the card. Both boxes keep in the middle what is larger than they are, and the room on
-/// one side moves it from there by half.
+/// The picture where it lies, cut off at the card. A box keeps in the middle, across its own way, what is larger than it is. So
+/// the picture stands at one end of a box that is longer by twice as far as it is from the middle: that box may be longer than
+/// the card, where a room of so much beside the picture would leave nothing of it.
 fn draw_closer(s: Editor, w: f32, room: f32, mut v: ui.View<Msg>) {
     let at = s.lies(w, room)
-    let pad = ui.Insets { left: std.num.max(2.0 * at.right, 0.0), top: 0.0, right: std.num.max(-2.0 * at.right, 0.0), bottom: 0.0 }
-    v.col("pic", ui.Box { w: px(w), h: px(room), pad, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        let over = ui.Insets { left: 0.0, top: std.num.max(2.0 * at.down, 0.0), right: 0.0, bottom: std.num.max(-2.0 * at.down, 0.0) }
-        v.row("tall", ui.Box { w: px(at.w), h: px(room), pad: over, align: .Center }) { mut v => v.surface("preview", PREVIEW_SLOT, px(at.w), px(at.h)) }
+    let long = at.w + 2.0 * std.f32.abs(at.right)
+    let high = at.h + 2.0 * std.f32.abs(at.down)
+    v.col("pic", ui.Box { w: px(w), h: px(room), align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.row("wide", ui.Box { w: px(long), h: px(room), align: .Center, justify: if at.right > 0.0 { .End } else { .Start } }) { mut v =>
+            v.col("tall", ui.Box { w: px(at.w), h: px(high), justify: if at.down > 0.0 { .End } else { .Start } }) { mut v => v.surface("preview", PREVIEW_SLOT, px(at.w), px(at.h)) }
+        }
     }
 }

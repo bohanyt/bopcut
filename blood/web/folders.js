@@ -17,7 +17,10 @@ let can = false;
 let of = "";
 
 async function ask(rest = "", body) {
-	const response = await fetch(`${folderAddress()}${rest}`, { cache: "no-store", ...(body && { method: "POST", body: JSON.stringify(body) }) });
+	const address = folderAddress();
+	// The project was closed meanwhile.
+	if (!address) throw Error("no project is open");
+	const response = await fetch(`${address}${rest}`, { cache: "no-store", ...(body && { method: "POST", body: JSON.stringify(body) }) });
 	const answer = await response.json();
 	if (!answer.ok) throw refusedFor(answer.why);
 	return answer;
