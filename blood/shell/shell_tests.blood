@@ -34,7 +34,7 @@ test "every style has the places and the tools it needs" {
             assert places == 1
         }
         for tool in st.bar {
-            assert tool == "|" || tool == "~" || ["time", "levels", "zoom", "cuts", "fine"].contains(tool) || known.any({ b => b.tool == tool })
+            assert tool == "|" || tool == "~" || tool == "time" || tool == "levels" || tool == "zoom" || tool == "cuts" || tool == "fine" || known.any({ b => b.tool == tool })
         }
         assert st.bar.any({ tool => tool == "split" }) && st.bar.any({ tool => tool == "undo" })
         // Play is among the tools or under the preview, never in both.

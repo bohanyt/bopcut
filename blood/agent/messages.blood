@@ -335,7 +335,7 @@ priv fn lies_at(c: project.Clip) -> str {
 /// that comes out the same when that is sent: a circle, an arrow, an underline and what is drawn by hand go around, to or
 /// below the area of a thing, and on a clip the area is one of its picture.
 priv fn area_told(c: project.Clip, width: f64, height: f64) -> str {
-    let is_plain = if c.content is .Graphic(kind) { ["rectangle", "polygon", "star", "line"].contains(kind) } else { false }
+    let is_plain = if c.content is .Graphic(kind) { kind == "rectangle" || kind == "polygon" || kind == "star" || kind == "line" } else { false }
     if !is_plain || c.links.attached.is_some() || c.name.starts_with("Underline") || c.name.starts_with("Garis bawah") || lies_at(c).is_empty() || (c.params.number("transform.rotate") ?? 0.0) != 0.0 || width <= 0.0 || height <= 0.0 { return "" }
     let side = std.f64.min(width, height)
     let wide = (c.params.number("transform.scaleX") ?? 1.0) * side / width

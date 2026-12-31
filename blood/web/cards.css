@@ -90,3 +90,39 @@
 .pulls-card, .pulls-card * { cursor: grabbing !important; }
 #card-lands { position: fixed; z-index: 5; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); pointer-events: none; }
 @media (pointer: coarse) { .card-grip { display: none; } }
+
+/* Over the files of the bin (bin-head.js). */
+#bin-head { flex: none; font: 400 12.6px system-ui, sans-serif; }
+#bin-head [hidden], #bin-head[hidden] { display: none; }
+#bin-head .tools { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 6px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+#bin-head button.signed { width: 28px; height: 28px; border-radius: 5.6px; }
+#bin-head button.signed:hover { background: none; opacity: 0.75; }
+#bin-head .import { display: inline-flex; align-items: center; gap: 8px; height: 32px; margin-left: 2px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: none; font-weight: 500; }
+#bin-head .import:hover { background: var(--button); }
+#bin-head .orders { position: absolute; z-index: 3; top: 42px; right: 60px; display: grid; min-width: 150px; padding: 4px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
+#bin-head .orders button { display: flex; justify-content: space-between; height: 30px; padding: 0 10px; align-items: center; border-radius: 6px; background: none; text-align: start; }
+#bin-head .orders button:is(:hover, :focus-visible) { background: var(--button); }
+#bin-head .orders [aria-checked="true"] { color: var(--soft-ink); }
+#bin-head .look { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 0; }
+#bin-head label { position: relative; flex: 1 1 128px; min-width: 128px; }
+#bin-head label svg { position: absolute; top: 7px; left: 10px; width: 14px; height: 14px; color: var(--quiet); }
+#bin-head input { box-sizing: border-box; width: 100%; height: 28px; padding: 0 10px 0 32px; border: 0; border-radius: 8px; background: var(--button-hover); color: var(--ink); font: 400 12.6px system-ui, sans-serif; color-scheme: dark; }
+#bin-head input:focus-visible { outline: 1px solid var(--accent); }
+#bin-head .kinds { display: flex; gap: 2px; }
+#bin-head .kinds button { height: 28px; padding: 0 8px; border-radius: 5.6px; background: none; color: var(--quiet); font-size: 11.5px; }
+#bin-head .kinds button:hover { color: var(--ink); }
+#bin-head .kinds button[aria-checked="true"] { color: var(--ink); background: var(--button-pressed); }
+/* The files themselves: a picture of 112 points with its length at the left, and its name under it. */
+.cards #bin .tiles { grid-template-columns: repeat(auto-fill, 112px); gap: 16px; }
+.cards #bin .tile .face { border-radius: 5px; }
+.cards #bin .tile .face .side { right: auto; left: 4px; background: rgb(0 0 0 / 0.7); font: 400 11.5px/16px system-ui, sans-serif; }
+.cards #bin .tile .face .add { top: auto; bottom: 4px; }
+.cards #bin .tile .label { margin-top: 4px; color: var(--quiet); font-size: 11.5px; }
+.cards #bin .as-list .tiles { display: flex; flex-direction: column; gap: 2px; }
+.cards #bin .as-list button.tile { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 4px; border-radius: 6px; }
+.cards #bin .as-list button.tile:hover { background: var(--button); }
+.cards #bin .as-list .tile .face { flex: none; width: 43px; height: 24px; aspect-ratio: auto; overflow: visible; }
+.cards #bin .as-list .tile .face canvas { border-radius: 3px; }
+.cards #bin .as-list .tile .face .side { display: none; }
+.cards #bin .as-list .tile .face .add { display: none; }
+.cards #bin .as-list .tile .label { flex: 1; min-width: 0; margin: 0; color: var(--ink); font-size: 12.6px; }

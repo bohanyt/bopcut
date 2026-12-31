@@ -6,14 +6,15 @@
 // a dialog that keeps the rest of the page out of reach.
 import { anglesRow } from "./angles.js";
 import { selectedNow } from "./aside.js";
-import { binDid, binParts } from "./bin.js";
+import { binDid, binParts, chooseFiles } from "./bin.js";
+import { binHead, isList } from "./bin-head.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
 import { levels } from "./levels.js";
 import { awayCard } from "./away.js";
 import { likeDialog } from "./like.js";
-import { clipsCopied } from "./links.js";
+import { clipsCopied, openLinks } from "./links.js";
 import { showCards } from "./dock.js";
 import { drawNoteBox, showNoteBox } from "./note-box.js";
 import { media } from "./media.js";
@@ -30,7 +31,8 @@ import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
 import { answerEdit, waitingCard } from "./waiting.js";
-import { lookInFolders } from "./folders.js";
+import { canOpenFolders, lookInFolders } from "./folders.js";
+import { isShared } from "./projects.js";
 import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
 import { showTrackEffects } from "./sound/ear.js";
@@ -111,7 +113,9 @@ export function showPageChrome(surface, player, recordKey) {
 	const fits = ["tabs", "title"].map((key) => tabsArrow(boxOf(key), surface));
 	const inBin = make("div", { className: "panel" });
 	const inSettings = make("div", { className: "panel" });
-	boxOf("bin").append(inBin);
+	const fromLink = () => openLinks("");
+	const top = binHead({ files: chooseFiles, folder: () => binDid({ does: "press", key: "folder" }), link: fromLink }, { folder: canOpenFolders, link: isShared });
+	boxOf("bin").append(top.head, inBin);
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
 	/** The features whose panels are open, and the words of the bin. */
@@ -225,6 +229,10 @@ export function showPageChrome(surface, player, recordKey) {
 		words = laid.bin_words;
 		guests = partsOfGuest("bin", "moments");
 		const inPlace = partsOf("bin", laid.open);
+		if (laid.open !== "media") {
+			top.show(false, project);
+			inBin.classList.remove("as-list");
+		}
 		// A tab whose feature shows nothing yet has its name.
 		const name = laid.rooms.find((room) => room.key === "bin")?.name ?? "";
 		const empty = [{ kind: "text", key: "empty", label: name, side: "empty" }];
@@ -250,6 +258,8 @@ export function showPageChrome(surface, player, recordKey) {
 	let project = -1;
 	function showFiles() {
 		files = media.changes;
+		top.show(true, project);
+		inBin.classList.toggle("as-list", isList());
 		binPanel.show("media", [...binParts(words), ...guests]);
 	}
 	onFrame(({ state, surfaces }) => {

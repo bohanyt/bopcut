@@ -10,6 +10,7 @@ import { FOR_SERVER, lottieOf } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
 import { findAgain } from "./again.js";
+import { arranged, hasHead, isFiltered } from "./bin-head.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
@@ -47,7 +48,9 @@ export function binParts([bring, , hint, missing]) {
 	const hasModels = all.some(({ what }) => what === "model");
 	// In another project all files are shown again.
 	if (!hasModels) only3d = false;
-	const files = only3d ? all.filter(({ what }) => what === "model") : all;
+	const hasOwnHead = hasHead();
+	if (hasOwnHead) only3d = false;
+	const files = arranged(only3d ? all.filter(({ what }) => what === "model") : all);
 	const tiles = files.map(({ what, info }) => ({
 		kind: "tile",
 		key: info.id,
@@ -58,8 +61,14 @@ export function binParts([bring, , hint, missing]) {
 		drag: what !== "font",
 		...(["video", "sound", "model"].includes(what) && { twice: `${OPEN}${info.id}` }),
 	}));
-	for (const { id, name } of only3d ? [] : media.gone)
+	for (const { id, name } of only3d || (hasOwnHead && isFiltered()) ? [] : media.gone)
 		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true, on: isShared() });
+	if (hasOwnHead) {
+		const inFolders = folderParts(false);
+		if (!tiles.length && isFiltered()) tiles.push({ kind: "text", key: "none", label: say("No file like that", "Tidak ada file seperti itu"), side: "empty" });
+		else if (!tiles.length && !inFolders.length) tiles.push({ kind: "text", key: "hint", label: hint, side: "empty" });
+		return [...tiles, ...inFolders];
+	}
 	const parts = [{ kind: "button", key: "import", label: bring }];
 	if (canOpenFolders()) parts.push({ kind: "button", key: "folder", label: say("Open folder", "Buka folder") });
 	if (isShared()) parts.push({ kind: "field", key: "link", label: "Link", side: "" });
@@ -106,7 +115,8 @@ async function lookAt(key) {
 	return media.get(id)?.what === "model" ? openModel(id) : openTrimmer(id);
 }
 
-function chooseFiles() {
+/** Opens the browser's window to choose files. */
+export function chooseFiles() {
 	const input = document.createElement("input");
 	input.type = "file";
 	input.multiple = true;
