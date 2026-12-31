@@ -129,7 +129,7 @@ const SIGNS: [Sign; 21] = [
     Sign { key: "audio", sign: "own-sound" }
 ]
 /// The lines of the gear that open beside one of them.
-const STYLES = "style "
+const STYLES: str = "style "
 
 /// The menu of a button in a style with cards.
 fn Editor.signed_menu(s: Editor, items: Vec<Item>) -> Vec<Part> {
