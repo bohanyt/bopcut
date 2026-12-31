@@ -159,7 +159,7 @@ const press = async (words, inside, how) => {
 const key = (name) => page.keyboard.press(name);
 /** Several tabs stand in one place, and the keys that cut are other ones in the own style. */
 const isOwn = process.env.STYLE === "bopcut";
-const [SPLIT, CUT_RIGHT] = isOwn ? ["s", "e"] : ["Control+b", "w"];
+const [SPLIT, CUT_RIGHT] = isOwn ? ["s", "e"] : ["Control+Shift+b", "w"];
 const PLACES = { Scenes: ["AI", "AI"], Captions: ["Text", "Teks"], Transitions: ["Effects", "Efek"], Shapes: ["Media", "Media"], Text: ["Text", "Teks"], Media: ["Media", "Media"] };
 /** Opens a tab of the bin. */
 async function openTab(english, indonesian = english) {
@@ -452,6 +452,7 @@ await step("closer in on the timeline", async () => {
 });
 await step("what is right of the playhead goes", async () => {
 	// The first piece is made short: the video is to be a Short.
+	await page.mouse.click(...(await onClip(TALK, 0)));
 	await goTo(8);
 	const [first] = await mainClips();
 	await key(CUT_RIGHT);
@@ -490,6 +491,7 @@ await step("the third piece cut to four seconds", async () => {
 	await key("Shift+z");
 	await page.waitForTimeout(500);
 	const all = await mainClips();
+	await page.mouse.click(...(await onClip(TALK, 2)));
 	await goTo(all[2].startTime / S + 4);
 	await key(CUT_RIGHT);
 	await becomes("a short third piece", (scene) => scene.tracks.main.elements[2].duration < 5 * 120_000);

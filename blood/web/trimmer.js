@@ -599,6 +599,10 @@ const KEYS = {
 	"frame-on": () => goTo(screen.currentTime + frame()),
 	"frame-far-back": () => goTo(screen.currentTime - 5 * frame()),
 	"frame-far-on": () => goTo(screen.currentTime + 5 * frame()),
+	"second-back": () => goTo(screen.currentTime - 1),
+	"second-on": () => goTo(screen.currentTime + 1),
+	"seconds-back": () => goTo(screen.currentTime - 5),
+	"seconds-on": () => goTo(screen.currentTime + 5),
 	"to-start": () => goTo(now.from),
 	"to-end": () => goTo(now.to),
 };

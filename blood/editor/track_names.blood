@@ -145,11 +145,13 @@ pub fn Editor.track_code(s: Editor, k: u64) -> str {
     }
 }
 
-/// The place for the cover of the video. The feature that makes one is not written yet: it has its name.
+/// Makes the cover of the video from the frame under the playhead.
 priv fn draw_cover(s: Editor, row_h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
-    let st = v.style(ui.Style { radius: th.clip_radius, bg: .Some(rgb(th.button)) })
+    let st = v.style(ui.Style { radius: th.clip_radius, bg: .Some(rgb(th.button)), hover_bg: .Some(rgb(th.button_hover)), pressed_bg: .Some(rgb(th.button_pressed)) })
     v.row("cover", ui.Box { w: px(COVER_W), h: px(std.num.min(row_h - 14.0, 34.0)), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(.Choose(Command.MakeCover))
+        tell(mut v, s.t("Make a cover"), COVER_W)
         let _ = say(s, mut v, "word", s.t("Cover"), th.quiet_text, COVER_W - 6.0)
     }
 }

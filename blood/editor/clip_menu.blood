@@ -6,7 +6,7 @@ namespace editor
 struct Stand { key: str, sign: str, part: u8, group: str = "" }
 
 /// A line that is not here comes after those of "Edit".
-const STANDS: [Stand; 31] = [
+const STANDS: [Stand; 33] = [
     Stand { key: "open", sign: "folder-open", part: 0 }
     Stand { key: "split", sign: "split", part: 1 }
     Stand { key: "cut", sign: "cut", part: 1 }
@@ -14,6 +14,8 @@ const STANDS: [Stand; 31] = [
     Stand { key: "duplicate", sign: "duplicate", part: 1 }
     Stand { key: "group", sign: "group", part: 2 }
     Stand { key: "ungroup", sign: "ungroup", part: 2 }
+    Stand { key: "compound", sign: "scenes", part: 2 }
+    Stand { key: "uncompound", sign: "ungroup", part: 2 }
     Stand { key: "line up", sign: "line-up", part: 2 }
     Stand { key: "multicam", sign: "camera", part: 2 }
     Stand { key: "mute", sign: "volume", part: 3 }

@@ -17,6 +17,7 @@ pub struct Kept {
     pub docks: Option<Vec<KeptDock>> = .None
     pub script: Option<bool> = .None
     pub shade: Option<str> = .None
+    pub transition: Option<str> = .None
 }
 
 /// Whether the own style is light or dark. A person who says nothing has it as the computer is.
@@ -56,6 +57,8 @@ pub struct Settings {
     /// Whether the script is open.
     pub script: bool = false
     pub shade: Shade = .System
+    /// The kind of transition that was put at a cut last: one key does it again.
+    pub transition: str = FIRST_CUT
 }
 
 /// The cards as they stand now in the style `kind`, whose own arrangement is that of `st`.
@@ -70,6 +73,21 @@ pub fn Settings.keep_dock(mut s: Settings, kind: Kind, dock: Option<Dock>) {
     let rest: Vec<KeptDock> = [one.clone() for one in s.docks if one.style != kind.key()]
     if dock is .Some(own) { rest.push(KeptDock { style: kind.key(), dock: own.text() }) }
     s.docks = move rest
+}
+
+const FIRST_CUT: str = "flash"
+
+/// Remembers the kind of a tile for a transition, "cut:flash". Any other key says nothing.
+pub fn Settings.used_cut(mut s: Settings, key: str) {
+    let kind = std.text.strip_prefix(key, "cut:") ?? return
+    if is_kind(kind) { s.transition = kind }
+}
+
+/// A kind goes into a message as it is written.
+priv fn is_kind(kind: str) -> bool {
+    if kind.is_empty() || kind.len() > 40 { return false }
+    for c in kind.chars() { if !((c >= 'a' && c <= 'z') || c == '-') { return false } }
+    true
 }
 
 /// Tracks go and projects too, and nobody takes them off the list.
@@ -88,6 +106,7 @@ pub fn Settings.kept(s: Settings) -> Kept {
         style: s.kind.key(), lang: s.tongue.key(), upper: s.dragged.upper, bin: s.dragged.bin, settings: s.dragged.settings
         given: s.changes.given.clone(), taken: s.changes.taken.clone()
         snaps: .Some(s.snaps), wordless: .Some(s.wordless.clone()), docks: .Some(s.docks.clone()), script: .Some(s.script), shade: .Some(s.shade.key())
+        transition: .Some(s.transition.clone())
     }
 }
 
@@ -99,7 +118,9 @@ priv fn sane(part: f32) -> f32 { if part >= PART_LEAST && part <= PART_MOST { pa
 /// key any more is left out.
 pub fn read_settings(text: str) -> Settings {
     let k = try { std.json.decode_bytes<Kept>(std.bytes.of_str(text))? } catch { std.json.Bad { .. } => return Settings {} }
+    let kept_cut = k.transition ?? FIRST_CUT
     Settings {
+        transition: if is_kind(kept_cut) { kept_cut } else { FIRST_CUT }
         kind: kind_of(k.style), tongue: tongue_of(k.lang)
         dragged: Dragged { upper: sane(k.upper), bin: sane(k.bin), settings: sane(k.settings) }
         // One for a tool that is not known here stays: another version of the editor may have it.

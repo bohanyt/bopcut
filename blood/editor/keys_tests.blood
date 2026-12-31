@@ -13,25 +13,101 @@ const DELETE: i32 = 63272
 /// Where a clip starts, in ticks.
 fn Page.start(p: Page, id: u64) -> i64 { if p.app.scene().clip("c$id") is .Some(c) { c.start.ticks } else { -1 } }
 
-test "Q and E take away what is left or right of the playhead, and what follows closes up" {
+test "Q and E take away what is left or right of the playhead, and what follows closes up where the project does that" {
     let p = open()
     p.press(clip(1, 2))
     p.seek(5000)
     p.letter('q', 0)
-    assert p.app.clips == 10 && p.spot(2).1 == 2200 && p.spot(3).0 < 8000
+    assert p.app.clips == 10 && p.spot(2) == (5000, 2200) && p.spot(3).0 == 8000
     assert p.app.work.undo_label() == .Some("Delete left")
     p.tool("undo")
     p.letter('e', 0)
-    assert p.app.clips == 10 && p.spot(2) == (3000, 2000) && p.spot(3).0 < 8000
+    assert p.app.clips == 10 && p.spot(2) == (3000, 2000) && p.spot(3).0 == 8000
+    p.tool("undo")
+    // These always close up, and the playhead goes to the join.
+    p.tool("close-left")
+    assert p.spot(2) == (3000, 2200) && p.spot(3).0 < 8000 && p.app.playhead == 360000
+    p.tool("undo")
+    p.seek(5000)
+    p.tool("close-right")
+    assert p.spot(2) == (3000, 2000) && p.spot(3).0 < 8000 && p.app.playhead == 600000
     p.tool("undo")
     // With Shift the rest goes back to where the clip began, and nothing else moves.
     p.letter('Q', SHIFT)
     assert p.spot(2) == (3000, 2200) && p.spot(3).0 == 8000
     p.tool("undo")
-    // Without a selection it is all that plays there.
+    p.seek(5000)
+    // Without a selection they do nothing but say so.
     p.app.picked = Set.new()
     p.letter('q', 0)
-    assert p.spot(2).1 == 2200 && p.spot(8).1 == 2000
+    p.letter('w', 0)
+    assert p.app.clips == 10 && p.spot(2) == (3000, 4200) && p.app.note == "Select a clip first"
+}
+
+test "W cuts only the selected clip, S all that plays there" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.seek(5000)
+    p.letter('w', 0)
+    assert p.app.clips == 11
+    p.tool("undo")
+    p.letter('s', 0)
+    assert p.app.clips > 11
+}
+
+test "Ctrl+A takes all clips and A lets go of them, and the brackets take those beside the playhead" {
+    let p = open()
+    p.letter('a', CTRL)
+    assert p.app.picked.len() == 10
+    p.letter('a', 0)
+    assert p.app.picked.is_empty()
+    p.press(clip(1, 1))
+    p.seek(8000)
+    p.letter('}', SHIFT)
+    p.letter(']', SHIFT)
+    assert p.picked() == "c3 c4"
+    p.letter('[', SHIFT)
+    assert p.picked() == "c1 c2"
+    p.letter(']', 0)
+    assert p.app.picked.len() > 2
+}
+
+test "T puts the transition that was used last at the cut nearest to the playhead" {
+    let p = open()
+    p.seek(2900)
+    p.letter('t', 0)
+    assert p.app.work.undo_label() == .Some("Set transition")
+    let parts: Vec<str> = [c.id.clone() for c in p.app.scene().tracks.main.clips if c.links.transition_of.is_some()]
+    let over: Vec<str> = []
+    for t in p.app.scene().tracks.overlay { for c in t.clips { if c.links.transition_of.is_some() { over.push(c.id.clone()) } } }
+    assert parts.len() + over.len() > 0
+    p.app.settings.used_cut("cut:whip")
+    assert p.app.settings.transition == "whip" && shell.read_settings(p.app.settings.text()).transition == "whip"
+    p.app.settings.used_cut("cut:\"")
+    p.app.settings.used_cut("look:noir")
+    assert p.app.settings.transition == "whip"
+}
+
+test "Alt+G makes one clip of the selected ones, and with Shift it comes apart" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.letter('g', ALT)
+    assert p.app.work.undo_label() == .Some("Compound clip") && p.app.work.project.scenes.len() == 2
+    let made: Vec<str> = [c.id.clone() for c in p.app.scene().tracks.main.clips if c.content is .Compound { .. }]
+    assert made.len() == 1
+    p.app.picked = editor.set_of(made)
+    p.letter('g', ALT_SHIFT)
+    assert !p.app.scene().tracks.main.clips.any({ c => c.content is .Compound { .. } })
+}
+
+test "Shift with an arrow goes five seconds, Shift+L one" {
+    let p = open()
+    p.seek(2000)
+    p.key(RIGHT, SHIFT)
+    assert p.app.playhead == 7 * editor.SECOND
+    p.key(LEFT, SHIFT)
+    p.letter('L', SHIFT)
+    assert p.app.playhead == 3 * editor.SECOND
 }
 
 test "Down and Up go from cut to cut, Shift+M and Ctrl+Shift+M from note to note" {

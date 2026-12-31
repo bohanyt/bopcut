@@ -44,25 +44,33 @@ priv fn bind(tool: str, keys: Vec<str>) -> Bind { Bind { tool: tool.clone(), key
 /// Every tool that can have a key, with its keys in the own style, in the order of the list of shortcuts.
 pub fn own_keys() -> Vec<Bind> {
     [
-        bind("play", ["space"]), bind("split", ["s"]), bind("delete", ["delete"])
+        bind("play", ["space"]), bind("split", ["s"]), bind("split-picked", ["w"])
+        bind("delete", ["delete"]), bind("delete-close", [])
         bind("delete-left", ["q"]), bind("delete-right", ["e"]), bind("cut-start", ["shift+q"])
-        bind("cut-out", ["shift+delete"]), bind("mark-in", ["i"]), bind("mark-out", ["o"])
+        bind("close-left", []), bind("close-right", [])
+        bind("cut-out", ["shift+delete"]), bind("mark-in", ["i"]), bind("mark-out", ["o"]), bind("clear-marks", ["alt+x"])
         bind("undo", ["ctrl+z"]), bind("redo", ["ctrl+shift+z", "ctrl+y"]), bind("save", ["ctrl+s"])
         bind("cut", ["ctrl+x"]), bind("copy", ["ctrl+c"]), bind("paste", ["ctrl+v"]), bind("duplicate", ["ctrl+d"])
         bind("paste-settings", ["ctrl+shift+v"])
         bind("group", ["ctrl+g"]), bind("ungroup", ["ctrl+shift+g"])
+        bind("compound", ["alt+g"]), bind("uncompound", ["alt+shift+g"])
+        bind("transition", ["t"]), bind("freeze", []), bind("hide-clips", []), bind("sound-apart", [])
         bind("note", ["m"]), bind("next-note", ["shift+m"]), bind("previous-note", ["ctrl+shift+m"])
         bind("record", ["shift+r"]), bind("script", [])
         bind("next-cut", ["down"]), bind("previous-cut", ["up"])
         bind("frame-back", ["left"]), bind("frame-on", ["right"])
-        bind("frame-far-back", ["shift+left"]), bind("frame-far-on", ["shift+right"])
+        bind("frame-far-back", []), bind("frame-far-on", [])
+        bind("second-back", ["shift+j"]), bind("second-on", ["shift+l"])
+        bind("seconds-back", ["shift+left"]), bind("seconds-on", ["shift+right"])
         bind("to-start", ["home"]), bind("to-end", ["end"])
         bind("nudge-back", ["alt+left"]), bind("nudge-on", ["alt+right"])
         bind("nudge-far-back", ["alt+shift+left"]), bind("nudge-far-on", ["alt+shift+right"])
         bind("zoom-in", ["="]), bind("zoom-out", ["-"]), bind("show-all", ["shift+z"])
         bind("snap", ["n"]), bind("close-gaps", [])
-        bind("select", []), bind("roll", []), bind("slip", []), bind("slide", [])
-        bind("select-track", []), bind("select-after", []), bind("select-before", [])
+        bind("select", ["v"]), bind("roll", ["shift+n"]), bind("slip", ["y"]), bind("slide", ["shift+u"])
+        bind("select-all", ["ctrl+a"]), bind("deselect", ["a"]), bind("select-track", [])
+        bind("select-after", ["]"]), bind("select-before", ["["])
+        bind("select-after-here", ["shift+]"]), bind("select-before-here", ["shift+["])
     ]
 }
 
@@ -71,14 +79,30 @@ pub fn style_keys(kind: Kind) -> Vec<Bind> {
     match kind {
         .Own | .Plain => []
         .Premiere => [
-            bind("split", ["ctrl+k"]), bind("show-all", ["\\"])
-            bind("paste-settings", ["ctrl+alt+v"]), bind("snap", ["s"])
+            bind("split-picked", ["ctrl+k"]), bind("split", ["ctrl+shift+k"]), bind("show-all", ["\\"])
+            bind("delete-left", ["alt+q"]), bind("delete-right", ["ctrl+alt+w"]), bind("close-left", ["q"]), bind("close-right", ["w"])
+            bind("delete-close", ["shift+delete", "alt+backspace"]), bind("cut-out", ["'"]), bind("clear-marks", ["ctrl+shift+x"])
+            bind("paste-settings", ["ctrl+alt+v"]), bind("snap", ["s"]), bind("transition", ["shift+d"]), bind("hide-clips", ["shift+e"])
             bind("select", ["v"]), bind("roll", ["n"]), bind("slip", ["y"]), bind("slide", ["u"])
         ]
-        .AfterEffects => [bind("split", ["ctrl+shift+d"])]
-        .Resolve => [bind("split", ["ctrl+b", "ctrl+\\"]), bind("nudge-back", [","]), bind("nudge-on", ["."])]
-        .Filmora => [bind("split", ["ctrl+b"]), bind("delete-left", ["alt+["]), bind("delete-right", ["alt+]"])]
-        .CapCut => [bind("split", ["ctrl+b"]), bind("delete-left", ["q"]), bind("delete-right", ["w"]), bind("close-gaps", ["p"])]
+        .AfterEffects => [
+            bind("split-picked", ["ctrl+shift+d"]), bind("delete-left", ["alt+["]), bind("delete-right", ["alt+]"]), bind("compound", ["ctrl+shift+c"])
+        ]
+        // Backspace leaves the gap there, and Delete closes it.
+        .Resolve => [
+            bind("split-picked", ["ctrl+b", "ctrl+\\"]), bind("nudge-back", [","]), bind("nudge-on", ["."])
+            bind("delete-left", ["shift+["]), bind("delete-right", ["shift+]"]), bind("close-left", ["ctrl+shift+["]), bind("close-right", ["ctrl+shift+]"])
+            bind("delete", ["backspace"]), bind("delete-close", ["delete"]), bind("select", ["a"]), bind("deselect", ["alt+a"]), bind("slip", ["t"])
+            bind("select-after-here", ["y"]), bind("select-before-here", ["ctrl+y"]), bind("select-after", ["alt+y"]), bind("select-before", ["ctrl+alt+y"])
+            bind("next-note", ["shift+down"]), bind("previous-note", ["shift+up"]), bind("paste-settings", ["alt+v"]), bind("transition", ["alt+t"])
+            bind("hide-clips", ["d"]), bind("freeze", ["shift+r"]), bind("record", ["alt+r"])
+        ]
+        .Filmora => [bind("split-picked", ["ctrl+b"]), bind("delete-left", ["alt+["]), bind("delete-right", ["alt+]"])]
+        .CapCut => [
+            bind("split-picked", ["ctrl+b"]), bind("split", ["ctrl+shift+b"]), bind("delete-left", ["q"]), bind("delete-right", ["w"])
+            bind("select", ["a"]), bind("deselect", ["alt+a"]), bind("hide-clips", ["v"]), bind("close-gaps", ["p"]), bind("sound-apart", ["ctrl+shift+s"])
+            bind("zoom-in", ["ctrl+=", "="]), bind("zoom-out", ["ctrl+-", "-"])
+        ]
     }
 }
 
@@ -247,6 +271,13 @@ pub fn key_text(key: str) -> str {
 pub fn tool_name(tool: str) -> str {
     match tool {
         "play" => "Play", "split" => "Split", "delete" => "Delete", "delete-left" => "Delete left", "delete-right" => "Delete right"
+        "split-picked" => "Split the selected clips", "delete-close" => "Delete and close the gap"
+        "close-left" => "Delete left and close the gap", "close-right" => "Delete right and close the gap", "clear-marks" => "Clear In and Out"
+        "compound" => "Make a compound clip", "uncompound" => "Take the compound clip apart", "transition" => "Transition at the nearest cut"
+        "freeze" => "Freeze frame", "hide-clips" => "Hide or show the clips", "sound-apart" => "Detach the sound or put it back"
+        "second-back" => "Back one second", "second-on" => "On one second", "seconds-back" => "Back five seconds", "seconds-on" => "On five seconds"
+        "select-all" => "Select all", "deselect" => "Select nothing"
+        "select-after-here" => "Select from playhead on these tracks", "select-before-here" => "Select up to playhead on these tracks"
         "cut-start" => "Cut off start", "cut-out" => "Cut out", "mark-in" => "Mark In", "mark-out" => "Mark Out"
         "undo" => "Undo", "redo" => "Redo", "save" => "Save", "cut" => "Cut", "copy" => "Copy", "paste" => "Paste"
         "paste-settings" => "Paste settings"

@@ -49,7 +49,7 @@ priv fn to_show(answer: str) -> Option<i64> {
 }
 
 /// What every message of a panel says about where the person is.
-priv fn Editor.about(s: Editor, at: i64) -> str {
+fn Editor.about(s: Editor, at: i64) -> str {
     let ids = s.picked.items()
     ids.sort()
     "\"scene\":${std.json.encode(s.scene().id)},\"clips\":${std.json.encode(ids)},\"at\":$at,\"lang\":\"${s.settings.tongue.key()}\""
@@ -187,6 +187,7 @@ pub struct Did { pub place: str, pub feature: str, pub does: str, pub key: str, 
 
 fn Editor.panel_did(mut s: Editor, d: Did) {
     s.note = ""
+    if d.does == "press" { s.settings.used_cut(d.key) }
     // Back to before the drag.
     if s.sliding { s.drop_step() }
     s.sliding = false
@@ -239,6 +240,7 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
 /// A tile of a panel was let go at this point of the window.
 fn Editor.panel_drop(mut s: Editor, feature: str, key: str, x: f32, y: f32) {
     s.note = ""
+    s.settings.used_cut(key)
     let (at, track) = s.spot_at(x, y)
     let more = "\"place\":\"bin\",\"key\":${std.json.encode(key)},\"track\":${std.json.encode(track)}"
     let about = s.about(at)

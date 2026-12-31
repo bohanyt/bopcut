@@ -203,7 +203,7 @@ export default async function (page, check) {
 		equal(await tab.locator('#menu [aria-current="true"]').count(), 0, "the plain style is on no menu");
 		await page.press("CapCut", "#menu");
 		equal((await kept()).style, "capcut", "the style the browser keeps");
-		equal(await tab.getAttribute('#bar [data-key="split"]', "data-tip"), "Split  Ctrl+B", "the tip of Split");
+		equal(await tab.getAttribute('#bar [data-key="split"]', "data-tip"), "Split  Ctrl+Shift+B", "the tip of Split");
 		equal(await tab.getAttribute('#bar [data-key="split"]', "aria-label"), "Split", "the name of Split");
 		const names = await tab.locator('#title [role="tab"]').evaluateAll((all) => all.map((one) => one.ariaLabel));
 		if (!names.includes("Audio")) throw Error(`the tabs of the selected clip: ${names.join(", ")}, expected Audio among them`);
@@ -221,8 +221,12 @@ export default async function (page, check) {
 		// S is not CapCut's key for a split.
 		await page.key("s");
 		equal(await clips(), 10, "clips after S");
+		// As there, the short one is for the selected clips only.
+		await page.key("Escape");
 		await page.key("Control+b");
-		equal(await clips(), 13, "clips after Ctrl+B");
+		equal(await clips(), 10, "clips after Ctrl+B with none selected");
+		await page.key("Control+Shift+b");
+		equal(await clips(), 13, "clips after Ctrl+Shift+B");
 		await page.key("Control+z");
 		equal(await clips(), 10, "clips after Ctrl+Z");
 		await page.button("Play", "#player");
@@ -236,7 +240,7 @@ export default async function (page, check) {
 		await page.look("capcut-indonesian");
 		await reload();
 		equal(await tab.evaluate(() => document.documentElement.lang), "id", "the language after a reload");
-		equal(await tab.getAttribute('#bar [data-key="split"]', "data-tip"), "Bagi  Ctrl+B", "the tip of Split");
+		equal(await tab.getAttribute('#bar [data-key="split"]', "data-tip"), "Bagi  Ctrl+Shift+B", "the tip of Split");
 		await settle({ lang: "id" });
 		const texts = await page.texts();
 		for (const word of ["Bagi", "Hapus", "Suara", "Properti"])

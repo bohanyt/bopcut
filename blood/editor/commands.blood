@@ -42,19 +42,26 @@ pub enum Command {
     /// Each press selects one more clip, or lets go of it: for fingers, which have no Shift.
     Gather
     CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
-    /// At the playhead: what is left or right of it goes, and what follows closes up. `CutStart` leaves the
-    /// rest of the clip where the clip began.
-    DeleteLeft, DeleteRight, CutStart
+    /// Only the selected clips at the playhead.
+    SplitPicked
+    /// At the playhead: what is left or right of it goes, and what follows closes up where the project does that.
+    /// `CutStart` leaves the rest of the clip where the clip began. With `Close` what follows always closes up.
+    DeleteLeft, DeleteRight, CutStart, CloseLeft, CloseRight, DeleteClose
+    ClearMarks, HideClips, SoundApart, MakeCompound, OpenCompound
+    /// The kind of transition that was used last, at the cut that is nearest to the playhead.
+    LastTransition
     /// The gap there closes, and a video stands still there for a while.
     CloseHere, Freeze
     /// The part between In and Out goes, or the selected clips with the room they took.
     CutOut, MarkIn, MarkOut
     NextCut, PreviousCut, NextNote, PreviousNote
     /// The playhead by frames, and to either end of the film.
-    FrameBack, FrameOn, FrameFarBack, FrameFarOn, ToStart, ToEnd
+    FrameBack, FrameOn, FrameFarBack, FrameFarOn, ToStart, ToEnd, BySeconds { by: i64 }
     /// One frame, or five.
     NudgeBack, NudgeOn, NudgeFarBack, NudgeFarOn
-    SelectTrack, SelectAfter, SelectBefore
+    SelectTrack, SelectAfter, SelectBefore, SelectAll
+    /// The same on the tracks of the selected clips.
+    SelectHere { after: bool }
     /// All of the scene in view.
     ShowAll
     /// From the menus of the header.
@@ -135,7 +142,7 @@ priv fn Editor.frame_items(s: Editor) -> Vec<Item> {
 
 /// The other cuts at the playhead, one press behind Split.
 priv fn Editor.cut_items(s: Editor) -> Vec<Item> {
-    let on = !s.under_playhead().is_empty()
+    let on = s.picked_here()
     [
         Item { key: "delete-left", label: "Delete left", side: s.key_of("delete-left"), on, does: .DeleteLeft }
         Item { key: "delete-right", label: "Delete right", side: s.key_of("delete-right"), on, does: .DeleteRight }
@@ -192,7 +199,7 @@ fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     let c = s.scene().clip(id) ?? return []
     let out: Vec<Item> = []
     if c.content is .Compound { .. } { out.push(Item { key: "open", label: "Open", does: .Open }) }
-    out.push(Item { key: "split", label: "Split", side: s.key_of("split"), on: s.under_playhead().contains(id), does: .Split })
+    out.push(Item { key: "split", label: "Split", side: s.key_of("split-picked"), on: s.under_playhead().contains(id), does: .Split })
     out.push(Item { key: "cut", label: "Cut", side: s.key_of("cut"), does: .Cut })
     out.push(Item { key: "copy", label: "Copy", side: s.key_of("copy"), does: .Copy })
     out.push(s.paste_item())
@@ -204,6 +211,7 @@ fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if s.docked() && !(c.content is .Sound(_) | .LibrarySound(_)) { out.push(Item { key: "transition", label: "Transition in…", on: !c.locked, does: .Transitions }) }
     if s.can_group() { out.push(Item { key: "group", label: "Group", side: s.key_of("group"), does: .Group }) }
     if c.group.is_some() { out.push(Item { key: "ungroup", label: "Ungroup", side: s.key_of("ungroup"), does: .Ungroup }) }
+    if c.content is .Compound { .. } { out.push(Item { key: "uncompound", label: shell.tool_name("uncompound"), side: s.key_of("uncompound"), on: !c.locked, does: .OpenCompound }) } else { out.push(Item { key: "compound", label: shell.tool_name("compound"), side: s.key_of("compound"), on: !c.locked, does: .MakeCompound }) }
     if s.can_line_up() { out.push(Item { key: "line up", label: "Line up by sound", does: .LineUp }) }
     if s.can_be_cameras() { out.push(Item { key: "multicam", label: "Make a multicam clip", does: .Multicam }) }
     if c.content is .Video(_) {
@@ -447,9 +455,19 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .TrackDown => s.move_track(track, false)
         .RenameTrack => s.ask_track_name(track)
         .RemoveTrack => s.remove_track(track)
-        .DeleteLeft => s.cut_side(.Right, "Delete left")
-        .DeleteRight => s.cut_side(.Left, "Delete right")
-        .CutStart => s.cut_side(.RightAtStart, "Cut off start")
+        .SplitPicked => { if s.picked.is_empty() { s.note = "Select a clip first" } else { s.split(true) } }
+        .DeleteLeft => s.cut_side(.Right, "Delete left", false)
+        .DeleteRight => s.cut_side(.Left, "Delete right", false)
+        .CutStart => s.cut_side(.RightAtStart, "Cut off start", false)
+        .CloseLeft => s.cut_side(.Right, "Delete left", true)
+        .CloseRight => s.cut_side(.Left, "Delete right", true)
+        .DeleteClose => s.delete_close()
+        .ClearMarks => s.marks = timeline.Marks {}
+        .HideClips => { if s.picked.items().len() > 0 { let first = s.picked.items()[0].clone(); s.switch_clips(first, .Hidden) } }
+        .SoundApart => s.sound_apart()
+        .MakeCompound => s.make_compound()
+        .OpenCompound => s.open_compound()
+        .LastTransition => s.last_transition()
         .CloseHere => { if s.gap_here() is .Some(gap) { s.close_gap(gap.track, gap.from.ticks) } }
         .Freeze => s.ask_still()
         .CutOut => s.cut_out()
@@ -465,11 +483,14 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .FrameFarOn => s.go_frames(FAR_NUDGE)
         .ToStart => s.show_time(0)
         .ToEnd => s.show_time(s.length)
+        .BySeconds { by } => s.show_time(std.num.clamp(s.playhead + by * SECOND, 0, std.num.max(s.length, s.playhead)))
         .NudgeBack => s.nudge(-1)
         .NudgeOn => s.nudge(1)
         .NudgeFarBack => s.nudge(-FAR_NUDGE)
         .NudgeFarOn => s.nudge(FAR_NUDGE)
         .SelectTrack => s.select_all(timeline.clips_on(s.scene(), track))
+        .SelectAll => s.select_all(all_clips(s.scene()))
+        .SelectHere { after } => s.select_here(after)
         .SelectAfter => s.select_beside(track, true)
         .SelectBefore => s.select_beside(track, false)
         .ShowAll => s.show_all()

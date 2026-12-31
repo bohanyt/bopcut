@@ -180,9 +180,10 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
 
 /// One tool as a button: with its sign and its key as a tip where the style shows signs, else with its name.
 pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
-    let under = tool == "split" || tool == "delete-left" || tool == "delete-right"
-    let on = if under { !s.under_playhead().is_empty() } else {
+    let on = {
         match tool {
+            "split" => !s.under_playhead().is_empty()
+            "delete-left" | "delete-right" => s.picked_here()
             "delete" => !s.picked.is_empty() || s.noted.is_some()
             "duplicate" => !s.picked.is_empty()
             "note" => s.length > 0

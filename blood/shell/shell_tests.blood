@@ -77,7 +77,7 @@ test "a tool with a key in the own style has one in every style" {
 
 test "a listed tool has only the keys of its program, and the key goes to it" {
     let cap = defaults(.CapCut)
-    assert keys_text(cap, "split") == "ctrl+b" && tool_of(cap, "s").is_none() && keys_text(cap, "delete-left") == "q"
+    assert keys_text(cap, "split-picked") == "ctrl+b" && keys_text(cap, "split") == "ctrl+shift+b" && keys_text(cap, "select") == "a" && keys_text(cap, "hide-clips") == "v" && tool_of(cap, "s").is_none() && keys_text(cap, "delete-left") == "q"
     let own = defaults(.Own)
     assert keys_text(own, "split") == "s" && keys_text(own, "redo") == "ctrl+shift+z ctrl+y"
     // Resolve moves with comma and point; the far moves keep the own keys.
@@ -100,7 +100,7 @@ test "a key a person gives a tool is taken off the one that had it, in every sty
     assert keys_text(own, "note") == "m s" && keys_text(own, "split") == ""
     // In another style the change is still there, on top of that style's keys.
     let cap = keys_of(.CapCut, mine)
-    assert keys_text(cap, "note") == "m s" && keys_text(cap, "split") == "ctrl+b"
+    assert keys_text(cap, "note") == "m s" && keys_text(cap, "split") == "ctrl+shift+b"
 }
 
 test "a default key taken off is kept as taken, and giving it back forgets that" {
@@ -126,7 +126,7 @@ test "keys of the browser, fixed keys and what is no key are refused" {
 test "a key reads as a person writes it" {
     assert key_text("ctrl+shift+z") == "Ctrl+Shift+Z" && key_text("delete") == "Del" && key_text("alt+left") == "Alt+Left"
     assert key_text("space") == "Space" && key_text("=") == "=" && key_text("ctrl++") == "Ctrl++"
-    assert shown_key(defaults(.CapCut), "split") == "Ctrl+B" && shown_key(defaults(.Own), "select-track") == ""
+    assert shown_key(defaults(.CapCut), "split-picked") == "Ctrl+B" && shown_key(defaults(.Own), "select-track") == ""
 }
 
 test "every tool has a name in the table of words" {
