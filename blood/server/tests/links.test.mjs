@@ -11,6 +11,7 @@ import { Agents } from "../agents.js";
 import { busiest, chatOf } from "../chat.js";
 import { ffmpegStill, Files } from "../files.js";
 import { serve } from "../http.js";
+import { setupHandler } from "../setup-http.js";
 import { Links, wordsOf } from "../links.js";
 import { readList, wantedOf } from "../live.js";
 import { mediaHandler } from "../media-http.js";
@@ -443,4 +444,44 @@ test("the last seconds of a stream that still runs, cut to the picture", FFMPEG,
 	await part.drop();
 	await assert.rejects(links.fetch({ url: `${SITE}/live`, live: true, start: 10, end: 20 }), /can give 100 to 108 s now/);
 	assert.deepEqual(await readdir(`${root}/.fetch`), []);
+});
+
+test("the logins of a browser are picked, tried without going online, and kept", async (t) => {
+	const root = await tempRoot(t);
+	process.env.FAKE_CALLS = `${root}/calls.txt`;
+	const calls = () => readFileSync(process.env.FAKE_CALLS, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	const links = new Links({ root, command: COMMAND, cookies: "edge" });
+	const handle = setupHandler({ links });
+	const server = http.createServer((request, response) => handle(request, response).then((was) => was || response.end()));
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	t.after(() => {
+		links.close();
+		server.close();
+	});
+	const at = `http://127.0.0.1:${server.address().port}`;
+	const ask = async (message, headers = { origin: at }) => {
+		const response = await fetch(`${at}/setup`, message && { method: "POST", headers, body: JSON.stringify(message) });
+		return [response.status, await response.json()];
+	};
+	assert.deepEqual((await ask())[1].cookies, { browser: "edge", from: "setting" });
+	const [status, { why }] = await ask({ test: "cookies" });
+	assert.equal(status, 422);
+	assert.equal(why, `Its cookies can't be read: could not find edge cookies database in "somewhere"`);
+	assert.deepEqual((await ask({ cookies: "firefox" }))[1].cookies, { browser: "firefox", from: "here" });
+	assert.deepEqual(await ask({ test: "cookies" }), [200, { ok: true, browser: "firefox", count: 1234, shut: 0 }]);
+	assert.equal(calls().at(-1).at(-1), "file:///blood-cookies");
+	assert.equal((await links.info(`${SITE}/clip`)).title, "Clip");
+	assert.equal(calls().at(-1)[calls().at(-1).indexOf("--cookies-from-browser") + 1], "firefox");
+	await ask({ cookies: "chrome" });
+	assert.deepEqual((await ask({ test: "cookies" }))[1], { ok: true, browser: "chrome", count: 9, shut: 9 });
+	// None at all, also against the setting, and after a restart.
+	await ask({ cookies: "" });
+	assert.deepEqual(await new Links({ root, command: COMMAND, cookies: "edge" }).cookiesNow(), { browser: "", from: "here" });
+	assert.equal((await ask({ test: "cookies" }))[1].why, "Pick a browser first.");
+	await links.info(`${SITE}/slow`);
+	assert.equal(calls().at(-1).includes("--cookies-from-browser"), false);
+	assert.equal((await ask({ cookies: "firefox --exec x" }))[0], 422);
+	// A program that is no page of the editor does not take them.
+	assert.equal((await ask({ cookies: "firefox" }, {}))[0], 403);
+	assert.equal((await links.cookiesNow()).browser, "");
 });

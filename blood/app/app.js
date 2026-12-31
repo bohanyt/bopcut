@@ -35,6 +35,7 @@ import { briefHandler } from "../server/brief-http.js";
 import { scriptHandler } from "../server/script-http.js";
 import { versionsHandler } from "../server/versions-http.js";
 import { matteHandler } from "../server/matte-http.js";
+import { setupHandler } from "../server/setup-http.js";
 import { speakHandler } from "../server/speak-http.js";
 import { voiceHandler } from "../server/voice-http.js";
 import { extensionHandler } from "./extension.js";
@@ -141,7 +142,7 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	const also = [
 		alive,
 		...(offers ? [changing] : []),
-		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
+		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
 	];
 	const letGo = async () => {
 		if (offers) changing.close();

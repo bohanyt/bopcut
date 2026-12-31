@@ -11,6 +11,13 @@ const fail = (why) => {
 	process.exit(1);
 };
 const what = url.pathname.slice(1);
+if (args.includes("--simulate")) {
+	// As yt-dlp does: it reads the cookies first, and then looks at the link.
+	const has = { firefox: "Extracted 1234 cookies from firefox", chrome: "Extracted 9 cookies from chrome (9 could not be decrypted)" }[after("--cookies-from-browser")];
+	if (!has) fail(`could not find ${after("--cookies-from-browser")} cookies database in "somewhere"`);
+	console.log(has);
+	fail("file:// URLs are disabled by default");
+}
 if (/^ytsearch\d+:$/.test(url.protocol)) {
 	const entries = [
 		{ url: "https://videos.test/song", title: "Rain song", channel: "Ann", duration: 2, view_count: 1200, thumbnails: [{ url: "https://videos.test/small.jpg" }] },

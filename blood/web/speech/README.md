@@ -1,7 +1,7 @@
 # Speech to words
 
 Hears what `text.hear` says is still to be heard and gives the words, with their seconds, to the project.
-Everything runs on the person's computer: the sound goes nowhere. The rules (what counts as speech, where a
+Everything runs on the person's computer: the sound goes nowhere, unless the person gave a key of a service that writes down what is said (`service.js`, "Setup" of the first page). Then the sound goes there, and the card says so. The rules (what counts as speech, where a
 sentence is cut, which words were made up) are messages of the package `text`; nothing here decides them.
 
 ```js

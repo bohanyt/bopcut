@@ -114,6 +114,13 @@ try {
 	await home.waitForSelector("#edition:not([hidden])");
 	assert.match(await home.textContent("#edition"), new RegExp(`Version ${first.split("-")[0]}`));
 	assert.equal(await home.locator("#newer").isVisible(), false);
+	// What the person sets up once: a browser with logins is picked, kept, and let go of again.
+	const logins = home.locator("#login-browser");
+	await logins.selectOption("firefox");
+	await home.locator(".card .row", { hasText: "Logins for videos" }).getByText("Firefox").waitFor();
+	await logins.selectOption("");
+	await home.locator(".card .row", { hasText: "Logins for videos" }).getByText("No browser").waitFor();
+	assert.equal(await home.locator("#words-key").count(), 1, "the field for a key");
 	await picture("nothing");
 	site.now = "second";
 	await home.click('#edition button:text("Look now")');

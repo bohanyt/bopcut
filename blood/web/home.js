@@ -8,6 +8,7 @@ import { askAway, askName, showAbout, showMenu } from "./home-asks.js";
 import { lengthOf } from "./project-facts.js";
 import { inWords } from "./refusals.js";
 import { hasServer } from "./server-there.js";
+import { showSetup } from "./setup.js";
 import { sign } from "./signs.js";
 import { aboutOf, bringTools, namesOf, sayOf, toolsNow } from "./tools.js";
 import { lookForUpdate, onUpdate, showEdition, showUpdate, updateSign } from "./updates.js";
@@ -90,7 +91,7 @@ function turnTo(name) {
 		byId(`tab-${key}`).tabIndex = isOpen ? 0 : -1;
 	}
 	for (const id of ["views", "search", "open-file", "new", "tools-row"]) byId(id).hidden = name !== "projects" || (id === "open-file" && !!alone);
-	if (name === "setup") showSetup();
+	if (name === "setup") drawSetup();
 	if (name === "agent") showAgent();
 }
 
@@ -459,47 +460,18 @@ function showAgent() {
 
 // What this computer has for the editor
 
-async function showSetup() {
-	const all = [];
-	const part = (title, text, ...inside) => make("section", { className: "card" }, make("h2", { textContent: title }), ...(text ? [make("p", { textContent: text })] : []), ...inside);
-	const tools = alone ? null : await toolsNow();
-	if (tools?.length)
-		all.push(
-			part(
-				say("Free tools by others", "Alat gratis dari pembuat lain"), "",
-				...tools.map((one) => {
-					const what = make("span", {}, make("b", { textContent: one.name }), make("small", { textContent: aboutOf(one) }));
-					const has = make("span", { className: "has" });
-					if (one.here) has.append(sign("check"), say("Ready", "Siap"));
-					else if (one.can) {
-						const get = make("button", { type: "button", className: "plain", textContent: say("Get it", "Ambil") });
-						get.addEventListener("click", async () => {
-							get.disabled = true;
-							const why = await bringTools([one], (share) => (get.textContent = `${Math.floor(share * 100)}%`));
-							if (!why) return showSetup();
-							has.replaceChildren(why);
-						});
-						has.append(get);
-					} else has.append(say("Not here", "Belum ada"));
-					return make("div", { className: "row" }, what, has);
-				}),
-			),
-		);
-	if (!alone) all.push(part(say("An AI", "AI"), say("A program with an AI sees your projects and edits them while you watch.", "Program AI melihat proyekmu dan mengeditnya sambil kamu lihat."), connect("plain")));
-	if (own.onclick) all.push(part(say("Its own window", "Jendela sendiri"), say("The editor as a program of its own, without the bars of the browser.", "Editornya jadi program sendiri, tanpa bilah browser."), own));
-	byId("cards").replaceChildren(...all);
-}
+const drawSetup = () => showSetup(byId("cards"), { alone: !!alone, connect, own: own.onclick ? own : null });
 
 /** An own window, for who wants one: the browser says when it can. */
 const own = make("button", { id: "own", type: "button", className: "plain", textContent: say("Open in its own window", "Buka di jendela sendiri") });
 window.addEventListener("beforeinstallprompt", (event) => {
 	event.preventDefault();
 	own.onclick = () => event.prompt();
-	if (tab === "setup") showSetup();
+	if (tab === "setup") drawSetup();
 });
 window.addEventListener("appinstalled", () => {
 	own.onclick = null;
-	if (tab === "setup") showSetup();
+	if (tab === "setup") drawSetup();
 });
 
 // A newer version of the editor, and which one this is.

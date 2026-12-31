@@ -173,7 +173,7 @@ A text with the animation `typewriter`, or keyframes for `typewriter`, gets a cl
 {"do":"sound.speak","clips":["title"],"voiced":[{"clip":"title","text":"Who wins?","start":240000,"duration":600000,"trim":0,"media":"m7","length":0.8,"words":[["Who",0,0.3],["wins",0.4,0.7]]}]}
 ```
 
-- **Who speaks:** Google or OpenRouter, with a key of the person's own. The card asks for it when there is none; it stays in a file of this computer, and an agent never sees it. Which of their models speaks and which one listens is asked of the service: the newest that can. `BLOOD_VOICE_MODEL` and `BLOOD_WORDS_MODEL` name others.
+- **Who speaks:** Google or OpenRouter, with a key of the person's own. The card asks for it when there is none; it stays in a file of this computer, and an agent never sees it. A key given for the words of recordings (`/speak/words`) reads aloud too when its service can; a key for voices never sends a recording away. Which of their models speaks and which one listens is asked of the service: the newest that can. `BLOOD_VOICE_MODEL` and `BLOOD_WORDS_MODEL` name others.
 - **`BLOOD_TTS`** (or `BOPENCUT_TTS`) names a program of the person's own, which is used in place of a service: `PROGRAM --text-file IN.txt --out OUT.wav --words OUT.json [--voice ID] [--speed N]`, and `PROGRAM --list-voices` for its voices.
 - **Twelve voices** of the services, `Kore` when none is named. `style` is up to 500 characters on how it sounds. `speed`, from 0.5 to 2, is for a program that can do it.
 - **The words' times** come from sending the voice back once to be written down with times. They are the words of the file, as with any recording, so captions can be made of it. Without them the voice comes all the same, and the answer says so.

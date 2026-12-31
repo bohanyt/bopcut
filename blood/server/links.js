@@ -10,7 +10,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { createInterface } from "node:readline";
 import { chatOf } from "./chat.js";
@@ -24,6 +24,12 @@ const FOLDER = ".fetch";
 const KNOWN = { video: 600000, live: 20000 };
 /** What has to be free on the disk before anything is fetched. */
 const SPARE = 1024 * 1048576;
+/** The browsers whose logins yt-dlp can use. */
+export const BROWSERS = ["firefox", "chrome", "edge", "brave", "chromium", "opera", "vivaldi", "whale", "safari"];
+/** What is kept when the person wants none, whatever the setting says. */
+const NONE = "none";
+/** The cookies are read, and then this link is refused without a look at it: the test never goes online. */
+const NOWHERE = "file:///blood-cookies";
 const PROGRESS = "blood %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.eta)s";
 const NOT_THERE = "The server can't fetch links: yt-dlp is not installed on this computer. The person can install it, or bring the file in from a folder.";
 
@@ -109,6 +115,46 @@ export class Links {
 	}
 
 	#isClosed = false;
+
+	get #kept() {
+		return `${this.folder.slice(0, -FOLDER.length)}.keys/cookies-from.txt`;
+	}
+
+	/** The browser whose logins are used, or "", and whether that was picked "here" or comes from the "setting". */
+	async cookiesNow() {
+		const kept = (await readFile(this.#kept, "utf8").catch(() => "")).trim();
+		if (kept === NONE) return { browser: "", from: "here" };
+		if (BROWSERS.includes(kept)) return { browser: kept, from: "here" };
+		return this.cookies ? { browser: this.cookies, from: "setting" } : { browser: "", from: "" };
+	}
+
+	/** Uses the logins of this browser from now on, or none. */
+	async useCookies(browser) {
+		if (browser && !BROWSERS.includes(browser)) throw cant(`The logins of one of these can be used: ${BROWSERS.join(", ")}.`);
+		await mkdir(this.#kept.replace(/[\\/][^\\/]*$/, ""), { recursive: true });
+		await writeFile(this.#kept, `${browser || NONE}\n`);
+		// What was refused without a login may be there now.
+		this.#known.clear();
+	}
+
+	/** Whether yt-dlp can read them: `{ browser, count, shut }`. `shut` are those the browser keeps locked. */
+	async testCookies() {
+		const { browser } = await this.cookiesNow();
+		if (!browser) throw cant("Pick a browser first.");
+		let read = null;
+		const heard = (line) => {
+			read ??= /Extracted (\d+) cookies from \S+(?: \((\d+) could not be decrypted\))?/.exec(line);
+		};
+		const [command, ...first] = this.command;
+		try {
+			await this.#program([command, ...first], ["--ignore-config", "--no-warnings", "--no-exec", "--simulate", "--cookies-from-browser", browser, "--", NOWHERE], { time: 60000, heard, missing: NOT_THERE });
+		} catch (error) {
+			const why = /^This link can't be fetched: (.*?)\.?$/s.exec(error.message)?.[1];
+			if (!read) throw why ? cant(`Its cookies can't be read: ${why}`) : error;
+		}
+		if (!read) throw cant("Its cookies can't be read: nothing was found");
+		return { browser, count: Number(read[1]), shut: Number(read[2] ?? 0) };
+	}
 
 	/** Ends what is being fetched. Nothing is begun after it. */
 	close() {
@@ -344,7 +390,8 @@ export class Links {
 	async #run(args, url, { signal, told, time = this.time } = {}) {
 		const gate = this.anywhere ? null : new Gate({ lookup: this.lookup, most: this.most });
 		const proxy = gate ? ["--proxy", await gate.start()] : [];
-		const cookies = this.cookies ? ["--cookies-from-browser", this.cookies] : [];
+		const { browser } = await this.cookiesNow();
+		const cookies = browser ? ["--cookies-from-browser", browser] : [];
 		const ffmpeg = /[\\/]/.test(this.ffmpeg) ? ["--ffmpeg-location", this.ffmpeg] : [];
 		// A config file of the person could send the files elsewhere or start programs.
 		const all = ["--ignore-config", "--no-playlist", "--no-warnings", "--no-exec", ...proxy, ...cookies, ...ffmpeg, ...args, "--", url];

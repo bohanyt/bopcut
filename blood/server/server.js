@@ -21,7 +21,8 @@
 //   const sounds = soundsHandler(agents);                 // hearing a found sound first (sounds-http.js)
 //   const given = givenHandler(agents);                   // what a message needs from outside (given-http.js)
 //   const voice = voiceHandler(agents);                   // the sound of a file for the speech model (voice-http.js)
-//   const speak = speakHandler(agents);                   // who reads a text aloud, and the key for it (speak-http.js)
+//   const speak = speakHandler(agents);                   // who reads a text aloud or hears a recording, and the keys (speak-http.js)
+//   const setup = setupHandler(agents);                   // the browser whose logins fetch videos (setup-http.js)
 //   const matte = matteHandler(agents);                   // people cut out by the person's own program (matte-http.js)
 //   const models = modelsHandler({ root });               // the speech models themselves (models-http.js)
 //
@@ -65,6 +66,7 @@ export { Small } from "./small.js";
 export { Sounds } from "./sounds.js";
 export { soundsHandler } from "./sounds-http.js";
 export { Speaker } from "./speak.js";
+export { setupHandler } from "./setup-http.js";
 export { speakHandler } from "./speak-http.js";
 export { chooseFolder, foldersHandler } from "./folders-http.js";
 export { Lock, thisProcess } from "./lock.js";

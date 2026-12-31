@@ -105,7 +105,16 @@ li:hover > :is(.pick, .of), :is(.pick, .of):focus-visible, .pick:checked, .of[ar
 .card h2 { margin: 0; font: 500 15px/1.4 var(--letters); }
 .card p { margin: 0; color: var(--quiet); }
 .card .row { display: flex; align-items: center; gap: 12px; }
-.card .row > span:first-child { flex: 1; min-width: 0; }
+.card .row > .what, .card .row > span:first-child:not(.mark) { flex: 1; min-width: 0; }
+.card .mark { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--soft); color: var(--quiet); }
+.card .mark.there { background: #1a8a4a; color: #fff; }
+.card .mark .sign { width: 12px; height: 12px; }
+.card :is(select, input[type="password"]) { box-sizing: border-box; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: inherit; font: inherit; }
+.card select { min-width: 192px; }
+.card input[type="password"] { flex: 1; max-width: 420px; }
+.card a { color: var(--open-ink); }
+.card :is(button, select):disabled { opacity: 0.5; cursor: default; }
+.card p.bad, .card .row > .bad { color: var(--bad); }
 .card .row b { display: block; font-weight: 500; }
 .card .row small { display: block; color: var(--quiet); font-size: 12.6px; }
 .card .has { display: flex; align-items: center; gap: 6px; color: var(--quiet); }

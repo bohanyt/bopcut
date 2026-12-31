@@ -8,7 +8,7 @@ import { indonesianOf } from "../../web/refusals.js";
 /** What answers the page. The words of agents.js and look.js are for agents, and those a person meets are in the table too. */
 const ASKED = [
 	"bundle", "disk", "files", "folders-http", "given-http", "heic", "links", "live", "matte-http", "media-http", "models", "models-http", "picture",
-	"pictures", "projects-http", "public", "room", "separate", "small", "sounds", "sounds-http", "speak", "speak-http", "store", "templates", "versions-http", "voice-http", "web-picture",
+	"pictures", "projects-http", "public", "room", "separate", "setup-http", "small", "sounds", "sounds-http", "speak", "speak-http", "store", "templates", "versions-http", "voice-http", "web-picture",
 ].map((name) => `server/${name}.js`);
 const FILES = [...ASKED, "app/tools.js", "app/updates-http.js", "web/host/seat.js"];
 
