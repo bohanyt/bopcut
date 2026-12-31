@@ -10,7 +10,7 @@ priv fn tab(place: Place, feature: str, name: str) -> Tab { Tab { place, feature
 
 /// Every tab, in its order. Transitions stand beside the effects, in the same panel, but for two styles.
 pub fn tabs(kind: Kind) -> Vec<Tab> {
-    let first = [tab(.Bin, "sound", "Sounds"), tab(.Bin, "text", "Text")]
+    let first: Vec<Tab> = [tab(.Bin, "sound", "Sounds"), tab(.Bin, "text", "Text")]
     if kind == .Own { first = [tab(.Bin, "text", "Text"), tab(.Bin, "sound", "Sounds")] }
     let out: Vec<Tab> = [tab(.Bin, "media", "Media")]
     out.append_move(first)

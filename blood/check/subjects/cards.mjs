@@ -1,8 +1,10 @@
 // The own style: places as cards that a person pulls elsewhere, their lines, the script as a card, the head of the bin
 // and the settings as one list.
 import { equal } from "../lib/checks.mjs";
+import { project, scene, track } from "../lib/project.mjs";
+import { tone, wav } from "../lib/sounds.mjs";
 
-export const seconds = 120;
+export const seconds = 180;
 
 export default async function (page, check, { steps }) {
 	const { tab } = page;
@@ -135,4 +137,89 @@ export default async function (page, check, { steps }) {
 		});
 	await tab.setViewportSize({ width: 1100, height: 720 });
 	await settle({ style: "plain" });
+	if (steps) await voices(page, check, steps);
+}
+
+const S = 120_000;
+
+/** A voice in this style: from the window of the microphone, and line after line with the one button of the script. */
+async function voices(first, check, steps) {
+	const id = `said-${Date.now().toString(36)}`;
+	const bed = { id: "c1", name: "Tone", type: "audio", sourceType: "upload", mediaId: "a1", startTime: 0, duration: 30 * S, sourceDuration: 30 * S, trimStart: 0, trimEnd: 0, params: {} };
+	await steps.make(id, JSON.stringify(project("Said", [scene("s", "Main scene", [], track("t1", "Video", "video", []), [track("t2", "Tone", "audio", [bed])], { isMain: true })])));
+	steps.fill(id, [{ id: "a1", name: "tone.wav", kind: "audio", duration: 30, bytes: wav(30, tone(0.05)) }]);
+	const page = await first.another({ project: null });
+	const { tab } = page;
+	equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+	await page.settle();
+	await tab.setViewportSize({ width: 1440, height: 900 });
+	await tab.evaluate((text) => editor.send({ kind: "settings", text }), JSON.stringify({ style: "bopcut", lang: "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+	await page.wait(400);
+	const button = (where, name) => tab.locator(where).getByRole("button", { name, exact: true });
+	const spoken = async () => (await tab.evaluate(() => JSON.parse(editor.projectText()))).scenes[0].tracks.audio.flatMap((row) => row.elements).filter((one) => one.id !== "c1").sort((a, b) => a.startTime - b.startTime);
+	const kept = async (count) => {
+		for (let i = 0; i < 100; i++) {
+			const all = await spoken();
+			if (all.length === count) return all;
+			await page.wait(100);
+		}
+		await page.look("not-kept");
+		throw Error(`${(await spoken()).length} clips with a voice, not ${count}`);
+	};
+	const tabNow = () => tab.locator('#tabs [aria-selected="true"]').getAttribute("aria-label");
+
+	await check("a voice is recorded from the window of the microphone, and the tab beside it stays", async () => {
+		const before = await tabNow();
+		await page.seek(1000);
+		await page.key("Shift+R");
+		await tab.locator("#voice-before").waitFor({ timeout: 5000 });
+		await tab.locator("#voice-before select").last().selectOption("0");
+		await page.wait(1200);
+		await page.look("voice-window");
+		await button("#voice-before", "Record").click();
+		await button("#voice-during", "Stop recording").waitFor({ timeout: 8000 });
+		await page.wait(1500);
+		await page.look("voice-recording");
+		await button("#voice-during", "Stop recording").click();
+		await button("#voice-during", "Done").waitFor({ timeout: 8000 });
+		await page.look("voice-done");
+		await button("#voice-during", "Done").click();
+		const [one] = await kept(1);
+		if (Math.abs(one.startTime / S - 1) > 0.2) throw Error(`it begins at ${one.startTime / S} s`);
+		equal(await tabNow(), before, "the tab");
+		equal(await tab.locator("#voice-during").isVisible(), false, "the window is gone");
+	});
+	await check("line after line is recorded with one button in the card of the script", async () => {
+		await page.seek(10000);
+		await page.press("Script", "#bar");
+		const typed = tab.locator("#script textarea");
+		if (!(await typed.isVisible())) await tab.locator("#script .edit").first().click();
+		await typed.fill("A01. The first line.\n\nA02. The second line.\n\nA03. The last one.");
+		await button("#script", "Save").click();
+		const record = tab.locator("#script .record");
+		await record.waitFor({ timeout: 5000 });
+		const { x, y } = await record.boundingBox();
+		for (const line of [1, 2]) {
+			await record.filter({ hasText: /^Record$/ }).click();
+			await record.filter({ hasText: "Stop recording" }).waitFor({ timeout: 9000 });
+			await page.wait(1200);
+			if (line === 1) await page.look("line-recording");
+			await record.click();
+			await record.filter({ hasText: "Keep and next" }).waitFor({ timeout: 8000 });
+			if (line === 1) await page.look("line-done");
+			await record.click();
+			await kept(1 + line);
+			await record.filter({ hasText: /^Record$/ }).waitFor({ timeout: 5000 });
+			equal(await tab.locator("#script li[aria-current] small").textContent(), `A0${line + 1}`, "the line that is due");
+		}
+		const now = await record.boundingBox();
+		equal(`${Math.round(now.x)} ${Math.round(now.y)}`, `${Math.round(x)} ${Math.round(y)}`, "where the button stands");
+		const [, a, b] = await spoken();
+		const gap = (b.startTime - a.startTime - a.duration) / S;
+		if (Math.abs(gap) > 0.1) throw Error(`${gap.toFixed(2)} s between the lines`);
+		await page.look("lines-said");
+		return `${a.name} and ${b.name}`;
+	});
+	await check("no errors in the page of the voice", () => page.noErrors());
+	await page.close();
 }

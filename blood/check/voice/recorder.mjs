@@ -78,6 +78,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 			await settle();
 		}
 	};
+	b.page = page;
 	b.recorder = new Recorder(page, { keep, open, list: async () => [{ id: "desk", name: "Desk" }, { id: "usb", name: "USB" }], now: () => b.now, wait });
 	b.press = async (what, value) => {
 		const going = b.recorder.do({ do: what, value });
@@ -254,6 +255,29 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const other = bench({ keep: first.keep, place: { project: "q", scene: "s", at: 0 } });
 	await other.recorder.look();
 	same("another project doesn't", other.is, "idle");
+}
+{
+	// The one button of the script: it records, ends the take, and keeps it with the playhead at its end.
+	const b = bench();
+	const heard = [];
+	b.page.heard = (peak) => heard.push(peak);
+	await b.press("open");
+	await b.press("countIn", "0");
+	await b.press("close");
+	await b.push("now");
+	await b.speak(2);
+	same("one button records at once", b.recorder.state.phase, "recording");
+	check("and how loud it is goes to the page", heard.length > 10 && Math.max(...heard) > 0.05 && Math.max(...heard) <= 1, Math.max(...heard));
+	await b.press("now");
+	same("it ends the take", b.is, "review");
+	await b.press("onward");
+	same("onward keeps it, and waits at its end with the microphone off", [b.is, b.place.at, b.log.at(-1)], ["idle", 5.9, "seek 5.9"]);
+	await b.press("open");
+	await b.press("muted");
+	same("the film may be heard", b.recorder.state.muted, false);
+	b.log.length = 0;
+	await b.push("start");
+	same("then it is", b.log.includes("mute"), false);
 }
 {
 	const b = bench();

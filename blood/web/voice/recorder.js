@@ -48,7 +48,7 @@ export class Recorder {
 	#again = null;
 	/** Where that clip begins, in seconds, when the playhead can be elsewhere. */
 	#from = null;
-	#choice = { device: "", countIn: 3, quieter: false, tighten: false };
+	#choice = { device: "", countIn: 3, quieter: false, tighten: false, muted: true };
 
 	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, wait = pause } = {}) {
 		this.#page = page;
@@ -66,9 +66,9 @@ export class Recorder {
 
 	/** What `sound.panel`, `sound.press` and `sound.typed` want as `"recorder"`. */
 	get state() {
-		const { device, countIn, quieter, tighten } = this.#choice;
+		const { device, countIn, quieter, tighten, muted } = this.#choice;
 		const state = { phase: this.#phase, told: this.#told };
-		if (this.#phase === "setup") Object.assign(state, { ready: !!this.#mic, countIn, quieter, device: this.#mic?.device ?? device, devices: this.#devices });
+		if (this.#phase === "setup") Object.assign(state, { ready: !!this.#mic, countIn, quieter, muted, device: this.#mic?.device ?? device, devices: this.#devices });
 		if (this.#phase === "count") state.count = this.#count;
 		if (this.#phase === "recording") state.seconds = this.seconds;
 		if (this.#phase === "review") Object.assign(state, { saves: this.#made.saves, tighten });
@@ -100,6 +100,9 @@ export class Recorder {
 			stop: () => (this.#phase === "count" ? this.close() : this.stop()),
 			keep: () => this.#save(""),
 			next: () => this.#save("next"),
+			onward: () => this.#save("onward"),
+			now: () => this.#rightNow(),
+			muted: () => this.#choose({ muted: !this.#choice.muted }),
 			again: () => (this.#phase === "review" ? this.#save("again") : this.#setup(value ?? null, ticks === undefined ? null : ticks / SECOND)),
 			retry: () => this.#save(""),
 			file: () => this.#asFile(),
@@ -118,6 +121,16 @@ export class Recorder {
 		if (this.#phase === "setup") return this.#start();
 		if (this.#phase === "recording" || this.#phase === "count") return this.do({ do: "stop" });
 		if (this.#phase === "idle") return this.#setup(null);
+	}
+
+	/** One button for all of it: opens the microphone and begins, or ends the take. */
+	async #rightNow() {
+		if (this.#phase === "setup") return this.#start();
+		if (this.#phase === "recording" || this.#phase === "count") return this.do({ do: "stop" });
+		if (this.#phase !== "idle") return;
+		this.#again = null;
+		this.#from = null;
+		await this.#next();
 	}
 
 	async #choose(what) {
@@ -186,6 +199,7 @@ export class Recorder {
 		}
 		if (!this.#mic || !["setup", "count", "recording"].includes(this.#phase)) return;
 		const told = this.#listener.add(piece.samples);
+		this.#page.heard?.(piece.samples.reduce((most, one) => Math.max(most, Math.abs(one)), 0) / 32768);
 		const seconds = this.seconds;
 		if (this.#phase === "count" || (told === this.#told && seconds === this.#shown)) return;
 		this.#shown = seconds;
@@ -237,7 +251,7 @@ export class Recorder {
 		await this.#note(take);
 		let play = null;
 		try {
-			await this.#page.mute(true);
+			if (this.#choice.muted) await this.#page.mute(true);
 			const playing = await this.#page.play();
 			// From here on what is said belongs to the film: it is seen `latency` after it was played.
 			play = (playing?.at ?? this.#now()) + (playing?.latency ?? 0) * 1000;
@@ -337,6 +351,7 @@ export class Recorder {
 		if (turn !== this.#turn) return;
 		const { scene, at } = take;
 		await this.#forget();
+		if (then === "onward") await this.#page.seek?.(end.end, scene);
 		if (then === "next" || then === "again") {
 			await this.#page.seek?.(then === "next" ? end.end : at, scene);
 			this.#again = then === "again" ? end.clip : null;

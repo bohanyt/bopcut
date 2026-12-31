@@ -198,6 +198,12 @@ text Auto snapping
 # A key of the keyboard.
 text Alt
 
+# What every player and editor calls these.
+text Mute
+text Unmute
+text Hide
+text Full screen
+
 # The name of the first text of a template a person keeps, in its list of what to fill in.
 text Title
 # What the shapes of geometry are called, and the tab that has them.

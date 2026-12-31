@@ -155,6 +155,39 @@
 .settings-list .quick .panel .buttons button { flex: none; height: 33px; padding: 0 12px; }
 .settings-list .quick .panel .text { display: none; }
 
+/* Recording a voice (voice-card.js). */
+:is(#voice-before, #voice-during) { position: fixed; z-index: 4; box-sizing: border-box; display: grid; gap: 12px; width: 288px; max-width: calc(100vw - 32px); padding: 14px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu); color: var(--ink); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); font: 400 12.6px system-ui, sans-serif; }
+:is(#voice-before, #voice-during)[hidden], :is(#voice-before, #voice-during) [hidden] { display: none; }
+#voice-during { right: 16px; bottom: 16px; gap: 10px; }
+:is(#voice-before, #voice-during) p { margin: 0; line-height: 1.4; }
+:is(#voice-before, #voice-during) p:empty { display: none; }
+:is(#voice-before, #voice-during) .quiet { color: var(--quiet); }
+:is(#voice-before, #voice-during) .trouble { color: #ff7a70; }
+:is(#voice-before, #voice-during) .over { display: grid; gap: 6px; }
+:is(#voice-before, #voice-during) select { box-sizing: border-box; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; color-scheme: dark; }
+:is(#voice-before, #voice-during) .tick { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; }
+:is(#voice-before, #voice-during) .tick:has(select) { align-items: center; justify-content: space-between; }
+:is(#voice-before, #voice-during) .tick input { margin: 1px 0 0; accent-color: var(--accent); }
+:is(#voice-before, #voice-during) button { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
+:is(#voice-before, #voice-during) button:hover:not(:disabled) { background: var(--button); }
+:is(#voice-before, #voice-during) :is(button, select, input):focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:is(#voice-before, #voice-during) button:disabled { opacity: 0.5; cursor: default; }
+#voice-before .go-record { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border: 0; background: #d92d27; color: #fff; }
+#voice-before .go-record:hover:not(:disabled) { background: #e8453f; }
+#voice-before .go-record i, #voice-during header i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+#voice-during header { display: flex; align-items: center; gap: 8px; }
+#voice-during header i { flex: none; color: #ee3b34; }
+#voice-during:not([data-phase="recording"]) header i { display: none; }
+#voice-during header b { flex: 1; font-weight: 500; }
+#voice-during .time { font: 400 12.6px ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+#voice-during .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+#voice-during .buttons:empty { display: none; }
+#voice-during .buttons .first { border-color: transparent; background: var(--accent); color: #fff; }
+#voice-during[data-phase="recording"] .buttons .first { flex: 1; background: #d92d27; }
+.level { height: 8px; overflow: hidden; border-radius: 4px; background: var(--button); }
+.level i { display: block; width: 0; height: 100%; border-radius: 4px; background: #3ecf6f; transition: width 80ms linear; }
+.level i.high { background: #ee3b34; }
+
 /* The card of the script (script.js). */
 #script { display: block; }
 .script { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; white-space: normal; font: 400 12.6px system-ui, sans-serif; }
@@ -171,6 +204,9 @@
 .script .record { display: inline-flex; align-items: center; gap: 8px; }
 .script .record i { width: 16px; height: 16px; border-radius: 50%; background: #fb2c36; }
 .script .record.on i { border-radius: 4px; }
+.script .record.keeps { border-radius: 8px; background: var(--accent); color: #fff; }
+.script .record.keeps i, .script .record[aria-disabled="true"] i { display: none; }
+.script .record[aria-disabled="true"] { opacity: 0.6; }
 .script ol { flex: 1; min-height: 0; margin: 0; padding: 0 12px; overflow-y: auto; list-style: none; font-size: var(--letters); line-height: 1.35; scrollbar-width: thin; scrollbar-color: var(--button-pressed) transparent; }
 .script .room { height: 45%; }
 .script li button { display: block; width: 100%; padding: 4px 8px; border-radius: 4px; color: var(--quiet); font: inherit; text-align: start; overflow-wrap: anywhere; }

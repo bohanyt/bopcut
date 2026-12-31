@@ -28,7 +28,7 @@ import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { saved } from "./saved.js";
 import { hearLine } from "./recording.js";
-import { lineInView, scriptCard } from "./script.js";
+import { isScriptOpen, lineInView, scriptCard, turnScript } from "./script.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
@@ -124,7 +124,7 @@ export function showPageChrome(surface, player, recordKey) {
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
 	scriptCard(boxOf("script"), surface);
-	hearLine(lineInView);
+	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript });
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];

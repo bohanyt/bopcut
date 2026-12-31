@@ -476,9 +476,11 @@ fn Editor.choose(mut s: Editor, c: Command) {
             s.ask_page("${if keep { "keep" } else { "reject" }} $scene $note")
         }
         .Record => {
-            // What the recorder does stands there.
-            s.tab = "sound"
-            s.open_drawer(.Bin)
+            // What the recorder does stands there. In a style with cards the page has a window for it (voice-card.js).
+            if !s.docked() {
+                s.tab = "sound"
+                s.open_drawer(.Bin)
+            }
             s.ask_page("record")
         }
         .SaveFile => s.save()

@@ -47,6 +47,8 @@ priv fn told_line(told: str) -> str {
 
 priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
     let phase = word_in(now, "phase")
+    // The page has a window for it.
+    if phase == "elsewhere" { return }
     let told = word_in(now, "told")
     add_title(mut sheet, "voice", "Voice")
     match phase {

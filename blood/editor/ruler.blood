@@ -15,10 +15,9 @@ fn Editor.ruler_step(s: Editor) -> i64 {
 /// The least room for a time and for a mark between two, on a ruler that has marks.
 const FAR_LABEL: f32 = 120.0
 const NEAR_MARK: f32 = 18.0
-/// What they can be apart: in frames of a second, then in seconds.
-const LABEL_FRAMES: [i64; 5] = [2, 3, 5, 10, 15]
-const MARK_FRAMES: [i64; 6] = [1, 2, 3, 5, 10, 15]
-const FAR_SECONDS: [i64; 14] = [1, 2, 3, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+/// How many of something two of them can be apart: of frames, then of seconds, then of minutes. After that it is an hour.
+const APART: [i64; 7] = [1, 2, 3, 5, 10, 15, 30]
+const MINUTE: i64 = 60 * SECOND
 
 /// How wide a stretch of time is, in points.
 fn Editor.points(s: Editor, ticks: i64) -> f32 { ticks.to_f32() / SECOND.to_f32() * s.pps() }
@@ -26,13 +25,23 @@ fn Editor.points(s: Editor, ticks: i64) -> f32 { ticks.to_f32() / SECOND.to_f32(
 /// The time between two labels and between two marks. Every label stands where a mark would.
 fn Editor.fine_steps(s: Editor) -> (i64, i64) {
     let frame = std.num.max(s.work.project.settings.fps.grid().frame().ticks, 1)
-    let most = FAR_SECONDS[FAR_SECONDS.len() - 1] * SECOND
-    let label = most
-    for n in FAR_SECONDS { if s.points(n * SECOND) >= FAR_LABEL { label = n * SECOND; break } }
-    if label == SECOND { for n in LABEL_FRAMES { if n * frame < SECOND && s.points(n * frame) >= FAR_LABEL { label = n * frame; break } } }
-    for n in MARK_FRAMES { if label % (n * frame) == 0 && n * frame < SECOND && s.points(n * frame) >= NEAR_MARK { return (label, n * frame) } }
-    for n in FAR_SECONDS { if label % (n * SECOND) == 0 && s.points(n * SECOND) >= NEAR_MARK { return (label, n * SECOND) } }
-    (label, label)
+    // A time at every single frame says too much.
+    let label = s.step_of(FAR_LABEL, frame, 0, 2 * frame)
+    (label, s.step_of(NEAR_MARK, frame, label, frame))
+}
+
+/// The shortest step from `least` on that is so many points wide and goes into `whole`, or that itself. 0 is no whole: then
+/// it is an hour at most.
+priv fn Editor.step_of(s: Editor, room: f32, frame: i64, whole: i64, least: i64) -> i64 {
+    for unit in [frame, SECOND, MINUTE] {
+        for n in APART {
+            let step = n * unit
+            // So many frames can be more than the second that comes next.
+            if unit == frame && step >= SECOND { break }
+            if step >= least && whole % step == 0 && s.points(step) >= room { return step }
+        }
+    }
+    if whole == 0 { 60 * MINUTE } else { whole }
 }
 
 priv fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }

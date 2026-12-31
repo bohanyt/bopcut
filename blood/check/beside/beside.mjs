@@ -63,7 +63,7 @@ function measure() {
 	return rows;
 }
 
-const ARGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=swiftshader", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"];
+const ARGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=swiftshader", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"];
 
 async function look() {
 	const { chromium } = createRequire(resolve(DRIVER, "index.js"))("playwright-core");
@@ -97,7 +97,26 @@ async function look() {
 			for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
 			await page.waitForTimeout(150);
 		};
-		await work({ page, step, keep, press: (label, role = "button") => page.getByRole(role, { name: label }).first().click() }).catch((error) => failed.push(`${name}: ${error.message.slice(0, 600)}`));
+		/** A voice, first with the window of the microphone and then line by line from the script: every state on the way. */
+		const voice = async (microphone) => {
+			const button = (name) => page.getByRole("button", { name }).last();
+			let failure = null;
+			const part = async (state, run) => {
+				if (failure || (ONLY && !new RegExp(ONLY).test(state))) return;
+				await run().catch((error) => failed.push(`${name} ${(failure = state)}: ${error.message.split("\n")[0].slice(0, 200)}`));
+				await keep(state).catch(() => {});
+			};
+			await part("voice-before", async () => { await microphone(); await page.waitForTimeout(2500); });
+			await part("voice-count", async () => { await button(/^Record$/).click(); await page.waitForTimeout(1200); });
+			await part("voice-during", () => page.waitForTimeout(4500));
+			await part("voice-after", async () => { await button(/^Stop recording$/).click(); await button(/^Done$/).waitFor(); });
+			await part("voice-kept", async () => { await button(/^Done$/).click(); await page.waitForTimeout(1500); });
+			await part("lines-open", async () => { await button(/^(Show the script|Script)$/).click(); await page.waitForTimeout(800); });
+			await part("lines-during", async () => { await button(/^Record$/).click(); await page.waitForTimeout(6500); });
+			await part("lines-after", async () => { await button(/^Stop recording$/).click(); await button(/^Keep and next$/).waitFor(); });
+			await part("lines-next", async () => { await button(/^Keep and next$/).click(); await page.waitForTimeout(1500); });
+		};
+		await work({ page, step, voice, press: (label, role = "button") => page.getByRole(role, { name: label }).first().click() }).catch((error) => failed.push(`${name}: ${error.message.slice(0, 600)}`));
 		await context.close();
 	};
 
@@ -127,6 +146,7 @@ async function look() {
 		await step("export", () => press(/^Export/));
 		await step("script", () => press(/script/i));
 		for (const [state, name] of [["bin-text", "Text"], ["bin-sounds", /^(Sounds|Audio)/], ["bin-effects", /^Effects/], ["bin-ai", /^(AI|Agent|Candidates)/]]) await step(state, () => press(name, "tab").catch(() => press(name)));
+		await voice(() => press("Record voice-over"));
 	});
 	const next = (size, tail) => side(`next${tail}`, size, async ({ page, step, press }) => {
 		await page.goto(`${NEXT}/web/?shared=${id}`);
@@ -153,6 +173,7 @@ async function look() {
 		await step("export", () => press("Export"));
 		await step("script", () => press(/script/i));
 		for (const [state, name] of [["bin-text", "Text"], ["bin-sounds", "Sounds"], ["bin-effects", "Effects"], ["bin-ai", "Scenes"]]) await step(state, () => press(name, "tab").catch(() => press(name)));
+		await voice(() => press(/^Record/));
 	});
 	mkdirSync(out, { recursive: true });
 	await main([1920, 900], "");

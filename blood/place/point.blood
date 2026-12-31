@@ -27,16 +27,16 @@ priv fn point_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>,
     let video: Option<str> = if at >= c.start && at < c.end() { video_near(s, c.id, at) } else { .None }
     let follows = is_on_point(c)
     if video.is_none() && !follows { return }
-    sheet.fold("onPoint", "Follow a point", "Ikuti titik", false)
+    sheet.fold("onPoint", "Stick to something in the video", "Tempel ke benda di video", false)
     if video is .Some(id) {
-        for (key, en, theirs) in [("point", "Pick the point", "Pilih titiknya"), ("pointAll", "Pick it, follow size and rotation too", "Pilih, ikuti juga ukuran dan putarannya")] {
+        for (key, en, theirs) in [("point", "Click it in the picture", "Klik bendanya di gambar"), ("pointAll", "Click it, and follow its size and turning too", "Klik bendanya, ikuti juga besar dan putarannya")] {
             let label = sheet.say(en, theirs)
             let v = feature.Values.new()
             v.text("clip", id)
             sheet.put("pick", key, label, v)
         }
     }
-    if follows { sheet.button("letGo", "Stop following", "Berhenti mengikuti", true) }
+    if follows { sheet.button("letGo", "Let go of it", "Lepaskan", true) }
 }
 
 /// A click in the video at "0.4 0.2" across and down its picture. The answer says what to measure.

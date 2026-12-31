@@ -1,0 +1,211 @@
+// Recording a voice in a style with cards: a small window at the microphone's button with what is chosen before, and one at
+// the corner while a take is made and until it is kept. What is done is the recorder's (voice/recorder.js); in the other
+// styles, and on a phone, the same parts stand in the tab of the sounds (sound/recorder.blood).
+import { held } from "./hands.js";
+import { sign } from "./signs.js";
+import { say } from "./words.js";
+
+const make = (tag, properties = {}, ...inside) => {
+	const made = Object.assign(document.createElement(tag), properties);
+	made.append(...inside);
+	return made;
+};
+
+/** Whether the window of this file shows the recorder. */
+export const hasCard = () => document.body.classList.contains("cards") && !held().phone;
+
+const COUNTS = [0, 3, 5];
+
+/** What the recorder tells, as a person reads it. */
+export function toldLine(told) {
+	switch (told) {
+		case "opening": return say("Opening the microphone…", "Membuka mikrofon…");
+		case "listening": return say("Say something to test the microphone.", "Coba ngomong sebentar untuk mengetes mikrofonnya.");
+		case "quiet": return say("Only very soft sound so far. Say something, or move closer.", "Baru terdengar pelan sekali. Coba ngomong, atau dekatkan mikrofonnya.");
+		case "good": return say("Your voice comes through.", "Suaramu masuk.");
+		case "silent": return say("No sound at all from this microphone. It may be muted, or another one is the right one.", "Tidak ada suara dari mikrofon ini. Mungkin dibisukan, atau yang benar mikrofon lain.");
+		case "loud": return say("Too loud, so your voice breaks. Move back a little.", "Terlalu keras, jadi suaranya pecah. Mundur sedikit.");
+		case "denied": return say("The browser may not use the microphone. Allow it beside the address, then try again.", "Browser belum boleh memakai mikrofon. Izinkan di samping alamatnya, lalu coba lagi.");
+		case "none": return say("No microphone found. Connect one and try again.", "Mikrofon tidak ditemukan. Hubungkan dulu, lalu coba lagi.");
+		case "busy": return say("Another program uses this microphone. Close it and try again.", "Mikrofonnya dipakai aplikasi lain. Tutup dulu, lalu coba lagi.");
+		case "unplugged": return say("The microphone came loose. What you said is kept.", "Mikrofonnya terlepas. Yang sudah kamu ucapkan tersimpan.");
+		case "away": return say("The project can't be reached. The take is safe here and is kept by itself later.", "Proyeknya belum bisa dihubungi. Rekamannya aman di sini dan nanti tersimpan sendiri.");
+		case "take-loud": return say("This take is too loud in places, so it breaks.", "Take ini terlalu keras di beberapa bagian, jadi suaranya pecah.");
+		case "take-quiet": return say("This take is very soft.", "Suara di take ini pelan sekali.");
+		case "take-gaps": return say("A little of this take is missing. Listen to it before you keep it.", "Ada sedikit bagian yang hilang. Dengarkan dulu sebelum disimpan.");
+		case "take-silent": return say("This take is silent.", "Take ini tidak ada suaranya.");
+		case "before": return say("A take from before was not kept yet.", "Ada rekaman sebelumnya yang belum tersimpan.");
+		default: return told ? say("This take could not be kept.", "Take ini tidak bisa disimpan.") : "";
+	}
+}
+const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "away", "failed", "take-loud", "take-gaps", "take-silent"].includes(told);
+
+/** `recorder` is the recorder, and `script` `{ isOpen(), turn() }` its neighbour, the card of the script. */
+export function voiceCard(recorder, script) {
+	const does = (what, value) => () => void recorder.do({ do: what, ...(value !== undefined && { value }) });
+	const button = (does, className = "") => {
+		const made = make("button", { type: "button", className });
+		made.addEventListener("click", does);
+		return made;
+	};
+	const tick = (key) => {
+		const box = make("input", { type: "checkbox" });
+		box.addEventListener("change", does(key));
+		const words = make("span");
+		return { row: make("label", { className: "tick" }, box, words), box, words };
+	};
+	const choice = (key) => {
+		const select = make("select");
+		select.addEventListener("change", () => void recorder.do({ do: key, value: select.value }));
+		return select;
+	};
+
+	// Before a take.
+	const deviceName = make("span");
+	const device = choice("device");
+	const meter = make("i");
+	const bar = () => make("div", { className: "level", ariaHidden: "true" });
+	const setupBar = bar();
+	const told = make("p", { className: "quiet", role: "status" });
+	const turnScript = button(() => script.turn());
+	const files = button(does("files"));
+	const muted = tick("muted");
+	const quieter = tick("quieter");
+	const countName = make("span");
+	const count = choice("countIn");
+	const start = button(does("start"), "go-record");
+	const before = make("section", { id: "voice-before", role: "dialog", hidden: true }, make("label", { className: "over" }, deviceName, device), setupBar, told, turnScript, files, muted.row, make("label", { className: "tick" }, countName, count), quieter.row, start);
+
+	// While and after.
+	const title = make("b");
+	const time = make("span", { className: "time" });
+	const takeBar = bar();
+	const line = make("p", { role: "status" });
+	const tighten = tick("tighten");
+	const buttons = make("div", { className: "buttons" });
+	const during = make("section", { id: "voice-during", role: "region", hidden: true }, make("header", {}, make("i"), title, time), takeBar, line, tighten.row, buttons);
+	document.body.append(before, during);
+
+	const shut = () => recorder.state.phase === "setup" && void recorder.close();
+	before.addEventListener("keydown", (event) => {
+		event.stopPropagation();
+		if (event.key === "Escape") shut();
+	});
+	during.addEventListener("keydown", (event) => {
+		event.stopPropagation();
+		// As Done.
+		if (event.key === "Escape" && recorder.state.phase === "review") void recorder.do({ do: "keep" });
+	});
+	addEventListener("pointerdown", (event) => {
+		if (before.hidden || event.target.closest?.('#voice-before, #script, #bar [data-key="script"], #bar [data-key="record"]')) return;
+		shut();
+	}, true);
+
+	let shown = "";
+	function drawBefore({ told: what, ready, countIn, quieter: isQuieter, muted: isMuted, device: now, devices = [] }) {
+		before.ariaLabel = say("Record a voice", "Rekam suara");
+		deviceName.textContent = say("Microphone", "Mikrofon");
+		const names = JSON.stringify(devices);
+		if (device.dataset.names !== names + document.documentElement.lang) {
+			device.dataset.names = names + document.documentElement.lang;
+			device.replaceChildren(make("option", { value: "", textContent: say("System default", "Bawaan sistem") }), ...devices.filter(({ id }) => id !== "default").map(({ id, name }) => make("option", { value: id, textContent: name })));
+		}
+		device.value = devices.some(({ id }) => id === now) && now !== "default" ? now : "";
+		told.textContent = toldLine(what);
+		told.classList.toggle("trouble", isTrouble(what));
+		turnScript.textContent = script.isOpen() ? say("Hide the script", "Sembunyikan naskah") : say("Show the script", "Tampilkan naskah");
+		files.textContent = say("Save all takes as files", "Simpan semua take sebagai file");
+		muted.words.textContent = say("Mute the video while recording", "Bisukan video saat merekam");
+		muted.box.checked = isMuted;
+		quieter.words.textContent = say("Noise reduction", "Reduksi bising");
+		quieter.box.checked = isQuieter;
+		countName.textContent = say("Count-in", "Hitung mundur");
+		if (!count.children.length || count.dataset.lang !== document.documentElement.lang) {
+			count.dataset.lang = document.documentElement.lang;
+			count.replaceChildren(...COUNTS.map((seconds) => make("option", { value: String(seconds), textContent: seconds ? say(`${seconds} s`, `${seconds} dtk`) : say("None", "Tanpa") })));
+		}
+		count.value = String(countIn);
+		const fails = ["denied", "none", "busy"].includes(what);
+		start.replaceChildren(...(fails ? [] : [make("i")]), fails ? say("Try again", "Coba lagi") : say("Record", "Rekam"));
+		start.disabled = !ready && !fails;
+		start.dataset.fails = String(fails);
+	}
+	// After a microphone that did not open, the same button asks again.
+	start.addEventListener("click", () => start.dataset.fails === "true" && void recorder.do({ do: "open" }));
+
+	/** The buttons under a take, by its phase: `[key, English, Indonesian, isFirst]`. */
+	const UNDER = {
+		count: [["stop", "Stop", "Berhenti"]],
+		starting: [["stop", "Stop", "Berhenti"]],
+		recording: [["stop", "Stop recording", "Berhenti merekam", true]],
+		review: [["discard", "Discard", "Buang"], ["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
+		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true]],
+	};
+	function drawDuring({ phase, told: what, count: left, seconds = 0, saves = 0, tighten: tightens, retry }) {
+		during.ariaLabel = say("Record a voice", "Rekam suara");
+		during.dataset.phase = phase;
+		title.textContent = {
+			count: say(`Recording in ${left}`, `Mulai merekam dalam ${left}`), starting: say("Starting…", "Memulai…"), recording: say("Recording", "Sedang merekam"),
+			saving: say("Keeping it…", "Menyimpan…"), review: say("Take done", "Take selesai"), recovery: say("Not kept yet", "Belum tersimpan"),
+		}[phase] ?? "";
+		time.textContent = phase === "recording" ? `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}` : "";
+		takeBar.hidden = phase !== "recording";
+		// Its text is read meanwhile: only what is wrong.
+		line.textContent = ["review", "recovery"].includes(phase) || isTrouble(what) ? toldLine(what) : "";
+		line.classList.toggle("trouble", isTrouble(what));
+		tighten.row.hidden = phase !== "review" || !(saves > 0);
+		tighten.box.checked = !!tightens;
+		const shorter = Math.round(saves * 10) / 10;
+		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
+		const under = (UNDER[phase] ?? []).filter(([key]) => key !== "retry" || retry);
+		const wanted = under.map(([key]) => key).join() + document.documentElement.lang;
+		if (buttons.dataset.has === wanted) return;
+		buttons.dataset.has = wanted;
+		buttons.replaceChildren(
+			...under.map(([key, english, indonesian, isFirst]) => {
+				const one = button(does(key), isFirst ? "first" : "");
+				one.dataset.key = key;
+				one.textContent = say(english, indonesian);
+				return one;
+			}),
+		);
+	}
+
+	/** Beside the button that opened it, over the timeline. */
+	function stand() {
+		const from = document.querySelector('#bar [data-key="record"]')?.getBoundingClientRect();
+		const { offsetWidth: w, offsetHeight: h } = before;
+		const left = Math.max(8, Math.min(from?.left ?? 8, innerWidth - w - 8));
+		const over = (from?.top ?? innerHeight) - h - 6;
+		before.style.left = `${left}px`;
+		before.style.top = `${over >= 8 ? over : Math.max(8, Math.min((from?.bottom ?? 0) + 6, innerHeight - h - 8))}px`;
+	}
+
+	return {
+		/** After every change of the recorder. `isQuick`: the button of the script began it, which shows no choices. */
+		draw(isQuick) {
+			const { state } = recorder;
+			const has = hasCard();
+			const isBefore = has && state.phase === "setup" && (!isQuick || isTrouble(state.told));
+			const isDuring = has && !["idle", "setup"].includes(state.phase);
+			if (isBefore) drawBefore(state);
+			if (isDuring) drawDuring(state);
+			const wasHidden = before.hidden;
+			before.hidden = !isBefore;
+			during.hidden = !isDuring;
+			if (isBefore) stand();
+			if (isBefore && wasHidden) start.focus({ preventScroll: true });
+			// The button that was pressed is gone: the next one gets the focus, unless the script has one of its own.
+			const now = isDuring ? state.phase : "";
+			if (now !== shown && !script.isOpen() && ["recording", "review"].includes(now)) buttons.querySelector(".first")?.focus({ preventScroll: true });
+			shown = now;
+			if (isBefore) setupBar.append(meter);
+			else if (isDuring) takeBar.append(meter);
+		},
+		/** How loud the microphone is now, from 0 to 1. */
+		level(peak) {
+			meter.style.width = `${Math.min(100, Math.sqrt(peak) * 100)}%`;
+			meter.classList.toggle("high", peak > 0.85);
+		},
+	};
+}

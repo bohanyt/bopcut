@@ -666,8 +666,8 @@ export default async function (first, check, { steps }) {
 		const words = await page.clip("Words");
 		await page.click(words.x + 20, words.y + words.height / 2);
 		await page.press("Transform", "#title");
-		await page.press("Follow a point", "#settings");
-		await page.press("Pick the point", "#settings");
+		await page.press("Stick to something in the video", "#settings");
+		await page.press("Click it in the picture", "#settings");
 		const box = await tab.locator("#preview").boundingBox();
 		// The thing is 40 pixels wide, and goes 20 pixels a second.
 		await page.click(box.x + (box.width * 160) / 320, box.y + (box.height * 140) / 180);

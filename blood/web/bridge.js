@@ -92,10 +92,12 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 /** Where the browser keeps the person's settings (`Kept` in shell/settings.blood), and what it has. */
 const SETTINGS = "editor.settings";
-// Who was never here gets the language of the browser.
+// Who was never here gets the language of the browser, or Indonesian on a computer that keeps the time of Indonesia: many
+// there have a browser in English.
+const isIndonesian = () => navigator.languages.some((one) => one.startsWith("id")) || /^Asia\/(Jakarta|Pontianak|Makassar|Ujung_Pandang|Jayapura)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
 let settings =
 	stored(SETTINGS) ??
-	(navigator.language.startsWith("id") ? JSON.stringify({ style: "", lang: "id", upper: 0, bin: 0, settings: 0, given: [], taken: [] }) : null);
+	(isIndonesian() ? JSON.stringify({ style: "", lang: "id", upper: 0, bin: 0, settings: 0, given: [], taken: [] }) : null);
 /** How sharp the preview is (sources/quality.js). */
 const QUALITY = "editor.quality";
 let quality = stored(QUALITY) ?? "automatic";

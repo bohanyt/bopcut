@@ -4,6 +4,7 @@ import { onFrame, onMade, report, send, where } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { filesThere, openId, post, takeIn } from "./projects.js";
 import { saveAs } from "./save-as.js";
+import { hasCard, voiceCard } from "./voice-card.js";
 import { Recorder, Refused } from "./voice/recorder.js";
 import { holdUpdate } from "./updates.js";
 import { tellLasting } from "./wants.js";
@@ -14,14 +15,46 @@ const later = (ms) => new Promise((done) => setTimeout(done, ms));
 
 let recorder = null;
 
-/** The key for recording. */
-export const recordKey = () => recorder?.key();
+let card = null;
+/** The button of the script began this take: nothing is asked before. */
+let isQuick = false;
+
+/** The key and the button for recording. The window of the microphone is shut again by its own button. */
+export function recordKey() {
+	if (!recorder) return;
+	if (!hasCard()) return recorder.key();
+	isQuick = false;
+	const { phase } = recorder.state;
+	if (phase === "setup") return recorder.close();
+	if (phase === "review") return recorder.do({ do: "keep" });
+	return recorder.key();
+}
+/** The one button in the card of the script: it records, ends the take, and keeps it. Answers whether the next line is due. */
+export function recordLine() {
+	if (!recorder) return false;
+	isQuick = true;
+	const isKept = recorder.state.phase === "review";
+	void recorder.do({ do: isKept ? "onward" : "now" });
+	return isKept;
+}
+/** Says the line of the script again: the take that was made is kept as another one of the same clip. */
+export function recordAgain() {
+	isQuick = true;
+	void recorder?.do({ do: "again" });
+}
+/** Seconds left before the take begins. */
+export const countNow = () => recorder?.state.count ?? 0;
 /** What the recorder does now: "idle", "setup", "count", "recording" and so on. */
 export const recordingNow = () => recorder?.state.phase ?? "idle";
 
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
-export const hearLine = (ask) => void (lineNow = ask);
+/** And its card: `{ isOpen(), turn() }`. */
+let scriptOf = { isOpen: () => false, turn() {} };
+export function hearLine(ask, script) {
+	lineNow = ask;
+	scriptOf = script;
+}
 const linesNow = () => {
 	const code = lineNow();
 	return code ? { lines: { first: code, last: code } } : {};
@@ -80,9 +113,12 @@ export function recordVoices(view) {
 			return file(id);
 		},
 		download: (name, blob) => saveAs(blob, name),
+		heard: (peak) => card?.level(peak),
 		changed: tell,
 		say: (text) => void send({ kind: "note", text }),
 	});
+
+	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn() });
 
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.
@@ -122,7 +158,9 @@ function tell() {
 		letGo?.();
 		letGo = null;
 	}
-	tellLasting("recorder", recorder.state);
+	card?.draw(isQuick);
+	// Where the card shows it, the tab of the sounds has no parts for it.
+	tellLasting("recorder", hasCard() ? { phase: "elsewhere" } : recorder.state);
 }
 
 /** Whether the film was paused or moved. When it only came to its end, people speak on. */

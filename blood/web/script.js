@@ -3,7 +3,7 @@
 // and tells when an agent wrote another one; nothing here asks again and again.
 import { onFrame, send } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot } from "./projects.js";
-import { recordKey, recordingNow } from "./recording.js";
+import { countNow, recordAgain, recordingNow, recordLine } from "./recording.js";
 import { repeatedCodes, scriptLines } from "./script-lines.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
@@ -40,6 +40,8 @@ let isOpen = false;
 
 /** The codes of the lines a recording that begins now is about, for its name. Null when the card is shut or has none. */
 export const lineInView = () => (isOpen && lines[at]?.code) || null;
+export const isScriptOpen = () => isOpen;
+export const turnScript = () => send({ kind: "press", part: "bar", key: "script" });
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -71,7 +73,10 @@ export function scriptCard(place, surface) {
 	const position = make("span", { className: "quiet" });
 	title.append(make("b"), position);
 	const record = make("button", { type: "button", className: "record" }, make("i"), make("span"));
-	record.addEventListener("click", () => recordKey());
+	// One spot for all of it: record, stop, keep and on to the next line.
+	record.addEventListener("click", () => ["starting", "saving"].includes(recordingNow()) || (recordLine() && go(at + 1)));
+	const retake = make("button", { type: "button", className: "edit" });
+	retake.addEventListener("click", () => recordAgain());
 	const up = tool("up", "up", () => go(at - 1));
 	const down = tool("down", "open", () => go(at + 1));
 	const roll = tool("roll", "play", () => (rolls ? stopRolling() : startRolling()));
@@ -82,8 +87,8 @@ export function scriptCard(place, surface) {
 	const edit = make("button", { type: "button", className: "edit" });
 	edit.addEventListener("click", () => type(script.text ?? ""));
 	const again = tool("again", "turn-again", () => read());
-	const close = tool("close", "close", () => send({ kind: "press", part: "bar", key: "script" }));
-	const tools = make("div", { className: "tools" }, record, up, down, roll, slower, faster, smaller, larger);
+	const close = tool("close", "close", turnScript);
+	const tools = make("div", { className: "tools" }, record, retake, up, down, roll, slower, faster, smaller, larger);
 	const head = make("header", {}, make("div", { className: "top" }, title, edit, again, close), tools);
 	const list = make("ol");
 	const hint = make("p", { className: "hint" });
@@ -128,8 +133,14 @@ export function scriptCard(place, surface) {
 		named(close, say("Close", "Tutup"));
 		const phase = recordingNow();
 		const isOn = phase === "recording" || phase === "count";
+		const isKept = phase === "review";
 		record.classList.toggle("on", isOn);
-		record.lastChild.textContent = isOn ? say("Stop", "Berhenti") : say("Record", "Rekam");
+		record.classList.toggle("keeps", isKept);
+		record.ariaDisabled = ["starting", "saving"].includes(phase) ? "true" : null;
+		record.disabled = phase === "recovery";
+		record.lastChild.textContent = isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : isOn ? say("Stop recording", "Berhenti merekam") : say("Record", "Rekam");
+		retake.hidden = !isKept;
+		retake.textContent = say("Retake", "Rekam ulang");
 		hint.hidden = !!now;
 		hint.textContent = !isShared() ? say("A script needs a project on the server.", "Naskah cuma bisa untuk proyek di server.") : say("No script yet. Write it here, a line for each thing you say, as \"A01. Hello\", or let an AI write it.", "Belum ada naskah. Tulis di sini, satu baris untuk tiap kalimat, misalnya \"A01. Halo\", atau minta AI menulisnya.");
 		field.disabled = !isShared();
@@ -324,8 +335,9 @@ export function scriptCard(place, surface) {
 			opened = state.opened;
 			if (isOpen) setTimeout(read);
 		}
-		if (isOpen && phase !== recordingNow()) {
-			phase = recordingNow();
+		const doing = `${recordingNow()} ${countNow()}`;
+		if (isOpen && phase !== doing) {
+			phase = doing;
 			draw();
 		}
 	});

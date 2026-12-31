@@ -12,6 +12,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - `recorder.state` goes along as `"recorder"` with `sound.panel`, `sound.press` and `sound.typed`.
 - An answer with `{"recorder":{"do":"start"}}` goes to `recorder.do(answer.recorder)`.
 - `recorder.key()` is the key for recording (Shift+R): it opens the microphone, starts, stops.
+- `recorder.do({ do: "now" })` is one button for all of it: it opens the microphone and begins, and pressed again it ends the take. `"onward"` then keeps the take and leaves the playhead at its end.
 - `recorder.stop()` when the film is paused or the playhead moved while it records. Not when the film just ends: people speak on.
 - `recorder.busy` says that something was said which is not in the project yet: ask before the page closes.
 
@@ -27,6 +28,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `files(project)` | `[{ id, name }]` of the bin |
 | `upload(project, name, length, blob)` | Into the bin. `{ id }` |
 | `read(project, id)`, `download(name, blob)` | A file of the bin as a `Blob`; a file for the person |
+| `heard(peak)` | How loud the microphone is, from 0 to 1, about ten times a second. It may be missing |
 | `changed()` | Draw the tab again |
 | `say(text)` | Something went wrong |
 
