@@ -277,6 +277,8 @@ pub fn Editor.resize(mut s: Editor, width: f32, height: f32) {
     s.down = std.num.clamp(s.down, 0.0, s.most_down())
     s.keep_middle()
     s.follow_waves()
+    // The page has the grips of the cards where these stand.
+    if s.docked() && !s.laid.is_empty() { s.lay() }
 }
 
 pub fn Editor.pps(s: Editor) -> f32 { ZOOM[s.zoom] }

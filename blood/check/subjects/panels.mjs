@@ -274,11 +274,11 @@ export default async function (page, check) {
 		equal(await seen(), "plain,loud,box,blur,grain", "without a search");
 		await page.press("Effects", "#bin");
 		equal(await seen(), "plain,loud,box", "folded");
-		await tab.locator('#bin input[type="search"]').fill("film");
+		await tab.locator('#bin .panel input[type="search"]').fill("film");
 		equal(await seen(), "grain", "with letters of a hint");
-		await tab.locator('#bin input[type="search"]').fill("");
+		await tab.locator('#bin .panel input[type="search"]').fill("");
 		equal(await seen(), "plain,loud,box", "folded again");
-		await tab.locator('#bin input[type="search"]').click();
+		await tab.locator('#bin .panel input[type="search"]').click();
 		await tab.keyboard.type("film");
 		const typed = () => tab.evaluate(() => document.activeElement.type === "search" ? `in it: ${document.activeElement.value}` : document.activeElement.id);
 		await page.key("Escape");

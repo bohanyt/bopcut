@@ -49,13 +49,39 @@ const HINTS = {
 };
 const searching = (parts) => parts.map((one) => (HINTS[one.key] ? { ...one, wide: true, hint: HINTS[one.key]() } : one));
 
-/** The texts as tiles first, each drawn in its style, and the plain one before them. */
+/** Letters with a thickness, as well as a tile can show them. */
+const SOLID = { color: "#ffffff", bold: true, thick: true };
+
+/** The texts as tiles first, each drawn in its style, and the plain and the thick one before them. */
 function stylesFirst(parts) {
 	if (!parts.some(({ kind }) => kind === "sample")) return parts;
-	const plain = parts.filter(({ key }) => key === "add").map((one) => ({ ...one, kind: "sample", shows: say("Default text", "Teks biasa") }));
-	const samples = parts.filter(({ kind }) => kind === "sample");
-	const rest = parts.filter((one) => one.kind !== "sample" && one.key !== "add" && one.key !== "styles");
-	return [...plain, ...samples, ...rest];
+	const tile = (key, shows, look) => parts.filter((one) => one.key === key).map((one) => ({ ...one, kind: "sample", shows, look }));
+	// The name of the style is enough here: every tile is a text.
+	const samples = parts.filter(({ kind }) => kind === "sample").map((one) => ({ ...one, shows: one.key.slice("style:".length) }));
+	const rest = parts.filter((one) => one.kind !== "sample" && !["add", "addSolid", "styles"].includes(one.key));
+	return [...tile("add", say("Default text", "Teks biasa")), ...tile("addSolid", say("3D text", "Teks 3D"), SOLID), ...samples, ...rest];
+}
+
+/** The button for captions that somebody has as a file. The page opens it by itself (chrome.js). */
+export const BRING_CAPTIONS = "bring captions";
+/** How many words a caption can have, as a list. */
+const WORDS = Array.from({ length: 12 }, (_, i) => ({ key: String(i + 1), label: String(i + 1) }));
+
+/** The captions: what they are made of first, each under its name, and the button that makes them below it all. */
+function asForm(parts) {
+	const take = (wanted) => parts.filter(wanted);
+	const listen = take(({ key }) => key.startsWith("listen:"));
+	const heading = take(({ key }) => key === "listen").map(({ label }) => ({ kind: "text", key: "listen to", label, side: "over" }));
+	const count = take(({ key }) => key === "count").map((one) => ({ kind: "choice", key: one.key, label: one.label, side: one.side, items: WORDS }));
+	return [
+		{ kind: "button", key: BRING_CAPTIONS, label: say("Import", "Impor"), sign: "import" },
+		...take(({ key }) => key === "language"),
+		...count,
+		...heading,
+		...listen,
+		...take(({ key }) => key === "names"),
+		...take(({ key }) => ["caption", "review", "fillers"].includes(key)),
+	];
 }
 
 /**
@@ -141,6 +167,8 @@ export function binPlaces(press, again) {
 				button.tabIndex = isOpen ? 0 : -1;
 			});
 		},
+		/** The part of a split panel that is open, for how it is laid out. */
+		part: (feature) => (isOn && SPLITS[feature] ? (shown.get(feature) ?? "") : ""),
 		/** The parts of the open panel that are to be seen. */
 		only(feature, parts) {
 			const split = isOn && SPLITS[feature];
@@ -163,7 +191,8 @@ export function binPlaces(press, again) {
 					seen.push(one);
 				}
 			});
-			return feature === "text" && !now ? stylesFirst(seen) : searching(seen);
+			if (feature === "text") return now === "captions" ? asForm(seen) : now ? seen : stylesFirst(seen);
+			return searching(seen);
 		},
 		/** Before a part is looked for: shows where it is. */
 		turnTo(feature, parts, key) {

@@ -48,6 +48,7 @@ export default async function (page, check) {
 	const names = { ffmpeg: ["ffmpeg", "ffprobe"], "yt-dlp": ["yt-dlp"] };
 	const env = Object.fromEntries(Object.values(names).flat().map((name) => [`BLOOD_${name.replace("-", "").toUpperCase()}`, `${data}/tools/${name}`]));
 	env.FAKE_CALLS = `${data}/calls.txt`;
+	env.FAKE_FILM = process.env.FILM ?? "";
 	const before = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
 	Object.assign(process.env, env);
 
@@ -60,8 +61,9 @@ export default async function (page, check) {
 		if (isAway) throw Error("the site is away");
 		far(0.4);
 		await gate;
-		const does = id === "yt-dlp" ? `exec "${process.execPath}" "${FAKE}" "$@"` : "exit 1";
-		for (const name of names[id]) fs.writeFileSync(`${folder}/${name}`, `#!/bin/sh\n${does}\n`, { mode: 0o755 });
+		// FFmpeg is the one of this computer: what was fetched is read with it.
+		const does = (name) => (id === "yt-dlp" ? `"${process.execPath}" "${FAKE}"` : `"${before[`BLOOD_${name.toUpperCase()}`] ?? name}"`);
+		for (const name of names[id]) fs.writeFileSync(`${folder}/${name}`, `#!/bin/sh\nexec ${does(name)} "$@"\n`, { mode: 0o755 });
 	};
 	const tools = new Tools({ data, get: { ffmpeg: get("ffmpeg"), "yt-dlp": get("yt-dlp") }, say() {} });
 	const core = process.env.CORE_WASM;
@@ -193,6 +195,7 @@ export default async function (page, check) {
 
 		await check("the first page says how an AI gets in, with this editor's own address", async () => {
 			await tab.goto(home);
+			await page.press("From the agent");
 			await page.press("Let an AI edit too");
 			await tab.locator("#connect").waitFor();
 			const address = `${editor.at}/agent/mcp`;
@@ -215,6 +218,7 @@ export default async function (page, check) {
 			await tab.goto(home);
 			await tab.evaluate(() => localStorage.setItem("editor.settings", '{"lang":"id"}'));
 			await tab.reload();
+			await page.press("Dari AI");
 			equal(await tab.locator("#ai").textContent(), "Biar AI ikut mengedit", "a button");
 			await tab.evaluate(() => {
 				const dataTransfer = new DataTransfer();

@@ -84,7 +84,8 @@ export async function openBrowser(address, pictures) {
 				});
 			// The places the checks press at are those of the plain style; the others are chosen where they are looked at.
 			await tab.addInitScript(() => {
-				if (!localStorage.getItem("editor.settings")) localStorage.setItem("editor.settings", JSON.stringify({ style: "plain", lang: navigator.language.startsWith("id") ? "id" : "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+				// A page without an address of its own keeps nothing.
+				if (origin !== "null" && !localStorage.getItem("editor.settings")) localStorage.setItem("editor.settings", JSON.stringify({ style: "plain", lang: navigator.language.startsWith("id") ? "id" : "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
 			});
 			if (prepare) await tab.addInitScript(prepare);
 			const page = new EditorPage(tab, eye, `${pictures}/${name}`);

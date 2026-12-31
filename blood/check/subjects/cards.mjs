@@ -144,16 +144,21 @@ export default async function (page, check, { steps }) {
 		const before = await boxOf("#preview");
 		const [x, y] = [before.x + before.width / 4, before.y + before.height / 4];
 		const share = (box) => [(x - box.x) / box.width, (y - box.y) / box.height];
-		await tab.mouse.move(x, y);
-		await tab.keyboard.down("Control");
-		for (let i = 0; i < 4; i++) await tab.mouse.wheel(0, -120);
-		await tab.keyboard.up("Control");
-		await page.wait(300);
+		const closer = async (times) => {
+			await tab.mouse.move(x, y);
+			await tab.keyboard.down("Control");
+			for (let i = 0; i < times; i++) await tab.mouse.wheel(0, -120);
+			await tab.keyboard.up("Control");
+			await page.wait(300);
+			return boxOf("#preview");
+		};
+		// While it is smaller than the card it stays in the middle of it.
+		const middle = await closer(4);
+		const after = await closer(2);
 		await page.look("closer");
-		const after = await boxOf("#preview");
 		if (!(after.width > before.width * 1.8)) throw Error(`${before.width} wide, then ${after.width}`);
 		share(after).forEach((now, i) => {
-			if (Math.abs(now - share(before)[i]) > 0.02) throw Error(`the point under the pointer went from ${share(before)} to ${share(after)}`);
+			if (Math.abs(now - share(middle)[i]) > 0.02) throw Error(`the point under the pointer went from ${share(middle)} to ${share(after)}`);
 		});
 		await tab.mouse.wheel(0, 60);
 		await page.wait(200);

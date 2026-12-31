@@ -81,12 +81,6 @@ priv fn tile(mut sheet: animation.Sheet, key: str, name: (str, str), hint: str) 
 }
 
 priv fn effect_tiles(mut sheet: animation.Sheet, ask: std.json.DocNode) {
-    sheet.title("looks", "Filters", "Filter")
-    for x in LOOKS { if x.name != "none" {
-        let hint = told(sheet, LOOK_NAMES, x.name, x.does)
-        tile(mut sheet, "look:${x.name}", called(LOOK_NAMES, x.name), hint)
-    } }
-    for x in cubes(ask) { tile(mut sheet, "lut:${x.key}", (x.en.clone(), x.id.clone()), "LUT") }
     sheet.title("effects", "Effects", "Efek")
     for x in KINDS {
         // These work on a clip alone, and need its settings to be of use.
@@ -94,6 +88,12 @@ priv fn effect_tiles(mut sheet: animation.Sheet, ask: std.json.DocNode) {
         let hint = told(sheet, EFFECT_NAMES, x.name, x.does)
         tile(mut sheet, "effect:${x.name}", called(EFFECT_NAMES, x.name), hint)
     }
+    sheet.title("looks", "Filters", "Filter")
+    for x in LOOKS { if x.name != "none" {
+        let hint = told(sheet, LOOK_NAMES, x.name, x.does)
+        tile(mut sheet, "look:${x.name}", called(LOOK_NAMES, x.name), hint)
+    } }
+    for x in cubes(ask) { tile(mut sheet, "lut:${x.key}", (x.en.clone(), x.id.clone()), "LUT") }
 }
 
 /// `titled`: they stand below the effects.

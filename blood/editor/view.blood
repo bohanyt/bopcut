@@ -31,7 +31,8 @@ priv fn draw_cards(s: Editor, mut v: ui.View<Msg>) {
     v.stack("cards", ui.Box { h: .Fill }) { mut v =>
         v.col("top", ui.Box { h: .Fill }) { mut v => v.surface("head", HEADER_SLOT, .Fill, px(th.header_h)) }
         for line in s.dock_lines() {
-            v.col("line ${line.way.len()} ${line.area.x} ${line.area.y}", ui.Box { h: .Fill, pad: ui.Insets { left: line.area.x, top: line.area.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            // By its place in the tree: it stays the same line while it is pulled, else the pull would end there.
+            v.col("line ${line.name()}", ui.Box { h: .Fill, pad: ui.Insets { left: line.area.x, top: line.area.y, right: 0.0, bottom: 0.0 } }) { mut v =>
                 draw_dock_line(s, line, mut v)
             }
         }

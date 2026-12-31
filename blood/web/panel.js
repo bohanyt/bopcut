@@ -942,7 +942,7 @@ function drawSample(word, label, look) {
 	const wanted = JSON.stringify([label, look]);
 	if (word.dataset.look === wanted) return;
 	word.dataset.look = wanted;
-	const { font, color, bold, upper, outline, outlineWidth = 0, background, radius = 0, shadow, spoken, important } = look;
+	const { font, color, bold, upper, outline, outlineWidth = 0, background, radius = 0, shadow, spoken, important, thick } = look;
 	const mark = spoken ?? important;
 	const words = label.split(" ");
 	word.replaceChildren(
@@ -961,7 +961,9 @@ function drawSample(word, label, look) {
 		webkitTextStroke: outline && outlineWidth ? `${2 * outlineWidth}em ${outline}` : "",
 		background: background ?? "",
 		borderRadius: background ? `${radius / 100}em` : "",
-		textShadow: shadow ? "0 0.06em 0.18em rgb(0 0 0 / 0.75)" : "",
+		// The side of thick letters is one shadow behind the other.
+		textShadow: thick ? [1, 2, 3, 4].map((n) => `${n * 0.03}em ${n * 0.025}em 0 #8d95a3`).join(", ") : shadow ? "0 0.06em 0.18em rgb(0 0 0 / 0.75)" : "",
+		transform: thick ? "perspective(5em) rotateY(-14deg)" : "",
 	});
 }
 

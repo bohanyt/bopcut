@@ -18,7 +18,7 @@ priv fn called(c: project.Clip) -> str {
 priv fn recount(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "clip track count", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let count = count_of(ask)?
+    let count = count_of(ask, p)?
     let ids = texts_of(ask, s)?
     let free = (field_flag(ask, "over")? ?? false) || (field_flag(ask, "person")? ?? false)
     let frame = frame_of(p, s)

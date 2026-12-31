@@ -26,6 +26,8 @@ priv const FOREVER: f64 = 1000000.0
 priv const LISTEN: str = "text.listen."
 /// The language that is spoken, as "id". Without it the engine finds it.
 priv const SPOKEN_IN: str = "text.language"
+/// How many words a new caption has at most, when a person chose it for the project.
+priv const PER_CAPTION: str = "text.count"
 
 /// The languages the engine can write down.
 priv const LANGUAGES: [str; 99] = [

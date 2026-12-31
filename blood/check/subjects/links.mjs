@@ -74,7 +74,8 @@ export default async function (page, check, { steps }) {
 
 	await check("a link dropped on the timeline lands there when it is fetched", async () => {
 		await page.dropLink(952, FILM, `${SITE}/clip`);
-		await page.until(() => editor.report().clips === 11, "the new clip", 15000);
+		// The one that was pasted before stands at the playhead.
+		await page.until(() => editor.report().clips === 12, "the new clip", 15000);
 		await page.settle();
 		const clip = await page.clip("Clip.mp4");
 		if (Math.abs(clip.x - 952) > 2) throw Error(`the clip is at ${clip.x} (${await note()})`);
@@ -149,7 +150,7 @@ export default async function (page, check, { steps }) {
 		await window.locator('[name="to"]').fill("9");
 		await page.press("Fetch", "#links");
 		await arrived("Big_ day_ 0-9");
-		equal((await page.report()).clips, 11, "clips");
+		equal((await page.report()).clips, 12, "clips");
 	});
 
 	await check("words find videos, and a press takes one", async () => {
@@ -204,7 +205,7 @@ export default async function (page, check, { steps }) {
 		await page.key("Control+v");
 		await page.wait(300);
 		equal(await window.isVisible(), false, "the window for links");
-		equal((await page.report()).clips, 12, `clips (${await note()})`);
+		equal((await page.report()).clips, 13, `clips (${await note()})`);
 	});
 
 	await check("the window in both languages and sizes", () =>
@@ -256,6 +257,7 @@ export default async function (page, check, { steps }) {
 		await page.key("Control+v");
 		await page.until(() => editor.report().clips === 2, "the picture on the timeline", 15000);
 		const { main, overlay } = (await tab.evaluate(() => JSON.parse(editor.projectText()))).scenes[0].tracks;
-		equal([main, ...overlay].flatMap((row) => row.elements).find((one) => one.type === "image")?.startTime, 120_000, "where it begins");
+		const all = [main, ...overlay].flatMap((row) => row.elements.map(({ type, startTime }) => `${type} ${startTime}`));
+		equal(all.filter((one) => one === "image 120000").length, 1, `a picture at the playhead, of ${all.join(", ")}`);
 	});
 }

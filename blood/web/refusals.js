@@ -15,6 +15,7 @@ const LINES = {
 	"{1} Your changes stay in this window and are written as soon as that works again.": "{1} Perubahanmu tetap ada di jendela ini dan disimpan begitu bisa lagi.",
 	"Your changes stay in this window and are written as soon as that works again.": "Perubahanmu tetap ada di jendela ini dan disimpan begitu bisa lagi.",
 	"{1} The project can't be loaded until that works again.": "{1} Proyek baru bisa dibuka setelah itu beres.",
+	"Only the version of the editor that wrote this project changes it.": "Proyek ini hanya bisa diubah oleh versi editor yang menulisnya.",
 	"The project is written again.": "Proyek tersimpan lagi.",
 	"There is not enough room on the disk for this file.": "Disk tidak cukup untuk file ini.",
 	"There is not enough room on the disk for this project.": "Disk tidak cukup untuk proyek ini.",

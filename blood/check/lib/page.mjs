@@ -494,9 +494,12 @@ export class EditorPage {
 		await this.wait();
 	}
 
-	/** Puts the playhead at a time that is in view. */
-	seek(ms) {
-		return this.click(this.x(ms), RULER);
+	/** Puts the playhead at a time that is in view: by a press on the ruler, where the plain style has it. */
+	async seek(ms) {
+		if (!(await this.tab.evaluate(() => document.body.classList.contains("cards")))) return this.click(this.x(ms), RULER);
+		await this.go(ms / 1000);
+		await this.tab.evaluate(() => document.getElementById("surface").focus());
+		await this.wait();
 	}
 
 	/** The box of the clip with this name, as far as it is in view. */

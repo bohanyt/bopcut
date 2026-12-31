@@ -189,7 +189,7 @@ try {
 
 	// The list has the project, and it comes back as it was.
 	await page.goto(`${at}/`);
-	await page.waitForSelector(`a[href*="${project}"] .facts`);
+	await page.waitForSelector(`a[href*="${project}"] .when`);
 	await page.screenshot({ path: `${pictures}/list-again.png` });
 	await page.click(`a[href*="${project}"]`);
 	await page.waitForFunction(() => window.editor?.projectText?.()?.includes("From the agent"), null, { timeout: 60000 });

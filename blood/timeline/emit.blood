@@ -158,7 +158,7 @@ pub fn new_clips(edits: Vec<project.Edit>) -> Vec<str> {
 }
 
 /// The same edits, with `f` run on each clip they put in.
-priv fn with_new_clips(move edits: Vec<project.Edit>, f: (mut project.Clip) -> ()) -> Vec<project.Edit> {
+pub fn with_new_clips(move edits: Vec<project.Edit>, f: (mut project.Clip) -> ()) -> Vec<project.Edit> {
     let out: Vec<project.Edit> = []
     for e in move edits {
         if e is .In { scene, edit: .InsertClip { track, clip, hint, home } } {

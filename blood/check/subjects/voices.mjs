@@ -140,7 +140,8 @@ export default async function (first, check, { steps }) {
 		await page.wait(200);
 		const eqMid = tab.locator('#settings [data-key="set:eq:mid2Db"] input[type="range"]');
 		const before = { ...(await params("Take")) };
-		const graph = tab.locator("#settings .graph");
+		// The colors have a graph of their own.
+		const graph = tab.locator("#settings .graph.wide");
 		if (await graph.count()) {
 			await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
 			await page.wait(100);

@@ -180,14 +180,14 @@ export default async function (page, check) {
 
 	await check("a filter and an effect are put on from the bin", async () => {
 		await page.press("Effects", "#tabs");
-		await tab.locator('#bin input[type="search"]').fill("blur");
+		await tab.locator('#bin .panel input[type="search"]').fill("blur");
 		await page.look("search");
 		const blur = tab.locator('#bin .tile[data-key="effect:blur"]');
 		await blur.locator(".face").hover();
 		await blur.locator(".add").click();
 		await page.wait();
 		equal((await one("c4")).effects?.length, 1, `effects of the selected clip (${await note()})`);
-		await tab.locator('#bin input[type="search"]').fill("");
+		await tab.locator('#bin .panel input[type="search"]').fill("");
 		// Let go over a clip that is not selected.
 		const surface = await tab.locator("#surface").boundingBox();
 		const other = await page.clip("Opening");

@@ -67,7 +67,9 @@
 #bar input[type="range"]:focus-visible { outline: 1.5px solid var(--focus); border-radius: 4px; }
 
 /* Under the preview. */
-.cards #player { gap: 10px; padding: 4px 20px 0; background: none; }
+.cards #player { container-type: inline-size; gap: 10px; padding: 4px 20px 0; background: none; }
+/* A narrow card keeps every button, and leaves out how long the film is. */
+@container (width < 540px) { .cards #player .time:not(.now) { display: none; } }
 .cards #player .time { flex: none; margin-right: -4px; color: var(--quiet); font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .cards #player .time.now { color: var(--accent); }
 .cards #player [data-key="view"] { position: static; }
@@ -113,7 +115,7 @@
 /* What is in the open place of the bin (bin-places.js). */
 #bin-places { flex: none; display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
 #bin-places[hidden] { display: none; }
-#bin-places button { flex: 1; min-width: 0; height: 32px; padding: 0 8px; overflow: hidden; border: 0; border-radius: 5.6px; background: none; color: var(--quiet); font: 400 12.6px system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+#bin-places button { flex: 1; min-width: min-content; height: 32px; padding: 0 8px; overflow: hidden; border: 0; border-radius: 5.6px; background: none; color: var(--quiet); font: 400 12.6px system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 #bin-places button:hover { background: var(--button); color: var(--ink); }
 #bin-places button[aria-selected="true"] { background: var(--soft); color: var(--ink); font-weight: 500; }
 
@@ -268,7 +270,25 @@
 .cards .panel .field.wide > input { grid-column: 1 / -1; height: 34px; padding: 0 12px; border-radius: 8px; }
 
 /* Texts as tiles, each in its style. */
+/* The captions: every choice under its name, and the button that makes them last. */
+.cards #bin .panel.form { display: flex; flex-direction: column; min-height: 100%; box-sizing: border-box; }
+.cards #bin .form .row:not(.switch) { grid-template-columns: minmax(0, 1fr); row-gap: 6px; margin-bottom: 12px; }
+.cards #bin .form .row:not(.switch) > * { grid-column: 1; }
+.cards #bin .form .row select, .cards #bin .form .row input { height: 32px; }
+.cards #bin .form .text.over { margin: 0 0 4px; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.cards #bin .form .switch { min-height: 26px; }
+.cards #bin .form .switch + .row:not(.switch) { margin-top: 12px; }
+.cards #bin .form .buttons { margin-top: auto; }
+.cards #bin .form .buttons button { flex: 1 1 40%; height: 34px; }
+.cards #bin .form .buttons:first-child { justify-content: flex-end; margin: 0 0 8px; }
+.cards #bin .form .buttons:first-child button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; }
+.cards #bin .form .buttons:first-child svg { width: 14px; height: 14px; }
+.cards #bin .form [data-key="caption"] { flex-basis: 100%; border-color: transparent; background: var(--ink); color: var(--panel); font-weight: 500; }
+.cards #bin .form [data-key="caption"]:hover { background: var(--ink); opacity: 0.88; }
+.cards #bin .form [data-key="caption"][aria-disabled="true"] { opacity: 0.45; }
+
 .cards #bin .panel .samples { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@container (width < 290px) { .cards #bin .panel .samples { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cards #bin .panel button.sample { height: 74px; border-radius: 6px; background: var(--button); }
 .cards #bin .panel button.sample:hover { background: var(--button-pressed); }
 .cards #bin .panel .sample .word { font-size: 17px; }

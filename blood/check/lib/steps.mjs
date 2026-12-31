@@ -23,6 +23,7 @@ import {
 	mediaHandler,
 	Outside,
 	projectsHandler,
+	scriptHandler,
 	Seat,
 	Speaker,
 	speakHandler,
@@ -98,7 +99,7 @@ export async function startSteps(wasm) {
 				opened.splice(opened.indexOf(path), 1);
 			},
 		};
-		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), speakHandler(agents)];
+		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), speakHandler(agents)];
 	};
 	outside();
 	const put = (files) => {

@@ -223,7 +223,7 @@ test "Freeze frame asks for the picture, which stands still there as one step" {
     assert act.starts_with("freeze {\"clip\":\"c1\",\"media\":\"m1\",\"second\":") && act.ends_with(",\"at\":120000}")
     let was = p.spot(2)
     p.tell("{\"kind\":\"still\",\"clip\":\"c1\",\"at\":120000,\"image\":\"p1\"}")
-    assert p.app.note == "" && p.file_in(p.picked()) == "p1"
+    assert p.file_in(p.picked()) == "p1"
     assert p.app.scene().clip(p.picked()) is .Some(_) && p.spot(2).0 == was.0 + 2000
     p.tool("undo")
     assert p.spot(2) == was

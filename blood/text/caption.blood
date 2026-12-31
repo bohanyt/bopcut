@@ -8,12 +8,17 @@ priv struct Cue { words: Vec<project.Word>, text: str, from: f64, to: f64, of: O
 /// Words that captions are made of together: all of a recording, or a phrase.
 priv struct Speech { file: str, phrases: bool, words: Vec<project.Word> }
 
-/// How many words a caption has at most.
-priv fn count_of(ask: std.json.DocNode) -> u64 fails { Stop } {
-    if !feature.has(ask, "count") { return 3 }
+/// How many words a caption has at most: as the message says, or as was chosen for the project.
+priv fn count_of(ask: std.json.DocNode, p: project.Project) -> u64 fails { Stop } {
+    if !feature.has(ask, "count") { return usual_count(p) }
     let n = field_number(ask, "count")? ?? 0.0
     if !(n >= 1.0 && n <= 20.0) || n != std.f64.round(n) { fail stop("\"count\" is how many words a caption has at most, from 1 to 20, as {\"count\":3}.") }
     n.to_u64()
+}
+
+priv fn usual_count(p: project.Project) -> u64 {
+    let n = p.data.number(PER_CAPTION) ?? 3.0
+    if n >= COUNT.least && n <= COUNT.most { std.f64.round(n).to_u64() } else { 3 }
 }
 
 /// The times in which one of several people speaks, from "said". Empty when it is not sent.
@@ -118,7 +123,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let said = said_asked(ask)?
     if !said.is_empty() { read = [only_said(one, said) for one in read] }
     if !said.is_empty() && read.all({ one => one.words.is_empty() }) { fail stop("No word lies in \"said\". Its times are those of the words, ${if field_flag(ask, "timeline")? ?? false { "of the timeline" } else { "of the file" }}, in seconds.") }
-    let count: u64 = if whole { MOST_WORDS } else { count_of(ask)? }
+    let count: u64 = if whole { MOST_WORDS } else { count_of(ask, p)? }
     let voices = voices_of(ask, p, s)?
     let owners: Vec<str> = []
     for v in voices { if !owners.contains(owner_of(v)) { owners.push(owner_of(v)) } }

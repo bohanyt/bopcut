@@ -45,6 +45,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if rest_after(key, "listen:") is .Some(file) { return turn_listening(p, s, file)? }
     match key {
         "add" | "title" | "ticker" => return new_text(ask, p, key, "", talk)?,
+        "addSolid" => return stood_up(new_text(ask, p, "add", "", talk)?),
         "caption" => return caption_all(ask, p, s, talk)?,
         "fillers" => return again(p, "fillers", v)?,
         "review" => {
@@ -118,8 +119,10 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     }
     if key == "count" {
         // In the bin it counts for all captions, in the settings for those of the track.
-        let n = std.f64.round(number_typed(value, talk)?)
-        v.json("count", num(std.f64.clamp(n, COUNT.least, COUNT.most)))
+        let n = std.f64.clamp(std.f64.round(number_typed(value, talk)?), COUNT.least, COUNT.most)
+        // Before there are any, it is kept for those to come.
+        if in_time(s, { c => is_caption(c) }).is_empty() { return persons_step(p, "Words per caption", [project.Edit.set_data(PER_CAPTION, .Some(.Number(n)))]) }
+        v.json("count", num(n))
         if ids.get_view(0) is .Some(id) { if (field_text(ask, "place")? ?? "bin") == "settings" { v.text("track", s.track_of(id) ?? "") } }
         return again(p, "count", v)?
     }
@@ -276,6 +279,17 @@ priv fn new_text(ask: std.json.DocNode, p: project.Project, name: str, style: st
     if !style.is_empty() { v.text("style", style) }
     hand_on(ask, mut v)
     selecting(again(p, name, v)?)
+}
+
+/// The new text has a thickness from the start.
+priv fn stood_up(move reply: feature.Reply) -> feature.Reply {
+    match move reply {
+        .Does { label, edits, values } => {
+            let solid = timeline.with_new_clips(move edits) { mut c => picture.stand_letters_up(mut c) }
+            .Does { label, edits: move solid, values }
+        }
+        other => other,
+    }
 }
 
 /// The page selects what the step has put in, so that its settings are there to be changed.

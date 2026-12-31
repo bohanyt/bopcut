@@ -133,6 +133,8 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     let title = sheet.say("Add title", "Tambah judul")
     sheet.button("add", add, true)
     sheet.button("title", title, true)
+    let solid = sheet.say("Add 3D text", "Tambah teks 3D")
+    sheet.button("addSolid", solid, true)
     let along = sheet.say("Add words that run along", "Tambah teks jalan")
     sheet.button("ticker", along, true)
     sheet.title("captions", "Captions from speech", "Caption dari ucapan")
@@ -144,7 +146,10 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
         sheet.button("review", look, true)
     }
     listen_parts(mut sheet, p, s)
-    if has { count_part(mut sheet, s, in_time(s, { c => is_caption(c) })) }
+    if has { count_part(mut sheet, s, in_time(s, { c => is_caption(c) })) } else {
+        let label = sheet.say("Words per caption", "Kata per caption")
+        sheet.number("count", label, .Some(usual_count(p).to_f64()), COUNT)
+    }
     sheet.title("styles", "Text styles", "Gaya teks")
     style_parts(mut sheet, there, "")
     if !mine.is_empty() {

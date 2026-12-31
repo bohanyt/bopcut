@@ -115,15 +115,17 @@ async function lookAt(key) {
 	return media.get(id)?.what === "model" ? openModel(id) : openTrimmer(id);
 }
 
-/** Opens the browser's window to choose files. */
-export function chooseFiles() {
+/** Opens the browser's window to choose files, `only` with these endings if it says so. */
+export function chooseFiles(only) {
 	const input = document.createElement("input");
 	input.type = "file";
 	input.multiple = true;
-	input.accept = [...TYPES, ...SUBTITLES, ...(isShared() ? FOR_SERVER : [])].join();
+	input.accept = only ? only.join() : [...TYPES, ...SUBTITLES, ...(isShared() ? FOR_SERVER : [])].join();
 	input.addEventListener("change", () => bringIn([...input.files]));
 	input.click();
 }
+
+export const chooseCaptions = () => chooseFiles(SUBTITLES);
 
 /** Takes files into the bin, and opens a project file. */
 export async function bringIn(files) {

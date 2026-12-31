@@ -79,6 +79,10 @@ if (what === "song") {
 	copyFileSync(process.env.FAKE_SOUND, after("-o").replace("%(ext)s", "m4a"));
 	process.exit(0);
 }
+if (what === "clip" && process.env.FAKE_FILM) {
+	copyFileSync(process.env.FAKE_FILM, after("-o").replace("%(ext)s", "mp4"));
+	process.exit(0);
+}
 if (what === "slow") {
 	for (let part = 1; part <= 100; part += 1) {
 		console.log(`blood ${part * 1048576} ${100 * 1048576} NA ${100 - part}`);

@@ -25,11 +25,18 @@ priv fn wrote(mut c: project.Client, clip: str, key: str, value: str) -> str { s
 test "the bin adds a text and a title at the playhead, in the language of the page" {
     let c = tall()
     let bin = shown(c, r#"{"clips":[],"at":0,"lang":"en"}"#)
-    assert bin.starts_with("|button add=|button title=|button ticker=|text captions=title|button caption=|") && bin.contains("|sample style:Bold=|") && bin.contains("|more more=|button template:margin-name=|")
-    assert !bin.contains("count") && !bin.contains("fillers")
+    assert bin.starts_with("|button add=|button title=|button addSolid=|button ticker=|text captions=title|button caption=|") && bin.contains("|sample style:Bold=|") && bin.contains("|more more=|button template:margin-name=|")
+    assert bin.contains("|number count=3|") && !bin.contains("fillers")
     // One frame of 30 is 4000 ticks.
     assert send(mut c, "press", r#"{"key":"add","clips":[],"at":4000,"lang":"id"}"#) == r#"ok {"select":["text-1"]}"#
     assert send(mut c, "press", r#"{"key":"title","clips":[],"at":360000,"lang":"en"}"#).starts_with("ok ")
+    let deep = tall()
+    assert send(mut deep, "press", r#"{"key":"addSolid","clips":[],"at":0,"lang":"en"}"#) == r#"ok {"select":["text-1"]}"#
+    let stands = false
+    if deep.project.scenes[0].clip("text-1") is .Some(made) { stands = is_solid(made) }
+    assert stands
+    // The number of words is kept for the captions to come.
+    assert send_with(mut deep, "typed", r#"{"key":"count","clips":[],"at":0}"#, "5").starts_with("ok") && shown(deep, r#"{"clips":[],"at":0}"#).contains("|number count=5|")
     assert send(mut c, "press", r#"{"key":"style:Box","clips":[],"at":960000,"lang":"en"}"#).starts_with("ok ")
     assert texts(c.project) == "0.033-3.033 Teks kamu | 3-6 Your title | 8-11 Your text"
     assert c.project.scenes[0].clip("text-1") is .Some(k) && k.start.ticks == 4000

@@ -44,6 +44,9 @@ test "a line is pulled, and no card goes away" {
     assert lines.len() == 3
     let upper = lines.find_index({ one => !one.row }) ?? 9
     assert lines[upper].area.y == 395.0 && lines[upper].way.is_empty()
+    // A line that is pulled is still the same one.
+    let after = d.pulled([0], 0, 40.0).lines(Area { w: 1000.0, h: 800.0 }, 10.0, [])
+    for i in 0..3 { assert after[i].name() == lines[i].name() && lines.count({ one => one.name() == lines[i].name() }) == 1 }
     assert d.pulled([], 0, 70.0).text() == "col 100 ( row 70 ( bin 25 preview 50 settings 25 ) timeline 30 )"
     assert d.pulled([0], 1, 80.0).text() == "col 100 ( row 50 ( bin 25 preview 55 settings 20 ) timeline 50 )"
     assert d.pulled([0], 0, 2.0).text() == "col 100 ( row 50 ( bin 10 preview 65 settings 25 ) timeline 50 )"

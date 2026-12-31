@@ -6,7 +6,7 @@
 // a dialog that keeps the rest of the page out of reach.
 import { anglesRow } from "./angles.js";
 import { selectedNow } from "./aside.js";
-import { binDid, binParts, chooseFiles } from "./bin.js";
+import { binDid, binParts, chooseCaptions, chooseFiles } from "./bin.js";
 import { binHead, isList } from "./bin-head.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog } from "./export.js";
@@ -43,7 +43,7 @@ import { showTrackEffects } from "./sound/ear.js";
 import { settingsList } from "./settings-list.js";
 import { setGround } from "./still.js";
 import { swapDialog } from "./swap.js";
-import { binPlaces } from "./bin-places.js";
+import { binPlaces, BRING_CAPTIONS } from "./bin-places.js";
 import { feedbackDialog } from "./feedback.js";
 import { freezeFrame } from "./freeze.js";
 import { EV } from "./ui/abi.js";
@@ -124,7 +124,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const inBin = make("div", { className: "panel" });
 	const inSettings = make("div", { className: "panel" });
 	const fromLink = () => openLinks("");
-	const top = binHead({ files: chooseFiles, folder: () => binDid({ does: "press", key: "folder" }), link: fromLink }, { folder: canOpenFolders, link: isShared });
+	const top = binHead({ files: () => chooseFiles(), folder: () => binDid({ does: "press", key: "folder" }), link: fromLink }, { folder: canOpenFolders, link: isShared });
 	const places = binPlaces((key) => press("tabs", key), () => showAgain());
 	boxOf("bin").append(places.box, top.head, inBin);
 	boxOf("settings").append(details, inSettings);
@@ -139,6 +139,7 @@ export function showPageChrome(surface, player, recordKey) {
 	let inOpen = [];
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
+		if (what.key === BRING_CAPTIONS) return void (what.does === "press" && chooseCaptions());
 		const guest = guestIn(what.key);
 		if (guest) panelDid({ place, feature: guest, ...what, key: what.key.slice(guest.length + 1) });
 		else if (place === "bin" && open.bin === "media") binDid(what);
@@ -276,6 +277,7 @@ export function showPageChrome(surface, player, recordKey) {
 		const empty = [{ kind: "text", key: "empty", label: name, side: "empty" }];
 		places.show();
 		inOpen = inPlace;
+		inBin.classList.toggle("form", places.part(laid.open) === "captions");
 		if (sample?.place === "bin") binPanel.show("sample", sample.parts);
 		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? places.only(laid.open, inPlace) : empty);
 		else showFiles();

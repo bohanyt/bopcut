@@ -21,6 +21,9 @@ pub enum Side { Middle, Left, Right, Above, Below }
 @derive(Eq, Show)
 pub struct DockLine { pub way: Vec<u64>, pub at: u64, pub row: bool, pub area: Area, pub from: f32, pub whole: f32 }
 
+/// Which line it is, wherever it stands: "0 1" is the second one of the first group.
+pub fn DockLine.name(line: DockLine) -> str { "${std.text.join(["$k" for k in line.way], " ")} ${line.at}" }
+
 pub const PLACES: [Place; 4] = [Place.Bin, Place.Preview, Place.Settings, Place.Timeline]
 /// No part of a group gets less than this, in percent.
 pub const LEAST_SHARE: f32 = 10.0
