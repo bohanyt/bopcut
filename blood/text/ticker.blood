@@ -17,7 +17,7 @@ priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let sent = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
     // One line, whatever was sent.
-    let one = std.text.join([line.trim().to_owned() for line in std.text.split(sent, "\n") if !line.trim().is_empty()], BETWEEN)
+    let one = std.text.join([line.trim() for line in std.text.split(sent, "\n") if !line.trim().is_empty()], BETWEEN)
     if one.is_empty() { fail stop("Send \"text\" with the words that run along the bottom, as {\"text\":\"The price of fish doubles\",\"start\":0,\"duration\":12}.") }
     let start = time_of(ask, "start")? ?? tempo.Time.ZERO
     if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }

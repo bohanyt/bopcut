@@ -55,7 +55,7 @@ Several, each at its time: {"do":"text.add","text":["3","2","1"],"start":[0,1,2]
 Under each other, "size" one for each: {"do":"text.add","text":["CLOSED","on Friday"],"start":[0,1],"end":6,"size":[12,7],"stack":true}, or "stack":"bottom" for the lower half, below a photo.
 == text.ticker
 Words that run along the bottom from right to left, as below the news, in front of a strip of shapes.add. As long as the video; "duration" for less. "speed":2 is twice as fast.
-{"do":"text.ticker","text":"The price of fish doubles","color":"#ffffff"}
+{"do":"text.ticker","text":"The price of fish doubles","start":0}
 == text.style
 The look of all captions, or of one text with "clip", of several with "clips":["a","b"]. "size" 1 is a 90th of the frame's height, no pixel: captions 4 to 8. "y" is pixels from the middle, above it with a minus; captions without it lie at the bottom. "spoken" is the colour of the word that is said now. For single words that matter: text.mark.
 {"do":"text.style","style":"Box","spoken":"#ffd60a"}
