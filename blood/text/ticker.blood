@@ -103,7 +103,7 @@ priv fn restyled(s: project.Scene, c: project.Clip, look: project.Params, whole:
     let own = project.Params.new()
     for e in look.entries_view() { if !(e.key == ALONG || e.key == "textAlign" || e.key == "fit.width" || e.key == "fit.lines") { own.set(e.key, e.value.clone()) } }
     let edits = look_edits(s, c, own, whole)
-    let new = c.to_owned()
+    let new = c.clone()
     wear(mut new.params, own, whole)
     let _ = run_along(mut new, words_text(c), frame, false)
     // Whole looks take these away.
@@ -117,7 +117,11 @@ priv fn restyled(s: project.Scene, c: project.Clip, look: project.Params, whole:
 }
 
 priv fn same_way(a: project.Clip, b: project.Clip) -> bool {
-    a.animations.any({ x => x.path == ALONG && b.animations.any({ y => y.path == ALONG && x.channels == y.channels }) })
+    for x in a.animations {
+        if x.path != ALONG || !(x.channels is .One(_)) { continue }
+        for y in b.animations { if y.path == ALONG { if x.channels is .One(one) && y.channels is .One(two) { return one == two } } }
+    }
+    false
 }
 
 /// The way of a line that runs, when it says something else.
