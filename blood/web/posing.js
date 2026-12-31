@@ -32,7 +32,7 @@ let seen = "";
 let places = new Map();
 /** While a line is held: `{ name, joint, x, y, last, around, isDrag, isRolled, text }`. */
 let press = null;
-let told = () => {};
+const listeners = new Set();
 
 /** The part a person picked last stays picked: the page keeps it, the project does not. */
 export function keepPart() {
@@ -46,7 +46,7 @@ const isShown = ({ element }) => element.isConnected && element.getClientRects()
 
 /** Whether the lines are over the preview. The handles of the clip are away then, and moving it goes on. */
 export const isPosing = () => layer.style.display !== "none";
-export const onPosing = (listener) => (told = listener);
+export const onPosing = (listener) => listeners.add(listener);
 
 export function showPose(given) {
 	if (isShown(given)) asked = given;
@@ -122,7 +122,7 @@ function show() {
 	if (isOn !== isPosing()) {
 		layer.style.display = isOn ? "" : "none";
 		if (isOn && !layer.isConnected) document.body.append(layer);
-		setTimeout(told);
+		for (const listener of listeners) setTimeout(listener);
 	}
 	if (!isOn) return;
 	const { width, height } = report();

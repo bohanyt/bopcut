@@ -1,0 +1,63 @@
+// The buttons of an open 3D scene: what the handles over its preview do, and looking around without changing its camera.
+// Under the picture where the style has a room for them (`Editor.space_h`), else over the picture at its sides.
+import { sign } from "./signs.js";
+import { say } from "./words.js";
+
+const make = (tag, given = {}, ...inside) => {
+	const { ariaLabel, ...rest } = given;
+	const made = Object.assign(document.createElement(tag), rest);
+	if (ariaLabel) made.ariaLabel = ariaLabel;
+	made.append(...inside);
+	return made;
+};
+
+/** `did(what)` is told "move", "turn", "scale", "frame", "give" or "free". */
+export function sceneBar(did) {
+	const words = new Map();
+	const button = (key, drawn, className = "") => {
+		const label = make("span");
+		const made = make("button", { type: "button", className }, sign(drawn), label);
+		made.dataset.key = key;
+		made.addEventListener("click", () => made.ariaDisabled !== "true" && did(key));
+		words.set(key, { made, label });
+		return made;
+	};
+	const tools = make("div", { className: "tools" }, button("move", "all-ways"), button("turn", "spin"), button("scale", "resize"));
+	const hint = make("p", { role: "status" });
+	const views = make("div", { className: "views" }, button("frame", "area", "bare"), button("give", "camera3d"), button("free", "orbit", "toggle"));
+	tools.role = views.role = "group";
+	const bar = make("div", { className: "scene-bar" }, tools, hint, views);
+	bar.addEventListener("pointerdown", (event) => event.stopPropagation());
+	const name = (key, label, tip = label) => {
+		const { made, label: text } = words.get(key);
+		if (text.textContent !== label) text.textContent = label;
+		if (made.ariaLabel !== label) made.ariaLabel = label;
+		if (made.dataset.tip !== tip) made.dataset.tip = tip;
+	};
+	return {
+		element: bar,
+		/** `why`: said in place of the tools where there is nothing to move, turn or size. */
+		show({ tool, onlyMoves, isFree, why, floating }) {
+			tools.ariaLabel = say("Handles in the preview", "Pegangan di preview");
+			views.ariaLabel = say("Free view", "Tampilan bebas");
+			bar.classList.toggle("floating", floating);
+			name("move", say("Move", "Geser"));
+			name("turn", say("Turn", "Putar"));
+			name("scale", say("Scale", "Skala"));
+			name("frame", say("Look at the selected clips", "Lihat klip terpilih"));
+			name("give", say("Use for camera", "Pakai untuk kamera"), say("Put the camera where you look from now", "Taruh kamera di tempat kamu melihat sekarang"));
+			if (isFree) name("free", say("Back to camera", "Kembali ke kamera"), say("Leave the free view", "Keluar dari tampilan bebas"));
+			else name("free", say("Free view", "Tampilan bebas"), say("Look around without changing the camera", "Lihat sekeliling tanpa mengubah kamera"));
+			for (const key of ["move", "turn", "scale"]) {
+				const { made } = words.get(key);
+				made.ariaPressed = String((onlyMoves ? "move" : tool) === key);
+				made.ariaDisabled = onlyMoves && key !== "move" ? "true" : null;
+			}
+			tools.hidden = !!why;
+			hint.hidden = !why;
+			if (hint.textContent !== why) hint.textContent = why;
+			words.get("give").made.hidden = !isFree;
+			words.get("free").made.classList.toggle("on", isFree);
+		},
+	};
+}

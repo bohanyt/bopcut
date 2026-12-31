@@ -43,6 +43,8 @@ export function showHandles(surface, player) {
 	let state = null;
 	/** Where the preview is: `[left, top, width, height]`, or null. */
 	let room = null;
+	/** A 3D scene has handles of its own (scene-hands.js). */
+	let isAway = false;
 	/** How much of it its card cuts off. */
 	let cuts = [0, 0, 0, 0];
 	let shown = null;
@@ -64,7 +66,7 @@ export function showHandles(surface, player) {
 
 	/** Lays the box, the handles and the lines over the preview. */
 	function lay() {
-		const isOn = !!room && !isBusy();
+		const isOn = !!room && !isBusy() && !isAway;
 		const now = isOn ? [answer, room, cuts, state.width, state.height, state.playing, isChanging(), isPosing(), !!press?.isDrag].join() : "";
 		if (now === last) return;
 		last = now;
@@ -214,13 +216,7 @@ export function showHandles(surface, player) {
 	// Twice on a text: its words, beside the preview.
 	layer.addEventListener("dblclick", (event) => {
 		const [id] = clipsAt(at(event), player.textSizes);
-		if (kindOf(id) !== "text") return;
-		send({ kind: "press", part: "title", key: "text" });
-		requestAnimationFrame(() => {
-			const field = document.querySelector("#settings textarea");
-			field?.focus();
-			field?.select();
-		});
+		if (kindOf(id) === "text") openWords();
 	});
 	// The menu of what is selected there, else of what lies on top.
 	layer.addEventListener("contextmenu", (event) => {
@@ -234,9 +230,10 @@ export function showHandles(surface, player) {
 	onOver(lay);
 	onPosing(lay);
 	return {
-		/** An answer of `place` that says where the selected clips are. */
-		show(now) {
+		/** An answer of `place` that says where the selected clips are. `away`: whether a 3D scene is open. */
+		show(now, away) {
 			answer = now;
+			isAway = away;
 		},
 		/** After every frame, with the place the interface has for the preview, and where the interface is on the page. */
 		draw(now, slot, { left, top }) {
@@ -250,6 +247,16 @@ export function showHandles(surface, player) {
 			lay();
 		},
 	};
+}
+
+/** The words of the selected text, to write in. */
+export function openWords() {
+	send({ kind: "press", part: "title", key: "text" });
+	requestAnimationFrame(() => {
+		const field = document.querySelector("#settings textarea");
+		field?.focus();
+		field?.select();
+	});
 }
 
 /** The box around several clips, or null. */

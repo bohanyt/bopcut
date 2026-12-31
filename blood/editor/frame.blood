@@ -13,7 +13,9 @@ pub const SETTINGS_SLOT: u32 = 9
 pub const PLAYER_SLOT: u32 = 10
 pub const STAGE_SLOT: u32 = 11
 pub const CORNER_SLOT: u32 = 13
-pub const SCRIPT_SLOT: u32 = 15
+pub const SCRIPT_SLOT: u32 = 19
+/// The bar under the picture of an open 3D scene, which the page fills.
+pub const SPACE_SLOT: u32 = 20
 
 /// Takes on a person's settings: the style with its theme, the words and the keys.
 pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
@@ -62,6 +64,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         out.push(Room { slot: TITLE_SLOT, key: "title", name: name.clone(), parts: s.settings_tabs() })
         out.push(Room { slot: SETTINGS_SLOT, key: "settings", name, parts: [] })
     }
+    if s.space_h() > 0.0 { out.push(Room { slot: SPACE_SLOT, key: "space", name: s.t("3D scene"), parts: [] }) }
     if s.docked() && s.settings.script { out.push(Room { slot: SCRIPT_SLOT, key: "script", name: s.t("Script"), parts: [] }) }
     if s.stage_name_h() > 0.0 {
         let name = s.t("Preview")

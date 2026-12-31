@@ -1,0 +1,41 @@
+namespace model
+
+/// A message of the page about the 3D scene of the film, `at` seconds into it.
+priv fn dragged(mut c: project.Client, at: f64, fields: str) -> str {
+    let v = feature.Values.new()
+    v.text("scene", c.project.scenes[1].id)
+    v.number("at", at)
+    v.text("lang", "en")
+    let line = v.done()
+    let end = "}"
+    let reply = message(c.project, "drag", "${line[0..line.len() - 1]},${fields}${end}")
+    carried_out(mut c, reply)
+}
+
+priv fn own_number(c: project.Client, id: str, key: str) -> f64 { if c.project.scenes[1].clip(id) is .Some(x) { x.params.number(key) ?? 0.0 } else { -1.0 } }
+
+test "what is dragged in a 3D scene gets its place, its turns and its size" {
+    let c = stage()
+    assert dragged(mut c, 0.0, r#""to":{"ann":{"x":120.5,"z":-40}},"what":"move""#) == "ok Move in the picture"
+    assert own_number(c, "ann", "transform.positionX") == 120.5
+    assert own_number(c, "ann", "transform.positionZ") == -40.0
+    assert dragged(mut c, 0.0, r#""set":{"ann":{"rotationY":35,"modelScale":1000}},"what":"turn""#) == "ok Turn"
+    assert own_number(c, "ann", "rotationY") == 35.0
+    assert own_number(c, "ann", "modelScale") < 1000.0
+    // Nothing that is there already, and nothing that is no setting.
+    assert dragged(mut c, 0.0, r#""set":{"ann":{"rotationY":35,"nothing":2}}"#).starts_with("says")
+    assert dragged(mut c, 0.0, r#""to":{"nobody":{"x":1}}"#).starts_with("says")
+}
+
+test "a camera gets the view somebody looked from, the short way round, and one is added where there is none" {
+    let c = stage()
+    let first = shown_of(c.project.scenes[1], CAMERA, tempo.Time.ZERO)
+    if first.is_none() {
+        assert dragged(mut c, 0.0, r#""view":{"cameraOrbit":20,"cameraElevation":10,"cameraDistance":4,"x":50}"#) == "ok Camera"
+    }
+    let .Some(id) = shown_of(c.project.scenes[1], CAMERA, tempo.Time.ZERO) else { assert false; return }
+    assert dragged(mut c, 0.0, r#""view":{"cameraOrbit":-170,"cameraDistance":5,"x":60}"#).starts_with("ok")
+    assert dragged(mut c, 0.0, r#""view":{"cameraOrbit":175,"cameraDistance":5,"x":60}"#) == "ok Camera"
+    assert own_number(c, id, "cameraOrbit") == -185.0
+    assert own_number(c, id, "transform.positionX") == 60.0
+}

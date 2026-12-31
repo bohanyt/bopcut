@@ -36,6 +36,8 @@ export class Space3d {
 	notes = [];
 	/** How many pictures were drawn: of models alone, and of spaces. */
 	drawn = { models: 0, spaces: 0 };
+	/** The camera somebody looks around with in the open scene, in place of its own (`cameraOf` of scene.js); or null. */
+	view = null;
 	#given;
 	#device = null;
 	#flats;
@@ -204,6 +206,7 @@ export class Space3d {
 		}
 		const [width, height] = [frame.width, frame.height].map((side) => Math.max(1, Math.min(MOST_FLAT, Math.round(side * scale))));
 		const space = sceneOf(frame, isSolid);
+		if (!layer && this.view) space.cameras = [this.view];
 		const unit = unitsPerPixel(frame.height);
 		const within = layer?.clip ?? "";
 		let isWhole = true;

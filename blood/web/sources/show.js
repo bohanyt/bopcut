@@ -433,6 +433,12 @@ export class Show {
 		if (this.#playing) this.#mix.changed();
 	}
 
+	/** The open 3D scene is seen from there in place of through its camera, in this canvas only: see README.md. */
+	lookFrom(camera) {
+		if (this.#sources.threeD) this.#sources.threeD.view = camera;
+		this.changed();
+	}
+
 	/** A file has other bytes now, or is back. */
 	forget(name) {
 		this.#sources.forget(name);

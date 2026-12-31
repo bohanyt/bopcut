@@ -25,6 +25,7 @@ export function addPreview(surface) {
 	const place = placer(box);
 	let view = plainView(inside);
 	let silent = false;
+	let from = null;
 	let last = null;
 	const line = lineIn(inside);
 	/** Why nothing is drawn: English and Indonesian. */
@@ -46,6 +47,7 @@ export function addPreview(surface) {
 					view.close();
 					view = screen;
 					view.mute(silent);
+					view.lookFrom(from);
 					if (last) view.show(last, place.size);
 				},
 				async (error) => {
@@ -109,6 +111,11 @@ export function addPreview(surface) {
 			}
 		},
 		textSizes: (clips) => view.textSizes?.(clips) ?? {},
+		/** The open 3D scene is seen from there, only here; null: through its camera. */
+		lookFrom(camera) {
+			from = camera;
+			view.lookFrom?.(camera);
+		},
 		still: (how) => view.still(how),
 		/** Whether `still` has something to draw with by now. */
 		get draws() {

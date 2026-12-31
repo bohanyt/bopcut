@@ -1,0 +1,143 @@
+/// Dragging over the preview while a 3D scene is open (`web/scene-hands.js`): what was moved, turned and sized there, and
+/// a camera that gets the view somebody found by looking around. A message of the page, sent again with every step of a
+/// drag, each time with the project as it was when the drag began.
+namespace model
+
+/// A place as the message has it: only what changes is there. Places are those the clip is seen at.
+priv const SEEN: [str; 8] = ["x", "y", "z", "turn", "turnX", "turnY", "scaleX", "scaleY"]
+
+priv fn moved_part(mut to: picture.Place, name: str, x: f64) {
+    match name {
+        "x" => to.x = x,
+        "y" => to.y = x,
+        "z" => to.z = x,
+        "turn" => to.turn = x,
+        "turnX" => to.turn_x = x,
+        "turnY" => to.turn_y = x,
+        "scaleX" => to.scale_x = x,
+        "scaleY" => to.scale_y = x,
+        _ => {}
+    }
+}
+
+/// `{"to":{"CLIP":{"x":120}},"set":{"CLIP":{"rotationY":30}}}`, or `{"view":{"cameraOrbit":30,"x":0}}`. "at" is the second of the scene.
+priv fn drag(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    if !s.is_3d() { return .Unknown }
+    let sheet = animation.sheet_of(ask)?
+    let at = tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)
+    if ask.get("view") is .Some(view) { return see_from(ask, view, sheet, p, s, at)? }
+    let t = animation.turn_of(p)
+    let what = animation.field_text(ask, "what")? ?? ""
+    if ask.get("to") is .Some(all) {
+        let ids: Vec<str> = []
+        let names = all.fields()
+        while names.next(ask) is .Some(one) { ids.push(one.key_str().clone()) }
+        let new: Vec<project.Clip> = []
+        for id in ids {
+            let old = s.clip(id) ?? continue
+            // What goes with one of the others comes along with it.
+            if goes_with(s, old, ids, 0) { continue }
+            sheet.need_free(s, [id.clone()])?
+            need_place(sheet, old)?
+            let c = old.to_owned()
+            let still = timeline.stilled(c)
+            let there = timeline.seen_at(s, still, at)
+            let one = all.get(id) ?? continue
+            for name in SEEN { if animation.field_number(one, name)? is .Some(x) { if x.is_finite() { moved_part(mut there, name, x) } } }
+            timeline.set_own_place(mut c, true, at, false, timeline.own_at(s, still, at), timeline.own_for(s, still, at, there))
+            new.push(move c)
+        }
+        let edits = timeline.edits_to(s, move new)
+        if !edits.is_empty() { t.take(.Does { label: "", edits: move edits, values: "" })? }
+    }
+    if ask.get("set") is .Some(all) {
+        let clips = all.fields()
+        while clips.next(ask) is .Some(one) { put_all(mut t, ask, one.value, sheet, p, s, one.key_str(), at)? }
+    }
+    t.done(if what == "turn" { "Turn" } else if what == "size" { "Change size" } else { "Move in the picture" })
+}
+
+/// Sets the settings of one clip by their names. One that has keyframes gets one at the playhead.
+priv fn put_all(mut t: animation.Turn, ask: std.json.DocNode, values: std.json.DocNode, sheet: animation.Sheet, p: project.Project, s: project.Scene, id: str, at: tempo.Time) fails { animation.Stop } {
+    let ids: Vec<str> = [id.clone()]
+    sheet.need_free(s, ids)?
+    let c = s.clip(id) ?? return
+    let rows = values.fields()
+    while rows.next(ask) is .Some(row) {
+        let key = row.key_str().clone()
+        let x = row.value.as_f64() ?? continue
+        let set = setting_for(c, key) ?? continue
+        if !x.is_finite() || !(set.rest is .Number(_)) { continue }
+        let now = animation.setting_now(p, s, ids, key, at) ?? continue
+        // What the drag left alone gets no keyframe.
+        if now.value is .Some(was) { if std.f64.abs((was.number() ?? 0.0) - x) < 0.0005 { continue } }
+        t.set(sheet, p, s, ids, key, at, .Number(within(now.limits, x)))?
+    }
+}
+
+/// Whether a clip goes with one of these, also by way of others.
+priv fn goes_with(s: project.Scene, c: project.Clip, ids: Vec<str>, deep: u64) -> bool {
+    let .Some(a) = c.links.attached else { return false }
+    if deep > 32 { return false }
+    a.to.any({ id => id != c.id && (ids.contains(id) || (if s.clip(id) is .Some(next) { goes_with(s, next.to_owned(), ids, deep + 1) } else { false })) })
+}
+
+/// A place that goes as a setting of another clip has no value of its own.
+priv fn need_place(sheet: animation.Sheet, c: project.Clip) fails { animation.Stop } {
+    let follows = c.animations.any({ a => a.path.starts_with("transform.") && a.channels is .One(channel) && channel.follow.is_some() })
+    if follows { fail sheet.stop("This goes along with another clip. Choose None under Follow first.", "Ini ikut klip lain. Pilih Tidak ada di Ikuti dulu.") }
+}
+
+/// Gives the camera of this moment the view, as settings, or as keyframes where it has some. Without a camera one is added
+/// for as long as there is none.
+priv fn see_from(ask: std.json.DocNode, view: std.json.DocNode, sheet: animation.Sheet, p: project.Project, s: project.Scene, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    let places: Vec<Short> = [Short { name: "x", key: "transform.positionX" }, Short { name: "y", key: "transform.positionY" }, Short { name: "z", key: "transform.positionZ" }]
+    let from = tempo.Time.ZERO
+    let until = long_of(s)
+    let looking: Option<str> = .None
+    for place in s.clips_where({ c => is_graphic(c, CAMERA) && !c.hidden }) {
+        let c = s.clip_at(place) ?? continue
+        if c.is_at(at) { if looking.is_none() { looking = .Some(c.id.clone()) } }
+        if c.end() <= at { from = from.max(c.end()) }
+        if c.start > at { until = until.min(c.start) }
+    }
+    if looking is .Some(id) {
+        let t = animation.turn_of(p)
+        let ids: Vec<str> = [id.clone()]
+        sheet.need_free(s, ids)?
+        let c = s.clip(id) ?? return .Unknown
+        need_place(sheet, c)?
+        let new = c.to_owned()
+        let still = timeline.stilled(new)
+        let there = timeline.seen_at(s, still, at)
+        let own_turn = there.turn
+        for x in places { if animation.field_number(view, x.name)? is .Some(to) { moved_part(mut there, x.name, to) } }
+        timeline.set_own_place(mut new, true, at, false, timeline.own_at(s, still, at), timeline.own_for(s, still, at, there))
+        let edits = timeline.edits_to(s, [move new])
+        if !edits.is_empty() { t.take(.Does { label: "", edits: move edits, values: "" })? }
+        for key in VIEW {
+            let to = animation.field_number(view, key)? ?? continue
+            let now = animation.setting_now(p, s, ids, key, at) ?? continue
+            let was = if now.value is .Some(x) { x.number() ?? 0.0 } else { 0.0 }
+            // The clip's own turn rolls the picture as well.
+            if key == "cameraRoll" { to -= own_turn }
+            if key == "cameraRoll" || key == "cameraOrbit" { to = nearest_turn(was, to) }
+            if std.f64.abs(was - to) < 0.0005 { continue }
+            t.set(sheet, p, s, ids, key, at, .Number(within(now.limits, to)))?
+        }
+        return t.done("Camera")
+    }
+    if until <= from { return .Unknown }
+    let name = free_name(p, "camera-")
+    let c = project.Clip { id: name.clone(), content: .Graphic(CAMERA.clone()), name: "Camera", start: from, duration: until.sub(from), agent_id: .Some(name.clone()) }
+    for x in places { if animation.field_number(view, x.name)? is .Some(to) { c.params.set(x.key, .Number(to)) } }
+    for key in VIEW {
+        let to = animation.field_number(view, key)? ?? continue
+        let set = setting_for(c, key) ?? continue
+        c.params.set(key, .Number(within(set.limits, to)))
+    }
+    put_on_top(ask, p, s, "Camera", move c)?
+}
+
+priv const VIEW: [str; 5] = ["cameraOrbit", "cameraElevation", "cameraRoll", "cameraDistance", "cameraFov"]

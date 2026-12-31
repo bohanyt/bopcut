@@ -3,7 +3,7 @@ namespace shell
 
 priv fn own_dock() -> Dock { usual_dock(Stands { upper_part: 0.5, bin_part: 0.25, settings_part: 0.25 }) }
 priv fn box_in(d: Dock, place: Place) -> str {
-    for (one, a) in d.boxes(Area { w: 1000.0, h: 800.0 }, 10.0) { if one == place { return "${a.x} ${a.y} ${a.w} ${a.h}" } }
+    for (one, a) in d.boxes(Area { w: 1000.0, h: 800.0 }, 10.0) { if one == place { return "${a.x as i32} ${a.y as i32} ${a.w as i32} ${a.h as i32}" } }
     "none"
 }
 

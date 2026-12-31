@@ -23,6 +23,7 @@ import { showOverlays } from "./overlays.js";
 import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { showHandles } from "./handles.js";
+import { sceneHands } from "./scene-hands.js";
 import { pullSheet } from "./sheet.js";
 import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
@@ -71,6 +72,7 @@ const ROOMS = [
 	["tabs", "div", "tablist"],
 	["bin", "div", "tabpanel"],
 	["stage", "div", null],
+	["space", "div", "toolbar"],
 	["player", "div", "toolbar"],
 	["script", "div", null],
 	["corner", "div", "toolbar"],
@@ -155,6 +157,7 @@ export function showPageChrome(surface, player, recordKey) {
 	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
+	const hands = sceneHands(surface, player, boxOf("space"));
 	const versions = versionsDialog(surface);
 	const waits = waitingCard(surface);
 	awayCard(surface, versions);
@@ -191,14 +194,15 @@ export function showPageChrome(surface, player, recordKey) {
 			if (room.key === "title") room.box.role = now.parts[0]?.kind === "tab" ? "tablist" : null;
 			if (room.key === "header") showHead = () => room.show(withUpdate(now.parts));
 			if (room.key === "header") showHead();
-			else if (room.key !== "bin" && room.key !== "settings" && room.key !== "script") room.show(now.parts);
+			else if (room.key !== "bin" && room.key !== "settings" && room.key !== "script" && room.key !== "space") room.show(now.parts);
 		}
 		angles.show(laid.angles);
 		showPanels(laid);
 		showCards(laid.cards);
 		document.body.classList.toggle("cards", laid.cards.length > 0);
 		for (const key of ["tabs", "title"]) boxOf(key).ariaOrientation = laid.cards.length ? "vertical" : null;
-		handles.show(laid.placed);
+		handles.show(laid.placed, laid.in_scene !== "");
+		hands.show(laid.in_scene);
 		showNoteBox(laid.boxed);
 		showNews(laid.note);
 		// Which project is in which tab of the browser.
@@ -325,6 +329,7 @@ export function showPageChrome(surface, player, recordKey) {
 		drawOver();
 		drawPose();
 		handles.draw(state, slot(PREVIEW_SLOT), corner);
+		hands.draw(state, slot(PREVIEW_SLOT), corner);
 	});
 }
 

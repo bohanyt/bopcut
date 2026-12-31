@@ -41,7 +41,7 @@
 .cards :is(#tabs, #title) button[role="tab"].signed { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); color: var(--quiet); box-shadow: none; }
 .cards :is(#tabs, #title) button[role="tab"].signed:hover { color: var(--ink); background: var(--button); }
 .cards :is(#tabs, #title) button[role="tab"].signed[aria-selected="true"] { color: var(--soft-ink); background: var(--soft); border-color: var(--soft-line); box-shadow: none; }
-.cards #title:not([role]) { padding: 0; }
+.cards #title:not([role]) { padding: 0; border: 0; }
 .cards #title .title { display: none; }
 .cards .more-tabs { display: none; }
 .cards :is(#bin, #settings) { background: none; }
@@ -213,7 +213,7 @@
 .script .record[aria-disabled="true"] { opacity: 0.6; }
 .script ol { flex: 1; min-height: 0; margin: 0; padding: 0 12px; overflow-y: auto; list-style: none; font-size: var(--letters); line-height: 1.35; scrollbar-width: thin; scrollbar-color: var(--button-pressed) transparent; }
 .script .room { height: 45%; }
-.script li button { display: block; width: 100%; padding: 4px 8px; border-radius: 4px; color: var(--quiet); font: inherit; text-align: start; overflow-wrap: anywhere; }
+.script li button { display: block; width: 100%; height: auto; padding: 4px 8px; border-radius: 4px; color: var(--quiet); font: inherit; text-align: start; overflow-wrap: anywhere; }
 .script li[aria-current="true"] button { color: var(--ink); background: var(--button); }
 .script small { margin-right: 12px; font: 400 0.55em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; vertical-align: middle; opacity: 0.7; }
 .script form { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 12px; }

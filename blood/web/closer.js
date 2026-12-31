@@ -13,7 +13,7 @@ const LINE = 16;
 export function comeCloser(surface) {
 	/** Whether the pointer is over the card of the preview, and not over something the page laid on it. */
 	const isOver = ({ target, clientX: x, clientY: y }) => {
-		if (!ready() || !(surface.contains(target) || target.closest?.("#handles"))) return false;
+		if (!ready() || !(surface.contains(target) || target.closest?.("#handles, #scene-hands:not(.free)"))) return false;
 		const card = cardOf("preview");
 		return !!card && x >= card.x && x < card.x + card.w && y >= card.y && y < card.y + card.h;
 	};

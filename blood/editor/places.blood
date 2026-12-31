@@ -35,6 +35,7 @@ fn Editor.timeline_w(s: Editor) -> f32 { if s.docked() { std.num.max(s.card(.Tim
 const CARD_LINE: f32 = 1.0
 /// From this height on a window has room for more tracks, in points.
 const ROOMY: f32 = 860.0
+const SPACE_BAR: f32 = 36.0
 
 /// The row with the way back is only there inside a compound clip.
 fn Editor.path_h(s: Editor) -> f32 { if s.path.len() > 1 { s.theme.path_h } else { 0.0 } }
@@ -91,8 +92,11 @@ fn Editor.picture_h(s: Editor) -> f32 {
     let th = s.theme
     let st = s.style.stands
     let under = (if st.player { th.player_h } else { 0.0 }) + (if st.whole_bar { th.whole_h } else { 0.0 })
-    std.num.max(s.places_h() - s.stage_name_h() - under, 0.0)
+    std.num.max(s.places_h() - s.stage_name_h() - under - s.space_h(), 0.0)
 }
+
+/// How high the bar of an open 3D scene is. Only a style with cards has room for it under the picture.
+fn Editor.space_h(s: Editor) -> f32 { if s.docked() && s.scene().is_3d() { SPACE_BAR } else { 0.0 } }
 
 /// How high the row with the preview's name is.
 fn Editor.stage_name_h(s: Editor) -> f32 { if s.style.stands.preview_name { std.num.min(s.theme.tabs_h, s.places_h()) } else { 0.0 } }

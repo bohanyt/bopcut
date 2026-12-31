@@ -96,8 +96,8 @@ export function stopPicking() {
 }
 
 /** Called when something came over the preview or went. */
-let told = () => {};
-export const onOver = (listener) => (told = listener);
+const listeners = new Set();
+export const onOver = (listener) => listeners.add(listener);
 let was = false;
 
 /** Lays it over the preview. Called after every frame. */
@@ -105,7 +105,7 @@ export function drawOver() {
 	layOver();
 	if (was === isBusy()) return;
 	was = isBusy();
-	told();
+	for (const listener of listeners) listener();
 }
 
 function layOver() {

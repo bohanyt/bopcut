@@ -22,7 +22,9 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `curve.js` | the shake of a camera, from what FFmpeg measured in a video |
 | `acted.js` | people who act: from who does what in a scene to the keyframes of their clips |
 | `act/` | what acting is made of. `read.js` reads the script, `stage.js` says who stands where, `play.js` goes through it, `own-place.js` finds the spots, the floor and the walls of a model that is the place, `body.js` moves a body, `keys.js` tells that in the bones of a file |
-| `look.js` | the frames and models of a scene, for `answer.js` |
+| `look.js` | the frames and models of a scene, for `answer.js` and `things.js` |
+| `things.js` | what stands in the open scene, for the hands over the preview (`web/scene-hands.js`): places, boxes, and what a line meets |
+| `hands/` | the sums of those hands, without a page or three.js: `view.js` looks into a scene and around in it, `drag.js` moves, turns and sizes, `shapes.js` says where the handles are |
 | `model.js`, `parse.js` | a model posed at a moment; reads `.glb` and `.gltf` |
 | `stage.js`, `shading.js`, `outline.js`, `soft-edge.js`, `textures.js` | a model alone: light, ground, sky; flat and cartoon shading, the line around it, a soft edge, pixel art |
 

@@ -55,6 +55,7 @@ export class Screen {
 	/** The context that plays, and the volume of the preview in it. */
 	#speaker = null;
 	#silent = false;
+	#from = null;
 
 	/** Answers a screen in this box. Fails where the browser has no graphics card to draw films with. */
 	static async open(inside) {
@@ -84,6 +85,12 @@ export class Screen {
 	mute(on) {
 		this.#silent = on;
 		if (this.#speaker) this.#speaker.loud.gain.value = on ? 0 : 1;
+	}
+
+	/** The open 3D scene is seen from there, but never in what is saved; null: through its camera. */
+	lookFrom(camera) {
+		this.#from = camera;
+		this.#show?.lookFrom(camera);
 	}
 
 	/** The second that is seen and heard now. */
@@ -193,6 +200,7 @@ export class Screen {
 					return;
 				}
 				this.#show = show;
+				if (this.#from) show.lookFrom(this.#from);
 				// Another card came while it opened.
 				if (device !== this.#device) show.use(this.#device);
 				this.#light.clear();

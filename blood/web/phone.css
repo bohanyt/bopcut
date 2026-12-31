@@ -81,6 +81,7 @@ body.fingers {
 .fingers #handles .turner circle { r: 11px; }
 .fingers #handles .handle { stroke: transparent; stroke-width: 22; paint-order: stroke; }
 .fingers #handles .turner { stroke: none; }
+.fingers .scene-bar button { min-width: 40px; height: 40px; }
 .fingers #handles .turner circle { stroke: transparent; stroke-width: 18; }
 
 /* What was pressed last keeps no hover: no pointer is there any more. */

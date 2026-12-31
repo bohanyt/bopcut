@@ -1,15 +1,15 @@
 // The editor of `main` and this one, with the same project in windows of the same size: a picture of each in every state a
 // person meets, and the size, the place and the colors of what stands on the page as `measures.json`.
 //   EDITOR=http://127.0.0.1:3111 DATA=<its data folder> FILES=<media.sh> NEXT=http://127.0.0.1:4861 DRIVER=<with playwright-core>
-//   node beside.mjs make           makes the project in the editor of main and prints its id
-//   node beside.mjs look OUT ID    takes the pictures
+//   node beside.mjs make             makes two projects in the editor of main, one with a 3D scene, and prints their ids
+//   node beside.mjs look OUT ID ID   takes the pictures
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { draft, tool } from "../against/old.mjs";
 
 const { EDITOR = "http://127.0.0.1:3111", NEXT = "http://127.0.0.1:4861", DRIVER, ONLY = "" } = process.env;
-const [what, out, id] = process.argv.slice(2);
+const [what, out, id, deep] = process.argv.slice(2);
 const video = (path) => ({ path, name: path, type: "video" });
 const HARBOUR = video("harbour walk.mp4");
 const MARKET = video("market stalls.mp4");
@@ -35,7 +35,20 @@ async function make() {
 	ops.push({ op: "add", track: { name: "Music", type: "audio" }, element: { agent_id: "song", name: "street song.wav", asset: { path: "street song.wav", name: "street song.wav", type: "audio" }, start: 0, duration: at } });
 	const said = await draft(projectId, "a first cut", ops);
 	console.error(JSON.stringify(said).slice(0, 900));
-	console.log(projectId);
+	const { projectId: room } = await tool("create_project", { name: "A room", shape: "wide", fps: 30, mode: "editing" });
+	const graphic = (definitionId, name, params) => ({ agent_id: name, name, graphic: { definitionId }, start: 0, duration: 6, params, track: { name } });
+	const scene = await draft(room, "a room", [
+		{
+			op: "compound", agent_id: "room", name: "Room", start: 0, duration: 6, space: "3d", track: { name: "Main" }, elements: [
+				{ agent_id: "wall", name: "wall", asset: HARBOUR, start: 0, duration: 6, params: { "transform.positionZ": -500 }, track: { name: "Wall" } },
+				{ agent_id: "sign", name: "sign", asset: { path: "ticket.png", name: "ticket.png", type: "image" }, start: 0, duration: 6, params: { "transform.positionX": -420, "transform.rotateY": 30, "transform.scaleX": 0.3, "transform.scaleY": 0.3 }, track: { name: "Sign" } },
+				{ agent_id: "ann", name: "Ann", asset: { path: "ann.glb", name: "ann.glb", type: "model" }, start: 0, duration: 6, params: { "transform.positionX": 200 }, track: { name: "Ann" } },
+				graphic("camera3d", "Camera", { cameraOrbit: 15, cameraElevation: 8, cameraDistance: 4 }), graphic("light3d", "Lamp", { "transform.positionX": 700, "transform.positionY": -500, "transform.positionZ": 600 }), graphic("ground3d", "Ground", { "transform.positionY": 540 }),
+			],
+		},
+	]);
+	console.error(JSON.stringify(scene).slice(0, 900));
+	console.log(projectId, room);
 }
 
 /** Every element a person sees something of: where it is and how it looks. */
@@ -111,12 +124,40 @@ async function look() {
 			await part("voice-during", () => page.waitForTimeout(4500));
 			await part("voice-after", async () => { await button(/^Stop recording$/).click(); await button(/^Done$/).waitFor(); });
 			await part("voice-kept", async () => { await button(/^Done$/).click(); await page.waitForTimeout(1500); });
-			await part("lines-open", async () => { await button(/^(Show the script|Script)$/).click(); await page.waitForTimeout(800); });
+			await part("lines-open", async () => { if (!(await page.getByRole("button", { name: /We started at the harbour, before/ }).count())) await button(/^(Show the script|Script)$/).click(); await page.waitForTimeout(800); });
 			await part("lines-during", async () => { await button(/^Record$/).click(); await page.waitForTimeout(6500); });
 			await part("lines-after", async () => { await button(/^Stop recording$/).click(); await button(/^Keep and next$/).waitFor(); });
 			await part("lines-next", async () => { await button(/^Keep and next$/).click(); await page.waitForTimeout(1500); });
 		};
-		await work({ page, step, voice, press: (label, role = "button") => page.getByRole(role, { name: label }).first().click() }).catch((error) => failed.push(`${name}: ${error.message.slice(0, 600)}`));
+		/** The hands in an open 3D scene. `at(clip, twice)` presses a clip of the timeline. */
+		const space = async (at) => {
+			const button = (name) => page.getByRole("button", { name }).last();
+			let failure = null;
+			const part = async (state, run) => {
+				if (failure || (ONLY && !new RegExp(ONLY).test(state))) return;
+				await run().catch((error) => failed.push(`${name} ${(failure = state)}: ${error.message.split("\n")[0].slice(0, 200)}`));
+				await page.mouse.move(size[0] / 2, 6);
+				await page.waitForTimeout(700);
+				await keep(state).catch(() => {});
+			};
+			await part("space-open", async () => { await at("Room", true); await page.waitForTimeout(4000); });
+			await part("space-model", () => at("Ann"));
+			await part("space-turn", () => button("Turn").click());
+			await part("space-scale", () => button("Scale").click());
+			await part("space-lamp", () => at("Lamp"));
+			await part("space-free", async () => { await button("Free view").click(); await page.waitForTimeout(500); await button(/^Look at the selected/).click(); });
+			await part("space-around", async () => {
+				const [x, y] = [size[0] * 0.42, size[1] * 0.3];
+				await page.mouse.move(x, y);
+				await page.mouse.down();
+				await page.mouse.move(x + 60, y + 20, { steps: 6 });
+				await page.mouse.move(x + 120, y + 40, { steps: 6 });
+				await page.mouse.up();
+			});
+			await part("space-given", () => button(/^Use for camera/).click());
+			await part("space-card", async () => { await at("sign"); await button("Move").click(); });
+		};
+		await work({ page, step, voice, space, press: (label, role = "button") => page.getByRole(role, { name: label }).first().click() }).catch((error) => failed.push(`${name}: ${error.message.slice(0, 600)}`));
 		await context.close();
 	};
 
@@ -136,18 +177,22 @@ async function look() {
 		await step("clip-picture", () => clip("ticket").click(on));
 		await step("menu-clip", () => clip("harbour").click({ ...on, button: "right" }));
 		await step("menu-track", async () => { const { x, y, width, height } = await row.boundingBox(); await page.mouse.click(x + width - 40, y + height - 40, { button: "right" }); });
-		await step("menu-gear", () => press(/^Settings/));
+		await step("menu-gear", () => press("App settings"));
 		await step("menu-project", () => press(/project menu|^Project/i));
 		await step("menu-frame", () => press(/^Scenes, frame/));
 		await step("menu-quality", () => press(/quality/i, "combobox"));
 		await step("menu-preview", () => press("More preview actions"));
-		await step("menu-split", () => press(/more ways to split|split options/i));
+		await step("menu-split", () => press(/^More cuts/));
 		await step("menu-zoom", () => press(/preview zoom/i, "combobox"));
 		await step("notes", () => press(/^Notes/));
 		await step("export", () => press(/^Export/));
 		await step("script", () => press(/script/i));
 		for (const [state, name] of [["bin-text", "Text"], ["bin-sounds", /^(Sounds|Audio)/], ["bin-effects", /^Effects/], ["bin-ai", /^(AI|Agent|Candidates)/]]) await step(state, () => press(name, "tab").catch(() => press(name)));
 		await voice(() => press("Record voice-over"));
+		await page.goto(`${EDITOR}/editor/${deep}`);
+		await page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90000 });
+		await page.waitForTimeout(4000);
+		await space((name, twice) => clip(name)[twice ? "dblclick" : "click"](on));
 	});
 	const next = (size, tail) => side(`next${tail}`, size, async ({ page, step, press, voice }) => {
 		await page.goto(`${NEXT}/web/?shared=${id}`);
@@ -175,7 +220,11 @@ async function look() {
 		await step("export", () => press("Export"));
 		await step("script", () => press(/script/i));
 		for (const [state, name] of [["bin-text", "Text"], ["bin-sounds", "Sounds"], ["bin-effects", "Effects"], ["bin-ai", "Scenes"]]) await step(state, () => press(name, "tab").catch(() => press(name)));
-		await voice(() => press(/^Record/));
+		await voice(() => press("Record a voice"));
+		await page.goto(`${NEXT}/web/?shared=${deep}`);
+		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
+		await page.waitForTimeout(4000);
+		await space(async (name, twice) => { const { x, y } = await clip(name).boundingBox(); await page.mouse[twice ? "dblclick" : "click"](x + 30, y + 8); });
 	});
 	mkdirSync(out, { recursive: true });
 	await main([1920, 900], "");
