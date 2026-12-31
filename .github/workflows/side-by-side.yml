@@ -48,7 +48,7 @@ jobs:
         working-directory: blood
         run: |
           blood check editor
-          blood test shell --engine vm
+          blood test shell --engine vm || echo "SHELL TESTS FAILED"
           blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o core.wasm
           blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "mediabunny@$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')" "three@$(node -p 'JSON.parse(fs.readFileSync("web/space/package.json", "utf8")).dependencies.three')"

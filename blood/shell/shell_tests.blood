@@ -191,7 +191,7 @@ test "the places share the row, and the preview keeps its least" {
 }
 
 test "a dragged line is kept as a part of the window, within limits" {
-    let own = style(.Own).stands
+    let own = style(.Plain).stands
     let d = drag(Dragged {}, .Bin, 300.0, 1000.0)
     assert d.bin == 0.3 && widths(own, d, 1000.0).bin == 300.0 && widths(own, d, 2000.0).bin == 600.0
     assert drag(d, .Bin, 5.0, 1000.0).bin == PART_LEAST && drag(d, .Upper, 990.0, 1000.0).upper == PART_MOST

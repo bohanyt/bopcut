@@ -250,7 +250,8 @@ pub fn next_to(boxes: Vec<(Place, Area)>, place: Place, side: Side) -> Option<Pl
 
 /// A tree as one line, for the person's settings: "col 100 ( row 50 ( bin 25 preview 50 settings 25 ) timeline 50 )".
 pub fn Dock.text(d: Dock) -> str {
-    let size = std.f32.round(d.size * 100.0) / 100.0
+    let hundredths = std.f32.round(d.size * 100.0).to_i64()
+    let size = if hundredths % 100 == 0 { "${hundredths / 100}" } else { "${hundredths.to_f64() / 100.0}" }
     if d.place is .Some(place) { return "${place.key()} $size" }
     let inside: Vec<str> = [one.text() for one in d.parts]
     "${if d.row { "row" } else { "col" }} $size ( ${std.text.join(inside, " ")} )"
