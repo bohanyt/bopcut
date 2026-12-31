@@ -556,8 +556,11 @@ test "parts after a moment of black start at the time that was sent" {
     let _ = send(mut c, "place", r#"{"media":"rec","length":60,"duration":3,"id":"one"}"#)
     assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[10,12],[20,21]],"start":6,"ripple":false,"id":"t"}"#) == r#"ok {"clips":"t-1,t-2","at":"6-8, 8-9"}"#
     assert line_of(c.project, "t-2") == "t-2 video 8-9 of rec from 20"
-    // Where something plays already they go between, as without it.
-    assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[30,32],[40,41]],"start":3,"ripple":false,"id":"u"}"#) == r#"ok {"clips":"u-1,u-2","at":"3-5, 5-6"}"#
+    // They fill the black before others too, which stay.
+    assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[30,31],[40,41]],"start":4,"ripple":false,"id":"u"}"#) == r#"ok {"clips":"u-1,u-2","at":"4-5, 5-6"}"#
+    assert line_of(c.project, "t-1") == "t-1 video 6-8 of rec from 10"
+    // Where something plays they go between, as without it.
+    assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[50,51]],"start":6,"ripple":false,"id":"v"}"#).starts_with("ok ") && line_of(c.project, "t-1") == "t-1 video 7-9 of rec from 10"
 }
 
 test "the parts of a second recording play beside those of the first, on a track of their own" {

@@ -279,16 +279,16 @@ function withSound(op) {
 	const to = { ...(several || !isNamed ? { clips } : { clip: op.id }), ...(op.scene !== undefined && { scene: op.scene }) };
 	return [placed, ...(loud.length ? [{ do: "sound.set", ...to, ...Object.fromEntries(loud.map((key) => [key, op[key]])) }] : []), ...(isMute ? [{ do: "sound.mute", clips, ...(op.scene !== undefined && { scene: op.scene }) }] : [])];
 }
-/**
- * The operations to run for those that were `sent`, and what each is called in the answer: one that became several is
- * told as 6.1, 6.2 and so on, so an agent finds in its own list where it stopped.
- */
 /** The packages by the names they are often called: "shape.add" is shapes.add. */
 const PACKS = new Map([["shape", "shapes"], ["look", "looks"], ["effect", "looks"], ["effects", "looks"], ["scene", "scenes"], ["moment", "moments"], ["texts", "text"], ["sounds", "sound"], ["audio", "sound"], ["animations", "animation"], ["exports", "export"]]);
 function inItsPackage(op) {
 	const [, pack, rest] = /^([a-z]+)\.(\w+)$/.exec(op?.do) ?? [];
 	return PACKS.has(pack) ? { ...op, do: `${PACKS.get(pack)}.${rest}` } : op;
 }
+/**
+ * The operations to run for those that were `sent`, and what each is called in the answer: one that became several is
+ * told as 6.1, 6.2 and so on, so an agent finds in its own list where it stopped.
+ */
 function spread(sent) {
 	const names = [];
 	const ops = sent.flatMap((op, i) => {
@@ -300,7 +300,8 @@ function spread(sent) {
 }
 /** How many operations of the list are done, all of each. */
 function doneOf(results, names) {
-	const of = (i) => (names[i] ?? names.at(-1))?.of;
+	// What failed after the last of them, as storing it, has no number.
+	const of = (i) => names[i]?.of;
 	const failed = new Set(results.flatMap((result, i) => (result.ok ? [] : [of(i)])));
 	return new Set(results.flatMap((result, i) => (result.ok && !failed.has(of(i)) ? [of(i)] : []))).size;
 }

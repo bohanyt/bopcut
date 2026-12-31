@@ -960,8 +960,8 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     let on = feature.text(ask, "track")?
     let own_track = on.is_none() && is_only_heard
     let apart: Option<timeline.Where> = if part is .Some(one) { one.to.clone() } else { .None }
-    // Black is wanted before it, behind all that is there: then it goes to its time, and what was sent with it after it.
-    let is_after_black = sent_start.is_some() && feature.flag(ask, "ripple")? == Option.Some(false) && !s.tracks.main.clips.any({ x => x.end() > start })
+    // Black is wanted before it, and nothing plays there: then it goes to its time, and all others stay.
+    let is_after_black = sent_start.is_some() && feature.flag(ask, "ripple")? == Option.Some(false) && !s.tracks.main.clips.any({ x => x.start < start.add(duration) && x.end() > start })
     let in_row = part.is_some() && apart.is_none() && !is_after_black
     let to: timeline.Where = apart ?? (if on is .Some(track) { track_for_new(s, track, c.content) } else if own_track { sound_track(s, c) } else { .Auto })
     let ids = timeline.Ids.new("a")

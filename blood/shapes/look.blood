@@ -176,10 +176,10 @@ priv fn keys_of(key: str) -> str { "${SETTING}${key}" }
 
 priv fn has_keys(c: project.Clip, key: str) -> bool { c.animations.any({ a => a.path == keys_of(key) }) }
 
-/// Lets a line draw itself on in this many seconds, 0 to have it at once. False when the kind doesn't do that.
 /// No stroke of a pen takes so many seconds.
 priv const STROKE: f64 = 4.0
 
+/// Lets a line draw itself on in this many seconds, 0 to have it at once. False when the kind doesn't do that.
 priv fn draw_on(mut c: project.Clip, kind: str, seconds: f64) -> bool {
     if kind.starts_with("hand-") {
         c.params.set("drawTime", .Number(seconds))
