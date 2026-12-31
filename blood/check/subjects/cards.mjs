@@ -399,7 +399,10 @@ async function voices(first, check, steps) {
 			await record.click();
 			await kept(1 + line);
 			await record.filter({ hasText: /^Record$/ }).waitFor({ timeout: 5000 });
-			equal(await tab.locator("#script li[aria-current] small").textContent(), `A0${line + 1}`, "the line that is due");
+			// The take is kept a moment before the script goes on.
+			const due = tab.locator("#script li[aria-current] small");
+			for (let i = 0; i < 50 && (await due.textContent()) !== `A0${line + 1}`; i++) await page.wait(100);
+			equal(await due.textContent(), `A0${line + 1}`, "the line that is due");
 		}
 		const now = await record.boundingBox();
 		equal(`${Math.round(now.x)} ${Math.round(now.y)}`, `${Math.round(x)} ${Math.round(y)}`, "where the button stands");
