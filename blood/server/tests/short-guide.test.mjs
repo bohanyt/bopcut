@@ -337,6 +337,9 @@ for (const [topic, title, names, has] of [
 	["cast", "people are named by such a list: each stops without color, with a name and a sound", ["ann.mp4", "ben.mp4", "cat.mp4", "boom.mp3", "song.mp3"], [
 		/p-1 video 0-3 of ann [^|]*\| stop-1 image 3-5\.5 of [^|]*black-white[^|]*\| p-2 video 5\.5-8\.5 of ben [^|]*\| stop-2 image 8\.5-11 [^|]*\| p-3 video 11-14 of cat [^|]*\| stop-3 image 14-16\.5 /, /text 8\.5-11 "BEN"/, /text 14-16\.5 "always late"/, /audio 0-16\.5 of song/,
 	]],
+	["reply", "an answer is such a list: a question on a card, a bar as long as the video, a moment closer", ["me.mp4", "song.mp3"], [
+		/me video 0-16 of me [^|]*zoom/, /graphic 0-5 [^|]*#ffffff/, /text 0-5 "how do you stay so calm\?"/, /graphic 0-16 [^|]*#ffd60a/, /text 13-16 "PART 2 TOMORROW"/,
+	]],
 	["versus", "one against another is such a list: a half for each, rounds, and a score that grows", ["tea.jpg", "coffee.jpg", "ting.mp3", "song.mp3"], [
 		/tea image 0-14 of tea [^|\n]*fills the left half/, /coffee image 0-14 of coffee [^|\n]*fills the right half/, /text 4-7 "TASTE: A DRAW"/, /text 3-14 "1" x -270/, /text 9-14 "1" x 270/,
 	]],

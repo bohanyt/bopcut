@@ -3,7 +3,7 @@ Boxes and arrows, emoji, a wave that moves with a sound.
 Points at a thing in the picture of a clip. "area" is where it is there: left, top, width, height, as shares from 0 to 1. The shape goes along when that clip zooms or moves. "area" of the answer is where it is in the frame.
 {"do":"shapes.add","kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"start":2,"duration":3}
 {"do":"shapes.add","kind":"arrow","on":"take","area":[0.6,0.1,0.2,0.08],"hand":true,"start":2,"duration":3}
-Kinds: box, circle, arrow, underline, brackets, line, rectangle, ellipse, triangle, star, hit-burst. "hand":true draws the first four by hand. Also color, line (its width), "from" (the side an arrow comes from), draw (seconds). Without "on" the area is one of the frame, and a list of areas, with a list of colors if you like, makes one of each.
+Kinds: box, circle, arrow, underline, brackets, line, rectangle, ellipse, triangle, star, hit-burst. "hand":true draws the first four by hand. Also color, line (its width), "from" (its side), draw (seconds; as long as the video for a progress bar). Without "on" the area is one of the frame, and a list of areas, with a list of colors if you like, makes one of each.
 == shapes.set
 Another look or place for one that is there. "area" is again a part of its clip.
 #{"do":"shapes.add","kind":"box","area":[0.2,0.2,0.3,0.2],"id":"mark"}

@@ -285,6 +285,12 @@ test "in the frame: a place in pixels, shares of it, and a size that keeps its p
     // The picture has half of it, or more as it slows down, and later all.
     let share = drawn_at(c, "l", 0.5)
     assert share > 0.4 && share < 1.0 && near(drawn_at(c, "l", 0.0), 0.0) && near(drawn_at(c, "l", 1.5), 1.0)
+    // A bar that shows how far the film is: in the place that was sent, and even all the way.
+    let _ = send(mut c, "add", r#"{"kind":"line","area":[0,0.975,1,0.01],"line":16,"start":0,"duration":10,"draw":10,"id":"way"}"#)
+    assert near(seen(c, "way", 0.0).y, 921.6) && near(drawn_at(c, "way", 5.0), 0.5) && near(drawn_at(c, "way", 9.0), 0.9)
+    // Below a thing that is higher than the line, as below a word.
+    let _ = send(mut c, "add", r#"{"kind":"line","area":[0.2,0.4,0.6,0.1],"line":10,"id":"under"}"#)
+    assert seen(c, "under", 0.0).y > 0.0
     let _ = send(mut c, "add", r#"{"kind":"speed-lines","id":"fast"}"#)
     assert near(seen(c, "fast", 0.0).scale_y, 1920.0 / 1080.0) && near(clip(c, "fast").duration.to_seconds(), 0.8)
 }

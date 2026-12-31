@@ -177,6 +177,9 @@ priv fn keys_of(key: str) -> str { "${SETTING}${key}" }
 priv fn has_keys(c: project.Clip, key: str) -> bool { c.animations.any({ a => a.path == keys_of(key) }) }
 
 /// Lets a line draw itself on in this many seconds, 0 to have it at once. False when the kind doesn't do that.
+/// No stroke of a pen takes so many seconds.
+priv const STROKE: f64 = 4.0
+
 priv fn draw_on(mut c: project.Clip, kind: str, seconds: f64) -> bool {
     if kind.starts_with("hand-") {
         c.params.set("drawTime", .Number(seconds))
@@ -190,13 +193,15 @@ priv fn draw_on(mut c: project.Clip, kind: str, seconds: f64) -> bool {
         project.Keyframe { id: "${c.id}-draw-1", time: tempo.Time.ZERO, value: .Number(0.0), segment: .Some("linear"), tangent: .Some("flat") },
         project.Keyframe { id: "${c.id}-draw-2", time: end, value: .Number(1.0), segment: .Some("linear"), tangent: .Some("flat") },
     ]
-    if animation.ease_named("ease-out") is .Some(ease) { animation.shape(mut keys, 0, ease, "${c.id}-draw") }
+    // Quick at first when it is a stroke, and even when it goes on for long.
+    if seconds < STROKE && animation.ease_named("ease-out") is .Some(ease) { animation.shape(mut keys, 0, ease, "${c.id}-draw") }
     c.animations.push(project.Animation { path: keys_of("drawProgress"), channels: .One(project.Channel { keys }) })
     true
 }
 
 priv fn draw_in(ask: std.json.DocNode, mut c: project.Clip, kind: str) -> bool fails { animation.Stop } {
-    let seconds = animation.number_in(ask, "draw", 0.0, 10.0)? ?? return false
-    if !draw_on(mut c, kind, seconds) { fail animation.stop("\"${kind}\" doesn't draw itself on. Leave \"draw\" out${if kind == "rectangle" || kind == "ellipse" { ", or add a box or a circle with \"hand\":true" } else { "" }}.") }
+    // A line that shows how far a video is draws itself on as long as that is.
+    let seconds = animation.number_in(ask, "draw", 0.0, if kind.starts_with("hand-") { 10.0 } else { 36000.0 })? ?? return false
+    if !draw_on(mut c, kind, seconds) { fail animation.stop("\"${kind}\" doesn't draw itself on. Leave \"draw\" out${if kind == "rectangle" || kind == "ellipse" { ", or add a box or a circle with \"hand\":true. A bar that fills up: a \"line\" with \"draw\" as long as it shows" } else { "" }}.") }
     true
 }

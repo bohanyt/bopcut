@@ -2,10 +2,11 @@
 A video is clips on tracks. Times are seconds. Every clip has an id.
 Making one? Ask for the one guide that fits, the whole job as a list, and no other before you sent it:
 script: a voice tells a text
-short: best of a long recording
+short: best of a long video
 talk: people
-vlog: person, pictures over it
-day: in clips, a trip
+vlog: one person talks
+reply: to a question
+day: a trip, clips
 ad: a product
 rating: pros, cons
 catalog: prices
@@ -13,11 +14,11 @@ collage: 2 to 4 at once
 countdown: top 5, timer
 tier: ranked S to D
 before: and after
-quote: words on a picture
+quote: on a picture
 green: off a green screen
 shorts: several of one
 versions: shapes, lengths
-reaction: to a film
+reaction: a film
 photos: to a song
 beat: photos on beats
 velocity: a dance, slow on beats
@@ -183,6 +184,15 @@ People named one by one: each stops without color, and the name comes with a boo
 5. Now the stops are at 3, 8.5 and 14 s: {"do":"text.title","text":["ANN","BEN","CAT"],"start":[3,8.5,14],"duration":2.5,"size":16,"y":-150,"in":"pop"} {"do":"text.add","text":["always asleep","queen of drama","always late"],"start":[3,8.5,14],"duration":2.5,"size":7,"y":150}
 6. {"do":"place","media":"boom","start":[3,8.5,14],"track":"new"}
 7. {"do":"place","media":"song","duration":16.5,"volume":-10,"fadeOut":1}. check.
+== reply
+Somebody answers a question that stands above, with a bar that shows how far the video is. In order, your names and times:
+1. {"do":"new","name":"Reply","shape":"tall"} and media.add for each file.
+2. {"do":"place","media":"me","duration":16,"fill":true,"id":"me"}
+3. The question, as on a sticker, for 5 s: {"do":"shapes.add","kind":"rectangle","area":[[0.12,0.13,0.76,0.06],[0.12,0.19,0.76,0.11]],"color":["#26262b","#ffffff"],"start":0,"duration":5} {"do":"text.add","text":["Ask me anything","how do you stay so calm?"],"start":0,"duration":5,"y":[-653,-490],"size":[2.8,3.6],"color":["#ffffff","#111111"]}
+4. The bar, 16 s as the video is: {"do":"shapes.add","kind":"line","area":[0,0.98,1,0.01],"color":"#ffd60a","line":16,"start":0,"duration":16,"draw":16}
+5. A little closer for a moment: {"do":"animation.zoom","clip":"me","from":6,"seconds":2,"amount":115}
+6. {"do":"text.title","text":"PART 2 TOMORROW","start":13,"duration":3,"y":-480}
+7. Very low, for the voice: {"do":"place","media":"song","duration":16,"volume":-24,"fadeOut":1}. The words as captions: guide text.caption. check.
 == versus
 Two things against each other, in rounds, with a score. In order, your names and times:
 1. {"do":"new","name":"Tea or coffee","shape":"tall"} and media.add for each file.
