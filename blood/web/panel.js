@@ -29,7 +29,7 @@ export const TILE = "application/x-editor-tile";
 /** Parts of these kinds that follow each other share a box. */
 const TOGETHER = { button: "buttons", draw: "draws", sample: "samples", tile: "tiles" };
 /** The box of a part: buttons that are only a drawing have one of their own, and numbers that stand beside each other. */
-const boxFor = ({ kind, bare, half }) => (bare ? "signs" : half ? "halves" : TOGETHER[kind]);
+const boxFor = ({ kind, bare, half, small }) => (bare ? "signs" : small ? "small" : half ? "halves" : TOGETHER[kind]);
 /** A number is taken along with the pointer after this many points; less is a press. */
 const PULL = 3;
 /** A finger is never quite still. */
@@ -734,9 +734,9 @@ const KINDS = {
 			draw: () => showPose(given),
 		};
 	},
-	pick({ key }, { settle }) {
+	pick({ key, sign: drawn = "pick" }, { settle }) {
 		const label = make("span", { className: "label" });
-		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" }, sign("pick"), label);
+		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" }, sign(drawn), label);
 		let part = null;
 		element.addEventListener("click", () => {
 			if (element.ariaDisabled === "true") return;
@@ -779,8 +779,9 @@ const KINDS = {
 		};
 	},
 	/** The box and the side are chosen over the preview. */
-	face({ key }, { settle }) {
-		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" });
+	face({ key, sign: drawn }, { settle }) {
+		const label = make("span", { className: "label" });
+		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" }, ...(drawn ? [sign(drawn)] : []), label);
 		let part = null;
 		element.addEventListener("click", () => {
 			if (element.ariaDisabled !== "true") openHalves({ ...part, second: Number(part.second), element, done: (text) => settle(key, text) });
@@ -789,7 +790,8 @@ const KINDS = {
 			element,
 			set(next) {
 				part = next;
-				setText(element, next.label);
+				setText(label, next.label);
+				if (next.tip) element.dataset.tip = next.tip;
 				setOff(element, next.on);
 			},
 		};
