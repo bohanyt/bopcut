@@ -41,7 +41,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 
 ## In its place in time
 
-Each piece has the frame of the microphone's clock and the time of the computer's clock. `track.js` finds the frame at which the film began to be seen, with the delay of the microphone on top, and cuts what is before it. When the computer was too busy to listen, the two clocks move apart by more than 0.15 s for good: the hole becomes silence, so that what follows stays in its place, and the panel says that a little is missing.
+Each piece has the frame of the microphone's clock and the time of the computer's clock. `still-there.js` tells whether somebody paused the film or moved it, which ends a take; a computer that was too busy for a moment does not. `track.js` finds the frame at which the film began to be seen, with the delay of the microphone on top, and cuts what is before it. When the computer was too busy to listen, the two clocks move apart by more than 0.15 s for good: the hole becomes silence, so that what follows stays in its place, and the panel says that a little is missing.
 
 ## What it tells (`listen.js`)
 

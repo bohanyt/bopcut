@@ -200,6 +200,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     let ids = animation.picked(ask, s)?
     let at = animation.playhead(ask)?
+    if ids.is_empty() && s.is_3d() { inside_parts(mut sheet, s) }
     match kind_of(p, s, ids) {
         .Alone => model_parts(mut sheet, ask, p, s, ids, at, true),
         .Stands => model_parts(mut sheet, ask, p, s, ids, at, false),
@@ -340,6 +341,19 @@ priv fn light_parts(mut sheet: animation.Sheet, p: project.Project, s: project.S
         flag(mut sheet, s, ids, "lightShadow")
         if ids.all({ id => if s.clip(id) is .Some(c) { is_on(c, "lightShadow") } else { false } }) { sliders(mut sheet, p, s, ids, at, shadow_lines()) }
     }
+}
+
+/// With nothing selected inside a 3D scene: what every scene can have more of, and its light.
+priv fn inside_parts(mut sheet: animation.Sheet, s: project.Scene) {
+    sheet.title("scene", "3D scene", "Adegan 3D")
+    sheet.hint("sceneHint", "The clips inside share one space, one camera and the same lights.", "Klip di dalamnya berbagi satu ruang, satu kamera, dan lampu yang sama.")
+    sheet.title("add", "Add to scene", "Tambah ke adegan")
+    sheet.button("add:camera", "Camera", "Kamera", shown_of(s, CAMERA, tempo.Time.ZERO).is_none())
+    sheet.button("add:light", "Light", "Cahaya", true)
+    sheet.button("add:ground", "Ground", "Lantai", shown_of(s, GROUND, tempo.Time.ZERO).is_none())
+    sheet.title("lighting", "Lighting", "Pencahayaan")
+    for x in LIGHTINGS { sheet.button("light:${x.0}", x.1, x.2, true) }
+    sheet.hint("lightingHint", "Takes the place of the scene's lights. You can change each light afterwards.", "Menggantikan lampu di adegan. Tiap lampu masih bisa kamu ubah.")
 }
 
 priv fn room_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>) {

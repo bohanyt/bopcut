@@ -4,6 +4,7 @@
 import { check, finish, noise } from "../sound/lib.mjs";
 import { Keeper } from "../../web/voice/keep.js";
 import { Recorder, Refused } from "../../web/voice/recorder.js";
+import { Going } from "../../web/voice/still-there.js";
 
 const RATE = 8000;
 const same = (name, is, want) => check(name, JSON.stringify(is) === JSON.stringify(want), JSON.stringify(is)?.slice(0, 300));
@@ -285,5 +286,24 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	await b.press("keep");
 	await b.press("files");
 	check("all takes in one zip", b.log.at(-1).startsWith("save takes.zip "), b.log.at(-1));
+}
+{
+	/** The frames of a film that plays from second 3, and at which of them the take ends, or -1. */
+	const ends = (frames, length) => {
+		const going = new Going();
+		return frames.findIndex(([time, at, playing = true]) => going.isLeft({ time, at: at + 3, playing, length }));
+	};
+	const steady = (from, to) => Array.from({ length: Math.round((to - from) * 60) }, (_, i) => [from + i / 60, from + i / 60]);
+	same("a film that plays keeps the take", ends(steady(0, 20)), -1);
+	same("so does a computer that stood still: an old frame, then the right one", ends([...steady(0, 4), [5.2, 4.02], [5.22, 5.22], ...steady(5.24, 9)]), -1);
+	same("also when it stood still as the take began", ends([[0.8, 0], [0.82, 0.82], ...steady(0.84, 5)]), -1);
+	same("a film that falls behind keeps it", ends([...steady(0, 3), ...steady(3, 9).map(([time, at]) => [time + 1, at])]), -1);
+	const jumped = [...steady(0, 4), [4.02, 6]];
+	same("the playhead moved on ends it", ends(jumped), jumped.length - 1);
+	const back = [...steady(0, 4), [4.02, 3.5]];
+	same("moved back too", ends(back), back.length - 1);
+	const paused = [...steady(0, 4), [4.02, 4, false]];
+	same("and a pause", ends(paused), paused.length - 1);
+	same("but not the end of the film", ends([...steady(0, 4), [4.02, 4, false], [4.04, 4, false], [6, 4, false]], 7), -1);
 }
 finish();

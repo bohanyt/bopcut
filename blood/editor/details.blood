@@ -28,6 +28,7 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
         return out
     }
     let c = s.only_picked() ?? {
+        if s.shows_room() { return [] }
         if s.docked() && s.picked.is_empty() { return s.film_parts() }
         let hint = s.hint()
         if !hint.is_empty() { out.push(text_part("hint", hint, "empty")) }

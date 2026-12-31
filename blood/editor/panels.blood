@@ -88,9 +88,13 @@ fn Editor.ask_panels(mut s: Editor) {
         for tab in s.tabs_beside() { if s.ask_panel("settings", tab.feature, about) is .Some(one) { out.push(one.clone()) } }
         for guest in shell.guests_of(kind, .Settings, "looks") { if s.ask_panel("settings", guest, about) is .Some(one) { out.push(one.clone()) } }
     }
+    if s.shows_room() { if s.ask_panel("settings", "model", about) is .Some(one) { out.push(one.clone()) } }
     s.panels = move out
     s.ask_placed()
 }
+
+/// A 3D scene is open and nothing in it is selected: what is beside the preview is about the scene.
+fn Editor.shows_room(s: Editor) -> bool { s.docked() && s.picked.is_empty() && s.noted.is_none() && s.scene().is_3d() }
 
 /// The first of the features that have a panel beside the preview now, and the one that is open: the one the person
 /// opened last for something of this kind, or the first. So a new text opens with its words, whatever was open for a video.

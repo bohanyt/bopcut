@@ -6,11 +6,10 @@ import { filesThere, openId, post, takeIn } from "./projects.js";
 import { saveAs } from "./save-as.js";
 import { hasCard, voiceCard } from "./voice-card.js";
 import { Recorder, Refused } from "./voice/recorder.js";
+import { Going } from "./voice/still-there.js";
 import { holdUpdate } from "./updates.js";
 import { tellLasting } from "./wants.js";
 
-/** Seconds the playhead can be from where it should be before somebody moved it: a frame can come late. */
-const MOVED = 0.5;
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
 
 let recorder = null;
@@ -129,7 +128,7 @@ export function recordVoices(view) {
 	});
 
 	let opened = -1;
-	let was = null;
+	let going = null;
 	onFrame(({ state }) => {
 		if (state.opened !== opened) {
 			opened = state.opened;
@@ -140,15 +139,15 @@ export function recordVoices(view) {
 			});
 		}
 		if (recorder.state.phase !== "recording") {
-			was = null;
+			going = null;
 			return;
 		}
-		const now = { at: state.playhead / SECOND, playing: state.playing, time: performance.now() / 1000 };
-		if (was && isStopped(was, now, state)) {
-			console.info(`The take ends with the film: ${JSON.stringify([was, now])}`);
+		going ??= new Going();
+		const now = { at: state.playhead / SECOND, time: performance.now() / 1000, playing: state.playing, length: state.length / SECOND };
+		if (going.isLeft(now)) {
+			console.info(`The take ends with the film: ${JSON.stringify(now)}`);
 			setTimeout(() => recorder.stop());
 		}
-		was = now;
 	});
 }
 
@@ -164,11 +163,4 @@ function tell() {
 	card?.draw(isQuick);
 	// Where the card shows it, the tab of the sounds has no parts for it.
 	tellLasting("recorder", hasCard() ? { phase: "elsewhere" } : recorder.state);
-}
-
-/** Whether the film was paused or moved. When it only came to its end, people speak on. */
-function isStopped(was, now, { playhead, length }) {
-	if (was.playing && !now.playing) return playhead < length;
-	const gone = now.at - was.at;
-	return now.playing ? gone < 0 || gone > now.time - was.time + MOVED : gone !== 0;
 }

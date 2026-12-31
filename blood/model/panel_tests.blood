@@ -75,6 +75,15 @@ test "a model in a 3D scene has the scene's camera and light, and only what its 
     assert !car.contains("move:wave") && !car.contains("modelAnimation")
 }
 
+test "with nothing selected in a 3D scene it can get a light, a camera and a ground, and other lighting" {
+    let c = stage()
+    let empty = tab_of(c, 1, "")
+    assert empty.starts_with("|text scene=title|text sceneHint=quiet|text add=title|button add:camera=|button add:light=|button add:ground=|text lighting=title|button light:three-point=|")
+    assert pressed(mut c, 1, "", 0.0, "add:light") == "ok Add to scene" && text(c, "light-1", "lightKind") == "point"
+    assert pressed(mut c, 1, "", 0.0, "light:sunset") == "ok Light 3D scene"
+    assert pressed(mut c, 1, "", 0.0, "light:disco") == "unknown" && pressed(mut c, 1, "", 0.0, "add:car") == "unknown"
+}
+
 test "sliders, colors, lists and switches change the model, with keyframes where there are some" {
     let c = film()
     assert wrote(mut c, 0, "\"robot\"", 0.0, "rotationY", "30") == "ok Set rotation y" && number(c, "robot", "rotationY") == 30.0

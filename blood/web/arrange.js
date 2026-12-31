@@ -9,6 +9,7 @@ const ALIGN = { left: "align-left", "center-x": "align-across", right: "align-ri
 /** The parts of a feature's panel as they stand there. */
 export function arranged(feature, parts) {
 	if (feature === "moments") return parts.map((part) => (part.kind === "button" ? { ...part, sign: QUICK[part.key.split(/[ :]/).at(-1)] ?? "" } : part));
+	if (feature === "model") return parts.map((part) => (part.key.startsWith("add:") ? { ...part, sign: `${part.key.slice(4)}3d` } : part));
 	if (feature === "place") return placeFirst(parts);
 	return parts;
 }

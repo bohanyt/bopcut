@@ -36,12 +36,44 @@ priv fn picked_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, s
     Picked { ids, kind }
 }
 
+/// A press in the open 3D scene, with nothing selected.
+priv fn press_inside(p: project.Project, s: project.Scene, key: str) -> feature.Reply fails { animation.Stop } {
+    let t = animation.turn_of(p)
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    if animation.after_word(key, "light:") is .Some(name) {
+        if !LIGHTINGS.any({ x => x.0 == name }) { return .Unknown }
+        v.text("preset", name)
+        tell(mut t, "light", v)?
+        return t.done("Light 3D scene")
+    }
+    match key {
+        "add:camera" => {
+            v.json("orbit", "0")
+            tell(mut t, "camera", v)?
+        }
+        "add:light" => {
+            v.text("light", "point")
+            v.flag("new", true)
+            tell(mut t, "light", v)?
+        }
+        "add:ground" => {
+            v.flag("ground", true)
+            tell(mut t, "scene", v)?
+        }
+        _ => return .Unknown,
+    }
+    t.select_new()
+    t.done("Add to scene")
+}
+
 priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let sheet = animation.sheet_of(ask)?
     let key = animation.field_text(ask, "key")? ?? ""
     let at = animation.playhead(ask)?
     if animation.after_word(key, "character:") is .Some(name) { return put_free(ask, p, s, "press", name, "")? }
+    if s.is_3d() && animation.picked(ask, s)?.is_empty() { return press_inside(p, s, key)? }
     let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
     let t = animation.turn_of(p)
     if animation.after_word(key, "keyed ") is .Some(name) {

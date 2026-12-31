@@ -153,9 +153,9 @@ export function voiceCard(recorder, script) {
 		// Its text is read meanwhile: only what is wrong.
 		line.textContent = ["review", "recovery"].includes(phase) || isTrouble(what) ? toldLine(what) : "";
 		line.classList.toggle("trouble", isTrouble(what));
-		tighten.row.hidden = phase !== "review" || !(saves > 0);
-		tighten.box.checked = !!tightens;
 		const shorter = Math.round(saves * 10) / 10;
+		tighten.row.hidden = phase !== "review" || !shorter;
+		tighten.box.checked = !!tightens;
 		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
 		const under = (UNDER[phase] ?? []).filter(([key]) => key !== "retry" || retry);
 		const wanted = under.map(([, english]) => english).join() + document.documentElement.lang;
