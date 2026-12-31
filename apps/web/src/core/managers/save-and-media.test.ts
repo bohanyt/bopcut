@@ -1443,7 +1443,10 @@ describe("navigation and thumbnails", () => {
 		const encode = mock((callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })));
 		Object.defineProperty(globalThis, "document", {
 			configurable: true,
-			value: { createElement: () => ({ width: 0, height: 0, toBlob: encode }) },
+			value: { createElement: () => ({
+				width: 0, height: 0, toBlob: encode,
+				getContext: () => ({ drawImage() {}, getImageData: () => ({ data: Uint8ClampedArray.of(0, 0, 0, 255, 200, 0, 0, 255) }) }),
+			}) },
 		});
 		const rendering = gate();
 		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(() => rendering.promise);

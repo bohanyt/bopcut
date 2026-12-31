@@ -919,7 +919,7 @@ export class ProjectManager {
 	async ensureThumbnail({ session = this.session } = {}): Promise<void> {
 		if (session !== this.session || this.active?.metadata.thumbnail) return;
 		try {
-			await this.updateThumbnailFromTimeline();
+			await this.updateThumbnailFromTimeline({ isFirst: true });
 		} catch (error) {
 			console.error("Failed to generate project thumbnail:", error);
 		}
