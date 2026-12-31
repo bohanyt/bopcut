@@ -4,6 +4,7 @@
 import { wake } from "./bridge.js";
 import { pictures } from "./draw/pictures.js";
 import { withFrame } from "./frames.js";
+import { modelPicture } from "./model-picture.js";
 
 const SMALL_W = 128;
 const SMALL_H = 72;
@@ -13,6 +14,8 @@ const WHOLE = 128;
 const MOST = 2000;
 /** The window is drawn again this long after a new picture, in milliseconds, with all until then. */
 const TOGETHER = 60;
+/** And is looked for again this long after a model had no picture yet. */
+const LATER = 400;
 
 let films = [];
 let made = [];
@@ -129,8 +132,13 @@ async function work() {
 		open = film;
 		try {
 			const seconds = ((index + 0.5) * film.file.seconds) / film.count;
-			const picture = await withFrame(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)]);
-			if (!film.closed) keep(film, index, ...picture);
+			const picture = await pictured(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)]);
+			// The picture of a 3D model waits for a quiet moment, and no other film waits for it.
+			if (!picture && !film.closed) film.waits = setTimeout(() => {
+				film.waits = 0;
+				wake();
+			}, LATER);
+			else if (!film.closed) keep(film, index, ...picture);
 		} catch (error) {
 			// Once can be a busy computer: it is asked for again a moment later. A file that never opens is left alone.
 			film.failed = (film.failed ?? 0) + 1;
@@ -146,6 +154,14 @@ async function work() {
 		}
 	}
 	working = false;
+}
+
+/** What `use` makes of the picture of a file at a second of it, or null when a 3D model has none yet. */
+async function pictured(file, seconds, use) {
+	if (file.what !== "model") return withFrame(file, seconds, use);
+	const seen = modelPicture(file);
+	if (seen === null) throw Error("the model could not be drawn");
+	return seen ? use((ink, width, height) => ink.drawImage(seen, 0, 0, width, height)) : null;
 }
 
 function keep(film, index, picture, whole) {

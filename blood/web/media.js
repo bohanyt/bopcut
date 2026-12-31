@@ -69,7 +69,7 @@ export const media = {
 	 */
 	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words, light, font, role, sounds }) {
 		const length = what === "image" ? seconds || PICTURE : what === "model" ? MODEL : Math.max(seconds || 0, 0.001);
-		const count = what === "image" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
+		const count = what === "image" || what === "model" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
 		const file = { what, url, paint, seconds: length, width, height, silent, credit, words, light, font, role, sounds };
 		file.film = filmOf(file, count);
 		file.info = {
