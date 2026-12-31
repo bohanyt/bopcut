@@ -15,6 +15,7 @@ pub struct Kept {
     pub snaps: Option<bool> = .None
     pub wordless: Option<Vec<str>> = .None
     pub docks: Option<Vec<KeptDock>> = .None
+    pub script: Option<bool> = .None
 }
 
 /// Where a person put the cards of one style: its key, and `Dock.text`.
@@ -34,12 +35,15 @@ pub struct Settings {
     pub wordless: Vec<str> = []
     /// Where they put the cards, for each style in which they moved or pulled one.
     pub docks: Vec<KeptDock> = []
+    /// Whether the script is open.
+    pub script: bool = false
 }
 
 /// The cards as they stand now in the style `kind`, whose own arrangement is that of `st`.
 pub fn Settings.dock(s: Settings, kind: Kind, st: Stands) -> Dock {
-    for one in s.docks { if one.style == kind.key() && read_dock(one.dock) is .Some(own) { return own.clone() } }
-    usual_dock(st)
+    let own = usual_dock(st)
+    for one in s.docks { if one.style == kind.key() && read_dock(one.dock) is .Some(kept) { own = kept.clone() } }
+    if s.script { own.with_script() } else { own.without_script() }
 }
 
 /// Keeps an arrangement for a style, or lets it go: then the style's own one counts.
@@ -64,7 +68,7 @@ pub fn Settings.kept(s: Settings) -> Kept {
     Kept {
         style: s.kind.key(), lang: s.tongue.key(), upper: s.dragged.upper, bin: s.dragged.bin, settings: s.dragged.settings
         given: s.changes.given.clone(), taken: s.changes.taken.clone()
-        snaps: .Some(s.snaps), wordless: .Some(s.wordless.clone()), docks: .Some(s.docks.clone())
+        snaps: .Some(s.snaps), wordless: .Some(s.wordless.clone()), docks: .Some(s.docks.clone()), script: .Some(s.script)
     }
 }
 
@@ -81,6 +85,6 @@ pub fn read_settings(text: str) -> Settings {
         dragged: Dragged { upper: sane(k.upper), bin: sane(k.bin), settings: sane(k.settings) }
         // One for a tool that is not known here stays: another version of the editor may have it.
         changes: Changes { given: once([one.clone() for one in k.given if is_key(one.key)]), taken: once([one.clone() for one in k.taken if is_key(one.key)]) }
-        snaps: k.snaps ?? true, wordless: k.wordless ?? [], docks: k.docks ?? []
+        snaps: k.snaps ?? true, wordless: k.wordless ?? [], docks: k.docks ?? [], script: k.script ?? false
     }
 }

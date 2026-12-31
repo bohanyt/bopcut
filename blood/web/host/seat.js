@@ -286,6 +286,7 @@ export class Seat {
 					this.#tell({ kind: "online", why: BACK });
 					this.#tell({ kind: "files" });
 					this.#tell({ kind: "versions" });
+					this.#tell({ kind: "script" });
 				}
 				this.trouble = head.trouble ?? null;
 				if (head.trouble) this.#tell({ kind: "trouble", why: head.trouble });
@@ -307,6 +308,7 @@ export class Seat {
 				break;
 			case "files":
 			case "versions":
+			case "script":
 			case "update":
 			case "newer":
 				this.#tell({ kind: head.e });

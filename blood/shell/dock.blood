@@ -27,9 +27,9 @@ pub const LEAST_SHARE: f32 = 10.0
 /// This near to an edge of a card, as a share of it, the other one goes beside it.
 const NEAR_EDGE: f32 = 0.25
 
-pub fn Place.key(place: Place) -> str { match place { .Bin => "bin", .Preview => "preview", .Settings => "settings", .Timeline => "timeline" } }
+pub fn Place.key(place: Place) -> str { match place { .Bin => "bin", .Preview => "preview", .Settings => "settings", .Timeline => "timeline", .Script => "script" } }
 pub fn place_of(key: str) -> Option<Place> {
-    match key { "bin" => .Some(Place.Bin), "preview" => .Some(Place.Preview), "settings" => .Some(Place.Settings), "timeline" => .Some(Place.Timeline), _ => .None }
+    match key { "bin" => .Some(Place.Bin), "preview" => .Some(Place.Preview), "settings" => .Some(Place.Settings), "timeline" => .Some(Place.Timeline), "script" => .Some(Place.Script), _ => .None }
 }
 pub fn side_of(key: str) -> Option<Side> {
     match key { "middle" => .Some(Side.Middle), "left" => .Some(Side.Left), "right" => .Some(Side.Right), "above" => .Some(Side.Above), "below" => .Some(Side.Below), _ => .None }
@@ -60,10 +60,41 @@ pub fn Dock.places(d: Dock) -> Vec<Place> {
     out
 }
 
-/// Whether every place is there once.
+/// Whether every place is there once. The script may be there too.
 pub fn Dock.is_whole(d: Dock) -> bool {
     let all = d.places()
-    all.len() == PLACES.len() && PLACES.all({ place => all.any({ one => one == place }) })
+    let more: u64 = if d.has_script() { 1 } else { 0 }
+    all.len() == PLACES.len() + more && PLACES.all({ place => all.any({ one => one == place }) })
+}
+
+pub fn Dock.has_script(d: Dock) -> bool { d.places().any({ one => one == .Script }) }
+
+/// How much of the preview's room the script takes when it opens, in percent.
+const SCRIPT_SHARE: f32 = 36.0
+
+/// The cards with the one of the script, left of the preview when it was not there.
+pub fn Dock.with_script(d: Dock) -> Dock {
+    if d.has_script() { return d.clone() }
+    let out = beside(d, .Script, .Preview, .Left)
+    tidy(shared_out(out))
+}
+
+/// The script beside the preview gets its share, where `beside` gave both the same.
+priv fn shared_out(d: Dock) -> Dock {
+    let out = d.clone()
+    for i in 0..out.parts.len() { out.parts[i] = shared_out(d.parts[i]) }
+    if out.parts.len() == 2 && out.parts[0].place == Option.Some(Place.Script) && out.parts[1].place == Option.Some(Place.Preview) {
+        out.parts[0].size = SCRIPT_SHARE
+        out.parts[1].size = 100.0 - SCRIPT_SHARE
+    }
+    out
+}
+
+/// The cards without it: the others share its room.
+pub fn Dock.without_script(d: Dock) -> Dock {
+    if !d.has_script() { return d.clone() }
+    let rest = dock_without(d, .Script) ?? return d.clone()
+    tidy(rest)
 }
 
 /// Where a part of a group begins and how long it is, in whole points.

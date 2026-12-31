@@ -140,3 +140,34 @@
 .settings-list .quick .panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-list .quick .panel .buttons button { flex: none; height: 33px; padding: 0 12px; }
 .settings-list .quick .panel .text { display: none; }
+
+/* The card of the script (script.js). */
+#script { display: block; }
+.script { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; white-space: normal; font: 400 12.6px system-ui, sans-serif; }
+.script [hidden] { display: none !important; }
+.script header { flex: none; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.script .top { display: flex; align-items: center; gap: 4px; }
+.script h2 { flex: 1; min-width: 0; margin: 0; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12.6px system-ui, sans-serif; }
+.script h2 b { margin-right: 8px; font-weight: 500; }
+.script .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 2px; }
+.script button { border: 0; background: none; }
+.script button.signed { width: 28px; height: 28px; font: 500 12.6px system-ui, sans-serif; }
+.script :is(button.signed, .edit, .record):hover { opacity: 0.75; background: none; }
+.script :is(.edit, .record) { height: 28px; padding: 0 8px; font-weight: 500; }
+.script .record { display: inline-flex; align-items: center; gap: 8px; }
+.script .record i { width: 16px; height: 16px; border-radius: 50%; background: #fb2c36; }
+.script .record.on i { border-radius: 4px; }
+.script ol { flex: 1; min-height: 0; margin: 0; padding: 0 12px; overflow-y: auto; list-style: none; font-size: var(--letters); line-height: 1.35; scrollbar-width: thin; scrollbar-color: var(--button-pressed) transparent; }
+.script .room { height: 45%; }
+.script li button { display: block; width: 100%; padding: 4px 8px; border-radius: 4px; color: var(--quiet); font: inherit; text-align: start; overflow-wrap: anywhere; }
+.script li[aria-current="true"] button { color: var(--ink); background: var(--button); }
+.script small { margin-right: 12px; font: 400 0.55em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; vertical-align: middle; opacity: 0.7; }
+.script form { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 12px; }
+.script p { margin: 0; color: var(--quiet); line-height: 1.45; }
+.script .told { color: #ee5b50; }
+.script textarea { flex: 1; min-height: 120px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--button); color: var(--ink); font: 400 13px/1.5 system-ui, sans-serif; resize: none; user-select: text; }
+.script textarea:focus-visible { outline: none; border-color: var(--accent); }
+.script .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.script .buttons button { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
+.script .buttons .go { border: 0; background: var(--ink); color: var(--panel); font-weight: 500; }
+.script .buttons .go:disabled { opacity: 0.5; }

@@ -27,6 +27,8 @@ import { pullSheet } from "./sheet.js";
 import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { saved } from "./saved.js";
+import { hearLine } from "./recording.js";
+import { lineInView, scriptCard } from "./script.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
@@ -69,6 +71,7 @@ const ROOMS = [
 	["bin", "div", "tabpanel"],
 	["stage", "div", null],
 	["player", "div", "toolbar"],
+	["script", "div", null],
 	["corner", "div", "toolbar"],
 	["title", "div", null],
 	["settings", "div", "region"],
@@ -119,6 +122,8 @@ export function showPageChrome(surface, player, recordKey) {
 	boxOf("bin").append(top.head, inBin);
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
+	scriptCard(boxOf("script"), surface);
+	hearLine(lineInView);
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
@@ -185,7 +190,7 @@ export function showPageChrome(surface, player, recordKey) {
 			if (room.key === "title") room.box.role = now.parts[0]?.kind === "tab" ? "tablist" : null;
 			if (room.key === "header") showHead = () => room.show(withUpdate(now.parts));
 			if (room.key === "header") showHead();
-			else if (room.key !== "bin" && room.key !== "settings") room.show(now.parts);
+			else if (room.key !== "bin" && room.key !== "settings" && room.key !== "script") room.show(now.parts);
 		}
 		angles.show(laid.angles);
 		showPanels(laid);

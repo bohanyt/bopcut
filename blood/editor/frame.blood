@@ -13,6 +13,7 @@ pub const SETTINGS_SLOT: u32 = 9
 pub const PLAYER_SLOT: u32 = 10
 pub const STAGE_SLOT: u32 = 11
 pub const CORNER_SLOT: u32 = 13
+pub const SCRIPT_SLOT: u32 = 15
 
 /// Takes on a person's settings: the style with its theme, the words and the keys.
 pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
@@ -61,6 +62,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         out.push(Room { slot: TITLE_SLOT, key: "title", name: name.clone(), parts: s.settings_tabs() })
         out.push(Room { slot: SETTINGS_SLOT, key: "settings", name, parts: [] })
     }
+    if s.docked() && s.settings.script { out.push(Room { slot: SCRIPT_SLOT, key: "script", name: s.t("Script"), parts: [] }) }
     if s.stage_name_h() > 0.0 {
         let name = s.t("Preview")
         out.push(Room { slot: STAGE_SLOT, key: "stage", name: name.clone(), parts: [text_part("name", name, "title")] })
@@ -152,7 +154,7 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
         }
     }
     // A switch, and the one of the tools for a drag that is in hand.
-    let turned: Option<bool> = match tool { "snap" => .Some(s.settings.snaps), "close-gaps" => .Some(s.work.project.settings.ripples_main), _ => if hand_of(tool) is .Some(hand) { .Some(hand == s.hand) } else { .None } }
+    let turned: Option<bool> = match tool { "snap" => .Some(s.settings.snaps), "close-gaps" => .Some(s.work.project.settings.ripples_main), "script" => .Some(s.settings.script), _ => if hand_of(tool) is .Some(hand) { .Some(hand == s.hand) } else { .None } }
     let held = if turned is .Some(is_on) { if is_on { "on" } else { "off" } } else { "" }
     if tool == "snap" || tool == "close-gaps" {
         // Its drawing says whether it is on, so it has one in every style.
@@ -214,7 +216,7 @@ priv fn hold_input(s: Editor, line: shell.Line, move e: ui.InputEvent) -> ui.Rep
 }
 
 priv fn width_of(w: shell.Widths, place: shell.Place) -> f32 {
-    match place { .Bin => w.bin, .Settings => w.settings, .Preview => w.preview, .Timeline => 0.0 }
+    match place { .Bin => w.bin, .Settings => w.settings, .Preview => w.preview, .Timeline | .Script => 0.0 }
 }
 
 /// How wide a place of the upper row is when its line is at `x`: one left of the preview grows from its
@@ -296,7 +298,7 @@ pub struct CardBox { pub place: str, pub name: str, pub x: f32, pub y: f32, pub 
 fn Editor.card_boxes(s: Editor) -> Vec<CardBox> {
     let out: Vec<CardBox> = []
     for (place, a) in s.cards {
-        let name = match place { .Bin => "Move the media", .Preview => "Move the preview", .Settings => "Move the properties", .Timeline => "Move the timeline" }
+        let name = match place { .Bin => "Move the media", .Preview => "Move the preview", .Settings => "Move the properties", .Timeline => "Move the timeline", .Script => "Move the script" }
         out.push(CardBox { place: place.key(), name: s.t(name), x: a.x, y: a.y, w: a.w, h: a.h })
     }
     out

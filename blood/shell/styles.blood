@@ -115,7 +115,11 @@ pub struct Sizes {
 
 /// A place of the frame. A feature's panel stands in one of them, see `panels.blood`.
 @derive(Copy, Eq, Show)
-pub enum Place { Bin, Preview, Settings, Timeline }
+pub enum Place {
+    Bin, Preview, Settings, Timeline
+    /// What is said, line by line: a card that is there only while it is open (`Dock.with_script`).
+    Script
+}
 
 /// The tools of the timeline: a row above it, a column beside it, a row right under the header, or large ones at the
 /// bottom of a phone.
@@ -251,7 +255,7 @@ priv fn own() -> Style {
         }
         stands: Stands {
             docks: true, name_over: true, fine_ruler: true, preview_name: false, upper_part: 0.5, bin_part: 0.25, settings_part: 0.25
-            bar: ["record", "undo", "redo", "|", "split", "cuts", "fine", "duplicate", "delete", "|", "note", "~", "levels", "snap", "close-gaps", "|", "zoom-out", "zoom", "zoom-in"]
+            bar: ["record", "script", "undo", "redo", "|", "split", "cuts", "fine", "duplicate", "delete", "|", "note", "~", "levels", "snap", "close-gaps", "|", "zoom-out", "zoom", "zoom-in"]
         }
     }
 }

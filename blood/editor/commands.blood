@@ -55,6 +55,8 @@ pub enum Command {
     Style { kind: shell.Kind }
     /// The cards as the style has them.
     ResetLayout
+    /// Opens the card of the script, or shuts it.
+    TurnScript
     /// The frame of the open cut, by the name `scenes.size` knows it by.
     Size { of: FrameShape }
     Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, SmallCopies, Rules, Storage, Export
@@ -425,6 +427,11 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .SelectBefore => s.select_beside(track, false)
         .ShowAll => s.show_all()
         .ResetLayout => s.keep_cards(.None)
+        .TurnScript => {
+            if !s.docked() { return }
+            s.settings.script = !s.settings.script
+            s.stand_cards()
+        }
         .Size { of } => s.message("bin", "scenes", "size", "\"size\":\"${of.key()}\"", "")
         .Style { kind } => s.set_style(kind)
         .Shortcuts => { s.note = ""; s.key_for = ""; s.shortcuts = true }

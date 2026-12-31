@@ -60,6 +60,7 @@ fn tool_msg(tool: str) -> Option<Msg> {
         "zoom-out" => .Some(Msg.ZoomOut)
         "show-all" => .Some(Msg.Choose(Command.ShowAll))
         "record" => .Some(Msg.Choose(Command.Record))
+        "script" => .Some(Msg.Choose(Command.TurnScript))
         "cut" => .Some(Msg.Choose(Command.Cut))
         "copy" => .Some(Msg.Choose(Command.Copy))
         "paste" => .Some(Msg.Choose(Command.Paste))

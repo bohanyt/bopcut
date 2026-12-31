@@ -16,6 +16,16 @@ let recorder = null;
 
 /** The key for recording. */
 export const recordKey = () => recorder?.key();
+/** What the recorder does now: "idle", "setup", "count", "recording" and so on. */
+export const recordingNow = () => recorder?.state.phase ?? "idle";
+
+/** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
+let lineNow = () => null;
+export const hearLine = (ask) => void (lineNow = ask);
+const linesNow = () => {
+	const code = lineNow();
+	return code ? { lines: { first: code, last: code } } : {};
+};
 
 /** `view` is the preview (preview.js). */
 export function recordVoices(view) {
@@ -26,7 +36,7 @@ export function recordVoices(view) {
 	const file = (id) => fetch(media.get(id)?.url).then((response) => response.blob());
 
 	recorder = new Recorder({
-		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND }),
+		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, ...linesNow() }),
 		async play() {
 			const { playing, playhead, length } = report();
 			if (playhead >= length) throw Error("Nothing plays here");

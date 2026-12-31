@@ -52,7 +52,7 @@ pub fn own_keys() -> Vec<Bind> {
         bind("paste-settings", ["ctrl+shift+v"])
         bind("group", ["ctrl+g"]), bind("ungroup", ["ctrl+shift+g"])
         bind("note", ["m"]), bind("next-note", ["shift+m"]), bind("previous-note", ["ctrl+shift+m"])
-        bind("record", ["shift+r"])
+        bind("record", ["shift+r"]), bind("script", [])
         bind("next-cut", ["down"]), bind("previous-cut", ["up"])
         bind("frame-back", ["left"]), bind("frame-on", ["right"])
         bind("frame-far-back", ["shift+left"]), bind("frame-far-on", ["shift+right"])
@@ -257,7 +257,7 @@ pub fn tool_name(tool: str) -> str {
         "nudge-back" => "Move back one frame", "nudge-on" => "Move on one frame"
         "nudge-far-back" => "Move back five frames", "nudge-far-on" => "Move on five frames"
         "zoom-in" => "Zoom in", "zoom-out" => "Zoom out", "show-all" => "Show all"
-        "snap" => "Snapping", "close-gaps" => "Close gaps"
+        "script" => "Script", "snap" => "Snapping", "close-gaps" => "Close gaps"
         "select" => "Select", "roll" => "Roll the cut", "slip" => "Slip the content", "slide" => "Slide the clip"
         "select-track" => "Select track", "select-after" => "Select from playhead", "select-before" => "Select up to playhead"
         _ => tool.clone()

@@ -59,6 +59,16 @@ test "where a card is let go, and the one beside it for the arrow keys" {
     assert next_to(boxes, .Timeline, .Above) == Option.Some(Place.Preview) && next_to(boxes, .Bin, .Left).is_none()
 }
 
+test "the script is a card while it is open, and the others are as before when it goes" {
+    let d = own_dock()
+    let open = d.with_script()
+    assert open.is_whole() && open.has_script() && open.text() == "col 100 ( row 50 ( bin 25 script 18 preview 32 settings 25 ) timeline 50 )"
+    assert open.with_script() == open && open.without_script().is_whole() && !open.without_script().has_script()
+    let moved = open.moved(.Script, .Timeline, .Left)
+    assert moved.is_whole() && read_dock(moved.text()) is .Some(again) && again.text() == moved.text()
+    assert moved.without_script().is_whole()
+}
+
 test "a kept arrangement that is none gives the one of the style" {
     for text in ["", "bin", "bin 100", "col 100 ( bin 50 preview 50 )", "col 100 ( bin 25 preview 25 settings 25 timeline 25", "col 100 ( bin 25 bin 25 preview 25 settings 25 timeline 25 )", "col x ( bin 25 preview 25 settings 25 timeline 25 )"] { assert read_dock(text).is_none() }
     let s = Settings {}

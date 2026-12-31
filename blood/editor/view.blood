@@ -56,6 +56,7 @@ priv fn draw_card(s: Editor, place: shell.Place, a: shell.Area, mut v: ui.View<M
                 if s.bar_h() > 0.0 { v.surface("bar", BAR_SLOT, .Fill, px(s.bar_h())) }
                 draw_lower(s, mut v)
             }
+            .Script => v.surface("script", SCRIPT_SLOT, .Fill, px(h))
             .Bin | .Settings => {
                 let bin = place == .Bin
                 v.row("in", ui.Box { h: px(h) }) { mut v =>

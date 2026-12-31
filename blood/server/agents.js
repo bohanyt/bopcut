@@ -49,6 +49,8 @@ import { Seat } from "./seat.js";
 import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js";
 import { Versions } from "./versions.js";
 import { Small } from "./small.js";
+import { repeatedCodes, scriptLines } from "../web/script-lines.js";
+import { keepScript, LONGEST_SCRIPT, scriptOf } from "./script-http.js";
 import { LONGEST_TEXT, lengthOf, Speaker } from "./speak.js";
 import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
@@ -3038,6 +3040,20 @@ export class Agents {
 		return there && !more ? `The clip "${clip}" is in "${there.name}", which is not open. Send {"do":"scenes.open","scene":"${there.id}"} before this.` : null;
 	}
 
+	/** The script of the project, which stands in a card of its own for the person (script-http.js): what is said, a line each. */
+	#script(project, name, { text }) {
+		if (name === "script.read") {
+			const kept = scriptOf(this, project);
+			return { ok: true, do: name, got: { script: kept }, text: kept ?? 'There is no script yet. Send {"do":"script.set","text":"A01. The first line.\nA02. The next one."}.' };
+		}
+		if (typeof text !== "string" || !text.trim() || text.length > LONGEST_SCRIPT) return no(`"text" is the whole script, a line for each thing that is said, as {"do":"script.set","text":"A01. The first line.\nA02. The next one."}, with at most ${LONGEST_SCRIPT} letters.`, { do: name });
+		const lines = scriptLines(text);
+		const repeated = repeatedCodes(lines);
+		if (repeated.length) return no(`${repeated.join(", ")} is used for more than one line. Give each line its own code: recordings go by them.`, { do: name });
+		keepScript(this, project, text);
+		return { ok: true, do: name, got: { lines: lines.length }, text: `The script has ${lines.length} lines. The person reads it in the card "Script" and records it there.` };
+	}
+
 	/** One operation at a seat: `{ ok, do, seq, got, text }`, or `{ ok: false, do, why }`. */
 	#send(seat, project, op, inOne = null) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
@@ -3050,6 +3066,7 @@ export class Agents {
 			if (inOne) return no(`"${name}" can't be in a list with "one". Send it alone.`, { do: name });
 			return this.#back(seat, name, fields);
 		}
+		if (name === "script.set" || name === "script.read") return this.#script(project, name, op);
 		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
 		const known = () => {
 			const packs = this.guides.packages;
