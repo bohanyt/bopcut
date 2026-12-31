@@ -288,7 +288,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 			</header>
 			{editing !== null || (loaded && !failed && !lines.length) ? (
 				<form
-					className="flex min-h-0 flex-col gap-2 p-3"
+					className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3"
 					onSubmit={async (event) => {
 						event.preventDefault();
 						// After the person saw the AI's change, Save keeps their text on purpose.
@@ -335,7 +335,8 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 					{saveFailed && <p role="alert" className="text-destructive text-sm">{t("script.saveFailed")}</p>}
 					{changedMeanwhile && <p role="alert" className="text-sm">{t("script.changedMeanwhile")}</p>}
 					{editRepeated.length > 0 && <p role="alert" className="text-destructive text-sm">{t("script.duplicateCodes", { codes: editRepeated.join(", ") })}</p>}
-					<div className="flex flex-wrap justify-end gap-2">
+					{/* In a low panel the rest scrolls below it: Save is always in reach. */}
+					<div className="bg-background sticky bottom-0 flex flex-wrap justify-end gap-2">
 						{changedMeanwhile && <Button type="button" size="sm" variant="outline" onClick={() => startEditing(text ?? "")}>{t("script.openNew")}</Button>}
 						{editing !== null && lines.length > 0 && <Button type="button" size="sm" variant="outline" onClick={stopEditing}>{t("common.cancel")}</Button>}
 						<Button type="submit" size="sm" disabled={!(editing ?? "").trim() || editRepeated.length > 0}>{changedMeanwhile ? t("script.saveMine") : t("script.save")}</Button>
