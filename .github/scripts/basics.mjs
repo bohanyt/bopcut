@@ -333,6 +333,9 @@ await run("a voice recorded", async (start) => {
 await run("a 3D character", async (start) => {
 	fs.copyFileSync("apps/web/public/characters/streamer.glb", path.join(filesRoot, "character.glb"));
 	const o = await start(); const { page } = o;
+	// Every picture of the scene is drawn on the processor: clicks wait for it.
+	page.setDefaultTimeout(90_000);
+	const drawn = () => page.evaluate(() => new Promise((resolve) => requestIdleCallback(() => resolve(), { timeout: 60_000 })));
 	await newProject(o);
 	await draft(o, [{ op: "compound", agent_id: "stage", name: "Stage", start: 0, space: "3d", track: { name: "Main" }, elements: [
 		{ agent_id: "floor", name: "Ground", graphic: { definitionId: "ground3d", params: {} }, start: 0, duration: 4, track: { name: "Ground" } },
@@ -347,11 +350,13 @@ await run("a 3D character", async (start) => {
 		editor.selection.setSelectedElements({ elements: [{ trackId: holder.id, elementId: holder.elements.find((element) => element.name === "Hero").id }] });
 	});
 	const hero = () => page.evaluate(() => { const { tracks } = window.agent.editor.scenes.getActiveScene(); return [...tracks.overlay, tracks.main].flatMap((track) => track.elements).find((element) => element.name === "Hero").params; });
-	const layer = page.locator("[data-scene3d-layer]"); await layer.waitFor(); await page.waitForTimeout(4000);
+	const layer = page.locator("[data-scene3d-layer]"); await layer.waitFor(); await page.waitForTimeout(4000); await drawn();
 	await page.getByRole("button", { name: "3D", exact: true }).first().click(); await page.waitForTimeout(500);
 	const list = page.getByRole("combobox", { name: "Part", exact: true });
 	if (!(await list.isVisible().catch(() => false))) await page.getByRole("button", { name: "Parts", exact: true }).first().click();
-	await list.click(); await page.getByRole("option", { name: "Head", exact: true }).click(); await page.waitForTimeout(500);
+	await list.focus(); await page.keyboard.press("Enter"); await page.getByRole("option", { name: "Head", exact: true }).waitFor();
+	await page.keyboard.type("Head"); await page.keyboard.press("Enter"); await page.waitForTimeout(500); await drawn();
+	check("the part is picked", (await list.textContent()).startsWith("Head"), await list.textContent());
 	const before = await hero(); const box = await layer.boundingBox();
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.4); await page.mouse.down();
 	await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height * 0.4, { steps: 8 });
