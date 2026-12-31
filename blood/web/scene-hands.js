@@ -128,7 +128,12 @@ export function sceneHands(surface, player, place) {
 		layer.classList.toggle("free", !!view);
 		layer.classList.toggle("looking", shown?.kind === "look");
 		told.hidden = !view;
-		if (view) told.textContent = say("Free view: exports still use the camera", "Tampilan bebas: ekspor tetap dari kamera");
+		if (view) {
+			const how = held().fingers
+				? say("One finger turns the view, two fingers move it and zoom", "Satu jari memutar pandangan, dua jari menggeser dan zoom")
+				: say("Drag to turn the view, Shift and drag to move it, scroll to come closer", "Seret untuk memutar pandangan, Shift dan seret untuk menggeser, scroll untuk mendekat");
+			if (told.firstChild?.textContent !== how) told.replaceChildren(Object.assign(document.createElement("b"), { textContent: how }), Object.assign(document.createElement("span"), { textContent: say("The export shows what the camera sees", "Hasil ekspor tetap dari kamera") }));
+		}
 		showBar();
 		if (!scene || isChanging()) {
 			picture.replaceChildren();

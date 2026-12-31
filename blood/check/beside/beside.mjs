@@ -127,6 +127,7 @@ async function look() {
 			await part("voice-kept", async () => { await button(/^Done$/).click(); await page.waitForTimeout(1500); });
 			await part("lines-open", async () => { if (!(await page.getByRole("button", { name: /We started at the harbour, before/ }).count())) await button(/^(Show the script|Script)$/).click(); await page.waitForTimeout(800); });
 			await part("lines-during", async () => { await button(/^Record$/).click(); await page.waitForTimeout(6500); });
+			await part("lines-over", async () => { await page.keyboard.press("Backspace"); await page.waitForTimeout(2500); });
 			await part("lines-after", async () => { await button(/^Stop recording$/).click(); await button(/^Keep and next$/).waitFor(); });
 			await part("lines-next", async () => { await button(/^Keep and next$/).click(); await page.waitForTimeout(1500); });
 		};
@@ -143,6 +144,14 @@ async function look() {
 			};
 			await part("space-open", async () => { await at("Room", true); await page.waitForTimeout(4000); });
 			await part("space-model", () => at("Ann"));
+			await part("space-dragged", async () => {
+				const [x, y] = [size[0] / 2, size[1] * 0.2];
+				await page.mouse.move(x, y);
+				await page.mouse.down();
+				await page.mouse.move(x + 40, y, { steps: 6 });
+				await page.mouse.move(x + 80, y, { steps: 6 });
+				await page.mouse.up();
+			});
 			await part("space-turn", () => button("Turn").click());
 			await part("space-scale", () => button("Scale").click());
 			await part("space-lamp", () => at("Lamp"));

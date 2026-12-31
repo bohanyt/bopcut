@@ -3,9 +3,10 @@
 // and tells when an agent wrote another one; nothing here asks again and again.
 import { onFrame, send } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot } from "./projects.js";
-import { countNow, recordAgain, recordingNow, recordLine } from "./recording.js";
+import { countNow, recordAgain, recordingNow, recordLine, startOver } from "./recording.js";
 import { repeatedCodes, scriptLines } from "./script-lines.js";
 import { sign } from "./signs.js";
+import { overTip } from "./voice-card.js";
 import { say } from "./words.js";
 
 const KEPT = "editor.script";
@@ -41,6 +42,10 @@ let isOpen = false;
 /** The codes of the lines a recording that begins now is about, for its name. Null when the card is shut or has none. */
 export const lineInView = () => (isOpen && lines[at]?.code) || null;
 export const isScriptOpen = () => isOpen;
+/** The place of that line, and the way back to one, also while it rolls by itself. */
+export const scriptLine = () => at;
+export const showLine = (line) => goTo(line);
+let goTo = () => {};
 export const turnScript = () => send({ kind: "press", part: "bar", key: "script" });
 
 const make = (tag, properties = {}, ...inside) => {
@@ -77,6 +82,10 @@ export function scriptCard(place, surface) {
 	record.addEventListener("click", () => ["starting", "saving"].includes(recordingNow()) || (recordLine() && go(at + 1)));
 	const retake = make("button", { type: "button", className: "edit" });
 	retake.addEventListener("click", () => recordAgain());
+	const over = make("button", { type: "button", className: "edit" });
+	// The button that ends the take keeps the focus.
+	over.addEventListener("pointerdown", (event) => event.preventDefault());
+	over.addEventListener("click", startOver);
 	const up = tool("up", "up", () => go(at - 1));
 	const down = tool("down", "open", () => go(at + 1));
 	const roll = tool("roll", "play", () => (rolls ? stopRolling() : startRolling()));
@@ -88,7 +97,7 @@ export function scriptCard(place, surface) {
 	edit.addEventListener("click", () => type(script.text ?? ""));
 	const again = tool("again", "turn-again", () => read());
 	const close = tool("close", "close", turnScript);
-	const tools = make("div", { className: "tools" }, record, retake, up, down, roll, slower, faster, smaller, larger);
+	const tools = make("div", { className: "tools" }, record, over, retake, up, down, roll, slower, faster, smaller, larger);
 	const head = make("header", {}, make("div", { className: "top" }, title, edit, again, close), tools);
 	const list = make("ol");
 	const hint = make("p", { className: "hint" });
@@ -139,6 +148,9 @@ export function scriptCard(place, surface) {
 		record.ariaDisabled = ["starting", "saving"].includes(phase) ? "true" : null;
 		record.disabled = phase === "recovery";
 		record.lastChild.textContent = isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : isOn ? say("Stop recording", "Berhenti merekam") : say("Record", "Rekam");
+		over.hidden = phase !== "recording";
+		over.textContent = say("Start over", "Ulang dari awal");
+		over.dataset.tip = overTip();
 		retake.hidden = !isKept;
 		retake.textContent = say("Retake", "Rekam ulang");
 		hint.hidden = !!now;
@@ -194,11 +206,20 @@ export function scriptCard(place, surface) {
 		draw();
 	}
 
+	goTo = (line) => {
+		at = Math.max(0, Math.min(lines.length - 1, line));
+		mark();
+		center();
+		draw();
+	};
+
 	function startRolling() {
 		let before = performance.now();
 		// A browser keeps whole points only: what is less is carried along.
 		let exact = list.scrollTop;
 		const step = (now) => {
+			// Somebody took it to another place: it rolls on from there.
+			if (Math.abs(list.scrollTop - exact) > 2) exact = list.scrollTop;
 			exact += (how.speed * (now - before)) / 1000;
 			before = now;
 			list.scrollTop = exact;

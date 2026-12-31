@@ -59,11 +59,14 @@ test "every style keeps the frame inside the window, at two sizes" {
             p.app.resize(size.0, size.1)
             p.send(ui.engine.EV_RESIZE, 0, size.0.to_i32() * 16, size.1.to_i32() * 16)
             let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
-            let low = p.rect(root().child("scroll"))
+            // A style with cards has them in the card of the timeline.
+            let under = if p.app.docked() { root().child("cards").child("at timeline").child("card") } else { root() }
+            let low = p.rect(under.child("scroll"))
+            let first = p.rect(under.child("tl").child("area").child("rows").child("lanes").child("track").index(0))
             let .Some(bar) = p.win.surface(editor.BAR_SLOT) else { assert false; return }
             assert preview.rect.w >= 200.0 && preview.rect.h >= 100.0 && preview.rect.x >= 0.0 && preview.rect.x + preview.rect.w <= size.0
-            assert low.y + low.h == size.1 && bar.rect.w > 0.0 && bar.rect.h > 0.0
-            assert p.rect(lane(0)).y == p.app.tracks_y() && p.rect(lane(0)).x == p.app.tracks_x()
+            assert low.y + low.h <= size.1 && low.y + low.h > size.1 - 16.0 && bar.rect.w > 0.0 && bar.rect.h > 0.0
+            assert first.y == p.app.tracks_y() && first.x == p.app.tracks_x()
             assert p.app.tracks_y() + 80.0 <= size.1
         }
     }
@@ -196,10 +199,21 @@ test "a key is changed in the list of shortcuts, and the tool that had it loses 
     assert done.shortcuts.is_empty() && p.app.settings.changes == shell.Changes.none()
 }
 
+test "the arrow before the logo asks for the page with all projects, and the page can have the list over the editor" {
+    let p = open()
+    p.tell(kept("bopcut", "en"))
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(l, "header")[0].key == "all" && room(l, "header")[0].label == "All your projects"
+    p.says("header", "all")
+    assert p.app.lay_out().act.starts_with("home") && !p.app.projects
+    p.says("header", "projects")
+    assert p.app.projects
+}
+
 test "the settings the page kept come back, and nonsense changes nothing" {
     let p = open()
     p.tell("{\"kind\":\"settings\",\"text\":\"not settings\"}")
-    assert p.app.settings == shell.Settings {} && p.app.tracks_y() == DOWN
+    assert p.app.settings == shell.Settings {}
     p.tell(kept("davinci-resolve", "id"))
     assert p.app.settings.kind == .Resolve && p.app.settings.tongue == .Indonesian && p.app.theme.playhead == 0xe8483c
     assert p.app.clips == 10

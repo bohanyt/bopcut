@@ -29,7 +29,7 @@ import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { saved } from "./saved.js";
 import { hearLine } from "./recording.js";
-import { isScriptOpen, lineInView, scriptCard, turnScript } from "./script.js";
+import { isScriptOpen, lineInView, scriptLine, showLine, scriptCard, turnScript } from "./script.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
@@ -130,7 +130,7 @@ export function showPageChrome(surface, player, recordKey) {
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
 	scriptCard(boxOf("script"), surface);
-	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript });
+	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine });
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
@@ -168,7 +168,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const waits = waitingCard(surface);
 	awayCard(surface, versions);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, swap: swapDialog(surface), freeze: freezeFrame, feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, swap: swapDialog(surface), freeze: freezeFrame, home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);

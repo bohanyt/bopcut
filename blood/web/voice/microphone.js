@@ -14,6 +14,18 @@ export async function microphones(devices = navigator.mediaDevices) {
 	return all.filter((one) => one.kind === "audioinput" && one.deviceId).map((one, i) => ({ id: one.deviceId, name: one.label || `${i + 1}` }));
 }
 
+/**
+ * What a microphone is called. The browser names the one of the system "Default - Headset (USB)", in the language of the
+ * browser: the one meant is that whose name this ends with, the longest when there are several.
+ */
+export function nameOf({ device, name = "" }, all) {
+	const real = all.filter((one) => one.name && !["default", "communications"].includes(one.id));
+	const own = real.find(({ id }) => id === device);
+	if (own) return own.name;
+	const meant = real.filter((one) => name.endsWith(one.name)).map((one) => one.name);
+	return meant.sort((a, b) => b.length - a.length)[0] ?? name;
+}
+
 async function streamOf(devices, device, quieter) {
 	const audio = {
 		// An echo is not in it: the preview is silent while it records. A level that moves by itself spoils a take.
@@ -34,7 +46,7 @@ async function streamOf(devices, device, quieter) {
 
 /**
  * Opens a microphone. `heard({ frame, ms, samples })` gets ten pieces a second, `ended()` is called when it was
- * unplugged. Answers `{ rate, latency, device, flush, close }`; when it can't, it throws an error with `told`.
+ * unplugged. Answers `{ rate, latency, device, name, flush, close }`; when it can't, it throws an error with `told`.
  */
 export async function openMicrophone({ device = "", quieter = false, heard, ended, devices = navigator.mediaDevices }) {
 	let stream = null;
@@ -73,6 +85,7 @@ export async function openMicrophone({ device = "", quieter = false, heard, ende
 		/** Seconds from a sound in the room to its samples here. */
 		latency: Number(set.latency) > 0 && set.latency < 1 ? set.latency : 0.01,
 		device: set.deviceId ?? device,
+		name: track.label,
 		/** Everything that was said until now has gone to `heard` when this is done. */
 		flush() {
 			return new Promise((resolve) => {

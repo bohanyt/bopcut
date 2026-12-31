@@ -388,7 +388,7 @@ export async function space(root, ids, outside) {
 }
 
 /**
- * The projects for a list, the one changed last first: `[{ id, name, changed, made, mode, agent, seconds, width, height, archived, picture }]`.
+ * The projects for a list, the one changed last first: `[{ id, name, changed, made, mode, deep, agent, seconds, width, height, archived, picture }]`. `deep`: it has a 3D scene.
  * `changed` is when the project was written last; a copy has the time of its original until then (takeover.js). `picture`
  * is the step its small picture shows, when it has one. One whose file can't be read is there by its id. One that a newer
  * version of the editor wrote (`format` is what this one reads) has `newer`: true, and `before`: true when there is the
@@ -420,10 +420,26 @@ export async function putAway(folder, isAway) {
 /** When an agent last began to work at a project: it is kept as it was before that. */
 const agentAt = (root, id) => new Versions({ root }).list(id).find(({ kind }) => kind === "draft")?.at;
 
+/** Whether the film has a 3D scene in it, also inside another scene. One that nothing shows any more does not count. */
+function isDeep(scenes = []) {
+	const all = new Map(scenes.map((scene) => [scene.id, scene]));
+	const waits = scenes.filter(({ isMain }) => isMain);
+	for (const scene of waits) {
+		if (scene.space === "3d") return true;
+		const { main, overlay = [], audio = [] } = scene.tracks ?? {};
+		for (const track of [main, ...overlay, ...audio])
+			for (const { sceneId } of track?.elements ?? []) {
+				if (all.has(sceneId)) waits.push(all.get(sceneId));
+				all.delete(sceneId);
+			}
+	}
+	return false;
+}
+
 async function aboutOf(path) {
 	try {
-		const { metadata, settings } = JSON.parse(await readFile(path, "utf8"));
-		return { name: metadata?.name, made: metadata?.createdAt, mode: metadata?.mode, seconds: Math.round((metadata?.duration ?? 0) / 120) / 1000, width: settings?.canvasSize?.width, height: settings?.canvasSize?.height };
+		const { metadata, settings, scenes } = JSON.parse(await readFile(path, "utf8"));
+		return { name: metadata?.name, made: metadata?.createdAt, mode: metadata?.mode, seconds: Math.round((metadata?.duration ?? 0) / 120) / 1000, width: settings?.canvasSize?.width, height: settings?.canvasSize?.height, ...(isDeep(scenes) && { deep: true }) };
 	} catch {
 		return {};
 	}

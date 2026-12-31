@@ -38,6 +38,8 @@ export function toldLine(told) {
 		default: return told ? say("This take could not be kept.", "Take ini tidak bisa disimpan.") : "";
 	}
 }
+/** What the button does that begins a take anew. */
+export const overTip = () => say("Misread? The take begins again where it began, and what was said so far is dropped.", "Salah baca? Rekamannya mulai lagi dari titik awal, dan yang tadi diucapkan dibuang.");
 const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "away", "failed", "take-loud", "take-gaps", "take-silent"].includes(told);
 
 /** `recorder` is the recorder, and `script` `{ isOpen(), turn() }` its neighbour, the card of the script. */
@@ -80,10 +82,12 @@ export function voiceCard(recorder, script) {
 	const title = make("b");
 	const time = make("span", { className: "time" });
 	const takeBar = bar();
+	const micName = make("span");
+	const mic = make("p", { className: "mic quiet" }, sign("record"), micName);
 	const line = make("p", { role: "status" });
 	const tighten = tick("tighten");
 	const buttons = make("div", { className: "buttons" });
-	const during = make("section", { id: "voice-during", role: "region", hidden: true }, make("header", {}, make("i"), title, time), takeBar, line, tighten.row, buttons);
+	const during = make("section", { id: "voice-during", role: "region", hidden: true }, make("header", {}, make("i"), title, time), takeBar, mic, line, tighten.row, buttons);
 	document.body.append(before, during);
 
 	const shut = () => recorder.state.phase === "setup" && void recorder.close();
@@ -102,14 +106,17 @@ export function voiceCard(recorder, script) {
 	}, true);
 
 	let shown = "";
-	function drawBefore({ told: what, ready, countIn, quieter: isQuieter, muted: isMuted, device: now, devices = [] }) {
+	function drawBefore({ told: what, ready, mic: open = "", countIn, quieter: isQuieter, muted: isMuted, device: now, devices = [] }) {
 		before.ariaLabel = say("Record a voice", "Rekam suara");
 		deviceName.textContent = say("Microphone", "Mikrofon");
 		const names = JSON.stringify(devices);
+		// The one of the system under its own name: which microphone hears it is what a person wants to know.
+		const usual = ready && open && !devices.some(({ id }) => id === now && id !== "default") ? say(`${open} (system default)`, `${open} (bawaan sistem)`) : say("System default", "Bawaan sistem");
 		if (device.dataset.names !== names + document.documentElement.lang) {
 			device.dataset.names = names + document.documentElement.lang;
-			device.replaceChildren(make("option", { value: "", textContent: say("System default", "Bawaan sistem") }), ...devices.filter(({ id }) => id !== "default").map(({ id, name }) => make("option", { value: id, textContent: name })));
+			device.replaceChildren(make("option", { value: "", textContent: usual }), ...devices.filter(({ id }) => id !== "default").map(({ id, name }) => make("option", { value: id, textContent: name })));
 		}
+		if (device.options[0].textContent !== usual) device.options[0].textContent = usual;
 		device.value = devices.some(({ id }) => id === now) && now !== "default" ? now : "";
 		told.textContent = toldLine(what);
 		told.classList.toggle("trouble", isTrouble(what));
@@ -137,11 +144,11 @@ export function voiceCard(recorder, script) {
 	const UNDER = {
 		count: [["stop", "Stop", "Berhenti"]],
 		starting: [["stop", "Stop", "Berhenti"]],
-		recording: [["stop", "Stop recording", "Berhenti merekam", true]],
+		recording: [["over", "Start over", "Ulang dari awal"], ["stop", "Stop recording", "Berhenti merekam", true]],
 		review: [["discard", "Discard", "Buang"], ["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
 		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true]],
 	};
-	function drawDuring({ phase, told: what, count: left, seconds = 0, saves = 0, tighten: tightens, retry }) {
+	function drawDuring({ phase, told: what, mic: open = "", count: left, seconds = 0, saves = 0, tighten: tightens, retry }) {
 		during.ariaLabel = say("Record a voice", "Rekam suara");
 		during.dataset.phase = phase;
 		title.textContent = {
@@ -150,6 +157,11 @@ export function voiceCard(recorder, script) {
 		}[phase] ?? "";
 		time.textContent = phase === "recording" ? `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}` : "";
 		takeBar.hidden = phase !== "recording";
+		mic.hidden = !open;
+		if (micName.textContent !== open) {
+			micName.textContent = micName.title = open;
+			mic.ariaLabel = `${say("Microphone", "Mikrofon")}: ${open}`;
+		}
 		// Its text is read meanwhile: only what is wrong.
 		line.textContent = ["review", "recovery"].includes(phase) || isTrouble(what) ? toldLine(what) : "";
 		line.classList.toggle("trouble", isTrouble(what));
@@ -166,6 +178,12 @@ export function voiceCard(recorder, script) {
 				const one = button(does(key), isFirst ? "first" : "");
 				one.dataset.key = key;
 				one.textContent = say(english, indonesian);
+				if (key === "over") {
+					one.append(make("kbd", { textContent: "Backspace" }));
+					one.dataset.tip = overTip();
+					// The button that ends the take keeps the focus.
+					one.addEventListener("pointerdown", (event) => event.preventDefault());
+				}
 				return one;
 			}),
 		);

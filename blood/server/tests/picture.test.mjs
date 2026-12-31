@@ -2,11 +2,11 @@
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/picture.test.mjs
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
-import { packed } from "../bundle.js";
+import { named, packed } from "../bundle.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { Outside } from "../outside.js";
@@ -49,6 +49,24 @@ test("a project has one picture, and none is kept where no project is", async (t
 	await assert.rejects(keepPicture(folder, Buffer.from("none".repeat(20)), 13), (error) => error.name === "Refusal" && error.status === 415);
 	await assert.rejects(keepPicture(`${folder}/gone`, smallPng(32, 18), 1), (error) => error.kind === "gone");
 	assert.deepEqual(await readdir(folder), ["picture-15.png"]);
+});
+
+test("the list says which projects show a 3D scene, also one inside another scene", async (t) => {
+	const root = await tempRoot(t);
+	const scene = (id, inside, more = {}) => ({ id, tracks: { main: { elements: inside.map((sceneId) => ({ type: "compound", sceneId })) }, overlay: [], audio: [] }, ...more });
+	const room = scene("room", [], { space: "3d" });
+	const all = {
+		flat: [scene("m", [], { isMain: true })],
+		direct: [scene("m", ["room"], { isMain: true }), room],
+		inside: [room, scene("part", ["part", "room"]), scene("m", ["part"], { isMain: true })],
+		unused: [scene("m", ["part"], { isMain: true }), scene("part", ["m"]), room],
+	};
+	for (const [id, scenes] of Object.entries(all)) {
+		await mkdir(`${root}/${id}`);
+		await writeFile(`${root}/${id}/project.json`, JSON.stringify({ metadata: { name: id }, scenes }));
+	}
+	const list = await named(root, Object.keys(all));
+	assert.deepEqual(list.filter(({ deep }) => deep).map(({ id }) => id).sort(), ["direct", "inside"]);
 });
 
 test("the page sends the picture of a project, and the list has it", TIME, async (t) => {

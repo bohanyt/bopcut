@@ -114,6 +114,7 @@ fn Editor.open_bin(s: Editor) -> str {
 
 priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
+    if s.docked() { out.push(Part { kind: "button", key: "all", label: s.t("All your projects"), side: "", on: true, sign: "all-projects" }) }
     out.push(Part { kind: "button", key: "menu", label: s.t("Project"), side: "", on: true, sign: if s.docked() { "logo" } else { "menu" } })
     let own = "${s.work.project.metadata.name}"
     // A project that nobody gave a name says so in the person's language.
@@ -191,6 +192,9 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
         return .None
     }
     match key {
+        "all" => .Some(Msg.Choose(Command.Home))
+        // The page has no first page to go to: the list opens over the editor.
+        "projects" => .Some(Msg.Choose(Command.Projects))
         "menu" => .Some(Msg.OpenProject)
         "waiting" => .Some(Msg.Choose(Command.Waiting))
         "gear" => .Some(Msg.OpenGear)

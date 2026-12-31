@@ -4,7 +4,7 @@
 import { zip } from "./files.js";
 import { Keeper } from "./keep.js";
 import { judge, Listener } from "./listen.js";
-import { microphones, openMicrophone } from "./microphone.js";
+import { microphones, nameOf, openMicrophone } from "./microphone.js";
 import { frameAt, layOut, samplesOf, wav } from "./track.js";
 
 /** Milliseconds between two tries to reach a server that is away. */
@@ -37,7 +37,13 @@ export class Recorder {
 	/** The seconds that were drawn last. */
 	#shown = 0;
 	#devices = [];
+	/** The name of the microphone that is open. */
+	#name = "";
+	/** The chosen microphone that was not there: a person is told once, until it was back. */
+	#missed = "";
 	#count = 0;
+	/** Set while the film goes back for a take that starts over; "stop" when a person ended it meanwhile. */
+	#over = "";
 	/** The take that is being made or saved, with its pieces' number and the writes that are still going on. */
 	#take = null;
 	#n = 0;
@@ -69,6 +75,7 @@ export class Recorder {
 		const { device, countIn, quieter, tighten, muted } = this.#choice;
 		const state = { phase: this.#phase, told: this.#told };
 		if (this.#phase === "setup") Object.assign(state, { ready: !!this.#mic, countIn, quieter, muted, device: this.#mic?.device ?? device, devices: this.#devices });
+		if (["setup", "count", "starting", "recording"].includes(this.#phase) && this.#mic) state.mic = this.#name;
 		if (this.#phase === "count") state.count = this.#count;
 		if (this.#phase === "recording") state.seconds = this.seconds;
 		if (this.#phase === "review") Object.assign(state, { saves: this.#made.saves, tighten });
@@ -79,6 +86,11 @@ export class Recorder {
 	/** Whether something was said that is not in the project yet: ask before the page closes. */
 	get busy() {
 		return ["starting", "recording", "saving", "review", "recovery"].includes(this.#phase);
+	}
+
+	/** Whether the film goes back for a take that starts over: that is nobody who stopped it. */
+	get goesBack() {
+		return !!this.#over || (this.#phase === "recording" && this.#take?.play === null);
 	}
 
 	get seconds() {
@@ -98,6 +110,7 @@ export class Recorder {
 			close: () => this.close(),
 			start: () => this.#start(),
 			stop: () => (this.#phase === "count" ? this.close() : this.stop()),
+			over: () => this.#startOver(),
 			keep: () => this.#save(""),
 			next: () => this.#save("next"),
 			onward: () => this.#save("onward"),
@@ -181,7 +194,16 @@ export class Recorder {
 		this.#mic = mic;
 		this.#listener = new Listener(mic.rate);
 		this.#devices = await this.#list();
-		return turn === this.#turn;
+		if (turn !== this.#turn) return false;
+		this.#name = nameOf(mic, this.#devices);
+		const { device } = this.#choice;
+		// A take from another microphone sounds different.
+		if (!device || mic.device === device) this.#missed = "";
+		else if (this.#name && this.#missed !== device) {
+			this.#missed = device;
+			this.#page.other?.(this.#name);
+		}
+		return true;
 	}
 
 	async #release() {
@@ -241,17 +263,23 @@ export class Recorder {
 			await this.#wait(1000);
 			if (turn !== this.#turn) return;
 		}
+		this.#page.began?.();
+		const { project, scene, at, lines = null } = this.#page.place();
+		this.#show("starting");
+		await this.#roll({ turn, project, scene, at: from ?? at, again: this.#again, lines });
+	}
+
+	/** From here on what is said is the take, and the film plays along. */
+	async #roll(about, isOver = false) {
 		const id = `${this.#now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-		const place = this.#page.place();
-		const take = { id, turn, state: "recording", project: place.project, scene: place.scene, at: from ?? place.at, again: this.#again, lines: place.lines ?? null, rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), play: null };
+		const take = { id, ...about, state: "recording", rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), play: null };
 		this.#take = take;
 		this.#n = 0;
 		this.#made = null;
-		this.#show("starting");
 		await this.#note(take);
 		let play = null;
 		try {
-			if (this.#choice.muted) await this.#page.mute(true);
+			if (this.#choice.muted && !isOver) await this.#page.mute(true);
 			const playing = await this.#page.play();
 			// From here on what is said belongs to the film: it is seen `latency` after it was played.
 			play = (playing?.at ?? this.#now()) + (playing?.latency ?? 0) * 1000;
@@ -266,6 +294,33 @@ export class Recorder {
 		await this.#note(take);
 	}
 
+	/** Misread: what was said so far goes, and the same take begins again where it began, with the microphone on all the while. */
+	async #startOver() {
+		const old = this.#take;
+		if (this.#phase !== "recording" || this.#over || !old || old.ends) return;
+		this.#over = "goes";
+		old.ends = true;
+		old.state = "over";
+		old.play = null;
+		const { turn, project, scene, at, again, lines } = old;
+		const stored = [...this.#writes];
+		this.#page.over?.();
+		this.#show("recording", this.#told);
+		await Promise.resolve(this.#page.stop?.()).catch(() => {});
+		await Promise.resolve(this.#page.seek?.(at, scene)).catch(() => {});
+		const isEnded = this.#over === "stop";
+		this.#over = "";
+		if (isEnded) {
+			this.#turn++;
+			await this.#release();
+			await Promise.resolve(this.#page.mute(false)).catch(() => {});
+			await Promise.all(stored);
+			return this.#forget();
+		}
+		void Promise.all(stored).then(() => this.#keep.drop(old.id));
+		await this.#roll({ turn, project, scene, at, again, lines }, true);
+	}
+
 	#note(take) {
 		const { turn, ends, ...kept } = take;
 		return this.#keep.note(kept);
@@ -273,9 +328,14 @@ export class Recorder {
 
 	/** Ends the take. The page calls it too, when the film is paused or moved, and before it is left. */
 	async stop(why = "") {
+		// Nothing was said yet since it started over.
+		if (this.#over) this.#over = "stop";
 		const take = this.#take;
 		if (!take || take.ends || take.state !== "recording") return;
 		take.ends = true;
+		// More than one line of the script may have been read.
+		const { project, lines: { last } = {} } = this.#page.place();
+		if (last && take.lines && project === take.project) take.lines = { ...take.lines, last };
 		take.play ??= this.#now();
 		await this.#mic?.flush();
 		take.state = "done";

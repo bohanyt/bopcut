@@ -9,8 +9,12 @@ import { Recorder, Refused } from "./voice/recorder.js";
 import { Going } from "./voice/still-there.js";
 import { holdUpdate } from "./updates.js";
 import { tellLasting } from "./wants.js";
+import { say } from "./words.js";
 
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Where Backspace deletes a letter. */
+const isField = (target) => target.isContentEditable || target.matches?.("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button])");
 
 let recorder = null;
 
@@ -41,6 +45,8 @@ export function recordAgain() {
 	isQuick = true;
 	void recorder?.do({ do: "again" });
 }
+/** The take begins again where it began: a line was misread. */
+export const startOver = () => void recorder?.do({ do: "over" });
 /** Seconds left before the take begins. */
 export const countNow = () => recorder?.state.count ?? 0;
 /** What the recorder does now: "idle", "setup", "count", "recording" and so on. */
@@ -48,8 +54,10 @@ export const recordingNow = () => recorder?.state.phase ?? "idle";
 
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
-/** And its card: `{ isOpen(), turn() }`. */
-let scriptOf = { isOpen: () => false, turn() {} };
+/** And its card: `{ isOpen(), turn(), line(), show(line) }`. */
+let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {} };
+/** The place in the script where the take began. */
+let begunAt = 0;
 export function hearLine(ask, script) {
 	lineNow = ask;
 	scriptOf = script;
@@ -82,7 +90,10 @@ export function recordVoices(view) {
 			}
 			throw Error("The film does not start");
 		},
-		stop: () => void send({ kind: "pause" }),
+		async stop() {
+			send({ kind: "pause" });
+			for (let i = 0; i < 50 && report().playing; i++) await later(10);
+		},
 		async seek(at, scene = where().scene) {
 			send({ kind: "go", scene, at: Math.round(at * SECOND) });
 			// It is there with the next frame.
@@ -115,6 +126,9 @@ export function recordVoices(view) {
 		heard: (peak) => card?.level(peak),
 		changed: tell,
 		say: (text) => void send({ kind: "note", text }),
+		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
+		began: () => void (begunAt = scriptOf.line()),
+		over: () => scriptOf.show(begunAt),
 	});
 
 	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn() });
@@ -123,6 +137,14 @@ export function recordVoices(view) {
 		// The answer comes in the middle of a frame.
 		if (ok && got?.recorder) setTimeout(() => recorder.do(got.recorder));
 	});
+	// While somebody speaks it is for a line that was misread: the hands stay on the keys, and no clip is deleted.
+	window.addEventListener("keydown", (event) => {
+		const { key, target, repeat, ctrlKey, metaKey, altKey, shiftKey } = event;
+		if (key !== "Backspace" || recorder.state.phase !== "recording" || ctrlKey || metaKey || altKey || shiftKey || isField(target)) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		if (!repeat) startOver();
+	}, true);
 	window.addEventListener("beforeunload", (event) => {
 		if (recorder.busy) event.preventDefault();
 	});
@@ -138,7 +160,7 @@ export function recordVoices(view) {
 				await recorder.look();
 			});
 		}
-		if (recorder.state.phase !== "recording") {
+		if (recorder.state.phase !== "recording" || recorder.goesBack) {
 			going = null;
 			return;
 		}

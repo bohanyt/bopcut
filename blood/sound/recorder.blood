@@ -62,12 +62,15 @@ priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
             add_button(mut sheet, "record:close", "Close", "", true)
         }
         "count" => {
+            mic_line(mut sheet, now)
             add_put(mut sheet, "text", "record:count", word_in(now, "count"), with_side("title"))
             add_button(mut sheet, "record:stop", "Stop", "", true)
         }
         "recording" => {
             add_hint(mut sheet, "record:told", if told == "silent" || told == "loud" { told_line(told) } else { "Recording" })
+            mic_line(mut sheet, now)
             add_button(mut sheet, "record:stop", "Stop", clock(number_in(now, "seconds")), true)
+            add_button(mut sheet, "record:over", "Start over", "Backspace", true)
         }
         "starting" => add_hint(mut sheet, "record:told", "Starting…"),
         "saving" => add_hint(mut sheet, "record:told", "Saving…"),
@@ -91,6 +94,13 @@ priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
             add_button(mut sheet, "record:files", "Save all takes as files", "", true)
         }
     }
+}
+
+/// Which microphone hears it.
+priv fn mic_line(mut sheet: Sheet, now: std.json.DocNode) {
+    let mic = word_in(now, "mic")
+    if mic.is_empty() { return }
+    add_put(mut sheet, "text", "record:mic", mic, with_side("quiet"))
 }
 
 /// The microphones this computer has, under their own names.

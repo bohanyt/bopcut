@@ -3,6 +3,7 @@
 
 import { check, finish, noise } from "../sound/lib.mjs";
 import { Keeper } from "../../web/voice/keep.js";
+import { nameOf } from "../../web/voice/microphone.js";
 import { Recorder, Refused } from "../../web/voice/recorder.js";
 import { Going } from "../../web/voice/still-there.js";
 
@@ -66,7 +67,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		b.frame = 0;
 		b.mic = { ...asked, open: true };
 		log.push("mic on");
-		return { rate: RATE, latency: 0, device: asked.device || "desk", flush: async () => {}, close: async () => log.push("mic off") };
+		return { rate: RATE, latency: 0, device: b.has ?? (asked.device || "desk"), name: "", flush: async () => {}, close: async () => log.push("mic off") };
 	};
 	const wait = (ms) => new Promise((done) => sleepers.push({ at: b.now + ms, done }));
 	b.speak = async (seconds, level = 0.1) => {
@@ -286,6 +287,68 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	await b.press("keep");
 	await b.press("files");
 	check("all takes in one zip", b.log.at(-1).startsWith("save takes.zip "), b.log.at(-1));
+}
+{
+	const b = bench();
+	const calls = [];
+	Object.assign(b.page, { began: () => calls.push("began"), over: () => calls.push("over"), other: (name) => calls.push(`other ${name}`) });
+	b.place = { ...b.place, lines: { first: "A03", last: "A03" } };
+	await b.press("open");
+	same("the open microphone has its name", [b.recorder.state.mic, calls], ["Desk", []]);
+	await b.press("countIn", "0");
+	await b.press("over");
+	same("nothing starts over before there is a take", b.is, "setup good".replace("good", b.recorder.state.told));
+	await b.push("start");
+	await b.speak(3);
+	const first = b.mic;
+	b.place = { ...b.place, at: 7, lines: { first: "A05", last: "A05" } };
+	b.log.length = 0;
+	await b.press("over");
+	same("a misread take goes back to where it began, and the film plays", [b.recorder.state.phase, b.recorder.goesBack, b.recorder.seconds, b.place.at, calls, b.log], ["recording", false, 0, 4, ["began", "over"], ["stop", "seek 4", "play"]]);
+	check("with the same microphone, still open", b.mic === first);
+	b.place = { ...b.place, lines: { first: "A04", last: "A04" } };
+	await b.speak(1);
+	await b.press("stop");
+	await b.press("keep");
+	same("only what was said since then is kept, at the place of the take", [b.bin.length, Math.round(b.bin[0].length * 10) / 10, b.sent.at], [1, 0.9, 4]);
+	same("nothing is left over of what went before", await b.keep.left("p"), []);
+
+	await b.press("open");
+	await b.push("start");
+	await b.speak(1);
+	let back;
+	b.page.seek = () => new Promise((done) => (back = done));
+	await b.push("over");
+	same("on the way back it is no film that somebody stopped", [b.recorder.goesBack, b.recorder.state.phase], [true, "recording"]);
+	await b.push("over");
+	await b.press("stop");
+	b.log.length = 0;
+	back();
+	await settle();
+	same("ended on the way back there is no take, and the microphone is off", [b.is, b.log, b.recorder.busy, await b.keep.left("p")], ["idle", ["mic off", "heard"], false, []]);
+}
+{
+	const b = bench();
+	const told = [];
+	b.page.other = (name) => told.push(name);
+	b.has = "desk";
+	await b.press("open");
+	await b.press("device", "usb");
+	same("another microphone than the chosen one is named", told, ["Desk"]);
+	await b.press("close");
+	await b.press("open");
+	same("once", told, ["Desk"]);
+	b.has = "usb";
+	await b.press("quieter");
+	b.has = "desk";
+	await b.press("quieter");
+	same("and again after it was back", told, ["Desk", "Desk"]);
+}
+{
+	const all = [{ id: "default", name: "Default - Headset Microphone (USB)" }, { id: "a", name: "Microphone (USB)" }, { id: "b", name: "Headset Microphone (USB)" }];
+	same("the one of the system has the name of the real one, the longest that fits", nameOf({ device: "default", name: all[0].name }, all), all[2].name);
+	same("a chosen one its own", nameOf({ device: "a", name: "x" }, all), all[1].name);
+	same("without a list it is what the browser says", nameOf({ device: "z", name: "Built-in" }, []), "Built-in");
 }
 {
 	/** The frames of a film that plays from second 3, and at which of them the take ends, or -1. */

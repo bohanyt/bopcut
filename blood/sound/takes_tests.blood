@@ -222,7 +222,7 @@ test "the tab shows what the recorder does, and a press tells it what to do" {
     assert shown(c, at_recorder(r#"{"phase":"idle"}"#)).starts_with("|text voice=title|button record:open=|button record:files=|button speak=|field find:effect=|field find:music=|space found=|tile file:tune=")
     let ready = shown(c, at_recorder(r#"{"phase":"setup","ready":true,"told":"good","countIn":3,"device":"usb","devices":[{"id":"usb","name":"USB"}]}"#))
     assert ready.starts_with("|text voice=title|choice record:device=usb|choice record:countIn=3|switch record:quieter=|text record:told=quiet|button record:start=|button record:close=|")
-    assert shown(c, at_recorder(r#"{"phase":"recording","seconds":61}"#)).contains("|button record:stop=1:01|")
+    assert shown(c, at_recorder(r#"{"phase":"recording","seconds":61,"mic":"USB"}"#)).contains("|text record:mic=quiet|button record:stop=1:01|button record:over=Backspace|")
     assert shown(c, at_recorder(r#"{"phase":"review","saves":0.8,"tighten":true}"#)).contains("|switch record:tighten=on|button record:keep=|button record:next=|button record:again=|button record:discard=|")
     assert shown(c, at_recorder(r#"{"phase":"recovery","told":"away","retry":true}"#)).contains("|button record:retry=|button record:file=|button record:discard=|")
     assert !shown(c, r#"{"place":"bin","clips":[],"at":0}"#).contains("record")

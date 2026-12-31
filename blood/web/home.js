@@ -229,7 +229,7 @@ function card(project, shown) {
 	const label = make("span", { className: "name", textContent: name });
 	const when = make("span", { className: "when" }, sign("calendar"), isGrid && day ? (how.sort === "made" ? say(`Created ${day}`, `Dibuat ${day}`) : say(`Modified ${day}`, `Diubah ${day}`)) : day);
 	if (newer) when.replaceChildren(say("Changed in a newer version of the editor", "Diubah di versi editor yang lebih baru"));
-	const parts = [room, label, ...(MODES[mode] ? [make("span", { className: "mode", textContent: MODES[mode] })] : []), ...(long && !isGrid ? [long] : []), when];
+	const parts = [room, label, ...(MODES[mode] || project.deep ? [make("span", { className: "marks" }, ...(MODES[mode] ? [make("span", { className: "mode", textContent: MODES[mode] })] : []), ...(project.deep ? [make("span", { className: "mode", title: say("It has a 3D scene", "Ada adegan 3D di dalamnya"), textContent: "3D" })] : []))] : []), ...(long && !isGrid ? [long] : []), when];
 	const item = make("li", {});
 	item.dataset.id = id;
 	const body = newer ? make("span", { className: "shut", title: name }, ...parts) : make("a", { href: alone?.addressOf(id) ?? `web/?shared=${encodeURIComponent(id)}`, title: name }, ...parts);

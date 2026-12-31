@@ -62,6 +62,8 @@ pub enum Command {
     Shade { of: shell.Shade }
     /// Opens the form for what a person wants to tell the makers.
     Feedback
+    /// The page with all projects.
+    Home
     /// The cards as the style has them.
     ResetLayout
     /// Opens the card of the script, or shuts it.
@@ -479,6 +481,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .SmallCopies => s.ask_page("small")
         .Rules => s.ask_page("rules")
         .Feedback => s.ask_page("feedback")
+        .Home => s.ask_page("home")
         .Storage => s.ask_page("storage")
         .Quality { of } => { s.quality = of; s.ask_page("quality ${of.key()}") }
         .Closer { percent } => s.show_size(percent)
