@@ -182,6 +182,8 @@ export function isKeyForFocusedControl({ element, key }: { element: Element; key
 	if (CHOOSING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key) || /^[a-z0-9]$/.test(key);
 	if (MOVING_ROLES.has(role)) return ACTIVATE_KEYS.has(key) || MOVE_KEYS.has(key);
 	if (VALUE_ROLES.has(role)) return key === "enter" || (ownKeys.includes("arrows") ? ARROW_KEYS : MOVE_KEYS).has(key);
+	// A button that the arrows move (a panel's grip).
+	if (PRESSED_ROLES.has(role) && ownKeys.includes("arrows") && ARROW_KEYS.has(key)) return true;
 	// A button in a toolbar (the quick tools): Left, Right, Home and End move along it.
 	if (PRESSED_ROLES.has(role) && element.closest("[role='toolbar']")) return ACTIVATE_KEYS.has(key) || TOOLBAR_KEYS.has(key);
 	return PRESSED_ROLES.has(role) && ACTIVATE_KEYS.has(key);
