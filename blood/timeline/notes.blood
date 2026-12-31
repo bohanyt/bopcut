@@ -54,16 +54,21 @@ pub fn stretch_note(s: project.Scene, how: How, note: str, duration: Option<temp
 pub fn point_note(s: project.Scene, note: str, area: Option<[f64; 4]>) -> Vec<project.Edit> fails { Refusal } {
     change_note(s, note) { mut n =>
         n.area = if area is .Some(at) {
-            let (x, width) = in_picture(at[0], at[2])
-            let (y, height) = in_picture(at[1], at[3])
-            let out = project.Params.new()
-            out.set("x", .Number(x))
-            out.set("y", .Number(y))
-            out.set("width", .Number(width))
-            out.set("height", .Number(height))
-            .Some(out)
+            .Some(note_area(at))
         } else { .None }
     }?
+}
+
+/// A part of the picture as a note keeps it: left, top, width and height in shares of it.
+pub fn note_area(at: [f64; 4]) -> project.Params {
+    let (x, width) = in_picture(at[0], at[2])
+    let (y, height) = in_picture(at[1], at[3])
+    let out = project.Params.new()
+    out.set("x", .Number(x))
+    out.set("y", .Number(y))
+    out.set("width", .Number(width))
+    out.set("height", .Number(height))
+    out
 }
 
 /// One side of an area: where it begins and how long it is.

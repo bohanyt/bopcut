@@ -181,14 +181,33 @@ fn Editor.box_note(mut s: Editor) {
 
 /// A box was drawn: "x y x y", two corners in shares of the picture.
 fn Editor.note_boxed(mut s: Editor, text: str) {
-    let id = s.noted.clone() ?? return
     let at: Vec<f64> = []
     for part in std.text.split(text, " ") { at.push(std.num.parse_f64(part) catch { std.Malformed { .. } => return }) }
     if at.len() != 4 { return }
     let left = std.num.min(at[0], at[2])
     let top = std.num.min(at[1], at[3])
-    let edits = try timeline.point_note(s.scene(), id, .Some([left, top, std.num.max(at[0], at[2]) - left, std.num.max(at[1], at[3]) - top]))
-    s.settle("Note on a box", move edits)
+    let area: [f64; 4] = [left, top, std.num.max(at[0], at[2]) - left, std.num.max(at[1], at[3]) - top]
+    if s.noted is .Some(id) {
+        let edits = try timeline.point_note(s.scene(), id, .Some(area))
+        s.settle("Note on a box", move edits)
+        return
+    }
+    let before: Vec<str> = [n.key.clone() for n in s.scene().notes]
+    let edits = timeline.add_note(s.work.project.scenes[s.here], mut s.ids, project.Note { time: time(s.on_frame(s.playhead)), author: .Some("user"), area: .Some(timeline.note_area(area)) })
+    if !s.run("Note on a box", move edits) { return }
+    let new = ""
+    for n in s.scene().notes { if !before.any({ one => one == n.key }) { new = n.key.clone() } }
+    if !new.is_empty() { s.pick_note(new) }
+}
+
+/// The button under the preview: the note at the playhead gets the box that is drawn next, or a new one does.
+fn Editor.point_area(mut s: Editor) {
+    if s.length == 0 { return }
+    let at = s.on_frame(s.playhead)
+    let here = ""
+    for n in s.scene().notes { if s.on_frame(n.time.ticks) == at && n.area.is_none() { here = n.key.clone() } }
+    if here.is_empty() { s.noted = .None } else { s.pick_note(here) }
+    s.ask_page("box")
 }
 
 /// The box of the selected note while the playhead is in its time, as "x y width height" in shares of the picture, or "".

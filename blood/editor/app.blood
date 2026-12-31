@@ -69,6 +69,8 @@ pub enum Msg {
     /// Makes the selected note one about a span or its moment, and about a box of the picture or all of it. `NoteBoxed`
     /// is the box that was drawn.
     SpanNote, BoxNote
+    /// The buttons under the preview: a note about a part of the picture, and the preview at the right of everything else.
+    PointArea, PreviewRight
     NoteBoxed(str)
     /// A line between two places of the frame: taken, moved with the pointer, let go.
     HoldLine(shell.Line)
@@ -528,6 +530,8 @@ impl ui.App<Msg> for Editor {
             .ResolveNote => s.resolve_note()
             .SpanNote => s.span_note()
             .BoxNote => s.box_note()
+            .PointArea => s.point_area()
+            .PreviewRight => s.preview_right()
             .NoteBoxed(text) => s.note_boxed(text)
             .HoldLine(line) => s.held_line = .Some(line)
             .HoldDock(line) => s.held_dock = .Some(line.clone())

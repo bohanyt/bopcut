@@ -91,8 +91,10 @@ priv fn Editor.card_player(s: Editor) -> Vec<Part> {
         space_part("right")
         Part { kind: "button", key: "sharp", label: s.sharp_short(), side: "", on: true, says: s.t("Preview quality") }
         Part { kind: "button", key: "closer", label: s.closer_short(), side: "", on: true, says: s.t("Preview zoom") }
+        Part { kind: "button", key: "area", label: s.t("Point at an area"), side: "", on: s.length > 0, sign: "area" }
         Part { kind: "button", key: "view", label: s.t("More preview actions"), side: "", on: true, sign: "more" }
         Part { kind: "gap", key: "gap", label: "", side: "", on: true }
+        Part { kind: "button", key: "right", label: s.t("Preview on right"), side: "", on: true, sign: "panel-right", held: if s.is_preview_right() { "on" } else { "off" } }
         Part { kind: "button", key: "whole-screen", label: s.t("Full screen"), side: "", on: true, sign: "whole-screen" }
     ]
 }
@@ -175,6 +177,8 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "sheet" { return if key == "close" { .Some(Msg.CloseDrawer) } else { .None } }
     if part == "player" && key == "sharp" { return .Some(Msg.OpenSharp) }
     if part == "player" && key == "closer" { return .Some(Msg.OpenCloser) }
+    if part == "player" && key == "area" { return .Some(Msg.PointArea) }
+    if part == "player" && key == "right" { return .Some(Msg.PreviewRight) }
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {
@@ -273,6 +277,14 @@ fn Editor.keep_cards(mut s: Editor, dock: Option<shell.Dock>) {
     s.settings.keep_dock(s.settings.kind, dock)
     s.stand_cards()
     s.down = std.num.clamp(s.down, 0.0, s.most_down())
+}
+
+fn Editor.is_preview_right(s: Editor) -> bool { s.settings.dock(s.settings.kind, s.style.stands).without_script().stands_as(shell.preview_right()) }
+
+/// The preview goes to the right, over the whole height, or all cards go where the style has them.
+fn Editor.preview_right(mut s: Editor) {
+    if !s.docked() { return }
+    s.keep_cards(if s.is_preview_right() { .None } else { .Some(shell.preview_right()) })
 }
 
 /// Moves a card: "bin preview left" as it was let go, or "bin left" for an arrow key, which trades places with the card there.

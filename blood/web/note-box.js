@@ -33,7 +33,7 @@ function lay() {
 
 /** The button "Box" of the selected note was pressed: the next drag in the picture is the box. */
 export function drawNoteBox() {
-	const element = [...document.querySelectorAll('#details [data-key="box"], #bar [data-key="box"]')].find((button) => button.getClientRects().length);
+	const element = [...document.querySelectorAll('#details [data-key="box"], #bar [data-key="box"], #player [data-key="area"]')].find((button) => button.getClientRects().length);
 	if (element) startDrawing({ element, shape: "box", done: (text) => send({ kind: "typed", key: NOTE_BOX, text }), ends() {} });
 }
 

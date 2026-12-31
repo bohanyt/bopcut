@@ -52,6 +52,21 @@ pub fn usual_dock(st: Stands) -> Dock {
     cards(false, 100.0, [cards(true, up, [card(.Bin, bin), card(.Preview, 100.0 - bin - settings), card(.Settings, settings)]), card(.Timeline, 100.0 - up)])
 }
 
+/// The preview at the right of everything, as high as the window: for a film that stands upright.
+pub fn preview_right() -> Dock {
+    cards(true, 100.0, [
+        cards(false, 68.0, [cards(true, 50.0, [card(.Bin, 50.0), card(.Settings, 50.0)]), card(.Timeline, 50.0)])
+        card(.Preview, 32.0)
+    ])
+}
+
+/// Whether the cards stand in the same order as others, however wide they are.
+pub fn Dock.stands_as(d: Dock, other: Dock) -> bool {
+    if d.place != other.place || d.row != other.row || d.parts.len() != other.parts.len() { return false }
+    for i in 0..d.parts.len() { if !d.parts[i].stands_as(other.parts[i]) { return false } }
+    true
+}
+
 /// The places of a tree, in their order.
 pub fn Dock.places(d: Dock) -> Vec<Place> {
     if d.place is .Some(place) { return [place] }
