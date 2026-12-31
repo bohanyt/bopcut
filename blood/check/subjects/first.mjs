@@ -145,7 +145,7 @@ export default async function (page, check) {
 			await page.until(() => /notes\.xyz/.test(document.querySelector("#note")?.textContent), "a word about the file that did not come in", 5000);
 		});
 
-		await check("a link pasted on the first page is offered at once, and what it needs is asked", async () => {
+		await check("a link pasted on the first page is fetched at once, and what it needs is asked", async () => {
 			await tab.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: editor.at });
 			await tab.goto(home);
 			// The list comes a moment after the page.
@@ -156,7 +156,7 @@ export default async function (page, check) {
 			await tab.waitForURL(/shared=/, { timeout: 15000 });
 			await inEditor();
 			await asks();
-			equal(await tab.locator("#links").isVisible(), true, "the window of links");
+			equal(await tab.locator(".coming").count(), 1, "lines at the edge");
 			const text = await tab.locator("#tools").textContent();
 			for (const word of ["yt-dlp", "FFmpeg", "github.com/yt-dlp", "24 MB", "newer ones come by themselves"]) if (!text.includes(word)) throw Error(`nothing about ${word}: ${text}`);
 			equal(await tab.locator("#tools button:visible").count(), 2, "buttons");
@@ -166,11 +166,11 @@ export default async function (page, check) {
 
 		await check('after "Later" it says which tool is missing, and nothing was fetched', async () => {
 			await page.press("Later", "#tools");
-			await page.until(() => document.querySelector("#links .rest .line")?.textContent, "a line");
-			equal(await tab.locator("#links .rest .line").textContent(), "This needs yt-dlp", "the line");
+			await tab.locator(".coming.failed").waitFor({ timeout: 5000 });
+			equal(await tab.locator(".coming .side").textContent(), "This needs yt-dlp", "the line");
 			equal(JSON.stringify(said()), '{"ffmpeg":false,"yt-dlp":false}', "what was written");
 			equal(fetched.length, 0, "tools fetched");
-			await page.key("Escape");
+			await page.press("Close: videos.test", ".coming");
 			equal(await tab.locator("dialog:visible").count(), 0, "windows that are open");
 		});
 
@@ -185,9 +185,9 @@ export default async function (page, check) {
 			await page.look("comes");
 			equal(JSON.stringify(said()), '{"ffmpeg":true,"yt-dlp":true}', "what was written");
 			open();
-			await page.until(() => document.querySelector("#links .about")?.textContent.includes("Clip"), "what the link is", 15000);
+			await page.until(() => editor.report().clips === 1, "the video on the timeline", 20000);
 			equal(await tab.locator("#tools").count(), 0, "questions");
-			equal(await line("#links .rest"), "", "the line");
+			equal(await tab.locator(".coming.failed").count(), 0, "what failed");
 			await page.look("goes-on");
 		});
 

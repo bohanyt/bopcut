@@ -4,7 +4,7 @@
 import { corner } from "./aside.js";
 import { report, send, wake } from "./bridge.js";
 import { takeTicket } from "./bin.js";
-import { isPicture, linkIn } from "./drop-parse.js";
+import { draggedIn, linkIn } from "./drop-parse.js";
 import { chatList, clock, saidList } from "./link-parts.js";
 import { typesIn } from "./keys.js";
 import { media } from "./media.js";
@@ -42,6 +42,9 @@ const momentIn = (link) => secondsIn(/[?&#](?:t|start)=([^&#]+)/.exec(link)?.[1]
 /** What failed, for the person: the server's reason, or that nobody answered. */
 const reasonOf = (error) => (error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
 
+/** For `at`: where the playhead is when it is asked. */
+export const AT_PLAYHEAD = [-1, -1];
+
 /** Brings in the picture at this address. `at` as below; `instead`: a file that is taken when it can't be fetched. */
 export function bringPicture(url, at = null, instead = null) {
 	if (!isShared()) return note(noLinks());
@@ -50,9 +53,10 @@ export function bringPicture(url, at = null, instead = null) {
 
 /**
  * Fetches what was chosen, with a line at the edge that says how far it is and stops it. `at` is the point of the
- * timeline where it goes when it is there.
+ * timeline where it goes when it is there. `isWhole`: all of a video nobody has looked at yet. When that can't be, the
+ * window asks for a part.
  */
-async function fetchLink(fields, title, at, instead = null) {
+async function fetchLink(fields, title, at, instead = null, isWhole = false) {
 	const project = report()?.opened;
 	const isSame = () => report()?.opened === project;
 	const label = make("span", { className: "label", textContent: title });
@@ -72,6 +76,22 @@ async function fetchLink(fields, title, at, instead = null) {
 		row.remove();
 	});
 	try {
+		if (isWhole) {
+			far.textContent = say("Looking", "Sedang dicari");
+			const about = await askMedia({ do: "link", url: fields.url, person: true }, { goesOn: () => !stopped, tell() {} });
+			if (about && !stopped && isSame() && (about.live || about.duration > LONGEST)) {
+				row.remove();
+				missed("");
+				return openLinks(fields.url, at);
+			}
+			if (about?.title) {
+				title = about.title;
+				label.textContent = title;
+				row.ariaLabel = title;
+				stop.ariaLabel = `${say("Stop", "Berhenti")}: ${title}`;
+			}
+			far.textContent = "";
+		}
 		const got = await askMedia(
 			{ do: "fetch", ...fields },
 			{
@@ -110,6 +130,12 @@ async function fetchLink(fields, title, at, instead = null) {
 		stop.ariaLabel = `${say("Close", "Tutup")}: ${title}`;
 		stop.addEventListener("click", () => row.remove());
 	}
+}
+
+/** Brings in the whole video behind this link, at once: a small copy first. A long one, and a stream, open the window. */
+export function takeLink(url, at = null) {
+	if (!isShared()) return note(noLinks());
+	fetchLink({ url, light: true }, new URL(url).hostname, at, null, true);
 }
 
 let shown = null;
@@ -353,20 +379,21 @@ export function pasteKey(clips) {
 	waits = { clips, timer: setTimeout(pasteClips, SAYS) };
 }
 
-/** Where a link goes that was only pasted: the first one of a project on the timeline, the others into the bin. */
-export const placeOfPasted = () => (report()?.length ? null : [0, 0]);
-
-/** Hears what was pasted outside of the fields. */
-export function hearPaste() {
+/** Hears what was pasted outside of the fields: a link, a picture out of a page, or files, which `putFiles` takes. */
+export function hearPaste(putFiles) {
 	window.addEventListener("paste", (event) => {
 		// By the menu of the browser, or over another window of the page, where the key is not one of the editor.
 		if (!waits && typesIn(event.target)) return;
-		const link = (isShared() || keptHere()) && linkIn(event.clipboardData?.getData("text/plain"));
-		if (!link) return pasteClips();
+		const { files = [], picture, instead, link } = event.clipboardData ? draggedIn(event.clipboardData) : {};
+		const isLink = (picture || link) && (isShared() || keptHere());
+		// Files only by the key of the editor: over another window of the page they are not meant for the timeline.
+		if (!isLink && !(files.length && waits)) return pasteClips();
 		clearTimeout(waits?.timer);
 		waits = null;
 		event.preventDefault();
-		(isPicture(link) ? bringPicture : openLinks)(link, placeOfPasted());
+		if (files.length) putFiles(files, ...AT_PLAYHEAD);
+		else if (picture) bringPicture(picture, AT_PLAYHEAD, instead);
+		else takeLink(link, AT_PLAYHEAD);
 	});
 }
 

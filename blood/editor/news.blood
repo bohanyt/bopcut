@@ -48,7 +48,7 @@ pub enum News {
     /// The key that was pressed for the tool that waits for one, as `shell` writes keys.
     Key { key: str }
     /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the
-    /// same for files that were dropped together, and 0 for one alone.
+    /// same for files that were dropped together, and 0 for one alone. Left of the window means at the playhead.
     Dropped { ticket: u64, name: str, x: f32, y: f32, drop: u64 }
     /// Only this part of it goes on the timeline, in ticks of the file. It comes before `Opened`.
     Part { ticket: u64, from: i64, to: i64 }
@@ -56,6 +56,7 @@ pub enum News {
     /// top to bottom, with this animation of its file, which goes on or stands `still` at a second (-1 when it goes on).
     Seen { ticket: u64, x: f64, y: f64, animation: str, still: f64 }
     Opened { ticket: u64, what: FileKind, media: Media }
+    /// Without a reason nothing is said.
     Failed { ticket: u64, why: str }
     /// What is in the file of a 3D model, which the package `model` keeps on its clips ("model.file").
     Shape { media: str, json: str }

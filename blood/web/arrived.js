@@ -1,10 +1,10 @@
 // What a page of projects brought along in the address (arrive.js): files of the project that go on the timeline, and
-// a link that is looked at.
+// a link that is fetched.
 import { MISSED } from "./arrive.js";
 import { newDrop, placeFile } from "./bin.js";
 import { isPicture, linkIn } from "./drop-parse.js";
 import { send } from "./bridge.js";
-import { bringPicture, openLinks, placeOfPasted } from "./links.js";
+import { AT_PLAYHEAD, bringPicture, takeLink } from "./links.js";
 
 /** Says what did not come in. */
 export function tellMissed() {
@@ -23,5 +23,5 @@ export async function takeArrived(asked) {
 	for (const id of files) await placeFile(id, 0, 0, drop);
 	// Last: what is placed says something too, and only one line is seen.
 	tellMissed();
-	if (link) (isPicture(link) ? bringPicture : openLinks)(link, placeOfPasted());
+	if (link) (isPicture(link) ? bringPicture : takeLink)(link, AT_PLAYHEAD);
 }

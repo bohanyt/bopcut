@@ -3,7 +3,7 @@ import { arrive } from "./arrive.js";
 import { ready, send } from "./bridge.js";
 import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
 import { draggedIn, holdsFiles } from "./drop-parse.js";
-import { bringPicture, openLinks } from "./links.js";
+import { bringPicture, takeLink } from "./links.js";
 import { isForServer, isTable, lottieOf } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
@@ -38,7 +38,7 @@ export function acceptDrops(surface) {
 			if (!onBin(event) && !isOn(surface, event)) return;
 			const at = onBin(event) ? null : positionIn(surface, event);
 			if (picture) bringPicture(picture, at, instead);
-			else openLinks(link, at);
+			else takeLink(link, at);
 			return;
 		}
 		if (onBin(event)) {
@@ -56,15 +56,20 @@ export function acceptDrops(surface) {
 		}
 		if (!files.length) return;
 		// Beside the timeline and the preview they go after the end, as from the bin.
-		const [x, y] = isOn(surface, event) ? positionIn(surface, event) : [0, 0];
-		const subtitles = files.filter(isSubtitles);
-		const others = files.filter((file) => !projects.includes(file) && !subtitles.includes(file));
-		if (subtitles.length) bringIn(subtitles);
-		for (const file of projects) lottieOf(file).then((picture) => (picture ? take(picture, x, y, 0) : openProjectFile(file)));
-		// One file goes where it was dropped.
-		const drop = others.length > 1 ? newDrop() : 0;
-		for (const file of others) take(file, x, y, drop);
+		putFiles(files, ...(isOn(surface, event) ? positionIn(surface, event) : [0, 0]));
 	});
+}
+
+/** Puts files on the timeline at this point of the window, or where the playhead is (AT_PLAYHEAD in links.js). */
+export function putFiles(files, x, y) {
+	const projects = files.filter(isProjectFile);
+	const subtitles = files.filter(isSubtitles);
+	const others = files.filter((file) => !projects.includes(file) && !subtitles.includes(file));
+	if (subtitles.length) bringIn(subtitles);
+	for (const file of projects) lottieOf(file).then((picture) => (picture ? take(picture, x, y, 0) : openProjectFile(file)));
+	// One file goes where it was dropped.
+	const drop = others.length > 1 ? newDrop() : 0;
+	for (const file of others) take(file, x, y, drop);
 }
 
 /** A tile of a panel was let go over the timeline. A file with Alt held goes into the clip under it, in place of its own. */

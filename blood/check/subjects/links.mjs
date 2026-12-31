@@ -25,21 +25,29 @@ export default async function (page, check, { steps }) {
 	const arrived = (start) => page.until((start) => [...document.querySelectorAll("#bin .tile")].some((tile) => tile.textContent.includes(start)), `"${start}" in the bin (${start})`, 15000, start);
 	const copied = (text) => tab.evaluate((text) => navigator.clipboard.writeText(text), text);
 	const asks = (what) => page.until((what) => document.querySelector("#links .about")?.textContent.includes(what), `the window to know "${what}"`, 15000, what);
-	const pastes = async (link, title) => {
+	const pastes = async (link) => {
 		await copied(link);
 		await page.key("Control+v");
+	};
+	/** By the field of the bin, where a part is chosen. */
+	const looks = async (link, title) => {
+		const field = tab.locator('#bin [data-key="link"] input, #bin input[data-key="link"]').first();
+		await field.fill(link);
+		await field.press("Enter");
 		await window.waitFor();
 		await asks(title);
 	};
 
-	await check("a link that is pasted asks which part to take", async () => {
+	await check("a pasted link of a long video asks which part to take", async () => {
 		await tab.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 		await steps.make(id, JSON.stringify(SAMPLE));
 		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
 		await page.settle();
 		await page.readZoom();
 		await page.click(page.x(9000), FILM - 40);
-		await pastes(`${SITE}/long?t=1m35s`, "Big: day?");
+		await pastes(`${SITE}/long?t=1m35s`);
+		await window.waitFor();
+		await asks("Big: day?");
 		// An hour is too long for all of it.
 		equal(await window.locator('[name="what"]').count(), 1, "choices");
 		equal(await window.locator('[name="from"]').inputValue(), "1:35", "the moment of the link");
@@ -55,10 +63,7 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("it says how far a slow one is, and stops when it is told to", async () => {
-		await pastes(`${SITE}/slow`, "Slow");
-		equal(await window.locator('[name="what"]:checked').inputValue(), "all", "what is chosen");
-		// The window has the focus on the button.
-		await page.key("Enter");
+		await pastes(`${SITE}/slow`);
 		await page.until(() => /\d%/.test(document.querySelector(".coming .side")?.textContent), "how far it is", 10000);
 		await page.look("fetching");
 		await page.press("Stop: Slow", ".coming");
@@ -69,8 +74,6 @@ export default async function (page, check, { steps }) {
 
 	await check("a link dropped on the timeline lands there when it is fetched", async () => {
 		await page.dropLink(952, FILM, `${SITE}/clip`);
-		await asks("Clip");
-		await page.press("Fetch", "#links");
 		await page.until(() => editor.report().clips === 11, "the new clip", 15000);
 		await page.settle();
 		const clip = await page.clip("Clip.mp4");
@@ -80,7 +83,7 @@ export default async function (page, check, { steps }) {
 	await check("a part is picked by what is said: a search, a press, and Shift for all up to another line", async () => {
 		const times = () => tab.evaluate(() => ["from", "to"].map((name) => document.querySelector(`#links [name="${name}"]`).value).join("-"));
 		const lines = () => window.locator(".parts li button:visible .label").allTextContents();
-		await pastes(`${SITE}/long`, "Big: day?");
+		await looks(`${SITE}/long`, "Big: day?");
 		await page.press("Read what is said", "#links");
 		await window.locator(".parts li button").first().waitFor({ timeout: 15000 });
 		equal((await lines()).join("; "), "The big goal; id-orig", "what is said");
@@ -114,7 +117,7 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("a part is picked where most people wrote in the chat, from 25 seconds before", async () => {
-		await pastes(`${SITE}/long`, "Big: day?");
+		await looks(`${SITE}/long`, "Big: day?");
 		await page.press("Read what is said", "#links");
 		await window.locator(".parts input").waitFor({ timeout: 15000 });
 		// The one list takes the place of the other.
@@ -133,7 +136,7 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("a video without captions says so", async () => {
-		await pastes(`${SITE}/clip`, "Clip");
+		await looks(`${SITE}/clip`, "Clip");
 		equal(await window.locator(".ways").textContent(), "This video has no captions to read", "what it says");
 		equal(await window.locator(".ways button").count(), 0, "ways to look for a part");
 		await page.key("Escape");
@@ -173,7 +176,7 @@ export default async function (page, check, { steps }) {
 			asked = sent;
 			return route.fulfill({ status: 422, json: { ok: false, kind: "call", why: "This stream can't be fetched: the site gives no list of its pieces." } });
 		});
-		await pastes(`${SITE}/live`, "live now");
+		await looks(`${SITE}/live`, "live now");
 		await page.look("live");
 		await window.locator('[name="last"]').fill("3");
 		await page.press("Fetch", "#links");
@@ -190,8 +193,8 @@ export default async function (page, check, { steps }) {
 	await check("a link that leads nowhere says so", async () => {
 		await copied(`${SITE}/gone`);
 		await page.key("Control+v");
-		await page.until(() => document.querySelector("#links footer .line").textContent === "This link can't be fetched: Video unavailable.", "the reason", 15000);
-		await page.key("Escape");
+		await page.until(() => document.querySelector(".coming.failed .side")?.textContent === "This link can't be fetched: Video unavailable.", "the reason", 15000);
+		await page.press("Close: videos.test", ".coming");
 	});
 
 	await check("a clip that is copied after a link is what is pasted", async () => {
@@ -207,14 +210,14 @@ export default async function (page, check, { steps }) {
 	await check("the window in both languages and sizes", () =>
 		page.pictures("window", "#links", async () => {
 			await tab.evaluate(() => document.getElementById("surface").focus());
-			await pastes(`${SITE}/clip`, "Clip");
+			await looks(`${SITE}/clip`, "Clip");
 		}),
 	);
 
 	await check("what is said, in both languages and sizes", () =>
 		page.pictures("said", "#links", async (say) => {
 			await tab.evaluate(() => document.getElementById("surface").focus());
-			await pastes(`${SITE}/long`, "Big: day?");
+			await looks(`${SITE}/long`, "Big: day?");
 			await page.press(say("Read what is said", "Baca yang diucapkan"), "#links");
 			await window.locator(".parts li button").nth(1).click();
 		}),
@@ -223,7 +226,7 @@ export default async function (page, check, { steps }) {
 	await check("the moments of a chat, in both languages and sizes", () =>
 		page.pictures("chat", "#links", async (say) => {
 			await tab.evaluate(() => document.getElementById("surface").focus());
-			await pastes(`${SITE}/long`, "Big: day?");
+			await looks(`${SITE}/long`, "Big: day?");
 			await page.press(say("Busiest chat moments", "Momen chat teramai"), "#links");
 			await window.locator(".parts li button").first().click();
 		}),
@@ -237,14 +240,22 @@ export default async function (page, check, { steps }) {
 		equal(await tab.evaluate((id) => editor.openShared(id), `${id}-new`), true, "opened");
 		await page.settle();
 		await tab.evaluate(() => document.getElementById("surface").focus());
-		await pastes(`${SITE}/clip`, "Clip");
-		await page.press("Fetch", "#links");
+		await pastes(`${SITE}/clip`);
 		await page.until(() => editor.report().clips === 1, "the video on the timeline", 15000);
-		await pastes(`${SITE}/long`, "Big: day?");
-		await window.locator('[name="to"]').fill("9");
-		await page.press("Fetch", "#links");
-		await arrived("Big_ day_ 0-9");
-		await page.wait(300);
-		equal((await page.report()).clips, 1, "clips: the second one waits in the bin");
+		await page.settle();
+	});
+
+	await check("a pasted picture goes where the playhead is", async () => {
+		await page.seek(1000);
+		await tab.evaluate(async () => {
+			const canvas = new OffscreenCanvas(64, 36);
+			canvas.getContext("2d").fillRect(0, 0, 64, 36);
+			await navigator.clipboard.write([new ClipboardItem({ "image/png": await canvas.convertToBlob({ type: "image/png" }) })]);
+			document.getElementById("surface").focus();
+		});
+		await page.key("Control+v");
+		await page.until(() => editor.report().clips === 2, "the picture on the timeline", 15000);
+		const { main, overlay } = (await tab.evaluate(() => JSON.parse(editor.projectText()))).scenes[0].tracks;
+		equal([main, ...overlay].flatMap((row) => row.elements).find((one) => one.type === "image")?.startTime, 120_000, "where it begins");
 	});
 }
