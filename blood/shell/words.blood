@@ -89,7 +89,7 @@ pub fn table() -> Vec<Word> {
         word("Keep", "Pakai"), word("Reject", "Tolak"), word("1 edit to check", "1 editan perlu dicek"), word("{1} edits to check", "{1} editan perlu dicek")
         word("1 rejected edit left", "1 editan ditolak masih ada"), word("{1} rejected edits left", "{1} editan ditolak masih ada")
         word("Click a clip to select it", "Klik klip untuk memilihnya")
-        word("Drop a project file, or a video, picture or sound", "Taruh file proyek, video, gambar, atau suara")
+        word("Drop a project file, or a video, picture or sound", "Taruh file proyek, video, gambar, atau suara"), word("Drop the first video here", "Taruh video pertama di sini")
         word("Track name", "Nama trek"), word("Cancel", "Batal"), word("{1} clips selected", "{1} klip dipilih")
         word("Rename {1}", "Ganti nama {1}"), word("{1} to {2}", "{1} sampai {2}"), word("Back to {1}", "Kembali ke {1}")
         // What things are called.

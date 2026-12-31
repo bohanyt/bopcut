@@ -474,6 +474,13 @@ const KINDS = {
 		const element = make(side === "title" ? "h3" : "p", { className: `text ${side ?? ""}` });
 		return { element, set: ({ label }) => setText(element, label) };
 	},
+	/** Where files can be dropped, as large as a hand needs: a press on it chooses them. */
+	landing({ key }, { press }) {
+		const label = make("span");
+		const element = make("button", { type: "button", className: "landing" }, sign("import"), label);
+		element.addEventListener("click", () => press(key));
+		return { element, set: ({ label: text }) => setText(label, text) };
+	},
 	button({ key, sign: drawn, bare }, { press }) {
 		const label = make("span", { className: "label", hidden: !!bare });
 		const now = make("span", { className: "side" });

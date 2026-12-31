@@ -8,6 +8,19 @@ test "a new window has an empty project that can be saved" {
     assert again.scenes.len() == 1 && again.main_scene().is_some()
 }
 
+test "an empty timeline says where the first video goes" {
+    let p = open_empty()
+    let hint = lane(0).child("first").child("hint")
+    // Not in the plain look of the checks.
+    assert !p.shows(hint)
+    p.app.settle_in(shell.Settings {})
+    p.app.lay()
+    p.redraw()
+    assert p.shows(hint)
+    p.tell_project(sample())
+    assert !p.shows(hint)
+}
+
 test "a project is saved as it was, also after a look around" {
     let text = sample()
     let p = open_with(text)

@@ -66,7 +66,10 @@ export function binParts([bring, , hint, missing]) {
 	if (hasOwnHead) {
 		const inFolders = folderParts(false);
 		if (!tiles.length && isFiltered()) tiles.push({ kind: "text", key: "none", label: say("No file like that", "Tidak ada file seperti itu"), side: "empty" });
-		else if (!tiles.length && !inFolders.length) tiles.push({ kind: "text", key: "hint", label: hint, side: "empty" });
+		else if (!tiles.length && !inFolders.length) {
+			tiles.push({ kind: "landing", key: "import", label: hint });
+			if (isShared()) tiles.push({ kind: "button", key: "from link", label: say("Add from a link", "Tambah dari link"), sign: "link" });
+		}
 		return [...tiles, ...inFolders];
 	}
 	const parts = [{ kind: "button", key: "import", label: bring }];
@@ -93,6 +96,7 @@ export async function binDid({ does, key, text }) {
 	if (does !== "press") return;
 	const gone = media.gone.find(({ id }) => id === key);
 	if (key === "import") chooseFiles();
+	else if (key === "from link") openLinks("");
 	else if (key === "folder") openFolderHere().catch((error) => note(error.message));
 	else if (key === ONLY_3D) {
 		only3d = !only3d;
