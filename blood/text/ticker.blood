@@ -8,6 +8,8 @@ priv const TICKER: str = "text.ticker"
 priv const LETTERS_A_SECOND: f64 = 11.0
 priv const ALONG: str = "transform.positionX"
 priv const BETWEEN: str = "   •   "
+/// How much of the frame's width has words on the first frame, from the right edge.
+priv const SEEN_FIRST: f64 = 0.7
 priv const MOST_RUNS: f64 = 200.0
 
 priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
@@ -73,13 +75,16 @@ priv fn run_along(mut c: project.Clip, one: str, frame: project.Size, repeats: b
     let words = one.clone()
     while repeats && running_width(words, loud) * size < frame.width { words = "${words}${BETWEEN}${one}" }
     c.params.set("content", .Text(words.clone()))
-    // Out of the frame on the right, then out on the left, and so again: whole runs only, so that none is cut off.
+    // Out of the frame on the right, then out on the left, and so again: whole runs only, so that it ends as it began.
     let long = running_width(words, loud) * size
     let edge = std.f64.round((frame.width + long) / 2.0)
     let whole = c.duration.to_seconds()
     let runs = std.f64.clamp(std.f64.round(whole * LETTERS_A_SECOND * pace * long / words.char_count().to_f64() / (2.0 * edge)), 1.0, MOST_RUNS)
     let channel = project.Channel {}
-    channel.keys = [ticker_key(c.id, tempo.Time.ZERO, edge), ticker_key(c.id, tempo.Time.seconds(whole / runs), 0.0 - edge)]
+    // The first run began a while ago, so that words are there from the first frame on.
+    let one_run = whole / runs
+    let gone = one_run * frame.width * SEEN_FIRST / (2.0 * edge)
+    channel.keys = [ticker_key(c.id, tempo.Time.seconds(0.0 - gone), edge), ticker_key(c.id, tempo.Time.seconds(one_run - gone), 0.0 - edge)]
     // One run is written down, and it goes on so when the text gets longer.
     let rule = project.Params.new()
     rule.set("kind", .Text("loop"))

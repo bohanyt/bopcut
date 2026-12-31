@@ -15,14 +15,14 @@ test "words run from the right edge out on the left, as often as they are read w
     // So few words stand there more than once, and in one line.
     assert c.project.scenes[0].clip("run") is .Some(clip) && (clip.params.text("content") ?? "").starts_with("The price of fish doubles   •   The price of fish doubles")
     let way = way_of(c, "run")
-    assert way.starts_with("0:") && way.contains(" 4:-")
+    assert way.starts_with("-") && way.split(" ").len() == 2
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
     // For a long time it comes again and again, twice as often when it is fast.
     assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run"}"#).starts_with("ok ")
     let slow = way_of(c, "run")
     // Larger letters take a longer way, and a place from left to right is none of its own.
-    assert send(mut c, "style", r#"{"clip":"run","size":6,"x":0}"#).starts_with("ok ") && way_of(c, "run") != slow && way_of(c, "run").starts_with("0:")
+    assert send(mut c, "style", r#"{"clip":"run","size":6,"x":0}"#).starts_with("ok ") && way_of(c, "run") != slow && way_of(c, "run").starts_with("-")
     let _ = try c.undo(.Strict)
     assert way_of(c, "run") == slow
     let _ = try c.undo(.Strict)
@@ -31,7 +31,7 @@ test "words run from the right edge out on the left, as often as they are read w
     // Other words go all the way too.
     let once = way_of(c, "run")
     assert send(mut c, "fix", r#"{"clip":"run","text":"The price of fish doubles, and nobody knows for how long that will go on or who is to blame for it"}"#) == r#"ok {"clip":"run"}"#
-    assert way_of(c, "run") != once && way_of(c, "run").starts_with("0:")
+    assert way_of(c, "run") != once && way_of(c, "run").starts_with("-")
     assert send(mut c, "press", r#"{"key":"ticker","clips":[],"at":360000,"lang":"id"}"#).starts_with("ok ")
     assert send(mut c, "ticker", r#"{"text":" ","start":0}"#).starts_with("Send \"text\" with the words that run along the bottom")
     assert send(mut c, "ticker", r#"{"text":"a","speed":9}"#).starts_with("\"speed\" is 1 for the usual one")
