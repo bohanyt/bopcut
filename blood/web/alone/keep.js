@@ -474,6 +474,14 @@ const keeper = {
 	get id() {
 		return at.id;
 	},
+	/** Whether something could not be kept. */
+	get isLost() {
+		return !!at.lost || at.failed.size > 0;
+	},
+	/** Whether something is being kept, or soon will be. */
+	get isSaving() {
+		return !!at.saving;
+	},
 	took,
 	rest,
 	/** The key and the command for saving: it is saved already, and that is what one wants to hear. */

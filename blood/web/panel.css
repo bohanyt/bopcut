@@ -21,7 +21,7 @@
 .panel * + .text.title { margin-top: 16px; }
 .panel .text.empty { display: grid; place-items: center; text-align: center; color: var(--quiet); opacity: 0.75; min-height: 72px; }
 .panel > .text.empty:only-child { height: 100%; }
-.panel .landing { display: grid; justify-items: center; gap: 14px; box-sizing: border-box; width: 100%; padding: 32px; border: 0; border-radius: 10px; background: var(--button); color: var(--quiet); font: 400 var(--quiet-text)/1.45 var(--letters); }
+.panel .landing { display: grid; justify-items: center; gap: 14px; box-sizing: border-box; width: 100%; height: auto; padding: 32px; border: 0; border-radius: 10px; background: var(--button); color: var(--quiet); font: 400 var(--quiet-text)/1.45 var(--letters); }
 .panel .landing .sign { width: 34px; height: 34px; color: var(--ink); }
 .panel .landing + button { display: flex; width: fit-content; margin-inline: auto; }
 .panel .break { height: 10px; }

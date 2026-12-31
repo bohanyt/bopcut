@@ -4,6 +4,7 @@
 // name of the part and its three turns, and makes the step.
 import { onMade, openFilm, report } from "./bridge.js";
 import { addressOf, SECOND } from "./media.js";
+import { cutLikePreview } from "./stand.js";
 import { tellLasting } from "./wants.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -69,7 +70,7 @@ export function drawPose() {
 	}
 	const { left, top, width, height } = preview;
 	const next = [now.opened, now.revision, now.path, now.cut, now.playhead, asked.clip, asked.items.map(({ key }) => key), width, height].join("/");
-	Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+	Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, clipPath: cutLikePreview() });
 	if (next === seen) return show();
 	seen = next;
 	find(next, now.playhead / SECOND).catch((error) => {

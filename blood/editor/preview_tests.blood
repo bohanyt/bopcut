@@ -88,6 +88,22 @@ test "what is under the pointer stays there, however close the picture comes" {
     assert std.f32.abs((y - far.rect.y) / far.rect.h - (y - near.rect.y) / near.rect.h) < 0.01
 }
 
+test "it stays there also under the name of the preview" {
+    let p = open()
+    p.app.settle_in(shell.Settings { kind: .CapCut })
+    p.app.lay()
+    p.redraw()
+    assert p.app.stage_name_h() > 0.0
+    let .Some(whole) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    let x = whole.rect.x + whole.rect.w / 4.0
+    let y = whole.rect.y + whole.rect.h / 4.0
+    p.tell("{\"kind\":\"closer\",\"by\":1.8,\"x\":$x,\"y\":$y}")
+    let .Some(near) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    p.tell("{\"kind\":\"closer\",\"by\":3,\"x\":$x,\"y\":$y}")
+    let .Some(far) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    assert std.f32.abs((y - far.rect.y) / far.rect.h - (y - near.rect.y) / near.rect.h) < 0.01
+}
+
 test "Space plays and pauses, and playing stops at the end" {
     let p = open()
     p.tell("{\"kind\":\"playedTo\",\"at\":108000}")

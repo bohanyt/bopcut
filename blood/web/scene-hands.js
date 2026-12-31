@@ -382,7 +382,8 @@ export function sceneHands(surface, player, place) {
 		}
 		end();
 	});
-	layer.addEventListener("pointercancel", giveUp);
+	// Also when the layer is gone before the finger is, as when the film begins to play.
+	for (const lost of ["pointercancel", "lostpointercapture"]) layer.addEventListener(lost, (event) => press && (event.pointerId === press.id || event.pointerId === press.other) && giveUp());
 	window.addEventListener(
 		"keydown",
 		(event) => {

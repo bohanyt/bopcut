@@ -3,6 +3,7 @@
 // way is only a sketch: the shape itself comes from the film, as every other.
 import { onFrame, report, send, wake } from "./bridge.js";
 import { cover } from "./over.js";
+import { cutLikePreview } from "./stand.js";
 import { say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -58,6 +59,7 @@ function lay() {
 	const box = document.getElementById("preview")?.getBoundingClientRect();
 	if (!box?.width || !isShown(waits.element) || report()?.opened !== waits.project) return void setTimeout(stopDrawing);
 	for (const side of ["left", "top", "width", "height"]) layer.style[side] = `${box[side]}px`;
+	layer.style.clipPath = cutLikePreview();
 	ask.hidden = !!drag?.drawn;
 }
 

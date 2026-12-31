@@ -224,7 +224,8 @@ fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
         out.push(Item { key: "nudge-back", label: shell.tool_name("nudge-back"), does: .NudgeBack })
         out.push(Item { key: "nudge-on", label: shell.tool_name("nudge-on"), does: .NudgeOn })
     }
-    out.push(Item { key: "rename", label: "Rename", does: .Rename })
+    // On the timeline a text says what it says, whatever its name is.
+    if !(s.docked() && c.content is .Text(_)) { out.push(Item { key: "rename", label: "Rename", does: .Rename }) }
     out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
 }

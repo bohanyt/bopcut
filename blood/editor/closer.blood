@@ -71,7 +71,7 @@ fn Editor.come_closer(mut s: Editor, by: f32, x: f32, y: f32) {
     if !s.docked() || !(by > 0.0) { return }
     let (w, room) = s.picture_room()
     let card = s.card(.Preview)
-    s.show_times(s.closer.times * by, x - card.x - CARD_LINE - w / 2.0, y - card.y - CARD_LINE - room / 2.0)
+    s.show_times(s.closer.times * by, x - card.x - CARD_LINE - w / 2.0, y - card.y - CARD_LINE - s.stage_name_h() - room / 2.0)
 }
 
 /// `right` and `down` say how far from the middle of the room the point is that stays.

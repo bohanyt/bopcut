@@ -697,6 +697,8 @@ function strip(box, part, surface) {
 		}
 		const buttons = [...box.querySelectorAll("button")];
 		const isColumn = box.ariaOrientation === "vertical";
+		// The slider of the zoom goes with the arrows.
+		if (target.type === "range" && key.startsWith("Arrow")) return;
 		if (isColumn ? key === "ArrowDown" || key === "ArrowUp" : key === "ArrowRight" || key === "ArrowLeft") {
 			event.preventDefault();
 			step(buttons, key === "ArrowRight" || key === "ArrowDown" ? 1 : -1)?.focus();

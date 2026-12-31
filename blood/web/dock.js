@@ -119,5 +119,7 @@ export function showCards(list) {
 		if (grip.ariaLabel !== name) grip.ariaLabel = grip.title = name;
 		Object.assign(grip.style, { left: `${x + w / 2 - 24}px`, top: `${y}px` });
 	}
+	// A card that was shut takes its grip along.
+	for (const [place, grip] of grips) grip.hidden = !list.some((one) => one.place === place);
 	layer.hidden = !list.length;
 }

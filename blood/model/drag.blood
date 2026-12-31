@@ -119,6 +119,8 @@ priv fn see_from(ask: std.json.DocNode, view: std.json.DocNode, sheet: animation
     let looking: Option<str> = .None
     for place in s.clips_where({ c => is_graphic(c, CAMERA) && !c.hidden }) {
         let c = s.clip_at(place) ?? continue
+        // The picture is not seen through one on a hidden track.
+        if s.track_at(place.track) is .Some(t) { if t.hidden { continue } }
         if c.is_at(at) { if looking.is_none() { looking = .Some(c.id.clone()) } }
         if c.end() <= at { from = from.max(c.end()) }
         if c.start > at { until = until.min(c.start) }

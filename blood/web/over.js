@@ -5,6 +5,7 @@ import { withFrame } from "./frames.js";
 import { media, SECOND } from "./media.js";
 import { placeOf } from "./placed.js";
 import { send } from "./bridge.js";
+import { cutLikePreview } from "./stand.js";
 import { say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -118,7 +119,7 @@ function layOver() {
 	if (!place) return;
 	if (!layer.isConnected) document.body.append(layer);
 	const { left, top, width, height } = preview;
-	Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+	Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, clipPath: cutLikePreview() });
 	const on = (x, y) => {
 		const [right, down] = place.at(x, y);
 		return [right * width, down * height];

@@ -12,6 +12,8 @@ let cuts = [0, 0, 0, 0];
 export const cutPreview = (now) => {
 	cuts = now;
 };
+/** The same cut for what lies over the whole preview: outside its card the presses are those of the other cards. */
+export const cutLikePreview = () => document.getElementById("preview")?.style.clipPath ?? "";
 /** What is seen of an element of the page. */
 function seen(id) {
 	const box = document.getElementById(id)?.getBoundingClientRect();

@@ -202,7 +202,7 @@
 .cards .panel button.signed { border: 0; }
 
 /* The grips of the cards, and where one would land. */
-#cards[hidden], #card-lands[hidden] { display: none; }
+#cards[hidden], #card-lands[hidden], .card-grip[hidden] { display: none; }
 .card-grip { position: fixed; z-index: 2; display: grid; place-items: center; width: 48px; height: 8px; padding: 0; border: 0; border-radius: 0 0 4px 4px; background: none; opacity: 0; pointer-events: none; cursor: grab; touch-action: none; }
 .card-grip span { width: 36px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--quiet) 75%, transparent); }
 .card-grip:is(.near, .held, :focus-visible) { opacity: 1; pointer-events: auto; }
