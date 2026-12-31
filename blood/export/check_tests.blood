@@ -248,6 +248,20 @@ test "a wide film put upright by a quarter turn is told when it leaves bars, not
     assert found(p, line) == "nothing"
 }
 
+test "a picture under a filled rectangle is told with the step that brings it to the front" {
+    let files = r#"{"media":[{"id":"m-a","name":"A.jpg","width":360,"height":640}]}"#
+    let p = film(360.0, 640.0, [], [], [])
+    let small = project.Clip { id: "p", content: .Image("m-a"), start: at(0.0), duration: at(4.0) }
+    for side in ["X", "Y"] { small.params.set("transform.scale${side}", .Number(0.3)) }
+    let card = project.Clip { id: "card", content: .Graphic("rectangle"), start: at(0.0), duration: at(4.0) }
+    card.params.set("fill", .Text("#26262b"))
+    p.scenes[0].tracks.overlay = [project.Track { id: "t-card", name: "card", kind: .Graphic, clips: [card] }, project.Track { id: "t-p", name: "p", kind: .Video, clips: [small] }]
+    assert told(p, files) == "\"p\" lies under the shape \"card\" from 0 to 4 s, where nobody sees it. Send {\"do\":\"place.order\",\"clips\":[\"p\"],\"to\":\"front\"}."
+    // One that is only a line around it, or half clear, hides nothing.
+    p.scenes[0].tracks.overlay[0].clips[0].params.set("fill", .Text("#26262b80"))
+    assert found(p, files) == "nothing"
+}
+
 test "videos that lie under another one to their end are told, those of a voice are not" {
     let files = r#"{"media":[{"id":"m-a","name":"A.mp4","width":360,"height":640},{"id":"m-b","name":"B.mp4","width":360,"height":640}]}"#
     let p = film(360.0, 640.0, [], [], [])

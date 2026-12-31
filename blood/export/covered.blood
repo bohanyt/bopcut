@@ -5,21 +5,29 @@ namespace export
 /// A picture that is told: from when to when, and what lies over it.
 priv struct Under { clip: str, from: tempo.Time, to: tempo.Time, by: str }
 
-/// What a photo or a video covers of the frame half way through: left, top, right and bottom, from its middle. None for
-/// one whose file isn't known or that lies askew.
+/// What a photo, a video or a rectangle covers of the frame half way through: left, top, right and bottom, from its
+/// middle. None for one whose file isn't known or that lies askew.
 priv fn field_at_middle(look: Look, c: project.Clip) -> Option<(f64, f64, f64, f64)> {
-    if c.hidden || !(c.content is .Video(_) | .Image(_)) { return .None }
-    let file = (c.media() ?? return .None).to_owned()
-    let index = look.facts.find_index({ f => f.id == file && !f.is_missing }) ?? return .None
+    if c.hidden || !(is_picture(c) || is_rectangle(c)) { return .None }
+    let size = project.Size { width: 1.0, height: 1.0 }
+    if is_picture(c) {
+        let file = (c.media() ?? return .None).to_owned()
+        let index = look.facts.find_index({ f => f.id == file && !f.is_missing }) ?? return .None
+        size = project.Size { width: look.facts[index].width, height: look.facts[index].height }
+    }
     let still = c.clone()
     for (key, rest) in [("transform.positionX", 0.0f64), ("transform.positionY", 0.0), ("transform.scaleX", 1.0), ("transform.scaleY", 1.0), ("transform.rotate", 0.0)] { still.params.set(key, .Number(middle_of(c, key, rest))) }
-    place.field_of(still, project.Size { width: look.facts[index].width, height: look.facts[index].height }, look.frame)
+    place.field_of(still, size, look.frame)
 }
 
-/// Whether nothing below it shows through: a video, or a photo of a kind that has no clear parts, as it is.
+priv fn is_picture(c: project.Clip) -> bool { c.content is .Video(_) | .Image(_) }
+priv fn is_rectangle(c: project.Clip) -> bool { if c.content is .Graphic(kind) { kind == "rectangle" } else { false } }
+
+/// Whether nothing below it shows through: a video, a filled rectangle, or a photo of a kind that has no clear parts, as it is.
 priv fn is_solid(look: Look, c: project.Clip) -> bool {
     if !place.is_only_cropped(c) || !c.effects.is_empty() || !picture.masks_kept(c).is_empty() || (c.params.text("blendMode") ?? "normal") != "normal" { return false }
     if (c.params.number("opacity") ?? 1.0) < 0.99 || c.animations.any({ a => a.path == "opacity" || a.path.starts_with("transform.") || a.path.starts_with("masks.") }) { return false }
+    if is_rectangle(c) { return if picture.Color.read(c.params.text("fill") ?? "") is .Some(color) { color.a >= 0.99 } else { false } }
     let file = (c.media() ?? return false).to_owned()
     let index = look.facts.find_index({ f => f.id == file }) ?? return false
     let name = look.facts[index].name.lower()
@@ -40,7 +48,7 @@ priv fn find_covered(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         let t = s.tracks.overlay[i]
         if t.hidden { continue }
         for c in t.clips {
-            if !is_to_be_seen(t, c, look.frame) { continue }
+            if !is_picture(c) || !is_to_be_seen(t, c, look.frame) { continue }
             let low = field_at_middle(look, c) ?? continue
             if low.2 - low.0 < 2.0 || low.3 - low.1 < 2.0 { continue }
             // One that goes itself may go together with what lies over it.
@@ -68,6 +76,19 @@ priv fn find_covered(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         }
     }
     if found.is_empty() { return }
+    // Under a shape somebody drew as a card or a row: they belong on it.
+    let behind: Vec<str> = []
+    for k in 0..found.len() {
+        let x = found[found.len() - 1 - k].clone()
+        if s.clip(x.by) is .Some(by) { if is_rectangle(by.to_owned()) { behind.push(x.clip) } }
+    }
+    if !behind.is_empty() {
+        let one = found[found.find_index({ x => x.clip == behind[0] }) ?? 0].clone()
+        let rest = if behind.len() > 1 { ", and so ${if behind.len() == 2 { "does" } else { "do" }} ${std.text.join([feature.quoted(behind[k]) for k in 1..behind.len()], ", ")}" } else { "" }
+        out.push(Finding { kind: "covered", from: one.from, to: one.to, clip: one.clip.clone(), say: "\"${one.clip}\" lies under the shape \"${one.by}\" from ${sec(one.from)} to ${sec(one.to)} s, where nobody sees it${rest}. Send {\"do\":\"place.order\",\"clips\":[${std.text.join([feature.quoted(id) for id in behind], ",")}],\"to\":\"front\"}." })
+        found.retain({ x => !behind.contains(x.clip) })
+        if found.is_empty() { return }
+    }
     // The lowest first, which is the order they were put in, and of the others those that lie there at the same time.
     let first = found[found.len() - 1].clone()
     let ids: Vec<str> = []
