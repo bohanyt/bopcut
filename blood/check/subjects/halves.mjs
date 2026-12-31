@@ -19,6 +19,9 @@ const STREAM = project("Stream", [
 ]);
 STREAM.settings.canvasSize = { width: 1080, height: 1920 };
 
+/** The same frame with nothing in it yet. */
+const NOTHING = { ...STREAM, scenes: [scene("s", "Main scene", [], track("m", "Video", "video", []), [], { isMain: true })] };
+
 export default async function (page, check) {
 	const { tab } = page;
 	const card = tab.locator("#halves");
@@ -138,6 +141,33 @@ export default async function (page, check) {
 		await tab.locator('#settings [data-key="halvesHint"], #settings .pick').first().scrollIntoViewIfNeeded();
 		await page.look("panel-id");
 		await page.setStyle("plain", "en");
+	});
+
+	await check("a lying recording that comes into a standing frame is offered to fill it, or game and face", async () => {
+		const offer = tab.locator("#offer");
+		const come = async () => {
+			await page.openProject(NOTHING);
+			await tab.evaluate((file) => editor.addFiles(madeUpFiles([file])), { ...FILES[0], id: "rec", name: "stream.webm", seconds: 60, width: 1920, height: 1080 });
+			await page.settle();
+			await tab.locator("#bin .tile", { hasText: "stream.webm" }).first().dblclick();
+			await offer.waitFor();
+		};
+		await page.setStyle("bopcut", "en");
+		await come();
+		await page.pictures("offer", "#offer", async () => {}, "bopcut");
+		await page.press("Game and face", "#offer");
+		await card.waitFor();
+		equal(await offer.isVisible(), false, "the bar after a press");
+		await draw([0.7, 0.6], [0.9, 0.9]);
+		await page.press("Done", "#halves");
+		equal(await faces(), await clips(), "the faces");
+		await come();
+		await page.press("Fill the frame", "#offer");
+		equal(await offer.isVisible(), false, "the bar after Fill");
+		const [one] = (await shown()).main.elements;
+		equal([Math.round(one.params["transform.scaleX"] * 100), Math.round(one.params["transform.scaleY"] * 100)].join(), "316,316", "how large it is");
+		await page.key("Control+z");
+		equal((await shown()).main.elements.length, 1, "clips after one undo");
 	});
 
 	await check("no errors in the page", () => page.noErrors());

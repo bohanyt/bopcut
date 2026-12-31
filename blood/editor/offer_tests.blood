@@ -1,0 +1,63 @@
+/// The bar for a lying recording in a standing frame.
+namespace editor.window_tests
+
+const TALL: str = "\"canvasSize\":{\"width\":1080,\"height\":1920}"
+
+/// The file of a recording, as the page tells of it.
+fn wide_file(id: str, wide: bool) -> str { "{\"id\":\"$id\",\"name\":\"$id.webm\",\"len\":480000,\"first\":50,\"count\":4,\"wide\":$wide}" }
+
+/// A main track with the given clips, in a frame that lies or stands.
+fn framed(clips: Vec<str>, tall: bool) -> str {
+    let text = project_json("s", [scene_json("s", "", "\"isMain\":true,", [], track_json("m", "", "video", clips), [])])
+    if tall { text.replace("\"canvasSize\":{\"width\":1920,\"height\":1080}", TALL) } else { text }
+}
+
+fn Page.offered(p: Page) -> str {
+    for r in p.app.lay_out().rooms { if r.key == "offer" { return std.text.join([one.key.clone() for one in r.parts], " ") } }
+    ""
+}
+
+/// A recording is dropped behind everything on the main track.
+fn Page.brings(mut p: Page, ticket: u64, media: str, wide: bool) {
+    p.drop_file(ticket, "$media.webm", SIDE + 700.0, p.rect(lane(0)).y + 20.0)
+    p.opened(ticket, "video", wide_file(media, wide))
+}
+
+test "a lying recording that comes into a standing frame is offered to fill it, once" {
+    let p = open_with(framed([clip_json(1, "Old", video("m1"), 0, 4000)], true))
+    p.tell("{\"kind\":\"media\",\"list\":[${wide_file("m1", true)}]}")
+    assert p.offered() == ""
+    p.brings(1, "m8", false)
+    assert p.app.clips == 2 && p.offered() == ""
+    let whole = p.app.picture_h() - p.app.rows_under(p.app.picture_h())
+    p.brings(2, "m9", true)
+    assert p.app.clips == 3 && p.offered() == "wider fill halves keep"
+    assert p.app.picture_h() - p.app.rows_under(p.app.picture_h()) < whole
+    p.says("offer", "keep")
+    assert p.offered() == "" && p.app.clips == 3
+    p.tool("undo")
+    p.tool("redo")
+    assert p.app.clips == 3 && p.offered() == ""
+}
+
+test "the offer goes with the clip, and comes when the frame is turned up" {
+    let p = open_with(framed([clip_json(1, "Old", video("m1"), 0, 4000)], false))
+    p.tell("{\"kind\":\"media\",\"list\":[${wide_file("m1", true)}]}")
+    assert p.offered() == ""
+    p.app.choose(.Size { of: .Tall })
+    p.app.look()
+    assert p.offered() == "wider fill halves keep"
+    p.app.picked = editor.set_of(["c1"])
+    p.app.delete()
+    p.app.look()
+    assert p.offered() == "" && p.app.clips == 0
+}
+
+test "game and face asks the page for a box in the clip, also from its menu" {
+    let p = open_with(framed([clip_json(1, "Old", video("m1"), 0, 4000)], true))
+    p.app.ask_halves("c1")
+    let asked = p.app.lay_out().act
+    assert asked.starts_with("halves c1 m1 2") && p.picked() == "c1"
+    p.right_click(clip(0, 1))
+    assert p.offers("halves")
+}

@@ -123,8 +123,7 @@ export default async function (page, check) {
 		equal(await clips(), 11, "clips after W");
 		await page.key("Control+z");
 		await page.key("t");
-		const joined = () => editor.projectText().includes('"flash"');
-		await page.until(joined, "the transition", 5000);
+		await page.until(() => editor.report().clips === 11, "the transition", 5000);
 		await page.key("Control+z");
 		equal(await page.offers("Undo"), false, "Undo can be pressed");
 		await page.key("Escape");

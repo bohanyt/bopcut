@@ -75,16 +75,17 @@ priv fn Editor.ask_panel(mut s: Editor, place: str, feature: str, about: str) ->
 }
 
 /// Asks the open panels again when the project, the selection, the playhead, the style or the language changed.
-/// While something is held they stay as they are, and while the film plays, unless the page told something new.
+/// While something is held they stay as they are. While the film plays the playhead alone changes nothing in them.
 fn Editor.ask_panels(mut s: Editor) {
-    if (s.playing && !s.panels_for.is_empty()) || s.sliding || s.drag.is_some() || s.held_note.is_some() { return }
+    if s.sliding || s.drag.is_some() || s.held_note.is_some() { return }
     let about = s.about(s.playhead)
     let kind = s.settings.kind
     // On a phone nobody is asked for a bin that is not open.
     let no_bin = s.phone && s.drawer != .Bin
-    let now = "${s.work.project.revision} ${s.opened} ${if no_bin { "" } else { s.tab }} ${kind.key()} $about"
-    if now == s.panels_for { return }
+    let now = "${s.work.project.revision} ${s.opened} ${if no_bin { "" } else { s.tab }} ${kind.key()} ${s.about(0)}"
+    if now == s.panels_for && (s.playing || s.playhead == s.panels_at) { return }
     s.panels_for = now
+    s.panels_at = s.playhead
     let out: Vec<Panel> = []
     let bin = shell.tabs_in(kind, .Bin)
     let open = shell.open_tab(bin, s.tab)

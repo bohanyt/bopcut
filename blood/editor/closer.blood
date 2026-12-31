@@ -47,7 +47,7 @@ priv fn even(size: f32, room: f32) -> f32 { room - 2.0 * std.f32.round((room - s
 /// The room of the picture in its card.
 priv fn Editor.picture_room(s: Editor) -> (f32, f32) {
     let h = s.picture_h()
-    (std.num.max(s.card(.Preview).w - 2.0 * CARD_LINE, 1.0), std.num.max(h - s.angles_h(h), 1.0))
+    (std.num.max(s.card(.Preview).w - 2.0 * CARD_LINE, 1.0), std.num.max(h - s.rows_under(h), 1.0))
 }
 
 /// How large it is now, in hundredths of its own pixels.

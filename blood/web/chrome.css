@@ -150,6 +150,12 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
 #player button.signed { width: 30px; height: 26px; }
+/* What a clip that is wider than the frame is offered, under the preview. Where it is narrow the words are cut off, not the buttons. */
+#offer { gap: 6px; padding: 0 var(--edge); border-top: 1px solid var(--line); background: var(--preview); font-size: var(--text); }
+#offer .text { flex: 0 1 auto; min-width: 0; margin-inline-end: auto; }
+#offer.room button:not(.signed) { background: var(--button); }
+#offer.room button:not(.signed):hover { background: var(--button-hover); }
+#offer.room button[data-key="keep"]:not(:hover) { background: none; }
 /* The cameras of a multicam clip, under the preview (angles.js). */
 #angles { gap: var(--gap); padding: 5px var(--gap); background: var(--toolbar); }
 /* In the middle, as if there were no button beside it. */

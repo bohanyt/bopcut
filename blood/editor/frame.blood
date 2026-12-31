@@ -64,6 +64,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         out.push(Room { slot: TITLE_SLOT, key: "title", name: name.clone(), parts: s.settings_tabs() })
         out.push(Room { slot: SETTINGS_SLOT, key: "settings", name, parts: [] })
     }
+    if s.rows_under(s.picture_h()) > s.angles_h(s.picture_h()) { out.push(Room { slot: OFFER_SLOT, key: "offer", name: s.t("This clip is wider than the frame"), parts: s.offer_parts() }) }
     if s.space_h() > 0.0 { out.push(Room { slot: SPACE_SLOT, key: "space", name: s.t("3D scene"), parts: [] }) }
     if s.docked() && s.settings.script { out.push(Room { slot: SCRIPT_SLOT, key: "script", name: s.t("Script"), parts: [] }) }
     if s.stage_name_h() > 0.0 {

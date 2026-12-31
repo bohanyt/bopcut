@@ -79,6 +79,7 @@ export const media = {
 			first: file.film.first,
 			count,
 			sound: !!url && !silent && (what === "video" || what === "sound"),
+			wide: width > height,
 		};
 		// Another file may take the place of one that is here.
 		files.get(id)?.film.close();

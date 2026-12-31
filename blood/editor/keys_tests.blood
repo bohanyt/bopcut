@@ -129,10 +129,8 @@ test "Alt+G makes one clip of the selected ones, and with Shift it comes apart" 
 }
 
 test "T goes to the next cut each time, the selected clip's first, and the second time there says so" {
-    let p = open()
-    p.press(clip(1, 2))
-    p.seek(5000)
-    p.letter('w', 0)
+    let p = open_touching()
+    p.tell(kept("bopcut", "en"))
     p.app.picked = editor.set_of(["c2"])
     p.letter('t', 0)
     let first = p.app.transitions()
@@ -152,9 +150,15 @@ test "Q with everything selected takes the playhead to the join of what it cut" 
     let p = open()
     p.seek(5000)
     p.tell(kept("premiere-pro", "en"))
+    p.app.picked = editor.set_of(["c2"])
+    p.letter('q', 0)
+    assert p.app.playhead == 3 * editor.SECOND
+    p.letter('z', CTRL)
+    p.app.show_time(5 * editor.SECOND)
+    // The music is cut too, and it begins at 0.
     p.letter('a', CTRL)
     p.letter('q', 0)
-    assert p.app.playhead > 0 && p.app.playhead < 600000
+    assert p.app.playhead == 0
 }
 
 test "Shift with an arrow goes five seconds, Shift+L one" {

@@ -167,12 +167,14 @@ priv fn draw_stage(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
     let st = s.style.stands
     let angles = s.angles_h(s.picture_h())
-    let room = s.picture_h() - angles
+    let offer = s.offer_h(s.picture_h() - angles)
+    let room = s.picture_h() - angles - offer
     v.col("stage", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { bg: .Some(rgb(th.preview)), clip_children: true }) }) { mut v =>
         if s.stage_name_h() > 0.0 { v.surface("name", STAGE_SLOT, .Fill, px(s.stage_name_h())) }
         draw_picture(s, w, room, mut v)
         if s.space_h() > 0.0 { v.surface("space", SPACE_SLOT, .Fill, px(s.space_h())) }
         if angles > 0.0 { v.surface("angles", ANGLES_SLOT, .Fill, px(angles)) }
+        if offer > 0.0 { v.surface("offer", OFFER_SLOT, .Fill, px(offer)) }
         if st.whole_bar { draw_whole(s, w, mut v) }
         if st.player { v.surface("player", PLAYER_SLOT, .Fill, px(th.player_h)) }
     }

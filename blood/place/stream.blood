@@ -132,6 +132,9 @@ priv fn film_picked(s: project.Scene, ids: Vec<str>) -> Option<project.Clip> {
     .None
 }
 
+/// The box that was drawn last for a clip and where its face went, as `face_drawn` takes it, or "".
+pub fn face_box(s: project.Scene, c: project.Clip) -> str { if twin_of(s, c.id) is .Some(face) { face.params.text(HALF_BOX) ?? "" } else { "" } }
+
 /// The game and the face by hand: the box is drawn over the whole picture of the clip (`web/halves.js`).
 priv fn face_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
     let c = film_picked(s, ids) ?? return
@@ -141,7 +144,7 @@ priv fn face_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, 
     let v = feature.Values.new()
     v.text("media", media)
     v.text("second", animation.exact(tidied(timeline.file_time(c, moment).to_seconds())))
-    if twin_of(s, c.id) is .Some(face) { v.text("side", face.params.text(HALF_BOX) ?? "") }
+    if twin_of(s, c.id).is_some() { v.text("side", face_box(s, c)) }
     if !can_fill(c) { v.flag("on", false) }
     let name = sheet.say("Game and face", "Game dan muka")
     sheet.put("face", "halves", name, v)

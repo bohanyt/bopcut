@@ -1,0 +1,111 @@
+/// A lying recording that comes into a standing frame has bars above and under it. Once for each recording a bar under the
+/// preview offers to fill the frame, or to give the game one half and the face the other. It goes when the clip was moved,
+/// sized, cut out or locked by then.
+namespace editor
+
+pub const OFFER_SLOT: u32 = 21
+const OFFER_H: f32 = 40.0
+
+/// What a scene had when it was looked at last: its recordings, and whether its frame stood.
+struct Had { scene: str, files: Vec<str>, upright: bool }
+
+/// The clip that is offered something, with its recording.
+struct Offer { scene: str, clip: str, media: str }
+
+/// The clip as it came: all of its picture in the frame, and nothing was done to it.
+priv fn is_as_it_came(c: project.Clip) -> bool {
+    if !(c.content is .Video(_)) || c.locked || c.hidden || c.links.attached.is_some() || c.links.transition_of.is_some() || !c.masks.is_empty() || picture.box_of(c).is_some() { return false }
+    if c.animations.any({ a => a.path.starts_with("transform") }) { return false }
+    for (key, usual) in [("transform.scaleX", 1.0f64), ("transform.scaleY", 1.0), ("transform.positionX", 0.0), ("transform.positionY", 0.0), ("transform.rotate", 0.0)] { if (c.params.number(key) ?? usual) != usual { return false } }
+    true
+}
+
+priv fn stands(s: Editor) -> bool {
+    let frame = s.scene().canvas ?? s.work.project.settings.canvas
+    frame.height > frame.width && !s.scene().is_3d()
+}
+
+/// The clips of the scene that show this recording as it came, those of the main track first.
+priv fn Editor.came(s: Editor, media: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if !s.scene().tracks.main.locked { for c in s.scene().tracks.main.clips { if c.media() == Option.Some(media) && is_as_it_came(c) { out.push(c.id.clone()) } } }
+    for t in s.scene().tracks.overlay { if !t.locked { for c in t.clips { if c.media() == Option.Some(media) && is_as_it_came(c) { out.push(c.id.clone()) } } } }
+    out
+}
+
+/// Looks for a recording that is new here, after the project changed or files came. Those that were there when the scene
+/// was seen first are not new, unless its frame stands since; one whose file is still on its way is looked at later.
+fn Editor.look_offer(mut s: Editor) {
+    let scene = s.scene().id.clone()
+    let upright = stands(s)
+    if s.offer is .Some(now) { if now.scene != scene || !upright || !s.came(now.media).contains(now.clip) { s.offer = .None } }
+    let files: Vec<str> = []
+    for c in s.scene().tracks.main.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } }
+    for t in s.scene().tracks.overlay { for c in t.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } } }
+    let at = s.had.find_index({ one => one.scene == scene }) ?? { s.had.push(Had { scene, files, upright }); return }
+    let turned = upright && !s.had[at].upright
+    s.had[at].upright = upright
+    let found: Option<Offer> = .None
+    for id in files {
+        let wide = (s.files.get_view(id) ?? continue).wide ?? false
+        let is_new = !s.had[at].files.contains(id)
+        if is_new { s.had[at].files.push(id.clone()) }
+        if !upright || !wide || found.is_some() || !(is_new || turned) || s.offered.contains(id) { continue }
+        let clips = s.came(id)
+        if !clips.is_empty() { found = .Some(Offer { scene: scene.clone(), clip: clips[0].clone(), media: id.clone() }) }
+    }
+    if found is .Some(new) {
+        s.offered.push(new.media.clone())
+        s.offer = found
+    }
+}
+
+/// How high its bar is. Where the picture would get too small there is none.
+fn Editor.offer_h(s: Editor, room: f32) -> f32 {
+    if s.offer.is_none() || room < OFFER_H + ANGLES_LEAST { return 0.0 }
+    if s.fingers { shell.FINGER } else { OFFER_H }
+}
+
+/// The rows between the picture and the buttons under it.
+fn Editor.rows_under(s: Editor, room: f32) -> f32 {
+    let angles = s.angles_h(room)
+    angles + s.offer_h(room - angles)
+}
+
+fn Editor.offer_parts(s: Editor) -> Vec<Part> {
+    let now = s.offer ?? return []
+    let out: Vec<Part> = [text_part("wider", s.t("This clip is wider than the frame"), "quiet"), press_part("fill", s.t("Fill the frame"), true)]
+    if s.can_halve(now.clip) { out.push(press_part("halves", s.t("Game and face"), true)) }
+    out.push(press_part("keep", s.t("Keep the bars"), true))
+    out
+}
+
+fn Editor.take_offer(mut s: Editor, key: str) {
+    let now = (s.offer ?? return).clone()
+    s.offer = .None
+    if key == "keep" { return }
+    if key == "halves" { s.ask_halves(now.clip); return }
+    s.picked = set_of(s.came(now.media))
+    s.panel_did(Did { place: "settings", feature: "place", does: "press", key: "part:whole", text: "", held: false })
+}
+
+// The game and the face, from here and from the menu of a clip ---------------------------------------
+
+/// The clip on the main track that would get two halves: this one, or the one it is the face of.
+priv fn Editor.halved(s: Editor, id: str) -> Option<project.Clip> {
+    let c = s.scene().clip(id)?
+    let main = (s.scene().clip(place.face_of(c) ?? id.clone())?).to_owned()
+    if !(main.content is .Video(_)) || main.locked || main.links.attached.is_some() || s.scene().is_3d() || !s.scene().tracks.main.clips.any({ x => x.id == main.id }) { return .None }
+    .Some(main)
+}
+
+fn Editor.can_halve(s: Editor, id: str) -> bool { s.halved(id).is_some() }
+
+/// Lets the page draw a box around the face. The package `place` does the rest with it.
+fn Editor.ask_halves(mut s: Editor, id: str) {
+    let c = s.halved(id) ?? return
+    s.pick(c.id, false)
+    let at = std.num.clamp(s.playhead, c.start.ticks, std.num.max(c.end().ticks - s.work.project.settings.fps.grid().frame().ticks, c.start.ticks))
+    let second = timeline.file_time(c, time(at)).to_seconds()
+    s.ask_page("halves ${c.id} ${c.media() ?? ""} $second ${place.face_box(s.scene(), c)}")
+}

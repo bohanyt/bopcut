@@ -194,6 +194,7 @@ fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "dialog" { return dialog_msg(key) }
     if part == "card" { return .Some(Msg.MoveCard(key.clone())) }
     if part == "angles" { return .Some(Msg.Choose(Command.Angles)) }
+    if part == "offer" { return .Some(Msg.TakeOffer(key.clone())) }
     if part == "header" || part == "tabs" || part == "title" || part == "player" || part == "corner" || part == "sheet" { return s.frame_msg(part, key) }
     if key == "close" { return .Some(Msg.CloseMenu) }
     if s.menu is .Some(m) {

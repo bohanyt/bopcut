@@ -6,6 +6,7 @@ import { withFrame } from "./frames.js";
 import { media } from "./media.js";
 import { sign } from "./signs.js";
 import { openOver, standOver, takeOver } from "./stand.js";
+import { panelDid } from "./wants.js";
 import { say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -145,6 +146,16 @@ export function openHalves(given) {
 	// The panel gives the keys back to the timeline after a press.
 	setTimeout(() => now === mine && card.focus({ preventScroll: true }));
 	wake();
+}
+
+/** The same for a clip without a panel, as the editor asks for it: from the menu of the clip or the bar under the preview. */
+export function halvesOf(clip, media, second, ...side) {
+	const text = (value) => {
+		// Something else may have been selected by then.
+		send({ kind: "pickIn", clips: [clip], more: false });
+		panelDid({ place: "settings", feature: "place", does: "typed", key: "halves", text: value, held: false });
+	};
+	openHalves({ element: { isConnected: true }, label: say("Game and face", "Game dan muka"), media, second: Number(second), side: side.join(" "), done: text });
 }
 
 export function shutHalves() {

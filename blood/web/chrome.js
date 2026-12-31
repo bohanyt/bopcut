@@ -51,6 +51,7 @@ import { feedbackDialog } from "./feedback.js";
 import { sceneCard } from "./scene-card.js";
 import { freezeFrame } from "./freeze.js";
 import { EV } from "./ui/abi.js";
+import { halvesOf } from "./halves.js";
 import { pickNose } from "./nose.js";
 import { onUpdate, showUpdate, updateSign } from "./updates.js";
 import { panelDid } from "./wants.js";
@@ -80,6 +81,7 @@ const ROOMS = [
 	["bin", "div", "tabpanel"],
 	["stage", "div", null],
 	["space", "div", "toolbar"],
+	["offer", "div", "toolbar"],
 	["player", "div", "toolbar"],
 	["script", "div", null],
 	["corner", "div", "toolbar"],
@@ -178,7 +180,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const waits = waitingCard(surface);
 	awayCard(surface, versions);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, swap: swapDialog(surface), freeze: freezeFrame, home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), freeze: freezeFrame, home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);

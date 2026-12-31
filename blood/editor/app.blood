@@ -41,6 +41,8 @@ pub enum Msg {
     Rename(str)
     NameProject(str)
     GoWith(str)
+    /// A button of the bar for a clip that is wider than the frame.
+    TakeOffer(str)
     /// Opens the scene of a compound clip.
     Enter(str)
     /// Goes back to this scene of the way here.
@@ -161,6 +163,7 @@ pub struct Editor {
     /// preview that was opened last for what has this first tab, and whether a slider of a panel is held.
     pub panels: Vec<Panel> = []
     panels_for: str = ""
+    panels_at: i64 = -1
     silent: Vec<str> = []
     /// What the sounds say for the timeline, and of which state of the project, see `heard.blood`.
     pub heard: Heard = Heard.none()
@@ -262,6 +265,10 @@ pub struct Editor {
     /// The row of cameras was closed, and where the last one was chosen, see `angles.blood`.
     angles_shut: bool = false
     angle_cut: i64 = -1
+    /// What each scene had, the recordings that were offered something, and what is offered now, see `offer.blood`.
+    had: Vec<Had> = []
+    offered: Vec<str> = []
+    offer: Option<Offer> = .None
     /// In and Out. They are the person's, not the project's.
     pub marks: timeline.Marks = timeline.Marks {}
 }
@@ -346,6 +353,8 @@ priv fn Editor.zoom_at(mut s: Editor, steps: i64, x: f32) {
 /// Puts the playhead on the frame closest to `at`.
 fn Editor.seek(mut s: Editor, at: i64) {
     s.tour = []
+    // It only played to show a transition.
+    if std.mem.replace(mut s.tour_back, .None).is_some() { s.playing = false }
     s.playhead = s.on_frame(std.num.max(at, 0))
 }
 
@@ -373,6 +382,7 @@ fn Editor.shuttle(mut s: Editor, by: i64) {
         s.play()
     }
     s.tour = []
+    s.tour_back = .None
     s.pace = pace
     if pace != 1 { s.note = "${pace}×" }
 }
@@ -551,6 +561,7 @@ impl ui.App<Msg> for Editor {
             .Rename(name) => s.rename(name)
             .NameProject(name) => s.name_project(name)
             .GoWith(to) => s.go_with(to)
+            .TakeOffer(key) => s.take_offer(key)
             .Enter(id) => s.enter(id)
             .BackTo(k) => s.back_to(k)
             .Switch { track, state } => s.switch_state(track, state)

@@ -69,6 +69,9 @@ fn Editor.start_project(mut s: Editor) {
     // Its clips play files of the other project.
     s.copied = .None
     s.opened += 1
+    s.had = []
+    s.offered = []
+    s.offer = .None
     s.menu = .None
     s.dialog = .None
     s.projects = false
@@ -196,7 +199,7 @@ fn Editor.transitions_into(s: Editor) -> Vec<str> {
 /// Plays once around the first transition that is not one of `was`, and goes back to where the playhead stood. Only in
 /// the styles whose programs do that.
 fn Editor.play_new(mut s: Editor, was: Vec<str>) {
-    if s.playing || !(s.settings.kind is .Own | .CapCut | .Filmora) { return }
+    if (s.playing && s.tour_back.is_none()) || !(s.settings.kind is .Own | .CapCut | .Filmora) { return }
     s.look()
     let from: i64 = 0
     let to: i64 = 0
@@ -208,7 +211,7 @@ fn Editor.play_new(mut s: Editor, was: Vec<str>) {
         }
     }
     if to == 0 { return }
-    let back = s.playhead
+    let back = s.tour_back ?? s.playhead
     let scene = s.scene().id.clone()
     s.play_parts(scene, [std.num.max(from - SECOND / 2, 0), to + SECOND / 2])
     s.tour_back = .Some(back)
@@ -246,5 +249,6 @@ fn Editor.look(mut s: Editor) {
     for id in s.picked.items_view() { if s.scene().find_clip(id).is_none() { gone.push(id.clone()) } }
     for id in gone { let _ = s.picked.remove(id) }
     if s.picked_note().is_none() { s.noted = .None }
+    s.look_offer()
     s.down = std.num.clamp(s.down, 0.0, s.most_down())
 }

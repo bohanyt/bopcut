@@ -132,3 +132,25 @@ test "the bin of the sounds shows the files the page tells of" {
     p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":\"[{\"}")
     assert p.app.panels.any({ one => one.answer.contains("hum.wav") })
 }
+
+test "another tab is filled while the film plays too, and the playhead alone asks nobody" {
+    let p = open()
+    p.tell(kept("bopcut", "en"))
+    p.letter('l', 0)
+    assert p.app.playing
+    let was = p.app.panels_for.clone()
+    p.tell("{\"kind\":\"playedTo\",\"at\":60000}")
+    assert p.app.playing && p.app.playhead == 60000 && p.app.panels_for == was
+    p.says("tabs", "1")
+    assert p.app.playing && p.app.panels_for != was
+}
+
+test "a press in the ruler while a new transition is shown stops there" {
+    let p = open_touching()
+    p.tell(kept("bopcut", "en"))
+    p.seek(1000)
+    p.letter('t', 0)
+    assert p.app.playing
+    p.app.seek(5 * editor.SECOND)
+    assert !p.app.playing && p.app.playhead == 5 * editor.SECOND
+}

@@ -195,14 +195,16 @@ test "a key is changed in the list of shortcuts, and the tool that had it loses 
     p.says("header", "gear")
     p.command("shortcuts")
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert l.shortcuts.len() > 30 && l.shortcuts[0].name == "Keyboard shortcuts" && l.shortcuts[2].tool == "split" && l.shortcuts[2].keys == "S"
+    assert l.shortcuts.len() > 30 && l.shortcuts[0].name == "Keyboard shortcuts"
+    let at = l.shortcuts.find_index({ x => x.tool == "split" }) ?? { assert false; return }
+    assert l.shortcuts[at].keys == "S"
     assert l.shortcut_words.len() == 5
     // Nothing behind the list is done by a key.
     p.press(clip(1, 2))
     p.says("keys", "change note")
     p.tell("{\"kind\":\"key\",\"key\":\"s\"}")
     let then = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert then.shortcuts[2].keys == "" && then.shortcuts[2].own && then.shortcuts[0].keys == "Split had this key"
+    assert then.shortcuts[at].keys == "" && then.shortcuts[at].own && then.shortcuts[0].keys == "Split had this key"
     assert then.kept.contains("{\"tool\":\"note\",\"key\":\"s\"}")
     // A key of the browser is refused, and says why.
     p.says("keys", "change note")
