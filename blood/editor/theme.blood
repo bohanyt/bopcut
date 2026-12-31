@@ -122,6 +122,17 @@ pub struct Theme {
     /// The room of the bar right of the tracks.
     pub down_bar_w: f32 = 12.0
     pub playhead_w: f32 = 2.0
+    /// See `shell.Sizes`.
+    pub dock_pad: f32 = 0.0
+    pub dock_gap: f32 = 0.0
+    pub card_radius: f32 = 0.0
+    pub rail_w: f32 = 0.0
+    pub tick_text: TextStyle = TextStyle { face: ui.FACE_REGULAR, size: 12.0, ink: MUTED }
+    /// The name of a clip where it lies on its pictures: how high its ground is, and how dark.
+    pub name_h: f32 = 14.0
+    pub name_ground: f32 = 0.55
+    /// Around a chosen clip, where the name lies on the pictures.
+    pub ring: u32 = 0x3f6fb5
     /// The mark of a note, and the line that shows how long it is about.
     pub note_w: f32 = 11.0
     pub note_h: f32 = 10.0
@@ -196,6 +207,8 @@ pub fn Theme.vars(th: Theme) -> Vec<Var> {
     out.push(length("menu-radius", th.menu_radius))
     out.push(length("dialog-wide", th.dialog_w))
     out.push(length("dialog-pad", th.dialog_pad))
+    out.push(length("card-radius", th.card_radius))
+    out.push(length("rail", th.rail_w))
     out
 }
 
@@ -208,7 +221,7 @@ pub fn Theme.of(look: shell.Style) -> Theme {
     th.button_text = TextStyle { face: ui.FACE_MEDIUM, size: z.text, ink: t.ink }
     th.time_text = TextStyle { face: ui.FACE_TABULAR_MONO, size: z.text, ink: t.ink }
     th.menu_text = TextStyle { face: ui.FACE_REGULAR, size: z.text, ink: t.ink }
-    th.clip_text = TextStyle { face: ui.FACE_MEDIUM, size: z.small_text, ink: t.clip_ink }
+    th.clip_text = TextStyle { face: ui.FACE_MEDIUM, size: z.clip_text, ink: t.clip_ink }
     th.note_text = TextStyle { face: ui.FACE_REGULAR, size: z.small_text, ink: t.ink }
     th.quiet_text = TextStyle { face: ui.FACE_REGULAR, size: z.small_text, ink: t.quiet }
     th.window = t.window
@@ -269,6 +282,27 @@ pub fn Theme.of(look: shell.Style) -> Theme {
     th.clip_radius = z.clip_radius
     th.menu_radius = z.menu_radius
     th.playhead_w = z.playhead_w
+    th.dock_pad = z.dock_pad
+    th.dock_gap = z.dock_gap
+    th.card_radius = z.card_radius
+    th.rail_w = z.rail_w
+    th.tick_text = TextStyle { face: ui.FACE_REGULAR, size: z.tick_text, ink: t.quiet }
+    th.ring = t.ring
+    if look.stands.docks {
+        th.hold_w = z.dock_gap
+        th.scroll_h = 12.0
+        th.edge = 8.0
+        th.gap = 4.0
+        th.state_w = 20.0
+        th.menu_row = 30.0
+        th.menu_w = 224.0
+    }
+    if look.stands.name_over {
+        // The pictures are as high as the clip.
+        th.film_h = z.film_row_h - z.row_gap
+        th.film_w = std.f32.round(th.film_h * 16.0 / 9.0)
+        th.wave_h = 14.0
+    }
     if look.for_fingers {
         th.menu_row = shell.FINGER
         th.menu_w = 240.0

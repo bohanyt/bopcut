@@ -7,7 +7,7 @@ const NAME_W: f32 = 160.0
 fn Editor.path_parts(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
     let last = s.path.len() - 1
-    let fits = std.num.max(((s.width - 2.0 * s.theme.edge) / (NAME_W + 2.0 * s.theme.gap + 14.0)).to_u64(), 2)
+    let fits = std.num.max(((s.timeline_w() - 2.0 * s.theme.edge) / (NAME_W + 2.0 * s.theme.gap + 14.0)).to_u64(), 2)
     for k in 0..=last {
         if k > 0 && k + fits <= last + 1 { continue }
         let scene = s.work.project.scene(s.path[k].scene) ?? continue

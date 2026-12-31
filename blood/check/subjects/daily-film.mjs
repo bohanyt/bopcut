@@ -54,7 +54,7 @@ export default async function (first, check, { steps }) {
 		const { x, y, width, height } = await page.clip(name);
 		await page.click(x + width / 2, y + height / 2);
 	};
-	const open = async (which, style = "bopcut", lang = "en") => {
+	const open = async (which, style = "plain", lang = "en") => {
 		equal(await tab.evaluate((id) => editor.openShared(id), which), true, "opened");
 		await page.setStyle(style, lang);
 		await page.settle();

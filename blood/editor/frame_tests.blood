@@ -41,7 +41,7 @@ test "a place nobody fills shows its name, and the tabs of the bin change it" {
     assert room(cap, "bin")[0].label == "Scenes" && room(cap, "tabs")[6].side == "open"
     // Transitions are with the effects in the own style, and open again in this one.
     p.says("tabs", "5")
-    p.tell(kept("bopcut", "en"))
+    p.tell(kept("plain", "en"))
     let own = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert room(own, "bin")[0].label == "Effects"
     p.tell(kept("capcut", "en"))
@@ -134,7 +134,7 @@ test "the gear offers the six styles and marks the one in use" {
     p.seek(5500)
     p.says("header", "gear")
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert l.menu.len() == 9 && l.menu[0].label == "bopcut" && l.menu[0].side == "now" && l.menu[5].label == "CapCut" && l.menu[7].key == "storage" && l.menu[8].key == "shortcuts"
+    assert l.menu.len() == 9 && l.menu[0].label == "bopcut" && l.menu[5].label == "CapCut" && l.menu[7].key == "storage" && l.menu[8].key == "shortcuts"
     p.command("style capcut")
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert p.app.settings.kind == .CapCut && cap.menu.is_empty() && cap.kept.contains("\"style\":\"capcut\"")

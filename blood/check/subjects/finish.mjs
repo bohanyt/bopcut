@@ -18,7 +18,7 @@ export default async function (page, check, { steps }) {
 	await page.openProject(SAMPLE);
 
 	await check("in and out animations stay on the right half after a split", async () => {
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 		await pick("Reaction");
 		await page.press("Animation", "#title");
 		await tab.locator('#settings select[aria-label="In"]').selectOption("fade");
@@ -83,7 +83,7 @@ export default async function (page, check, { steps }) {
 	});
 
 	await check("in and out mark one second, and Shift+Delete takes it out", async () => {
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 		const { length } = await page.report();
 		await page.seek(12000);
 		await page.key("i");

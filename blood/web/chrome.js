@@ -14,6 +14,7 @@ import { levels } from "./levels.js";
 import { awayCard } from "./away.js";
 import { likeDialog } from "./like.js";
 import { clipsCopied } from "./links.js";
+import { showCards } from "./dock.js";
 import { drawNoteBox, showNoteBox } from "./note-box.js";
 import { media } from "./media.js";
 import { drawOver } from "./over.js";
@@ -24,6 +25,7 @@ import { showHandles } from "./handles.js";
 import { pullSheet } from "./sheet.js";
 import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
+import { saved } from "./saved.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
@@ -168,6 +170,9 @@ export function showPageChrome(surface, player, recordKey) {
 		}
 		angles.show(laid.angles);
 		showPanels(laid);
+		showCards(laid.cards);
+		document.body.classList.toggle("cards", laid.cards.length > 0);
+		for (const key of ["tabs", "title"]) boxOf(key).ariaOrientation = laid.cards.length ? "vertical" : null;
 		handles.show(laid.placed);
 		showNoteBox(laid.boxed);
 		showNews(laid.note);
@@ -294,10 +299,18 @@ export function pageTexts() {
 }
 
 const press = (part, key) => send({ kind: "press", part, key });
+/** The button that was pressed last: a menu it opened stands beside it. */
+let pressed = null;
 const isOff = (button) => button.ariaDisabled === "true" || button.disabled;
 
 function make(tag, properties = {}) {
 	return Object.assign(document.createElement(tag), properties);
+}
+
+/** The preview over the whole screen, with the row under it, and back. */
+function wholeScreen() {
+	if (document.fullscreenElement) return void document.exitFullscreen();
+	document.getElementById("preview")?.requestFullscreen?.().catch((error) => console.info(`No full screen: ${error.message}`));
 }
 
 /** News for the person: there for a while, or until the next one. */
@@ -400,6 +413,8 @@ function build({ kind, side, sign: drawn }) {
 	if (kind === "space") return make("span", { className: "space" });
 	if (kind === "gap") return make("span", { className: "gap" });
 	if (kind === "levels") return levels;
+	if (kind === "saved") return saved;
+	if (kind === "range") return make("input", { type: "range", min: "0", max: "100", step: "any" });
 	if (kind === "text") return make("span", { className: "text" });
 	if (kind === "mark") return make("span", { className: "mark", ariaHidden: "true" });
 	if (kind === "field") {
@@ -409,6 +424,10 @@ function build({ kind, side, sign: drawn }) {
 	}
 	const button = make("button", { type: "button" });
 	if (kind === "tab") button.role = "tab";
+	if (kind === "tab" && drawn && sign(drawn)) {
+		button.className = "signed";
+		return button;
+	}
 	// A drawing over its name, for a finger.
 	if (kind === "large") {
 		button.className = "large";
@@ -439,10 +458,12 @@ function fill(box, parts, role) {
 	const shape = parts.map(({ kind, key, side, sign: drawn }) =>
 		kind === "button"
 			? `${kind}/${key}/${!side}/${side === NOW}/${!drawn}`
-			: `${kind}/${key}`,
+			: kind === "tab"
+				? `${kind}/${key}/${!drawn}`
+				: `${kind}/${key}`,
 	);
 	// The meter is one element: another bar may have taken it since.
-	const lost = levels.parentNode !== box && parts.some(({ kind }) => kind === "levels");
+	const lost = (levels.parentNode !== box && parts.some(({ kind }) => kind === "levels")) || (saved.parentNode !== box && parts.some(({ kind }) => kind === "saved"));
 	if (lost || box.dataset.shape !== String(shape)) {
 		box.dataset.shape = shape;
 		box.replaceChildren(
@@ -464,18 +485,26 @@ function fill(box, parts, role) {
 				element.value = side;
 			return;
 		}
-		if (kind === "space" || kind === "gap" || kind === "levels") return;
+		if (kind === "range") {
+			if (element.ariaLabel !== label) element.ariaLabel = label;
+			// While it is dragged it stands where the pointer is, between two steps.
+			if (!element.matches(":active") && element.value !== side) element.value = side;
+			element.style.setProperty("--at", `${element.value}%`);
+			return;
+		}
+		if (["space", "gap", "levels", "saved"].includes(kind)) return;
 		const signed = element.className === "signed";
 		if (signed) {
 			if (element.dataset.sign !== drawn) {
 				element.dataset.sign = drawn;
 				element.replaceChildren(sign(drawn));
 			}
-			const tip = [side ? `${label}  ${side}` : label, hint].filter(Boolean).join("\n");
+			const tip = [side && kind !== "tab" ? `${label}  ${side}` : label, hint].filter(Boolean).join("\n");
 			if (element.ariaDescription !== (hint || null)) element.ariaDescription = hint || null;
 			if (element.dataset.tip !== tip) element.dataset.tip = tip;
-			const keys = side || null;
+			const keys = (kind !== "tab" && side) || null;
 			if (element.ariaKeyShortcuts !== keys) element.ariaKeyShortcuts = keys;
+			if (kind === "tab" && element.ariaLabel !== label) element.ariaLabel = label;
 		} else {
 			if (kind === "large" && element.dataset.sign !== drawn) {
 				element.dataset.sign = drawn;
@@ -526,16 +555,23 @@ function strip(box, part, surface) {
 		if (!button || isOff(button)) return;
 		// The interface knows nothing of the program it is in.
 		if (part === "header" && button.dataset.key === "update") return showUpdate();
+		pressed = button;
+		if (part === "player" && button.dataset.key === "whole-screen") return wholeScreen();
 		press(part, button.dataset.key);
 		// A press with the pointer leaves the keys with the timeline.
 		if (event.detail > 0) surface.focus({ preventScroll: true });
 	});
 	box.addEventListener("input", ({ target }) => {
+		if (target.type === "range") {
+			target.style.setProperty("--at", `${target.value}%`);
+			return press(part, `${target.dataset.key} ${target.value}`);
+		}
 		send({ kind: "typed", key: target.dataset.key, text: target.value });
 	});
+	box.addEventListener("change", ({ target }) => target.type === "range" && surface.focus({ preventScroll: true }));
 	// Done with a text: what was typed is one step, and others see it from here on.
 	box.addEventListener("focusout", ({ target }) => {
-		if (!(target instanceof HTMLInputElement)) return;
+		if (!(target instanceof HTMLInputElement) || target.type === "range") return;
 		// An answer under a note has a time.
 		if (target.dataset.key === "answer") send({ kind: "known", field: "now", json: JSON.stringify(new Date().toISOString()) });
 		send({ kind: "done", key: target.dataset.key });
@@ -557,9 +593,10 @@ function strip(box, part, surface) {
 			return;
 		}
 		const buttons = [...box.querySelectorAll("button")];
-		if (key === "ArrowRight" || key === "ArrowLeft") {
+		const isColumn = box.ariaOrientation === "vertical";
+		if (isColumn ? key === "ArrowDown" || key === "ArrowUp" : key === "ArrowRight" || key === "ArrowLeft") {
 			event.preventDefault();
-			step(buttons, key === "ArrowRight" ? 1 : -1)?.focus();
+			step(buttons, key === "ArrowRight" || key === "ArrowDown" ? 1 : -1)?.focus();
 		} else if (key === "Escape" || (key.length === 1 && key !== " ")) {
 			// The keys of the editor work from here too.
 			toEditor(event);
@@ -625,9 +662,12 @@ function popup(menu, shade, surface) {
 		const box = surface.getBoundingClientRect();
 		let [left, top] = [box.left + x, box.top + y];
 		if (x < 0) {
-			// Over the button it came from.
-			const from = document.querySelector('[data-key="view"]')?.getBoundingClientRect() ?? box;
-			[left, top] = [from.right - menu.offsetWidth, from.top - menu.offsetHeight - 4];
+			// Beside the button it came from: under it, or over it where there is no room, as under the preview.
+			const button = pressed?.isConnected ? pressed : document.querySelector('[data-key="view"]');
+			const from = button?.getBoundingClientRect() ?? box;
+			const isUnder = !button?.closest("#player") && from.bottom + 4 + menu.offsetHeight <= innerHeight;
+			left = from.left + from.width / 2 > innerWidth / 2 ? from.right - menu.offsetWidth : from.left;
+			top = isUnder ? from.bottom + 4 : from.top - menu.offsetHeight - 4;
 		}
 		left = Math.min(left, innerWidth - menu.offsetWidth);
 		top = Math.min(top, innerHeight - menu.offsetHeight);

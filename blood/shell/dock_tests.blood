@@ -1,0 +1,72 @@
+/// Cards that a person moves and pulls.
+namespace shell
+
+priv fn own_dock() -> Dock { usual_dock(Stands { upper_part: 0.5, bin_part: 0.25, settings_part: 0.25 }) }
+priv fn box_in(d: Dock, place: Place) -> str {
+    for (one, a) in d.boxes(Area { w: 1000.0, h: 800.0 }, 10.0) { if one == place { return "${a.x} ${a.y} ${a.w} ${a.h}" } }
+    "none"
+}
+
+test "the cards of a style share the window, with room between them" {
+    let d = own_dock()
+    assert d.is_whole() && d.text() == "col 100 ( row 50 ( bin 25 preview 50 settings 25 ) timeline 50 )"
+    assert box_in(d, .Bin) == "0 0 245 395" && box_in(d, .Preview) == "255 0 490 395" && box_in(d, .Settings) == "755 0 245 395"
+    assert box_in(d, .Timeline) == "0 405 1000 395"
+    let below = usual_dock(Stands { bin_below: true, upper_part: 0.5, bin_part: 0.3, settings_part: 0.4 })
+    assert below.is_whole() && box_in(below, .Bin) == "0 405 297 395" && box_in(below, .Settings) == "0 0 396 395"
+}
+
+test "a card is let go on another one, or beside it" {
+    let d = own_dock()
+    let traded = d.moved(.Bin, .Settings, .Middle)
+    assert traded.text() == "col 100 ( row 50 ( settings 25 preview 50 bin 25 ) timeline 50 )"
+    // Beside the timeline, over the whole height of the row that is left.
+    let side = d.moved(.Preview, .Timeline, .Right)
+    assert side.is_whole() && side.text() == "col 100 ( row 50 ( bin 50 settings 50 ) row 50 ( timeline 50 preview 50 ) )"
+    // Groups of one direction in each other become one.
+    let above = d.moved(.Settings, .Timeline, .Above)
+    assert above.is_whole() && above.text() == "col 100 ( row 50 ( bin 33.33 preview 66.67 ) settings 25 timeline 25 )"
+    assert d.moved(.Bin, .Bin, .Left) == d
+}
+
+test "every way to move a card leaves all of them there" {
+    for a in PLACES { for b in PLACES { for side in [Side.Middle, Side.Left, Side.Right, Side.Above, Side.Below] {
+        let d = own_dock().moved(a, b, side)
+        assert d.is_whole()
+        assert read_dock(d.text()) is .Some(again) && again.text() == d.text()
+        for c in PLACES { assert d.moved(c, a, .Below).is_whole() }
+    } } }
+}
+
+test "a line is pulled, and no card goes away" {
+    let d = own_dock()
+    let lines = d.lines(Area { w: 1000.0, h: 800.0 }, 10.0, [])
+    assert lines.len() == 3
+    let upper = lines.find_index({ one => !one.row }) ?? 9
+    assert lines[upper].area.y == 395.0 && lines[upper].way.is_empty()
+    assert d.pulled([], 0, 70.0).text() == "col 100 ( row 70 ( bin 25 preview 50 settings 25 ) timeline 30 )"
+    assert d.pulled([0], 1, 80.0).text() == "col 100 ( row 50 ( bin 25 preview 55 settings 20 ) timeline 50 )"
+    assert d.pulled([0], 0, 2.0).text() == "col 100 ( row 50 ( bin 10 preview 65 settings 25 ) timeline 50 )"
+    assert d.pulled([7], 0, 50.0) == d
+}
+
+test "where a card is let go, and the one beside it for the arrow keys" {
+    let a = Area { x: 100.0, y: 100.0, w: 200.0, h: 100.0 }
+    assert side_at(a, 110.0, 150.0) == .Left && side_at(a, 290.0, 150.0) == .Right && side_at(a, 200.0, 105.0) == .Above && side_at(a, 200.0, 195.0) == .Below && side_at(a, 200.0, 150.0) == .Middle
+    assert landing(a, .Below) == Area { x: 100.0, y: 150.0, w: 200.0, h: 50.0 } && landing(a, .Middle) == a
+    let boxes = own_dock().boxes(Area { w: 1000.0, h: 800.0 }, 10.0)
+    assert next_to(boxes, .Preview, .Left) == Option.Some(Place.Bin) && next_to(boxes, .Preview, .Below) == Option.Some(Place.Timeline)
+    assert next_to(boxes, .Timeline, .Above) == Option.Some(Place.Preview) && next_to(boxes, .Bin, .Left).is_none()
+}
+
+test "a kept arrangement that is none gives the one of the style" {
+    for text in ["", "bin", "bin 100", "col 100 ( bin 50 preview 50 )", "col 100 ( bin 25 preview 25 settings 25 timeline 25", "col 100 ( bin 25 bin 25 preview 25 settings 25 timeline 25 )", "col x ( bin 25 preview 25 settings 25 timeline 25 )"] { assert read_dock(text).is_none() }
+    let s = Settings {}
+    let st = Stands { upper_part: 0.5, bin_part: 0.25, settings_part: 0.25 }
+    assert s.dock(.Own, st) == own_dock()
+    s.keep_dock(.Own, .Some(own_dock().moved(.Bin, .Settings, .Middle)))
+    let again = read_settings(s.text())
+    assert again.docks == s.docks && again.dock(.Own, st).text().starts_with("col 100 ( row 50 ( settings 25") && again.dock(.CapCut, st) == own_dock()
+    again.keep_dock(.Own, .None)
+    assert again.docks.is_empty()
+}

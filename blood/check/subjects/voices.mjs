@@ -169,7 +169,7 @@ export default async function (first, check, { steps }) {
 			await page.look(`equalizer-${style}-${lang}-${width}`);
 		}
 		await tab.setViewportSize({ width: 1100, height: 720 });
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 		await undo();
 		equal((await params("Take")).eqMid2Db ?? 0, before.eqMid2Db ?? 0, "the middle after undo");
 		equal((await params("Take")).eqMid2Hz ?? 1000, before.eqMid2Hz ?? 1000, "its pitch after the same undo");

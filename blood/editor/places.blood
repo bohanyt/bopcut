@@ -2,6 +2,36 @@
 /// (bin, preview, settings) share the height with the tracks, which get what the fixed rows leave.
 namespace editor
 
+/// Whether the places are cards, see `shell/dock.blood`.
+fn Editor.docked(s: Editor) -> bool { s.style.stands.docks }
+
+/// The box of a card in the window. Nothing where the places are no cards.
+fn Editor.card(s: Editor, place: shell.Place) -> shell.Area {
+    for (one, a) in s.cards { if one == place { return a } }
+    shell.Area {}
+}
+
+/// What all cards share: the window without the header and the room around them.
+priv fn Editor.dock_area(s: Editor) -> shell.Area {
+    let th = s.theme
+    shell.Area { x: th.dock_pad, y: th.header_h, w: std.num.max(s.width - 2.0 * th.dock_pad, 1.0), h: std.num.max(s.height - th.header_h - th.dock_pad, 1.0) }
+}
+
+/// The cards as they stand now, for another size, another style, or after one was moved or pulled.
+fn Editor.stand_cards(mut s: Editor) {
+    if !s.docked() { s.cards = []; return }
+    s.cards = s.settings.dock(s.settings.kind, s.style.stands).boxes(s.dock_area(), s.theme.dock_gap)
+}
+
+/// The lines between the cards.
+fn Editor.dock_lines(s: Editor) -> Vec<shell.DockLine> { s.settings.dock(s.settings.kind, s.style.stands).lines(s.dock_area(), s.theme.dock_gap, []) }
+
+/// The timeline's own box: all of the window's width where it is no card.
+fn Editor.timeline_x(s: Editor) -> f32 { if s.docked() { s.card(.Timeline).x + CARD_LINE } else { s.stage_beside() } }
+fn Editor.timeline_w(s: Editor) -> f32 { if s.docked() { std.num.max(s.card(.Timeline).w - 2.0 * CARD_LINE, 1.0) } else { s.width - s.stage_beside() } }
+/// The line around a card.
+const CARD_LINE: f32 = 1.0
+
 /// The row with the way back is only there inside a compound clip.
 fn Editor.path_h(s: Editor) -> f32 { if s.path.len() > 1 { s.theme.path_h } else { 0.0 } }
 
@@ -39,12 +69,14 @@ fn Editor.top_h(s: Editor) -> f32 {
 
 /// How high the places of the upper row are.
 fn Editor.places_h(s: Editor) -> f32 {
+    if s.docked() { return std.num.max(s.card(.Preview).h - 2.0 * CARD_LINE, 0.0) }
     if s.style.stands.sideways { return std.num.max(s.height - s.theme.header_h - s.foot_h(), 0.0) }
     std.num.max(s.upper_h() - s.top_h() - s.theme.hold_w, 0.0)
 }
 
 /// How wide they are.
 fn Editor.places_w(s: Editor) -> shell.Widths {
+    if s.docked() { return shell.Widths { bin: s.card(.Bin).w, preview: s.card(.Preview).w, settings: s.card(.Settings).w } }
     if s.style.stands.sideways { return shell.Widths { bin: 0.0, preview: s.stage_beside(), settings: 0.0 } }
     shell.widths(s.style.stands, s.shares_kept(), s.width)
 }
@@ -65,15 +97,19 @@ fn Editor.stage_name_h(s: Editor) -> f32 { if s.style.stands.preview_name { std.
 fn Editor.bin_beside(s: Editor) -> f32 { shell.bin_beside(s.style.stands, s.shares_kept(), s.width) }
 fn Editor.tools_beside(s: Editor) -> f32 { if s.style.stands.tools == .Beside { s.theme.tools_w } else { 0.0 } }
 pub fn Editor.left(s: Editor) -> f32 {
+    if s.docked() { return s.timeline_x() + s.tools_beside() }
     let bin = s.bin_beside()
     s.stage_beside() + bin + (if bin > 0.0 { s.theme.hold_w } else { 0.0 }) + s.tools_beside()
 }
 
 /// How much of the tracks is in view, from top to bottom.
-fn Editor.tracks_h(s: Editor) -> f32 { std.num.max(s.shared_h() - s.upper_h(), s.theme.tracks_min) }
+fn Editor.tracks_h(s: Editor) -> f32 {
+    if s.docked() { return std.num.max(s.card(.Timeline).h - 2.0 * CARD_LINE - s.bar_h() - s.path_h() - s.theme.ruler_h - s.theme.scroll_h, 1.0) }
+    std.num.max(s.shared_h() - s.upper_h(), s.theme.tracks_min)
+}
 
 /// Where the first track begins when nothing is scrolled.
-pub fn Editor.tracks_y(s: Editor) -> f32 { s.upper_h() + s.bar_h() + s.path_h() + s.theme.ruler_h }
+pub fn Editor.tracks_y(s: Editor) -> f32 { (if s.docked() { s.card(.Timeline).y + CARD_LINE } else { s.upper_h() }) + s.bar_h() + s.path_h() + s.theme.ruler_h }
 
 /// Where the times of the tracks begin, from the left edge of the window.
 pub fn Editor.tracks_x(s: Editor) -> f32 { s.left() + s.theme.side_w }
@@ -81,4 +117,4 @@ pub fn Editor.tracks_x(s: Editor) -> f32 { s.left() + s.theme.side_w }
 fn Editor.most_down(s: Editor) -> f32 { std.num.max(s.rows_h() - s.tracks_h(), 0.0) }
 
 /// How wide the part between the names and the bar on the right is.
-fn tracks_w(s: Editor) -> f32 { std.num.max(s.width - s.left() - s.theme.side_w - s.theme.down_bar_w, 1.0) }
+fn tracks_w(s: Editor) -> f32 { std.num.max(s.timeline_x() + s.timeline_w() - s.left() - s.theme.side_w - s.theme.down_bar_w, 1.0) }

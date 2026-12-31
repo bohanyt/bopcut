@@ -152,7 +152,7 @@ export default async function (_, check, { steps }) {
 		await page.pictures("list", "#projects", list);
 		try {
 			for (const lang of ["en", "id"]) {
-				await page.setStyle("bopcut", lang);
+				await page.setStyle("plain", lang);
 				await tab.setViewportSize({ width: 400, height: 720 });
 				await page.wait(300);
 				await list((english, indonesian) => (lang === "id" ? indonesian : english));
@@ -170,7 +170,7 @@ export default async function (_, check, { steps }) {
 			}
 		} finally {
 			await tab.setViewportSize({ width: 1100, height: 720 });
-			await page.setStyle("bopcut", "en");
+			await page.setStyle("plain", "en");
 		}
 	});
 	await check("the open project is deleted too, and an empty page is left", async () => {

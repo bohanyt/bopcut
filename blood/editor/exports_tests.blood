@@ -44,6 +44,7 @@ test "the exports hand the same window to JavaScript" {
 test "the browser surface publishes the clips and a drag as HTML controls, and rooms for the page" {
     let s = ui.web.Surface.open<editor.Msg>(1000.0, 700.0, true)
     let app = editor.Editor.open(1000.0, 700.0)
+    app.settle_in(shell.Settings { kind: .Plain })
     assert app.open_project(editor.window_tests.sample())
     let first = s.step(mut app, 1000, 0, 0, 0, 0)
     // The preview and the toolbar, and five of the frame: the header, the tabs and

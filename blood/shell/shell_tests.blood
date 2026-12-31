@@ -10,8 +10,9 @@ test "there are six styles, each with its key, and an unknown key is the own sty
     assert kind_of("nothing") == .Own && kind_of("capcut") == .CapCut
 }
 
-test "the own style leaves the timeline where it was" {
-    let own = style(.Own)
+test "the plain style leaves the timeline where it was" {
+    let own = style(.Plain)
+    assert kind_of("plain") == .Plain && !KINDS.any({ k => k == .Plain })
     assert own.sizes.side_w == 172.0 && own.sizes.toolbar_h == 46.0 && own.sizes.ruler_h == 28.0 && own.stands.upper_part == 0.42
     assert !own.stands.signs && !own.stands.player && own.stands.tools == .Above
 }
@@ -33,7 +34,7 @@ test "every style has the places and the tools it needs" {
             assert places == 1
         }
         for tool in st.bar {
-            assert tool == "|" || tool == "~" || tool == "time" || known.any({ b => b.tool == tool })
+            assert tool == "|" || tool == "~" || ["time", "levels", "zoom", "cuts", "fine"].contains(tool) || known.any({ b => b.tool == tool })
         }
         assert st.bar.any({ tool => tool == "split" }) && st.bar.any({ tool => tool == "undo" })
         // Play is among the tools or under the preview, never in both.

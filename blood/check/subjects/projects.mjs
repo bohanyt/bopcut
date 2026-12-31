@@ -204,7 +204,7 @@ export default async function (page, check, { steps }) {
 				wrong.push(await outside());
 				await page.key("Escape");
 			}
-			await page.setStyle("bopcut", "en");
+			await page.setStyle("plain", "en");
 			await open();
 			await tab.setViewportSize({ width: 400, height: 720 });
 			await page.wait(300);
@@ -213,7 +213,7 @@ export default async function (page, check, { steps }) {
 			await page.key("Escape");
 		} finally {
 			await tab.setViewportSize({ width: 1100, height: 720 });
-			await page.setStyle("bopcut", "en");
+			await page.setStyle("plain", "en");
 		}
 		equal(wrong.filter(Boolean).join("; "), "", "what is out of its place");
 		await page.pictures("list", "#projects", open);

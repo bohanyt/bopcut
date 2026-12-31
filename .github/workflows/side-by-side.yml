@@ -29,7 +29,7 @@ jobs:
         run: |
           base=https://github.com/${{ github.repository }}/releases/download/editor-builds
           mkdir -p "$RUNNER_TEMP/editor"
-          commit=$(curl -fsSL "$base/newest.txt" | grep -oE '[0-9a-f]{7,40}' | head -1)
+          commit=$(curl -fsSL --retry 5 --retry-all-errors "$base/newest.txt" | grep -oE '[0-9a-f]{7,40}' | head -1)
           curl -fsSL "$base/bopcut-$commit-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/editor"
           echo "$commit"
 
@@ -43,9 +43,12 @@ jobs:
           key: side-by-side-${{ github.sha }}
           restore-keys: side-by-side-
 
+      # What the compiler refuses is said before anything else is done.
       - name: Build this editor
         working-directory: blood
         run: |
+          blood check editor
+          blood test shell --engine vm
           blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o core.wasm &
           blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
           wait

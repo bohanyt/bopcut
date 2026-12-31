@@ -128,7 +128,7 @@ export default async function (first, check, { steps }) {
 		await page.setStyle("capcut", "id");
 		await page.settle();
 		await page.look("panel-indonesian");
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 		await page.settle();
 		await page.key("Control+z");
 		await page.key("Control+z");

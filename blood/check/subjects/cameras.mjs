@@ -130,7 +130,7 @@ export default async function (first, check, { steps }) {
 				}
 		} finally {
 			await tab.setViewportSize({ width: 1100, height: 720 });
-			await page.setStyle("bopcut", "en");
+			await page.setStyle("plain", "en");
 		}
 		await tab.locator('#settings [data-ramp="none"]').click();
 		await page.wait(200);
@@ -306,7 +306,7 @@ export default async function (first, check, { steps }) {
 				}
 		} finally {
 			await tab.setViewportSize({ width: 1100, height: 720 });
-			await page.setStyle("bopcut", "en");
+			await page.setStyle("plain", "en");
 		}
 		await page.press("Close", "#angles");
 		equal(await row.isVisible(), false, "the row after it was closed");

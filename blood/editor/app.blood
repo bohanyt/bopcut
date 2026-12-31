@@ -74,10 +74,17 @@ pub enum Msg {
     HoldLine(shell.Line)
     LineTo { x: f32, y: f32 }
     LineEnd
+    /// A line between two cards, held until `LineEnd`; and a card let go on another one: "bin preview left".
+    HoldDock(shell.DockLine)
+    MoveCard(str)
     /// The bar of the whole video: the playhead goes to this part of it.
     ShowAt { part: f32, start: bool }
     /// The menus of the header, and closing the list of shortcuts or the page of projects.
     OpenGear, OpenProject, OpenView, CloseOverlay
+    /// Menus of a button, beside which the page puts them: the other cuts at the playhead, the tools for a fine trim, the
+    /// shape of the frame, and how sharp the preview is.
+    OpenCuts, OpenHands, OpenFrame, OpenSharp
+    ZoomTo(u64)
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
     OpenSettings(str)
@@ -127,6 +134,9 @@ pub struct Editor {
     /// The line of the frame that is held, the open tab of the bin, whether the list of shortcuts and the
     /// page of projects are open, and the tool that waits for its new key.
     pub held_line: Option<shell.Line> = .None
+    held_dock: Option<shell.DockLine> = .None
+    /// Where the cards are, for a style that has them.
+    pub cards: Vec<(shell.Place, shell.Area)> = []
     pub tab: str = "media"
     /// How the editor is held, see `phone.blood`; the sheet over the timeline, and what was selected when it opened.
     pub fingers: bool = false
@@ -245,6 +255,7 @@ pub struct Editor {
 pub fn Editor.open(width: f32, height: f32) -> Editor {
     let p = empty_project()
     let s = Editor { work: project.Client.alone(move p), path: [Stop { scene: "main-scene" }] }
+    s.settle_in(shell.Settings {})
     s.resize(width, height)
     s.look()
     s.lay()
@@ -254,6 +265,7 @@ pub fn Editor.open(width: f32, height: f32) -> Editor {
 pub fn Editor.resize(mut s: Editor, width: f32, height: f32) {
     s.width = width
     s.height = height
+    s.stand_cards()
     s.down = std.num.clamp(s.down, 0.0, s.most_down())
     s.keep_middle()
     s.follow_waves()
@@ -420,6 +432,9 @@ fn Editor.pick(mut s: Editor, id: str, more: bool) {
 /// Selects a clip that a press or the menu is about, but keeps the others when it was one of them.
 fn Editor.pick_for_action(mut s: Editor, id: str) { if !s.picked.contains(id) { s.pick(id, false) } }
 
+/// A menu that the page puts beside the button that was pressed.
+priv fn beside_button(about: About) -> Option<Menu> { .Some(Menu { about, x: -1.0, y: -1.0 }) }
+
 /// What still gets through while a dialog is open.
 priv fn for_dialog(msg: Msg) -> bool {
     match msg {
@@ -511,8 +526,10 @@ impl ui.App<Msg> for Editor {
             .BoxNote => s.box_note()
             .NoteBoxed(text) => s.note_boxed(text)
             .HoldLine(line) => s.held_line = .Some(line)
-            .LineTo { x, y } => s.line_to(x, y)
-            .LineEnd => s.held_line = .None
+            .HoldDock(line) => s.held_dock = .Some(line.clone())
+            .LineTo { x, y } => { if s.held_dock.is_some() { s.pull_dock(x, y) } else { s.line_to(x, y) } }
+            .LineEnd => { s.held_line = .None; s.held_dock = .None }
+            .MoveCard(text) => s.move_card(text)
             .ShowAt { part, start } => {
                 if start { s.scrubbing = true }
                 s.seek((s.length.to_f64() * std.num.clamp(part, 0.0, 1.0).to_f64()).to_i64())
@@ -520,7 +537,12 @@ impl ui.App<Msg> for Editor {
             .OpenGear => s.menu = .Some(Menu { about: .Gear, x: std.num.max(s.width - s.theme.menu_w - s.theme.menu_edge, 0.0), y: s.theme.header_h })
             .OpenProject => s.menu = .Some(Menu { about: .Project, x: s.theme.menu_edge, y: s.theme.header_h })
             // The page puts it at its button.
-            .OpenView => s.menu = .Some(Menu { about: .View, x: -1.0, y: -1.0 })
+            .OpenView => s.menu = beside_button(.View)
+            .OpenCuts => s.menu = beside_button(.Cuts)
+            .OpenHands => s.menu = beside_button(.Hands)
+            .OpenFrame => s.menu = beside_button(.Frame)
+            .OpenSharp => s.menu = beside_button(.Sharp)
+            .ZoomTo(step) => { if step < ZOOM.len() { s.zoom_to(step) } }
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone(); s.open_drawer(.Bin) } }
             .OpenSettings(feature) => {

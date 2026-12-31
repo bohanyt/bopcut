@@ -12,7 +12,82 @@ fn Editor.ruler_step(s: Editor) -> i64 {
     TICKS[TICKS.len() - 1] * SECOND / 10
 }
 
+/// The least room for a time and for a mark between two, on a ruler that has marks.
+const FAR_LABEL: f32 = 120.0
+const NEAR_MARK: f32 = 18.0
+/// What they can be apart: in frames of a second, then in seconds.
+const LABEL_FRAMES: [i64; 5] = [2, 3, 5, 10, 15]
+const MARK_FRAMES: [i64; 6] = [1, 2, 3, 5, 10, 15]
+const FAR_SECONDS: [i64; 14] = [1, 2, 3, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+
+/// The time between two labels and between two marks. Every label stands where a mark would.
+fn Editor.fine_steps(s: Editor) -> (i64, i64) {
+    let frame = std.num.max(s.work.project.settings.fps.grid().frame().ticks, 1)
+    let wide = { ticks: i64 => ticks.to_f32() / SECOND.to_f32() * s.pps() }
+    let most = FAR_SECONDS[FAR_SECONDS.len() - 1] * SECOND
+    let label = most
+    for n in FAR_SECONDS { if wide(n * SECOND) >= FAR_LABEL { label = n * SECOND; break } }
+    if label == SECOND { for n in LABEL_FRAMES { if n * frame < SECOND && wide(n * frame) >= FAR_LABEL { label = n * frame; break } } }
+    for n in MARK_FRAMES { if label % (n * frame) == 0 && n * frame < SECOND && wide(n * frame) >= NEAR_MARK { return (label, n * frame) } }
+    for n in FAR_SECONDS { if label % (n * SECOND) == 0 && wide(n * SECOND) >= NEAR_MARK { return (label, n * SECOND) } }
+    (label, label)
+}
+
+/// "01:30" at a whole second, and "12f" for a frame between two.
+fn Editor.label_at(s: Editor, at: i64) -> str {
+    if at % SECOND != 0 { return "${(at % SECOND + SECOND / 2000) / std.num.max(s.work.project.settings.fps.grid().frame().ticks, 1)}f" }
+    let all = at / SECOND
+    let two = { n: i64 => if n < 10 { "0$n" } else { "$n" } }
+    let rest = "${two(all / 60 % 60)}:${two(all % 60)}"
+    if all >= 3600 { "${two(all / 3600)}:$rest" } else { rest }
+}
+
+/// Times with short marks between them. Below them is the row of the notes.
+priv fn draw_fine_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let (label, mark) = s.fine_steps()
+    let wide = mark.to_f32() / SECOND.to_f32() * s.pps()
+    let line = v.style(ui.Style { bg: .Some(rgb(th.tick)) })
+    v.stack("ruler", ui.Box { h: px(th.ruler_h), style: v.style(ui.Style { bg: .Some(rgb(th.ruler)), clip_children: true }) }) { mut v =>
+        v.row("marks", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let k = std.num.max((s.scroll + mark - 1) / mark, 0)
+            v.spacer("lead", px(s.x_of(k * mark)), .Fill)
+            while s.x_of(k * mark) < w {
+                v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: px(6.0) }) { mut v => if k * mark % label != 0 { v.rect("mark", ui.Box { w: px(1.0), h: .Fill, style: line }) } }
+                k += 1
+            }
+        }
+        v.row("times", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            // One that began left of the view still shows its end.
+            let k = std.num.max(s.scroll / label, 0)
+            let gap = label.to_f32() / SECOND.to_f32() * s.pps()
+            if s.x_of(k * label) < 0.0 { k += 1 }
+            v.spacer("lead", px(s.x_of(k * label)), .Fill)
+            while s.x_of(k * label) < w {
+                v.row_ix(k.to_u64(), ui.Box { w: px(gap), h: px(th.tick_text.size + 5.0) }) { mut v => say_time(s, mut v, "at", s.label_at(k * label), th.tick_text, gap - 6.0) }
+                k += 1
+            }
+        }
+    }
+    v.decorative()
+    v.on_input({ move e => ruler_input(s, move e) })
+}
+
+/// The round grip of the playhead, in the row of the times.
+fn draw_head_grip(s: Editor, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let size: f32 = 12.0
+    let x = s.x_of(s.middle()) - size / 2.0 + th.playhead_w / 2.0
+    if x + size < 0.0 || x >= w { return }
+    v.row("head grip", ui.Box { h: px(size + 4.0), align: .End }) { mut v =>
+        let shown = if x < 0.0 { size + x } else { size }
+        v.spacer("x", px(std.num.max(x, 0.0)), .Fill)
+        v.rect("grip", ui.Box { w: px(shown), h: px(size), style: v.style(ui.Style { bg: .Some(rgb(th.playhead)), radius: size / 2.0 }) })
+    }
+}
+
 fn draw_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
+    if s.style.stands.fine_ruler { draw_fine_ruler(s, w, mut v); return }
     let th = s.theme
     let step = s.ruler_step()
     let wide = step.to_f32() / SECOND.to_f32() * s.pps()

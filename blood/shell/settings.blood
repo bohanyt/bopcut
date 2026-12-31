@@ -14,7 +14,12 @@ pub struct Kept {
     /// Not there in what an earlier version kept.
     pub snaps: Option<bool> = .None
     pub wordless: Option<Vec<str>> = .None
+    pub docks: Option<Vec<KeptDock>> = .None
 }
+
+/// Where a person put the cards of one style: its key, and `Dock.text`.
+@derive(Eq, Show, std.Json)
+pub struct KeptDock { pub style: str, pub dock: str }
 
 /// The settings a person has, ready to use.
 @derive(Eq, Show)
@@ -27,6 +32,21 @@ pub struct Settings {
     pub snaps: bool = true
     /// The tracks of captions whose words nothing sticks to, the last ones that were chosen.
     pub wordless: Vec<str> = []
+    /// Where they put the cards, for each style in which they moved or pulled one.
+    pub docks: Vec<KeptDock> = []
+}
+
+/// The cards as they stand now in the style `kind`, whose own arrangement is that of `st`.
+pub fn Settings.dock(s: Settings, kind: Kind, st: Stands) -> Dock {
+    for one in s.docks { if one.style == kind.key() && read_dock(one.dock) is .Some(own) { return own.clone() } }
+    usual_dock(st)
+}
+
+/// Keeps an arrangement for a style, or lets it go: then the style's own one counts.
+pub fn Settings.keep_dock(mut s: Settings, kind: Kind, dock: Option<Dock>) {
+    let rest: Vec<KeptDock> = [one.clone() for one in s.docks if one.style != kind.key()]
+    if dock is .Some(own) { rest.push(KeptDock { style: kind.key(), dock: own.text() }) }
+    s.docks = move rest
 }
 
 /// Tracks go and projects too, and nobody takes them off the list.
@@ -44,7 +64,7 @@ pub fn Settings.kept(s: Settings) -> Kept {
     Kept {
         style: s.kind.key(), lang: s.tongue.key(), upper: s.dragged.upper, bin: s.dragged.bin, settings: s.dragged.settings
         given: s.changes.given.clone(), taken: s.changes.taken.clone()
-        snaps: .Some(s.snaps), wordless: .Some(s.wordless.clone())
+        snaps: .Some(s.snaps), wordless: .Some(s.wordless.clone()), docks: .Some(s.docks.clone())
     }
 }
 
@@ -61,6 +81,6 @@ pub fn read_settings(text: str) -> Settings {
         dragged: Dragged { upper: sane(k.upper), bin: sane(k.bin), settings: sane(k.settings) }
         // One for a tool that is not known here stays: another version of the editor may have it.
         changes: Changes { given: once([one.clone() for one in k.given if is_key(one.key)]), taken: once([one.clone() for one in k.taken if is_key(one.key)]) }
-        snaps: k.snaps ?? true, wordless: k.wordless ?? []
+        snaps: k.snaps ?? true, wordless: k.wordless ?? [], docks: k.docks ?? []
     }
 }

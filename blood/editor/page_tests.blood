@@ -14,6 +14,8 @@ const SIDE: f32 = 172.0
 fn open_empty() -> Page {
     let p = Page { win: ui.Scene.open<editor.Msg>(128, 1000.0, 700.0), shell: ui.FakeShell {}, app: editor.Editor.open(1000.0, 700.0) }
     p.win.prefer(.Instant)
+    // The style whose places are the same in every version.
+    p.app.settle_in(shell.Settings { kind: .Plain })
     p.step()
     p
 }

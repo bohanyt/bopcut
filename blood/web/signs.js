@@ -1,4 +1,6 @@
 // The drawings on buttons that show no words: drawn here, sixteen points wide, in the colour of the text.
+import { ICONS } from "./icons.js";
+
 const NS = "http://www.w3.org/2000/svg";
 
 const MAGNET = "M3 3h3v4.6a2 2 0 0 0 4 0V3h3v4.6a5 5 0 0 1-10 0zM3 5.4h3M10 5.4h3";
@@ -81,13 +83,37 @@ const SIGNS = {
 	off: { line: "M8 2.6a5.4 5.4 0 1 0 0 10.8a5.4 5.4 0 1 0 0-10.8M4.3 11.7 11.7 4.3" },
 };
 
-export const hasSign = (name) => name in SIGNS;
+/** Drawn here too, but twenty-four points wide as those of icons.js. */
+const LARGE = {
+	"close-gaps": ["M12 4v16", "M7.5 8.5 4 12l3.5 3.5", "M4 12h5.5", "M16.5 8.5 20 12l-3.5 3.5", "M20 12h-5.5"],
+	"close-gaps-off": ["M12 4v16", "M7.5 8.5 4 12l3.5 3.5", "M4 12h5.5", "M16.5 8.5 20 12l-3.5 3.5", "M20 12h-5.5"],
+	"snap-off": ICONS.snap,
+	roll: ["M12 4v16", "M8 8.5 4.5 12 8 15.5", "M16 8.5l3.5 3.5L16 15.5"],
+	slip: ["M4 5v14", "M20 5v14", "M10 9l-3 3 3 3", "M14 9l3 3-3 3", "M7 12h10"],
+	slide: ["M8 7h8v10H8z", "M4.5 9.5 2 12l2.5 2.5", "M19.5 9.5 22 12l-2.5 2.5"],
+};
+
+export const hasSign = (name) => name in ICONS || name in LARGE || name in SIGNS;
 
 /** The drawing with this name, or null when there is none. */
 export function sign(name) {
+	if (name === "logo") return Object.assign(document.createElement("img"), { className: "logo", src: new URL("icon.webp", import.meta.url).href, alt: "" });
+	const lines = ICONS[name] ?? LARGE[name];
 	const drawn = SIGNS[name];
-	if (!drawn) return null;
+	if (!lines && !drawn) return null;
 	const svg = document.createElementNS(NS, "svg");
+	if (lines) {
+		svg.setAttribute("viewBox", "0 0 24 24");
+		svg.setAttribute("aria-hidden", "true");
+		svg.classList.add("sign", "wide");
+		for (const line of lines) {
+			const [tag, given] = typeof line === "string" ? ["path", { d: line }] : line;
+			const part = document.createElementNS(NS, tag);
+			for (const [key, value] of Object.entries(given)) part.setAttribute(key, value);
+			svg.append(part);
+		}
+		return svg;
+	}
 	svg.setAttribute("viewBox", "0 0 16 16");
 	svg.setAttribute("aria-hidden", "true");
 	svg.classList.add("sign");

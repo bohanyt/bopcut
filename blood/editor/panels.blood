@@ -120,7 +120,7 @@ pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
         let name = if tab.feature != "place" { tab.name.clone() } else if s.picks_sounds() { "Speed" } else if !s.picks_picture() { tab.name.clone() } else {
             match s.settings.kind { .CapCut => "Video", .Premiere => "Motion", _ => tab.name.clone() }
         }
-        out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(name), side: if tab.feature == open { "open" } else { "" }, on: true })
+        out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(name), side: if tab.feature == open { "open" } else { "" }, on: true, sign: if s.docked() { tab.feature.clone() } else { "" } })
     }
     out
 }

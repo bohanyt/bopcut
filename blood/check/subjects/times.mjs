@@ -167,7 +167,7 @@ export default async function (page, check) {
 
 	await check("a trim stops at the start of a caption word", async () => {
 		await page.openProject(CAPTION);
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 		const wordStart = 2000 * TICKS + 0.5 * S;
 		const talk = await page.clip("Talk");
 		await page.click(talk.x + talk.width / 2, FILM);
@@ -183,7 +183,7 @@ export default async function (page, check) {
 
 	await check("the switch for snapping, by button, by key and with Shift for one drag", async () => {
 		await page.openProject(THREE);
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 		const snap = tab.locator('#bar button[data-key="snap"]');
 		const nearly = async (hold) => {
 			// The end of the last clip, let go a few points beside the playhead.
@@ -216,7 +216,7 @@ export default async function (page, check) {
 		await page.key("s");
 		equal(await tab.getAttribute('#corner button[data-key="snap"]', "aria-pressed"), "false", "after S in Premiere's style");
 		await page.key("s");
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 	});
 
 	await check("nothing sticks to the words of a track that was turned off by a right click", async () => {
@@ -263,7 +263,7 @@ export default async function (page, check) {
 				await page.key("Control+z");
 				equal(await closes(), false, "the project after one undo");
 			}
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 		await page.press("Close gaps", "#bar");
 		await page.click((await page.clip("Two")).x + 10, FILM);
 		await page.key("Delete");

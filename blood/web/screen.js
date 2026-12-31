@@ -181,7 +181,7 @@ export class Screen {
 		if (!film) return;
 		const canvas = document.createElement("canvas");
 		const device = this.#device;
-		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:contain";
 		Show.open({ canvas, film, address: addressOf, near: nearestTo, device, space: space3d, quality: keptQuality(), weak: held().phone, output: (context) => this.#output(context), ear, told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {

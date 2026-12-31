@@ -15,7 +15,7 @@ fn draw_window(s: Editor, mut v: ui.View<Msg>) {
     declare_keys(s, mut v)
     v.stack("window", ui.Box.fill()) { mut v =>
         v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.window)) }) }) { mut v =>
-            if s.style.stands.sideways { draw_sideways(s, mut v) } else {
+            if s.docked() { draw_cards(s, mut v) } else if s.style.stands.sideways { draw_sideways(s, mut v) } else {
                 draw_upper(s, mut v)
                 // Rooms for the page's own rows. Its menus and dialogs lie above the window.
                 if s.bar_h() > 0.0 { v.surface("bar", BAR_SLOT, .Fill, px(th.toolbar_h)) }
@@ -24,6 +24,68 @@ fn draw_window(s: Editor, mut v: ui.View<Msg>) {
             if s.foot_h() > 0.0 { v.surface("foot", BAR_SLOT, .Fill, px(s.foot_h())) }
         }
         if s.phone && s.drawer != .Shut { draw_drawer(s, mut v) }
+    }
+}
+
+/// The header, and each place as a card where the person put it.
+priv fn draw_cards(s: Editor, mut v: ui.View<Msg>) {
+    let th = s.theme
+    v.stack("cards", ui.Box { h: .Fill }) { mut v =>
+        v.col("top", ui.Box { h: .Fill }) { mut v => v.surface("head", HEADER_SLOT, .Fill, px(th.header_h)) }
+        for line in s.dock_lines() {
+            v.col("line ${line.way.len()} ${line.area.x} ${line.area.y}", ui.Box { h: .Fill, pad: ui.Insets { left: line.area.x, top: line.area.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+                draw_dock_line(s, line, mut v)
+            }
+        }
+        for (place, a) in s.cards {
+            v.col("at ${place.key()}", ui.Box { h: .Fill, pad: ui.Insets { left: a.x, top: a.y, right: 0.0, bottom: 0.0 } }) { mut v => draw_card(s, place, a, mut v) }
+        }
+    }
+}
+
+priv fn draw_card(s: Editor, place: shell.Place, a: shell.Area, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let st = v.style(ui.Style { bg: .Some(rgb(if place == .Preview { th.preview } else { th.panel })), border: .Some(rgb(th.line)), border_w: CARD_LINE, radius: th.card_radius, clip_children: true })
+    let pad = ui.Insets { left: CARD_LINE, top: CARD_LINE, right: CARD_LINE, bottom: CARD_LINE }
+    let w = std.num.max(a.w - 2.0 * CARD_LINE, 1.0)
+    let h = std.num.max(a.h - 2.0 * CARD_LINE, 1.0)
+    v.col("card", ui.Box { w: px(a.w), h: px(a.h), pad, style: st }) { mut v =>
+        match place {
+            .Preview => draw_stage(s, w, h, mut v)
+            .Timeline => {
+                if s.bar_h() > 0.0 { v.surface("bar", BAR_SLOT, .Fill, px(s.bar_h())) }
+                draw_lower(s, mut v)
+            }
+            .Bin | .Settings => {
+                let bin = place == .Bin
+                v.row("in", ui.Box { h: px(h) }) { mut v =>
+                    v.surface("tabs", if bin { TABS_SLOT } else { TITLE_SLOT }, px(th.rail_w), .Fill)
+                    v.surface("body", if bin { BIN_SLOT } else { SETTINGS_SLOT }, px(std.num.max(w - th.rail_w, 1.0)), .Fill)
+                }
+            }
+        }
+    }
+}
+
+/// The room between two cards, which a person pulls: a short bar in its middle while the pointer is on it.
+priv fn draw_dock_line(s: Editor, line: shell.DockLine, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let a = line.area
+    let held = s.held_dock is .Some(l) && l.way == line.way && l.at == line.at
+    let long = std.num.min(36.0, if line.row { a.h } else { a.w })
+    v.row("hold", ui.Box { w: px(a.w), h: px(a.h), align: .Center, justify: .Center }) { mut v =>
+        v.rect("grip", ui.Box { w: px(if line.row { 3.0 } else { long }), h: px(if line.row { long } else { 3.0 }), style: v.style(ui.Style { bg: .Some(rgb(if held { th.thumb_hover } else { th.line })), radius: 1.5 }) })
+    }
+    v.decorative()
+    v.on_input({ move e => dock_input(s, line, move e) })
+}
+
+priv fn dock_input(s: Editor, line: shell.DockLine, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.HoldDock(line.clone()))
+        .Move if s.held_dock.is_some() => .Send(.LineTo { x: e.rect.x + e.x, y: e.rect.y + e.y })
+        .Up { .. } | .Cancel if s.held_dock.is_some() => .Send(.LineEnd)
+        _ => .Pass
     }
 }
 

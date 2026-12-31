@@ -528,6 +528,9 @@ function setTrouble(line) {
 	box.textContent = line;
 }
 
+/** Why the server does not take what is changed, or null. */
+export const troubleNow = () => trouble;
+
 /** For the checks: the seat at the server's project, when there is one. */
 export const sharedSeat = () => seat;
 

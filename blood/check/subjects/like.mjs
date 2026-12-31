@@ -87,6 +87,6 @@ export default async function (page, check) {
 		await window.waitFor();
 		equal(await tab.textContent("#like h2"), "Paste Attributes", "its name");
 		await page.key("Escape");
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 	});
 }

@@ -190,6 +190,6 @@ export default async function (page, check) {
 			await page.look(name);
 		}
 		await tab.setViewportSize({ width: 1100, height: 720 });
-		await settle("bopcut");
+		await settle("plain");
 	});
 }

@@ -225,7 +225,7 @@ export default async function (page, check, { steps }) {
 			equal(await tab.evaluate(() => [...document.querySelectorAll("#menu .label")].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent).join()), "", "lines that are cut off");
 			await page.key("Escape");
 		} finally {
-			await page.setStyle("bopcut", "en");
+			await page.setStyle("plain", "en");
 		}
 		id = first;
 	});

@@ -222,7 +222,7 @@ export default async function (page, check) {
 			}
 		}
 		await tab.setViewportSize({ width: 1100, height: 720 });
-		await settle("bopcut");
+		await settle("plain");
 	});
 
 	await check("the button for keyframes in both languages and sizes", async () => {

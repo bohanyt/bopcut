@@ -212,7 +212,7 @@ export class EditorPage {
 		} finally {
 			// What comes after it finds the window as it was, also when this fails.
 			await this.tab.setViewportSize({ width: 1100, height: 720 });
-			await this.setStyle("bopcut", "en");
+			await this.setStyle("plain", "en");
 		}
 	}
 

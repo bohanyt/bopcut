@@ -431,7 +431,7 @@ export default async function (first, check, { steps }) {
 			await page.key("Escape");
 		}
 		await tab.setViewportSize({ width: 1100, height: 720 });
-		await settle("bopcut", "en");
+		await settle("plain", "en");
 		await page.wait(250);
 		return `${2 * windows.length} pictures`;
 	});
@@ -731,7 +731,7 @@ export default async function (first, check, { steps }) {
 		equal((await clip()).animations?.["transform.positionX"], undefined, "the keyframes after one undo");
 		equal((await clip()).params["transform.scaleX"] ?? 1, 1, "the size after one undo");
 		// The same from the quick tools, in the other language.
-		await page.setStyle("bopcut", "id");
+		await page.setStyle("plain", "id");
 		await page.click(colors.x + 20, colors.y + colors.height / 2);
 		await tab.locator('#settings [data-key="moments"]').click();
 		await tab.locator('#settings [data-key="moments tool:face"]').click();
@@ -740,7 +740,7 @@ export default async function (first, check, { steps }) {
 		await wait();
 		if (!(await news()).includes("Mukanya tidak terlihat di")) throw Error(`in Indonesian it says "${await news()}"`);
 		await page.key("Control+z");
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 		return `${name}: at most ${off.toFixed(1)} of 1080 pixels off the middle, with ${made.animations["transform.positionX"].keys.length} keyframes. "${told}"`;
 	});
 

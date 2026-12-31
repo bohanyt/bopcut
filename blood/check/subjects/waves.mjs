@@ -266,7 +266,7 @@ export default async function (first, check, { steps }) {
 			await first.noTextTooWide();
 		} finally {
 			await first.tab.setViewportSize({ width: 1100, height: 720 });
-			await first.setStyle("bopcut", "en");
+			await first.setStyle("plain", "en");
 		}
 	});
 }

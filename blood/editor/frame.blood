@@ -24,6 +24,7 @@ pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
     // Another style may have no button for the tool in hand.
     if set.kind != s.settings.kind { s.hand = .Select; s.once = false }
     s.settings = move set
+    s.stand_cards()
     // The rows of the tracks have the heights of the theme.
     s.stale = true
     s.look()
@@ -50,7 +51,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         let tabs = shell.tabs_in(s.settings.kind, .Bin)
         let now = shell.open_tab(tabs, s.tab)
         let parts: Vec<Part> = []
-        for i in 0..tabs.len() { parts.push(Part { kind: "tab", key: "$i", label: s.t(tabs[i].name), side: if i == now { "open" } else { "" }, on: true }) }
+        for i in 0..tabs.len() { parts.push(Part { kind: "tab", key: "$i", label: s.t(tabs[i].name), side: if i == now { "open" } else { "" }, on: true, sign: if s.docked() { tabs[i].feature.clone() } else { "" } }) }
         out.push(Room { slot: TABS_SLOT, key: "tabs", name: s.t("Media"), parts })
         let open = if now < tabs.len() { s.t(tabs[now].name) } else { "" }
         out.push(Room { slot: BIN_SLOT, key: "bin", name: open.clone(), parts: [text_part("empty", open, "empty")] })
@@ -65,7 +66,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
         out.push(Room { slot: STAGE_SLOT, key: "stage", name: name.clone(), parts: [text_part("name", name, "title")] })
     }
     if !st.corner.is_empty() { out.push(Room { slot: CORNER_SLOT, key: "corner", name: s.t("Timeline"), parts: [s.tool_part(tool) for tool in st.corner] }) }
-    if s.phone { out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: s.phone_player() }) } else if st.player {
+    if s.phone { out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: s.phone_player() }) } else if s.docked() { out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: s.card_player() }) } else if st.player {
         out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: [
             text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time")
             s.tool_part("play")
@@ -76,6 +77,26 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
     out
 }
 
+/// The row under the preview of a style with cards: the time to the frame, play in the middle, and what is about the view.
+priv fn Editor.card_player(s: Editor) -> Vec<Part> {
+    let rate = s.work.project.settings.fps
+    [
+        text_part("now", time(s.playhead).text(.Frames, rate), "time now")
+        text_part("of", "/", "time")
+        text_part("whole", time(s.length).text(.Frames, rate), "time")
+        space_part("left")
+        s.tool_part("play")
+        space_part("right")
+        Part { kind: "button", key: "sharp", label: s.sharp_short(), side: "", on: true, says: s.t("Preview quality") }
+        Part { kind: "button", key: "view", label: s.t("More preview actions"), side: "", on: true, sign: "more" }
+        Part { kind: "gap", key: "gap", label: "", side: "", on: true }
+        Part { kind: "button", key: "whole-screen", label: s.t("Full screen"), side: "", on: true, sign: "whole-screen" }
+    ]
+}
+
+/// How sharp the preview is, in one word or sign.
+priv fn Editor.sharp_short(s: Editor) -> str { match s.quality { .Automatic => s.t("Auto"), .Full => s.t("Full"), .Half => "½", .Quarter => "¼" } }
+
 /// The feature whose tab is open in the bin.
 fn Editor.open_bin(s: Editor) -> str {
     let tabs = shell.tabs_in(s.settings.kind, .Bin)
@@ -85,11 +106,15 @@ fn Editor.open_bin(s: Editor) -> str {
 
 priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
-    out.push(Part { kind: "button", key: "menu", label: s.t("Project"), side: "", on: true, sign: "menu" })
+    out.push(Part { kind: "button", key: "menu", label: s.t("Project"), side: "", on: true, sign: if s.docked() { "logo" } else { "menu" } })
     let own = "${s.work.project.metadata.name}"
     // A project that nobody gave a name says so in the person's language.
     let name = if own == UNTITLED { s.t(UNTITLED) } else { own }
     out.push(Part { kind: "field", key: PROJECT_NAME, label: s.t("Project name"), side: s.text_of(PROJECT_NAME, name), on: true })
+    if s.docked() {
+        out.push(Part { kind: "saved", key: "saved", label: "", side: "", on: true })
+        out.push(Part { kind: "button", key: "frame", label: s.shape_now(), side: "", on: true, says: s.t("Frame size") })
+    }
     out.push(space_part("room"))
     let waits: u64 = 0
     let stays: u64 = 0
@@ -99,6 +124,11 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
         // There is room for the number alone.
         if waits + stays > 0 { out.push(Part { kind: "button", key: "waiting", label: "${waits + stays}", side: "", on: true, says: if waits > 0 { s.fill("{1} edits to check", "$waits") } else { s.fill("{1} rejected edits left", "$stays") } }) }
     } else if waits > 0 { out.push(press_part("waiting", if waits == 1 { s.t("1 edit to check") } else { s.fill("{1} edits to check", "$waits") }, true)) } else if stays > 0 { out.push(press_part("waiting", if stays == 1 { s.t("1 rejected edit left") } else { s.fill("{1} rejected edits left", "$stays") }, true)) }
+    if s.docked() {
+        out.push(Part { kind: "button", key: "export", label: s.t("Export"), side: "", on: s.length > 0 })
+        out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "settings" })
+        return out
+    }
     if !s.phone { out.push(Part { kind: "button", key: "lang", label: s.settings.tongue.mark(), side: "", on: true, says: s.t("Language") }) }
     out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "gear" })
     out.push(Part { kind: "button", key: "export", label: s.t("Export"), side: "", on: s.length > 0 })
@@ -140,6 +170,7 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "player" && key == "view" { return .Some(Msg.OpenView) }
     if part == "player" && s.phone && (key == "undo" || key == "redo") { return tool_msg(key) }
     if part == "sheet" { return if key == "close" { .Some(Msg.CloseDrawer) } else { .None } }
+    if part == "player" && key == "sharp" { return .Some(Msg.OpenSharp) }
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {
@@ -151,6 +182,7 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
         "menu" => .Some(Msg.OpenProject)
         "waiting" => .Some(Msg.Choose(Command.Waiting))
         "gear" => .Some(Msg.OpenGear)
+        "frame" => .Some(Msg.OpenFrame)
         "lang" => .Some(Msg.Choose(Command.OtherLanguage))
         "export" if s.length > 0 => .Some(Msg.Choose(Command.Export))
         _ => .None
@@ -222,6 +254,54 @@ fn Editor.line_to(mut s: Editor, x: f32, y: f32) {
     s.down = std.num.clamp(s.down, 0.0, s.most_down())
 }
 
+// The cards --------------------------------------------------------------------------------------
+
+/// Takes the held line between two cards to the pointer.
+fn Editor.pull_dock(mut s: Editor, x: f32, y: f32) {
+    let line = s.held_dock ?? return
+    if line.whole <= 0.0 { return }
+    let share = ((if line.row { x } else { y }) - line.from) / line.whole * 100.0
+    let next = s.settings.dock(s.settings.kind, s.style.stands).pulled(line.way, line.at, share)
+    s.keep_cards(.Some(next))
+}
+
+fn Editor.keep_cards(mut s: Editor, dock: Option<shell.Dock>) {
+    s.settings.keep_dock(s.settings.kind, dock)
+    s.stand_cards()
+    s.down = std.num.clamp(s.down, 0.0, s.most_down())
+}
+
+/// Moves a card: "bin preview left" as it was let go, or "bin left" for an arrow key, which trades places with the card there.
+fn Editor.move_card(mut s: Editor, text: str) {
+    if !s.docked() { return }
+    let words = std.text.split_whitespace(text)
+    if words.len() < 2 { return }
+    let place = shell.place_of(words[0]) ?? return
+    let dock = s.settings.dock(s.settings.kind, s.style.stands)
+    if words.len() == 2 {
+        let side = shell.side_of(words[1]) ?? return
+        let onto = shell.next_to(s.cards, place, side) ?? return
+        s.keep_cards(.Some(dock.moved(place, onto, .Middle)))
+        return
+    }
+    let onto = shell.place_of(words[1]) ?? return
+    let side = shell.side_of(words[2]) ?? return
+    s.keep_cards(.Some(dock.moved(place, onto, side)))
+}
+
+/// What the page needs to let a person pull a card: its box and its name.
+@derive(Eq, Show, std.Json)
+pub struct CardBox { pub place: str, pub name: str, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+fn Editor.card_boxes(s: Editor) -> Vec<CardBox> {
+    let out: Vec<CardBox> = []
+    for (place, a) in s.cards {
+        let name = match place { .Bin => "Move the media", .Preview => "Move the preview", .Settings => "Move the properties", .Timeline => "Move the timeline" }
+        out.push(CardBox { place: place.key(), name: s.t(name), x: a.x, y: a.y, w: a.w, h: a.h })
+    }
+    out
+}
+
 // The menus of the header -------------------------------------------------------------------------
 
 /// The gear: the editor styles, with the one in use marked, the rules for an agent and the list of shortcuts.
@@ -230,10 +310,12 @@ fn Editor.gear_items(s: Editor) -> Vec<Item> {
     for kind in shell.KINDS {
         out.push(Item { key: "style ${kind.key()}", label: kind.name(), side: if kind == s.settings.kind { "now" } else { "" }, does: .Style { kind } })
     }
+    if s.docked() { out.push(Item { key: "layout", label: s.t("Reset layout"), on: s.settings.docks.any({ one => one.style == s.settings.kind.key() }), does: .ResetLayout }) }
     out.push(Item { key: "rules", label: s.t("Rules for the AI"), does: .Rules })
     out.push(Item { key: "storage", label: s.t("Storage"), does: .Storage })
     // A phone has no keys, and its header no room for the language.
-    if s.phone { out.push(Item { key: "lang", label: s.t("Language"), side: s.settings.tongue.mark(), does: .OtherLanguage }) } else { out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts }) }
+    if s.phone || s.docked() { out.push(Item { key: "lang", label: s.t("Language"), side: s.settings.tongue.mark(), does: .OtherLanguage }) }
+    if !s.phone { out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts }) }
     out
 }
 

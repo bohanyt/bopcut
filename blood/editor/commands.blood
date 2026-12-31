@@ -53,6 +53,10 @@ pub enum Command {
     ShowAll
     /// From the menus of the header.
     Style { kind: shell.Kind }
+    /// The cards as the style has them.
+    ResetLayout
+    /// The frame of the open cut, by the name `scenes.size` knows it by.
+    Size { of: FrameShape }
     Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, SmallCopies, Rules, Storage, Export
     /// How sharp the preview is, and the picture under the playhead as a file.
     Quality { of: Sharpness }
@@ -76,9 +80,53 @@ const SHARPNESSES: [Sharpness; 4] = [Sharpness.Automatic, Sharpness.Full, Sharpn
 fn Sharpness.key(q: Sharpness) -> str { match q { .Automatic => "automatic", .Full => "full", .Half => "half", .Quarter => "quarter" } }
 priv fn Sharpness.name(q: Sharpness) -> str { match q { .Automatic => "Automatic", .Full => "Full quality", .Half => "Half", .Quarter => "Quarter" } }
 
+priv fn Editor.sharp_items(s: Editor) -> Vec<Item> {
+    [Item { key: "quality ${of.key()}", label: s.t(of.name()), side: if of == s.quality { "now" } else { "" }, does: .Quality { of } } for of in SHARPNESSES]
+}
+
+/// The shapes of the frame with a name, as `scenes.size` takes them.
+@derive(Copy, Eq, Show)
+pub enum FrameShape { Tall, Wide, Square, Post }
+
+const SHAPES: [FrameShape; 4] = [FrameShape.Tall, FrameShape.Wide, FrameShape.Square, FrameShape.Post]
+fn FrameShape.key(of: FrameShape) -> str { match of { .Tall => "9:16", .Wide => "16:9", .Square => "1:1", .Post => "4:5" } }
+
+/// The shape of the open cut: one with a name, or its sides in pixels.
+fn Editor.shape_now(s: Editor) -> str {
+    let frame = s.scene().canvas ?? s.work.project.settings.canvas
+    for of in SHAPES {
+        let sides = std.text.split(of.key(), ":")
+        let wide = std.num.parse_f64(sides[0]) catch { std.Malformed { .. } => 1.0 }
+        let high = std.num.parse_f64(sides[1]) catch { std.Malformed { .. } => 1.0 }
+        if std.f64.abs(frame.width * high - frame.height * wide) < 1.0 { return of.key() }
+    }
+    "${frame.width.to_i64()}x${frame.height.to_i64()}"
+}
+
+priv fn Editor.frame_items(s: Editor) -> Vec<Item> {
+    let now = s.shape_now()
+    [Item { key: "size ${of.key()}", label: of.key(), side: if of.key() == now { "now" } else { "" }, does: .Size { of } } for of in SHAPES]
+}
+
+/// The other cuts at the playhead, one press behind Split.
+priv fn Editor.cut_items(s: Editor) -> Vec<Item> {
+    let on = !s.under_playhead().is_empty()
+    [
+        Item { key: "delete-left", label: "Delete left", side: s.key_of("delete-left"), on, does: .DeleteLeft }
+        Item { key: "delete-right", label: "Delete right", side: s.key_of("delete-right"), on, does: .DeleteRight }
+        Item { key: "cut-start", label: "Cut off start", side: s.key_of("cut-start"), on, does: .CutStart }
+    ]
+}
+
+/// The tools for a fine trim, and the ordinary one.
+priv fn Editor.hand_items(s: Editor) -> Vec<Item> {
+    [Item { key: "hand ${hand.key()}", label: shell.tool_name(hand.key()), side: if hand == s.hand { "now" } else { s.key_of(hand.key()) }, does: .Take { hand, once: false } } for hand in [Hand.Select, Hand.Roll, Hand.Slip, Hand.Slide]]
+}
+
 priv fn Editor.view_items(s: Editor) -> Vec<Item> {
     let out: Vec<Item> = []
-    for of in SHARPNESSES { out.push(Item { key: "quality ${of.key()}", label: s.t(of.name()), side: if of == s.quality { "now" } else { "" }, does: .Quality { of } }) }
+    // Beside the picture as a card the quality has a button of its own.
+    if !s.docked() { out = s.sharp_items() }
     out.push(Item { key: "frame", label: s.t("Save frame"), on: s.length > 0, does: .SaveFrame })
     out.push(Item { key: "copy", label: s.t("Copy picture"), on: s.length > 0, does: .CopyFrame })
     out.push(Item { key: "ground", label: s.t("Transparent background"), side: if s.clear_ground { "now" } else { "" }, does: .ClearGround })
@@ -92,7 +140,7 @@ const FAR_NUDGE: i64 = 5
 /// What a menu is about: a clip, its speed, its fine trims, whom it goes with, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
 @derive(Eq, Show)
-pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Leaders { id: str }, Track { id: str, at: i64 }, Gear, Project, View }
+pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Leaders { id: str }, Track { id: str, at: i64 }, Gear, Project, View, Cuts, Hands, Frame, Sharp }
 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
@@ -100,7 +148,7 @@ struct Item { key: str, label: str, side: str = "", on: bool = true, does: Comma
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
     match about {
         .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Fine(id) => s.fine_items(id), .Leaders(id) => s.leader_items(id), .Track { id, at } => s.track_items(id, at)
-        .Gear => s.gear_items(), .Project => s.project_items(), .View => s.view_items()
+        .Gear => s.gear_items(), .Project => s.project_items(), .View => s.view_items(), .Cuts => s.cut_items(), .Hands => s.hand_items(), .Frame => s.frame_items(), .Sharp => s.sharp_items()
     }
 }
 
@@ -298,7 +346,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         match m.about {
             .Clip(id) | .Speed(id) | .Fine(id) | .Leaders(id) => clip = id.clone()
             .Track { id, at: here } => { track = id.clone(); at = here }
-            .Gear | .Project | .View => {}
+            .Gear | .Project | .View | .Cuts | .Hands | .Frame | .Sharp => {}
         }
         if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
         if c == .Leaders { s.menu = .Some(Menu { about: .Leaders { id: clip }, x: m.x, y: m.y }); return }
@@ -376,6 +424,8 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .SelectAfter => s.select_beside(track, true)
         .SelectBefore => s.select_beside(track, false)
         .ShowAll => s.show_all()
+        .ResetLayout => s.keep_cards(.None)
+        .Size { of } => s.message("bin", "scenes", "size", "\"size\":\"${of.key()}\"", "")
         .Style { kind } => s.set_style(kind)
         .Shortcuts => { s.note = ""; s.key_for = ""; s.shortcuts = true }
         .OtherLanguage => s.other_language()

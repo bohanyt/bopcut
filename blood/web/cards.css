@@ -1,0 +1,92 @@
+/* The own style: dark cards with room between them, which a person can pull elsewhere (dock.js). The interface draws the
+   cards and the timeline; here is what the page lays into them. Everything stands under `.cards`, which the body has only
+   in a style with cards. Colours come from the theme as in chrome.css. */
+
+.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--panel)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--panel)); --soft-ink: color-mix(in srgb, var(--accent) 88%, #fff); --border: var(--line); }
+
+/* The header stands on the window itself. */
+.cards #head { gap: 4px; padding: 2px 12px 0; background: none; border: 0; }
+.cards #head button.signed { width: 32px; height: 32px; }
+.cards #head img.logo { display: block; width: 20px; height: 20px; border-radius: 4px; }
+.cards #head input { height: 32px; font: 400 14.5px system-ui, sans-serif; border-radius: 6px; }
+.cards #head input:hover { background: var(--button); }
+.cards #head input:focus { background: none; outline: 1px solid var(--thumb, #505050); }
+.saved { flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 62px; padding: 0 4px; color: var(--quiet); font: 400 11.5px system-ui, sans-serif; }
+.saved svg { width: 14px; height: 14px; }
+.saved i { width: 6px; height: 6px; margin: 0 4px; border-radius: 50%; background: currentColor; }
+.saved[data-now="lost"] { color: #ee5b50; }
+/* A button that opens a list has an arrow behind its word. */
+.cards :is(#head [data-key="frame"], #player [data-key="sharp"])::after { content: ""; width: 5px; height: 5px; margin: -3px 0 0 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: 0.8; }
+.cards #head [data-key="frame"] { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; color: var(--quiet); font: 400 12.6px system-ui, sans-serif; }
+.cards #head [data-key="frame"]:hover { color: var(--ink); background: var(--button); }
+.cards #head [data-key="export"] {
+	height: 33px;
+	margin: 0 8px;
+	padding: 0 16px;
+	border-radius: 10px;
+	color: #fff;
+	font: 500 14px system-ui, sans-serif;
+	background: linear-gradient(270deg, #2567ec, #37b6f7);
+	box-shadow: 0 1px 3px rgb(0 0 0 / 0.65), inset 0 0 0 1px rgb(255 255 255 / 0.22);
+}
+.cards #head [data-key="export"]:hover { filter: brightness(1.08); }
+.cards #head [data-key="export"][aria-disabled="true"] { opacity: 0.5; }
+
+/* The tabs of a card as signs in a column at its left. */
+.cards :is(#tabs, #title) { flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; padding: 4px 0; overflow: hidden auto; background: none; border: 0; border-right: 1px solid var(--line); }
+.cards :is(#tabs, #title) button[role="tab"].signed { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); color: var(--quiet); box-shadow: none; }
+.cards :is(#tabs, #title) button[role="tab"].signed:hover { color: var(--ink); background: var(--button); }
+.cards :is(#tabs, #title) button[role="tab"].signed[aria-selected="true"] { color: var(--soft-ink); background: var(--soft); border-color: var(--soft-line); box-shadow: none; }
+.cards #title:not([role]) { padding: 0; }
+.cards #title .title { display: none; }
+.cards .more-tabs { display: none; }
+.cards :is(#bin, #settings) { background: none; }
+.cards svg.sign.wide { stroke-width: 1.5; }
+
+/* The tools over the timeline. */
+.cards #bar { gap: 4px; padding: 0 8px; background: none; border-bottom: 1px solid var(--line); }
+.cards :is(#bar, #player) button.signed { width: 28px; height: 28px; border-radius: 5.6px; }
+.cards :is(#bar, #player) button.signed:hover { background: none; opacity: 0.75; }
+.cards #bar button.signed[aria-disabled="true"]:hover { opacity: 0.5; }
+.cards #bar button.signed[aria-disabled="true"] { opacity: 0.5; }
+.cards #bar button.signed[aria-pressed="true"] { color: var(--soft-ink); background: var(--soft); box-shadow: inset 0 0 0 1px var(--soft-line); }
+.cards #bar button.signed:is([data-key="snap"], [data-key="close-gaps"])[aria-pressed="false"] { color: var(--ink); }
+.cards #bar button.signed[data-key="cuts"] { width: 22px; margin-left: -4px; }
+.cards #bar button.signed[data-key="cuts"] svg { width: 14px; height: 14px; }
+.cards .gap { height: 24px; margin: 0 4px; background: var(--line); opacity: 1; }
+.cards #player .gap { height: 16px; }
+#bar input[type="range"] { appearance: none; box-sizing: border-box; flex: none; width: 112px; height: 20px; margin: 0; background: none; cursor: pointer; }
+#bar input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--at), var(--button) var(--at)); }
+#bar input[type="range"]::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: -5px; border: 1px solid var(--accent); border-radius: 50%; background: var(--panel); }
+#bar input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--at), var(--button) var(--at)); }
+#bar input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: 16px; height: 16px; border: 1px solid var(--accent); border-radius: 50%; background: var(--panel); }
+#bar input[type="range"]:focus-visible { outline: 1.5px solid #dee2e7; border-radius: 4px; }
+
+/* Under the preview. */
+.cards #player { gap: 10px; padding: 4px 20px 0; background: none; }
+.cards #player .time { flex: none; margin-right: -4px; color: var(--quiet); font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.cards #player .time.now { color: var(--accent); }
+.cards #player [data-key="view"] { position: static; }
+.cards #player [data-key="sharp"] { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px system-ui, sans-serif; }
+.cards #player [data-key="sharp"]:hover { background: var(--button-hover); }
+
+/* The loudness beside the tools: two bars and a number. */
+.cards #bar .levels .meter { gap: 10px; font-size: 11.5px; }
+
+/* Menus and the panels in the cards. */
+.cards :is(#menu, #tile-menu) { padding: 4px; border-radius: 10px; }
+.cards .panel { padding: 12px; }
+.cards .panel :is(input[type="text"], input[type="search"], textarea, select, .box) { border-color: transparent; border-radius: 8px; background: var(--button-hover); }
+.cards .panel .buttons button { height: 30px; border: 1px solid var(--line); border-radius: 8px; background: none; }
+.cards .panel .buttons button:hover { background: var(--button); }
+.cards .panel button.signed { border: 0; }
+
+/* The grips of the cards, and where one would land. */
+#cards[hidden], #card-lands[hidden] { display: none; }
+.card-grip { position: fixed; z-index: 2; display: grid; place-items: center; width: 48px; height: 8px; padding: 0; border: 0; border-radius: 0 0 4px 4px; background: none; opacity: 0; pointer-events: none; cursor: grab; touch-action: none; }
+.card-grip span { width: 36px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--quiet) 75%, transparent); }
+.card-grip:is(.near, .held, :focus-visible) { opacity: 1; pointer-events: auto; }
+.card-grip:focus-visible { outline: 1.5px solid #dee2e7; }
+.pulls-card, .pulls-card * { cursor: grabbing !important; }
+#card-lands { position: fixed; z-index: 5; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); pointer-events: none; }
+@media (pointer: coarse) { .card-grip { display: none; } }

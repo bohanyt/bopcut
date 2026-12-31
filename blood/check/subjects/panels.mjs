@@ -218,7 +218,7 @@ export default async function (page, check) {
 		await page.setStyle("capcut", "id");
 		await show("settings", parts);
 		equal(await seen(), "158 %, -3.1 °, 0.13 dtk", "in Indonesian");
-		await settle("bopcut");
+		await settle("plain");
 		await show("settings", SETTINGS);
 		await page.wait();
 	});
@@ -313,6 +313,6 @@ export default async function (page, check) {
 		}
 		await tab.evaluate(() => editor.showSample(null));
 		await tab.setViewportSize({ width: 1100, height: 720 });
-		await settle("bopcut");
+		await settle("plain");
 	});
 }

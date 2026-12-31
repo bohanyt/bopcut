@@ -137,7 +137,7 @@ export default async function (page, check) {
 		await pick("Round one");
 		await tab.locator('#settings [data-key="halvesHint"], #settings .pick').first().scrollIntoViewIfNeeded();
 		await page.look("panel-id");
-		await page.setStyle("bopcut", "en");
+		await page.setStyle("plain", "en");
 	});
 
 	await check("no errors in the page", () => page.noErrors());

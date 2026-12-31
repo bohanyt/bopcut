@@ -1,0 +1,283 @@
+/// Places as cards that a person can move: rows and columns in each other, with a share of the room for each. A card is let
+/// go on the middle of another one to trade places with it, or at its edge to stand beside it.
+namespace shell
+
+/// A box of the window, in points.
+@derive(Copy, Eq, Show)
+pub struct Area { pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+pub fn Area.holds(a: Area, x: f32, y: f32) -> bool { x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h }
+
+/// One card, or a `row` or a column of parts. `size` is its share of the group it is in, in percent.
+@derive(Eq, Show)
+pub struct Dock { pub place: Option<Place> = .None, pub row: bool = false, pub parts: Vec<Dock> = [], pub size: f32 = 100.0 }
+
+/// Where a card is let go on another one.
+@derive(Copy, Eq, Show)
+pub enum Side { Middle, Left, Right, Above, Below }
+
+/// The line between two parts of a group: `way` leads to the group and `at` is the part before the line. `from` is where
+/// the group begins, and `whole` how long it is, along its direction.
+@derive(Eq, Show)
+pub struct DockLine { pub way: Vec<u64>, pub at: u64, pub row: bool, pub area: Area, pub from: f32, pub whole: f32 }
+
+pub const PLACES: [Place; 4] = [Place.Bin, Place.Preview, Place.Settings, Place.Timeline]
+/// No part of a group gets less than this, in percent.
+pub const LEAST_SHARE: f32 = 10.0
+/// This near to an edge of a card, as a share of it, the other one goes beside it.
+const NEAR_EDGE: f32 = 0.25
+
+pub fn Place.key(place: Place) -> str { match place { .Bin => "bin", .Preview => "preview", .Settings => "settings", .Timeline => "timeline" } }
+pub fn place_of(key: str) -> Option<Place> {
+    match key { "bin" => .Some(Place.Bin), "preview" => .Some(Place.Preview), "settings" => .Some(Place.Settings), "timeline" => .Some(Place.Timeline), _ => .None }
+}
+pub fn side_of(key: str) -> Option<Side> {
+    match key { "middle" => .Some(Side.Middle), "left" => .Some(Side.Left), "right" => .Some(Side.Right), "above" => .Some(Side.Above), "below" => .Some(Side.Below), _ => .None }
+}
+
+pub fn card(place: Place, size: f32) -> Dock { Dock { place: .Some(place), size } }
+pub fn cards(row: bool, size: f32, parts: Vec<Dock>) -> Dock { Dock { row, parts: parts.clone(), size } }
+
+/// The cards of a style as it comes: its upper row over the timeline, by the shares it gives them.
+pub fn usual_dock(st: Stands) -> Dock {
+    let up = st.upper_part * 100.0
+    let bin = st.bin_part * 100.0
+    let settings = st.settings_part * 100.0
+    if st.bin_below {
+        return cards(false, 100.0, [
+            cards(true, up, [card(.Settings, settings), card(.Preview, 100.0 - settings)])
+            cards(true, 100.0 - up, [card(.Bin, bin), card(.Timeline, 100.0 - bin)])
+        ])
+    }
+    cards(false, 100.0, [cards(true, up, [card(.Bin, bin), card(.Preview, 100.0 - bin - settings), card(.Settings, settings)]), card(.Timeline, 100.0 - up)])
+}
+
+/// The places of a tree, in their order.
+pub fn Dock.places(d: Dock) -> Vec<Place> {
+    if d.place is .Some(place) { return [place] }
+    let out: Vec<Place> = []
+    for one in d.parts { out.append_move(one.places()) }
+    out
+}
+
+/// Whether every place is there once.
+pub fn Dock.is_whole(d: Dock) -> bool {
+    let all = d.places()
+    all.len() == PLACES.len() && PLACES.all({ place => all.any({ one => one == place }) })
+}
+
+/// Where a part of a group begins and how long it is, in whole points.
+priv fn spans(parts: Vec<Dock>, from: f32, whole: f32, gap: f32) -> Vec<(f32, f32)> {
+    let sum: f32 = 0.0
+    for one in parts { sum += one.size }
+    let room = std.num.max(whole - gap * (parts.len() - 1).to_f32(), 0.0)
+    let out: Vec<(f32, f32)> = []
+    let done: f32 = 0.0
+    let at = from
+    for one in parts {
+        let before = std.f32.round(room * done / sum)
+        done += one.size
+        let long = std.f32.round(room * done / sum) - before
+        out.push((at, long))
+        at += long + gap
+    }
+    out
+}
+
+/// The box of each place when all of them share `area`, `gap` points apart.
+pub fn Dock.boxes(d: Dock, area: Area, gap: f32) -> Vec<(Place, Area)> {
+    if d.place is .Some(place) { return [(place, area)] }
+    let out: Vec<(Place, Area)> = []
+    let along = if d.row { spans(d.parts, area.x, area.w, gap) } else { spans(d.parts, area.y, area.h, gap) }
+    for i in 0..d.parts.len() {
+        let (at, long) = along[i]
+        out.append_move(d.parts[i].boxes(if d.row { Area { x: at, y: area.y, w: long, h: area.h } } else { Area { x: area.x, y: at, w: area.w, h: long } }, gap))
+    }
+    out
+}
+
+/// The lines between its parts, for a person to pull.
+pub fn Dock.lines(d: Dock, area: Area, gap: f32, way: Vec<u64>) -> Vec<DockLine> {
+    let out: Vec<DockLine> = []
+    if d.place.is_some() { return out }
+    let along = if d.row { spans(d.parts, area.x, area.w, gap) } else { spans(d.parts, area.y, area.h, gap) }
+    for i in 0..d.parts.len() {
+        let (at, long) = along[i]
+        let here = if d.row { Area { x: at, y: area.y, w: long, h: area.h } } else { Area { x: area.x, y: at, w: area.w, h: long } }
+        let inner = way.clone()
+        inner.push(i)
+        out.append_move(d.parts[i].lines(here, gap, inner))
+        if i + 1 < d.parts.len() {
+            let line = if d.row { Area { x: at + long, y: area.y, w: gap, h: area.h } } else { Area { x: area.x, y: at + long, w: area.w, h: gap } }
+            out.push(DockLine { way: way.clone(), at: i, row: d.row, area: line, from: if d.row { area.x } else { area.y }, whole: if d.row { area.w } else { area.h } })
+        }
+    }
+    out
+}
+
+/// The tree after the line behind part `at` of the group that `way` leads to was pulled to `share` percent of that group.
+/// Only the two parts beside the line change.
+pub fn Dock.pulled(d: Dock, way: Vec<u64>, at: u64, share: f32) -> Dock {
+    let out = d.clone()
+    if way.is_empty() {
+        if at + 1 >= out.parts.len() { return out }
+        let sum: f32 = 0.0
+        for one in d.parts { sum += one.size }
+        let before: f32 = 0.0
+        for i in 0..at { before += d.parts[i].size }
+        let both = d.parts[at].size + d.parts[at + 1].size
+        let least = std.num.min(LEAST_SHARE * sum / 100.0, both / 2.0)
+        let first = std.num.clamp(share * sum / 100.0 - before, least, both - least)
+        out.parts[at].size = first
+        out.parts[at + 1].size = both - first
+        return out
+    }
+    let first = way[0]
+    if first >= out.parts.len() { return out }
+    let rest: Vec<u64> = [way[i] for i in 1..way.len()]
+    out.parts[first] = d.parts[first].pulled(rest, at, share)
+    out
+}
+
+/// Without a group of one, a group in another one of its direction, and shares that don't add up to 100.
+priv fn tidy(d: Dock) -> Dock {
+    if d.place.is_some() { return d.clone() }
+    let parts: Vec<Dock> = []
+    for one in d.parts {
+        let kept = tidy(one)
+        if kept.place.is_none() && kept.row == d.row {
+            for inner in kept.parts {
+                let part = inner.clone()
+                part.size = inner.size * kept.size / 100.0
+                parts.push(move part)
+            }
+        } else { parts.push(move kept) }
+    }
+    if parts.len() == 1 {
+        let only = parts[0].clone()
+        only.size = d.size
+        return only
+    }
+    let sum: f32 = 0.0
+    for one in parts { sum += one.size }
+    for i in 0..parts.len() { parts[i].size = parts[i].size / sum * 100.0 }
+    Dock { row: d.row, parts, size: d.size }
+}
+
+priv fn without(d: Dock, place: Place) -> Option<Dock> {
+    if d.place is .Some(own) { return if own == place { Option<Dock>.None } else { Option.Some(d.clone()) } }
+    let parts: Vec<Dock> = []
+    for one in d.parts { if without(one, place) is .Some(kept) { parts.push(kept.clone()) } }
+    if parts.is_empty() { return .None }
+    .Some(Dock { row: d.row, parts, size: d.size })
+}
+
+priv fn traded(d: Dock, a: Place, b: Place) -> Dock {
+    let out = d.clone()
+    if d.place is .Some(own) {
+        out.place = .Some(if own == a { b } else if own == b { a } else { own })
+        return out
+    }
+    for i in 0..out.parts.len() { out.parts[i] = traded(d.parts[i], a, b) }
+    out
+}
+
+priv fn beside(d: Dock, place: Place, onto: Place, side: Side) -> Dock {
+    if d.place is .Some(own) {
+        if own != onto { return d.clone() }
+        let first = side == .Left || side == .Above
+        return cards(side == .Left || side == .Right, d.size, [card(if first { place } else { onto }, 50.0), card(if first { onto } else { place }, 50.0)])
+    }
+    let out = d.clone()
+    for i in 0..out.parts.len() { out.parts[i] = beside(d.parts[i], place, onto, side) }
+    out
+}
+
+/// The tree after `place` was let go on `onto`.
+pub fn Dock.moved(d: Dock, place: Place, onto: Place, side: Side) -> Dock {
+    if place == onto { return d.clone() }
+    if side == .Middle { return traded(d, place, onto) }
+    let rest = without(d, place) ?? return d.clone()
+    tidy(beside(tidy(rest), place, onto, side))
+}
+
+/// What letting go at a point of a card means.
+pub fn side_at(a: Area, x: f32, y: f32) -> Side {
+    if a.w <= 0.0 || a.h <= 0.0 { return .Middle }
+    let across = (x - a.x) / a.w
+    let down = (y - a.y) / a.h
+    let best: Side = .Left
+    let near = across
+    if 1.0 - across < near { best = .Right; near = 1.0 - across }
+    if down < near { best = .Above; near = down }
+    if 1.0 - down < near { best = .Below; near = 1.0 - down }
+    if near < NEAR_EDGE { best } else { .Middle }
+}
+
+/// The part of a card that is lit while another one is held over it.
+pub fn landing(a: Area, side: Side) -> Area {
+    match side {
+        .Middle => a
+        .Left => Area { x: a.x, y: a.y, w: a.w / 2.0, h: a.h }
+        .Right => Area { x: a.x + a.w / 2.0, y: a.y, w: a.w / 2.0, h: a.h }
+        .Above => Area { x: a.x, y: a.y, w: a.w, h: a.h / 2.0 }
+        .Below => Area { x: a.x, y: a.y + a.h / 2.0, w: a.w, h: a.h / 2.0 }
+    }
+}
+
+priv fn shared(from: f32, long: f32, other: f32, other_long: f32) -> f32 { std.num.min(from + long, other + other_long) - std.num.max(from, other) }
+
+/// The place next to this one on the screen, for the arrow keys: the nearest on that side, and of two the one along more of it.
+pub fn next_to(boxes: Vec<(Place, Area)>, place: Place, side: Side) -> Option<Place> {
+    let k = boxes.find_index({ one => one.0 == place }) ?? return .None
+    let own = boxes[k].1
+    let found: Option<Place> = .None
+    let least: f32 = 100000.0
+    let most: f32 = 0.0
+    for (other, a) in boxes {
+        if other == place { continue }
+        let far = match side { .Left => own.x - a.x - a.w, .Right => a.x - own.x - own.w, .Above => own.y - a.y - a.h, .Below => a.y - own.y - own.h, .Middle => -100.0 }
+        let along = if side == .Left || side == .Right { shared(own.y, own.h, a.y, a.h) } else { shared(own.x, own.w, a.x, a.w) }
+        if far < -3.0 || along <= 0.0 { continue }
+        if far < least || (far == least && along > most) {
+            found = .Some(other)
+            least = far
+            most = along
+        }
+    }
+    found
+}
+
+/// A tree as one line, for the person's settings: "col 100 ( row 50 ( bin 25 preview 50 settings 25 ) timeline 50 )".
+pub fn Dock.text(d: Dock) -> str {
+    let size = std.f32.round(d.size * 100.0) / 100.0
+    if d.place is .Some(place) { return "${place.key()} $size" }
+    let inside: Vec<str> = [one.text() for one in d.parts]
+    "${if d.row { "row" } else { "col" }} $size ( ${std.text.join(inside, " ")} )"
+}
+
+/// Reads one part from `at` on, and answers it with where the next one begins.
+priv fn read_part(words: Vec<str>, at: u64, deep: u64) -> Option<(Dock, u64)> {
+    if at + 1 >= words.len() || deep > 8 { return .None }
+    let size = std.num.parse_f64(words[at + 1]) catch { std.Malformed { .. } => return .None }
+    if !(size > 0.0) || size > 1000.0 { return .None }
+    if place_of(words[at]) is .Some(place) { return .Some((card(place, size.to_f32()), at + 2)) }
+    if words[at] != "row" && words[at] != "col" { return .None }
+    if at + 2 >= words.len() || words[at + 2] != "(" { return .None }
+    let parts: Vec<Dock> = []
+    let next = at + 3
+    while next < words.len() && words[next] != ")" {
+        let (part, after) = read_part(words, next, deep + 1) ?? return .None
+        parts.push(part.clone())
+        next = after
+    }
+    if next >= words.len() || parts.len() < 2 { return .None }
+    .Some((cards(words[at] == "row", size.to_f32(), parts), next + 1))
+}
+
+/// Reads what `Dock.text` wrote. Nothing for a text that is none, and for one that leaves a place out.
+pub fn read_dock(text: str) -> Option<Dock> {
+    let (d, next) = read_part(std.text.split_whitespace(text), 0, 0) ?? return .None
+    if next == 0 || !d.is_whole() { return .None }
+    .Some(d.clone())
+}

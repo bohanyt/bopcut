@@ -216,6 +216,9 @@ priv fn Editor.heard(mut s: Editor) {
         if text { s.renaming = .None }
         s.sliding = false
     }
+    let was_empty = s.length == 0
     s.look()
+    // An agent filled the empty project that is on the page: all of it is in view, as after a person's first files.
+    if was_empty && s.length > 0 { s.show_all() }
     s.lay()
 }

@@ -9,7 +9,7 @@ pub const BAR_SLOT: u32 = 2
 pub const PATH_SLOT: u32 = 3
 
 /// One part. `kind` is "button", "tab", "text", "mark" (a text only for the eye), "field", "space", "gap"
-/// (a little room), "levels" (how loud the film is) or "large" (a button of a phone: its drawing over its name). `side` is the key of a command, what is in a field, the look of a text ("quiet", "plain",
+/// (a little room), "levels" (how loud the film is), "range" (a slider from 0 to 100, which sends its key with the number it is at) or "large" (a button of a phone: its drawing over its name). `side` is the key of a command, what is in a field, the look of a text ("quiet", "plain",
 /// "time", "title", or "empty" for the name of a place with nothing in it), or "open" for the open tab. A
 /// button that is not `on` can't be pressed. `says` is its name for a screen reader when that is not its
 /// label. A button with a `sign` shows that drawing (web/signs.js) and has its label as a tip, with `hint` on a line below:
@@ -65,6 +65,8 @@ pub struct Laid {
     pub title: str
     /// The rooms of the frame.
     pub rooms: Vec<Room>
+    /// The cards that can be moved, where the style has cards.
+    pub cards: Vec<CardBox>
     /// The cameras of the multicam clip at the playhead.
     pub angles: Vec<Angle>
     /// It is a phone: the sheet over the timeline is "bin", "settings" or "" when there is none.
@@ -118,7 +120,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
         look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), staged: review.waiting(s.work.project), panels: s.panels.clone(), placed: s.placed.clone(), boxed: s.boxed(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
-        rooms: s.rooms(), angles: s.angles(), phone: s.phone, drawer: s.drawer.key(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
+        rooms: s.rooms(), cards: s.card_boxes(), angles: s.angles(), phone: s.phone, drawer: s.drawer.key(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }
 }
@@ -130,7 +132,7 @@ priv fn Editor.bin_words(s: Editor) -> Vec<str> {
 
 /// What a menu is about, for a screen reader.
 fn about_name(about: About) -> str {
-    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Fine { .. } => "Fine trim", .Leaders { .. } => "Attach to…", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview" }
+    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Fine { .. } => "Fine trim", .Leaders { .. } => "Attach to…", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview", .Cuts => "More ways to cut", .Hands => "Fine trim", .Frame => "Frame size", .Sharp => "Preview quality" }
 }
 
 /// Reads what `Editor.laid` holds.
@@ -173,6 +175,7 @@ fn Editor.typed(s: Editor, key: str, text: str) -> Option<Msg> {
 /// shuts a menu or a dialog. Nothing for a part that is not there or switched off.
 fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "bar" {
+        if zoom_msg(key) is .Some(m) { return .Some(m.clone()) }
         for p in s.bar_parts() { if p.key == key && p.on { return if s.phone { s.foot_msg(key) } else { bar_msg(key) } } }
         return .None
     }
@@ -185,6 +188,7 @@ fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
         return .None
     }
     if part == "dialog" { return dialog_msg(key) }
+    if part == "card" { return .Some(Msg.MoveCard(key.clone())) }
     if part == "angles" { return .Some(Msg.Choose(Command.Angles)) }
     if part == "header" || part == "tabs" || part == "title" || part == "player" || part == "corner" || part == "sheet" { return s.frame_msg(part, key) }
     if key == "close" { return .Some(Msg.CloseMenu) }
