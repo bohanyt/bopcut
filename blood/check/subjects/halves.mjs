@@ -130,7 +130,7 @@ export default async function (page, check) {
 	await check("the card in both languages, in a narrow and a wide window", async () => {
 		await pick("Round one");
 		await page.pictures("card", "#halves", async (say) => {
-			await page.press(say("Game and face", "Game dan muka"), "#settings");
+			await page.press(say("Split into game and face…", "Bagi jadi game dan muka…"), "#settings");
 			await card.waitFor();
 		});
 		await page.setStyle("capcut", "id");

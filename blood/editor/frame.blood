@@ -338,7 +338,7 @@ fn Editor.move_card(mut s: Editor, text: str) {
     if words.len() < 2 { return }
     let place = shell.place_of(words[0]) ?? return
     // One that was shut meanwhile is nowhere.
-    if !s.cards.any({ one => one.place == place }) { return }
+    if !s.cards.any({ one => one.0 == place }) { return }
     let dock = s.settings.dock(s.settings.kind, s.style.stands)
     if words.len() == 2 {
         let side = shell.side_of(words[1]) ?? return

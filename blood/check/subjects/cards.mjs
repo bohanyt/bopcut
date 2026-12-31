@@ -102,11 +102,15 @@ export default async function (page, check, { steps }) {
 		const some = await names();
 		if (!(some.length && some.length < all.length)) throw Error(`${some.length} of ${all.length} files`);
 		await tab.locator('#bin-head .look input').fill("");
+		const byName = all.toSorted(new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare);
+		equal((await names()).join(), byName.join(), "by name from the start");
 		await tab.locator('#bin-head [data-key="order"]').click();
 		await tab.locator("#bin-head .orders button", { hasText: "Name" }).click();
 		await page.wait(200);
-		const sorted = await names();
-		equal(sorted.join(), all.toSorted(new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare).join(), "by name");
+		equal((await names()).join(), byName.toReversed().join(), "a second press turns it round");
+		await tab.locator('#bin-head [data-key="order"]').click();
+		await tab.locator("#bin-head .orders button", { hasText: "Name" }).click();
+		await page.wait(200);
 		await tab.locator('#bin-head [data-key="view"]').click();
 		await page.wait(200);
 		await page.look("bin-list");
