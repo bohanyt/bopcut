@@ -303,6 +303,38 @@ export default async function (page, check, { steps }) {
 		return result;
 	});
 
+	await check("nine tabs with the project at once all have it, and none keeps the others from the server", async () => {
+		// A browser has six connections to an address, for all tabs together.
+		const context = page.tab.context();
+		const address = new URL(`?shared=${encodeURIComponent(id)}`, page.tab.url()).href;
+		const tabs = await Promise.all(Array.from({ length: 9 }, () => context.newPage()));
+		try {
+			const { clips } = await page.report();
+			await Promise.all(tabs.map((tab) => tab.goto(address)));
+			await Promise.all(tabs.map((tab) => tab.waitForFunction((clips) => window.editor?.seat?.() && editor.report().clips === clips && !document.querySelector("#opening"), clips, { timeout: 30000 })));
+			equal(await tabs[8].evaluate(async () => (await fetch("../projects", { signal: AbortSignal.timeout(5000) })).ok), true, "the server answers the last one");
+		} finally {
+			await Promise.all(tabs.map((tab) => tab.close()));
+		}
+		await page.tab.bringToFront();
+	});
+
+	await check("a project that does not open is no empty one: it says why, and leads back to the others", async () => {
+		const tab = await page.tab.context().newPage();
+		try {
+			await tab.goto(new URL("?shared=not-there", page.tab.url()).href);
+			await tab.locator("#opening .buttons").waitFor({ timeout: 15000 });
+			equal(/open the project/.test(await tab.locator("#opening .line").textContent()), true, "the words");
+			equal((await tab.locator("#opening p").textContent()).length > 5, true, "why");
+			await tab.keyboard.press("Escape");
+			equal(await tab.locator("#opening").isVisible(), true, "still there after Escape");
+			equal(await tab.locator("#opening button").count(), 2, "ways on");
+		} finally {
+			await tab.close();
+		}
+		await page.tab.bringToFront();
+	});
+
 	await check("a trap in the middle of a drag: the tab starts again, and the others get the step", async () => {
 		third = await page.another({ project: null, prepare: trapOnAMove });
 		await third.openShared(id);

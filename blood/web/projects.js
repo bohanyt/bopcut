@@ -87,9 +87,10 @@ export const projectsAddress = () => new URL("../projects", location.href).href;
 
 /**
  * Opens the project `id` of this page's server, with everybody else who has it open. The steps
- * are under `base`. The open project stays until the server's is there.
+ * are under `base`. The open project stays until the server's is there. `there` is called when it is, before its
+ * files are known, and `failed` with the reason when it does not open.
  */
-export async function openShared(id, base = new URL("../steps", location.href).pathname) {
+export async function openShared(id, base = new URL("../steps", location.href).pathname, { there, failed } = {}) {
 	// They run in a page too, and are the server's: a page without one never loads them.
 	const [{ Seat }, { httpLink }] = await Promise.all([
 		import("../server/seat.js"),
@@ -114,6 +115,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		shut(host.module?.window);
 		setTrouble(null);
 		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${error.message}` });
+		failed?.(error.message);
 		return false;
 	}
 	leave();
@@ -121,6 +123,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	shared = { id, base };
 	use(host);
 	comeBack(id);
+	there?.();
 	media.clear();
 	media.coming = takeFiles();
 	await media.coming;

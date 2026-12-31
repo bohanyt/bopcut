@@ -26,7 +26,10 @@ export class LinkError extends Error {
  * steps. A page with an interface module gives the hash of that module; the server is told of it
  * when it starts (`builds` of `Rooms`, `--with` of run.js).
  */
-export function httpLink(base, id, { build = "", fetch = globalThis.fetch } = {}) {
+export function httpLink(base, id, { build = "", fetch: given, Socket = given ? undefined : globalThis.WebSocket } = {}) {
+	const fetch = given ?? globalThis.fetch;
+	/** The server, or what stands between, takes no sockets. */
+	let noSockets = !Socket;
 	const at = `${base.replace(/\/+$/, "")}/${encodeURIComponent(id)}`;
 	const query = (fields) => new URLSearchParams({ ...fields, ...(build && { build }) }).toString();
 	const answerOf = async (response) => {
@@ -60,16 +63,48 @@ export function httpLink(base, id, { build = "", fetch = globalThis.fetch } = {}
 
 		listen(ask, onEvent) {
 			const stop = new AbortController();
+			const address = `${at}/steps?${query({ writer: ask.writer, after: String(ask.after ?? 0), line: ask.line ?? "" })}`;
+			let socket = null;
 			let closed = false;
 			const end = () => {
 				if (closed) return;
 				closed = true;
 				stop.abort();
+				socket?.close();
 				onEvent({ e: "closed" }, null);
 			};
+			const frames = new FrameReader();
+			const take = (bytes) => {
+				for (const { head, body } of frames.push(bytes)) if (!closed) onEvent(head, body);
+			};
+			/** Hears it all through a socket. Answers whether there was one. */
+			const bySocket = () =>
+				new Promise((done) => {
+					const url = new URL(address, globalThis.location?.href);
+					url.protocol = url.protocol.replace("http", "ws");
+					let opened = false;
+					socket = new Socket(url);
+					socket.binaryType = "arraybuffer";
+					socket.onopen = () => {
+						opened = true;
+					};
+					socket.onmessage = ({ data }) => {
+						try {
+							take(new Uint8Array(data));
+						} catch {
+							// As when the connection is gone: the seat listens again.
+							socket.close();
+						}
+					};
+					socket.onclose = () => done(opened);
+				});
 			(async () => {
 				try {
-					const response = await fetch(`${at}/steps?${query({ writer: ask.writer, after: String(ask.after ?? 0), line: ask.line ?? "" })}`, {
+					// A browser has six connections to an address for all of its tabs, and an answer that stays open takes one
+					// of them. A socket takes none.
+					if (!noSockets && (await bySocket())) return;
+					if (closed) return;
+					const response = await fetch(address, {
 						signal: stop.signal,
 						cache: "no-store",
 					});
@@ -78,12 +113,13 @@ export function httpLink(base, id, { build = "", fetch = globalThis.fetch } = {}
 						if (!closed) onEvent({ e: "failed", kind: head.kind ?? "closed", why: head.why ?? `the server answered ${response.status}` }, null);
 						return;
 					}
+					// The server is there, so it was the socket it did not take.
+					noSockets = true;
 					const reader = response.body.getReader();
-					const frames = new FrameReader();
 					for (;;) {
 						const { done, value } = await reader.read();
 						if (done) break;
-						for (const { head, body } of frames.push(value)) if (!closed) onEvent(head, body);
+						take(value);
 					}
 				} catch {
 					// The connection is gone. The seat listens again.

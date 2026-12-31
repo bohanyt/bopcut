@@ -40,6 +40,7 @@ import {
 	openShared,
 	sharedSeat,
 } from "./projects.js";
+import { opening } from "./opening.js";
 import { scrollQuick } from "./quick.js";
 import { triesWith } from "./tried.js";
 import { tellFiles } from "./wants.js";
@@ -132,13 +133,14 @@ wake();
 const asked = new URLSearchParams(location.search);
 const folder = asked.get("project");
 const shared = asked.get("shared");
-if (shared)
-	openShared(shared).then((opened) => {
+if (shared) {
+	const veil = opening();
+	openShared(shared, undefined, { there: veil.close, failed: veil.failed }).then((opened) => {
 		if (!opened) return;
 		rememberProject();
 		takeArrived(asked).catch((error) => send({ kind: "note", text: error.message }));
 	});
-else if (folder)
+} else if (folder)
 	openFolder(folder).then(
 		(opened) => opened && rememberProject(),
 		(error) => send({ kind: "note", text: error.message }),

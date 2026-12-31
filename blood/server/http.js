@@ -6,6 +6,7 @@
 //                                       ({ v, build, line, last, answered }), a line break, the text
 //   GET  {prefix}/{project}/steps       ?writer=&after=&line=  what happens, as it happens (frames.js).
 //                                       The answer stays open; nothing is sent while nothing happens.
+//                                       Asked as a WebSocket each event is a message (socket.js): pages do that
 //   POST {prefix}/{project}/steps       a step as its JSON. The answer is the module's: accepted,
 //                                       refused, known, gap, bad, or held while the disk can't take it
 //   POST {prefix}/{project}/save        stores the text now
@@ -25,6 +26,7 @@ import { createServer } from "node:http";
 import { failure } from "../web/host/message.js";
 import { whyNotWritten } from "./disk.js";
 import { frame } from "./frames.js";
+import { taken, turnedAway } from "./socket.js";
 
 const encoder = new TextEncoder();
 /** A step can hold a pasted scene; more than this is no step. */
@@ -60,9 +62,11 @@ function answer(response, status, head, body) {
 	response.end(body);
 }
 
+const whyOf = (error) => (error?.name === "Refusal" ? error.message : error?.code ? whyNotWritten(error) : `The server failed: ${error?.message ?? error}`);
+
 function refuse(response, error) {
 	const kind = error?.kind ?? "broken";
-	const why = error?.name === "Refusal" ? error.message : error?.code ? whyNotWritten(error) : `The server failed: ${error?.message ?? error}`;
+	const why = whyOf(error);
 	if (response.headersSent) response.end();
 	else answer(response, error?.status ?? STATUS[kind] ?? 500, failure(kind, why));
 }
@@ -119,7 +123,7 @@ export function handler(rooms, { prefix = "/steps", largestStep = LARGEST_STEP, 
 			if (foreign(request)) answer(response, 403, failure("call", "Only this server's own pages may ask for this."));
 			else if (!id || more.length || !["GET ", "GET steps", "POST steps", "POST save"].includes(call))
 				answer(response, 404, failure("call", "There is nothing at this address."));
-			else if (url.searchParams.get("build") && !(rooms.knows?.(url.searchParams.get("build")) ?? url.searchParams.get("build") === rooms.build))
+			else if (isOther(rooms, url))
 				answer(response, 409, failure("build", "The server runs another version of the editor.", { build: rooms.build }));
 			else if (call === "GET ") {
 				const { head, text } = await (await rooms.open(id)).load();
@@ -130,7 +134,16 @@ export function handler(rooms, { prefix = "/steps", largestStep = LARGEST_STEP, 
 			} else if (call === "POST save") {
 				const stored = await (await rooms.open(id)).flush();
 				answer(response, stored.ok ? 200 : (STATUS[stored.kind] ?? 500), { v: 1, ...stored });
-			} else listen(await rooms.open(id), url, response, { slowLimit, slowAfter });
+			} else {
+				const room = await rooms.open(id);
+				response.writeHead(200, {
+					"content-type": "application/octet-stream",
+					"cache-control": "no-store",
+					"x-accel-buffering": "no",
+				});
+				response.flushHeaders();
+				listen(room, url, response, { slowLimit, slowAfter });
+			}
 		} catch (error) {
 			refuse(response, error);
 		}
@@ -138,13 +151,38 @@ export function handler(rooms, { prefix = "/steps", largestStep = LARGEST_STEP, 
 	};
 }
 
+/** Whether the caller runs a build of the module that the server does not know. */
+function isOther(rooms, url) {
+	const build = url.searchParams.get("build");
+	return !!build && !(rooms.knows?.(build) ?? build === rooms.build);
+}
+
+/** Answers a function `(request, socket)` for the "upgrade" of a server: `GET {prefix}/{project}/steps` as a WebSocket. */
+export function upgrader(rooms, { prefix = "/steps", slowLimit = SLOW_LIMIT, slowAfter = SLOW_AFTER } = {}) {
+	const base = prefix.replace(/\/+$/, "");
+	return async function upgrade(request, socket) {
+		let out = null;
+		try {
+			const url = new URL(request.url, "http://server");
+			const [id, what, ...more] = url.pathname.slice(base.length + 1).split("/").map(decodeURIComponent);
+			if (foreign(request)) return turnedAway(socket, 403);
+			if (!url.pathname.startsWith(`${base}/`) || !id || what !== "steps" || more.length) return turnedAway(socket, 404);
+			out = taken(request, socket);
+			if (!out) return;
+			// A page is not told why a socket was refused, so it is taken and told then.
+			if (isOther(rooms, url)) throw Object.assign(Error("The server runs another version of the editor."), { name: "Refusal", kind: "build" });
+			listen(await rooms.open(id), url, out, { slowLimit, slowAfter });
+		} catch (error) {
+			if (!out) return socket.destroy();
+			out.write(frame({ e: "failed", kind: error?.kind ?? "broken", why: whyOf(error) }));
+			out.end();
+		}
+	};
+}
+
 function listen(room, url, response, { slowLimit, slowAfter }) {
-	response.writeHead(200, {
-		"content-type": "application/octet-stream",
-		"cache-control": "no-store",
-		"x-accel-buffering": "no",
-	});
-	response.flushHeaders();
+	// It went away while the project was opened.
+	if (response.destroyed) return;
 	let over = false;
 	let leave = null;
 	/** Since when what was written waits to go out. 0: it goes out. */
@@ -204,6 +242,17 @@ export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", 
 			() => response.destroy(),
 		);
 	});
+	const sockets = new Set();
+	const upgrade = upgrader(rooms, { prefix, ...limits });
+	server.on("upgrade", (request, socket) => {
+		sockets.add(socket);
+		socket.on("close", () => sockets.delete(socket));
+		upgrade(request, socket);
+	});
+	const cut = () => {
+		server.closeAllConnections();
+		for (const socket of sockets) socket.destroy();
+	};
 	return new Promise((resolve, reject) => {
 		server.once("error", reject);
 		server.listen(port, host, () => {
@@ -215,11 +264,9 @@ export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", 
 				/** The server's address, without the place of the steps. */
 				at: `http://${host}:${at}`,
 				/** Ends every connection, as a lost network does, and leaves the server up. */
-				cut() {
-					server.closeAllConnections();
-				},
+				cut,
 				close() {
-					server.closeAllConnections();
+					cut();
 					return new Promise((done) => server.close(done));
 				},
 			});

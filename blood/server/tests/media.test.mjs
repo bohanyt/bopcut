@@ -229,6 +229,13 @@ test("the folder of all projects was moved: a project finds its own files in it,
 	];
 	outside.setKept("film", "media", { files });
 	assert.deepEqual(outside.kept("film", "media").files.map(({ path }) => path), [`${own}/shot.mp4`, files[1].path, files[2].path]);
+	// A copy of the folder, while the one before is still there: each has its own.
+	const copy = (await realpath(await tempRoot(t))).replaceAll("\\", "/");
+	await mkdir(`${copy}/film/media`, { recursive: true });
+	await writeFile(`${copy}/film/media/shot.mp4`, "video");
+	const second = new Outside({ root: copy });
+	second.setKept("film", "media", outside.kept("film", "media"));
+	assert.equal(second.kept("film", "media").files[0].path, `${copy}/film/media/shot.mp4`);
 	assert.deepEqual(outside.kept("film", "media").files.map(({ id, copied }) => [id, copied]), [["shot", true], ["gone", true], ["far", undefined]]);
 });
 

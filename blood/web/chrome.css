@@ -829,3 +829,18 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }
 #links button.go:not(.signed, .key) { flex: none; padding: 0 var(--dialog-pad); background: var(--accent); font-weight: 600; }
 #links button.go:not(.signed, .key):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+
+/* A project that is on its way lies over the empty editor (opening.js). The words come when it is not there at once. */
+#opening { box-sizing: border-box; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; padding: var(--dialog-pad); background: var(--ruler); color: var(--ink); font: 500 var(--text) / 1.45 var(--letters); outline: none; user-select: none; }
+#opening[open] { display: grid; place-content: center; }
+#opening::backdrop { background: none; }
+#opening > div { display: flex; flex-direction: column; align-items: center; gap: var(--edge); max-width: 320px; text-align: center; animation: comes 0.2s 0.35s backwards; }
+@keyframes comes { from { opacity: 0; } }
+#opening .line { display: flex; align-items: center; gap: var(--gap); }
+#opening .line i:not([hidden]) { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+#opening p { margin: 0; color: var(--quiet); overflow-wrap: anywhere; }
+#opening .buttons:not([hidden]) { display: flex; gap: var(--gap); }
+#opening button { height: var(--control); padding: 0 var(--dialog-pad); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
+#opening button:hover { background: var(--button-hover); }
+#opening button.go { background: var(--accent); font-weight: 600; }
+#opening button:focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }

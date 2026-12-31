@@ -293,3 +293,56 @@ test("over HTTP: a listener that does not read is let go, and comes back by itse
 	fast.leave();
 	slow.leave();
 });
+
+test("over HTTP: pages listen through a socket, which other sites and other addresses do not get, and without sockets it goes on", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(4));
+	const rooms = makeRooms(root);
+	const web = await serve(rooms);
+	t.after(async () => {
+		await web.close();
+		await rooms.close();
+	});
+	/** Asks for a socket. Answers the status the server gave, 101 when it took it. */
+	const upgrade = (path, headers = {}) =>
+		new Promise((resolve, reject) => {
+			const sent = request(`${web.at}${path}`, { headers: { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", ...headers }, agent: false });
+			sent.on("upgrade", (response, socket) => {
+				socket.destroy();
+				resolve([response.statusCode, response.headers["sec-websocket-accept"]]);
+			});
+			sent.on("response", (response) => resolve([response.statusCode, undefined]));
+			sent.on("error", reject);
+			sent.end();
+		});
+	// The key and the answer to it that RFC 6455 has as its example.
+	assert.deepEqual(await upgrade("/steps/p/steps"), [101, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="]);
+	assert.deepEqual(await upgrade("/steps/p/steps", { origin: "https://elsewhere.example" }), [403, undefined]);
+	assert.deepEqual(await upgrade("/steps/p"), [404, undefined]);
+	assert.deepEqual(await upgrade("/projects"), [404, undefined]);
+	assert.deepEqual(await upgrade("/steps/p/steps", { "sec-websocket-version": "8" }), [400, undefined]);
+
+	// Steps cross in every size a message has its own head for.
+	const [one, two] = ["tab-1", "tab-2"].map((writer) => makeSeat(rooms, "p", writer, { mode: "forced", link: httpLink(web.url, "p", { build: BUILD }) }));
+	await Promise.all([one, two].map((seat) => soon(seat.join(), `${seat.writer} to join`)));
+	const room = await rooms.open("p");
+	for (const length of [5, 300, 70_000]) {
+		one.run("Rename", [rename("c1", "x".repeat(length))]);
+		await allSettled(room, [one, two], `a name of ${length} letters`);
+		assert.equal(textOf(two.host), textOf(room.host));
+	}
+	// Where no socket is taken, the plain answer stays open as before.
+	class None {
+		constructor() {
+			queueMicrotask(() => this.onclose());
+		}
+		close() {}
+	}
+	const three = makeSeat(rooms, "p", "tab-3", { mode: "forced", link: httpLink(web.url, "p", { build: BUILD, Socket: None }) });
+	await soon(three.join(), "the one without sockets to join");
+	one.run("Rename", [rename("c1", "last")]);
+	await allSettled(room, [one, two, three], "all three");
+	assert.equal(textOf(three.host), textOf(room.host));
+	for (const seat of [one, two, three]) seat.leave();
+	await until(() => room.listeners.size === 0, "the server to let go of them");
+});

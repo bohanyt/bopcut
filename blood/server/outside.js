@@ -69,30 +69,30 @@ export function put(file, text) {
 	}
 }
 
-/** The one name of a folder that files.js answers for what is in it, too. */
-function realOf(folder) {
+/** The one name of a file or folder that files.js answers too. */
+function realOf(path) {
 	try {
-		return realpathSync.native(folder);
+		return realpathSync.native(path).replaceAll("\\", "/");
 	} catch {
-		return resolve(folder);
+		return resolve(path).replaceAll("\\", "/");
 	}
 }
 
 /**
  * The bin of a project with its own files where they are now: `folder` is the project's. Whoever moves all projects to
- * another disk or computer takes the files along, and the bin still names the old place. A file that is still where
- * the bin says keeps its name: one folder has several (a link to it, a small letter for the disk), and whoever has
- * just written the file knows it by that one.
+ * another disk or computer, or makes a copy of them, takes the files along, and the bin still names the old place. A
+ * file that is meant already keeps its name: one folder has several (a link to it, a small letter for the disk), and
+ * whoever has just written the file knows it by that one.
  */
 export function atHome(bin, folder) {
 	if (!Array.isArray(bin?.files)) return bin;
-	const own = `${realOf(folder).replaceAll("\\", "/")}/media/`;
+	const own = `${realOf(folder)}/media/`;
 	let moved = false;
 	const files = bin.files.map((file) => {
 		if (!file?.copied || typeof file.path !== "string") return file;
 		const path = file.path.replaceAll("\\", "/");
 		const here = own + path.slice(path.lastIndexOf("/") + 1);
-		if (path.startsWith(own) || here === own || existsSync(path) || !existsSync(here)) return file;
+		if (path.startsWith(own) || here === own || !existsSync(here) || realOf(path) === here) return file;
 		moved = true;
 		return { ...file, path: here };
 	});
