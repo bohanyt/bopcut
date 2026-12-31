@@ -2,7 +2,7 @@
 // place of words where a drawing says it. Nothing else changes: each part keeps its key, and does the same.
 
 /** The signs on the quick tools, by their key. */
-const QUICK = { tighten: "shrink", face: "face", clean: "voice", captions: "captions", duck: "volume", beats: "own-sound", fade: "wave" };
+const QUICK = { tighten: "shrink", face: "face", clean: "voice", captions: "captions", duck: "volume", beats: "own-sound", fade: "wave", styles: "edit", animation: "animation", point: "area" };
 /** A press lines the clips up with the frame. */
 const ALIGN = { left: "align-left", "center-x": "align-across", right: "align-right", top: "align-top", "center-y": "align-down", bottom: "align-bottom" };
 

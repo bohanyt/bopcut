@@ -201,6 +201,15 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
         s.tab = "sound"
         s.open_drawer(.Bin)
     }
+    // A way to another part of the settings.
+    if d.feature == "moments" && d.key.starts_with("way:") {
+        match d.key[4..] {
+            "styles" => s.open_part(.Settings, "text", "styles"),
+            "animation" => s.open_part(.Settings, "animation", ""),
+            _ => s.open_part(.Settings, "place", "onPoint"),
+        }
+        return
+    }
     // This quick tool waits for a click in the picture.
     if d.feature == "moments" && d.key == "tool:face" {
         let ids = s.picked.items()

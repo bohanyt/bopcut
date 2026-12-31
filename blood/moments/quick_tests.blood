@@ -4,15 +4,18 @@ namespace moments
 test "a voice, a song and a silent picture have tools of their own" {
     let c = talk()
     assert send(mut c, "tools", with(r#"{"clip":"take"}"#, WORDS)) == "{\"tools\":[\"tighten\",\"face\",\"clean\",\"captions\"]}\ntighten: Tighten pauses\nface: Follow the face…\nclean: Clean voice\ncaptions: Make captions"
-    assert send(mut c, "tools", with(r#"{"clip":"song"}"#, WORDS)).starts_with(r#"{"tools":["duck","beats","fade"]}"#)
-    // Nobody knows the words of any file: a sound can be a voice or a song.
-    assert send(mut c, "tools", r#"{"clip":"song"}"#).starts_with(r#"{"tools":["clean","duck","beats","fade"]}"#)
+    // Nobody knows a word of it: a sound can be a voice or a song.
+    let either = r#"{"tools":["tighten","clean","captions","duck","beats","fade"]}"#
+    assert send(mut c, "tools", with(r#"{"clip":"song"}"#, WORDS)).starts_with(either) && send(mut c, "tools", r#"{"clip":"song"}"#).starts_with(either)
     // The list of the files says it as well.
     let files = r#""media":[{"id":"rec","words":true},{"id":"tune","words":false}]"#
     assert send(mut c, "tools", with(r#"{"clip":"take"}"#, files)).starts_with(r#"{"tools":["tighten","face","clean","captions"]}"#)
-    assert send(mut c, "tools", with(r#"{"clip":"song"}"#, files)).starts_with(r#"{"tools":["duck","beats","fade"]}"#)
+    assert send(mut c, "tools", with(r#"{"clip":"song"}"#, files)).starts_with(either)
     // For both only what fits both.
-    assert send(mut c, "tools", with(r#"{"clips":["take","song"]}"#, WORDS)).starts_with(r#"{"tools":[]}"#)
+    assert send(mut c, "tools", with(r#"{"clips":["take","song"]}"#, WORDS)).starts_with(r#"{"tools":["tighten","clean","captions"]}"#)
+    // One whose beats were found is a song.
+    let _ = c.project.scenes[0].tracks.audio[0].clips[0].params.set("sound.beats", .Text("1"))
+    assert send(mut c, "tools", with(r#"{"clip":"song"}"#, WORDS)).starts_with(r#"{"tools":["duck","beats","fade"]}"#)
     c.project.scenes[0].tracks.audio[0].locked = true
     assert send(mut c, "tools", with(r#"{"clip":"song"}"#, WORDS)).contains("None: these clips are locked")
     assert send(mut c, "quick", with(r#"{"tool":"fade","clip":"song"}"#, WORDS)).starts_with("Locked: song.")

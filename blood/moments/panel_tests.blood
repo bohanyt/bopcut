@@ -74,3 +74,25 @@ test "the settings show the tools that fit, and a press uses one" {
     assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:tighten"}"#, WORDS)).starts_with("ok {\"cuts\":3,")
     assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:captions","lang":"en"}"#, WORDS)).starts_with("ok ")
 }
+
+test "a press on a recording nobody has heard yet asks for its words first" {
+    let c = talk()
+    assert shown(c, r#"{"place":"settings","clips":["take"]}"#) == "|button tool:face=|button tool:clean=|button tool:captions=|"
+    let captions = send(mut c, "press", r#"{"place":"settings","clips":["take"],"key":"tool:captions","lang":"en"}"#)
+    assert captions.starts_with("{\"needs\":[\"heard\"],\"hear\":[{\"media\":\"rec\"") && captions.contains("\"send\":{")
+    let tighten = send(mut c, "press", r#"{"place":"settings","clips":["take"],"key":"tool:tighten","lang":"en"}"#)
+    assert tighten.starts_with("{\"needs\":[\"heard\"],\"hear\":[{\"media\":\"rec\"") && tighten.contains("\"send\":{\"do\":\"moments.press\"") && tighten.contains("\"key\":\"tool:tighten\"")
+}
+
+test "a text and a picture over a video have ways to other parts of the settings" {
+    let p = project_with([clip_from("take", .Video("rec"), 0.0, 10.0, 0.0)], [])
+    let title = clip_from("title", .Text(.None), 1.0, 2.0, 0.0)
+    p.scenes[0].tracks.overlay = [project.Track { id: "over", kind: .Text, clips: [move title, clip_from("late", .Text(.None), 20.0, 2.0, 0.0), clip_from("photo", .Image("pic"), 4.0, 2.0, 0.0)] }]
+    let c = project.Client.alone(move p)
+    assert !shown(c, with(r#"{"place":"settings","clips":["take"]}"#, WORDS)).contains("button way:")
+    assert shown(c, r#"{"place":"settings","clips":["title"]}"#) == "|button way:styles=|button way:animation=|button way:point=|"
+    // Nothing plays under it.
+    assert shown(c, r#"{"place":"settings","clips":["late"]}"#) == "|button way:styles=|button way:animation=|"
+    assert shown(c, r#"{"place":"settings","clips":["photo"]}"#) == "|button way:point=|"
+    assert shown(c, r#"{"place":"settings","clips":["title","photo"]}"#) == "||"
+}

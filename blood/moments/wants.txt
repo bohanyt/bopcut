@@ -9,7 +9,7 @@ take: files, now
 panel, tools: media
 # Whether the footage for a line of a script is in the project, and how long it is.
 footage, pick: media
-press: media, spoken, files, now
+press: media, spoken, heard, files, now
 typed: spoken
 # How much was written in the chat beside a part of a stream (README, "The chat of a stream").
 find, press: chat

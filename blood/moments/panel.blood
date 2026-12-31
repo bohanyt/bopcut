@@ -61,6 +61,7 @@ priv fn selected(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No
 priv fn tool_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) {
     let keys = tools_for(ask, p, s, ids)
     for x in TOOLS { if keys.contains(x.key) { sheet.button("tool:${x.key}", x.en, x.id) } }
+    for x in ways_for(s, ids) { sheet.button("way:${x.key}", x.en, x.id) }
 }
 
 /// A file with sound, for the tab.
@@ -203,7 +204,7 @@ priv fn order_for(id: str) -> feature.Values {
 }
 
 /// What the server and the page filled in goes along with a message that a press makes.
-priv fn pass_on(ask: std.json.DocNode, mut v: feature.Values) { for key in ["words", "loud", "chat", "files", "now", "scene"] { if feature.has(ask, key) { v.json(key, raw_of(ask, key)) } } }
+priv fn pass_on(ask: std.json.DocNode, mut v: feature.Values) { for key in ["words", "heard", "media", "at", "loud", "chat", "files", "now", "scene"] { if feature.has(ask, key) { v.json(key, raw_of(ask, key)) } } }
 
 /// `moments.press`.
 priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {

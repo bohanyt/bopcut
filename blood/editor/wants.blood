@@ -26,7 +26,7 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "model.panel" => ["media", "part"],
         "model.press" => ["now"],
         "moments.panel" => ["media"],
-        "moments.press" => ["chat", "files", "loud", "media", "now", "words"],
+        "moments.press" => ["chat", "files", "heard", "loud", "media", "now", "words"],
         "moments.typed" => ["loud", "words"],
         "place.drag" => ["files", "sizes", "areas"],
         "place.drop" => ["files"],
