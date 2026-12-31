@@ -84,6 +84,8 @@ pub enum Command {
     /// How large the picture stands in its card, in hundredths of its pixels. 0 is all of it.
     Closer { percent: i64 }
     SaveFrame, CopyFrame
+    /// A picture with large text for this video, as a cut of its own.
+    MakeCover
     /// Saved and copied pictures have no background, or have it again.
     ClearGround
     /// Records a voice: opens the microphone, starts, stops.
@@ -156,6 +158,7 @@ priv fn Editor.view_items(s: Editor) -> Vec<Item> {
     out.push(Item { key: "copy", label: s.t("Copy picture"), on: s.length > 0, does: .CopyFrame })
     out.push(Item { key: "ground", label: s.t("Transparent background"), side: if s.clear_ground { "now" } else { "" }, does: .ClearGround })
     out.push(Item { key: "small", label: s.t("Small copies"), does: .SmallCopies })
+    out.push(Item { key: "cover", label: s.t("Make a cover"), on: s.length > 0, does: .MakeCover })
     out
 }
 
@@ -505,6 +508,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         }
         .SaveFrame => s.ask_page("frame")
         .CopyFrame => s.ask_page("copyFrame")
+        .MakeCover => s.panel_did(Did { place: "bin", feature: "scenes", does: "press", key: "cover:same", text: "", held: false })
         .ClearGround => { s.clear_ground = !s.clear_ground; s.ask_page("ground ${if s.clear_ground { "clear" } else { "full" }}") }
         .Waiting => s.ask_page("waiting")
         .Answer { keep } => {
