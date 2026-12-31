@@ -19,9 +19,16 @@ priv fn go(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { a
     let usual: animation.Ease = animation.ease_named("ease-in-out") ?? .Line
     let ease = animation.ease_of(ask)? ?? usual
     let out: Vec<project.Clip> = []
-    let times: Vec<str> = []
-    for i in 0..w.ids.len() {
+    let times: Vec<str> = [x.clone() for x in w.ids]
+    let s = w.s.clone()
+    // One that goes with another of them comes after that one, and is seated on where that one is then.
+    for i in led_last(w) {
         let c = nth_clip(w, i)
+        for path in WAY_PATHS {
+            if !repeats(c, path) { continue }
+            let name = std.text.strip_prefix(path, "transform.") ?? path.clone()
+            fail animation.stop("\"${name}\" of \"${c.id}\" repeats by itself. Send animation.stop {\"clip\":\"${c.id}\",\"set\":\"${path}\"} first.")
+        }
         if window_of(c).is_some() { fail animation.stop("\"${c.id}\" fills a part of the frame and is cut off there. To let all of it go, send place.fill for it first, with \"part\":\"whole\".") }
         let body = need_body(w, c)?
         let from = if after is .Some(x) { c.start.add(tempo.Time.seconds(x)) } else { w.at ?? c.start }
@@ -29,22 +36,50 @@ priv fn go(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { a
         if from < c.start || to > c.end() { fail animation.stop("\"${c.id}\" shows from ${animation.sec(c.start)} to ${animation.sec(c.end())} s, and this way goes from ${animation.sec(from)} to ${animation.sec(to)} s. Let it leave earlier, or make the clip longer.") }
         let still = timeline.stilled(c)
         let which: u64 = if boxes.len() == 1 { 0 } else { i }
-        let goal = within_box(timeline.seen_at(w.s, still, from), body, boxes[which], w.canvas)
-        let there = timeline.own_for(w.s, still, to, goal)
-        let here = timeline.own_at(w.s, still, from)
+        let goal = within_box(timeline.seen_at(s, still, from), body, boxes[which], w.canvas)
+        let there = timeline.own_for(s, still, to, goal)
+        let here = timeline.own_at(s, still, from)
+        let stood = timeline.own_at(s, still, to)
         let new = c.clone()
-        lead(mut new, "transform.positionX", from, to, here.x, there.x, ease)
-        lead(mut new, "transform.positionY", from, to, here.y, there.y, ease)
-        lead(mut new, "transform.scaleX", from, to, here.scale_x, there.scale_x, ease)
-        lead(mut new, "transform.scaleY", from, to, here.scale_y, there.scale_y, ease)
+        lead(mut new, "transform.positionX", from, to, here.x, stood.x, there.x, ease)
+        lead(mut new, "transform.positionY", from, to, here.y, stood.y, there.y, ease)
+        lead(mut new, "transform.scaleX", from, to, here.scale_x, stood.scale_x, there.scale_x, ease)
+        lead(mut new, "transform.scaleY", from, to, here.scale_y, stood.scale_y, there.scale_y, ease)
         need_own_way(c, new)?
-        times.push("[${animation.sec(from)},${animation.sec(to)}]")
+        times[i] = "[${animation.sec(from)},${animation.sec(to)}]"
+        for k in 0..s.tracks.main.clips.len() { if s.tracks.main.clips[k].id == new.id { s.tracks.main.clips[k] = new.clone() } }
         out.push(move new)
     }
     let v = feature.Values.new()
     animation.put_clips(mut v, w.ids)
     v.json("on_its_way", "[${std.text.join(times, ",")}]")
     animation.step(ask, p, "Go to a place", changes(w, out), v)?
+}
+
+priv const WAY_PATHS: [str; 4] = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY"]
+
+priv fn repeats(c: project.Clip, path: str) -> bool {
+    c.animations.any({ a => a.path == path && a.channels is .One(own) && own.rule is .Some(rule) && rule.text("kind") == Option.Some("loop") })
+}
+
+/// The numbers of the clips, those that go with others of them after these.
+priv fn led_last(w: Work) -> Vec<u64> {
+    let out: Vec<u64> = []
+    while out.len() < w.ids.len() {
+        let next: Option<u64> = .None
+        for i in 0..w.ids.len() {
+            if out.contains(i) { continue }
+            if next.is_none() { next = .Some(i) }
+            let waits = false
+            for k in 0..w.ids.len() { if k != i && !out.contains(k) && is_led_by(w.s, w.ids[i], w.ids[k]) { waits = true } }
+            if !waits {
+                next = .Some(i)
+                break
+            }
+        }
+        out.push(next ?? break)
+    }
+    out
 }
 
 /// The boxes under "to": one for all the clips, or one for each.
@@ -69,10 +104,13 @@ priv fn frame_share(at: std.json.DocNode) -> Box4 fails { animation.Stop } {
     Box4 { left: n[0], top: n[1], right: n[0] + n[2], bottom: n[1] + n[3] }
 }
 
-/// Where all of the clip is in the middle of the box, as large as goes. It stays turned and mirrored as it was.
+/// Where all of the clip is in the middle of the box, as large as goes. It stays turned, mirrored and stretched as it was.
 priv fn within_box(now: picture.Place, body: Body, box: Box4, canvas: project.Size) -> picture.Place {
     let room = part_of(canvas, box)
-    let one = picture.Place { turn: now.turn, scale_x: side(now.scale_x), scale_y: side(now.scale_y) }
+    let most = std.f64.max(abs(now.scale_x), abs(now.scale_y))
+    // One that comes out of nothing has no shape yet.
+    let has_shape = std.f64.min(abs(now.scale_x), abs(now.scale_y)) > 0.01
+    let one = picture.Place { turn: now.turn, scale_x: if has_shape { now.scale_x / most } else { side(now.scale_x) }, scale_y: if has_shape { now.scale_y / most } else { side(now.scale_y) } }
     let b = bounds_of(one, body)
     let times = std.f64.min((room.right - room.left) / (b.right - b.left), (room.bottom - room.top) / (b.bottom - b.top))
     let to = now
@@ -84,14 +122,25 @@ priv fn within_box(now: picture.Place, body: Body, box: Box4, canvas: project.Si
 }
 
 /// Two keys, one where it leaves and one where it arrives. What it did between them is gone, and one that had no key
-/// before stands still until it leaves.
-priv fn lead(mut c: project.Clip, path: str, from: tempo.Time, to: tempo.Time, was: f64, goal: f64, ease: animation.Ease) {
+/// before stands still until it leaves. `stood` is where it was without this when it arrives: as long as its next keys only
+/// kept it there, they keep it at the goal now.
+priv fn lead(mut c: project.Clip, path: str, from: tempo.Time, to: tempo.Time, was: f64, stood: f64, goal: f64, ease: animation.Ease) {
     let leaves = from.sub(c.start)
     let arrives = to.sub(c.start)
     let index = c.animations.find_index({ a => a.path == path })
     let channel = project.Channel {}
     if index is .Some(i) { if c.animations[i].channels is .One(own) { channel = own.clone() } }
     channel.keys.retain({ k => k.time < leaves || k.time > arrives })
+    for i in 0..channel.keys.len() {
+        if channel.keys[i].time <= arrives { continue }
+        let .Number(x) = channel.keys[i].value else { break }
+        if std.f64.abs(x - stood) > 0.0001 { break }
+        let on = animation.ease_from_keys(channel.keys, i)
+        channel.keys[i].value = .Number(tidied(goal))
+        channel.keys[i].left = .None
+        let own = channel.keys[i].id.clone()
+        animation.shape(mut channel.keys, i, on, own)
+    }
     let first = "${c.id}:${path}:${leaves.ticks}"
     channel.keys.push(way_key(first, leaves, tidied(was)))
     channel.keys.push(way_key("${c.id}:${path}:${arrives.ticks}", arrives, tidied(goal)))

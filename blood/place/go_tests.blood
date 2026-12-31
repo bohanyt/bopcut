@@ -29,6 +29,23 @@ test "several clips leave each so long after their own start, with a box for eac
     assert send(mut c, "go", r#"{"clip":"next","after":1,"to":[0,0,0.5,0.5]}"#) == r#"{"clip":"next","on_its_way":[[5,5.4]]}"#
 }
 
+test "it stays in its box until a later movement, and one that goes with another lands in its own box too" {
+    let c = alone()
+    let _ = send(mut c, "go", r#"{"clip":"photo","at":3,"seconds":1,"to":[0.5,0,0.5,0.5]}"#)
+    let _ = send(mut c, "go", r#"{"clip":"photo","at":1,"seconds":1,"to":[0,0,0.5,0.5]}"#)
+    assert keys(c, "photo", "transform.positionX") == "1=0 2=-270 3=-270 4=270" && near(seen(c, "photo", 2.7).x, -270.0) && near(seen(c, "photo", 3.5).x, 0.0)
+    let two = alone()
+    let _ = send(mut two, "attach", r#"{"clip":"head","to":"photo"}"#)
+    assert send(mut two, "go", r#"{"clips":["head","photo"],"after":1,"to":[[0.5,0.5,0.5,0.5],[0,0,0.5,0.5]]}"#).starts_with(r#"{"clips":["head","photo"],"on_its_way":[[1,1.4],[1,1.4]]"#)
+    assert near(seen(two, "photo", 3.0).x, -270.0) && near(seen(two, "head", 3.0).x, 270.0) && near(seen(two, "head", 3.0).y, 480.0)
+}
+
+test "a stretched clip keeps its shape" {
+    let c = with_params("photo", [("transform.scaleX", 1.0), ("transform.scaleY", 0.5)])
+    let _ = send(mut c, "go", r#"{"clip":"photo","at":1,"to":[0,0,0.5,0.5]}"#)
+    assert where_is(c, "photo", 3.0) == "-270 -480 0.5 0.25 0"
+}
+
 test "a refusal says what to send" {
     let c = alone()
     assert send(mut c, "go", r#"{"clip":"photo","at":1}"#).starts_with("Send where it goes as \"to\"")

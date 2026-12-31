@@ -181,7 +181,8 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         v.text("clip", id)
         // Longer words that run along need another way. While a person types, their words stand there once.
         if c.params.number(TICKER).is_some() {
-            let _ = run_along(mut new, given, frame_of(p, s), !(field_flag(ask, "person")? ?? false))
+            let one_run = run_along(mut new, given, frame_of(p, s), !(field_flag(ask, "person")? ?? false))
+            note_cut(mut v, one_run, new.duration)
             let edits = caption_edits(s, c, new)
             edits.append_move(new_way(s, new))
             return step(ask, p, "Fix text", edits, v)?
@@ -198,6 +199,10 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         if n == 0 { continue }
         count += n
         stay_low(c, mut new, frame_of(p, s))
+        if c.params.number(TICKER).is_some() {
+            let _ = run_along(mut new, words_text(new), frame_of(p, s), false)
+            edits.append_move(new_way(s, new))
+        }
         edits.append_move(caption_edits(s, c, new))
     }
     if count == 0 { fail stop("No text here has \"${std.text.join(fixes[0].heard, " ")}\". text.list shows what they say.") }

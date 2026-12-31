@@ -62,9 +62,14 @@ priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail stop(refusal_line(why, s)) }
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
-    if one_run > duration.to_seconds() * 1.05 { v.text("cut", "the words need ${num(std.f64.ceil(one_run))} s to pass, and it shows ${sec(duration)} s: send fewer words, a longer \"duration\" or \"speed\":2") }
+    note_cut(mut v, one_run, duration)
     tell_font(ask, mut v, asked.look)?
     made("Words that run along", move edits, v)?
+}
+
+/// Says so when the clip ends before all words have passed.
+priv fn note_cut(mut v: feature.Values, one_run: f64, shows: tempo.Time) {
+    if one_run > shows.to_seconds() * 1.05 { v.text("cut", "the words need ${num(std.f64.ceil(one_run))} s to pass, and it shows ${sec(shows)} s: send fewer words, a longer clip, or a new text.ticker with \"speed\":2") }
 }
 
 /// Gives the text these words and the way that takes them all along the frame. Answers how many seconds one run takes.

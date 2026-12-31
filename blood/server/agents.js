@@ -159,6 +159,7 @@ function eachTime(op) {
 	if (!Array.isArray(op?.start) || !op.start.length) return [op];
 	const lists = [...WITH_TIMES, ...(boxes ? ["area"] : [])].filter((key) => Array.isArray(op[key]));
 	const other = lists.find((key) => op[key].length !== op.start.length);
+	if (other && boxes) return [{ do: op.do, [REFUSED]: `"area" has ${op.area.length} boxes and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
 	if (other) return [{ do: op.do, [REFUSED]: `"start" has ${op.start.length} times and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
 	// Texts of one list look alike: without a size each would be as large as its own words allow.
 	const alike = /^text\.(?:add|title)$/.test(op.do) && lists.includes("text") && op.size === undefined && op.stack === undefined && op.text.every((one) => typeof one === "string") && new Set(op.text).size > 1 ? { alike: op.text } : {};
