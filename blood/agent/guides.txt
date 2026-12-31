@@ -16,18 +16,18 @@ before: and after
 quote: words on a picture
 green: off a green screen
 shorts: several of one
-versions: other shapes, lengths
+versions: shapes, lengths
 reaction: to a film
 photos: to a song
-beat: photos jump to a song
+beat: photos on beats
 velocity: a dance, slow on beats
 steps: cooking, craft
 fix: dark, noisy
 censor: plate, bad word
 join: several as one
-translate: another language
+translate: a language
 audio: voice, wave
-lyrics: of a song
+lyrics: song
 quiz: ask
 versus: rounds, a score
 chat: messages
@@ -40,6 +40,7 @@ invite: photo, words
 wish: new year, birthday
 trailer: of a film
 tale: typed, on photos
+cast: names on a freeze
 any: the rest
 change: one that is there
 joke: there, a sound at a word
@@ -173,12 +174,21 @@ A story in lines that type themselves, over photos that come slowly closer. No v
 6. The end on black: {"do":"text.title","text":"TO BE CONTINUED","start":16,"duration":3,"y":0} {"do":"place","media":"boom","start":16,"track":"new"}
 7. {"do":"place","media":"rain","duration":19,"volume":-10,"id":"rain"} {"do":"sound.set","clip":"rain","fadeOut":2}
 8. check.
+== cast
+People named one by one: each stops without color, and the name comes with a boom. In order, your names and times:
+1. {"do":"new","name":"The gang","shape":"tall"} and media.add for each file.
+2. Each for 3 s, one after the other: {"do":"place","media":["ann","ben","cat"],"duration":3,"fill":true,"id":"p"}
+3. The last one stops first, so that the times of the others stay: {"do":"freeze","clip":"p-3","at":9,"duration":2.5,"id":"stop-3"} {"do":"freeze","clip":"p-2","at":6,"duration":2.5,"id":"stop-2"} {"do":"freeze","clip":"p-1","at":3,"duration":2.5,"id":"stop-1"}
+4. {"do":"looks.effect","clips":["stop-1","stop-2","stop-3"],"effect":"black-white"} {"do":"animation.zoom","clips":["stop-1","stop-2","stop-3"],"slow":true,"amount":110}
+5. Now the stops are at 3, 8.5 and 14 s: {"do":"text.title","text":["ANN","BEN","CAT"],"start":[3,8.5,14],"duration":2.5,"size":16,"y":-150,"in":"pop"} {"do":"text.add","text":["always asleep","queen of drama","always late"],"start":[3,8.5,14],"duration":2.5,"size":7,"y":150}
+6. {"do":"place","media":"boom","start":[3,8.5,14],"track":"new"}
+7. {"do":"place","media":"song","duration":16.5,"volume":-10,"fadeOut":1}. check.
 == versus
 Two things against each other, in rounds, with a score. In order, your names and times:
 1. {"do":"new","name":"Tea or coffee","shape":"tall"} and media.add for each file.
 2. A half for each: {"do":"place","media":"tea","duration":14,"left":true,"track":"new","id":"tea"} {"do":"place","media":"coffee","duration":14,"right":true,"track":"new","id":"coffee"}
-3. "x" of the left half is -270, of the right one 270: {"do":"text.title","text":["TEA","COFFEE"],"start":0,"duration":14,"x":[-270,270],"y":-420,"size":4.5} {"do":"text.title","text":"VS","start":0,"duration":11,"y":0,"size":8}
-4. The rounds: {"do":"text.title","text":["PRICE","TASTE: A DRAW","PLACE"],"start":[1,4,7],"duration":3,"y":-620,"size":7,"lines":1}
+3. "x" of the left half is -270, of the right one 270: {"do":"text.title","text":["TEA","COFFEE"],"start":0,"duration":14,"x":[-270,270],"y":-420,"size":4.5,"outline":"#000000"} {"do":"text.title","text":"VS","start":0,"duration":11,"y":0,"size":8}
+4. The rounds: {"do":"text.title","text":["PRICE","TASTE: A DRAW","PLACE"],"start":[1,4,7],"duration":3,"y":-620,"size":7,"lines":1,"outline":"#000000"}
 5. A tick and a sound for who wins one: {"do":"shapes.emoji","emoji":"check","x":[-270,270],"y":-220,"width":0.2,"start":[3,9],"duration":1} {"do":"place","media":"ting","start":[3,9],"track":"new"}
 6. The score, left and right: {"do":"text.add","text":["0","1"],"start":[0,3],"end":[3,14],"x":-270,"y":330,"size":12} {"do":"text.add","text":["0","1"],"start":[0,9],"end":[9,14],"x":270,"y":330,"size":12}
 7. {"do":"text.title","text":"A DRAW! WHICH TEAM?","start":11,"duration":3,"y":0,"size":7}
@@ -249,8 +259,8 @@ A review: the good, the bad, a score, a price. Your names and times:
 1. {"do":"new","name":"Phone","shape":"tall"} and media.add for each file.
 2. {"do":"place","media":"front","duration":3,"fill":true,"id":"a"} {"do":"place","media":"used","duration":10,"insert":true,"fill":true,"id":"b"} {"do":"place","media":"front","duration":5,"insert":true,"fill":true,"id":"c"}
 3. {"do":"text.title","text":"WORTH IT?","start":0,"duration":3}
-4. The good, on a card: {"do":"shapes.add","kind":"rectangle","area":[0.08,0.2,0.84,0.34],"color":"#ffffff","cornerRadius":10,"start":3,"duration":10} {"do":"text.add","text":["Great camera","Lasts long","Bright"],"start":[3.3,4.8,6.3],"end":8,"x":-290,"align":"left","y":[-420,-270,-120],"size":4.5,"lines":1,"color":"#111111"} {"do":"shapes.emoji","emoji":"check","start":[3.3,4.8,6.3],"end":8,"x":-370,"y":[-420,-270,-120],"width":0.1}
-5. The bad: {"do":"text.add","text":["Gets hot","No charger"],"start":[8.2,10],"end":13,"x":-290,"align":"left","y":[-350,-190],"size":4.5,"color":"#111111"} {"do":"shapes.emoji","emoji":"cross","start":[8.2,10],"end":13,"x":-370,"y":[-350,-190],"width":0.1}
+4. The good, on a card: {"do":"shapes.add","kind":"rectangle","area":[0.08,0.2,0.84,0.34],"color":"#ffffff","cornerRadius":10,"start":3,"duration":10} {"do":"text.add","text":["Great camera","Lasts long","Bright"],"start":[3.3,4.8,6.3],"end":8,"x":-290,"align":"left","y":[-420,-270,-120],"size":4,"lines":1,"color":"#111111"} {"do":"shapes.emoji","emoji":"check","start":[3.3,4.8,6.3],"end":8,"x":-370,"y":[-420,-270,-120],"width":0.1}
+5. The bad: {"do":"text.add","text":["Gets hot","No charger"],"start":[8.2,10],"end":13,"x":-290,"align":"left","y":[-350,-190],"size":4,"color":"#111111"} {"do":"shapes.emoji","emoji":"cross","start":[8.2,10],"end":13,"x":-370,"y":[-350,-190],"width":0.1}
 6. {"do":"text.title","text":["8/10","★★★★☆","$199"],"start":13,"end":18,"size":[14,8,8],"color":"#ffd60a","stack":true}
 7. {"do":"place","media":"song","duration":18,"volume":-10,"fadeOut":1}. check.
 == catalog

@@ -327,6 +327,7 @@ priv fn put_look(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     let ids = animation.free_clips(ask, s)?
     let names = std.text.join([x.name.clone() for x in LOOKS], ", ")
     let look = animation.field_text(ask, "look")? ?? fail animation.stop("Send \"look\" with one of: ${names}.")
+    if kind_of(std.text.join(std.text.split_whitespace(look.lower()), "-")) == Option.Some("black-white") { fail animation.stop("Without color is an effect: {\"do\":\"looks.effect\",\"clips\":[${std.text.join([feature.quoted(id) for id in ids], ",")}],\"effect\":\"black-white\"}. \"noir\" has dark corners too.") }
     if !LOOKS.any({ x => x.name == look }) { fail animation.stop("There is no look \"${look}\". Send one of: ${names}.") }
     let edits: Vec<project.Edit> = []
     for id in ids {

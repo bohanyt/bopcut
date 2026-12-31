@@ -105,9 +105,12 @@ priv fn put_in(ask: std.json.DocNode, p: project.Project, move c: project.Clip, 
     let how = animation.how_of(ask, p)?
     let ids = timeline.Ids.new("shape-track-")
     let to = track_for(s, on, c)
+    // Which one a word stands for: who sent "check" can't see that it is the green one.
+    let sign = if c.content is .Sticker { sticker, .. } { if sticker.starts_with("emoji:") { "${sticker[6..sticker.len()]}" } else { "" } } else { "" }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail animation.stopped(why, s) }
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
+    if !sign.is_empty() { v.text("emoji", sign) }
     if !s.is_3d() { v.json("area", share_said(goal.at, frame)) }
     put_notes(mut v, notes)
     .Does { label: if body.kind == "sticker" { "Add emoji" } else { "Add shape" }, edits, values: v.done() }

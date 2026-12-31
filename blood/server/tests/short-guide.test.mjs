@@ -334,6 +334,9 @@ for (const [topic, title, names, has] of [
 	["rating", "a review is such a list: ticks and crosses beside what is good and not, a score and a price", ["front.jpg", "used.mp4", "song.mp3"], [
 		/a image 0-3 of front/, /b video 3-13 of used/, /text 6\.3-8 "Bright" x -290 y -120/, /text 10-13 "No charger"/, /"8\/10"/, /"\$199"/, /audio 0-18 of song volume -10 dB/,
 	]],
+	["cast", "people are named by such a list: each stops without color, with a name and a sound", ["ann.mp4", "ben.mp4", "cat.mp4", "boom.mp3", "song.mp3"], [
+		/p-1 video 0-3 of ann [^|]*\| stop-1 image 3-5\.5 of [^|]*black-white[^|]*\| p-2 video 5\.5-8\.5 of ben [^|]*\| stop-2 image 8\.5-11 [^|]*\| p-3 video 11-14 of cat [^|]*\| stop-3 image 14-16\.5 /, /text 8\.5-11 "BEN"/, /text 14-16\.5 "always late"/, /audio 0-16\.5 of song/,
+	]],
 	["versus", "one against another is such a list: a half for each, rounds, and a score that grows", ["tea.jpg", "coffee.jpg", "ting.mp3", "song.mp3"], [
 		/tea image 0-14 of tea [^|\n]*fills the left half/, /coffee image 0-14 of coffee [^|\n]*fills the right half/, /text 4-7 "TASTE: A DRAW"/, /text 3-14 "1" x -270/, /text 9-14 "1" x 270/,
 	]],
@@ -512,6 +515,11 @@ for (const [topic, title, names, has] of [
 		const less = await stack({ text: ["TEA", "$1", "cold"], size: [6.5, 13] });
 		assert.match(less.text ?? less.why, /"text" has 3 lines and "size" 2: send one for each line, or one "size" for all\./);
 	}
+	if (topic === "cast") {
+		// A share where pixels are meant is said, and nothing is put on what stands in the middle.
+		const share = await agents.tool("do", { ops: [{ do: "text.add", text: "late", start: 3, duration: 2, y: 0.12 }] });
+		assert.match(share.text ?? share.why, /"y" is in pixels from the middle of the frame, not a share of it/);
+	}
 	if (topic === "tier") {
 		// At the end each one stands in its row, small.
 		const { text } = await agents.tool("do", { ops: [{ do: "place.read", at: 6.5 }] });
@@ -538,7 +546,7 @@ for (const [topic, title, names, has] of [
 		const clips = [...text.matchAll(/(\S+) text \S+ "\d\d\.\d\d"/g)].map(([, id]) => id);
 		assert.equal(clips.length, 3, text);
 		const looks = await agents.tool("do", { ops: [{ do: "text.style", clips, color: "#ffd60a" }, { do: "text.style", clips: clips.slice(0, 2), y: [-700] }] });
-		assert.equal(looks.text.split("\n")[0], "1.1 to 1.3 text.style: ok texts=1", looks.text);
+		assert.equal(looks.text.split("\n")[0], "1.1 to 1.3 text.style: ok texts=1 each", looks.text);
 		assert.match(looks.text, /"clips" has 2 and "y" 1: send as many of both/);
 	}
 	if (topic === "quiz") {

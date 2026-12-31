@@ -287,7 +287,7 @@ priv const UNDER_ALL: f64 = 5.0
 priv const NEXT_TO: f64 = 0.5
 
 /// An end title may stand in silence this long, and comes with the last sound or up to this long before that is over.
-priv const TITLE_ALONE: f64 = 4.0
+priv const TITLE_ALONE: f64 = 5.0
 priv const TITLE_BEFORE: f64 = 2.0
 
 /// Whether only an end title is left after the last sound, on black or a plain shape: a film may end that quietly.

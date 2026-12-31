@@ -188,6 +188,13 @@ function withLoudness(name, op) {
 	if (!(typeof loud === "number" && loud > 0 && loud < 1) || op[REFUSED]) return op;
 	return { ...op, [NOTES]: [...(op[NOTES] ?? []), `The volume is in dB, where 0 is as recorded: ${loud} changes nothing. For ${Math.round(loud * 100)} % of it send ${Math.round(20 * Math.log10(loud))}, and behind somebody who talks about -20.`] };
 }
+/** What stands at "x" and "y" pixels from the middle of the frame. A share of it would leave it in the middle, on whatever is there. */
+const PLACED = new Set(["text.add", "text.title", "text.style", "text.caption", "text.template", "place", "place.set", "transform", "shapes.add", "shapes.set", "shapes.emoji"]);
+function inPixels(name, op) {
+	const key = !op?.[REFUSED] && PLACED.has(name) && ["x", "y"].find((one) => typeof op[one] === "number" && op[one] !== 0 && Math.abs(op[one]) < 1);
+	if (!key) return op;
+	return { do: op.do, [REFUSED]: `"${key}" is in pixels from the middle of the frame, not a share of it: ${key === "y" ? "300 is below the middle, -300 above it" : "200 is right of the middle, -200 left of it"}. ${op[key]} would stay in the middle.` };
+}
 /** Texts that may come as a list with the clips they belong to, and where that list is. */
 const LABELS = new Map([["text.template", "fields"], ["text.title", "text"], ["text.add", "text"]]);
 /** A text over each of these clips, for as long as it shows: `"clips":["p"]` stands for p-1, p-2 and so on. */
@@ -465,7 +472,7 @@ function said(result) {
 
 /**
  * What each operation did, a line for each. Three or more in a row that did the same are one line: `4 to 13 text.style:
- * ok texts=1`, and `1 to 3 place: ok clip=a, b, c` where only the one thing they made is another.
+ * ok texts=1 each`, and `1 to 3 place: ok clip=a, b, c` where only the one thing they made is another.
  */
 function linesOf(results, names) {
 	const lines = [];
@@ -487,7 +494,7 @@ function linesOf(results, names) {
 			i += 1;
 			continue;
 		}
-		const made = same === end ? words : `ok ${key}=${results.slice(i, end).map((each) => shown(single(each)[1])).join(", ")}`;
+		const made = same === end ? `${words}${/=\d/.test(words) ? " each" : ""}` : `ok ${key}=${results.slice(i, end).map((each) => shown(single(each)[1])).join(", ")}`;
 		lines.push(`${name(i)} to ${name(end - 1)} ${one.do}: ${made}`);
 		i = end;
 	}
@@ -2407,7 +2414,7 @@ export class Agents {
 	/** The operation with seconds where it says a time by a word that is said: `"at":"easy"`, `"start":{"after":"easy"}`. */
 	#timed(seat, project, sent) {
 		const name = String(sent?.do).replace(/^agent\./, "");
-		const op = withLoudness(name, sent);
+		const op = inPixels(name, withLoudness(name, sent));
 		const keys = TIMES[name] ?? TIMES[EVERY_CLIPS.exec(name)?.[1]];
 		if (!keys || op[REFUSED]) return op;
 		let timed = op;

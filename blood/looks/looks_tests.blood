@@ -87,6 +87,7 @@ test "a look is a few effects, and another one takes its place" {
     let _ = send(mut c, "effect", r#"{"clip":"one","effect":"sharpen"}"#)
     let _ = send(mut c, "look", r#"{"clip":"one","look":"dramatic"}"#)
     assert kinds_on(c, "one") == "sharpen color-adjust vignette"
+    assert send(mut c, "look", r#"{"clip":"one","look":"Black and white"}"#) == "Without color is an effect: {\"do\":\"looks.effect\",\"clips\":[\"one\"],\"effect\":\"black-white\"}. \"noir\" has dark corners too."
     let _ = send(mut c, "look", r#"{"clip":"one","look":"noir"}"#)
     assert kinds_on(c, "one") == "sharpen black-white vignette" && clip(c, "one").effects[1].params.number("contrast") == .Some(25.0)
     let _ = send(mut c, "look", r#"{"clip":"one","look":"none"}"#)

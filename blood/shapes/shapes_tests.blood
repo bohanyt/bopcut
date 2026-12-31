@@ -337,7 +337,7 @@ test "an emoji by its word or as itself" {
     assert clip(c, "w").content is .Sticker { sticker, .. } && sticker == "emoji:👨‍💻" && box_said(c, "w", 0.0) == "108 -327 324 -111"
     assert clip(c, "w").links.attached.is_some()
     assert send(mut c, "emoji", r#"{"emoji":"noto:cat-face"}"#).contains("nothing is fetched")
-    assert send(mut c, "emoji", r#"{"emoji":"check mark button","id":"tick"}"#).contains("tick")
+    assert send(mut c, "emoji", r#"{"emoji":"check mark button","id":"tick"}"#).starts_with("ok {\"clip\":\"tick\",\"emoji\":\"✅\"")
     assert send(mut c, "emoji", r#"{"emoji":"nothing button"}"#).starts_with("There is no word \"nothing button\"")
     assert send(mut c, "emoji", r#"{"emoji":"firetruck"}"#).contains("fire")
     assert send(mut c, "emoji", r#"{"emoji":"cat","color":"red"}"#).contains("has no color")

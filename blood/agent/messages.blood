@@ -934,6 +934,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     if whole is .Some(length) && !is_image {
         // The whole length of the file: the clip can then be made longer up to it, and no further.
         if length < played {
+            if feature.has(ask, "parts") { return feature.refuses("The file is ${sec(length)} s long, and this part ends at ${sec(played)}. A part is [from, to], both in seconds of the file.") }
             let sum = if from == tempo.Time.ZERO && rate == 1.0 { "\"duration\" is ${sec(played)}" } else if rate == 1.0 { "\"from\" plus \"duration\" is ${sec(played)}" } else { "\"from\" plus \"duration\" at \"rate\" ${num(rate)} is ${sec(played)}" }
             let room = std.f64.floor(length.sub(from).to_seconds() / rate * 100.0) / 100.0
             let instead = if room >= 0.1 { "Send \"duration\":${num(room)} or less." } else { "Send a smaller \"from\"." }
@@ -959,7 +960,9 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
     let on = feature.text(ask, "track")?
     let own_track = on.is_none() && is_only_heard
     let apart: Option<timeline.Where> = if part is .Some(one) { one.to.clone() } else { .None }
-    let in_row = part.is_some() && apart.is_none()
+    // Black is wanted before it: then it goes to its time, and what was sent with it after it.
+    let is_after_black = sent_start.is_some() && feature.flag(ask, "ripple")? == Option.Some(false)
+    let in_row = part.is_some() && apart.is_none() && !is_after_black
     let to: timeline.Where = apart ?? (if on is .Some(track) { track_for_new(s, track, c.content) } else if own_track { sound_track(s, c) } else { .Auto })
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?

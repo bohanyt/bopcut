@@ -548,7 +548,14 @@ test "several parts of a recording in one message: they play in the order they a
     for i in 0..2 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
     assert send(mut c, "place", r#"{"media":"rec","parts":[[5,3]]}"#).starts_with("\"parts\" are the parts of the file in the order they play") && send(mut c, "place", r#"{"media":"rec","parts":[[1,3]],"duration":2}"#).starts_with("\"parts\" says what plays")
-    assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[1,3],[59,62]]}"#).starts_with("Part 2: The file is 60 s long") && project.save(c.project) == before
+    assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[1,3],[59,62]]}"#) == "Part 2: The file is 60 s long, and this part ends at 62. A part is [from, to], both in seconds of the file." && project.save(c.project) == before
+}
+
+test "parts after a moment of black start at the time that was sent" {
+    let c = project.Client.alone(empty())
+    let _ = send(mut c, "place", r#"{"media":"rec","length":60,"duration":3,"id":"one"}"#)
+    assert send(mut c, "place", r#"{"media":"rec","length":60,"parts":[[10,12],[20,21]],"start":6,"ripple":false,"id":"t"}"#) == r#"ok {"clips":"t-1,t-2","at":"6-8, 8-9"}"#
+    assert line_of(c.project, "t-2") == "t-2 video 8-9 of rec from 20"
 }
 
 test "the parts of a second recording play beside those of the first, on a track of their own" {
