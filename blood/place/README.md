@@ -22,6 +22,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.crop` | `left`, `top`, `right`, `bottom` as shares; for an image `shape` (width by height) and `fit` (`cover`, `contain`); `off`. A still clip over a half of the frame stays over it when an agent sends the sides: what they leave of the picture fills the half |
 | `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |
 | `place.put` | `on` (a clip; without it the frame), `point`, `its`, `width` (up to 5 times the width of the other picture, or pixels), `attach`; or `beside`, `side`, `gap`. Two points in `point` and `its` set size and turn |
+| `place.go` | `to` (`[left, top, width, height]`, shares of the frame; with several `clips` one for all, or a list of them), `at` or `after` (seconds from the start of the clip), `seconds` (0.4), `ease`. The clip leaves then and is whole in that box, as large as goes, `seconds` later: keys for its position and size |
 | `place.copy` | `to`, `what` (`all`, `place`, `effects`) |
 | `place.attach` | `to` (a clip, or `controller`) |
 | `place.detach` | `clip` or `clips` |

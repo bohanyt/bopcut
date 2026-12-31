@@ -4,36 +4,37 @@ Making one? Ask for the one guide that fits, the whole job as a list. Read no ot
 script: a voice tells a text
 short: best of a long recording
 talk: people
-vlog: one person, pictures over it
+vlog: a person, pictures over it
 day: a day in clips, a trip
 ad: a product, its price
 catalog: a menu, prices
 collage: 2 to 4 at once
 countdown: a top 5, a timer
+tier: ranked S to D
 before: and after
 quote: words over a picture
 green: off a green screen
 shorts: several of one
-versions: other shapes and lengths
+versions: other shapes, lengths
 reaction: to a film
 photos: to a song
-beat: photos that jump to a song
+beat: photos jump to a song
 velocity: a dance, slow on the beat
 steps: cooking, a craft
 fix: dark, noisy, turned
-censor: a plate, a bad word
+censor: a plate, bad word
 join: one after another
 translate: another language
 audio: a voice, a wave
 lyrics: words of a song
 quiz: question, answer
 chat: messages
-news: a headline, a ticker
+news: headline, ticker
 screen: a tutorial
 game: with your face
 replay: a goal, slowly
 notice: only words
-invite: a photo with words
+invite: photo with words
 any: the rest
 change: a video that is there
 joke: there, a sound at a word
@@ -138,6 +139,14 @@ Then its seconds 16 to 17 at half speed: {"do":"place","media":"win","parts":[[1
 4. For each clip a large number with a sound, then a small one with its name in the corner: {"do":"text.add","text":"5","start":{"clip":"five"},"duration":0.8,"size":22,"y":-100,"in":"pop"} {"do":"place","media":"boom","start":{"clip":"five"}} {"do":"text.add","text":"5  fell off a chair","start":{"clip":"five","plus":0.8},"end":{"endOf":"five"},"size":4,"x":-460,"y":-700,"align":"left","background":"#000000"} The last text stays until {"endOf":"slow"}.
 5. {"do":"place","media":"song","start":0,"end":{"endOf":"slow-1"},"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":2}
 6. check.
+== tier
+A tier list: each thing large in the middle, then small in its row. In this order, with your names and times:
+1. {"do":"new","name":"Tier list","shape":"tall"} and media.add for each file.
+2. The rows, and their letters: {"do":"shapes.add","kind":"rectangle","area":[[0.03,0.2,0.94,0.11],[0.03,0.32,0.94,0.11],[0.03,0.44,0.94,0.11]],"color":"#26262b","start":0,"end":7} {"do":"shapes.add","kind":"rectangle","area":[[0.03,0.2,0.18,0.11],[0.03,0.32,0.18,0.11],[0.03,0.44,0.18,0.11]],"color":["#ff6b6b","#ffa94d","#ffe066"],"start":0,"end":7} {"do":"text.add","text":["S","A","B"],"start":[0,0,0],"end":7,"x":-410,"y":[-470,-240,-10],"size":9,"color":"#111111"} C and D: a step of 0.12 in "area" and 230 in "y" each.
+3. {"do":"text.title","text":"FOOD, RANKED","start":0,"duration":7,"size":5,"y":-690}
+4. One after the other, large over the rows, until the end: {"do":"place","media":["soup","rice","cake"],"start":[0.5,2.5,4.5],"end":7,"track":"new","scale":0.8,"id":"p"} {"do":"animation.animate","clips":["p-1","p-2","p-3"],"in":"pop"}
+5. Each into its row, a second in the same row 0.2 to the right: {"do":"place.go","clips":["p-1","p-2","p-3"],"after":1.3,"to":[[0.23,0.21,0.18,0.09],[0.23,0.45,0.18,0.09],[0.43,0.21,0.18,0.09]]}
+6. {"do":"place","media":"song","start":0,"end":7,"volume":-20} and check.
 == before
 Before and after. In this order, with your names and times:
 1. {"do":"new","name":"My room","shape":"tall"} and media.add for each file.
@@ -443,7 +452,7 @@ How loud a clip is, as "db": 0 is as recorded, -60 is silent, 20 is the most.
 == transform
 Where a clip is in the picture. Any of "x" and "y" (pixels from the middle, y down), "scale", "turn" (degrees), "opacity" (0 to 1).
 At scale 1 a file is as large as fits in the frame. "fill":true covers the frame, "fill":"top" a half of it (bottom, left, right), "top left" a quarter, "top third" a third: the game above, the face below. A clip in a half stays there until "fill":"whole".
-[animation] A zoom or a move over time: guide animation.zoom, animation.keys.
+[animation] A zoom or a move over time: guide animation.zoom, place.go (into a box of the frame), animation.keys.
 [no animation] A zoom or a move over time has no operation yet.
 {"do":"transform","clip":"take","scale":1.2,"y":-160}
 == undo

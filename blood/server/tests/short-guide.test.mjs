@@ -311,6 +311,13 @@ for (const [topic, title, names, has] of [
 		/text 0-0\.8 "5"/,
 		/text 0\.8-5 "5 {1,2}fell off a chair"/,
 	]],
+	["tier", "a tier list is such a list: rows with letters, and each picture large first and then in its row", ["soup.jpg", "rice.jpg", "cake.jpg", "song.mp3"], [
+		/p-1 image 0\.5-7 of soup/,
+		/p-3 image 4\.5-7 of cake/,
+		/text 0-7 "S"/,
+		/text 0-7 "B"/,
+		/graphic 0-7 [^\n]*color #ffe066/,
+	]],
 	["meme", "a meme is such a list: a turn, a quick way closer, and a picture without color that ends it", ["cat.mp4", "boom.mp3"], [
 		/cat-1 video 0-3\.3 of cat from 3 [^|]*\| still image 3\.3-5\.3 of [^|]*black-white fills the frame\n/,
 		/effect 3-5\.3 zoom on all below/,
@@ -485,6 +492,14 @@ for (const [topic, title, names, has] of [
 		assert.match(one.text, /text\.add: ok clip=tea-1 .*size=6\.5/);
 		const less = await stack({ text: ["TEA", "$1", "cold"], size: [6.5, 13] });
 		assert.match(less.text ?? less.why, /"text" has 3 lines and "size" 2: send one for each line, or one "size" for all\./);
+	}
+	if (topic === "tier") {
+		// At the end each one stands in its row, small.
+		const { text } = await agents.tool("do", { ops: [{ do: "place.read", at: 6.5 }] });
+		for (const [id, box] of [["p-1", "0.23"], ["p-3", "0.43"]]) assert.match(text, new RegExp(`${id}\\b[^\\n]*${box}`), text);
+		// A share is no volume in dB, and what was meant is said.
+		const loud = await agents.tool("do", { ops: [{ do: "place", media: "song", start: 0, duration: 2, volume: 0.3, id: "again" }] });
+		assert.match(loud.text, /0\.3 changes nothing\. For 30 % of it send -10/);
 	}
 	if (topic === "photos") {
 		// The hour, and below it what is done then, both sent for the same corner: once as a list, and once by themselves.

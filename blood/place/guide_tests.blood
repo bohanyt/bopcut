@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace place
 
-priv const GUIDE: [str; 24] = [
+priv const GUIDE: [str; 26] = [
     r#"{"do":"place.set","clip":"title","x":0,"y":-600}"#,
     r#"{"do":"place.set","clip":"photo","scale":0.5,"turn":-5}"#,
     r#"{"do":"place.read"}"#,
@@ -19,6 +19,8 @@ priv const GUIDE: [str; 24] = [
     r#"{"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}"#,
     r#"{"do":"place.put","clip":"hat","on":"photo","point":[[0.3,0.4],[0.5,0.42]],"its":[[0.2,0.5],[0.8,0.5]]}"#,
     r#"{"do":"place.put","clip":"title","beside":"photo","side":"below","gap":20}"#,
+    r#"{"do":"place.go","clip":"photo","at":2,"to":[0.25,0.17,0.2,0.11]}"#,
+    r#"{"do":"place.go","clips":["photo","hat"],"after":1.3,"seconds":0.4,"to":[[0.25,0.17,0.2,0.11],[0.47,0.17,0.2,0.11]]}"#,
     r#"{"do":"place.order","clip":"photo","to":"front"}"#,
     r#"{"do":"place.attach","clip":"title","to":"photo"}"#,
     r#"{"do":"place.detach","clip":"title"}"#,

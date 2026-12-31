@@ -1,0 +1,41 @@
+/// A clip that goes to a box of the frame.
+namespace place
+
+test "a clip goes to a box of the frame and is whole in it, and undo takes one step back" {
+    let c = alone()
+    let before = project.save(c.project)
+    // The photo is 1080 by 810 at scale 1, and the box 270 by 480: 270 across fits, its middle at (-270, -480).
+    assert send(mut c, "go", r#"{"clip":"photo","at":2,"seconds":0.5,"to":[0.125,0.125,0.25,0.25]}"#) == r#"{"clip":"photo","on_its_way":[[2,2.5]]}"#
+    assert where_is(c, "photo", 0.0) == "0 0 1 1 0" && where_is(c, "photo", 2.0) == "0 0 1 1 0"
+    assert where_is(c, "photo", 2.5) == "-270 -480 0.25 0.25 0" && where_is(c, "photo", 5.0) == "-270 -480 0.25 0.25 0"
+    assert near(seen(c, "photo", 2.25).x, -135.0) && seen(c, "photo", 2.1).x > -30.0
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "it goes on from there, and what it did on that way before is gone" {
+    let c = alone()
+    let _ = send(mut c, "go", r#"{"clip":"photo","at":1,"seconds":1,"to":[0,0,0.5,0.5],"ease":"linear"}"#)
+    let _ = send(mut c, "go", r#"{"clip":"photo","at":3,"seconds":1,"to":[0,0,1,1]}"#)
+    assert keys(c, "photo", "transform.positionX") == "1=0 2=-270 3=-270 4=0"
+    let _ = send(mut c, "go", r#"{"clip":"photo","at":1.5,"seconds":2,"to":[0.5,0,0.5,0.5]}"#)
+    assert keys(c, "photo", "transform.positionX") == "1=0 1.5=-135 3.5=270 4=0"
+}
+
+test "several clips leave each so long after their own start, with a box for each or one for all" {
+    let c = alone()
+    assert send(mut c, "go", r#"{"clips":["photo","head"],"after":1,"to":[[0,0,0.5,0.5],[0.5,0,0.5,0.5]]}"#) == r#"{"clips":["photo","head"],"on_its_way":[[1,1.4],[1,1.4]]}"#
+    assert seen(c, "photo", 2.0).x == -270.0 && seen(c, "head", 2.0).x == 270.0 && seen(c, "head", 2.0).y == -480.0
+    assert send(mut c, "go", r#"{"clip":"next","after":1,"to":[0,0,0.5,0.5]}"#) == r#"{"clip":"next","on_its_way":[[5,5.4]]}"#
+}
+
+test "a refusal says what to send" {
+    let c = alone()
+    assert send(mut c, "go", r#"{"clip":"photo","at":1}"#).starts_with("Send where it goes as \"to\"")
+    assert send(mut c, "go", r#"{"clip":"photo","to":[0,0,1,1]}"#).starts_with("Send when it leaves")
+    assert send(mut c, "go", r#"{"clip":"photo","at":1,"to":[100,200,300,300]}"#).starts_with("\"to\" is in shares of the frame")
+    assert send(mut c, "go", r#"{"clips":["photo","head"],"at":1,"to":[[0,0,1,1]]}"#).contains("send one box for each")
+    assert send(mut c, "go", r#"{"clip":"photo","at":4.9,"to":[0,0,1,1]}"#).contains("Let it leave earlier")
+    let _ = send(mut c, "fill", r#"{"clip":"photo","part":"top"}"#)
+    assert send(mut c, "go", r#"{"clip":"photo","at":1,"to":[0,0,1,1]}"#).contains(r#""part":"whole""#)
+}

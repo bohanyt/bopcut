@@ -24,6 +24,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "mirror" => mirror(ask, p)?,
         "order" => order(ask, p)?,
         "put" => put(ask, p)?,
+        "go" => go(ask, p)?,
         "copy" => copy(ask, p)?,
         "drag" => drag(ask, p)?,
         "resize" => resize(ask, p)?,
@@ -41,7 +42,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
     }
 }
 
-priv const LINES: [str; 22] = [
+priv const LINES: [str; 23] = [
     r#"read {"clip":"a1"}: where it is, its size, turn and layer; without a clip, all that shows at "at""#,
     r#"set {"clip":"a1","x":0,"y":-300,"scale":0.5,"turn":10}: also "dx", "dy", "times", "turnBy" from where it is, and "width" or "height" in pixels or as a share of the frame"#,
     r#"align {"clip":"a1","to":"bottom","within":"safe","margin":40}: left, right, top, bottom, center, center-x, center-y; "within" is frame, safe or clips"#,
@@ -51,6 +52,7 @@ priv const LINES: [str; 22] = [
     r#"order {"clip":"a1","to":"front"}: front, back, forward, backward; or "above" or "below" another clip"#,
     r#"put {"clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}: a point of the clip on a point of another one's picture, and it stays there; without "on" on the frame"#,
     r#"put {"clip":"mask","on":"photo","point":[[0.3,0.4],[0.5,0.4]],"its":[[0.2,0.5],[0.8,0.5]]}: two points on two, as eyes on eyes, give size and turn too"#,
+    r#"go {"clip":"photo","at":2,"to":[0.25,0.17,0.2,0.11],"seconds":0.4}: goes there in the frame, into that box: left, top, width, height in shares; "after" in place of "at" counts from the clip's own start"#,
     r#"put {"clip":"label","beside":"door","side":"right","gap":20}: next to another clip"#,
     r#"crop {"clip":"a1","left":0.1,"bottom":0.2}: how much to cut off a side; "off":true for the whole again; an image can have a "shape", as 1 for a square"#,
     r#"reset {"clip":"a1"}: back to the middle, at its usual size"#,
@@ -68,7 +70,7 @@ priv const LINES: [str; 22] = [
 
 priv fn kinds() -> feature.Reply {
     let v = feature.Values.new()
-    v.count("messages", 24)
+    v.count("messages", 25)
     .Says { values: v.done(), text: std.text.join([x.clone() for x in LINES], "\n") }
 }
 

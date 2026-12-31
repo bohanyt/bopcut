@@ -117,11 +117,12 @@ const TIMES = {
 	"text.template": ["start", "end"],
 	"sound.beep": ["from", "to"],
 	"animation.zoom": ["from"],
+	"place.go": ["at"],
 	"shapes.add": ["start", "end"],
 	"shapes.emoji": ["start", "end"],
 };
 /** Those that happen inside their clip: a word that is said twice is the one that is said there. */
-const IN_IT = new Set(["split", "freeze", "ramp", "angle", "animation.zoom", "sound.beep"]);
+const IN_IT = new Set(["split", "freeze", "ramp", "angle", "animation.zoom", "place.go", "sound.beep"]);
 /** What goes with each of several times of one operation. */
 const WITH_TIMES = ["media", "text", "end", "duration", "from", "x", "y", "size", "color"];
 /**
@@ -152,8 +153,11 @@ function eachTime(op) {
 		return eachTime({ ...rest, start: Array.isArray(op.start) ? op.start : op.text.map(() => op.start ?? 0) }).map((one, n) => (one[REFUSED] ? one : { ...one, stack: { texts: op.text, sizes, n, ...(stack !== true && { half: stack }) } }));
 	}
 	if (typeof op?.stack === "string") return [{ do: op.do, [REFUSED]: '"stack" is true, "top" or "bottom", for a list of texts: "text":["CLOSED","on Friday"].' }];
+	// Several boxes are several shapes, at one time unless there are more.
+	const boxes = op?.do === "shapes.add" && Array.isArray(op.area) && op.area.length && op.area.every(Array.isArray);
+	if (boxes && !Array.isArray(op.start)) return eachTime({ ...op, start: op.area.map(() => op.start) });
 	if (!Array.isArray(op?.start) || !op.start.length) return [op];
-	const lists = WITH_TIMES.filter((key) => Array.isArray(op[key]));
+	const lists = [...WITH_TIMES, ...(boxes ? ["area"] : [])].filter((key) => Array.isArray(op[key]));
 	const other = lists.find((key) => op[key].length !== op.start.length);
 	if (other) return [{ do: op.do, [REFUSED]: `"start" has ${op.start.length} times and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` }];
 	// Texts of one list look alike: without a size each would be as large as its own words allow.
@@ -168,6 +172,12 @@ function ofEach(op) {
 	const other = lists.find((key) => op[key].length !== clips.length);
 	if (other || !clips.length) return [{ do: op.do, [REFUSED]: other ? `"clips" has ${clips.length} and "${other}" ${op[other].length}: send as many of both, or one "${other}" for all.` : '"clips" is empty: name the texts, as read tells them.' }];
 	return clips.map((one, i) => ({ ...rest, clip: one, ...Object.fromEntries(lists.map((key) => [key, op[key][i]])) }));
+}
+/** Between 0 and 1 a volume was most likely meant as a share, and in dB it changes nothing. */
+function withLoudness(name, op) {
+	const loud = name === "volume" ? op?.db : name === "place" || name === "sound.set" ? op?.volume : undefined;
+	if (!(typeof loud === "number" && loud > 0 && loud < 1) || op[REFUSED]) return op;
+	return { ...op, [NOTES]: [...(op[NOTES] ?? []), `The volume is in dB, where 0 is as recorded: ${loud} changes nothing. For ${Math.round(loud * 100)} % of it send ${Math.round(20 * Math.log10(loud))}, and behind somebody who talks about -20.`] };
 }
 /** Texts that may come as a list with the clips they belong to, and where that list is. */
 const LABELS = new Map([["text.template", "fields"], ["text.title", "text"], ["text.add", "text"]]);
@@ -2386,8 +2396,9 @@ export class Agents {
 	}
 
 	/** The operation with seconds where it says a time by a word that is said: `"at":"easy"`, `"start":{"after":"easy"}`. */
-	#timed(seat, project, op) {
-		const name = String(op?.do).replace(/^agent\./, "");
+	#timed(seat, project, sent) {
+		const name = String(sent?.do).replace(/^agent\./, "");
+		const op = withLoudness(name, sent);
 		const keys = TIMES[name] ?? TIMES[EVERY_CLIPS.exec(name)?.[1]];
 		if (!keys || op[REFUSED]) return op;
 		let timed = op;

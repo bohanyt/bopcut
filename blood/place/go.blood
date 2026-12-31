@@ -1,0 +1,107 @@
+/// A clip that goes to another place of the frame at a moment: a photo that shrinks into its row, a face into a corner.
+namespace place
+
+/// How long it is on its way when nobody says it, and at least.
+priv const ON_ITS_WAY: f64 = 0.4
+priv const LEAST_WAY: f64 = 0.04
+priv const GO_WANTED: str = "Send where it goes as \"to\":[left,top,width,height] in shares of the frame, as [0.25,0.17,0.2,0.11], or with \"clips\" a list of these, one for each."
+
+/// Each clip leaves at "at" of the timeline, or "after" so many seconds from its own start, and is whole in its box of
+/// the frame "seconds" later. Before and after that it goes as it did.
+priv fn go(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["to", "after", "seconds", "ease"])?
+    let w = work_of(ask, p)?
+    need_flat(w, "Send animation.keys for \"x\", \"y\", \"z\" and \"scale\".")?
+    if feature.has(ask, "at") == feature.has(ask, "after") { fail animation.stop("Send when it leaves: \"at\", a second of the timeline, or \"after\", seconds from the start of the clip. One of them.") }
+    let boxes = boxes_in(ask, w.ids.len())?
+    let after = animation.number_in(ask, "after", 0.0, 1000000.0)?
+    let long = animation.number_in(ask, "seconds", LEAST_WAY, 1000.0)? ?? ON_ITS_WAY
+    let usual: animation.Ease = animation.ease_named("ease-in-out") ?? .Line
+    let ease = animation.ease_of(ask)? ?? usual
+    let out: Vec<project.Clip> = []
+    let times: Vec<str> = []
+    for i in 0..w.ids.len() {
+        let c = nth_clip(w, i)
+        if window_of(c).is_some() { fail animation.stop("\"${c.id}\" fills a part of the frame and is cut off there. To let all of it go, send place.fill for it first, with \"part\":\"whole\".") }
+        let body = need_body(w, c)?
+        let from = if after is .Some(x) { c.start.add(tempo.Time.seconds(x)) } else { w.at ?? c.start }
+        let to = from.add(tempo.Time.seconds(long))
+        if from < c.start || to > c.end() { fail animation.stop("\"${c.id}\" shows from ${animation.sec(c.start)} to ${animation.sec(c.end())} s, and this way goes from ${animation.sec(from)} to ${animation.sec(to)} s. Let it leave earlier, or make the clip longer.") }
+        let still = timeline.stilled(c)
+        let which: u64 = if boxes.len() == 1 { 0 } else { i }
+        let goal = within_box(timeline.seen_at(w.s, still, from), body, boxes[which], w.canvas)
+        let there = timeline.own_for(w.s, still, to, goal)
+        let here = timeline.own_at(w.s, still, from)
+        let new = c.clone()
+        lead(mut new, "transform.positionX", from, to, here.x, there.x, ease)
+        lead(mut new, "transform.positionY", from, to, here.y, there.y, ease)
+        lead(mut new, "transform.scaleX", from, to, here.scale_x, there.scale_x, ease)
+        lead(mut new, "transform.scaleY", from, to, here.scale_y, there.scale_y, ease)
+        need_own_way(c, new)?
+        times.push("[${animation.sec(from)},${animation.sec(to)}]")
+        out.push(move new)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, w.ids)
+    v.json("on_its_way", "[${std.text.join(times, ",")}]")
+    animation.step(ask, p, "Go to a place", changes(w, out), v)?
+}
+
+/// The boxes under "to": one for all the clips, or one for each.
+priv fn boxes_in(ask: std.json.DocNode, count: u64) -> Vec<Box4> fails { animation.Stop } {
+    let at = ask.get("to") ?? fail animation.stop(GO_WANTED)
+    if !at.is_array() || at.len() == 0 { fail animation.stop(GO_WANTED) }
+    let first = at.at(0) ?? fail animation.stop(GO_WANTED)
+    if !first.is_array() { return [frame_share(at)?] }
+    if at.len() != count { fail animation.stop("\"to\" has ${at.len()} boxes and there are ${count} clips: send one box for each, or one for all.") }
+    let out: Vec<Box4> = []
+    for i in 0..at.len() { out.push(frame_share(at.at(i) ?? fail animation.stop(GO_WANTED))?) }
+    out
+}
+
+/// One box, as left, top, right and bottom in shares.
+priv fn frame_share(at: std.json.DocNode) -> Box4 fails { animation.Stop } {
+    let n: Vec<f64> = []
+    if at.is_array() { for i in 0..at.len() { if at.at(i) is .Some(one) { if one.as_f64() is .Some(x) { n.push(x) } } } }
+    if n.len() != 4 || at.len() != 4 { fail animation.stop(GO_WANTED) }
+    // It may go out of the frame, but not so far that this was meant in pixels.
+    if n.any({ x => !(std.f64.abs(x) <= 5.0) }) || n[2] < 0.01 || n[3] < 0.01 { fail animation.stop("\"to\" is in shares of the frame from 0 to 1, not in pixels. ${GO_WANTED}") }
+    Box4 { left: n[0], top: n[1], right: n[0] + n[2], bottom: n[1] + n[3] }
+}
+
+/// Where all of the clip is in the middle of the box, as large as goes. It stays turned and mirrored as it was.
+priv fn within_box(now: picture.Place, body: Body, box: Box4, canvas: project.Size) -> picture.Place {
+    let room = part_of(canvas, box)
+    let one = picture.Place { turn: now.turn, scale_x: side(now.scale_x), scale_y: side(now.scale_y) }
+    let b = bounds_of(one, body)
+    let times = std.f64.min((room.right - room.left) / (b.right - b.left), (room.bottom - room.top) / (b.bottom - b.top))
+    let to = now
+    to.x = middle_x(room) - middle_x(b) * times
+    to.y = middle_y(room) - middle_y(b) * times
+    to.scale_x = one.scale_x * times
+    to.scale_y = one.scale_y * times
+    to
+}
+
+/// Two keys, one where it leaves and one where it arrives. What it did between them is gone, and one that had no key
+/// before stands still until it leaves.
+priv fn lead(mut c: project.Clip, path: str, from: tempo.Time, to: tempo.Time, was: f64, goal: f64, ease: animation.Ease) {
+    let leaves = from.sub(c.start)
+    let arrives = to.sub(c.start)
+    let index = c.animations.find_index({ a => a.path == path })
+    let channel = project.Channel {}
+    if index is .Some(i) { if c.animations[i].channels is .One(own) { channel = own.clone() } }
+    channel.keys.retain({ k => k.time < leaves || k.time > arrives })
+    let first = "${c.id}:${path}:${leaves.ticks}"
+    channel.keys.push(way_key(first, leaves, tidied(was)))
+    channel.keys.push(way_key("${c.id}:${path}:${arrives.ticks}", arrives, tidied(goal)))
+    channel.keys.sort_by_key { k => k.time.ticks }
+    if channel.keys.find_index({ k => k.time == leaves }) is .Some(i) { animation.shape(mut channel.keys, i, ease, first) }
+    if index is .Some(i) {
+        c.animations[i].channels = .One(move channel)
+    } else {
+        c.animations.push(project.Animation { path: path.clone(), channels: .One(move channel) })
+    }
+}
+
+priv fn way_key(id: str, time: tempo.Time, x: f64) -> project.Keyframe { project.Keyframe { id: id.clone(), time, value: .Number(x), segment: .Some("linear"), tangent: .Some("flat") } }
