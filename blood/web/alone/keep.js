@@ -114,6 +114,8 @@ async function save(one) {
 	const since = one.since;
 	one.since = 0;
 	const files = filesOf(one);
+	// "Saved" in the header looks with a frame.
+	wake();
 	one.saving = (async () => {
 		try {
 			if (!(await ask("take", [one.id]))) throw trouble("elsewhere");
@@ -126,6 +128,7 @@ async function save(one) {
 		} finally {
 			one.saving = null;
 			if (one === at) tellLost();
+			wake();
 		}
 	})();
 	await one.saving;
@@ -136,6 +139,7 @@ async function save(one) {
 /** Copies a file of this computer into the store, after those before it. */
 function copy(one, { id, name, file }) {
 	copying++;
+	wake();
 	one.copies = one.copies.then(async () => {
 		const line = workLine(say(`Keeping ${name}`, `Menyimpan ${name}`), file.size);
 		try {
@@ -148,6 +152,7 @@ function copy(one, { id, name, file }) {
 			line.end();
 			copying--;
 			if (one === at) tellLost();
+			wake();
 		}
 	});
 }
@@ -480,7 +485,7 @@ const keeper = {
 	},
 	/** Whether something is being kept, or soon will be. */
 	get isSaving() {
-		return !!at.saving;
+		return !!at.saving || copying > 0;
 	},
 	took,
 	rest,

@@ -12,8 +12,10 @@ let cuts = [0, 0, 0, 0];
 export const cutPreview = (now) => {
 	cuts = now;
 };
+/** So far the handles of what lies over the preview reach over its edge. */
+const REACH = 40;
 /** The same cut for what lies over the whole preview: outside its card the presses are those of the other cards. */
-export const cutLikePreview = () => document.getElementById("preview")?.style.clipPath ?? "";
+export const cutLikePreview = () => (cuts.some(Boolean) ? `inset(${cuts.map((cut) => `${cut || -REACH}px`).join(" ")})` : "");
 /** What is seen of an element of the page. */
 function seen(id) {
 	const box = document.getElementById(id)?.getBoundingClientRect();

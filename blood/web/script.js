@@ -104,16 +104,19 @@ export function scriptCard(place, surface) {
 		const { of } = script;
 		if (of !== openId()) return;
 		back.disabled = true;
+		let isDone = false;
 		try {
 			const answer = await (await fetch(serverRoot("script"), { method: "PUT", headers: { "content-type": "application/json", ...(script.etag && { "if-match": script.etag }) }, body: JSON.stringify({ back: true }) })).json();
 			if (!answer.ok && answer.kind !== "changed") throw Error(answer.why);
-			script.failed = false;
+			isDone = true;
 		} catch (error) {
 			console.info(`The script: ${error.message}`);
-			if (of === script.of) script.failed = true;
 		}
 		back.disabled = false;
 		await read();
+		if (isDone || of !== script.of) return;
+		script.failed = true;
+		draw();
 	});
 	const again = tool("again", "turn-again", () => read());
 	const close = tool("close", "close", turnScript);

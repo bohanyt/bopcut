@@ -24,26 +24,25 @@ export const scriptOf = (agents, project) => {
 	return typeof text === "string" && text.trim() ? text : null;
 };
 
-/** The script an agent replaced, or null. */
-const beforeOf = (agents, project) => {
-	const { before } = agents.outside.kept(project, "script") ?? {};
-	return typeof before === "string" && before.trim() ? before : null;
-};
+/** The script and the other one that is kept with it, since an agent replaced it: `{ text, agent }`, `agent` when an agent wrote it. Null for none. */
+function bothOf(agents, project) {
+	const kept = agents.outside.kept(project, "script") ?? {};
+	const one = (text, agent) => (typeof text === "string" && text.trim() ? { text, agent: agent === true } : null);
+	return [one(kept.text, kept.agent), one(kept.before, kept.beforeAgent)];
+}
 
-/** Whether an agent wrote the script that is there now. */
-const isByAgent = (agents, project) => agents.outside.kept(project, "script")?.agent === true;
-
-/** Keeps a script, and tells the pages. `before` is the other one, that of the person where an agent wrote this and the other way round. */
-function keepScript(agents, project, text, before = null, agent = false) {
-	agents.outside.setKept(project, "script", { text, ...(before !== null && { before }), ...(agent && { agent }) });
+/** Keeps both, and tells the pages. */
+function keepBoth(agents, project, now, before) {
+	const other = before && before.text !== now.text ? before : null;
+	agents.outside.setKept(project, "script", { text: now.text, ...(now.agent && { agent: true }), ...(other && { before: other.text }), ...(other?.agent && { beforeAgent: true }) });
 	agents.rooms.tell?.(project, { e: "script" });
 }
 
 /** An agent writes another script. What the person wrote last stays with it, also when the agent writes again. */
 export function scriptByAgent(agents, project, text) {
-	const now = scriptOf(agents, project);
-	if (now === text) return;
-	keepScript(agents, project, text, (isByAgent(agents, project) ? beforeOf(agents, project) : null) ?? now, true);
+	const [now, before] = bothOf(agents, project);
+	if (now?.text === text) return;
+	keepBoth(agents, project, { text, agent: true }, now?.agent && before && !before.agent ? before : now);
 }
 
 /** Answers a function `(request, response)` that answers true when the request was for a script. */
@@ -58,7 +57,8 @@ export function scriptHandler(agents, { prefix = "/script" } = {}) {
 			else if (foreign(request)) refuse(response, 403, "call", "Only this editor's own pages may ask for this.");
 			else if (!(await agents.rooms.list()).includes(project)) refuse(response, 404, "gone", "There is no such project.");
 			else if (request.method === "GET") {
-				const [text, before] = [scriptOf(agents, project), beforeOf(agents, project)];
+				const [now, before] = bothOf(agents, project);
+				const text = now?.text ?? null;
 				const etag = markOf(text, before);
 				if (request.headers["if-none-match"] === etag) response.writeHead(304, { etag, "cache-control": "no-cache" }).end();
 				else say(response, 200, { ok: true, text, before: before !== null }, { etag });
@@ -66,16 +66,17 @@ export function scriptHandler(agents, { prefix = "/script" } = {}) {
 			else if (await agents.rooms.isNewer(project)) refuse(response, 422, "call", "Only the version of the editor that wrote this project changes it.");
 			else {
 				const { text: given, back } = await messageOf(request, response);
-				const before = beforeOf(agents, project);
-				const text = back === true ? (before ?? scriptOf(agents, project) ?? "") : given;
+				const [old, before] = bothOf(agents, project);
+				const now = old?.text ?? null;
+				const text = back === true ? (before?.text ?? now ?? "") : given;
 				if (typeof text !== "string" || text.length > LONGEST_SCRIPT) return refuse(response, 400, "call", `"text" is a text of at most ${LONGEST_SCRIPT} letters.`), true;
-				const now = scriptOf(agents, project);
 				const began = request.headers["if-match"];
 				if (began && began !== markOf(now, before)) return say(response, 412, { ok: false, kind: "changed", why: "The script was changed meanwhile.", text: now, before: before !== null }, { etag: markOf(now, before) }), true;
-				const isBack = back === true && before !== null;
-				keepScript(agents, project, text, isBack ? now : null, isBack && !isByAgent(agents, project));
-				const [kept, other] = [scriptOf(agents, project), beforeOf(agents, project)];
-				say(response, 200, { ok: true, text: kept, before: other !== null }, { etag: markOf(kept, other) });
+				if (back === true && before) keepBoth(agents, project, before, old);
+				// What the person changes in the text of an agent is theirs from then on, and the other one stays.
+				else keepBoth(agents, project, { text, agent: !!old?.agent && old.text === text }, before);
+				const [kept, other] = bothOf(agents, project);
+				say(response, 200, { ok: true, text: kept?.text ?? null, before: other !== null }, { etag: markOf(kept?.text ?? null, other) });
 			}
 		} catch (error) {
 			if (response.headersSent) response.destroy();

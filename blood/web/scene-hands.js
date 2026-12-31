@@ -115,7 +115,7 @@ export function sceneHands(surface, player, place) {
 		if (layer.hidden === isOn) layer.hidden = !isOn;
 		if (!isOn) {
 			last = "";
-			if (press && !state?.playing) giveUp();
+			if (press) giveUp();
 			showBar();
 			return;
 		}

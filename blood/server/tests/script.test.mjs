@@ -46,8 +46,12 @@ test("a page reads and keeps the script, and never over one it has not seen", as
 	assert.equal((await agents.tool("do", { project: made.project, ops: [{ do: "script.set", text: "A01. Fourth" }] })).ok, true);
 	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Hello", before: true });
 	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Fourth", before: true });
-	assert.deepEqual(await send({ text: "A01. Mine" }), { ok: true, text: "A01. Mine", before: false });
-	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Mine", before: false });
+	// A word changed in what the agent wrote loses the other one no more than that.
+	assert.deepEqual(await send({ text: "A01. Fourth!" }), { ok: true, text: "A01. Fourth!", before: true });
+	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Hello", before: true });
+	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Fourth!", before: true });
+	assert.equal((await agents.tool("do", { project: made.project, ops: [{ do: "script.set", text: "A01. Fifth" }] })).ok, true);
+	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Fourth!", before: true });
 	// No list takes it back, so it stands in none that is done as one.
 	assert.match((await agents.tool("do", { project: made.project, one: true, ops: [{ do: "script.set", text: "A01. x" }] })).text, /Send it alone/);
 	assert.equal((await fetch(`${web.at}/script/nothing`)).status, 404);

@@ -59,6 +59,11 @@ export class Keeper {
 		return this.#write(["takes"], (all) => all.objectStore("takes").put({ ...take }));
 	}
 
+	/** Whether something is in the memory of this page only: a full disk, or a browser that stores nothing. */
+	get isLoose() {
+		return [...this.#pieces.values()].some((pieces) => pieces.size > 0);
+	}
+
 	/** Works on a take: no other page takes it for one that was left behind. False when another one has it. */
 	async claim(id) {
 		if (this.#held.has(id) || !this.#locks) return true;

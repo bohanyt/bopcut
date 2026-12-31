@@ -314,7 +314,7 @@ fn Editor.switch_clips(mut s: Editor, clip: str, state: TrackState) {
     }
     let ids = s.picked.items()
     // A sound that is hidden is silent, and nothing at it says so or brings it back.
-    if state is .Hidden { ids = [id.clone() for id in ids if !(s.scene().clip(id) is .Some(one) && one.content is .Sound(_) | .LibrarySound(_))] }
+    if state is .Hidden && !was { ids = [id.clone() for id in ids if !(s.scene().clip(id) is .Some(one) && one.content is .Sound(_) | .LibrarySound(_))] }
     let edits = try {
         match state {
             .Muted => timeline.set_clips_muted(s.scene(), timeline.How.of(s.work.project), ids, !was)?

@@ -128,7 +128,7 @@ export function recordVoices(view) {
 		say: (text) => void send({ kind: "note", text }),
 		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
 		kept: (clip) => void send({ kind: "pickIn", clips: [clip], more: false }),
-		waits: () => void send({ kind: "note", text: say("What you just recorded waits in this browser. It comes back when you open its project.", "Rekaman barusan disimpan di browser ini, dan muncul lagi waktu proyeknya kamu buka.") }),
+		waits: () => void send({ kind: "note", text: say("What you just recorded waits here. It comes back when you open its project.", "Rekaman barusan disimpan di sini, dan muncul lagi waktu proyeknya kamu buka.") }),
 		began: () => void (begunAt = scriptOf.line()),
 		over: () => scriptOf.show(begunAt),
 	});
@@ -148,7 +148,7 @@ export function recordVoices(view) {
 		if (!repeat) startOver();
 	}, true);
 	window.addEventListener("beforeunload", (event) => {
-		if (recorder.busy) event.preventDefault();
+		if (recorder.busy || recorder.isLoose) event.preventDefault();
 	});
 
 	let opened = -1;

@@ -99,6 +99,11 @@ export class Recorder {
 		return ["starting", "recording", "saving", "recovery"].includes(this.#phase);
 	}
 
+	/** Whether a take would be gone with the page: ask then too. */
+	get isLoose() {
+		return !!this.#keep.isLoose;
+	}
+
 	/** Whether the film goes back for a take that starts over: that is nobody who stopped it. */
 	get goesBack() {
 		return !!this.#over || (this.#phase === "recording" && this.#take?.play === null);

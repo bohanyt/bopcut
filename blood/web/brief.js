@@ -203,15 +203,18 @@ export function briefPanel() {
 
 	/** Another project is opened while this one has something that is not kept: it is sent, and waits here when that fails. */
 	async function leave(old) {
-		const { of, at, goal, sources, began, base } = old;
-		unsent.set(of, { goal, sources, began, base, there: true });
+		const { of, at, goal, sources } = old;
+		const waiting = { goal, sources, began: old.began, base: old.base, there: true };
+		unsent.set(of, waiting);
 		warn();
 		// The other choice is the person's: it is asked again when they are back.
 		if (!at || old.theirs !== null) return;
 		await busy;
+		if (unsent.get(of) !== waiting) return;
+		const { began, base } = waiting;
 		try {
 			const answer = await (await fetch(at, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ goal, sources, base, began }) })).json();
-			if (answer.ok && !answer.other && unsent.get(of)?.goal === goal && unsent.get(of).sources === sources) unsent.delete(of);
+			if (answer.ok && !answer.other && unsent.get(of) === waiting) unsent.delete(of);
 		} catch (error) {
 			console.info(`The brief: ${error.message}`);
 		}
@@ -244,7 +247,11 @@ export function briefPanel() {
 		try {
 			// A browser lets go with a page only so much of what is still on its way.
 			const answer = await (await fetch(address, { method: "PUT", headers: { "content-type": "application/json" }, body, keepalive: isLeaving && body.length < 60_000 })).json();
-			if (here.of !== of) return;
+			if (here.of !== of) {
+				// What waits for that project goes by what this one has kept.
+				if (answer.ok && !answer.other && unsent.has(of)) Object.assign(unsent.get(of), { began: answer.goal, base: answer.updated });
+				return;
+			}
 			if (!answer.ok) throw Error(answer.why);
 			here.sources = joined(here.sources, sent, answer.sources);
 			here.base = answer.updated;
