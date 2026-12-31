@@ -368,6 +368,8 @@ await run("panels moved", async (start) => {
 	check("it is pulled above the timeline", Math.abs(apart.script.left - apart.timeline.left) < 12 && apart.script.top < apart.timeline.top, apart);
 	check("the preview has its place to itself again", near(apart.preview, keyed.preview), apart);
 	check("the preview still shows the picture", difference(picture, await shown(page)) < 12, difference(picture, await shown(page)));
+	const save = await page.locator("[data-script-panel] button[type=submit]").boundingBox();
+	check("Save is in reach in a low panel", save && save.y + save.height <= apart.script.top + apart.script.height, { save, script: apart.script });
 	await page.screenshot({ path: path.join(OUT, "script-moved.png") });
 	await toggle.click(); await page.waitForTimeout(1000);
 	const closed = await places();
