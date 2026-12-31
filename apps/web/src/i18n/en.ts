@@ -67,6 +67,7 @@ export const en = {
 	"editor.movePanel.assets": "Move assets: drag, or press an arrow key",
 	"editor.movePanel.preview": "Move preview: drag, or press an arrow key",
 	"editor.movePanel.properties": "Move properties: drag, or press an arrow key",
+	"editor.movePanel.script": "Move script: drag, or press an arrow key",
 	"editor.movePanel.timeline": "Move timeline: drag, or press an arrow key",
 	"panelTitle.properties": "Properties",
 	"panelTitle.preview": "Preview",

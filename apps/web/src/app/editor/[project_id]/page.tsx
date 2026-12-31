@@ -21,6 +21,7 @@ import { EditingElsewhereDialog } from "@/components/editor/editing-elsewhere-di
 import { FullVersionsWindow } from "@/components/editor/full-versions-window";
 import { rememberPlayhead } from "@/project/playhead-memory";
 import { editingTimelineSize, usePanelStore, useStyleLayout } from "@/editor/panel-store";
+import { panelsIn } from "@/editor/panel-tree";
 import { DockGroups, DockPlace } from "@/components/editor/dock";
 import { useStyleShortcuts } from "@/actions/keybindings-store";
 import { usePasteMedia } from "@/media/use-paste-media";
@@ -36,7 +37,7 @@ import { modelGraphics, retryModelGraphics } from "@/model3d/graphics";
 import { SplitRecordingHost } from "@/media/split-recording-host";
 import { SaveTemplateHost } from "@/templates/components/save-template-host";
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
-import { PreviewWithScript } from "@/recording/script-panel";
+import { PreviewWithScript, ScriptPanel, useOpenScript } from "@/recording/script-panel";
 import { PHONE_SCRIPT_SHARE } from "@/recording/script-place";
 import { useScriptPanel } from "@/recording/script-store";
 import { cn } from "@/utils/ui";
@@ -137,6 +138,8 @@ function EditorLayout() {
 	const isPreviewRight = layout === "preview-right";
 	// Only whether there is one: its sizes change with every pull and are read when the groups mount.
 	const isMoved = usePanelStore((state) => state.dock !== null);
+	const isScriptApart = usePanelStore(({ dock }) => dock !== null && panelsIn(dock).includes("script"));
+	const openScript = useOpenScript();
 	const isPhone = useIsMobile();
 	const activeGuide = usePreviewStore((state) => state.activeGuide);
 	const overlays = usePreviewStore((state) => state.overlays);
@@ -173,10 +176,11 @@ function EditorLayout() {
 		[overlaySource.definitions, overlays],
 	);
 
-	// The Script panel docks above or beside the preview while it is open (both stay fully visible).
+	// The Script panel docks above or beside the preview while it is open (both stay fully visible), until it is moved.
 	const previewPanel = (
 		<PreviewWithScript
 			scriptShare={isPhone ? PHONE_SCRIPT_SHARE : undefined}
+			isMovable={!isPhone}
 			preview={
 				<PreviewPanel
 					fitRenderToViewport={!isPhone && layout !== "classic"}
@@ -189,7 +193,6 @@ function EditorLayout() {
 	);
 
 	if (isPhone) return <PhoneLayout preview={previewPanel} />;
-	const preview = <DockPlace panel="preview">{previewPanel}</DockPlace>;
 	if (isMoved)
 		return (
 			<DockGroups
@@ -199,11 +202,12 @@ function EditorLayout() {
 					preview: previewPanel,
 					properties: <PropertiesPanel />,
 					timeline: layout === "monitors" ? <TimelineWithTools /> : <Timeline />,
+					script: isScriptApart && openScript ? <ScriptPanel projectId={openScript} /> : null,
 				}}
 			/>
 		);
-	if (layout === "monitors") return <MonitorsLayout key={layoutVersion} preview={preview} />;
-	if (!isPreviewRight) return <EditorWorkArea key={layoutVersion} centerPreview={preview} />;
+	if (layout === "monitors") return <MonitorsLayout key={layoutVersion} preview={previewPanel} />;
+	if (!isPreviewRight) return <EditorWorkArea key={layoutVersion} centerPreview={previewPanel} />;
 
 	const { rightPanels, setRightPanel } = usePanelStore.getState();
 	return (
@@ -223,7 +227,7 @@ function EditorLayout() {
 				className="bg-border hover:bg-accent-foreground/40"
 			/>
 			<ResizablePanel defaultSize={rightPanels.preview} minSize={24} maxSize={45}>
-				{preview}
+				{previewPanel}
 			</ResizablePanel>
 		</ResizablePanelGroup>
 	);

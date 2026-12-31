@@ -1,5 +1,7 @@
-/** The panels of the editor that can stand somewhere else. The script goes with the preview. */
-export const DOCK_PANELS = ["assets", "preview", "properties", "timeline"] as const;
+/** The panels that are always in an arrangement. */
+const ALWAYS = ["assets", "preview", "properties", "timeline"] as const;
+/** The panels of the editor that can stand somewhere else. The script shares the preview's place until one of the two is moved. */
+export const DOCK_PANELS = [...ALWAYS, "script"] as const;
 export type DockPanel = (typeof DOCK_PANELS)[number];
 
 /** Panels side by side (`row`) or under each other. `size` is the share of each part in percent. */
@@ -24,7 +26,7 @@ const isGroup = (node: DockNode): node is DockGroup => typeof node !== "string";
 /** The panels of a tree, in their order. */
 export const panelsIn = (node: DockNode): DockPanel[] => (isGroup(node) ? node.parts.flatMap((part) => panelsIn(part.node)) : [node]);
 
-/** Whether something that was stored is an arrangement with every panel once. */
+/** Whether something that was stored is an arrangement with every panel once, and the script once or not at all. */
 export function isDockTree(value: unknown): value is DockNode {
 	const holds = (node: unknown): boolean => {
 		if (isPanel(node)) return true;
@@ -34,7 +36,7 @@ export function isDockTree(value: unknown): value is DockNode {
 	};
 	if (!holds(value)) return false;
 	const panels = panelsIn(value as DockNode);
-	return panels.length === DOCK_PANELS.length && new Set(panels).size === panels.length;
+	return ALWAYS.every((panel) => panels.includes(panel)) && new Set(panels).size === panels.length;
 }
 
 const group = (row: boolean, ...parts: [DockNode, number][]): DockGroup => ({ row, parts: parts.map(([node, size]) => ({ node, size })) });
@@ -90,6 +92,20 @@ export function movePanel(tree: DockNode, { panel, onto, side }: { panel: DockPa
 	const isFirst = side === "left" || side === "above";
 	const beside = group(side === "left" || side === "right", [isFirst ? panel : onto, 50], [isFirst ? onto : panel, 50]);
 	return tidy(map(rest, (one) => (one === onto ? beside : one)) as DockNode);
+}
+
+/** The same picture on the screen, with the script as a panel of its own: `share` percent of the preview's place, before the preview. */
+export function withScript(tree: DockNode, { isBeside, share }: { isBeside: boolean; share: number }): DockNode {
+	if (panelsIn(tree).includes("script")) return tree;
+	return tidy(map(tree, (one) => (one === "preview" ? group(isBeside, ["script", share], ["preview", 100 - share]) : one)) as DockNode);
+}
+
+/** The sizes of all parts of a group while `hidden`, one of them, is closed: it keeps its share, the others divide the rest as `shown` says. */
+export function sizesWithHidden({ parts }: DockGroup, shown: number[], hidden: DockPanel): number[] {
+	const own = parts.find(({ node }) => node === hidden)?.size;
+	if (own === undefined || shown.length !== parts.length - 1) return shown;
+	const others = shown.map((size) => (size * (100 - own)) / 100);
+	return parts.map(({ node }) => (node === hidden ? own : (others.shift() as number)));
 }
 
 /** The tree with other sizes in the group that `path` leads to. */

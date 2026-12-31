@@ -356,8 +356,32 @@ await run("panels moved", async (start) => {
 	check("the playhead stays where it was", (await time()) === before, [before, await time()]);
 	check("and the keyboard stays on it", await page.evaluate(() => document.activeElement?.closest("[data-dock]")?.dataset.dock === "preview"), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160)));
 
+	// The script shares the preview's place until it is pulled away.
+	const toggle = page.locator("[data-script-toolbar-toggle]");
+	const near = (a, b) => ["left", "top", "width", "height"].every((side) => Math.abs(a[side] - b[side]) < 12);
+	await toggle.click(); await page.waitForTimeout(1000);
+	const open = await places();
+	check("the script opens in the preview's place", open.script && near(open.timeline, keyed.timeline) && open.script.width + open.preview.width > 100, open);
+	await page.screenshot({ path: path.join(OUT, "script-first.png") });
+	await pull("script", "timeline", 0.5, 0.1, "script-pulled.png"); await page.mouse.up(); await page.waitForTimeout(1500);
+	const apart = await places();
+	check("it is pulled above the timeline", Math.abs(apart.script.left - apart.timeline.left) < 12 && apart.script.top < apart.timeline.top, apart);
+	check("the preview has its place to itself again", near(apart.preview, keyed.preview), apart);
+	check("the preview still shows the picture", difference(picture, await shown(page)) < 12, difference(picture, await shown(page)));
+	await page.screenshot({ path: path.join(OUT, "script-moved.png") });
+	await toggle.click(); await page.waitForTimeout(1000);
+	const closed = await places();
+	check("closed, its room goes to the timeline", !closed.script && near(closed.timeline, keyed.timeline), closed);
+	await page.reload(); await o.ready(); await page.waitForTimeout(1500);
+	await toggle.click(); await page.waitForTimeout(1000);
+	const opened = await places();
+	check("it opens where it was, after a reload too", opened.script && Object.keys(apart).every((panel) => near(opened[panel], apart[panel])), { apart, opened });
+
 	await page.locator("button[data-app-menu]").click(); await page.locator("[data-editor-style-switch]").first().hover(); await page.waitForTimeout(400);
 	await page.getByRole("menuitem", { name: "Reset layout" }).click(); await page.waitForTimeout(1500);
+	const back = await places();
+	check("Reset layout puts the script back with the preview", back.script && back.script.left >= back.assets.left + back.assets.width && back.script.left + back.script.width <= back.properties.left + 3 && back.script.top < back.timeline.top, back);
+	await toggle.click(); await page.waitForTimeout(1000);
 	const reset = await places();
 	check("Reset layout puts all back", reset.assets.left < reset.preview.left && reset.preview.left < reset.properties.left && reset.timeline.top > reset.preview.top, reset);
 	check("the clip is where it was", (await clips(page)).some((c) => c.includes("red 0.00+3.00")), await clips(page));

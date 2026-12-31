@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PANEL_CONFIG } from "@/panels/layout";
-import { DOCK_PANELS, isDockTree, landing, movePanel, neighborOf, panelsIn, resizeAt, besideTimeline, sideAt, timelineColumn, treeOf, withTimeline, type DockNode, type DockSide } from "./panel-tree";
+import { DOCK_PANELS, isDockTree, landing, movePanel, neighborOf, panelsIn, resizeAt, besideTimeline, sideAt, timelineColumn, treeOf, withTimeline, sizesWithHidden, withScript, type DockGroup, type DockNode, type DockSide } from "./panel-tree";
 
 const classic = treeOf({ layout: "classic", ...PANEL_CONFIG }, 40);
 /** The tree in one line: rows as [a b], columns as (a b). */
@@ -40,6 +40,34 @@ describe("the arrangement of the panels", () => {
 			expect(isDockTree(tree)).toBe(true);
 			for (const group of allSizes(tree)) expect(Math.abs(group - 100)).toBeLessThan(0.001);
 		}
+	});
+
+	test("the script gets a place of its own where it stood in the preview's", () => {
+		const above = withScript(classic, { isBeside: false, share: 40 });
+		expect(said(above)).toBe("([assets (script preview) properties] timeline)");
+		expect(sizes(above)).toEqual([[60, 40], [25, 50, 25], [40, 60]]);
+		// Beside the preview it is one of the row.
+		const beside = withScript(classic, { isBeside: true, share: 40 });
+		expect(said(beside)).toBe("([assets script preview properties] timeline)");
+		expect(sizes(beside)[1]).toEqual([25, 20, 30, 25]);
+		expect(withScript(beside, { isBeside: false, share: 40 })).toBe(beside);
+		expect(said(movePanel(above, { panel: "script", onto: "timeline", side: "right" }))).toBe("([assets preview properties] [timeline script])");
+		expect(said(movePanel(above, { panel: "script", onto: "preview", side: "middle" }))).toBe("([assets (preview script) properties] timeline)");
+		expect(isDockTree(above)).toBe(true);
+		let tree: DockNode = above;
+		for (let i = 0; i < 400; i++) {
+			tree = movePanel(tree, { panel: DOCK_PANELS[(i * 7) % 5], onto: DOCK_PANELS[(i * 3 + (i >> 2)) % 5], side: (["middle", "left", "right", "above", "below"] as const)[(i * 11 + (i >> 3)) % 5] });
+			expect(isDockTree(tree) && panelsIn(tree).length === 5).toBe(true);
+		}
+	});
+
+	test("while the script is closed it keeps its share, and the others divide the rest", () => {
+		const row = (withScript(classic, { isBeside: true, share: 40 }) as DockGroup).parts[0].node as DockGroup;
+		const all = sizesWithHidden(row, [50, 25, 25], "script").map(Math.round);
+		expect(all).toEqual([40, 20, 20, 20]);
+		// Another group, or one that is drawn with the script, has its own sizes.
+		expect(sizesWithHidden(classic, [70, 30], "script")).toEqual([70, 30]);
+		expect(sizesWithHidden(row, [25, 25, 25, 25], "script")).toEqual([25, 25, 25, 25]);
 	});
 
 	test("on itself nothing moves", () => {

@@ -3,7 +3,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { PANEL_CONFIG } from "@/panels/layout";
 import { useLayoutEffect } from "react";
 import type { EditorStyle } from "./editor-style";
-import { besideTimeline, type DockNode, type DockPanel, type DockSide, isDockTree, movePanel, resizeAt, treeOf } from "./panel-tree";
+import { besideTimeline, type DockNode, type DockPanel, type DockSide, isDockTree, movePanel, resizeAt, treeOf, withScript } from "./panel-tree";
 
 export interface PanelSizes {
 	tools: number;
@@ -36,8 +36,11 @@ interface PanelState {
 	dock: DockNode | null;
 	/** What was moved in the other ready arrangements, back when the person returns to one. */
 	docks: Partial<Record<EditorPanelLayout, DockNode | null>>;
-	/** Moves a panel to the place of another one, or beside it. `timeline` is the height the timeline has now. */
-	moveDockPanel: (args: { panel: DockPanel; onto: DockPanel; side: DockSide; timeline: number }) => void;
+	/**
+	 * Moves a panel to the place of another one, or beside it. `timeline` is the height the timeline has now,
+	 * `script` how the script stands in the preview's place, when this move gives it a place of its own.
+	 */
+	moveDockPanel: (args: { panel: DockPanel; onto: DockPanel; side: DockSide; timeline: number; script?: { isBeside: boolean; share: number } }) => void;
 	/** The sizes of the group of `dock` that `path` leads to. */
 	setDockSizes: (path: number[], sizes: number[]) => void;
 	/** Those of the column the timeline is in, pulled where the timeline has a height of its own: that one is kept apart. */
@@ -125,9 +128,10 @@ export const createPanelStore = (
 			editingTimeline: {},
 			dock: null,
 			docks: {},
-			moveDockPanel: ({ timeline, ...move }) =>
+			moveDockPanel: ({ timeline, script, ...move }) =>
 				set((state) => {
-					const from = state.dock ?? treeOf(state, timeline);
+					const now = state.dock ?? treeOf(state, timeline);
+					const from = script ? withScript(now, script) : now;
 					const dock = movePanel(from, move);
 					return dock === from ? {} : { dock, layoutVersion: state.layoutVersion + 1 };
 				}),
