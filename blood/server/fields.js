@@ -76,6 +76,7 @@ export const FIELDS = {
 	"looks.read": "clip clips over person scene",
 	"looks.remove": "all clip clips effect mask over person scene",
 	"looks.switch": "clip clips effect on over person scene",
+	"model.drag": "at lang over person scene set to view what",
 	"model.drop": "add anak anime at blank blond bos boss cap casual cewek character character_file chibi clips dasi do drop dummy girl hat headscarf hijab hoodie jas jilbab kantor kaus kerudung key kid lang manekin mannequin name needs of office over perempuan person pirang plain polos santai scene send shirt start streamer suit tie topi track vtuber woman",
 	"model.panel": "at clips lang media over part person place scene",
 	"model.press": "add anak anime at blank blond bos boss cap casual cewek character character_file chibi clips dasi do dummy girl hat headscarf hijab hoodie jas jilbab kantor kaus kerudung key kid lang manekin mannequin name needs now of office over perempuan person pirang plain polos press santai scene send shirt start streamer suit tie topi track vtuber woman",

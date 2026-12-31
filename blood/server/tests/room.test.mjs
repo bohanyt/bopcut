@@ -183,7 +183,7 @@ test("a page that loads again goes on with its history and the steps it had not 
 	lineA.mend();
 	await allSettled(room, [a, b], "the tab to come back");
 	// What is no step may have changed meanwhile: the page asks for it again.
-	assert.deepEqual(a.tells.map((told) => told.kind), ["offline", "online", "files", "versions"]);
+	assert.deepEqual(a.tells.map((told) => told.kind), ["offline", "online", "files", "versions", "script"]);
 	assert.match(a.tells[1].why, /heard again/);
 
 	// Lost again. The person goes on, and then the page loads again: what it has goes into the storage.

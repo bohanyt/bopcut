@@ -32,7 +32,7 @@ priv fn drag(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if ask.get("to") is .Some(all) {
         let ids: Vec<str> = []
         let names = all.fields()
-        while names.next(ask) is .Some(one) { ids.push(one.key_str().clone()) }
+        while names.next(all) is .Some(one) { ids.push(one.key_str().clone()) }
         let new: Vec<project.Clip> = []
         for id in ids {
             let old = s.clip(id) ?? continue
@@ -53,18 +53,18 @@ priv fn drag(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     if ask.get("set") is .Some(all) {
         let clips = all.fields()
-        while clips.next(ask) is .Some(one) { put_all(mut t, ask, one.value, sheet, p, s, one.key_str(), at)? }
+        while clips.next(all) is .Some(one) { put_all(mut t, one.value, sheet, p, s, one.key_str(), at)? }
     }
     t.done(if what == "turn" { "Turn" } else if what == "size" { "Change size" } else { "Move in the picture" })
 }
 
 /// Sets the settings of one clip by their names. One that has keyframes gets one at the playhead.
-priv fn put_all(mut t: animation.Turn, ask: std.json.DocNode, values: std.json.DocNode, sheet: animation.Sheet, p: project.Project, s: project.Scene, id: str, at: tempo.Time) fails { animation.Stop } {
+priv fn put_all(mut t: animation.Turn, values: std.json.DocNode, sheet: animation.Sheet, p: project.Project, s: project.Scene, id: str, at: tempo.Time) fails { animation.Stop } {
     let ids: Vec<str> = [id.clone()]
     sheet.need_free(s, ids)?
     let c = s.clip(id) ?? return
     let rows = values.fields()
-    while rows.next(ask) is .Some(row) {
+    while rows.next(values) is .Some(row) {
         let key = row.key_str().clone()
         let x = row.value.as_f64() ?? continue
         let set = setting_for(c, key) ?? continue

@@ -16,6 +16,7 @@ fn open_empty() -> Page {
     p.win.prefer(.Instant)
     // The style whose places are the same in every version.
     p.app.settle_in(shell.Settings { kind: .Plain })
+    p.app.lay()
     p.step()
     p
 }

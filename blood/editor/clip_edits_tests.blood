@@ -214,6 +214,7 @@ test "from the menu a clip goes with another one, and is let go" {
 
 test "Freeze frame asks for the picture, which stands still there as one step" {
     let p = open()
+    p.tell(kept("bopcut", "en"))
     p.app.seek(1000 * 120)
     p.tool("cuts")
     assert p.offers("freeze") && p.offers("close-here")
@@ -230,6 +231,7 @@ test "Freeze frame asks for the picture, which stands still there as one step" {
 
 test "the gap at the playhead closes from the menu of cuts" {
     let p = open()
+    p.tell(kept("bopcut", "en"))
     p.app.seek(7600 * 120)
     p.tool("cuts")
     p.command("close-here")

@@ -337,6 +337,7 @@ if ((await page.evaluate(() => document.documentElement.lang)) !== tongue) await
 
 await step("the CapCut style", async () => {
 	await page.locator("#head [data-key=gear]").click();
+	await press(t("Editor style", "Gaya editor"), "#menu");
 	await press("CapCut", "#menu");
 	await until(() => JSON.parse(localStorage.getItem("editor.settings") ?? "{}").style === "capcut" && document.querySelector("#menu").hidden);
 });

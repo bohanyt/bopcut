@@ -2,7 +2,7 @@
    cards and the timeline; here is what the page lays into them. Everything stands under `.cards`, which the body has only
    in a style with cards. Colours come from the theme as in chrome.css. */
 
-.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--panel)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--panel)); --soft-ink: color-mix(in srgb, var(--accent) 88%, var(--ink)); --border: var(--line); }
+.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--header)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--header)); --soft-ink: color-mix(in srgb, var(--accent) 88%, var(--ink)); --border: var(--line); }
 
 /* The header stands on the window itself. */
 .cards #head { gap: 4px; padding: 2px 12px 0; background: none; border: 0; }
@@ -244,6 +244,10 @@
 #voice-during:not([data-phase="recording"]) header i { display: none; }
 #voice-during header b { flex: 1; font-weight: 500; }
 #voice-during .time { font: 400 12.6px ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+#voice-during .mic { display: flex; align-items: center; gap: 6px; font-size: 11.6px; }
+#voice-during .mic svg { flex: none; width: 13px; height: 13px; }
+#voice-during .mic span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#voice-during kbd { margin-left: 6px; color: var(--quiet); font: inherit; font-size: 11px; }
 #voice-during .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 #voice-during .buttons:empty { display: none; }
 #voice-during .buttons .first { border-color: transparent; background: var(--accent); color: #fff; }
