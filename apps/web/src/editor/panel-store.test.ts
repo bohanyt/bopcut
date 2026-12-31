@@ -85,6 +85,20 @@ describe("moved panels", () => {
 		expect(typeof again === "object" && again?.parts.map((part) => part.size)).toEqual([60, 40]);
 	});
 
+	test("the first move of the script gives it a place of its own; other moves leave it with the preview", () => {
+		const store = createPanelStore(createPreferenceStorage);
+		store.getState().moveDockPanel({ panel: "assets", onto: "properties", side: "middle", timeline: 40 });
+		expect(places(store.getState().dock)).toEqual([["properties", "preview", "assets"], "timeline"]);
+		const script = { isBeside: false, share: 40 };
+		const { layoutVersion } = store.getState();
+		store.getState().moveDockPanel({ panel: "script", onto: "script", side: "middle", timeline: 40, script });
+		expect(store.getState().layoutVersion).toBe(layoutVersion);
+		store.getState().moveDockPanel({ panel: "script", onto: "assets", side: "below", timeline: 40, script });
+		expect(places(store.getState().dock)).toEqual([["properties", "preview", ["assets", "script"]], "timeline"]);
+		store.getState().resetStyleLayout();
+		expect(store.getState().dock).toBeNull();
+	});
+
 	test("each style keeps its own, and Reset layout takes it back", () => {
 		const store = createPanelStore(createPreferenceStorage);
 		store.getState().moveDockPanel({ panel: "timeline", onto: "assets", side: "left", timeline: 40 });

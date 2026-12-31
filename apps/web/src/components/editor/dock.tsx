@@ -1,8 +1,8 @@
-import { Fragment, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { editingTimelineSize, usePanelStore } from "@/editor/panel-store";
-import { DOCK_PANELS, type DockNode, type DockPanel, type DockSide, landing, neighborOf, type Rect, sideAt, timelineColumn, withTimeline } from "@/editor/panel-tree";
+import { DOCK_PANELS, type DockGroup, type DockNode, type DockPanel, type DockSide, landing, neighborOf, panelsIn, type Rect, sideAt, leastWithHidden, sizesWithHidden, timelineColumn, withTimeline } from "@/editor/panel-tree";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { isKeyForFocusedControl } from "@/utils/browser";
@@ -30,6 +30,16 @@ function timelineShare(isEditing: boolean) {
 	const own = editingTimeline[layoutKey()];
 	if (isEditing) return own ?? editingTimelineSize();
 	return layout === "monitors" ? 100 - monitorPanels.top : layout === "preview-right" ? rightPanels.timeline : panels.timeline;
+}
+
+/** How the script stands in the preview's place, as it is drawn now. Nothing when it is closed or has a place of its own. */
+function scriptInPreview() {
+	const { dock } = usePanelStore.getState();
+	const [script, preview] = [placeOf("script"), placeOf("preview")];
+	if (!script || !preview || (dock && panelsIn(dock).includes("script"))) return undefined;
+	const [own, other] = [rectOf(script), rectOf(preview)];
+	const isBeside = own.left + own.width <= other.left;
+	return { isBeside, share: 100 * (isBeside ? own.width / (own.width + other.width) : own.height / (own.height + other.height)) };
 }
 
 /**
@@ -71,7 +81,11 @@ export function DockPlace({ panel, children }: { panel: DockPanel; children: Rea
 	}, [isDragging]);
 
 	// The height of ordinary projects, in footage work too: that one puts its own in place when the groups are drawn.
-	const move = (onto: DockPanel, side: DockSide) => usePanelStore.getState().moveDockPanel({ panel, onto, side, timeline: timelineShare(false) });
+	const move = (onto: DockPanel, side: DockSide) => {
+		// The script and the preview share a place until one of them moves, or another panel goes to one of them.
+		const script = [panel, onto].some((one) => one === "script" || one === "preview") ? scriptInPreview() : undefined;
+		usePanelStore.getState().moveDockPanel({ panel, onto, side, timeline: timelineShare(false), script });
+	};
 	const targetAt = (x: number, y: number) => {
 		const place = document.elementsFromPoint(x, y).map((element) => element.closest<HTMLElement>("[data-dock]")).find(Boolean);
 		const onto = place?.dataset.dock as DockPanel | undefined;
@@ -150,17 +164,25 @@ export function DockPlace({ panel, children }: { panel: DockPanel; children: Rea
 	);
 }
 
-/** The arrangement a person made, as groups in each other. Its sizes are read when it mounts, and kept as they are pulled. */
+/**
+ * The arrangement a person made, as groups in each other. Its sizes are read when it mounts, and kept as they are pulled.
+ * `preview` brings its own place, as the script may stand in it too; `script` is null while it is closed or stands there.
+ */
 export function DockGroups({ panels }: { panels: Record<DockPanel, ReactNode> }) {
 	const { t } = useI18n();
 	// Footage work has a taller timeline than other projects, here too.
 	const isEditing = useEditor(isEditingNow);
-	const [tree] = useState(() => {
+	const isScriptOpen = panels.script !== null;
+	// Read again when the script opens or closes: the groups take the sizes anew then.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: isScriptOpen is the moment to read them
+	const tree = useMemo(() => {
 		const { dock } = usePanelStore.getState();
 		return dock && isEditing ? withTimeline(dock, timelineShare(true)) : dock;
-	});
+	}, [isEditing, isScriptOpen]);
 	const column = tree && isEditing ? timelineColumn(tree) : null;
-	const keepSizes = (path: number[], sizes: number[]) => {
+	const keepSizes = (group: DockGroup, path: number[], shown: number[]) => {
+		const sizes = isScriptOpen ? shown : sizesWithHidden(group, shown, "script");
+		if (sizes.length !== group.parts.length) return;
 		const { setDockSizes, setEditingTimeline, setSizesBesideTimeline } = usePanelStore.getState();
 		if (!column || path.join() !== column.path.join()) return setDockSizes(path, sizes);
 		setEditingTimeline({ layout: layoutKey(), size: sizes[column.part] });
@@ -168,21 +190,26 @@ export function DockGroups({ panels }: { panels: Record<DockPanel, ReactNode> })
 	};
 	const draw = (node: DockNode, path: number[]): ReactNode =>
 		typeof node === "string" ? (
-			<DockPlace panel={node}>{panels[node]}</DockPlace>
+			node === "preview" ? panels.preview : <DockPlace panel={node}>{panels[node]}</DockPlace>
 		) : (
 			<ResizablePanelGroup
 				direction={node.row ? "horizontal" : "vertical"}
 				className="size-full gap-(--work-gap)"
-				onLayout={(sizes) => keepSizes(path, sizes)}
+				onLayout={(sizes) => keepSizes(node, path, sizes)}
 			>
-				{node.parts.map((part, i) => (
-					<Fragment key={i}>
-						{i > 0 && <ResizableHandle withHandle aria-label={t("editor.resizePanels")} />}
-						<ResizablePanel defaultSize={part.size} minSize={10} className="min-h-0 min-w-0">
-							{draw(part.node, [...path, i])}
-						</ResizablePanel>
-					</Fragment>
-				))}
+				{node.parts.map((part, i) => {
+					const isHidden = (at: number) => !isScriptOpen && node.parts[at]?.node === "script";
+					if (isHidden(i)) return null;
+					const others = node.parts.reduce((sum, { size }, at) => sum + (isHidden(at) ? 0 : size), 0);
+					return (
+						<Fragment key={i}>
+							{i > (isHidden(0) ? 1 : 0) && <ResizableHandle withHandle aria-label={t("editor.resizePanels")} />}
+							<ResizablePanel id={[...path, i].join("-")} order={i} defaultSize={(part.size / others) * 100} minSize={leastWithHidden(node, isScriptOpen ? null : "script")} className="min-h-0 min-w-0">
+								{draw(part.node, [...path, i])}
+							</ResizablePanel>
+						</Fragment>
+					);
+				})}
 			</ResizablePanelGroup>
 		);
 	return <div className="size-full px-(--work-pad) pb-(--work-pad)">{tree && draw(tree, [])}</div>;

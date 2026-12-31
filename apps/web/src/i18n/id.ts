@@ -70,6 +70,7 @@ export const id = {
 	"editor.movePanel.assets": "Pindahkan aset: seret, atau tekan tombol panah",
 	"editor.movePanel.preview": "Pindahkan preview: seret, atau tekan tombol panah",
 	"editor.movePanel.properties": "Pindahkan properti: seret, atau tekan tombol panah",
+	"editor.movePanel.script": "Pindahkan naskah: seret, atau tekan tombol panah",
 	"editor.movePanel.timeline": "Pindahkan timeline: seret, atau tekan tombol panah",
 	"panelTitle.properties": "Properti",
 	"panelTitle.preview": "Pratinjau",

@@ -4,6 +4,9 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ChevronDown, ChevronUp, Copy, Minus, Pause, Play, Plus, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { DockPlace } from "@/components/editor/dock";
+import { usePanelStore } from "@/editor/panel-store";
+import { panelsIn } from "@/editor/panel-tree";
 import { useEditor } from "@/editor/use-editor";
 import { useResizeObserver } from "@/hooks/use-resize-observer";
 import { useI18n } from "@/i18n/provider";
@@ -104,16 +107,25 @@ export function useProjectScript(projectId: string | null, enabled: boolean) {
 	return { ...state, save, refresh };
 }
 
+/** The project whose script is open, or null while the Script panel is closed. */
+export function useOpenScript(): string | null {
+	const open = useScriptPanel((state) => state.open);
+	const projectId = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.id ?? null);
+	return open ? projectId : null;
+}
+
 /**
  * The preview, with the Script panel docked above or beside it while it is open (whichever leaves the
  * picture larger), so the person reads the line and sees the picture at once. The preview stays
- * mounted when the panel opens, closes or changes sides.
+ * mounted when the panel opens, closes or changes sides. With `isMovable` both have a grip, and once
+ * the Script panel has a place of its own in the editor it is drawn there instead.
  */
-export function PreviewWithScript({ preview, scriptShare = SCRIPT_SHARE }: { preview: ReactNode; scriptShare?: number }) {
+export function PreviewWithScript({ preview, scriptShare = SCRIPT_SHARE, isMovable = false }: { preview: ReactNode; scriptShare?: number; isMovable?: boolean }) {
 	const { t } = useI18n();
-	const open = useScriptPanel((state) => state.open);
-	const projectId = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.id ?? null);
-	const shown = open && projectId !== null;
+	const projectId = useOpenScript();
+	const isApart = usePanelStore(({ dock }) => dock !== null && panelsIn(dock).includes("script")) && isMovable;
+	const shown = projectId !== null && !isApart;
+	const script = shown && <ScriptPanel projectId={projectId} />;
 	const area = useRef<HTMLDivElement>(null);
 	const { width, height } = usePreviewSize();
 	const [beside, setBeside] = useState(false);
@@ -126,12 +138,12 @@ export function PreviewWithScript({ preview, scriptShare = SCRIPT_SHARE }: { pre
 			<ResizablePanelGroup direction={beside ? "horizontal" : "vertical"} className="gap-[0.18rem]">
 				{shown && (
 					<ResizablePanel id="script" order={1} defaultSize={scriptShare} minSize={20} maxSize={70} className="min-h-0 min-w-0">
-						<ScriptPanel projectId={projectId} />
+						{isMovable ? <DockPlace panel="script">{script}</DockPlace> : script}
 					</ResizablePanel>
 				)}
 				{shown && <ResizableHandle withHandle aria-label={t("script.resize")} />}
 				<ResizablePanel id="preview" order={2} defaultSize={shown ? 100 - scriptShare : 100} minSize={30} className="min-h-0 min-w-0">
-					{preview}
+					{isMovable ? <DockPlace panel="preview">{preview}</DockPlace> : preview}
 				</ResizablePanel>
 			</ResizablePanelGroup>
 		</div>
