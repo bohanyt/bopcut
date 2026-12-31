@@ -21,13 +21,15 @@ export class Look {
 		this.#film = film;
 		this.#bytes = bytes;
 		this.#room = new Room(film.wasm);
-		film.again?.();
 	}
 
 	/** The frame at a second. The next one is written over it. */
 	frame(second) {
 		const ticks = Math.round(second * SECOND);
+		// The film may be the one of the preview: each of the two asks anew after the other.
+		this.#film.again?.();
 		const filled = this.#room.fill(Object.assign((at, cells) => this.#film.frame(ticks, at, cells), { kind: "frame" }));
+		this.#film.again?.();
 		if (filled === null) throw Error("The project has no such scene.");
 		return this.#reader.read(this.#film.wasm.memory.buffer, this.#room.at);
 	}
@@ -50,7 +52,6 @@ export class Look {
 
 	free() {
 		this.#room.free();
-		this.#film.again?.();
 		for (const { model } of this.#files.values()) dispose(model);
 	}
 }

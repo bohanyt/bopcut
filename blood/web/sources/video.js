@@ -52,6 +52,15 @@ const EPS = 1e-6;
  * frames, WebM to whole milliseconds, and a frame of the timeline must not get the frame before for that.
  */
 const SOON = 0.001;
+/**
+ * A decoder can give up without a fault in the file: the browser took it back, or the graphics card was busy elsewhere.
+ * So the same place is tried again after so many milliseconds each time. After those of `TRIES` the file counts as
+ * damaged there, and the preview looks again after those of `LATER`.
+ */
+const TRIES = [100, 500];
+const LATER = [2000, 5000, 15000, 60000];
+/** A look-up that decodes nothing for this many milliseconds is begun anew, and then after twice as long. */
+const SILENT = 8000;
 
 /** A picture with more pixels than this is shown by its light copy while it moves. */
 const LARGE_PIXELS = 1920 * 1080;
@@ -558,7 +567,9 @@ export class Videos {
 	#serve(reader, isAsked = false) {
 		const { file, have } = reader;
 		const t = reader.want;
+		if (reader.rests) return;
 		if (reader.badUntil !== null) {
+			this.#clear(reader);
 			// After a damaged stretch the file is read again; inside it the last good frame stays. Before it,
 			// what is decoded serves, and nothing is decoded towards the damage once more.
 			if (t + SOON >= reader.badUntil) {
@@ -589,7 +600,12 @@ export class Videos {
 		// from there is shorter; without one the decoder goes on, for a look-up would begin before what is here.
 		if (!this.#hasLeaps(reader)) {
 			// Looked up just there already, it is a picture that stands long, or the last one of the file: the decoder says.
-			if (t > newest + JUMP && t > reader.from + JUMP && !reader.ended) return this.#restart(reader, t);
+			if (t > newest + JUMP && t > reader.from + JUMP && !reader.ended) {
+				// What was found is nearer than what shows, also when the look-up took so long that it is late already.
+				if (farFrom(reader, t) > t - newest) this.#show(reader, have[have.length - 1]);
+				if (this.pace === "play") reader.lates++;
+				return this.#restart(reader, t);
+			}
 		} else if (t > newest + NEAR && !reader.ended) {
 			// While it does not play, the way there is not shown.
 			const isFar = t > newest + JUMP && this.pace !== "play";
@@ -604,6 +620,7 @@ export class Videos {
 				return reader.wake?.();
 			}
 		}
+		if (t <= newest + NEAR) reader.lates = 0;
 		let i = 0;
 		while (i + 1 < have.length && have[i + 1].timestamp <= t + SOON) i++;
 		this.#show(reader, have[i]);
@@ -673,9 +690,12 @@ export class Videos {
 		reader.sink?.stop();
 	}
 
-	/** Whether the way to a time goes by key frames. Else a decoder that is too slow would show every frame it is late for. */
+	/**
+	 * Whether the way to a time goes by key frames. Else a decoder that is too slow would show every frame it is late for.
+	 * One whose look-ups came too late twice goes that way too: the next one would come too late as well.
+	 */
 	#hasLeaps(reader) {
-		return this.#exact || (this.pace === "play" && reader.speed > FAST);
+		return this.#exact || (this.pace === "play" && (reader.speed > FAST || reader.lates > 1));
 	}
 
 	/** Goes to the last key frame before the time that is wanted, if that is nearer than what is decoded. */
@@ -713,6 +733,36 @@ export class Videos {
 		reader.seeking = true;
 		this.stats.lookups++;
 		this.#pump(reader, start, -Infinity);
+		this.#mind(reader);
+	}
+
+	/** A look-up of the preview that hangs is begun anew. An export has a patience of its own: see `settled`. */
+	#mind(reader) {
+		clearTimeout(reader.minds);
+		if (this.#exact) return;
+		const { sink, epoch } = reader;
+		const patience = SILENT * 2 ** reader.hangs;
+		const began = nowMs();
+		const look = () => {
+			if (reader.isGone || reader.epoch !== epoch || !reader.seeking || reader.sink !== sink) return;
+			const quiet = nowMs() - Math.max(began, sink.heard);
+			if (quiet < patience) return void (reader.minds = setTimeout(look, patience - quiet + 50));
+			reader.hangs = Math.min(3, reader.hangs + 1);
+			this.#restart(reader, reader.want);
+		};
+		reader.minds = setTimeout(look, patience);
+	}
+
+	/** Where a file cannot be read, the last good picture before that place stays. One of another place says nothing here: rather none. */
+	#clear(reader) {
+		const { source, shown, badFrom, badUntil } = reader;
+		const t = reader.want + SOON;
+		if (!source.image || t < badFrom || t >= badUntil || (shown <= t && shown >= badFrom - JUMP)) return;
+		reader.frame?.close();
+		reader.frame = null;
+		reader.shown = null;
+		source.image = null;
+		source.version++;
 	}
 
 	/** Decodes forward from `start`, a few frames ahead of the one that shows. Frames up to `after` are there already. */
@@ -747,6 +797,8 @@ export class Videos {
 				}
 				reader.have.push(step.value);
 				reader.seeking = false;
+				reader.hangs = 0;
+				if (reader.fault) this.#passed(reader, step.value.timestamp);
 				this.#arrived(reader);
 			}
 		} catch (e) {
@@ -811,10 +863,22 @@ export class Videos {
 		const at = have.length ? have[have.length - 1].timestamp : reader.want;
 		this.#stop(reader);
 		reader.epoch++;
+		if (!reader.fault || Math.abs(at - reader.fault.at) > JUMP) reader.fault = { at, had: have.length > 0, until: Infinity, tries: 0, problem: "" };
+		const { fault } = reader;
+		const tried = fault.tries++;
+		if (tried < TRIES.length) {
+			reader.rests = true;
+			return this.#tryAgain(reader, TRIES[tried]);
+		}
+		if (!this.#exact) this.#tryAgain(reader, LATER[Math.min(tried - TRIES.length, LATER.length - 1)]);
 		reader.badFrom = at;
 		reader.badUntil = Infinity;
 		reader.source.to = Infinity;
-		this.#note(file.name, `This video is damaged near ${clock(at)} (${error?.message ?? error}). The picture before it stays until the file can be read again.`);
+		if (!fault.problem) {
+			fault.problem = `This video is damaged near ${clock(at)} (${error?.message ?? error}). The picture before it stays until the file can be read again.`;
+			this.#note(file.name, fault.problem);
+		}
+		this.#clear(reader);
 		this.#answered(reader);
 		this.#changed();
 		const epoch = reader.epoch;
@@ -822,8 +886,28 @@ export class Videos {
 			const packets = new EncodedPacketSink(file.track);
 			const here = await packets.getPacket(Math.max(at, reader.want), { metadataOnly: true });
 			const next = here ? await packets.getNextKeyPacket(here, { metadataOnly: true }) : null;
-			if (reader.epoch === epoch && reader.badUntil === Infinity && next && next.timestamp > at + EPS) reader.badUntil = next.timestamp;
+			if (reader.epoch === epoch && reader.badUntil === Infinity && next && next.timestamp > at + EPS) reader.badUntil = fault.until = next.timestamp;
 		})().catch(() => {});
+	}
+
+	/** Looks the wanted time up once more a while after a decoder gave up, when nothing else happened meanwhile. */
+	#tryAgain(reader, wait) {
+		const { epoch } = reader;
+		clearTimeout(reader.again);
+		reader.again = setTimeout(() => {
+			reader.rests = false;
+			if (reader.isGone || reader.epoch !== epoch) return;
+			reader.badUntil = null;
+			this.#restart(reader, reader.want);
+		}, wait);
+	}
+
+	/** A frame came: when it is of the place where the decoder gave up, the file is not damaged there after all. */
+	#passed(reader, at) {
+		const { fault } = reader;
+		if (fault.had ? at <= fault.at + EPS : at < fault.at - JUMP) return;
+		reader.fault = null;
+		if (at < fault.until) this.notes = this.notes.filter((note) => note.name !== reader.file.name || note.problem !== fault.problem);
 	}
 
 	/** Without WebCodecs: the browser's own player, moved to the time and shown as it is. */
@@ -887,6 +971,8 @@ export class Videos {
 
 	#let(reader) {
 		reader.isGone = true;
+		clearTimeout(reader.again);
+		clearTimeout(reader.minds);
 		this.#stop(reader);
 		reader.epoch++;
 		for (const sample of reader.have.splice(0)) sample.close();
@@ -961,6 +1047,16 @@ function newReader(file) {
 		leans: false,
 		badFrom: 0,
 		badUntil: null,
+		/** Where a decoder gave up last, `{ at, had, until, tries, problem }`: after which frame if it had one, up to which key frame. */
+		fault: null,
+		/** It waits a moment before it tries there again. */
+		rests: false,
+		again: 0,
+		/** Look-ups in a row that hung, and the clock that sees to it. */
+		hangs: 0,
+		minds: 0,
+		/** Look-ups in a row that came too late while the film played. */
+		lates: 0,
 		frame: null,
 		canvas: null,
 		player: null,

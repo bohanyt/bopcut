@@ -124,6 +124,18 @@ try {
 		const bad = await exact({ name: "damaged.mp4", times: [0.2, 1.4, 1.7, 2, 2.9] });
 		t.check(bad.numbers[0] === 6 && (bad.notes.length > 0 || bad.numbers[4] === 87), "a file with a damaged stretch: the start shows, nothing hangs, and what cannot show says so", `${bad.numbers.join(" ")} (whole it would be 6 42 51 60 87), ${bad.ms} ms; ${bad.notes.join(" ") || "no note: the decoder made pictures of the damage"}${told(bad)}`);
 	});
+	await part("a decoder that gives up", async () => {
+		const once = await tab.evaluate((x) => window.check.givesUp(x), { name: "steady.mp4", from: 2.5, to: 0.2, count: 2, wanted: 6 });
+		t.check(once.before.shown === 75 && once.after.shown === 6 && !once.after.notes.length, "a decoder that the browser takes back is no damaged file: the picture comes all the same", JSON.stringify(once));
+		const long = await tab.evaluate((x) => window.check.givesUp(x), { name: "steady.mp4", from: 2.5, to: 0.2, count: 1000, wanted: 6 });
+		t.check(long.during.shown === null && long.during.notes.length === 1 && long.after.shown === 6 && !long.after.notes.length, "while no decoder can be had, the picture of another place does not stay, and it comes by itself later", JSON.stringify(long));
+	});
+	await part("a slow computer", async () => {
+		const out = await tab.evaluate((x) => window.check.plods(x), { name: "gap-300.mp4", to: 8.5, seconds: 8, each: 6 });
+		const late = out.series.slice(-100).map(([time, n]) => (n === null ? 99 : time - n / 30));
+		const pictures = new Set(out.series.map(([, n]) => n)).size;
+		t.check(Math.max(...late) < 4 && pictures >= 5, "a slow computer that plays on from elsewhere shows pictures of there", `${pictures} pictures, at the end ${Math.max(...late).toFixed(1)} s late, ${JSON.stringify(out.stats)}`);
+	});
 	for (const name of ["cut.mp4", "missing.mp4"]) {
 		await part(name, async () => {
 			const out = await exact({ name, times: [0.5, 1] });

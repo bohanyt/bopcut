@@ -22,6 +22,8 @@ export class LeanSink extends VideoSampleSink {
 	#decoder = null;
 	#isOver = false;
 	#wake = () => {};
+	/** When the decoder gave a frame last, on the clock of the page; also one that is only on the way. */
+	heard = 0;
 
 	samples(start = 0, end = Infinity) {
 		this.#start = start;
@@ -43,6 +45,7 @@ export class LeanSink extends VideoSampleSink {
 	async _createDecoder(came, failed) {
 		this.#decoder = await super._createDecoder((frame) => {
 			this.#inside = Math.max(0, this.#inside - 1);
+			this.heard = performance.now();
 			// Those before the start are only decoded on the way there. One at the end is not handed on, and is the last.
 			if (frame.timestamp >= this.#end) this.#isOver = true;
 			else if (frame.timestamp >= this.#start) this.#ready++;

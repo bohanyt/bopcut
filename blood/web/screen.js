@@ -126,7 +126,7 @@ export class Screen {
 		if (stops) this.pause();
 		if (state.playing && !this.#plays) this.#play(show, seconds);
 		else if (jumped || stops) show.at(seconds);
-		const now = `${state.revision}/${state.path}/${state.cut}`;
+		const now = `${state.opened}/${state.revision}/${state.path}/${state.cut}`;
 		if (now !== this.#seen) {
 			this.#seen = now;
 			show.changed();

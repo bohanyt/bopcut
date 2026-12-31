@@ -38,12 +38,93 @@ const colour = (source, v) => {
 
 /** How many frames the decoders of the page gave back, also those that nobody is shown on the way to another one. */
 let decoded = 0;
+/** So many of the next decoders give up at once, and each frame takes this many milliseconds more. */
+let failing = 0;
+let delay = 0;
 if (typeof VideoDecoder === "function")
 	window.VideoDecoder = class extends VideoDecoder {
+		#last = Promise.resolve();
+		#fail;
 		constructor({ output, error }) {
-			super({ output: (frame) => (decoded++, output(frame)), error });
+			super({
+				output: (frame) => {
+					decoded++;
+					if (!delay) return output(frame);
+					this.#last = this.#last.then(() => pause(delay)).then(() => output(frame));
+				},
+				error,
+			});
+			this.#fail = error;
+		}
+		configure(settings) {
+			super.configure(settings);
+			if (failing <= 0) return;
+			failing--;
+			setTimeout(() => {
+				if (this.state !== "closed") super.close();
+				this.#fail(new DOMException("Codec reclaimed due to inactivity.", "QuotaExceededError"));
+			});
+		}
+		async flush() {
+			await super.flush();
+			await this.#last;
 		}
 	};
+
+/** Asks the preview's way for a moment again and again until `isIt(number or null, notes)`, at most `seconds`: what showed last. */
+async function until(videos, name, time, isIt, seconds) {
+	const began = performance.now();
+	for (;;) {
+		videos.begin();
+		const source = videos.frame("a", name, Math.round(time * TICKS));
+		const shown = source ? number(source) : null;
+		const notes = videos.notes.map((n) => n.problem);
+		const ms = Math.round(performance.now() - began);
+		if (isIt(shown, notes) || ms > seconds * 1000) return { shown, notes, ms };
+		await pause(30);
+	}
+}
+
+/** The preview goes from `from` to `to` while `count` decoders give up; then none does any more. */
+report.givesUp = ({ name, from, to, count, wanted }) =>
+	limited(
+		(async () => {
+			const videos = new Videos({ address });
+			const before = await until(videos, name, from, (shown) => shown !== null, 10);
+			failing = count;
+			const during = count < 9 ? null : await until(videos, name, to, (shown, notes) => notes.length > 0 && shown === null, 5);
+			if (during) failing = 0;
+			const after = await until(videos, name, to, (shown, notes) => shown === wanted && !notes.length, 8);
+			failing = 0;
+			videos.close();
+			return { before, during, after };
+		})(),
+	);
+
+/** A computer that decodes slowly plays on from `to`, far from the picture it has: what showed when. */
+report.plods = ({ name, to, seconds, each }) =>
+	limited(
+		(async () => {
+			const videos = new Videos({ address });
+			await until(videos, name, 0.2, (shown) => shown !== null, 10);
+			videos.pace = "play";
+			delay = each;
+			const series = [];
+			const began = performance.now();
+			for (;;) {
+				const passed = (performance.now() - began) / 1000;
+				if (passed > seconds) break;
+				videos.begin();
+				const source = videos.frame("a", name, Math.round((to + passed) * TICKS));
+				series.push([to + passed, source ? number(source) : null]);
+				await pause(12);
+			}
+			delay = 0;
+			const result = { series, stats: { ...videos.stats } };
+			videos.close();
+			return result;
+		})(),
+	);
 
 /** One frame, exactly: asked for until it is there. */
 async function exactly(videos, asks) {
