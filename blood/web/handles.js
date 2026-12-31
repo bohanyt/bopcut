@@ -43,7 +43,7 @@ export function showHandles(surface, player) {
 	/** Where the preview is: `[left, top, width, height]`, or null. */
 	let room = null;
 	let shown = null;
-	/** The press: `{ from, handle, start, isDrag, ids, more, touch }`. `start` is the box of the clip then. */
+	/** The press: `{ x, y, handle, start, isDrag, ids, more, touch }`. `start` is the box of the clip then. */
 	let press = null;
 	let next = 0;
 	let last = "";
@@ -122,7 +122,9 @@ export function showHandles(surface, player) {
 	}
 
 	function drag(event, isHeld) {
-		const { from, handle, start } = press;
+		const { handle, start } = press;
+		// The preview may have got another size since the press: both places are read in the one it has now.
+		const from = at({ clientX: press.x, clientY: press.y });
 		const to = at(event);
 		const reach = (PULL * frameSize()[0]) / room[2];
 		const near = event.ctrlKey || event.metaKey ? {} : { snap: Math.round(reach * 100) / 100, others: true };
@@ -157,7 +159,7 @@ export function showHandles(surface, player) {
 		// What is selected is taken, also when something else lies on top of it.
 		const isOwn = !handle && !more && boxesOf(answer, frameSize()).some((box) => isIn(from, box));
 		if (!handle && !isOwn) send({ kind: "pickIn", clips: ids, more });
-		press = { from, x: event.clientX, y: event.clientY, handle, ids, isOwn, more, isDrag: false, start: shown, touch: event.pointerType === "touch" };
+		press = { x: event.clientX, y: event.clientY, handle, ids, isOwn, more, isDrag: false, start: shown, touch: event.pointerType === "touch" };
 		layer.setPointerCapture(event.pointerId);
 	});
 	layer.addEventListener("pointermove", (event) => {

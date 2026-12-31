@@ -16,8 +16,8 @@ export function boxesOf(answer, frame) {
 	const list = answer ? (JSON.parse(answer).got?.placed ?? []) : [];
 	return list.flatMap(({ clip, turn, width, height, box }) => {
 		if (!box) return [];
-		const [left, top, right, bottom] = box.map((share, i) => (share - 0.5) * frame[i % 2]);
-		const [wide, high] = [right - left, bottom - top];
+		const [left, top] = [(box[0] - 0.5) * frame[0], (box[1] - 0.5) * frame[1]];
+		const [wide, high] = [box[2] * frame[0], box[3] * frame[1]];
 		// `box` is around the turned picture without what was cut off, `width` and `height` are of the whole one.
 		const [cos, sin] = turned([1, 0], turn).map(Math.abs);
 		const isWhole = Math.abs(width * cos + height * sin - wide) < 1 && Math.abs(width * sin + height * cos - high) < 1;
@@ -26,8 +26,8 @@ export function boxesOf(answer, frame) {
 		return [{
 			clip,
 			turn,
-			x: (left + right) / 2,
-			y: (top + bottom) / 2,
+			x: left + wide / 2,
+			y: top + high / 2,
 			width: cut ? (wide * cos - high * sin) / across : width,
 			height: cut ? (high * cos - wide * sin) / across : height,
 		}];

@@ -182,7 +182,7 @@ Two things against each other, in rounds, with a score. In order, your names and
 5. A tick and a sound for who wins one: {"do":"shapes.emoji","emoji":"check","x":[-270,270],"y":-220,"width":0.2,"start":[3,9],"duration":1} {"do":"place","media":"ting","start":[3,9],"track":"new"}
 6. The score, left and right: {"do":"text.add","text":["0","1"],"start":[0,3],"end":[3,14],"x":-270,"y":330,"size":12} {"do":"text.add","text":["0","1"],"start":[0,9],"end":[9,14],"x":270,"y":330,"size":12}
 7. {"do":"text.title","text":"A DRAW! WHICH TEAM?","start":11,"duration":3,"y":0,"size":7}
-8. {"do":"place","media":"song","duration":14,"volume":-18}. check.
+8. {"do":"place","media":"song","duration":14,"volume":-10}. check.
 == tier
 Each thing large in the middle, then small in its row, with your names and times:
 1. {"do":"new","name":"Tier list","shape":"tall"} and media.add for each file.
@@ -190,7 +190,7 @@ Each thing large in the middle, then small in its row, with your names and times
 3. {"do":"text.title","text":"FOOD, RANKED","start":0,"duration":7,"size":5,"y":-690}
 4. One after the other, large, over the rows: {"do":"place","media":["soup","rice","cake"],"start":[0.5,2.5,4.5],"end":7,"track":"new","scale":0.8,"id":"p"} {"do":"animation.animate","clips":["p-1","p-2","p-3"],"in":"pop"} {"do":"place.order","clips":["p-1","p-2","p-3"],"to":"front"}
 5. Each into its row, two in one row 0.2 apart: {"do":"place.go","clips":["p-1","p-2","p-3"],"after":1.3,"to":[[0.23,0.21,0.18,0.09],[0.23,0.45,0.18,0.09],[0.43,0.21,0.18,0.09]]}
-6. {"do":"place","media":"song","start":0,"end":7,"volume":-20} and check.
+6. {"do":"place","media":"song","start":0,"end":7,"volume":-10} and check.
 == before
 Before and after. In this order, with your names and times:
 1. {"do":"new","name":"My room","shape":"tall"} and media.add for each file.
