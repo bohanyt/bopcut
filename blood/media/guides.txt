@@ -10,6 +10,7 @@ Brings a file into the project. "path" is one that media.list with "folders":tru
 {"do":"media.add","path":"take 1.mp4"}
 {"do":"media.add","url":"https://example.com/logo.png"}
 {"do":"media.add","ref":"File:Red Panda.JPG","width":1280}
+A 3D model of another program (.fbx, .obj, .stl, .ply, .gltf, .vrm) becomes a .glb.
 A building saved in Minecraft (.litematic, .schem, .nbt) becomes a 3D model. The answer names its areas; one of them, lit and with room to act in:
 {"do":"media.add","path":"house.litematic","area":"inside"}
 == media.look

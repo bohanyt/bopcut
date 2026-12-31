@@ -1,19 +1,22 @@
 // The editor of `main` and this one, with the same project in windows of the same size: a picture of each in every state a
 // person meets, and the size, the place and the colors of what stands on the page as `measures.json`.
 //   EDITOR=http://127.0.0.1:3111 DATA=<its data folder> FILES=<media.sh> NEXT=http://127.0.0.1:4861 DRIVER=<with playwright-core>
-//   node beside.mjs make             makes two projects in the editor of main, one with a 3D scene, and prints their ids
-//   node beside.mjs look OUT ID ID   takes the pictures
+//   node beside.mjs make             makes three projects in the editor of main, one with a 3D scene and an empty one, and prints their ids
+//   node beside.mjs look OUT ID ID ID   takes the pictures
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { draft, tool } from "../against/old.mjs";
 
 const { EDITOR = "http://127.0.0.1:3111", NEXT = "http://127.0.0.1:4861", DRIVER, ONLY = "" } = process.env;
-const [what, out, id, deep] = process.argv.slice(2);
+const [what, out, id, deep, bare] = process.argv.slice(2);
 const video = (path) => ({ path, name: path, type: "video" });
 const HARBOUR = video("harbour walk.mp4");
 const MARKET = video("market stalls.mp4");
 const TRAIN = video("night train.mp4");
+
+/** The tabs of the bin, by any of the names they have. */
+const BINS = [["bin-text", "Text"], ["bin-captions", "Captions"], ["bin-sounds", /^(Sounds|Audio)/], ["bin-effects", /^Effects/], ["bin-ai", /^(AI|Agent|Candidates)/]];
 
 async function make() {
 	const { projectId } = await tool("create_project", { name: "A day in the city", shape: "wide", fps: 30, mode: "editing" });
@@ -48,7 +51,8 @@ async function make() {
 		},
 	]);
 	console.error(JSON.stringify(scene).slice(0, 900));
-	console.log(projectId, room);
+	const { projectId: empty } = await tool("create_project", { name: "Nothing yet", shape: "wide", fps: 30, mode: "editing" });
+	console.log(projectId, room, empty);
 }
 
 /** Every element a person sees something of: where it is and how it looks. */
@@ -84,7 +88,7 @@ async function look() {
 	const measures = {};
 	const failed = [];
 	const side = async (name, size, work) => {
-		const context = await chrome.newContext({ viewport: { width: size[0], height: size[1] }, locale: "en-US", colorScheme: name.endsWith("-light") ? "light" : "dark" });
+		const context = await chrome.newContext({ viewport: { width: size[0], height: size[1] }, locale: "en-US", colorScheme: name.endsWith("-light") ? "light" : "dark", ...(name.endsWith("-phone") && { hasTouch: true, isMobile: true, deviceScaleFactor: 2 }) });
 		await context.addInitScript(() => {
 			localStorage.setItem("bopcut.setupSkipped", "1");
 			localStorage.setItem("theme", matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
@@ -184,6 +188,14 @@ async function look() {
 			await step("menu-gear", () => press("App settings"));
 			await step("bin-text", () => press("Text", "tab"));
 		}
+		if (tail === "-phone") {
+			await step("clip-video", () => clip("harbour").tap(on));
+			await step("menu-gear", () => press("App settings"));
+			for (const [state, name] of BINS) await step(state, () => press(name, "tab").catch(() => press(name)));
+			await page.goto(`${EDITOR}/projects`);
+			await page.waitForTimeout(4000);
+			await step("front", async () => {});
+		}
 		if (tail) return;
 		await step("clip-video", () => clip("harbour").click(on));
 		await step("clip-text", () => clip("A day").click(on));
@@ -202,13 +214,16 @@ async function look() {
 		await step("notes", () => press(/^Notes/));
 		await step("export", () => press(/^Export/));
 		await step("script", () => press(/script/i));
-		for (const [state, name] of [["bin-text", "Text"], ["bin-captions", "Captions"], ["bin-sounds", /^(Sounds|Audio)/], ["bin-effects", /^Effects/], ["bin-ai", /^(AI|Agent|Candidates)/]]) await step(state, () => press(name, "tab").catch(() => press(name)));
+		for (const [state, name] of BINS) await step(state, () => press(name, "tab").catch(() => press(name)));
 		await voice(() => press("Record voice-over"));
 		await page.goto(`${EDITOR}/editor/${deep}`);
 		await page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90000 });
 		await page.waitForTimeout(4000);
 		await space((name, twice) => clip(name)[twice ? "dblclick" : "click"](on));
+		await step("empty", async () => { await page.goto(`${EDITOR}/editor/${bare}`); await page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90000 }); await page.waitForTimeout(3000); });
 		await step("front", async () => { await page.goto(`${EDITOR}/projects`); await page.waitForTimeout(4000); });
+		await step("front-agent", () => press(/agent/i, "tab"));
+		await step("front-setup", async () => { await press("Setup", "tab"); await page.waitForTimeout(3000); });
 	});
 	/** The other styles, each with a clip chosen: `[the key in the present version, the key here]`. */
 	const STYLES = [["capcut", "capcut"], ["premiere", "premiere-pro"], ["after-effects", "after-effects"], ["resolve", "davinci-resolve"], ["filmora", "filmora"]];
@@ -242,6 +257,14 @@ async function look() {
 			await step("menu-gear", () => press("Settings"));
 			await step("bin-text", () => press("Text", "tab"));
 		}
+		if (tail === "-phone") {
+			await step("clip-video", async () => { const { x, y } = await clip("harbour").boundingBox(); await page.touchscreen.tap(x + 30, y + 8); });
+			await step("menu-gear", () => press("Settings"));
+			for (const [state, name] of BINS) await step(state, () => press(name, "tab").catch(() => press(name)));
+			await page.goto(`${NEXT}/`);
+			await page.waitForTimeout(4000);
+			await step("front", async () => {});
+		}
 		if (tail) return;
 		await step("clip-video", () => at("harbour"));
 		await step("clip-text", () => at("A day"));
@@ -260,13 +283,16 @@ async function look() {
 		await step("notes", () => press(/^Notes/));
 		await step("export", () => press("Export"));
 		await step("script", () => press(/script/i));
-		for (const [state, name] of [["bin-text", "Text"], ["bin-captions", "Captions"], ["bin-sounds", "Sounds"], ["bin-effects", "Effects"], ["bin-ai", "AI"]]) await step(state, () => press(name, "tab").catch(() => press(name)));
+		for (const [state, name] of BINS) await step(state, () => press(name, "tab").catch(() => press(name)));
 		await voice(() => press("Record a voice"));
 		await page.goto(`${NEXT}/web/?shared=${deep}`);
 		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
 		await page.waitForTimeout(4000);
 		await space(async (name, twice) => { const { x, y } = await clip(name).boundingBox(); await page.mouse[twice ? "dblclick" : "click"](x + 30, y + 8); });
+		await step("empty", async () => { await page.goto(`${NEXT}/web/?shared=${bare}`); await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 }); await page.waitForTimeout(3000); });
 		await step("front", async () => { await page.goto(`${NEXT}/`); await page.waitForTimeout(4000); });
+		await step("front-agent", () => press(/agent/i, "tab"));
+		await step("front-setup", async () => { await press("Setup", "tab"); await page.waitForTimeout(3000); });
 	});
 	mkdirSync(out, { recursive: true });
 	await main([1920, 900], "");
@@ -275,6 +301,8 @@ async function look() {
 	await next([1366, 720], "-small");
 	await main([1920, 900], "-light");
 	await next([1920, 900], "-light");
+	await main([390, 844], "-phone");
+	await next([390, 844], "-phone");
 	if (!ONLY || /style/.test(ONLY)) await styled();
 	writeFileSync(join(out, "measures.json"), JSON.stringify(measures));
 	console.log(failed.length ? `Not opened:\n${failed.join("\n")}` : "Everything opened.");

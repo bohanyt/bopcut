@@ -70,14 +70,14 @@ jobs:
           (cd "$(dirname "$server")" && PORT=3111 HOSTNAME=127.0.0.1 BOPENCUT_LIVE_SYNC=1 BOPENCUT_DATA="$RUNNER_TEMP/data" AGENT_WORKSPACE="$RUNNER_TEMP/work" AGENT_FILES_ROOT="$RUNNER_TEMP/files" node server.js > "$RUNNER_TEMP/editor.log" 2>&1 &)
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
           export DATA="$RUNNER_TEMP/data" DRIVER="$RUNNER_TEMP/driver" WORK="$RUNNER_TEMP/work"
-          read -r id room <<< "$(node blood/check/beside/beside.mjs make)"
+          read -r id room empty <<< "$(node blood/check/beside/beside.mjs make)"
           long=$(node blood/check/beside/heavy.mjs make)
           mkdir -p "$RUNNER_TEMP/work/scripts"
           printf 'A01. We started at the harbour, before anybody was awake.\n\nA02. Then the market opened, and everything smelled of oranges.\n\nA03. The last train was late. So we walked home.\n' > "$RUNNER_TEMP/work/scripts/$id.md"
-          for one in "$id" "$room" "$long"; do node blood/app/takeover.js --from "$RUNNER_TEMP/data" --data "$RUNNER_TEMP/next" --rules "$RUNNER_TEMP/work" --do "$one" --copy; done
+          for one in "$id" "$room" "$empty" "$long"; do node blood/app/takeover.js --from "$RUNNER_TEMP/data" --data "$RUNNER_TEMP/next" --rules "$RUNNER_TEMP/work" --do "$one" --copy; done
           BROWSER=none node blood/app/app.js --data "$RUNNER_TEMP/next" --port 4861 > "$RUNNER_TEMP/next.log" 2>&1 &
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:4861/alive && break; sleep 1; done
-          timeout 1200 node blood/check/beside/beside.mjs look "$RUNNER_TEMP/pictures" "$id" "$room"
+          timeout 1200 node blood/check/beside/beside.mjs look "$RUNNER_TEMP/pictures" "$id" "$room" "$empty"
           timeout 400 node blood/check/beside/heavy.mjs measure "$long" || echo "THE LONG FILM was not measured"
           cat "$RUNNER_TEMP/next.log" | tail -20
         env:

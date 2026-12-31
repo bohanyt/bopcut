@@ -69,7 +69,7 @@ jobs:
           cd ../..
           npm install --silent --ignore-scripts --no-package-lock --prefix web/space
           blood build corecheck.wasm.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core-check.wasm"
-          CORE_WASM="$SCRATCH/core-check.wasm" REEL_WASM="$SCRATCH/core.wasm" node --test server/tests/needs.test.mjs 2>&1 | tee "$SCRATCH/server.txt"
+          CORE_WASM="$SCRATCH/core-check.wasm" REEL_WASM="$SCRATCH/core.wasm" THREE=1 node --test server/tests/needs.test.mjs server/tests/other-models.test.mjs 2>&1 | tee "$SCRATCH/server.txt"
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
 

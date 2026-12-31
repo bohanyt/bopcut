@@ -24,6 +24,7 @@ import { rmSync } from "node:fs";
 import { copyFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
 import { buildingModel } from "./buildings.js";
+import { otherModel } from "./other-models.js";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
 import { Links } from "./links.js";
@@ -340,7 +341,7 @@ const HELD = Symbol("held");
  * What is brought in as one kind and kept as another. A GIF as a video has a length, so it can be trimmed and played
  * slower. A phone's photo becomes a JPEG, which every browser shows. A photo with real light becomes the picture a 3D
  * scene reads it from. A building saved in Minecraft becomes a
- * model, of all of it or of one place in it. A Lottie animation saved as `.json` gets the ending that says so. `make` answers what an agent should hear of it, as lines, or null when the
+ * model, of all of it or of one place in it, and a model of another program a .glb. A Lottie animation saved as `.json` gets the ending that says so. `make` answers what an agent should hear of it, as lines, or null when the
  * file stays what it is; `of` are the fields of the operation it depends on.
  */
 const OTHERS = {
@@ -362,6 +363,16 @@ const OTHERS = {
 			const { glb, about } = await wait((how) => buildingModel(from, { area, sun }, how));
 			await writeFile(to, glb);
 			return aboutBuilding(about);
+		},
+	},
+	model: {
+		is: "other model",
+		ending: /\.(gltf|vrm|fbx|obj|dae|stl|ply)$/i,
+		becomes: ".glb",
+		async make({ wait }, from, to) {
+			const { glb, pictures } = await wait((how) => otherModel(from, how));
+			await writeFile(to, glb);
+			return pictures ? [`${pictures} picture${pictures === 1 ? "" : "s"} inside the file ${pictures === 1 ? "is" : "are"} left out: the model shows its plain colors. To have them, the person drags the file into the open editor, or save it as .glb.`] : [];
 		},
 	},
 };
@@ -1955,7 +1966,7 @@ export class Agents {
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
-			if (name === "media.found" && [OTHERS.building, OTHERS.hdr, OTHERS.heic].some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
+			if (name === "media.found" && [OTHERS.building, OTHERS.hdr, OTHERS.heic, OTHERS.model].some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
 			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model, file of colors or font.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
