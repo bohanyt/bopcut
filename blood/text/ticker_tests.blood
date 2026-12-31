@@ -11,7 +11,7 @@ priv fn way_of(c: project.Client, id: str) -> str {
 test "words run from the right edge out on the left, as often as they are read well" {
     let c = tall()
     let before = project.save(c.project)
-    assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":4,"id":"run"}"#) == r#"ok {"clip":"run","runs":1}"#
+    assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":4,"id":"run"}"#).starts_with(r#"ok {"clip":"run","cut":"the words need "#)
     // So few words stand there more than once, and in one line.
     assert c.project.scenes[0].clip("run") is .Some(clip) && (clip.params.text("content") ?? "").starts_with("The price of fish doubles   •   The price of fish doubles")
     let way = way_of(c, "run")
@@ -21,6 +21,9 @@ test "words run from the right edge out on the left, as often as they are read w
     // For a long time it comes again and again, twice as often when it is fast.
     assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run"}"#).starts_with("ok ")
     let slow = way_of(c, "run")
+    // Another color doesn't touch it, and the same look again is no step.
+    assert send(mut c, "style", r#"{"clip":"run","color":"yellow"}"#).starts_with("ok ") && way_of(c, "run") == slow
+    let _ = try c.undo(.Strict)
     // Larger letters take a longer way, and a place from left to right is none of its own.
     assert send(mut c, "style", r#"{"clip":"run","size":6,"x":0}"#).starts_with("ok ") && way_of(c, "run") != slow && way_of(c, "run").starts_with("-")
     let _ = try c.undo(.Strict)

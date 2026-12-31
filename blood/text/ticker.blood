@@ -10,7 +10,8 @@ priv const ALONG: str = "transform.positionX"
 priv const BETWEEN: str = "   •   "
 /// How much of the frame's width has words on the first frame, from the right edge.
 priv const SEEN_FIRST: f64 = 0.7
-priv const MOST_RUNS: f64 = 200.0
+/// By how much of itself the pace may change for whole runs.
+priv const MOST_CHANGE: f64 = 0.35
 
 priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "text start duration id track style speed", true)?
@@ -50,7 +51,7 @@ priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     c.params.set("textAlign", .Text("center"))
     c.params.set("fit.width", .Number(0.0))
     c.params.set("transform.positionX", .Number(0.0))
-    let runs = run_along(mut c, one, frame, true)
+    let one_run = run_along(mut c, one, frame, true)
     let on_track = field_text(ask, "track")?
     let to: timeline.Where = if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}, or leave \"track\" out.")
@@ -61,12 +62,12 @@ priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail stop(refusal_line(why, s)) }
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
-    v.number("runs", runs)
+    if one_run > duration.to_seconds() * 1.05 { v.text("cut", "the words need ${num(std.f64.ceil(one_run))} s to pass, and it shows ${sec(duration)} s: send fewer words, a longer \"duration\" or \"speed\":2") }
     tell_font(ask, mut v, asked.look)?
     made("Words that run along", move edits, v)?
 }
 
-/// Gives the text these words and the way that takes them all along the frame. Answers how often they go.
+/// Gives the text these words and the way that takes them all along the frame. Answers how many seconds one run takes.
 priv fn run_along(mut c: project.Clip, one: str, frame: project.Size, repeats: bool) -> f64 {
     let pace = c.params.number(TICKER) ?? 1.0
     let size = (c.params.number("fontSize") ?? 3.5) * frame.height / 90.0
@@ -75,14 +76,16 @@ priv fn run_along(mut c: project.Clip, one: str, frame: project.Size, repeats: b
     let words = one.clone()
     while repeats && running_width(words, loud) * size < frame.width { words = "${words}${BETWEEN}${one}" }
     c.params.set("content", .Text(words.clone()))
-    // Out of the frame on the right, then out on the left, and so again: whole runs only, so that it ends as it began.
+    // Out of the frame on the right, then out on the left, and so again: whole runs where that changes the
+    // pace little, so that it ends as it began.
     let long = running_width(words, loud) * size
     let edge = std.f64.round((frame.width + long) / 2.0)
     let whole = c.duration.to_seconds()
-    let runs = std.f64.clamp(std.f64.round(whole * LETTERS_A_SECOND * pace * long / words.char_count().to_f64() / (2.0 * edge)), 1.0, MOST_RUNS)
+    let one_run = 2.0 * edge * words.char_count().to_f64() / (LETTERS_A_SECOND * pace * long)
+    let fitted = whole / std.f64.max(std.f64.round(whole / one_run), 1.0)
+    if std.f64.abs(fitted / one_run - 1.0) < MOST_CHANGE { one_run = fitted }
     let channel = project.Channel {}
     // The first run began a while ago, so that words are there from the first frame on.
-    let one_run = whole / runs
     let gone = one_run * frame.width * SEEN_FIRST / (2.0 * edge)
     channel.keys = [ticker_key(c.id, tempo.Time.seconds(0.0 - gone), edge), ticker_key(c.id, tempo.Time.seconds(one_run - gone), 0.0 - edge)]
     // One run is written down, and it goes on so when the text gets longer.
@@ -91,7 +94,7 @@ priv fn run_along(mut c: project.Clip, one: str, frame: project.Size, repeats: b
     channel.rule = .Some(rule)
     c.animations.retain({ a => a.path != ALONG })
     c.animations.push(project.Animation { path: ALONG, channels: .One(move channel) })
-    runs
+    one_run
 }
 
 /// How wide words are for their size: a little more than in most fonts, so that they are out of the frame when they start
@@ -110,23 +113,11 @@ priv fn restyled(s: project.Scene, c: project.Clip, look: project.Params, whole:
     let edits = look_edits(s, c, own, whole)
     let new = c.clone()
     wear(mut new.params, own, whole)
+    // Another color leaves the way as it is, also that of a part that was cut off.
+    if new.params.number("fontSize") == c.params.number("fontSize") && new.params.text("textCase") == c.params.text("textCase") && new.params.text("fontFamily") == c.params.text("fontFamily") { return edits }
     let _ = run_along(mut new, words_text(c), frame, false)
-    // Whole looks take these away.
-    for key in ["textAlign", "fit.width"] {
-        if new.params.get_view(key).is_some() { continue }
-        edits.push(project.Edit.set_param(s.id, c.id, key, .Some(if key == "textAlign" { .Text("center") } else { .Number(0.0) })))
-    }
-    if same_way(c, new) { return edits }
     edits.append_move(new_way(s, new))
     edits
-}
-
-priv fn same_way(a: project.Clip, b: project.Clip) -> bool {
-    for x in a.animations {
-        if x.path != ALONG || !(x.channels is .One(_)) { continue }
-        for y in b.animations { if y.path == ALONG { if x.channels is .One(one) && y.channels is .One(two) { return one == two } } }
-    }
-    false
 }
 
 /// The way of a line that runs, when it says something else.

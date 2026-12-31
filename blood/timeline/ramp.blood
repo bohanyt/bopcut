@@ -153,7 +153,7 @@ pub fn pace_along(s: project.Scene, how: How, mut ids: Ids, clip: str, knots: Ve
     }
     let own = plain_speed(c)
     // Silent is what plays at another speed than its own, and that is to be all of it.
-    if knots.any({ k => k.rate == own.rate }) { own.rate = 1.0 }
+    if knots.is_empty() { own.rate = without_step(own.rate) } else if knots.any({ k => k.rate == own.rate }) { own.rate += ASIDE }
     let new = stored_speed(project.Retime { points, mutes_ramp: true, ends: .None, ..own })
     let w = work_on(s)
     let picked = pick(s, w, [clip.clone()])?
@@ -169,6 +169,15 @@ pub fn pace_along(s: project.Scene, how: How, mut ids: Ids, clip: str, knots: Ve
     w.pieces[i].touched = true
     change(s, mut w, i) { mut d => d.retime = new.clone() }
     finish(s, how, mut ids, move w)?
+}
+
+/// So much beside a speed nobody hears or sees a difference, and it is another one all the same.
+priv const ASIDE: f64 = 0.0001
+
+/// The speed a clip had before `pace_along` stepped aside.
+priv fn without_step(rate: f64) -> f64 {
+    let plain = std.f64.round(rate * 1000.0) / 1000.0
+    if std.f64.abs(rate - plain - ASIDE) < ASIDE / 10.0 { plain } else { rate }
 }
 
 priv fn paced_clip(s: project.Scene, clip: str) -> project.Clip fails { Refusal } {

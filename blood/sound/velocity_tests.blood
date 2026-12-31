@@ -30,7 +30,10 @@ test "a video plays fast and turns slow on the beats, as long as before" {
     c.project.scenes[0].tracks.audio[0].clips[0].trim_start = at(0.0)
     // One that was slow before is silent all the same.
     c.project.scenes[0].tracks.main.clips[0].retime = .Some(project.Retime { rate: 0.5 })
-    assert send(mut c, "velocity", r#"{"clip":"a"}"#).starts_with("ok ") && c.project.scenes[0].tracks.main.clips[0].retime is .Some(r) && r.rate == 1.0
+    assert send(mut c, "velocity", r#"{"clip":"a"}"#).starts_with("ok ") && c.project.scenes[0].tracks.main.clips[0].retime is .Some(r) && r.rate != 0.5 && r.mutes_ramp
+    // And it has that speed again without the beats.
+    assert send(mut c, "velocity", r#"{"clip":"a","off":true}"#).starts_with("ok ") && c.project.scenes[0].tracks.main.clips[0].retime is .Some(own) && own.rate == 0.5 && own.points.is_empty()
+    let _ = try c.undo(.Strict)
     let _ = try c.undo(.Strict)
     c.project.scenes[0].tracks.main.clips[0].retime = .None
     // Without a name all videos of the main track.

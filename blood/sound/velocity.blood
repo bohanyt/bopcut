@@ -32,7 +32,13 @@ priv fn velocity(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     }
     let how = how_of(ask, p)?
     let marks: Vec<Mark> = if off { [] } else { rhythm(p, s, how, ids).marks }
-    if !off && marks.is_empty() && !rhythm(p, s, how, []).marks.is_empty() { fail no("The beats are in the sound of \"${ids[0]}\" itself, which would get faster and slower too. Take it out first with {\"do\":\"sound.apart\",\"clip\":\"${ids[0]}\"}, then send this again.") }
+    if !off && marks.is_empty() {
+        for id in ids {
+            let others: Vec<str> = [x.clone() for x in ids if x != id]
+            if rhythm(p, s, how, others).marks.is_empty() { continue }
+            fail no("The beats are in the sound of \"${id}\" itself, which would get faster and slower too. Take it out first with {\"do\":\"sound.apart\",\"clip\":\"${id}\"}, then send this again.")
+        }
+    }
     if !off && marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
     let every = step_asked(ask, marks)?
     let edits: Vec<project.Edit> = []
