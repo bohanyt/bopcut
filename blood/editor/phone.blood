@@ -229,6 +229,7 @@ fn Editor.open_part(mut s: Editor, place: Drawer, feature: str, part: str) {
     if place == .Bin { s.tab = feature.clone() } else if !feature.is_empty() {
         let kind = s.first_settings()
         s.settings_tabs_opened.insert(move kind, feature.clone())
+        s.jumped = "$feature:$part"
     }
     s.open_drawer(place)
     if !part.is_empty() { s.ask_focus("part $part") }

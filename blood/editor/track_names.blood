@@ -4,7 +4,7 @@ namespace editor
 fn draw_names(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
     v.col("side", ui.Box { w: px(th.side_w), h: .Fill }) { mut v =>
-        if s.style.stands.corner.is_empty() {
+        if s.style.stands.corner.is_empty() && !s.style.stands.time_beside {
             v.spacer_styled("corner", .Fill, px(th.ruler_h), v.style(ui.Style { bg: .Some(rgb(th.ruler)) }))
         } else {
             v.surface("corner", CORNER_SLOT, .Fill, px(th.ruler_h))
@@ -51,9 +51,10 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
             let room = th.side_w - th.edge - 8.0 - (signs + more) * th.state_w
             if heads == .Before {
                 // The signs stand under each other, so a track without one of them has its room.
-                draw_head_kind(s, t, head, mut v)
+                if head.code.is_empty() { draw_head_kind(s, t, head, mut v) }
                 draw_signs(s, t, head, true, mut v)
                 v.spacer("before name", px(6.0), .Fill)
+                if !head.code.is_empty() { draw_head_kind(s, t, head, mut v); v.spacer("after kind", px(6.0), .Fill) }
                 draw_head_name(s, head, room, mut v)
                 v.space()
             } else {

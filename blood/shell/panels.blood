@@ -25,9 +25,10 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     out.push(tab(.Settings, "shapes", "Shape"))
     out.push(tab(.Settings, "place", "Transform"))
     out.push(tab(.Settings, "model", "3D"))
+    if kind != .Plain { out.push(tab(.Settings, "animation", "Animation")) }
     out.push(tab(.Settings, "sound", "Sound"))
     out.push(tab(.Settings, "looks", "Effects"))
-    out.push(tab(.Settings, "animation", "Animation"))
+    if kind == .Plain { out.push(tab(.Settings, "animation", "Animation")) }
     out
 }
 

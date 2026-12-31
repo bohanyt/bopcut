@@ -645,6 +645,8 @@ function strip(box, part, surface) {
 		if (part === "header" && button.dataset.key === "update") return showUpdate();
 		pressed = button;
 		if (part === "player" && button.dataset.key === "whole-screen") return wholeScreen();
+		// The tab of a panel begins at its top, that of a part goes to the part.
+		if (part === "title" && !button.dataset.key.includes(":")) document.querySelector("#settings > .panel")?.scrollTo(0, 0);
 		press(part, button.dataset.key);
 		// A press with the pointer leaves the keys with the timeline.
 		if (event.detail > 0) surface.focus({ preventScroll: true });

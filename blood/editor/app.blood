@@ -175,6 +175,8 @@ pub struct Editor {
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     settings_tabs_opened: Map<str, str> = Map.new()
+    /// The part of a panel that a tab of its own leads to, while that one is the open one ("place:pace", `panels.blood`).
+    jumped: str = ""
     sliding: bool = false
     /// Where the selected clips are in the picture, as `place` said it. Empty when none can be held there.
     pub placed: str = ""
@@ -582,6 +584,7 @@ impl ui.App<Msg> for Editor {
             .OpenSettings(feature) => {
                 let kind = s.first_settings()
                 s.settings_tabs_opened.insert(move kind, feature.clone())
+                s.jumped = ""
                 s.open_drawer(.Settings)
             }
             .OpenPart { place, feature, part } => s.open_part(place, feature, part)

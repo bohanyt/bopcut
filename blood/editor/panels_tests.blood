@@ -45,6 +45,21 @@ test "beside the preview stands a tab for each feature with a panel, and the one
     assert none.open_settings == "" && room(none, "title")[0].label == "Properties"
 }
 
+test "in a style with cards a part of a panel has a tab of its own, which goes to it" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.tell(kept("bopcut", "en"))
+    p.app.panels = [editor.Panel { place: "settings", feature: "place", answer: "{\"got\":{\"parts\":[{\"kind\":\"more\",\"key\":\"pace\"}]}}" }, panel("settings", "looks")]
+    p.app.lay()
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    let tabs = room(l, "title")
+    assert tabs.len() == 3 && tabs[0].side == "open" && tabs[1].key == "place:pace" && tabs[1].label == "Speed" && tabs[1].side == ""
+    p.says("title", "place:pace")
+    assert p.app.wish == "part pace" && p.app.jumped == "place:pace" && p.app.lay_out().open_settings == "place"
+    p.says("title", "looks")
+    assert p.app.jumped == ""
+}
+
 test "a text opens with its words, whatever was open for a video" {
     let p = open()
     p.press(clip(1, 2))

@@ -113,18 +113,45 @@ fn Editor.settings_open(s: Editor) -> str {
     first
 }
 
+/// A part of a panel that has a tab of its own in a style with cards: it opens the panel
+/// and goes to the part. They stand before the effects, in this order.
+struct Jump { feature: str, part: str, name: str, sign: str }
+
+const JUMPS: [Jump; 3] = [
+    Jump { feature: "sound", part: "effects", name: "Audio effects", sign: "mixer" }
+    Jump { feature: "place", part: "pace", name: "Speed", sign: "speed" }
+    Jump { feature: "looks", part: "mask", name: "Mask", sign: "mask" }
+]
+
+fn Jump.key(j: Jump) -> str { "${j.feature}:${j.part}" }
+
+fn Editor.has_jumps(s: Editor) -> bool { s.docked() && !s.phone }
+
+/// The tab of a part, while its panel is there with it.
+priv fn Editor.jump_tab(s: Editor, j: Jump, open: str) -> Option<Part> {
+    // The speed of a sound is all of its panel.
+    if j.part == "pace" && s.picks_sounds() { return .None }
+    let one = s.panels.find_index({ p => p.place == "settings" && p.feature == j.feature }) ?? return .None
+    if !s.panels[one].answer.contains("\"key\":\"${j.part}\"") { return .None }
+    .Some(Part { kind: "tab", key: j.key(), label: s.t(j.name), side: if open == j.feature && s.jumped == j.key() { "open" } else { "" }, on: true, sign: j.sign.to_owned() })
+}
+
 /// The row over the settings: a tab for each feature that has a panel, or the name of the place.
 pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
     let open = s.settings_open()
     if open.is_empty() { return [text_part("name", s.t("Properties"), "title")] }
     let out: Vec<Part> = []
+    let jumps = s.has_jumps()
+    let in_part = false
+    if jumps { for one in JUMPS { if one.feature == open && s.jumped == one.key() && s.jump_tab(one, open).is_some() { in_part = true } } }
     for tab in s.tabs_beside() {
         if !s.panels.any({ one => one.place == "settings" && one.feature == tab.feature }) { continue }
+        if jumps && tab.feature == "looks" { for one in JUMPS { if s.jump_tab(one, open) is .Some(made) { out.push(made.clone()) } } }
         // Two of the programs call the settings of a picture so. A sound has no place, only its speed.
         let name = if tab.feature != "place" { tab.name.clone() } else if s.picks_sounds() { "Speed" } else if !s.picks_picture() { tab.name.clone() } else {
             match s.settings.kind { .CapCut => "Video", .Premiere => "Motion", _ => tab.name.clone() }
         }
-        out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(name), side: if tab.feature == open { "open" } else { "" }, on: true, sign: if s.docked() { tab.feature.clone() } else { "" } })
+        out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(name), side: if tab.feature == open && !in_part { "open" } else { "" }, on: true, sign: if s.docked() { tab.feature.clone() } else { "" } })
     }
     out
 }

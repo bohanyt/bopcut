@@ -245,7 +245,7 @@ priv fn light_tones() -> Tones {
         toolbar: 0xf9fafb, ruler: 0xf9fafb, track_even: 0xf9fafb, track_odd: 0xf9fafb, track_main: 0xf0f1f2, field: 0xededed
         button: 0xededed, button_hover: 0xe2e2e2, button_pressed: 0xd2d2d2, thumb: 0xc4c4c4, thumb_hover: 0x9a9a9a
         menu: 0xffffff, menu_line: 0xe0e0e0, accent: 0x0f8fd1
-        video: 0x8c8c8c, image: 0x8c8c8c, words: 0x3f9c82, sticker: 0xba5d7a, graphic: 0xba5d7a, effect: 0x4c82a9
+        video: 0x8c8c8c, image: 0x8c8c8c, words: 0x5dbaa0, sticker: 0xba5d7a, graphic: 0xba5d7a, effect: 0x5d93ba
         sound: 0x8f5dba, compound: 0x8a6a35, picked: 0xffffff, ring: 0x16a8f0, playhead: 0x16a8f0, snap: 0x16a8f0
         state_on: 0xd93a2e, state_off: 0x9a9a9a, tick: 0xc4c4c4, note: 0xd97a1f, marked: 0x16a8f0
     }

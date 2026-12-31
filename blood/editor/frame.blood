@@ -219,6 +219,7 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "player" && key == "right" { return .Some(Msg.PreviewRight) }
     if part == "player" && s.style.stands.steps && (key == "to-start" || key == "frame-back" || key == "frame-on" || key == "to-end") { return tool_msg(key) }
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
+    if part == "title" && s.has_jumps() { for one in JUMPS { if one.key() == key { return .Some(Msg.OpenPart { place: .Settings, feature: one.feature.to_owned(), part: one.part.to_owned() }) } } }
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {
         let tabs = shell.tabs_in(s.settings.kind, .Bin)

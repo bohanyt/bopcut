@@ -23,7 +23,7 @@ pub fn table() -> Vec<Word> {
         // The frame.
         word("Project", "Proyek"), word("Projects", "Proyek"), word("All your projects", "Semua proyekmu"), word("Project name", "Nama proyek"), word("Media", "Media"), word("Sounds", "Suara")
         word("Transitions", "Transisi"), word("Preview", "Preview")
-        word("Timeline zoom", "Zoom timeline"), word("More ways to cut", "Cara potong lain"), word("Frame size", "Ukuran frame")
+        word("Audio effects", "Efek audio"), word("Mask", "Mask"), word("Timeline zoom", "Zoom timeline"), word("More ways to cut", "Cara potong lain"), word("Frame size", "Ukuran frame")
         word("Preview quality", "Kualitas preview"), word("Preview zoom", "Zoom preview"), word("Point at an area", "Tunjuk area gambar"), word("Preview on right", "Preview di kanan"), word("Notes", "Catatan"), word("3D scene", "Adegan 3D"), word("No notes yet", "Belum ada catatan"), word("{1}, done", "{1}, selesai"), word("Fit", "Paskan"), word("More preview actions", "Menu preview lainnya"), word("Full screen", "Layar penuh")
         word("Auto", "Auto"), word("Full", "Penuh"), word("Reset layout", "Kembalikan tata letak"), word("Theme", "Tema"), word("As the computer", "Ikut komputer"), word("Light theme", "Tema terang"), word("Dark theme", "Tema gelap")
         word("Nothing selected", "Belum ada yang dipilih"), word("Click a clip on the timeline to change it", "Klik klip di timeline untuk mengubahnya")
