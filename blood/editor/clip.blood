@@ -77,7 +77,7 @@ priv fn draw_clip_over(s: Editor, t: project.Track, c: project.Clip, at: Span, r
                 if !heard.beats.is_empty() { draw_beats(s, c, heard, at, mut v) }
                 heard.plays.clone()
             } else { "" }
-            if picked { v.col("line", ui.Box { h: px(h), style: v.style(ui.Style { border: .Some(rgb(th.picked)), border_w: 2.0, radius: th.clip_radius }) }) { _v => } }
+            if picked { v.rect("line", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { border: .Some(rgb(th.picked)), border_w: 2.0, radius: th.clip_radius }) }) }
             draw_name_over(s, t, c, w, h, plays, film || wave.is_some(), mut v)
             if picked && w >= 4.0 * GRIP_PT && !(c.locked || t.locked) { draw_grips(at, w, h, mut v) }
         }

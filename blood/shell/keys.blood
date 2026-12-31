@@ -69,7 +69,7 @@ pub fn own_keys() -> Vec<Bind> {
 /// The tools a style lists, with the keys of its program.
 pub fn style_keys(kind: Kind) -> Vec<Bind> {
     match kind {
-        .Own => []
+        .Own | .Plain => []
         .Premiere => [
             bind("split", ["ctrl+k"]), bind("show-all", ["\\"])
             bind("paste-settings", ["ctrl+alt+v"]), bind("snap", ["s"])

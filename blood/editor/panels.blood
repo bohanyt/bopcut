@@ -207,7 +207,7 @@ fn Editor.panel_drop(mut s: Editor, feature: str, key: str, x: f32, y: f32) {
 
 /// Sends a message of a panel and shows why it was refused. The answer can name clips to select and a moment for
 /// the playhead.
-priv fn Editor.message(mut s: Editor, place: str, feature: str, does: str, first: str, body: str) {
+fn Editor.message(mut s: Editor, place: str, feature: str, does: str, first: str, body: str) {
     // The name goes into the call as it is.
     if !shell.is_feature(feature) { return }
     let (to, more) = s.addressed(place, feature)

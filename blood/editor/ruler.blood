@@ -20,33 +20,36 @@ const LABEL_FRAMES: [i64; 5] = [2, 3, 5, 10, 15]
 const MARK_FRAMES: [i64; 6] = [1, 2, 3, 5, 10, 15]
 const FAR_SECONDS: [i64; 14] = [1, 2, 3, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
 
+/// How wide a stretch of time is, in points.
+fn Editor.points(s: Editor, ticks: i64) -> f32 { ticks.to_f32() / SECOND.to_f32() * s.pps() }
+
 /// The time between two labels and between two marks. Every label stands where a mark would.
 fn Editor.fine_steps(s: Editor) -> (i64, i64) {
     let frame = std.num.max(s.work.project.settings.fps.grid().frame().ticks, 1)
-    let wide = { ticks: i64 => ticks.to_f32() / SECOND.to_f32() * s.pps() }
     let most = FAR_SECONDS[FAR_SECONDS.len() - 1] * SECOND
     let label = most
-    for n in FAR_SECONDS { if wide(n * SECOND) >= FAR_LABEL { label = n * SECOND; break } }
-    if label == SECOND { for n in LABEL_FRAMES { if n * frame < SECOND && wide(n * frame) >= FAR_LABEL { label = n * frame; break } } }
-    for n in MARK_FRAMES { if label % (n * frame) == 0 && n * frame < SECOND && wide(n * frame) >= NEAR_MARK { return (label, n * frame) } }
-    for n in FAR_SECONDS { if label % (n * SECOND) == 0 && wide(n * SECOND) >= NEAR_MARK { return (label, n * SECOND) } }
+    for n in FAR_SECONDS { if s.points(n * SECOND) >= FAR_LABEL { label = n * SECOND; break } }
+    if label == SECOND { for n in LABEL_FRAMES { if n * frame < SECOND && s.points(n * frame) >= FAR_LABEL { label = n * frame; break } } }
+    for n in MARK_FRAMES { if label % (n * frame) == 0 && n * frame < SECOND && s.points(n * frame) >= NEAR_MARK { return (label, n * frame) } }
+    for n in FAR_SECONDS { if label % (n * SECOND) == 0 && s.points(n * SECOND) >= NEAR_MARK { return (label, n * SECOND) } }
     (label, label)
 }
+
+priv fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 /// "01:30" at a whole second, and "12f" for a frame between two.
 fn Editor.label_at(s: Editor, at: i64) -> str {
     if at % SECOND != 0 { return "${(at % SECOND + SECOND / 2000) / std.num.max(s.work.project.settings.fps.grid().frame().ticks, 1)}f" }
     let all = at / SECOND
-    let two = { n: i64 => if n < 10 { "0$n" } else { "$n" } }
-    let rest = "${two(all / 60 % 60)}:${two(all % 60)}"
-    if all >= 3600 { "${two(all / 3600)}:$rest" } else { rest }
+    let rest = "${two_digits(all / 60 % 60)}:${two_digits(all % 60)}"
+    if all >= 3600 { "${two_digits(all / 3600)}:$rest" } else { rest }
 }
 
 /// Times with short marks between them. Below them is the row of the notes.
 priv fn draw_fine_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
     let th = s.theme
     let (label, mark) = s.fine_steps()
-    let wide = mark.to_f32() / SECOND.to_f32() * s.pps()
+    let wide = s.points(mark)
     let line = v.style(ui.Style { bg: .Some(rgb(th.tick)) })
     v.stack("ruler", ui.Box { h: px(th.ruler_h), style: v.style(ui.Style { bg: .Some(rgb(th.ruler)), clip_children: true }) }) { mut v =>
         v.row("marks", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
@@ -60,7 +63,7 @@ priv fn draw_fine_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
         v.row("times", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             // One that began left of the view still shows its end.
             let k = std.num.max(s.scroll / label, 0)
-            let gap = label.to_f32() / SECOND.to_f32() * s.pps()
+            let gap = s.points(label)
             if s.x_of(k * label) < 0.0 { k += 1 }
             v.spacer("lead", px(s.x_of(k * label)), .Fill)
             while s.x_of(k * label) < w {
