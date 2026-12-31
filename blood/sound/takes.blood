@@ -179,7 +179,7 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     swap_take(mut b, id, all, i)?
     let v = take_answer(id, all, i)
     v.number("length", all[i].length)
-    answer(ask, p, "Choose a take", std.mem.take(mut b.edits), move v)?
+    answer(ask, p, "Choose a take", std.mem.take(mut b.edits), v)?
 }
 
 /// Clips of one voice: all of them know the same takes and play the same one, as the pieces of a take that was cut.
