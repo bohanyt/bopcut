@@ -39,7 +39,8 @@ priv fn count_in(ask: std.json.DocNode) -> Option<Count> fails { Stop } {
     let (from, to) = (ends[0], ends[1])
     if from == to { fail stop(form) }
     let words = field_text(ask, "text")? ?? "{n}"
-    if words.trim().is_empty() { words = "{n}" }
+    // The first number of it, or the last, is meant as the number.
+    if words.trim().is_empty() || words.trim() == num(from) || words.trim() == num(to) { words = "{n}" }
     if !words.contains("{n}") { fail stop("In \"text\" write {n} where the number of \"count\" goes, as \"{n} people\", or leave \"text\" out.") }
     let all = std.f64.abs(to - from) + 1.0
     let whole = all

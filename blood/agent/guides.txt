@@ -4,9 +4,9 @@ Making one? Ask for the one guide that fits, the whole job as a list. Read no ot
 script: a voice tells a text
 short: best of a long recording
 talk: people
-vlog: a person, pictures over it
+vlog: person, pictures over it
 day: a day in clips, a trip
-ad: a product, its price
+ad: a product, a price
 catalog: a menu, prices
 collage: 2 to 4 at once
 countdown: a top 5, a timer
@@ -19,13 +19,13 @@ versions: other shapes, lengths
 reaction: to a film
 photos: to a song
 beat: photos jump to a song
-velocity: a dance, slow on the beat
+velocity: a dance, slow on beats
 steps: cooking, a craft
 fix: dark, noisy, turned
 censor: a plate, bad word
-join: one after another
+join: several as one
 translate: another language
-audio: a voice, a wave
+audio: voice, a wave
 lyrics: words of a song
 quiz: question, answer
 chat: messages
@@ -35,14 +35,15 @@ game: with your face
 replay: a goal, slowly
 notice: only words
 invite: photo with words
+wish: new year, birthday
 any: the rest
-change: a video that is there
+change: one that is there
 joke: there, a sound at a word
 meme: a turn, a boom
 Changing one: read shows the timeline, do changes it, check says what is wrong. The person exports it.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
-Not there: guide split,freeze tells of both, up to 12; guide topics names every operation.
+Not there: guide topics names every operation, guide split,freeze tells of both.
 == short
 A short from a recording. In this order, with your names and times:
 1. {"do":"new","name":"My short","shape":"tall"}
@@ -139,6 +140,15 @@ Then its seconds 16 to 17 at half speed: {"do":"place","media":"win","parts":[[1
 4. For each clip a large number with a sound, then a small one with its name in the corner: {"do":"text.add","text":"5","start":{"clip":"five"},"duration":0.8,"size":22,"y":-100,"in":"pop"} {"do":"place","media":"boom","start":{"clip":"five"}} {"do":"text.add","text":"5  fell off a chair","start":{"clip":"five","plus":0.8},"end":{"endOf":"five"},"size":4,"x":-460,"y":-700,"align":"left","background":"#000000"} The last text stays until {"endOf":"slow"}.
 5. {"do":"place","media":"song","start":0,"end":{"endOf":"slow-1"},"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":2}
 6. check.
+== wish
+A wish for new year or a birthday: pictures, a count, then the big moment. In this order, with your names and times:
+1. {"do":"new","name":"New year","shape":"tall"} and media.add for each file.
+2. The pictures in a row, the last one longer, as the count goes over it: {"do":"place","media":["one","two","three"],"duration":1.5,"fill":true,"id":"p"} {"do":"place","media":"four","duration":6.5,"insert":true,"fill":true,"id":"last"}
+3. The count, one number a second, large in the middle: {"do":"text.add","text":"{n}","count":[5,1],"start":{"clip":"last","plus":1.5},"duration":5,"size":30,"y":0}
+4. The moment it is over, a video or a photo: {"do":"place","media":"sparks","duration":4,"insert":true,"fill":true,"id":"end"} {"do":"text.title","text":"HAPPY NEW YEAR 2027","start":{"clip":"end"},"duration":4,"size":10,"y":0,"in":"pop"}
+5. Slowly closer: {"do":"animation.zoom","clips":["p-1","p-2","p-3","last"],"slow":true,"amount":110}
+6. {"do":"place","media":"song","start":0,"end":{"endOf":"end"},"id":"song"} {"do":"sound.set","clip":"song","volume":-12,"fadeOut":2}
+7. check. A birthday: the name and the age in place of the count, or "count":[1,18] for how old.
 == tier
 Each thing large in the middle, then small in its row, with your names and times:
 1. {"do":"new","name":"Tier list","shape":"tall"} and media.add for each file.
@@ -329,9 +339,9 @@ A "velocity" edit: a video, most often of a dance, plays fast and turns slow on 
 1. {"do":"new","name":"Dance","shape":"tall"} and media.add for each file.
 2. {"do":"place","media":"song","duration":12,"id":"song"} {"do":"sound.beats","clip":"song"} "from" says where in the song it begins.
 3. As long as the song, "from" the second where the dance begins: {"do":"place","media":"dance","from":0,"duration":12,"fill":true,"id":"dance"}
-4. {"do":"sound.velocity","clip":"dance","fast":2.5,"slow":0.5} It takes about one and a half times as much of the file. With less left it is less fast.
+4. {"do":"sound.velocity","clip":"dance","fast":2.5,"slow":0.5} 2.5 times as fast, and half as fast on a beat: on those far enough apart to be seen, or with "every":1 on all. It takes about one and a half times as much of the file. With less left it is less fast.
 5. A jump on every beat too: {"do":"sound.pulse","clips":["dance"],"amount":110}
-6. {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2} {"do":"sound.set","clip":"song","fadeOut":1}
+6. {"do":"sound.set","clip":"song","fadeOut":1} Words, if they asked for some: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
 7. check. Several videos: place them in a row, then sound.cut_to_beats with "every":8, and 4 without "clip".
 == news
 News on TV, or a joke that looks like it. One list, with your names and words, here 16 s:

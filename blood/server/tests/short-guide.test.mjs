@@ -318,6 +318,12 @@ for (const [topic, title, names, has] of [
 		/text 0-7 "B"/,
 		/graphic 0-7 [^\n]*color #ffe066/,
 	]],
+	["wish", "a wish is such a list: pictures, a count over the last one, and words when it is over", ["one.jpg", "two.jpg", "three.jpg", "four.jpg", "sparks.mp4", "song.mp3"], [
+		/p-3 image 3-4\.5 of three [^|]*\| last image 4\.5-11 of four [^|]*\| end video 11-15 of sparks/,
+		/text \S+-11 "/,
+		/text 11-15 "HAPPY NEW YEAR 2027"/,
+		/song audio 0-15 of song volume -12 dB fade out 2/,
+	]],
 	["meme", "a meme is such a list: a turn, a quick way closer, and a picture without color that ends it", ["cat.mp4", "boom.mp3"], [
 		/cat-1 video 0-3\.3 of cat from 3 [^|]*\| still image 3\.3-5\.3 of [^|]*black-white fills the frame\n/,
 		/effect 3-5\.3 zoom on all below/,

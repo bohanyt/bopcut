@@ -241,6 +241,8 @@ test "a count is one text that says another number each second, or runs" {
     assert send(mut c, "add", r#"{"count":15}"#).starts_with("Send \"count\" with the first and the last")
     assert send(mut c, "add", r#"{"count":[0,5000]}"#).starts_with("That is 5001 s, a number each second.")
     assert send(mut c, "add", r#"{"count":[0,5],"text":"people"}"#).starts_with("In \"text\" write {n}")
+    // The first number written as the text is meant as the number.
+    assert send(mut c, "add", r#"{"text":"5","count":[5,1],"id":"five","start":50,"duration":5}"#).contains(r#""count":"5 to 1 in 5 s""#)
     assert send(mut c, "add", r#"{"text":"people","seconds":5}"#).starts_with("\"seconds\" goes with \"count\".")
 }
 
