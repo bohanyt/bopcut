@@ -805,7 +805,10 @@ export class ProjectManager {
 				throw error;
 			});
 			if (unread.length) toast.warning(getBrowserTranslator()("projects.duplicateMissing", { files: unread.join(", ") }));
-			for (const { newProject } of duplicationPlans) this.updateMetadata(newProject);
+			for (const { newProject, sourceProjectId } of duplicationPlans) {
+				if (projectList.getProjects().find(({ id }) => id === sourceProjectId)?.has3dScene) newProject.metadata.has3dScene = true;
+				this.updateMetadata(newProject);
+			}
 			return made;
 		} catch (error) {
 			console.error("Failed to duplicate projects:", error);

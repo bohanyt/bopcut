@@ -53,15 +53,19 @@ test("the list says which projects have a 3D scene, also over a summary kept bef
 	const listed = async (id: string) => (await (await route("GET")).json()).find(({ metadata }: { metadata: { id: string } }) => metadata.id === id).metadata.has3dScene;
 	const flat = { ...fixture("flat"), scenes: [{ id: "main", tracks: { main: { elements: [] } } }] };
 	await writeLegacy(flat);
-	await writeLegacy({ ...fixture("deep"), scenes: [...flat.scenes, { id: "space", space: "3d", tracks: { main: { elements: [] } } }] });
-	expect([await listed("flat"), await listed("deep")]).toEqual([undefined, true]);
+	const space = { id: "space", kind: "compound", space: "3d", tracks: { main: { elements: [] } } };
+	const holding = (id: string, sceneId: string) => ({ id, tracks: { overlay: [{ elements: [{ type: "compound", sceneId }] }], main: { elements: [] } } });
+	await writeLegacy({ ...fixture("deep"), scenes: [holding("main", "group"), { ...holding("group", "space"), kind: "compound" }, space] });
+	// Its clip was deleted: the scene is only left over in the file.
+	await writeLegacy({ ...fixture("gone"), scenes: [...flat.scenes, space] });
+	expect([await listed("flat"), await listed("deep"), await listed("gone")]).toEqual([undefined, true, undefined]);
 	const file = projectPath("deep", "summary.json");
 	const kept = JSON.parse(await fs.readFile(file, "utf8"));
 	delete kept.summary.metadata.has3dScene;
 	delete kept.format;
 	await fs.writeFile(file, JSON.stringify(kept));
 	expect(await listed("deep")).toBe(true);
-	for (const id of ["flat", "deep"]) await fs.rm(path.dirname(projectPath(id)), { recursive: true });
+	for (const id of ["flat", "deep", "gone"]) await fs.rm(path.dirname(projectPath(id)), { recursive: true });
 });
 
 test("lists compact summaries for legacy projects and reflects rename and delete", async () => {

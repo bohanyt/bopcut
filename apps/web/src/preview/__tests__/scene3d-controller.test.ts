@@ -26,7 +26,7 @@ registerDefaultGraphics();
 afterEach(() => {
 	endFreeView();
 	useSceneTools.setState({ tool: "move", aiming: null });
-	usePoseStore.setState({ elementId: null, part: null });
+	usePoseStore.setState({ elementId: null, part: null, isChosen: false });
 	EditorCore.reset();
 });
 
@@ -184,12 +184,49 @@ describe("dragging in an open 3D scene", () => {
 		expect(Number(element("robot").params[y])).toBeLessThan(-30);
 	});
 
+	/** A body, and a flag that hangs to the right of the middle it turns about. */
+	const robotFile = () => new File(["o Body\nv -1.6 -1 0\nv 0 -1 0\nv 0 1 0\nv -1.6 1 0\nf 1 2 3 4\no Flag\nv 0 -0.2 0\nv 1.6 -0.2 0\nv 1.6 0.2 0\nv 0 0.2 0\nf 5 6 7 8\n"], "robot.obj");
+	const robot = { ...card("robot"), type: "image", mediaId: "posed", definitionId: undefined } as unknown as TimelineElement;
+
+	test("a part chosen in the list is turned wherever the model is dragged, and a click on it chooses another", async () => {
+		const file = robotFile();
+		const { modelPartNames } = await loadModelTools();
+		await modelPartNames("posed", file);
+		const { editor, on, element, select } = setup([robot]);
+		editor.media.getAssets = () => [{ id: "posed", name: "robot.obj", type: "image", file }] as unknown as ReturnType<typeof editor.media.getAssets>;
+		select("robot");
+		usePoseStore.getState().start("robot", "Body", true);
+		// On the flag, but the body was chosen.
+		on.drag([1100, 540], [960, 400]);
+		const turned = () => Object.keys(element("robot").params).filter((key) => key.startsWith("part."));
+		expect(new Set(turned().map((key) => key.split(".")[1]))).toEqual(new Set(["Body"]));
+		editor.command.undo();
+		on.drag([1100, 540], [1101, 541]);
+		expect(usePoseStore.getState().part).toBe("Flag");
+		expect(turned()).toEqual([]);
+		on.drag([1100, 540], [960, 400]);
+		expect(element("robot").params["part.Flag.rotationZ"]).toBeCloseTo(90, 0);
+	});
+
+	test("a clip in front of a posed model keeps its own presses", async () => {
+		const file = robotFile();
+		const { modelPartNames } = await loadModelTools();
+		await modelPartNames("posed", file);
+		const { editor, on, element, select, selected } = setup([robot, card("front", { [z]: 200 })]);
+		editor.media.getAssets = () => [{ id: "posed", name: "robot.obj", type: "image", file }] as unknown as ReturnType<typeof editor.media.getAssets>;
+		select("robot");
+		usePoseStore.getState().start("robot", "Body", true);
+		const before = element("robot").params;
+		on.drag([960, 540], [960, 540]);
+		expect(selected()).toEqual(["front"]);
+		expect(element("robot").params).toEqual(before);
+	});
+
 	test("while a model is posed a drag on it turns the part under the pointer, and one next to it does what it did", async () => {
-		// A body, and a flag that hangs to the right of the middle it turns about.
-		const file = new File(["o Body\nv -1.6 -1 0\nv 0 -1 0\nv 0 1 0\nv -1.6 1 0\nf 1 2 3 4\no Flag\nv 0 -0.2 0\nv 1.6 -0.2 0\nv 1.6 0.2 0\nv 0 0.2 0\nf 5 6 7 8\n"], "robot.obj");
+		const file = robotFile();
 		const { modelPartNames } = await loadModelTools();
 		expect(await modelPartNames("posed", file)).toEqual(["Body", "Flag"]);
-		const { editor, on, element, selected, select, open } = setup([{ ...card("robot"), type: "image", mediaId: "posed", definitionId: undefined } as unknown as TimelineElement]);
+		const { editor, on, element, selected, select, open } = setup([robot]);
 		editor.media.getAssets = () => [{ id: "posed", name: "robot.obj", type: "image", file }] as unknown as ReturnType<typeof editor.media.getAssets>;
 		select("robot");
 		usePoseStore.getState().start("robot", "Body");
