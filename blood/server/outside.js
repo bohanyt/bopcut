@@ -69,6 +69,25 @@ export function put(file, text) {
 	}
 }
 
+/**
+ * The bin of a project with its own files where they are now: `folder` is the project's. Whoever moves all projects to
+ * another disk or computer takes the files along, and the bin still names the old place.
+ */
+export function atHome(bin, folder) {
+	if (!Array.isArray(bin?.files)) return bin;
+	const own = `${folder.replaceAll("\\", "/")}/media/`;
+	let moved = false;
+	const files = bin.files.map((file) => {
+		if (!file?.copied || typeof file.path !== "string") return file;
+		const path = file.path.replaceAll("\\", "/");
+		const here = own + path.slice(path.lastIndexOf("/") + 1);
+		if (path.startsWith(own) || here === own || !existsSync(here)) return file;
+		moved = true;
+		return { ...file, path: here };
+	});
+	return moved ? { ...bin, files } : bin;
+}
+
 /** What a list says of a template, or null when the file is none. */
 export function aboutOf(id, file) {
 	if (!file || typeof file !== "object" || Array.isArray(file)) return null;
@@ -94,7 +113,8 @@ export class Outside {
 	}
 
 	kept(project, pack) {
-		return read(this.#in(project, "kept", pack, PACKAGE));
+		const value = read(this.#in(project, "kept", pack, PACKAGE));
+		return pack === "media" ? atHome(value, `${this.root}/${project}`) : value;
 	}
 
 	setKept(project, pack, value) {

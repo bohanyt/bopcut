@@ -213,6 +213,22 @@ test("what is kept outside a project's text comes back as it was put, under plai
 	assert.throws(() => outside.library("../x"), /no name of a package/);
 });
 
+test("the folder of all projects was moved: a project finds its own files in it", async (t) => {
+	const root = await tempRoot(t);
+	const own = `${root.replaceAll("\\", "/")}/film/media`;
+	await mkdir(own, { recursive: true });
+	await writeFile(`${own}/shot.mp4`, "video");
+	const outside = new Outside({ root });
+	const files = [
+		{ id: "shot", path: "E:/before/projects/film/media/shot.mp4", copied: true },
+		{ id: "gone", path: "E:/before/projects/film/media/gone.mp4", copied: true },
+		{ id: "far", path: "E:/films/shot.mp4" },
+	];
+	outside.setKept("film", "media", { files });
+	assert.deepEqual(outside.kept("film", "media").files.map(({ path }) => path), [`${own}/shot.mp4`, files[1].path, files[2].path]);
+	assert.deepEqual(outside.kept("film", "media").files.map(({ id, copied }) => [id, copied]), [["shot", true], ["gone", true], ["far", undefined]]);
+});
+
 test("an agent brings a file in, and place knows how long and how large it is", TIME, async (t) => {
 	const { root, at, agents, outside } = await start(t);
 	const near = 'In the folders the person opened, for the "path" of media.add:';

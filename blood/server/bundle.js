@@ -25,6 +25,7 @@ import { basename, extname } from "node:path";
 import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { FORMAT as FORMAT_NOW } from "./format.js";
+import { atHome } from "./outside.js";
 import { pictureIn } from "./picture.js";
 import { Refusal } from "./refusal.js";
 import { isNewer, makeProject } from "./store.js";
@@ -508,7 +509,7 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 				if (!one.isFile() || !one.name.endsWith(".json")) continue;
 				let body = await readFile(`${root}/${id}/${folder}/${one.name}`, "utf8");
 				if (folder === "kept" && one.name === "media.json") {
-					const said = JSON.parse(body);
+					const said = atHome(JSON.parse(body), `${root}/${id}`);
 					const own = `${root}/${id}/media/`;
 					body = JSON.stringify({ ...said, files: (Array.isArray(said.files) ? said.files : []).map((file) => (String(file.path ?? "").replaceAll("\\", "/").startsWith(own) ? { ...file, path: `${root}/${next}/media/${basename(file.path)}` } : file)) });
 				}
