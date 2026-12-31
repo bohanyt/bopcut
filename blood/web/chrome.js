@@ -23,6 +23,7 @@ import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
 import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
+import { turnSoundPlace } from "./finding.js";
 import { showHandles } from "./handles.js";
 import { sceneHands } from "./scene-hands.js";
 import { pullSheet } from "./sheet.js";
@@ -143,6 +144,10 @@ export function showPageChrome(surface, player, recordKey) {
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
 		if (what.key === BRING_CAPTIONS) return void (what.does === "press" && chooseCaptions());
+		if (what.key.startsWith("from:")) {
+			if (what.does === "press") turnSoundPlace(what.key);
+			return showAgain();
+		}
 		const guest = guestIn(what.key);
 		if (guest) panelDid({ place, feature: guest, ...what, key: what.key.slice(guest.length + 1) });
 		else if (place === "bin" && open.bin === "media") binDid(what);

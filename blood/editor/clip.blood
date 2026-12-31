@@ -98,6 +98,11 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
         if s.wide(name, look) > room && room < LEAST_NAME * look.size { return }
         v.spacer("edge", px(edge), .Fill)
         if !on_picture {
+            if c.content is .Graphic(kind) && (kind == "camera3d" || kind == "light3d" || kind == "ground3d") && room > 40.0 {
+                draw_space_sign(mut v, kind, 13.0, rgb(look.ink))
+                v.spacer("after sign", px(5.0), .Fill)
+                room -= 18.0
+            }
             if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
             return
         }

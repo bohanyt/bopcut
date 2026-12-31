@@ -133,7 +133,7 @@ priv fn Editor.jump_tab(s: Editor, j: Jump, open: str) -> Option<Part> {
     if j.part == "pace" && s.picks_sounds() { return .None }
     let one = s.panels.find_index({ p => p.place == "settings" && p.feature == j.feature }) ?? return .None
     if !s.panels[one].answer.contains("\"key\":\"${j.part}\"") { return .None }
-    .Some(Part { kind: "tab", key: j.key(), label: s.t(j.name), side: if open == j.feature && s.jumped == j.key() { "open" } else { "" }, on: true, sign: j.sign.to_owned() })
+    .Some(Part { kind: "tab", key: j.key(), label: s.t(j.name), side: if open == j.feature && s.jumped == j.key() { "open" } else { "" }, on: true, sign: j.sign.clone() })
 }
 
 /// The row over the settings: a tab for each feature that has a panel, or the name of the place.
@@ -151,7 +151,7 @@ pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
         let name = if tab.feature != "place" { tab.name.clone() } else if s.picks_sounds() { "Speed" } else if !s.picks_picture() { tab.name.clone() } else {
             match s.settings.kind { .CapCut => "Video", .Premiere => "Motion", _ => tab.name.clone() }
         }
-        out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(name), side: if tab.feature == open && !in_part { "open" } else { "" }, on: true, sign: if s.docked() { tab.feature.clone() } else { "" } })
+        out.push(Part { kind: "tab", key: tab.feature.clone(), label: s.t(name), side: if tab.feature == open && !in_part { "open" } else { "" }, on: true, sign: if !s.docked() { "" } else if tab.feature == "sound" { "own-sound" } else if tab.feature == "place" && s.picks_sounds() { "speed" } else { tab.feature.clone() } })
     }
     out
 }

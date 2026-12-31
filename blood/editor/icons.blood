@@ -30,6 +30,18 @@ fn draw_kind(mut v: ui.View<Msg>, kind: project.TrackKind, size: f32, ink: ui.Co
     }
 }
 
+/// What a clip of a 3D scene is, before its name: the camera, a lamp or the ground.
+fn draw_space_sign(mut v: ui.View<Msg>, kind: str, size: f32, ink: ui.Color) {
+    let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.2 }, scale: size / GRID }
+    v.canvas_static("space sign", ui.Size { w: size, h: size }) { mut c =>
+        match kind {
+            "camera3d" => { frame(mut c, pen, 1.6, 4.2, 10.2, 11.8); line(mut c, pen, 10.2, 7.0, 14.4, 5.0); line(mut c, pen, 14.4, 5.0, 14.4, 11.0); line(mut c, pen, 14.4, 11.0, 10.2, 9.0) }
+            "light3d" => { arc(mut c, pen, 8.0, 6.4, 4.4, 0.0, 2.0); line(mut c, pen, 6.2, 12.6, 9.8, 12.6); line(mut c, pen, 6.8, 14.6, 9.2, 14.6) }
+            _ => { line(mut c, pen, 4.6, 4.0, 11.4, 4.0); line(mut c, pen, 11.4, 4.0, 14.6, 12.6); line(mut c, pen, 14.6, 12.6, 1.4, 12.6); line(mut c, pen, 1.4, 12.6, 4.6, 4.0); line(mut c, pen, 8.0, 4.0, 8.0, 12.6); line(mut c, pen, 3.2, 8.0, 12.8, 8.0) }
+        }
+    }
+}
+
 priv fn frame(mut c: ui.canvas.Ctx, pen: Pen, x0: f32, y0: f32, x1: f32, y1: f32) {
     line(mut c, pen, x0, y0, x1, y0)
     line(mut c, pen, x1, y0, x1, y1)

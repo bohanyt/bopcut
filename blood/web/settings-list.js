@@ -75,7 +75,12 @@ export function settingsList(place, surface, actFor, opened) {
 			aim = feature;
 			box.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 		},
-		reveal: (key) => shown.some(({ feature }) => made.get(feature).panel.reveal(key)),
+		/** A part of one of the panels. The quick tools lie over the top of what is scrolled. */
+		reveal(key) {
+			const there = shown.some(({ feature }) => made.get(feature).panel.reveal(key));
+			if (there) box.scrollBy({ top: -covered() - 8 });
+			return there;
+		},
 		drawTiles() {
 			for (const { feature } of shown) made.get(feature).panel.drawTiles();
 		},

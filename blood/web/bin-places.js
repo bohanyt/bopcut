@@ -1,5 +1,6 @@
 // The signs at the left of the bin in a style with cards: a few places, and over the panel the names of what is in one.
 // A name is a tab of the interface, or a part of its panel: the texts, the templates and the captions are one panel there.
+import { soundPlaces } from "./finding.js";
 import { say } from "./words.js";
 
 /** The features of each place, with the sign of the first unless it has its own. */
@@ -54,7 +55,10 @@ const WHERE = {
 	"find:effect": () => say("Search your own sound folders, Myinstants and Openverse (only sounds free for commercial use). Added sounds are kept with your own.", "Cari di folder suaramu, Myinstants, dan Openverse (hanya suara yang boleh dipakai komersial). Suara yang ditambahkan disimpan di foldermu."),
 	"find:music": () => say("Search your own music folders, online (sound only) or Openverse (only songs free for commercial use). Fetched songs are evened out in loudness and kept with your own.", "Cari di folder musikmu, secara online (audio saja), atau di Openverse (hanya lagu yang boleh dipakai komersial). Volume lagu yang diunduh diratakan dan lagunya disimpan di foldermu."),
 };
-const withWhere = (parts) => (parts.some(({ key }) => key.startsWith("found")) ? parts : parts.flatMap((one) => (WHERE[one.key] ? [one, { kind: "text", key: `where ${one.key}`, label: WHERE[one.key](), side: "quiet where" }] : [one])));
+const withWhere = (parts) => {
+	const isFound = parts.some(({ key }) => key.startsWith("found:"));
+	return parts.flatMap((one) => (WHERE[one.key] ? [one, ...soundPlaces(one.key.slice(5)), ...(isFound ? [] : [{ kind: "text", key: `where ${one.key}`, label: WHERE[one.key](), side: "quiet where" }])] : [one]));
+};
 const searching = (parts) => parts.map((one) => (HINTS[one.key] ? { ...one, wide: true, hint: HINTS[one.key]() } : one));
 
 /** Letters with a thickness, as well as a tile can show them. */
