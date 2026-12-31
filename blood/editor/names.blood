@@ -63,7 +63,7 @@ priv fn without_ending(name: str) -> str {
     let parts = std.text.split(name, ".")
     let last = parts[parts.len() - 1]
     if parts.len() < 2 || last.is_empty() || last.len() > 4 { return name.clone() }
-    name[0..name.len() - last.len() - 1]
+    "${name[0..name.len() - last.len() - 1]}"
 }
 
 /// With more clips than this on a track nobody looks whether they are called the same.
@@ -77,10 +77,10 @@ pub fn Editor.track_label(s: Editor, t: project.Track) -> str {
     let nameless = [one.id.clone() for one in s.scene().tracks.audio if !is_named(one)]
     if nameless.len() < 2 { return own }
     if !t.clips.is_empty() && t.clips.len() <= FEW_CLIPS {
-        let first = without_ending(s.clip_name(t.clips[0]))
+        let first = "${without_ending(s.clip_name(t.clips[0]))}"
         let same = !first.is_empty()
         for c in t.clips { if without_ending(s.clip_name(c)) != first { same = false; break } }
-        if same { return first }
+        if same { return "$first" }
     }
     let k = nameless.find_index({ id => id == t.id }) ?? 0
     "$own ${k + 1}"
