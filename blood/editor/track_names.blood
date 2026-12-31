@@ -5,7 +5,7 @@ fn draw_names(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
     v.col("side", ui.Box { w: px(th.side_w), h: .Fill }) { mut v =>
         if s.phone || s.style.stands.corner.is_empty() && !s.style.stands.time_beside {
-            v.spacer_styled("corner", .Fill, px(th.ruler_h), v.style(ui.Style { bg: .Some(rgb(th.ruler)) }))
+            v.rect("corner", ui.Box { h: px(th.ruler_h), style: v.style(ui.Style { bg: .Some(rgb(th.ruler)) }) })
         } else {
             v.surface("corner", CORNER_SLOT, .Fill, px(th.ruler_h))
         }
