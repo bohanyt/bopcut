@@ -1365,53 +1365,52 @@ describe("navigation and thumbnails", () => {
 		}
 	});
 
-	test("a project gets its card with its first clips, and a changed one that was closed with its page gets a new one when it opens", async () => {
+	test("a project gets its card with the first save that shows something, when nobody watches, records or exports", async () => {
 		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-		const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-		const kept = new Map<string, string>();
-		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) } });
+		const originalIdle = Object.getOwnPropertyDescriptor(globalThis, "requestIdleCallback");
 		Object.defineProperty(globalThis, "document", {
 			configurable: true,
 			value: { createElement: () => ({ width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })) }) },
 		});
+		const idle: (() => void)[] = [];
+		Object.defineProperty(globalThis, "requestIdleCallback", { configurable: true, value: (callback: () => void) => idle.push(callback) });
 		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async () => {});
 		const saving = mock(async () => "/api/storage/projects/new/thumbnail?v=1");
 		try {
-			const empty = project("new", new Date(0));
-			empty.metadata.thumbnail = undefined;
-			let editor = await load(empty);
+			const stored = project("new", new Date(0));
+			stored.metadata.thumbnail = undefined;
+			const editor = await load(stored);
 			stub({ saveProjectThumbnail: saving });
-			await editor.project.ensureThumbnail();
-			// Nothing to show yet: the list has its own sign for that, not a black picture.
-			expect(render).not.toHaveBeenCalled();
-			const filled = project("new", new Date(0));
-			filled.scenes[0].tracks.overlay = titleTrack();
-			filled.metadata.thumbnail = undefined;
-			editor.project.closeProject();
-			editor = await load(filled);
 			const save = async () => {
-				const snapshot = editor.project.snapshotActive()!;
-				expect(await editor.project.persistProject(snapshot)).toBeNull();
+				expect(await editor.project.persistProject(editor.project.snapshotActive()!)).toBeNull();
+				idle.splice(0).forEach((run) => run());
+				await wait(20);
 			};
-			await save();
-			await until(() => saving.mock.calls.length === 1);
-			await save();
-			await wait(20);
-			expect(render).toHaveBeenCalledTimes(1);
-			// Opened as it was left: the card is still right.
-			filled.metadata.thumbnail = "/api/storage/projects/new/thumbnail?v=1";
-			editor.project.closeProject();
-			editor = await load(filled);
+			const show = (from: number) => {
+				const [scene] = editor.scenes.getScenes();
+				const [track] = titleTrack() as unknown as { elements: { startTime: number }[] }[];
+				track.elements[0].startTime = from;
+				editor.scenes.setScenes({ scenes: [{ ...scene, tracks: { ...scene.tracks, overlay: [track] as never } }], activeSceneId: scene.id });
+			};
 			await editor.project.ensureThumbnail();
+			await save();
+			// Something, but not at the start: its picture would be as black.
+			show(600_000);
+			await save();
+			expect(render).not.toHaveBeenCalled();
+			show(0);
+			const playing = spyOn(editor.playback, "getIsPlaying").mockReturnValue(true);
+			await save();
+			expect(render).not.toHaveBeenCalled();
+			playing.mockRestore();
+			await save();
+			expect(saving).toHaveBeenCalledTimes(1);
+			expect(editor.project.getActive().metadata.thumbnail).toBe("/api/storage/projects/new/thumbnail?v=1");
+			await save();
 			expect(render).toHaveBeenCalledTimes(1);
-			// Changed, then the page was closed.
-			editor.project.closeProject();
-			editor = await load({ ...filled, settings: { ...filled.settings, background: { type: "color", color: "#fff" } } } as TProject);
-			await editor.project.ensureThumbnail();
-			await until(() => saving.mock.calls.length === 2);
 		} finally {
 			render.mockRestore();
-			for (const [key, original] of [["document", originalDocument], ["localStorage", originalStorage]] as const) {
+			for (const [key, original] of [["document", originalDocument], ["requestIdleCallback", originalIdle]] as const) {
 				if (original) Object.defineProperty(globalThis, key, original);
 				else Reflect.deleteProperty(globalThis, key);
 			}

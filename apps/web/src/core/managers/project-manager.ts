@@ -109,8 +109,9 @@ export class ProjectManager {
 	private thumbnailUploads = new Map<string, Promise<void>>();
 	/** Projects whose card was saved in this page session: a later picture missing a medium does not replace it. */
 	private cardsSaved = new Set<string>();
-	/** Projects whose first card was drawn, or tried, once they had something on the timeline. */
-	private firstCards = new Set<string>();
+	/** A first card is being drawn (see drawFirstCard), and how often each project's was tried. */
+	private firstCard = false;
+	private firstCardTries = new Map<string, number>();
 
 	private fontScenes: TScene[] | null = null;
 
@@ -396,12 +397,7 @@ export class ProjectManager {
 			if (saveRevision && this.active?.metadata.id === project.metadata.id) this.followRenamedCopy(project.metadata.id, saveRevision);
 			const thumbnail = this.savedProjects.find(({ id }) => id === project.metadata.id)?.thumbnail;
 			this.updateSavedMetadata({ ...project.metadata, thumbnail: thumbnail ?? project.metadata.thumbnail });
-			// Its first clips: a new project gets its card now, as the page may be closed without Exit.
-			const isOpen = this.active?.metadata.id === project.metadata.id;
-			if (isOpen && !keepalive && !thumbnail && !this.active?.metadata.thumbnail && !this.firstCards.has(project.metadata.id) && project.metadata.duration > 0) {
-				this.firstCards.add(project.metadata.id);
-				void this.ensureThumbnail();
-			}
+			if (this.active?.metadata.id === project.metadata.id && !keepalive) void this.drawFirstCard();
 			// A project no longer in the editor (written after it closed): the project list shows it, so it
 			// hears about it. The open one is not notified (see above).
 			if (this.active?.metadata.id !== project.metadata.id) this.notify();
@@ -919,21 +915,43 @@ export class ProjectManager {
 		return nextFps;
 	}
 
-	/**
-	 * Draws the card of the open project when it has none, or when the project changed since its card was drawn
-	 * and was left by closing the page: only Exit draws it anew then. That waits until the editor is idle.
-	 */
 	async ensureThumbnail({ session = this.session } = {}): Promise<void> {
-		if (session !== this.session) return;
-		if (this.active?.metadata.thumbnail && typeof requestIdleCallback === "function") {
-			await new Promise<void>((resolve) => requestIdleCallback(() => resolve(), { timeout: 5000 }));
-			if (session !== this.session) return;
-		}
+		if (session !== this.session || this.active?.metadata.thumbnail) return;
 		try {
-			await this.updateThumbnailFromTimeline({ unlessUnchanged: true });
+			await this.updateThumbnailFromTimeline();
 		} catch (error) {
 			console.error("Failed to generate project thumbnail:", error);
 		}
+	}
+
+	/**
+	 * After a save: a project without a card gets one as soon as its first frame shows something, as the page may be
+	 * closed without Exit. Not while a person watches, records or exports: they share the renderer. A later save tries again.
+	 */
+	private async drawFirstCard(): Promise<void> {
+		const { session } = this;
+		const id = this.active?.metadata.id;
+		const isWanted = () => session === this.session && !this.active?.metadata.thumbnail &&
+			!this.exportState.isExporting && !this.editor.playback.getIsPlaying() && !this.editor.voiceOver.isCapturing();
+		if (!id || this.firstCard || (this.firstCardTries.get(id) ?? 0) >= 3 || !isWanted()) return;
+		this.firstCard = true;
+		try {
+			await new Promise<void>((resolve) => {
+				if (typeof requestIdleCallback === "function") requestIdleCallback(() => resolve(), { timeout: 3000 });
+				else setTimeout(resolve, 0);
+			});
+			if (!isWanted() || !this.showsFirstFrame()) return;
+			this.firstCardTries.set(id, (this.firstCardTries.get(id) ?? 0) + 1);
+			await this.ensureThumbnail({ session });
+		} finally {
+			this.firstCard = false;
+		}
+	}
+
+	/** Whether the open scene shows something at its start: a card of nothing would be black. */
+	private showsFirstFrame(): boolean {
+		const scene = this.editor.scenes.getActiveSceneOrNull();
+		return !!scene && firstFrameElements(this.editor.scenes.getScenes(), scene.id).some(({ type }) => type !== "effect");
 	}
 
 	async prepareExit(): Promise<void> {
@@ -1194,8 +1212,8 @@ export class ProjectManager {
 		const taken = this.active.metadata;
 		const id = taken.id;
 		const scenes = this.editor.scenes.getScenes();
-		// Nothing on the timeline yet: a black card would say that there is.
-		if (!taken.thumbnail && !this.thumbnailUploads.has(id) && this.editor.timeline.getTotalDuration() === 0) return false;
+		// The list has a sign of its own for a project that shows nothing yet.
+		if (!taken.thumbnail && !this.thumbnailUploads.has(id) && !this.showsFirstFrame()) return false;
 		let drawnFrom: string | null = null;
 		try {
 			drawnFrom = thumbnailKey({ scenes, activeSceneId: activeScene.id, settings: this.active.settings, assets: this.editor.media.getAssets() });
