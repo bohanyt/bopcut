@@ -9,7 +9,6 @@
 	scrollbar-color: var(--menu-line) transparent;
 	padding: var(--edge);
 	container-type: inline-size;
-	color-scheme: dark;
 	white-space: normal;
 }
 :where(.panel) :where(p, h3) { margin: 0; }

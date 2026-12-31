@@ -432,10 +432,10 @@ function some(names, most = 20) {
 }
 
 /** The file of a project with nothing in it. Gaps on its main track close by themselves. */
-export function emptyProject({ id, name, auto = false, width, height, fps = 30, now = new Date().toISOString() }) {
+export function emptyProject({ id, name, auto = false, mode, width, height, fps = 30, now = new Date().toISOString() }) {
 	return JSON.stringify({
 		version: 31,
-		metadata: { id, name, ...(auto && { autoNamed: true }), duration: 0, createdAt: now, updatedAt: now },
+		metadata: { id, name, ...(mode && { mode }), ...(auto && { autoNamed: true }), duration: 0, createdAt: now, updatedAt: now },
 		scenes: [
 			{
 				id: "s",
@@ -864,7 +864,7 @@ export class Agents {
 		throw new Refusal("call", all.length ? `There are ${all.length} projects. Send "project" with one of: ${some(all)}.` : NO_PROJECT);
 	}
 
-	async #new(op) {
+	async #new(op, mode) {
 		const { do: _, name = "Untitled", auto = op.name === undefined, shape = "wide", width, height, fps = 30, ...more } = op;
 		const unknown = Object.keys(more);
 		if (unknown.length) return no(`"new" takes "name", "shape", "width", "height" and "fps", not "${unknown[0]}".`, { do: "new" });
@@ -884,7 +884,7 @@ export class Agents {
 			const id = n === 1 ? base : `${base}-${n}`;
 			if (taken.has(id)) continue;
 			try {
-				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: auto === true, width: size[0], height: size[1], fps }));
+				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: auto === true, mode, width: size[0], height: size[1], fps }));
 			} catch (error) {
 				// Somebody made it in this moment: the next name is free.
 				if (error?.kind === "taken") continue;
@@ -903,6 +903,27 @@ export class Agents {
 		this.#places.delete(key);
 		place.seat.leave();
 		place.host.dispose();
+	}
+
+	/** Gives a project another name, for the person at the list of projects. Pages that have it open see it at once. */
+	async rename(project, name) {
+		await this.#at(project, "home", async (place) => {
+			place.tells.length = 0;
+			const made = place.seat.run("Rename", [{ do: "setName", name, auto: false }]);
+			if (!made.ok) throw new Refusal("call", made.why);
+			const { refused, late } = await this.#answered(place);
+			if (refused) throw new Refusal("call", refused.why);
+			if (late) throw new Refusal("again", "The project did not answer in time. Try again.");
+		});
+		// The list reads the name in the file.
+		await (await this.rooms.open(project)).flush();
+	}
+
+	/** A new project of the person: `new` of an agent, with what the project is for (`mode`). Answers its id. */
+	async begin({ mode, ...op }) {
+		const made = await this.#new({ do: "new", ...op }, mode);
+		if (!made.ok) throw new Refusal("call", made.why);
+		return made.got.project;
 	}
 
 	/** Deletes a project: only the person asks for that. What is being fetched for it stops. */

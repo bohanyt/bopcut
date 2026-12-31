@@ -18,7 +18,7 @@ const APART = 4;
 const [WIDE, HIGH] = [128, 72];
 mkdirSync(pictures, { recursive: true });
 const chrome = await chromium.launch({ channel: "chrome", headless: true, args: (process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean) });
-const page = await (await chrome.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+const page = await (await chrome.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" })).newPage();
 const wrong = [];
 page.on("pageerror", (error) => wrong.push(String(error)));
 page.on("response", (answer) => answer.status() >= 400 && wrong.push(`${answer.status()} ${answer.url()}`));
@@ -56,6 +56,7 @@ async function shown() {
 try {
 	await page.goto(`${at}/`);
 	await page.click("#new");
+	await page.click('[data-mode=""]');
 	await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 60000 });
 	const project = new URL(page.url()).searchParams.get("shared");
 	const bring = async (name, body) => {

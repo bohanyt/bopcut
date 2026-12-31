@@ -19,7 +19,7 @@ pub const SPACE_SLOT: u32 = 20
 
 /// Takes on a person's settings: the style with its theme, the words and the keys.
 pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
-    let look = shell.style(set.kind)
+    let look = shell.style_in(set.kind, set.shade.is_light(s.outside_light))
     s.style = if s.phone { shell.on_phone(look, s.sideways) } else if s.fingers { shell.for_fingers(look) } else { look }
     s.theme = Theme.of(s.style)
     s.words = shell.words_of(set.tongue, set.kind)
@@ -332,6 +332,7 @@ fn Editor.gear_items(s: Editor) -> Vec<Item> {
         out.push(Item { key: "style ${kind.key()}", label: kind.name(), side: if kind == s.settings.kind { "now" } else { "" }, does: .Style { kind } })
     }
     if s.docked() { out.push(Item { key: "layout", label: s.t("Reset layout"), on: s.settings.docks.any({ one => one.style == s.settings.kind.key() }), does: .ResetLayout }) }
+    if s.settings.kind == .Own { for one in shell.SHADES { out.push(Item { key: "shade ${one.key()}", label: s.t(one.name()), side: if one == s.settings.shade { "now" } else { "" }, does: .Shade { of: one } }) } }
     if !s.docked() { out.append_move(s.house_items()) }
     // A phone has no keys, and its header no room for the language.
     if s.phone || s.docked() { out.push(Item { key: "lang", label: s.t("Language"), side: s.settings.tongue.mark(), does: .OtherLanguage }) }
@@ -362,6 +363,12 @@ fn Editor.project_items(s: Editor) -> Vec<Item> {
         out.append_move(all)
     }
     out
+}
+
+fn Editor.set_shade(mut s: Editor, shade: shell.Shade) {
+    let next = s.settings.clone()
+    next.shade = shade
+    s.settle_in(move next)
 }
 
 fn Editor.set_style(mut s: Editor, kind: shell.Kind) {

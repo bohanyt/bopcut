@@ -61,13 +61,15 @@ export async function openBrowser(address, pictures) {
 		 * `sharpness` is the pixels per point of the screen, `project` what the page opens with, and
 		 * `prepare` runs in the page before anything else. With `film` the preview draws the film; else it
 		 * plays the files, as made-up ones have no bytes to read. `hand` is `[width, height]` of a screen that is
-		 * touched, as on a phone or a tablet, and `lang` what its browser speaks.
+		 * touched, as on a phone or a tablet, `lang` what its browser speaks, and `light` a computer with a light theme.
 		 */
-		async newPage(name, { sharpness = 1, project, prepare, film = false, hand = null, lang = "en-US" } = {}) {
+		async newPage(name, { sharpness = 1, project, prepare, film = false, hand = null, lang = "en-US", light = false } = {}) {
 			const context = await chrome.newContext({
 				viewport: hand ? { width: hand[0], height: hand[1] } : { width: 1100, height: 720 },
 				deviceScaleFactor: sharpness,
 				locale: lang,
+				// The looks are measured in the dark ones; the theme follows the computer.
+				colorScheme: light ? "light" : "dark",
 				...(hand && { hasTouch: true, isMobile: true }),
 			});
 			const eye = await context.newPage();

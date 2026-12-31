@@ -13,6 +13,7 @@ import { refusedFor } from "./refusals.js";
 import { EV } from "./ui/abi.js";
 import { openWindow as openInner } from "./ui/window.js";
 import { forgetWidths, learnWidths } from "./widths.js";
+import { speaksIndonesian } from "./words.js";
 
 /** The numbers of `Editor.report` in editor/app.blood, in their order. */
 const REPORT = [
@@ -92,12 +93,12 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 /** Where the browser keeps the person's settings (`Kept` in shell/settings.blood), and what it has. */
 const SETTINGS = "editor.settings";
-// Who was never here gets the language of the browser, or Indonesian on a computer that keeps the time of Indonesia: many
-// there have a browser in English.
-const isIndonesian = () => navigator.languages.some((one) => one.startsWith("id")) || /^Asia\/(Jakarta|Pontianak|Makassar|Ujung_Pandang|Jayapura)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
 let settings =
 	stored(SETTINGS) ??
-	(isIndonesian() ? JSON.stringify({ style: "", lang: "id", upper: 0, bin: 0, settings: 0, given: [], taken: [] }) : null);
+	(speaksIndonesian() ? JSON.stringify({ style: "", lang: "id", upper: 0, bin: 0, settings: 0, given: [], taken: [] }) : null);
+/** Whether the computer has a light theme. It can change with the hour. */
+const daylight = matchMedia("(prefers-color-scheme: light)");
+daylight.addEventListener("change", () => send({ kind: "outside", light: daylight.matches }));
 /** How sharp the preview is (sources/quality.js). */
 const QUALITY = "editor.quality";
 let quality = stored(QUALITY) ?? "automatic";
@@ -247,6 +248,7 @@ function adopt() {
 	// New clips get ids that no other computer gives.
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
 	// The editor style, the language, the sizes of the places and the keys.
+	if (daylight.matches) tell({ kind: "outside", light: true });
 	if (settings) tell({ kind: "settings", text: settings });
 	tell({ kind: "quality", name: quality });
 }

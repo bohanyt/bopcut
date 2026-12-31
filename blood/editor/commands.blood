@@ -59,6 +59,7 @@ pub enum Command {
     ShowAll
     /// From the menus of the header.
     Style { kind: shell.Kind }
+    Shade { of: shell.Shade }
     /// Opens the form for what a person wants to tell the makers.
     Feedback
     /// The cards as the style has them.
@@ -468,6 +469,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         }
         .Size { of } => s.message("bin", "scenes", "size", "\"size\":\"${of.key()}\"", "")
         .Style { kind } => s.set_style(kind)
+        .Shade { of } => s.set_shade(of)
         .Shortcuts => { s.note = ""; s.key_for = ""; s.shortcuts = true }
         .OtherLanguage => s.other_language()
         .NewProject => s.ask_page("new")

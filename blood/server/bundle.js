@@ -388,7 +388,7 @@ export async function space(root, ids, outside) {
 }
 
 /**
- * The projects for a list, the one changed last first: `[{ id, name, changed, seconds, width, height, picture }]`.
+ * The projects for a list, the one changed last first: `[{ id, name, changed, made, mode, agent, seconds, width, height, archived, picture }]`.
  * `changed` is when the project was written last; a copy has the time of its original until then (takeover.js). `picture`
  * is the step its small picture shows, when it has one. One whose file can't be read is there by its id. One that a newer
  * version of the editor wrote (`format` is what this one reads) has `newer`: true, and `before`: true when there is the
@@ -397,21 +397,33 @@ export async function space(root, ids, outside) {
 export async function named(root, ids, format) {
 	const out = await Promise.all(
 		ids.map(async (id) => {
-			const [file, log, picture] = await Promise.all([...["project.json", "steps.log"].map((name) => stat(`${root}/${id}/${name}`).catch(() => null)), pictureIn(`${root}/${id}`)]);
+			const [file, log, away, picture] = await Promise.all([...["project.json", "steps.log", AWAY].map((name) => stat(`${root}/${id}/${name}`).catch(() => null)), pictureIn(`${root}/${id}`)]);
 			const at = Math.max(file?.mtimeMs ?? 0, log?.mtimeMs ?? 0);
 			const key = `${root}/${id}`;
-			if (known.get(key)?.at !== at) known.set(key, { at, about: { ...(await aboutOf(`${key}/project.json`)), ...((await isNewer(key, format)) && { newer: true, before: !!textBefore(root, id, format) }) } });
-			return { id, changed: new Date(at).toISOString(), ...known.get(key).about, name: known.get(key).about.name || id, ...(picture && { picture: picture.step }) };
+			if (known.get(key)?.at !== at) known.set(key, { at, about: { ...(await aboutOf(`${key}/project.json`)), agent: agentAt(root, id), ...((await isNewer(key, format)) && { newer: true, before: !!textBefore(root, id, format) }) } });
+			return { id, changed: new Date(at).toISOString(), ...known.get(key).about, name: known.get(key).about.name || id, ...(away && { archived: true }), ...(picture && { picture: picture.step }) };
 		}),
 	);
 	return out.sort((a, b) => (a.changed < b.changed ? 1 : a.changed > b.changed ? -1 : a.id < b.id ? -1 : 1));
 }
 const known = new Map();
 
+/** What says that the person put a project away: it is still there, and the list of projects leaves it out. */
+const AWAY = "archived";
+
+/** Puts a project away, or takes it back. Nothing of it changes. */
+export async function putAway(folder, isAway) {
+	if (isAway) await writeFile(`${folder}/${AWAY}`, "");
+	else await rm(`${folder}/${AWAY}`, { force: true });
+}
+
+/** When an agent last began to work at a project: it is kept as it was before that. */
+const agentAt = (root, id) => new Versions({ root }).list(id).find(({ kind }) => kind === "draft")?.at;
+
 async function aboutOf(path) {
 	try {
 		const { metadata, settings } = JSON.parse(await readFile(path, "utf8"));
-		return { name: metadata?.name, seconds: Math.round((metadata?.duration ?? 0) / 120) / 1000, width: settings?.canvasSize?.width, height: settings?.canvasSize?.height };
+		return { name: metadata?.name, made: metadata?.createdAt, mode: metadata?.mode, seconds: Math.round((metadata?.duration ?? 0) / 120) / 1000, width: settings?.canvasSize?.width, height: settings?.canvasSize?.height };
 	} catch {
 		return {};
 	}
@@ -445,8 +457,28 @@ export async function fromBefore(root, id, { name, makeHost, format }) {
 	} finally {
 		host.dispose();
 	}
-	let next = `${id.slice(0, 70)}-before`;
-	for (let count = 2; all.includes(next); count++) next = `${id.slice(0, 70)}-before-${count}`;
+	return { id: await putBeside(root, id, `${id.slice(0, 70)}-before`, bytes, { from }), made: true };
+}
+
+/**
+ * Makes a second project like `id`, whose text is `text` now. Its files get a second name and take no room. It is called
+ * as it was with a number before: "(1) Film", then "(2) Film". Answers its id.
+ */
+export async function duplicate(root, id, text, names) {
+	const project = JSON.parse(Buffer.from(text).toString("utf8"));
+	const plain = (name) => /^\((\d+)\)\s+(.+)$/.exec(name) ?? [name, "0", name];
+	const [, , base] = plain(project.metadata?.name || id);
+	const last = Math.max(0, ...names.map(plain).flatMap(([, count, name]) => (name === base ? [Number(count)] : [])));
+	const now = new Date().toISOString();
+	project.metadata = { ...project.metadata, name: `(${last + 1}) ${base}`.slice(0, 200), createdAt: now, updatedAt: now };
+	return putBeside(root, id, `${id.replace(/-copy(-\d+)?$/, "").slice(0, 70)}-copy`, Buffer.from(JSON.stringify(project)), { from: { what: "copy", of: id }, picture: true });
+}
+
+/** Puts a project with the text `bytes` beside `id`, with its files and what is kept of it. `wanted` is its id, or one with a number. */
+async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
+	const all = await readdir(root);
+	let next = wanted;
+	for (let count = 2; all.includes(next); count++) next = `${wanted}-${count}`;
 	const beside = `${root}/.opened-${randomUUID()}`;
 	try {
 		await mkdir(`${beside}/media`, { recursive: true });
@@ -469,11 +501,14 @@ export async function fromBefore(root, id, { name, makeHost, format }) {
 			}
 		}
 		await makeProject(beside, bytes, { from });
+		// It looks the same. Its own log begins at 0.
+		const shown = picture && (await pictureIn(`${root}/${id}`));
+		if (shown) await copyFile(`${root}/${id}/${shown.name}`, `${beside}/picture-0${extname(shown.name)}`).catch(() => {});
 		await renameSoon(beside, `${root}/${next}`);
 	} finally {
 		await rm(beside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 	}
-	return { id: next, made: true };
+	return next;
 }
 
 /** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. */

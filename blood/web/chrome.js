@@ -404,6 +404,11 @@ function setLook(look) {
 					: String(value);
 		if (root.getPropertyValue(`--${name}`) !== text)
 			root.setProperty(`--${name}`, text);
+		// The fields and scroll bars of the browser go with it, and so does the line around what has the focus.
+		if (name !== "panel") continue;
+		const isLight = ((value >> 16) & 255) + ((value >> 8) & 255) + (value & 255) > 384;
+		root.colorScheme = isLight ? "light" : "dark";
+		root.setProperty("--focus", isLight ? "#3c4148" : "#dee2e7");
 	}
 }
 
@@ -456,7 +461,12 @@ function tabsArrow(tabs, surface) {
 		(event) => tabs.scrollBy({ left: event.deltaX || event.deltaY }),
 		{ passive: true },
 	);
+	let seen = "";
 	return () => {
+		// Measuring makes the browser lay out the page, so only when something of the row is another.
+		const now = [tabs.hidden, tabs.dataset.at, tabs.dataset.shape, tabs.textContent, tabs.querySelector('[aria-selected="true"]')?.dataset.key, document.fonts.status].join("|");
+		if (now === seen) return;
+		seen = now;
 		tabs.classList.remove("more");
 		const over = !tabs.hidden && tabs.scrollWidth > tabs.clientWidth;
 		tabs.classList.toggle("more", over);

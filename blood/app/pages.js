@@ -3,7 +3,8 @@
 //   /                    the projects (home.html)
 //   /web/?shared=ID      a project, as the page itself names it
 //   /web/                a new project: its address is the answer. The page's own "new" opens this, with
-//                        `?lang=id` for its name in Indonesian; without it the browser's language counts
+//                        `?lang=id` for its name in Indonesian; without it the browser's language counts.
+//                        `&shape=tall` (wide, square) is its frame, `&mode=editing` (creating) what it is for
 //   /web/…, /node_modules/…   the files of the page, and the packages it asks for by name
 //   /app.webmanifest     what the browser needs to open the editor in a window of its own
 //   /server/seat.js      the two parts of the server that run in the page too
@@ -55,21 +56,20 @@ export function pagesHandler(agents, { program, packages, offers = false }) {
 	const { rooms } = agents;
 	const headers = offers ? { ...HEADERS, "server-timing": "editor, updates" } : HEADERS;
 	const homes = { web: join(program, "web"), server: join(program, "server"), node_modules: packages };
-	/** The new project nobody has changed yet: who presses "new" twice gets the same one. */
-	let fresh = null;
+	/** The new projects nobody has changed yet, by what was asked for: who presses "new" twice gets the same one. */
+	const fresh = new Map();
 	let making = Promise.resolve();
 
-	async function freshProject(lang) {
-		if (fresh && (await rooms.list()).includes(fresh)) {
-			const room = await rooms.open(fresh);
-			if (!room.listeners.size && !room.delivered) return fresh;
+	async function freshProject({ lang, shape, mode }) {
+		const wanted = `${lang} ${shape} ${mode}`;
+		const there = fresh.get(wanted);
+		if (there && (await rooms.list()).includes(there)) {
+			const room = await rooms.open(there);
+			if (!room.listeners.size && !room.delivered) return there;
 		}
-		const made = await agents.tool("do", { ops: [{ do: "new", ...(lang === "id" && { name: "Tanpa judul", auto: true }) }] }, "page");
-		if (!made.ok) throw Error(made.why ?? made.text);
-		const known = new Set(await rooms.list());
-		fresh = /project=([\w-]+)/.exec(made.text)?.[1] ?? null;
-		if (!known.has(fresh)) throw Error("The new project is not there.");
-		return fresh;
+		const id = await agents.begin({ ...(lang === "id" && { name: "Tanpa judul", auto: true }), ...(shape && { shape }), ...(mode && { mode }) });
+		fresh.set(wanted, id);
+		return id;
 	}
 
 	/** Where the file of an address is, or null. Nothing outside the three folders is ever read. */
@@ -90,7 +90,11 @@ export function pagesHandler(agents, { program, packages, offers = false }) {
 			if (pathname === "/web/" && !searchParams.has("shared") && !searchParams.has("project")) {
 				// Another site must not be able to fill the folder with projects.
 				if (foreign(request)) return refuse(response, 403, "call", "Only this editor's own pages may ask for this."), true;
-				const make = () => freshProject(searchParams.get("lang") ?? (/^id\b/i.test(request.headers["accept-language"] ?? "") ? "id" : "en"));
+				const one = (key, ...all) => all.find((known) => known === searchParams.get(key));
+				const make = () => freshProject({
+					lang: searchParams.get("lang") ?? (/^id\b/i.test(request.headers["accept-language"] ?? "") ? "id" : "en"),
+					shape: one("shape", "tall", "wide", "square"), mode: one("mode", "editing", "creating"),
+				});
 				making = making.then(make, make);
 				const id = await making;
 				response.writeHead(303, { ...headers, "cache-control": "no-store", location: `/web/?shared=${encodeURIComponent(id)}` });

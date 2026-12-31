@@ -24,7 +24,7 @@ const S = 120_000;
 const FILES = ["talk.mp4", "street.mp4", "song.mp3", "photo.jpg", "sticker.gif"];
 
 const chrome = await chromium.launch({ channel: "chrome", headless: true, args: (process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean) });
-const context = await chrome.newContext({ viewport: { width, height }, locale: tongue === "id" ? "id-ID" : "en-US", acceptDownloads: true });
+const context = await chrome.newContext({ viewport: { width, height }, locale: tongue === "id" ? "id-ID" : "en-US", colorScheme: "dark", acceptDownloads: true });
 await context.addInitScript(() => {
 	// The window to choose a file belongs to the system: without it the video is downloaded.
 	window.showSaveFilePicker = undefined;
@@ -325,6 +325,7 @@ await step("the list of projects", async () => {
 
 await step("a new project", async () => {
 	await press(t("New project", "Proyek baru"));
+	await press(t("Start without a mode", "Mulai tanpa mode"), "dialog.asks");
 	await until(() => window.editor?.seat()?.online && window.editor.report(), null, 60000);
 	id = new URL(page.url()).searchParams.get("shared");
 	const lang = await page.evaluate(() => document.documentElement.lang);

@@ -132,6 +132,8 @@ pub struct Editor {
     pub theme: Theme = Theme {}
     /// The person's settings, and what they make: the editor style, its words and its keys.
     pub settings: shell.Settings = shell.Settings {}
+    /// Whether the computer has a light theme, which counts where the person chose none.
+    pub outside_light: bool = false
     pub style: shell.Style = shell.style(shell.Kind.Own)
     words: shell.Words = shell.words_of(shell.Tongue.English, shell.Kind.Own)
     pub binds: Vec<shell.Bind> = shell.defaults(shell.Kind.Own)
@@ -408,6 +410,11 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Still { clip, at, image } => s.still_came(clip, at, image)
         .Note { text } => s.note = move text
         .Settings { text } => s.settle_in(shell.read_settings(text))
+        .Outside { light } => if light != s.outside_light {
+            s.outside_light = light
+            let same = s.settings.clone()
+            s.settle_in(move same)
+        }
         .Ground { clear } => s.clear_ground = clear
         .Quality { name } => { for of in SHARPNESSES { if of.key() == name { s.quality = of } } }
         .Key { key } => s.take_key(key)

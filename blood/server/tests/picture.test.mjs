@@ -129,3 +129,48 @@ test("the page sends the picture of a project, and the list has it", TIME, async
 	assert.equal((await fetch(`${web.at}/projects/${id}`, { method: "DELETE", headers: { origin } })).status, 200);
 	assert.deepEqual((await readdir(root)).filter((name) => !name.startsWith(".")), []);
 });
+
+test("the list gives a project another name, a second one like it, and puts it away", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const files = new Files({ root, outside, folders: [] });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files });
+	const web = await serve(rooms, { also: [projectsHandler(agents)] });
+	t.after(async () => {
+		await agents.close();
+		await web.close();
+		await rooms.close();
+	});
+	const id = await agents.begin({ name: "Trip", shape: "tall", mode: "editing" });
+	const { origin } = new URL(web.at);
+	const send = async (body, to = id, headers = { origin }) => {
+		const got = await fetch(`${web.at}/projects/${to}`, { method: "POST", headers, body: JSON.stringify(body) });
+		return [got.status, await got.json()];
+	};
+	const listed = async () => Object.fromEntries((await (await fetch(`${web.at}/projects?names=1`)).json()).projects.map((one) => [one.id, one]));
+	const first = (await listed())[id];
+	assert.deepEqual([first.name, first.mode, first.width, first.height], ["Trip", "editing", 1080, 1920]);
+	assert.ok(Date.parse(first.made) > 0);
+
+	for (const body of [{ name: "Tour" }, { copy: true }, { archived: true }]) assert.equal((await send(body, id, {}))[0], 403, "only the person");
+	for (const name of ["", "  ", 5, "x".repeat(201)]) assert.equal((await send({ name }))[0], 400);
+	assert.deepEqual(await send({ name: " Tour " }), [200, { ok: true }]);
+	assert.equal((await listed())[id].name, "Tour", "at once");
+	assert.equal(JSON.parse(Buffer.from((await (await rooms.open(id)).load()).text)).metadata.name, "Tour");
+
+	await keepPicture(`${root}/${id}`, smallWebp(180, 320), 7);
+	const [status, made] = await send({ copy: true });
+	assert.equal(status, 200);
+	const [, again] = await send({ copy: true }, made.id);
+	const all = await listed();
+	assert.deepEqual([all[made.id].name, all[again.id].name], ["(1) Tour", "(2) Tour"]);
+	assert.deepEqual([all[made.id].mode, all[made.id].picture, new Set([id, made.id, again.id]).size], ["editing", 0, 3]);
+	assert.equal(JSON.parse(Buffer.from((await (await rooms.open(id)).load()).text)).metadata.name, "Tour", "the first one stays as it is");
+
+	await send({ archived: true });
+	assert.equal((await listed())[id].archived, true);
+	await send({ archived: false });
+	assert.equal("archived" in (await listed())[id], false);
+	assert.equal((await send({ archived: true }, "no-such"))[0], 404);
+});

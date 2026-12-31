@@ -10,15 +10,15 @@
 :is(#tools, #needs, #connect, #update) .line { min-height: 1.5em; font-variant-numeric: tabular-nums; }
 :is(#tools, #needs, #connect, #update) footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 :is(#tools, #needs, #connect, #update) button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; font: 500 14px system-ui, sans-serif; cursor: pointer; }
-:is(#tools, #needs, #connect, #update) .yes { background: #e8eaee; color: #16181c; font-weight: 600; }
+:is(#tools, #needs, #connect, #update) .yes { background: var(--ink, #e8eaee); color: var(--toolbar, #16181c); font-weight: 600; }
 :is(#tools, #needs, #connect, #update) .later { background: none; color: var(--quiet, #a0a6b1); }
 :is(#tools, #needs, #connect, #update) .later:hover { color: var(--ink, #e6e8eb); }
-:is(#tools, #needs, #connect, #update) :focus-visible { outline: 2px solid #e8eaee; outline-offset: 2px; }
+:is(#tools, #needs, #connect, #update) :focus-visible { outline: 2px solid var(--ink, #e8eaee); outline-offset: 2px; }
 :is(#tools, #needs, #connect, #update) [hidden] { display: none; }
 #connect { width: 560px; }
 #connect h3 { margin: 16px 0 6px; font: 600 14px/1.4 system-ui, sans-serif; }
 #connect a { color: var(--ink, #e6e8eb); text-decoration: underline; }
-#connect .copy { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 6px 6px 12px; border-radius: 8px; background: #16181c; }
+#connect .copy { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 6px 6px 12px; border-radius: 8px; background: var(--field, #16181c); }
 #connect code { flex: 1; min-width: 0; font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
-#connect .copy button { flex: none; background: #2a2e36; color: inherit; }
-#connect .copy button:hover { background: #363b45; }
+#connect .copy button { flex: none; background: var(--button, #2a2e36); color: inherit; }
+#connect .copy button:hover { background: var(--button-hover, #363b45); }

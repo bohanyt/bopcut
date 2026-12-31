@@ -15,6 +15,11 @@ export const addressOf = (id) => `web/?${new URLSearchParams({ here: id })}`;
 /** The projects of this browser, the one changed last first. None when it keeps nothing. */
 export const projects = () => bringAllBack().then(() => ask("list")).then(forList, () => []);
 
+/** Deletes one for good. */
+export async function remove(id) {
+	if (!(await ask("remove", [id]))) throw Error(whyNot({ kind: "elsewhere" }));
+}
+
 /** The words of the page that are others than with a server. */
 export async function dress() {
 	document.getElementById("new").search = `?lang=${lang()}`;

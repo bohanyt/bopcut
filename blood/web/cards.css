@@ -2,7 +2,7 @@
    cards and the timeline; here is what the page lays into them. Everything stands under `.cards`, which the body has only
    in a style with cards. Colours come from the theme as in chrome.css. */
 
-.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--panel)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--panel)); --soft-ink: color-mix(in srgb, var(--accent) 88%, #fff); --border: var(--line); }
+.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--panel)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--panel)); --soft-ink: color-mix(in srgb, var(--accent) 88%, var(--ink)); --border: var(--line); }
 
 /* The header stands on the window itself. */
 .cards #head { gap: 4px; padding: 2px 12px 0; background: none; border: 0; }
@@ -64,7 +64,7 @@
 #bar input[type="range"]::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: -5px; border: 1px solid var(--accent); border-radius: 50%; background: var(--panel); }
 #bar input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--at), var(--button) var(--at)); }
 #bar input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: 16px; height: 16px; border: 1px solid var(--accent); border-radius: 50%; background: var(--panel); }
-#bar input[type="range"]:focus-visible { outline: 1.5px solid #dee2e7; border-radius: 4px; }
+#bar input[type="range"]:focus-visible { outline: 1.5px solid var(--focus); border-radius: 4px; }
 
 /* Under the preview. */
 .cards #player { gap: 10px; padding: 4px 20px 0; background: none; }
@@ -105,7 +105,7 @@
 .card-grip { position: fixed; z-index: 2; display: grid; place-items: center; width: 48px; height: 8px; padding: 0; border: 0; border-radius: 0 0 4px 4px; background: none; opacity: 0; pointer-events: none; cursor: grab; touch-action: none; }
 .card-grip span { width: 36px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--quiet) 75%, transparent); }
 .card-grip:is(.near, .held, :focus-visible) { opacity: 1; pointer-events: auto; }
-.card-grip:focus-visible { outline: 1.5px solid #dee2e7; }
+.card-grip:focus-visible { outline: 1.5px solid var(--focus); }
 .pulls-card, .pulls-card *, .pulls-picture, .pulls-picture * { cursor: grabbing !important; }
 #card-lands { position: fixed; z-index: 5; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); pointer-events: none; }
 @media (pointer: coarse) { .card-grip { display: none; } }
@@ -132,7 +132,7 @@
 #bin-head .look { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 0; }
 #bin-head label { position: relative; flex: 1 1 128px; min-width: 128px; }
 #bin-head label svg { position: absolute; top: 7px; left: 10px; width: 14px; height: 14px; color: var(--quiet); }
-#bin-head input { box-sizing: border-box; width: 100%; height: 28px; padding: 0 10px 0 32px; border: 0; border-radius: 8px; background: var(--button-hover); color: var(--ink); font: 400 12.6px system-ui, sans-serif; color-scheme: dark; }
+#bin-head input { box-sizing: border-box; width: 100%; height: 28px; padding: 0 10px 0 32px; border: 0; border-radius: 8px; background: var(--button-hover); color: var(--ink); font: 400 12.6px system-ui, sans-serif; }
 #bin-head input:focus-visible { outline: 1px solid var(--accent); }
 #bin-head .kinds { display: flex; gap: 2px; }
 #bin-head .kinds button { height: 28px; padding: 0 8px; border-radius: 5.6px; background: none; color: var(--quiet); font-size: 11.5px; }
@@ -228,13 +228,13 @@
 :is(#voice-before, #voice-during) .quiet { color: var(--quiet); }
 :is(#voice-before, #voice-during) .trouble { color: #ff7a70; }
 :is(#voice-before, #voice-during) .over { display: grid; gap: 6px; }
-:is(#voice-before, #voice-during) select { box-sizing: border-box; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; color-scheme: dark; }
+:is(#voice-before, #voice-during) select { box-sizing: border-box; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; }
 :is(#voice-before, #voice-during) .tick { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; }
 :is(#voice-before, #voice-during) .tick:has(select) { align-items: center; justify-content: space-between; }
 :is(#voice-before, #voice-during) .tick input { margin: 1px 0 0; accent-color: var(--accent); }
 :is(#voice-before, #voice-during) button { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
 :is(#voice-before, #voice-during) button:hover:not(:disabled) { background: var(--button); }
-:is(#voice-before, #voice-during) :is(button, select, input):focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:is(#voice-before, #voice-during) :is(button, select, input):focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 :is(#voice-before, #voice-during) button:disabled { opacity: 0.5; cursor: default; }
 #voice-before .go-record { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border: 0; background: #d92d27; color: #fff; }
 #voice-before .go-record:hover:not(:disabled) { background: #e8453f; }

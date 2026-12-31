@@ -9,7 +9,7 @@
 	user-select: none;
 }
 :where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -165,7 +165,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 /* It lies over the picture, not over what the picture shows of the selected clip. */
 body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose, #scene-hands) { visibility: hidden; }
 :is(#trimmer, #halves, #model-view):focus { outline: none; }
-:is(#trimmer, #halves, #model-view) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:is(#trimmer, #halves, #model-view) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 :is(#trimmer, #halves, #model-view) button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
 :is(#trimmer, #halves, #model-view) button:hover { background: var(--button-hover); }
 :is(#trimmer, #halves, #model-view) button.signed { padding: 0; background: none; }
@@ -593,7 +593,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 
 #keys .list { flex: 1; min-height: 0; padding: var(--gap); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
 #keys .row { display: grid; grid-template-columns: 1fr auto 26px 26px; align-items: center; gap: 2px; height: 32px; padding: 0 var(--gap) 0 calc(var(--dialog-pad) - var(--gap)); border-radius: var(--radius); }
-#keys .row:hover { background: rgb(255 255 255 / 0.035); }
+#keys .row:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 #keys .row .text { overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
 #keys .key {
 	box-sizing: border-box;

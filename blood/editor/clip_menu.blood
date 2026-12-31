@@ -128,30 +128,29 @@ const SIGNS: [Sign; 21] = [
     Sign { key: "text", sign: "text" }
     Sign { key: "audio", sign: "own-sound" }
 ]
-/// The lines of the gear that open beside one of them.
-const STYLES: str = "style "
+/// Which line of the gear this one opens from, or "".
+priv fn beside_which(key: str) -> str { if key.starts_with("style ") || key == "layout" { "styles" } else if key.starts_with("shade ") { "theme" } else { "" } }
 
 /// The menu of a button in a style with cards.
 fn Editor.signed_menu(s: Editor, items: Vec<Item>) -> Vec<Part> {
     let out: Vec<Part> = []
+    let open = ""
     for one in items {
-        if one.key.starts_with(STYLES) {
-            if out.is_empty() { out.push(Part { kind: "group", key: "group styles", label: s.t("Editor style"), side: s.settings.kind.name(), on: true, sign: "shapes" }) }
-            out.push(s.item_part(one, ""))
-            continue
+        let home = beside_which(one.key)
+        if home != open {
+            if !open.is_empty() { out.push(Part { kind: "end", key: "end $open", label: "", side: "", on: true }) }
+            if home == "styles" { out.push(Part { kind: "group", key: "group styles", label: s.t("Editor style"), side: s.settings.kind.name(), on: true, sign: "shapes" }) }
+            if home == "theme" { out.push(Part { kind: "group", key: "group theme", label: s.t("Theme"), side: s.t(s.settings.shade.name()), on: true, sign: "light3d" }) }
+            open = home.clone()
         }
-        if one.key == "layout" {
-            out.push(line_part("before layout"))
-            out.push(s.item_part(one, "turn-again"))
-            out.push(Part { kind: "end", key: "end styles", label: "", side: "", on: true })
-            continue
-        }
-        let sign = ""
+        let sign = if one.key == "layout" { "turn-again" } else { "" }
+        if one.key == "layout" { out.push(line_part("before layout")) }
         if SIGNS.find_index({ known => known.key == one.key }) is .Some(k) {
             sign = SIGNS[k].sign.clone()
             if SIGNS[k].after { out.push(line_part("before ${one.key}")) }
         }
         out.push(s.item_part(one, sign))
     }
+    if !open.is_empty() { out.push(Part { kind: "end", key: "end $open", label: "", side: "", on: true }) }
     out
 }

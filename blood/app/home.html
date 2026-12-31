@@ -5,272 +5,30 @@
 <link rel="icon" href="web/icon.webp">
 <link rel="manifest" href="app.webmanifest">
 <link id="tools-style" rel="stylesheet" href="web/tools.css">
+<link rel="stylesheet" href="web/home.css">
 <title>Projects</title>
-<style>
-	body { margin: 0 auto; max-width: 1080px; padding: 40px 24px; background: #16181c; color: #e8eaee; font: 15px/1.5 system-ui, sans-serif; }
-	header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
-	h1 { font-size: 22px; margin: 0; }
-	a { color: inherit; text-decoration: none; }
-	#new { background: #e8eaee; color: #16181c; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
-	ul { list-style: none; margin: 0; padding: 0; }
-	ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 24px 16px; }
-	li { min-width: 0; }
-	li a { display: block; border-radius: 10px; }
-	a:focus-visible { outline: 2px solid #e8eaee; outline-offset: 3px; }
-	.room { display: grid; place-items: center; box-sizing: border-box; aspect-ratio: 1; padding: 10px; border-radius: 10px; background: #1e2126; }
-	li a:hover .room { background: #2a2e36; }
-	/* One that this version does not open. */
-	li .shut .frame { opacity: 0.45; }
-	li .shut .facts { white-space: normal; }
-	li button { margin-top: 8px; padding: 6px 12px; border: 0; border-radius: 8px; background: #2a2e36; color: inherit; font: 500 13px system-ui, sans-serif; cursor: pointer; }
-	li button:hover { background: #363b45; }
-	/* A project stands in its own shape, as large as the room allows. */
-	.frame { display: block; overflow: hidden; border-radius: 4px; background: #2a2e36; }
-	li a:hover .frame { background: #363b45; }
-	.frame.tall { height: 100%; }
-	.frame.wide { width: 100%; }
-	.frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
-	.name { display: block; margin-top: 8px; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-	.facts { display: block; overflow: hidden; color: #a0a6b1; font-size: 13px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-	#none { display: grid; place-items: center; align-content: center; gap: 14px; min-height: 40vh; border: 1.5px dashed #363b45; border-radius: 14px; color: #a0a6b1; font-size: 17px; text-align: center; }
-	#none button, .side button { background: #2a2e36; color: inherit; border: 0; border-radius: 8px; padding: 8px 14px; font: 500 15px system-ui, sans-serif; cursor: pointer; }
-	#none button:hover, .side button:hover { background: #363b45; }
-	[hidden], #none[hidden], #edition[hidden] { display: none; }
-	header .side { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; white-space: nowrap; }
-	/* Something is held over the page. */
-	body.over::after { content: ""; position: fixed; inset: 8px; border: 2px solid #ff2a7f; border-radius: 14px; pointer-events: none; }
-	#line { min-height: 1.5em; margin: 0 0 12px; color: #a0a6b1; font-variant-numeric: tabular-nums; }
-	#line:empty { display: none; }
-	#about, #where { max-width: 62ch; margin: 0 0 24px; color: #a0a6b1; }
-	#where { margin: 24px 0 0; font-size: 13px; }
-	#edition { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 24px 0 0; color: #a0a6b1; font-size: 13px; }
-	#edition button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-	#edition button:hover { color: #e8eaee; }
-	#whose { display: inline-block; margin-top: 24px; color: #a0a6b1; font-size: 13px; }
-	#whose:hover { text-decoration: underline; }
-	#needs { margin-bottom: 24px; padding: 16px 20px; border-radius: 12px; }
-	#needs p { margin: 0 0 8px; }
-</style>
-<header><h1>Projects</h1><span class="side"><button id="newer" type="button" hidden></button><button id="own" type="button" hidden></button><button id="ai" type="button"></button><a id="new" href="web/?lang=en">New project</a></span></header>
-<p id="about" hidden></p>
-<section id="needs" hidden></section>
+<header id="top">
+	<div id="tabs" role="tablist"></div>
+	<div id="views" role="group"></div>
+	<span class="side">
+		<button id="newer" class="plain" type="button" hidden></button>
+		<label id="search"><input type="search" autocomplete="off"></label>
+		<button id="lang" type="button" aria-haspopup="menu"></button>
+		<button id="open-file" type="button"></button>
+		<a id="new" href="web/?lang=en">New project</a>
+	</span>
+</header>
+<div id="tools-row"></div>
 <p id="line" role="status"></p>
-<ul></ul>
-<div id="none" hidden><span>Drop a video here, or paste a link</span><button id="pick" type="button">Choose a file</button></div>
-<p id="where" hidden></p>
-<p id="edition" hidden></p>
-<a id="whose" href="notices/" hidden></a>
-<script type="module">
-	import { arrive } from "./web/arrive.js";
-	import { showConnect } from "./web/connect.js";
-	import { draggedIn, holdsFiles, holdsLink, linkIn } from "./web/drop-parse.js";
-	import { lengthOf, shapeOf } from "./web/project-facts.js";
-	import { inWords } from "./web/refusals.js";
-	import { hasServer } from "./web/server-there.js";
-	import { aboutOf, bringTools, namesOf, sayOf, toolsNow } from "./web/tools.js";
-	import { lookForUpdate, onUpdate, showEdition, showUpdate, updateSign } from "./web/updates.js";
-	import { say, sizeOf } from "./web/words.js";
-
-	/** The language chosen in the editor, or the browser's. */
-	function language() {
-		try {
-			return JSON.parse(localStorage.getItem("editor.settings"))?.lang ?? navigator.language;
-		} catch {
-			return navigator.language;
-		}
-	}
-	const words = language().startsWith("id") ? { title: "Proyek", make: "Proyek baru" } : null;
-	if (words) {
-		document.documentElement.lang = "id";
-		document.title = document.querySelector("h1").textContent = words.title;
-		document.getElementById("new").textContent = words.make;
-		document.getElementById("new").search = "?lang=id";
-		document.querySelector("#none span").textContent = "Taruh video di sini, atau tempel link";
-		document.getElementById("pick").textContent = "Pilih file";
-	}
-	// Without a server the browser keeps the projects.
-	const alone = hasServer ? null : await import("./web/alone/front.js");
-	const list = document.querySelector("ul");
-	const make = (tag, properties, ...inside) => {
-		const made = Object.assign(document.createElement(tag), properties);
-		made.append(...inside);
-		return made;
-	};
-	/** The picture of a project, or a quiet field of its shape. */
-	function frameOf({ id, width, height, picture, src }) {
-		const shape = width > 0 && height > 0 ? width / height : 16 / 9;
-		const frame = make("span", { className: `frame ${shape < 1 ? "tall" : "wide"}` });
-		frame.style.aspectRatio = shape;
-		if (picture !== undefined || src) {
-			const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
-			image.addEventListener("error", () => image.remove());
-			image.src = src ?? `projects/${encodeURIComponent(id)}/picture?v=${picture}`;
-			frame.append(image);
-		}
-		return make("span", { className: "room" }, frame);
-	}
-	/** One that a newer version of the editor changed: this one leaves it as it is, and opens what it had before. */
-	function shutCard(project) {
-		const { id, name, before } = project;
-		const line = make("span", { className: "facts", textContent: say("Changed in a newer version of the editor", "Diubah di versi editor yang lebih baru") });
-		const open = make("button", { type: "button", textContent: say("Open what it had before", "Buka isi sebelumnya") });
-		open.addEventListener("click", async () => {
-			open.disabled = true;
-			const said = { before: true, name: say(`${name} (before the update)`, `${name} (sebelum diperbarui)`) };
-			const answer = await fetch(`projects/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify(said) }).then((response) => response.json(), () => ({}));
-			if (answer.ok) location.href = `web/?shared=${encodeURIComponent(answer.id)}`;
-			else line.textContent = inWords(answer.why) ?? say("The editor does not answer", "Editornya tidak menjawab");
-			open.disabled = false;
-		});
-		return make("li", {}, make("span", { className: "shut", title: name }, frameOf(project), make("span", { className: "name", textContent: name }), line), ...(before ? [open] : []));
-	}
-	function card(project) {
-		if (project.newer) return shutCard(project);
-		const { id, name, changed, seconds, width, height } = project;
-		const facts = [];
-		if (seconds > 0) facts.push(lengthOf(seconds));
-		if (width > 0 && height > 0) facts.push(shapeOf(width, height));
-		if (changed) facts.push(new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium" }).format(new Date(changed)));
-		const link = make("a", { href: alone?.addressOf(id) ?? `web/?shared=${encodeURIComponent(id)}`, title: name }, frameOf(project), make("span", { className: "name", textContent: name }), make("span", { className: "facts", textContent: facts.join(" · ") }));
-		return make("li", {}, link);
-	}
-	let shown = "";
-	async function show() {
-		const projects = alone ? await alone.projects() : ((await (await fetch("projects?names=1", { cache: "no-store" })).json()).projects ?? []);
-		// Who comes back to the same list keeps the place and the pictures.
-		if (JSON.stringify(projects) === shown) return;
-		shown = JSON.stringify(projects);
-		document.getElementById("none").hidden = projects.length > 0;
-		list.replaceChildren(...projects.map(card));
-		alone?.dress();
-	}
-	show();
-
-	// A video or a link that is put here gets a project of its own, and the editor opens with it.
-	const line = document.getElementById("line");
-	let coming = null;
-	async function take(what) {
-		// What is put here meanwhile comes along.
-		if (coming) {
-			coming.push(...what.files);
-			if (what.link) line.textContent = say("Paste the link again in a moment", "Tempel link-nya lagi sebentar lagi");
-			return;
-		}
-		coming = [...what.files];
-		// It stays so while the editor opens.
-		if (!(await (alone?.arrive ?? arrive)({ ...what, files: coming }, (text) => (line.textContent = text)))) coming = null;
-	}
-	const isHeld = ({ dataTransfer }) => holdsFiles(dataTransfer) || holdsLink(dataTransfer);
-	// A project of the list is not something that is put here.
-	window.addEventListener("dragstart", (event) => event.preventDefault());
-	window.addEventListener("dragover", (event) => {
-		event.preventDefault();
-		event.dataTransfer.dropEffect = isHeld(event) ? "copy" : "none";
-		document.body.classList.toggle("over", isHeld(event));
-	});
-	window.addEventListener("dragleave", (event) => event.relatedTarget ?? document.body.classList.remove("over"));
-	window.addEventListener("drop", (event) => {
-		event.preventDefault();
-		document.body.classList.remove("over");
-		const { files = [], picture, link } = draggedIn(event.dataTransfer);
-		if (files.length || picture || link) take({ files, link: picture ?? link });
-	});
-	window.addEventListener("paste", ({ clipboardData }) => {
-		const files = [...clipboardData.files];
-		const link = linkIn(clipboardData.getData("text/plain"));
-		if (files.length || link) take({ files, link: files.length ? null : link });
-	});
-	document.getElementById("pick").addEventListener("click", () => {
-		const input = make("input", { type: "file", multiple: true });
-		input.addEventListener("change", () => take({ files: [...input.files] }));
-		input.click();
-	});
-
-	// What this is and what it needs, until the person said something about it. Everything else works meanwhile.
-	const needs = document.getElementById("needs");
-	async function tellNeeds() {
-		if (alone || needs.dataset.busy) return;
-		const all = ((await toolsNow()) ?? []).filter(({ here, can }) => can && !here);
-		const comes = all.filter(({ part, asked }) => asked && part !== undefined);
-		const tools = comes.length ? comes : all.filter(({ asked, needed }) => asked === undefined || needed);
-		needs.hidden = !tools.length;
-		if (!tools.length) return;
-		const later = make("button", { type: "button", className: "later", textContent: say("Later", "Nanti") });
-		const yes = make("button", { type: "button", className: "yes", textContent: say(`Get ${namesOf(tools)}`, `Ambil ${namesOf(tools)}`) });
-		const room = sizeOf(tools.reduce((sum, one) => sum + one.room, 0));
-		const text = make("p", {
-			textContent: [
-				say("A video editor that runs on this computer.", "Editor video yang jalan di komputer ini."),
-				say(`It does more with ${tools.length > 1 ? "two free tools" : "a free tool"} by others: ${tools.map((one) => `${one.name} ${aboutOf(one)}`).join(", and ")}.`, `Bisa lebih banyak dengan ${tools.length > 1 ? "dua alat gratis" : "satu alat gratis"} dari pembuat lain: ${tools.map((one) => `${one.name} ${aboutOf(one)}`).join(", dan ")}.`),
-				say(`They stay in the editor's own folder and take ${room}.`, `Disimpan di folder editor sendiri dan makan tempat ${room}.`),
-			].join(" "),
-		});
-		const progress = make("progress", { max: 1, value: 0, hidden: true, ariaLabel: namesOf(tools) });
-		const far = make("p", { className: "line", hidden: true });
-		far.setAttribute("role", "status");
-		const footer = make("footer", {}, later, yes);
-		needs.replaceChildren(text, progress, far, footer);
-		const bring = async () => {
-			needs.dataset.busy = "yes";
-			footer.hidden = true;
-			progress.hidden = far.hidden = false;
-			const why = await bringTools(tools, (part) => {
-				progress.value = part;
-				far.textContent = say(`Getting ${namesOf(tools)}, ${Math.floor(part * 100)}%`, `Mengambil ${namesOf(tools)}, ${Math.floor(part * 100)}%`);
-			});
-			delete needs.dataset.busy;
-			if (!why) return tellNeeds();
-			far.textContent = why;
-			progress.hidden = true;
-			footer.hidden = false;
-			yes.textContent = say("Try again", "Coba lagi");
-		};
-		yes.addEventListener("click", bring);
-		later.addEventListener("click", async () => {
-			await toolsNow(sayOf(tools, false));
-			needs.hidden = true;
-		});
-		if (comes.length) bring();
-	}
-	tellNeeds();
-
-	// An own window, for who wants one: the browser says when it can.
-	const own = document.getElementById("own");
-	own.textContent = say("Open in its own window", "Buka di jendela sendiri");
-	window.addEventListener("beforeinstallprompt", (event) => {
-		event.preventDefault();
-		own.hidden = false;
-		own.onclick = () => event.prompt();
-	});
-	window.addEventListener("appinstalled", () => (own.hidden = true));
-
-	const ai = document.getElementById("ai");
-	// An agent speaks with the server.
-	ai.hidden = !hasServer;
-	ai.textContent = say("Let an AI edit too", "Biar AI ikut mengedit");
-	// By this name, not "localhost": the server listens there and nowhere else.
-	ai.addEventListener("click", () => showConnect(`http://127.0.0.1:${location.port}`));
-
-	// A newer version of the editor, and which one this is.
-	const newer = document.getElementById("newer");
-	newer.addEventListener("click", () => showUpdate());
-	onUpdate(
-		() => {
-			const [sign] = updateSign();
-			newer.hidden = !sign;
-			newer.textContent = sign?.label ?? "";
-		},
-		{ leave: () => (location.reload(), true), line: (text) => (line.textContent = text ?? ""), note: (text) => (line.textContent = text) },
-	);
-	showEdition(document.getElementById("edition"));
-	lookForUpdate();
-
-	// Who comes back from a project sees its new name.
-	window.addEventListener("pageshow", ({ persisted }) => persisted && show());
-	window.addEventListener("focus", () => {
-		show();
-		tellNeeds();
-		lookForUpdate();
-	});
-</script>
+<main id="projects" role="tabpanel">
+	<p id="about" hidden></p>
+	<section id="needs" hidden></section>
+	<ul id="list"></ul>
+	<div id="none" class="empty none" hidden><h2></h2><span></span><button id="pick" class="plain" type="button"></button></div>
+	<p id="where" hidden></p>
+	<a id="whose" href="notices/" hidden></a>
+</main>
+<main id="agent" role="tabpanel" hidden></main>
+<main id="setup" role="tabpanel" hidden><div class="narrow"><div id="cards"></div><p id="edition" hidden></p></div></main>
+<script type="module" src="web/home.js"></script>
 </html>

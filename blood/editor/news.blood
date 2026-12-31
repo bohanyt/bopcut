@@ -43,6 +43,8 @@ pub enum News {
     Note { text: str }
     /// The person's settings as the page kept them, see `shell.Settings.text`.
     Settings { text: str }
+    /// Whether the computer has a light theme.
+    Outside { light: bool }
     /// The quality of the preview as the page kept it.
     Quality { name: str }
     /// The picture of the preview is wanted so many times larger, and what lies at this point of the window stays there. And it

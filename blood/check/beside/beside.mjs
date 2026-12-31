@@ -84,10 +84,10 @@ async function look() {
 	const measures = {};
 	const failed = [];
 	const side = async (name, size, work) => {
-		const context = await chrome.newContext({ viewport: { width: size[0], height: size[1] }, locale: "en-US", colorScheme: "dark" });
+		const context = await chrome.newContext({ viewport: { width: size[0], height: size[1] }, locale: "en-US", colorScheme: name.endsWith("-light") ? "light" : "dark" });
 		await context.addInitScript(() => {
 			localStorage.setItem("bopcut.setupSkipped", "1");
-			localStorage.setItem("theme", "dark");
+			localStorage.setItem("theme", matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
 		});
 		const page = await context.newPage();
 		page.setDefaultTimeout(6000);
@@ -170,6 +170,11 @@ async function look() {
 		const clip = (name) => row.getByRole("button", { name: new RegExp(`^${name}`) }).first();
 		const on = { position: { x: 30, y: 8 } };
 		await step("start", async () => {});
+		if (tail === "-light") {
+			await step("clip-video", () => clip("harbour").click(on));
+			await step("menu-gear", () => press("App settings"));
+			await step("bin-text", () => press("Text", "tab"));
+		}
 		if (tail) return;
 		await step("clip-video", () => clip("harbour").click(on));
 		await step("clip-text", () => clip("A day").click(on));
@@ -203,6 +208,11 @@ async function look() {
 		const clip = (name) => page.locator("#access").getByRole("button", { name: new RegExp(`^${name}`) }).first();
 		const at = async (name, button = "left") => { const { x, y } = await clip(name).boundingBox(); await page.mouse.click(x + 30, y + 8, { button }); };
 		await step("start", async () => {});
+		if (tail === "-light") {
+			await step("clip-video", () => at("harbour"));
+			await step("menu-gear", () => press("Settings"));
+			await step("bin-text", () => press("Text", "tab"));
+		}
 		if (tail) return;
 		await step("clip-video", () => at("harbour"));
 		await step("clip-text", () => at("A day"));
@@ -227,13 +237,15 @@ async function look() {
 		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
 		await page.waitForTimeout(4000);
 		await space(async (name, twice) => { const { x, y } = await clip(name).boundingBox(); await page.mouse[twice ? "dblclick" : "click"](x + 30, y + 8); });
-		await step("front", async () => { await page.goto(`${NEXT}/web/`); await page.waitForTimeout(4000); });
+		await step("front", async () => { await page.goto(`${NEXT}/`); await page.waitForTimeout(4000); });
 	});
 	mkdirSync(out, { recursive: true });
 	await main([1920, 900], "");
 	await next([1920, 900], "");
 	await main([1366, 720], "-small");
 	await next([1366, 720], "-small");
+	await main([1920, 900], "-light");
+	await next([1920, 900], "-light");
 	writeFileSync(join(out, "measures.json"), JSON.stringify(measures));
 	console.log(failed.length ? `Not opened:\n${failed.join("\n")}` : "Everything opened.");
 	await chrome.close();

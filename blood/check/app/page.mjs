@@ -12,7 +12,7 @@ const [, , at, pictures] = process.argv;
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
 mkdirSync(pictures, { recursive: true });
 const chrome = await chromium.launch({ channel: "chrome", headless: true, args: (process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean) });
-const page = await (await chrome.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+const page = await (await chrome.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" })).newPage();
 const wrong = [];
 page.on("pageerror", (error) => wrong.push(String(error)));
 /** What the browser and the page say by themselves: told when something is wrong. */
@@ -71,6 +71,7 @@ const coloursOf = (points) => new Set(Array.from({ length: points.length / 3 }, 
 async function playFilm(film) {
 	await page.goto(`${at}/`);
 	await page.click("#new");
+	await page.click('[data-mode=""]');
 	await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 60000 });
 	const project = new URL(page.url()).searchParams.get("shared");
 	const sent = await (await fetch(`${at}/media/${project}?name=film.mp4`, { method: "PUT", body: film })).json();
@@ -104,6 +105,7 @@ try {
 	await page.screenshot({ path: `${pictures}/list.png` });
 	const began = Date.now();
 	await page.click("#new");
+	await page.click('[data-mode=""]');
 	await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 60000 });
 	console.log(`a new project was open after ${((Date.now() - began) / 1000).toFixed(1)} s, at ${new URL(page.url()).search}`);
 	const project = new URL(page.url()).searchParams.get("shared");

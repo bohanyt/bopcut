@@ -16,6 +16,24 @@ pub struct Kept {
     pub wordless: Option<Vec<str>> = .None
     pub docks: Option<Vec<KeptDock>> = .None
     pub script: Option<bool> = .None
+    pub shade: Option<str> = .None
+}
+
+/// Whether the own style is light or dark. A person who says nothing has it as the computer is.
+@derive(Copy, Eq, Show)
+pub enum Shade { System, Light, Dark }
+
+pub const SHADES: [Shade; 3] = [Shade.System, Shade.Light, Shade.Dark]
+
+pub fn Shade.key(of: Shade) -> str { match of { .System => "system", .Light => "light", .Dark => "dark" } }
+pub fn Shade.name(of: Shade) -> str { match of { .System => "As the computer", .Light => "Light theme", .Dark => "Dark theme" } }
+
+/// `outside` says whether the computer is light.
+pub fn Shade.is_light(of: Shade, outside: bool) -> bool { match of { .System => outside, .Light => true, .Dark => false } }
+
+priv fn shade_of(key: str) -> Shade {
+    for one in SHADES { if one.key() == key { return one } }
+    .System
 }
 
 /// Where a person put the cards of one style: its key, and `Dock.text`.
@@ -37,6 +55,7 @@ pub struct Settings {
     pub docks: Vec<KeptDock> = []
     /// Whether the script is open.
     pub script: bool = false
+    pub shade: Shade = .System
 }
 
 /// The cards as they stand now in the style `kind`, whose own arrangement is that of `st`.
@@ -68,7 +87,7 @@ pub fn Settings.kept(s: Settings) -> Kept {
     Kept {
         style: s.kind.key(), lang: s.tongue.key(), upper: s.dragged.upper, bin: s.dragged.bin, settings: s.dragged.settings
         given: s.changes.given.clone(), taken: s.changes.taken.clone()
-        snaps: .Some(s.snaps), wordless: .Some(s.wordless.clone()), docks: .Some(s.docks.clone()), script: .Some(s.script)
+        snaps: .Some(s.snaps), wordless: .Some(s.wordless.clone()), docks: .Some(s.docks.clone()), script: .Some(s.script), shade: .Some(s.shade.key())
     }
 }
 
@@ -85,6 +104,6 @@ pub fn read_settings(text: str) -> Settings {
         dragged: Dragged { upper: sane(k.upper), bin: sane(k.bin), settings: sane(k.settings) }
         // One for a tool that is not known here stays: another version of the editor may have it.
         changes: Changes { given: once([one.clone() for one in k.given if is_key(one.key)]), taken: once([one.clone() for one in k.taken if is_key(one.key)]) }
-        snaps: k.snaps ?? true, wordless: k.wordless ?? [], docks: k.docks ?? [], script: k.script ?? false
+        snaps: k.snaps ?? true, wordless: k.wordless ?? [], docks: k.docks ?? [], script: k.script ?? false, shade: shade_of(k.shade ?? "")
     }
 }

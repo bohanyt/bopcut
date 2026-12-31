@@ -69,7 +69,7 @@ const make = async (name) => /project=([\w-]+)/.exec(await agent("do", { ops: [{
 
 const site = await openSite(releases);
 const chrome = await chromium.launch({ channel: "chrome", headless: true, args: (process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean) });
-const context = await chrome.newContext({ viewport: { width: 1280, height: 800 } });
+const context = await chrome.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
 // The file is asked for in a window of the system otherwise.
 await context.addInitScript(() => delete window.showSaveFilePicker);
 const page = await context.newPage();
@@ -110,7 +110,7 @@ try {
 	await ready("The first title");
 
 	assert.equal(await page.locator('#head [data-key="update"]').count(), 0, "there is nothing to update to");
-	await home.goto(`${at}/`);
+	await home.goto(`${at}/?tab=setup`);
 	await home.waitForSelector("#edition:not([hidden])");
 	assert.match(await home.textContent("#edition"), new RegExp(`Version ${first.split("-")[0]}`));
 	assert.equal(await home.locator("#newer").isVisible(), false);
@@ -243,7 +243,8 @@ try {
 	await picture("goes-back");
 	await home.click("dialog#update .yes");
 	await runs(second);
-	await home.waitForSelector("li .shut");
+	await home.waitForSelector("li .shut", { state: "attached" });
+	await home.click("#tab-projects");
 	await picture("newer-project");
 	const theirs = sums(film);
 	assert.deepEqual(Object.fromEntries(Object.entries(theirs).filter(isText)), newer);
@@ -261,11 +262,11 @@ try {
 	step("the version before opens the text from before beside the project of the newer one, which stays byte for byte");
 
 	// And on again.
-	await home.goto(`${at}/`);
+	await home.goto(`${at}/?tab=setup`);
 	await home.click('#edition button:text("Use the newer version again")');
 	await home.click("dialog#update .yes");
 	await runs(third);
-	await home.waitForSelector(`a[href*="shared=${film}"]`);
+	await home.waitForSelector(`a[href*="shared=${film}"]`, { state: "attached" });
 	// The page knows the project from before: it reads the list again.
 	await home.waitForFunction(() => !document.querySelector("li .shut"), null, { timeout: 30000 });
 	await page.goto(`${at}/web/?shared=${film}`);

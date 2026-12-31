@@ -6,8 +6,8 @@
 //                               its `shared` is what other projects have too, and the `shared` beside the
 //                               projects is all of that, each file once
 //   GET  {prefix}?names=1       the list for a page of projects, the one changed last first:
-//                               { ok: true, projects: [{ id, name, changed, seconds, width, height, picture }] },
-//                               `picture` the step its small picture shows, left out when it has none.
+//                               { ok: true, projects: [{ id, name, changed, made, mode, agent, seconds, width, height, archived, picture }] },
+//                               `archived`: the person put it away. `agent`: when an agent last began to work at it. `picture` the step its small picture shows, left out when it has none.
 //                               `newer`: a newer version of the editor wrote it, and this one leaves it as
 //                               it is. `before`: there is the text it had until then
 //   GET  {prefix}?repeated=1    media that projects store more than once, only counted: { ok: true, files, bytes, left }:
@@ -28,6 +28,9 @@
 //                               {"before":true,"name":"Film (before the update)"} makes a project beside one
 //                               that is `newer`, from the text it had: { ok: true, id, made }. It needs the
 //                               `Origin` a browser sends
+//                               {"name":"Film"} gives it another name, as a step of its own; {"copy":true} makes
+//                               a second one like it: { ok: true, id }; {"archived":true} puts it away, false
+//                               takes it back. These too need the `Origin`
 //   DELETE {prefix}/{project}   deletes the project with all of its folder, for good: the page asks the
 //                               person first. Files in folders the person opened stay. It needs the
 //                               `Origin` a browser sends, so no agent's call leads here
@@ -36,7 +39,7 @@
 
 import { once } from "node:events";
 import { notLocal } from "./agent-http.js";
-import { clear, fromBefore, named, packed, space, unpacked } from "./bundle.js";
+import { clear, duplicate, fromBefore, named, packed, putAway, space, unpacked } from "./bundle.js";
 import { bodyOf, foreign } from "./http.js";
 import { messageOf, refuse, say, sendFile, turnAway } from "./media-http.js";
 import { keepPicture, LARGEST_PICTURE, pictureIn } from "./picture.js";
@@ -99,9 +102,21 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 				else say(response, 200, { ok: true, ...(await keepPicture(`${root}/${first}`, await bodyOf(request, response, LARGEST_PICTURE, "This is too large for the picture of a project."), Number(step))) });
 			} else if (second === undefined && method === "POST") {
 				const asked = await messageOf(request, response);
-				if (asked.before === true && !request.headers.origin) refuse(response, 403, "call", "Only the person does this, in the editor.");
+				const isOfPerson = asked.before === true || asked.copy === true || asked.name !== undefined || asked.archived !== undefined;
+				if (isOfPerson && !request.headers.origin) refuse(response, 403, "call", "Only the person does this, in the editor.");
 				else if (asked.before === true) say(response, 200, { ok: true, ...(await fromBefore(root, first, { name: asked.name, makeHost: rooms.makeHost, format: rooms.format })) });
-				else if (asked.clear !== true) refuse(response, 400, "call", 'Send {"clear":true}.');
+				else if (typeof asked.archived === "boolean") {
+					await putAway(`${root}/${first}`, asked.archived);
+					say(response, 200, { ok: true });
+				} else if ((asked.copy === true || asked.name !== undefined) && (await rooms.isNewer(first))) refuse(response, 422, "call", "Only the version of the editor that wrote this project changes it.");
+				else if (asked.copy === true) {
+					const { text } = await (await rooms.open(first)).load();
+					say(response, 200, { ok: true, id: await duplicate(root, first, text, (await named(root, await rooms.list(), rooms.format)).map(({ name }) => name)) });
+				} else if (asked.name !== undefined) {
+					if (typeof asked.name !== "string" || !asked.name.trim() || asked.name.length > 200) return refuse(response, 400, "call", '"name" is 1 to 200 letters.'), true;
+					await agents.rename(first, asked.name.trim());
+					say(response, 200, { ok: true });
+				} else if (asked.clear !== true) refuse(response, 400, "call", 'Send {"clear":true}.');
 				else if (await rooms.isNewer(first)) refuse(response, 422, "call", "A newer version of the editor changed this project: that one can take its loose files away.");
 				else say(response, 200, { ok: true, bytes: await clear(root, first, outside) });
 			} else if (second === undefined && method === "DELETE") {

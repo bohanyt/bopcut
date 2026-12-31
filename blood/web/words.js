@@ -13,3 +13,9 @@ export function sizeOf(bytes) {
 	const [many, unit] = bytes < 1e9 ? [bytes / 1e6, "MB"] : [bytes / 1e9, "GB"];
 	return `${many < 100 ? Math.round(many * 10) / 10 : Math.round(many)} ${unit}`;
 }
+
+/**
+ * Whether who was never here gets Indonesian: by the language of the browser, or by a computer that keeps the time of
+ * Indonesia, as many there have a browser in English.
+ */
+export const speaksIndonesian = () => navigator.languages.some((one) => one.startsWith("id")) || /^Asia\/(Jakarta|Pontianak|Makassar|Ujung_Pandang|Jayapura)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone);
