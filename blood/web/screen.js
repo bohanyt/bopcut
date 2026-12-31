@@ -13,6 +13,8 @@ import { say, titleOf } from "./words.js";
 
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
+/** The longest side that is drawn of a picture that is seen closer, in pixels, unless it has more itself. */
+const MOST = 2560;
 /** What is held in a hand has little power for a small picture. */
 const SHARPEST_IN_HAND = 2;
 /** A card lost more often than this within a minute is lost by what is drawn: another one helps no more. */
@@ -113,7 +115,9 @@ export class Screen {
 			this.#seen = "";
 		}
 		const scale = Math.min(devicePixelRatio || 1, held().fingers ? SHARPEST_IN_HAND : SHARPEST);
-		const pixels = size.map((v) => Math.round(v * scale));
+		// A picture seen very close gets no more pixels than it has.
+		const sharp = Math.min(scale, Math.max(state.width, state.height, MOST) / Math.max(...size, 1));
+		const pixels = size.map((v) => Math.round(v * sharp));
 		if (String(pixels) !== this.#size && pixels.every(Boolean)) {
 			this.#size = String(pixels);
 			show.resize(...pixels);

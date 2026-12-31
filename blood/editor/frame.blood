@@ -90,6 +90,7 @@ priv fn Editor.card_player(s: Editor) -> Vec<Part> {
         s.tool_part("play")
         space_part("right")
         Part { kind: "button", key: "sharp", label: s.sharp_short(), side: "", on: true, says: s.t("Preview quality") }
+        Part { kind: "button", key: "closer", label: s.closer_short(), side: "", on: true, says: s.t("Preview zoom") }
         Part { kind: "button", key: "view", label: s.t("More preview actions"), side: "", on: true, sign: "more" }
         Part { kind: "gap", key: "gap", label: "", side: "", on: true }
         Part { kind: "button", key: "whole-screen", label: s.t("Full screen"), side: "", on: true, sign: "whole-screen" }
@@ -173,6 +174,7 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "player" && s.phone && (key == "undo" || key == "redo") { return tool_msg(key) }
     if part == "sheet" { return if key == "close" { .Some(Msg.CloseDrawer) } else { .None } }
     if part == "player" && key == "sharp" { return .Some(Msg.OpenSharp) }
+    if part == "player" && key == "closer" { return .Some(Msg.OpenCloser) }
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {

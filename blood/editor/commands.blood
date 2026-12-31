@@ -66,6 +66,8 @@ pub enum Command {
     Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, SmallCopies, Rules, Storage, Export
     /// How sharp the preview is, and the picture under the playhead as a file.
     Quality { of: Sharpness }
+    /// How large the picture stands in its card, in hundredths of its pixels. 0 is all of it.
+    Closer { percent: i64 }
     SaveFrame, CopyFrame
     /// Saved and copied pictures have no background, or have it again.
     ClearGround
@@ -146,7 +148,7 @@ const FAR_NUDGE: i64 = 5
 /// What a menu is about: a clip, its speed, its fine trims, whom it goes with, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
 @derive(Eq, Show)
-pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Leaders { id: str }, Track { id: str, at: i64 }, Gear, Project, View, Cuts, Hands, Frame, Sharp }
+pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Leaders { id: str }, Track { id: str, at: i64 }, Gear, Project, View, Cuts, Hands, Frame, Sharp, Closer }
 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
@@ -161,7 +163,7 @@ fn Editor.menu_parts(s: Editor, about: About) -> Vec<Part> {
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
     match about {
         .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Fine(id) => s.fine_items(id), .Leaders(id) => s.leader_items(id), .Track { id, at } => s.track_items(id, at)
-        .Gear => s.gear_items(), .Project => s.project_items(), .View => s.view_items(), .Cuts => s.cut_items(), .Hands => s.hand_items(), .Frame => s.frame_items(), .Sharp => s.sharp_items()
+        .Gear => s.gear_items(), .Project => s.project_items(), .View => s.view_items(), .Cuts => s.cut_items(), .Hands => s.hand_items(), .Frame => s.frame_items(), .Sharp => s.sharp_items(), .Closer => s.closer_items()
     }
 }
 
@@ -368,7 +370,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         match m.about {
             .Clip(id) | .Speed(id) | .Fine(id) | .Leaders(id) => clip = id.clone()
             .Track { id, at: here } => { track = id.clone(); at = here }
-            .Gear | .Project | .View | .Cuts | .Hands | .Frame | .Sharp => {}
+            .Gear | .Project | .View | .Cuts | .Hands | .Frame | .Sharp | .Closer => {}
         }
         if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
         if c == .Leaders { s.menu = .Some(Menu { about: .Leaders { id: clip }, x: m.x, y: m.y }); return }
@@ -466,6 +468,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Rules => s.ask_page("rules")
         .Storage => s.ask_page("storage")
         .Quality { of } => { s.quality = of; s.ask_page("quality ${of.key()}") }
+        .Closer { percent } => s.show_size(percent)
         .SaveFrame => s.ask_page("frame")
         .CopyFrame => s.ask_page("copyFrame")
         .ClearGround => { s.clear_ground = !s.clear_ground; s.ask_page("ground ${if s.clear_ground { "clear" } else { "full" }}") }

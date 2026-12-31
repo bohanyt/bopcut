@@ -5,8 +5,6 @@ namespace editor
 /// The page puts its video in the box with this number. The other rooms it fills are in `parts.blood`
 /// and `frame.blood`.
 pub const PREVIEW_SLOT: u32 = 1
-/// Room around the picture where the preview has a row of its own under it.
-const PICTURE_EDGE: f32 = 10.0
 
 fn draw_window(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
@@ -180,13 +178,8 @@ priv fn beside_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
 
 /// The room for the page's own picture, in the shape of the scene's frame.
 priv fn draw_picture(s: Editor, w: f32, room: f32, mut v: ui.View<Msg>) {
-    let frame = s.scene().canvas ?? s.work.project.settings.canvas
-    let shape = if frame.width > 0.0 && frame.height > 0.0 { std.num.clamp((frame.width / frame.height).to_f32(), 0.1, 10.0) } else { 16.0 / 9.0 }
-    let edge = if s.style.stands.player { PICTURE_EDGE } else { 0.0 }
-    let most_w = std.num.max(w - 2.0 * edge, 1.0)
-    let most_h = std.num.max(room - 2.0 * edge, 1.0)
-    let pw = std.f32.floor(std.num.min(most_h * shape, most_w))
-    let ph = std.f32.floor(pw / shape)
+    if s.docked() && s.closer.times != 1.0 { draw_closer(s, w, room, mut v); return }
+    let (pw, ph) = s.whole_size(w, room)
     // In the middle, but on whole points: a video between two pixels is blurred.
     let pad = ui.Insets { left: std.f32.floor((w - pw) / 2.0), top: std.f32.floor(std.num.max(room - ph, 0.0) / 2.0), right: 0.0, bottom: 0.0 }
     v.row("pic", ui.Box { h: px(room), pad, align: .Start }) { mut v =>

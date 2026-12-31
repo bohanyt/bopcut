@@ -43,6 +43,10 @@ pub enum News {
     Settings { text: str }
     /// The quality of the preview as the page kept it.
     Quality { name: str }
+    /// The picture of the preview is wanted so many times larger, and what lies at this point of the window stays there. And it
+    /// is pulled so far in its card.
+    Closer { by: f32, x: f32, y: f32 }
+    Pull { dx: f32, dy: f32 }
     /// The export window turned the background of pictures on or off.
     Ground { clear: bool }
     /// The key that was pressed for the tool that waits for one, as `shell` writes keys.

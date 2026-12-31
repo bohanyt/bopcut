@@ -2,9 +2,27 @@
 
 import { held } from "./hands.js";
 
+/** How much of a place of the interface is cut off above, right, below and left: a picture seen closer than its card is large. */
+export function cutsOf({ rect: [x, y, w, h], clip: [cx, cy, cw, ch] }) {
+	if (!(cw > 0 && ch > 0)) return [0, 0, 0, 0];
+	return [cy - y, x + w - cx - cw, y + h - cy - ch, cx - x].map((cut) => Math.max(0, cut));
+}
+
+let cuts = [0, 0, 0, 0];
+export const cutPreview = (now) => {
+	cuts = now;
+};
+/** What is seen of an element of the page. */
+function seen(id) {
+	const box = document.getElementById(id)?.getBoundingClientRect();
+	if (id !== "preview" || !box) return box;
+	const [above, right, below, left] = cuts;
+	return new DOMRect(box.x + left, box.y + above, Math.max(0, box.width - left - right), Math.max(0, box.height - above - below));
+}
+
 /** The box around these elements of the page, `[left, top, width, height]`, or null while none is there. */
 export function boxAround(ids) {
-	const boxes = ids.map((id) => document.getElementById(id)?.getBoundingClientRect()).filter((box) => box?.width && box.height);
+	const boxes = ids.map(seen).filter((box) => box?.width && box.height);
 	if (!boxes.length) return null;
 	const [left, top] = [Math.min(...boxes.map((box) => box.left)), Math.min(...boxes.map((box) => box.top))];
 	return [left, top, Math.max(...boxes.map((box) => box.right)) - left, Math.max(...boxes.map((box) => box.bottom)) - top];

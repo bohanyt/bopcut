@@ -6,6 +6,7 @@ import { ABOVE, boxesOf, cursorOf, held, isIn, turned } from "./box.js";
 import { isBusy, isChanging, onOver } from "./over.js";
 import { clipsAt, kindOf } from "./placed.js";
 import { isPosing, onPosing } from "./posing.js";
+import { cutsOf } from "./stand.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 /** Points: how far the pointer goes before a press is a drag, how near a line pulls, and the same in degrees for a turn. */
@@ -42,6 +43,8 @@ export function showHandles(surface, player) {
 	let state = null;
 	/** Where the preview is: `[left, top, width, height]`, or null. */
 	let room = null;
+	/** How much of it its card cuts off. */
+	let cuts = [0, 0, 0, 0];
 	let shown = null;
 	/** The press: `{ x, y, handle, start, isDrag, ids, more, touch }`. `start` is the box of the clip then. */
 	let press = null;
@@ -62,14 +65,14 @@ export function showHandles(surface, player) {
 	/** Lays the box, the handles and the lines over the preview. */
 	function lay() {
 		const isOn = !!room && !isBusy();
-		const now = isOn ? [answer, room, state.width, state.height, state.playing, isChanging(), isPosing(), !!press?.isDrag].join() : "";
+		const now = isOn ? [answer, room, cuts, state.width, state.height, state.playing, isChanging(), isPosing(), !!press?.isDrag].join() : "";
 		if (now === last) return;
 		last = now;
 		layer.style.display = isOn ? "" : "none";
 		if (!isOn) return;
 		const [left, top, width, height] = room;
 		const [wide, high] = [width + 2 * MARGIN, height + 2 * MARGIN];
-		Object.assign(layer.style, { left: `${left - MARGIN}px`, top: `${top - MARGIN}px`, width: `${wide}px`, height: `${high}px` });
+		Object.assign(layer.style, { left: `${left - MARGIN}px`, top: `${top - MARGIN}px`, width: `${wide}px`, height: `${high}px`, clipPath: cuts.some(Boolean) ? `inset(${cuts.map((cut) => `${cut && cut + MARGIN}px`).join(" ")})` : "" });
 		layer.setAttribute("viewBox", `${-MARGIN} ${-MARGIN} ${wide} ${high}`);
 		ground.setAttribute("width", width);
 		ground.setAttribute("height", height);
@@ -242,6 +245,7 @@ export function showHandles(surface, player) {
 			if (slot?.visible && slot.rect[2] > 0) {
 				const [x, y, width, height] = slot.rect;
 				room = [x + left, y + top, width, height];
+				cuts = cutsOf(slot);
 			}
 			lay();
 		},

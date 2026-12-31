@@ -16,6 +16,9 @@ const grips = new Map();
 /** While a card is pulled: `{ place, x, y, isDrag, target }`. */
 let press = null;
 
+/** The card of a place as `{ x, y, w, h }`, or nothing in a style without cards. */
+export const cardOf = (place) => cards.find((one) => one.place === place);
+
 const move = (key) => send({ kind: "press", part: "card", key });
 const make = (tag, properties) => Object.assign(document.createElement(tag), properties);
 

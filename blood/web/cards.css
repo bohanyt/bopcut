@@ -16,7 +16,7 @@
 .saved i { width: 6px; height: 6px; margin: 0 4px; border-radius: 50%; background: currentColor; }
 .saved[data-now="lost"] { color: #ee5b50; }
 /* A button that opens a list has an arrow behind its word. */
-.cards :is(#head [data-key="frame"], #player [data-key="sharp"])::after { content: ""; width: 5px; height: 5px; margin: -3px 0 0 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: 0.8; }
+.cards :is(#head [data-key="frame"], #player :is([data-key="sharp"], [data-key="closer"]))::after { content: ""; width: 5px; height: 5px; margin: -3px 0 0 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: 0.8; }
 .cards #head [data-key="frame"] { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; color: var(--quiet); font: 400 12.6px system-ui, sans-serif; }
 .cards #head [data-key="frame"]:hover { color: var(--ink); background: var(--button); }
 .cards #head [data-key="export"] {
@@ -67,8 +67,8 @@
 .cards #player .time { flex: none; margin-right: -4px; color: var(--quiet); font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .cards #player .time.now { color: var(--accent); }
 .cards #player [data-key="view"] { position: static; }
-.cards #player [data-key="sharp"] { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px system-ui, sans-serif; }
-.cards #player [data-key="sharp"]:hover { background: var(--button-hover); }
+.cards #player :is([data-key="sharp"], [data-key="closer"]) { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px system-ui, sans-serif; }
+.cards #player :is([data-key="sharp"], [data-key="closer"]):hover { background: var(--button-hover); }
 
 /* The loudness beside the tools: two bars and a number. */
 .cards #bar .levels .meter { gap: 10px; font-size: 11.5px; }
@@ -101,7 +101,7 @@
 .card-grip span { width: 36px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--quiet) 75%, transparent); }
 .card-grip:is(.near, .held, :focus-visible) { opacity: 1; pointer-events: auto; }
 .card-grip:focus-visible { outline: 1.5px solid #dee2e7; }
-.pulls-card, .pulls-card * { cursor: grabbing !important; }
+.pulls-card, .pulls-card *, .pulls-picture, .pulls-picture * { cursor: grabbing !important; }
 #card-lands { position: fixed; z-index: 5; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 20%, transparent); pointer-events: none; }
 @media (pointer: coarse) { .card-grip { display: none; } }
 

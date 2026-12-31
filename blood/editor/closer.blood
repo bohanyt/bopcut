@@ -1,0 +1,122 @@
+/// How large the picture stands in the card of the preview, and which part of it is seen when it is larger than the card. It
+/// belongs to the window: the project knows nothing of it.
+namespace editor
+
+/// Room around a picture that is seen whole, so that the handles at its edges can be held.
+const PICTURE_EDGE: f32 = 10.0
+/// The sizes in the menu, in hundredths of the frame's own pixels.
+const SIZES: [i64; 6] = [25, 50, 75, 100, 150, 200]
+/// The least and the most, against the size at which it is seen whole and against its own.
+const LEAST: f32 = 0.25
+const MOST_WHOLE: f32 = 4.0
+const MOST_OWN: f32 = 4.0
+
+/// `times`: how much larger than seen whole. The middle of the card shows the point `x`, `y` of the picture, in shares of it.
+@derive(Copy, Eq, Show)
+pub struct Closer { pub times: f32 = 1.0, pub x: f32 = 0.5, pub y: f32 = 0.5 }
+
+/// Where the picture lies: its size, and how far its middle is from the middle of the room, in whole points.
+@derive(Copy, Eq, Show)
+struct Lies { w: f32, h: f32, right: f32, down: f32 }
+
+/// The sides of the frame that is open, in pixels.
+priv fn Editor.frame_sides(s: Editor) -> (f32, f32) {
+    let frame = s.scene().canvas ?? s.work.project.settings.canvas
+    if frame.width > 0.0 && frame.height > 0.0 { (frame.width.to_f32(), frame.height.to_f32()) } else { (1920.0, 1080.0) }
+}
+
+/// The size of the picture when all of it is seen.
+fn Editor.whole_size(s: Editor, w: f32, room: f32) -> (f32, f32) {
+    let (wide, high) = s.frame_sides()
+    let shape = std.num.clamp(wide / high, 0.1, 10.0)
+    let edge = if s.style.stands.player { PICTURE_EDGE } else { 0.0 }
+    let pw = std.f32.floor(std.num.min(std.num.max(room - 2.0 * edge, 1.0) * shape, std.num.max(w - 2.0 * edge, 1.0)))
+    (pw, std.f32.floor(pw / shape))
+}
+
+fn Editor.lies(s: Editor, w: f32, room: f32) -> Lies {
+    let (whole_w, whole_h) = s.whole_size(w, room)
+    // An even rest leaves the picture on whole points.
+    let pw = even(whole_w * s.closer.times, w)
+    let ph = even(whole_h * s.closer.times, room)
+    Lies { w: pw, h: ph, right: std.f32.round((0.5 - s.closer.x) * pw), down: std.f32.round((0.5 - s.closer.y) * ph) }
+}
+
+priv fn even(size: f32, room: f32) -> f32 { room - 2.0 * std.f32.round((room - size) / 2.0) }
+
+/// The room of the picture in its card.
+priv fn Editor.picture_room(s: Editor) -> (f32, f32) {
+    let h = s.picture_h()
+    (std.num.max(s.card(.Preview).w - 2.0 * CARD_LINE, 1.0), std.num.max(h - s.angles_h(h), 1.0))
+}
+
+/// How large it is now, in hundredths of its own pixels.
+fn Editor.seen_size(s: Editor) -> i64 {
+    let (w, room) = s.picture_room()
+    std.f32.round(s.whole_size(w, room).0 * s.closer.times / s.frame_sides().0 * 100.0).to_i64()
+}
+
+/// As the button under the preview says it.
+fn Editor.closer_short(s: Editor) -> str { if s.closer.times == 1.0 { s.t("Fit") } else { "${s.seen_size()}%" } }
+
+/// So large, in hundredths of its own pixels, with the middle where it is. 0 is all of it.
+fn Editor.show_size(mut s: Editor, percent: i64) {
+    if percent <= 0 { s.closer = Closer {}; return }
+    let (w, room) = s.picture_room()
+    s.show_times(percent.to_f32() / 100.0 * s.frame_sides().0 / s.whole_size(w, room).0, 0.0, 0.0)
+}
+
+/// So many times larger than it is, and what lies under this point stays there. The point is that of the window.
+fn Editor.come_closer(mut s: Editor, by: f32, x: f32, y: f32) {
+    if !s.docked() || !(by > 0.0) { return }
+    let (w, room) = s.picture_room()
+    let card = s.card(.Preview)
+    s.show_times(s.closer.times * by, x - card.x - CARD_LINE - w / 2.0, y - card.y - CARD_LINE - room / 2.0)
+}
+
+/// `right` and `down` say how far from the middle of the room the point is that stays.
+priv fn Editor.show_times(mut s: Editor, times: f32, right: f32, down: f32) {
+    let (w, room) = s.picture_room()
+    let (whole_w, whole_h) = s.whole_size(w, room)
+    let most = std.num.max(MOST_WHOLE, MOST_OWN * s.frame_sides().0 / whole_w)
+    let next = std.num.clamp(times, LEAST, most)
+    // Near to all of it, it is that.
+    if std.f32.abs(next - 1.0) < 0.02 { s.closer = Closer {}; return }
+    let was = s.closer
+    let x = was.x + right / (whole_w * was.times) - right / (whole_w * next)
+    let y = was.y + down / (whole_h * was.times) - down / (whole_h * next)
+    s.closer = Closer { times: next, x: within(x, w / (whole_w * next)), y: within(y, room / (whole_h * next)) }
+}
+
+/// Moves the picture so far in the card.
+fn Editor.pull_picture(mut s: Editor, dx: f32, dy: f32) {
+    if !s.docked() { return }
+    let (w, room) = s.picture_room()
+    let (whole_w, whole_h) = s.whole_size(w, room)
+    let was = s.closer
+    let wide = whole_w * was.times
+    let high = whole_h * was.times
+    s.closer = Closer { times: was.times, x: within(was.x - dx / wide, w / wide), y: within(was.y - dy / high, room / high) }
+}
+
+/// The middle on one side, when so large a share of the picture is seen: its edge comes no farther than that of the card.
+priv fn within(at: f32, seen: f32) -> f32 { if seen >= 1.0 { 0.5 } else { std.num.clamp(at, seen / 2.0, 1.0 - seen / 2.0) } }
+
+/// The sizes, with the one in use marked.
+fn Editor.closer_items(s: Editor) -> Vec<Item> {
+    let now = if s.closer.times == 1.0 { 0 } else { s.seen_size() }
+    let out: Vec<Item> = [Item { key: "closer 0", label: s.t("Fit"), side: if now == 0 { "now" } else { "" }, does: .Closer { percent: 0 } }]
+    for percent in SIZES { out.push(Item { key: "closer $percent", label: "$percent%", side: if percent == now { "now" } else { "" }, does: .Closer { percent } }) }
+    out
+}
+
+/// The picture where it lies, cut off at the card. Both boxes keep in the middle what is larger than they are, and the room on
+/// one side moves it from there by half.
+fn draw_closer(s: Editor, w: f32, room: f32, mut v: ui.View<Msg>) {
+    let at = s.lies(w, room)
+    let pad = ui.Insets { left: std.num.max(2.0 * at.right, 0.0), top: 0.0, right: std.num.max(-2.0 * at.right, 0.0), bottom: 0.0 }
+    v.col("pic", ui.Box { w: px(w), h: px(room), pad, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let over = ui.Insets { left: 0.0, top: std.num.max(2.0 * at.down, 0.0), right: 0.0, bottom: std.num.max(-2.0 * at.down, 0.0) }
+        v.row("tall", ui.Box { w: px(at.w), h: px(room), pad: over, align: .Center }) { mut v => v.surface("preview", PREVIEW_SLOT, px(at.w), px(at.h)) }
+    }
+}

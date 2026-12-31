@@ -14,6 +14,7 @@ import { pageTexts, showPageChrome, showSample } from "./chrome.js";
 import { takeArrived, tellMissed } from "./arrived.js";
 import { rememberProject } from "./overlays.js";
 import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
+import { comeCloser } from "./closer.js";
 import { acceptDrops, putFiles } from "./drop.js";
 import "./clip-waves.js";
 import { filmsReady } from "./film.js";
@@ -81,6 +82,7 @@ passKeys();
 hearPaste(putFiles);
 passRightClicks(surface);
 scrollQuick(surface);
+comeCloser(surface);
 feelTimeline(surface);
 acceptDrops(surface);
 

@@ -82,8 +82,8 @@ pub enum Msg {
     /// The menus of the header, and closing the list of shortcuts or the page of projects.
     OpenGear, OpenProject, OpenView, CloseOverlay
     /// Menus of a button, beside which the page puts them: the other cuts at the playhead, the tools for a fine trim, the
-    /// shape of the frame, and how sharp the preview is.
-    OpenCuts, OpenHands, OpenFrame, OpenSharp
+    /// shape of the frame, and how sharp and how large the preview is.
+    OpenCuts, OpenHands, OpenFrame, OpenSharp, OpenCloser
     ZoomTo(u64)
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
@@ -219,6 +219,8 @@ pub struct Editor {
     pub widths: Widths = Widths.none()
     pub menu: Option<Menu> = .None
     pub quality: Sharpness = .Automatic
+    /// How large the picture stands in its card.
+    pub closer: Closer = Closer {}
     /// Whether pictures of the film are saved and copied without its background. The page has it as well (`web/still.js`).
     pub clear_ground: bool = false
     pub dialog: Option<Dialog> = .None
@@ -395,6 +397,8 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Ground { clear } => s.clear_ground = clear
         .Quality { name } => { for of in SHARPNESSES { if of.key() == name { s.quality = of } } }
         .Key { key } => s.take_key(key)
+        .Closer { by, x, y } => s.come_closer(by, x, y)
+        .Pull { dx, dy } => s.pull_picture(dx, dy)
         .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
         .Part { ticket, from, to } => { if s.waiting.find_index({ w => w.ticket == ticket }) is .Some(i) { s.waiting[i].part = .Some((from, to)) } }
         .Seen { ticket, x, y, animation, still } => { if s.waiting.find_index({ w => w.ticket == ticket }) is .Some(i) { s.waiting[i].seen = .Some(ModelSide { x, y, animation: move animation, still }) } }
@@ -542,6 +546,7 @@ impl ui.App<Msg> for Editor {
             .OpenHands => s.menu = beside_button(.Hands)
             .OpenFrame => s.menu = beside_button(.Frame)
             .OpenSharp => s.menu = beside_button(.Sharp)
+            .OpenCloser => s.menu = beside_button(.Closer)
             .ZoomTo(step) => { if step < ZOOM.len() { s.zoom_to(step) } }
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone(); s.open_drawer(.Bin) } }

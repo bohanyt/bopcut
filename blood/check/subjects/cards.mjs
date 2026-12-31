@@ -124,6 +124,38 @@ export default async function (page, check, { steps }) {
 		return `the clip was ${Math.round(wide)} wide`;
 	});
 
+	await check("the wheel with Ctrl held comes closer to what is under the pointer, and the wheel alone moves it", async () => {
+		const label = () => tab.locator('#player [data-key="closer"]').textContent();
+		equal(await label(), "Fit", "at first");
+		const before = await boxOf("#preview");
+		const [x, y] = [before.x + before.width / 4, before.y + before.height / 4];
+		const share = (box) => [(x - box.x) / box.width, (y - box.y) / box.height];
+		await tab.mouse.move(x, y);
+		await tab.keyboard.down("Control");
+		for (let i = 0; i < 4; i++) await tab.mouse.wheel(0, -120);
+		await tab.keyboard.up("Control");
+		await page.wait(300);
+		await page.look("closer");
+		const after = await boxOf("#preview");
+		if (!(after.width > before.width * 1.8)) throw Error(`${before.width} wide, then ${after.width}`);
+		share(after).forEach((now, i) => {
+			if (Math.abs(now - share(before)[i]) > 0.02) throw Error(`the point under the pointer went from ${share(before)} to ${share(after)}`);
+		});
+		await tab.mouse.wheel(0, 60);
+		await page.wait(200);
+		equal((await boxOf("#preview")).y, after.y - 60, "after the wheel");
+		await tab.locator('#player [data-key="closer"]').click();
+		await page.wait(150);
+		await page.look("closer-sizes");
+		await page.press("50%", "#menu");
+		await page.wait(200);
+		equal(await label(), "50%", "after 50%");
+		await tab.locator('#player [data-key="closer"]').click();
+		await page.press("Fit", "#menu");
+		await page.wait(200);
+		equal(JSON.stringify(await boxOf("#preview")), JSON.stringify(before), "all of it again");
+	});
+
 	if (steps)
 		await check("the script is a card beside the preview: written, read line by line, changed by an agent", async () => {
 			await steps.make?.("script");

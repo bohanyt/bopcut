@@ -7,6 +7,7 @@ import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
 import { clearGround, copyPicture, savePicture } from "./still.js";
+import { cutPreview, cutsOf } from "./stand.js";
 import { say } from "./words.js";
 
 const SLOT = 1;
@@ -207,15 +208,15 @@ function placer(box) {
 			height: `${h}px`,
 			clipPath: clipPath(slot),
 		});
+		cutPreview(cutsOf(slot));
 	}
 	place.size = [0, 0];
 	return place;
 }
 
-function clipPath({ rect: [x, y, w, h], clip: [cx, cy, cw, ch] }) {
-	if (!(cw > 0 && ch > 0)) return "none";
-	const cuts = [cy - y, x + w - cx - cw, y + h - cy - ch, cx - x];
-	return `inset(${cuts.map((cut) => `${Math.max(0, cut)}px`).join(" ")})`;
+function clipPath(slot) {
+	const cuts = cutsOf(slot);
+	return cuts.some(Boolean) ? `inset(${cuts.map((cut) => `${cut}px`).join(" ")})` : "none";
 }
 
 /** Moves the playhead while the interface says it is playing. Call the answer after every frame. */
