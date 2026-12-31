@@ -17,7 +17,7 @@ test "a video plays fast and turns slow on the beats, as long as before" {
     assert speeds(c, "a") == "0:2.5 1.087:2.5 1.267:0.5 2.067:0.5 2.247:2.5 3.087:2.5 3.267:0.5 4.067:0.5 4.247:2.5 5.087:2.5 5.267:0.5 6:0.5"
     assert spans(c.project, "main") == "a 0-6, b 6-8" && speeds(c, "b") == "plain"
     // Its own sound is silent, and what is left of the file is right.
-    let a = c.project.scenes[0].clip("a")?.to_owned()
+    let a = c.project.scenes[0].tracks.main.clips[0].clone()
     assert a.retime is .Some(r) && r.mutes_ramp && a.trim_start.add(timeline.media_length(a)).add(a.trim_end) == at(60.0)
     assert send(mut c, "velocity", r#"{"clip":"a"}"#) == SAME
     assert send(mut c, "velocity", r#"{"clip":"a","off":true}"#) == r#"ok {"clip":"a"}"#
@@ -34,7 +34,7 @@ test "a file with too little left makes it less fast, and one with much too litt
     let c = over_song([move short_one], 0.0, 8.0)
     let said = send(mut c, "velocity", r#"{"clip":"a"}"#)
     assert said.starts_with("ok ") && said.contains("\"less\":\"the file has too little left for 2.5\"") && spans(c.project, "main") == "a 0-6"
-    let all = c.project.scenes[0].clip("a")?.to_owned()
+    let all = c.project.scenes[0].tracks.main.clips[0].clone()
     assert timeline.media_length(all) <= at(7.0) && timeline.media_length(all) > at(6.9)
     let tiny = clip_from("a", .Video("rec"), 0.0, 6.0)
     tiny.source_duration = .Some(at(4.0))

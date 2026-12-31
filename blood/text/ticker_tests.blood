@@ -12,9 +12,8 @@ test "words run from the right edge out on the left, as often as they are read w
     let c = tall()
     let before = project.save(c.project)
     assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":4,"id":"run"}"#) == r#"ok {"clip":"run","runs":1}"#
-    let clip = c.project.scenes[0].clip("run")?.to_owned()
     // So few words stand there more than once, and in one line.
-    assert clip.params.text("content") == Option.Some("The price of fish doubles   •   The price of fish doubles") || clip.params.text("content") == Option.Some("The price of fish doubles")
+    assert c.project.scenes[0].clip("run") is .Some(clip) && (clip.params.text("content") ?? "").starts_with("The price of fish doubles   •   The price of fish doubles")
     let way = way_of(c, "run")
     assert way.starts_with("0:") && way.contains(" 4:-")
     let _ = try c.undo(.Strict)

@@ -57,7 +57,8 @@ priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         .On(t.id.clone())
     } else if is_buried(s, start, start.add(duration)) { .New { at: .First } } else { .Auto }
     let ids = timeline.Ids.new("text-track-")
-    let edits = timeline.add(s, how_of(ask, p)?, mut ids, move c, to) catch { why => fail stop(refusal_line(why, s)) }
+    let how = how_of(ask, p)?
+    let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail stop(refusal_line(why, s)) }
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
     v.number("runs", runs)
