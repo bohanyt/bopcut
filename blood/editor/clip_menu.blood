@@ -105,7 +105,7 @@ fn Editor.item_part(s: Editor, one: Item, sign: str) -> Part { Part { kind: "ite
 /// The signs of the lines in the menus of buttons. `after` has a line above it.
 struct Sign { key: str, sign: str, after: bool = false }
 
-const SIGNS: [Sign; 21] = [
+const SIGNS: [Sign; 24] = [
     Sign { key: "delete-left", sign: "keep-right" }
     Sign { key: "delete-right", sign: "keep-left" }
     Sign { key: "cut-start", sign: "cut-start" }
@@ -127,6 +127,9 @@ const SIGNS: [Sign; 21] = [
     Sign { key: "video", sign: "film", after: true }
     Sign { key: "text", sign: "text" }
     Sign { key: "audio", sign: "own-sound" }
+    Sign { key: "into camera", sign: "camera3d" }
+    Sign { key: "into light", sign: "light3d" }
+    Sign { key: "into ground", sign: "ground3d" }
 ]
 /// Which line of the gear this one opens from, or "".
 priv fn beside_which(key: str) -> str { if key.starts_with("style ") || key == "layout" { "styles" } else if key.starts_with("shade ") { "theme" } else { "" } }

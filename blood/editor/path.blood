@@ -8,6 +8,8 @@ fn Editor.path_parts(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
     let last = s.path.len() - 1
     let fits = std.num.max(((s.timeline_w() - 2.0 * s.theme.edge) / (NAME_W + 2.0 * s.theme.gap + 14.0)).to_u64(), 2)
+    let docked = s.docked() && last > 0
+    if docked { out.push(Part { kind: "button", key: "up", label: s.t("Back"), side: "", on: true, sign: "back" }) }
     for k in 0..=last {
         if k > 0 && k + fits <= last + 1 { continue }
         let scene = s.work.project.scene(s.path[k].scene) ?? continue
@@ -19,5 +21,35 @@ fn Editor.path_parts(s: Editor) -> Vec<Part> {
             out.push(Part { kind: "button", key: "$k", label: name.clone(), side: "", on: true, says: s.fill("Back to {1}", name) })
         }
     }
+    if docked && s.scene().is_3d() {
+        out.push(space_part("room"))
+        out.push(Part { kind: "button", key: "into", label: s.t("Add to scene"), side: "", on: true, sign: "+add" })
+    }
     out
+}
+
+/// What the button of an open 3D scene adds to it. It has one camera and one ground at a time.
+const INTO: [str; 3] = ["camera", "light", "ground"]
+
+fn Editor.into_items(s: Editor) -> Vec<Item> {
+    [
+        Item { key: "into camera", label: "Camera", on: !s.shows_graphic("camera3d"), does: .IntoScene { nth: 0 } }
+        Item { key: "into light", label: "Light", does: .IntoScene { nth: 1 } }
+        Item { key: "into ground", label: "Ground", on: !s.shows_graphic("ground3d"), does: .IntoScene { nth: 2 } }
+    ]
+}
+
+priv fn Editor.shows_graphic(s: Editor, wanted: str) -> bool {
+    for place in s.scene().clips_where({ c => !c.hidden && (c.content is .Graphic(_)) }) {
+        let c = s.scene().clip_at(place) ?? continue
+        if c.content is .Graphic(kind) && kind == wanted { return true }
+    }
+    false
+}
+
+/// As the button of the 3D scene's own panel, which is there while nothing is selected.
+fn Editor.add_into(mut s: Editor, nth: u64) {
+    s.picked.clear()
+    s.noted = .None
+    s.panel_did(Did { place: "settings", feature: "model", does: "press", key: "add:${INTO[nth]}", text: "", held: false })
 }

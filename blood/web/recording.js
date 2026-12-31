@@ -127,6 +127,7 @@ export function recordVoices(view) {
 		changed: tell,
 		say: (text) => void send({ kind: "note", text }),
 		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
+		kept: (clip) => void send({ kind: "pickIn", clips: [clip], more: false }),
 		began: () => void (begunAt = scriptOf.line()),
 		over: () => scriptOf.show(begunAt),
 	});

@@ -410,6 +410,7 @@ export class Recorder {
 		}
 		if (turn !== this.#turn) return;
 		const { scene, at } = take;
+		this.#page.kept?.(end.clip);
 		await this.#forget();
 		if (then === "onward") await this.#page.seek?.(end.end, scene);
 		if (then === "next" || then === "again") {

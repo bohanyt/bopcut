@@ -221,7 +221,7 @@
 
 /* Recording a voice (voice-card.js). */
 :is(#voice-before, #voice-during) { position: fixed; z-index: 4; box-sizing: border-box; display: grid; gap: 12px; width: 288px; max-width: calc(100vw - 32px); padding: 14px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu); color: var(--ink); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); font: 400 12.6px system-ui, sans-serif; }
-:is(#voice-before, #voice-during)[hidden], :is(#voice-before, #voice-during) [hidden] { display: none; }
+:is(#voice-before, #voice-during)[hidden], :is(#voice-before, #voice-during) [hidden] { display: none !important; }
 #voice-during { right: 16px; bottom: 16px; gap: 10px; }
 :is(#voice-before, #voice-during) p { margin: 0; line-height: 1.4; }
 :is(#voice-before, #voice-during) p:empty { display: none; }
@@ -236,8 +236,8 @@
 :is(#voice-before, #voice-during) button:hover:not(:disabled) { background: var(--button); }
 :is(#voice-before, #voice-during) :is(button, select, input):focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 :is(#voice-before, #voice-during) button:disabled { opacity: 0.5; cursor: default; }
-#voice-before .go-record { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border: 0; background: #d92d27; color: #fff; }
-#voice-before .go-record:hover:not(:disabled) { background: #e8453f; }
+#voice-before .go-record { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border: 0; background: #e7000b; color: #fff; }
+#voice-before .go-record:hover:not(:disabled) { background: #d00009; }
 #voice-before .go-record i, #voice-during header i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
 #voice-during header { display: flex; align-items: center; gap: 8px; }
 #voice-during header i { flex: none; color: #ee3b34; }
@@ -250,8 +250,15 @@
 #voice-during kbd { margin-left: 6px; color: var(--quiet); font: inherit; font-size: 11px; }
 #voice-during .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 #voice-during .buttons:empty { display: none; }
-#voice-during .buttons .first { border-color: transparent; background: var(--accent); color: #fff; }
-#voice-during[data-phase="recording"] .buttons .first { flex: 1; background: #d92d27; }
+#voice-during .buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+#voice-during .buttons svg { width: 14px; height: 14px; }
+#voice-during .buttons .first { border-color: transparent; background: var(--ink); color: var(--panel); }
+#voice-during .buttons .first:hover { opacity: 0.85; background: var(--ink); }
+/* While it records, what ends it stands first, and under it what is said about it. */
+#voice-during[data-phase="recording"] :is(.mic, [role="status"], .tick) { order: 1; }
+#voice-during[data-phase="recording"] .buttons { flex-direction: column; }
+#voice-during[data-phase="recording"] .buttons .first { background: #e7000b; color: #fff; }
+#voice-during .first i { width: 11px; height: 11px; border-radius: 2px; background: currentColor; }
 .level { height: 8px; overflow: hidden; border-radius: 4px; background: var(--button); }
 .level i { display: block; width: 0; height: 100%; border-radius: 4px; background: #3ecf6f; transition: width 80ms linear; }
 .level i.high { background: #ee3b34; }
@@ -266,6 +273,13 @@
 .cards #bin .panel button.sample:hover { background: var(--button-pressed); }
 .cards #bin .panel .sample .word { font-size: 17px; }
 
+/* The way back out of a scene. */
+.cards #path { background: none; border-bottom: 1px solid var(--line); }
+.cards #path button { height: 24px; padding: 0 8px; border-radius: 6px; background: none; color: var(--quiet); font: 400 12px system-ui, sans-serif; }
+.cards #path button:hover { background: var(--button); color: var(--ink); }
+.cards #path button.signed { width: 24px; padding: 0; }
+.cards #path [data-key="into"] { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); color: var(--ink); }
+
 /* The card of the script (script.js). */
 #script { display: block; }
 .script { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; white-space: normal; font: 400 12.6px system-ui, sans-serif; }
@@ -277,11 +291,12 @@
 .script .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 2px; }
 .script button { border: 0; background: none; }
 .script button.signed { width: 28px; height: 28px; font: 500 12.6px system-ui, sans-serif; }
-.script :is(button.signed, .edit, .record):hover { opacity: 0.75; background: none; }
+.script :is(button.signed, .edit, .record:not(.on)):hover { opacity: 0.75; background: none; }
 .script :is(.edit, .record):not(.signed) { height: 28px; padding: 0 8px; font-weight: 500; }
 .script .record { display: inline-flex; align-items: center; gap: 8px; }
 .script .record i { width: 16px; height: 16px; border-radius: 50%; background: #fb2c36; }
-.script .record.on i { border-radius: 4px; }
+.script .record.on { border-radius: 8px; background: #e7000b; color: #fff; }
+.script .record.on i { width: 12px; height: 12px; border-radius: 2px; background: currentColor; }
 .script .record.keeps { border-radius: 8px; background: var(--ink); color: var(--panel); }
 .script .record.keeps i, .script .record[aria-disabled="true"] i { display: none; }
 .script .record[aria-disabled="true"] { opacity: 0.6; }

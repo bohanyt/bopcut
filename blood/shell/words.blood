@@ -92,7 +92,7 @@ pub fn table() -> Vec<Word> {
         word("Rename {1}", "Ganti nama {1}"), word("{1} to {2}", "{1} sampai {2}"), word("Back to {1}", "Kembali ke {1}")
         // What things are called.
         word("Video", "Video"), word("Picture", "Gambar"), word("Text", "Teks"), word("Sticker", "Stiker"), word("Effect", "Efek"), word("Shapes", "Bentuk"), word("Shape", "Bentuk")
-        word("Sound", "Suara"), word("Compound", "Gabungan"), word("Camera", "Kamera"), word("Light", "Lampu"), word("Model", "Model")
+        word("Sound", "Suara"), word("Compound", "Gabungan"), word("Camera", "Kamera"), word("Light", "Lampu"), word("Model", "Model"), word("Ground", "Lantai"), word("Add to scene", "Tambah ke adegan")
         word("Graphics", "Grafik"), word("Effects", "Efek"), word("Main scene", "Scene utama"), word("Scene", "Scene")
         word("Main track", "Trek utama"), word("Clip", "Klip"), word("Track", "Trek"), word("Scenes", "Scene")
         word("Mute {1}", "Bisukan {1}"), word("Unmute {1}", "Bunyikan {1}"), word("Show {1}", "Tampilkan {1}"), word("Hide {1}", "Sembunyikan {1}")

@@ -87,7 +87,7 @@ pub enum Msg {
     OpenGear, OpenProject, OpenView, CloseOverlay
     /// Menus of a button, beside which the page puts them: the other cuts at the playhead, the tools for a fine trim, the
     /// shape of the frame, and how sharp and how large the preview is, and the notes there are.
-    OpenCuts, OpenHands, OpenFrame, OpenSharp, OpenCloser, OpenNotes
+    OpenCuts, OpenHands, OpenFrame, OpenSharp, OpenCloser, OpenNotes, OpenInto
     ZoomTo(u64)
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
@@ -572,6 +572,7 @@ impl ui.App<Msg> for Editor {
             .OpenSharp => s.menu = beside_button(.Sharp)
             .OpenCloser => s.menu = beside_button(.Closer)
             .OpenNotes => s.menu = beside_button(.Notes)
+            .OpenInto => s.menu = beside_button(.Into)
             .ZoomTo(step) => { if step < ZOOM.len() { s.zoom_to(step) } }
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone(); s.open_drawer(.Bin) } }

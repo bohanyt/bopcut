@@ -33,6 +33,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `changed()` | Draw the tab again |
 | `say(text)` | Something went wrong |
 | `other(name)` | The microphone that was chosen is not there, and this one is open instead. Once, until it was back. It may be missing |
+| `kept(clip)` | The take is a clip now. It may be missing |
 | `began()`, `over()` | A take begins; it starts over, so the script goes back to the line it began with. They may be missing |
 
 ## Nothing that was said gets lost

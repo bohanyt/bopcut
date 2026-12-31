@@ -142,9 +142,9 @@ export function voiceCard(recorder, script) {
 
 	/** The buttons under a take, by its phase: `[key, English, Indonesian, isFirst]`. */
 	const UNDER = {
-		count: [["stop", "Stop", "Berhenti"]],
-		starting: [["stop", "Stop", "Berhenti"]],
-		recording: [["over", "Start over", "Ulang dari awal"], ["stop", "Stop recording", "Berhenti merekam", true]],
+		count: [["stop", "Stop recording", "Berhenti merekam"]],
+		starting: [["stop", "Stop recording", "Berhenti merekam"]],
+		recording: [["stop", "Stop recording", "Berhenti merekam", true], ["over", "Start over", "Ulang dari awal"]],
 		review: [["discard", "Discard", "Buang"], ["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
 		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true]],
 	};
@@ -178,7 +178,9 @@ export function voiceCard(recorder, script) {
 				const one = button(does(key), isFirst ? "first" : "");
 				one.dataset.key = key;
 				one.textContent = say(english, indonesian);
+				if (key === "stop" && isFirst) one.prepend(make("i"));
 				if (key === "over") {
+					one.prepend(sign("turn-again"));
 					one.append(make("kbd", { textContent: "Backspace" }));
 					one.dataset.tip = overTip();
 					// The button that ends the take keeps the focus.
