@@ -190,7 +190,7 @@ test "words that come and go with a gap of the main track are a card" {
     let main: Vec<project.Clip> = [video("a", 0.0, 4.0), video("c", 6.0, 6.0)]
     assert found(film(640.0, 360.0, main.clone(), [words("card", "THIS YEAR", 4.0, 2.0, 0.0, 0.0)], []), "{}") == "nothing"
     // A title over all of it is none.
-    assert found(film(640.0, 360.0, main, [words("card", "THIS YEAR", 0.0, 12.0, 0.0, 0.0)], []), "{}") == "gap 4-6 "
+    assert found(film(640.0, 360.0, main, [words("card", "THIS YEAR", 0.0, 12.0, 0.0, 0.0)], []), "{}") == "gap 4-6"
 }
 
 test "a time at which nothing shows on any track, after the last clip of the main one too" {

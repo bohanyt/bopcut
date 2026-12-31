@@ -132,12 +132,13 @@ priv fn is_of_before(c: project.Clip) -> bool { c.params.number(TICKER).is_some(
 
 priv const ACROSS: str = "transform.positionX"
 
-/// The words of such a line, once: the fewest parts of which it is made again and again.
+/// The words of such a line, once: the fewest parts of which it is made again and again. What wrote a word in it may
+/// have left one space beside the dots.
 priv fn told_once(words: str) -> str {
-    let parts = std.text.split(words, BETWEEN)
+    let parts = [part.trim().clone() for part in std.text.split(words, "•")]
     for n in 1..parts.len() {
         if parts.len() % n != 0 || ![i for i in n..parts.len() if parts[i] != parts[i - n]].is_empty() { continue }
-        return std.text.join([parts[i].trim() for i in 0..n], BETWEEN)
+        return std.text.join([parts[i].clone() for i in 0..n], BETWEEN)
     }
     words.clone()
 }
