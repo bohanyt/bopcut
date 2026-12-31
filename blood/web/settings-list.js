@@ -22,6 +22,9 @@ export function settingsList(place, surface, actFor, opened) {
 	/** The quick tools stay over the rest. */
 	const covered = () => (shown[0] && !shown[0].name ? made.get(shown[0].feature).section.offsetHeight : 0);
 
+	/** What a key or a press scrolls into view comes out under them, not behind them. */
+	const room = new ResizeObserver(() => (box.style.scrollPaddingTop = `${covered()}px`));
+
 	function sectionOf(feature) {
 		if (!made.has(feature)) {
 			const section = document.createElement("section");
@@ -30,6 +33,7 @@ export function settingsList(place, surface, actFor, opened) {
 			inside.className = "panel";
 			section.dataset.feature = feature;
 			section.append(title, inside);
+			room.observe(section);
 			made.set(feature, { section, title, panel: panelIn(inside, surface, actFor(feature)) });
 		}
 		return made.get(feature);
@@ -78,7 +82,7 @@ export function settingsList(place, surface, actFor, opened) {
 		/** A part of one of the panels. The quick tools lie over the top of what is scrolled. */
 		reveal(key) {
 			const there = shown.some(({ feature }) => made.get(feature).panel.reveal(key));
-			if (there) box.scrollBy({ top: -covered() - 8 });
+			if (there) box.scrollBy({ top: -8 });
 			return there;
 		},
 		drawTiles() {
