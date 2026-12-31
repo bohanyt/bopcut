@@ -126,11 +126,11 @@ fn Editor.pick_note(mut s: Editor, id: str) {
 fn Editor.note_items(s: Editor) -> Vec<Item> {
     let out: Vec<Item> = []
     for done in [false, true] {
-        for n in s.scene().notes {
+        for nth in 0..s.scene().notes.len() {
+            let n = s.scene().notes[nth]
             if n.resolved != done { continue }
             let text = "${n.text ?? ""}"
-            let id = "${n.key}"
-            out.push(Item { key: "note $id", label: if text.is_empty() { "Note" } else { text }, side: if done { s.fill("{1}, done", clock_text(n.time.ticks)) } else { clock_text(n.time.ticks) }, does: .GoToNote { id } })
+            out.push(Item { key: "note ${n.key}", label: if text.is_empty() { "Note" } else { text }, side: if done { s.fill("{1}, done", clock_text(n.time.ticks)) } else { clock_text(n.time.ticks) }, does: .GoToNote { nth } })
         }
     }
     if out.is_empty() { out.push(Item { key: "none", label: "No notes yet", on: false, does: .NextNote }) }

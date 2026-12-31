@@ -1,5 +1,6 @@
 // What is beside the preview in a style with cards: the panels of all features under each other, each under its name, and
 // the signs at the left jump to them. The one that is in view is the open one for the interface.
+import { arranged } from "./arrange.js";
 import { panelIn } from "./panel.js";
 
 /** So many milliseconds after the last movement the panel in view is told. */
@@ -18,6 +19,9 @@ export function settingsList(place, surface, actFor, opened) {
 	/** A jump on its way: what it passes is not told. */
 	let aim = null;
 
+	/** The quick tools stay over the rest. */
+	const covered = () => (shown[0] && !shown[0].name ? made.get(shown[0].feature).section.offsetHeight : 0);
+
 	function sectionOf(feature) {
 		if (!made.has(feature)) {
 			const section = document.createElement("section");
@@ -35,7 +39,7 @@ export function settingsList(place, surface, actFor, opened) {
 		clearTimeout(timer);
 		timer = setTimeout(() => {
 			if (aim) return void (aim = null);
-			const top = box.getBoundingClientRect().top + 40;
+			const top = box.getBoundingClientRect().top + covered() + 40;
 			const isAtEnd = box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
 			const named = shown.filter(({ name }) => name);
 			const now = isAtEnd ? named.at(-1) : (named.findLast(({ feature }) => made.get(feature).section.getBoundingClientRect().top <= top) ?? named[0]);
@@ -54,7 +58,7 @@ export function settingsList(place, surface, actFor, opened) {
 				if (title.textContent !== name) title.textContent = name;
 				title.hidden = !name;
 				section.classList.toggle("quick", !name);
-				panel.show(feature, parts);
+				panel.show(feature, arranged(feature, parts));
 			}
 			const order = shown.map(({ feature }) => feature);
 			if (order.join() === before) return;
@@ -66,7 +70,7 @@ export function settingsList(place, surface, actFor, opened) {
 		jump(feature) {
 			const section = made.get(feature)?.section;
 			if (!section?.isConnected) return;
-			const by = section.getBoundingClientRect().top - box.getBoundingClientRect().top;
+			const by = section.getBoundingClientRect().top - box.getBoundingClientRect().top - covered();
 			if (Math.abs(by) < 1) return;
 			aim = feature;
 			box.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });

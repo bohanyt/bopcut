@@ -153,11 +153,52 @@
 .settings-list h2 { margin: 0; padding: 14px 16px 2px; color: var(--quiet); font: 500 12.6px system-ui, sans-serif; }
 .settings-list h2[hidden] { display: none; }
 .settings-list .panel { flex: none; overflow: visible; padding: 10px 16px 16px; }
+/* A setting has its name over it: the mark of a keyframe, the name, and under them the slider with its number. */
+.settings-list .panel .row.number { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 6px; padding: 5px 0; }
+.settings-list .panel .number .mark { grid-area: 1 / 1; margin-inline: -2px -4px; }
+.settings-list .panel .number .name { grid-area: 1 / 2 / 2 / 4; min-height: 20px; line-height: 20px; }
+.settings-list .panel .number:not(:has(.mark)) .name { grid-column-start: 1; }
+.settings-list .panel .number input[type="range"] { grid-area: 2 / 1 / 3 / 3; }
+.settings-list .panel .number .box { grid-area: 2 / 3; width: 76px; height: 28px; border-color: var(--line); }
+.settings-list .panel .number:not(:has(input[type="range"])) .box { grid-area: 2 / 1 / 3 / 4; width: 100%; justify-self: stretch; }
+/* Two of them beside each other. */
+.settings-list .panel .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.settings-list .panel .halves .box { gap: 6px; padding: 0 8px; }
+.settings-list .panel .halves .box input { flex: none; width: 5ch; field-sizing: content; max-width: 9ch; text-align: start; }
+.settings-list .panel .halves .unit { display: none; }
+.settings-list .panel .halves .box > svg { flex: none; width: 14px; height: 14px; color: var(--quiet); }
+.settings-list .panel .signs { display: flex; gap: 4px; }
+.settings-list .panel .signs:has(> :nth-child(5)) { justify-content: space-between; }
+.settings-list .panel .signs button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; }
+.settings-list .panel .signs button:hover { background: var(--button); }
+.settings-list .panel .signs button[aria-current="true"] { background: var(--button); color: var(--accent); }
+.settings-list .panel .signs svg { width: 17px; height: 17px; }
+.settings-list .panel .signs [data-key="flip"] svg { rotate: 90deg; }
 /* The quick tools for what is selected: small buttons over the rest. */
+.settings-list > .quick { position: sticky; z-index: 1; top: 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+.settings-list > .quick + section { border-top: 0; }
+.settings-list .quick .panel .buttons button { display: flex; align-items: center; gap: 7px; }
+.settings-list .quick .panel .buttons svg { flex: none; width: 15px; height: 15px; }
 .settings-list .quick .panel { padding: 10px 12px; }
 .settings-list .quick .panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-list .quick .panel .buttons button { flex: none; height: 33px; padding: 0 12px; }
 .settings-list .quick .panel .text { display: none; }
+
+/* The form for feedback (feedback.js). */
+#feedback { box-sizing: border-box; width: min(576px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden auto; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--panel); color: var(--ink); font: 400 12.6px/1.45 system-ui, sans-serif; }
+#feedback::backdrop { background: rgb(0 0 0 / 0.6); }
+#feedback header { display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 0 24px; }
+#feedback h2 { margin: 0; font: 600 16px system-ui, sans-serif; }
+#feedback header button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--quiet); cursor: pointer; }
+#feedback > p { margin: 0; padding: 6px 24px 14px; color: var(--quiet); }
+#feedback .form { position: relative; }
+#feedback .form.comes::before { content: attr(data-says); position: absolute; inset: 0; display: grid; place-items: center; color: var(--quiet); }
+#feedback iframe { display: block; width: 100%; height: 560px; max-height: 70dvh; border: 0; }
+#feedback .comes iframe { opacity: 0; }
+#feedback .form > p { margin: 0; padding: 12px 24px; }
+#feedback .form > a { display: inline-block; margin: 0 24px 16px; }
+#feedback .more { padding: 12px 24px; border-top: 1px solid var(--line); }
+#feedback a { color: inherit; text-underline-offset: 3px; }
 
 /* Recording a voice (voice-card.js). */
 :is(#voice-before, #voice-during) { position: fixed; z-index: 4; box-sizing: border-box; display: grid; gap: 12px; width: 288px; max-width: calc(100vw - 32px); padding: 14px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu); color: var(--ink); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); font: 400 12.6px system-ui, sans-serif; }

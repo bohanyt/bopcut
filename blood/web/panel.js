@@ -27,6 +27,8 @@ import { say } from "./words.js";
 export const TILE = "application/x-editor-tile";
 /** Parts of these kinds that follow each other share a box. */
 const TOGETHER = { button: "buttons", draw: "draws", sample: "samples", tile: "tiles" };
+/** The box of a part: buttons that are only a drawing have one of their own, and numbers that stand beside each other. */
+const boxFor = ({ kind, bare, half }) => (bare ? "signs" : half ? "halves" : TOGETHER[kind]);
 /** A number is taken along with the pointer after this many points; less is a press. */
 const PULL = 3;
 /** A finger is never quite still. */
@@ -288,7 +290,7 @@ export function panelIn(box, surface, act) {
 				continue;
 			}
 			made.element.dataset.key = part.key;
-			const name = TOGETHER[part.kind];
+			const name = boxFor(part);
 			if (name) {
 				if (together?.className !== name) into.append((together = make("div", { className: name })));
 				together.append(made.element);
@@ -339,6 +341,9 @@ const shapeOf = (part) => [
 	!!part.play,
 	!!part.reorder,
 	!!part.opens,
+	part.sign,
+	!!part.bare,
+	!!part.half,
 ];
 
 /** Plays a part of a recording by itself (watch.js). */
@@ -468,15 +473,16 @@ const KINDS = {
 		const element = make(side === "title" ? "h3" : "p", { className: `text ${side ?? ""}` });
 		return { element, set: ({ label }) => setText(element, label) };
 	},
-	button({ key }, { press }) {
-		const label = make("span", { className: "label" });
+	button({ key, sign: drawn, bare }, { press }) {
+		const label = make("span", { className: "label", hidden: !!bare });
 		const now = make("span", { className: "side" });
-		const element = make("button", { type: "button" }, label, now);
+		const element = make("button", { type: "button" }, ...(drawn ? [sign(drawn)] : []), label, now);
 		element.addEventListener("click", () => element.ariaDisabled === "true" || press(key));
 		return {
 			element,
 			set({ label: text, side = "", on }) {
 				setText(label, text);
+				if (bare && element.title !== text) element.ariaLabel = element.title = text;
 				const inUse = side === "now";
 				setText(now, inUse ? "" : side);
 				now.hidden = inUse || !side;
@@ -793,10 +799,10 @@ function number(first, hands) {
 	const { place, value: valueAt } = slid(byFactor);
 	const { hold, settle, isHeld, back } = hands;
 	const input = make("input", { type: "text", inputMode: "decimal", autocomplete: "off", role: "spinbutton" });
-	const slider = least !== undefined && most !== undefined ? make("input", { type: "range", min: place(least), max: place(most), tabIndex: -1 }) : null;
+	const slider = !first.half && least !== undefined && most !== undefined ? make("input", { type: "range", min: place(least), max: place(most), tabIndex: -1 }) : null;
 	const mark = markOf(first, hands);
 	const after = make("span", { className: "unit" });
-	const controls = [slider, make("span", { className: "box" }, input, ...(unit ? [after] : [])), mark];
+	const controls = [slider, make("span", { className: "box" }, ...(first.half ? [sign("pull")] : []), input, ...(unit ? [after] : [])), mark];
 	const { element, name } = row("number", ...controls.filter(Boolean));
 	let step = 1;
 	let kept = "";

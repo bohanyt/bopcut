@@ -48,7 +48,7 @@ priv fn drag(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             timeline.set_own_place(mut c, true, at, false, timeline.own_at(s, still, at), timeline.own_for(s, still, at, there))
             new.push(move c)
         }
-        let edits = timeline.edits_to(s, move new)
+        let edits = timeline.edits_to(s, new)
         if !edits.is_empty() { t.take(.Does { label: "", edits: move edits, values: "" })? }
     }
     if ask.get("set") is .Some(all) {

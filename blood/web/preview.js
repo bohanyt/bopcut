@@ -116,6 +116,8 @@ export function addPreview(surface) {
 			from = camera;
 			view.lookFrom?.(camera);
 		},
+		/** The picture at the playhead as a PNG. */
+		snapshot: async () => (await png()).blob,
 		still: (how) => view.still(how),
 		/** Whether `still` has something to draw with by now. */
 		get draws() {
