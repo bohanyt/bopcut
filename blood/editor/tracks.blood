@@ -27,6 +27,7 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
                     }
                 }
             }
+            draw_joins(s, w, mut v)
             draw_marks(s, w, mut v)
             draw_notes(s, w, mut v)
             if s.snap is .Some(at) { draw_line("snap", s.x_of(at), w, 1.0, th.snap, mut v) }
@@ -63,6 +64,51 @@ priv fn draw_scissors(s: Editor, w: f32, mut v: ui.View<Msg>) {
             v.on_click(.Split)
             tell(mut v, s.t("Split"), size)
             draw_sign_scissors(mut v, size, rgb(th.window))
+        }
+    }
+}
+
+const JOIN_W: f32 = 16.0
+
+/// While the pointer is over a track: a small sign at each cut without a transition, whose press leads to them.
+priv fn draw_joins(s: Editor, w: f32, mut v: ui.View<Msg>) {
+    if s.fingers || !s.docked() || s.drag.is_some() { return }
+    let lanes = v.scope_id().child("rows").child("lanes")
+    for_rows_in_view(s) { k, shown =>
+        let _ = shown
+        if v.hover_within(lanes.child("track").index(k)) || v.hover_within(v.id_at("joins", k)) { draw_joins_of(s, k, w, mut v) }
+    }
+}
+
+priv fn draw_joins_of(s: Editor, k: u64, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let r = s.rows[k]
+    let y = r.top - s.down + 2.0
+    let t = s.scene().track_at(r.place) ?? return
+    if y < 0.0 || t.locked || t.hidden || t.kind is .Audio | .Text { return }
+    let taken = s.transitions_into()
+    let look = v.style(ui.Style { radius: 3.0, bg: .Some(rgb(th.button)), hover_bg: .Some(rgb(th.button_hover)), pressed_bg: .Some(rgb(th.button_pressed)) })
+    v.col_at("joins", k, ui.Box { h: .Fill }) { mut v =>
+        v.spacer("y", .Fill, px(th.ruler_h + y))
+        v.row("signs", ui.Box { h: px(JOIN_W) }) { mut v =>
+            let x: f32 = 0.0
+            for i in r.first_after(s.scroll)..r.order.len() {
+                if i == 0 { continue }
+                let c = t.clips[r.order[i]]
+                let at = s.x_of(c.start.ticks) - JOIN_W / 2.0
+                if at + JOIN_W > w { break }
+                let before = t.clips[r.order[i - 1]]
+                if at < x || c.locked || !can_join(c) || !can_join(before) || before.end().sub(c.start).abs().ticks > 2 { continue }
+                // There the edges of the clips are what the pointer is for.
+                if s.picked.contains(c.id) || s.picked.contains(before.id) || taken.any({ id => id == c.id }) { continue }
+                v.spacer("to ${c.id}", px(at - x), .Fill)
+                x = at + JOIN_W
+                v.stack("join ${c.id}", ui.Box { style: look, w: px(JOIN_W), h: px(JOIN_W) }) { mut v =>
+                    v.on_click(.AtCut(c.id.clone()))
+                    tell(mut v, s.t("Transition at this cut"), JOIN_W)
+                    draw_sign_join(mut v, JOIN_W, rgb(th.button_text.ink))
+                }
+            }
         }
     }
 }

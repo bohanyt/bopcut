@@ -49,6 +49,17 @@ priv fn frame(mut c: ui.canvas.Ctx, pen: Pen, x0: f32, y0: f32, x1: f32, y1: f32
     line(mut c, pen, x0, y1, x0, y0)
 }
 
+/// Two arrows, for a cut that can get a transition.
+fn draw_sign_join(mut v: ui.View<Msg>, size: f32, ink: ui.Color) {
+    let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.3 }, scale: size / (GRID + 3.0) }
+    v.canvas_static("sign", ui.Size { w: size, h: size }) { mut c =>
+        line(mut c, pen, 2.4, 5.6, 13.6, 5.6)
+        line(mut c, pen, 13.6, 5.6, 10.8, 2.8)
+        line(mut c, pen, 13.6, 10.4, 2.4, 10.4)
+        line(mut c, pen, 2.4, 10.4, 5.2, 13.2)
+    }
+}
+
 /// Scissors, for the playhead of a style that cuts there.
 fn draw_sign_scissors(mut v: ui.View<Msg>, size: f32, ink: ui.Color) {
     let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.4 }, scale: size / (GRID + 5.0) }

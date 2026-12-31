@@ -15,7 +15,7 @@ const SAME = [
 	...["bopcut", "Premiere Pro", "After Effects", "DaVinci Resolve", "Filmora", "CapCut"],
 ];
 /** Keys, and the mark for a keyframe of a setting that is said the same way. */
-const isSame = (text) => /^(Ctrl\+|Del$)/.test(text) || SAME.includes(text.replace(/: keyframe$/, ""));
+const isSame = (text) => /^(Ctrl\+|Alt\+|Del$)/.test(text) || SAME.includes(text.replace(/: keyframe$/, ""));
 const NAMES = [
 	...SAMPLE.scenes.flatMap(({ name, tracks: { overlay, main, audio } }) => [name, ...[...overlay, main, ...audio].flatMap((row) => [row.name, ...row.elements.map((one) => one.name)])]),
 	...FILES.map(({ name }) => name),

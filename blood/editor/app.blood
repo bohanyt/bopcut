@@ -21,7 +21,7 @@ pub enum TrackState { Muted, Hidden, Locked }
 
 @derive(Eq, Show)
 pub enum Msg {
-    Split, Delete, Undo, Redo, ZoomIn, ZoomOut, Deselect, Play, Save
+    Split, Delete, Undo, Redo, ZoomIn, ZoomOut, Deselect, AtCut(str), Play, Save
     /// `more` keeps what is selected already.
     Select { id: str, more: bool }
     Grab { id: str, grip: Grip, x: f32, y: f32, more: bool }
@@ -513,6 +513,7 @@ impl ui.App<Msg> for Editor {
             .Redo => s.redo()
             .ZoomIn => { if s.can_zoom_in() { s.zoom_to((s.zoom / ZOOM_JUMP + 1) * ZOOM_JUMP) } }
             .ZoomOut => { if s.zoom > 0 { s.zoom_to((s.zoom - 1) / ZOOM_JUMP * ZOOM_JUMP) } }
+            .AtCut(clip) => { s.note = ""; s.noted = .None; s.renaming = .None; s.picked = set_of([clip.clone()]); s.open_part(.Bin, "transitions", "cuts") }
             .Deselect => { s.note = ""; s.picked.clear(); s.noted = .None; s.renaming = .None }
             .Save => s.save()
             // A press has selected it already; this comes from the keyboard and screen readers.

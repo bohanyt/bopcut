@@ -26,7 +26,7 @@ export class LinkError extends Error {
  * steps. A page with an interface module gives the hash of that module; the server is told of it
  * when it starts (`builds` of `Rooms`, `--with` of run.js).
  */
-export function httpLink(base, id, { build = "", fetch: given, Socket = given ? undefined : globalThis.WebSocket, handshake = 10000 } = {}) {
+export function httpLink(base, id, { build = "", fetch: given, Socket = given ? undefined : globalThis.WebSocket, handshake = 4000 } = {}) {
 	const fetch = given ?? globalThis.fetch;
 	/** So often in a row the server was there and took no socket. Once can be chance, when it was just starting. */
 	let refused = Socket ? 0 : 2;

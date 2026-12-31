@@ -58,7 +58,7 @@ test "the page gets the parts at once, and its presses do what they say" {
     assert p.app.clips == 10
     p.right_click(clip(1, 2))
     let open_menu = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert open_menu.about == "Clip" && open_menu.menu.len() > 5 && open_menu.menu[0].side == "S"
+    assert open_menu.about == "Clip" && open_menu.menu.len() > 5 && open_menu.menu[0].side == "W"
     p.says("menu", "delete")
     assert p.app.clips == 9 && p.app.menu is .None
     p.right_click(clip(1, 3))

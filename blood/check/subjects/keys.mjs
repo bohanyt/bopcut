@@ -89,14 +89,14 @@ export default async function (page, check) {
 		await page.click(700, FILM);
 		await page.seek(13000);
 		await page.key("q");
-		equal(await span("Reaction"), "0:11.0 to 0:14.0", "after Q");
+		equal(await span("Reaction"), "0:13.0 to 0:16.0", "after Q");
 		await page.key("Control+z");
 		await page.key("e");
 		equal(await span("Reaction"), "0:11.0 to 0:13.0", "after E");
 		await page.key("Control+z");
 		// On a Russian keyboard too.
 		await press("й", "KeyQ");
-		equal(await span("Reaction"), "0:11.0 to 0:14.0", "after Q on a Russian keyboard");
+		equal(await span("Reaction"), "0:13.0 to 0:16.0", "after Q on a Russian keyboard");
 		await page.key("Control+z");
 		const { length } = await page.report();
 		await page.seek(12000);

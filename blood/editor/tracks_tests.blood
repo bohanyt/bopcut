@@ -150,3 +150,21 @@ test "a file let go above the main track, where there is no track yet, gets one 
     assert name == "trip.webm" && at > 0 && at < 4000
     assert p.spot(1) == (0, 4000) && p.spot(2) == (4000, 4000) && p.app.scene().tracks.overlay.len() == 1
 }
+
+test "over a track its cuts show a sign that leads to the transitions, but not beside a selected clip" {
+    let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000), clip_json(2, "two", video("m1"), 4000, 4000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], main, [])]))
+    p.app.settle_in(shell.Settings { kind: .CapCut })
+    p.app.lay()
+    p.redraw()
+    let sign = area().child("joins").index(0).child("signs").child("join c2")
+    assert !p.shows(sign)
+    let r = p.rect(clip(0, 1))
+    p.at(ui.engine.EV_MOVE, r.x + 40.0, r.y + r.h / 2.0)
+    p.redraw()
+    assert p.shows(sign)
+    p.press(sign)
+    assert p.picked() == "c2"
+    p.redraw()
+    assert !p.shows(sign)
+}

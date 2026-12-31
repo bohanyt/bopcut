@@ -416,13 +416,16 @@ export default async function (page, check, { steps }) {
 	await check("the server starts: everybody finds back, and ends with the same project", async () => {
 		const before = (await page.report()).clips;
 		await steps.start();
-		const back = (tab) =>
-			tab.until(() => !document.getElementById("link"), "the line to go", 20000);
-		await Promise.all([back(page), back(other), back(third)]);
+		const began = Date.now();
+		const back = async (tab) => {
+			await tab.until(() => !document.getElementById("link"), "the line to go", 20000);
+			return Date.now() - began;
+		};
+		let said = [];
+		const times = await Promise.all([back(page).then(async (time) => ((said = (await page.texts()).filter((text) => text.includes("Connected again."))), time)), back(other), back(third)]);
 		const result = await allTheSame([page, other, third]);
 		await clips(page, before - 1);
 		await clips(third, before - 1);
-		const said = (await page.texts()).filter((text) => text.includes("Connected again."));
 		equal(said.length, 1, "lines that say it is connected again");
 		// The browser writes down every request and socket that found no server. Anything else is an error.
 		[page, other, third].forEach((tab, i) => {
@@ -430,7 +433,7 @@ export default async function (page, check, { steps }) {
 			tab.errors.push(...since.filter((text) => !/^(Failed to load resource|WebSocket connection to)/.test(text)));
 		});
 		await page.look("first-tab-back");
-		return result;
+		return `${result}, back after ${times.join(", ")} ms`;
 	});
 
 	await check("an earlier version is kept, and comes back in one step for everybody", async () => {

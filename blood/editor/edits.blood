@@ -238,7 +238,7 @@ priv fn cuts_in(t: project.Track) -> Vec<(i64, str, str)> {
     }
     out
 }
-priv fn can_join(c: project.Clip) -> bool { !c.hidden && c.links.transition_of.is_none() && !(c.content is .Text(_) | .Sound(_) | .LibrarySound(_)) }
+fn can_join(c: project.Clip) -> bool { !c.hidden && c.links.transition_of.is_none() && !(c.content is .Text(_) | .Sound(_) | .LibrarySound(_)) }
 /// Further than any film is long.
 const FAR: i64 = 1_000_000_000_000_000
 

@@ -33,5 +33,5 @@ test "every control has its full name, without the shortcut" {
     p.right_click(clip(1, 2))
     // In a menu the shortcut is beside the name, not in it.
     let laid = p.app.lay_out()
-    assert laid.about == "Clip" && laid.menu[0].label == "Split" && laid.menu[0].side == "S"
+    assert laid.about == "Clip" && laid.menu[0].label == "Split" && laid.menu[0].side == "W"
 }

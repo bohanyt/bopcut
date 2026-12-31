@@ -87,7 +87,7 @@ test "the style changes where things stand and what they are called" {
     assert room(cap, "stage")[0].label == "Pemutar" && room(l, "stage")[0].label.starts_with("Program: ") && room(l, "corner")[0].key == "now" && !l.path.is_empty() && cap.path.is_empty()
     assert !cap.upright && cap.lang == "id" && room(cap, "player")[4].sign == "play"
     // Its own names for Undo, in its own language.
-    assert cap.bar[2].label == "Urungkan" && cap.bar[2].sign == "undo" && cap.bar[5].label == "Bagi" && cap.bar[5].side == "Ctrl+B"
+    assert cap.bar[2].label == "Urungkan" && cap.bar[2].sign == "undo" && cap.bar[5].label == "Bagi" && cap.bar[5].side == "Ctrl+Shift+B"
 }
 
 test "the other language changes the words and nothing else" {
@@ -154,10 +154,13 @@ test "the gear offers the six styles and marks the one in use" {
     p.command("style capcut")
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert p.app.settings.kind == .CapCut && cap.menu.is_empty() && cap.kept.contains("\"style\":\"capcut\"")
-    // S is not CapCut's key for splitting, Ctrl+B is.
+    // S is not CapCut's key for splitting: Ctrl+B splits what is selected, with Shift all that is there.
     p.key(115, 0)
     assert p.app.clips == 10
     p.key(98, 1)
+    assert p.app.clips == 11
+    p.tool("undo")
+    p.letter('B', CTRL_SHIFT)
     assert p.app.clips == 13
 }
 

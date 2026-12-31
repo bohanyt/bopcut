@@ -25,13 +25,19 @@ test "Q and E take away what is left or right of the playhead, and what follows 
     assert p.app.clips == 10 && p.spot(2) == (3000, 2000) && p.spot(3).0 == 8000
     p.tool("undo")
     // These always close up, and the playhead goes to the join.
-    p.tool("close-left")
-    assert p.spot(2) == (3000, 2200) && p.spot(3).0 < 8000 && p.app.playhead == 360000
-    p.tool("undo")
-    p.seek(5000)
-    p.tool("close-right")
-    assert p.spot(2) == (3000, 2000) && p.spot(3).0 < 8000 && p.app.playhead == 600000
-    p.tool("undo")
+    p.tell(kept("premiere-pro", "en"))
+    p.letter('q', 0)
+    assert p.app.work.undo_label() == .Some("Delete left")
+    assert p.spot(2) == (3000, 2200)
+    assert p.spot(3).0 < 8000
+    assert p.app.playhead == 360000
+    p.letter('z', CTRL)
+    p.app.show_time(600000)
+    p.letter('w', 0)
+    assert p.spot(2) == (3000, 2000) && p.spot(3).0 < 8000
+    assert p.app.playhead == 600000
+    p.letter('z', CTRL)
+    p.tell(kept("bopcut", "en"))
     // With Shift the rest goes back to where the clip began, and nothing else moves.
     p.letter('Q', SHIFT)
     assert p.spot(2) == (3000, 2200) && p.spot(3).0 == 8000
@@ -144,9 +150,10 @@ test "T goes to the next cut each time, the selected clip's first, and the secon
 
 test "Q with everything selected takes the playhead to the join of what it cut" {
     let p = open()
-    p.letter('a', CTRL)
     p.seek(5000)
-    p.tool("close-left")
+    p.tell(kept("premiere-pro", "en"))
+    p.letter('a', CTRL)
+    p.letter('q', 0)
     assert p.app.playhead > 0 && p.app.playhead < 600000
 }
 

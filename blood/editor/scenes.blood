@@ -186,6 +186,13 @@ fn Editor.transitions(s: Editor) -> Vec<str> {
     out
 }
 
+/// The clips a transition leads into.
+fn Editor.transitions_into(s: Editor) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in s.rows { if s.scene().track_at(r.place) is .Some(t) { for c in t.clips { if c.links.transition_of is .Some(id) { out.push(id.clone()) } } } }
+    out
+}
+
 /// Plays once around the first transition that is not one of `was`, and goes back to where the playhead stood. Only in
 /// the styles whose programs do that.
 fn Editor.play_new(mut s: Editor, was: Vec<str>) {
