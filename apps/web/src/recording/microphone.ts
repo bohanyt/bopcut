@@ -16,10 +16,14 @@ export class Microphone {
 	readonly inputLatency: number;
 	readonly outputLatency: number;
 	readonly deviceId: string;
+	/** The name the browser gives it. */
+	readonly label: string;
 	private chunks: Int16Array<ArrayBuffer>[] = [];
 	private onStart?: (frame: number) => void;
 	private onStop?: (frames: number | null) => void;
 	private messages = 0;
+	/** The frame the worklet's samples begin at. */
+	private firstFrame = 0;
 	private closed = false;
 	/** Where the browser has it; else the samples come from the worklet, which otherwise only measures the level. */
 	private track: TrackSamples | null;
@@ -36,6 +40,7 @@ export class Microphone {
 		const { latency } = settings as MediaTrackSettings & { latency?: number };
 		this.outputLatency = (context.baseLatency || 0) + (context.outputLatency || 0);
 		this.deviceId = settings.deviceId ?? "";
+		this.label = stream.getAudioTracks()[0].label;
 		this.track = TrackSamples.isSupported() ? new TrackSamples(stream.getAudioTracks()[0], onLost) : null;
 		// The track's samples say themselves when they were captured.
 		this.inputLatency = !this.track && Number.isFinite(latency) ? Math.max(0, latency ?? 0) : 0;
@@ -45,7 +50,10 @@ export class Microphone {
 			this.messages++;
 			if (data.type === "level") onLevel(data.peak);
 			else if (data.type === "samples") this.chunks.push(data.samples);
-			else if (data.type === "started") this.onStart?.(data.frame);
+			else if (data.type === "started") {
+				this.firstFrame = data.frame;
+				this.onStart?.(data.frame);
+			}
 			else this.onStop?.(data.frames);
 		};
 	}
@@ -115,6 +123,13 @@ export class Microphone {
 		this.node.port.postMessage("start");
 	}
 
+	/** Goes on capturing for a take that begins now: `onStart` gets the frame its samples begin at, as from `start`. */
+	restart(onStart: (frame: number) => void): void {
+		if (this.track) this.track.start(onStart);
+		// The worklet counts frames on the clock of `getTime`: what came before is trimmed off its samples.
+		else onStart(this.firstFrame);
+	}
+
 	/** The samples captured, and whether all of them arrived (the worklet confirms it). */
 	async stop({ quietMs = 2000 } = {}): Promise<Taken> {
 		if (this.track) {
@@ -170,6 +185,15 @@ export class Microphone {
 
 export type MicrophoneInput = Pick<Microphone, keyof Microphone>;
 export type OpenMicrophone = (...args: Parameters<typeof Microphone.open>) => Promise<MicrophoneInput>;
+
+/** The system default under the name of the microphone it stands for, which the browser gives as "Default - Name". */
+export function microphoneName({ deviceId, label }: Pick<Microphone, "deviceId" | "label">, devices: readonly Pick<MediaDeviceInfo, "deviceId" | "label">[]): string {
+	const named = devices.filter((device) => device.label && device.deviceId !== "default" && device.deviceId !== "communications");
+	// "Default - Headset Microphone (USB)" also ends with "Microphone (USB)": the longest one is it.
+	const own = named.find((device) => device.deviceId === deviceId)
+		?? named.filter((device) => label.endsWith(device.label)).sort((a, b) => b.label.length - a.label.length)[0];
+	return own?.label ?? label;
+}
 
 export function microphoneError(error: unknown): StaticMessageKey & `recording.${string}` {
 	const name = error instanceof Error ? error.name : "";

@@ -101,6 +101,28 @@ test("the script's button records, stops and keeps in one place, and keeps the f
 	expect(focused() === button).toBe(true);
 });
 
+test("the microphone in use is named while recording, and Backspace starts the take over", async () => {
+	const { voiceOver, go } = await show("count-in", undefined, { ready: true, micName: "Headset (USB)" });
+	expect(dom.document.querySelector("[data-mic-name]")?.textContent).toContain("Headset (USB)");
+	const again = spyOn(voiceOver, "startOver").mockImplementation(() => {});
+	const press = (target: unknown = dom.document.body) => act(async () => {
+		(target as HTMLElement).dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }) as unknown as Event);
+	});
+	await press();
+	expect(again).toHaveBeenCalledTimes(0);
+	await act(async () => { go("recording"); });
+	expect(dom.document.querySelector("[data-mic-name]")?.textContent).toContain("Headset (USB)");
+	await press();
+	expect(again).toHaveBeenCalledTimes(1);
+	// In a text field it still deletes a letter.
+	await press(dom.document.body.appendChild(dom.document.createElement("textarea")));
+	expect(again).toHaveBeenCalledTimes(1);
+	await act(async () => { (dom.document.querySelector("[data-start-over]") as unknown as HTMLButtonElement).click(); });
+	expect(again).toHaveBeenCalledTimes(2);
+	await act(async () => { go("review"); });
+	expect(dom.document.querySelector("[data-start-over]")).toBeNull();
+});
+
 test("with the script open, a take recorded with the shortcut is kept from the script's button", async () => {
 	await show("review", () => {});
 	expect(focused()?.textContent).toBe("Keep and next");

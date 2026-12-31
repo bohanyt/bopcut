@@ -150,6 +150,15 @@ export function PreviewWithScript({ preview, scriptShare = SCRIPT_SHARE, isMovab
 	);
 }
 
+/** Scrolls the list so that a line is in its middle, or starts at the top when it is taller than the list. */
+function centerLine(list: HTMLElement, line: number) {
+	const item = list.querySelector<HTMLElement>(`[data-line="${line}"]`);
+	if (!item) return;
+	const box = list.getBoundingClientRect();
+	const at = item.getBoundingClientRect();
+	list.scrollTop += at.top - box.top - Math.max(0, list.clientHeight - at.height) / 2;
+}
+
 export function ScriptPanel({ projectId }: { projectId: string }) {
 	const { t } = useI18n();
 	const projectName = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.name ?? "");
@@ -157,7 +166,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	const [copied, setCopied] = useState(false);
 	const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(copiedTimer.current), []);
-	const { current, speed, size } = useScriptPanel();
+	const { current, speed, size, shows } = useScriptPanel();
 	const lines = useMemo(() => (text ? scriptLines(text) : []), [text]);
 	const edit = useScriptEdits((edits) => edits[projectId]);
 	const editing = edit?.text ?? null;
@@ -199,14 +208,22 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	// the top when it is taller than the list. Only the list scrolls (scrollIntoView would also scroll
 	// the docked panel and hide its header).
 	useEffect(() => {
-		if (scrolling) return;
 		const element = list.current;
-		const item = element?.querySelector<HTMLElement>(`[data-line="${line}"]`);
-		if (!element || !item) return;
-		const box = element.getBoundingClientRect();
-		const at = item.getBoundingClientRect();
-		element.scrollTop += at.top - box.top - Math.max(0, element.clientHeight - at.height) / 2;
-	}, [line, scrolling, lines]);
+		if (scrolling || !element) return;
+		const center = () => centerLine(element, line);
+		center();
+		// Also when the panel gets another size: its lines break elsewhere, and the one being read would be gone.
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(center);
+		observer.observe(element);
+		return () => observer.disconnect();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: larger letters move the lines, and after an edit the list is a new one
+	}, [line, scrolling, lines, size, editing === null]);
+
+	// A take started over begins at its first line again, also while the text scrolls by itself.
+	useEffect(() => {
+		if (shows && list.current) centerLine(list.current, useScriptPanel.getState().current);
+	}, [shows]);
 
 	// Scrolling by itself: the text moves up at `speed` pixels a second, and the line at the middle is the current one.
 	useEffect(() => {

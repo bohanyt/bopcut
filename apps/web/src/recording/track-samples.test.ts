@@ -89,6 +89,23 @@ test("samples lost on the way leave silence in their place, and the take is said
 	expect(all[0.26 * RATE]).not.toBe(0);
 });
 
+test("a take that starts again has only what comes from then on, and does not miss what was lost before", async () => {
+	const samples = open();
+	await speak(1000, 1050);
+	let first = 0;
+	const start = () => samples.start((frame) => { first = frame; });
+	start();
+	await speak(1050, 1100);
+	await speak(1300, 1400);
+	start();
+	await speak(1400, 1500);
+	expect(first).toBe((1403 / 1000) * RATE);
+	const stopping = samples.stop();
+	await speak(1500, 1510);
+	const { chunks, complete } = await stopping;
+	expect([length(chunks), complete]).toEqual([0.11 * RATE, true]);
+});
+
 test("a microphone that falls silent does not hold the take", async () => {
 	const samples = open();
 	samples.start(() => {});

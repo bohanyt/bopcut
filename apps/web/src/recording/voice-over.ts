@@ -15,10 +15,10 @@ import { frameRateToFloat } from "@/fps/utils";
 import { downloadBlob } from "@/utils/browser";
 import { toast } from "sonner";
 import { takeSound, type TakeSound } from "./mic-check";
-import { Microphone, microphoneError, type MicrophoneInput, type OpenMicrophone } from "./microphone";
+import { Microphone, microphoneError, microphoneName, type MicrophoneInput, type OpenMicrophone } from "./microphone";
 import { findUneditedTake, placeTake, placeTakeCommand, type PlacedTake, type TakeAsset } from "./take-placement";
 import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
-import { scriptLineInView, takeNameWithLines, takeNumber } from "./script-store";
+import { scriptLineInView, showScriptLine, takeNameWithLines, takeNumber, useScriptPanel } from "./script-store";
 import { requestTakeWords } from "./take-words";
 
 /** Seconds counted before a take starts: 0 starts at once (recording line after line from the script). */
@@ -55,6 +55,8 @@ type Snapshot = {
 	preferences: Preferences;
 	devices: MediaDeviceInfo[];
 	ready: boolean;
+	/** The microphone that is open, or was for the last take. */
+	micName: string;
 	error: ErrorKey | null;
 	count: number;
 	startedAt: number;
@@ -70,7 +72,7 @@ const key = "opencut-voice-over";
 const recoveryToast = "voice-over-recovery";
 const initialPreferences: Preferences = { deviceId: "", muteProject: true, noiseSuppression: false, countIn: 3, tighten: false };
 const initialSnapshot: Snapshot = {
-	phase: "idle", preferences: initialPreferences, devices: [], ready: false, error: null,
+	phase: "idle", preferences: initialPreferences, devices: [], ready: false, micName: "", error: null,
 	count: 3, startedAt: 0, takes: [], problem: null, pauses: null,
 };
 
@@ -101,9 +103,14 @@ export class VoiceOver {
 	private releaseActivity?: () => void;
 	private session: Session | null = null;
 	private trimFrames = 0;
+	private isStartingOver = false;
+	/** A picked microphone that was not there: said once, not at every take, until it was back. */
+	private missedMic = "";
 	private pending: PendingTake | null = null;
 	/** The script line on screen when the take started (Script panel open). */
 	private scriptFrom: string | null = null;
+	/** Where in the script that is. */
+	private scriptLine = 0;
 	private finishing: Promise<void> | null = null;
 	/** The clips of the takes the person kept since the page opened. */
 	readonly kept = new Set<string>();
@@ -122,7 +129,7 @@ export class VoiceOver {
 	) {
 		this.unsubscribers = [
 			editor.playback.onPlaybackInterrupt(() => {
-				if (this.isCapturing()) void this.stop();
+				if (this.isCapturing() && !this.isStartingOver) void this.stop();
 			}),
 			editor.scenes.subscribe(this.scopeChanged),
 			editor.project.subscribe(this.scopeChanged),
@@ -255,6 +262,27 @@ export class VoiceOver {
 		this.update({ phase: "count-in", count: Math.max(1, this.state.preferences.countIn), ready: false, error: null });
 		void this.connect().then(() => {
 			if (this.state.phase === "count-in" && this.mic) this.beginCountIn();
+		});
+	}
+
+	/** Misread: the take goes on from here as if it began now, at the same spot of the timeline. What was said so far is dropped. */
+	startOver(): void {
+		const { mic, session } = this;
+		if (this.state.phase !== "recording" || !mic || !session || !this.isCurrent(session.scope)) return;
+		const { playback } = this.editor;
+		this.isStartingOver = true;
+		try {
+			playback.pause();
+			playback.seek({ time: session.startTime });
+		} finally {
+			this.isStartingOver = false;
+		}
+		playback.revealPlayhead();
+		// All of the take is read again, so the script goes back to the line it began with.
+		showScriptLine(this.scriptLine);
+		this.trimFrames = 0;
+		mic.restart((firstFrame) => {
+			if (this.state.phase === "recording" && this.mic === mic) this.begin(mic, session, firstFrame);
 		});
 	}
 
@@ -419,7 +447,15 @@ export class VoiceOver {
 			// Device names become available after opening the stream.
 			const devices = await navigator.mediaDevices?.enumerateDevices().catch(() => []);
 			if (signal.aborted) return;
-			this.update({ ready: true, devices: (devices ?? []).filter(({ kind }) => kind === "audioinput"),
+			const inputs = (devices ?? []).filter(({ kind }) => kind === "audioinput");
+			const micName = microphoneName(mic, inputs);
+			// The chosen one is gone: said, as a take from another microphone sounds different.
+			if (mic.deviceId === options.deviceId) this.missedMic = "";
+			else if (options.deviceId && micName && this.missedMic !== options.deviceId) {
+				this.missedMic = options.deviceId;
+				toast.warning(getBrowserTranslator()("recording.otherMicrophone", { name: micName }));
+			}
+			this.update({ ready: true, devices: inputs, micName,
 				preferences: { ...this.state.preferences, deviceId: options.deviceId && mic.deviceId === options.deviceId ? mic.deviceId : "" },
 			});
 			// Opened by the Script panel's Record: start now that the microphone is ready.
@@ -489,22 +525,28 @@ export class VoiceOver {
 		mic.start((firstFrame) => {
 			if (this.state.phase !== "starting" || this.mic !== mic) return;
 			clearTimeout(this.timer);
-			const { playback } = this.editor;
-			if (this.state.preferences.muteProject) this.releaseMute = playback.muteDuringRecording();
-			const shouldPlay = playback.getCurrentTime() === session.startTime &&
-				session.startTime < this.editor.timeline.getTotalDuration();
-			const audible = shouldPlay && playback.getOutputVolume() > 0;
-			const cueTime = mic.getTime();
-			// The take is placed by this moment: the playhead cannot wait for the sound card.
-			if (shouldPlay) playback.play({ restartAtEnd: false, waitForSound: false });
-			this.trimFrames = Math.max(0, alignedStartFrame({
-				playbackTime: cueTime, sampleRate: mic.sampleRate, inputLatency: mic.inputLatency,
-				outputLatency: audible ? mic.outputLatency : 0,
-			}) - firstFrame);
+			if (this.state.preferences.muteProject) this.releaseMute = this.editor.playback.muteDuringRecording();
 			// The script line on screen when recording starts, and when it stops, name the take.
 			this.scriptFrom = scriptLineInView();
-			this.update({ phase: "recording", startedAt: performance.now() });
+			this.scriptLine = useScriptPanel.getState().current;
+			this.begin(mic, session, firstFrame);
 		});
+	}
+
+	/** From here on the samples are the take: the project plays along, and what came before is trimmed. */
+	private begin(mic: MicrophoneInput, session: Session, firstFrame: number): void {
+		const { playback } = this.editor;
+		const shouldPlay = playback.getCurrentTime() === session.startTime &&
+			session.startTime < this.editor.timeline.getTotalDuration();
+		const audible = shouldPlay && playback.getOutputVolume() > 0;
+		const cueTime = mic.getTime();
+		// The take is placed by this moment: the playhead cannot wait for the sound card.
+		if (shouldPlay) playback.play({ restartAtEnd: false, waitForSound: false });
+		this.trimFrames = Math.max(0, alignedStartFrame({
+			playbackTime: cueTime, sampleRate: mic.sampleRate, inputLatency: mic.inputLatency,
+			outputLatency: audible ? mic.outputLatency : 0,
+		}) - firstFrame);
+		this.update({ phase: "recording", startedAt: performance.now() });
 	}
 
 	private async finished(mic: MicrophoneInput, session: Session, trimFrames: number) {
