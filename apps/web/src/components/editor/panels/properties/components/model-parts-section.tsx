@@ -91,7 +91,7 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 								<SelectContent>
 									{names.map((name) => (
 										// Also the part that is already shown: the list itself only tells of another one.
-										<SelectItem key={name} value={name} onPointerUp={(event) => { if (!event.defaultPrevented) choose(name); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") choose(name); }}>
+										<SelectItem key={name} value={name} onPointerUp={(event) => { if (event.pointerType === "mouse" && !event.defaultPrevented) choose(name); }} onClick={() => choose(name)} onKeyDown={(event) => { if (event.key === "Enter") choose(name); }}>
 											{hidden.has(name) ? t("properties.modelPartHidden", { name }) : moved.has(name) ? `${name} •` : name}
 										</SelectItem>
 									))}

@@ -46,6 +46,19 @@ export interface PoseSession {
 	readonly baseline: Record<string, number>;
 }
 
+/** The box around some points. */
+export function boxOf(points: readonly Point[]) {
+	const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
+	return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+}
+
+/**
+ * Whether a press on a posed model is meant for a clip in front of it (a caption, a sticker). Not for one that
+ * covers all of the model, such as a see-through picture over the whole frame: the model could never be pressed.
+ */
+export const takesPress = (front: ReturnType<typeof boxOf>, model: ReturnType<typeof boxOf>): boolean =>
+	front.left > model.left || front.right < model.right || front.top > model.top || front.bottom < model.bottom;
+
 /** A canvas point as a point of the clip's picture (-1..1 across and up). */
 export function canvasToNdc(point: Point, bounds: ElementBounds): Ndc {
 	const angle = (-bounds.rotation * Math.PI) / 180;
@@ -85,7 +98,9 @@ export function startPoseSession({ trackId, element, bounds, stand, point, timel
 	const seconds = modelSourceSeconds(localTime, element.trimStart);
 	const aspect = state.placement === "file" ? canvasSize.width / canvasSize.height : 1;
 	const under = pickPart({ model, state, time: seconds, ndc: canvasToNdc(point, bounds), aspect, stand });
-	const part = (isChosen && fallbackPart && model.parts.has(fallbackPart) ? fallbackPart : under) ?? fallbackPart;
+	// Turning a hidden part would show nothing.
+	const canTurn = isChosen && fallbackPart && model.parts.has(fallbackPart) && params[partParamKey(fallbackPart, "visible")] !== false;
+	const part = (canTurn ? fallbackPart : under) ?? fallbackPart;
 	if (!part) return null;
 	const pivot = partPivot({ model, state, time: seconds, part, aspect, stand });
 	if (!pivot) return null;

@@ -212,7 +212,7 @@ describe("dragging in an open 3D scene", () => {
 		const file = robotFile();
 		const { modelPartNames } = await loadModelTools();
 		await modelPartNames("posed", file);
-		const { editor, on, element, select, selected } = setup([robot, card("front", { [z]: 200 })]);
+		const { editor, on, element, select, selected } = setup([robot, card("front", { [z]: 200, "transform.scaleX": 0.3, "transform.scaleY": 0.3 })]);
 		editor.media.getAssets = () => [{ id: "posed", name: "robot.obj", type: "image", file }] as unknown as ReturnType<typeof editor.media.getAssets>;
 		select("robot");
 		usePoseStore.getState().start("robot", "Body", true);
@@ -220,6 +220,20 @@ describe("dragging in an open 3D scene", () => {
 		on.drag([960, 540], [960, 540]);
 		expect(selected()).toEqual(["front"]);
 		expect(element("robot").params).toEqual(before);
+	});
+
+	test("a picture that covers all of a posed model, and one behind it, leave it its presses", async () => {
+		const file = robotFile();
+		const { modelPartNames } = await loadModelTools();
+		await modelPartNames("posed", file);
+		const wide = { "transform.scaleX": 20, "transform.scaleY": 20 };
+		const { editor, on, element, select } = setup([card("back", { [z]: -400, ...wide }), robot, card("glass", { [z]: 200, ...wide })]);
+		editor.media.getAssets = () => [{ id: "posed", name: "robot.obj", type: "image", file }] as unknown as ReturnType<typeof editor.media.getAssets>;
+		select("robot");
+		usePoseStore.getState().start("robot", "Body", true);
+		on.drag([1100, 540], [960, 400]);
+		expect(Object.keys(element("robot").params).some((key) => key.startsWith("part.Body.rotation"))).toBe(true);
+		for (const id of ["back", "glass"]) expect(Number(element(id).params[x] ?? 0)).toBe(0);
 	});
 
 	test("while a model is posed a drag on it turns the part under the pointer, and one next to it does what it did", async () => {
