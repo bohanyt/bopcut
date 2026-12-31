@@ -59,6 +59,7 @@ export class TrackSamples {
 		this.onStart = onStart;
 		this.chunks = [];
 		this.end = null;
+		this.lost = false;
 	}
 
 	/** The samples up to now, and whether none of them are missing. */

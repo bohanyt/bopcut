@@ -17,6 +17,7 @@ const { EditorCore } = await import("@/core");
 const { placeTake, placeTakeCommand } = await import("./take-placement");
 const { VoiceOver } = await import("./voice-over");
 const { microphoneName } = await import("./microphone");
+const { useScriptPanel } = await import("./script-store");
 
 const asset = (number: number, duration = 1) => ({
 	mediaId: `recording-${number}`, name: `Voice ${number}`, duration: t(duration),
@@ -141,6 +142,7 @@ function harness({ samples = Int16Array.of(500, 10, -500), failImport = false } 
 		sampleRate: 48000, inputLatency: 0, outputLatency: 0, deviceId: "", label: "Headset",
 		getTime: () => clock.now,
 		start: (callback) => callback(48000),
+		restart: (callback) => callback(48000),
 		stop: async () => { close(); return { chunks: [samples], complete: true }; },
 		close,
 	};
@@ -485,7 +487,7 @@ test("Discard closes recovery without downloading a file, so a new recording can
 });
 
 test("a take recorded with the Script panel open is named by the lines on screen", async () => {
-	const { useScriptPanel, scriptLineInView } = await import("./script-store");
+	const { scriptLineInView } = await import("./script-store");
 	const { editor, manager, start, importFile } = harness();
 	// The second take starts where the first one plays: no playback in this test.
 	spyOn(editor.playback, "play").mockImplementation(() => {});
@@ -563,20 +565,29 @@ test("Start over drops what was said so far and goes on recording from the same 
 	try {
 		manager.startOver();
 		expect(manager.getSnapshot().phase).toBe("idle");
+		useScriptPanel.setState({ open: true, current: 2, currentCode: "A03" });
 		await start();
 		expect(manager.getSnapshot().micName).toBe("Headset");
 		const spot = editor.playback.getCurrentTime();
-		// Two seconds in, the line was misread.
+		// Two seconds and two lines in, one was misread.
+		useScriptPanel.setState({ current: 4, currentCode: "A05" });
 		clock.now = 3;
 		manager.startOver();
 		expect(manager.getSnapshot().phase).toBe("recording");
 		expect(editor.playback.getCurrentTime()).toBe(spot);
+		// All of it is read again, from the line the take began with.
+		expect(useScriptPanel.getState().current).toBe(2);
+		useScriptPanel.setState({ currentCode: "A04" });
 		await manager.stop();
+		expect(importFile.mock.calls[0][0].name).toEndWith("· A03–A04");
 		expect(importFile).toHaveBeenCalledTimes(1);
 		expect(importFile.mock.calls[0][0].file.size).toBe(44 + 48_000 * 2);
 		const [take, ...others] = editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements);
 		expect([take.startTime, take.duration, others.length]).toEqual([spot, t(1), 0]);
-	} finally { manager.dispose(); }
+	} finally {
+		useScriptPanel.setState({ open: false, current: 0, currentCode: null });
+		manager.dispose();
+	}
 });
 
 test("the system default has the name of the microphone it stands for", () => {
@@ -586,6 +597,9 @@ test("the system default has the name of the microphone it stands for", () => {
 	];
 	expect(microphoneName({ deviceId: "default", label: "Default - Headset (USB)" }, devices)).toBe("Headset (USB)");
 	expect(microphoneName({ deviceId: "a", label: "Webcam" }, devices)).toBe("Webcam");
+	// One name ends with the other: the longest is meant, whatever comes first.
+	const twins = [{ deviceId: "a", label: "Microphone (Audio)" }, { deviceId: "b", label: "Headset Microphone (Audio)" }];
+	expect(microphoneName({ deviceId: "default", label: "Default - Headset Microphone (Audio)" }, twins)).toBe("Headset Microphone (Audio)");
 	// Names are not given yet: what the track says is all there is.
 	expect(microphoneName({ deviceId: "x", label: "Built-in" }, [])).toBe("Built-in");
 });

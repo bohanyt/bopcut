@@ -362,7 +362,7 @@ export function ScriptRecordControls({ onNext }: { onNext: () => void }) {
 					: t("recording.record")}
 			</Button>
 			{phase === "recording" && (
-				<Button size="sm" variant="text" title={t("recording.startOverHint")} onMouseDown={(event) => event.preventDefault()} onClick={() => voiceOver.startOver()}>{t("recording.startOver")}</Button>
+				<Button size="sm" variant="text" data-start-over title={t("recording.startOverHint")} onMouseDown={(event) => event.preventDefault()} onClick={() => voiceOver.startOver()}>{t("recording.startOver")}</Button>
 			)}
 			{review && <Button size="sm" variant="text" onClick={() => voiceOver.retake()}>{t("recording.retake")}</Button>}
 		</>

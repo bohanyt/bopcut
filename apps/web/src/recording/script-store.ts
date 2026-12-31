@@ -4,9 +4,16 @@ import { create } from "zustand";
  * The Script panel's state: whether it is open, the line being read (and its code, for naming takes)
  * and how it scrolls; kept across projects.
  */
-export const useScriptPanel = create<{ open: boolean; current: number; currentCode: string | null; speed: number; size: number }>(() => ({
-	open: false, current: 0, currentCode: null, speed: 40, size: 28,
+export const useScriptPanel = create<{
+	open: boolean; current: number; currentCode: string | null; speed: number; size: number;
+	/** Changes when the script is taken to a line, which then shows also while the text scrolls by itself. */
+	shows: number;
+}>(() => ({
+	open: false, current: 0, currentCode: null, speed: 40, size: 28, shows: 0,
 }));
+
+/** Takes the script to a line, wherever it was. */
+export const showScriptLine = (current: number) => useScriptPanel.setState(({ shows }) => ({ current, shows: shows + 1 }));
 
 /** A script text being typed: `from` is the text it started from, `base` that script's version. */
 export type ScriptEdit = { text: string; from: string; base: string | null };

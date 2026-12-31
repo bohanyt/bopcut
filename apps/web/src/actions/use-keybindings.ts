@@ -83,7 +83,8 @@ export function useKeybindingsListener() {
 			}
 			if ((editor.voiceOver.isCapturing() || editor.voiceOver.isOpening()) && (
 				normalizedKey === "escape" && editor.voiceOver.getSnapshot().phase !== "recording" ||
-				!isTextInput && binding === "space"
+				// On the button that starts the take over, Space presses that.
+				!isTextInput && binding === "space" && !activeElement?.matches("[data-start-over]")
 			)) {
 				ev.preventDefault();
 				if (!ev.repeat) void editor.voiceOver.stop();

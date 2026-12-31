@@ -22,6 +22,8 @@ export class Microphone {
 	private onStart?: (frame: number) => void;
 	private onStop?: (frames: number | null) => void;
 	private messages = 0;
+	/** The frame the worklet's samples begin at. */
+	private firstFrame = 0;
 	private closed = false;
 	/** Where the browser has it; else the samples come from the worklet, which otherwise only measures the level. */
 	private track: TrackSamples | null;
@@ -48,7 +50,10 @@ export class Microphone {
 			this.messages++;
 			if (data.type === "level") onLevel(data.peak);
 			else if (data.type === "samples") this.chunks.push(data.samples);
-			else if (data.type === "started") this.onStart?.(data.frame);
+			else if (data.type === "started") {
+				this.firstFrame = data.frame;
+				this.onStart?.(data.frame);
+			}
 			else this.onStop?.(data.frames);
 		};
 	}
@@ -118,6 +123,13 @@ export class Microphone {
 		this.node.port.postMessage("start");
 	}
 
+	/** Goes on capturing for a take that begins now: `onStart` gets the frame its samples begin at, as from `start`. */
+	restart(onStart: (frame: number) => void): void {
+		if (this.track) this.track.start(onStart);
+		// The worklet counts frames on the clock of `getTime`: what came before is trimmed off its samples.
+		else onStart(this.firstFrame);
+	}
+
 	/** The samples captured, and whether all of them arrived (the worklet confirms it). */
 	async stop({ quietMs = 2000 } = {}): Promise<Taken> {
 		if (this.track) {
@@ -177,7 +189,9 @@ export type OpenMicrophone = (...args: Parameters<typeof Microphone.open>) => Pr
 /** The system default under the name of the microphone it stands for, which the browser gives as "Default - Name". */
 export function microphoneName({ deviceId, label }: Pick<Microphone, "deviceId" | "label">, devices: readonly Pick<MediaDeviceInfo, "deviceId" | "label">[]): string {
 	const named = devices.filter((device) => device.label && device.deviceId !== "default" && device.deviceId !== "communications");
-	const own = named.find((device) => device.deviceId === deviceId) ?? named.find((device) => device.label === label) ?? named.find((device) => label.endsWith(device.label));
+	// "Default - Headset Microphone (USB)" also ends with "Microphone (USB)": the longest one is it.
+	const own = named.find((device) => device.deviceId === deviceId)
+		?? named.filter((device) => label.endsWith(device.label)).sort((a, b) => b.label.length - a.label.length)[0];
 	return own?.label ?? label;
 }
 

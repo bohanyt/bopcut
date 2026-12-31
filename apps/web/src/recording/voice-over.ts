@@ -18,7 +18,7 @@ import { takeSound, type TakeSound } from "./mic-check";
 import { Microphone, microphoneError, microphoneName, type MicrophoneInput, type OpenMicrophone } from "./microphone";
 import { findUneditedTake, placeTake, placeTakeCommand, type PlacedTake, type TakeAsset } from "./take-placement";
 import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
-import { scriptLineInView, takeNameWithLines, takeNumber } from "./script-store";
+import { scriptLineInView, showScriptLine, takeNameWithLines, takeNumber, useScriptPanel } from "./script-store";
 import { requestTakeWords } from "./take-words";
 
 /** Seconds counted before a take starts: 0 starts at once (recording line after line from the script). */
@@ -103,14 +103,14 @@ export class VoiceOver {
 	private releaseActivity?: () => void;
 	private session: Session | null = null;
 	private trimFrames = 0;
-	/** The frame the microphone's samples begin at. */
-	private firstFrame = 0;
 	private isStartingOver = false;
-	/** A picked microphone that was not there: said once, not at every take. */
+	/** A picked microphone that was not there: said once, not at every take, until it was back. */
 	private missedMic = "";
 	private pending: PendingTake | null = null;
 	/** The script line on screen when the take started (Script panel open). */
 	private scriptFrom: string | null = null;
+	/** Where in the script that is. */
+	private scriptLine = 0;
 	private finishing: Promise<void> | null = null;
 	/** The clips of the takes the person kept since the page opened. */
 	readonly kept = new Set<string>();
@@ -278,7 +278,12 @@ export class VoiceOver {
 			this.isStartingOver = false;
 		}
 		playback.revealPlayhead();
-		this.begin(mic, session);
+		// All of the take is read again, so the script goes back to the line it began with.
+		showScriptLine(this.scriptLine);
+		this.trimFrames = 0;
+		mic.restart((firstFrame) => {
+			if (this.state.phase === "recording" && this.mic === mic) this.begin(mic, session, firstFrame);
+		});
 	}
 
 	swap(mediaId: string): void {
@@ -445,7 +450,8 @@ export class VoiceOver {
 			const inputs = (devices ?? []).filter(({ kind }) => kind === "audioinput");
 			const micName = microphoneName(mic, inputs);
 			// The chosen one is gone: said, as a take from another microphone sounds different.
-			if (options.deviceId && mic.deviceId !== options.deviceId && micName && this.missedMic !== options.deviceId) {
+			if (mic.deviceId === options.deviceId) this.missedMic = "";
+			else if (options.deviceId && micName && this.missedMic !== options.deviceId) {
 				this.missedMic = options.deviceId;
 				toast.warning(getBrowserTranslator()("recording.otherMicrophone", { name: micName }));
 			}
@@ -520,13 +526,15 @@ export class VoiceOver {
 			if (this.state.phase !== "starting" || this.mic !== mic) return;
 			clearTimeout(this.timer);
 			if (this.state.preferences.muteProject) this.releaseMute = this.editor.playback.muteDuringRecording();
-			this.firstFrame = firstFrame;
-			this.begin(mic, session);
+			// The script line on screen when recording starts, and when it stops, name the take.
+			this.scriptFrom = scriptLineInView();
+			this.scriptLine = useScriptPanel.getState().current;
+			this.begin(mic, session, firstFrame);
 		});
 	}
 
 	/** From here on the samples are the take: the project plays along, and what came before is trimmed. */
-	private begin(mic: MicrophoneInput, session: Session): void {
+	private begin(mic: MicrophoneInput, session: Session, firstFrame: number): void {
 		const { playback } = this.editor;
 		const shouldPlay = playback.getCurrentTime() === session.startTime &&
 			session.startTime < this.editor.timeline.getTotalDuration();
@@ -537,9 +545,7 @@ export class VoiceOver {
 		this.trimFrames = Math.max(0, alignedStartFrame({
 			playbackTime: cueTime, sampleRate: mic.sampleRate, inputLatency: mic.inputLatency,
 			outputLatency: audible ? mic.outputLatency : 0,
-		}) - this.firstFrame);
-		// The script line on screen when recording starts, and when it stops, name the take.
-		this.scriptFrom = scriptLineInView();
+		}) - firstFrame);
 		this.update({ phase: "recording", startedAt: performance.now() });
 	}
 
