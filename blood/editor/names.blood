@@ -78,7 +78,9 @@ pub fn Editor.track_label(s: Editor, t: project.Track) -> str {
     if nameless.len() < 2 { return own }
     if !t.clips.is_empty() && t.clips.len() <= FEW_CLIPS {
         let first = without_ending(s.clip_name(t.clips[0]))
-        if !first.is_empty() && t.clips.all({ c => without_ending(s.clip_name(c)) == first }) { return first }
+        let same = !first.is_empty()
+        for c in t.clips { if without_ending(s.clip_name(c)) != first { same = false; break } }
+        if same { return first }
     }
     let k = nameless.find_index({ id => id == t.id }) ?? 0
     "$own ${k + 1}"
