@@ -193,7 +193,7 @@ test("the guide of a tutorial is one as well: parts, a wait that plays fast, the
 	assert.doesNotMatch(got.text, /warnings=/);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
-	assert.match(text, /s-1 video 0-3 of screen from 1 .*s-2 video 3-7 of screen from 8 .*wait-1 video 7-13 of screen from 24 speed 5.*end-1 video 13-16 of screen from 55/);
+	assert.match(text, /s-1 video 0-3 of screen from 1 .*s-2 video 3-7 of screen from 8 .*wait video 7-13 of screen from 24 speed 5.*end video 13-16 of screen from 55/);
 	assert.match(text, /shape-1 graphic 3\.5-5\.5 /);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);
@@ -307,7 +307,7 @@ const listOf = (topic, names) => messagesIn(loadGuides().get(topic).text).flatMa
 
 for (const [topic, title, names, has] of [
 	["countdown", "a countdown is such a list: a large number with a sound, then a small one with a name, and a slow end", ["fall.mp4", "win.mp4", "boom.mp3", "song.mp3"], [
-		/five video 0-5 of fall from 10 .*\| one video 5-9 of win from 12 .*\| slow-1 video 9-11 of win from 16 speed 0\.5 /,
+		/five video 0-5 of fall from 10 .*\| one video 5-9 of win from 12 .*\| slow video 9-11 of win from 16 speed 0\.5 /,
 		/text 0-0\.8 "5"/,
 		/text 0\.8-5 "5 {1,2}fell off a chair"/,
 	]],
@@ -325,7 +325,7 @@ for (const [topic, title, names, has] of [
 		/song audio 0-15 of song volume -12 dB fade out 2/,
 	]],
 	["meme", "a meme is such a list: a turn, a quick way closer, and a picture without color that ends it", ["cat.mp4", "boom.mp3"], [
-		/cat-1 video 0-3\.3 of cat from 3 [^|]*\| still image 3\.3-5\.3 of [^|]*black-white fills the frame\n/,
+		/cat video 0-3\.3 of cat from 3 [^|]*\| still image 3\.3-5\.3 of [^|]*black-white fills the frame\n/,
 		/effect 3-5\.3 zoom on all below/,
 		/text 0-3\.3 "POV: [^|]*\| \S+ text 3\.3-5\.3 "3 HOURS LATER"/,
 		/audio 3-[\d.]+ of boom/,
@@ -391,7 +391,7 @@ for (const [topic, title, names, has] of [
 		/angle 1 of 2 .*angle 2 of 2/,
 	]],
 	["steps", "a work in steps is such a list: what came out of it first, a fast part, words on each, and a song under its own sound", ["cook.mp4", "song.mp3"], [
-		/look-1 video 0-2 of cook from 150 .*\| cut-1 video 2-7 of cook from 10 .*volume -6.*\| fry-1 video 7-17 of cook from 40 speed 5 .*\| done-1 video 17-23 of cook from 156 /,
+		/look video 0-2 of cook from 150 .*\| cut video 2-7 of cook from 10 .*volume -6.*\| fry video 7-17 of cook from 40 speed 5 .*\| done video 17-23 of cook from 156 /,
 		/text 7-9 "2\. Fry them"/,
 		/song audio 0-23 of song volume -14/,
 	]],
@@ -427,7 +427,7 @@ for (const [topic, title, names, has] of [
 		/text 2\.5-5 "SAMOSA" y 1\d\d size 6\.5 /, /text 2\.5-5 "\$2" y 4\d\d size 13 /, /text 10-12\.5 "ORDER NOW" y \d+ size 6 /, /text 10-12\.5 "0812 3456" y \d+ size 8 /,
 		/audio 0-12\.5 of song volume -8 dB fade out 2/,
 	]],
-	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b-1 video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],
+	["shorts", "several shorts are such a list: a cut for each, a word at a time and a title", ["talk.mp4"], [/b video 0-14\.8 of talk from 245\.2 /, /"MY FIRST MONEY"/, /"my"/, /"first"/]],
 ]) test(title, { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const folder = (await realpath(await mkdtemp(join(tmpdir(), `${topic}-`)))).replaceAll("\\", "/");
@@ -558,8 +558,8 @@ for (const [topic, title, names, has] of [
 	}
 	if (topic !== "shorts") return;
 	// The first cut is not the open one: which one has the clip is said, and how to get there.
-	const other = await agents.tool("do", { ops: [{ do: "delete", clip: "a-1" }] });
-	assert.match(other.text, /The clip "a-1" is in "Fear", which is not open\. Send \{"do":"scenes\.open","scene":"[^"]+"\} before this\./);
+	const other = await agents.tool("do", { ops: [{ do: "delete", clip: "a" }] });
+	assert.match(other.text, /The clip "a" is in "Fear", which is not open\. Send \{"do":"scenes\.open","scene":"[^"]+"\} before this\./);
 });
 
 test("a finished video in a wide and a shorter square shape is one list, and the first one stays", { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
@@ -627,7 +627,7 @@ test("what people ask for on a video that is there is one list as well, and chan
 	assert.equal(got.ok, true, got.text);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
-	assert.match(text, /first-1 video 0-2 of me from 6 .*me video 2-7 of me .*video 7-9 of me from 7 .*p-1 image 9-13 of one .*p-2 image 13-17 of new .*p-3 image 17-19 of three /);
+	assert.match(text, /first video 0-2 of me from 6 .*me video 2-7 of me .*video 7-9 of me from 7 .*p-1 image 9-13 of one .*p-2 image 13-17 of new .*p-3 image 17-19 of three /);
 	assert.match(text, /song audio 0-19 of song/);
 	assert.match(text, /title text 0-3 "JOGJA" .*size 9/);
 	// Who names a clip that is gone is told those that are named like it.
@@ -673,7 +673,7 @@ test("a joke in a video that is there is one list: the best first, a still, a pi
 	assert.match(got.text, /The pictures end at 16 s now, and the sound "song" at 14/);
 	const { text } = await agents.tool("read");
 	t.diagnostic(text);
-	assert.match(text, /first-1 video 0-2 of me from 6 .*take video 2-12\.3 of me .*image 12\.3-13\.3 of me-at-/);
+	assert.match(text, /first video 0-2 of me from 6 .*take video 2-12\.3 of me .*image 12\.3-13\.3 of me-at-/);
 	assert.match(text, /image 12\.3-13\.3 of cat scale 0\.4/);
 	assert.match(text, /song audio 0-13\.3 of song/);
 	assert.match(text, /"that was so easy".* marked "easy" #ff3b30/);
@@ -738,7 +738,7 @@ test("a still in the middle of a word waits for its end, unless that is meant", 
 	const now = (await agents.tool("read")).text;
 	assert.match(now, /row-1 video 60-61 of me from 1 volume -6 dB \| row-2 video 61-63 of me from 4 volume -6 dB/);
 	assert.match(now, /mute video 70-72 of me .*muted/);
-	assert.match(now, /one-1 video 74-76 of me from 1 .*fade out 1/);
+	assert.match(now, /one video 74-76 of me from 1 .*fade out 1/);
 	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	// Nobody gave it a name: how loud it is goes to the clip that was just made.
 	for (const one of [false, true]) {

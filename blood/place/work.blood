@@ -199,7 +199,7 @@ priv fn with_clips(s: project.Scene, new: Vec<project.Clip>) -> project.Scene {
     out
 }
 
-/// One clip: its middle from that of the frame, its size and turn, and its box as shares of the frame.
+/// One clip: its middle from that of the frame, its size and turn, and its box as [left, top, width, height] in shares of the frame.
 priv fn place_said(w: Work, s: project.Scene, c: view project.Clip) -> str {
     let own = c.to_owned()
     let at = timeline.seen_at(s, timeline.stilled(own), time_for(w, own))
@@ -220,7 +220,7 @@ priv fn place_said(w: Work, s: project.Scene, c: view project.Clip) -> str {
         v.number("height", body.height * abs(at.scale_y))
         if !s.is_3d() {
             let b = bounds_of(at, body)
-            let shares: Vec<str> = [animation.num(b.left / w.canvas.width + 0.5), animation.num(b.top / w.canvas.height + 0.5), animation.num(b.right / w.canvas.width + 0.5), animation.num(b.bottom / w.canvas.height + 0.5)]
+            let shares: Vec<str> = [animation.num(b.left / w.canvas.width + 0.5), animation.num(b.top / w.canvas.height + 0.5), animation.num((b.right - b.left) / w.canvas.width), animation.num((b.bottom - b.top) / w.canvas.height)]
             v.json("box", "[${std.text.join(shares, ",")}]")
         }
     }

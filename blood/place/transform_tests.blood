@@ -4,7 +4,7 @@ namespace place
 test "numbers set where clips are, and undo takes a step back" {
     let c = alone()
     let before = project.save(c.project)
-    assert send(mut c, "set", r#"{"clip":"box","x":100,"y":-300,"scale":0.5,"turn":10}"#) == r#"{"clip":"box","placed":[{"clip":"box","x":100,"y":-300,"turn":10,"scaleX":0.5,"scaleY":0.5,"width":540,"height":540,"box":[0.303,0.181,0.882,0.507]}]}"#
+    assert send(mut c, "set", r#"{"clip":"box","x":100,"y":-300,"scale":0.5,"turn":10}"#) == r#"{"clip":"box","placed":[{"clip":"box","x":100,"y":-300,"turn":10,"scaleX":0.5,"scaleY":0.5,"width":540,"height":540,"box":[0.303,0.181,0.579,0.326]}]}"#
     assert where_is(c, "box", 1.0) == "100 -300 0.5 0.5 10"
     let _ = send(mut c, "set", r#"{"clips":["box","photo"],"dx":10,"dy":5,"times":2,"turnBy":-10}"#)
     assert where_is(c, "box", 1.0) == "110 -295 1 1 0" && where_is(c, "photo", 1.0) == "10 5 2 2 -10"

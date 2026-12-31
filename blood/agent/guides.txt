@@ -138,7 +138,7 @@ Clips with a number each, the best one last. (Only a timer: text.add with "count
 Then its seconds 16 to 17 at half speed: {"do":"place","media":"win","parts":[[16,17]],"rate":0.5,"insert":true,"fill":true,"id":"slow"}
 3. {"do":"text.title","text":"THE 5 WILDEST MOMENTS","start":0,"duration":2,"size":6,"y":400}
 4. For each clip a large number with a sound, then a small one with its name in the corner: {"do":"text.add","text":"5","start":{"clip":"five"},"duration":0.8,"size":22,"y":-100,"in":"pop"} {"do":"place","media":"boom","start":{"clip":"five"}} {"do":"text.add","text":"5  fell off a chair","start":{"clip":"five","plus":0.8},"end":{"endOf":"five"},"size":4,"x":-460,"y":-700,"align":"left","background":"#000000"} The last text stays until {"endOf":"slow"}.
-5. {"do":"place","media":"song","start":0,"end":{"endOf":"slow-1"},"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":2}
+5. {"do":"place","media":"song","start":0,"end":{"endOf":"slow"},"id":"song"} {"do":"sound.set","clip":"song","volume":-20,"fadeOut":2}
 6. check.
 == wish
 A wish for new year or a birthday: pictures, a count, then the big moment. In this order, with your names and times:
@@ -271,8 +271,8 @@ Tall, and large at the bottom: transform with "fill":"bottom" in place of 5.
 Several shorts out of one long recording, each a cut of its own. In this order, with your names and times:
 1. {"do":"new","name":"Talk","shape":"tall"} and media.add for the file.
 2. What is said in them, in its seconds: {"do":"media.words","media":"talk","words":[["why",61.2,61.5],["fear",61.5,62],["my",245.2,245.4],["first",245.4,245.8]]} Nobody wrote it down: {"do":"text.hear","file":"talk"} in the open editor.
-3. The first, from the start of a sentence to the end of one: {"do":"place","media":"talk","parts":[[61.2,76]],"fill":true,"id":"a"} {"do":"place.fill","clip":"a-1","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"WHY FEAR IT?","start":0,"duration":2.5} {"do":"scenes.rename","scene":"Main scene","name":"Fear"}
-4. Each other one the same way: {"do":"scenes.new","name":"Money","empty":true,"open":true} {"do":"place","media":"talk","parts":[[245.2,260]],"fill":true,"id":"b"} {"do":"place.fill","clip":"b-1","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"MY FIRST MONEY","start":0,"duration":2.5}
+3. The first, from the start of a sentence to the end of one: {"do":"place","media":"talk","parts":[[61.2,76]],"fill":true,"id":"a"} {"do":"place.fill","clip":"a","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"WHY FEAR IT?","start":0,"duration":2.5} {"do":"scenes.rename","scene":"Main scene","name":"Fear"}
+4. Each other one the same way: {"do":"scenes.new","name":"Money","empty":true,"open":true} {"do":"place","media":"talk","parts":[[245.2,260]],"fill":true,"id":"b"} {"do":"place.fill","clip":"b","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"MY FIRST MONEY","start":0,"duration":2.5}
 5. "point": where who talks is, in parts of the picture. In the middle: no place.fill. "count":1 is a word at a time; 3 with "spoken":"#ffd60a" a line whose word lights up.
 6. check looks at all of them.
 == versions
@@ -308,8 +308,8 @@ Said twice in "take": "nth":2 as well. Bigger at the word: {"do":"animation.zoom
 Something filmed turns funny at one second, here 6 of the file. One list, with your names, words and times:
 1. {"do":"new","name":"Meme","shape":"tall"} and media.add for each file.
 2. From 3 s before it until just after: {"do":"place","media":"cat","parts":[[3,6.3]],"fill":true,"id":"cat"}
-3. A tall frame shows a third of a wide video. media.look with "of":[{"media":"cat","at":6.2}],"grid":true tells where the face is, here 0.7 from the left and 0.5 from the top: {"do":"place.fill","clip":"cat-1","point":[0.7,0.5]}
-4. It stands still there, without color, and that is the end: {"do":"freeze","clip":"cat-1","at":3.3,"duration":2,"id":"still"} {"do":"looks.effect","clip":"still","effect":"black-white"}
+3. A tall frame shows a third of a wide video. media.look with "of":[{"media":"cat","at":6.2}],"grid":true tells where the face is, here 0.7 from the left and 0.5 from the top: {"do":"place.fill","clip":"cat","point":[0.7,0.5]}
+4. It stands still there, without color, and that is the end: {"do":"freeze","clip":"cat","at":3.3,"duration":2,"id":"still"} {"do":"looks.effect","clip":"still","effect":"black-white"}
 5. Quickly closer as it turns, and so until the end, with a sound: {"do":"animation.zoom","from":3,"seconds":2.3,"amount":150,"ease":0.2} {"do":"place","media":"boom","start":3,"track":"new"}
 6. The words above, others on the still: {"do":"text.title","text":"POV: \"five more minutes\"","start":0,"duration":3.3,"y":-620} {"do":"text.title","text":"3 HOURS LATER","start":3.3,"duration":2,"size":6.5,"y":-620}
 7. check.
@@ -350,7 +350,7 @@ News on TV, or a joke that looks like it. One list, with your names and words, h
 3. A picture at the top right while it is talked of: {"do":"place","media":"cat","start":4,"end":10,"track":"new","scale":0.35,"id":"cat"} {"do":"place.align","clip":"cat","to":["right","top"]}
 4. Two strips: {"do":"shapes.add","kind":"rectangle","area":[0,0.77,1,0.13],"color":"#c00000","start":0,"duration":16} {"do":"shapes.add","kind":"rectangle","area":[0,0.9,1,0.1],"color":"#101820","start":0,"duration":16}
 5. The headline on the first, in one line however long: {"do":"text.title","text":"BREAKING NEWS: CAT STEALS FISH","size":6,"lines":1,"y":362,"start":0,"duration":16}
-6. Words that run on the second: {"do":"text.ticker","text":"The price of fish doubles"}
+6. Words that run to the left on the second: {"do":"text.ticker","text":"The price of fish doubles"}
 7. {"do":"text.title","text":"LIVE","corner":"top left","background":"#e00000","size":5,"start":0,"duration":16}
 8. check. A tall one: strips at 0.62 and 0.72 with 0.1 and 0.06 of height, the headline "size":3 at "y":326 with "lines":2.
 == photos
@@ -372,7 +372,7 @@ Somebody makes something and nobody talks: food, a craft, a room. In this order,
 4. The end, longer: {"do":"place","media":"cook","parts":[[156,162]],"fill":true,"volume":-6,"id":"done"}
 5. A few words on each: {"do":"text.title","text":["FRIED RICE","1. Cut the onions","2. Fry them","Done!"],"start":[0,2,7,17],"duration":2,"id":"step"}
 6. A song under it, so that the work is still heard: {"do":"place","media":"song","start":0,"duration":23,"volume":-14,"id":"song"} {"do":"sound.set","clip":"song","fadeOut":2}
-7. Closer where the hands are small: {"do":"animation.zoom","clip":"cut-1","amount":130}
+7. Closer where the hands are small: {"do":"animation.zoom","clip":"cut","amount":130}
 8. check.
 == audio
 Only a recording and a picture: a wave moves with the voice, and what is said stands large in the middle. One list, with your names and times:
@@ -410,8 +410,8 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 3. No "fill": it would cut off what you point at. Behind it: {"do":"scenes.background","blur":30}
 4. What is said, in seconds of the file: {"do":"media.words","media":"screen","words":[{"text":"click","start":8.5,"end":9}]} {"do":"text.caption","media":"screen"} Nobody speaks? Leave this out.
 5. Closer, at a second of the file: {"do":"animation.zoom","clip":"s-2","from":{"second":8.5,"of":"screen"},"seconds":2,"amount":180,"x":90,"y":9}
-6. Point at it, at a word that is said, or at a second as above. "area" is a part of the recording, the "box" of the answer one of the frame: {"do":"shapes.add","kind":"arrow","on":"s-2","area":[0.83,0.05,0.13,0.08],"start":"click","duration":2}
-7. {"do":"shapes.emoji","emoji":"hourglass","on":"wait-1","point":[0.5,0.3],"duration":6}
+6. Point at it, at a word that is said, or at a second as above. "area" is a part of the recording, that of the answer one of the frame: {"do":"shapes.add","kind":"arrow","on":"s-2","area":[0.83,0.05,0.13,0.08],"start":"click","duration":2}
+7. {"do":"shapes.emoji","emoji":"hourglass","on":"wait","point":[0.5,0.3],"duration":6}
 8. {"do":"text.title","text":"A WEBSITE IN 30 SECONDS","start":0,"duration":2}
 9. check.
 == script

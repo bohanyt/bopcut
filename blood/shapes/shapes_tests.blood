@@ -4,7 +4,7 @@ namespace shapes
 test "a box around a thing in a wide recording in a tall frame" {
     let c = alone()
     let said = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"start":2,"duration":3,"id":"b"}"#)
-    assert said.starts_with(r#"{"clip":"b","box":["#)
+    assert said.starts_with(r#"{"clip":"b","area":["#)
     // The picture is 1080x607.5 there: 0.6 is 108 right of the middle, 0.1 is 243 above it.
     assert box_said(c, "b", 2.0) == "108 -243 324 -194"
     let b = clip(c, "b")
@@ -132,7 +132,7 @@ test "after a clip was split, a part is one of the piece that plays with the sha
     assert (try c.run("both", [project.Edit.set_clip("s", "b", .Attached(.Some(both)))], .Strict)) is .Ok(_)
     let now = if clip(c, "b").links.attached is .Some(a) { std.text.join(a.to, " ") } else { "" }
     assert now == "take take-2"
-    assert send(mut c, "set", r#"{"clip":"b","area":[0,0,0.5,0.5]}"#) == r#"{"box":[0,0.342,0.5,0.5],"clip":"b"}"#
+    assert send(mut c, "set", r#"{"clip":"b","area":[0,0,0.5,0.5]}"#) == r#"{"area":[0,0.342,0.5,0.158],"clip":"b"}"#
     assert box_said(c, "b", 7.0) == "-540 -304 0 0"
     let then = if clip(c, "b").links.attached is .Some(a) { std.text.join(a.to, " ") } else { "" }
     assert then == "take take-2"

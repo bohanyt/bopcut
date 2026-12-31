@@ -297,10 +297,10 @@ priv fn between_points(tail: (f64, f64), tip: (f64, f64), plane: picture.Place, 
 /// How high the box of an arrow drawn by hand is, for its length.
 priv const BOW: f64 = 0.5
 
-/// The part of the frame a shape is in, as [left, top, right, bottom] in shares of it.
+/// The part of the frame a shape is in, as [left, top, width, height] in shares of it, as "area" is sent.
 priv fn share_said(at: picture.Place, frame: project.Size) -> str {
     let b = bounds(at, frame)
-    let shares: Vec<str> = [animation.num(b.left / frame.width + 0.5), animation.num(b.top / frame.height + 0.5), animation.num(b.right / frame.width + 0.5), animation.num(b.bottom / frame.height + 0.5)]
+    let shares: Vec<str> = [animation.num(b.left / frame.width + 0.5), animation.num(b.top / frame.height + 0.5), animation.num((b.right - b.left) / frame.width), animation.num((b.bottom - b.top) / frame.height)]
     "[${std.text.join(shares, ",")}]"
 }
 

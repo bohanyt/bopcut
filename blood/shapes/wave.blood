@@ -71,7 +71,7 @@ priv fn add_wave(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
         let how = animation.how_of(ask, p)?
         let added = timeline.add(now, how, mut ids, move c, to) catch { why => fail animation.stopped(why, now) }
         made.append_move(timeline.new_clips(added))
-        if made.len() == 1 && !now.is_3d() { v.json("box", share_said(goal.at, frame)) }
+        if made.len() == 1 && !now.is_3d() { v.json("area", share_said(goal.at, frame)) }
         t.take(.Does { label: "Add sound wave", edits: added, values: "" })?
     }
     let _ = set

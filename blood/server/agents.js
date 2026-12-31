@@ -253,7 +253,7 @@ function withSound(op) {
 	const several = Array.isArray(op.parts) ? op.parts.length : Array.isArray(op.media) ? op.media.length : 0;
 	const isFile = !isLoop && (typeof op.media === "string" || several > 0);
 	const isNamed = typeof op.id === "string" && op.id.trim() !== "";
-	const clips = !isFile ? [] : !isNamed ? [JUST_PLACED] : several ? Array.from({ length: several }, (_, i) => `${op.id}-${i + 1}`) : [op.id];
+	const clips = !isFile ? [] : !isNamed ? [JUST_PLACED] : several > 1 || (several && !op.parts) ? Array.from({ length: several }, (_, i) => `${op.id}-${i + 1}`) : [op.id];
 	const loud = unread.filter((key) => OF_SOUND.includes(key) && clips.length && (several < 2 || !key.startsWith("fade")));
 	const isMute = op.muted === true && clips.length > 0;
 	const left = unread.filter((key) => !loud.includes(key) && !(key === "muted" && (isMute || op.muted === false)));

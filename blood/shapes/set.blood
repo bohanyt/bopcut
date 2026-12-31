@@ -25,7 +25,7 @@ priv fn set_shapes(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         let _ = draw_in(ask, mut c, kind)?
         if moves {
             let goal = moved(ask, p, s, mut c, kind, set, mut notes)?
-            if !s.is_3d() { v.json("box", share_said(goal, frame_of(p, s))) }
+            if !s.is_3d() { v.json("area", share_said(goal, frame_of(p, s))) }
         }
         new.push(move c)
     }

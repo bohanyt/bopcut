@@ -108,7 +108,7 @@ priv fn put_in(ask: std.json.DocNode, p: project.Project, move c: project.Clip, 
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail animation.stopped(why, s) }
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
-    if !s.is_3d() { v.json("box", share_said(goal.at, frame)) }
+    if !s.is_3d() { v.json("area", share_said(goal.at, frame)) }
     put_notes(mut v, notes)
     .Does { label: if body.kind == "sticker" { "Add emoji" } else { "Add shape" }, edits, values: v.done() }
 }

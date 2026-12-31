@@ -525,7 +525,7 @@ test("a freeze gets its picture out of the video, also in a list that makes the 
 		ops: [
 			{ do: "place", media: "take-1", parts: [[50, 53]], id: "late" },
 			{ do: "text.caption", timeline: true, words: [["easy", 9, 9.5]] },
-			{ do: "split", clip: "late-1", at: 8.5 },
+			{ do: "split", clip: "late", at: 8.5 },
 			{ do: "freeze", clip: "a5", at: "easy", duration: 1 },
 		],
 	});
