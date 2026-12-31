@@ -284,6 +284,17 @@ priv const UNDER_ALL: f64 = 5.0
 /// A song in two pieces, or two songs, with no more than this between them are one sound.
 priv const NEXT_TO: f64 = 0.5
 
+/// An end title may stand in silence this long, and comes with the last sound or up to this long before that is over.
+priv const TITLE_ALONE: f64 = 4.0
+priv const TITLE_BEFORE: f64 = 2.0
+
+/// Whether only an end title is left after the last sound, on black or a plain shape: a film may end that quietly.
+priv fn is_end_title(look: Look, over: tempo.Time, last: tempo.Time) -> bool {
+    if last.sub(over).to_seconds() > TITLE_ALONE { return false }
+    if look.shown.any({ x => is_seen(x) && (x.kind == "video" || x.kind == "image") && x.to > over }) { return false }
+    look.shown.any({ x => x.kind == "text" && !x.is_caption && is_seen(x) && x.words > 0 && x.to > over && over.sub(x.from).to_seconds() <= TITLE_BEFORE })
+}
+
 /// Pictures that go on after the music under them is over, with nothing else to hear. `last` is where the last picture ends.
 priv fn find_silent_end(s: project.Scene, look: Look, last: tempo.Time, mut out: Vec<Finding>) {
     let over = look.part.from
@@ -303,7 +314,7 @@ priv fn find_silent_end(s: project.Scene, look: Look, last: tempo.Time, mut out:
     }
     let clip = under ?? return
     let left = last.sub(over)
-    if left.to_seconds() < SILENT { return }
+    if left.to_seconds() < SILENT || is_end_title(look, over, last) { return }
     let can_grow = can_last_longer(s, clip)
     // A video or a compound clip that is heard longer than the music goes on without it. Music under all but the last
     // moments is most often one that was not made longer with the video.

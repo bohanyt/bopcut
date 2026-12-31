@@ -160,6 +160,12 @@ test "pictures that go on after the music is over" {
         assert found(film(640.0, 360.0, parts.clone(), [], [sound("song", 0.0, 14.5)]), "{}") == "silent-end 14.5-20 song"
         assert found(film(640.0, 360.0, parts, [], [sound("song", 0.0, 9.0)]), "{}") == "nothing"
     }
+    // An end title that comes with the last sound may stand in silence for a moment, not for long.
+    let short = video("a", 0.0, 10.0)
+    short.params.set("muted", .Flag(true))
+    assert found(film(640.0, 360.0, [short.clone()], [words("t", "ROOM 13", 10.0, 3.5, 0.0, 0.0)], [sound("song", 0.0, 9.6), sound("boom", 10.0, 1.0)]), "{}") == "nothing"
+    assert found(film(640.0, 360.0, [short.clone()], [words("t", "ROOM 13", 10.0, 6.0, 0.0, 0.0)], [sound("song", 0.0, 9.6), sound("boom", 10.0, 1.0)]), "{}") == "silent-end 11-16 boom"
+    assert found(film(640.0, 360.0, [short], [words("t", "ROOM 13", 5.0, 8.0, 0.0, 0.0)], [sound("song", 0.0, 10.0)]), "{}") != "nothing"
     // Two songs, one after the other, whichever was put there first; and one with a hole before it.
     assert found(film(640.0, 360.0, main.clone(), [], [sound("one", 0.0, 10.0), sound("two", 10.0, 5.0)]), "{}") == "silent-end 15-20 two"
     assert found(film(640.0, 360.0, main.clone(), [], [sound("two", 4.0, 8.0), sound("one", 0.0, 4.0)]), "{}") == "silent-end 12-20 two"
@@ -173,7 +179,7 @@ test "a gap under a voice is not answered with the cut alone, and one that a pic
 }
 
 test "words that come and go with a gap of the main track are a card" {
-    let main = [video("a", 0.0, 4.0), video("c", 6.0, 6.0)]
+    let main: Vec<project.Clip> = [video("a", 0.0, 4.0), video("c", 6.0, 6.0)]
     assert found(film(640.0, 360.0, main.clone(), [words("card", "THIS YEAR", 4.0, 2.0, 0.0, 0.0)], []), "{}") == "nothing"
     // A title over all of it is none.
     assert found(film(640.0, 360.0, main, [words("card", "THIS YEAR", 0.0, 12.0, 0.0, 0.0)], []), "{}") == "gap 4-6 "

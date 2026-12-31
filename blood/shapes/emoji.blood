@@ -32,6 +32,15 @@ priv fn sign_in(given: str) -> str fails { animation.Stop } {
     if text.contains(":") { fail animation.stop("The picture of \"${text}\" is not in this project, and nothing is fetched for it. Send an emoji, or bring a picture in with media.add and put it down with place.") }
     let word = text.lower().replace(" ", "-").replace("_", "-")
     if signs_for(word) is .Some(sign) { return sign.clone() }
+    // "check mark button" is "check mark".
+    let left = word.clone()
+    for _ in 0..3u64 {
+        for more in ["-button", "-emoji", "-icon", "-sign", "-symbol", "-face", "-mark"] {
+            if !left.ends_with(more) || left.len() <= more.len() { continue }
+            left = "${left[0..left.len() - more.len()]}"
+            if signs_for(left) is .Some(sign) { return sign.clone() }
+        }
+    }
     fail animation.stop("There is no word \"${text}\" for an emoji here. Send the sign itself, as \"🐱\"${near_words(word)}.")
 }
 

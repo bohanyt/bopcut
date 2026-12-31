@@ -328,6 +328,9 @@ for (const [topic, title, names, has] of [
 		/a video 0-5 of one [^|]*\| b video 6\.5-10 of two [^|]*\| c video 11\.5-14 of three [^|]*\| d-1 video 14-16 of four from 2 [^|]*\| d-2 video 16-17\.5 [^|]*\| e-1 video 17\.5-18\.5 [^|]*\| e-2 video 18\.5-19\.1 of one from 9 /,
 		/text 5-6\.5 "THIS YEAR"[^|]*\| \S+ text 10-11\.5 "DO NOT OPEN IT"/, /text 19\.4-23\.4 "ROOM 13"/, /song audio 0-19\.1 of song/,
 	]],
+	["versus", "one against another is such a list: a half for each, rounds, and a score that grows", ["tea.jpg", "coffee.jpg", "ting.mp3", "song.mp3"], [
+		/tea image 0-14 of tea [^|\n]*fills the left half/, /coffee image 0-14 of coffee [^|\n]*fills the right half/, /text 4-7 "TASTE: A DRAW"/, /text 3-14 "1" x -270/, /text 9-14 "1" x 270/,
+	]],
 	["meme", "a meme is such a list: a turn, a quick way closer, and a picture without color that ends it", ["cat.mp4", "boom.mp3"], [
 		/cat video 0-3\.3 of cat from 3 [^|]*\| still image 3\.3-5\.3 of [^|]*black-white fills the frame\n/,
 		/effect 3-5\.3 zoom on all below/,

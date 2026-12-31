@@ -25,16 +25,17 @@ fix: dark, noisy, turned
 censor: plate, bad word
 join: several as one
 translate: another language
-audio: voice, a wave
+audio: voice, wave
 lyrics: of a song
-quiz: question, answer
+quiz: questions
+versus: rounds, a score
 chat: messages
 news: headline, ticker
 screen: a tutorial
 game: with your face
-replay: a goal, slowly
+replay: a goal
 notice: only words
-invite: photo with words
+invite: photo, words
 wish: new year, birthday
 trailer: of a film
 any: the rest
@@ -160,6 +161,16 @@ Slow, then faster, words on black between, the title last. In order, your names 
 6. Bars of a cinema: {"do":"shapes.add","kind":"rectangle","area":[[0,0,1,0.12],[0,0.88,1,0.12]],"color":"#000000","start":0,"duration":23.4}
 7. The song stops before the title: {"do":"place","media":"song","start":0,"end":19.1,"id":"song"} {"do":"sound.set","clip":"song","volume":-6,"fadeOut":0.3}
 8. check.
+== versus
+Two things against each other, in rounds, with a score. In order, your names and times:
+1. {"do":"new","name":"Tea or coffee","shape":"tall"} and media.add for each file.
+2. A half for each: {"do":"place","media":"tea","duration":14,"left":true,"track":"new","id":"tea"} {"do":"place","media":"coffee","duration":14,"right":true,"track":"new","id":"coffee"}
+3. "x" of the left half is -270, of the right one 270: {"do":"text.title","text":["TEA","COFFEE"],"start":0,"duration":14,"x":[-270,270],"y":-420,"size":4.5} {"do":"text.title","text":"VS","start":0,"duration":11,"y":0,"size":8}
+4. The rounds: {"do":"text.title","text":["PRICE","TASTE: A DRAW","PLACE"],"start":[1,4,7],"duration":3,"y":-620,"size":7,"lines":1}
+5. A tick and a sound for who wins one: {"do":"shapes.emoji","emoji":"check","x":[-270,270],"y":-220,"width":0.2,"start":[3,9],"duration":1} {"do":"place","media":"ting","start":[3,9],"track":"new"}
+6. The score, left and right: {"do":"text.add","text":["0","1"],"start":[0,3],"end":[3,14],"x":-270,"y":330,"size":12} {"do":"text.add","text":["0","1"],"start":[0,9],"end":[9,14],"x":270,"y":330,"size":12}
+7. {"do":"text.title","text":"A DRAW! WHICH TEAM?","start":11,"duration":3,"y":0,"size":7}
+8. {"do":"place","media":"song","duration":14,"volume":-18}. check.
 == tier
 Each thing large in the middle, then small in its row, with your names and times:
 1. {"do":"new","name":"Tier list","shape":"tall"} and media.add for each file.
