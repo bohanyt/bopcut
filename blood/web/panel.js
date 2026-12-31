@@ -604,11 +604,11 @@ const KINDS = {
 		element.addEventListener("click", () => element.ariaDisabled === "true" || press(key));
 		return {
 			element,
-			set({ label, look = {}, side, on }) {
+			set({ label, shows, look = {}, side, on }) {
 				element.ariaLabel = label;
 				element.ariaCurrent = side === "now" ? "true" : null;
 				setOff(element, on);
-				drawSample(word, label, look);
+				drawSample(word, shows ?? label, look);
 			},
 		};
 	},
@@ -1073,7 +1073,7 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 				}
 				if (drawn === file.url) return;
 			}
-			if (!film?.count) {
+			if (!film?.count || file.what === "model") {
 				const found = isTried && !sound && (inView.has(element) || drawn === "tried") ? tried(feature, key) : null;
 				if (found) {
 					if (drawn !== "tried") show(found);

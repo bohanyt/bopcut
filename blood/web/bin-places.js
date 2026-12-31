@@ -10,7 +10,7 @@ const SPLITS = {
 	text: [
 		{ part: "", name: () => say("Text", "Teks") },
 		{ part: "templates", name: () => say("Templates", "Template"), from: ["mine"], keys: /^(saveTemplate$|template:|forget-template:)/ },
-		{ part: "captions", name: () => say("Captions", "Caption"), from: ["captions"], keys: /^fillers$/ },
+		{ part: "captions", name: () => say("Captions", "Caption"), from: ["captions"], keys: /^fillers$/, folds: ["listen"] },
 	],
 	looks: [
 		{ part: "", name: () => say("Effects", "Efek") },
@@ -18,14 +18,29 @@ const SPLITS = {
 	],
 };
 
-/** Which part of a split panel takes each of its parts. A title takes what comes after it, up to the next one. */
+/** Which part of a split panel takes each of its parts. A title takes what comes after it, up to the next one, and a fold what is in it. */
 function partsOf(split, parts) {
 	let under = "";
+	let fold = null;
 	return parts.map((one) => {
 		if (one.kind === "text" && one.side === "title") under = split.find(({ from }) => from?.includes(one.key))?.part ?? "";
-		else if (one.kind === "more") under = "";
-		return split.find(({ keys }) => keys?.test(one.key))?.part ?? under;
+		if (one.kind === "more") {
+			fold = split.find(({ folds }) => folds?.includes(one.key))?.part ?? null;
+			if (fold === null) under = "";
+		}
+		const at = fold ?? split.find(({ keys }) => keys?.test(one.key))?.part ?? under;
+		if (one.kind === "end") fold = null;
+		return at;
 	});
+}
+
+/** The texts as tiles first, each drawn in its style, and the plain one before them. */
+function stylesFirst(parts) {
+	if (!parts.some(({ kind }) => kind === "sample")) return parts;
+	const plain = parts.filter(({ key }) => key === "add").map((one) => ({ ...one, kind: "sample", shows: say("Default text", "Teks biasa") }));
+	const samples = parts.filter(({ kind }) => kind === "sample");
+	const rest = parts.filter((one) => one.kind !== "sample" && one.key !== "add" && one.key !== "styles");
+	return [...plain, ...samples, ...rest];
 }
 
 /**
@@ -117,9 +132,23 @@ export function binPlaces(press, again) {
 			if (!split) return parts;
 			const now = shown.get(feature) ?? "";
 			const where = partsOf(split, parts);
-			const seen = parts.filter((one, i) => where[i] === now && one.kind !== "end");
-			// A fold that lost all it had goes too.
-			return seen.filter((one, i) => one.kind !== "more" || (seen[i + 1] && seen[i + 1].kind !== "more")).concat(seen.some(({ kind }) => kind === "more") ? parts.filter(({ kind }) => kind === "end").slice(-1) : []);
+			const seen = [];
+			let fold = null;
+			parts.forEach((one, i) => {
+				if (one.kind === "more") fold = { one, has: false };
+				else if (one.kind === "end") {
+					if (fold?.has) seen.push(one);
+					fold = null;
+				} else if (where[i] === now) {
+					// A fold that lost all it had goes too.
+					if (fold && !fold.has) {
+						seen.push(fold.one);
+						fold.has = true;
+					}
+					seen.push(one);
+				}
+			});
+			return feature === "text" && !now ? stylesFirst(seen) : seen;
 		},
 		/** Before a part is looked for: shows where it is. */
 		turnTo(feature, parts, key) {

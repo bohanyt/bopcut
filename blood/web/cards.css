@@ -252,6 +252,12 @@
 .level i { display: block; width: 0; height: 100%; border-radius: 4px; background: #3ecf6f; transition: width 80ms linear; }
 .level i.high { background: #ee3b34; }
 
+/* Texts as tiles, each in its style. */
+.cards #bin .panel .samples { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cards #bin .panel button.sample { height: 74px; border-radius: 6px; background: var(--button); }
+.cards #bin .panel button.sample:hover { background: var(--button-pressed); }
+.cards #bin .panel .sample .word { font-size: 17px; }
+
 /* The card of the script (script.js). */
 #script { display: block; }
 .script { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; white-space: normal; font: 400 12.6px system-ui, sans-serif; }
