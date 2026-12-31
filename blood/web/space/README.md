@@ -25,7 +25,8 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `look.js` | the frames and models of a scene, for `answer.js` and `things.js` |
 | `things.js` | what stands in the open scene, for the hands over the preview (`web/scene-hands.js`): places, boxes, and what a line meets |
 | `hands/` | the sums of those hands, without a page or three.js: `view.js` looks into a scene and around in it, `drag.js` moves, turns and sizes, `shapes.js` says where the handles are |
-| `model.js`, `parse.js` | a model posed at a moment; reads `.glb` and `.gltf` |
+| `model.js`, `parse.js` | a model posed at a moment; reads `.glb`, also packed with Draco, Meshopt or KTX2 |
+| `other.js`, `cloud.js` | makes a `.glb` of FBX, OBJ, COLLADA, STL, PLY and `.gltf`; points without surfaces |
 | `stage.js`, `shading.js`, `outline.js`, `soft-edge.js`, `textures.js` | a model alone: light, ground, sky; flat and cartoon shading, the line around it, a soft edge, pixel art |
 
 ## Use
@@ -112,7 +113,6 @@ A text clip with `text3d.enabled` is a model without a file. Its letters stand w
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
 - Motion blur of lights, and of keyframes on the effects and masks of a model.
-- Models packed with Draco or KTX2, and other formats than glTF: a note says so.
 
 ## Checks
 

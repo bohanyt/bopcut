@@ -19,7 +19,7 @@ const FROM = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g;
 /** A file with all of a package in one is one request instead of many. */
 const WHOLE = { mediabunny: "dist/bundles/mediabunny.mjs" };
 /** What a package fetches from beside its script. */
-const BESIDE = { "@lottiefiles/dotlottie-web": ["dist/dotlottie-player.wasm"] };
+const BESIDE = { "@lottiefiles/dotlottie-web": ["dist/dotlottie-player.wasm"], three: ["draco/README.md", "basis/README.md", "draco/gltf/draco_wasm_wrapper.js", "draco/gltf/draco_decoder.wasm", "basis/basis_transcoder.js", "basis/basis_transcoder.wasm"].map((name) => `examples/jsm/libs/${name}`) };
 /** The package that a name asks for: `three` of `three/addons/x.js`, `@who/what` of `@who/what/x.js`. */
 const packOf = (name) => name.split("/").slice(0, name.startsWith("@") ? 2 : 1).join("/");
 

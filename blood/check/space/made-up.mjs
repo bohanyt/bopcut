@@ -109,10 +109,14 @@ function glb({ nodes, materials, animations = [], images = [], extensionsUsed, t
 	json.accessors = accessors;
 	json.bufferViews = bufferViews;
 	json.buffers = [{ byteLength: size }];
-	const text = Buffer.from(JSON.stringify(json));
-	const said = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 32)]);
-	const word = (...values) => Buffer.from(Uint32Array.from(values).buffer);
-	return Buffer.concat([word(0x46546c67, 2, 28 + said.length + size, said.length, 0x4e4f534a), said, word(size, 0x004e4942), ...parts]);
+	return fileOf(json, Buffer.concat(parts));
+}
+
+const word = (...values) => Buffer.from(Uint32Array.from(values).buffer);
+
+function fileOf(json, numbers) {
+	const [text, rest] = [[Buffer.from(JSON.stringify(json)), 32], [numbers, 0]].map(([bytes, filler]) => Buffer.concat([bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4, filler)]));
+	return Buffer.concat([word(0x46546c67, 2, 28 + text.length + rest.length, text.length, 0x4e4f534a), text, word(rest.length, 0x004e4942), rest]);
 }
 
 /**
@@ -380,7 +384,68 @@ Connections:  {
 }
 `;
 
-/** A model in every kind that is not a .glb, by the name of its file. All but the scan are the same brick. */
+/** The brick packed as Draco writes it when it presses nothing: which corners make a triangle, then where they are. */
+function packed() {
+	const all = brick();
+	const shape = Buffer.concat([
+		Buffer.from("DRACO"),
+		// Version 2.2, a mesh, one corner after the other, no more about it; so many triangles and corners, as they are.
+		Buffer.from([2, 2, 1, 0, 0, 0, all.length / 3, all.length, 1, ...all.keys()]),
+		// One set with one thing in it: places, as three floats each, called 0, not pressed.
+		Buffer.from([1, 1, 0, 9, 3, 0, 0, 0]),
+		Buffer.from(Float32Array.from(all.flat()).buffer),
+	]);
+	const KHR_draco_mesh_compression = { bufferView: 0, attributes: { POSITION: 0 } };
+	return fileOf(
+		{
+			asset: { version: "2.0" },
+			extensionsUsed: ["KHR_draco_mesh_compression"],
+			extensionsRequired: ["KHR_draco_mesh_compression"],
+			scene: 0,
+			scenes: [{ nodes: [0] }],
+			nodes: [{ name: "brick", mesh: 0 }],
+			meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0, extensions: { KHR_draco_mesh_compression } }] }],
+			materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.6, 0.01, 0.01, 1], metallicFactor: 0 } }],
+			accessors: [
+				{ componentType: 5126, count: all.length, type: "VEC3", min: [-1, -0.5, -0.5], max: [1, 0.5, 0.5] },
+				{ componentType: 5121, count: all.length, type: "SCALAR" },
+			],
+			bufferViews: [{ buffer: 0, byteLength: shape.length }],
+			buffers: [{ byteLength: shape.length }],
+		},
+		shape,
+	);
+}
+
+/** A red picture of 4 by 4 as a KTX2 file has it that is not pressed. */
+function ktx2() {
+	const bits = Buffer.concat(Array.from({ length: 16 }, () => Buffer.from([...RED, 255])));
+	// What each of the four bytes of a point is: 8 bits from there on, of red, green, blue and how solid it is.
+	const samples = [0, 1, 2, 15].map((channel, i) => word((i * 8) | (7 << 16) | (channel << 24), 0, 0, 255));
+	const about = Buffer.concat([word(28 + 64, 0, 2 | ((24 + 64) << 16)), Buffer.from([1, 1, 2, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]), ...samples]);
+	const at = 80 + 24 + about.length;
+	return Buffer.concat([
+		Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]),
+		// Red, green, blue and solid in one byte each; one picture in one size.
+		word(43, 1, 4, 4, 0, 0, 1, 1, 0),
+		word(104, about.length, 0, 0, 0, 0, 0, 0),
+		word(at, 0, bits.length, 0, bits.length, 0),
+		about,
+		bits,
+	]);
+}
+
+/** The brick with that picture on it. */
+function printed() {
+	const file = glb({ nodes: [{ name: "brick", shapes: [[box([2, 1, 1]), 0]] }], materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0 } }], images: [ktx2()], extensionsUsed: ["KHR_texture_basisu"], top: [0] });
+	const said = file.readUInt32LE(12);
+	const json = JSON.parse(file.subarray(20, 20 + said));
+	json.images[0].mimeType = "image/ktx2";
+	json.textures = [{ extensions: { KHR_texture_basisu: { source: 0 } } }];
+	return fileOf({ ...json, extensionsRequired: ["KHR_texture_basisu"] }, file.subarray(28 + said));
+}
+
+/** A model in every kind that is not a plain .glb, by the name of its file. All but the scan are the same brick. */
 export function bricks() {
 	const all = brick();
 	const whole = glb({ nodes: [{ name: "brick", shapes: [[box([2, 1, 1]), 0]] }], materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.6, 0.01, 0.01, 1], metallicFactor: 0 } }], top: [0] });
@@ -394,6 +459,8 @@ export function bricks() {
 		"brick.ply": ply(all, true),
 		"brick.dae": collada(all),
 		"brick.fbx": fbx(all),
+		"packed.glb": packed(),
+		"printed.glb": printed(),
 		"scan.ply": cloud(),
 	};
 }

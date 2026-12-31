@@ -48,7 +48,7 @@ export class Painter {
 
 	/** A model from the bytes of its file. */
 	async read(bytes) {
-		const { root, animations, isNode } = await parse(bytes);
+		const { root, animations, isNode } = await parse(bytes, this.#gl);
 		const model = prepare(root, animations, isNode);
 		this.#models.add(model);
 		return model;

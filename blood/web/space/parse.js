@@ -10,8 +10,8 @@ import { drawPoints } from "./cloud.js";
 const MOST = 512 * 1024 * 1024;
 const NUMBERS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16 };
 const BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
-/** Kinds of packed data that are not read yet. */
-const PACKED = { KHR_draco_mesh_compression: "Draco", KHR_texture_basisu: "KTX2" };
+const DRACO = "KHR_draco_mesh_compression";
+const KTX2 = "KHR_texture_basisu";
 const isGlb = (bytes) => bytes.byteLength > 20 && new DataView(bytes).getUint32(0, true) === 0x46546c67;
 
 /** The bytes of a model of any kind, an ArrayBuffer, as those of a .glb. */
@@ -32,7 +32,7 @@ function described(bytes) {
 	throw Error("the file is damaged");
 }
 
-/** Fails for a file that cannot be drawn, before anything of it is laid out. */
+/** Fails for a file that cannot be drawn, before anything of it is laid out. Answers what else it asks a reader to know. */
 export function check(bytes) {
 	const json = described(bytes);
 	if (!String(json.asset?.version).startsWith("2.")) throw Error("it is not a glTF 2.0 model");
@@ -44,7 +44,7 @@ export function check(bytes) {
 		size += (Number(a?.count) || 0) * one + (Number(a?.sparse?.count) || 0) * (one + 4);
 	}
 	if (size > MOST) throw Error("it is too large");
-	for (const name of json.extensionsRequired ?? json.extensionsUsed ?? []) if (PACKED[name]) throw Error(`it is packed with ${PACKED[name]}, which is not read yet`);
+	return new Set([...(json.extensionsRequired ?? []), ...(json.extensionsUsed ?? [])]);
 }
 
 /**
@@ -75,13 +75,40 @@ export function shapesOnly(bytes) {
 	return out.buffer;
 }
 
-/** `{ root, animations, isNode }` of a file's bytes; `isNode(object)` tells what is a node of the file itself. */
-export async function parse(given) {
+/** What unpacks the parts of a file that are packed, for this reader. They work beside the page, and are let go of after it. */
+async function unpackers(loader, uses, gl) {
+	const all = [];
+	if (uses.has(DRACO)) {
+		if (typeof Worker === "undefined") throw Error("it is packed with Draco, which only a page can read");
+		const { DRACOLoader, DRACO_GLTF_CONFIG } = await import("three/addons/loaders/DRACOLoader.js");
+		const draco = new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG).setWorkerLimit(2);
+		loader.setDRACOLoader(draco);
+		all.push(draco);
+	}
+	// Its pictures stay packed on the graphics card, in a way that card knows.
+	if (uses.has(KTX2) && gl) {
+		const { KTX2Loader } = await import("three/addons/loaders/KTX2Loader.js");
+		const ktx2 = new KTX2Loader().setWorkerLimit(2).detectSupport(gl);
+		loader.setKTX2Loader(ktx2);
+		all.push(ktx2);
+	}
+	return all;
+}
+
+/**
+ * `{ root, animations, isNode }` of a file's bytes; `isNode(object)` tells what is a node of the file itself. `gl` is the
+ * renderer that will draw it, for pictures packed for a graphics card.
+ */
+export async function parse(given, gl = null) {
 	const bytes = await asGlb(given);
-	check(bytes);
+	const uses = check(bytes);
 	const manager = new LoadingManager();
 	manager.setURLModifier((url) => (/^(blob|data):/i.test(url) ? url : "data:,"));
-	const { scene, animations, parser } = await new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes, "");
+	const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
+	const beside = await unpackers(loader, uses, gl);
+	const { scene, animations, parser } = await loader.parseAsync(bytes, "").finally(() => {
+		for (const each of beside) each.dispose();
+	});
 	drawPoints(scene);
 	return { root: scene, animations, isNode: (object) => parser.associations.get(object)?.nodes !== undefined };
 }
