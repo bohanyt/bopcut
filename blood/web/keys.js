@@ -155,7 +155,7 @@ export function passKeys() {
 			if (target.closest?.("#keys")) return;
 			// A window lies over the editor, and lost the focus, for example to a button that is gone.
 			const over = document.querySelector("dialog:modal");
-			if (over && !over.contains(target)) {
+			if (over && (over.id === "opening" || !over.contains(target))) {
 				// Else the host gives it to the editor below, and Escape does not close the window.
 				event.stopImmediatePropagation();
 				return;

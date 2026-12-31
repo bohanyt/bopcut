@@ -48,7 +48,7 @@ export { factsOf, ffprobe, Files } from "./files.js";
 export { Outside } from "./outside.js";
 export { loadWants, Wants, wantsOf } from "./wants.js";
 export { Guides, loadGuides } from "./guides.js";
-export { handler, serve } from "./http.js";
+export { handler, serve, upgrader } from "./http.js";
 export { directLink, httpLink } from "./link.js";
 export { Links } from "./links.js";
 export { matteHandler } from "./matte-http.js";

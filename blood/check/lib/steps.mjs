@@ -30,6 +30,7 @@ import {
 	setupHandler,
 	speakHandler,
 	startRooms,
+	upgrader,
 	versionsHandler,
 } from "../../server/server.js";
 
@@ -112,6 +113,11 @@ export async function startSteps(wasm) {
 	};
 	/** The connections of who listens or sends, to cut them when the server stops. */
 	const sockets = new Set();
+	const known = (socket) => {
+		if (sockets.has(socket)) return;
+		sockets.add(socket);
+		socket.once("close", () => sockets.delete(socket));
+	};
 	return {
 		root,
 		/** Where the steps are. lib/server.mjs gives the address it serves at. */
@@ -135,10 +141,14 @@ export async function startSteps(wasm) {
 				request.socket.destroy();
 				return true;
 			}
-			const { socket } = request;
-			sockets.add(socket);
-			socket.once("close", () => sockets.delete(socket));
+			known(request.socket);
 			return take(request, response);
+		},
+		/** The same for who asks for a socket, as the pages do to listen. */
+		upgrade(request, socket) {
+			if (!take) return socket.destroy();
+			known(socket);
+			upgrader(rooms, { prefix: PREFIX })(request, socket);
 		},
 		/** A new project of the server with this text. */
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),

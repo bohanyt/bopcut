@@ -14,8 +14,9 @@ const TYPES = {
 /**
  * Serves a folder to this computer only. `steps(request, response)` gets every request first and
  * answers whether it was one for it: the steps of the server's projects (lib/steps.mjs).
+ * `upgrade(request, socket)` gets who asks for a socket.
  */
-export async function serve(folder, port, steps = null) {
+export async function serve(folder, port, steps = null, upgrade = null) {
 	const root = path.resolve(folder);
 	const server = http.createServer(async (request, response) => {
 		if (steps && (await steps(request, response))) return;
@@ -34,6 +35,7 @@ export async function serve(folder, port, steps = null) {
 		response.writeHead(200, { "content-type": type, ...(steps && { "server-timing": "editor" }) });
 		fs.createReadStream(file).pipe(response);
 	});
+	if (upgrade) server.on("upgrade", upgrade);
 	await new Promise((done, fail) => {
 		server.once("error", fail).listen(port, "127.0.0.1", done);
 	});

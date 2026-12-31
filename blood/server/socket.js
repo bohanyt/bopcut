@@ -20,7 +20,7 @@ const LINGER = 5000;
 /** Ends a question for a socket with a plain answer. */
 export function turnedAway(socket, status) {
 	socket.on("error", () => {});
-	socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
+	socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`, () => socket.destroy());
 }
 
 /** What stands before a message of so many bytes. */

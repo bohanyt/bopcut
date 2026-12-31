@@ -139,7 +139,7 @@ if (shared) {
 		if (!opened) return;
 		rememberProject();
 		takeArrived(asked).catch((error) => send({ kind: "note", text: error.message }));
-	});
+	}, (error) => veil.failed(error.message));
 } else if (folder)
 	openFolder(folder).then(
 		(opened) => opened && rememberProject(),

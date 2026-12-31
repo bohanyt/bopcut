@@ -58,6 +58,7 @@ const server = await serve(
 	path.join(here, ".."),
 	Number(process.env.PORT ?? 3118),
 	steps?.handle,
+	steps?.upgrade,
 );
 steps?.at(server.address);
 // A check that broke off may leave a wait behind, which fails when its browser ends. The other subjects go on.

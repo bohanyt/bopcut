@@ -28,8 +28,8 @@ export class LinkError extends Error {
  */
 export function httpLink(base, id, { build = "", fetch: given, Socket = given ? undefined : globalThis.WebSocket } = {}) {
 	const fetch = given ?? globalThis.fetch;
-	/** The server, or what stands between, takes no sockets. */
-	let noSockets = !Socket;
+	/** So often in a row the server was there and took no socket. Once can be chance, when it was just starting. */
+	let refused = Socket ? 0 : 2;
 	const at = `${base.replace(/\/+$/, "")}/${encodeURIComponent(id)}`;
 	const query = (fields) => new URLSearchParams({ ...fields, ...(build && { build }) }).toString();
 	const answerOf = async (response) => {
@@ -87,6 +87,7 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 					socket.binaryType = "arraybuffer";
 					socket.onopen = () => {
 						opened = true;
+						refused = 0;
 					};
 					socket.onmessage = ({ data }) => {
 						try {
@@ -102,7 +103,7 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 				try {
 					// A browser has six connections to an address for all of its tabs, and an answer that stays open takes one
 					// of them. A socket takes none.
-					if (!noSockets && (await bySocket())) return;
+					if (refused < 2 && (await bySocket())) return;
 					if (closed) return;
 					const response = await fetch(address, {
 						signal: stop.signal,
@@ -114,7 +115,7 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 						return;
 					}
 					// The server is there, so it was the socket it did not take.
-					noSockets = true;
+					refused += 1;
 					const reader = response.body.getReader();
 					for (;;) {
 						const { done, value } = await reader.read();

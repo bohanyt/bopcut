@@ -329,6 +329,15 @@ export default async function (page, check, { steps }) {
 			await tab.keyboard.press("Escape");
 			equal(await tab.locator("#opening").isVisible(), true, "still there after Escape");
 			equal(await tab.locator("#opening button").count(), 2, "ways on");
+			// Nothing reaches the empty editor under it.
+			await tab.evaluate(() => {
+				const dataTransfer = new DataTransfer();
+				dataTransfer.items.add(new File(["1\n00:00:01,000 --> 00:00:02,000\nHello\n"], "words.srt"));
+				document.querySelector("#opening").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+			});
+			await tab.keyboard.press("t");
+			await tab.waitForTimeout(500);
+			equal(await tab.evaluate(() => editor.report().clips), 0, "clips below");
 		} finally {
 			await tab.close();
 		}
@@ -407,10 +416,10 @@ export default async function (page, check, { steps }) {
 		await clips(third, before - 1);
 		const said = (await page.texts()).filter((text) => text.includes("Connected again."));
 		equal(said.length, 1, "lines that say it is connected again");
-		// The browser writes down every request that found no server. Anything else is an error.
+		// The browser writes down every request and socket that found no server. Anything else is an error.
 		[page, other, third].forEach((tab, i) => {
 			const since = tab.errors.splice(errorsBefore[i]);
-			tab.errors.push(...since.filter((text) => !text.startsWith("Failed to load resource")));
+			tab.errors.push(...since.filter((text) => !/^(Failed to load resource|WebSocket connection to)/.test(text)));
 		});
 		await page.look("first-tab-back");
 		return result;

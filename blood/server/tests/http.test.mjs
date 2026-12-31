@@ -321,6 +321,8 @@ test("over HTTP: pages listen through a socket, which other sites and other addr
 	assert.deepEqual(await upgrade("/steps/p"), [404, undefined]);
 	assert.deepEqual(await upgrade("/projects"), [404, undefined]);
 	assert.deepEqual(await upgrade("/steps/p/steps", { "sec-websocket-version": "8" }), [400, undefined]);
+	// Who only offers HTTP/2 is answered as ever.
+	assert.deepEqual(await upgrade("/steps/p", { upgrade: "h2c" }), [200, undefined]);
 
 	// Steps cross in every size a message has its own head for.
 	const [one, two] = ["tab-1", "tab-2"].map((writer) => makeSeat(rooms, "p", writer, { mode: "forced", link: httpLink(web.url, "p", { build: BUILD }) }));

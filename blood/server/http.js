@@ -232,7 +232,9 @@ export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", 
 		for (const other of also) if (await other(request, response)) return true;
 		return false;
 	};
-	const server = createServer((request, response) => {
+	// Some callers offer HTTP/2 with every request ("Upgrade: h2c"). Those are answered as any other.
+	const shouldUpgradeCallback = ({ headers }) => String(headers.upgrade).toLowerCase() === "websocket";
+	const server = createServer({ shouldUpgradeCallback }, (request, response) => {
 		handle(request, response).then(
 			(taken) => {
 				if (taken) return;

@@ -33,6 +33,13 @@ export function opening() {
 		reason = text;
 		write();
 	};
+	// Nothing goes past it into the empty editor (keys.js knows it too).
+	for (const kind of ["dragover", "drop", "paste"])
+		veil.addEventListener(kind, (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+		});
 	// Escape does not take it away: there is nothing behind it.
 	veil.addEventListener("cancel", (event) => event.preventDefault());
 	// A browser does it all the same when it is pressed twice.
