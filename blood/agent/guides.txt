@@ -323,7 +323,7 @@ A "velocity" edit: a video, most often of a dance, plays fast and turns slow on 
 4. {"do":"sound.velocity","clip":"dance","fast":2.5,"slow":0.5} It takes about one and a half times as much of the file. With less left it is less fast.
 5. A jump on every beat too: {"do":"sound.pulse","clips":["dance"],"amount":110}
 6. {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2} {"do":"sound.set","clip":"song","fadeOut":1}
-7. check. Several videos: place them in a row, then {"do":"sound.cut_to_beats","every":8} and 4 without "clip".
+7. check. Several videos: place them in a row, then sound.cut_to_beats with "every":8, and 4 without "clip".
 == news
 News on TV, or a joke that looks like it. One list, with your names and words, here 16 s:
 1. {"do":"new","name":"News","shape":"wide"} and media.add for each file.

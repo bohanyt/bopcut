@@ -25,7 +25,7 @@ priv fn wrote(mut c: project.Client, clip: str, key: str, value: str) -> str { s
 test "the bin adds a text and a title at the playhead, in the language of the page" {
     let c = tall()
     let bin = shown(c, r#"{"clips":[],"at":0,"lang":"en"}"#)
-    assert bin.starts_with("|button add=|button title=|text captions=title|button caption=|") && bin.contains("|sample style:Bold=|") && bin.contains("|more more=|button template:margin-name=|")
+    assert bin.starts_with("|button add=|button title=|button ticker=|text captions=title|button caption=|") && bin.contains("|sample style:Bold=|") && bin.contains("|more more=|button template:margin-name=|")
     assert !bin.contains("count") && !bin.contains("fillers")
     // One frame of 30 is 4000 ticks.
     assert send(mut c, "press", r#"{"key":"add","clips":[],"at":4000,"lang":"id"}"#) == r#"ok {"select":["text-1"]}"#
