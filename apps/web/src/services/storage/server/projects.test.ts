@@ -49,6 +49,21 @@ async function writeLegacy<T extends { metadata: { id: string } }>(project: T) {
 	await fs.writeFile(file, JSON.stringify(project));
 }
 
+test("the list says which projects have a 3D scene, also over a summary kept before it did", async () => {
+	const listed = async (id: string) => (await (await route("GET")).json()).find(({ metadata }: { metadata: { id: string } }) => metadata.id === id).metadata.has3dScene;
+	const flat = { ...fixture("flat"), scenes: [{ id: "main", tracks: { main: { elements: [] } } }] };
+	await writeLegacy(flat);
+	await writeLegacy({ ...fixture("deep"), scenes: [...flat.scenes, { id: "space", space: "3d", tracks: { main: { elements: [] } } }] });
+	expect([await listed("flat"), await listed("deep")]).toEqual([undefined, true]);
+	const file = projectPath("deep", "summary.json");
+	const kept = JSON.parse(await fs.readFile(file, "utf8"));
+	delete kept.summary.metadata.has3dScene;
+	delete kept.format;
+	await fs.writeFile(file, JSON.stringify(kept));
+	expect(await listed("deep")).toBe(true);
+	for (const id of ["flat", "deep"]) await fs.rm(path.dirname(projectPath(id)), { recursive: true });
+});
+
 test("lists compact summaries for legacy projects and reflects rename and delete", async () => {
 	const id = "legacy-summary";
 	const stored = {

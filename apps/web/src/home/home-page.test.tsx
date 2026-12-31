@@ -407,6 +407,16 @@ test("projects show their mode, and the list can show one mode", async () => {
 	expect(text()).toContain("Stream clip");
 });
 
+test("a project with a 3D scene says so in the grid and in the list", async () => {
+	inbox = { bundle: null, drafts: [] };
+	await show("http://127.0.0.1:3000/", { projects: [{ ...project, id: "flat", name: "Flat" }, { ...project, id: "deep", name: "Deep", has3dScene: true }] });
+	const badges = () => dom.document.querySelectorAll("[data-3d-badge]").length;
+	expect(badges()).toBe(1);
+	await act(async () => { useProjectsStore.getState().setViewMode({ viewMode: "list" }); });
+	expect(badges()).toBe(1);
+	useProjectsStore.getState().setViewMode({ viewMode: "grid" });
+});
+
 describe("the projects list when nothing shows", () => {
 	afterEach(() => {
 		const store = useProjectsStore.getState();

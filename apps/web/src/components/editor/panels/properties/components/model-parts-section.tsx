@@ -48,9 +48,11 @@ export function ModelPartsSection({ element, trackId, mediaAsset }: { element: I
 	const picked = posing ? pose.part : chosen;
 	useEffect(() => { if (posing) setChosen(pose.part); }, [posing, pose.part]);
 	const part = picked && names?.includes(picked) ? picked : names?.find((name) => moved.has(name)) ?? names?.[0] ?? null;
+	// A part picked here is about to be turned: without posing, a drag in the preview moves the whole model.
 	const choose = (name: string) => {
 		setChosen(name);
 		if (posing) pose.setPart(name);
+		else pose.start(element.id, name);
 	};
 	// The parts hidden at the playhead, read as the list opens: they cannot be picked in the preview.
 	const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());

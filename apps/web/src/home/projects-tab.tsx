@@ -735,7 +735,12 @@ function ProjectItem({
 				<h3 className="group-hover:text-foreground/90 line-clamp-2 text-sm leading-snug font-medium">
 					{project.name}
 				</h3>
-				{project.mode && <ModeBadge mode={project.mode} />}
+				{(project.mode || project.has3dScene) && (
+					<div className="flex flex-wrap gap-1.5">
+						{project.mode && <ModeBadge mode={project.mode} />}
+						{project.has3dScene && <Badge3d />}
+					</div>
+				)}
 				<div className="text-muted-foreground flex items-center gap-1.5 text-sm">
 					<HugeiconsIcon icon={Calendar04Icon} className="size-4" />
 					<span>{dateLabel}</span>
@@ -760,6 +765,7 @@ function ProjectItem({
 				{project.name}
 			</h3>
 
+			{project.has3dScene && <Badge3d />}
 			{project.mode && <ModeBadge mode={project.mode} />}
 
 			<span className="text-muted-foreground text-sm shrink-0 hidden sm:block">
@@ -907,6 +913,11 @@ function ProjectItem({
 			/>
 		</>
 	);
+}
+
+function Badge3d() {
+	const { t } = useI18n();
+	return <span className="bg-muted text-muted-foreground w-fit shrink-0 rounded px-1.5 py-0.5 text-xs" title={t("projects.has3dScene")} data-3d-badge>3D</span>;
 }
 
 function ModeBadge({ mode }: { mode: ProjectMode }) {

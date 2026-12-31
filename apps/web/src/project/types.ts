@@ -30,6 +30,8 @@ export interface TProjectMetadata {
 	mode?: ProjectMode;
 	/** Still has the name it was given when made: its first media names it (#1736). A rename clears it. */
 	autoNamed?: true;
+	/** Has a 3D scene. Read from its scenes for the project list; not part of the project's file. */
+	has3dScene?: true;
 	thumbnail?: string;
 	duration: MediaTime;
 	createdAt: Date;
