@@ -18,7 +18,8 @@ Changes are marked `Ours:` in the files.
   by `../main.js` and no longer by itself; gives the page its step (`send`), so an event the page
   adds is drawn and mirrored like one of its own; has no canvases for text; Enter in a field of a
   dialog goes to the dialog; the focus still counts as the surface's after the control that had it
-  went away; fields take their direction from their text.
+  went away; fields take their direction from their text; a control that did not move or change is not
+  written to the page again.
 - `window.js`: also answers the module's exports and its handle; takes a compiled module in place
   of its bytes, so that a new window after a trap starts at once.
 - `render.js`: the renderer that owned the canvases and drew text on two more is gone. In its place

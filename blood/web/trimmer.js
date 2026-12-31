@@ -8,7 +8,7 @@ import { toolOf } from "./keys.js";
 import { lightOf, media, SECOND } from "./media.js";
 import { givenBy, post, sharedSeat } from "./projects.js";
 import { sign } from "./signs.js";
-import { boxAround, putAt, standOver, takeOver, underPreview } from "./stand.js";
+import { boxAround, openOver, putAt, standOver, takeOver, underPreview } from "./stand.js";
 import { drawWave, waveOf } from "./waves.js";
 import { say } from "./words.js";
 
@@ -249,7 +249,7 @@ export async function openTrimmer(key) {
 	screen.hidden = file.what === "sound";
 	screen.src = file.light ? lightOf(file.url) : file.url;
 	screen.currentTime = from;
-	box.hidden = false;
+	openOver(box, true);
 	stand();
 	draw();
 	box.focus({ preventScroll: true });
@@ -433,7 +433,8 @@ function shut() {
 	if (!now) return;
 	const had = made.box.contains(document.activeElement) || made.words.contains(document.activeElement);
 	leave();
-	made.box.hidden = made.words.hidden = true;
+	openOver(made.box, false);
+	made.words.hidden = true;
 	if (had) document.getElementById("surface").focus({ preventScroll: true });
 	wake();
 }

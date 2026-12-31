@@ -170,7 +170,7 @@ body.fingers {
    the timeline and the rows stay in reach. A file that is open there goes first. */
 .phone #note { bottom: calc(76px + var(--below)); font-size: 13px; }
 .phone #asides { right: 8px; top: calc(56px + var(--above)); bottom: auto; }
-.phone:has(:is(#trimmer, #halves, #model-view):not([hidden])) #asides { visibility: hidden; }
+.phone.over-preview #asides { visibility: hidden; }
 
 /* The windows over the editor (overlays.js, export.js, links.js) and the cards. */
 .fingers :is(#dialog, #like, #swap, #save-it, #again, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .panel *) { min-height: 44px; }

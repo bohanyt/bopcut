@@ -338,13 +338,30 @@ export function showPageChrome(surface, player, recordKey) {
 		inBin.classList.toggle("as-list", isList());
 		binPanel.show("media", [...binParts(words), ...guests]);
 	}
+	/** All but the row under the preview, as it was laid out last, and when that was. */
+	let rest = "";
+	let restAt = 0;
+	/** While it plays, a frame that has only another time in the row under the preview leaves the rest of the page alone. */
+	function onlyTime(laid) {
+		const row = laid.rooms.find(({ key }) => key === "player");
+		const now = JSON.stringify({ ...laid, rooms: laid.rooms.filter((one) => one !== row) });
+		const isSame = now === rest && performance.now() - restAt < AGAIN;
+		if (!row || !isSame) {
+			rest = now;
+			restAt = performance.now();
+			return false;
+		}
+		rooms.find(({ key }) => key === "player").show(row.parts);
+		return true;
+	}
 	onFrame(({ state, surfaces }) => {
 		corner = surface.getBoundingClientRect();
 		let changed = state.chrome !== seen;
 		if (changed) {
 			seen = state.chrome;
 			const laid = chrome();
-			if (laid) show(laid);
+			if (laid && state.playing && onlyTime(laid)) changed = false;
+			else if (laid) show(laid);
 		}
 		const slot = (id) => surfaces.find((slot) => slot.slotId === id);
 		place(bar, surface, slot(BAR_SLOT));
@@ -438,12 +455,15 @@ function setLook(look) {
 	}
 }
 
+/** In a film that plays the page is laid out whole at least this often, in milliseconds: something on it may have changed by itself. */
+const AGAIN = 500;
+
 /** Where the surface is on the page, in this frame: the free edges of a phone move it (phone.css). */
 let corner = null;
 
 /** Moves the toolbar to the room the interface keeps free for it. True when it moved. */
 function place(bar, surface, slot) {
-	bar.hidden = !slot?.visible;
+	if (bar.hidden !== !slot?.visible) bar.hidden = !slot?.visible;
 	if (bar.hidden) return false;
 	const box = corner ?? surface.getBoundingClientRect();
 	const wanted = `${slot.rect} ${box.left} ${box.top}`;

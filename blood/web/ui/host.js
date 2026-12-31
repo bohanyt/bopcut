@@ -315,6 +315,8 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
   const pendingMoves = new Map()
   const pendingBlurDrops = new Map()
   const parked = new Set()
+  // Ours: where each control was put last.
+  const stands = new WeakMap()
   let syncing = false, destroyed = false, lastFocus = 0n, syncedFocus = 0n, blurring = null
   // Ours: starts true. The page is the editor, so the focus is the surface's until it goes elsewhere.
   let lastSyncOwned = true, hadExternalBlur = false
@@ -605,11 +607,18 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
         if (parked.delete(c.id)) {
           clearBlurDrop(b)
           unparkNode(b)
+          stands.delete(b)
         }
         const [x, y, w, h] = c.rect
-        b.style.transform = `translate3d(${x}px,${y}px,0)`
-        b.style.width = `${w}px`
-        b.style.height = `${h}px`
+        // Ours: only one that moved is told where it is. The browser works out the look of each it is told of again,
+        // which took longer than all of a frame's own work while a long film plays.
+        const place = `${x} ${y} ${w} ${h}`
+        if (stands.get(b) !== place) {
+          stands.set(b, place)
+          b.style.transform = `translate3d(${x}px,${y}px,0)`
+          b.style.width = `${w}px`
+          b.style.height = `${h}px`
+        }
         const disabled = !!(c.flags & A11Y_FLAG.disabled)
         if (b.disabled !== disabled) b.disabled = disabled
         const readOnly = !!(c.flags & A11Y_FLAG.readOnly)
@@ -619,13 +628,13 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
         if (b.ariaLabel !== c.name) b.ariaLabel = c.name
         if (input) b.syncEditor(c, frame)
         const isPlainButton = !input && c.role !== ROLE.switch
-        if (isPlainButton && (c.flags & A11Y_FLAG.selectable)) b.ariaPressed = String(!!(c.flags & A11Y_FLAG.selected))
-        else b.removeAttribute('aria-pressed')
+        const pressed = isPlainButton && (c.flags & A11Y_FLAG.selectable) ? String(!!(c.flags & A11Y_FLAG.selected)) : null
+        if (b.ariaPressed !== pressed) b.ariaPressed = pressed // Ours: only when it changed.
         // Only emit aria-expanded="true" on plain buttons: the 6-bit A11Y_FLAG ABI has no EXPANDABLE
         // bit, and ARIA 1.2 disallows aria-expanded on textbox/switch (and aria-posinset/aria-setsize
         // on button/switch/checkbox/textbox; posInSet/setSize stay decoded for Phase 1 set roles).
-        if (isPlainButton && (c.flags & A11Y_FLAG.expanded)) b.setAttribute('aria-expanded', 'true')
-        else b.removeAttribute('aria-expanded')
+        const expanded = isPlainButton && (c.flags & A11Y_FLAG.expanded) ? 'true' : null
+        if (b.ariaExpanded !== expanded) b.ariaExpanded = expanded // Ours: only when it changed.
         b.removeAttribute('aria-posinset')
         b.removeAttribute('aria-setsize')
         const isMixedSwitch = c.role === ROLE.switch && c.value === 'mixed'
@@ -639,8 +648,7 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
           b.removeAttribute('aria-checked')
         }
         const desc = !input && c.value && c.value !== c.name && !isMixedSwitch ? c.value : ''
-        if (desc) b.setAttribute('aria-description', desc)
-        else b.removeAttribute('aria-description')
+        if (b.ariaDescription !== (desc || null)) b.ariaDescription = desc || null // Ours: only when it changed.
         const ref = host.children[idx] ?? null
         if (b.parentNode === host && (ref === b || b.nextSibling === ref)) {
           pendingMoves.delete(c.id)

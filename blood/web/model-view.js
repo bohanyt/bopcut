@@ -6,7 +6,7 @@ import { bringFromFolder, isInFolder } from "./folders.js";
 import { media } from "./media.js";
 import { sign } from "./signs.js";
 import { animationTime, modelOf } from "./space/settings.js";
-import { standOver, takeOver } from "./stand.js";
+import { openOver, standOver, takeOver } from "./stand.js";
 import { say } from "./words.js";
 
 /** Degrees that a point of the way of the pointer turns it, and an arrow key. */
@@ -188,7 +188,7 @@ export async function openModel(key) {
 	box.ariaLabel = `${say("View 3D model", "Lihat model 3D")}: ${file.info.name}`;
 	play.hidden = names.hidden = true;
 	why(say("Opening", "Sedang dibuka"));
-	box.hidden = false;
+	openOver(box, true);
 	standOver(box);
 	box.focus({ preventScroll: true });
 	wake();
@@ -237,7 +237,7 @@ function shut() {
 	if (!now) return;
 	const had = made.box.contains(document.activeElement);
 	leave();
-	made.box.hidden = true;
+	openOver(made.box, false);
 	if (had) document.getElementById("surface").focus({ preventScroll: true });
 	wake();
 }

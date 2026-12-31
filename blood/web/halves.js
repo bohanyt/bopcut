@@ -5,7 +5,7 @@ import { onFrame, report, send, wake } from "./bridge.js";
 import { withFrame } from "./frames.js";
 import { media } from "./media.js";
 import { sign } from "./signs.js";
-import { standOver, takeOver } from "./stand.js";
+import { openOver, standOver, takeOver } from "./stand.js";
 import { say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -129,7 +129,7 @@ export function openHalves(given) {
 	done.textContent = say("Done", "Selesai");
 	box.setAttribute("aria-label", say("Face", "Muka"));
 	given.element.ariaPressed = "true";
-	card.hidden = false;
+	openOver(card, true);
 	delete picture.dataset.why;
 	const { width = 640, height = 360 } = file;
 	const scale = Math.min(1, MOST / width);
@@ -153,7 +153,7 @@ export function shutHalves() {
 	const had = made.card.contains(document.activeElement);
 	now = null;
 	element.ariaPressed = "false";
-	made.card.hidden = true;
+	openOver(made.card, false);
 	if (had) document.getElementById("surface").focus({ preventScroll: true });
 	wake();
 }

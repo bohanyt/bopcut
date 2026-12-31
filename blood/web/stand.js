@@ -8,6 +8,20 @@ export function cutsOf({ rect: [x, y, w, h], clip: [cx, cy, cw, ch] }) {
 	return [cy - y, x + w - cx - cw, y + h - cy - ch, cx - x].map((cut) => Math.max(0, cut));
 }
 
+/** The cards over the preview that are open. */
+const over = new Set();
+/**
+ * Opens or closes a card that is laid over the preview, and tells the page (`body.over-preview` in chrome.css). A rule
+ * that looks for an open card itself, `body:has(…)`, makes the browser work out the look of the whole page again
+ * whenever anything in it comes or goes.
+ */
+export function openOver(card, isOpen) {
+	card.hidden = !isOpen;
+	if (isOpen) over.add(card);
+	else over.delete(card);
+	document.body.classList.toggle("over-preview", over.size > 0);
+}
+
 let cuts = [0, 0, 0, 0];
 export const cutPreview = (now) => {
 	cuts = now;

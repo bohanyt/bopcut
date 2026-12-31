@@ -1,5 +1,6 @@
 // Small parts of the page that need no browser. Run: node --test check/page.test.mjs
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
 import { partsBetween } from "../web/changes.js";
@@ -130,4 +131,12 @@ test("a slider that goes by factors has room for the small numbers, and its step
 	assert.deepEqual([0.1, 0.95, 1, 9.95, 10, 55, 100].map((now) => stepAt(now, 0.05, true)), [0.05, 0.05, 0.05, 0.05, 0.5, 0.5, 5]);
 	// Any other one is even.
 	assert.deepEqual([slid(false).place("2.5"), slid(false).value("2.5"), stepAt(55, 0.05, false)], [2.5, 2.5, 0.05]);
+});
+
+test("no rule of the page looks through all of it for something", () => {
+	// `body:has(…)` makes the browser work out the look of the whole page again at every change in it: 14 ms for each
+	// picture of a long film that plays.
+	const web = new URL("../web/", import.meta.url);
+	for (const name of readdirSync(web).filter((one) => one.endsWith(".css")))
+		for (const [rule] of readFileSync(new URL(name, web), "utf8").matchAll(/(?:^|[\s,}])(?:body|html|:root|\.phone|\.cards|\.fingers|\.tops):(?:not\()?(?:has|:has)\(.*/gm)) assert.fail(`${name}: ${rule.trim()}`);
 });
