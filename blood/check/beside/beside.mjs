@@ -231,7 +231,7 @@ async function look() {
 		await step("menu-clip", () => at("harbour", "right"));
 		await step("menu-track", () => page.mouse.click(size[0] - 60, size[1] - 40, { button: "right" }));
 		await step("menu-gear", () => press("Settings"));
-		await step("menu-project", () => press("Project"));
+		await step("menu-project", () => press(/^Project$/));
 		await step("menu-frame", () => press(/^(Scenes, frame|Frame)/));
 		await step("menu-quality", () => press(/quality|^View/i));
 		await step("menu-preview", () => press(/More preview|^View/));

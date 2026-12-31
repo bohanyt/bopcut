@@ -78,8 +78,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tongue: en, size: 1440x900 }
-          - { tongue: id, size: 1920x1080 }
+          - { tongue: en, size: 1440x900, style: bopcut }
+          - { tongue: id, size: 1920x1080, style: capcut }
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -123,6 +123,7 @@ jobs:
           node blood/check/hour/run.mjs "$at" "$RUNNER_TEMP/footage" "$RUNNER_TEMP/pictures" || { echo "The server said:"; tail -n 30 "$RUNNER_TEMP/start.log"; exit 1; }
         env:
           TONGUE: ${{ matrix.tongue }}
+          STYLE: ${{ matrix.style }}
           SIZE: ${{ matrix.size }}
 
       - name: Keep the pictures

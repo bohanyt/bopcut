@@ -16,8 +16,8 @@
 .panel :disabled, .panel [aria-disabled="true"] { opacity: var(--off); }
 /* Distances come from above, so that the first part stands at the top. */
 .panel > * + *, .panel .inside > * + * { margin-top: 6px; }
-.panel .text { max-width: none; white-space: normal; overflow-wrap: anywhere; font: 400 var(--quiet-text)/1.45 system-ui, sans-serif; }
-.panel .text.title { font: 600 var(--quiet-text)/1.45 system-ui, sans-serif; color: var(--ink); }
+.panel .text { max-width: none; white-space: normal; overflow-wrap: anywhere; font: 400 var(--quiet-text)/1.45 var(--letters); }
+.panel .text.title { font: 600 var(--quiet-text)/1.45 var(--letters); color: var(--ink); }
 .panel * + .text.title { margin-top: 16px; }
 .panel .text.empty { display: grid; place-items: center; text-align: center; color: var(--quiet); opacity: 0.75; min-height: 72px; }
 .panel > .text.empty:only-child { height: 100%; }
@@ -31,7 +31,7 @@
 	column-gap: 8px;
 	min-height: var(--control);
 }
-.panel .row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.panel .row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); font: 400 var(--quiet-text) var(--letters); }
 .panel :is(.field > input, .choice > select) { grid-column: 2 / -1; }
 /* A name of a few words takes a second line before it is cut. */
 .panel :is(.field, .choice, .number) .name { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
@@ -47,7 +47,7 @@
 	border-radius: var(--radius);
 	background: var(--field);
 	color: var(--field-ink);
-	font: 400 var(--quiet-text) system-ui, sans-serif;
+	font: 400 var(--quiet-text) var(--letters);
 	user-select: text;
 }
 .panel :is(input, textarea, select):focus-visible { outline: none; border-color: var(--accent); }
@@ -75,7 +75,7 @@
 .panel .number .box:focus-within { border-color: var(--accent); }
 .panel .number .box input { flex: 1; height: 100%; padding: 0; border: 0; background: none; text-align: end; font-variant-numeric: tabular-nums; }
 .panel .number .box input:not(:focus) { cursor: ew-resize; }
-.panel .unit { flex: none; margin-inline-start: 2px; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.panel .unit { flex: none; margin-inline-start: 2px; color: var(--quiet); font: 400 var(--quiet-text) var(--letters); }
 .panel input[type="range"] {
 	appearance: none;
 	grid-column: 2;
@@ -136,7 +136,7 @@
 	height: var(--control);
 	padding: 0 10px;
 	background: var(--button);
-	font: 500 var(--quiet-text) system-ui, sans-serif;
+	font: 500 var(--quiet-text) var(--letters);
 }
 .panel .buttons:has(> :nth-child(5)) button { padding: 0 4px; }
 .panel .buttons button:hover { background: var(--button-hover); }
@@ -145,7 +145,7 @@
 .panel .buttons .side { color: var(--quiet); font-weight: 400; }
 
 /* What unfolds. */
-.panel button.more { display: flex; align-items: center; gap: 4px; width: 100%; height: var(--control); padding: 0; background: none; font: 600 var(--quiet-text) system-ui, sans-serif; text-align: start; }
+.panel button.more { display: flex; align-items: center; gap: 4px; width: 100%; height: var(--control); padding: 0; background: none; font: 600 var(--quiet-text) var(--letters); text-align: start; }
 .panel button.more:hover { background: none; color: var(--ink); }
 .panel button.more svg { width: 12px; height: 12px; color: var(--quiet); transition: transform 0.12s; }
 .panel button.more[aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -190,11 +190,11 @@
 .panel .graph.differ { color: var(--quiet) !important; }
 .panel .graph circle { fill: var(--field); stroke: currentColor; stroke-width: 1.5px; vector-effect: non-scaling-stroke; cursor: grab; outline: none; }
 .panel .graph circle:is(:hover, :focus) { fill: currentColor; }
-.panel .graph text { font: 500 11px system-ui, sans-serif; pointer-events: none; }
+.panel .graph text { font: 500 11px var(--letters); pointer-events: none; }
 .panel .graph .end { fill: var(--quiet); }
 .panel .graph .says { fill: var(--ink); paint-order: stroke; stroke: var(--field); stroke-width: 4px; stroke-linejoin: round; }
 /* The ready-made changes of speed over it. */
-.panel .ramps .name { color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.panel .ramps .name { color: var(--quiet); font: 400 var(--quiet-text) var(--letters); }
 .panel .ramps .list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
 .panel .ramps button { display: grid; place-items: center; min-width: 0; height: 34px; padding: 0; background: var(--field); color: var(--field-ink); }
 .panel .ramps button:not([aria-disabled="true"]):hover { background: var(--button-hover); color: var(--ink); }
@@ -202,7 +202,7 @@
 .panel .ramps svg { width: min(100%, 40px); height: 24px; }
 .panel .ramps path { fill: none; stroke: currentColor; stroke-width: 1.6px; stroke-linecap: round; }
 
-.panel .area .size { grid-column: 2 / -1; justify-self: end; color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.panel .area .size { grid-column: 2 / -1; justify-self: end; color: var(--field-ink); font: 400 var(--quiet-text) var(--letters); font-variant-numeric: tabular-nums; }
 .panel button.pick { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; background: var(--button); }
 .panel button.pick:hover { background: var(--button-hover); }
 .panel button.pick svg { width: 15px; height: 15px; }
@@ -210,7 +210,7 @@
 
 /* What is drawn straight over the preview. */
 .panel .draws { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.panel button.drawn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 48px; min-width: 0; padding: 0 2px; background: var(--button); font: 500 var(--quiet-text) system-ui, sans-serif; }
+.panel button.drawn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 48px; min-width: 0; padding: 0 2px; background: var(--button); font: 500 var(--quiet-text) var(--letters); }
 .panel button.drawn:hover { background: var(--button-hover); }
 .panel button.drawn[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .panel button.drawn svg { width: 16px; height: 16px; }
@@ -228,12 +228,12 @@
 /* The fonts that sources/emoji.js draws with: else a letter font can have some of the faces, in one colour. */
 .panel .face .letters.emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif; font-size: 34px; }
 .panel .face svg.kind { grid-area: 1 / 1; width: 22px; height: 22px; }
-.panel .face .side { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgb(0 0 0 / 0.62); color: #fff; font: 400 10px/15px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.panel .face .side { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgb(0 0 0 / 0.62); color: #fff; font: 400 10px/15px var(--letters); font-variant-numeric: tabular-nums; }
 .panel .face .add { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; opacity: 0; cursor: pointer; }
 .panel .face .add svg { width: 14px; height: 14px; }
 .panel button.tile:is(:hover, :focus-visible) .add { opacity: 1; }
 .panel button.tile:hover .face { box-shadow: inset 0 0 0 1px var(--menu-line); }
-.panel .tile .label { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--quiet-text) system-ui, sans-serif; }
+.panel .tile .label { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--quiet-text) var(--letters); }
 
 /* A narrow place: a name stands over its slider. */
 @container (max-width: 210px) {

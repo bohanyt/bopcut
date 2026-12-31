@@ -1,6 +1,7 @@
 // Cuts the texts of the canvas to their boxes, with "…". The interface makes the box as wide as the
 // whole text or as the room there is (`say` in editor/text.blood); the browser measures, always a
 // whole text, so letters that join or are made of several code points are never cut apart.
+import { onLetters } from "../letters/letters.js";
 import { cssFont } from "./text.js";
 
 /** Texts remembered at most. A project with more names starts over. */
@@ -13,6 +14,7 @@ const parts = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const fonts = new Map();
 /** For a font and a text: how wide it is whole, and cut after each number of its parts. */
 const seen = new Map();
+onLetters(() => fonts.clear());
 
 function fontOf(face, size) {
 	const key = `${face}/${size}`;

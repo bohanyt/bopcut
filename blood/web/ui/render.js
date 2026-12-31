@@ -2,16 +2,18 @@ import {
   STRIDE, QUAD, QUAD_KIND, STROKE, STROKE_KIND, CAP_ROUND, CAP_DASH, RUN, CLIP, BINDING, FACE, ROLE,
   CTRL_OVERLAY, QUAD_OVERLAY, QUAD_CLIP_INDEX, QUAD_FIELD_MARK, QUAD_OVERLAY_BAND_SHIFT, QUAD_OVERLAY_BAND_MASK, RUN_BANDED, RUN_CLIP_INDEX, RUN_OVERLAY, NO_CLIP,
 } from './abi.js'
+import { lettersNow } from '../letters/letters.js'
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 
+// Ours: the letters are those of the page (`{l}`, letters/letters.js).
 const FACES = {
-  [FACE.regular]: '400 {s}px system-ui,sans-serif',
-  [FACE.medium]: '500 {s}px system-ui,sans-serif',
-  [FACE.semibold]: '600 {s}px system-ui,sans-serif',
-  [FACE.bold]: '700 {s}px system-ui,sans-serif',
+  [FACE.regular]: '400 {s}px {l}',
+  [FACE.medium]: '500 {s}px {l}',
+  [FACE.semibold]: '600 {s}px {l}',
+  [FACE.bold]: '700 {s}px {l}',
   [FACE.mono]: '400 {s}px ui-monospace,SFMono-Regular,Menlo,monospace',
-  [FACE.light]: '300 {s}px system-ui,sans-serif',
+  [FACE.light]: '300 {s}px {l}',
   [FACE.tabularMono]: '400 {s}px ui-monospace,SFMono-Regular,Menlo,monospace',
 }
 
@@ -1003,7 +1005,7 @@ function paintRun(ink, r, scale) {
       ink.rect(x, y, w, h)
       ink.clip()
     }
-    ink.font = (FACES[face] ?? FACES[0]).replace('{s}', String(size))
+    ink.font = (FACES[face] ?? FACES[0]).replace('{s}', String(size)).replace('{l}', lettersNow())
     ink.textAlign = ['left', 'center', 'right'][align] ?? 'left'
     ink.fillStyle = fill
     const tx = x + (align & 3) * w / 2

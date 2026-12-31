@@ -12,6 +12,7 @@ import { compile, Module, readTrap, Trap } from "./host/module.js";
 import { refusedFor } from "./refusals.js";
 import { EV } from "./ui/abi.js";
 import { openWindow as openInner } from "./ui/window.js";
+import { onLetters, useLetters } from "./letters/letters.js";
 import { forgetWidths, learnWidths } from "./widths.js";
 import { speaksIndonesian } from "./words.js";
 
@@ -131,10 +132,21 @@ export function keepSettings(text) {
 	if (text === settings) return;
 	settings = text;
 	store(SETTINGS, text);
+	useLetters(styleKept());
 }
 
+/** The key of the editor style: what is kept has it. */
+function styleKept() {
+	try {
+		return JSON.parse(settings).style;
+	} catch {
+		return "";
+	}
+}
+onLetters(forgetWidths);
+
 export async function openWindow(bytes, width, height, reduced) {
-	compiled = await compile(bytes);
+	[compiled] = await Promise.all([compile(bytes), useLetters(styleKept())]);
 	size = { width, height, reduced };
 	const first = await newHost();
 	use(first);

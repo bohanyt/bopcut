@@ -8,16 +8,16 @@
 .cards #head { gap: 4px; padding: 2px 12px 0; background: none; border: 0; }
 .cards #head button.signed { width: 32px; height: 32px; }
 .cards #head img.logo { display: block; width: 20px; height: 20px; border-radius: 4px; }
-.cards #head input { height: 32px; font: 400 14.5px system-ui, sans-serif; border-radius: 6px; }
+.cards #head input { height: 32px; font: 400 14.5px var(--letters); border-radius: 6px; }
 .cards #head input:hover { background: var(--button); }
 .cards #head input:focus { background: none; outline: 1px solid var(--thumb, #505050); }
-.saved { flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 62px; padding: 0 4px; color: var(--quiet); font: 400 11.5px system-ui, sans-serif; }
+.saved { flex: none; display: inline-flex; align-items: center; gap: 4px; min-width: 62px; padding: 0 4px; color: var(--quiet); font: 400 11.5px var(--letters); }
 .saved svg { width: 14px; height: 14px; }
 .saved i { width: 6px; height: 6px; margin: 0 4px; border-radius: 50%; background: currentColor; }
 .saved[data-now="lost"] { color: #ee5b50; }
 /* A button that opens a list has an arrow behind its word. */
 .cards :is(#head [data-key="frame"], #player :is([data-key="sharp"], [data-key="closer"]))::after { content: ""; width: 5px; height: 5px; margin: -3px 0 0 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: 0.8; }
-.cards #head [data-key="frame"] { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; color: var(--quiet); font: 400 12.6px system-ui, sans-serif; }
+.cards #head [data-key="frame"] { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; color: var(--quiet); font: 400 12.6px var(--letters); }
 .cards #head [data-key="frame"]:hover { color: var(--ink); background: var(--button); }
 .cards #head [data-key="export"] {
 	display: inline-flex;
@@ -28,7 +28,7 @@
 	padding: 0 16px;
 	border-radius: 10px;
 	color: #fff;
-	font: 500 14px system-ui, sans-serif;
+	font: 500 14px var(--letters);
 	background: linear-gradient(270deg, #2567ec, #37b6f7);
 	box-shadow: 0 1px 3px rgb(0 0 0 / 0.65), inset 0 0 0 1px rgb(255 255 255 / 0.22);
 }
@@ -73,7 +73,7 @@
 .cards #player .time { flex: none; margin-right: -4px; color: var(--quiet); font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .cards #player .time.now { color: var(--accent); }
 .cards #player [data-key="view"] { position: static; }
-.cards #player :is([data-key="sharp"], [data-key="closer"]) { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px system-ui, sans-serif; }
+.cards #player :is([data-key="sharp"], [data-key="closer"]) { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px var(--letters); }
 .cards #player :is([data-key="sharp"], [data-key="closer"]):hover { background: var(--button-hover); }
 
 /* The loudness beside the tools: two bars and a number. */
@@ -115,12 +115,12 @@
 /* What is in the open place of the bin (bin-places.js). */
 #bin-places { flex: none; display: flex; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line); }
 #bin-places[hidden] { display: none; }
-#bin-places button { flex: 1; min-width: min-content; height: 32px; padding: 0 8px; overflow: hidden; border: 0; border-radius: 5.6px; background: none; color: var(--quiet); font: 400 12.6px system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+#bin-places button { flex: 1; min-width: min-content; height: 32px; padding: 0 8px; overflow: hidden; border: 0; border-radius: 5.6px; background: none; color: var(--quiet); font: 400 12.6px var(--letters); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 #bin-places button:hover { background: var(--button); color: var(--ink); }
 #bin-places button[aria-selected="true"] { background: var(--soft); color: var(--ink); font-weight: 500; }
 
 /* Over the files of the bin (bin-head.js). */
-#bin-head { flex: none; font: 400 12.6px system-ui, sans-serif; }
+#bin-head { flex: none; font: 400 12.6px var(--letters); }
 #bin-head [hidden], #bin-head[hidden] { display: none !important; }
 #bin-head .tools { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 6px; height: 46px; padding: 0 12px; border-bottom: 1px solid var(--line); }
 #bin-head button.signed { width: 28px; height: 28px; border-radius: 5.6px; }
@@ -134,7 +134,7 @@
 #bin-head .look { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 0; }
 #bin-head label { position: relative; flex: 1 1 128px; min-width: 128px; }
 #bin-head label svg { position: absolute; top: 7px; left: 10px; width: 14px; height: 14px; color: var(--quiet); }
-#bin-head input { box-sizing: border-box; width: 100%; height: 28px; padding: 0 10px 0 32px; border: 0; border-radius: 8px; background: var(--button-hover); color: var(--ink); font: 400 12.6px system-ui, sans-serif; }
+#bin-head input { box-sizing: border-box; width: 100%; height: 28px; padding: 0 10px 0 32px; border: 0; border-radius: 8px; background: var(--button-hover); color: var(--ink); font: 400 12.6px var(--letters); }
 #bin-head input:focus-visible { outline: 1px solid var(--accent); }
 #bin-head .kinds { display: flex; gap: 2px; }
 #bin-head .kinds button { height: 28px; padding: 0 8px; border-radius: 5.6px; background: none; color: var(--quiet); font-size: 11.5px; }
@@ -143,7 +143,7 @@
 /* The files themselves: a picture of 112 points with its length at the left, and its name under it. */
 .cards #bin .tiles { grid-template-columns: repeat(auto-fill, 112px); gap: 16px; }
 .cards #bin .tile .face { border-radius: 5px; }
-.cards #bin .tile .face .side { right: auto; left: 4px; background: rgb(0 0 0 / 0.7); font: 400 11.5px/16px system-ui, sans-serif; }
+.cards #bin .tile .face .side { right: auto; left: 4px; background: rgb(0 0 0 / 0.7); font: 400 11.5px/16px var(--letters); }
 .cards #bin .tile .face .add { top: auto; bottom: 4px; }
 .cards #bin .tile .label { margin-top: 4px; color: var(--quiet); font-size: 11.5px; }
 .cards #bin .as-list .tiles { display: flex; flex-direction: column; gap: 2px; }
@@ -160,7 +160,7 @@
 .settings-list:empty { display: none; }
 .cards #settings .panel:empty { display: none; }
 .settings-list > section + section { border-top: 1px solid var(--line); }
-.settings-list h2 { margin: 0; padding: 14px 16px 2px; color: var(--quiet); font: 500 12.6px system-ui, sans-serif; }
+.settings-list h2 { margin: 0; padding: 14px 16px 2px; color: var(--quiet); font: 500 12.6px var(--letters); }
 .settings-list h2[hidden] { display: none; }
 .settings-list .panel { flex: none; overflow: visible; padding: 10px 16px 16px; }
 /* A setting has its name over it: the mark of a keyframe, the name, and under them the slider with its number. */
@@ -206,10 +206,10 @@
 .cards #export button.go.stops:not(.signed, .key) { background: var(--button); color: var(--ink); }
 
 /* The form for feedback (feedback.js). */
-#feedback { box-sizing: border-box; width: min(576px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden auto; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--panel); color: var(--ink); font: 400 12.6px/1.45 system-ui, sans-serif; }
+#feedback { box-sizing: border-box; width: min(576px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden auto; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--panel); color: var(--ink); font: 400 12.6px/1.45 var(--letters); }
 #feedback::backdrop { background: rgb(0 0 0 / 0.6); }
 #feedback header { display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 0 24px; }
-#feedback h2 { margin: 0; font: 600 16px system-ui, sans-serif; }
+#feedback h2 { margin: 0; font: 600 16px var(--letters); }
 #feedback header button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--quiet); cursor: pointer; }
 #feedback > p { margin: 0; padding: 6px 24px 14px; color: var(--quiet); }
 #feedback .form { position: relative; }
@@ -222,7 +222,7 @@
 #feedback a { color: inherit; text-underline-offset: 3px; }
 
 /* Recording a voice (voice-card.js). */
-:is(#voice-before, #voice-during) { position: fixed; z-index: 4; box-sizing: border-box; display: grid; gap: 12px; width: 288px; max-width: calc(100vw - 32px); padding: 14px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu); color: var(--ink); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); font: 400 12.6px system-ui, sans-serif; }
+:is(#voice-before, #voice-during) { position: fixed; z-index: 4; box-sizing: border-box; display: grid; gap: 12px; width: 288px; max-width: calc(100vw - 32px); padding: 14px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu); color: var(--ink); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); font: 400 12.6px var(--letters); }
 :is(#voice-before, #voice-during)[hidden], :is(#voice-before, #voice-during) [hidden] { display: none !important; }
 #voice-during { right: 16px; bottom: 16px; gap: 10px; }
 :is(#voice-before, #voice-during) p { margin: 0; line-height: 1.4; }
@@ -275,7 +275,7 @@
 .cards #bin .form .row:not(.switch) { grid-template-columns: minmax(0, 1fr); row-gap: 6px; margin-bottom: 12px; }
 .cards #bin .form .row:not(.switch) > * { grid-column: 1; }
 .cards #bin .form .row select, .cards #bin .form .row input { height: 32px; }
-.cards #bin .form .text.over { margin: 0 0 4px; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.cards #bin .form .text.over { margin: 0 0 4px; color: var(--quiet); font: 400 var(--quiet-text) var(--letters); }
 .cards #bin .form .switch { min-height: 26px; }
 .cards #bin .form .switch + .row:not(.switch) { margin-top: 12px; }
 .cards #bin .form .buttons { margin-top: auto; }
@@ -295,22 +295,22 @@
 
 /* The way back out of a scene. */
 .cards #path { background: none; border-bottom: 1px solid var(--line); }
-.cards #path button { height: 24px; padding: 0 8px; border-radius: 6px; background: none; color: var(--quiet); font: 400 12px system-ui, sans-serif; }
+.cards #path button { height: 24px; padding: 0 8px; border-radius: 6px; background: none; color: var(--quiet); font: 400 12px var(--letters); }
 .cards #path button:hover { background: var(--button); color: var(--ink); }
 .cards #path button.signed { width: 24px; padding: 0; }
 .cards #path [data-key="into"] { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); color: var(--ink); }
 
 /* The card of the script (script.js). */
 #script { display: block; }
-.script { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; white-space: normal; font: 400 12.6px system-ui, sans-serif; }
+.script { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; white-space: normal; font: 400 12.6px var(--letters); }
 .script [hidden] { display: none !important; }
 .script header { flex: none; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .script .top { display: flex; align-items: center; gap: 4px; }
-.script h2 { flex: 1; min-width: 0; margin: 0; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12.6px system-ui, sans-serif; }
+.script h2 { flex: 1; min-width: 0; margin: 0; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12.6px var(--letters); }
 .script h2 b { margin-right: 8px; font-weight: 500; }
 .script .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 2px; }
 .script button { border: 0; background: none; }
-.script button.signed { width: 28px; height: 28px; font: 500 12.6px system-ui, sans-serif; }
+.script button.signed { width: 28px; height: 28px; font: 500 12.6px var(--letters); }
 .script :is(button.signed, .edit, .record:not(.on)):hover { opacity: 0.75; background: none; }
 .script :is(.edit, .record):not(.signed) { height: 28px; padding: 0 8px; font-weight: 500; }
 .script .record { display: inline-flex; align-items: center; gap: 8px; }
@@ -328,7 +328,7 @@
 .script form { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 12px; }
 .script p { margin: 0; color: var(--quiet); line-height: 1.45; }
 .script .told { color: #ee5b50; }
-.script textarea { flex: 1; min-height: 120px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--button); color: var(--ink); font: 400 13px/1.5 system-ui, sans-serif; resize: none; user-select: text; }
+.script textarea { flex: 1; min-height: 120px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--button); color: var(--ink); font: 400 13px/1.5 var(--letters); resize: none; user-select: text; }
 .script textarea:focus-visible { outline: none; border-color: var(--accent); }
 .script .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .script .buttons button:not(.signed) { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
@@ -338,7 +338,7 @@
 /* Nothing is selected: what to do, and what the film is like. */
 .cards #details:has([data-key="nothing"]) { flex: 1; flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: 10px; padding: 16px; border: 0; }
 .cards #details:has([data-key="nothing"]) .empty { opacity: 1; font-size: 12.6px; line-height: 1.4; }
-.cards #details .empty.head { color: var(--ink); font: 500 18px system-ui, sans-serif; }
+.cards #details .empty.head { color: var(--ink); font: 500 18px var(--letters); }
 .cards #details .empty.plain { color: var(--ink); }
 .cards #details button[data-key="frame"] { margin-top: 4px; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: none; font-weight: 500; }
 .cards #details button[data-key="frame"]:hover { background: var(--button); }
@@ -347,3 +347,39 @@
 .cards #details:empty { display: none; }
 .cards #details:not(.names):has([data-key^="name "]) :is([data-key^="name "], [data-key="label"], [data-key="span"]) { display: none; }
 .cards #details:not(.names):has([data-key^="name "]):not(:has([data-key="open"], [data-key="with"])) { display: none; }
+
+/* The brief, in the place for AI. */
+#brief { box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; padding: 14px 16px; overflow-y: auto; color: var(--ink); font: 400 12.6px/1.45 var(--letters); white-space: normal; scrollbar-width: thin; }
+#brief[hidden] { display: none; }
+#brief :is(p, h3, ul) { margin: 0; padding: 0; }
+#brief > label, #brief h3 { font: 500 12.6px/1.4 var(--letters); }
+#brief h3 { margin-top: 8px; }
+#brief .quiet { color: var(--quiet); font-size: 11.5px; }
+#brief :is(textarea, input, select) { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--button); color: var(--ink); font: 400 12.6px/1.45 var(--letters); resize: none; user-select: text; }
+#brief :is(textarea, input)::placeholder { color: var(--quiet); }
+#brief :is(textarea, input, select):focus-visible { outline: none; border-color: var(--accent); }
+#brief :is(input, select) { height: 32px; padding: 0 10px; }
+#brief-goal { flex: none; min-height: 96px; max-height: 288px; field-sizing: content; }
+#brief .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#brief form > .row { flex-wrap: nowrap; }
+#brief form > .row.low { align-items: flex-end; }
+#brief form > .row > :first-child { flex: 1; }
+#brief button { flex: none; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: none; font: 500 12px var(--letters); white-space: nowrap; }
+#brief button:hover { background: var(--button-hover); }
+#brief button:disabled { opacity: 0.5; }
+#brief button:is(.signed, .plain), #brief .kinds button { border-color: transparent; }
+#brief button.signed { width: 24px; height: 24px; padding: 0; color: var(--quiet); }
+#brief button.plain { align-self: flex-start; padding: 0; color: var(--quiet); font-weight: 400; }
+#brief button.plain:hover { background: none; color: var(--ink); }
+#brief .kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+#brief .kinds [aria-checked="true"] { background: var(--button-hover); }
+#brief ul { display: flex; flex-direction: column; gap: 6px; list-style: none; }
+#brief ul:empty { display: none; }
+#brief li { display: flex; align-items: flex-start; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--button); }
+#brief li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#brief li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft-ink); }
+#brief li b { margin-left: 8px; padding: 0 4px; border-radius: 4px; background: var(--soft); color: var(--soft-ink); font-weight: 500; }
+#brief :is(.value, .theirs) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+#brief :is(form, .other) { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+#brief .other[hidden], #brief [hidden] { display: none; }
+#brief .theirs { color: var(--quiet); }

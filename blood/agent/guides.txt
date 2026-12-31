@@ -553,6 +553,7 @@ group, ungroup, compound, uncompound: clips that go together.
 note, resolve_note, delete_note: notes for the person.
 multicam, angle: several cameras of one moment.
 packs: skills, styles, templates, fonts and sounds that others made.
+brief: what the person wants to make, their sources, and the script they record.
 == roll
 Moves the cut between a clip and the one that touches it: one gets longer, the other shorter. "by" in seconds, above 0 is later. "edge": start (when left out) or end.
 {"do":"roll","clip":"a2","by":0.5}
@@ -607,3 +608,10 @@ What the person put beside the projects: packs of skills, text styles, templates
 A style goes as "style":"short-form: Bold", a template as text.template "template":"short-form:opener", a font by its family. sound.find finds the sounds under "library".
 Changed a pack? Send this once more before you use it.
 {"do":"packs"}
+== brief
+What the person wants to make, and what to use for it: they write it in the editor under AI, Brief. "sources" adds links, files, documents, notes or questions to it.
+{"do":"brief.read"}
+{"do":"brief.add","sources":[{"kind":"note","value":"Which price do you mean?"}]}
+The script is what they record themselves, line by line, in the card "Script". Each line has a code.
+{"do":"script.set","text":"A01. We started at the harbour.\nA02. Then the market opened."}
+{"do":"script.read"}

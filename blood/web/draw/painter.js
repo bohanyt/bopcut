@@ -2,6 +2,7 @@
 import { Atlas, LAYER_H, LAYER_W } from "./atlas.js";
 import { PICTURE } from "./frame.js";
 import { pictures } from "./pictures.js";
+import { lettersNow } from "../letters/letters.js";
 import { rasterText } from "./text.js";
 
 /** Numbers per item, see `Item` in painter.wgsl. */
@@ -109,7 +110,7 @@ class Painter {
 		const w = Math.min(Math.ceil(run.w * scale) + 1, LAYER_W);
 		const h = Math.ceil(run.h * scale) + 1;
 		const { text, face, size, scaleY, align, ink } = run;
-		const key = `${face}|${size}|${scaleY}|${align}|${ink}|${scale}|${w}|${h}|${text}`;
+		const key = `${lettersNow()}|${face}|${size}|${scaleY}|${align}|${ink}|${scale}|${w}|${h}|${text}`;
 		const known = this.#atlas.get(key);
 		if (known) return known;
 		const place = this.#atlas.place(key, w, h);

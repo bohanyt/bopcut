@@ -4,6 +4,7 @@
 // skipped, and losing the graphics card costs a frame and not the edit. Without a graphics card
 // only the places that changed are drawn (canvas.js).
 import { wake } from "../bridge.js";
+import { onLetters } from "../letters/letters.js";
 import { load as loadFile } from "../ui/render.js";
 import { openCanvas } from "./canvas.js";
 import { readFrame } from "./frame.js";
@@ -45,6 +46,7 @@ export function drawWhole() {
 	wholeNext();
 	wake();
 }
+onLetters(drawWhole);
 
 /** The module lies beside these files, and on a website not beside the page. */
 export const load = (path) =>

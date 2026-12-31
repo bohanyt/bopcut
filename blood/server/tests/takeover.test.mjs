@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { named, unpacked } from "../bundle.js";
 import { renameSoon } from "../disk.js";
-import { differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver } from "../takeover.js";
+import { briefIn, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver } from "../takeover.js";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
 
@@ -80,16 +80,20 @@ test("a project comes over with its files, and the original is as it was", TIME,
 	assert.equal((await examine({ data, id, root, makeHost })).here, "changed");
 });
 
-test("its script comes along", TIME, async (t) => {
+test("its script and its brief come along", TIME, async (t) => {
 	const { data, id } = await present(t);
 	const [root, work] = [await tempRoot(t), await tempRoot(t)].map((one) => one.replaceAll("\\", "/"));
 	assert.equal(await scriptIn(data, id, [work]), null);
 	await mkdir(`${work}/scripts`, { recursive: true });
 	await writeFile(`${work}/scripts/${id}.md`, "A01. Hello there");
-	const one = await examine({ data, id, root, makeHost, script: await scriptIn(data, id, [work]) });
-	assert.match(said(one).join("\n"), /, its script/);
+	assert.equal(await briefIn(data, id, [work]), null);
+	await mkdir(`${work}/briefs`, { recursive: true });
+	await writeFile(`${work}/briefs/${id}.json`, JSON.stringify({ goal: "Part 3", sources: [{ id: "a1", kind: "link", value: "https://example.com", by: "agent", addedAt: "2025-03-04T05:06:07.000Z" }, { kind: "picture", value: "x" }], updatedAt: "2025-03-05T00:00:00.000Z" }));
+	const one = await examine({ data, id, root, makeHost, script: await scriptIn(data, id, [work]), brief: await briefIn(data, id, [work]) });
+	assert.match(said(one).join("\n"), /, its script, its brief/);
 	await takeOver(one, { root, facts });
 	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/kept/script.json`, "utf8")), { text: "A01. Hello there" });
+	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/kept/brief.json`, "utf8")), { goal: "Part 3", sources: [{ id: "a1", kind: "link", value: "https://example.com", by: "agent", added: Date.parse("2025-03-04T05:06:07.000Z") }], updated: Date.parse("2025-03-05T00:00:00.000Z") });
 });
 
 test("its small picture and the day it was changed come along", TIME, async (t) => {

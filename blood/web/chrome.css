@@ -3,9 +3,11 @@
    theme of the interface as variables, see `Theme.vars` in editor/theme.blood: an editor style changes
    them, and nothing here. */
 
+:root { --letters: system-ui, sans-serif; } /* Others in most styles: letters/letters.js. */
+
 .room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming {
 	color: var(--ink);
-	font: 500 var(--text) system-ui, sans-serif;
+	font: 500 var(--text) var(--letters);
 	user-select: none;
 }
 :where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
@@ -23,7 +25,7 @@
 	white-space: nowrap;
 }
 :where(.room, #bar, #path, #details) .text { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-:where(.room, #bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) system-ui, sans-serif; }
+:where(.room, #bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) var(--letters); }
 :where(.room, #bar, #path, #details, #keys, #projects, #export, #versions, #rules, #storage, #links) .quiet { color: var(--quiet); }
 :where(.room, #bar, #path, #details) .time { font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
 :is(#details, #dialog) input {
@@ -34,7 +36,7 @@
 	border-radius: var(--radius);
 	background: var(--field);
 	color: var(--field-ink);
-	font: 400 var(--text) system-ui, sans-serif;
+	font: 400 var(--text) var(--letters);
 	user-select: text;
 }
 
@@ -91,9 +93,9 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 .room .space { flex: 1 1 0; }
 #head { gap: 2px; padding: 0 var(--gap); background: var(--header); border-bottom: 1px solid var(--line); }
 /* The name of the project looks like a text until the pointer or the keys are on it. */
-#head input { flex: 0 1 auto; field-sizing: content; box-sizing: border-box; min-width: 48px; max-width: min(40vw, 420px); height: var(--control); padding: 0 var(--gap); border: 0; border-radius: var(--radius); background: none; color: var(--ink); font: 500 var(--text) system-ui, sans-serif; text-overflow: ellipsis; user-select: text; }
+#head input { flex: 0 1 auto; field-sizing: content; box-sizing: border-box; min-width: 48px; max-width: min(40vw, 420px); height: var(--control); padding: 0 var(--gap); border: 0; border-radius: var(--radius); background: none; color: var(--ink); font: 500 var(--text) var(--letters); text-overflow: ellipsis; user-select: text; }
 #head input:is(:hover, :focus) { background: var(--field); }
-#head [data-key="lang"] { min-width: var(--control); color: var(--quiet); font: 600 11px system-ui, sans-serif; letter-spacing: 0.06em; }
+#head [data-key="lang"] { min-width: var(--control); color: var(--quiet); font: 600 11px var(--letters); letter-spacing: 0.06em; }
 #head [data-key="lang"]:hover { color: var(--ink); }
 
 #tabs, #title, #stage { background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -129,7 +131,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 	padding: 0 9px;
 	border-radius: 0;
 	color: var(--quiet);
-	font: 500 var(--quiet-text) system-ui, sans-serif;
+	font: 500 var(--quiet-text) var(--letters);
 	box-shadow: inset 0 -2px 0 transparent;
 }
 @media (max-width: 1500px) { :is(#tabs, #title) button[role="tab"] { padding: 0 6px; } }
@@ -141,7 +143,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 :is(#tabs, #title) button[role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 :is(#tabs, #title) button[role="tab"]:focus-visible { outline-offset: -3px; }
 #stage, #title:not([role]) { padding: 0 var(--edge); }
-:is(#title, #stage) .title { font: 500 var(--quiet-text) system-ui, sans-serif; }
+:is(#title, #stage) .title { font: 500 var(--quiet-text) var(--letters); }
 #bin, #settings { flex-direction: column; align-items: stretch; background: var(--panel); }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
@@ -155,12 +157,12 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #angles .list button::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 #angles .list button:hover::after { box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.5); }
 #angles .list button[aria-pressed="true"]::after { box-shadow: inset 0 0 0 2px var(--snap, #ffd166); }
-#angles b { position: absolute; top: 3px; left: 3px; min-width: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 3px; background: rgb(0 0 0 / 0.65); color: #fff; font: 600 11px/15px system-ui, sans-serif; text-align: center; }
-#angles .name { position: absolute; inset: auto 0 0; padding: 6px 5px 3px; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); color: #fff; font: 500 11px/13px system-ui, sans-serif; text-align: start; }
+#angles b { position: absolute; top: 3px; left: 3px; min-width: 15px; padding: 0 3px; box-sizing: border-box; border-radius: 3px; background: rgb(0 0 0 / 0.65); color: #fff; font: 600 11px/15px var(--letters); text-align: center; }
+#angles .name { position: absolute; inset: auto 0 0; padding: 6px 5px 3px; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); color: #fff; font: 500 11px/13px var(--letters); text-align: start; }
 #angles .none { opacity: var(--off); }
 
 /* A file of the bin, opened to pick a part of it, and the words that are said in it (trimmer.js). */
-#trimmer, #trimmer-words, #halves, #model-view { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) system-ui, sans-serif; user-select: none; }
+#trimmer, #trimmer-words, #halves, #model-view { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) var(--letters); user-select: none; }
 :is(#trimmer, #trimmer-words, #halves, #model-view)[hidden] { display: none; }
 /* It lies over the picture, not over what the picture shows of the selected clip. */
 body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose, #scene-hands) { visibility: hidden; }
@@ -173,12 +175,12 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 :is(#trimmer, #halves, #model-view) button.go { background: var(--accent); font-weight: 600; }
 :is(#trimmer, #halves, #model-view) button.go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 :is(#trimmer, #halves, #model-view) header { display: flex; align-items: center; flex: none; gap: var(--gap); height: var(--control); padding: 2px var(--gap) 2px var(--edge); }
-:is(#trimmer, #halves, #model-view) h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 500 var(--quiet-text) system-ui, sans-serif; }
+:is(#trimmer, #halves, #model-view) h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 500 var(--quiet-text) var(--letters); }
 :is(#trimmer, #halves, #model-view) .picture { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; background: #000; color: var(--quiet); }
 #trimmer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #trimmer video[hidden] { display: none; }
 #trimmer .picture svg { width: 40px; height: 40px; }
-:is(#trimmer, #halves, #model-view) .picture[data-why]::after { content: attr(data-why); position: absolute; padding: 0 var(--edge); text-align: center; font: 400 var(--quiet-text) system-ui, sans-serif; }
+:is(#trimmer, #halves, #model-view) .picture[data-why]::after { content: attr(data-why); position: absolute; padding: 0 var(--edge); text-align: center; font: 400 var(--quiet-text) var(--letters); }
 #trimmer .strip { position: relative; flex: none; height: 40px; margin: var(--gap) var(--edge) 0; background: var(--field); touch-action: none; }
 #trimmer .strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #trimmer .strip i { position: absolute; top: 0; bottom: 0; pointer-events: none; }
@@ -191,9 +193,9 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 :is(#trimmer, #halves, #model-view) footer { display: flex; align-items: center; flex: none; gap: var(--gap); padding: var(--gap) var(--edge); }
 :is(#trimmer, #halves, #model-view) .space { flex: 1; }
 #trimmer .time { flex: none; color: var(--quiet); font: 400 var(--quiet-text) ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
-#trimmer-words input { flex: none; box-sizing: border-box; height: var(--control); margin: var(--edge); padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; }
+#trimmer-words input { flex: none; box-sizing: border-box; height: var(--control); margin: var(--edge); padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: 400 var(--quiet-text) var(--letters); }
 #trimmer-words .lines { flex: 1; min-height: 0; padding: 0 var(--edge) var(--edge); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; cursor: pointer; }
-#trimmer-words p { margin: 0 0 6px; padding-inline-start: 52px; text-indent: -52px; font: 400 var(--text) / 1.6 system-ui, sans-serif; color: var(--quiet); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-height: auto 42px; }
+#trimmer-words p { margin: 0 0 6px; padding-inline-start: 52px; text-indent: -52px; font: 400 var(--text) / 1.6 var(--letters); color: var(--quiet); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-height: auto 42px; }
 #trimmer-words p[hidden] { display: none; }
 #trimmer-words time { display: inline-block; width: 52px; text-indent: 0; font: 400 11px ui-monospace, SFMono-Regular, Menlo, monospace; opacity: 0.75; }
 #trimmer-words span { padding: 1px 2px; border-radius: 3px; }
@@ -202,7 +204,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #trimmer-words span.now { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 #trimmer-words span.kept { box-shadow: inset 2px 0 0 var(--accent); }
 #trimmer-words p.hint { padding: 0; text-indent: 0; }
-#trimmer-words :is(p.hint, p.silence) { font: 400 var(--quiet-text) system-ui, sans-serif; }
+#trimmer-words :is(p.hint, p.silence) { font: 400 var(--quiet-text) var(--letters); }
 #trimmer-words p.silence { cursor: pointer; }
 /* The whole picture of a clip, to draw a box around the face in it (halves.js). */
 #halves .whole { position: relative; }
@@ -214,7 +216,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #halves .box:focus-visible { stroke: var(--accent); }
 #halves .handle { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; }
 #halves h2 { flex: none; }
-#halves .ask { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+#halves .ask { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); font: 400 var(--quiet-text) var(--letters); }
 #halves .ask[hidden] { display: block; visibility: hidden; }
 #halves .sides { display: flex; gap: 2px; }
 #halves .sides button[aria-pressed="true"] { background: var(--button-hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -246,7 +248,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #drawing { position: fixed; z-index: 1; display: grid; justify-items: center; align-items: start; overflow: hidden; outline: 1px dashed rgb(255 255 255 / 0.7); outline-offset: -1px; cursor: crosshair; touch-action: none; user-select: none; }
 #drawing svg { grid-area: 1 / 1; width: 100%; height: 100%; }
 #drawing svg * { fill: none; stroke: #ff3b30; stroke-linecap: round; }
-#drawing .ask { grid-area: 1 / 1; max-width: 90%; margin-top: 8px; padding: 4px 9px; box-sizing: border-box; border-radius: var(--radius); background: rgb(0 0 0 / 0.7); color: #fff; font: 500 var(--quiet-text) system-ui, sans-serif; text-align: center; pointer-events: none; }
+#drawing .ask { grid-area: 1 / 1; max-width: 90%; margin-top: 8px; padding: 4px 9px; box-sizing: border-box; border-radius: var(--radius); background: rgb(0 0 0 / 0.7); color: #fff; font: 500 var(--quiet-text) var(--letters); text-align: center; pointer-events: none; }
 #drawing .ask[hidden] { display: none; }
 /* The part of the picture a note is about (note-box.js), in the colour of notes. */
 #note-box { position: fixed; z-index: 1; box-sizing: border-box; border: 2px solid var(--note); border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(0 0 0 / 0.5); pointer-events: none; }
@@ -290,7 +292,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #scene-hands .ring.x path:not(.shade) { stroke: var(--axis-x); }
 #scene-hands .ring.y path:not(.shade) { stroke: var(--axis-y); }
 #scene-hands .ring.z path:not(.shade) { stroke: var(--axis-z); }
-#scene-hands text { fill: #101010; font: 700 11px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+#scene-hands text { fill: #101010; font: 700 11px var(--letters); text-anchor: middle; dominant-baseline: central; }
 #scene-hands .middle, #scene-hands .corner rect { fill: #fff; stroke: var(--shade); stroke-width: 1.5; }
 #scene-hands g.take :is(line, circle:last-child) { pointer-events: all; }
 #scene-hands g.take line { stroke: transparent; }
@@ -305,11 +307,11 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #scene-hands .mark[data-grab] .take { pointer-events: all; }
 #scene-hands .mark.moves { cursor: move; }
 #scene-hands .mark.picks { cursor: pointer; }
-#scene-hands .readout { position: absolute; transform: translateX(-50%); padding: 2px 6px; border-radius: 4px; background: rgb(0 0 0 / 0.75); color: #fff; font: 500 12px system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
-#scene-hands .told { position: absolute; top: 0; left: 50%; max-width: 100%; transform: translateX(-50%); padding: 2px 10px; border-radius: 0 0 6px 6px; background: #f59e0b; color: #000; font: 500 12px/1.35 system-ui, sans-serif; text-align: center; width: max-content; pointer-events: none; box-sizing: border-box; }
+#scene-hands .readout { position: absolute; transform: translateX(-50%); padding: 2px 6px; border-radius: 4px; background: rgb(0 0 0 / 0.75); color: #fff; font: 500 12px var(--letters); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+#scene-hands .told { position: absolute; top: 0; left: 50%; max-width: 100%; transform: translateX(-50%); padding: 2px 10px; border-radius: 0 0 6px 6px; background: #f59e0b; color: #000; font: 500 12px/1.35 var(--letters); text-align: center; width: max-content; pointer-events: none; box-sizing: border-box; }
 #scene-hands .told :is(b, span) { display: block; font-weight: inherit; }
 #scene-hands .told span { opacity: 0.75; }
-#scene-hands .outside { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); height: 32px; padding: 0 12px; border: 1px solid rgb(255 255 255 / 0.8); border-radius: 16px; background: rgb(0 0 0 / 0.75); color: #fff; font: 500 12px system-ui, sans-serif; white-space: nowrap; }
+#scene-hands .outside { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); height: 32px; padding: 0 12px; border: 1px solid rgb(255 255 255 / 0.8); border-radius: 16px; background: rgb(0 0 0 / 0.75); color: #fff; font: 500 12px var(--letters); white-space: nowrap; }
 #scene-hands.free:has(.floating) .outside { bottom: 52px; }
 #scene-hands :is(.readout, .told, .outside)[hidden] { display: none; }
 
@@ -318,7 +320,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 .scene-bar [hidden] { display: none !important; }
 .scene-bar :is(.tools, .views) { display: flex; flex: none; align-items: center; gap: 2px; }
 .scene-bar .views { gap: 4px; margin-left: auto; }
-.scene-bar button, .room .scene-bar button:not(.signed) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; min-width: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--ink); font: 500 12px system-ui, sans-serif; white-space: nowrap; }
+.scene-bar button, .room .scene-bar button:not(.signed) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; min-width: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--ink); font: 500 12px var(--letters); white-space: nowrap; }
 .scene-bar svg { flex: none; width: 16px; height: 16px; }
 .scene-bar button:hover { background: var(--button-hover); }
 .scene-bar button[aria-pressed="true"], .room .scene-bar button[aria-pressed="true"]:not(.signed) { background: var(--button); }
@@ -326,7 +328,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 .scene-bar .views button:not(.bare), .room .scene-bar .views button:not(.bare, .signed) { border-color: var(--line); }
 .scene-bar .views button.on, .room .scene-bar .views button.on:not(.signed) { border-color: #f59e0b; background: #f59e0b; color: #000; }
 .scene-bar .bare span { display: none; }
-.scene-bar p { min-width: 0; margin: 0; color: var(--quiet); font: 400 12px/1.25 system-ui, sans-serif; white-space: normal; }
+.scene-bar p { min-width: 0; margin: 0; color: var(--quiet); font: 400 12px/1.25 var(--letters); white-space: normal; }
 @container (max-width: 520px) { .scene-bar .tools button span { display: none; } }
 .scene-bar.floating { position: absolute; inset: 0; pointer-events: none; }
 .scene-bar.floating :is(.tools, .views) { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); flex-direction: column; margin: 0; padding: 2px; border-radius: 8px; background: rgb(0 0 0 / 0.6); pointer-events: auto; }
@@ -343,7 +345,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 /* Out of the row, so that play stands in the middle. */
 #player [data-key="view"] { position: absolute; right: var(--edge); }
 #player .levels .meter { margin-right: 36px; }
-.levels:is(#bar *, #player *) .meter { flex-direction: row; align-items: center; gap: 8px; height: 24px; padding: 0 2px; background: none; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.levels:is(#bar *, #player *) .meter { flex-direction: row; align-items: center; gap: 8px; height: 24px; padding: 0 2px; background: none; color: var(--quiet); font: 400 var(--quiet-text) var(--letters); font-variant-numeric: tabular-nums; }
 .levels .meter-bars { flex-direction: column; gap: 2px; width: 76px; height: auto; }
 .levels .meter-side {
 	width: 100%;
@@ -371,20 +373,20 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 	border-radius: var(--radius);
 	background: none;
 	color: var(--quiet);
-	font: 400 var(--quiet-text) system-ui, sans-serif;
+	font: 400 var(--quiet-text) var(--letters);
 }
 #path button:hover { background: var(--button-hover); }
 #path button:active { background: var(--button-pressed); }
 #path .label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #path .text { flex: 0 1 auto; max-width: 160px; }
-#path .mark { flex: none; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+#path .mark { flex: none; color: var(--quiet); font: 400 var(--quiet-text) var(--letters); }
 
 /* What is selected, over the panels: its name in a field, and under it what it is and when it plays. */
 #details { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: var(--edge) var(--edge) 0; }
 #details:empty { display: none; }
 #details:has(+ .panel:not(:empty)) { padding-bottom: var(--edge); border-bottom: 1px solid var(--line); }
 #details input { flex: 1 0 100%; order: -1; min-width: 0; font-size: var(--quiet-text); }
-#details .reply { flex: 1 0 100%; order: -1; font: 400 var(--quiet-text) system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+#details .reply { flex: 1 0 100%; order: -1; font: 400 var(--quiet-text) var(--letters); white-space: pre-wrap; overflow-wrap: anywhere; }
 #details:has(.reply) { max-height: 100%; overflow-y: auto; }
 #details [data-key="span"] { flex: 1 1 0; min-width: 0; }
 /* The time of a note has a line for itself, with its buttons under it. */
@@ -392,7 +394,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #details button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
 #details button { order: 1; height: calc(var(--control) - 4px); font-size: var(--quiet-text); }
 #details:has(.empty):has(+ .panel:empty) { flex: 1; justify-content: center; padding: var(--edge); }
-#details .empty { color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; opacity: 0.75; white-space: normal; text-align: center; }
+#details .empty { color: var(--quiet); font: 400 var(--quiet-text) var(--letters); opacity: 0.75; white-space: normal; text-align: center; }
 #details + .panel:empty { flex: none; padding: 0; }
 
 /* News: over the timeline, and gone again after a while. */
@@ -416,14 +418,14 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 	border: 1px solid var(--menu-line);
 	border-radius: var(--radius);
 	box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
-	font: 400 var(--quiet-text) system-ui, sans-serif;
+	font: 400 var(--quiet-text) var(--letters);
 }
 #note[hidden] { display: none; }
 
 /* Small copies of large videos (small.js), and what an AI changed while the person was away (away.js). */
 :is(#small, #away) { display: grid; grid-template-columns: 1fr auto; gap: var(--edge); box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: var(--edge); background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--menu-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
 :is(#small, #away)[hidden] { display: none; }
-:is(#small, #away) p { margin: 0; text-wrap: balance; font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
+:is(#small, #away) p { margin: 0; text-wrap: balance; font: 400 var(--quiet-text) / 1.45 var(--letters); }
 :is(#small, #away) button.signed { align-self: start; width: 24px; height: 24px; margin: -3px -3px 0 0; background: none; }
 :is(#small, #away) .buttons { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gap); }
 :is(#small, #away) .buttons button { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); }
@@ -435,7 +437,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #waiting { position: fixed; z-index: 2; display: grid; grid-template-columns: 1fr auto; box-sizing: border-box; width: 340px; max-width: calc(100vw - 24px); max-height: min(420px, 100dvh - 96px); background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--menu-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
 #waiting { grid-template-rows: auto minmax(0, 1fr); }
 #waiting[hidden] { display: none; }
-#waiting h2 { align-self: center; margin: 0; padding: 0 var(--edge); font: 600 var(--quiet-text) system-ui, sans-serif; }
+#waiting h2 { align-self: center; margin: 0; padding: 0 var(--edge); font: 600 var(--quiet-text) var(--letters); }
 #waiting button.signed { width: 24px; height: 24px; margin: 4px; background: none; }
 #waiting ul { grid-column: 1 / -1; margin: 0; padding: 0 var(--gap) var(--gap); overflow-y: auto; list-style: none; scrollbar-color: var(--menu-line) transparent; }
 #waiting li { padding: var(--gap); border-radius: var(--radius); }
@@ -443,9 +445,9 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #waiting li:is(:hover, :focus-within) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 #waiting .part { display: flex; align-items: flex-start; gap: var(--gap); width: 100%; padding: 0; background: none; text-align: start; }
 #waiting .part .sign { flex: none; width: 14px; height: 14px; margin-top: 2px; }
-#waiting .part .label { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
-#waiting .part .side { flex: none; color: var(--quiet); font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-#waiting li p { margin: 4px 0 0 calc(14px + var(--gap)); color: var(--quiet); font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
+#waiting .part .label { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; font: 400 var(--quiet-text) / 1.45 var(--letters); }
+#waiting .part .side { flex: none; color: var(--quiet); font: 400 var(--quiet-text) / 1.45 var(--letters); font-variant-numeric: tabular-nums; }
+#waiting li p { margin: 4px 0 0 calc(14px + var(--gap)); color: var(--quiet); font: 400 var(--quiet-text) / 1.45 var(--letters); }
 #waiting li p b { color: var(--ink); font-weight: 600; }
 #waiting .buttons { display: flex; justify-content: flex-end; gap: var(--gap); margin-top: var(--gap); }
 #waiting .buttons button { height: 24px; padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); font-size: var(--quiet-text); }
@@ -455,7 +457,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 #head [data-key="waiting"], #head [data-key="update"] { flex: none; }
 
 /* A video that is on its way from a link (links.js). */
-.coming { position: relative; display: flex; align-items: center; gap: var(--gap); box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: 3px 4px 3px var(--edge); overflow: hidden; background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.coming { position: relative; display: flex; align-items: center; gap: var(--gap); box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: 3px 4px 3px var(--edge); overflow: hidden; background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); font: 400 var(--quiet-text) var(--letters); }
 .coming .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .coming .side { flex: none; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .coming button.signed { flex: none; width: 24px; height: 24px; background: none; }
@@ -467,7 +469,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 /* The card of work that takes minutes (aside.js), and what brings it back when it was made small. */
 .aside { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
 #asides { position: fixed; z-index: 1; right: 12px; bottom: 30px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.aside-small { position: relative; padding: 7px 14px; overflow: hidden; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--menu); color: var(--ink); font: 500 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.aside-small { position: relative; padding: 7px 14px; overflow: hidden; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--menu); color: var(--ink); font: 500 var(--quiet-text) var(--letters); font-variant-numeric: tabular-nums; }
 .aside-small:hover { background: var(--button-hover); }
 .aside-small i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
 :is(.aside, .aside-small)[hidden] { display: none; }
@@ -507,7 +509,7 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 :is(#menu, #tile-menu) button:is(:hover, :focus-visible):not([aria-disabled="true"]) { background: var(--menu-hover); outline: none; }
 #menu button[aria-disabled="true"] { opacity: var(--off); }
 #tile-menu { inset: auto; width: auto; min-width: 140px; margin: 0; color: var(--ink); }
-#tile-name { position: fixed; z-index: 3; box-sizing: border-box; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--field); color: var(--ink); font: 400 var(--quiet-text) system-ui, sans-serif; outline: none; }
+#tile-name { position: fixed; z-index: 3; box-sizing: border-box; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--field); color: var(--ink); font: 400 var(--quiet-text) var(--letters); outline: none; }
 #menu .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #menu .side { flex: none; display: flex; color: var(--quiet); font-size: var(--quiet-text); }
 #menu [aria-current="true"] .side { color: var(--ink); }
@@ -587,8 +589,8 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links)[open] { display: flex; flex-direction: column; }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links)::backdrop { background: rgb(0 0 0 / var(--dim)); }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) header { display: flex; align-items: center; flex: none; padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-bottom: 1px solid var(--line); }
-:is(#keys, #projects, #export, #versions, #rules, #storage, #links) h2 { flex: 1; margin: 0; font: 600 var(--text) system-ui, sans-serif; }
-:is(#keys, #projects, #export, #versions, #rules, #storage, #links) :is(p, h3) { margin: 0; font: 400 var(--quiet-text) system-ui, sans-serif; }
+:is(#keys, #projects, #export, #versions, #rules, #storage, #links) h2 { flex: 1; margin: 0; font: 600 var(--text) var(--letters); }
+:is(#keys, #projects, #export, #versions, #rules, #storage, #links) :is(p, h3) { margin: 0; font: 400 var(--quiet-text) var(--letters); }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key) { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key):hover { background: var(--button-hover); }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) button[aria-disabled="true"] { opacity: var(--off); }
@@ -610,8 +612,8 @@ body:has(:is(#trimmer, #halves, #model-view):not([hidden])) :is(#handles, #pose,
 	white-space: pre;
 }
 #keys .key:hover { border-color: var(--quiet); }
-#keys .key.none { border-style: dashed; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
-#keys .key.waits { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 28%, var(--field)); font: 500 var(--quiet-text) system-ui, sans-serif; }
+#keys .key.none { border-style: dashed; color: var(--quiet); font: 400 var(--quiet-text) var(--letters); }
+#keys .key.waits { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 28%, var(--field)); font: 500 var(--quiet-text) var(--letters); }
 #keys .row button.signed { width: 24px; height: 24px; color: var(--quiet); }
 #keys .row button.signed:hover { color: var(--ink); }
 #keys footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-top: 1px solid var(--line); }
@@ -682,7 +684,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 	border: 1px solid var(--menu-line, #3a3e47);
 	border-radius: var(--radius, 6px);
 	box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
-	font: 400 var(--quiet-text, 12px) system-ui, sans-serif;
+	font: 400 var(--quiet-text, 12px) var(--letters);
 }
 #tip[hidden] { display: none; }
 
@@ -701,7 +703,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 	background: #f2c14e;
 	border-radius: var(--radius, 6px);
 	box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
-	font: 500 var(--text, 13px) system-ui, sans-serif;
+	font: 500 var(--text, 13px) var(--letters);
 	text-align: center;
 }
 
@@ -732,7 +734,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #export .panel { position: static; overflow: visible; padding: var(--dialog-pad); }
 /* After an export: what was made, and what to do with it. */
 #export .ready:not([hidden]) { display: grid; gap: var(--dialog-pad); padding: var(--dialog-pad); }
-#export .ready h3 { font: 600 calc(var(--text) + 2px) system-ui, sans-serif; }
+#export .ready h3 { font: 600 calc(var(--text) + 2px) var(--letters); }
 #export .ready .row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
 #export .ready .shown :is(video, img) { display: block; width: 100%; max-height: 44dvh; object-fit: contain; border-radius: var(--radius); background: #000; }
 #export .ready audio { display: block; width: 100%; }
@@ -744,10 +746,10 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #export .texts:not(:empty) { display: grid; gap: var(--dialog-pad); padding: 0 var(--dialog-pad) var(--dialog-pad); }
 #export .texts section > div { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--gap); }
 #export .texts h3 { font-size: inherit; }
-#export .texts :is(ul, p) { margin: 0; padding: 0; list-style: none; font: 400 var(--quiet-text) / 1.5 system-ui, sans-serif; }
+#export .texts :is(ul, p) { margin: 0; padding: 0; list-style: none; font: 400 var(--quiet-text) / 1.5 var(--letters); }
 #export .texts p { color: var(--quiet); }
 #export .texts li::first-letter { text-transform: uppercase; }
-#export .texts pre { max-height: 120px; margin: 0; padding: var(--gap) var(--edge); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 400 var(--quiet-text) system-ui, sans-serif; background: var(--button); border-radius: var(--radius); }
+#export .texts pre { max-height: 120px; margin: 0; padding: var(--gap) var(--edge); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 400 var(--quiet-text) var(--letters); background: var(--button); border-radius: var(--radius); }
 #export .panel[inert] { opacity: var(--off); }
 #export footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
 #export footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }
@@ -782,7 +784,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links { width: 460px; }
 #links form { margin: 0; }
 #links .top { display: flex; align-items: center; gap: var(--gap); padding: var(--dialog-pad); }
-#links input:not([type="radio"]) { box-sizing: border-box; height: var(--control); padding: 0 8px; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--field); color: var(--field-ink, var(--ink)); font: 400 var(--text) system-ui, sans-serif; }
+#links input:not([type="radio"]) { box-sizing: border-box; height: var(--control); padding: 0 8px; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--field); color: var(--field-ink, var(--ink)); font: 400 var(--text) var(--letters); }
 #links input:not([type="radio"]):focus-visible { outline: none; border-color: var(--accent); }
 #links .top input { flex: 1; min-width: 0; }
 #links .top button { flex: none; width: var(--control); height: var(--control); border-radius: var(--radius); background: var(--button); }
@@ -795,7 +797,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links li .side { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--quiet); font-size: var(--quiet-text); font-weight: 400; }
 #links .about { padding: 0 var(--dialog-pad) var(--edge); color: var(--quiet); overflow-wrap: anywhere; line-height: 1.45; }
 #links .about:empty { display: none; }
-#links .about strong { display: block; color: var(--ink); font: 600 var(--text) / 1.45 system-ui, sans-serif; }
+#links .about strong { display: block; color: var(--ink); font: 600 var(--text) / 1.45 var(--letters); }
 #links .rest { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
 #links .rest > * { flex: none; }
 /* The ways to look for a part (link-parts.js): what is said, line by line. */

@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Files } from "../server/files.js";
 import { Outside } from "../server/outside.js";
-import { examine, fontsIn, preferencesIn, projectsIn, said, scriptIn, takeOver, takePreferences } from "../server/takeover.js";
+import { briefIn, examine, fontsIn, preferencesIn, projectsIn, said, scriptIn, takeOver, takePreferences } from "../server/takeover.js";
 import { loadWants } from "../server/wants.js";
 import { Host } from "../web/host/host.js";
 import { compile } from "../web/host/module.js";
@@ -50,7 +50,7 @@ export async function run({ from, data, rules = [], ids = [], all = false, how =
 	const [clean, others] = [[], []];
 	const many = asked.length > MANY;
 	for (const id of asked) {
-		const one = await examine({ data: from, id, root, makeHost, fonts, script: await scriptIn(from, id, rules) });
+		const one = await examine({ data: from, id, root, makeHost, fonts, script: await scriptIn(from, id, rules), brief: await briefIn(from, id, rules) });
 		const lines = said(one);
 		const isClean = !one.refused && !one.missing.length && !one.unknown.length && !one.unfound.length && !one.changes.length;
 		count.looked += 1;

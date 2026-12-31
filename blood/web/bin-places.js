@@ -7,6 +7,8 @@ const PLACES = [["media", "shapes", "model"], ["text"], ["sound"], ["looks"], ["
 const SIGNS = { moments: "ai" };
 /** The parts of a panel that are shown one at a time. The first is what no other one takes. */
 const SPLITS = {
+	// The page has the brief itself (brief.js), and only where a server lets an agent in.
+	moments: [{ part: "brief", name: () => "Brief", keys: /^$/ }, { part: "" }],
 	text: [
 		{ part: "", name: () => say("Text", "Teks") },
 		{ part: "templates", name: () => say("Templates", "Template"), from: ["mine"], keys: /^(saveTemplate$|template:|forget-template:)/ },
@@ -85,9 +87,10 @@ function asForm(parts) {
 }
 
 /**
- * `press(key)` opens a tab of the interface, `again()` shows the panel anew. Answers `{ box, rail, show, only, turnTo }`.
+ * `press(key)` opens a tab of the interface, `again()` shows the panel anew, `has` tells of a part of the page's own
+ * whether there is one. Answers `{ box, rail, show, only, turnTo }`.
  */
-export function binPlaces(press, again) {
+export function binPlaces(press, again, has = {}) {
 	const box = document.createElement("div");
 	box.id = "bin-places";
 	box.setAttribute("role", "tablist");
@@ -98,6 +101,12 @@ export function binPlaces(press, again) {
 	/** The tabs of the interface as `{ key, label, side, sign }`, `sign` being the feature. */
 	let tabs = [];
 
+	/** The parts of a panel that there are, and the one that is shown: the first until another was chosen. */
+	const splitOf = (feature) => SPLITS[feature]?.filter(({ part }) => has[part]?.() ?? true);
+	const partOf = (feature) => {
+		const split = splitOf(feature);
+		return split?.some(({ part }) => part === shown.get(feature)) ? shown.get(feature) : (split?.[0].part ?? "");
+	};
 	const placeOf = (feature) => PLACES.find((place) => place.includes(feature)) ?? [feature];
 	const open = () => tabs.find(({ side }) => side === "open")?.sign ?? "";
 	const choose = (feature, part) => {
@@ -144,7 +153,7 @@ export function binPlaces(press, again) {
 				: placeOf(feature).flatMap((one) => {
 						const tab = tabs.find(({ sign }) => sign === one);
 						if (!tab) return [];
-						return (SPLITS[one] ?? [{ part: "", name: () => tab.label }]).map(({ part, name }) => ({ feature: one, part, name: name() }));
+						return (splitOf(one) ?? [{ part: "" }]).map(({ part, name }) => ({ feature: one, part, name: name?.() ?? tab.label }));
 					});
 			box.hidden = names.length < 2;
 			if (box.hidden) return;
@@ -162,18 +171,18 @@ export function binPlaces(press, again) {
 			names.forEach(({ feature: one, part, name }, i) => {
 				const button = box.children[i];
 				if (button.textContent !== name) button.textContent = name;
-				const isOpen = one === feature && part === (SPLITS[one] ? (shown.get(one) ?? "") : "");
+				const isOpen = one === feature && part === partOf(one);
 				button.ariaSelected = String(isOpen);
 				button.tabIndex = isOpen ? 0 : -1;
 			});
 		},
 		/** The part of a split panel that is open, for how it is laid out. */
-		part: (feature) => (isOn && SPLITS[feature] ? (shown.get(feature) ?? "") : ""),
+		part: (feature) => (isOn ? partOf(feature) : ""),
 		/** The parts of the open panel that are to be seen. */
 		only(feature, parts) {
-			const split = isOn && SPLITS[feature];
+			const split = isOn && splitOf(feature);
 			if (!split) return parts;
-			const now = shown.get(feature) ?? "";
+			const now = partOf(feature);
 			const where = partsOf(split, parts);
 			const seen = [];
 			let fold = null;
@@ -196,11 +205,11 @@ export function binPlaces(press, again) {
 		},
 		/** Before a part is looked for: shows where it is. */
 		turnTo(feature, parts, key) {
-			const split = isOn && SPLITS[feature];
+			const split = isOn && splitOf(feature);
 			const at = split ? parts.findIndex((one) => one.key === key) : -1;
 			if (at < 0) return;
 			const part = partsOf(split, parts)[at];
-			if (part === (shown.get(feature) ?? "")) return;
+			if (part === partOf(feature)) return;
 			shown.set(feature, part);
 			again();
 		},

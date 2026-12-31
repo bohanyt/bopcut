@@ -119,7 +119,7 @@ body.fingers {
 .phone #bar button.large:active { background: var(--button-pressed); }
 .phone #bar button.large[aria-disabled="true"] { background: none; }
 .phone #bar .large svg.sign { flex: none; width: 21px; height: 21px; stroke-width: 1.15; }
-.phone #bar .large .label { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: 500 11px/1.15 system-ui, sans-serif; text-align: center; white-space: normal; text-wrap: balance; }
+.phone #bar .large .label { display: -webkit-box; max-width: 100%; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font: 500 11px/1.15 var(--letters); text-align: center; white-space: normal; text-wrap: balance; }
 .phone #bar .large[aria-pressed="true"] { color: var(--accent); }
 .phone #bar .large[aria-pressed="false"] { color: var(--quiet); }
 /* The way back stays while the rest is scrolled. */

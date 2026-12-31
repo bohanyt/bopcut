@@ -56,6 +56,7 @@ export { givenHandler } from "./given-http.js";
 export { modelOf } from "./model-file.js";
 export { modelsHandler } from "./models-http.js";
 export { Versions } from "./versions.js";
+export { briefHandler } from "./brief-http.js";
 export { scriptHandler } from "./script-http.js";
 export { versionsHandler } from "./versions-http.js";
 export { voiceHandler } from "./voice-http.js";

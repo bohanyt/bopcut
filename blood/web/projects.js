@@ -485,7 +485,8 @@ function hear(from, { kind, why: english, label, got }) {
 	if (kind === "newer" || kind === "online") lookForUpdate();
 	// The window of the earlier versions asks when it opens, and the page says itself that it is connected again.
 	if (kind === "script" || kind === "online") for (const listener of scriptListeners) listener();
-	if (["versions", "script", "online", "newer"].includes(kind)) return;
+	if (kind === "brief" || kind === "online") for (const listener of briefListeners) listener();
+	if (["versions", "script", "brief", "online", "newer"].includes(kind)) return;
 	// It is away because it changes, and `changing` says so.
 	if (isUpdating() && ["offline", "build", "loaded"].includes(kind)) return;
 	if (kind === "build") lookForUpdate();
@@ -532,6 +533,9 @@ function setTrouble(line) {
 /** Calls `listener()` when somebody else kept another script, and after a lost connection. */
 export const onScript = (listener) => void scriptListeners.add(listener);
 const scriptListeners = new Set();
+/** The same for the brief. */
+export const onBrief = (listener) => void briefListeners.add(listener);
+const briefListeners = new Set();
 
 /** Why the server does not take what is changed, or null. */
 export const troubleNow = () => trouble;

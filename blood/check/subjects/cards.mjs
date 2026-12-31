@@ -189,9 +189,54 @@ export default async function (page, check, { steps }) {
 	await tab.setViewportSize({ width: 1100, height: 720 });
 	await settle({ style: "plain" });
 	if (steps) await voices(page, check, steps);
+	if (steps) await brief(page, check, steps);
 }
 
 const S = 120_000;
+
+/** What the person wants to make, in the place for AI: kept a moment after it was typed, and shared with an agent. */
+async function brief(first, check, steps) {
+	const id = `brief-${Date.now().toString(36)}`;
+	await steps.make(id, JSON.stringify(project("Trip", [scene("s", "Main scene", [], track("t1", "Video", "video", []), [], { isMain: true })])));
+	const page = await first.another({ project: null });
+	const { tab } = page;
+	equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+	await page.settle();
+	await tab.setViewportSize({ width: 1440, height: 900 });
+	await tab.evaluate((text) => editor.send({ kind: "settings", text }), JSON.stringify({ style: "bopcut", lang: "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+	await page.wait(400);
+	const goal = tab.getByLabel("What do you want to make?");
+	const said = (text) => tab.locator("#brief").getByText(text, { exact: true });
+	const button = (name) => tab.locator("#brief").getByRole("button", { name });
+
+	await check("the brief is kept a moment after it was typed, with its sources, and an agent reads it", async () => {
+		await page.press("AI", "#tabs");
+		await goal.waitFor({ timeout: 5000 });
+		await page.look("brief");
+		await goal.fill("Part 3, about a minute");
+		await said("Saved. Your AI sees it on its next read.").waitFor({ timeout: 5000 });
+		await tab.locator("#brief form input").first().fill("https://example.com/a");
+		await button("+ remark").click();
+		await tab.getByLabel("Remark").fill("only the end");
+		await button("Add source").click();
+		await tab.locator("#brief li").waitFor();
+		await page.wait(1300);
+		const { text } = await steps.edit(id, [{ do: "brief.read" }]);
+		if (!/about a minute[^]*link: https:\/\/example\.com\/a \[only the end\]/.test(text)) throw Error(text);
+	});
+	await check("what an agent adds shows up at once, and a goal it did not see is not written over", async () => {
+		await steps.edit(id, [{ do: "brief.add", sources: [{ kind: "note", value: "Which price?" }] }]);
+		await said("Which price?").waitFor({ timeout: 5000 });
+		await page.look("brief-sources");
+		await tab.getByRole("button", { name: /^Remove source: https/ }).click();
+		await page.wait(1300);
+		equal(await tab.locator("#brief li").count(), 1, "sources");
+		const { text } = await steps.edit(id, [{ do: "brief.read" }]);
+		if (/example\.com/.test(text) || !/about a minute[^]*Which price\?/.test(text)) throw Error(text);
+	});
+	await check("no errors in the page of the brief", () => page.noErrors());
+	await page.close();
+}
 
 /** A voice in this style: from the window of the microphone, and line after line with the one button of the script. */
 async function voices(first, check, steps) {

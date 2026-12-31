@@ -1,5 +1,5 @@
 // The first hour of a person: a whole video by hand, from an empty list of projects to the finished file, with nothing
-// but the mouse and the keys, in the CapCut style, on the packed editor:
+// but the mouse and the keys, on the packed editor, in the CapCut style or, with STYLE=bopcut, in the own one:
 //   node check/hour/run.mjs http://127.0.0.1:4870 MEDIA PICTURES
 //   PLAYWRIGHT   where playwright-core is
 //   TONGUE       en or id: the language of the person's browser
@@ -157,6 +157,18 @@ const press = async (words, inside, how) => {
 	await page.mouse.click(x, y, how);
 };
 const key = (name) => page.keyboard.press(name);
+/** In the own style several tabs stand in one place, and the key that cuts what is on the right is another. */
+const isOwn = process.env.STYLE === "bopcut";
+const CUT_RIGHT = isOwn ? "e" : "w";
+const OWN_PLACES = { Scenes: ["AI", "Scenes"], Captions: ["Text", "Captions"], Transitions: ["Effects", "Transitions"], Shapes: ["Media", "Shapes"], Text: ["Text", "Text"], Media: ["Media", "Media"] };
+/** Opens a tab of the bin. */
+async function openTab(english, indonesian = english) {
+	if (!isOwn) return press(t(english === "Captions" ? "Text" : english, indonesian), "#tabs");
+	const [place, name] = OWN_PLACES[english];
+	await press(place, "#tabs");
+	await page.waitForTimeout(150);
+	await press(name, "#bin-places");
+}
 
 /** Where a second of the film is on the screen, by the times that stand in the ruler. */
 async function secondAt(seconds) {
@@ -335,7 +347,7 @@ await step("a new project", async () => {
 // A browser whose language the page did not take: the person changes it.
 if ((await page.evaluate(() => document.documentElement.lang)) !== tongue) await page.locator("#head [data-key=lang]").click();
 
-await step("the CapCut style", async () => {
+if (!isOwn) await step("the CapCut style", async () => {
 	await page.locator("#head [data-key=gear]").click();
 	await press(t("Editor style", "Gaya editor"), "#menu");
 	await press("CapCut", "#menu");
@@ -442,7 +454,7 @@ await step("what is right of the playhead goes", async () => {
 	// The first piece is made short: the video is to be a Short.
 	await goTo(8);
 	const [first] = await mainClips();
-	await key("e");
+	await key(CUT_RIGHT);
 	await becomes("a first piece of 8 seconds", (scene, _, was) => scene.tracks.main.elements[0].duration < was, first.duration);
 	const now = await mainClips();
 	if (Math.abs(now[1].startTime - now[0].duration) > 1) throw Error(`it does not close up: ${now.map(span).join(" ")}`);
@@ -479,7 +491,7 @@ await step("the third piece cut to four seconds", async () => {
 	await page.waitForTimeout(500);
 	const all = await mainClips();
 	await goTo(all[2].startTime / S + 4);
-	await key("e");
+	await key(CUT_RIGHT);
 	await becomes("a short third piece", (scene) => scene.tracks.main.elements[2].duration < 5 * 120_000);
 	await key("Shift+z");
 	await page.waitForTimeout(500);
@@ -530,14 +542,14 @@ await step("the street ends with the talk", async () => {
 	const end = (all.at(-1).startTime + all.at(-1).duration) / S;
 	await page.mouse.click(...(await onClip(STREET)));
 	await goTo(end - 0.5);
-	await key("e");
+	await key(CUT_RIGHT);
 	await becomes("a shorter street", (_, clips, end) => clips.every((clip) => clip.startTime + clip.duration <= end + 1), end * S);
 	await key("Shift+z");
 	return (await allClips()).map((clip) => `${clip.name} ${span(clip)}`).join(", ");
 });
 
 await step("the video becomes 9 to 16", async () => {
-	await press(t("Scenes", "Scene"), "#tabs");
+	await openTab("Scenes", "Scene");
 	await press("9:16", "#bin");
 	await until(() => window.editor.report().height > window.editor.report().width);
 	const { width, height } = await report();
@@ -587,7 +599,7 @@ await step("it zooms in with two keyframes", async () => {
 
 await step("a title is added and typed", async () => {
 	await goTo(1);
-	await press(t("Text", "Teks"), "#tabs");
+	await openTab("Text", "Teks");
 	await press(t("Add title", "Tambah judul"), "#bin");
 	await becomes("a text", (_, clips) => clips.some(({ type }) => type === "text"));
 	await page.waitForTimeout(400);
@@ -632,7 +644,7 @@ await step("captions from the words of the talk", async () => {
 	// The page hears of it from the server.
 	await page.waitForTimeout(1500);
 	await key("Escape");
-	await press(t("Text", "Teks"), "#tabs");
+	await openTab("Captions", "Teks");
 	const { length } = await allClips();
 	await press(t("Add captions", "Buat caption"), "#bin");
 	await becomes("captions", (_, clips, length) => clips.length > length + 3, length).catch(async (error) => {
@@ -659,7 +671,7 @@ await step("the captions moved to the middle of the picture", async () => {
 });
 
 await step("the song dragged under it", async () => {
-	await press("Media", "#tabs");
+	await openTab("Media");
 	const { x, y } = await tile("song.mp3");
 	const pieces = await inView(TALK);
 	const to = await secondAt(0.05);
@@ -673,7 +685,7 @@ await step("the song ends with the video", async () => {
 	await page.waitForTimeout(500);
 	await page.mouse.click(...(await onClip("song.mp3")));
 	await goTo((all.at(-1).startTime + all.at(-1).duration) / S);
-	await key("e");
+	await key(CUT_RIGHT);
 	await becomes("a short song", (scene) => scene.tracks.audio.flatMap((track) => track.elements).every(({ duration }) => duration < 100 * 120_000));
 	await key("Shift+z");
 	await page.waitForTimeout(500);
@@ -689,7 +701,7 @@ await step("the song is quieter while somebody speaks", async () => {
 });
 
 await step("the photo goes over the street", async () => {
-	await press("Media", "#tabs");
+	await openTab("Media");
 	const { x, y } = await tile("photo.jpg");
 	const [street] = await inView(STREET);
 	const to = await secondAt(10);
@@ -742,7 +754,7 @@ await step("the GIF dragged over the picture", async () => {
 });
 
 await step("a transition on the first cut", async () => {
-	await press(t("Transitions", "Transisi"), "#tabs");
+	await openTab("Transitions", "Transisi");
 	await page.waitForTimeout(500);
 	const first = page.locator("#bin .tile").first();
 	const box = await first.boundingBox();
@@ -761,7 +773,7 @@ const DRAWN = [["Box", "Kotak"], ["Circle", "Lingkaran"], ["Arrow", "Panah"], ["
 const WAYS = [[0.2, 0.1, 0.6, 0.2], [0.55, 0.25, 0.85, 0.35], [0.2, 0.42, 0.45, 0.3], [0.3, 0.45, 0.75, 0.45]];
 for (const [i, [en, id]] of DRAWN.entries())
 	await step(`${en.toLowerCase()} drawn on the picture`, async () => {
-		if (!i) await press(t("Shapes", "Bentuk"), "#tabs");
+		if (!i) await openTab("Shapes", "Bentuk");
 		await goTo(2);
 		const { length } = await shapes();
 		await press(t(en, id), "#bin .draws");

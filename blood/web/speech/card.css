@@ -8,18 +8,18 @@
 	min-height: 0;
 	color: var(--ink);
 	background: var(--panel);
-	font: 400 var(--quiet-text)/1.45 system-ui, sans-serif;
+	font: 400 var(--quiet-text)/1.45 var(--letters);
 	color-scheme: dark;
 }
 .speech > header { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px var(--edge); }
-.speech h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--text) system-ui, sans-serif; }
+.speech h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--text) var(--letters); }
 .speech p { margin: 0; overflow-wrap: anywhere; }
 .speech .quiet { color: var(--quiet); }
 .speech > .inside { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 var(--edge); display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
 .speech > footer { flex: none; display: flex; gap: 6px; padding: 8px var(--edge); }
 .speech > footer:empty, .speech .more:empty { display: none; }
 .speech [hidden] { display: none; }
-.speech button:not(.word) { min-height: var(--control); padding: 0 12px; border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: 500 var(--quiet-text) system-ui, sans-serif; }
+.speech button:not(.word) { min-height: var(--control); padding: 0 12px; border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: 500 var(--quiet-text) var(--letters); }
 .speech > header button:not(.word) { width: var(--control); padding: 0; background: none; font-size: 16px; line-height: 1; }
 .speech > header button:not(.word):hover { background: var(--button); }
 .speech button.go { flex: 1; background: var(--accent); color: var(--accent-ink, #fff); }

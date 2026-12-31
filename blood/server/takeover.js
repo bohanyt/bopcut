@@ -14,6 +14,7 @@ import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { keepPicture, LARGEST_PICTURE, pictureOf } from "./picture.js";
+import { cleaned } from "./brief.js";
 import { LONGEST_SCRIPT } from "./script-http.js";
 import { originalChanged, makeProject } from "./store.js";
 import { emptyProject } from "./agents.js";
@@ -85,6 +86,20 @@ export async function fontsIn(data, more = []) {
 		}
 	}
 	return out;
+}
+
+/** The brief of a project, which the other editor keeps there too: "briefs/ID.json". Null when nobody wrote in it. */
+export async function briefIn(data, id, more = []) {
+	for (const at of new Set([`${slashes(data)}/workspace`, ...more].map(slashes))) {
+		try {
+			const { goal, sources, updatedAt } = JSON.parse(await readFile(`${at}/briefs/${id}.json`, "utf8"));
+			const brief = cleaned({ goal, sources: (sources ?? []).map(({ addedAt, ...one }) => ({ ...one, added: Date.parse(addedAt) })), updated: Date.parse(updatedAt) });
+			if (brief.goal.trim() || brief.sources.length) return brief;
+		} catch {
+			// There is none, or it can't be read.
+		}
+	}
+	return null;
 }
 
 /** The script of a project, which the other editor keeps with its agents' files: "scripts/ID.md" (or .txt) in "workspace" of its data folder, or in those of `more`. */
@@ -239,12 +254,13 @@ function nameOf(wanted, path) {
  *   left                   what stays in the other editor only
  *   picture                the small picture of its list, or null
  *   script                 the text of its script (`scriptIn`), or null
+ *   brief                  what the person wants to make (`briefIn`), or null
  *   text                   the project as it was read
  */
-export async function examine({ data, id, root, makeHost, fonts = [], script = null }) {
+export async function examine({ data, id, root, makeHost, fonts = [], script = null, brief = null }) {
 	const folder = `${slashes(data)}/projects/${id}`;
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, text };
+	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
 	if (await there(`${slashes(root)}/${id}`)) out.here = (await originalChanged(`${slashes(root)}/${id}`, `${folder}/project.json`)) ? "changed" : "same";
 	let project;
 	try {
@@ -352,9 +368,10 @@ export async function takeOver(one, { root: asked, how = "link", facts }) {
 			await mkdir(`${beside}/kept`, { recursive: true });
 			await writeFile(`${beside}/kept/media.json`, JSON.stringify({ files }));
 		}
-		if (one.script) {
+		for (const [name, value] of [["script", one.script && { text: one.script }], ["brief", one.brief]]) {
+			if (!value) continue;
 			await mkdir(`${beside}/kept`, { recursive: true });
-			await writeFile(`${beside}/kept/script.json`, JSON.stringify({ text: one.script }));
+			await writeFile(`${beside}/kept/${name}.json`, JSON.stringify(value));
 		}
 		await makeProject(beside, one.text, { from: { what: "copy", of: one.id } });
 		// It shows the project before its first step here.
@@ -377,7 +394,7 @@ export function said(one) {
 	if (one.refused) return [...lines, `  CAN'T COME OVER: ${one.refused}`];
 	if (one.here) lines.push(one.here === "same" ? "  is here already, and the original did not change since" : "  is here already; the original changed since it was copied");
 	const worded = one.files.filter((file) => file.words.length).length;
-	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}${one.script ? ", its script" : ""}`);
+	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}${one.script ? ", its script" : ""}${one.brief ? ", its brief" : ""}`);
 	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);
 	if (one.missing.length) lines.push(`  MISSING there too: ${one.missing.map((name) => `"${name}"`).join(", ")}`);
 	if (one.unknown.length) lines.push(`  NOT DRAWN here, but kept in the file: ${one.unknown.join(", ")}`);

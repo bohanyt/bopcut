@@ -1,6 +1,7 @@
 /* The first page (home.js). Dark or light as the editor is: home.js says which in `data-shade`. */
+@font-face { font-family: "Letters of the editor"; src: url("letters/inter-latin.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
 :root {
-	color-scheme: dark;
+	color-scheme: dark; --letters: "Letters of the editor", system-ui, sans-serif;
 	--ground: #0d0d0d; --ink: #dedede; --quiet: #8a8a8a; --line: #292929; --soft: #242424; --field: #333333; --toolbar: #171717; --menu-line: #292929;
 	--accent: #16a8f0; --open: #00253d; --open-line: #002e4d; --open-ink: #3abcfd; --bad: #ee5b50; --shadow: rgb(0 0 0 / 0.5);
 }
@@ -9,7 +10,7 @@
 	--ground: #ffffff; --ink: #1c1c1c; --quiet: #6b6b6b; --line: #e8e8e8; --soft: #f5f5f5; --field: #d9d9d9; --toolbar: #ffffff; --menu-line: #e0e0e0;
 	--accent: #0f8fd1; --open: #f0faff; --open-line: #e0f5ff; --open-ink: #0288c5; --bad: #d92d27; --shadow: rgb(0 0 0 / 0.18);
 }
-body { margin: 0; min-height: 100vh; background: var(--ground); color: var(--ink); font: 400 12.64px/18px system-ui, sans-serif; }
+body { margin: 0; min-height: 100vh; background: var(--ground); color: var(--ink); font: 400 12.64px/18px var(--letters); }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
@@ -61,7 +62,7 @@ main { padding: 8px 32px 24px; }
 .room { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 16px 16px 0 0; background: var(--field); color: var(--quiet); }
 .room img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .room .sign { width: 48px; height: 48px; }
-.long { position: absolute; right: 8px; bottom: 8px; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.6); color: #fff; font: 600 11.5px/14.4px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.long { position: absolute; right: 8px; bottom: 8px; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.6); color: #fff; font: 600 11.5px/14.4px var(--letters); font-variant-numeric: tabular-nums; }
 .name { display: -webkit-box; overflow: hidden; margin: 16px 0 8px; font-weight: 500; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .marks { display: flex; gap: 6px; margin-bottom: 8px; }
 .mode { display: inline-block; padding: 2px 6px; border-radius: 4px; background: var(--field); color: var(--ink); font-size: 11.5px; line-height: 14.4px; }
@@ -95,13 +96,13 @@ li:hover > :is(.pick, .of), :is(.pick, .of):focus-visible, .pick:checked, .of[ar
 .main.bad { background: #d92d27; color: #fff; }
 .empty { display: grid; justify-items: center; gap: 12px; padding: 64px 16px; color: var(--quiet); text-align: center; }
 .empty .sign { width: 40px; height: 40px; }
-.empty h2 { margin: 0; color: var(--ink); font: 500 18px/1.4 system-ui, sans-serif; }
+.empty h2 { margin: 0; color: var(--ink); font: 500 18px/1.4 var(--letters); }
 .empty p { max-width: 60ch; margin: 0; font-size: 14px; line-height: 1.5; }
 .empty.none { padding: 96px 16px; border: 1.5px dashed var(--line); border-radius: 16px; }
 .narrow { display: grid; gap: 16px; max-width: 704px; margin: 0 auto; padding: 16px 0; }
 #cards { display: grid; gap: 16px; }
 .card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; font-size: 14px; line-height: 1.5; }
-.card h2 { margin: 0; font: 500 15px/1.4 system-ui, sans-serif; }
+.card h2 { margin: 0; font: 500 15px/1.4 var(--letters); }
 .card p { margin: 0; color: var(--quiet); }
 .card .row { display: flex; align-items: center; gap: 12px; }
 .card .row > span:first-child { flex: 1; min-width: 0; }
@@ -128,7 +129,7 @@ li:hover > :is(.pick, .of), :is(.pick, .of):focus-visible, .pick:checked, .of[ar
 
 .asks { box-sizing: border-box; width: 448px; max-width: calc(100vw - 24px); padding: 24px; border: 1px solid var(--menu-line); border-radius: 16px; background: var(--toolbar); color: var(--ink); box-shadow: 0 12px 36px var(--shadow); font-size: 14px; line-height: 1.5; }
 .asks::backdrop { background: rgb(0 0 0 / 0.5); }
-.asks h2 { margin: 0 0 8px; font: 600 17px/1.4 system-ui, sans-serif; overflow-wrap: anywhere; }
+.asks h2 { margin: 0 0 8px; font: 600 17px/1.4 var(--letters); overflow-wrap: anywhere; }
 .asks p { margin: 0 0 16px; color: var(--quiet); }
 .asks input[type="text"] { box-sizing: border-box; width: 100%; height: 40px; margin: 8px 0 16px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; }
 .asks footer { display: flex; justify-content: flex-end; gap: 8px; }

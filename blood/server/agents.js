@@ -50,6 +50,8 @@ import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js"
 import { Versions } from "./versions.js";
 import { Small } from "./small.js";
 import { repeatedCodes, scriptLines } from "../web/script-lines.js";
+import { mentioned } from "./brief.js";
+import { briefFor, briefOf } from "./brief-http.js";
 import { keepScript, LONGEST_SCRIPT, scriptOf } from "./script-http.js";
 import { LONGEST_TEXT, lengthOf, Speaker } from "./speak.js";
 import { Pictures } from "./pictures.js";
@@ -1023,7 +1025,7 @@ export class Agents {
 			// A cut that was opened hides the others from who reads only this.
 			const [open, ...others] = (args.scene === undefined && this.#otherCuts(seat, id)) || [];
 			const cuts = open ? `\nThis is the open cut, "${open[1]}". There are also: ${others.map(([scene, name]) => `${scene} "${name}"`).join(", ")}. scenes.open opens one.` : "";
-			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${said}${cuts}` };
+			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${mentioned(briefOf(this, id))}${this.#habits(place, id)}${said}${cuts}` };
 		});
 	}
 
@@ -3088,6 +3090,14 @@ export class Agents {
 			return this.#back(seat, name, fields);
 		}
 		if (name === "script.set" || name === "script.read") return this.#script(project, name, op);
+		if (name === "brief.read" || name === "brief.add") {
+			try {
+				return briefFor(this, project, name, op);
+			} catch (error) {
+				if (error?.name !== "Refusal") throw error;
+				return no(error.message, { do: name });
+			}
+		}
 		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
 		const known = () => {
 			const packs = this.guides.packages;

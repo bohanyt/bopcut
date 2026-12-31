@@ -23,5 +23,6 @@ Changes are marked `Ours:` in the files.
   of its bytes, so that a new window after a trap starts at once.
 - `render.js`: the renderer that owned the canvases and drew text on two more is gone. In its place
   `gpuShapes` and `canvasShapes` draw only the boxes and lines, on what the caller hands them.
+  Its letters are those of the page (`../letters/letters.js`).
   `readRuns` reads the two marks the interface puts in a text's size (`editor/text.blood`).
 - `abi.js`, `editor.js`, `trap.js`, `ui.wgsl`: unchanged.
