@@ -353,7 +353,9 @@ await run("a 3D character", async (start) => {
 	const layer = page.locator("[data-scene3d-layer]"); await layer.waitFor(); await page.waitForTimeout(4000); await drawn();
 	await page.getByRole("button", { name: "3D", exact: true }).first().click(); await page.waitForTimeout(500);
 	const list = page.getByRole("combobox", { name: "Part", exact: true });
-	if (!(await list.isVisible().catch(() => false))) await page.getByRole("button", { name: "Parts", exact: true }).first().click();
+	const folded = page.locator("[aria-expanded=false]", { hasText: /^Parts$/ });
+	if (await folded.count()) await folded.first().click();
+	await page.waitForTimeout(800); await drawn();
 	await list.focus(); await page.keyboard.press("Enter");
 	const picked = "Head"; const option = page.getByRole("option", { name: picked, exact: true });
 	await option.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(500); await drawn();
