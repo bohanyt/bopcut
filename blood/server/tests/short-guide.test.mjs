@@ -498,7 +498,7 @@ for (const [topic, title, names, has] of [
 		const { text } = await agents.tool("do", { ops: [{ do: "place.read", at: 6.5 }] });
 		for (const [id, box] of [["p-1", "0.23"], ["p-3", "0.43"]]) assert.match(text, new RegExp(`${id}\\b[^\\n]*${box}`), text);
 		// A share is no volume in dB, and what was meant is said.
-		const loud = await agents.tool("do", { ops: [{ do: "place", media: "song", start: 0, duration: 2, volume: 0.3, id: "again" }] });
+		const loud = await agents.tool("do", { ops: [{ do: "place", media: "song", start: 0, duration: 2, volume: 0.3, id: "again" }, { do: "delete", clip: "again" }] });
 		assert.match(loud.text, /0\.3 changes nothing\. For 30 % of it send -10/);
 	}
 	if (topic === "photos") {
