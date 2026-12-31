@@ -53,7 +53,7 @@ import { Small } from "./small.js";
 import { repeatedCodes, scriptLines } from "../web/script-lines.js";
 import { mentioned } from "./brief.js";
 import { briefFor, briefOf } from "./brief-http.js";
-import { keepScript, LONGEST_SCRIPT, scriptOf } from "./script-http.js";
+import { LONGEST_SCRIPT, scriptByAgent, scriptOf } from "./script-http.js";
 import { LONGEST_TEXT, lengthOf, Speaker } from "./speak.js";
 import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
@@ -3084,7 +3084,7 @@ export class Agents {
 		const lines = scriptLines(text);
 		const repeated = repeatedCodes(lines);
 		if (repeated.length) return no(`${repeated.join(", ")} is used for more than one line. Give each line its own code: recordings go by them.`, { do: name });
-		keepScript(this, project, text);
+		scriptByAgent(this, project, text);
 		return { ok: true, do: name, got: { lines: lines.length }, text: `The script has ${lines.length} lines. The person reads it in the card "Script" and records it there.` };
 	}
 
@@ -3100,6 +3100,8 @@ export class Agents {
 			if (inOne) return no(`"${name}" can't be in a list with "one". Send it alone.`, { do: name });
 			return this.#back(seat, name, fields);
 		}
+		// Neither is a step of the project, so a list that fails could not take it back.
+		if (inOne && (name === "script.set" || name === "brief.add")) return no(`"${name}" can't be in a list with "one". Send it alone.`, { do: name });
 		if (name === "script.set" || name === "script.read") return this.#script(project, name, op);
 		if (name === "brief.read" || name === "brief.add") {
 			try {

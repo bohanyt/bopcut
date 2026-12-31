@@ -102,10 +102,10 @@ export async function briefIn(data, id, more = []) {
 	return null;
 }
 
-/** The script of a project, which the other editor keeps with its agents' files: "scripts/ID.md" (or .txt) in "workspace" of its data folder, or in those of `more`. */
+/** The script of a project, which the other editor keeps with its agents' files: "scripts/ID.txt" (or, without one, .md) in "workspace" of its data folder, or in those of `more`. */
 export async function scriptIn(data, id, more = []) {
 	for (const at of new Set([`${slashes(data)}/workspace`, ...more].map(slashes))) {
-		for (const ending of ["md", "txt"]) {
+		for (const ending of ["txt", "md"]) {
 			const text = await readFile(`${at}/scripts/${id}.${ending}`, "utf8").catch(() => "");
 			if (text.trim() && text.length <= LONGEST_SCRIPT) return text;
 		}

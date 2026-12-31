@@ -50,7 +50,7 @@ export function joined(now, sent, answered) {
 /** Answers `{ box, show(isOpen) }`. */
 export function briefPanel() {
 	/** What the page shows, and what the server had when it was heard last. */
-	const here = { of: "", goal: "", sources: [], began: "", base: 0, there: false, theirs: null, state: "" };
+	const here = { of: "", at: null, goal: "", sources: [], began: "", base: 0, there: false, theirs: null, state: "" };
 	let kind = "link";
 	let timer = 0;
 	/** Counts what the person changed, to know whether an answer has all of it. */
@@ -59,6 +59,8 @@ export function briefPanel() {
 	let isOpen = false;
 	/** The request that is on its way. The next one waits for it, as it goes by what that one answers. */
 	let busy = null;
+	/** What was typed in other projects and is not kept yet, by project: the person finds it there again. */
+	const unsent = new Map();
 
 	const goalName = make("label", { htmlFor: "brief-goal" });
 	const goal = make("textarea", { id: "brief-goal", rows: 4, maxLength: 20000 });
@@ -171,25 +173,56 @@ export function briefPanel() {
 	async function read() {
 		const of = openId();
 		if (here.of !== of) {
-			Object.assign(here, { of, goal: "", sources: [], began: "", base: 0, there: false, theirs: null, state: "" });
-			turn = kept = 0;
+			clearTimeout(timer);
+			if (turn !== kept) void leave({ ...here });
+			Object.assign(here, { of, at: serverRoot("brief"), goal: "", sources: [], began: "", base: 0, there: false, theirs: null, state: "", ...unsent.get(of) });
+			turn = unsent.has(of) ? 1 : 0;
+			kept = 0;
+			unsent.delete(of);
 			value = null;
 			draw();
+			warn();
+			if (turn) return keep();
 		}
-		const address = serverRoot("brief");
 		// What is typed is kept first, and its answer has what came from elsewhere.
-		if (!address || turn !== kept) return;
+		if (!here.at || turn !== kept) return;
 		try {
-			const answer = await (await fetch(address, { cache: "no-store" })).json();
-			if (here.of !== openId() || turn !== kept) return;
+			const answer = await (await fetch(here.at, { cache: "no-store" })).json();
+			// Another project was opened meanwhile, or something typed.
+			if (here.of !== of || turn !== kept) return;
 			if (!answer.ok) throw Error(answer.why);
 			took(answer);
 			if (here.state === "away") here.state = "";
 		} catch (error) {
 			console.info(`The brief: ${error.message}`);
+			if (here.of !== of) return;
 			here.state = "away";
 		}
 		draw();
+	}
+
+	/** Another project is opened while this one has something that is not kept: it is sent, and waits here when that fails. */
+	async function leave(old) {
+		const { of, at, goal, sources, began, base } = old;
+		unsent.set(of, { goal, sources, began, base, there: true });
+		warn();
+		// The other choice is the person's: it is asked again when they are back.
+		if (!at || old.theirs !== null) return;
+		await busy;
+		try {
+			const answer = await (await fetch(at, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ goal, sources, base, began }) })).json();
+			if (answer.ok && !answer.other && unsent.get(of)?.goal === goal && unsent.get(of).sources === sources) unsent.delete(of);
+		} catch (error) {
+			console.info(`The brief: ${error.message}`);
+		}
+		warn();
+	}
+
+	const stays = (event) => event.preventDefault();
+	/** Asks before the page closes, while something typed could not be kept. What is only on its way goes along (`pagehide`). */
+	function warn() {
+		if (unsent.size || (turn !== kept && (here.state === "failed" || here.theirs !== null))) addEventListener("beforeunload", stays);
+		else removeEventListener("beforeunload", stays);
 	}
 
 	/** `isLeaving`: the page goes, and the request has to outlive it. */
@@ -202,7 +235,7 @@ export function briefPanel() {
 	}
 
 	async function send(isLeaving) {
-		const address = serverRoot("brief");
+		const address = here.at;
 		if (!address || turn === kept || here.of !== openId()) return;
 		const [mark, of, sent] = [turn, here.of, here.sources];
 		const body = JSON.stringify({ goal: here.goal, sources: sent, base: here.base, began: here.began });
@@ -227,9 +260,11 @@ export function briefPanel() {
 			}
 		} catch (error) {
 			console.info(`The brief: ${error.message}`);
+			if (here.of !== of) return;
 			here.state = "failed";
 		}
 		draw();
+		warn();
 	}
 
 	function changed(what) {

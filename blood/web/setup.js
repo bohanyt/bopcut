@@ -105,7 +105,7 @@ function loginCard({ browsers, cookies }, again) {
 	});
 	return card(
 		say("Videos that need a login", "Video yang butuh login"),
-		say("Some videos only open for who is logged in. Pick the browser where you are, and links use its login.", "Ada video yang cuma terbuka kalau sudah login. Pilih browser tempat kamu login, nanti link memakai login itu."),
+		say("Some videos only open for who is logged in. Pick the browser where you are, and links use its login, also those your AI fetches.", "Ada video yang cuma terbuka kalau sudah login. Pilih browser tempat kamu login, nanti link memakai login itu, termasuk link yang diambil AI kamu."),
 		make("div", { className: "row" }, list, test),
 		line,
 		make("p", { textContent: say("On Windows, Firefox works best: the others lock their cookies.", "Di Windows paling lancar pakai Firefox. Browser lain mengunci cookie-nya.") }),

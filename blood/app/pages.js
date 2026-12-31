@@ -15,7 +15,9 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { notLocal } from "../server/agent-http.js";
 import { foreign } from "../server/http.js";
+import { hasBrief } from "../server/brief-http.js";
 import { refuse } from "../server/media-http.js";
+import { scriptOf } from "../server/script-http.js";
 
 const HOME = fileURLToPath(new URL("./home.html", import.meta.url));
 const TYPES = {
@@ -56,7 +58,7 @@ export function pagesHandler(agents, { program, packages, offers = false }) {
 	const { rooms } = agents;
 	const headers = offers ? { ...HEADERS, "server-timing": "editor, updates" } : HEADERS;
 	const homes = { web: join(program, "web"), server: join(program, "server"), node_modules: packages };
-	/** The new projects nobody has changed yet, by what was asked for: who presses "new" twice gets the same one. */
+	/** The new projects nobody has changed or written a script or a brief in yet, by what was asked for: who presses "new" twice gets the same one. */
 	const fresh = new Map();
 	let making = Promise.resolve();
 
@@ -65,7 +67,7 @@ export function pagesHandler(agents, { program, packages, offers = false }) {
 		const there = fresh.get(wanted);
 		if (there && (await rooms.list()).includes(there)) {
 			const room = await rooms.open(there);
-			if (!room.listeners.size && !room.delivered) return there;
+			if (!room.listeners.size && !room.delivered && !scriptOf(agents, there) && !hasBrief(agents, there)) return there;
 		}
 		const id = await agents.begin({ ...(lang === "id" && { name: "Tanpa judul", auto: true }), ...(shape && { shape }), ...(mode && { mode }) });
 		fresh.set(wanted, id);

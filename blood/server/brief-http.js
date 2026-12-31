@@ -13,6 +13,11 @@ import { messageOf, refuse, say } from "./media-http.js";
 /** The brief of a project; an empty one when there is none. */
 export const briefOf = (agents, project) => cleaned(agents.outside.kept(project, "brief"));
 
+export const hasBrief = (agents, project) => {
+	const { goal, sources } = briefOf(agents, project);
+	return !!goal.trim() || sources.length > 0;
+};
+
 function keep(agents, project, brief) {
 	agents.outside.setKept(project, "brief", brief);
 	agents.rooms.tell?.(project, { e: "brief" });
@@ -40,6 +45,7 @@ export function briefHandler(agents, { prefix = "/brief" } = {}) {
 			else if (!(await agents.rooms.list()).includes(project)) refuse(response, 404, "gone", "There is no such project.");
 			else if (request.method === "GET") say(response, 200, { ok: true, ...briefOf(agents, project) });
 			else if (request.method !== "PUT") refuse(response, 405, "call", "Send GET, PUT.", { allow: "GET, PUT" });
+			else if (await agents.rooms.isNewer(project)) refuse(response, 422, "call", "Only the version of the editor that wrote this project changes it.");
 			else {
 				const wish = await messageOf(request, response);
 				// Read and written in one breath: an agent may add to it at the same time.

@@ -84,6 +84,10 @@ async function fetchLink(fields, title, at, instead = null, isWhole = false) {
 				missed("");
 				return openLinks(fields.url, at);
 			}
+			if (stopped || !isSame()) {
+				missed(say("it was stopped", "dihentikan"));
+				return row.remove();
+			}
 			if (about?.title) {
 				title = about.title;
 				label.textContent = title;

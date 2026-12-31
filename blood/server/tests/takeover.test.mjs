@@ -2,7 +2,7 @@
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/takeover.test.mjs
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { named, unpacked } from "../bundle.js";
@@ -86,6 +86,9 @@ test("its script and its brief come along", TIME, async (t) => {
 	assert.equal(await scriptIn(data, id, [work]), null);
 	await mkdir(`${work}/scripts`, { recursive: true });
 	await writeFile(`${work}/scripts/${id}.md`, "A01. Hello there");
+	await writeFile(`${work}/scripts/${id}.txt`, "A01. What the person sees");
+	assert.equal(await scriptIn(data, id, [work]), "A01. What the person sees");
+	await rm(`${work}/scripts/${id}.txt`);
 	assert.equal(await briefIn(data, id, [work]), null);
 	await mkdir(`${work}/briefs`, { recursive: true });
 	await writeFile(`${work}/briefs/${id}.json`, JSON.stringify({ goal: "Part 3", sources: [{ id: "a1", kind: "link", value: "https://example.com", by: "agent", addedAt: "2025-03-04T05:06:07.000Z" }, { kind: "picture", value: "x" }], updatedAt: "2025-03-05T00:00:00.000Z" }));

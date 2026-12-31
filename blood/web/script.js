@@ -31,8 +31,8 @@ const keepHow = () => {
 	}
 };
 
-/** The text of the open project, its mark at the server, and what a person types in place of it: `{ text, from, base }`. */
-const script = { of: "", text: null, etag: null, isThere: false, failed: false };
+/** The text of the open project, its mark at the server, whether an agent put it in place of another one, and what a person types in place of it: `{ text, from, base }`. */
+const script = { of: "", text: null, etag: null, before: false, isThere: false, failed: false };
 const typed = new Map();
 let lines = [];
 let at = 0;
@@ -66,9 +66,9 @@ const named = (element, name) => {
 };
 const leaves = (event) => event.preventDefault();
 
-function keepTyped(edit) {
-	if (edit) typed.set(script.of, edit);
-	else typed.delete(script.of);
+function keepTyped(edit, of = script.of) {
+	if (edit) typed.set(of, edit);
+	else typed.delete(of);
 	if ([...typed.values()].some(({ text, from }) => text !== from)) addEventListener("beforeunload", leaves);
 	else removeEventListener("beforeunload", leaves);
 }
@@ -79,7 +79,11 @@ export function scriptCard(place, surface) {
 	title.append(make("b"), position);
 	const record = make("button", { type: "button", className: "record" }, make("i"), make("span"));
 	// One spot for all of it: record, stop, keep and on to the next line.
-	record.addEventListener("click", () => ["starting", "saving"].includes(recordingNow()) || (recordLine() && go(at + 1)));
+	record.addEventListener("click", async () => {
+		if (["starting", "saving"].includes(recordingNow())) return;
+		const [of, line] = [script.of, at];
+		if ((await recordLine()) && script.of === of && at === line) go(at + 1);
+	});
 	const retake = make("button", { type: "button", className: "edit" });
 	retake.addEventListener("click", () => recordAgain());
 	const over = make("button", { type: "button", className: "edit" });
@@ -95,10 +99,26 @@ export function scriptCard(place, surface) {
 	const larger = tool("larger", "A+", () => size(STEP));
 	const edit = make("button", { type: "button", className: "edit" });
 	edit.addEventListener("click", () => type(script.text ?? ""));
+	const back = make("button", { type: "button", className: "edit" });
+	back.addEventListener("click", async () => {
+		const { of } = script;
+		if (of !== openId()) return;
+		back.disabled = true;
+		try {
+			const answer = await (await fetch(serverRoot("script"), { method: "PUT", headers: { "content-type": "application/json", ...(script.etag && { "if-match": script.etag }) }, body: JSON.stringify({ back: true }) })).json();
+			if (!answer.ok && answer.kind !== "changed") throw Error(answer.why);
+			script.failed = false;
+		} catch (error) {
+			console.info(`The script: ${error.message}`);
+			if (of === script.of) script.failed = true;
+		}
+		back.disabled = false;
+		await read();
+	});
 	const again = tool("again", "turn-again", () => read());
 	const close = tool("close", "close", turnScript);
 	const tools = make("div", { className: "tools" }, record, over, retake, up, down, roll, slower, faster, smaller, larger);
-	const head = make("header", {}, make("div", { className: "top" }, title, edit, again, close), tools);
+	const head = make("header", {}, make("div", { className: "top" }, title, back, edit, again, close), tools);
 	const list = make("ol");
 	const hint = make("p", { className: "hint" });
 	const field = make("textarea", { spellcheck: false });
@@ -124,6 +144,9 @@ export function scriptCard(place, surface) {
 		tools.hidden = types || !lines.length;
 		edit.hidden = types || !lines.length;
 		edit.textContent = say("Edit", "Ubah");
+		back.hidden = types || !script.before;
+		back.textContent = say("Other script", "Naskah lain");
+		back.dataset.tip = say("An AI wrote this script in place of another one. This changes the two.", "Naskah ini ditulis AI, menggantikan naskah lain. Ini menukar keduanya.");
 		form.hidden = !types;
 		list.hidden = types;
 		named(up, say("Line before", "Baris sebelumnya"));
@@ -271,7 +294,7 @@ export function scriptCard(place, surface) {
 		const id = openId();
 		if (script.of !== id) {
 			stopRolling();
-			Object.assign(script, { of: id, text: null, etag: null, isThere: false, failed: false });
+			Object.assign(script, { of: id, text: null, etag: null, before: false, isThere: false, failed: false });
 			lines = [];
 			at = 0;
 			lay();
@@ -280,15 +303,18 @@ export function scriptCard(place, surface) {
 		if (!address) return take(null);
 		try {
 			const response = await fetch(address, { cache: "no-store", headers: script.etag ? { "if-none-match": script.etag } : {} });
-			if (script.of !== openId()) return;
+			const answer = response.status === 304 ? null : await response.json();
+			// Another project was opened meanwhile.
+			if (id !== openId()) return;
 			script.failed = false;
-			if (response.status === 304) return draw();
-			const answer = await response.json();
+			if (!answer) return draw();
 			if (!answer.ok) throw Error(answer.why);
 			script.etag = response.headers.get("etag");
+			script.before = answer.before;
 			take(answer.text);
 		} catch (error) {
 			console.info(`The script: ${error.message}`);
+			if (id !== openId()) return;
 			script.failed = true;
 			script.isThere = true;
 			draw();
@@ -314,11 +340,16 @@ export function scriptCard(place, surface) {
 	form.addEventListener("submit", async (event) => {
 		event.preventDefault();
 		const { text, base } = editing();
+		const { of } = script;
+		// The card still shows the project from before.
+		if (of !== openId()) return;
 		const address = serverRoot("script");
 		try {
 			const response = await fetch(address, { method: "PUT", headers: { "content-type": "application/json", ...(base && !isOther() && { "if-match": base }) }, body: JSON.stringify({ text }) });
 			const answer = await response.json();
+			if (of !== script.of) return void (answer.ok && typed.get(of)?.text === text && keepTyped(null, of));
 			script.etag = response.headers.get("etag") ?? script.etag;
+			if (typeof answer.before === "boolean") script.before = answer.before;
 			if (response.status === 412) return take(answer.text);
 			if (!answer.ok) throw Error(answer.why);
 			script.failed = false;
@@ -326,6 +357,7 @@ export function scriptCard(place, surface) {
 			take(text.trim() ? text : null);
 		} catch (error) {
 			console.info(`The script: ${error.message}`);
+			if (of !== script.of) return;
 			script.failed = true;
 			draw();
 		}

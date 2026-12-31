@@ -1,8 +1,9 @@
 // The script of a project, for the pages of this same server on this computer: a text with a line for each thing that is said.
 //
-//   GET {prefix}/{project}    { ok: true, text }, with an ETag; 304 when the caller has it. `text` is null without a script
+//   GET {prefix}/{project}    { ok: true, text, before }, with an ETag; 304 when the caller has it. `text` is null without a
+//                             script; "before": true while there is one that an agent replaced
 //   PUT {prefix}/{project}    { "text" } keeps it. With If-Match only while it is the text the caller began from: else 412
-//                             with the text that is there now
+//                             with the text that is there now. { "back": true } changes it with the one from before
 //
 // It is kept beside the project (kept/script.json), so that it goes along with a project that is saved as a file. When it
 // changes, all who listen to the project hear { "e": "script" }.
@@ -13,9 +14,9 @@ import { foreign } from "./http.js";
 import { messageOf, refuse, say } from "./media-http.js";
 
 /** A script is no book. */
-export const LONGEST_SCRIPT = 200_000;
+export const LONGEST_SCRIPT = 262_144;
 
-const markOf = (text) => `"${text === null ? "none" : createHash("sha256").update(text).digest("hex").slice(0, 16)}"`;
+const markOf = (text, before = null) => `"${before === null ? "" : "b"}${text === null ? "none" : createHash("sha256").update(text).digest("hex").slice(0, 16)}"`;
 
 /** The script of a project, or null. */
 export const scriptOf = (agents, project) => {
@@ -23,10 +24,26 @@ export const scriptOf = (agents, project) => {
 	return typeof text === "string" && text.trim() ? text : null;
 };
 
-/** Keeps a script, and tells the pages. */
-export function keepScript(agents, project, text) {
-	agents.outside.setKept(project, "script", { text });
+/** The script an agent replaced, or null. */
+const beforeOf = (agents, project) => {
+	const { before } = agents.outside.kept(project, "script") ?? {};
+	return typeof before === "string" && before.trim() ? before : null;
+};
+
+/** Whether an agent wrote the script that is there now. */
+const isByAgent = (agents, project) => agents.outside.kept(project, "script")?.agent === true;
+
+/** Keeps a script, and tells the pages. `before` is the other one, that of the person where an agent wrote this and the other way round. */
+function keepScript(agents, project, text, before = null, agent = false) {
+	agents.outside.setKept(project, "script", { text, ...(before !== null && { before }), ...(agent && { agent }) });
 	agents.rooms.tell?.(project, { e: "script" });
+}
+
+/** An agent writes another script. What the person wrote last stays with it, also when the agent writes again. */
+export function scriptByAgent(agents, project, text) {
+	const now = scriptOf(agents, project);
+	if (now === text) return;
+	keepScript(agents, project, text, (isByAgent(agents, project) ? beforeOf(agents, project) : null) ?? now, true);
 }
 
 /** Answers a function `(request, response)` that answers true when the request was for a script. */
@@ -41,19 +58,24 @@ export function scriptHandler(agents, { prefix = "/script" } = {}) {
 			else if (foreign(request)) refuse(response, 403, "call", "Only this editor's own pages may ask for this.");
 			else if (!(await agents.rooms.list()).includes(project)) refuse(response, 404, "gone", "There is no such project.");
 			else if (request.method === "GET") {
-				const text = scriptOf(agents, project);
-				const etag = markOf(text);
+				const [text, before] = [scriptOf(agents, project), beforeOf(agents, project)];
+				const etag = markOf(text, before);
 				if (request.headers["if-none-match"] === etag) response.writeHead(304, { etag, "cache-control": "no-cache" }).end();
-				else say(response, 200, { ok: true, text }, { etag });
+				else say(response, 200, { ok: true, text, before: before !== null }, { etag });
 			} else if (request.method !== "PUT") refuse(response, 405, "call", "Send GET, PUT.", { allow: "GET, PUT" });
+			else if (await agents.rooms.isNewer(project)) refuse(response, 422, "call", "Only the version of the editor that wrote this project changes it.");
 			else {
-				const { text } = await messageOf(request, response);
+				const { text: given, back } = await messageOf(request, response);
+				const before = beforeOf(agents, project);
+				const text = back === true ? (before ?? scriptOf(agents, project) ?? "") : given;
 				if (typeof text !== "string" || text.length > LONGEST_SCRIPT) return refuse(response, 400, "call", `"text" is a text of at most ${LONGEST_SCRIPT} letters.`), true;
 				const now = scriptOf(agents, project);
 				const began = request.headers["if-match"];
-				if (began && began !== markOf(now)) return say(response, 412, { ok: false, kind: "changed", why: "The script was changed meanwhile.", text: now }, { etag: markOf(now) }), true;
-				keepScript(agents, project, text);
-				say(response, 200, { ok: true }, { etag: markOf(scriptOf(agents, project)) });
+				if (began && began !== markOf(now, before)) return say(response, 412, { ok: false, kind: "changed", why: "The script was changed meanwhile.", text: now, before: before !== null }, { etag: markOf(now, before) }), true;
+				const isBack = back === true && before !== null;
+				keepScript(agents, project, text, isBack ? now : null, isBack && !isByAgent(agents, project));
+				const [kept, other] = [scriptOf(agents, project), beforeOf(agents, project)];
+				say(response, 200, { ok: true, text: kept, before: other !== null }, { etag: markOf(kept, other) });
 			}
 		} catch (error) {
 			if (response.headersSent) response.destroy();
