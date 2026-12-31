@@ -87,6 +87,24 @@ pub fn Sheet.choice(mut sheet: Sheet, key: str, en: str, id: str, now: str, item
     sheet.put("choice", key, label, v)
 }
 
+/// The way from one keyframe to the next, as a graph with two handles and the ready ones of `items` under it. `now` is
+/// the key of one of those, or empty for one made by hand; `four` are its handles, or empty where it has none.
+pub fn Sheet.easing(mut sheet: Sheet, key: str, en: str, id: str, now: str, four: str, items: Vec<Item>) {
+    let label = sheet.say(en, id)
+    let rows: Vec<str> = []
+    for x in items {
+        let one = feature.Values.new()
+        one.text("key", x.key)
+        one.text("label", if sheet.id { x.id } else { x.en })
+        rows.push(one.done())
+    }
+    let v = feature.Values.new()
+    v.text("side", now)
+    v.text("handles", four)
+    v.json("items", "[${std.text.join(rows, ",")}]")
+    sheet.put("easing", key, label, v)
+}
+
 /// A color. `none`: it can be switched off, and an empty one is off.
 pub fn Sheet.color(mut sheet: Sheet, key: str, en: str, id: str, now: str, none: bool) {
     let label = sheet.say(en, id)

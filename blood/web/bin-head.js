@@ -86,6 +86,66 @@ const named = (element, name) => {
 	element.dataset.tip = name;
 };
 
+/** What the search on the web leaves out, each a filter of Google Images; they combine. */
+const FILTERS = [
+	["highRes", "High res", "HD", "isz:l"],
+	["transparent", "Transparent", "Transparan", "ic:trans"],
+	["gif", "GIF", "GIF", "itp:animated"],
+];
+/** Google's pictures for these words. */
+export function picturesUrl(words, chosen) {
+	const asked = new URLSearchParams({ q: words.trim(), udm: "2" });
+	const filters = FILTERS.filter(([key]) => chosen.includes(key)).map(([, , , filter]) => filter);
+	if (filters.length) asked.set("tbs", filters.join(","));
+	return `https://www.google.com/search?${asked}`;
+}
+
+/**
+ * A field that opens Google Images in a new tab, from where a picture is dragged back (drop.js). Google cannot be shown
+ * inside of a page. What leaves something out is only there while there are words.
+ */
+function onTheWeb() {
+	const field = make("input", { type: "search", autocomplete: "off", spellcheck: false });
+	const go = make("button", { type: "submit", className: "signed" }, sign("search"));
+	const filters = make("div", { className: "filters", role: "group" });
+	const hint = make("p");
+	const box = make("form", { className: "web", role: "search" }, make("div", { className: "line" }, field, go), filters, hint);
+	const chosen = () => (Array.isArray(how.web) ? how.web : ["highRes"]);
+	const fit = () => {
+		const isAsked = field.value.trim() !== "";
+		go.disabled = !isAsked;
+		filters.hidden = hint.hidden = !isAsked;
+	};
+	field.addEventListener("input", fit);
+	box.addEventListener("submit", (event) => {
+		event.preventDefault();
+		if (field.value.trim()) window.open(picturesUrl(field.value, chosen()), "_blank", "noopener,noreferrer");
+	});
+	function show() {
+		const name = say("Search pictures on Google…", "Cari gambar di Google…");
+		if (field.placeholder !== name) {
+			field.placeholder = name;
+			field.ariaLabel = name.slice(0, -1);
+			named(go, say("Search on Google Images", "Cari di Google Images"));
+			filters.ariaLabel = say("Filters for the Google search", "Filter pencarian Google");
+			hint.textContent = say("Enter opens Google Images in a new tab. Drag a picture back here.", "Enter membuka Google Images di tab baru. Seret gambarnya ke sini.");
+		}
+		const shape = `${chosen().join()} ${name}`;
+		if (filters.dataset.shape !== shape) {
+			filters.dataset.shape = shape;
+			filters.replaceChildren(
+				...FILTERS.map(([key, english, indonesian]) => {
+					const one = make("button", { type: "button", textContent: say(english, indonesian), ariaPressed: String(chosen().includes(key)) });
+					one.addEventListener("click", () => keep({ web: chosen().includes(key) ? chosen().filter((other) => other !== key) : [...chosen(), key] }));
+					return one;
+				}),
+			);
+		}
+		fit();
+	}
+	return { box, show };
+}
+
 /** `does` are what the buttons do: `{ files, folder, link }`; `can` says whether folders and links are there. */
 export function binHead(does, can) {
 	const view = button("view", "list", () => keep({ view: how.view === "grid" ? "list" : "grid" }));
@@ -106,7 +166,8 @@ export function binHead(does, can) {
 	});
 	const kinds = make("div", { className: "kinds", role: "radiogroup" });
 	const look = make("div", { className: "look" }, make("label", {}, sign("search"), field), kinds);
-	const head = make("div", { id: "bin-head", hidden: true }, tools, look);
+	const web = onTheWeb();
+	const head = make("div", { id: "bin-head", hidden: true }, tools, web.box, look);
 
 	addEventListener("pointerdown", ({ target }) => {
 		if (!menu.hidden && !menu.contains(target) && !order.contains(target)) menu.hidden = true;
@@ -131,6 +192,7 @@ export function binHead(does, can) {
 			Object.assign(wanted, { text: "", kind: "all", project });
 			field.value = "";
 		}
+		web.show();
 		const files = media.all().filter(({ role }) => !role);
 		named(view, how.view === "grid" ? say("Show as a list", "Tampilkan sebagai daftar") : say("Show as pictures", "Tampilkan sebagai gambar"));
 		if (view.dataset.now !== how.view) {

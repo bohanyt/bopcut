@@ -37,15 +37,45 @@
 .cards #head [data-key="export"][aria-disabled="true"] { opacity: 0.5; }
 
 /* The tabs of a card as signs in a column at its left. */
-.cards :is(#tabs, #title) { flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; padding: 4px 0; overflow: hidden auto; background: none; border: 0; border-right: 1px solid var(--line); }
-.cards :is(#tabs, #title) button[role="tab"].signed { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); color: var(--quiet); box-shadow: none; }
-.cards :is(#tabs, #title) button[role="tab"].signed:hover { color: var(--ink); background: var(--button); }
-.cards :is(#tabs, #title) button[role="tab"].signed[aria-selected="true"] { color: var(--soft-ink); background: var(--soft); border-color: var(--soft-line); box-shadow: none; }
-.cards #title:not([role]) { padding: 0; border: 0; }
-.cards #title .title { display: none; }
-.cards .more-tabs { display: none; }
+.cards:not(.tops) :is(#tabs, #title) { flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; padding: 4px 0; overflow: hidden auto; background: none; border: 0; border-right: 1px solid var(--line); }
+.cards:not(.tops) :is(#tabs, #title) button[role="tab"].signed { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); color: var(--quiet); box-shadow: none; }
+.cards:not(.tops) :is(#tabs, #title) button[role="tab"].signed:hover { color: var(--ink); background: var(--button); }
+.cards:not(.tops) :is(#tabs, #title) button[role="tab"].signed[aria-selected="true"] { color: var(--soft-ink); background: var(--soft); border-color: var(--soft-line); box-shadow: none; }
+.cards:not(.tops) #title:not([role]) { padding: 0; border: 0; }
+.cards:not(.tops) #title .title, .cards:not(.tops) .more-tabs { display: none; }
 .cards :is(#bin, #settings) { background: none; }
 .cards svg.sign.wide { stroke-width: 1.5; }
+
+/* Or as a row of names at its top, in the styles that are laid out like another program: words alone, a sign beside its
+   word, or a sign over it. */
+.tops { --strip: var(--panel); }
+.tops :is(#tabs, #title, #stage) { background: var(--strip); border-bottom: 1px solid var(--line); }
+.tops :is(#tabs, #title) { justify-content: flex-start; gap: 2px; padding: 0 4px; }
+.tops :is(#tabs, #title) button[role="tab"].signed { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; height: 100%; padding: 0 9px; border-radius: 0; color: var(--quiet); font: 400 12px var(--letters); }
+.tops :is(#tabs, #title) button[role="tab"].signed::after { content: attr(aria-label); white-space: nowrap; }
+.tops :is(#tabs, #title) button[role="tab"].signed svg { flex: none; width: 15px; height: 15px; }
+.tops :is(#tabs, #title) button[role="tab"].signed:hover { color: var(--ink); }
+.tops :is(#tabs, #title) button[role="tab"].signed[aria-selected="true"] { color: var(--ink); }
+.tops:is([data-style="premiere-pro"], [data-style="after-effects"]) :is(#tabs, #title) button[role="tab"].signed svg { display: none; }
+.tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed { flex: 1 0 auto; max-width: 96px; flex-direction: column; gap: 4px; padding: 0 6px; font-size: 10.5px; box-shadow: none; }
+.tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed svg { width: 18px; height: 18px; }
+.tops:is([data-style="capcut"], [data-style="filmora"]) #title button[role="tab"].signed { font-size: 12.6px; box-shadow: none; }
+.tops:is([data-style="capcut"], [data-style="filmora"]) #title button[role="tab"].signed svg { display: none; }
+.tops:is([data-style="capcut"], [data-style="filmora"]) :is(#tabs, #title) button[role="tab"].signed[aria-selected="true"] { color: var(--soft-ink); }
+.tops[data-style="capcut"] { --strip: color-mix(in srgb, var(--ink) 9%, var(--panel)); }
+.tops[data-style="capcut"] :is(#tabs, #title, #stage) { border-bottom: 0; }
+.tops #head { border-bottom: 1px solid var(--line); background: var(--header); }
+.tops[data-style="capcut"] #head { border-bottom: 0; }
+/* The name of the project in the middle of the window, where there is room beside the buttons. */
+@media (min-width: 1000px) { .tops #head input { position: absolute; left: 50%; max-width: 360px; transform: translateX(-50%); text-align: center; font-size: 13px; } }
+/* A flat button for the export, in the colour of the program. */
+.tops #head [data-key="export"] { height: 27px; padding: 0 13px; border-radius: 4px; font-size: 13px; color: var(--export-ink, #fff); background: var(--export, var(--accent)); box-shadow: none; }
+.tops[data-style="capcut"] { --export: #00c1cd; --export-ink: #041c1e; }
+.tops[data-style="filmora"] { --export: linear-gradient(90deg, #4be3bf, #5ad7f2); --export-ink: #04211b; }
+.tops:is([data-style="premiere-pro"], [data-style="after-effects"]) { --export: #0d66d0; }
+.tops:is([data-style="premiere-pro"], [data-style="after-effects"]) #head [data-key="export"] { border-radius: 999px; }
+.tops[data-style="davinci-resolve"] { --export: transparent; --export-ink: var(--ink); }
+.tops[data-style="davinci-resolve"] #head [data-key="export"] { padding: 0 8px; }
 
 /* The tools over the timeline. */
 .cards #bar { gap: 4px; padding: 0 8px; background: none; border-bottom: 1px solid var(--line); }
@@ -70,6 +100,8 @@
 .cards #player { container-type: inline-size; gap: 10px; padding: 4px 20px 0; background: none; }
 /* A narrow card keeps every button, and leaves out how long the film is. */
 @container (width < 540px) { .cards #player .time:not(.now) { display: none; } }
+/* In the middle of the card, whatever stands beside it, while there is room for that. */
+@container (width >= 640px) { .cards #player [data-key="play"] { position: absolute; left: 50%; translate: -50% 0; } }
 .cards #player .time { flex: none; margin-right: -4px; color: var(--quiet); font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .cards #player .time.now { color: var(--accent); }
 .cards #player [data-key="view"] { position: static; }
@@ -140,6 +172,15 @@
 #bin-head .kinds button { height: 28px; padding: 0 8px; border-radius: 5.6px; background: none; color: var(--quiet); font-size: 11.5px; }
 #bin-head .kinds button:hover { color: var(--ink); }
 #bin-head .kinds button[aria-checked="true"] { color: var(--ink); background: var(--button-pressed); }
+#bin-head .web { display: grid; gap: 6px; margin: 0; padding: 10px 12px 0; }
+#bin-head .web .line { display: flex; gap: 4px; }
+#bin-head .web input { flex: 1; min-width: 0; height: 32px; padding: 0 12px; }
+#bin-head .web button.signed { flex: none; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; }
+#bin-head .web button.signed:disabled { opacity: 0.5; }
+#bin-head .web .filters { display: flex; gap: 4px; }
+#bin-head .web .filters button { flex: 1; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--quiet); font-size: 11.5px; }
+#bin-head .web .filters button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
+#bin-head .web p { margin: 0; color: var(--quiet); font-size: 11.5px; line-height: 1.4; }
 /* The files themselves: a picture of 112 points with its length at the left, and its name under it. */
 .cards #bin .tiles { grid-template-columns: repeat(auto-fill, 112px); gap: 16px; }
 .cards #bin .tile .face { border-radius: 5px; }

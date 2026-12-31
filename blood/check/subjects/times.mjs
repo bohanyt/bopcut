@@ -214,7 +214,7 @@ export default async function (page, check) {
 		equal(await snap.getAttribute("aria-pressed"), "true", "after N");
 		await page.setStyle("premiere-pro", "en");
 		await page.key("s");
-		equal(await tab.getAttribute('#corner button[data-key="snap"]', "aria-pressed"), "false", "after S in Premiere's style");
+		equal(await tab.getAttribute('#bar button[data-key="snap"]', "aria-pressed"), "false", "after S in Premiere's style");
 		await page.key("s");
 		await page.setStyle("plain", "en");
 	});

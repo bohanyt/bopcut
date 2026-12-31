@@ -95,11 +95,11 @@ export default async function (page, check, { steps }) {
 	await check("the bin shows a list, and only what is looked for", async () => {
 		const names = () => tab.locator("#bin .tile .label").allTextContents();
 		const all = await names();
-		await tab.locator('#bin-head input[type="search"]').fill(all[0].slice(0, 5));
+		await tab.locator('#bin-head .look input').fill(all[0].slice(0, 5));
 		await page.wait(200);
 		const some = await names();
 		if (!(some.length && some.length < all.length)) throw Error(`${some.length} of ${all.length} files`);
-		await tab.locator('#bin-head input[type="search"]').fill("");
+		await tab.locator('#bin-head .look input').fill("");
 		await tab.locator('#bin-head [data-key="order"]').click();
 		await tab.locator("#bin-head .orders button", { hasText: "Name" }).click();
 		await page.wait(200);

@@ -3,7 +3,7 @@
 import { say } from "./words.js";
 
 /** The features of each place, with the sign of the first unless it has its own. */
-const PLACES = [["media", "shapes", "model"], ["text"], ["sound"], ["looks"], ["moments", "scenes"]];
+const PLACES = [["media", "shapes", "model"], ["text"], ["sound"], ["looks"], ["transitions"], ["moments", "scenes"]];
 const SIGNS = { moments: "ai" };
 /** The parts of a panel that are shown one at a time. The first is what no other one takes. */
 const SPLITS = {
@@ -102,7 +102,7 @@ export function binPlaces(press, again, has = {}) {
 	let tabs = [];
 
 	/** The parts of a panel that there are, and the one that is shown: the first until another was chosen. */
-	const splitOf = (feature) => SPLITS[feature]?.filter(({ part }) => has[part]?.() ?? true);
+	const splitOf = (feature) => SPLITS[feature]?.filter(({ part }) => has[part]?.() ?? !(part === "cuts" && tabs.some(({ sign }) => sign === "transitions")));
 	const partOf = (feature) => {
 		const split = splitOf(feature);
 		return split?.some(({ part }) => part === shown.get(feature)) ? shown.get(feature) : (split?.[0].part ?? "");
@@ -133,16 +133,16 @@ export function binPlaces(press, again, has = {}) {
 
 	return {
 		box,
-		/** The tabs of the room as they stand at the left. */
+		/** The tabs of the room as they stand at the left or at the top, in the order the style has them. */
 		rail(parts, on) {
 			isOn = on;
 			tabs = parts;
 			if (!on) return parts;
 			const now = placeOf(open());
-			return PLACES.flatMap((place) => {
-				const first = parts.find(({ sign }) => sign === place[0]);
-				if (!first) return [];
-				return [{ ...first, label: place[0] === "moments" ? "AI" : first.label, sign: SIGNS[place[0]] ?? first.sign, side: place === now ? "open" : "" }];
+			const where = (place) => parts.findIndex(({ sign }) => sign === place[0]);
+			return PLACES.filter((place) => where(place) >= 0).toSorted((a, b) => where(a) - where(b)).map((place) => {
+				const first = parts[where(place)];
+				return { ...first, label: place[0] === "moments" ? "AI" : first.label, sign: SIGNS[place[0]] ?? first.sign, side: place === now ? "open" : "" };
 			});
 		},
 		/** The names of what is in the open place. */

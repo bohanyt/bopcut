@@ -139,8 +139,8 @@ export default async function (page, check) {
 	});
 
 	await check("an arrow brings the tabs that do not fit", async () => {
-		// The narrowest bin of all styles.
-		await settle({ style: "after-effects" });
+		await tab.setViewportSize({ width: 820, height: 720 });
+		await settle({});
 		equal(await last(), false, "the last tab is in view");
 		const arrow = await boxOf("#more-tabs");
 		if (!arrow) throw Error("no arrow");
@@ -206,7 +206,7 @@ export default async function (page, check) {
 		equal((await kept()).style, "capcut", "the style the browser keeps");
 		equal(await tab.getAttribute('#bar [data-key="split"]', "data-tip"), "Split  Ctrl+B", "the tip of Split");
 		equal(await tab.getAttribute('#bar [data-key="split"]', "aria-label"), "Split", "the name of Split");
-		const names = await tab.locator('#title [role="tab"]').allTextContents();
+		const names = await tab.locator('#title [role="tab"]').evaluateAll((all) => all.map((one) => one.ariaLabel));
 		if (!names.includes("Audio")) throw Error(`the tabs of the selected clip: ${names.join(", ")}, expected Audio among them`);
 		equal(await tab.textContent("#stage"), "Player", "the name of the preview");
 		const under = await boxOf("#player");
@@ -225,7 +225,8 @@ export default async function (page, check) {
 	});
 
 	await check("the style and the language are still there after a reload", async () => {
-		await page.press("Language", "#head");
+		await page.press("Settings", "#head");
+		await page.press("Language", "#menu");
 		equal(await tab.evaluate(() => document.documentElement.lang), "id", "the language of the page");
 		equal(await tab.getAttribute('#bar [data-key="undo"]', "aria-label"), "Urungkan", "Undo in CapCut");
 		await page.look("capcut-indonesian");
@@ -274,7 +275,7 @@ export default async function (page, check) {
 		await settle({ style: "premiere-pro" });
 		await page.key("y");
 		equal(await tab.getAttribute('#bar [data-key="slip"]', "aria-pressed"), "true", "the button of Slip");
-		equal(await tab.locator('#bar [aria-pressed="true"]').count(), 1, "tools in hand");
+		equal(await tab.locator('#bar :is([data-key="select"], [data-key="roll"], [data-key="slip"], [data-key="slide"])[aria-pressed="true"]').count(), 1, "tools in hand");
 		equal(await tab.evaluate(() => getComputedStyle(document.querySelector("#surface")).cursor), "ew-resize", "the pointer");
 		const clip = await page.clip("Boss fight");
 		await page.drag([clip.x + 40, clip.y + clip.height / 2], [clip.x + 60, clip.y + clip.height / 2], { drop: false });

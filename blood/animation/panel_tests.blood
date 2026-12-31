@@ -95,7 +95,12 @@ test "keyframes at the playhead, and the way from one to the next" {
     let on = match message(c.project, "press", asked(r#""dot""#, 240000, "after")) { .Says { values, .. } => values.clone(), _ => "a step" }
     assert on.is_empty()
     assert wrote(mut c, r#""dot""#, 120000, "curve", "ease-in") == "ok Easing" && at(c, "dot", "x", 0.5) < 149.0
-    assert shown(c, asked(r#""dot""#, 120000, "")).contains("|choice curve=ease-in|")
+    assert shown(c, asked(r#""dot""#, 120000, "")).contains("|easing curve=ease-in|")
+    // By hand: two handles in place of a name.
+    assert wrote(mut c, r#""dot""#, 120000, "curve", "0.3 0 0.2 1.4") == "ok Easing"
+    assert shown(c, asked(r#""dot""#, 120000, "")).contains("|easing curve=|")
+    let drawn = match message(c.project, "panel", asked(r#""dot""#, 120000, "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert drawn.contains("\"handles\":\"0.3 0 0.2 1.4\"")
     assert wrote(mut c, r#""dot""#, 120000, "repeat", "mirror") == "ok Loop" && shown(c, asked(r#""dot""#, 120000, "")).contains("|choice repeat=mirror|")
     // Past the clip a setting with keyframes can't be set.
     assert wrote(mut c, r#""dot""#, 1200000, "x", "5") == "This has keyframes. Put the playhead over the clip to change it."
@@ -180,7 +185,7 @@ test "a person is told in plain words what an agent gets as a line to send" {
     let keys: Vec<(str, str)> = [
         ("keyed x", ""), ("keyed scale", ""), ("keyed volume", ""), ("keyed fill", ""), ("blur", ""), ("on", ""), ("x:follow", ""),
         ("in", "typewriter"), ("in", "pop"), ("in", "nothing"), ("combo", "pop"), ("inTime", "x"), ("loop", "float"), ("loop", "nothing"),
-        ("repeat", "loop"), ("repeat", "mirror"), ("curve", "bounce"), ("shake", "hit"), ("shake", "nothing"), ("held", "nothing"), ("held", "jolt"), ("heldFar", "900"), ("shutter", "x"), ("shakeFar", ""),
+        ("repeat", "loop"), ("repeat", "mirror"), ("curve", "bounce"), ("curve", "1 2 x"), ("curve", "7 0 1 1"), ("shake", "hit"), ("shake", "nothing"), ("held", "nothing"), ("held", "jolt"), ("heldFar", "900"), ("shutter", "x"), ("shakeFar", ""),
         ("follow", "box"), ("follow", "dot"), ("follow", "take"), ("follow", "gone"), ("followLate", "3"), ("x", "40"), ("scale", "-5"), ("opacity", "abc"), ("volume", "3"), ("fill", "red"),
     ]
     assert odd_words(c, ["hook", "box", "dot", "late", "take", "song", "gone"], keys, [0, 60000, 9000000]) == ""

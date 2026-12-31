@@ -47,6 +47,7 @@ pub fn table() -> Vec<Word> {
         word("Split", "Bagi"), word("Delete", "Hapus"), word("Note", "Catatan"), word("Undo", "Undo"), word("Redo", "Redo")
         word("Play", "Putar"), word("Pause", "Jeda"), word("Zoom out", "Perkecil"), word("Zoom in", "Perbesar")
         word("Snapping", "Snap otomatis"), word("Clips stick to edges, notes and words\nHold Shift to move freely", "Klip menempel ke tepi, catatan, dan kata\nTahan Shift untuk geser bebas")
+        word("Easing of this keyframe", "Easing keyframe ini"), word("Easing of this keyframe\nPut the playhead on a keyframe that has another one after it", "Easing keyframe ini\nTaruh playhead di keyframe yang masih ada keyframe sesudahnya")
         word("Close gaps", "Tutup celah"), word("Gaps on the main track close by themselves", "Celah di trek utama menutup sendiri")
         word("Snap to its words", "Menempel ke kata-katanya")
         word("Show all", "Tampilkan semua"), word("Cut", "Potong"), word("Copy", "Salin"), word("Paste", "Tempel")

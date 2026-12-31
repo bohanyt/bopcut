@@ -224,7 +224,7 @@ priv fn more_keys(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: V
     if names.is_empty() && !has_keys { return }
     sheet.fold("keysMore", "More keyframes", "Keyframe lainnya", false)
     if has_keys {
-        if curve_now(p, s, ids, at) is .Some(now) { sheet.choice("curve", "Easing", "Easing", now, items_of(CURVES)) }
+        if curve_now(p, s, ids, at) is .Some(ease) { sheet.easing("curve", "Easing", "Easing", ease_key(ease), handles_text(ease), items_of(CURVES)) }
         if ids.any({ id => if s.clip(id) is .Some(c) { !loopable(s, c).is_empty() } else { false } }) {
             sheet.choice("repeat", "Repeat keyframes", "Ulang keyframe", same_of(s, ids) { c => repeat_now(s, c) }, items_of(REPEATS))
         }
@@ -238,7 +238,7 @@ priv fn more_keys(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: V
 }
 
 /// The curve from the keyframes at the playhead on. None without one there, or for more clips.
-priv fn curve_now(p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) -> Option<str> {
+priv fn curve_now(p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) -> Option<Ease> {
     if ids.len() != 1 { return .None }
     let c = s.clip(ids[0])?
     let time = here(c, at)?
@@ -249,11 +249,24 @@ priv fn curve_now(p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo
         if f.is_choice { continue }
         let i = keys.find_index({ k => k.time.sub(time).abs() <= near }) ?? continue
         if i + 1 >= keys.len() { continue }
-        let ease = ease_from_keys(keys, i)
-        for x in CURVES { if is_ease(ease, x.0) { return .Some(x.0.clone()) } }
-        return .Some("")
+        return .Some(ease_from_keys(keys, i))
     }
     .None
+}
+
+/// The key of the ready curve that this one is, or empty.
+priv fn ease_key(ease: Ease) -> str {
+    for x in CURVES { if is_ease(ease, x.0) { return x.0.clone() } }
+    ""
+}
+
+/// The two handles of a curve as the page has them, "0.42 0 0.58 1". A straight one has them on the line; a jump has none.
+priv fn handles_text(ease: Ease) -> str {
+    match ease {
+        .Line => "0 0 1 1"
+        .Curve { x1, y1, x2, y2 } => std.text.join([exact(std.f64.round(x * 1000.0) / 1000.0) for x in [x1, y1, x2, y2]], " ")
+        .Hold | .Bounce => ""
+    }
 }
 
 /// Whether the curve is the one of this name. Handles lie on whole ticks, so they are a little off.

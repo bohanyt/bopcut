@@ -3,6 +3,7 @@
 // in panel.css. What a person does goes back as `act({ does, key, text, held })`.
 import { bandsPart } from "./bands.js";
 import { curvePart, rampsPart } from "./curve.js";
+import { easingPart } from "./easing.js";
 import { wake } from "./bridge.js";
 import { held as inHand } from "./hands.js";
 import { startDrawing, stopDrawing } from "./drawing.js";
@@ -670,6 +671,7 @@ const KINDS = {
 		};
 	},
 	curve: curvePart,
+	easing: easingPart,
 	bands: bandsPart,
 	/** The box itself is over the preview. Here stands how large it is. */
 	area({ key }, { hold, settle, isHeld }) {

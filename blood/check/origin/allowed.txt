@@ -226,3 +226,4 @@ text Grid view
 text List view
 text Select all
 text English
+text Transparent

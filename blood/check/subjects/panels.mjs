@@ -116,6 +116,29 @@ export default async function (page, check) {
 		await page.look("curve");
 	});
 
+	await check("the way from one keyframe to the next has two handles, and ready ones under it", async () => {
+		const items = ["linear", "ease-in-out", "out-back", "bounce", "hold"].map((key) => ({ key, label: key }));
+		const WAY = [{ kind: "easing", key: "curve", label: "Easing", side: "linear", handles: "0 0 1 1", items }];
+		await show("settings", WAY);
+		await page.wait();
+		const graph = tab.locator("#settings .graph.ways");
+		const box = await graph.boundingBox();
+		// The way is in the middle three fifths of the graph.
+		const at = (x, y) => [box.x + box.width * x, box.y + box.height * (0.2 + 0.6 * (1 - y))];
+		await tab.mouse.move(...at(0.02, 0.02));
+		await tab.mouse.down();
+		await tab.mouse.move(...at(0.4, 0), { steps: 4 });
+		await tab.mouse.up();
+		const [x, y, ...end] = (await did()).pop().replace("typed curve ", "").split(" ").map(Number);
+		if (Math.abs(x - 0.4) > 0.03 || Math.abs(y) > 0.04 || end.join() !== "1,1") throw Error(`the handles after a drag: ${[x, y, ...end].join(" ")}`);
+		await tab.locator('#settings [data-way="bounce"]').click();
+		equal((await did()).pop(), "typed curve bounce", "a ready one");
+		await page.look("easing");
+		await show("settings", [{ ...WAY[0], side: "bounce", handles: "" }]);
+		await page.wait();
+		equal(await graph.locator("circle").first().isVisible(), false, "a bounce has a handle");
+	});
+
 	await check("a box and a cross lie over the clip in the preview", async () => {
 		await show("settings", CURVES);
 		await page.wait();

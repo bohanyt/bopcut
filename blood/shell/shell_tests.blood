@@ -34,7 +34,7 @@ test "every style has the places and the tools it needs" {
             assert places == 1
         }
         for tool in st.bar {
-            assert tool == "|" || tool == "~" || tool == "time" || tool == "levels" || tool == "zoom" || tool == "cuts" || tool == "fine" || tool == "notes" || known.any({ b => b.tool == tool })
+            assert tool == "|" || tool == "~" || tool == "time" || tool == "levels" || tool == "zoom" || tool == "cuts" || tool == "fine" || tool == "notes" || tool == "graph" || known.any({ b => b.tool == tool })
         }
         assert st.bar.any({ tool => tool == "split" }) && st.bar.any({ tool => tool == "undo" })
         // Play is among the tools or under the preview, never in both.
@@ -43,11 +43,14 @@ test "every style has the places and the tools it needs" {
 }
 
 test "what the styles are known for is in their data" {
-    assert style(.Premiere).stands.tools == .Beside && style(.Premiere).stands.names == .Lettered && style(.Premiere).stands.whole_bar
+    assert style(.Premiere).stands.bin_below && style(.Premiere).stands.names == .Lettered && style(.Premiere).stands.whole_bar
     assert style(.Resolve).stands.name_below && style(.Resolve).stands.whole_bar && style(.Resolve).tones.playhead == 0xe8483c
     assert style(.AfterEffects).stands.names == .Numbered && style(.AfterEffects).sizes.film_row_h == style(.AfterEffects).sizes.row_h
     assert style(.Filmora).stands.scissors && style(.Filmora).stands.whole_bar
     assert style(.CapCut).stands.cover && style(.CapCut).stands.lengths
+    // Cards, the window for a voice and the script are in all of them.
+    for k in KINDS { assert style(k).stands.docks && ["record", "script", "notes", "zoom"].all({ tool => style(k).stands.bar.any({ one => one == tool }) }) }
+    assert style_in(.CapCut, true).tones.video == style(.CapCut).tones.video && style_in(.CapCut, true).tones.panel == style_in(.Own, true).tones.panel && style_in(.Plain, true) == style(.Plain)
     // A gap on the main track stays in three of them.
     for k in KINDS { assert style(k).stands.closes_gaps == !(k == .Premiere || k == .AfterEffects || k == .Resolve) }
 }
@@ -165,7 +168,7 @@ test "every tab has a name in the table" {
     let all = table()
     for k in KINDS {
         for one in tabs(k) { assert all.any({ w => w.en == one.name }) && !one.feature.is_empty() }
-        assert tabs_in(k, .Settings).len() == 7 && tabs_in(k, .Bin).len() <= 8
+        assert tabs_in(k, .Settings).len() == 7 && tabs_in(k, .Bin).len() <= 9
     }
     assert tabs_in(.CapCut, .Bin).any({ one => one.feature == "transitions" }) && !tabs_in(.Own, .Bin).any({ one => one.feature == "transitions" })
     assert guests_of(.Plain, .Bin, "media").len() == 1 && guests_of(.Own, .Bin, "media").is_empty() && guests_of(.Own, .Bin, "text").is_empty() && guests_of(.Own, .Settings, "looks").len() == 2 && is_feature("moments") && is_feature("cutout")

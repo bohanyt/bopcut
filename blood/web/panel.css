@@ -183,6 +183,16 @@
 .panel .graph.wide { max-width: 320px; aspect-ratio: 2; }
 .panel .graph.wide .level { stroke: var(--quiet); opacity: 0.6; }
 .panel .bands { padding: 0 6px 4px; }
+/* The way from one keyframe to the next (easing.js). */
+.panel .graph.ways { max-width: 260px; aspect-ratio: 1; }
+.panel .graph .arm { stroke: var(--accent); stroke-width: 1px; opacity: 0.7; }
+.panel .graph.ways circle { fill: var(--accent); cursor: grab; }
+.panel .easing .ways:not(svg) { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 4px; margin-top: 8px; }
+.panel .easing .ways button { display: grid; justify-items: center; gap: 2px; height: auto; min-width: 0; padding: 6px 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--quiet); font: 400 10.5px/1.2 var(--letters); }
+.panel .easing .ways button svg { width: 40px; height: 24px; }
+.panel .easing .ways button path { fill: none; stroke: currentColor; stroke-width: 1.5px; }
+.panel .easing .ways button:hover { background: var(--button); color: var(--ink); }
+.panel .easing .ways button[aria-pressed="true"] { background: var(--button); color: var(--accent); }
 .panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
 .panel .graph .tones { fill: currentColor; opacity: 0.16; }
 .panel .graph .grid { stroke: var(--line); stroke-width: 1px; }

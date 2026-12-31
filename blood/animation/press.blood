@@ -198,7 +198,12 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             if paths.is_empty() { return t.done("Easing") }
             v.json("set", names_json(paths))
             v.json("at", exact(time.to_seconds()))
-            v.text("ease", value)
+            // A name, or the two handles as the page has them.
+            if value.contains(" ") {
+                let four: Vec<str> = []
+                for one in value.split(" ") { four.push(exact(sheet.typed_number(one, 1.0)?)) }
+                v.json("ease", "[${std.text.join(four, ",")}]")
+            } else { v.text("ease", value) }
             t.send("ease", v)?
             return t.done("Easing")
         }

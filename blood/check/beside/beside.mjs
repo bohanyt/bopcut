@@ -210,6 +210,26 @@ async function look() {
 		await space((name, twice) => clip(name)[twice ? "dblclick" : "click"](on));
 		await step("front", async () => { await page.goto(`${EDITOR}/projects`); await page.waitForTimeout(4000); });
 	});
+	/** The other styles, each with a clip chosen: `[the key in the present version, the key here]`. */
+	const STYLES = [["capcut", "capcut"], ["premiere", "premiere-pro"], ["after-effects", "after-effects"], ["resolve", "davinci-resolve"], ["filmora", "filmora"]];
+	const styled = async () => {
+		for (const [there, here] of STYLES) {
+			await side("main", [1920, 900], async ({ page, step }) => {
+				await page.context().addCookies([{ name: "bopcut_editor_style", value: there, url: EDITOR }]);
+				await page.goto(`${EDITOR}/editor/${id}`);
+				await page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90000 });
+				await page.waitForTimeout(4000);
+				await step(`style-${there}`, () => page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: /^harbour/ }).first().click({ position: { x: 30, y: 8 } }));
+			});
+			await side("next", [1920, 900], async ({ page, step }) => {
+				await page.addInitScript((style) => localStorage.setItem("editor.settings", JSON.stringify({ style, lang: "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] })), here);
+				await page.goto(`${NEXT}/web/?shared=${id}`);
+				await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
+				await page.waitForTimeout(4000);
+				await step(`style-${there}`, async () => { const { x, y } = await page.locator("#access").getByRole("button", { name: /^harbour/ }).first().boundingBox(); await page.mouse.click(x + 30, y + 8); });
+			});
+		}
+	};
 	const next = (size, tail) => side(`next${tail}`, size, async ({ page, step, press, voice, space }) => {
 		await page.goto(`${NEXT}/web/?shared=${id}`);
 		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
@@ -255,6 +275,7 @@ async function look() {
 	await next([1366, 720], "-small");
 	await main([1920, 900], "-light");
 	await next([1920, 900], "-light");
+	if (!ONLY || /style/.test(ONLY)) await styled();
 	writeFileSync(join(out, "measures.json"), JSON.stringify(measures));
 	console.log(failed.length ? `Not opened:\n${failed.join("\n")}` : "Everything opened.");
 	await chrome.close();

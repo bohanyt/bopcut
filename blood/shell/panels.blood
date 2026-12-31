@@ -19,8 +19,7 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     if kind == .CapCut || kind == .Filmora { out.push(tab(.Bin, "transitions", "Transitions")) }
     out.push(tab(.Bin, "scenes", "Scenes"))
     out.push(tab(.Bin, "model", "3D"))
-    // With signs in place of names there is room for one of its own.
-    if kind == .Own { out.push(tab(.Bin, "moments", "Moments")) }
+    if kind != .Plain { out.push(tab(.Bin, "moments", "Moments")) }
     // Beside the preview a tab is only there while its panel has parts for what is selected.
     out.push(tab(.Settings, "text", "Text"))
     out.push(tab(.Settings, "shapes", "Shape"))
@@ -32,11 +31,11 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     out
 }
 
-/// The features that stand in the panel of another, for few tabs: moments are found under the files where they have no tab,
+/// The features that stand in the panel of another, for few tabs: in the plain style moments are found under the files,
 /// the quick tools for a clip are a folded line over its settings, whichever tab is open, and its background goes among
 /// the effects.
 pub fn guests_of(kind: Kind, place: Place, feature: str) -> Vec<str> {
-    if place == .Bin { return if feature == "media" && kind != .Own { ["moments"] } else { [] } }
+    if place == .Bin { return if feature == "media" && kind == .Plain { ["moments"] } else { [] } }
     if feature == "looks" { ["moments", "cutout"] } else { ["moments"] }
 }
 

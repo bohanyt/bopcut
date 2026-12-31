@@ -210,7 +210,12 @@ export function showPageChrome(surface, player, recordKey) {
 		showPanels(laid);
 		showCards(laid.cards);
 		document.body.classList.toggle("cards", laid.cards.length > 0);
-		for (const key of ["tabs", "title"]) boxOf(key).ariaOrientation = laid.cards.length ? "vertical" : null;
+		// The own style has its tabs as signs in a column, the others by name in a row.
+		const { style } = JSON.parse(laid.kept);
+		const inColumn = laid.cards.length > 0 && style === "bopcut";
+		document.body.classList.toggle("tops", laid.cards.length > 0 && !inColumn);
+		document.body.dataset.style = style;
+		for (const key of ["tabs", "title"]) boxOf(key).ariaOrientation = inColumn ? "vertical" : null;
 		handles.show(laid.placed, laid.in_scene !== "");
 		hands.show(laid.in_scene);
 		showNoteBox(laid.boxed);
@@ -471,7 +476,7 @@ function tabsArrow(tabs, surface) {
 	let seen = "";
 	return () => {
 		// Measuring makes the browser lay out the page, so only when something of the row is another.
-		const now = [tabs.hidden, tabs.dataset.at, tabs.dataset.shape, tabs.textContent, tabs.querySelector('[aria-selected="true"]')?.dataset.key, document.fonts.status].join("|");
+		const now = [document.body.dataset.style, document.documentElement.lang, tabs.hidden, tabs.dataset.at, tabs.dataset.shape, tabs.textContent, tabs.querySelector('[aria-selected="true"]')?.dataset.key, document.fonts.status].join("|");
 		if (now === seen) return;
 		seen = now;
 		tabs.classList.remove("more");

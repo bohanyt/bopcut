@@ -75,19 +75,19 @@ test "every style keeps the frame inside the window, at two sizes" {
 test "the style changes where things stand and what they are called" {
     let p = open()
     p.tell(kept("premiere-pro", "en"))
-    // The tools are a column beside the timeline, and the bin is beside it too.
+    // Its hands are among the tools over the timeline, and the bin is beside it.
     let .Some(bar) = p.win.surface(editor.BAR_SLOT) else { assert false; return }
     let .Some(bin) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
-    assert bar.rect.h > bar.rect.w && bar.rect.x > bin.rect.x && bin.rect.y > p.app.tracks_y() - 80.0 && p.app.left() > 200.0
+    assert bar.rect.x > bin.rect.x && bin.rect.y > p.app.tracks_y() - 120.0 && p.app.left() > 200.0
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert l.upright && room(l, "title")[0].label == "Effect Controls" && room(l, "tabs")[0].label == "Project"
+    assert !l.upright && l.bar[0].key == "select" && room(l, "title")[0].label == "Effect Controls" && room(l, "tabs")[0].label == "Project"
     assert p.app.track_code(0) == "V2" && p.app.track_code(1) == "V1" && p.app.track_code(2) == "A1"
     p.tell(kept("capcut", "id"))
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert room(cap, "stage")[0].label == "Pemutar" && room(l, "stage")[0].label == "Program"
-    assert !cap.upright && cap.lang == "id" && room(cap, "player").len() == 4 && room(cap, "player")[1].sign == "play"
+    assert !cap.upright && cap.lang == "id" && room(cap, "player")[4].sign == "play"
     // Its own names for Undo, in its own language.
-    assert cap.bar[0].label == "Urungkan" && cap.bar[0].sign == "undo" && cap.bar[3].label == "Bagi" && cap.bar[3].side == "Ctrl+B"
+    assert cap.bar[2].label == "Urungkan" && cap.bar[2].sign == "undo" && cap.bar[5].label == "Bagi" && cap.bar[5].side == "Ctrl+B"
 }
 
 test "the other language changes the words and nothing else" {

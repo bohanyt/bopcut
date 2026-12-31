@@ -56,6 +56,12 @@ priv fn draw_card(s: Editor, place: shell.Place, a: shell.Area, mut v: ui.View<M
                 draw_lower(s, mut v)
             }
             .Script => v.surface("script", SCRIPT_SLOT, .Fill, px(h))
+            .Bin | .Settings if th.rail_w <= 0.0 => {
+                let bin = place == .Bin
+                let tabs = std.num.min(th.tabs_h, h - 1.0)
+                v.surface("tabs", if bin { TABS_SLOT } else { TITLE_SLOT }, .Fill, px(tabs))
+                v.surface("body", if bin { BIN_SLOT } else { SETTINGS_SLOT }, .Fill, px(h - tabs))
+            }
             .Bin | .Settings => {
                 let bin = place == .Bin
                 v.row("in", ui.Box { h: px(h) }) { mut v =>

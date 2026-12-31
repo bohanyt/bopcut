@@ -106,7 +106,7 @@ pub struct Sizes {
     pub dock_pad: f32 = 0.0
     pub dock_gap: f32 = 0.0
     pub card_radius: f32 = 0.0
-    /// The column of signs that stands for the tabs of a card.
+    /// The column of signs that stands for the tabs of a card. Without it they are a row of names at its top.
     pub rail_w: f32 = 0.0
     /// Letters on the ruler and on a clip.
     pub tick_text: f32 = 12.0
@@ -182,9 +182,10 @@ pub struct Stands {
 @derive(Eq, Show)
 pub struct Style { pub kind: Kind, pub tones: Tones, pub sizes: Sizes, pub stands: Stands, pub for_fingers: bool = false }
 
-/// The tools every style shows, with those of one-sided cuts where the program has them.
-priv fn bar_with_sides() -> Vec<str> { ["undo", "redo", "|", "split", "delete-left", "delete-right", "delete", "|", "note", "~", "close-gaps", "snap", "|", "zoom-out", "zoom-in"] }
-priv fn bar_plain() -> Vec<str> { ["undo", "redo", "|", "split", "delete", "|", "note", "|", "snap", "close-gaps", "~", "zoom-out", "zoom-in"] }
+/// The tools over the timeline, the same in every style.
+priv fn bar_whole() -> Vec<str> {
+    ["record", "script", "undo", "redo", "|", "split", "cuts", "fine", "duplicate", "delete", "|", "note", "notes", "graph", "~", "levels", "snap", "close-gaps", "|", "zoom-out", "zoom", "zoom-in"]
+}
 
 pub fn style(kind: Kind) -> Style {
     match kind {
@@ -193,10 +194,32 @@ pub fn style(kind: Kind) -> Style {
     }
 }
 
-/// A style by day: the own one has light colours too, the others look as their programs do.
+/// A style by day. The others keep what tells them apart: their clips, and the colour of what is chosen.
 pub fn style_in(kind: Kind, is_light: bool) -> Style {
     let out = style(kind)
-    if is_light && kind == .Own { out.tones = light_tones() }
+    if !is_light || kind == .Plain { return out }
+    let own = out.tones
+    out.tones = light_tones()
+    if kind == .Own { return out }
+    let day = light_tones()
+    day.accent = own.accent
+    day.video = own.video
+    day.image = own.image
+    day.words = own.words
+    day.sticker = own.sticker
+    day.graphic = own.graphic
+    day.effect = own.effect
+    day.sound = own.sound
+    day.compound = own.compound
+    day.clip_ink = own.clip_ink
+    day.ring = own.accent
+    day.state_on = own.accent
+    // A white one is not seen on a light ground.
+    day.playhead = if own.playhead == 0xffffff { 0x212121 } else { own.playhead }
+    day.picked = 0x212121
+    day.note = own.note
+    day.marked = own.marked
+    out.tones = day
     out
 }
 
@@ -275,7 +298,7 @@ priv fn own() -> Style {
         }
         stands: Stands {
             docks: true, name_over: true, fine_ruler: true, preview_name: false, upper_part: 0.5, bin_part: 0.25, settings_part: 0.25
-            bar: ["record", "script", "undo", "redo", "|", "split", "cuts", "fine", "duplicate", "delete", "|", "note", "notes", "~", "levels", "snap", "close-gaps", "|", "zoom-out", "zoom", "zoom-in"]
+            bar: bar_whole()
         }
     }
 }
@@ -291,45 +314,54 @@ priv fn plain() -> Style {
     }
 }
 
-/// Neutral greys, a blue playhead, tools in a column, the bin beside the timeline, tracks by letter.
+/// Neutral greys, a blue playhead, its hands among the tools, the bin beside the timeline, tracks by letter.
 priv fn premiere() -> Style {
     Style {
         kind: .Premiere
         tones: Tones {
-            ink: 0xdcdcdc, quiet: 0x8f8f8f, window: 0x131313, preview: 0x0a0a0a, header: 0x1b1b1b, panel: 0x1d1d1d, line: 0x0a0a0a
-            toolbar: 0x1d1d1d, ruler: 0x1d1d1d, track_even: 0x202020, track_odd: 0x1c1c1c, track_main: 0x262626, field: 0x262626
-            button: 0x2b2b2b, button_hover: 0x3a3a3a, button_pressed: 0x474747, thumb: 0x3d3d3d, thumb_hover: 0x5a5a5a
-            menu: 0x262626, menu_line: 0x444444, accent: 0x2d7fe0
-            video: 0x7c78d8, image: 0xc264b8, words: 0xb9567a, sticker: 0xc264b8, graphic: 0xb9567a, effect: 0x8a6fd0
-            sound: 0x2f9a6c, compound: 0x4f8f4f, picked: 0xf2f2f2, playhead: 0x2d8ceb, snap: 0xf2f2f2
-            state_on: 0x2d8ceb, state_off: 0x5c5c5c, tick: 0x444444, note: 0x57b86a, marked: 0x6f9fd8
+            ink: 0xdedede, quiet: 0xa3a3a3, window: 0x070707, preview: 0x1d1d1d, header: 0x1d1d1d, panel: 0x1d1d1d, line: 0x2f2f2f
+            toolbar: 0x1d1d1d, ruler: 0x1d1d1d, track_even: 0x232323, track_odd: 0x1f1f1f, track_main: 0x262626, field: 0x0e0e0e
+            button: 0x303030, button_hover: 0x3d3d3d, button_pressed: 0x4b4b4b, thumb: 0x4b4b4b, thumb_hover: 0x6a6a6a
+            menu: 0x262626, menu_line: 0x3d3d3d, accent: 0x2d7fe0
+            video: 0x004b65, image: 0x84589c, words: 0x84589c, sticker: 0x84589c, graphic: 0x84589c, effect: 0x9a4f6d
+            sound: 0x004b65, compound: 0x2f6b4a, picked: 0xf1f1f1, ring: 0x2d7fe0, playhead: 0x4a9bf7, snap: 0xf1f1f1
+            state_on: 0x4a9bf7, state_off: 0x797979, tick: 0x4b4b4b, note: 0x57b86a, marked: 0x6f9fd8
         }
-        sizes: Sizes { text: 12.0, small_text: 11.0, clip_text: 11.0, tick_text: 11.0, header_h: 36.0, tabs_h: 28.0, player_h: 34.0, tools_w: 38.0, ruler_h: 26.0, side_w: 128.0, row_h: 30.0, film_row_h: 52.0, sound_row_h: 40.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0, radius: 3.0, clip_radius: 2.0, menu_radius: 4.0, playhead_w: 1.0 }
+        sizes: Sizes {
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 30.0, player_h: 46.0, toolbar_h: 38.0, ruler_h: 38.0, side_w: 150.0
+            row_h: 30.0, film_row_h: 54.0, sound_row_h: 48.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0
+            radius: 3.0, clip_radius: 2.0, menu_radius: 4.0, playhead_w: 1.0, dock_pad: 2.0, dock_gap: 5.0, card_radius: 0.0
+        }
         stands: Stands {
-            upper: [Place.Settings, Place.Preview], bin_below: true, tools: .Beside, whole_bar: true, plain_numbers: true, upper_part: 0.5, bin_part: 0.26, settings_part: 0.44
+            docks: true, fine_ruler: true, bin_below: true, whole_bar: true, plain_numbers: true, upper_part: 0.52, bin_part: 0.28, settings_part: 0.42
             names: .Lettered, closes_gaps: false
-            // Q and W have no button there either: the column is as high as the smallest window lets it be.
-            bar: ["select", "roll", "slip", "slide", "split", "|", "delete", "note", "undo", "redo", "~", "zoom-in", "zoom-out"]
-            corner: ["snap", "close-gaps"]
+            // Its hands stand among the tools, so nothing opens them as a list.
+            bar: ["select", "roll", "slip", "slide", "|", "record", "script", "undo", "redo", "|", "split", "cuts", "delete", "|", "note", "notes", "graph", "~", "levels", "snap", "close-gaps", "|", "zoom-out", "zoom", "zoom-in"]
         }
     }
 }
 
-/// Greys, thin numbered layers, the tools under the header.
+/// Greys and thin numbered layers.
 priv fn after_effects() -> Style {
     Style {
         kind: .AfterEffects
         tones: Tones {
-            ink: 0xd6d6d6, quiet: 0x8a8a8a, window: 0x161616, preview: 0x0c0c0c, header: 0x1f1f1f, panel: 0x232323, line: 0x0c0c0c
-            toolbar: 0x1f1f1f, ruler: 0x232323, track_even: 0x262626, track_odd: 0x222222, track_main: 0x2b2b2b, field: 0x2b2b2b
-            button: 0x2f2f2f, button_hover: 0x3e3e3e, button_pressed: 0x4b4b4b, thumb: 0x414141, thumb_hover: 0x5e5e5e
-            menu: 0x2a2a2a, menu_line: 0x484848, accent: 0x3a8ee6
-            video: 0x5f8fb0, image: 0x8f7fb8, words: 0xb5524f, sticker: 0xb38a4a, graphic: 0x9a8f4a, effect: 0x7f7f7f
-            sound: 0x5a9e88, compound: 0xb07a94, picked: 0xffffff, playhead: 0x3a8ee6, snap: 0xffffff
-            state_on: 0x3a8ee6, state_off: 0x606060, tick: 0x484848, note: 0x7fb85a, marked: 0x7fa6d8
+            ink: 0xdedede, quiet: 0xa3a3a3, window: 0x101010, preview: 0x1d1d1d, header: 0x1d1d1d, panel: 0x1d1d1d, line: 0x2c2c2c
+            toolbar: 0x1d1d1d, ruler: 0x1d1d1d, track_even: 0x202020, track_odd: 0x1c1c1c, track_main: 0x262626, field: 0x101010
+            button: 0x2f2f2f, button_hover: 0x3e3e3e, button_pressed: 0x4a4a4a, thumb: 0x4a4a4a, thumb_hover: 0x666666
+            menu: 0x262626, menu_line: 0x3d3d3d, accent: 0x3a8ee6
+            video: 0x56716e, image: 0x56716e, words: 0x96404b, sticker: 0x4d5da3, graphic: 0x4d5da3, effect: 0x66667f
+            sound: 0x5b705d, compound: 0x8a6a78, picked: 0xffffff, ring: 0x3a8ee6, playhead: 0x3a8ee6, snap: 0xffffff
+            state_on: 0x3a8ee6, state_off: 0x707070, tick: 0x4a4a4a, note: 0x7fb85a, marked: 0x7fa6d8
         }
-        sizes: Sizes { text: 12.0, small_text: 11.0, clip_text: 11.0, tick_text: 11.0, header_h: 34.0, tabs_h: 28.0, player_h: 32.0, toolbar_h: 36.0, ruler_h: 26.0, side_w: 188.0, row_h: 22.0, film_row_h: 22.0, sound_row_h: 34.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0, radius: 3.0, clip_radius: 1.0, menu_radius: 4.0, playhead_w: 1.0 }
-        stands: Stands { tools: .Top, plain_numbers: true, upper_part: 0.56, bin_part: 0.2, settings_part: 0.22, names: .Numbered, closes_gaps: false, bar: bar_plain() }
+        sizes: Sizes {
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 28.0, player_h: 44.0, toolbar_h: 36.0, ruler_h: 38.0, side_w: 188.0
+            row_h: 24.0, film_row_h: 24.0, sound_row_h: 34.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0
+            radius: 3.0, clip_radius: 1.0, menu_radius: 4.0, playhead_w: 1.0, dock_pad: 2.0, dock_gap: 5.0, card_radius: 0.0
+        }
+        stands: Stands {
+            docks: true, fine_ruler: true, plain_numbers: true, upper_part: 0.58, bin_part: 0.22, settings_part: 0.24, names: .Numbered, closes_gaps: false, bar: bar_whole()
+        }
     }
 }
 
@@ -338,16 +370,22 @@ priv fn resolve() -> Style {
     Style {
         kind: .Resolve
         tones: Tones {
-            ink: 0xd9dade, quiet: 0x8c8e96, window: 0x18181c, preview: 0x0b0b0d, header: 0x202024, panel: 0x26262b, line: 0x0b0b0d
-            toolbar: 0x202024, ruler: 0x202024, track_even: 0x232327, track_odd: 0x1f1f23, track_main: 0x2a2a30, field: 0x1b1b1f
-            button: 0x303036, button_hover: 0x3f3f47, button_pressed: 0x4c4c55, thumb: 0x43434b, thumb_hover: 0x5f5f6a
-            menu: 0x2b2b31, menu_line: 0x47474f, accent: 0xd6503c
-            video: 0x4f79a3, image: 0x6b6fb0, words: 0xc9a45c, sticker: 0xb07850, graphic: 0x9c7fb0, effect: 0x8a8f9a
-            sound: 0x3f9462, compound: 0x7a5fa8, picked: 0xe8503c, playhead: 0xe8483c, snap: 0xffffff
-            state_on: 0xe8503c, state_off: 0x5d5e66, tick: 0x47474f, note: 0x4fa6d8, marked: 0x9aa4b8
+            ink: 0xe6e6e8, quiet: 0xa5a5a8, window: 0x16151a, preview: 0x28292e, header: 0x28292e, panel: 0x28292e, line: 0x16151a
+            toolbar: 0x28292e, ruler: 0x28292e, track_even: 0x303136, track_odd: 0x2b2c31, track_main: 0x35363c, field: 0x1f1f1f
+            button: 0x36373d, button_hover: 0x45464d, button_pressed: 0x55565c, thumb: 0x55565c, thumb_hover: 0x7f7f85
+            menu: 0x313036, menu_line: 0x4a4a4d, accent: 0xd6503c
+            video: 0x467297, image: 0x467297, words: 0x8f8466, sticker: 0x8f8466, graphic: 0x8f8466, effect: 0x2c4fa8
+            sound: 0x2d7253, compound: 0x7a5fa8, picked: 0xf04845, ring: 0xd6503c, playhead: 0xe8483c, snap: 0xffffff
+            state_on: 0xf0594c, state_off: 0x7f7f85, tick: 0x55565c, note: 0x4fa6d8, marked: 0x9aa4b8
         }
-        sizes: Sizes { text: 12.0, small_text: 11.0, clip_text: 11.0, tick_text: 11.0, header_h: 36.0, tabs_h: 30.0, player_h: 34.0, toolbar_h: 38.0, ruler_h: 28.0, side_w: 150.0, row_h: 30.0, film_row_h: 60.0, sound_row_h: 42.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0, radius: 4.0, clip_radius: 3.0, menu_radius: 5.0, playhead_w: 1.0 }
-        stands: Stands { whole_bar: true, upper_part: 0.52, bin_part: 0.26, settings_part: 0.22, name_below: true, closes_gaps: false, bar: bar_plain() }
+        sizes: Sizes {
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 40.0, tabs_h: 34.0, player_h: 44.0, toolbar_h: 40.0, ruler_h: 38.0, side_w: 150.0
+            row_h: 30.0, film_row_h: 58.0, sound_row_h: 48.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0
+            radius: 3.0, clip_radius: 3.0, menu_radius: 4.0, playhead_w: 1.0, dock_pad: 0.0, dock_gap: 5.0, card_radius: 0.0
+        }
+        stands: Stands {
+            docks: true, fine_ruler: true, whole_bar: true, upper_part: 0.52, bin_part: 0.24, settings_part: 0.24, name_below: true, closes_gaps: false, bar: bar_whole()
+        }
     }
 }
 
@@ -356,16 +394,22 @@ priv fn filmora() -> Style {
     Style {
         kind: .Filmora
         tones: Tones {
-            ink: 0xe6e8ea, quiet: 0x8d949c, window: 0x121417, preview: 0x08090a, header: 0x191c20, panel: 0x1c1f24, line: 0x08090a
-            toolbar: 0x191c20, ruler: 0x1c1f24, track_even: 0x1c1f24, track_odd: 0x181b1f, track_main: 0x22262c, field: 0x24282e
-            button: 0x282c33, button_hover: 0x363b44, button_pressed: 0x434953, thumb: 0x3a3f48, thumb_hover: 0x565c68
-            menu: 0x24282e, menu_line: 0x454b55, accent: 0x34c9a6
-            video: 0x2f8f86, image: 0x4f7fb8, words: 0x7c68c8, sticker: 0xc27a3a, graphic: 0xb8588a, effect: 0xb8a03a
-            sound: 0x3f72c2, compound: 0x8f5a9c, picked: 0x4fe0bd, playhead: 0xff6a4d, snap: 0x4fe0bd
-            state_on: 0x34c9a6, state_off: 0x5a616b, tick: 0x454b55, note: 0xf0b84a, marked: 0x5fd6bd
+            ink: 0xe3e6e8, quiet: 0x9aa0a5, window: 0x0a0c0f, preview: 0x181c1f, header: 0x202427, panel: 0x181c1f, line: 0x0c0f12
+            toolbar: 0x202427, ruler: 0x181c1f, track_even: 0x202427, track_odd: 0x1c2023, track_main: 0x262b2f, field: 0x101417
+            button: 0x2b3034, button_hover: 0x3a4045, button_pressed: 0x474e54, thumb: 0x3a3e41, thumb_hover: 0x565b5f
+            menu: 0x1f2428, menu_line: 0x30363a, accent: 0x34c9a6
+            video: 0x22785f, image: 0x22785f, words: 0x5b4b9e, sticker: 0xa05a2c, graphic: 0xa05a2c, effect: 0x7d4a86
+            sound: 0x1b5674, compound: 0x7a4a5c, picked: 0xffffff, ring: 0x34c9a6, playhead: 0xff6a4d, snap: 0x55e5c5
+            state_on: 0x55e5c5, state_off: 0x6b7278, tick: 0x3a3e41, note: 0xf0b84a, marked: 0x55e5c5
         }
-        sizes: Sizes { text: 12.0, small_text: 11.0, clip_text: 11.0, tick_text: 11.0, header_h: 38.0, tabs_h: 34.0, player_h: 36.0, toolbar_h: 40.0, ruler_h: 26.0, side_w: 118.0, row_h: 30.0, film_row_h: 60.0, sound_row_h: 42.0, row_gap: 4.0, clip_title_h: 16.0, control_h: 28.0, radius: 6.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 2.0 }
-        stands: Stands { whole_bar: true, upper_part: 0.54, bin_part: 0.34, settings_part: 0.22, scissors: true, bar: bar_plain() }
+        sizes: Sizes {
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 44.0, tabs_h: 48.0, player_h: 46.0, toolbar_h: 42.0, ruler_h: 38.0, side_w: 140.0
+            row_h: 30.0, film_row_h: 60.0, sound_row_h: 48.0, row_gap: 4.0, clip_title_h: 16.0, control_h: 28.0
+            radius: 6.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 2.0, dock_pad: 0.0, dock_gap: 5.0, card_radius: 0.0
+        }
+        stands: Stands {
+            docks: true, fine_ruler: true, whole_bar: true, upper_part: 0.55, bin_part: 0.3, settings_part: 0.25, scissors: true, bar: bar_whole()
+        }
     }
 }
 
@@ -374,15 +418,21 @@ priv fn capcut() -> Style {
     Style {
         kind: .CapCut
         tones: Tones {
-            ink: 0xe9eaec, quiet: 0x8b8e96, window: 0x0f0f10, preview: 0x070708, header: 0x18181a, panel: 0x1b1b1e, line: 0x070708
-            toolbar: 0x18181a, ruler: 0x18181a, track_even: 0x18181a, track_odd: 0x18181a, track_main: 0x202024, field: 0x26262a
-            button: 0x26262a, button_hover: 0x34343a, button_pressed: 0x404047, thumb: 0x38383e, thumb_hover: 0x54545c
-            menu: 0x242428, menu_line: 0x3e3e45, accent: 0x21b8c8
-            video: 0x1f6f78, image: 0x1f6f78, words: 0xb0603a, sticker: 0xc0863a, graphic: 0x8a5cb8, effect: 0x7a52b0
-            sound: 0x2a5fa8, compound: 0x2f7f6a, picked: 0xffffff, playhead: 0xffffff, snap: 0x21d0e0
-            state_on: 0x21b8c8, state_off: 0x5c5e66, tick: 0x3e3e45, note: 0x21b8c8, marked: 0x21b8c8
+            ink: 0xe8e8e8, quiet: 0x9c9c9f, window: 0x111112, preview: 0x1b1b1c, header: 0x111112, panel: 0x1b1b1c, line: 0x28282a
+            toolbar: 0x1b1b1c, ruler: 0x1b1b1c, track_even: 0x202021, track_odd: 0x202021, track_main: 0x28282a, field: 0x111112
+            button: 0x3b3b3c, button_hover: 0x474749, button_pressed: 0x545456, thumb: 0x3b3b3c, thumb_hover: 0x5a5a5c
+            menu: 0x262627, menu_line: 0x3b3b3c, accent: 0x21b8c8
+            video: 0x12545a, image: 0x12545a, words: 0x9f4b3b, sticker: 0x9c6115, graphic: 0x9c6115, effect: 0x734b81
+            sound: 0x15305a, compound: 0x2f6b5a, picked: 0xffffff, ring: 0x21b8c8, playhead: 0xffffff, snap: 0x4fd3de
+            state_on: 0x4fd3de, state_off: 0x7c7c7f, tick: 0x3b3b3c, note: 0x4fd3de, marked: 0x4fd3de
         }
-        sizes: Sizes { text: 12.0, small_text: 11.0, clip_text: 11.0, tick_text: 11.0, header_h: 40.0, tabs_h: 36.0, player_h: 38.0, toolbar_h: 38.0, ruler_h: 24.0, side_w: 140.0, row_h: 30.0, film_row_h: 72.0, sound_row_h: 46.0, row_gap: 6.0, clip_title_h: 16.0, control_h: 28.0, radius: 6.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 1.0 }
-        stands: Stands { upper_part: 0.56, bin_part: 0.3, settings_part: 0.24, lengths: true, cover: true, bar: bar_with_sides() }
+        sizes: Sizes {
+            text: 12.0, small_text: 11.0, clip_text: 10.5, tick_text: 10.0, header_h: 44.0, tabs_h: 48.0, player_h: 46.0, toolbar_h: 40.0, ruler_h: 38.0, side_w: 160.0
+            row_h: 30.0, film_row_h: 66.0, sound_row_h: 48.0, row_gap: 6.0, clip_title_h: 15.0, control_h: 28.0
+            radius: 4.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 1.0, dock_pad: 4.0, dock_gap: 5.0, card_radius: 6.0
+        }
+        stands: Stands {
+            docks: true, fine_ruler: true, upper_part: 0.55, bin_part: 0.26, settings_part: 0.26, lengths: true, cover: true, bar: bar_whole()
+        }
     }
 }
