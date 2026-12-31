@@ -331,7 +331,7 @@ priv fn plain_value(c: project.Clip, f: Found, time: tempo.Time) -> project.Valu
 pub struct Setting {
     /// None when the clips differ.
     pub value: Option<project.Value>
-    /// "on" with a keyframe at the playhead, "off" without; empty where there can be none.
+    /// "on" with a keyframe at the playhead, "off" without, "away" while the playhead is beside a clip; empty where there can be none.
     pub mark: str
     pub limits: picture.Limits
     /// It goes as that of another clip does, so it is not set here.
@@ -362,7 +362,7 @@ pub fn setting_now(p: project.Project, s: project.Scene, ids: Vec<str>, name: st
     }
     if out.value.is_none() { return .None }
     if differs { out.value = .None }
-    if over == ids.len() && !out.follows { out.mark = if keyed == over { "on" } else { "off" } }
+    if !out.follows { out.mark = if over < ids.len() { "away" } else if keyed == over { "on" } else { "off" } }
     .Some(out)
 }
 

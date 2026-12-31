@@ -378,13 +378,15 @@ function row(kind, ...controls) {
 function markOf({ key, keyed }, { press }) {
 	if (!keyed) return null;
 	const mark = make("button", { type: "button", className: "mark" }, sign("key"));
-	mark.addEventListener("click", () => press(`keyed ${key}`));
+	mark.addEventListener("click", () => mark.ariaDisabled === "true" || press(`keyed ${key}`));
 	return mark;
 }
 function setMark(mark, { label, keyed }) {
 	if (!mark) return;
 	mark.ariaPressed = String(keyed === "on");
 	mark.ariaLabel = `${label}: keyframe`;
+	// The playhead is beside the clip: the mark stays where it is, and waits.
+	setOff(mark, keyed !== "away");
 }
 
 /**
