@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PANEL_CONFIG } from "@/panels/layout";
-import { DOCK_PANELS, isDockTree, landing, movePanel, neighborOf, panelsIn, resizeAt, sideAt, treeOf, type DockNode, type DockSide } from "./panel-tree";
+import { DOCK_PANELS, isDockTree, landing, movePanel, neighborOf, panelsIn, resizeAt, sideAt, timelineColumn, treeOf, withTimeline, type DockNode, type DockSide } from "./panel-tree";
 
 const classic = treeOf({ layout: "classic", ...PANEL_CONFIG }, 40);
 /** The tree in one line: rows as [a b], columns as (a b). */
@@ -50,6 +50,20 @@ describe("the arrangement of the panels", () => {
 		expect(sizes(resizeAt(classic, [0], [30, 40, 30]))).toEqual([[60, 40], [30, 40, 30]]);
 		expect(sizes(resizeAt(classic, [], [70, 30]))).toEqual([[70, 30], [25, 50, 25]]);
 		expect(resizeAt(classic, [0], [50, 50])).toEqual(classic);
+	});
+
+	test("the timeline of footage work has a height of its own in any arrangement", () => {
+		expect(timelineColumn(classic)).toEqual({ path: [], part: 1 });
+		expect(sizes(withTimeline(classic, 62))).toEqual([[38, 62], [25, 50, 25]]);
+		const inRow = movePanel(classic, { panel: "properties", onto: "timeline", side: "right" });
+		expect(sizes(withTimeline(inRow, 50))[0]).toEqual([50, 50]);
+		const right = treeOf({ layout: "preview-right", ...PANEL_CONFIG }, 50);
+		expect(timelineColumn(right)).toEqual({ path: [0], part: 1 });
+		expect(sizes(withTimeline(right, 70))[1]).toEqual([30, 70]);
+		// Beside all others it has the whole height.
+		const beside = movePanel(classic, { panel: "timeline", onto: "assets", side: "left" });
+		expect(timelineColumn(beside)).toBeNull();
+		expect(withTimeline(beside, 70)).toBe(beside);
 	});
 
 	test("what was stored is taken only when it is whole", () => {

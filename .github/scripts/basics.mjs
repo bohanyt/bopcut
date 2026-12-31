@@ -346,9 +346,14 @@ await run("panels moved", async (start) => {
 	const again = await places();
 	check("it stays so after a reload", Object.keys(beside).every((panel) => Math.abs(again[panel].left - beside[panel].left) < 8 && Math.abs(again[panel].width - beside[panel].width) < 8), again);
 
-	await page.locator('[data-dock="preview"] [data-dock-grip]').focus(); await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(1200);
+	const time = () => page.evaluate(() => window.agent.editor.playback.getCurrentTime()); const before = await time();
+	// By Tab, as a person without a mouse gets there: from the panel before it.
+	await page.locator('[data-dock="preview"] button:visible').last().focus(); await page.keyboard.press("Tab");
+	for (let i = 0; i < 40 && !(await page.evaluate(() => document.activeElement?.matches('[data-dock="preview"] [data-dock-grip]'))); i++) await page.keyboard.press("Shift+Tab");
+	await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(1200);
 	const keyed = await places();
 	check("an arrow key moves a panel", keyed.preview.left < keyed.timeline.left, keyed);
+	check("the playhead stays where it was", (await time()) === before, [before, await time()]);
 	check("and the keyboard stays on it", await page.evaluate(() => document.activeElement?.closest("[data-dock]")?.dataset.dock === "preview"), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160)));
 
 	await page.locator("button[data-app-menu]").click(); await page.locator("[data-editor-style-switch]").first().hover(); await page.waitForTimeout(400);

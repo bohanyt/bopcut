@@ -100,6 +100,22 @@ export function resizeAt(tree: DockNode, path: number[], sizes: number[]): DockN
 	return { row: tree.row, parts: tree.parts.map((part, i) => (i === first ? { ...part, node: resizeAt(part.node, rest, sizes) } : part)) };
 }
 
+/** The column in which the timeline has a height of its own: the path to it, and which of its parts holds the timeline. */
+export function timelineColumn(tree: DockNode, path: number[] = []): { path: number[]; part: number } | null {
+	if (!isGroup(tree)) return null;
+	const part = tree.parts.findIndex(({ node }) => panelsIn(node).includes("timeline"));
+	return part < 0 ? null : tree.row ? timelineColumn(tree.parts[part].node, [...path, part]) : { path, part };
+}
+
+/** The same arrangement with this height for the timeline; the others of its column share the rest as before. */
+export function withTimeline(tree: DockNode, height: number): DockNode {
+	const column = timelineColumn(tree);
+	if (!column) return tree;
+	const at = column.path.reduce<DockNode>((node, part) => (node as DockGroup).parts[part].node, tree) as DockGroup;
+	const others = 100 - at.parts[column.part].size;
+	return resizeAt(tree, column.path, at.parts.map(({ size }, i) => (i === column.part ? height : (size / others) * (100 - height))));
+}
+
 /** What letting go at this point of a panel means: its outer quarter is beside it, the rest is its place. */
 export function sideAt({ x, y }: { x: number; y: number }, rect: Rect): DockSide {
 	const [across, down] = [(x - rect.left) / rect.width, (y - rect.top) / rect.height];

@@ -78,3 +78,16 @@ test("a focus long after an Escape that moved none is not taken for a handed-bac
 		clock.mockRestore();
 	}
 });
+
+test("a button that the arrows move keeps them after Tab, and leaves them to the editor after a click", () => {
+	const doc = dom.document as unknown as Document;
+	followFocusOrigin(doc);
+	const grip = doc.body.appendChild(doc.createElement("button"));
+	grip.setAttribute("data-control-keys", "arrows");
+	doc.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Tab", bubbles: true }) as unknown as Event);
+	grip.focus();
+	for (const key of ["left", "right", "up", "down", "space"]) expect(isKeyForFocusedControl({ element: grip, key })).toBe(true);
+	for (const key of ["shift+left", "home", "s"]) expect(isKeyForFocusedControl({ element: grip, key })).toBe(false);
+	doc.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true }) as unknown as Event);
+	expect(isKeyForFocusedControl({ element: grip, key: "left" })).toBe(false);
+});

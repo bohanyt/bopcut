@@ -2,9 +2,10 @@ import { Fragment, type KeyboardEvent, type PointerEvent, type ReactNode, useEff
 import { createPortal } from "react-dom";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { editingTimelineSize, usePanelStore } from "@/editor/panel-store";
-import { DOCK_PANELS, type DockNode, type DockPanel, type DockSide, landing, neighborOf, type Rect, sideAt } from "@/editor/panel-tree";
+import { DOCK_PANELS, type DockNode, type DockPanel, type DockSide, landing, neighborOf, type Rect, sideAt, timelineColumn, withTimeline } from "@/editor/panel-tree";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
+import { isKeyForFocusedControl } from "@/utils/browser";
 import { cn } from "@/utils/ui";
 
 const ARROWS: Record<string, Exclude<DockSide, "middle">> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "above", ArrowDown: "below" };
@@ -17,10 +18,16 @@ const rectOf = (element: Element): Rect => {
 	return { left, top, width, height };
 };
 
+const layoutKey = () => {
+	const { layout } = usePanelStore.getState();
+	return layout === "preview-right" ? ("right" as const) : layout;
+};
+const isEditingNow = (editor: { project: { getActiveOrNull(): { metadata: { mode?: string } } | null } }) => editor.project.getActiveOrNull()?.metadata.mode === "editing";
+
 /** The height of the timeline in the arrangement in place, in percent of the panels: the first move starts from it. */
 function timelineShare(isEditing: boolean) {
 	const { layout, panels, rightPanels, monitorPanels, editingTimeline } = usePanelStore.getState();
-	const own = editingTimeline[layout === "preview-right" ? "right" : layout];
+	const own = editingTimeline[layoutKey()];
 	if (isEditing) return own ?? editingTimelineSize();
 	return layout === "monitors" ? 100 - monitorPanels.top : layout === "preview-right" ? rightPanels.timeline : panels.timeline;
 }
@@ -31,7 +38,7 @@ function timelineShare(isEditing: boolean) {
  */
 export function DockPlace({ panel, children }: { panel: DockPanel; children: ReactNode }) {
 	const { t } = useI18n();
-	const isEditing = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.mode === "editing");
+	const isEditing = useEditor(isEditingNow);
 	// The preview would be made anew while its frames are written.
 	const isExportRunning = useEditor((editor) => editor.renderer.isExportRunning());
 	const press = useRef<{ x: number; y: number; isDrag: boolean } | null>(null);
@@ -83,9 +90,11 @@ export function DockPlace({ panel, children }: { panel: DockPanel; children: Rea
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
 		const side = ARROWS[event.key];
-		if (!side || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+		// After a click the arrows stay the editor's: they step frames.
+		if (!side || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !isKeyForFocusedControl({ element: event.currentTarget, key: event.key.slice(5).toLowerCase() })) return;
 		event.preventDefault();
 		event.stopPropagation();
+		if (event.repeat) return;
 		const rects: Partial<Record<DockPanel, Rect>> = {};
 		for (const one of DOCK_PANELS) {
 			const place = placeOf(one);
@@ -106,10 +115,12 @@ export function DockPlace({ panel, children }: { panel: DockPanel; children: Rea
 				<button
 					type="button"
 					data-dock-grip
+					data-control-keys="arrows"
 					aria-label={t(`editor.movePanel.${panel}`)}
 					title={t(`editor.movePanel.${panel}`)}
 					className={cn(
-						"absolute top-0 left-1/2 z-20 flex h-2.5 w-14 -translate-x-1/2 touch-none items-center justify-center rounded-b opacity-0 transition-opacity group-hover/dock:opacity-100 focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden motion-reduce:transition-none",
+						// Without a pointer over the panel it is not there: a finger meets what is below it.
+						"pointer-events-none absolute top-0 left-1/2 z-20 flex h-2 w-12 -translate-x-1/2 items-center justify-center rounded-b opacity-0 transition-opacity group-hover/dock:pointer-events-auto group-hover/dock:opacity-100 pointer-coarse:hidden focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden motion-reduce:transition-none",
 						isDragging ? "cursor-grabbing opacity-100" : "cursor-grab",
 					)}
 					onPointerDown={(event) => {
@@ -120,6 +131,7 @@ export function DockPlace({ panel, children }: { panel: DockPanel; children: Rea
 					onPointerMove={onPointerMove}
 					onPointerUp={onPointerUp}
 					onPointerCancel={end}
+					onLostPointerCapture={end}
 					onKeyDown={onKeyDown}
 				>
 					<span className="bg-muted-foreground/60 h-1 w-9 rounded-full" />
@@ -134,7 +146,18 @@ export function DockPlace({ panel, children }: { panel: DockPanel; children: Rea
 /** The arrangement a person made, as groups in each other. Its sizes are read when it mounts, and kept as they are pulled. */
 export function DockGroups({ panels }: { panels: Record<DockPanel, ReactNode> }) {
 	const { t } = useI18n();
-	const [tree] = useState(() => usePanelStore.getState().dock);
+	// Footage work has a taller timeline than other projects, here too.
+	const isEditing = useEditor(isEditingNow);
+	const [tree] = useState(() => {
+		const { dock } = usePanelStore.getState();
+		return dock && isEditing ? withTimeline(dock, timelineShare(true)) : dock;
+	});
+	const column = tree && isEditing ? timelineColumn(tree) : null;
+	const keepSizes = (path: number[], sizes: number[]) => {
+		const { setDockSizes, setEditingTimeline } = usePanelStore.getState();
+		if (column && path.join() === column.path.join()) setEditingTimeline({ layout: layoutKey(), size: sizes[column.part] });
+		else setDockSizes(path, sizes);
+	};
 	const draw = (node: DockNode, path: number[]): ReactNode =>
 		typeof node === "string" ? (
 			<DockPlace panel={node}>{panels[node]}</DockPlace>
@@ -142,7 +165,7 @@ export function DockGroups({ panels }: { panels: Record<DockPanel, ReactNode> })
 			<ResizablePanelGroup
 				direction={node.row ? "horizontal" : "vertical"}
 				className="size-full gap-(--work-gap)"
-				onLayout={(sizes) => usePanelStore.getState().setDockSizes(path, sizes)}
+				onLayout={(sizes) => keepSizes(path, sizes)}
 			>
 				{node.parts.map((part, i) => (
 					<Fragment key={i}>

@@ -34,6 +34,8 @@ interface PanelState {
 	setMonitorPanels: (sizes: Partial<MonitorPanelSizes>) => void;
 	/** The arrangement a person made by moving a panel, or null for the one of `layout`. */
 	dock: DockNode | null;
+	/** What was moved in the other ready arrangements, back when the person returns to one. */
+	docks: Partial<Record<EditorPanelLayout, DockNode | null>>;
 	/** Moves a panel to the place of another one, or beside it. `timeline` is the height the timeline has now. */
 	moveDockPanel: (args: { panel: DockPanel; onto: DockPanel; side: DockSide; timeline: number }) => void;
 	/** The sizes of the group of `dock` that `path` leads to. */
@@ -56,7 +58,7 @@ interface PanelState {
 	layoutVersion: number;
 }
 
-type PanelPreferences = Pick<PanelState, "layout" | "panels" | "rightPanels" | "monitorPanels" | "editingTimeline" | "dock">;
+type PanelPreferences = Pick<PanelState, "layout" | "panels" | "rightPanels" | "monitorPanels" | "editingTimeline" | "dock" | "docks">;
 
 /**
  * How each editor style arranges the panels. Premiere Pro's Editing workspace has its monitors on top
@@ -83,6 +85,7 @@ export function styleLayout(style: EditorStyle): PanelPreferences {
 		monitorPanels: { ...PANEL_CONFIG.monitorPanels },
 		editingTimeline: {},
 		dock: null,
+		docks: {},
 	};
 }
 
@@ -93,6 +96,14 @@ const preferencesOf = (state: PanelPreferences): PanelPreferences => ({
 	monitorPanels: state.monitorPanels,
 	editingTimeline: state.editingTimeline,
 	dock: state.dock,
+	docks: state.docks,
+});
+
+/** Stored preferences without an arrangement that would leave a panel out: then the ready one counts. */
+const whole = <T extends Partial<PanelPreferences>>(kept: T): T => ({
+	...kept,
+	dock: isDockTree(kept.dock) ? kept.dock : null,
+	docks: Object.fromEntries(Object.entries(kept.docks ?? {}).filter(([, dock]) => isDockTree(dock))),
 });
 
 /**
@@ -111,6 +122,7 @@ export const createPanelStore = (
 			layout: "classic",
 			editingTimeline: {},
 			dock: null,
+			docks: {},
 			moveDockPanel: ({ timeline, ...move }) =>
 				set((state) => {
 					const from = state.dock ?? treeOf(state, timeline);
@@ -142,8 +154,14 @@ export const createPanelStore = (
 				}),
 			setEditingTimeline: ({ layout, size }) =>
 				set((state) => ({ editingTimeline: { ...state.editingTimeline, [layout]: size } })),
-			// One of the ready arrangements, in place of what was moved.
-			setLayout: (layout) => set({ layout, dock: null }),
+			// Each ready arrangement keeps what was moved in it: the button for the preview on the right goes there and back.
+			setLayout: (layout) =>
+				set((state) => {
+					if (state.layout === layout) return {};
+					const dock = state.docks[layout] ?? null;
+					// From one moved arrangement to another the groups are the same component: they read their sizes anew.
+					return { layout, dock, docks: { ...state.docks, [state.layout]: state.dock }, layoutVersion: state.layoutVersion + (dock && state.dock ? 1 : 0) };
+				}),
 			setRightPanel: ({ panel, size }) =>
 				set((state) => ({
 					rightPanels: { ...state.rightPanels, [panel]: size },
@@ -162,7 +180,7 @@ export const createPanelStore = (
 						...sizes,
 					},
 				})),
-			resetPanels: () => set({ ...PANEL_CONFIG, dock: null }),
+			resetPanels: () => set({ ...PANEL_CONFIG, dock: null, docks: {} }),
 		}),
 		{
 			name: "panel-sizes",
@@ -184,7 +202,7 @@ export const createPanelStore = (
 					| undefined
 					| null;
 
-				const defaults = { ...PANEL_CONFIG, layout: "classic" as const, editingTimeline: {}, dock: null, style: "bopcut" as const, styleLayouts: {} };
+				const defaults = { ...PANEL_CONFIG, layout: "classic" as const, editingTimeline: {}, dock: null, docks: {}, style: "bopcut" as const, styleLayouts: {} };
 				if (!state) return defaults;
 
 				if (state.panels && typeof state.panels === "object") {
@@ -217,7 +235,8 @@ export const createPanelStore = (
 			// A damaged arrangement would leave a panel out: then the one of the layout counts.
 			merge: (stored, current) => {
 				const kept = (stored ?? {}) as Partial<PanelState>;
-				return { ...current, ...kept, dock: isDockTree(kept.dock) ? kept.dock : null };
+				const styleLayouts = Object.fromEntries(Object.entries(kept.styleLayouts ?? {}).map(([style, layout]) => [style, layout && whole(layout)]));
+				return { ...current, ...whole(kept), styleLayouts };
 			},
 			partialize: (state) => ({
 				...preferencesOf(state),
