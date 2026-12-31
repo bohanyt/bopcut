@@ -356,9 +356,10 @@ await run("a 3D character", async (start) => {
 	const folded = page.locator("[aria-expanded=false]", { hasText: /^Parts$/ });
 	if (await folded.count()) await folded.first().click();
 	await page.waitForTimeout(800); await drawn();
-	await list.focus(); await page.keyboard.press("Enter");
+	// Not waiting for a picture that stands still: they come slowly here.
+	await list.click({ force: true });
 	const picked = "Head"; const option = page.getByRole("option", { name: picked, exact: true });
-	await option.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(500); await drawn();
+	await option.waitFor(); await page.waitForTimeout(800); await option.click({ force: true }); await page.waitForTimeout(500); await drawn();
 	check("the part is picked", (await list.textContent()) === picked, await list.textContent());
 	const before = await hero(); const box = await layer.boundingBox();
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.4); await page.mouse.down();
@@ -367,7 +368,7 @@ await run("a 3D character", async (start) => {
 	const after = await hero();
 	const changed = Object.keys(after).filter((key) => JSON.stringify(after[key]) !== JSON.stringify(before[key]));
 	check("a part picked in the list is turned by a drag, and the character stays where it is", changed.length > 0 && changed.every((key) => key.startsWith(`part.${picked}.rotation`)), { picked, changed });
-	await page.locator("[data-free-view-toggle]").click(); await page.waitForTimeout(1200);
+	await page.locator("[data-free-view-toggle]").click({ force: true }); await page.waitForTimeout(1200); await drawn();
 	const note = page.locator("[data-free-view-note]"); const said = await note.textContent(); const place = await note.boundingBox();
 	check("the free view says how to move in it", /Drag/.test(said) && place.x >= box.x - 1 && place.x + place.width <= box.x + box.width + 1, { said, place, box });
 	await page.screenshot({ path: path.join(OUT, "free-view.png") });

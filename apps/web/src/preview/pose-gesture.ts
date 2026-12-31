@@ -28,7 +28,7 @@ export interface PoseSession {
 	readonly elementId: string;
 	readonly part: string;
 	/** The part under the pointer, which a click without a drag picks. */
-	readonly under: string | null;
+	readonly under?: string | null;
 	readonly origin: Point;
 	/** The part's pivot on the canvas. */
 	readonly pivot: Point;
