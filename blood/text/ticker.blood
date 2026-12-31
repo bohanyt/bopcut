@@ -6,8 +6,6 @@ priv const TICKER: str = "text.ticker"
 
 /// So many letters come in each second, which most people can read along.
 priv const LETTERS_A_SECOND: f64 = 11.0
-/// How wide a letter is for its size: a little more than most, so that the words are out of the frame when they start again.
-priv const RUNNING_LETTER: f64 = 0.55
 priv const ALONG: str = "transform.positionX"
 priv const BETWEEN: str = "   •   "
 priv const MOST_RUNS: f64 = 200.0
@@ -69,25 +67,57 @@ priv fn add_ticker(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
 /// Gives the text these words and the way that takes them all along the frame. Answers how often they go.
 priv fn run_along(mut c: project.Clip, one: str, frame: project.Size, repeats: bool) -> f64 {
     let pace = c.params.number(TICKER) ?? 1.0
-    let letter = (c.params.number("fontSize") ?? 3.5) * frame.height / 90.0 * RUNNING_LETTER
+    let size = (c.params.number("fontSize") ?? 3.5) * frame.height / 90.0
+    let loud = c.params.text("textCase") == Option.Some("upper")
     // A few words come more than once, until the line is as long as the frame is wide.
     let words = one.clone()
-    while repeats && words.char_count().to_f64() * letter < frame.width { words = "${words}${BETWEEN}${one}" }
+    while repeats && running_width(words, loud) * size < frame.width { words = "${words}${BETWEEN}${one}" }
     c.params.set("content", .Text(words.clone()))
     // Out of the frame on the right, then out on the left, and so again: whole runs only, so that none is cut off.
-    let edge = std.f64.round((frame.width + words.char_count().to_f64() * letter) / 2.0)
+    let long = running_width(words, loud) * size
+    let edge = std.f64.round((frame.width + long) / 2.0)
     let whole = c.duration.to_seconds()
-    let runs = std.f64.clamp(std.f64.round(whole * LETTERS_A_SECOND * pace * letter / (2.0 * edge)), 1.0, MOST_RUNS)
+    let runs = std.f64.clamp(std.f64.round(whole * LETTERS_A_SECOND * pace * long / words.char_count().to_f64() / (2.0 * edge)), 1.0, MOST_RUNS)
     let channel = project.Channel {}
-    for i in 0..runs.to_u64() {
-        let from = tempo.Time.seconds(whole * i.to_f64() / runs)
-        let to = tempo.Time.seconds(whole * (i.to_f64() + 1.0) / runs)
-        channel.keys.push(ticker_key(c.id, if i == 0 { from } else { from.add(tempo.Time.TICK) }, edge))
-        channel.keys.push(ticker_key(c.id, to, 0.0 - edge))
-    }
+    channel.keys = [ticker_key(c.id, tempo.Time.ZERO, edge), ticker_key(c.id, tempo.Time.seconds(whole / runs), 0.0 - edge)]
+    // One run is written down, and it goes on so when the text gets longer.
+    let rule = project.Params.new()
+    rule.set("kind", .Text("loop"))
+    channel.rule = .Some(rule)
     c.animations.retain({ a => a.path != ALONG })
     c.animations.push(project.Animation { path: ALONG, channels: .One(move channel) })
     runs
+}
+
+/// How wide words are for their size: a little more than in most fonts, so that they are out of the frame when they start
+/// again.
+priv fn running_width(words: str, loud: bool) -> f64 {
+    let wide = 0.0
+    for c in words.chars() { wide += if c >= 0x1100 && c != 0x2022 { 1.05 } else if loud || (c >= 0x41 && c <= 0x5a) { 0.75 } else { 0.55 } }
+    wide
+}
+
+/// A line that runs keeps running when it gets another look: larger letters take a longer way, and only the way says
+/// where it is from left to right.
+priv fn restyled(s: project.Scene, c: project.Clip, look: project.Params, whole: bool, frame: project.Size) -> Vec<project.Edit> {
+    let own = project.Params.new()
+    for e in look.entries_view() { if !(e.key == ALONG || e.key == "textAlign" || e.key == "fit.width" || e.key == "fit.lines") { own.set(e.key, e.value.clone()) } }
+    let edits = look_edits(s, c, own, whole)
+    let new = c.to_owned()
+    wear(mut new.params, own, whole)
+    let _ = run_along(mut new, words_text(c), frame, false)
+    // Whole looks take these away.
+    for key in ["textAlign", "fit.width"] {
+        if new.params.get_view(key).is_some() { continue }
+        edits.push(project.Edit.set_param(s.id, c.id, key, .Some(if key == "textAlign" { .Text("center") } else { .Number(0.0) })))
+    }
+    if same_way(c, new) { return edits }
+    edits.append_move(new_way(s, new))
+    edits
+}
+
+priv fn same_way(a: project.Clip, b: project.Clip) -> bool {
+    a.animations.any({ x => x.path == ALONG && b.animations.any({ y => y.path == ALONG && x.channels == y.channels }) })
 }
 
 /// The way of a line that runs, when it says something else.

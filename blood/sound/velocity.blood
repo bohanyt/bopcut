@@ -18,8 +18,8 @@ priv struct Turn { at: f64, fast: bool }
 priv fn velocity(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let off = field_flag(ask, "off")? ?? false
-    let fast = number_from(ask, "fast", 1.0, 6.0, " times")? ?? 2.5
-    let slow = number_from(ask, "slow", 0.1, 1.0, " times")? ?? 0.5
+    let fast = number_from(ask, "fast", 1.1, 6.0, " times")? ?? 2.5
+    let slow = number_from(ask, "slow", 0.1, 0.95, " times")? ?? 0.5
     if fast < slow + LEAST_MORE { fail no("\"fast\" and \"slow\" are speeds, 1 as it was recorded, and too near to each other to be seen. Send as {\"fast\":2.5,\"slow\":0.5}.") }
     let ids = field_texts(ask, "clips")?
     if ids.is_empty() { ids = field_texts(ask, "clip")? }
@@ -32,6 +32,7 @@ priv fn velocity(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     }
     let how = how_of(ask, p)?
     let marks: Vec<Mark> = if off { [] } else { rhythm(p, s, how, ids).marks }
+    if !off && marks.is_empty() && !rhythm(p, s, how, []).marks.is_empty() { fail no("The beats are in the sound of \"${ids[0]}\" itself, which would get faster and slower too. Take it out first with {\"do\":\"sound.apart\",\"clip\":\"${ids[0]}\"}, then send this again.") }
     if !off && marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
     let every = step_asked(ask, marks)?
     let edits: Vec<project.Edit> = []
@@ -62,9 +63,10 @@ priv fn velocity(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
                 if most < own_fast {
                     if most < slow + LEAST_MORE {
                         let least = at_fast * (slow + LEAST_MORE) + at_slow * slow
-                        fail no("\"${id}\" plays ${num(length)} s, and its file has only ${num(rest)} s from where it starts: too little to be fast between the beats. Make it shorter first, as {\"do\":\"trim\",\"clip\":\"${id}\",\"end\":${sec(c.start.add(tempo.Time.seconds(std.f64.floor(length * rest / least * 0.9))))}}, or let it start earlier in the file.")
+                        fail no("\"${id}\" plays ${num(length)} s, and its file has only ${num(rest)} s from where it starts: too little to be fast between the beats. Make it shorter first, as {\"do\":\"trim\",\"clip\":\"${id}\",\"end\":${sec(c.start.add(tempo.Time.seconds(std.f64.max(std.f64.floor(length * rest / least * 9.0) / 10.0, 0.2))))}}, or let it start earlier in the file.")
                     }
-                    own_fast = most
+                    // At 1 it would be heard in between.
+                    own_fast = if most == 1.0 { 0.99 } else { most }
                 }
             }
             top = std.f64.min(top, own_fast)
@@ -108,7 +110,7 @@ priv fn turns_at(beats: Vec<f64>, length: f64) -> Vec<Turn> {
         let gap = if i + 1 == beats.len() && i > 0 { std.f64.max(t - beats[i - 1], next - t) } else { next - t }
         let hold = std.f64.min(gap * SLOW_SHARE, LONGEST_SLOW)
         let turn = std.f64.min(TURN, gap * 0.2)
-        if i == 0 && t - turn > 0.0 { out.push(Turn { at: 0.0, fast: true }) }
+        if i == 0 && t > 0.0 { out.push(Turn { at: 0.0, fast: true }) }
         if t - turn > 0.0 { out.push(Turn { at: t - turn, fast: true }) }
         out.push(Turn { at: t, fast: false })
         if t + hold < length { out.push(Turn { at: t + hold, fast: false }) }

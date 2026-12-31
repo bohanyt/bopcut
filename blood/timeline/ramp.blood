@@ -151,7 +151,10 @@ pub fn pace_along(s: project.Scene, how: How, mut ids: Ids, clip: str, knots: Ve
         if i > 0 { media += knots[i].at.sub(knots[i - 1].at).ticks.to_f64() * (knots[i - 1].rate + knots[i].rate) / 2.0 }
         points.push(speed_point(media, knots[i].rate))
     }
-    let new = stored_speed(project.Retime { points, mutes_ramp: true, ends: .None, ..plain_speed(c) })
+    let own = plain_speed(c)
+    // Silent is what plays at another speed than its own, and that is to be all of it.
+    if knots.any({ k => k.rate == own.rate }) { own.rate = 1.0 }
+    let new = stored_speed(project.Retime { points, mutes_ramp: true, ends: .None, ..own })
     let w = work_on(s)
     let picked = pick(s, w, [clip.clone()])?
     let i = picked[0]

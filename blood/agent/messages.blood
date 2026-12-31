@@ -1305,6 +1305,7 @@ priv fn set_text(ask: std.json.DocNode, body: [u8], p: project.Project) -> featu
     if (c.params.text("content") ?? "") == words { return feature.refuses(SAME) }
     // Its keys would show in place of the new words.
     if !(feature.flag(ask, "person")? ?? false) && c.animations.any({ a => a.path == "content" }) { return feature.refuses("The words of \"${id}\" change while it shows. Send all of them, as {\"do\":\"animation.keys\",\"clip\":\"${id}\",\"set\":\"content\",\"keys\":[[0,\"3 - 2\"],[5,\"4 - 2\"]]}. Another timer: delete this one, and text.add with \"count\".") }
+    if c.params.number("text.ticker").is_some() { return feature.refuses("The words of \"${id}\" run along the frame, and other words take another way. Send {\"do\":\"text.fix\",\"clip\":\"${id}\",\"text\":${feature.quoted(words)}}.") }
     let persons = timeline.is_persons(c, "params.content") || timeline.is_persons(c, "caption")
     let over = feature.flag(ask, "over")? ?? false
     if persons && !over { return feature.refuses(persons_line(id, ["the text"])) }

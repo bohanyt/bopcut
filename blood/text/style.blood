@@ -226,6 +226,10 @@ priv fn dressed(p: project.Project, s: project.Scene, ids: Vec<str>, look: proje
     let frame = frame_of(p, s)
     for id in ids {
         let c = s.clip(id) ?? continue
+        if c.params.number(TICKER).is_some() {
+            edits.append_move(restyled(s, c, look, whole, frame))
+            continue
+        }
         edits.append_move(look_edits(s, c, look, whole))
         if look.get_view(DOWN).is_some() { continue }
         // Larger letters go up from the lower edge.

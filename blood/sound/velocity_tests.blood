@@ -23,6 +23,16 @@ test "a video plays fast and turns slow on the beats, as long as before" {
     assert send(mut c, "velocity", r#"{"clip":"a","off":true}"#) == r#"ok {"clip":"a"}"#
     assert speeds(c, "a") == "plain" && spans(c.project, "main") == "a 0-6, b 6-8"
     assert project.save(c.project) == before
+    // The first beat, a quarter of a second in, is on time too when it is nearer to the start than a turn takes.
+    c.project.scenes[0].tracks.audio[0].clips[0].trim_start = at(0.15)
+    assert send(mut c, "velocity", r#"{"clip":"a","every":2}"#).starts_with(r#"ok {"clip":"a","slow_at":[0.1,1.1,"#) && speeds(c, "a").starts_with("0:2.5 0.1:0.5 0.5:0.5 ")
+    let _ = try c.undo(.Strict)
+    c.project.scenes[0].tracks.audio[0].clips[0].trim_start = at(0.0)
+    // One that was slow before is silent all the same.
+    c.project.scenes[0].tracks.main.clips[0].retime = .Some(project.Retime { rate: 0.5 })
+    assert send(mut c, "velocity", r#"{"clip":"a"}"#).starts_with("ok ") && c.project.scenes[0].tracks.main.clips[0].retime is .Some(r) && r.rate == 1.0
+    let _ = try c.undo(.Strict)
+    c.project.scenes[0].tracks.main.clips[0].retime = .None
     // Without a name all videos of the main track.
     assert send(mut c, "velocity", r#"{"every":2,"fast":2,"slow":0.4}"#).starts_with("ok {\"clips\":2,\"slow_at\":[0.267,1.267,")
 }
@@ -43,6 +53,10 @@ test "a file with too little left makes it less fast, and one with much too litt
     assert send(mut d, "velocity", r#"{"clip":"a"}"#).contains("too little to be fast between the beats. Make it shorter first, as {\"do\":\"trim\",\"clip\":\"a\",\"end\":")
     assert send(mut c, "velocity", r#"{"clip":"song"}"#).starts_with("\"song\" is no video")
     assert send(mut c, "velocity", r#"{"fast":1,"slow":0.9}"#).starts_with("\"fast\" and \"slow\" are speeds")
+    // The beats of the video itself.
+    c.project.scenes[0].tracks.audio[0].clips.clear()
+    c.project.scenes[0].tracks.main.clips[0].params.set(BEATS, .Json("{\"at\":[1,2,3,4],\"bar\":0}"))
+    assert send(mut c, "velocity", r#"{"clip":"a"}"#).contains("Take it out first with {\"do\":\"sound.apart\",\"clip\":\"a\"}")
     let quiet = talk()
     assert send(mut quiet, "velocity", "{}").starts_with("No song here has beats.")
 }

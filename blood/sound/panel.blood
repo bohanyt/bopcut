@@ -102,8 +102,10 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         let videos = clips_of(s, picked)
         if !videos.is_empty() && videos.all({ c => c.content is .Video(_) }) {
             let has_ramp = videos.any({ c => c.retime is .Some(r) && !r.points.is_empty() })
-            if has_song || has_ramp { add_title(mut sheet, "velocity", "Slow on the beats") }
-            if has_song { add_button(mut sheet, "velocity:on", "Fast, then slow on a beat", "", true) }
+            // The song of the video itself is none to go by.
+            let has_beats = has_song && videos.any({ c => rhythm(p, s, timeline.How.of(p), picked).marks.any({ m => m.time >= c.start && m.time < c.end() }) })
+            if has_beats || has_ramp { add_title(mut sheet, "velocity", "Slow on the beats") }
+            if has_beats { add_button(mut sheet, "velocity:on", "Fast, then slow on a beat", "", true) }
             if has_ramp { add_button(mut sheet, "velocity:off", "One speed again", "", true) }
         }
         if !readable(ask, s)?.is_empty() { add_button(mut sheet, "aloud", "Read aloud", "", true) }

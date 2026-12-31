@@ -333,7 +333,7 @@ News on TV, or a joke that looks like it. One list, with your names and words, h
 5. The headline on the first: {"do":"text.title","text":"BREAKING NEWS: CAT STEALS FISH","size":6,"y":362,"start":0,"duration":16}
 6. Words that run on the second: {"do":"text.ticker","text":"The price of fish doubles"}
 7. {"do":"text.title","text":"LIVE","corner":"top left","background":"#e00000","size":5,"start":0,"duration":16}
-8. check. A tall one: strips at 0.62 and 0.72 with 0.1 and 0.06 of height, the headline at "y":326.
+8. check. A tall one: strips at 0.62 and 0.72 with 0.1 and 0.06 of height, the headline "size":3 at "y":326.
 == photos
 Photos and videos to a song. In this order, your names and times:
 1. {"do":"new","name":"Trip","shape":"tall"} (or wide) and media.add for each file.

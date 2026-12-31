@@ -20,10 +20,14 @@ test "words run from the right edge out on the left, as often as they are read w
     assert project.save(c.project) == before
     // For a long time it comes again and again, twice as often when it is fast.
     assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run"}"#).starts_with("ok ")
-    let slow = way_of(c, "run").split(" ").len()
+    let slow = way_of(c, "run")
+    // Larger letters take a longer way, and a place from left to right is none of its own.
+    assert send(mut c, "style", r#"{"clip":"run","size":6,"x":0}"#).starts_with("ok ") && way_of(c, "run") != slow && way_of(c, "run").starts_with("0:")
+    let _ = try c.undo(.Strict)
+    assert way_of(c, "run") == slow
     let _ = try c.undo(.Strict)
     assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run","speed":2}"#).starts_with("ok ")
-    assert slow > 4 && way_of(c, "run").split(" ").len() > slow + slow / 2
+    assert way_of(c, "run") != slow && way_of(c, "run").split(" ").len() == 2
     // Other words go all the way too.
     let once = way_of(c, "run")
     assert send(mut c, "fix", r#"{"clip":"run","text":"The price of fish doubles, and nobody knows for how long that will go on or who is to blame for it"}"#) == r#"ok {"clip":"run"}"#
