@@ -323,18 +323,19 @@ export function scriptCard(place, surface) {
 		} else if (event.key === "Escape") surface.focus({ preventScroll: true });
 	});
 	new ResizeObserver(() => rolls || center()).observe(list);
-	onScript(() => isOpen && read());
+	onScript(() => read());
 
 	let opened = -1;
 	let phase = "";
 	onFrame(({ state }) => {
 		const now = !place.hidden;
 		if (!now) stopRolling();
-		if (now !== isOpen || (now && state.opened !== opened)) {
-			isOpen = now;
+		// It is read with the project, so that it is there when the card opens.
+		if (state.opened !== opened) {
 			opened = state.opened;
-			if (isOpen) setTimeout(read);
-		}
+			setTimeout(read);
+		} else if (now && !isOpen) requestAnimationFrame(center);
+		isOpen = now;
 		const doing = `${recordingNow()} ${countNow()}`;
 		if (isOpen && phase !== doing) {
 			phase = doing;

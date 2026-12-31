@@ -142,6 +142,7 @@ async function look() {
 		await step("menu-quality", () => press(/quality/i, "combobox"));
 		await step("menu-preview", () => press("More preview actions"));
 		await step("menu-split", () => press(/more ways to split|split options/i));
+		await step("menu-zoom", () => press(/preview zoom/i, "combobox"));
 		await step("notes", () => press(/^Notes/));
 		await step("export", () => press(/^Export/));
 		await step("script", () => press(/script/i));
@@ -168,7 +169,8 @@ async function look() {
 		await step("menu-frame", () => press(/^(Scenes, frame|Frame)/));
 		await step("menu-quality", () => press(/quality|^View/i));
 		await step("menu-preview", () => press(/More preview|^View/));
-		await step("menu-split", () => press(/ways to split/i));
+		await step("menu-split", () => press(/ways to (cut|split)/i));
+		await step("menu-zoom", () => press(/Preview zoom/));
 		await step("notes", () => press(/^Notes/));
 		await step("export", () => press("Export"));
 		await step("script", () => press(/script/i));
