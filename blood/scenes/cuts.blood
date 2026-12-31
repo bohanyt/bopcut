@@ -9,6 +9,7 @@ priv fn shapes() -> Vec<Shape> {
         Shape { name: "9:16", also: "tall", width: 1080.0, height: 1920.0, says: "Shorts, Reels, TikTok" },
         Shape { name: "16:9", also: "wide", width: 1920.0, height: 1080.0, says: "YouTube" },
         Shape { name: "1:1", also: "square", width: 1080.0, height: 1080.0, says: "a post" },
+        Shape { name: "4:3", also: "classic", width: 1440.0, height: 1080.0, says: "an old television" },
         Shape { name: "4:5", also: "post", width: 1080.0, height: 1350.0, says: "a post that takes more room" },
     ]
 }

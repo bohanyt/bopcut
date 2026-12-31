@@ -5,13 +5,13 @@
 
 :root { --letters: system-ui, sans-serif; } /* Others in most styles: letters/letters.js. */
 
-.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming {
+.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming {
 	color: var(--ink);
 	font: 500 var(--text) var(--letters);
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }

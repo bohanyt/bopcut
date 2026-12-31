@@ -1,4 +1,4 @@
-/// The tab of the cuts, in the bin: which cuts the project has, how large the open one is, and its cover. A press is the
+/// The tab of the scenes, in the bin, and the card beside the name of the project (`web/scene-card.js`): which cuts the project has, how large the open one is, and its cover. A press is the
 /// step a message makes, as a person's.
 namespace scenes
 
@@ -57,12 +57,21 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 }
 
 priv fn cut_parts(mut sheet: Sheet, p: project.Project, open_id: str) {
-    sheet.title("cuts", "Cuts of this project", "Potongan di proyek ini")
+    sheet.title("cuts", "Scenes", "Scene")
     for s in p.scenes {
         if s.is_compound() { continue }
         let called = shown_name(sheet, s)
-        sheet.button("open:${s.id}", if called.is_empty() { s.id.clone() } else { called }, if s.id == open_id { "now" } else { "" }, true)
+        let v = feature.Values.new()
+        if s.id == open_id { v.text("side", "now") }
+        v.text("shape", shape_of(frame_of(p, s)))
+        sheet.put("button", "open:${s.id}", if called.is_empty() { s.id.clone() } else { called }, move v)
     }
+}
+
+/// "9:16", or how wide and high it is where that has no short form.
+priv fn shape_of(frame: project.Size) -> str {
+    for x in shapes() { if std.f64.abs(frame.width * x.height - frame.height * x.width) < 1.0 { return x.name.clone() } }
+    "${num(frame.width)} x ${num(frame.height)}"
 }
 
 /// The first cut has a name nobody gave it: it is said in the person's language.
@@ -72,17 +81,17 @@ priv fn shown_name(sheet: Sheet, s: project.Scene) -> str {
 
 priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     sheet.put("space", "made", "", feature.Values.new())
-    let copy = sheet.say("Copy this cut", "Salin potongan ini")
+    let copy = sheet.say("Duplicate as a new scene", "Duplikat jadi scene baru")
     sheet.button("new", copy, "", true)
-    let blank = sheet.say("Empty cut", "Potongan kosong")
+    let blank = sheet.say("Empty scene", "Scene kosong")
     sheet.button("empty", blank, "", true)
     if !s.is_main {
-        let gone = sheet.say("Delete this cut", "Hapus potongan ini")
+        let gone = sheet.say("Delete this scene", "Hapus scene ini")
         sheet.button("delete", gone, "", true)
     }
     let name = feature.Values.new()
     name.text("side", shown_name(sheet, s))
-    let called = sheet.say("Name of this cut", "Nama potongan ini")
+    let called = sheet.say("Name of this scene", "Nama scene ini")
     sheet.put("field", "name", called, move name)
     sheet.title("size", "Size of the video", "Ukuran video")
     let frame = frame_of(p, s)
@@ -109,7 +118,7 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
 }
 
 priv fn background_parts(mut sheet: Sheet, p: project.Project) {
-    sheet.title("back", "Behind the video", "Di belakang video")
+    sheet.title("back", "Background", "Latar belakang")
     let blur = back_blur(p)
     let dark = sheet.say("Black", "Hitam")
     sheet.button("back:black", dark, if blur.is_none() && back_color(p) == "#000000" { "now" } else { "" }, true)

@@ -259,6 +259,48 @@ async function brief(first, check, steps) {
 		equal(await tab.locator("#export select").first().inputValue(), "mp4", "the format of the next export");
 		await page.key("Escape");
 	});
+	await check("the shape in the header has the scenes, the frame and what is behind it", async () => {
+		const card = tab.locator("#scene-card");
+		const at = (key) => card.locator(`[data-key="${key}"]`);
+		const now = () => tab.evaluate(() => JSON.parse(editor.projectText()));
+		const open = async () => {
+			await tab.locator('#head [data-key="frame"]').click();
+			await at("new").waitFor();
+		};
+		await open();
+		await page.look("scene-card");
+		await at("size:4:3").click();
+		await page.wait(300);
+		equal(await at("size:4:3").getAttribute("aria-current"), "true", "4:3 is chosen");
+		await at("rates").selectOption({ label: "60" });
+		await at("own").click();
+		await at("width").fill("1500");
+		await at("width").press("Enter");
+		await page.wait(300);
+		await at("back").click();
+		await at("blur 200").click();
+		await page.wait(300);
+		equal(await at("blur 200").getAttribute("aria-pressed"), "true", "the blur is chosen");
+		const { settings, scenes } = await now();
+		equal([settings.canvasSize.width, settings.canvasSize.height, settings.fps.numerator, settings.background.type, settings.background.blurIntensity].join(), "1500,1080,60,blur,200", "the project");
+		await page.look("scene-card-own");
+		await at("new").click();
+		await page.wait(400);
+		equal(await card.isVisible(), false, "the card is closed over the new scene");
+		equal((await now()).scenes.length, scenes.length + 1, "the scenes after a copy");
+		await open();
+		await at("rename").click();
+		await card.locator('input[type="text"]').fill("Short");
+		await card.locator('input[type="text"]').press("Enter");
+		await page.wait(300);
+		equal(await card.locator(".row[aria-current] .label").first().textContent(), "Short", "its name");
+		await at("delete").click();
+		await page.wait(300);
+		equal((await now()).scenes.length, scenes.length, "the scenes after it is deleted");
+		await tab.locator('#head [data-key="frame"]').click();
+		await page.wait(300);
+		equal(await card.isVisible(), false, "a second press on the shape closes the card");
+	});
 	await check("no errors in the page of the brief", () => page.noErrors());
 	await page.close();
 }

@@ -2,7 +2,7 @@
 namespace scenes
 
 priv const SOFT: f64 = 30.0
-priv const SOFTEST: f64 = 100.0
+priv const SOFTEST: f64 = 500.0
 /// The blur of the background, or none when it is a color.
 priv fn back_blur(p: project.Project) -> Option<f64> {
     if p.settings.background.text("type") != .Some("blur") { return .None }

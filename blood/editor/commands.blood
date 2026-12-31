@@ -109,10 +109,10 @@ priv fn Editor.sharp_items(s: Editor) -> Vec<Item> {
 
 /// The shapes of the frame with a name, as `scenes.size` takes them.
 @derive(Copy, Eq, Show)
-pub enum FrameShape { Tall, Wide, Square, Post }
+pub enum FrameShape { Tall, Wide, Square, Classic, Post }
 
-const SHAPES: [FrameShape; 4] = [FrameShape.Tall, FrameShape.Wide, FrameShape.Square, FrameShape.Post]
-fn FrameShape.key(of: FrameShape) -> str { match of { .Tall => "9:16", .Wide => "16:9", .Square => "1:1", .Post => "4:5" } }
+const SHAPES: [FrameShape; 5] = [FrameShape.Tall, FrameShape.Wide, FrameShape.Square, FrameShape.Classic, FrameShape.Post]
+fn FrameShape.key(of: FrameShape) -> str { match of { .Tall => "9:16", .Wide => "16:9", .Square => "1:1", .Classic => "4:3", .Post => "4:5" } }
 
 /// The shape of the open cut: one with a name, or its sides in pixels.
 fn Editor.shape_now(s: Editor) -> str {

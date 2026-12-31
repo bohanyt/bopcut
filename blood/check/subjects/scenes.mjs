@@ -78,7 +78,7 @@ export default async function (page, check) {
 			await tab.locator('#bin [data-key^="open:"]').nth(which).click();
 			await page.wait(300);
 		};
-		await page.press("Copy this cut", "#bin");
+		await page.press("Duplicate as a new scene", "#bin");
 		await page.wait(300);
 		equal(await sizes(), "1920x1080 1920x1080", "the cuts after the copy");
 		equal(await open(), 1, "the cut that is open");

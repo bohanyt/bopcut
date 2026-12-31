@@ -146,7 +146,7 @@ export default async function (first, check, { steps }) {
 		equal(before.includes("s:1920x1080"), true, "wide cut");
 		await page.press("Scenes", "#tabs");
 		await page.wait(200);
-		await page.press("Copy this cut", "#bin");
+		await page.press("Duplicate as a new scene", "#bin");
 		await page.wait(300);
 		const two = await sizes();
 		if (!/1920x1080/.test(two)) throw Error(`lost wide size: ${two}`);

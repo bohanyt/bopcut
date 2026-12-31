@@ -194,7 +194,7 @@ test "a size that a person set stays, unless the agent says over" {
 test "it says what there is to make, a line each" {
     let c = talk()
     let said = send(mut c, "kinds", "{}")
-    assert said.starts_with(r#"{"kinds":4}"#) && std.text.split(said, "\n").len() == 9 && said.contains("size 9:16 or tall: 1080 x 1920, Shorts, Reels, TikTok")
+    assert said.starts_with(r#"{"kinds":4}"#) && std.text.split(said, "\n").len() == 10 && said.contains("size 9:16 or tall: 1080 x 1920, Shorts, Reels, TikTok")
 }
 
 test "a cut that an agent makes is not opened, and the answer says where the next operations go" {
@@ -230,8 +230,8 @@ test "the background is a blur or a color, and one undo brings back the one befo
     assert send(mut c, "background", r#"{"color":" White"}"#).starts_with("ok") && back_blur(c.project).is_none() && back_color(c.project) == "#ffffff"
     // However it is written, it is kept one way.
     assert send(mut c, "background", r#"{"color":"rgb(255,255,255)"}"#) == SAME && send(mut c, "background", "{\"color\":\"#FFF\"}") == SAME
-    for wrong in ["{}", r#"{"blur":0}"#, r#"{"blur":101}"#, r#"{"color":"soft"}"#, r#"{"color":"transparent"}"#, r#"{"color":"rgba(0,0,0,0)"}"#, "{\"color\":\"#ffffff80\"}", r#"{"blur":3,"color":"red"}"#] {
-        assert send(mut c, "background", wrong).starts_with("Send \"blur\" from 1 to 100")
+    for wrong in ["{}", r#"{"blur":0}"#, r#"{"blur":501}"#, r#"{"color":"soft"}"#, r#"{"color":"transparent"}"#, r#"{"color":"rgba(0,0,0,0)"}"#, "{\"color\":\"#ffffff80\"}", r#"{"blur":3,"color":"red"}"#] {
+        assert send(mut c, "background", wrong).starts_with("Send \"blur\" from 1 to 500")
     }
     assert send(mut c, "background", r#"{"color":"cream"}"#).starts_with("ok") && back_color(c.project) == "#fff3dc"
     for _i in 0..3 { let _ = try c.undo(.Strict) }

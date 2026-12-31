@@ -572,7 +572,8 @@ impl ui.App<Msg> for Editor {
             .OpenView => s.menu = beside_button(.View)
             .OpenCuts => s.menu = beside_button(.Cuts)
             .OpenHands => s.menu = beside_button(.Hands)
-            .OpenFrame => s.menu = beside_button(.Frame)
+            // The cards have more in it than sizes (`web/scene-card.js`).
+            .OpenFrame => { if s.docked() { s.ask_page("scenes") } else { s.menu = beside_button(.Frame) } }
             .OpenSharp => s.menu = beside_button(.Sharp)
             .OpenCloser => s.menu = beside_button(.Closer)
             .OpenNotes => s.menu = beside_button(.Notes)

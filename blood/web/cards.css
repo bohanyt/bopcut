@@ -488,3 +488,33 @@
 #brief :is(form, .other) { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
 #brief .other[hidden], #brief [hidden] { display: none; }
 #brief .theirs { color: var(--quiet); }
+
+/* The scenes and the frame of the project, under their button in the header (scene-card.js). */
+#scene-card { position: fixed; inset: auto; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu); color: var(--ink); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); scrollbar-width: thin; }
+#scene-card section { display: flex; flex-direction: column; gap: 2px; padding: 8px; }
+#scene-card section + section { border-top: 1px solid var(--line); }
+#scene-card h3 { margin: 0; padding: 2px 8px 4px; color: var(--quiet); font: 500 12px var(--letters); }
+#scene-card button { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: 6px; background: none; font-size: 13px; }
+#scene-card button:hover { background: var(--button); }
+#scene-card .row { height: 34px; padding: 0 8px; border: 1px solid transparent; text-align: start; }
+#scene-card .row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#scene-card .row .side { color: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+#scene-card .row > .sign, #scene-card .none { flex: none; width: 16px; height: 16px; }
+#scene-card section:not(:first-child) .row[aria-current] { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+#scene-card .shape { flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
+#scene-card .shape i { box-sizing: border-box; width: 16px; height: 16px; border: 1.3px solid currentColor; border-radius: 2px; }
+#scene-card .shape.own i { border-style: dashed; }
+#scene-card .tools { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
+#scene-card .tool { height: 32px; padding: 0 9px; }
+#scene-card .tool .sign, #scene-card .line .sign { width: 16px; height: 16px; }
+#scene-card .tool[data-key="delete"] { color: #ee5b50; }
+#scene-card .line { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 8px; color: var(--quiet); font-size: 13px; }
+#scene-card :is(input, select) { box-sizing: border-box; height: 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--button-hover); color: var(--ink); font: 400 13px var(--letters); }
+#scene-card input:not([type="color"]) { min-width: 0; padding: 0 8px; }
+#scene-card select { max-width: 60%; border-color: transparent; background: var(--menu); text-align: end; }
+#scene-card .pair { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding: 4px 8px; color: var(--quiet); }
+#scene-card p { margin: 4px 8px 2px; color: var(--quiet); font-size: 12px; }
+#scene-card :is(.soft, .colors) { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 6px; }
+#scene-card .soft button { flex: 1; justify-content: center; height: 32px; border: 1px solid var(--line); }
+#scene-card [aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+#scene-card :is(.color, input[type="color"]) { width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; }
