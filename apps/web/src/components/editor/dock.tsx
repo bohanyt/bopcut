@@ -2,7 +2,7 @@ import { Fragment, type KeyboardEvent, type PointerEvent, type ReactNode, useEff
 import { createPortal } from "react-dom";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { editingTimelineSize, usePanelStore } from "@/editor/panel-store";
-import { DOCK_PANELS, type DockGroup, type DockNode, type DockPanel, type DockSide, landing, neighborOf, panelsIn, type Rect, sideAt, sizesWithHidden, timelineColumn, withTimeline } from "@/editor/panel-tree";
+import { DOCK_PANELS, type DockGroup, type DockNode, type DockPanel, type DockSide, landing, neighborOf, panelsIn, type Rect, sideAt, leastWithHidden, sizesWithHidden, timelineColumn, withTimeline } from "@/editor/panel-tree";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
 import { isKeyForFocusedControl } from "@/utils/browser";
@@ -204,7 +204,7 @@ export function DockGroups({ panels }: { panels: Record<DockPanel, ReactNode> })
 					return (
 						<Fragment key={i}>
 							{i > (isHidden(0) ? 1 : 0) && <ResizableHandle withHandle aria-label={t("editor.resizePanels")} />}
-							<ResizablePanel id={[...path, i].join("-")} order={i} defaultSize={(part.size / others) * 100} minSize={10} className="min-h-0 min-w-0">
+							<ResizablePanel id={[...path, i].join("-")} order={i} defaultSize={(part.size / others) * 100} minSize={leastWithHidden(node, isScriptOpen ? null : "script")} className="min-h-0 min-w-0">
 								{draw(part.node, [...path, i])}
 							</ResizablePanel>
 						</Fragment>

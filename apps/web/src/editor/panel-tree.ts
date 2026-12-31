@@ -20,6 +20,9 @@ export interface Rect {
 	height: number;
 }
 
+/** The least share of a part in its group, in percent. */
+const MIN_SHARE = 10;
+
 const isPanel = (value: unknown): value is DockPanel => DOCK_PANELS.includes(value as DockPanel);
 const isGroup = (node: DockNode): node is DockGroup => typeof node !== "string";
 
@@ -106,6 +109,13 @@ export function sizesWithHidden({ parts }: DockGroup, shown: number[], hidden: D
 	if (own === undefined || shown.length !== parts.length - 1) return shown;
 	const others = shown.map((size) => (size * (100 - own)) / 100);
 	return parts.map(({ node }) => (node === hidden ? own : (others.shift() as number)));
+}
+
+/** The least size of a drawn part, in percent: with `hidden` closed the others are drawn larger, and must still fit when it opens. */
+export function leastWithHidden({ parts }: DockGroup, hidden: DockPanel | null): number {
+	const shown = parts.filter(({ node }) => node !== hidden);
+	const room = shown.reduce((sum, { size }) => sum + size, 0);
+	return Math.min((MIN_SHARE * 100) / room, 100 / shown.length);
 }
 
 /** The tree with other sizes in the group that `path` leads to. */

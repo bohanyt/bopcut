@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PANEL_CONFIG } from "@/panels/layout";
-import { DOCK_PANELS, isDockTree, landing, movePanel, neighborOf, panelsIn, resizeAt, besideTimeline, sideAt, timelineColumn, treeOf, withTimeline, sizesWithHidden, withScript, type DockGroup, type DockNode, type DockSide } from "./panel-tree";
+import { DOCK_PANELS, isDockTree, landing, leastWithHidden, movePanel, neighborOf, panelsIn, resizeAt, besideTimeline, sideAt, timelineColumn, treeOf, withTimeline, sizesWithHidden, withScript, type DockGroup, type DockNode, type DockSide } from "./panel-tree";
 
 const classic = treeOf({ layout: "classic", ...PANEL_CONFIG }, 40);
 /** The tree in one line: rows as [a b], columns as (a b). */
@@ -65,6 +65,11 @@ describe("the arrangement of the panels", () => {
 		const row = (withScript(classic, { isBeside: true, share: 40 }) as DockGroup).parts[0].node as DockGroup;
 		const all = sizesWithHidden(row, [50, 25, 25], "script").map(Math.round);
 		expect(all).toEqual([40, 20, 20, 20]);
+		// Pulled as small as it goes, a part is still large enough when the script opens: nothing is taken from the script.
+		const least = leastWithHidden(row, "script");
+		expect(sizesWithHidden(row, [least, 100 - 2 * least, least], "script")[0]).toBeCloseTo(10);
+		expect(leastWithHidden(row, null)).toBeCloseTo(10);
+		expect(leastWithHidden({ row: true, parts: [{ node: "script", size: 90 }, { node: "assets", size: 5 }, { node: "preview", size: 5 }] }, "script")).toBe(50);
 		// Another group, or one that is drawn with the script, has its own sizes.
 		expect(sizesWithHidden(classic, [70, 30], "script")).toEqual([70, 30]);
 		expect(sizesWithHidden(row, [25, 25, 25, 25], "script")).toEqual([25, 25, 25, 25]);
