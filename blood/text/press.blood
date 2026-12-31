@@ -44,7 +44,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     if rest_after(key, "listen:") is .Some(file) { return turn_listening(p, s, file)? }
     match key {
-        "add" | "title" => return new_text(ask, p, key, "", talk)?,
+        "add" | "title" | "ticker" => return new_text(ask, p, key, "", talk)?,
         "caption" => return caption_all(ask, p, s, talk)?,
         "fillers" => return again(p, "fillers", v)?,
         "review" => {

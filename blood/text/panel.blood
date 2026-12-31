@@ -133,6 +133,8 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     let title = sheet.say("Add title", "Tambah judul")
     sheet.button("add", add, true)
     sheet.button("title", title, true)
+    let along = sheet.say("Add words that run along", "Tambah teks jalan")
+    sheet.button("ticker", along, true)
     sheet.title("captions", "Captions from speech", "Caption dari ucapan")
     let has = !in_time(s, { c => is_caption(c) }).is_empty()
     let make = if has { sheet.say("Make captions again", "Buat ulang caption") } else { sheet.say("Add captions", "Buat caption") }

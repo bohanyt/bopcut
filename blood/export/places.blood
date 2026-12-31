@@ -49,7 +49,7 @@ priv fn box_of(frame: project.Size, measured: Vec<Measured>, c: project.Clip) ->
     let x = frame.width / 2.0 + middle_of(c, "transform.positionX", 0.0) + aside_x
     let y = frame.height / 2.0 + middle_of(c, "transform.positionY", 0.0) + aside_y
     // One that runs along the frame is to be larger, and outside at times: it takes its strip.
-    if c.params.flag("text.ticker") == Option.Some(true) {
+    if c.params.number("text.ticker").is_some() {
         x = frame.width / 2.0
         wide = frame.width * 0.8
     }

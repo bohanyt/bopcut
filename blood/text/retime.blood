@@ -179,6 +179,13 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         }
         stay_low(c, mut new, frame_of(p, s))
         v.text("clip", id)
+        // Longer words that run along need another way. While a person types, their words stand there once.
+        if c.params.number(TICKER).is_some() {
+            let _ = run_along(mut new, given, frame_of(p, s), !(field_flag(ask, "person")? ?? false))
+            let edits = caption_edits(s, c, new)
+            edits.append_move(new_way(s, new))
+            return step(ask, p, "Fix text", edits, v)?
+        }
         return step(ask, p, "Fix text", caption_edits(s, c, new), v)?
     }
     let ids = if feature.has(ask, "clip") || feature.has(ask, "track") { texts_of(ask, s)? } else { in_time(s, { c => is_text(c) && !is_shut(s, c) }) }

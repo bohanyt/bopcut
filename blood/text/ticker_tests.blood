@@ -25,6 +25,11 @@ test "words run from the right edge out on the left, as often as they are read w
     let _ = try c.undo(.Strict)
     assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run","speed":2}"#).starts_with("ok ")
     assert slow > 4 && way_of(c, "run").split(" ").len() > slow + slow / 2
+    // Other words go all the way too.
+    let once = way_of(c, "run")
+    assert send(mut c, "fix", r#"{"clip":"run","text":"The price of fish doubles, and nobody knows for how long that will go on or who is to blame for it"}"#) == r#"ok {"clip":"run"}"#
+    assert way_of(c, "run") != once && way_of(c, "run").starts_with("0:")
+    assert send(mut c, "press", r#"{"key":"ticker","clips":[],"at":360000,"lang":"id"}"#).starts_with("ok ")
     assert send(mut c, "ticker", r#"{"text":" ","start":0}"#).starts_with("Send \"text\" with the words that run along the bottom")
     assert send(mut c, "ticker", r#"{"text":"a","speed":9}"#).starts_with("\"speed\" is 1 for the usual one")
 }
