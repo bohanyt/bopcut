@@ -295,6 +295,14 @@ test "in the frame: a place in pixels, shares of it, and a size that keeps its p
     let _ = send(mut c, "set", r#"{"clip":"word","area":[0,0.875,1,0.01]}"#)
     let _ = send(mut c, "set", r#"{"clip":"way","area":[0,0.875,1,0.01]}"#)
     assert seen(c, "word", 0.0).y > 738.0 && near(seen(c, "way", 0.0).y, 729.6)
+    // A bar on a clip stays where it is sent too, and an underline on one lies below the word.
+    let _ = send(mut c, "add", r#"{"kind":"line","on":"take","area":[0.1,0.5,0.8,0.01],"line":16,"id":"bar-on"}"#)
+    let first = seen(c, "bar-on", 0.0).y
+    let _ = send(mut c, "set", r#"{"clip":"bar-on","area":[0.1,0.5,0.8,0.01]}"#)
+    assert near(seen(c, "bar-on", 0.0).y, first)
+    let _ = send(mut c, "add", r#"{"kind":"underline","on":"take","area":[0.1,0.5,0.8,0.01],"line":16,"id":"under-on"}"#)
+    let _ = send(mut c, "set", r#"{"clip":"under-on","area":[0.1,0.5,0.8,0.01]}"#)
+    assert seen(c, "under-on", 0.0).y > first + 10.0
     // Below a thing that is higher than the line, as below a word.
     let _ = send(mut c, "add", r#"{"kind":"line","area":[0.2,0.4,0.6,0.1],"line":10,"id":"under"}"#)
     assert seen(c, "under", 0.0).y > 0.0

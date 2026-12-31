@@ -34,6 +34,9 @@ priv fn set_shapes(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     animation.step(ask, p, "Set shape", timeline.edits_to(s, new), v)?
 }
 
+/// Whether a clip still has the name it got as this shape.
+priv fn is_called(c: project.Clip, form: str) -> bool { FORMS.any({ x => x.name == form && (x.en == c.name || x.id == c.name) }) }
+
 /// Puts the shape somewhere else, with all its keys, and answers where it is seen then.
 priv fn moved(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: project.Clip, kind: str, set: Vec<str>, mut notes: Vec<str>) -> picture.Place fails { animation.Stop } {
     let frame = frame_of(p, s)
@@ -53,7 +56,7 @@ priv fn moved(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c
     let at = moment_for(s, c, on)
     let now = timeline.seen_at(s, timeline.stilled(c), at)
     if std.f64.abs(now.scale_x) < 0.0001 || std.f64.abs(now.scale_y) < 0.0001 { fail animation.stop("\"${c.id}\" has no size at ${animation.sec(at)} s, as it grows or goes then. Send place.set with \"at\".") }
-    let body = Body { kind: kind.clone(), line: line_of(kind, c.params), outline: is_outline(kind, c.params), width: std.f64.abs(now.scale_x) * shorter, height: std.f64.abs(now.scale_y) * shorter, bend: .None, is_under: !on.is_empty() || FORMS.any({ x => x.name == "underline" && (x.en == c.name || x.id == c.name) }) }
+    let body = Body { kind: kind.clone(), line: line_of(kind, c.params), outline: is_outline(kind, c.params), width: std.f64.abs(now.scale_x) * shorter, height: std.f64.abs(now.scale_y) * shorter, bend: .None, is_under: is_called(c, "underline") || (!on.is_empty() && !is_called(c, "line")) }
     if c.params.number("bend") is .Some(bend) { body.bend = .Some(if set.contains("bend") { bend } else { std.f64.abs(bend) }) }
     let goal = goal_of(ask, p, s, on, at, body, frame, mut notes)?
     // In the frame, what isn't sent stays. So does a mirrored one, but not an arrow that got two new ends.
