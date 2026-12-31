@@ -32,6 +32,9 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
     let r = s.rows[k]
     let t = s.scene().track_at(r.place) ?? return
     let lane = v.style(ui.Style { bg: .Some(rgb(lane_color(th, r, k))), clip_children: true })
+    let here = v.id_at("name", k)
+    // A style with cards shows the buttons of a track while the pointer is on it, and those that are on.
+    let quiet = s.docked() && !v.hover_within(here)
     v.col_at("name", k, ui.Box { h: px(shown), justify: .End, style: lane }) { mut v =>
         if s.phone { draw_track_button(s, t, r.height, mut v); return }
         v.row("row", ui.Box { h: px(r.height), align: .Center, pad: ui.Insets { left: th.edge, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
@@ -40,7 +43,7 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
             let changed = s.heard.tracks.contains(t.id)
             let buttons: f32 = (if sounds && shows { 3.0f32 } else { 2.0f32 }) + (if changed { 1.0f32 } else { 0.0f32 })
             let name = s.track_label(t)
-            let room = th.side_w - th.edge - 8.0 - buttons * th.state_w
+            let room = th.side_w - th.edge - 8.0 - buttons * th.state_w - (if s.docked() { th.state_w } else { 0.0 })
             // The place for the video's cover is on the main track, where its name would be.
             if s.style.stands.cover && r.place == .Main && room >= COVER_W {
                 draw_cover(s, r.height, mut v)
@@ -53,10 +56,23 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
             }
             v.space()
             if changed { draw_effects_mark(s, t.id, name, mut v) }
-            if sounds { state(s, mut v, "mute", t.id, .Muted, t.muted, s.fill(if t.muted { "Unmute {1}" } else { "Mute {1}" }, name)) }
-            if shows { state(s, mut v, "hide", t.id, .Hidden, t.hidden, s.fill(if t.hidden { "Show {1}" } else { "Hide {1}" }, name)) }
-            state(s, mut v, "lock", t.id, .Locked, t.locked, s.fill(if t.locked { "Unlock {1}" } else { "Lock {1}" }, name))
+            if sounds { state(s, mut v, "mute", t.id, .Muted, t.muted, quiet, s.fill(if t.muted { "Unmute {1}" } else { "Mute {1}" }, name)) }
+            if shows { state(s, mut v, "hide", t.id, .Hidden, t.hidden, quiet, s.fill(if t.hidden { "Show {1}" } else { "Hide {1}" }, name)) }
+            state(s, mut v, "lock", t.id, .Locked, t.locked, quiet, s.fill(if t.locked { "Unlock {1}" } else { "Lock {1}" }, name))
+            if s.docked() { draw_kind(mut v, t.kind, th.state_w, rgb(th.quiet_text.ink)) }
         }
+    }
+    if !s.docked() { return }
+    // So that the pointer is known to be here also between the buttons.
+    v.decorative()
+    v.on_input({ move e => name_input(move e) })
+}
+
+priv fn name_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Wheel { dy, .. } => wheel(0.0, dy)
+        .Down { button, .. } if button == ui.Button.Right => .Send(.OpenTrackMenu { x: e.rect.x + e.x, y: e.rect.y + e.y })
+        _ => .Pass
     }
 }
 
@@ -88,12 +104,12 @@ priv fn draw_cover(s: Editor, row_h: f32, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn state(s: Editor, mut v: ui.View<Msg>, key: str, track: str, what: TrackState, on: bool, label: str) {
+priv fn state(s: Editor, mut v: ui.View<Msg>, key: str, track: str, what: TrackState, on: bool, quiet: bool, label: str) {
     let th = s.theme
     let st = v.style(ui.Style { radius: th.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(th.button_hover)), pressed_bg: .Some(rgb(th.button_pressed)) })
     v.stack(key, ui.Box { style: st, w: px(th.state_w), h: px(th.state_w) }) { mut v =>
         v.on_click(.Switch { track: track.clone(), state: what })
         tell(mut v, label, th.state_w)
-        draw_state(mut v, what, on, th.state_w, rgb(if on { th.state_on } else { th.state_off }))
+        if on || !quiet { draw_state(mut v, what, on, th.state_w, rgb(if on { th.state_on } else { th.state_off })) }
     }
 }
