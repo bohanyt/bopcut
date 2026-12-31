@@ -1023,7 +1023,7 @@ priv fn place_one(ask: std.json.DocNode, body: [u8], p: project.Project, part: O
 /// What a clip of the main track is told that starts at `now`, not at the time it was sent for. `other` is what puts it
 /// on another track.
 priv fn elsewhere(now: tempo.Time, start: tempo.Time, other: str) -> str {
-    let (why, longer) = if now == tempo.Time.ZERO { ("begins at 0 s", "") } else { ("has no gaps", "make the clip before it longer, or ") }
+    let (why, longer) = if now == tempo.Time.ZERO { ("begins at 0 s", "") } else { ("has no gaps", "send \"ripple\":false, which leaves it black before that, make the clip before it longer, or ") }
     "The main track ${why}, so this starts at ${sec(now)} s, not at ${sec(start)}. To keep your time, ${longer}${other}."
 }
 
@@ -1121,7 +1121,7 @@ priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let before = timeline.Speed.of(c.retime).time_between(tempo.Time.ZERO, c.trim_start)
             let is_all = c.source_duration.is_some() && before.sub(c.start.sub(now)) < how.fps.grid().frame()
             let why = if is_all { "its file begins there" } else if now == tempo.Time.ZERO { "nothing plays before that" } else { "another clip is before it" }
-            if edits.is_empty() { return feature.refuses("\"${id}\" can't start before ${sec(now)} s: ${why}.") }
+            if edits.is_empty() { return feature.refuses("\"${id}\" can't start before ${sec(now)} s: ${why}.${if is_all { " To have all of it earlier: {\"do\":\"move\",\"clip\":\"${id}\",\"start\":${sec(to)}}." } else { "" }}") }
             v.text("note", "It starts at ${sec(now)} s, not at ${sec(to)} s: ${why}.")
         }
         return step(p, "Trim", move edits, v)

@@ -172,6 +172,13 @@ test "a gap under a voice is not answered with the cut alone, and one that a pic
     assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), video("c", 8.0, 4.0)], [video("over", 3.0, 6.0)], []), "{}") == "nothing"
 }
 
+test "words that come and go with a gap of the main track are a card" {
+    let main = [video("a", 0.0, 4.0), video("c", 6.0, 6.0)]
+    assert found(film(640.0, 360.0, main.clone(), [words("card", "THIS YEAR", 4.0, 2.0, 0.0, 0.0)], []), "{}") == "nothing"
+    // A title over all of it is none.
+    assert found(film(640.0, 360.0, main, [words("card", "THIS YEAR", 0.0, 12.0, 0.0, 0.0)], []), "{}") == "gap 4-6 "
+}
+
 test "a time at which nothing shows on any track, after the last clip of the main one too" {
     let late = film(640.0, 360.0, [video("a", 0.0, 4.0)], [words("end", "Thanks", 6.0, 2.0, 0.0, 0.0)], [sound("voice", 0.0, 8.0)])
     assert told(late, "{}") == "Nothing shows from 4 to 6 s. Put a picture there, or make the clip before it longer with agent.trim."

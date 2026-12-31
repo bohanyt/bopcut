@@ -348,6 +348,9 @@ priv fn find_gaps(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         if to <= from { continue }
         // A picture on another track that is there all the time leaves no hole. A text does.
         if look.shown.any({ x => x.from <= from && x.to >= to && (x.kind == "video" || x.kind == "image") }) { continue }
+        // Words that come and go with it are a card between two pictures, black as in a film.
+        let near = tempo.Time.seconds(0.35)
+        if look.shown.any({ x => x.kind == "text" && !x.is_caption && x.words > 0 && x.from >= from.sub(near) && x.from <= from.add(near) && x.to >= to.sub(near) && x.to <= to.add(near) }) { continue }
         // Its card says it already.
         if out.any({ f => f.kind == "wanted" && f.from <= from && f.to >= to }) { continue }
         let cut = "{\"do\":\"agent.cut\",\"from\":${sec(gap.from)},\"to\":${sec(gap.to)}}"

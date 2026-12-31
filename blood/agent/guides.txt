@@ -1,18 +1,18 @@
 == start
 A video is clips on tracks. Times are seconds. Every clip has an id.
-Making one? Ask for the one guide that fits, the whole job as a list. Read no other before you sent it:
+Making one? Ask for the one guide that fits, the whole job as a list, and no other before you sent it:
 script: a voice tells a text
 short: best of a long recording
 talk: people
 vlog: person, pictures over it
-day: a day in clips, a trip
+day: in clips, a trip
 ad: a product, a price
 catalog: a menu, prices
 collage: 2 to 4 at once
-countdown: a top 5, a timer
+countdown: top 5, timer
 tier: ranked S to D
 before: and after
-quote: words over a picture
+quote: words on a picture
 green: off a green screen
 shorts: several of one
 versions: other shapes, lengths
@@ -22,11 +22,11 @@ beat: photos jump to a song
 velocity: a dance, slow on beats
 steps: cooking, a craft
 fix: dark, noisy, turned
-censor: a plate, bad word
+censor: plate, bad word
 join: several as one
 translate: another language
 audio: voice, a wave
-lyrics: words of a song
+lyrics: of a song
 quiz: question, answer
 chat: messages
 news: headline, ticker
@@ -36,6 +36,7 @@ replay: a goal, slowly
 notice: only words
 invite: photo with words
 wish: new year, birthday
+trailer: of a film
 any: the rest
 change: one that is there
 joke: there, a sound at a word
@@ -149,6 +150,16 @@ A wish for new year or a birthday: pictures, a count, then the big moment. In th
 5. Slowly closer: {"do":"animation.zoom","clips":["p-1","p-2","p-3","last"],"slow":true,"amount":110}
 6. {"do":"place","media":"song","start":0,"end":{"endOf":"end"},"id":"song"} {"do":"sound.set","clip":"song","volume":-12,"fadeOut":2}
 7. check. A birthday: the name and the age in place of the count, or "count":[1,18] for how old.
+== trailer
+Slow, then faster, words on black between, the title last. In order, your names and times:
+1. {"do":"new","name":"Trailer","shape":"wide"} and media.add for each file.
+2. "ripple":false leaves it black before "start": {"do":"place","media":"one","duration":5,"fill":true,"id":"a"} {"do":"place","media":"two","start":6.5,"duration":3.5,"ripple":false,"fill":true,"id":"b"} {"do":"place","media":"three","start":11.5,"duration":2.5,"ripple":false,"fill":true,"id":"c"}
+3. Faster, each from another second: {"do":"place","media":"four","parts":[[2,4],[6,7.5]],"fill":true,"id":"d"} {"do":"place","media":"one","parts":[[7,8],[9,9.6]],"fill":true,"id":"e"}
+4. Words in the black, the title: {"do":"text.add","text":["THIS YEAR","DO NOT OPEN IT"],"start":[5,10],"duration":1.5,"size":8,"y":0} {"do":"text.title","text":"ROOM 13","start":19.4,"duration":4,"size":16,"y":0,"in":"fade"} {"do":"place","media":"boom","start":19.4,"track":"new"}
+5. Cold and dark: {"do":"looks.look","clips":["a","b","c","d-1","d-2","e-1","e-2"],"look":"cold"}
+6. Bars of a cinema: {"do":"shapes.add","kind":"rectangle","area":[[0,0,1,0.12],[0,0.88,1,0.12]],"color":"#000000","start":0,"duration":23.4}
+7. The song stops before the title: {"do":"place","media":"song","start":0,"end":19.1,"id":"song"} {"do":"sound.set","clip":"song","volume":-6,"fadeOut":0.3}
+8. check.
 == tier
 Each thing large in the middle, then small in its row, with your names and times:
 1. {"do":"new","name":"Tier list","shape":"tall"} and media.add for each file.

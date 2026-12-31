@@ -307,7 +307,7 @@ test "the main track starts at 0 and closes up, and a move that so changes nothi
 test "a clip that the main track takes at another time than it was sent for says so" {
     let c = project.Client.alone(empty())
     assert send(mut c, "place", r#"{"media":"one","duration":4,"start":0.5,"id":"one"}"#) == r#"ok {"clip":"one","start":0,"note":"The main track begins at 0 s, so this starts at 0 s, not at 0.5. To keep your time, send \"track\":\"new\"."}"#
-    assert send(mut c, "place", r#"{"media":"two","duration":4,"start":4.5,"id":"two"}"#) == r#"ok {"clip":"two","start":4,"note":"The main track has no gaps, so this starts at 4 s, not at 4.5. To keep your time, make the clip before it longer, or send \"track\":\"new\"."}"#
+    assert send(mut c, "place", r#"{"media":"two","duration":4,"start":4.5,"id":"two"}"#) == r#"ok {"clip":"two","start":4,"note":"The main track has no gaps, so this starts at 4 s, not at 4.5. To keep your time, send \"ripple\":false, which leaves it black before that, make the clip before it longer, or send \"track\":\"new\"."}"#
     assert send(mut c, "place", r#"{"media":"three","duration":4,"start":8.01,"id":"three"}"#) == r#"ok {"clip":"three"}"#
     assert send(mut c, "place", r#"{"text":"HI","duration":2,"start":20.5,"id":"hi"}"#) == r#"ok {"clip":"hi"}"#
     // Sent without a time.
