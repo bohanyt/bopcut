@@ -9,7 +9,9 @@ fn open_touching() -> Page {
 
 /// Drags from `at` points into a clip, with what is held at the press.
 fn Page.pull(mut p: Page, id: u64, at: f32, by: f32, mods: u32) {
-    let r = p.rect(clip(1, id))
+    // The timeline of a style with cards is in one.
+    let place = if p.app.docked() { root().child("cards").child("at timeline").child("card") } else { root() }
+    let r = p.rect(place.child("tl").child("area").child("rows").child("lanes").child("track").index(1).child("clips").child("clip c$id"))
     let x = r.x + at
     let y = r.y + r.h / 2.0
     p.send(ui.engine.EV_DOWN, mods, (x * 16.0).to_i32(), (y * 16.0).to_i32())

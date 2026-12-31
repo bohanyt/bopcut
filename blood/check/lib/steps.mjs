@@ -123,6 +123,11 @@ export async function startSteps(wasm) {
 			const { pathname } = new URL(request.url, "http://localhost");
 			const other = ["/media/", "/given/", "/folders", "/versions/", "/projects", "/script/", "/brief/", "/speak"].findIndex((start) => pathname.startsWith(start));
 			if (other >= 0 && take) return others[other](request, response);
+			// No program with an AI comes to these checks.
+			if (pathname === "/agent/now") {
+				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, ai: null, work: null, now: Date.now() }));
+				return true;
+			}
 			if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`))
 				return false;
 			if (!take) {

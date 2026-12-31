@@ -122,6 +122,7 @@ export default async function (page, check) {
 		await show("settings", WAY);
 		await page.wait();
 		const graph = tab.locator("#settings .graph.ways");
+		await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
 		const box = await graph.boundingBox();
 		// The way is in the middle three fifths of the graph.
 		const at = (x, y) => [box.x + box.width * x, box.y + box.height * (0.2 + 0.6 * (1 - y))];
