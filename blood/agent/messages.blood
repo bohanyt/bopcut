@@ -213,7 +213,10 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
                 // Captions of one, two and three rows have other middles and the same lower edge, which looks like a jump here.
                 let is_low = text.stands_low(t.clips[i], project.Size { width, height })
                 if is_low { shown = shown.replace(" y ${num(t.clips[i].params.number("transform.positionY") ?? 0.0)}", "") }
-                if (t.clips[i].params.number("transform.positionX") ?? 0.0) != 0.0 || (!is_low && (t.clips[i].params.number("transform.positionY") ?? 0.0) != 0.0) { is_off = true }
+                // A shape is told as it is sent: the part of the frame it takes.
+                let part = if s.is_3d() { "" } else { area_told(t.clips[i], width, height) }
+                if !part.is_empty() { shown = shown.replace(lies_at(t.clips[i]), part) }
+                if part.is_empty() && ((t.clips[i].params.number("transform.positionX") ?? 0.0) != 0.0 || (!is_low && (t.clips[i].params.number("transform.positionY") ?? 0.0) != 0.0)) { is_off = true }
                 let id = t.clips[i].id
                 let enters = if entries.find_index({ e => e.0 == id }) is .Some(n) { entries[n].1.clone() } else { "" }
                 spans.push("${shown}${words_inside(p, t.clips[i])}${lies}${camera}${enters}")
@@ -313,21 +316,39 @@ priv fn colors_of(c: project.Clip) -> str {
     out
 }
 
-/// What is set on a clip and is not as usual, in a few words: where it lies, how large, how loud. A clip that
-/// lies in the middle at its own size and sound has none of them.
-priv fn set_of(c: project.Clip) -> str {
+/// " x 40 y -200 scale 0.5": where a clip lies and how large, or nothing when that is as usual.
+priv fn lies_at(c: project.Clip) -> str {
     let out = ""
     let x = c.params.number("transform.positionX") ?? 0.0
     let y = c.params.number("transform.positionY") ?? 0.0
     let wide = c.params.number("transform.scaleX") ?? 1.0
     let tall = c.params.number("transform.scaleY") ?? 1.0
-    let turn = c.params.number("transform.rotate") ?? 0.0
-    let seen = c.params.number("opacity") ?? 1.0
-    let loud = c.params.number("volume") ?? 0.0
     if x != 0.0 { out = "${out} x ${num(x)}" }
     if y != 0.0 { out = "${out} y ${num(y)}" }
     if wide != 1.0 && wide == tall { out = "${out} scale ${num(wide)}" }
     if wide != tall { out = "${out} scale ${num(wide)} by ${num(tall)}" }
+    out
+}
+
+/// " area 0.12,0.13,0.76,0.06" of a shape that lies upright and has a size of its own: left, top, width and height in
+/// shares of the frame, as shapes.add takes them. At scale 1 a shape is a square as large as the shorter side.
+priv fn area_told(c: project.Clip, width: f64, height: f64) -> str {
+    if !(c.content is .Graphic { .. }) || lies_at(c).is_empty() || (c.params.number("transform.rotate") ?? 0.0) != 0.0 || width <= 0.0 || height <= 0.0 { return "" }
+    let side = std.f64.min(width, height)
+    let wide = (c.params.number("transform.scaleX") ?? 1.0) * side / width
+    let high = (c.params.number("transform.scaleY") ?? 1.0) * side / height
+    let left = (c.params.number("transform.positionX") ?? 0.0) / width + 0.5 - wide / 2.0
+    let top = (c.params.number("transform.positionY") ?? 0.0) / height + 0.5 - high / 2.0
+    " area ${num(left)},${num(top)},${num(wide)},${num(high)}"
+}
+
+/// What is set on a clip and is not as usual, in a few words: where it lies, how large, how loud. A clip that
+/// lies in the middle at its own size and sound has none of them.
+priv fn set_of(c: project.Clip) -> str {
+    let out = lies_at(c)
+    let turn = c.params.number("transform.rotate") ?? 0.0
+    let seen = c.params.number("opacity") ?? 1.0
+    let loud = c.params.number("volume") ?? 0.0
     if turn != 0.0 { out = "${out} turn ${num(turn)}" }
     if seen != 1.0 { out = "${out} opacity ${num(seen)}" }
     if loud != 0.0 { out = "${out} volume ${num(loud)} dB" }

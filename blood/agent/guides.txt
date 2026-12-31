@@ -152,8 +152,8 @@ Things to know, each with its number and a photo. In order, your names and times
 1. {"do":"new","name":"Cats","shape":"tall"} and media.add for each file.
 2. {"do":"place","media":"one","duration":2.5,"fill":true,"id":"top"} {"do":"place","media":["one","two","three"],"start":2.5,"duration":4,"insert":true,"fill":true,"id":"p"} {"do":"place","media":"three","duration":2.5,"insert":true,"fill":true,"id":"end"} {"do":"animation.zoom","clips":["top","p-1","p-2","p-3","end"],"slow":true,"amount":112}
 3. {"do":"text.title","text":["3 THINGS ABOUT CATS","FOLLOW FOR MORE"],"start":[0,14.5],"duration":2.5,"y":0}
-4. {"do":"text.add","text":["1","2","3"],"start":[2.5,6.5,10.5],"duration":4,"x":-400,"y":-620,"size":18,"color":"#ffd60a","outline":"#000000","in":"pop"} {"do":"text.add","text":["they sleep 16 hours","no two noses are alike","they jump 6 times their height"],"start":[2.5,6.5,10.5],"duration":4,"y":420,"size":5,"background":"#000000"}
-5. A ring around a thing. Where it is: media.look with "of":["two"],"grid":true. {"do":"shapes.add","kind":"circle","on":"p-2","area":[0.4,0.4,0.2,0.15],"color":"#ff3b30","duration":3}
+4. {"do":"text.add","text":["1","2","3"],"start":[2.5,6.5,10.5],"duration":4,"x":-370,"y":-620,"size":16,"color":"#ffd60a","outline":"#000000","in":"pop"} {"do":"text.add","text":["they sleep 16 hours","no two noses are alike","they jump 6 times their height"],"start":[2.5,6.5,10.5],"duration":4,"y":420,"size":5,"background":"#000000"}
+5. A ring around a thing. Where it is: media.look with "of":["two"],"grid":true. {"do":"shapes.add","kind":"circle","on":"p-2","area":[0.4,0.4,0.2,0.15],"color":"#ff3b30","line":16,"duration":3}
 6. {"do":"place","media":"whoosh","start":[2.5,6.5,10.5],"track":"new"} {"do":"place","media":"song","duration":17,"volume":-10,"fadeOut":1}. check.
 == wish
 A wish for new year or a birthday: pictures, a count, then the big moment. In this order, with your names and times:

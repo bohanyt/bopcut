@@ -338,10 +338,10 @@ for (const [topic, title, names, has] of [
 		/p-1 video 0-3 of ann [^|]*\| stop-1 image 3-5\.5 of [^|]*black-white[^|]*\| p-2 video 5\.5-8\.5 of ben [^|]*\| stop-2 image 8\.5-11 [^|]*\| p-3 video 11-14 of cat [^|]*\| stop-3 image 14-16\.5 /, /text 8\.5-11 "BEN"/, /text 14-16\.5 "always late"/, /audio 0-16\.5 of song/,
 	]],
 	["reply", "an answer is such a list: a question on a card, a bar as long as the video, a moment closer", ["me.mp4", "song.mp3"], [
-		/me video 0-16 of me [^|]*zoom/, /graphic 0-5 [^|]*#ffffff/, /text 0-5 "how do you stay so calm\?"/, /graphic 0-16 [^|]*#ffd60a/, /text 13-16 "PART 2 TOMORROW"/,
+		/me video 0-16 of me [^|]*zoom/, /graphic 0-5 area 0\.12,0\.19,0\.76,0\.11 [^|]*#ffffff/, /text 0-5 "how do you stay so calm\?"/, /graphic 0-16 [^|]*#ffd60a/, /text 13-16 "PART 2 TOMORROW"/,
 	]],
 	["facts", "facts are such a list: a title, a photo with a number and a line for each, and a ring around a thing", ["one.jpg", "two.jpg", "three.jpg", "whoosh.mp3", "song.mp3"], [
-		/top image 0-2\.5 of one [^|]*\| p-1 image 2\.5-6\.5 of one [^|]*\| p-2 image 6\.5-10\.5 of two [^|]*\| p-3 image 10\.5-14\.5 of three [^|]*\| end image 14\.5-17 of three /, /text 6\.5-10\.5 "2" x -400 y -620/, /text 10\.5-14\.5 "they jump 6 times their height"/, /graphic 6\.5-9\.5 /, /audio 0-17 of song/,
+		/top image 0-2\.5 of one [^|]*\| p-1 image 2\.5-6\.5 of one [^|]*\| p-2 image 6\.5-10\.5 of two [^|]*\| p-3 image 10\.5-14\.5 of three [^|]*\| end image 14\.5-17 of three /, /text 6\.5-10\.5 "2" x -370 y -620/, /text 10\.5-14\.5 "they jump 6 times their height"/, /graphic 6\.5-9\.5 /, /audio 0-17 of song/,
 	]],
 	["versus", "one against another is such a list: a half for each, rounds, and a score that grows", ["tea.jpg", "coffee.jpg", "ting.mp3", "song.mp3"], [
 		/tea image 0-14 of tea [^|\n]*fills the left half/, /coffee image 0-14 of coffee [^|\n]*fills the right half/, /text 4-7 "TASTE: A DRAW"/, /text 3-14 "1" x -270/, /text 9-14 "1" x 270/,
