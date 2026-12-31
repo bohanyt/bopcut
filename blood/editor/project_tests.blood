@@ -10,10 +10,12 @@ test "a new window has an empty project that can be saved" {
 
 test "an empty timeline says where the first video goes" {
     let p = open_empty()
-    let hint = lane(0).child("first").child("hint")
     // Not in the plain look of the checks.
-    assert !p.shows(hint)
+    assert !p.shows(lane(0).child("first").child("hint"))
     p.app.settle_in(shell.Settings {})
+    let card = root().child("cards").child("at timeline").child("card")
+    let first = card.child("tl").child("area").child("rows").child("lanes").child("track").index(0).child("first")
+    let hint = first.child("hint")
     p.app.lay()
     p.redraw()
     assert p.shows(hint)
