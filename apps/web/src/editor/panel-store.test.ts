@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { PANEL_CONFIG } from "@/panels/layout";
 import { EDITOR_STYLES } from "./editor-style";
 import { createPanelStore, styleLayout } from "./panel-store";
+import type { DockNode } from "./panel-tree";
 
 function createPreferenceStorage() {
 	const entries = new Map<string, string>();
@@ -66,6 +67,48 @@ test("migrates older preferences with flat panel sizes", () => {
 	expect(store.getState().panels).toEqual({ ...PANEL_CONFIG.panels, tools: 30, preview: 45 });
 });
 
+describe("moved panels", () => {
+	const places = (node: DockNode | null): unknown => (!node || typeof node === "string" ? node : node.parts.map((part) => places(part.node)));
+
+	test("a moved panel stays where it is after a reload, with the sizes it was pulled to", () => {
+		const storage = createPreferenceStorage();
+		const store = createPanelStore(() => storage);
+		const version = store.getState().layoutVersion;
+		store.getState().moveDockPanel({ panel: "assets", onto: "properties", side: "middle", timeline: 40 });
+		expect(places(store.getState().dock)).toEqual([["properties", "preview", "assets"], "timeline"]);
+		expect(store.getState().layoutVersion).toBe(version + 1);
+		// Pulling an edge makes no panel anew.
+		store.getState().setDockSizes([0], [20, 50, 30]);
+		expect(store.getState().layoutVersion).toBe(version + 1);
+		const again = createPanelStore(() => storage).getState().dock;
+		expect(again).toEqual(store.getState().dock);
+		expect(typeof again === "object" && again?.parts.map((part) => part.size)).toEqual([60, 40]);
+	});
+
+	test("each style keeps its own, and Reset layout or another ready one takes it back", () => {
+		const store = createPanelStore(createPreferenceStorage);
+		store.getState().moveDockPanel({ panel: "timeline", onto: "assets", side: "left", timeline: 40 });
+		const moved = store.getState().dock;
+		store.getState().switchStyleLayout("capcut");
+		expect(store.getState().dock).toBeNull();
+		store.getState().switchStyleLayout("bopcut");
+		expect(store.getState().dock).toEqual(moved);
+		store.getState().resetStyleLayout();
+		expect(store.getState().dock).toBeNull();
+		store.getState().moveDockPanel({ panel: "timeline", onto: "assets", side: "left", timeline: 40 });
+		store.getState().setLayout("preview-right");
+		expect(store.getState().dock).toBeNull();
+	});
+
+	test("a damaged arrangement is not taken: a panel would be missing", () => {
+		const storage = createPreferenceStorage();
+		storage.setItem("panel-sizes", JSON.stringify({ version: 3, state: { layout: "monitors", dock: { row: true, parts: [{ node: "assets", size: 50 }, { node: "preview", size: 50 }] } } }));
+		const { dock, layout } = createPanelStore(() => storage).getState();
+		expect(dock).toBeNull();
+		expect(layout).toBe("monitors");
+	});
+});
+
 describe("editor styles", () => {
 	test("a style puts its arrangement in place, and the one left comes back on return, after a reload too", () => {
 		const storage = createPreferenceStorage();
@@ -98,8 +141,8 @@ describe("editor styles", () => {
 		store.getState().setLayout("preview-right");
 		store.getState().setEditingTimeline({ layout: "right", size: 70 });
 		store.getState().resetStyleLayout();
-		const { layout, panels, rightPanels, monitorPanels, editingTimeline, style } = store.getState();
-		expect({ layout, panels, rightPanels, monitorPanels, editingTimeline }).toEqual(styleLayout("capcut"));
+		const { layout, panels, rightPanels, monitorPanels, editingTimeline, dock, style } = store.getState();
+		expect({ layout, panels, rightPanels, monitorPanels, editingTimeline, dock }).toEqual(styleLayout("capcut"));
 		expect(style).toBe("capcut");
 		expect(store.getState().layoutVersion).toBe(2);
 	});

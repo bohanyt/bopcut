@@ -3,6 +3,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { PANEL_CONFIG } from "@/panels/layout";
 import { useLayoutEffect } from "react";
 import type { EditorStyle } from "./editor-style";
+import { type DockNode, type DockPanel, type DockSide, isDockTree, movePanel, resizeAt, treeOf } from "./panel-tree";
 
 export interface PanelSizes {
 	tools: number;
@@ -31,6 +32,12 @@ interface PanelState {
 	setEditingTimeline: (args: { layout: LayoutKey; size: number }) => void;
 	monitorPanels: MonitorPanelSizes;
 	setMonitorPanels: (sizes: Partial<MonitorPanelSizes>) => void;
+	/** The arrangement a person made by moving a panel, or null for the one of `layout`. */
+	dock: DockNode | null;
+	/** Moves a panel to the place of another one, or beside it. `timeline` is the height the timeline has now. */
+	moveDockPanel: (args: { panel: DockPanel; onto: DockPanel; side: DockSide; timeline: number }) => void;
+	/** The sizes of the group of `dock` that `path` leads to. */
+	setDockSizes: (path: number[], sizes: number[]) => void;
 	/**
 	 * The editor style the panels are arranged for. Kept here, not only in the style's cookie: the
 	 * arrangement being left is saved under it even when the cookie changed elsewhere (another tab).
@@ -49,7 +56,7 @@ interface PanelState {
 	layoutVersion: number;
 }
 
-type PanelPreferences = Pick<PanelState, "layout" | "panels" | "rightPanels" | "monitorPanels" | "editingTimeline">;
+type PanelPreferences = Pick<PanelState, "layout" | "panels" | "rightPanels" | "monitorPanels" | "editingTimeline" | "dock">;
 
 /**
  * How each editor style arranges the panels. Premiere Pro's Editing workspace has its monitors on top
@@ -75,6 +82,7 @@ export function styleLayout(style: EditorStyle): PanelPreferences {
 		rightPanels: { ...PANEL_CONFIG.rightPanels },
 		monitorPanels: { ...PANEL_CONFIG.monitorPanels },
 		editingTimeline: {},
+		dock: null,
 	};
 }
 
@@ -84,6 +92,7 @@ const preferencesOf = (state: PanelPreferences): PanelPreferences => ({
 	rightPanels: state.rightPanels,
 	monitorPanels: state.monitorPanels,
 	editingTimeline: state.editingTimeline,
+	dock: state.dock,
 });
 
 /**
@@ -101,6 +110,14 @@ export const createPanelStore = (
 			...PANEL_CONFIG,
 			layout: "classic",
 			editingTimeline: {},
+			dock: null,
+			moveDockPanel: ({ timeline, ...move }) =>
+				set((state) => {
+					const from = state.dock ?? treeOf(state, timeline);
+					const dock = movePanel(from, move);
+					return dock === from ? {} : { dock, layoutVersion: state.layoutVersion + 1 };
+				}),
+			setDockSizes: (path, sizes) => set((state) => (state.dock ? { dock: resizeAt(state.dock, path, sizes) } : {})),
 			style: "bopcut",
 			styleLayouts: {},
 			layoutVersion: 0,
@@ -125,7 +142,8 @@ export const createPanelStore = (
 				}),
 			setEditingTimeline: ({ layout, size }) =>
 				set((state) => ({ editingTimeline: { ...state.editingTimeline, [layout]: size } })),
-			setLayout: (layout) => set({ layout }),
+			// One of the ready arrangements, in place of what was moved.
+			setLayout: (layout) => set({ layout, dock: null }),
 			setRightPanel: ({ panel, size }) =>
 				set((state) => ({
 					rightPanels: { ...state.rightPanels, [panel]: size },
@@ -144,7 +162,7 @@ export const createPanelStore = (
 						...sizes,
 					},
 				})),
-			resetPanels: () => set({ ...PANEL_CONFIG }),
+			resetPanels: () => set({ ...PANEL_CONFIG, dock: null }),
 		}),
 		{
 			name: "panel-sizes",
@@ -166,7 +184,7 @@ export const createPanelStore = (
 					| undefined
 					| null;
 
-				const defaults = { ...PANEL_CONFIG, layout: "classic" as const, editingTimeline: {}, style: "bopcut" as const, styleLayouts: {} };
+				const defaults = { ...PANEL_CONFIG, layout: "classic" as const, editingTimeline: {}, dock: null, style: "bopcut" as const, styleLayouts: {} };
 				if (!state) return defaults;
 
 				if (state.panels && typeof state.panels === "object") {
@@ -195,6 +213,11 @@ export const createPanelStore = (
 						timeline: state.timeline ?? PANEL_CONFIG.panels.timeline,
 					},
 				};
+			},
+			// A damaged arrangement would leave a panel out: then the one of the layout counts.
+			merge: (stored, current) => {
+				const kept = (stored ?? {}) as Partial<PanelState>;
+				return { ...current, ...kept, dock: isDockTree(kept.dock) ? kept.dock : null };
 			},
 			partialize: (state) => ({
 				...preferencesOf(state),

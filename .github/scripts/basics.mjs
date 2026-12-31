@@ -306,6 +306,59 @@ await run("text presets on a phone", async (start) => {
 	check("so can the last button of the sheet", end.on, end);
 });
 
+await run("panels moved", async (start) => {
+	const o = await start(); const { page } = o;
+	await newProject(o); await draft(o, [redOnMain]);
+	await page.waitForFunction(() => window.agent.ready().mediaLoaded); await seek(page, 1); await page.waitForTimeout(1500);
+	const picture = await shown(page);
+	/** Where each panel is: its left and top edge, and its size. */
+	const places = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-dock]")].map((place) => { const { left, top, width, height } = place.getBoundingClientRect(); return [place.dataset.dock, { left, top, width, height }]; })));
+	/** Pulls a panel by its grip to a point of another one, in shares of it. */
+	const pull = async (panel, onto, x, y, seen) => {
+		const grip = page.locator(`[data-dock="${panel}"] [data-dock-grip]`);
+		await page.locator(`[data-dock="${panel}"]`).hover({ position: { x: 40, y: 20 } });
+		const from = await grip.boundingBox(); const to = (await places())[onto];
+		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await page.mouse.down();
+		await page.mouse.move(to.left + to.width * x, to.top + to.height * y, { steps: 8 });
+		if (seen) await page.screenshot({ path: path.join(OUT, seen) });
+		return { landing: await page.locator("[data-dock-landing]").count() };
+	};
+	const first = await places();
+	await page.screenshot({ path: path.join(OUT, "panels-first.png") });
+	check("four panels have a place", ["assets", "preview", "properties", "timeline"].every((panel) => first[panel]), first);
+
+	const lit = await pull("assets", "properties", 0.5, 0.5, "panels-pulled.png");
+	check("the place it goes to is lit", lit.landing === 1, lit);
+	await page.keyboard.press("Escape"); await page.mouse.up(); await page.waitForTimeout(300);
+	check("Escape leaves it where it was", JSON.stringify(await places()) === JSON.stringify(first), await places());
+	await pull("assets", "properties", 0.5, 0.5); await page.mouse.up(); await page.waitForTimeout(1500);
+	const swapped = await places();
+	check("assets and properties trade places", swapped.assets.left > swapped.preview.left && swapped.properties.left < swapped.preview.left, swapped);
+	check("the preview shows the same picture", difference(picture, await shown(page)) < 12, difference(picture, await shown(page)));
+
+	await pull("timeline", "preview", 0.1, 0.5, "panels-beside.png"); await page.mouse.up(); await page.waitForTimeout(1500);
+	const beside = await places();
+	check("the timeline goes beside the preview", Math.abs(beside.timeline.left + beside.timeline.width - beside.preview.left) < 12 && Math.abs(beside.timeline.top - beside.preview.top) < 12, beside);
+	check("no panel is left without room", Object.values(beside).every(({ width, height }) => width > 100 && height > 150), beside);
+	await page.screenshot({ path: path.join(OUT, "panels-moved.png") });
+
+	await page.reload(); await o.ready(); await page.waitForTimeout(1500);
+	const again = await places();
+	check("it stays so after a reload", Object.keys(beside).every((panel) => Math.abs(again[panel].left - beside[panel].left) < 8 && Math.abs(again[panel].width - beside[panel].width) < 8), again);
+
+	await page.locator('[data-dock="preview"] [data-dock-grip]').focus(); await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(1200);
+	const keyed = await places();
+	check("an arrow key moves a panel", keyed.preview.left < keyed.timeline.left, keyed);
+	check("and the keyboard stays on it", await page.evaluate(() => document.activeElement?.closest("[data-dock]")?.dataset.dock === "preview"), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160)));
+
+	await page.locator("button[data-app-menu]").click(); await page.locator("[data-editor-style-switch]").first().hover(); await page.waitForTimeout(400);
+	await page.getByRole("menuitem", { name: "Reset layout" }).click(); await page.waitForTimeout(1500);
+	const reset = await places();
+	check("Reset layout puts all back", reset.assets.left < reset.preview.left && reset.preview.left < reset.properties.left && reset.timeline.top > reset.preview.top, reset);
+	check("the clip is where it was", (await clips(page)).some((c) => c.includes("red 0.00+3.00")), await clips(page));
+	check("no error on the page", !o.errors.length, o.errors);
+});
+
 if (process.env.SMALL_BASE) await run("a full disk", async (start) => {
 	const small = process.env.SMALL_DATA;
 	const o = await start(process.env.SMALL_BASE); const { page } = o;

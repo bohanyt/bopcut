@@ -21,6 +21,7 @@ import { EditingElsewhereDialog } from "@/components/editor/editing-elsewhere-di
 import { FullVersionsWindow } from "@/components/editor/full-versions-window";
 import { rememberPlayhead } from "@/project/playhead-memory";
 import { editingTimelineSize, usePanelStore, useStyleLayout } from "@/editor/panel-store";
+import { DockGroups, DockPlace } from "@/components/editor/dock";
 import { useStyleShortcuts } from "@/actions/keybindings-store";
 import { usePasteMedia } from "@/media/use-paste-media";
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
@@ -134,6 +135,8 @@ function EditorLayout() {
 	// A new value puts an editor style's whole arrangement in place: the panel groups take it on mount.
 	const layoutVersion = usePanelStore((state) => state.layoutVersion);
 	const isPreviewRight = layout === "preview-right";
+	// Only whether there is one: its sizes change with every pull and are read when the groups mount.
+	const isMoved = usePanelStore((state) => state.dock !== null);
 	const isPhone = useIsMobile();
 	const activeGuide = usePreviewStore((state) => state.activeGuide);
 	const overlays = usePreviewStore((state) => state.overlays);
@@ -171,7 +174,7 @@ function EditorLayout() {
 	);
 
 	// The Script panel docks above or beside the preview while it is open (both stay fully visible).
-	const preview = (
+	const previewPanel = (
 		<PreviewWithScript
 			scriptShare={isPhone ? PHONE_SCRIPT_SHARE : undefined}
 			preview={
@@ -185,7 +188,20 @@ function EditorLayout() {
 		/>
 	);
 
-	if (isPhone) return <PhoneLayout preview={preview} />;
+	if (isPhone) return <PhoneLayout preview={previewPanel} />;
+	const preview = <DockPlace panel="preview">{previewPanel}</DockPlace>;
+	if (isMoved)
+		return (
+			<DockGroups
+				key={layoutVersion}
+				panels={{
+					assets: <AssetsPanel />,
+					preview: previewPanel,
+					properties: <PropertiesPanel />,
+					timeline: layout === "monitors" ? <TimelineWithTools /> : <Timeline />,
+				}}
+			/>
+		);
 	if (layout === "monitors") return <MonitorsLayout key={layoutVersion} preview={preview} />;
 	if (!isPreviewRight) return <EditorWorkArea key={layoutVersion} centerPreview={preview} />;
 
@@ -301,7 +317,7 @@ function MonitorsLayout({ preview }: { preview: ReactNode }) {
 					onLayout={([properties]) => setMonitorPanels({ properties })}
 				>
 					<ResizablePanel defaultSize={monitorPanels.properties} minSize={20} maxSize={60} className="min-w-0">
-						<PropertiesPanel />
+						<DockPlace panel="properties"><PropertiesPanel /></DockPlace>
 					</ResizablePanel>
 					<ResizableHandle withHandle aria-label={t("editor.resizeProperties")} />
 					<ResizablePanel defaultSize={100 - monitorPanels.properties} minSize={40} className="min-h-0 min-w-0">
@@ -319,16 +335,25 @@ function MonitorsLayout({ preview }: { preview: ReactNode }) {
 					onLayout={([assets]) => setMonitorPanels({ assets })}
 				>
 					<ResizablePanel defaultSize={monitorPanels.assets} minSize={15} maxSize={45} className="min-w-0">
-						<AssetsPanel />
+						<DockPlace panel="assets"><AssetsPanel /></DockPlace>
 					</ResizablePanel>
 					<ResizableHandle withHandle aria-label={t("editor.resizeAssets")} />
-					<ResizablePanel defaultSize={100 - monitorPanels.assets} minSize={55} className="flex min-h-0 min-w-0 gap-(--work-gap)">
-						<TimelineToolStrip />
-						<div className="min-w-0 flex-1"><Timeline /></div>
+					<ResizablePanel defaultSize={100 - monitorPanels.assets} minSize={55} className="min-h-0 min-w-0">
+						<DockPlace panel="timeline"><TimelineWithTools /></DockPlace>
 					</ResizablePanel>
 				</ResizablePanelGroup>
 			</ResizablePanel>
 		</ResizablePanelGroup>
+	);
+}
+
+/** Premiere Pro's timeline, with its tools in a strip beside it. */
+function TimelineWithTools() {
+	return (
+		<div className="flex size-full min-h-0 min-w-0 gap-(--work-gap)">
+			<TimelineToolStrip />
+			<div className="min-w-0 flex-1"><Timeline /></div>
+		</div>
 	);
 }
 
@@ -380,7 +405,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 						maxSize={isClassic ? 40 : 70}
 						className="min-w-0"
 					>
-						<AssetsPanel />
+						<DockPlace panel="assets"><AssetsPanel /></DockPlace>
 					</ResizablePanel>
 
 					<ResizableHandle withHandle aria-label={t("editor.resizeAssets")} />
@@ -404,7 +429,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 						maxSize={isClassic ? 40 : 70}
 						className="min-w-0"
 					>
-						<PropertiesPanel />
+						<DockPlace panel="properties"><PropertiesPanel /></DockPlace>
 					</ResizablePanel>
 				</ResizablePanelGroup>
 			</ResizablePanel>
@@ -417,7 +442,7 @@ function EditorWorkArea({ centerPreview }: { centerPreview?: ReactNode }) {
 				maxSize={70}
 				className={isClassic ? "min-h-0 px-(--work-pad) pb-(--work-pad)" : "min-h-0"}
 			>
-				<Timeline />
+				<DockPlace panel="timeline"><Timeline /></DockPlace>
 			</ResizablePanel>
 		</ResizablePanelGroup>
 	);
