@@ -14,6 +14,18 @@ One row a day, for `DESIGN.md` 7.1. It is meant to show it as it is, also when i
 | 29 Dec (count at 00:15) | about 67 of 104 | about 43 of 104 | about 50 of 72, usable 36 of 72 | 0 yet | of the 11 of 28 Dec: all 11 | under an hour to 15 h | about 1 h |
 | 29 Dec (second count, 20:30) | 80 of 106 | 62 of 106 | 63 of 82, usable 52 of 82 | 0 | nothing to catch up with | - | about 1 h |
 | 30 Dec (count of the morning) | 86 of 108 | 70 of 108 | 62 of 71, usable 59 of 71 | 0 | nothing to catch up with | - | about 1 h |
+| 31 Dec (not counted again) | at least 86 of 108 | at least 70 of 108 | at least 62 of 71, usable 59 of 71 | 0 | nothing to catch up with | - | about 1 h |
+
+## 31 December
+
+- Nobody counted the lines again, so the row only says that nothing went away. What came is mostly not on `main` at all: a dance that turns slow on the beats, a zoom on the beats, a line that runs along the bottom without a gap, a timer in one text, a clip that goes to a place of the frame, a bar as long as the video.
+- The measure of the day was a small and cheap model that gets one message from a person and has never seen the editor. First try against the last, in calls: a trailer 16, then 7; two things against each other 22, then 4; a told story 20, then 5; people named one by one 10, 14, then 6; a wish for the new year 11, then 6; a review 9, then 5; an answer to a question 10, then 6; facts 11, then 12. In the last tries all but the trailer were done without a refusal.
+- What made the difference was a list for the whole job that the model copies, one for each kind of video. That is work for each kind. Things without a list still take ten calls and more.
+- Every film was looked at but one. That found what no test did: red words on a red picture, a line that stops at 10 of 16 seconds, a black card over the start of a clip, a gap in the running line.
+- Bad for us: a change of the form in which a place is answered broke the handles in the preview, for about an hour. The checks that click caught it; its author had looked for readers of it and missed one. Another reader of the code found more than fifteen faults in the rounds of this day, several of them in the repair of the one before.
+- Six full rounds were begun for the one that was joined at noon. Each needs most of an hour, and a wrong word in one test costs one.
+- Lost to the language: three tests that did not compile or compared another text than they got. No fault of the compiler.
+- Lost to other things: GitHub did not answer about half of the calls from here, and the laptop was too hot for its own checks for a good part of the day.
 
 ## 30 December
 
