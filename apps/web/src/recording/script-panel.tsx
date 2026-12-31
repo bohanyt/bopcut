@@ -199,14 +199,23 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	// the top when it is taller than the list. Only the list scrolls (scrollIntoView would also scroll
 	// the docked panel and hide its header).
 	useEffect(() => {
-		if (scrolling) return;
 		const element = list.current;
-		const item = element?.querySelector<HTMLElement>(`[data-line="${line}"]`);
-		if (!element || !item) return;
-		const box = element.getBoundingClientRect();
-		const at = item.getBoundingClientRect();
-		element.scrollTop += at.top - box.top - Math.max(0, element.clientHeight - at.height) / 2;
-	}, [line, scrolling, lines]);
+		if (scrolling || !element) return;
+		const center = () => {
+			const item = element.querySelector<HTMLElement>(`[data-line="${line}"]`);
+			if (!item) return;
+			const box = element.getBoundingClientRect();
+			const at = item.getBoundingClientRect();
+			element.scrollTop += at.top - box.top - Math.max(0, element.clientHeight - at.height) / 2;
+		};
+		center();
+		// Also when the panel gets another size: its lines break elsewhere, and the one being read would be gone.
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(center);
+		observer.observe(element);
+		return () => observer.disconnect();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: larger letters move the lines
+	}, [line, scrolling, lines, size]);
 
 	// Scrolling by itself: the text moves up at `speed` pixels a second, and the line at the middle is the current one.
 	useEffect(() => {

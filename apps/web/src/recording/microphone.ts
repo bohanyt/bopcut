@@ -16,6 +16,8 @@ export class Microphone {
 	readonly inputLatency: number;
 	readonly outputLatency: number;
 	readonly deviceId: string;
+	/** The name the browser gives it. */
+	readonly label: string;
 	private chunks: Int16Array<ArrayBuffer>[] = [];
 	private onStart?: (frame: number) => void;
 	private onStop?: (frames: number | null) => void;
@@ -36,6 +38,7 @@ export class Microphone {
 		const { latency } = settings as MediaTrackSettings & { latency?: number };
 		this.outputLatency = (context.baseLatency || 0) + (context.outputLatency || 0);
 		this.deviceId = settings.deviceId ?? "";
+		this.label = stream.getAudioTracks()[0].label;
 		this.track = TrackSamples.isSupported() ? new TrackSamples(stream.getAudioTracks()[0], onLost) : null;
 		// The track's samples say themselves when they were captured.
 		this.inputLatency = !this.track && Number.isFinite(latency) ? Math.max(0, latency ?? 0) : 0;
@@ -170,6 +173,13 @@ export class Microphone {
 
 export type MicrophoneInput = Pick<Microphone, keyof Microphone>;
 export type OpenMicrophone = (...args: Parameters<typeof Microphone.open>) => Promise<MicrophoneInput>;
+
+/** The system default under the name of the microphone it stands for, which the browser gives as "Default - Name". */
+export function microphoneName({ deviceId, label }: Pick<Microphone, "deviceId" | "label">, devices: readonly Pick<MediaDeviceInfo, "deviceId" | "label">[]): string {
+	const named = devices.filter((device) => device.label && device.deviceId !== "default" && device.deviceId !== "communications");
+	const own = named.find((device) => device.deviceId === deviceId) ?? named.find((device) => device.label === label) ?? named.find((device) => label.endsWith(device.label));
+	return own?.label ?? label;
+}
 
 export function microphoneError(error: unknown): StaticMessageKey & `recording.${string}` {
 	const name = error instanceof Error ? error.name : "";

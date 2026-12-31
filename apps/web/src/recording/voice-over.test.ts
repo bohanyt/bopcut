@@ -16,6 +16,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 const { EditorCore } = await import("@/core");
 const { placeTake, placeTakeCommand } = await import("./take-placement");
 const { VoiceOver } = await import("./voice-over");
+const { microphoneName } = await import("./microphone");
 
 const asset = (number: number, duration = 1) => ({
 	mediaId: `recording-${number}`, name: `Voice ${number}`, duration: t(duration),
@@ -134,10 +135,11 @@ test("a retake keeps a take whose track was locked, and goes on another track", 
 function harness({ samples = Int16Array.of(500, 10, -500), failImport = false } = {}) {
 	const editor = setup({ empty: true });
 	let onLost = () => {};
+	const clock = { now: 1 };
 	const close = mock(() => {});
 	const mic: MicrophoneInput = {
-		sampleRate: 48000, inputLatency: 0, outputLatency: 0, deviceId: "",
-		getTime: () => 1,
+		sampleRate: 48000, inputLatency: 0, outputLatency: 0, deviceId: "", label: "Headset",
+		getTime: () => clock.now,
 		start: (callback) => callback(48000),
 		stop: async () => { close(); return { chunks: [samples], complete: true }; },
 		close,
@@ -172,7 +174,7 @@ function harness({ samples = Int16Array.of(500, 10, -500), failImport = false } 
 		manager.record();
 		if (record) await waitFor(() => manager.getSnapshot().phase === "recording");
 	}
-	return { editor, manager, close, start, importFile, onLost: () => onLost() };
+	return { editor, manager, close, start, importFile, clock, onLost: () => onLost() };
 }
 
 test("count-in cancellation releases the mic and creates no timeline history", async () => {
@@ -554,6 +556,38 @@ test("from the Script panel: one press records once the mic is ready, a second p
 		manager.recordNow();
 		expect(manager.getSnapshot().phase).toBe("review");
 	} finally { manager.dispose(); }
+});
+
+test("Start over drops what was said so far and goes on recording from the same spot", async () => {
+	const { editor, manager, start, importFile, clock } = harness({ samples: new Int16Array(3 * 48_000).fill(500) });
+	try {
+		manager.startOver();
+		expect(manager.getSnapshot().phase).toBe("idle");
+		await start();
+		expect(manager.getSnapshot().micName).toBe("Headset");
+		const spot = editor.playback.getCurrentTime();
+		// Two seconds in, the line was misread.
+		clock.now = 3;
+		manager.startOver();
+		expect(manager.getSnapshot().phase).toBe("recording");
+		expect(editor.playback.getCurrentTime()).toBe(spot);
+		await manager.stop();
+		expect(importFile).toHaveBeenCalledTimes(1);
+		expect(importFile.mock.calls[0][0].file.size).toBe(44 + 48_000 * 2);
+		const [take, ...others] = editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements);
+		expect([take.startTime, take.duration, others.length]).toEqual([spot, t(1), 0]);
+	} finally { manager.dispose(); }
+});
+
+test("the system default has the name of the microphone it stands for", () => {
+	const devices = [
+		{ deviceId: "default", label: "Default - Headset (USB)" }, { deviceId: "communications", label: "Communications - Webcam" },
+		{ deviceId: "a", label: "Webcam" }, { deviceId: "b", label: "Headset (USB)" },
+	];
+	expect(microphoneName({ deviceId: "default", label: "Default - Headset (USB)" }, devices)).toBe("Headset (USB)");
+	expect(microphoneName({ deviceId: "a", label: "Webcam" }, devices)).toBe("Webcam");
+	// Names are not given yet: what the track says is all there is.
+	expect(microphoneName({ deviceId: "x", label: "Built-in" }, [])).toBe("Built-in");
 });
 
 test("a count-in of 0 starts recording at once", async () => {

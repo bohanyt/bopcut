@@ -34,7 +34,7 @@ const check = (what, ok, seen) => {
 	console.log("    ok:", what);
 };
 // The runner has no graphics card: WebGL2 is drawn on the processor.
-const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "chrome", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "chrome", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 
 async function open(at = base, options = {}) {
 	const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", acceptDownloads: true, ...options });
@@ -304,6 +304,30 @@ await run("text presets on a phone", async (start) => {
 	await page.waitForFunction(() => !document.querySelector("[data-sonner-toast]"), null, { timeout: 20_000 });
 	const end = await last.evaluate(reach);
 	check("so can the last button of the sheet", end.on, end);
+});
+
+await run("a voice recorded", async (start) => {
+	const o = await start(); const { page } = o;
+	await newProject(o); await draft(o, [redOnMain]);
+	await page.waitForFunction(() => window.agent.ready().mediaLoaded); await seek(page, 0);
+	await page.getByRole("button", { name: "Record voice-over", exact: true }).click();
+	const record = page.getByRole("button", { name: "Record", exact: true });
+	await record.waitFor(); await page.waitForFunction(() => document.querySelector("[data-mic-check]")); await page.waitForTimeout(800);
+	const first = await page.locator("[data-radix-popper-content-wrapper] select option").first().textContent();
+	check("the system default names its microphone", /System default: \S/.test(first), first);
+	await page.locator("[data-radix-popper-content-wrapper] select").nth(1).selectOption("1");
+	await page.screenshot({ path: path.join(OUT, "voice-setup.png") });
+	await record.click(); await page.locator("[data-start-over]").waitFor();
+	const named = await page.locator("[data-mic-name]").textContent();
+	check("the microphone is named while recording", named.length > 12, named);
+	await page.waitForTimeout(1500); await page.screenshot({ path: path.join(OUT, "voice-recording.png") });
+	await page.keyboard.press("Backspace"); await page.waitForTimeout(1000);
+	await page.getByRole("button", { name: "Stop recording" }).click(); await page.getByRole("button", { name: "Done", exact: true }).waitFor();
+	const voice = await page.evaluate((ticks) => window.agent.editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements).map(({ startTime, duration }) => [startTime / ticks, duration / ticks]), TICKS);
+	check("Start over leaves only what came after it", voice.length === 1 && voice[0][0] === 0 && voice[0][1] > 0.7 && voice[0][1] < 1.9, voice);
+	check("the clip on Main was not deleted by Backspace", (await clips(page)).some((c) => c.includes("red 0.00+3.00")), await clips(page));
+	await page.getByRole("button", { name: "Done", exact: true }).click();
+	check("no error on the page", !o.errors.length, o.errors);
 });
 
 await run("panels moved", async (start) => {

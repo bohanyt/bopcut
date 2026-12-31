@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { Circle, Mic, ScrollText, Square } from "lucide-react";
+import { Circle, Mic, RotateCcw, ScrollText, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { usePortalContainer } from "@/components/ui/portal-container";
@@ -13,7 +13,7 @@ import { MicCheck, type MicVerdict } from "./mic-check";
 import { COUNT_IN_CHOICES, type CountIn, type VoiceOver } from "./voice-over";
 import { toast } from "sonner";
 import { localizeErrorDetail } from "@/i18n/error-details";
-import { downloadUrl } from "@/utils/browser";
+import { downloadUrl, isTypableDOMElement } from "@/utils/browser";
 import { useScriptPanel } from "./script-store";
 import { isTake } from "./take-files";
 import type { PausePlan } from "@/editing/tighten-pauses";
@@ -48,6 +48,19 @@ export function VoiceOverControl() {
 		downloadUrl({ url: `/api/storage/projects/${encodeURIComponent(id)}/takes`, filename: "" });
 		toast(t("recording.takesStarted"), { description: t("recording.takesStartedHint") });
 	};
+
+	// While a take is recorded, Backspace is for a line misread: the hands stay on the keyboard, and no clip is deleted.
+	useEffect(() => {
+		if (phase !== "recording") return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "Backspace" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isTypableDOMElement({ element: event.target as HTMLElement })) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			if (!event.repeat) voiceOver.startOver();
+		};
+		window.addEventListener("keydown", onKey, true);
+		return () => window.removeEventListener("keydown", onKey, true);
+	}, [phase, voiceOver]);
 
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
@@ -89,7 +102,7 @@ export function VoiceOverControl() {
 							disabled={!state.ready && !state.error}
 							onChange={(event) => voiceOver.changePreferences({ deviceId: event.target.value })}
 						>
-							<option value="">{t("recording.defaultMicrophone")}</option>
+							<option value="">{!preferences.deviceId && state.ready && state.micName ? t("recording.defaultMicrophoneNamed", { name: state.micName }) : t("recording.defaultMicrophone")}</option>
 							{state.devices.filter(({ deviceId }) => deviceId && deviceId !== "default").map((device, index) => (
 								<option key={device.deviceId} value={device.deviceId}>
 									{device.label || t("recording.numberedMicrophone", { number: index + 1 })}
@@ -170,7 +183,19 @@ export function VoiceOverControl() {
 							<Button variant="destructive" size="sm" onClick={() => voiceOver.stop()}>
 								<Square className="fill-current" /> {t("recording.stop")}
 							</Button>
+							{/* A click leaves the focus where it was: Enter still stops the take. */}
+							<Button variant="outline" size="sm" data-start-over title={t("recording.startOverHint")} onMouseDown={(event) => event.preventDefault()} onClick={() => voiceOver.startOver()}>
+								<RotateCcw /> {t("recording.startOver")}
+								<kbd className="text-muted-foreground font-sans text-xs">Backspace</kbd>
+							</Button>
 						</>
+					)}
+					{(phase === "count-in" || phase === "recording") && state.micName && (
+						<p className="text-muted-foreground flex items-center gap-1.5 text-xs" data-mic-name>
+							<Mic className="size-3 shrink-0" aria-hidden="true" />
+							<span className="sr-only">{t("recording.microphone")}</span>
+							<span className="truncate" title={state.micName}>{state.micName}</span>
+						</p>
 					)}
 					{capturing && <MicVerdictLine voiceOver={voiceOver} problemsOnly />}
 					{phase === "saving" && <p role="status" className="text-sm">{t("recording.saving")}</p>}
@@ -300,7 +325,7 @@ export function ScriptToggle() {
  * Recording from the Script panel, with one button that stays in its place: it records the line on screen
  * (the microphone opens by itself), stops, and then keeps the take, moves the playhead to its end and calls
  * `onNext` to show the next line. So line after line is recorded by pressing the same spot, or Enter.
- * Retake, beside it, records the line again.
+ * Start over, beside it while recording, drops a misread line and goes on; Retake records it again afterwards.
  */
 export function ScriptRecordControls({ onNext }: { onNext: () => void }) {
 	const { t } = useI18n();
@@ -336,6 +361,9 @@ export function ScriptRecordControls({ onNext }: { onNext: () => void }) {
 					: phase === "recording" ? t("recording.stop")
 					: t("recording.record")}
 			</Button>
+			{phase === "recording" && (
+				<Button size="sm" variant="text" title={t("recording.startOverHint")} onMouseDown={(event) => event.preventDefault()} onClick={() => voiceOver.startOver()}>{t("recording.startOver")}</Button>
+			)}
 			{review && <Button size="sm" variant="text" onClick={() => voiceOver.retake()}>{t("recording.retake")}</Button>}
 		</>
 	);
