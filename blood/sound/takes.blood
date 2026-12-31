@@ -296,7 +296,8 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let at = field_number(ask, "at")?
     if field_flag(ask, "whole")? == Option.Some(true) {
         let moved = if at is .Some(x) { c.start != tempo.Time.seconds(x) } else { false }
-        if moved || !is_whole(c) { fail no("Somebody changed \"${id}\" since it was recorded. It stays as it is.") }
+        let other = if field_text(ask, "plays")? is .Some(media) { source_of(c) != media } else { false }
+        if moved || other || !is_whole(c) { fail no("Somebody changed \"${id}\" since it was recorded. It stays as it is.") }
     }
     let longest = number_from(ask, "longest", 0.2, 10.0, " seconds")? ?? LONG_PAUSE
     let leave = number_from(ask, "leave", 0.0, 5.0, " seconds")? ?? LEFT_OF_IT

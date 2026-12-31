@@ -128,6 +128,11 @@ test "long silences get short in one step, and the ends of the clip stay" {
     assert send(mut c, "tighten", "{\"clip\":\"$id\",\"whole\":true,\"pauses\":[[0.2,1.1]]}").starts_with("Somebody changed ")
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == whole
+    // Another take plays than the one these pauses are of.
+    let meant = "\"clip\":\"$id\",\"whole\":true,\"at\":0,\"pauses\":[[1,2]]"
+    assert send(mut c, "tighten", "{$meant,\"plays\":\"v2\"}").starts_with("Somebody changed ")
+    assert send(mut c, "tighten", "{$meant,\"plays\":\"v1\"}").starts_with("ok ")
+    let _ = try c.undo(.Strict)
     // The words of the recording tell it too.
     let words = "\"words\":{\"v1\":[[\"satu\",0.5,1],[\"dua\",2,3],[\"tiga\",4.5,5]]}"
     assert send(mut c, "tighten", "{\"clip\":\"$id\",$words}").ends_with(r#""removed":1.833,"end":4.167}"#)

@@ -36,6 +36,7 @@ priv fn told_line(told: str) -> str {
         "busy" => "Another program uses this microphone.",
         "unplugged" => "The microphone was unplugged. What you said is kept.",
         "away" => "The server is away. The take is safe in this browser and goes there by itself.",
+        "tighten" => "The server is away, so the pauses are as they were. Keep it again.",
         "take-loud" => "This take is too loud: the voice breaks.",
         "take-quiet" => "This take is hard to hear.",
         "take-gaps" => "A little of this take is missing.",

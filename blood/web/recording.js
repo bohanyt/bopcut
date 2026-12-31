@@ -32,13 +32,13 @@ export function recordKey() {
 	if (phase === "review") return recorder.do({ do: "keep" });
 	return recorder.key();
 }
-/** The one button in the card of the script: it records, ends the take, and keeps it. Answers whether the next line is due. */
-export function recordLine() {
+/** The one button in the card of the script: it records, ends the take, and keeps it. Answers whether the next line is due: once the take is kept. */
+export async function recordLine() {
 	if (!recorder) return false;
 	isQuick = true;
-	const isKept = recorder.state.phase === "review";
-	void recorder.do({ do: isKept ? "onward" : "now" });
-	return isKept;
+	if (recorder.state.phase === "review") return recorder.do({ do: "onward" });
+	void recorder.do({ do: "now" });
+	return false;
 }
 /** Says the line of the script again: the take that was made is kept as another one of the same clip. */
 export function recordAgain() {
@@ -128,6 +128,7 @@ export function recordVoices(view) {
 		say: (text) => void send({ kind: "note", text }),
 		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
 		kept: (clip) => void send({ kind: "pickIn", clips: [clip], more: false }),
+		waits: () => void send({ kind: "note", text: say("What you just recorded waits in this browser. It comes back when you open its project.", "Rekaman barusan disimpan di browser ini, dan muncul lagi waktu proyeknya kamu buka.") }),
 		began: () => void (begunAt = scriptOf.line()),
 		over: () => scriptOf.show(begunAt),
 	});

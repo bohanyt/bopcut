@@ -164,7 +164,7 @@ export const FIELDS = {
 	"sound.take_files": "media over person scene script",
 	"sound.take_name": "first lang last media over person scene",
 	"sound.takes": "clip over person scene",
-	"sound.tighten": "at by clip leave longest over part pauses person ripple scene whole words",
+	"sound.tighten": "at by clip leave longest over part pauses person plays ripple scene whole words",
 	"sound.together": "by clip clips over person ripple scene",
 	"sound.typed": "at clips key lang over person scene",
 	"sound.typing": "by clip over person ripple scene track typing volume",

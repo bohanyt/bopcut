@@ -234,7 +234,38 @@ async function take(b, seconds = 2, level = 0.1) {
 	check("it offers to tighten, and doesn't by itself", b.recorder.state.saves > 1 && b.recorder.state.tighten === false, JSON.stringify(b.recorder.state));
 	await b.press("tighten");
 	await b.press("keep");
-	same("tightened, only as nobody changed it", [b.log.at(-1), b.sent.whole, b.sent.at, b.sent.pauses.length > 0], ["sound.tighten", true, 4, true]);
+	same("tightened, only as nobody changed it", [b.log.at(-1), b.sent.whole, b.sent.at, b.sent.plays, b.sent.pauses.length > 0], ["sound.tighten", true, 4, "v1", true]);
+}
+{
+	const b = bench({ fails: { "sound.tighten": 1 } });
+	await b.press("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(1);
+	await b.speak(1.5, 0.0001);
+	await b.speak(1);
+	await b.press("stop");
+	if (!b.recorder.state.tighten) await b.press("tighten");
+	same("while the server is away the pauses stay, and it says so", [await b.press("onward"), b.is], [false, "review tighten"]);
+	same("the same press does it later", [await b.press("onward"), b.is, b.log.at(-1)], [true, "idle", "seek 5.5"]);
+}
+{
+	const b = bench();
+	let told = 0;
+	b.page.waits = () => told++;
+	await b.press("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(2);
+	b.place = { ...b.place, project: "q" };
+	await b.press("stop");
+	same("another project takes no take, and can record", [b.is, b.recorder.busy, b.bin.length, told], ["idle", false, 0, 1]);
+	b.place = { ...b.place, project: "p" };
+	await b.recorder.look();
+	same("in its own project it is found again", b.is, "recovery before");
+	b.place = { ...b.place, project: "q" };
+	await b.recorder.look();
+	same("and leaves with it", [b.is, (await b.keep.left("p")).length], ["idle", 1]);
 }
 {
 	const b = bench();

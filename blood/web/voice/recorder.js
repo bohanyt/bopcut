@@ -60,6 +60,8 @@ export class Recorder {
 	#again = null;
 	/** Where that clip begins, in seconds, when the playhead can be elsewhere. */
 	#from = null;
+	/** The choice of another take that is on its way: "Done" waits for it. */
+	#swaps = null;
 	#choice = { device: "", countIn: 3, quieter: false, tighten: false, muted: true };
 
 	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, wait = pause } = {}) {
@@ -112,7 +114,7 @@ export class Recorder {
 		this.#page.changed?.();
 	}
 
-	/** Does what a press answered: `{"do":"start"}`. */
+	/** Does what a press answered: `{"do":"start"}`. With "onward" it answers whether the take is kept. */
 	async do({ do: what, value, ticks }) {
 		const does = {
 			open: () => this.#setup(null),
@@ -123,7 +125,7 @@ export class Recorder {
 			keep: () => this.#done(""),
 			next: () => this.#done("next"),
 			onward: () => this.#done("onward"),
-			swap: () => this.#swap(Number(value)),
+			swap: () => (this.#swaps = this.#swap(Number(value))),
 			now: () => this.#rightNow(),
 			muted: () => this.#choose({ muted: !this.#choice.muted }),
 			again: () => (this.#phase === "review" && (value ?? this.#review.clip) === this.#review.clip ? this.#done("again") : this.#setup(value ?? null, ticks === undefined ? null : ticks / SECOND)),
@@ -136,7 +138,7 @@ export class Recorder {
 			quieter: () => this.#choose({ quieter: !this.#choice.quieter }),
 			tighten: () => this.#choose({ tighten: !this.#choice.tighten }),
 		}[what];
-		await does?.();
+		return does?.();
 	}
 
 	/** The key for recording: opens it, starts it, stops it. */
@@ -415,6 +417,7 @@ export class Recorder {
 	async #put(why = this.#made?.problem ?? "") {
 		if (!this.#made || this.#told === "take-silent") return;
 		const take = this.#take;
+		if (take.project !== this.#page.place().project) return this.#leave();
 		const turn = ++this.#turn;
 		this.#show("saving");
 		let got;
@@ -432,10 +435,20 @@ export class Recorder {
 		const { project, scene, at } = take;
 		const { clip, take: number = 1, takes = 1 } = got;
 		const sounds = this.#review?.clip === clip ? this.#review.sounds : new Map();
-		sounds.set(number, { length, told: why, pauses, saves });
+		sounds.set(number, { length, told: why, pauses, saves, media: take.media });
 		this.#review = { project, scene, at, clip, take: number, takes, sounds };
 		this.#page.kept?.(clip);
 		await this.#forget();
+	}
+
+	/** Another project was opened: this one can't take what was said for that. It stays in the browser, and `look` finds it there. */
+	#leave() {
+		this.#turn++;
+		this.#take = null;
+		this.#made = null;
+		this.#review = null;
+		this.#page.waits?.();
+		this.#rest();
 	}
 
 	/** Another of the takes plays. */
@@ -455,36 +468,42 @@ export class Recorder {
 
 	/** The take that plays is the one. `then` says what comes: "next" or "again" for another take, "onward" for its end. */
 	async #done(then) {
+		await this.#swaps;
 		const kept = this.#review;
-		if (this.#phase !== "review" || !kept) return;
+		if (this.#phase !== "review" || !kept) return false;
 		const { project, scene, at, clip, take, sounds } = kept;
-		const { length = 0, pauses, saves = 0 } = sounds.get(take) ?? {};
+		const { length = 0, pauses, saves = 0, media } = sounds.get(take) ?? {};
 		const turn = ++this.#turn;
 		let end = at + length;
 		// Before another take it stays whole: that one gets its place.
 		if (then !== "again" && this.#choice.tighten && saves > 0) {
 			this.#show("saving");
 			try {
-				const done = await this.#page.send(project, { do: "sound.tighten", scene, clip, whole: true, at, pauses, person: true });
+				const done = await this.#page.send(project, { do: "sound.tighten", scene, clip, whole: true, at, plays: media, pauses, person: true });
 				if (done.end > 0) end = done.end;
 			} catch (error) {
 				// Somebody changed it, or nothing is long enough: the take is there, whole.
-				if (!(error instanceof Refused)) return void (turn === this.#turn && this.#show("review", "away"));
+				if (!(error instanceof Refused)) {
+					if (turn === this.#turn) this.#show("review", "tighten");
+					return false;
+				}
 			}
-			if (turn !== this.#turn) return;
+			if (turn !== this.#turn) return false;
 		}
 		if (then !== "again") this.#review = null;
 		if (then === "next" || then === "again") {
 			this.#show("setup", "opening");
 			await this.#page.seek?.(then === "next" ? end : at, scene);
-			if (turn !== this.#turn) return;
+			if (turn !== this.#turn) return true;
 			this.#again = then === "again" ? clip : null;
 			this.#from = null;
-			return this.#next();
+			await this.#next();
+			return true;
 		}
 		this.#rest();
 		if (then === "onward") await this.#page.seek?.(end, scene);
 		await this.look();
+		return true;
 	}
 
 	async #next() {
@@ -534,6 +553,8 @@ export class Recorder {
 			this.#review = null;
 			this.#rest();
 		}
+		// Nor kept.
+		if (this.#phase === "recovery" && this.#take.project !== this.#page.place().project) this.#leave();
 		if (this.#phase !== "idle") return;
 		const turn = this.#turn;
 		for (const kept of await this.#keep.left(this.#page.place().project)) {
