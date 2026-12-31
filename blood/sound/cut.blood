@@ -130,6 +130,33 @@ priv fn shift_on(mut b: Bench, clips: Vec<str>, by: tempo.Time) fails { No } {
     use_edits(mut b, move edits)?
 }
 
+/// A clip whose length is no whole number of frames, as a photo of 1.875 s, stays beside the frames when it is trimmed
+/// by whole ones: the cut would come a moment after the beat. It gets just the length it is to have.
+priv fn ends_on(mut b: Bench, clips: Vec<str>, length: tempo.Time) fails { No } {
+    let edits: Vec<project.Edit> = []
+    let s = b.p.scenes[0]
+    for id in clips {
+        let c = s.clip(id) ?? continue
+        let rest = length.sub(c.duration)
+        if rest == tempo.Time.ZERO || rest.abs() >= b.how.frame() { continue }
+        edits.push(project.Edit.set_clip(s.id, id, .Duration(length)))
+        let plays = timeline.Speed.of(c.retime).media_after(tempo.Time.ZERO, rest.abs())
+        let left = if rest > tempo.Time.ZERO { c.trim_end.sub(plays) } else { c.trim_end.add(plays) }
+        if c.source_duration.is_some() { edits.push(project.Edit.set_clip(s.id, id, .TrimEnd(left.max(tempo.Time.ZERO)))) }
+    }
+    if !edits.is_empty() { use_edits(mut b, move edits)? }
+}
+
+/// The same for where they begin: clips are moved by whole frames too.
+priv fn starts_on(mut b: Bench, clips: Vec<str>, start: tempo.Time) fails { No } {
+    let edits: Vec<project.Edit> = []
+    for id in clips {
+        let was = start_on(b, id)
+        if was != start && was.sub(start).abs() < b.how.frame() { edits.push(project.Edit.set_clip(b.p.scenes[0].id, id, .Start(start))) }
+    }
+    if !edits.is_empty() { use_edits(mut b, move edits)? }
+}
+
 /// The clips, each with the sound that was taken out of it and still plays along. A locked sound stays.
 priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
     let out = clips.clone()
@@ -233,11 +260,13 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
             let edits = timeline.trim_end(b.p.scenes[0], b.how, mut b.ids, with_sounds(s, [clips[i].id.clone()]), by) catch { why => fail said(why, s) }
             use_edits(mut b, move edits)?
         }
+        ends_on(mut b, with_sounds(s, [clips[i].id.clone()]), parts[i].length)?
         // Now it goes right after the one before it.
         if i > 0 {
             let to = end_on(b, clips[i - 1].id)
             let from = start_on(b, clips[i].id)
             shift_on(mut b, with_sounds(s, [clips[i].id.clone()]), to.sub(from))?
+            starts_on(mut b, with_sounds(s, [clips[i].id.clone()]), to)?
         }
     }
     if !after.is_empty() && !blocked {
