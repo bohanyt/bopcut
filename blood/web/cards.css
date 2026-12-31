@@ -126,3 +126,17 @@
 .cards #bin .as-list .tile .face .side { display: none; }
 .cards #bin .as-list .tile .face .add { display: none; }
 .cards #bin .as-list .tile .label { flex: 1; min-width: 0; margin: 0; color: var(--ink); font-size: 12.6px; }
+
+/* The panels beside the preview under each other (settings-list.js). */
+.settings-list { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--button-pressed) transparent; }
+.settings-list:empty { display: none; }
+.cards #settings .panel:empty { display: none; }
+.settings-list > section + section { border-top: 1px solid var(--line); }
+.settings-list h2 { margin: 0; padding: 14px 16px 2px; color: var(--quiet); font: 500 12.6px system-ui, sans-serif; }
+.settings-list h2[hidden] { display: none; }
+.settings-list .panel { flex: none; overflow: visible; padding: 10px 16px 16px; }
+/* The quick tools for what is selected: small buttons over the rest. */
+.settings-list .quick .panel { padding: 10px 12px; }
+.settings-list .quick .panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-list .quick .panel .buttons button { flex: none; height: 33px; padding: 0 12px; }
+.settings-list .quick .panel .text { display: none; }

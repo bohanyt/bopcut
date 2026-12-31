@@ -39,7 +39,7 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
             let shows = !(t.kind is .Audio)
             let changed = s.heard.tracks.contains(t.id)
             let buttons: f32 = (if sounds && shows { 3.0f32 } else { 2.0f32 }) + (if changed { 1.0f32 } else { 0.0f32 })
-            let name = s.t(track_name(t))
+            let name = s.track_label(t)
             let room = th.side_w - th.edge - 8.0 - buttons * th.state_w
             // The place for the video's cover is on the main track, where its name would be.
             if s.style.stands.cover && r.place == .Main && room >= COVER_W {

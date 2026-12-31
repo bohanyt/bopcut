@@ -240,7 +240,7 @@ fn Editor.open_part(mut s: Editor, place: Drawer, feature: str, part: str) {
 fn draw_track_button(s: Editor, t: project.Track, h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(rgb(th.button_pressed)) })
-    let says = "${s.t("Track")}: ${s.t(track_name(t))}"
+    let says = "${s.t("Track")}: ${s.track_label(t)}"
     v.stack("menu", ui.Box { style: st, w: px(th.side_w), h: px(h) }) { mut v =>
         v.on_click(.OpenTrack(t.id.clone()))
         tell(mut v, says, th.side_w)
@@ -257,7 +257,7 @@ fn draw_track_button(s: Editor, t: project.Track, h: f32, mut v: ui.View<Msg>) {
 /// What the small buttons of a track do elsewhere, for its menu.
 fn Editor.switch_items(s: Editor, id: str) -> Vec<Item> {
     let t = s.scene().track(id) ?? return []
-    let name = s.t(track_name(t))
+    let name = s.track_label(t)
     let out: Vec<Item> = []
     if t.kind is .Audio | .Video { out.push(Item { key: "mute", label: s.fill(if t.muted { "Unmute {1}" } else { "Mute {1}" }, name), does: .Turn { state: .Muted } }) }
     if !(t.kind is .Audio) { out.push(Item { key: "hide", label: s.fill(if t.hidden { "Show {1}" } else { "Hide {1}" }, name), does: .Turn { state: .Hidden } }) }

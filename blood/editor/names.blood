@@ -53,6 +53,37 @@ pub fn track_name(t: project.Track) -> str {
     match t.kind { .Video => "Video", .Text => "Text", .Audio => "Sound", .Graphic => "Graphics", .Effect => "Effects", .Other(name) => plain(name) }
 }
 
+priv fn is_named(t: project.Track) -> bool {
+    let own = one_line(t.name)
+    !own.is_empty() && own != timeline.track_name(t.kind)
+}
+
+/// "dialog.wav" as "dialog".
+priv fn without_ending(name: str) -> str {
+    let parts = std.text.split(name, ".")
+    let last = parts[parts.len() - 1]
+    if parts.len() < 2 || last.is_empty() || last.len() > 4 { return name.clone() }
+    name[0..name.len() - last.len() - 1].to_owned()
+}
+
+/// With more clips than this on a track nobody looks whether they are called the same.
+const FEW_CLIPS: u64 = 40
+
+/// What a track is called on the screen, in the person's language. Of several sound tracks without a name of their own
+/// each is called after its clips, when those are all called the same, or gets a number.
+pub fn Editor.track_label(s: Editor, t: project.Track) -> str {
+    let own = s.t(track_name(t))
+    if is_named(t) || !(t.kind is .Audio) { return own }
+    let nameless = [one.id.clone() for one in s.scene().tracks.audio if !is_named(one)]
+    if nameless.len() < 2 { return own }
+    if !t.clips.is_empty() && t.clips.len() <= FEW_CLIPS {
+        let first = without_ending(s.clip_name(t.clips[0]))
+        if !first.is_empty() && t.clips.all({ c => without_ending(s.clip_name(c)) == first }) { return first }
+    }
+    let k = nameless.find_index({ id => id == t.id }) ?? 0
+    "$own ${k + 1}"
+}
+
 pub fn scene_name(s: project.Scene) -> str {
     let own = one_line(s.name)
     if !own.is_empty() { own } else if s.is_main { "Main scene" } else if s.is_compound() { "Compound" } else { "Scene" }

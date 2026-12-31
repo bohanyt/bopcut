@@ -36,6 +36,7 @@ import { isShared } from "./projects.js";
 import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
 import { showTrackEffects } from "./sound/ear.js";
+import { settingsList } from "./settings-list.js";
 import { setGround } from "./still.js";
 import { swapDialog } from "./swap.js";
 import { EV } from "./ui/abi.js";
@@ -131,6 +132,20 @@ export function showPageChrome(surface, player, recordKey) {
 	};
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
+	/** The panels under each other, in a style with cards. */
+	const list = settingsList(
+		boxOf("settings"),
+		surface,
+		(feature) => (what) => {
+			const guest = guestIn(what.key);
+			panelDid({ place: "settings", feature: guest ?? feature, ...what, key: guest ? what.key.slice(guest.length + 1) : what.key });
+		},
+		(feature) => press("title", feature),
+	);
+	boxOf("title").addEventListener("click", ({ target }) => {
+		const { key } = target.closest('button[role="tab"]')?.dataset ?? {};
+		if (key && document.body.classList.contains("cards")) list.jump(key);
+	});
 	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
@@ -207,7 +222,7 @@ export function showPageChrome(surface, player, recordKey) {
 			field?.setSelectionRange(field.value.length, field.value.length);
 			// Or for a part of a panel. Its room is there after this frame.
 			const part = /^part (.*)$/s.exec(laid.focus)?.[1];
-			if (part) requestAnimationFrame(() => (drawer !== "settings" && binPanel.reveal(part)) || (drawer !== "bin" && settingsPanel.reveal(part)));
+			if (part) requestAnimationFrame(() => (drawer !== "settings" && binPanel.reveal(part)) || (drawer !== "bin" && (settingsPanel.reveal(part) || list.reveal(part))));
 		}
 		asked = laid.asked;
 	}
@@ -239,17 +254,27 @@ export function showPageChrome(surface, player, recordKey) {
 		if (sample?.place === "bin") binPanel.show("sample", sample.parts);
 		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? inPlace : empty);
 		else showFiles();
-		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
-		else {
-			const parts = partsOf("settings", laid.open_settings);
-			if (laid.open_settings === "looks") {
+		const beside = (feature) => {
+			const parts = partsOf("settings", feature);
+			if (feature === "looks") {
 				// Taking the background away stands before the green screen. The fold has its heading.
 				const away = partsOfGuest("settings", "cutout").filter(({ kind, side }) => kind !== "text" || side !== "title");
 				const green = parts.findIndex(({ key }) => /(^|:)green-screen$/.test(key));
 				const at = green < 0 ? parts.length : green - (parts[green - 1]?.kind === "more" ? 1 : 0);
 				parts.splice(at, 0, ...foldedGuest("cutout", say("Background", "Latar"), away));
 			}
-			settingsPanel.show(laid.open_settings, [...foldedGuest("moments", say("Quick tools", "Alat cepat"), partsOfGuest("settings", "moments")), ...parts]);
+			return parts;
+		};
+		if (sample?.place === "settings") {
+			list.clear();
+			settingsPanel.show("sample", sample.parts);
+		} else if (laid.cards.length) {
+			settingsPanel.show("", []);
+			const tabs = laid.rooms.find(({ key }) => key === "title")?.parts.filter(({ kind }) => kind === "tab") ?? [];
+			list.show([{ feature: "moments", name: "", parts: partsOfGuest("settings", "moments") }, ...tabs.map(({ key, label }) => ({ feature: key, name: label, parts: beside(key) }))], laid.open_settings);
+		} else {
+			list.clear();
+			settingsPanel.show(laid.open_settings, [...foldedGuest("moments", say("Quick tools", "Alat cepat"), partsOfGuest("settings", "moments")), ...beside(laid.open_settings)]);
 		}
 	}
 	// Files come into a folder while the person is elsewhere.
@@ -285,6 +310,7 @@ export function showPageChrome(surface, player, recordKey) {
 		if (open.bin === "media" && !sample && files !== media.changes) showFiles();
 		binPanel.drawTiles();
 		settingsPanel.drawTiles();
+		list.drawTiles();
 		drawOver();
 		drawPose();
 		handles.draw(state, slot(PREVIEW_SLOT), corner);
