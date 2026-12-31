@@ -1010,6 +1010,9 @@ describe("saving does not re-render the editor", () => {
 });
 
 describe("navigation and thumbnails", () => {
+	/** A track with one title of two seconds. */
+	const titleTrack = () => [{ id: "t-title", name: "Text", type: "text", hidden: false, elements: [{ id: "title", type: "text", name: "Title", startTime: 0, duration: 240_000, trimStart: 0, trimEnd: 0, params: { content: "Hi" } }] }] as never;
+
 	const view = (scrollLeft: number) => ({ zoomLevel: 2, scrollLeft, playheadTime: roundMediaTime({ time: 0 }) });
 
 	test("coalesces navigation and writes it for the outgoing project without saving its timeline", async () => {
@@ -1362,6 +1365,59 @@ describe("navigation and thumbnails", () => {
 		}
 	});
 
+	test("a project gets its card with its first clips, and a changed one that was closed with its page gets a new one when it opens", async () => {
+		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+		const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+		const kept = new Map<string, string>();
+		Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) } });
+		Object.defineProperty(globalThis, "document", {
+			configurable: true,
+			value: { createElement: () => ({ width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })) }) },
+		});
+		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async () => {});
+		const saving = mock(async () => "/api/storage/projects/new/thumbnail?v=1");
+		try {
+			const empty = project("new", new Date(0));
+			empty.metadata.thumbnail = undefined;
+			let editor = await load(empty);
+			stub({ saveProjectThumbnail: saving });
+			await editor.project.ensureThumbnail();
+			// Nothing to show yet: the list has its own sign for that, not a black picture.
+			expect(render).not.toHaveBeenCalled();
+			const filled = project("new", new Date(0));
+			filled.scenes[0].tracks.overlay = titleTrack();
+			filled.metadata.thumbnail = undefined;
+			editor.project.closeProject();
+			editor = await load(filled);
+			const save = async () => {
+				const snapshot = editor.project.snapshotActive()!;
+				expect(await editor.project.persistProject(snapshot)).toBeNull();
+			};
+			await save();
+			await until(() => saving.mock.calls.length === 1);
+			await save();
+			await wait(20);
+			expect(render).toHaveBeenCalledTimes(1);
+			// Opened as it was left: the card is still right.
+			filled.metadata.thumbnail = "/api/storage/projects/new/thumbnail?v=1";
+			editor.project.closeProject();
+			editor = await load(filled);
+			await editor.project.ensureThumbnail();
+			expect(render).toHaveBeenCalledTimes(1);
+			// Changed, then the page was closed.
+			editor.project.closeProject();
+			editor = await load({ ...filled, settings: { ...filled.settings, background: { type: "color", color: "#fff" } } } as TProject);
+			await editor.project.ensureThumbnail();
+			await until(() => saving.mock.calls.length === 2);
+		} finally {
+			render.mockRestore();
+			for (const [key, original] of [["document", originalDocument], ["localStorage", originalStorage]] as const) {
+				if (original) Object.defineProperty(globalThis, key, original);
+				else Reflect.deleteProperty(globalThis, key);
+			}
+		}
+	});
+
 	test("opening a 4K project completes before the mounted editor renders its compact thumbnail", async () => {
 		const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 		const encode = mock((callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })));
@@ -1374,6 +1430,7 @@ describe("navigation and thumbnails", () => {
 		const saving = mock(async () => "/api/storage/projects/4k/thumbnail");
 		const uploading = Promise.withResolvers<string>();
 		const stored = project("4k", new Date(0));
+		stored.scenes[0].tracks.overlay = titleTrack();
 		stored.metadata.thumbnail = undefined;
 		stored.settings.canvasSize = { width: 3840, height: 2160 };
 		const disk = memoryDisk([stored]);
