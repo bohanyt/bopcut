@@ -14,7 +14,7 @@ const RIGHT_BUTTON = 1 << 16;
 const SLACK = 8;
 const HOLD = 420;
 /** Between two steps of the zoom the fingers go apart by this factor. */
-const APART = 1.55;
+const APART = 1.15;
 /** This near to the sides of the tracks a held clip pulls the film along, at most so many points in a millisecond. */
 const EDGE = 40;
 const PULL = 0.5;

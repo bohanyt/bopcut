@@ -75,7 +75,7 @@ pub fn table() -> Vec<Word> {
         word("The transition needs the rest", "Sisanya dipakai transisi"), word("No clip touches it there", "Tidak ada klip yang menempel di situ")
         word("This clip has nothing more to show", "Klip ini tidak punya sisa rekaman")
         word("Select track", "Pilih trek"), word("Select from playhead", "Pilih dari playhead"), word("Select up to playhead", "Pilih sampai playhead")
-        word("Close this gap", "Tutup celah ini"), word("Close all its gaps", "Tutup semua celahnya")
+        word("Close this gap", "Tutup celah ini"), word("Close the gap here", "Tutup celah di sini"), word("Freeze frame", "Bekukan gambar"), word("Freeze", "Bekukan gambar"), word("Close all its gaps", "Tutup semua celahnya")
         word("Add video track", "Tambah trek video"), word("Add text track", "Tambah trek teks"), word("Add sound track", "Tambah trek suara")
         word("Move track up", "Naikkan trek"), word("Move track down", "Turunkan trek"), word("Remove track", "Hapus trek")
         word("Save as template…", "Simpan sebagai template…"), word("Rename track", "Ganti nama trek"), word("Ramp", "Ramp")

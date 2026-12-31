@@ -211,3 +211,27 @@ test "from the menu a clip goes with another one, and is let go" {
     p.choose(clip(0, 3), "with none")
     assert p.app.scene().clip("c3") is .Some(c) && c.links.attached is .None && p.app.work.undo_label() == .Some("Detach")
 }
+
+test "Freeze frame asks for the picture, which stands still there as one step" {
+    let p = open()
+    p.app.seek(1000 * 120)
+    p.tool("cuts")
+    assert p.offers("freeze") && p.offers("close-here")
+    p.command("freeze")
+    let act = p.app.lay_out().act
+    assert act.starts_with("freeze {\"clip\":\"c1\",\"media\":\"m1\",\"second\":") && act.ends_with(",\"at\":120000}")
+    let was = p.spot(2)
+    p.tell("{\"kind\":\"still\",\"clip\":\"c1\",\"at\":120000,\"image\":\"p1\"}")
+    assert p.app.note == "" && p.file_in(p.picked()) == "p1"
+    assert p.app.scene().clip(p.picked()) is .Some(_) && p.spot(2).0 == was.0 + 2000
+    p.tool("undo")
+    assert p.spot(2) == was
+}
+
+test "the gap at the playhead closes from the menu of cuts" {
+    let p = open()
+    p.app.seek(7600 * 120)
+    p.tool("cuts")
+    p.command("close-here")
+    assert p.spot(3).0 == 7200 && p.app.menu is .None
+}

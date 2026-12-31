@@ -3,9 +3,11 @@
 namespace editor
 
 /// Points per second for every zoom step: from an hour in the window to a frame as wide as a name.
-const ZOOM: [f32; 14] = [0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 640.0, 1280.0, 2560.0]
+const ZOOM: [f32; 53] = [0.2, 0.25, 0.32, 0.4, 0.5, 0.59, 0.71, 0.84, 1.0, 1.19, 1.41, 1.68, 2.0, 2.51, 3.16, 3.98, 5.0, 5.95, 7.07, 8.41, 10.0, 11.89, 14.14, 16.82, 20.0, 23.78, 28.28, 33.64, 40.0, 47.57, 56.57, 67.27, 80.0, 95.14, 113.14, 134.54, 160.0, 190.27, 226.27, 269.09, 320.0, 380.55, 452.55, 538.17, 640.0, 761.09, 905.1, 1076.35, 1280.0, 1522.19, 1810.19, 2152.69, 2560.0]
+/// The buttons, the keys and what shows all of a scene go so many of these steps at once; the slider, the wheel and fingers one.
+const ZOOM_JUMP: u64 = 4
 /// The zoom of a project that is empty.
-const FIRST_ZOOM: u64 = 7
+const FIRST_ZOOM: u64 = 28
 /// A dragged clip jumps to an edge this close, in points.
 const SNAP_PT: f32 = 8.0
 /// All times here are in ticks, as in the project.
@@ -300,7 +302,7 @@ fn Editor.zoom_that_fits(s: Editor, share: f32) -> u64 {
     if s.length == 0 { return FIRST_ZOOM }
     let best: u64 = 0
     let room = tracks_w(s) * share
-    for i in 0..ZOOM.len() { if ZOOM[i] <= ZOOM[FIRST_ZOOM + 2] && s.length.to_f64() / SECOND.to_f64() * ZOOM[i].to_f64() <= room.to_f64() { best = i } }
+    for i in 0..ZOOM.len() { if i % ZOOM_JUMP == 0 && ZOOM[i] <= ZOOM[FIRST_ZOOM + 2 * ZOOM_JUMP] && s.length.to_f64() / SECOND.to_f64() * ZOOM[i].to_f64() <= room.to_f64() { best = i } }
     best
 }
 
@@ -320,6 +322,15 @@ priv fn Editor.zoom_to(mut s: Editor, zoom: u64) {
     if x < 0.0 || x > tracks_w(s) { x = tracks_w(s) / 2.0 }
     s.zoom = zoom
     s.scroll_to(s.playhead - s.ticks(x))
+}
+
+/// The wheel with Ctrl held: so many steps nearer, or further away below 0. The time under the pointer, which is `x` points
+/// into the window, stays there.
+priv fn Editor.zoom_at(mut s: Editor, steps: i64, x: f32) {
+    let into = std.num.clamp(x - s.tracks_x(), 0.0, tracks_w(s))
+    let at = s.scroll + s.ticks(into)
+    s.zoom = std.num.clamp(s.zoom.to_i64() + steps, 0, ZOOM.len().to_i64() - 1).to_u64()
+    s.scroll_to(at - s.ticks(into))
 }
 
 /// Puts the playhead on the frame closest to `at`.
@@ -394,6 +405,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
         .Swap { clip, x, y, file } => s.swap_in(clip, x, y, file)
+        .Still { clip, at, image } => s.still_came(clip, at, image)
         .Note { text } => s.note = move text
         .Settings { text } => s.settle_in(shell.read_settings(text))
         .Ground { clear } => s.clear_ground = clear
@@ -411,6 +423,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Slide { dx, dy } => s.slide(dx, dy)
         .Slid { stays } => s.end_slide(stays)
         .Pinch { closer } => s.pinch(closer)
+        .Zoom { steps, x } => s.zoom_at(steps, x)
         .Finger { does, x, y } => s.finger(does, x, y)
         .Pause => { if s.playing { s.play() } }
         .Like { what } => s.paste_settings(what)
@@ -464,8 +477,8 @@ impl ui.App<Msg> for Editor {
             .Delete => { if s.noted.is_some() { s.delete_note() } else { s.delete() } }
             .Undo => s.undo()
             .Redo => s.redo()
-            .ZoomIn => { if s.can_zoom_in() { s.zoom_to(s.zoom + 1) } }
-            .ZoomOut => { if s.zoom > 0 { s.zoom_to(s.zoom - 1) } }
+            .ZoomIn => { if s.can_zoom_in() { s.zoom_to((s.zoom / ZOOM_JUMP + 1) * ZOOM_JUMP) } }
+            .ZoomOut => { if s.zoom > 0 { s.zoom_to((s.zoom - 1) / ZOOM_JUMP * ZOOM_JUMP) } }
             .Deselect => { s.note = ""; s.picked.clear(); s.noted = .None; s.renaming = .None }
             .Save => s.save()
             // A press has selected it already; this comes from the keyboard and screen readers.

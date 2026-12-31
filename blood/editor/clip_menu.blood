@@ -101,3 +101,30 @@ fn line_part(key: str) -> Part { Part { kind: "line", key: key.clone(), label: "
 
 /// A line of a menu with room for a sign before its words.
 fn Editor.item_part(s: Editor, one: Item, sign: str) -> Part { Part { kind: "item", key: one.key.clone(), label: s.t(one.label), side: one.side.clone(), on: one.on, sign: sign.clone() } }
+
+/// The signs of the lines in the menus of buttons. `after` has a line above it.
+struct Sign { key: str, sign: str, after: bool = false }
+
+const SIGNS: [Sign; 7] = [
+    Sign { key: "delete-left", sign: "keep-right" }
+    Sign { key: "delete-right", sign: "keep-left" }
+    Sign { key: "cut-start", sign: "cut-start" }
+    Sign { key: "close-here", sign: "close" }
+    Sign { key: "freeze", sign: "freeze", after: true }
+    Sign { key: "frame", sign: "camera" }
+    Sign { key: "copy", sign: "duplicate" }
+]
+
+/// The menu of a button in a style with cards.
+fn Editor.signed_menu(s: Editor, items: Vec<Item>) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for one in items {
+        let sign = ""
+        if SIGNS.find_index({ known => known.key == one.key }) is .Some(k) {
+            sign = SIGNS[k].sign.clone()
+            if SIGNS[k].after { out.push(line_part("before ${one.key}")) }
+        }
+        out.push(s.item_part(one, sign))
+    }
+    out
+}

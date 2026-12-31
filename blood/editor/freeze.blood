@@ -1,0 +1,37 @@
+/// Freeze frame from the menu of cuts: the page takes the picture out of the video, and it stands still at the playhead.
+namespace editor
+
+/// So long a picture stands still.
+const FROZEN: f64 = 2.0
+
+/// The video to hold: the selected one under the playhead, or without a selected clip the uppermost there.
+fn Editor.to_freeze(s: Editor) -> Option<project.Clip> {
+    for id in s.under_playhead() {
+        if !s.picked.is_empty() && !s.picked.contains(id) { continue }
+        let c = s.scene().clip(id) ?? continue
+        if (c.content is .Video(_)) && !c.locked { return .Some(c.to_owned()) }
+    }
+    .None
+}
+
+/// Lets the page take the picture the video shows now. `still_came` goes on with it.
+fn Editor.ask_still(mut s: Editor) {
+    let c = s.to_freeze() ?? return
+    let media = (c.media() ?? return).to_owned()
+    let second = timeline.file_time(c, time(s.playhead)).to_seconds()
+    s.ask_page("freeze {\"clip\":${std.json.encode(c.id)},\"media\":${std.json.encode(media)},\"second\":$second,\"at\":${s.playhead}}")
+}
+
+/// The picture is a file of the project by now: it goes in at the time it was asked for, as one step.
+fn Editor.still_came(mut s: Editor, clip: str, at: i64, image: str) {
+    let how = timeline.How.of(s.work.project)
+    let frozen = timeline.freeze(s.work.project.scenes[s.here], how, mut s.ids, clip, time(at), tempo.Time.seconds(FROZEN), image) catch { why => { s.note = why.message(); return } }
+    let still = frozen.still.clone()
+    if s.run("Freeze", std.mem.take(mut frozen.edits)) { s.pick(still, false) }
+}
+
+/// The gap at the playhead: on the track of a selected clip, or else on the main track.
+fn Editor.gap_here(s: Editor) -> Option<timeline.Gap> {
+    for id in s.picked.items() { if s.gap_at(s.track_id(id), s.playhead) is .Some(gap) { return .Some(gap) } }
+    s.gap_at(s.scene().tracks.main.id, s.playhead)
+}

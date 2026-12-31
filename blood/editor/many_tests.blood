@@ -15,7 +15,7 @@ test "a long project draws only what is in view, and edits undo" {
     let nodes = p.win.node_count()
     // All of it fits in, two points a second: every clip is a bar of its own.
     assert p.app.pps() == 2.0 && p.in_view() == 600
-    p.app.zoom = 7 // 40 points a second
+    p.app.zoom = 28 // 40 points a second
     p.redraw()
     // 816 points: 21 clips of a second on each of three tracks.
     assert p.in_view() >= 60 && p.in_view() <= 66 && p.win.node_count() < nodes / 4

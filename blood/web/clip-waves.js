@@ -11,7 +11,7 @@ import { heightOf, onWaves, waveOf } from "./waves.js";
 /** `FIRST_WAVE` and `WAVE_W` in editor/waves.blood, and the points per second of every zoom step in editor/app.blood. */
 const FIRST = 0x80000000;
 const WIDE = 128;
-const ZOOM = Float32Array.of(0.2, 0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560);
+const ZOOM = Float32Array.of(0.2, 0.25, 0.32, 0.4, 0.5, 0.59, 0.71, 0.84, 1, 1.19, 1.41, 1.68, 2, 2.51, 3.16, 3.98, 5, 5.95, 7.07, 8.41, 10, 11.89, 14.14, 16.82, 20, 23.78, 28.28, 33.64, 40, 47.57, 56.57, 67.27, 80, 95.14, 113.14, 134.54, 160, 190.27, 226.27, 269.09, 320, 380.55, 452.55, 538.17, 640, 761.09, 905.1, 1076.35, 1280, 1522.19, 1810.19, 2152.69, 2560);
 /** What was not on the screen for so many frames can go when there are more than so many. */
 const FRAMES = 200;
 const MOST = 1500;

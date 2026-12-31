@@ -50,6 +50,23 @@ test "zoom keeps the playhead in place, and is off at both ends" {
     assert p.app.zoom == 0 && p.app.pps() < 0.5
 }
 
+test "the wheel with Ctrl held zooms around the time under the pointer" {
+    let p = open()
+    let x = p.app.tracks_x() + 300.0
+    let at = p.app.scroll + p.app.ticks(300.0)
+    let was = p.app.pps()
+    p.tell("{\"kind\":\"zoom\",\"steps\":3,\"x\":$x}")
+    assert p.app.pps() > was * 1.5 && p.app.pps() < was * 2.0 && std.f32.abs(p.app.x_of(at) - 300.0) < 0.5
+    p.tell("{\"kind\":\"zoom\",\"steps\":-3,\"x\":$x}")
+    assert p.app.pps() == was && std.f32.abs(p.app.x_of(at) - 300.0) < 0.5
+    // The buttons go on to the next large step from wherever it is.
+    p.tell("{\"kind\":\"zoom\",\"steps\":1,\"x\":$x}")
+    p.tool("in")
+    assert p.app.pps() == was * 2.0
+    p.tell("{\"kind\":\"zoom\",\"steps\":-900,\"x\":$x}")
+    assert p.app.zoom == 0
+}
+
 test "a switch lets dragged clips go free, and Shift does it for one drag" {
     let p = open()
     let r = p.rect(clip(1, 4)) // 11.0 s; the boss fight ends at 10.5 s

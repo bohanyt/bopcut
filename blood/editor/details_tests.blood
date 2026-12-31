@@ -190,9 +190,9 @@ test "the first file is in view from its start to its end, however long it is" {
     assert p.app.length == 36000000 && p.app.scroll == 0 && p.app.x_of(p.app.length) < 1000.0 - SIDE
     let zoom = p.app.zoom
     // The next one goes behind it, out of view, and is shown at the same zoom.
-    p.app.zoom = 7
+    p.app.zoom = 28
     p.drop_with(2, "trip.webm", 0.0, 0.0, 2)
     p.opened(2, "video", TRIP)
     let x = p.app.x_of(36000000)
-    assert zoom < 7 && p.app.zoom == 7 && x > 0.0 && x < 1000.0 - SIDE
+    assert zoom < 28 && p.app.zoom == 28 && x > 0.0 && x < 1000.0 - SIDE
 }

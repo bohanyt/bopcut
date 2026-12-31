@@ -124,6 +124,20 @@ export default async function (page, check, { steps }) {
 		return `the clip was ${Math.round(wide)} wide`;
 	});
 
+	await check("the wheel with Ctrl held over the clips zooms them, a little with every notch", async () => {
+		const before = await page.clip("Reaction");
+		await tab.mouse.move(before.x + 5, before.y + before.height / 2);
+		await tab.keyboard.down("Control");
+		await tab.mouse.wheel(0, -120);
+		await page.wait(150);
+		const after = await page.clip("Reaction");
+		await tab.mouse.wheel(0, 120);
+		await tab.keyboard.up("Control");
+		await settle();
+		const by = after.width / before.width;
+		if (!(by > 1.2 && by < 1.7)) throw Error(`${by.toFixed(2)} times as wide`);
+	});
+
 	await check("the wheel with Ctrl held comes closer to what is under the pointer, and the wheel alone moves it", async () => {
 		const label = () => tab.locator('#player [data-key="closer"]').textContent();
 		equal(await label(), "Fit", "at first");

@@ -13,6 +13,10 @@ const REST = 100;
 const LONGEST = 500;
 /** What a browser means by a line and a page of scrolling, in points. As in ui/host.js. */
 const LINE = 24;
+/** The points of a wheel for one step of the zoom, and those of a touchpad, whose moves are smaller than `SMALL`. */
+const NOTCH = 50;
+const PAD = 12;
+const SMALL = 40;
 
 let timer = 0;
 let animation = 0;
@@ -24,8 +28,20 @@ export function sendQuick(news) {
 
 export function scrollQuick(surface) {
 	let last = "";
+	/** What the wheel went with Ctrl held that is no whole step of the zoom yet. */
+	let rest = 0;
 	const scroll = (event) => {
-		if (event.ctrlKey || event.metaKey || !ready()) return;
+		if (!ready()) return;
+		if (event.ctrlKey || event.metaKey) {
+			// Else the browser makes the whole page larger.
+			event.preventDefault();
+			const turned = event.deltaY * [1, LINE, surface.clientHeight][event.deltaMode];
+			rest -= turned / (Math.abs(turned) < SMALL ? PAD : NOTCH);
+			const steps = Math.trunc(rest);
+			rest -= steps;
+			if (steps) sendQuick({ kind: "zoom", steps, x: positionIn(surface, event)[0] });
+			return;
+		}
 		event.preventDefault();
 		const unit = [1, LINE, surface.clientHeight][event.deltaMode];
 		// The wire has sixteenths of a point, and says how the content moves, not the view.
