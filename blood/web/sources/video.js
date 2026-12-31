@@ -58,6 +58,8 @@ const SOON = 0.001;
  * damaged there, and the preview looks again after those of `LATER`.
  */
 const TRIES = [100, 500];
+/** An export has nobody who looks again later: it waits longer before it goes on without the picture. */
+const PATIENT = [100, 500, 1500, 4000];
 const LATER = [2000, 5000, 15000, 60000];
 /** A look-up that decodes nothing for this many milliseconds is begun anew, and then after twice as long. */
 const SILENT = 8000;
@@ -69,6 +71,8 @@ const lightOf = (key) => `${key}|light`;
 /** How far the picture a reader shows is from the one of a time; one that begins later is further than any before it. */
 const farFrom = (reader, t) => (!reader?.source.image ? Infinity : reader.shown > t + SOON ? 1e6 + reader.shown - t : t - reader.shown);
 
+/** How the note of a damaged stretch begins. */
+const DAMAGED = "This video is damaged near";
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -602,7 +606,10 @@ export class Videos {
 			// Looked up just there already, it is a picture that stands long, or the last one of the file: the decoder says.
 			if (t > newest + JUMP && t > reader.from + JUMP && !reader.ended) {
 				// What was found is nearer than what shows, also when the look-up took so long that it is late already.
-				if (farFrom(reader, t) > t - newest) this.#show(reader, have[have.length - 1]);
+				if (farFrom(reader, t) > t - newest) {
+					this.#show(reader, have[have.length - 1]);
+					Object.assign(reader.source, { from: reader.shown, to: null, isFirst: false });
+				}
 				if (this.pace === "play") reader.lates++;
 				return this.#restart(reader, t);
 			}
@@ -728,6 +735,8 @@ export class Videos {
 		for (const sample of reader.have.splice(0)) sample.close();
 		reader.at = 0;
 		reader.ended = false;
+		// Whatever was found damaged is looked at again on the way.
+		reader.badUntil = null;
 		reader.askedFor = null;
 		reader.from = t;
 		reader.seeking = true;
@@ -866,16 +875,19 @@ export class Videos {
 		if (!reader.fault || Math.abs(at - reader.fault.at) > JUMP) reader.fault = { at, had: have.length > 0, until: Infinity, tries: 0, problem: "" };
 		const { fault } = reader;
 		const tried = fault.tries++;
-		if (tried < TRIES.length) {
+		const waits = this.#exact ? PATIENT : TRIES;
+		if (tried < waits.length) {
 			reader.rests = true;
-			return this.#tryAgain(reader, TRIES[tried]);
+			return this.#tryAgain(reader, waits[tried]);
 		}
-		if (!this.#exact) this.#tryAgain(reader, LATER[Math.min(tried - TRIES.length, LATER.length - 1)]);
+		if (!this.#exact) this.#tryAgain(reader, LATER[Math.min(tried - waits.length, LATER.length - 1)]);
 		reader.badFrom = at;
 		reader.badUntil = Infinity;
 		reader.source.to = Infinity;
 		if (!fault.problem) {
-			fault.problem = `This video is damaged near ${clock(at)} (${error?.message ?? error}). The picture before it stays until the file can be read again.`;
+			// In the preview it is about where the playhead is: the note of another place goes.
+			if (!this.#exact) this.#mend(file.name);
+			fault.problem = `${DAMAGED} ${clock(at)} (${error?.message ?? error}). The picture before it stays until the file can be read again.`;
 			this.#note(file.name, fault.problem);
 		}
 		this.#clear(reader);
@@ -897,7 +909,6 @@ export class Videos {
 		reader.again = setTimeout(() => {
 			reader.rests = false;
 			if (reader.isGone || reader.epoch !== epoch) return;
-			reader.badUntil = null;
 			this.#restart(reader, reader.want);
 		}, wait);
 	}
@@ -907,7 +918,14 @@ export class Videos {
 		const { fault } = reader;
 		if (fault.had ? at <= fault.at + EPS : at < fault.at - JUMP) return;
 		reader.fault = null;
-		if (at < fault.until) this.notes = this.notes.filter((note) => note.name !== reader.file.name || note.problem !== fault.problem);
+		// It decodes, so what was said of the file may have been the decoder's trouble. A damaged place says so again.
+		if (!this.#exact) this.#mend(reader.file.name);
+		else if (at < fault.until) this.notes = this.notes.filter((note) => note.name !== reader.file.name || note.problem !== fault.problem);
+	}
+
+	/** Takes back what was said of damage in a file. */
+	#mend(name) {
+		this.notes = this.notes.filter((note) => note.name !== name || !note.problem.startsWith(DAMAGED));
 	}
 
 	/** Without WebCodecs: the browser's own player, moved to the time and shown as it is. */

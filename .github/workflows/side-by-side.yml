@@ -49,9 +49,8 @@ jobs:
         run: |
           blood check editor
           blood test shell --engine vm
-          blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o core.wasm &
+          blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o core.wasm
           blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
-          wait
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "mediabunny@$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')" "three@$(node -p 'JSON.parse(fs.readFileSync("web/space/package.json", "utf8")).dependencies.three')"
           mkdir -p web/vendor/three/build web/vendor/three/examples
           cp "$RUNNER_TEMP/reader/node_modules/mediabunny/dist/bundles/mediabunny.mjs" web/vendor/

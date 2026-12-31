@@ -130,6 +130,10 @@ try {
 		const long = await tab.evaluate((x) => window.check.givesUp(x), { name: "steady.mp4", from: 2.5, to: 0.2, count: 1000, wanted: 6 });
 		t.check(long.during.shown === null && long.during.notes.length === 1 && long.after.shown === 6 && !long.after.notes.length, "while no decoder can be had, the picture of another place does not stay, and it comes by itself later", JSON.stringify(long));
 	});
+	await part("past the place where a decoder gave up", async () => {
+		const out = await tab.evaluate((x) => window.check.passes(x), { name: "gap-300.mp4", at: 5, back: 2, seconds: 5 });
+		t.check(out.shown !== null && Math.abs(out.time * 30 - out.shown) < 20 && !out.notes.length, "a film plays on over a place where a decoder gave up once", JSON.stringify(out));
+	});
 	await part("a slow computer", async () => {
 		const out = await tab.evaluate((x) => window.check.plods(x), { name: "gap-300.mp4", to: 8.5, seconds: 8, each: 6 });
 		const late = out.series.slice(-100).map(([time, n]) => (n === null ? 99 : time - n / 30));

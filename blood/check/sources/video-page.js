@@ -101,6 +101,33 @@ report.givesUp = ({ name, from, to, count, wanted }) =>
 		})(),
 	);
 
+/** A decoder gives up at `at`; before the preview looks again it goes back to `back` and plays on past that place, where all is well. */
+report.passes = ({ name, at, back, seconds }) =>
+	limited(
+		(async () => {
+			const videos = new Videos({ address });
+			await until(videos, name, at, (shown) => shown !== null, 10);
+			failing = 3;
+			videos.forget(name);
+			await until(videos, name, at, (_shown, notes) => notes.length > 0, 5);
+			failing = 0;
+			await until(videos, name, back, (shown) => shown !== null, 0.3);
+			videos.pace = "play";
+			const began = performance.now();
+			let shown = null;
+			let passed = 0;
+			while ((passed = (performance.now() - began) / 1000) < seconds) {
+				videos.begin();
+				const source = videos.frame("a", name, Math.round((back + passed) * TICKS));
+				shown = source ? number(source) : null;
+				await pause(12);
+			}
+			const out = { time: back + passed, shown, notes: videos.notes.map((n) => n.problem) };
+			videos.close();
+			return out;
+		})(),
+	);
+
 /** A computer that decodes slowly plays on from `to`, far from the picture it has: what showed when. */
 report.plods = ({ name, to, seconds, each }) =>
 	limited(

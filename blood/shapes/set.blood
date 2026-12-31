@@ -34,8 +34,8 @@ priv fn set_shapes(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     animation.step(ask, p, "Set shape", timeline.edits_to(s, new), v)?
 }
 
-/// Whether a clip still has the name it got as this shape.
-priv fn is_called(c: project.Clip, form: str) -> bool { FORMS.any({ x => x.name == form && (x.en == c.name || x.id == c.name) }) }
+/// Whether a clip still has the name it got as this shape. A copy has more behind it.
+priv fn is_called(c: project.Clip, form: str) -> bool { FORMS.any({ x => x.name == form && (c.name.starts_with(x.en) || c.name.starts_with(x.id)) }) }
 
 /// Puts the shape somewhere else, with all its keys, and answers where it is seen then.
 priv fn moved(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: project.Clip, kind: str, set: Vec<str>, mut notes: Vec<str>) -> picture.Place fails { animation.Stop } {
