@@ -16,7 +16,7 @@
 // given one is made in the same breath (agents.js).
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { isDevice, line, safeName } from "./names.js";
 import { Refusal } from "./refusal.js";
 
@@ -71,17 +71,19 @@ export function put(file, text) {
 
 /**
  * The bin of a project with its own files where they are now: `folder` is the project's. Whoever moves all projects to
- * another disk or computer takes the files along, and the bin still names the old place.
+ * another disk or computer takes the files along, and the bin still names the old place. A file that is still where
+ * the bin says keeps its name: one folder has several (a link to it, a small letter for the disk), and whoever has
+ * just written the file knows it by that one.
  */
 export function atHome(bin, folder) {
 	if (!Array.isArray(bin?.files)) return bin;
-	const own = `${folder.replaceAll("\\", "/")}/media/`;
+	const own = `${resolve(folder).replaceAll("\\", "/")}/media/`;
 	let moved = false;
 	const files = bin.files.map((file) => {
 		if (!file?.copied || typeof file.path !== "string") return file;
 		const path = file.path.replaceAll("\\", "/");
 		const here = own + path.slice(path.lastIndexOf("/") + 1);
-		if (path.startsWith(own) || here === own || !existsSync(here)) return file;
+		if (path.startsWith(own) || here === own || existsSync(path) || !existsSync(here)) return file;
 		moved = true;
 		return { ...file, path: here };
 	});

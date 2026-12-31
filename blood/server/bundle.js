@@ -25,7 +25,6 @@ import { basename, extname } from "node:path";
 import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { FORMAT as FORMAT_NOW } from "./format.js";
-import { atHome } from "./outside.js";
 import { pictureIn } from "./picture.js";
 import { Refusal } from "./refusal.js";
 import { isNewer, makeProject } from "./store.js";
@@ -499,8 +498,10 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 	const beside = `${root}/.opened-${randomUUID()}`;
 	try {
 		await mkdir(`${beside}/media`, { recursive: true });
+		const has = new Set();
 		for (const one of await readdir(`${root}/${id}/media`, { withFileTypes: true }).catch(() => [])) {
 			if (!one.isFile() || one.name.endsWith(".part")) continue;
+			has.add(one.name);
 			const [was, is] = [`${root}/${id}/media/${one.name}`, `${beside}/media/${one.name}`];
 			await link(was, is).catch(() => copyFile(was, is));
 		}
@@ -509,9 +510,15 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 				if (!one.isFile() || !one.name.endsWith(".json")) continue;
 				let body = await readFile(`${root}/${id}/${folder}/${one.name}`, "utf8");
 				if (folder === "kept" && one.name === "media.json") {
-					const said = atHome(JSON.parse(body), `${root}/${id}`);
+					const said = JSON.parse(body);
 					const own = `${root}/${id}/media/`;
-					body = JSON.stringify({ ...said, files: (Array.isArray(said.files) ? said.files : []).map((file) => (String(file.path ?? "").replaceAll("\\", "/").startsWith(own) ? { ...file, path: `${root}/${next}/media/${basename(file.path)}` } : file)) });
+					// Its own files are known by their names: the folder may be written in another way there, or have been moved.
+					const files = (Array.isArray(said.files) ? said.files : []).map((file) => {
+						const path = String(file.path ?? "").replaceAll("\\", "/");
+						const name = path.slice(path.lastIndexOf("/") + 1);
+						return path.startsWith(own) || (file.copied && has.has(name)) ? { ...file, path: `${root}/${next}/media/${name}` } : file;
+					});
+					body = JSON.stringify({ ...said, files });
 				}
 				await mkdir(`${beside}/${folder}`, { recursive: true });
 				await writeFile(`${beside}/${folder}/${one.name}`, body);

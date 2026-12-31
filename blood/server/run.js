@@ -29,6 +29,7 @@
 
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentHandler } from "./agent-http.js";
 import { Agents } from "./agents.js";
@@ -93,7 +94,7 @@ async function rooms(asked) {
 	}
 	const guard = await alone(asked.root);
 	if (!guard) stop(`Another server has the projects in ${asked.root}.`);
-	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/"), with: others, owner: guard.owner });
+	return startRooms({ wasm: await readFile(module), root: resolve(asked.root).replaceAll("\\", "/"), with: others, owner: guard.owner });
 }
 
 /** The module that tells what a scene shows at a moment, when it lies beside this file as core.wasm may. */

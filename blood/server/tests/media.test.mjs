@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Agents, emptyProject } from "../agents.js";
+import { duplicate } from "../bundle.js";
 import { factsOf, Files } from "../files.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
@@ -227,6 +228,32 @@ test("the folder of all projects was moved: a project finds its own files in it"
 	outside.setKept("film", "media", { files });
 	assert.deepEqual(outside.kept("film", "media").files.map(({ path }) => path), [`${own}/shot.mp4`, files[1].path, files[2].path]);
 	assert.deepEqual(outside.kept("film", "media").files.map(({ id, copied }) => [id, copied]), [["shot", true], ["gone", true], ["far", undefined]]);
+});
+
+test("a folder of projects that has two names: what is sent stays, and a second project has files of its own", TIME, async (t) => {
+	const real = await tempRoot(t);
+	const root = `${(await tempRoot(t)).replaceAll("\\", "/")}/link`;
+	await symlink(real, root, "junction");
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const files = new Files({ root, outside, folders: [], probe });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const text = emptyProject({ id: "film", name: "Film", width: 1080, height: 1920, now: "2026-01-02T03:04:05.000Z" });
+	await newProject(root, "film", text);
+	const part = await files.place("film");
+	await writeFile(part, "sent");
+	const sent = await agents.received("film", part, "shot.mp4");
+	assert.equal(sent.ok, true, JSON.stringify(sent));
+	const [shot] = outside.kept("film", "media").files;
+	assert.equal(readFileSync(shot.path, "utf8"), "sent");
+	const second = await duplicate(root, "film", Buffer.from(text), ["Film"]);
+	const [other] = JSON.parse(readFileSync(`${root}/${second}/kept/media.json`, "utf8")).files;
+	assert.equal(other.path, `${root}/${second}/media/shot.mp4`);
+	assert.equal(readFileSync(other.path, "utf8"), "sent");
 });
 
 test("an agent brings a file in, and place knows how long and how large it is", TIME, async (t) => {
