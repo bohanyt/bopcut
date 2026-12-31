@@ -44,6 +44,7 @@ import type { MediaAsset } from "@/media/types";
 import { mediaIdsInScenes } from "./media-manager";
 import { projectList } from "@/project/project-list";
 import { releaseTextScratch } from "@/text/draw-styled";
+import { isPlainPicture } from "@/project/plain-picture";
 import { firstFrameElements, rememberThumbnailKey, savedThumbnailKey, thumbnailKey } from "@/project/thumbnail-key";
 
 /** The longest name a project takes from its first media (a file name can be much longer). */
@@ -932,7 +933,7 @@ export class ProjectManager {
 		const { session } = this;
 		const id = this.active?.metadata.id;
 		const isWanted = () => session === this.session && !this.active?.metadata.thumbnail &&
-			!this.exportState.isExporting && !this.editor.playback.getIsPlaying() && !this.editor.voiceOver.isCapturing();
+			!this.exportState.isExporting && !this.editor.renderer.isExportRunning() && !this.editor.playback.getIsPlaying() && !this.editor.voiceOver.isCapturing();
 		if (!id || this.firstCard || (this.firstCardTries.get(id) ?? 0) >= 3 || !isWanted()) return;
 		this.firstCard = true;
 		try {
@@ -942,7 +943,9 @@ export class ProjectManager {
 			});
 			if (!isWanted() || !this.showsFirstFrame()) return;
 			this.firstCardTries.set(id, (this.firstCardTries.get(id) ?? 0) + 1);
-			await this.ensureThumbnail({ session });
+			await this.updateThumbnailFromTimeline({ isFirst: true });
+		} catch (error) {
+			console.error("Failed to generate project thumbnail:", error);
 		} finally {
 			this.firstCard = false;
 		}
@@ -951,7 +954,7 @@ export class ProjectManager {
 	/** Whether the open scene shows something at its start: a card of nothing would be black. */
 	private showsFirstFrame(): boolean {
 		const scene = this.editor.scenes.getActiveSceneOrNull();
-		return !!scene && firstFrameElements(this.editor.scenes.getScenes(), scene.id).some(({ type }) => type !== "effect");
+		return !!scene && firstFrameElements(this.editor.scenes.getScenes(), scene.id).some(({ type }) => type !== "effect" && type !== "compound");
 	}
 
 	async prepareExit(): Promise<void> {
@@ -1204,9 +1207,10 @@ export class ProjectManager {
 	 * Draws the first frame as the project's thumbnail. `afterClose`: the project may close while it
 	 * draws (Exit): the scene is taken now, its media URLs are held until the frame is drawn, and the
 	 * thumbnail is saved in the background for the project it was taken from. `unlessUnchanged`: not
-	 * when the saved thumbnail was drawn from the same project (see thumbnailKey).
+	 * when the saved thumbnail was drawn from the same project (see thumbnailKey). `isFirst`: only a picture that
+	 * has everything and is not of one color (a title that fades in is not there yet), as it stays until Exit.
 	 */
-	private async updateThumbnailFromTimeline({ afterClose = false, unlessUnchanged = false } = {}): Promise<boolean> {
+	private async updateThumbnailFromTimeline({ afterClose = false, unlessUnchanged = false, isFirst = false } = {}): Promise<boolean> {
 		const activeScene = this.editor.scenes.getActiveSceneOrNull();
 		if (!this.active || !activeScene || typeof document === "undefined") return false;
 		const taken = this.active.metadata;
@@ -1288,6 +1292,7 @@ export class ProjectManager {
 				releaseSpacePictures();
 			}
 		}
+		if (isFirst && (mediaFailed || isPlainPicture(renderer.getOutputCanvas()))) return false;
 		const thumbnail = await new Promise<Blob | null>((resolve) =>
 			renderer.getOutputCanvas().toBlob(resolve, "image/webp", 0.78),
 		);

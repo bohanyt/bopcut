@@ -1370,8 +1370,14 @@ describe("navigation and thumbnails", () => {
 		const originalIdle = Object.getOwnPropertyDescriptor(globalThis, "requestIdleCallback");
 		Object.defineProperty(globalThis, "document", {
 			configurable: true,
-			value: { createElement: () => ({ width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })) }) },
+			value: { createElement: () => ({
+				width: 0, height: 0, toBlob: (callback: BlobCallback, type?: string) => callback(new Blob(["image"], { type })),
+				getContext: () => ({ drawImage() {}, getImageData: () => ({ data: pixels }) }),
+			}) },
 		});
+		const black = new Uint8ClampedArray(64);
+		const drawn = new Uint8ClampedArray(64).fill(200, 0, 32);
+		let pixels = drawn;
 		const idle: (() => void)[] = [];
 		Object.defineProperty(globalThis, "requestIdleCallback", { configurable: true, value: (callback: () => void) => idle.push(callback) });
 		const render = spyOn(CanvasRenderer.prototype, "renderToCanvas").mockImplementation(async () => {});
@@ -1381,8 +1387,9 @@ describe("navigation and thumbnails", () => {
 			stored.metadata.thumbnail = undefined;
 			const editor = await load(stored);
 			stub({ saveProjectThumbnail: saving });
-			const save = async () => {
+			const save = async (whileWaiting = () => {}) => {
 				expect(await editor.project.persistProject(editor.project.snapshotActive()!)).toBeNull();
+				whileWaiting();
 				idle.splice(0).forEach((run) => run());
 				await wait(20);
 			};
@@ -1401,13 +1408,27 @@ describe("navigation and thumbnails", () => {
 			show(0);
 			const playing = spyOn(editor.playback, "getIsPlaying").mockReturnValue(true);
 			await save();
-			expect(render).not.toHaveBeenCalled();
 			playing.mockRestore();
+			const exporting = spyOn(editor.renderer, "isExportRunning").mockReturnValue(true);
+			await save();
+			exporting.mockRestore();
+			const recording = spyOn(editor.voiceOver, "isCapturing").mockReturnValue(true);
+			await save();
+			recording.mockRestore();
+			let started: { mockRestore(): void } | undefined;
+			await save(() => { started = spyOn(editor.playback, "getIsPlaying").mockReturnValue(true); });
+			started?.mockRestore();
+			expect(render).not.toHaveBeenCalled();
+			// Its title still fades in at the start: black, so it is not kept.
+			pixels = black;
+			await save();
+			expect([render.mock.calls.length, saving.mock.calls.length]).toEqual([1, 0]);
+			pixels = drawn;
 			await save();
 			expect(saving).toHaveBeenCalledTimes(1);
 			expect(editor.project.getActive().metadata.thumbnail).toBe("/api/storage/projects/new/thumbnail?v=1");
 			await save();
-			expect(render).toHaveBeenCalledTimes(1);
+			expect(render).toHaveBeenCalledTimes(2);
 		} finally {
 			render.mockRestore();
 			for (const [key, original] of [["document", originalDocument], ["requestIdleCallback", originalIdle]] as const) {
