@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { named, unpacked } from "../bundle.js";
 import { renameSoon } from "../disk.js";
-import { differences, examine, fontsIn, projectsIn, said, takeOver } from "../takeover.js";
+import { differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver } from "../takeover.js";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
 
@@ -78,6 +78,18 @@ test("a project comes over with its files, and the original is as it was", TIME,
 	assert.equal((await examine({ data, id, root, makeHost })).here, "same");
 	await writeFile(`${data}/projects/${id}/project.json`, before[`${data}/projects/${id}/project.json`][0].replace("A day", "Another day"));
 	assert.equal((await examine({ data, id, root, makeHost })).here, "changed");
+});
+
+test("its script comes along", TIME, async (t) => {
+	const { data, id } = await present(t);
+	const [root, work] = [await tempRoot(t), await tempRoot(t)].map((one) => one.replaceAll("\\", "/"));
+	assert.equal(await scriptIn(data, id, [work]), null);
+	await mkdir(`${work}/scripts`, { recursive: true });
+	await writeFile(`${work}/scripts/${id}.md`, "A01. Hello there");
+	const one = await examine({ data, id, root, makeHost, script: await scriptIn(data, id, [work]) });
+	assert.match(said(one).join("\n"), /, its script/);
+	await takeOver(one, { root, facts });
+	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/kept/script.json`, "utf8")), { text: "A01. Hello there" });
 });
 
 test("its small picture and the day it was changed come along", TIME, async (t) => {

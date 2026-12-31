@@ -35,6 +35,8 @@ pub fn Editor.clip_name(s: Editor, c: project.Clip) -> str {
     }
     // The name every face gets.
     if own == "Face" && place.face_of(c).is_some() { return s.t("Face") }
+    // A text says more than the name an agent gave it.
+    if s.docked() && c.content is .Text(_) && !(one_line(c.params.text("content") ?? "")).is_empty() { return one_line(c.params.text("content") ?? "") }
     if !own.is_empty() { return own }
     let shown = match c.content {
         .Text(_) => one_line(c.params.text("content") ?? "")

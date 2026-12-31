@@ -132,7 +132,7 @@ async function look() {
 		await page.goto(`${NEXT}/web/?shared=${id}`);
 		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
 		await page.waitForTimeout(6000);
-		const clip = (name) => page.locator("#access").getByRole("button", { name: new RegExp(name) }).first();
+		const clip = (name) => page.locator("#access").getByRole("button", { name: new RegExp(`^${name}`) }).first();
 		const at = async (name, button = "left") => { const { x, y } = await clip(name).boundingBox(); await page.mouse.click(x + 30, y + 8, { button }); };
 		await step("start", async () => {});
 		if (tail) return;

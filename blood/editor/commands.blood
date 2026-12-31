@@ -31,6 +31,10 @@ pub enum Command {
     FollowFace, Rename, Delete
     /// The row of the cameras of a multicam clip.
     Angles
+    /// Mutes, hides or locks the selected clips, or takes that back.
+    TurnClip { state: TrackState }
+    /// Where its transition is chosen.
+    Transitions
     /// Whether dragged clips stick to what is near, and to the words of a track; whether the main track closes its gaps.
     TurnSnapping, TurnWords, TurnClosing
     /// What the buttons of a track do, from its menu.
@@ -147,6 +151,13 @@ pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Leaders 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
 
+/// The lines of a menu as the page draws them.
+fn Editor.menu_parts(s: Editor, about: About) -> Vec<Part> {
+    if s.docked() && about is .Clip(id) { return s.clip_menu(id) }
+    if s.docked() { return [s.item_part(one, "") for one in s.items(about)] }
+    [Part { kind: "button", key: one.key.clone(), label: s.t(one.label), side: one.side.clone(), on: one.on } for one in s.items(about)]
+}
+
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
     match about {
         .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Fine(id) => s.fine_items(id), .Leaders(id) => s.leader_items(id), .Track { id, at } => s.track_items(id, at)
@@ -155,7 +166,7 @@ fn Editor.items(s: Editor, about: About) -> Vec<Item> {
 }
 
 /// Lines that make no sense for this clip are left out. Those that only don't work now are grey.
-priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
+fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     let c = s.scene().clip(id) ?? return []
     let out: Vec<Item> = []
     if c.content is .Compound { .. } { out.push(Item { key: "open", label: "Open", does: .Open }) }
@@ -165,6 +176,10 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     out.push(s.paste_item())
     out.push(Item { key: "paste-settings", label: "Paste settings", side: s.key_of("paste-settings"), on: s.copied.is_some(), does: .PasteSettings })
     out.push(Item { key: "duplicate", label: "Duplicate", side: s.key_of("duplicate"), does: .Duplicate })
+    if can_sound(c) { out.push(Item { key: "mute", label: if c.params.flag("muted") ?? false { "Unmute" } else { "Mute" }, on: !c.locked, does: .TurnClip { state: .Muted } }) }
+    if !(c.content is .Sound(_) | .LibrarySound(_)) { out.push(Item { key: "hide", label: if c.hidden { "Show" } else { "Hide" }, on: !c.locked, does: .TurnClip { state: .Hidden } }) }
+    out.push(Item { key: "lock", label: if c.locked { "Unlock" } else { "Lock" }, does: .TurnClip { state: .Locked } })
+    if s.docked() && !(c.content is .Sound(_) | .LibrarySound(_)) { out.push(Item { key: "transition", label: "Transition in…", on: !c.locked, does: .Transitions }) }
     if s.can_group() { out.push(Item { key: "group", label: "Group", side: s.key_of("group"), does: .Group }) }
     if c.group.is_some() { out.push(Item { key: "ungroup", label: "Ungroup", side: s.key_of("ungroup"), does: .Ungroup }) }
     if s.can_line_up() { out.push(Item { key: "line up", label: "Line up by sound", does: .LineUp }) }
@@ -283,6 +298,11 @@ priv fn Editor.track_id(s: Editor, clip: str) -> str {
     t.id.clone()
 }
 
+/// A clip with a sound of its own that can be turned off.
+priv fn can_sound(c: project.Clip) -> bool {
+    match c.content { .Video(_) => c.source_audio, .Sound(_) | .LibrarySound(_) => true, _ => false }
+}
+
 /// Something of the selection can go into a template, and there is a place to keep one. As `can_be_template` in text/panel.blood.
 priv fn Editor.can_be_template(s: Editor) -> bool {
     if s.known.get_view("templates").is_none() { return false }
@@ -385,6 +405,8 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Rename => { s.pick(clip, false); s.open_drawer(.Settings); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .Angles => s.angles_shut = !s.angles_shut
+        .TurnClip { state } => s.switch_clips(clip, state)
+        .Transitions => s.open_part(.Bin, "transitions", "")
         .TurnSnapping => s.settings.snaps = !s.settings.snaps
         .TurnWords => s.settings.turn_words(if track.is_empty() { s.track_id(clip) } else { track.clone() })
         // Its name is typed where the templates are.

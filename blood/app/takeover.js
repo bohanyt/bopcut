@@ -16,7 +16,7 @@
 // working as before, and the two editors never write one file.
 // Its PREFERENCES.md become rules of yours, a line each: those in FOLDER, and in the folders AGENT_PREFS and
 // AGENT_WORKSPACE when they are set. The same text again adds nothing. Your own fonts are looked for in "fonts" of the
-// same folders, and those a project uses come along with it.
+// same folders, and those a project uses come along with it, as does its script from "scripts" there.
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Files } from "../server/files.js";
 import { Outside } from "../server/outside.js";
-import { examine, fontsIn, preferencesIn, projectsIn, said, takeOver, takePreferences } from "../server/takeover.js";
+import { examine, fontsIn, preferencesIn, projectsIn, said, scriptIn, takeOver, takePreferences } from "../server/takeover.js";
 import { loadWants } from "../server/wants.js";
 import { Host } from "../web/host/host.js";
 import { compile } from "../web/host/module.js";
@@ -50,7 +50,7 @@ export async function run({ from, data, rules = [], ids = [], all = false, how =
 	const [clean, others] = [[], []];
 	const many = asked.length > MANY;
 	for (const id of asked) {
-		const one = await examine({ data: from, id, root, makeHost, fonts });
+		const one = await examine({ data: from, id, root, makeHost, fonts, script: await scriptIn(from, id, rules) });
 		const lines = said(one);
 		const isClean = !one.refused && !one.missing.length && !one.unknown.length && !one.unfound.length && !one.changes.length;
 		count.looked += 1;

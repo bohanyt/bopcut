@@ -303,6 +303,26 @@ fn Editor.switch_state(mut s: Editor, track: str, state: TrackState) {
     let _ = s.run(label, move edits)
 }
 
+/// Mutes, hides or locks the selected clips, or takes that back: all of them become what `clip` is not.
+fn Editor.switch_clips(mut s: Editor, clip: str, state: TrackState) {
+    let c = s.scene().clip(clip) ?? return
+    let was = match state { .Muted => c.params.flag("muted") ?? false, .Hidden => c.hidden, .Locked => c.locked }
+    let label = match state {
+        .Muted => if was { "Unmute" } else { "Mute" }
+        .Hidden => if was { "Show" } else { "Hide" }
+        .Locked => if was { "Unlock" } else { "Lock" }
+    }
+    let ids = s.picked.items()
+    let edits = try {
+        match state {
+            .Muted => timeline.set_clips_muted(s.scene(), timeline.How.of(s.work.project), ids, !was)?
+            .Hidden => timeline.set_clips_hidden(s.scene(), ids, !was)?
+            .Locked => timeline.set_clips_locked(s.scene(), ids, !was)?
+        }
+    } catch { why => { s.note = why.message(); return } }
+    let _ = s.run(label, move edits)
+}
+
 /// Asks the page to take the text of the project. That it was saved is the page's news.
 fn Editor.save(mut s: Editor) { s.saves += 1 }
 

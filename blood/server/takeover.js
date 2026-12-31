@@ -14,6 +14,7 @@ import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { keepPicture, LARGEST_PICTURE, pictureOf } from "./picture.js";
+import { LONGEST_SCRIPT } from "./script-http.js";
 import { originalChanged, makeProject } from "./store.js";
 import { emptyProject } from "./agents.js";
 import { Refusal } from "./refusal.js";
@@ -84,6 +85,17 @@ export async function fontsIn(data, more = []) {
 		}
 	}
 	return out;
+}
+
+/** The script of a project, which the other editor keeps with its agents' files: "scripts/ID.md" (or .txt) in "workspace" of its data folder, or in those of `more`. */
+export async function scriptIn(data, id, more = []) {
+	for (const at of new Set([`${slashes(data)}/workspace`, ...more].map(slashes))) {
+		for (const ending of ["md", "txt"]) {
+			const text = await readFile(`${at}/scripts/${id}.${ending}`, "utf8").catch(() => "");
+			if (text.trim() && text.length <= LONGEST_SCRIPT) return text;
+		}
+	}
+	return null;
 }
 
 /** The fonts the texts of a project are set in, each once. */
@@ -226,12 +238,13 @@ function nameOf(wanted, path) {
  *   unfound                fonts of its texts that no file was found for
  *   left                   what stays in the other editor only
  *   picture                the small picture of its list, or null
+ *   script                 the text of its script (`scriptIn`), or null
  *   text                   the project as it was read
  */
-export async function examine({ data, id, root, makeHost, fonts = [] }) {
+export async function examine({ data, id, root, makeHost, fonts = [], script = null }) {
 	const folder = `${slashes(data)}/projects/${id}`;
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), text };
+	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, text };
 	if (await there(`${slashes(root)}/${id}`)) out.here = (await originalChanged(`${slashes(root)}/${id}`, `${folder}/project.json`)) ? "changed" : "same";
 	let project;
 	try {
@@ -339,6 +352,10 @@ export async function takeOver(one, { root: asked, how = "link", facts }) {
 			await mkdir(`${beside}/kept`, { recursive: true });
 			await writeFile(`${beside}/kept/media.json`, JSON.stringify({ files }));
 		}
+		if (one.script) {
+			await mkdir(`${beside}/kept`, { recursive: true });
+			await writeFile(`${beside}/kept/script.json`, JSON.stringify({ text: one.script }));
+		}
 		await makeProject(beside, one.text, { from: { what: "copy", of: one.id } });
 		// It shows the project before its first step here.
 		if (one.picture) await keepPicture(beside, one.picture, 0);
@@ -360,7 +377,7 @@ export function said(one) {
 	if (one.refused) return [...lines, `  CAN'T COME OVER: ${one.refused}`];
 	if (one.here) lines.push(one.here === "same" ? "  is here already, and the original did not change since" : "  is here already; the original changed since it was copied");
 	const worded = one.files.filter((file) => file.words.length).length;
-	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}`);
+	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}${one.script ? ", its script" : ""}`);
 	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);
 	if (one.missing.length) lines.push(`  MISSING there too: ${one.missing.map((name) => `"${name}"`).join(", ")}`);
 	if (one.unknown.length) lines.push(`  NOT DRAWN here, but kept in the file: ${one.unknown.join(", ")}`);

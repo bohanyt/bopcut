@@ -113,7 +113,9 @@ priv fn draw_track(s: Editor, k: u64, shown: f32, w: f32, along: str, mut v: ui.
                 let covered = i + 1 < r.order.len() && t.clips[r.order[i + 1]].start < c.end()
                 if covered { to = std.num.max(s.x_of(t.clips[r.order[i + 1]].start.ticks), 0.0) }
                 let a = std.num.max(from, x)
-                let b = std.num.min(std.num.max(to, from + 1.0), w)
+                // Clips that follow each other are told apart by a little room.
+                let apart: f32 = if s.style.stands.name_over && to - from > 8.0 { 1.5 } else { 0.0 }
+                let b = std.num.min(std.num.max(to - apart, from + 1.0), w)
                 // Thousands of clips in a few points: what has no point of its own is left out.
                 if b - a < 0.5 { continue }
                 if a > x { v.spacer("gap ${c.id}", px(a - x), .Fill) }

@@ -102,7 +102,7 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
             return
         }
         let ground = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, th.name_ground)), radius: 3.0 })
-        v.row("ground", ui.Box { h: px(th.name_h), align: .Center, pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 0.0 }, style: ground }) { mut v =>
+        v.row("ground", ui.Box { w: px(std.num.min(s.wide(name, look), room) + 8.0), h: px(th.name_h), align: .Center, pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 0.0 }, style: ground }) { mut v =>
             if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
         }
     }

@@ -72,7 +72,7 @@ jobs:
           id=$(node blood/check/beside/beside.mjs make)
           mkdir -p "$RUNNER_TEMP/work/scripts"
           printf 'A01. We started at the harbour, before anybody was awake.\n\nA02. Then the market opened, and everything smelled of oranges.\n\nA03. The last train was late. So we walked home.\n' > "$RUNNER_TEMP/work/scripts/$id.md"
-          node blood/app/takeover.js --from "$RUNNER_TEMP/data" --data "$RUNNER_TEMP/next" --do "$id" --copy
+          node blood/app/takeover.js --from "$RUNNER_TEMP/data" --data "$RUNNER_TEMP/next" --rules "$RUNNER_TEMP/work" --do "$id" --copy
           BROWSER=none node blood/app/app.js --data "$RUNNER_TEMP/next" --port 4861 > "$RUNNER_TEMP/next.log" 2>&1 &
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:4861/alive && break; sleep 1; done
           timeout 900 node blood/check/beside/beside.mjs look "$RUNNER_TEMP/pictures" "$id"

@@ -1,0 +1,103 @@
+/// The menu of a clip in a style with cards: a sign before each line, lines between its parts, and what is used less often
+/// in five groups that open beside it. What the lines are and do is in `commands.blood`.
+namespace editor
+
+/// Where a line of the menu stands: `part` keeps those of one kind together, `group` is the one it opens from, or "".
+struct Stand { key: str, sign: str, part: u8, group: str = "" }
+
+/// A line that is not here comes after those of "Edit".
+const STANDS: [Stand; 31] = [
+    Stand { key: "open", sign: "folder-open", part: 0 }
+    Stand { key: "split", sign: "split", part: 1 }
+    Stand { key: "cut", sign: "cut", part: 1 }
+    Stand { key: "copy", sign: "duplicate", part: 1 }
+    Stand { key: "duplicate", sign: "duplicate", part: 1 }
+    Stand { key: "group", sign: "group", part: 2 }
+    Stand { key: "ungroup", sign: "ungroup", part: 2 }
+    Stand { key: "line up", sign: "line-up", part: 2 }
+    Stand { key: "multicam", sign: "camera", part: 2 }
+    Stand { key: "mute", sign: "volume", part: 3 }
+    Stand { key: "hide", sign: "eye-off", part: 3 }
+    Stand { key: "lock", sign: "lock", part: 3 }
+    Stand { key: "transition", sign: "transitions", part: 4 }
+    Stand { key: "attach", sign: "link", part: 4 }
+    Stand { key: "with none", sign: "detach", part: 4 }
+    Stand { key: "angles", sign: "camera", part: 4 }
+    Stand { key: "rename", sign: "edit", part: 0, group: "Edit" }
+    Stand { key: "paste", sign: "cut", part: 0, group: "Edit" }
+    Stand { key: "paste-settings", sign: "brush", part: 0, group: "Edit" }
+    Stand { key: "speed", sign: "speed", part: 1, group: "Edit" }
+    Stand { key: "reverse", sign: "reverse", part: 1, group: "Edit" }
+    Stand { key: "fine", sign: "", part: 1, group: "Edit" }
+    Stand { key: "words", sign: "", part: 2, group: "Edit" }
+    Stand { key: "nudge-back", sign: "", part: 3, group: "Edit" }
+    Stand { key: "nudge-on", sign: "", part: 3, group: "Edit" }
+    Stand { key: "face", sign: "face", part: 0, group: "Picture" }
+    Stand { key: "sound", sign: "wave", part: 0, group: "Sound" }
+    Stand { key: "separate", sign: "voice", part: 0, group: "AI" }
+    Stand { key: "aloud", sign: "voice", part: 0, group: "AI" }
+    Stand { key: "release", sign: "ai", part: 1, group: "AI" }
+    Stand { key: "swap", sign: "transitions", part: 0, group: "File" }
+]
+/// The groups, each with its sign. A template stands with the files.
+const MENU_GROUPS: [(str, str); 5] = [("Edit", "edit"), ("Picture", "image"), ("Sound", "sound"), ("AI", "ai"), ("File", "media")]
+
+/// The lines of the menu as the page draws them there. A group stands as a part of the kind "group" before its lines and "end" after them.
+fn Editor.clip_menu(s: Editor, id: str) -> Vec<Part> {
+    let items = s.clip_items(id)
+    let out: Vec<Part> = []
+    let part: u8 = 0
+    for st in STANDS {
+        if !st.group.is_empty() { continue }
+        if items.find_index({ one => one.key == st.key }) is .Some(k) {
+            if st.part != part && !out.is_empty() { out.push(line_part("before ${st.key}")) }
+            part = st.part
+            out.push(s.item_part(items[k], sign_now(items[k], st.sign)))
+        }
+    }
+    let is_first = part != 4
+    for (group, sign) in MENU_GROUPS {
+        let inside = s.group_parts(items, group)
+        if inside.is_empty() { continue }
+        if is_first { out.push(line_part("before groups")) }
+        is_first = false
+        out.push(Part { kind: "group", key: "group $group", label: s.t(group), side: "", on: true, sign: sign.clone() })
+        out.append_move(inside)
+        out.push(Part { kind: "end", key: "end $group", label: "", side: "", on: true })
+    }
+    if items.find_index({ one => one.key == "delete" }) is .Some(k) {
+        out.push(line_part("before delete"))
+        out.push(s.item_part(items[k], "delete"))
+    }
+    out
+}
+
+/// The lines of one group. What stands nowhere is at the end of "Edit".
+priv fn Editor.group_parts(s: Editor, items: Vec<Item>, group: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let part: u8 = 0
+    for st in STANDS {
+        if st.group != group { continue }
+        if items.find_index({ one => one.key == st.key }) is .Some(k) {
+            if st.part != part && !out.is_empty() { out.push(line_part("before ${st.key}")) }
+            part = st.part
+            out.push(s.item_part(items[k], st.sign))
+        }
+    }
+    for one in items {
+        if one.key == "delete" || STANDS.any({ st => st.key == one.key }) { continue }
+        let home = if one.key == "template" { "File" } else { "Edit" }
+        if home == group { out.push(s.item_part(one, if one.key == "template" { "template" } else { "" })) }
+    }
+    out
+}
+
+/// A switch shows what a press does.
+priv fn sign_now(one: Item, sign: str) -> str {
+    match one.label { "Unmute" => "volume-off", "Show" => "eye", "Unlock" => "unlock", _ => sign.clone() }
+}
+
+fn line_part(key: str) -> Part { Part { kind: "line", key: key.clone(), label: "", side: "", on: true } }
+
+/// A line of a menu with room for a sign before its words.
+fn Editor.item_part(s: Editor, one: Item, sign: str) -> Part { Part { kind: "item", key: one.key.clone(), label: s.t(one.label), side: one.side.clone(), on: one.on, sign: sign.clone() } }

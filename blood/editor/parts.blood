@@ -104,7 +104,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     let x: f32 = 0.0
     let y: f32 = 0.0
     if s.menu is .Some(m) {
-        for one in s.items(m.about) { menu.push(Part { kind: "button", key: one.key.clone(), label: s.t(one.label), side: one.side.clone(), on: one.on }) }
+        menu = s.menu_parts(m.about)
         about = s.t(about_name(m.about))
         x = m.x
         y = m.y

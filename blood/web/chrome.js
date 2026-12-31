@@ -35,6 +35,7 @@ import { versionsDialog } from "./versions.js";
 import { answerEdit, waitingCard } from "./waiting.js";
 import { canOpenFolders, lookInFolders } from "./folders.js";
 import { isShared } from "./projects.js";
+import { besideMenu, drawMenu, isDrawn } from "./menu.js";
 import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
 import { showTrackEffects } from "./sound/ear.js";
@@ -650,7 +651,8 @@ function popup(menu, shade, surface) {
 	let open = "";
 	let back = null;
 	const close = () => press("menu", "close");
-	const items = () => [...menu.querySelectorAll("button")];
+	const beside = besideMenu(menu);
+	const items = () => beside.lines();
 
 	shade.addEventListener("pointerdown", (event) => {
 		event.preventDefault();
@@ -660,12 +662,14 @@ function popup(menu, shade, surface) {
 	menu.addEventListener("contextmenu", (event) => event.preventDefault());
 	menu.addEventListener("click", (event) => {
 		const button = event.target.closest("button");
-		if (button && !isOff(button)) press("menu", button.dataset.key);
+		if (beside.isGroup(button)) beside.press(button);
+		else if (button && !isOff(button)) press("menu", button.dataset.key);
 	});
 	menu.addEventListener("keydown", (event) => {
 		const { key } = event;
 		const all = items();
-		if (key === "Escape" || key === "Tab") close();
+		if (beside.key(key)) event.stopPropagation();
+		else if (key === "Escape" || key === "Tab") close();
 		else if (key === "ArrowDown") step(all, 1)?.focus();
 		else if (key === "ArrowUp") step(all, -1)?.focus();
 		else if (key === "Home") all[0]?.focus();
@@ -696,7 +700,10 @@ function popup(menu, shade, surface) {
 		}
 		if (!wasOpen) back = document.activeElement;
 		menu.ariaLabel = about;
-		fill(menu, parts, "menuitem");
+		if (isDrawn(parts)) {
+			menu.dataset.shape = "";
+			drawMenu(menu, parts);
+		} else fill(menu, parts, "menuitem");
 		menu.hidden = false;
 		shade.hidden = false;
 		// Inside the window, as near to the press as it fits.
