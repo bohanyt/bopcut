@@ -164,10 +164,10 @@ priv fn tidy(d: Dock) -> Dock {
     Dock { row: d.row, parts, size: d.size }
 }
 
-priv fn without(d: Dock, place: Place) -> Option<Dock> {
+priv fn dock_without(d: Dock, place: Place) -> Option<Dock> {
     if d.place is .Some(own) { return if own == place { Option<Dock>.None } else { Option.Some(d.clone()) } }
     let parts: Vec<Dock> = []
-    for one in d.parts { if without(one, place) is .Some(kept) { parts.push(kept.clone()) } }
+    for one in d.parts { if dock_without(one, place) is .Some(kept) { parts.push(kept.clone()) } }
     if parts.is_empty() { return .None }
     .Some(Dock { row: d.row, parts, size: d.size })
 }
@@ -197,7 +197,7 @@ priv fn beside(d: Dock, place: Place, onto: Place, side: Side) -> Dock {
 pub fn Dock.moved(d: Dock, place: Place, onto: Place, side: Side) -> Dock {
     if place == onto { return d.clone() }
     if side == .Middle { return traded(d, place, onto) }
-    let rest = without(d, place) ?? return d.clone()
+    let rest = dock_without(d, place) ?? return d.clone()
     tidy(beside(tidy(rest), place, onto, side))
 }
 
