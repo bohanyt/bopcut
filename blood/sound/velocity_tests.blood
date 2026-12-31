@@ -1,0 +1,48 @@
+/// A video that plays fast and turns slow on the beats.
+namespace sound
+
+/// The speeds of a clip as "second of the timeline from its start:speed".
+priv fn speeds(c: project.Client, id: str) -> str {
+    let clip = c.project.scenes[0].clip(id) ?? return "no such clip"
+    let r = clip.retime.clone() ?? return "plain"
+    let pace = timeline.Speed.of(clip.retime)
+    std.text.join(["${sec(pace.time_between(clip.trim_start, x.time))}:${num(x.rate)}" for x in r.points], " ")
+}
+
+test "a video plays fast and turns slow on the beats, as long as before" {
+    // A beat every half second from 0.25 s, bars from 1.25 s: each bar is long enough to see it.
+    let c = over_song([clip_from("a", .Video("rec"), 0.0, 6.0), clip_from("b", .Video("rec"), 6.0, 2.0)], 0.0, 8.0)
+    let before = project.save(c.project)
+    assert send(mut c, "velocity", r#"{"clip":"a"}"#) == r#"ok {"clip":"a","slow_at":[1.267,3.267,5.267],"fast":2.5}"#
+    assert speeds(c, "a") == "0:2.5 1.087:2.5 1.267:0.5 2.067:0.5 2.247:2.5 3.087:2.5 3.267:0.5 4.067:0.5 4.247:2.5 5.087:2.5 5.267:0.5 6:0.5"
+    assert spans(c.project, "main") == "a 0-6, b 6-8" && speeds(c, "b") == "plain"
+    // Its own sound is silent, and what is left of the file is right.
+    let a = c.project.scenes[0].clip("a")?.to_owned()
+    assert a.retime is .Some(r) && r.mutes_ramp && a.trim_start.add(timeline.media_length(a)).add(a.trim_end) == at(60.0)
+    assert send(mut c, "velocity", r#"{"clip":"a"}"#) == SAME
+    assert send(mut c, "velocity", r#"{"clip":"a","off":true}"#) == r#"ok {"clip":"a"}"#
+    assert speeds(c, "a") == "plain" && spans(c.project, "main") == "a 0-6, b 6-8"
+    assert project.save(c.project) == before
+    // Without a name all videos of the main track.
+    assert send(mut c, "velocity", r#"{"every":2,"fast":2,"slow":0.4}"#).starts_with("ok {\"clips\":2,\"slow_at\":[0.267,1.267,")
+}
+
+test "a file with too little left makes it less fast, and one with much too little is told" {
+    let short_one = clip_from("a", .Video("rec"), 0.0, 6.0)
+    short_one.source_duration = .Some(at(7.0))
+    short_one.trim_end = at(1.0)
+    let c = over_song([move short_one], 0.0, 8.0)
+    let said = send(mut c, "velocity", r#"{"clip":"a"}"#)
+    assert said.starts_with("ok ") && said.contains("\"less\":\"the file has too little left for 2.5\"") && spans(c.project, "main") == "a 0-6"
+    let all = c.project.scenes[0].clip("a")?.to_owned()
+    assert timeline.media_length(all) <= at(7.0) && timeline.media_length(all) > at(6.9)
+    let tiny = clip_from("a", .Video("rec"), 0.0, 6.0)
+    tiny.source_duration = .Some(at(4.0))
+    tiny.trim_end = at(0.0)
+    let d = over_song([move tiny], 0.0, 8.0)
+    assert send(mut d, "velocity", r#"{"clip":"a"}"#).contains("too little to be fast between the beats. Make it shorter first, as {\"do\":\"trim\",\"clip\":\"a\",\"end\":")
+    assert send(mut c, "velocity", r#"{"clip":"song"}"#).starts_with("\"song\" is no video")
+    assert send(mut c, "velocity", r#"{"fast":1,"slow":0.9}"#).starts_with("\"fast\" and \"slow\" are speeds")
+    let quiet = talk()
+    assert send(mut quiet, "velocity", "{}").starts_with("No song here has beats.")
+}

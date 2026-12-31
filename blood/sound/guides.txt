@@ -56,6 +56,10 @@ Each of the clips then plays "every" beats, one after the other, so that all cut
 The picture jumps closer on every beat and falls back, as in a "jedag jedug" video. After sound.beats and sound.cut_to_beats: it stays where the beats are now.
 {"do":"sound.pulse","clips":["take","a2"],"amount":115}
 Without "clips" all pictures of the main track. "amount" is 101 to 200 percent (112). "every":2 for every second beat, 4 for a bar. "from" and "to" for a part, in seconds of the timeline. "off":true takes it away.
+== sound.velocity
+A "velocity" edit: the video plays fast and turns slow on a beat, again and again. After sound.beats, with the video as long as it is to be: it stays that long, and its own sound is silent. The file has to go on for about twice that.
+{"do":"sound.velocity","clip":"a2","fast":2.5,"slow":0.5}
+"every" picks the beats: 4 is each bar. Left out, they are far enough apart to be seen. "off":true: one speed again. Moved the clip or the song? Send it again. A jump as well: sound.pulse.
 == sound.snap
 The beat or word nearest to a time, to put a clip or a cut there. "reach" is how far to look, in seconds (0.25 when left out).
 {"do":"sound.snap","at":2.4,"reach":0.5}

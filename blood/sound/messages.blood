@@ -25,6 +25,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "beats" => beats(ask, p)?,
         "cut_to_beats" => cut_to_beats(ask, p)?,
         "pulse" => pulse(ask, p)?,
+        "velocity" => velocity(ask, p)?,
         "snap" => snap(ask, p)?,
         "apart" => apart(ask, p)?,
         "together" => together(ask, p)?,

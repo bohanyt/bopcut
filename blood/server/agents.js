@@ -113,6 +113,7 @@ const TIMES = {
 	note: ["start", "end"],
 	"text.title": ["start", "end"],
 	"text.add": ["start", "end"],
+	"text.ticker": ["start", "end"],
 	"text.template": ["start", "end"],
 	"sound.beep": ["from", "to"],
 	"animation.zoom": ["from"],
@@ -283,7 +284,7 @@ function unreadBy(name, sent, given) {
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
 const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
-const LASTS = new Set(["place", "text.title", "text.add", "text.template", "shapes.add", "shapes.emoji"]);
+const LASTS = new Set(["place", "text.title", "text.add", "text.ticker", "text.template", "shapes.add", "shapes.emoji"]);
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
 const HEARS = new Set(["typing", "covered", "beats", "wave", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", "character", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */

@@ -10,6 +10,7 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
     match name {
         "add" => add_text(ask, body, p, false)?,
         "title" => add_text(ask, body, p, true)?,
+        "ticker" => add_ticker(ask, body, p)?,
         "style" => restyle(ask, p)?,
         "styles" => list_styles(ask, p)?,
         "save" => save_style(ask, p)?,

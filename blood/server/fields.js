@@ -169,6 +169,7 @@ export const FIELDS = {
 	"sound.typing": "by clip over person ripple scene track typing volume",
 	"sound.unheard": "covered from over person scene to",
 	"sound.use": "at by fetched kind music over person ref ripple scene seconds source track volume",
+	"sound.velocity": "by clip clips every fast off over person ripple scene slow",
 	"text.heard": "from hear levels over person scene segments step until",
 	"text.panel": "clips fonts lang library over packs person place scene templates",
 	"text.press": "add at clips do fonts heard key lang language library media over packs person scene template_file templates without words",

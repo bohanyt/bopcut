@@ -1,38 +1,40 @@
 == start
 A video is clips on tracks. Times are seconds. Every clip has an id.
 Making one? Ask for the one guide that fits, the whole job as a list. Read no other before you sent it:
-script: a text that a voice tells
-short: the best of a long recording
+script: a voice tells a text
+short: best of a long recording
 talk: people
-vlog: one person, other pictures over it
+vlog: one person, pictures over it
 day: a day in clips, a trip
-ad: a product and its price
+ad: a product, its price
 catalog: a menu, prices
 collage: 2 to 4 at once
 countdown: a top 5, a timer
 before: and after
-quote: words over a calm picture
+quote: words over a picture
 green: off a green screen
 shorts: several of one
 versions: other shapes and lengths
 reaction: to a film
 photos: to a song
 beat: photos that jump to a song
+velocity: a dance, slow on the beat
 steps: cooking, a craft
 fix: dark, noisy, turned
 censor: a plate, a bad word
 join: one after another
-translate: into another language
-audio: a voice and a wave
+translate: another language
+audio: a voice, a wave
 lyrics: words of a song
-quiz: a question, the answer
-chat: a story in messages
+quiz: question, answer
+chat: messages
+news: a headline, a ticker
 screen: a tutorial
 game: with your face
-replay: a goal again, slowly
+replay: a goal, slowly
 notice: only words
 invite: a photo with words
-any: the rest, a flash
+any: the rest
 change: a video that is there
 joke: there, a sound at a word
 meme: a turn, a boom
@@ -313,6 +315,25 @@ A beat edit, "jedag jedug": pictures that change on a song's beats and jump on e
 6. A short flash at every cut: {"do":"looks.transition","all":true,"kind":"flash","seconds":0.2}
 7. {"do":"text.title","text":"BALI 2026","start":0,"duration":2} {"do":"sound.set","clip":"song","fadeOut":1}
 8. check. Videos go the same way: place them one by one, with "from" at their best second.
+== velocity
+A "velocity" edit: a video, most often of a dance, plays fast and turns slow on a song's beats. One list, with your names:
+1. {"do":"new","name":"Dance","shape":"tall"} and media.add for each file.
+2. {"do":"place","media":"song","duration":12,"id":"song"} {"do":"sound.beats","clip":"song"} "from" says where in the song it begins.
+3. As long as the song, "from" the second where the dance begins: {"do":"place","media":"dance","from":0,"duration":12,"fill":true,"id":"dance"}
+4. {"do":"sound.velocity","clip":"dance","fast":2.5,"slow":0.5} It takes about one and a half times as much of the file. With less left it is less fast.
+5. A jump on every beat too: {"do":"sound.pulse","clips":["dance"],"amount":110}
+6. {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2} {"do":"sound.set","clip":"song","fadeOut":1}
+7. check. Several videos: place them in a row, then {"do":"sound.cut_to_beats","every":8} and 4 without "clip".
+== news
+News on TV, or a joke that looks like it. One list, with your names and words, here 16 s:
+1. {"do":"new","name":"News","shape":"wide"} and media.add for each file.
+2. {"do":"place","media":"me","duration":16,"fill":true,"id":"me"}
+3. A picture at the top right while it is talked of: {"do":"place","media":"cat","start":4,"end":10,"track":"new","scale":0.35,"id":"cat"} {"do":"place.align","clip":"cat","to":["right","top"]}
+4. Two strips: {"do":"shapes.add","kind":"rectangle","area":[0,0.77,1,0.13],"color":"#c00000","start":0,"duration":16} {"do":"shapes.add","kind":"rectangle","area":[0,0.9,1,0.1],"color":"#101820","start":0,"duration":16}
+5. The headline on the first: {"do":"text.title","text":"BREAKING NEWS: CAT STEALS FISH","size":6,"y":362,"start":0,"duration":16}
+6. Words that run on the second: {"do":"text.ticker","text":"The price of fish doubles"}
+7. {"do":"text.title","text":"LIVE","corner":"top left","background":"#e00000","size":5,"start":0,"duration":16}
+8. check. A tall one: strips at 0.62 and 0.72 with 0.1 and 0.06 of height, the headline at "y":326.
 == photos
 Photos and videos to a song. In this order, your names and times:
 1. {"do":"new","name":"Trip","shape":"tall"} (or wide) and media.add for each file.

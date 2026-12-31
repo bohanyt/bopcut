@@ -99,6 +99,13 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         if has_song || has_pulse { add_title(mut sheet, "pulse", "Zoom on the beats") }
         if has_song { for every in ["1", "2", "4"] { add_button(mut sheet, "pulse:$every", cut_label(every), "", true) } }
         if has_pulse { add_button(mut sheet, "pulse:off", "No zoom on the beats", "", true) }
+        let videos = clips_of(s, picked)
+        if !videos.is_empty() && videos.all({ c => c.content is .Video(_) }) {
+            let has_ramp = videos.any({ c => c.retime is .Some(r) && !r.points.is_empty() })
+            if has_song || has_ramp { add_title(mut sheet, "velocity", "Slow on the beats") }
+            if has_song { add_button(mut sheet, "velocity:on", "Fast, then slow on a beat", "", true) }
+            if has_ramp { add_button(mut sheet, "velocity:off", "One speed again", "", true) }
+        }
         if !readable(ask, s)?.is_empty() { add_button(mut sheet, "aloud", "Read aloud", "", true) }
     } else {
         if ask.get("recorder") is .Some(now) { recorder_sheet(mut sheet, now) }

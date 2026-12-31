@@ -1,0 +1,133 @@
+/// `sound.velocity`: a video plays fast and turns slow on the beats of a song, again and again.
+namespace sound
+
+/// So much of the way to the next beat it stays slow, and at most this many seconds of it.
+priv const SLOW_SHARE: f64 = 0.4
+priv const LONGEST_SLOW: f64 = 0.9
+/// How many seconds it takes to turn slow and to get fast again.
+priv const TURN: f64 = 0.18
+/// Slow moments closer than this can't be told apart.
+priv const BEATS_APART: f64 = 1.2
+/// Above the slow speed by less than this, the change is not seen.
+priv const LEAST_MORE: f64 = 0.4
+
+/// A speed at a moment, in seconds from the start of the clip.
+@derive(Copy)
+priv struct Turn { at: f64, fast: bool }
+
+priv fn velocity(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let off = field_flag(ask, "off")? ?? false
+    let fast = number_from(ask, "fast", 1.0, 6.0, " times")? ?? 2.5
+    let slow = number_from(ask, "slow", 0.1, 1.0, " times")? ?? 0.5
+    if fast < slow + LEAST_MORE { fail no("\"fast\" and \"slow\" are speeds, 1 as it was recorded, and too near to each other to be seen. Send as {\"fast\":2.5,\"slow\":0.5}.") }
+    let ids = field_texts(ask, "clips")?
+    if ids.is_empty() { ids = field_texts(ask, "clip")? }
+    if ids.is_empty() || (ids.len() == 1 && ids[0] == "all") { ids = [c.id.clone() for c in s.tracks.main.clips if c.content is .Video(_) && animation.is_shown(c) && !is_locked(s, c.id)] }
+    if ids.is_empty() { fail no("The main track has no video yet. Place it first, or name one of another track as \"clip\".") }
+    for id in ids {
+        let c = s.clip(id) ?? fail no("There is no clip \"${id}\". agent.read lists the clips.")
+        if !(c.content is .Video(_)) { fail no("\"${id}\" is no video, and only a video gets faster and slower. Photos jump on the beats with sound.pulse.") }
+        if is_locked(s, id) { fail no("The clip \"${id}\" is locked, and only a person unlocks it. Leave it out.") }
+    }
+    let how = how_of(ask, p)?
+    let marks: Vec<Mark> = if off { [] } else { rhythm(p, s, how, ids).marks }
+    if !off && marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
+    let every = step_asked(ask, marks)?
+    let edits: Vec<project.Edit> = []
+    let slow_at: Vec<str> = []
+    let still: Vec<str> = []
+    let top = fast
+    let new_ids = timeline.Ids.new("velocity-")
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let turns: Vec<Turn> = []
+        let own_fast = fast
+        if !off {
+            let length = c.duration.to_seconds()
+            let here: Vec<f64> = [m.time.sub(c.start).to_seconds() for m in marks if m.count % every == 0 && m.time >= c.start && m.time < c.end()]
+            // One in the last moments would only be the start of a turn.
+            here.retain({ t => t + 2.0 * TURN < length })
+            if here.is_empty() {
+                still.push(id.clone())
+                continue
+            }
+            for t in here { slow_at.push(sec(c.start.add(tempo.Time.seconds(t)))) }
+            turns = turns_at(here, length)
+            // The file may have too little left for so much speed: then it is less fast, and as long as before.
+            if c.source_duration is .Some(all) {
+                let rest = all.sub(c.trim_start).to_seconds()
+                let (at_fast, at_slow) = shares(turns)
+                let most = std.f64.floor((rest - at_slow * slow) / std.f64.max(at_fast, 0.001) * 100.0) / 100.0
+                if most < own_fast {
+                    if most < slow + LEAST_MORE {
+                        let least = at_fast * (slow + LEAST_MORE) + at_slow * slow
+                        fail no("\"${id}\" plays ${num(length)} s, and its file has only ${num(rest)} s from where it starts: too little to be fast between the beats. Make it shorter first, as {\"do\":\"trim\",\"clip\":\"${id}\",\"end\":${sec(c.start.add(tempo.Time.seconds(std.f64.floor(length * rest / least * 0.9))))}}, or let it start earlier in the file.")
+                    }
+                    own_fast = most
+                }
+            }
+            top = std.f64.min(top, own_fast)
+        }
+        let knots: Vec<timeline.Knot> = [timeline.Knot { at: tempo.Time.seconds(t.at), rate: if t.fast { own_fast } else { slow } } for t in turns]
+        let more = timeline.pace_along(s, how, mut new_ids, id, knots) catch { why => fail said(why, s) }
+        edits.append_move(move more)
+    }
+    if !off && slow_at.is_empty() { fail no("No beat that counts plays during these clips. sound.beats with the song's clip says when they are.") }
+    let v = feature.Values.new()
+    if ids.len() == 1 { v.text("clip", ids[0]) } else { v.count("clips", ids.len()) }
+    if !off {
+        if slow_at.len() > 24 { v.count("slow", slow_at.len()) } else { v.json("slow_at", "[${std.text.join(slow_at, ",")}]") }
+        v.number("fast", top)
+        if top < fast { v.text("less", "the file has too little left for ${num(fast)}") }
+    }
+    if !still.is_empty() { v.json("none_in", list_json(still)) }
+    answer(ask, p, if off { "One speed again" } else { "Slow on the beats" }, move edits, v)?
+}
+
+/// On which beats it turns slow. Without `"every"` as many as leave time to see it: one, two, a bar or two.
+priv fn step_asked(ask: std.json.DocNode, marks: Vec<Mark>) -> i64 fails { No } {
+    if field_number(ask, "every")? is .Some(every) {
+        if !(every >= 1.0 && every <= 32.0) || every != std.f64.round(every) { fail no("\"every\" is on which beats it turns slow: 2 for every second one, 4 for a bar, up to 32.") }
+        return every.to_i64()
+    }
+    if marks.len() < 2 { return 1 }
+    let one = marks[marks.len() - 1].time.sub(marks[0].time).to_seconds() / (marks.len() - 1).to_f64()
+    let steps: Vec<i64> = [1, 2, 4]
+    for step in steps { if one * step.to_f64() >= BEATS_APART { return step } }
+    8
+}
+
+/// Slow from each of `beats` on for a part of the way to the next one, and fast otherwise.
+priv fn turns_at(beats: Vec<f64>, length: f64) -> Vec<Turn> {
+    let out: Vec<Turn> = []
+    for i in 0..beats.len() {
+        let t = beats[i]
+        let next = if i + 1 < beats.len() { beats[i + 1] } else { length }
+        // The last one stays slow as long as the others.
+        let gap = if i + 1 == beats.len() && i > 0 { std.f64.max(t - beats[i - 1], next - t) } else { next - t }
+        let hold = std.f64.min(gap * SLOW_SHARE, LONGEST_SLOW)
+        let turn = std.f64.min(TURN, gap * 0.2)
+        if i == 0 && t - turn > 0.0 { out.push(Turn { at: 0.0, fast: true }) }
+        if t - turn > 0.0 { out.push(Turn { at: t - turn, fast: true }) }
+        out.push(Turn { at: t, fast: false })
+        if t + hold < length { out.push(Turn { at: t + hold, fast: false }) }
+        if t + hold + turn < length { out.push(Turn { at: t + hold + turn, fast: true }) }
+    }
+    // What the last one says goes on to the end of the clip.
+    let last = out[out.len() - 1]
+    out.push(Turn { at: length, fast: last.fast })
+    out
+}
+
+/// For how many seconds it is fast, and for how many slow. Of a turn, half counts for each.
+priv fn shares(turns: Vec<Turn>) -> (f64, f64) {
+    let fast = 0.0
+    let slow = 0.0
+    for i in 1..turns.len() {
+        let half = (turns[i].at - turns[i - 1].at) / 2.0
+        if turns[i - 1].fast { fast += half } else { slow += half }
+        if turns[i].fast { fast += half } else { slow += half }
+    }
+    (fast, slow)
+}

@@ -1,0 +1,30 @@
+/// Words that run along the bottom.
+namespace text
+
+/// The way of a clip as "seconds:x".
+priv fn way_of(c: project.Client, id: str) -> str {
+    let clip = c.project.scenes[0].clip(id) ?? return "no such clip"
+    for a in clip.animations { if a.path == "transform.positionX" && a.channels is .One(channel) { return std.text.join(["${sec(k.time)}:${num(k.value.number() ?? 0.0)}" for k in channel.keys], " ") } }
+    "still"
+}
+
+test "words run from the right edge out on the left, as often as they are read well" {
+    let c = tall()
+    let before = project.save(c.project)
+    assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":4,"id":"run"}"#) == r#"ok {"clip":"run","runs":1}"#
+    let clip = c.project.scenes[0].clip("run")?.to_owned()
+    // So few words stand there more than once, and in one line.
+    assert clip.params.text("content") == Option.Some("The price of fish doubles   •   The price of fish doubles") || clip.params.text("content") == Option.Some("The price of fish doubles")
+    let way = way_of(c, "run")
+    assert way.starts_with("0:") && way.contains(" 4:-")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // For a long time it comes again and again, twice as often when it is fast.
+    assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run"}"#).starts_with("ok ")
+    let slow = way_of(c, "run").split(" ").len()
+    let _ = try c.undo(.Strict)
+    assert send(mut c, "ticker", r#"{"text":"The price of fish doubles","start":0,"duration":60,"id":"run","speed":2}"#).starts_with("ok ")
+    assert slow > 4 && way_of(c, "run").split(" ").len() > slow + slow / 2
+    assert send(mut c, "ticker", r#"{"text":" ","start":0}"#).starts_with("Send \"text\" with the words that run along the bottom")
+    assert send(mut c, "ticker", r#"{"text":"a","speed":9}"#).starts_with("\"speed\" is 1 for the usual one")
+}

@@ -44,6 +44,7 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "split_tracks" => split_tracks(doc.root(), p)?,
         "cut_to_beats" => cut_to_beats(doc.root(), p)?,
         "pulse" => pulse(doc.root(), p)?,
+        "velocity" => velocity(doc.root(), p)?,
         _ => .Unknown,
     }
     done
@@ -213,6 +214,13 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if rest_after(key, "bus:") is .Some(what) {
         let track = track_picked(ask, s)?
         return effect_pressed(p, s, what, track_params(s, track), Whom { ids: [], track })?
+    }
+    if rest_after(key, "velocity:") is .Some(what) {
+        let free: Vec<str> = [x.clone() for x in picked if !is_locked(s, x)]
+        if free.is_empty() { fail no(in_words("It is locked. Unlock it first.", in_indonesian(ask)?)) }
+        let v = order_for("velocity", s, free)
+        if what == "off" { v.flag("off", true) }
+        return again(p, "velocity", v)?
     }
     if key == "typing" {
         let text = typed_text(ask, p, s)? ?? return .Unknown

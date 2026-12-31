@@ -137,6 +137,37 @@ pub fn remove_ramp(s: project.Scene, how: How, mut ids: Ids, clip: str) -> Vec<p
     set_speed(s, how, mut ids, [clip.clone()], .Some(plain_speed(paced_clip(s, clip)?)))?
 }
 
+/// The speed a clip has `at` a time from its start, on the way from one to the next.
+pub struct Knot { pub at: tempo.Time, pub rate: f64 }
+
+/// Plays a clip at the speeds of `knots`, the first of them at its start. It stays where it is and as long as it is,
+/// and so do its keyframes: only what it shows when is another. Without any it has one speed again, and ends early where
+/// its file does. Its own sound is silent wherever the speed is another.
+pub fn pace_along(s: project.Scene, how: How, mut ids: Ids, clip: str, knots: Vec<Knot>) -> Vec<project.Edit> fails { Refusal } {
+    let c = paced_clip(s, clip)?
+    let points: Vec<project.SpeedPoint> = []
+    let media = c.trim_start.ticks.to_f64()
+    for i in 0..knots.len() {
+        if i > 0 { media += knots[i].at.sub(knots[i - 1].at).ticks.to_f64() * (knots[i - 1].rate + knots[i].rate) / 2.0 }
+        points.push(speed_point(media, knots[i].rate))
+    }
+    let new = stored_speed(project.Retime { points, mutes_ramp: true, ends: .None, ..plain_speed(c) })
+    let w = work_on(s)
+    let picked = pick(s, w, [clip.clone()])?
+    let i = picked[0]
+    let now = Speed.of(new)
+    let from = w.pieces[i].trim_start
+    let length = w.pieces[i].duration
+    if c.source_duration is .Some(all) { if now.media_after(from, length) > all { length = how.fps.grid().floor(now.time_between(from, all)).max(how.frame()) } }
+    let was = Speed.of(c.retime).media_after(from, w.pieces[i].duration)
+    let played = now.media_after(from, length)
+    w.pieces[i].trim_end = (if c.source_duration is .Some(all) { all.sub(played) } else { w.pieces[i].trim_end.add(was).sub(played) }).max(tempo.Time.ZERO)
+    w.pieces[i].duration = length
+    w.pieces[i].touched = true
+    change(s, mut w, i) { mut d => d.retime = new.clone() }
+    finish(s, how, mut ids, move w)?
+}
+
 priv fn paced_clip(s: project.Scene, clip: str) -> project.Clip fails { Refusal } {
     let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
     if !(c.content is .Video(_) | .Sound(_) | .LibrarySound(_)) { fail .NoSpeed }

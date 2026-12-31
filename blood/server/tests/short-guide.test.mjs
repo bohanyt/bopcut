@@ -323,6 +323,12 @@ for (const [topic, title, names, has] of [
 		/right image 0-3 of new /,
 		/text 11-14 "IN 2 DAYS"/,
 	]],
+	["velocity", "a dance that turns slow on the beats is such a list: one ramp, a zoom on every beat", ["dance.mp4", "song.mp3"], [
+		/dance video 0-12 of dance [^|]*ramped speed[^|]*with pulse on the beats/, /song audio 0-12 of song/,
+	]],
+	["news", "news are such a list: two strips, a headline on one, words that run on the other", ["me.mp4", "cat.jpg"], [
+		/me video 0-16 of me/, /cat image 4-10 of cat x [\d.]+ y -[\d.]+/, /"BREAKING NEWS: CAT STEALS FISH"/, /ticker-1 text 0-16 "The price of fish[^|]* moves/,
+	]],
 	["beat", "pictures that jump to a song are such a list: cuts on the beats, a zoom on every one, a flash at every cut", ["photo-1.jpg", "photo-2.jpg", "photo-3.jpg", "photo-4.jpg", "song.mp3"], [
 		/p-1 image 0-[^|]* with pulse on the beats/, /p-8 image [\d.]+-12 of photo-3 [^|]*with pulse on the beats/, /p-2 image [^|]*comes in by flash 0\.2 s/, /song audio 0-12 of song/,
 	]],

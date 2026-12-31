@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace text
 
-priv const GUIDE: [str; 31] = [
+priv const GUIDE: [str; 32] = [
     r#"{"do":"text.caption","clip":"take","words":[["Nobody",0.5,0.9],["saw",0.9,1.1],["that.",1.1,1.6]]}"#,
     r#"{"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}"#,
     r#"{"do":"text.hear"}"#,
@@ -21,6 +21,7 @@ priv const GUIDE: [str; 31] = [
     r#"{"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}"#,
     r#"{"do":"text.title","text":"Bali, May 2026","start":0,"duration":5,"corner":"top left"}"#,
     r#"{"do":"text.add","text":"Part two","start":2.5,"duration":2}"#,
+    r#"{"do":"text.ticker","text":"The price of fish doubles","color":"#ffffff"}"#,
     "{\"do\":\"text.style\",\"style\":\"Box\",\"spoken\":\"#ffd60a\"}",
     "{\"do\":\"text.style\",\"clip\":\"hook\",\"size\":9,\"color\":\"#ffffff\",\"outline\":\"#000000\",\"y\":-500}",
     r#"{"do":"text.styles"}"#,

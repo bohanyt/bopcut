@@ -174,10 +174,12 @@ priv fn beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             edits.push(project.Edit.set_param(scene.id, d.id, BEATS, to.clone()))
         }
     }
-    v.count("beats", count)
+    let marks: Vec<Mark> = if new is .Some(b) { marks_of(how_of(ask, p)?, c, b) } else { [] }
+    // Those of the part that plays: a song is most often longer.
+    v.count("beats", if is_person(ask)? { count } else { marks.len() })
     if new is .Some(b) {
         // For who puts clips on them: when each bar begins on the timeline.
-        if !is_person(ask)? { v.json("bars", "[${std.text.join([sec(m.time) for m in marks_of(how_of(ask, p)?, c, b) if m.count % BEATS_IN_BAR == 0], ",")}]") }
+        if !is_person(ask)? { v.json("bars", "[${std.text.join([sec(m.time) for m in marks if m.count % BEATS_IN_BAR == 0], ",")}]") }
         // Where the song gets much louder, for who heard it says so.
         if field_number(ask, "drop")? is .Some(second) {
             let at = timeline.shown_time(c, tempo.Time.seconds(second))
