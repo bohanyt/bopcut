@@ -22,6 +22,7 @@ export function drawMenu(menu, parts) {
 			const button = lineOf(part);
 			button.ariaHasPopup = "menu";
 			button.ariaExpanded = "false";
+			button.ariaKeyShortcuts = null;
 			button.append(make("span", { className: "side", ariaHidden: "true" }));
 			button.lastChild.append(sign("right"));
 			const beside = make("div", { className: "beside", role: "menu", ariaLabel: part.label, hidden: true });

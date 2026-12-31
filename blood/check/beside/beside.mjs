@@ -194,6 +194,7 @@ async function look() {
 		await page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90000 });
 		await page.waitForTimeout(4000);
 		await space((name, twice) => clip(name)[twice ? "dblclick" : "click"](on));
+		await step("front", async () => { await page.goto(`${EDITOR}/projects`); await page.waitForTimeout(4000); });
 	});
 	const next = (size, tail) => side(`next${tail}`, size, async ({ page, step, press, voice, space }) => {
 		await page.goto(`${NEXT}/web/?shared=${id}`);
@@ -226,6 +227,7 @@ async function look() {
 		await page.waitForFunction(() => window.editor?.stats?.drawn > 0 && window.editor.report(), null, { timeout: 60000 });
 		await page.waitForTimeout(4000);
 		await space(async (name, twice) => { const { x, y } = await clip(name).boundingBox(); await page.mouse[twice ? "dblclick" : "click"](x + 30, y + 8); });
+		await step("front", async () => { await page.goto(`${NEXT}/web/`); await page.waitForTimeout(4000); });
 	});
 	mkdirSync(out, { recursive: true });
 	await main([1920, 900], "");

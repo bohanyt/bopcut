@@ -1090,7 +1090,7 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 					return;
 				}
 				const plays = source() && source() === heard();
-				const drawing = draws ?? (plays ? "pause" : sound ? "sound" : id ? (DRAWINGS[file?.what] ?? "sound") : "effect");
+				const drawing = draws ?? (plays ? "pause" : sound ? "sound" : id ? (DRAWINGS[file?.what] ?? (document.body.classList.contains("cards") ? "own-sound" : "sound")) : "effect");
 				if (drawn !== drawing) {
 					drawn = drawing;
 					face.querySelector("svg.kind")?.remove();

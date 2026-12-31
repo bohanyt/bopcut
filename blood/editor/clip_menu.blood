@@ -105,7 +105,7 @@ fn Editor.item_part(s: Editor, one: Item, sign: str) -> Part { Part { kind: "ite
 /// The signs of the lines in the menus of buttons. `after` has a line above it.
 struct Sign { key: str, sign: str, after: bool = false }
 
-const SIGNS: [Sign; 7] = [
+const SIGNS: [Sign; 21] = [
     Sign { key: "delete-left", sign: "keep-right" }
     Sign { key: "delete-right", sign: "keep-left" }
     Sign { key: "cut-start", sign: "cut-start" }
@@ -113,12 +113,39 @@ const SIGNS: [Sign; 7] = [
     Sign { key: "freeze", sign: "freeze", after: true }
     Sign { key: "frame", sign: "camera" }
     Sign { key: "copy", sign: "duplicate" }
+    Sign { key: "projects", sign: "leave" }
+    Sign { key: "new", sign: "add", after: true }
+    Sign { key: "file", sign: "folder-open" }
+    Sign { key: "save", sign: "save-file" }
+    Sign { key: "versions", sign: "versions" }
+    Sign { key: "lang", sign: "language" }
+    Sign { key: "shortcuts", sign: "keyboard" }
+    Sign { key: "rules", sign: "ai", after: true }
+    Sign { key: "storage", sign: "disk" }
+    Sign { key: "paste", sign: "cut" }
+    Sign { key: "after", sign: "", after: true }
+    Sign { key: "video", sign: "film", after: true }
+    Sign { key: "text", sign: "text" }
+    Sign { key: "audio", sign: "own-sound" }
 ]
+/// The lines of the gear that open beside one of them.
+const STYLES = "style "
 
 /// The menu of a button in a style with cards.
 fn Editor.signed_menu(s: Editor, items: Vec<Item>) -> Vec<Part> {
     let out: Vec<Part> = []
     for one in items {
+        if one.key.starts_with(STYLES) {
+            if out.is_empty() { out.push(Part { kind: "group", key: "group styles", label: s.t("Editor style"), side: s.settings.kind.name(), on: true, sign: "shapes" }) }
+            out.push(s.item_part(one, ""))
+            continue
+        }
+        if one.key == "layout" {
+            out.push(line_part("before layout"))
+            out.push(s.item_part(one, "turn-again"))
+            out.push(Part { kind: "end", key: "end styles", label: "", side: "", on: true })
+            continue
+        }
         let sign = ""
         if SIGNS.find_index({ known => known.key == one.key }) is .Some(k) {
             sign = SIGNS[k].sign.clone()

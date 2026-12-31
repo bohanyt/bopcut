@@ -332,22 +332,36 @@ fn Editor.gear_items(s: Editor) -> Vec<Item> {
         out.push(Item { key: "style ${kind.key()}", label: kind.name(), side: if kind == s.settings.kind { "now" } else { "" }, does: .Style { kind } })
     }
     if s.docked() { out.push(Item { key: "layout", label: s.t("Reset layout"), on: s.settings.docks.any({ one => one.style == s.settings.kind.key() }), does: .ResetLayout }) }
-    out.push(Item { key: "rules", label: s.t("Rules for the AI"), does: .Rules })
-    out.push(Item { key: "storage", label: s.t("Storage"), does: .Storage })
+    if !s.docked() { out.append_move(s.house_items()) }
     // A phone has no keys, and its header no room for the language.
     if s.phone || s.docked() { out.push(Item { key: "lang", label: s.t("Language"), side: s.settings.tongue.mark(), does: .OtherLanguage }) }
     if !s.phone { out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts }) }
+    if s.docked() { out.append_move(s.house_items()) }
     out
 }
 
+/// What is about all projects of this editor.
+priv fn Editor.house_items(s: Editor) -> Vec<Item> {
+    [Item { key: "rules", label: s.t("Rules for the AI"), does: .Rules }, Item { key: "storage", label: s.t("Storage"), does: .Storage }]
+}
+
 fn Editor.project_items(s: Editor) -> Vec<Item> {
-    [
+    let all: Vec<Item> = [Item { key: "projects", label: s.t("Projects"), does: .Projects }]
+    let rest: Vec<Item> = [
         Item { key: "new", label: s.t("New project"), does: .NewProject }
         Item { key: "file", label: s.t("Open a project file"), does: .OpenFile }
         Item { key: "save", label: s.t("Save"), side: s.key_of("save"), does: .SaveFile }
         Item { key: "versions", label: s.t("Earlier versions"), does: .Versions }
-        Item { key: "projects", label: s.t("Projects"), does: .Projects }
     ]
+    let out: Vec<Item> = []
+    if s.docked() {
+        out.append_move(all)
+        out.append_move(rest)
+    } else {
+        out.append_move(rest)
+        out.append_move(all)
+    }
+    out
 }
 
 fn Editor.set_style(mut s: Editor, kind: shell.Kind) {
