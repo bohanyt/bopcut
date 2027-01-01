@@ -20,7 +20,12 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Presses Export, for a sound alone or for the film. */
 async function exports(page, as = "wav") {
-	if (!(await page.isVisible("#export"))) await page.locator("#head").getByRole("button", { name: "Export", exact: true }).click();
+	// After an export it shows what was made, and begins anew when it is opened again.
+	if (await page.isVisible("#export")) {
+		await page.keyboard.press("Escape");
+		await page.waitForSelector("#export", { state: "hidden", timeout: 5000 });
+	}
+	await page.locator("#head").getByRole("button", { name: "Export", exact: true }).click();
 	await page.selectOption('#export select[aria-label="Format"]', as);
 	await page.waitForFunction(() => /^About/.test(document.querySelector("#export footer .line").textContent) && !document.querySelector("#export .go").disabled, null, { timeout: 30000 });
 	await page.click("#export .go");
@@ -183,6 +188,10 @@ const DOES = {
 };
 
 const { browser, page } = await inWindow();
-if (what.startsWith("busy-")) await page.evaluate((what) => (window.beforeClose = () => what), what.slice(5));
+if (what.startsWith("busy-")) 
+	await page.evaluate((what) => {
+		window.ownAnswer ??= window.beforeClose;
+		window.beforeClose = what ? () => what : window.ownAnswer;
+	}, what.slice(5));
 else await DOES[what](page);
 await browser.close();

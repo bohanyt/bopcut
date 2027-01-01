@@ -20,6 +20,8 @@ public static class Win {
 	[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 	[DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr more);
 	[DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr a, IntPtr b, uint how, uint time, out IntPtr answer);
+	/// And when it does not end after all.
+	public static void StaysAfterAll(IntPtr window) { IntPtr answer; SendMessageTimeout(window, 0x16, IntPtr.Zero, IntPtr.Zero, 0, 9000, out answer); }
 	public static void Down() { mouse_event(2, 0, 0, 0, UIntPtr.Zero); }
 	public static void Up() { mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
 	/// As Windows asks each window before it ends.
@@ -228,6 +230,7 @@ try {
 	[void][Win]::ShowWindow($handle, 9)
 	Start-Sleep 1
 	Test-That "Windows is told to wait for an export" ([Win]::AskToEnd($handle) -eq 0)
+	[Win]::StaysAfterAll($handle)
 	Use-Page busy-steps
 	$clock.Restart()
 	[void]$first.CloseMainWindow()

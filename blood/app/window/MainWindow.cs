@@ -298,6 +298,8 @@ sealed class MainWindow : Form
 			Native.SetForegroundWindow(Handle);
 			return;
 		}
+		// WM_ENDSESSION without an end.
+		if (message.Msg == 0x16 && message.WParam == IntPtr.Zero) closing.Stays();
 		base.WndProc(ref message);
 	}
 
