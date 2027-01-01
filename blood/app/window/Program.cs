@@ -46,7 +46,7 @@ static class Program
 		Application.ThreadException += (_, e) => Log($"The window: {e.Exception}");
 
 		int at = Array.IndexOf(args, "--data");
-		Named = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1]) : null;
+		Named = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1].TrimEnd('"')) : null;
 		string own = Named ?? Environment.GetEnvironmentVariable("BOPCUT_NEXT_DATA");
 		Data = string.IsNullOrEmpty(own) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "bopcut-next") : Path.GetFullPath(own);
 
@@ -115,11 +115,18 @@ static class Program
 		return false;
 	}
 
+	/// <summary>An older one can't show the editor.</summary>
+	public const string OldestWebView = "110.0.1587.40";
+
+	/// <summary>A folder as it is given to another program: a backslash at the end would take the quote along.</summary>
+	public static string Quoted(string folder) => $"\"{folder}{new string('\\', folder.Length - folder.TrimEnd('\\').Length)}\"";
+
 	static bool HasWebView()
 	{
 		try
 		{
-			return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString());
+			string version = CoreWebView2Environment.GetAvailableBrowserVersionString();
+			return !string.IsNullOrEmpty(version) && CoreWebView2Environment.CompareBrowserVersions(version, OldestWebView) >= 0;
 		}
 		catch (WebView2RuntimeNotFoundException)
 		{
@@ -130,8 +137,8 @@ static class Program
 	/// <summary>As "Open the editor.cmd" does it.</summary>
 	static void InBrowser()
 	{
-		Tell(Say("This computer has no WebView2, so the editor opens in your browser.", "Komputer ini tidak punya WebView2, jadi editornya dibuka di browser."));
-		Process.Start(new ProcessStartInfo(Node, $"\"{Starter}\"{(Named == null ? "" : $" --data \"{Named}\"")}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Data });
+		Tell(Say("This computer has no WebView2 that is new enough, so the editor opens in your browser.", "Komputer ini tidak punya WebView2 yang cukup baru, jadi editornya dibuka di browser."));
+		Process.Start(new ProcessStartInfo(Node, $"\"{Starter}\"{(Named == null ? "" : $" --data {Quoted(Named)}")}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Data });
 	}
 
 	public static void Tell(string text) => MessageBox.Show(text, "bopcut", MessageBoxButtons.OK, MessageBoxIcon.Information);

@@ -143,25 +143,6 @@ function Open-Window {
 	Use-Page again
 	$script:handle = Get-Window $first
 }
-Step "tries" {
-	foreach ($try in "0", "1", "2", "3", "4", "5") {
-		$env:BOPCUT_TRY = $try
-		$script:first = Start-Process $exe -PassThru
-		$null = $first.Handle
-		Use-Page open
-		Use-Page project
-		$script:handle = Get-Window $first
-		[void][Win]::ShowWindow($handle, 6)
-		Start-Sleep 14
-		Use-Page slow
-		[void][Win]::ShowWindow($handle, 9)
-		try { Test-Seen "try $try" } catch { "$_" }
-		[void]$first.CloseMainWindow()
-		$null = $first.WaitForExit(15000)
-	}
-	Remove-Item Env:BOPCUT_TRY
-	Remove-Item -Recurse -Force "$data\projects"
-}
 Step "it opens" {
 	$script:before = [Seen]::Now()
 	$script:clock = [Diagnostics.Stopwatch]::StartNew()
@@ -407,8 +388,10 @@ Step "a download is not lost" {
 }
 
 Step "the window is ended hard" {
-	$script:first = Start-Process $exe -PassThru
+	# With its folder named, as somebody writes it: a backslash before the quote.
+	$script:first = Start-Process $exe "--data `"$data\`"" -PassThru
 	$null = $first.Handle
+	Use-Page open
 	Test-That "it opens once more" (Wait-For 40 { @(Get-Nodes).Count -eq 2 -and @(Get-Views).Count -gt 2 })
 	Stop-Process -Id $first.Id -Force
 	Test-That "an end without a word takes the editor along" (Wait-For 10 { @(Get-Nodes).Count -eq 0 })
