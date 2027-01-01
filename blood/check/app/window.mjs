@@ -77,9 +77,14 @@ async function inWindow() {
 /** Sends operations to a project, as an AI does. */
 async function sends(page, ops, project) {
 	const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "do", arguments: { project, ops } } };
-	const said = await (await fetch(`${new URL(page.url()).origin}/agent/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(call) })).json();
-	assert.ok(said.result && !said.result.isError, JSON.stringify(said).slice(0, 2000));
-	return said.result;
+	const at = `${new URL(page.url()).origin}/agent/mcp`;
+	for (;;) {
+		const said = await (await fetch(at, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(call) })).json();
+		// It asks again as long as it is told to.
+		if (/still being made/.test(said.result?.content?.[0]?.text)) continue;
+		assert.ok(said.result && !said.result.isError, JSON.stringify(said).slice(0, 2000));
+		return said.result;
+	}
 }
 const going = (on) => ({ hold: "export", page: "another", on });
 

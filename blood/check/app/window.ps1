@@ -445,12 +445,17 @@ Step "a download is not lost" {
 	$script:old = @(Get-ChildItem $downloads)
 	Use-Page large
 	[void]$first.CloseMainWindow()
-	Test-That "the window waits for a download and closes" ($first.WaitForExit(120000))
+	$isClosed = $first.WaitForExit(120000)
+	"in the folder: $(@(Get-ChildItem -Force $downloads | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
+	Test-That "the window waits for a download and closes" $isClosed
 	Test-Download "a large file is there, whole" "^large.*\.zip$" 250000000
 }
 
 Step "an AI's export is not cut off" {
 	$script:first = $null
+	# The browser that makes that film has no graphics card here.
+	$browser = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+	$env:BLOOD_BROWSER = "`"$browser`" --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist"
 	Open-Window
 	$ai = Start-Process node -ArgumentList "`"$PSScriptRoot\window.mjs`" assistant $port `"$Out`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Out\ai.txt" -RedirectStandardError "$Out\ai-errors.txt"
 	$null = $ai.Handle
@@ -466,6 +471,7 @@ Step "an AI's export is not cut off" {
 	Test-That "the AI's export ends" $isOver
 	Test-That "the window closes when the AI's film is done" ($first.WaitForExit(20000))
 	Test-That "the AI has its film" ($ai.ExitCode -eq 0)
+	Remove-Item Env:BLOOD_BROWSER
 }
 
 # Answers the window to save in, for an export that takes minutes, and waits until that goes on.

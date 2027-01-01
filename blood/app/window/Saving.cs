@@ -139,10 +139,26 @@ sealed class Saving
 		((CoreWebView2)from).PostWebMessageAsString("download begins");
 	}
 
+	/// <summary>Until it is whole a download has another name on the disk. The browser does not always say that it is done.</summary>
+	static bool IsWhole(CoreWebView2DownloadOperation one)
+	{
+		try
+		{
+			ulong? all = one.TotalBytesToReceive;
+			var file = new FileInfo(one.ResultFilePath);
+			return all > 0 && file.Exists && (ulong)file.Length == all;
+		}
+		catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is ArgumentException || error is COMException)
+		{
+			return false;
+		}
+	}
+
 	void Changed(CoreWebView2DownloadOperation one)
 	{
-		if (one.State == CoreWebView2DownloadState.InProgress || !going.Remove(one)) return;
-		Program.Log($"Download to {one.ResultFilePath}: {one.State}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
+		bool isThere = one.State == CoreWebView2DownloadState.InProgress && IsWhole(one);
+		if (one.State == CoreWebView2DownloadState.InProgress && !isThere || !going.Remove(one)) return;
+		Program.Log($"Download to {one.ResultFilePath}: {(isThere ? "the file is there" : one.State.ToString())}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
 		if (one.State != CoreWebView2DownloadState.Interrupted || one.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled) return;
 		string name = Path.GetFileName(one.ResultFilePath);
 		string why = one.InterruptReason == CoreWebView2DownloadInterruptReason.FileNoSpace ? Program.Say(" There is no room on the disk.", " Tidak ada ruang di disk.") : "";
