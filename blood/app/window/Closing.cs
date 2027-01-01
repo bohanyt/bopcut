@@ -45,10 +45,10 @@ sealed class Closing
 	}
 
 	/// <summary>Whether the window may close now. If not, it closes later by itself, or the person keeps it.</summary>
-	public bool MayClose(CloseReason reason)
+	public bool MayClose(bool isWindowsEnding)
 	{
 		if (mayGo || page() == null) return true;
-		if (reason == CloseReason.WindowsShutDown) return MayShutDown();
+		if (isWindowsEnding) return MayShutDown();
 		if (!isAsking) Ask();
 		// It waits out of sight, and is closed from the taskbar: the person gets it back, and can close it again.
 		else if (isWaiting) Native.ShowWindow(window.Handle, Native.Restore);
