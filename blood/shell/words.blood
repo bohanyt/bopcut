@@ -89,7 +89,7 @@ pub fn table() -> Vec<Word> {
         word("Move track up", "Naikkan trek"), word("Move track down", "Turunkan trek"), word("Remove track", "Hapus trek")
         word("Save as template…", "Simpan sebagai template…"), word("Rename track", "Ganti nama trek"), word("Ramp", "Ramp")
         word("Transform", "Posisi"), word("3D", "3D"), word("Animation", "Animasi"), word("Import", "Impor"), word("Add", "Tambah")
-        word("No sound", "Tanpa suara"), word("Missing", "Tidak ada")
+        word("No sound", "Tanpa suara"), word("Missing", "Hilang"), word("Missing: {1}", "Hilang: {1}"), word("Relink…", "Sambungkan lagi…")
         // What is selected, and the dialog.
         word("Note text", "Teks catatan"), word("AI: {1}", "AI: {1}"), word("You: {1}", "Kamu: {1}"), word("Your answer", "Jawabanmu"), word("Range", "Rentang"), word("Box", "Kotak"), word("Open again", "Buka lagi"), word("Done", "Selesai"), word("Clip name", "Nama klip")
         word("Face", "Muka"), word("Has a face", "Ada mukanya"), word("Goes with {1}", "Ikut {1}")

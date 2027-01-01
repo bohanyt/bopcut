@@ -121,6 +121,24 @@ fn Page.swap_in(mut p: Page, to: str, file: str) {
 }
 fn Page.file_in(p: Page, id: str) -> str { if p.app.scene().clip(id) is .Some(c) { (c.media() ?? "").to_owned() } else { "" } }
 
+const GONE: str = "[{\"id\":\"m1\",\"name\":\"c.mp4\",\"kind\":\"video\"},{\"id\":\"m3\",\"name\":\"a.mp4\",\"kind\":\"video\",\"missing\":true},{\"id\":\"gone\",\"name\":\"b.mp4\",\"kind\":\"video\",\"missing\":true}]"
+
+test "the clips of a missing file say so, and their menu gives it back: undo and the clips stay as they are" {
+    let p = open()
+    let title = clip(1, 3).child("missing").child("title").child("name")
+    p.right_click(clip(1, 3))
+    assert !p.offers("relink") && !p.shows(title) && p.app.lay_out().lacking.is_empty()
+    p.key(27, 0)
+    let was = p.app.work.project.clone()
+    p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":${std.json.encode(GONE)}}")
+    assert p.shows(title) && p.win.a11y.speak(clip(1, 3)).contains(", missing") && !p.win.a11y.speak(clip(1, 1)).contains(", missing")
+    assert p.app.lay_out().lacking == [editor.Lacking { id: "m3", clips: 1 }, editor.Lacking { id: "gone", clips: 0 }]
+    p.choose(clip(1, 3), "relink")
+    assert p.app.menu is .None && p.app.lay_out().act == "relink m3" && p.app.work.project == was
+    p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":\"[]\"}")
+    assert !p.shows(title) && p.app.lay_out().lacking.is_empty()
+}
+
 test "a gap closes from the menu where it is, or all of the track" {
     let p = open()
     p.right_at(SIDE + 7.6 * 40.0, DOWN + 45.0)

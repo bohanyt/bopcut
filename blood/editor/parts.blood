@@ -53,6 +53,8 @@ pub struct Laid {
     pub open_settings: str
     /// The words of the panel of the project's files, which the page fills by itself (`web/bin.js`).
     pub bin_words: Vec<str>
+    /// The files that are missing, see `missing.blood`.
+    pub lacking: Vec<Lacking>
     /// News for the person, which the page shows for a while.
     pub note: str
     /// The field that gets the focus, by its key. `asked` goes up with every wish.
@@ -121,7 +123,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     let keys: Vec<KeyOf> = []
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
-        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), staged: review.waiting(s.work.project), panels: s.panels.clone(), placed: s.placed.clone(), in_scene: s.in_scene(), boxed: s.boxed(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
+        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), staged: review.waiting(s.work.project), panels: s.panels.clone(), placed: s.placed.clone(), in_scene: s.in_scene(), boxed: s.boxed(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), lacking: s.lacking(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
         rooms: s.rooms(), cards: s.card_boxes(), angles: s.angles(), phone: s.phone, drawer: s.drawer.key(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }

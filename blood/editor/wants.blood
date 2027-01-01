@@ -63,10 +63,13 @@ fn Editor.given(s: Editor, message: str) -> str {
 fn Editor.learn(mut s: Editor, field: str, json: str) {
     if json.contains("\n") { return }
     if s.known.get_view(field) is .Some(was) { if was == json { return } }
-    let _ = std.json.Doc.parse(json) catch { _bad => return }
+    let doc = std.json.Doc.parse(json) catch { _bad => return }
     s.known.insert(field.clone(), json.clone())
     // The panels that show it are asked again.
     if field != "now" && field != "words" && field != "heard" && field != "template_file" { s.panels_for = "" }
     // How many audio tracks a file has stands on its clips.
-    if field == "media" { s.heard_for = "" }
+    if field == "media" {
+        s.heard_for = ""
+        s.missing = missing_in(doc.root())
+    }
 }

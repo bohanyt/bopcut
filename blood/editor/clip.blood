@@ -20,7 +20,8 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
     let w = at.b - at.a
     let h = row_h - th.row_gap
     let picked = s.picked.contains(c.id)
-    let base = rgb(th.clip(c.content))
+    let lost = s.lacks(c)
+    let base = rgb(if lost { MISSING } else { th.clip(c.content) })
     let white = rgb(0xffffff)
     let bar = w < th.bar_w
     if s.style.stands.name_over && !bar { draw_clip_over(s, t, c, at, row_h, picked, along, mut v); return }
@@ -36,7 +37,12 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
         // Thin layers have no room for pictures.
         let film = row_h >= th.film_row_h && th.film_h >= LEAST_FILM && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
         let wave = if bar { Option<Wave>.None } else { s.waves.lookup(c.id) }
-        if !film && wave is .Some(x) { draw_sounding(s, t, c, at, x, h, mut v) } else {
+        if lost && !bar {
+            v.stack("missing", ui.Box { h: px(h) }) { mut v =>
+                draw_stripes(w, h, mut v)
+                draw_title(s, t, c, w, h, "", mut v)
+            }
+        } else if !film && wave is .Some(x) { draw_sounding(s, t, c, at, x, h, mut v) } else {
             let low = if wave is .Some(x) { x.high } else { 0.0 }
             let below = film && s.style.stands.name_below
             if !below { draw_top(s, t, c, at, if film { th.clip_title_h } else { h }, mut v) }
@@ -54,7 +60,8 @@ priv fn draw_clip_over(s: Editor, t: project.Track, c: project.Clip, at: Span, r
     let th = s.theme
     let w = at.b - at.a
     let h = row_h - th.row_gap
-    let base = rgb(th.clip(c.content))
+    let lost = s.lacks(c)
+    let base = rgb(if lost { MISSING } else { th.clip(c.content) })
     let edge = if picked { rgb(th.ring) } else { ui.Color.over_srgb(base, rgb(th.picked), 0.45) }
     let has_edge = picked || along
     let st = v.style(ui.Style {
@@ -67,6 +74,7 @@ priv fn draw_clip_over(s: Editor, t: project.Track, c: project.Clip, at: Span, r
         let film = row_h >= th.film_row_h && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
         let wave = s.waves.lookup(c.id)
         v.stack("over", ui.Box { h: px(h) }) { mut v =>
+            if lost { draw_stripes(w, h, mut v) }
             if film { draw_film(s, c, at, 0.0, mut v) }
             if wave is .Some(x) {
                 v.col("foot", ui.Box { h: px(h), justify: .End }) { mut v =>
@@ -94,7 +102,7 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
         tell(mut v, s.clip_told(t, c, plays), w)
         let room = w - 2.0 * edge - (if on_picture { 8.0 } else { 0.0 })
         // A letter or two of a name say nothing.
-        let name = if plays.is_empty() { s.clip_name(c) } else { "${s.clip_name(c)}  $plays" }
+        let name = if plays.is_empty() { s.clip_title(c) } else { "${s.clip_title(c)}  $plays" }
         if s.wide(name, look) > room && room < LEAST_NAME * look.size { return }
         v.spacer("edge", px(edge), .Fill)
         if !on_picture {
@@ -117,8 +125,9 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
 priv fn Editor.clip_told(s: Editor, t: project.Track, c: project.Clip, plays: str) -> str {
     let hidden = if c.hidden || t.hidden { ", hidden" } else { "" }
     let locked = if c.locked || t.locked { ", locked" } else { "" }
+    let lost = if s.lacks(c) { ", missing" } else { "" }
     let audio = if plays.is_empty() { "" } else { ", ${s.fill("Audio {1}", plays)}" }
-    "${s.clip_name(c)}, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$audio"
+    "${s.clip_name(c)}, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$lost$audio"
 }
 
 /// A short white bar at each end that can be held, only for the eye: the end itself takes the press.
@@ -158,7 +167,7 @@ priv fn draw_top(s: Editor, t: project.Track, c: project.Clip, at: Span, h: f32,
 /// `plays` is which audio track of its file the clip plays, as "1/2", or nothing.
 fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, plays: str, mut v: ui.View<Msg>) {
     let th = s.theme
-    let name = s.clip_name(c)
+    let name = s.clip_title(c)
     v.row("title", ui.Box { h: px(h), align: if h > th.clip_title_h { ui.Align.Center } else { ui.Align.End } }) { mut v =>
         let audio = if plays.is_empty() { "" } else { s.fill("Audio {1}", plays) }
         tell(mut v, s.clip_told(t, c, plays), w)

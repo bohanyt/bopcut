@@ -1,0 +1,82 @@
+/// Files that are not where they were: the page tells which (`web/wants.js`), their clips are striped and say so, and
+/// giving one back is the page's (`web/missing.js`). No clip changes by it, so there is nothing to undo.
+namespace editor
+
+/// The ground of a clip whose file is missing, and its stripes. They mean the same in every style.
+const MISSING: u32 = 0x7c2c36
+const MISSING_STRIPE: u32 = 0x9d3c48
+/// From one stripe to the next, and how wide one is, in points.
+const STRIPE_STEP: f32 = 12.0
+const STRIPE_W: f32 = 4.0
+
+/// A file that is missing, and how many clips of all scenes need it.
+@derive(Eq, Show, std.Json)
+pub struct Lacking { pub id: str, pub clips: u64 }
+
+/// Reads which of the files are missing out of what the page told of all of them.
+priv fn missing_in(files: std.json.DocNode) -> Vec<str> {
+    let out: Vec<str> = []
+    let all = files.elems()
+    while all.next(files) is .Some(n) {
+        let is_missing = if n.get("missing") is .Some(x) { x.as_bool() ?? false } else { false }
+        if !is_missing { continue }
+        if n.get("id") is .Some(x) { if x.as_str() is .Some(id) { out.push(id.to_owned()) } }
+    }
+    out
+}
+
+/// Whether the file a clip plays is missing.
+fn Editor.lacks(s: Editor, c: project.Clip) -> bool {
+    if s.missing.is_empty() { return false }
+    let id = c.media() ?? return false
+    s.missing.any({ x => x == id })
+}
+
+/// Has the page ask where the file of a clip is.
+fn Editor.ask_relink(mut s: Editor, clip: str) {
+    let c = s.scene().clip(clip) ?? return
+    let id = (c.media() ?? return).to_owned()
+    s.ask_page("relink $id")
+}
+
+/// What stands on a clip.
+fn Editor.clip_title(s: Editor, c: project.Clip) -> str {
+    let name = s.clip_name(c)
+    if s.lacks(c) { s.fill("Missing: {1}", name) } else { name }
+}
+
+/// The missing files with their clips: also those that need one for their colors, a mask or what is behind a box.
+priv fn Editor.lacking(s: Editor) -> Vec<Lacking> {
+    let out: Vec<Lacking> = []
+    for id in s.missing {
+        let clips: u64 = 0
+        for scene in s.work.project.scenes {
+            for place in scene.track_places() {
+                if scene.track_at(place) is .Some(t) { for c in t.clips { if needs(c, id) { clips += 1 } } }
+            }
+        }
+        out.push(Lacking { id: id.clone(), clips })
+    }
+    out
+}
+
+priv fn needs(c: project.Clip, id: str) -> bool {
+    if c.media() == .Some(id) || (c.params.text("mediaId") ?? "") == id { return true }
+    for e in c.effects { if (e.params.text("mediaId") ?? "") == id { return true } }
+    picture.masks_kept(c).any({ x => x.media == id }) || picture.plates_kept(c).any({ x => x == id })
+}
+
+/// The stripes of a clip whose file is missing. A drawing is made once for its key, so that has the size.
+fn draw_stripes(w: f32, h: f32, mut v: ui.View<Msg>) {
+    let pen = ui.canvas.StrokeStyle { ink: rgb(MISSING_STRIPE), width: STRIPE_W }
+    v.canvas_static("stripes ${w.to_i64()} ${h.to_i64()}", ui.Size { w, h }) { mut c =>
+        let x = STRIPE_STEP / 2.0
+        while x < w + h {
+            // Only the part of it that is on the clip.
+            let top = std.num.min(x, w)
+            let foot = std.num.max(x - h, 0.0)
+            c.line(ui.canvas.Pt.new(top, x - top), ui.canvas.Pt.new(foot, x - foot), pen)
+            x += STRIPE_STEP
+        }
+    }
+}
