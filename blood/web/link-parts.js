@@ -1,6 +1,11 @@
-// The part of a video from a link, picked by what is in it: the window for links (links.js) shows these lists, and a
-// press on a line fills in its times. Nothing of the video is fetched for them.
+// The parts of a video from a link: the rows with their times, and the lists by which one is picked. The window for links
+// (links.js) shows them, and a press on a line of a list fills in the times of a row. Nothing of the video is fetched for them.
+import { sign } from "./signs.js";
 import { say } from "./words.js";
+
+/** The longest part that is fetched at once, in seconds (LONGEST in media/link.blood), and the most parts. */
+export const LONGEST = 1800;
+const MOST = 10;
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -15,6 +20,92 @@ export const clock = (seconds) => {
 	const [h, m, s] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
 	return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 };
+
+/** Seconds as a person writes them: "95", "1:35", "1:02:03", "1h2m3s". Null for anything else. */
+export function secondsIn(text) {
+	const plain = text.trim().toLowerCase().replace(",", ".");
+	if (/^\d+(:\d{1,2}){1,2}(\.\d+)?$/.test(plain)) return plain.split(":").reduce((sum, one) => sum * 60 + Number(one), 0);
+	const [, h = 0, m = 0, s = 0] = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s?)?$/.exec(plain) ?? [];
+	return plain && /^[\dhms.]+$/.test(plain) && (h || m || s) ? h * 3600 + m * 60 + Number(s) : null;
+}
+
+/** What is wrong with a part, for the person, or null. */
+function wrongWith(from, to) {
+	if (from === null || to === null) return say("A time is written 1:35", "Waktu ditulis 1:35");
+	if (to <= from) return say("The end comes after the start", "Akhirnya harus setelah awalnya");
+	return to - from > LONGEST ? say("30 minutes at most", "Paling lama 30 menit") : null;
+}
+
+/**
+ * The parts that are to be fetched, a row each with its two times. `lead` stands before the first one, and `used()` hears
+ * that a time was written or picked. `add(from, to)` adds a row, an empty one without times. `take(from, to)` puts a
+ * picked part into the first empty row, or else into the one picked last. `all()` answers `[[from, to]]`, without the
+ * empty rows, or fails with what is wrong.
+ */
+export function partRows(lead, used) {
+	const rows = [];
+	const list = make("div", { className: "rows" });
+	const more = make("button", { type: "button", className: "more", textContent: say("Another part", "Tambah bagian") });
+	const box = make("div", { className: "part" }, lead, make("div", { className: "column" }, list, more));
+	/** The row a press on a line of a list filled last. */
+	let picked = null;
+	const isEmpty = ({ from, to }) => !from.value.trim() && !to.value.trim();
+	const numbered = () => {
+		for (const [i, { from, to, away }] of rows.entries()) {
+			const which = rows.length > 1 ? say(`, part ${i + 1}`, `, bagian ${i + 1}`) : "";
+			from.ariaLabel = `${say("From", "Dari")}${which}`;
+			to.ariaLabel = `${say("To", "Sampai")}${which}`;
+			away.ariaLabel = `${say("Remove", "Hapus")}${which}`;
+			away.hidden = rows.length === 1;
+		}
+		more.hidden = rows.length >= MOST;
+	};
+	const add = (from = null, to = null) => {
+		const time = (name, seconds) => make("input", { type: "text", name, value: seconds === null ? "" : clock(seconds), placeholder: "1:35", autocomplete: "off" });
+		const row = { from: time("from", from), to: time("to", to), away: make("button", { type: "button", className: "signed" }, sign("close")) };
+		row.line = make("div", {}, row.from, "–", row.to, row.away);
+		row.line.addEventListener("input", used);
+		row.away.addEventListener("click", () => {
+			const at = rows.indexOf(row);
+			rows.splice(at, 1);
+			row.line.remove();
+			if (picked === row) picked = null;
+			numbered();
+			rows[Math.min(at, rows.length - 1)].from.focus();
+		});
+		rows.push(row);
+		list.append(row.line);
+		numbered();
+		return row;
+	};
+	more.addEventListener("click", () => {
+		add().from.focus();
+		used();
+	});
+	return {
+		box,
+		add,
+		take(from, to) {
+			picked = rows.find(isEmpty) ?? picked ?? rows.at(-1);
+			picked.from.value = clock(from);
+			picked.to.value = clock(Math.ceil(to));
+			used();
+			return wrongWith(from, to);
+		},
+		all() {
+			const out = [];
+			for (const row of rows) {
+				if (isEmpty(row)) continue;
+				const [from, to] = [secondsIn(row.from.value), secondsIn(row.to.value)];
+				const wrong = wrongWith(from, to);
+				if (wrong) throw Error(rows.length > 1 ? say(`Part ${rows.indexOf(row) + 1}: ${wrong}`, `Bagian ${rows.indexOf(row) + 1}: ${wrong}`) : wrong);
+				out.push([from, to]);
+			}
+			if (!out.length) throw Error(say("When does the part begin and end?", "Bagiannya dari kapan sampai kapan?"));
+			return out;
+		},
+	};
+}
 
 /** A line of a list: when it is, and what. */
 function rowOf(seconds, text, more = []) {
@@ -50,9 +141,9 @@ function walk(list, reached = () => {}) {
 
 /**
  * What is said in a video, as `[[from, to, "text"]]`, with a search. A press picks a line, and one with Shift all from
- * the line picked before; `take(from, to)` gets their seconds.
+ * the line picked before; `take(from, to)` gets their seconds. `shows`: the list opens at the line of that second.
  */
-export function saidList(lines, take) {
+export function saidList(lines, take, shows = null) {
 	if (!lines.length) return [make("p", { textContent: say("Nobody says anything in it", "Tidak ada yang bicara di sini") })];
 	const seek = make("input", { type: "search", autocomplete: "off", spellcheck: false, placeholder: say("Words that are said", "Kata yang diucapkan") });
 	seek.ariaLabel = seek.placeholder;
@@ -92,6 +183,12 @@ export function saidList(lines, take) {
 		event.preventDefault();
 		list.querySelector("li:not([hidden]) button")?.focus();
 	});
+	if (shows !== null) {
+		const row = rows.findLast(({ from }) => from <= shows) ?? rows[0];
+		rest(row.button);
+		// When it is in the page.
+		requestAnimationFrame(() => row.button.scrollIntoView({ block: "nearest" }));
+	}
 	return [seek, none, list];
 }
 

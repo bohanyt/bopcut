@@ -181,7 +181,8 @@ body.fingers {
 .fingers :is(#like, #again) label { height: 44px; }
 .fingers :is(#like, #links, #again) :is([type="checkbox"], [type="radio"]) { width: 22px; height: 22px; }
 .fingers #links .choices label { min-height: 44px; }
-.fingers #waiting .buttons button, .fingers :is(#small, #away) .buttons button { height: 44px; padding: 0 14px; }
+.fingers #links .part > :first-child { min-height: 48px; }
+.fingers :is(#waiting, #small, #away) .buttons button, .fingers .coming .again { height: 44px; padding: 0 14px; }
 .fingers #waiting .part { min-height: 44px; align-items: center; }
 .fingers :is(#trimmer, #halves, #model-view) button { height: 44px; }
 .fingers :is(#trimmer, #halves, #model-view) button.signed { width: 44px; }

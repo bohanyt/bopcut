@@ -213,15 +213,19 @@ priv fn fetched(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } 
 }
 
 /// What a link is, without fetching it. The server puts what the site says into `"link"`. For a page (`"person"`) the
-/// title, who made it, what a running stream can give and whether there are captions and a chat are values of their own.
+/// title, who made it, its picture, what a running stream can give, whether there are captions and a chat, and whether
+/// this computer has what is said heard (`hears`) are values of their own.
 priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let site = ask.get("link") ?? return feature.refuses(NO_LINK)
     let title = feature.text(site, "title")? ?? ""
     let by = if feature.text(site, "channel")? is .Some(who) { " by ${feature.quoted(who)}" } else { "" }
     let v = feature.Values.new()
     let person = feature.flag(ask, "person")? ?? false
+    let hears = feature.flag(site, "hears")? ?? false
     if person {
         v.text("title", title)
+        if hears { v.flag("hears", true) }
+        if feature.text(site, "picture")? is .Some(picture) { v.text("picture", picture) }
         if feature.text(site, "channel")? is .Some(who) { v.text("by", who) }
         for key in ["from", "to", "long"] { if feature.number(site, key)? is .Some(x) { v.number(key, x) } }
     }
@@ -230,6 +234,7 @@ priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong
     if live {
         v.flag("live", true)
         lines.push("${feature.quoted(title)}${by}, a stream that still runs. media.fetch takes \"last\":60 for its last minute${window_of(site)?}.")
+        if hears { lines.push("media.said with this \"url\" has its last 10 minutes heard, \"last\":1800 the last 30, \"from\" and \"to\" a part.") }
     } else {
         let long = feature.number(site, "duration")? ?? 0.0
         if long > 0.0 { v.number("duration", long) }
@@ -238,7 +243,7 @@ priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong
         lines.push("${feature.quoted(title)}${by}${length}.${whole}")
         let captions: Vec<str> = feature.texts(site, "captions")? ?? []
         if person { v.flag("captions", !captions.is_empty()) }
-        lines.push(if captions.is_empty() { "No captions: what is said is not known." } else { "Captions: ${std.text.join(captions, ", ")}. media.said with this \"url\" shows what is said, \"find\" looks for words." })
+        lines.push(if captions.is_empty() && hears { "No captions: media.said with this \"url\", \"from\" and \"to\" has a part heard." } else if captions.is_empty() { "No captions: what is said is not known." } else { "Captions: ${std.text.join(captions, ", ")}. media.said with this \"url\" shows what is said, \"find\" looks for words." })
         let chat = feature.flag(site, "chat")? ?? false
         if person { v.flag("chat", chat) }
         if chat { lines.push("Its chat was kept: media.chat shows where the most people wrote at once.") }

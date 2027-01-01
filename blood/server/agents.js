@@ -55,6 +55,7 @@ import { mentioned } from "./brief.js";
 import { briefFor, briefOf } from "./brief-http.js";
 import { LONGEST_SCRIPT, scriptByAgent, scriptOf } from "./script-http.js";
 import { LONGEST_TEXT, lengthOf, Speaker } from "./speak.js";
+import { LinkWords } from "./link-words.js";
 import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { FIELDS } from "./fields.js";
@@ -639,6 +640,12 @@ export class Agents {
 		this.separate = separate;
 		// Reading a text aloud (speak.js).
 		this.speaker = speaker;
+		// What is said in a link without captions (link-words.js).
+		this.heard = new LinkWords({
+			info: (url) => this.links.info(url),
+			sound: (part, how) => this.links.sound(part, how),
+			hear: (sound, how) => this.speaker.hear(sound, how),
+		});
 		// What people did, for the package that learns from how they correct agents (people.js).
 		this.people = new People();
 		if (wants.of("habits.gather").size) rooms.learnWith?.(this.people, (project) => this.#learn(project));
@@ -2092,12 +2099,11 @@ export class Agents {
 			let first = seat.message("media.plan", { url: wish.url });
 			if (!first.ok) throw new Refusal("call", first.why);
 			const { url } = first.got;
-			if (name === "media.link") return { do: name, ...(wish.person !== undefined && { person: wish.person }), link: await this.#inTime(`about ${url}`, until, () => this.links.info(url)) };
-			if (name === "media.said") {
-				const language = typeof wish.language === "string" ? wish.language : undefined;
-				const { words } = await this.#inTime(`words ${url} ${language ?? ""}`, until, (how) => this.links.words(url, language, how), { holds: 600000 });
-				return { ...fields, do: name, words };
+			if (name === "media.link") {
+				const link = await this.#inTime(`about ${url}`, until, () => this.links.info(url));
+				return { do: name, ...(wish.person !== undefined && { person: wish.person }), link: { ...link, hears: !!(await this.speaker.wordsState()).by } };
 			}
+			if (name === "media.said") return { ...fields, do: name, words: await this.#saidIn(project, url, wish, until) };
 			if (name === "media.chat") {
 				const chat = await this.#inTime(`chat ${url}`, until, (how) => this.links.chat(url, how), { holds: 600000, says: "being fetched" });
 				if (!chat) throw new Refusal("call", "This video has no chat to read: only a stream that is over may have one.");
@@ -2132,6 +2138,37 @@ export class Agents {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
 		}
+	}
+
+	/** The words said in a video behind a link: by its captions or, where there are none, heard by the service the person gave a key for. */
+	async #saidIn(project, url, wish, until) {
+		const language = typeof wish.language === "string" ? wish.language : undefined;
+		const written = (how) =>
+			this.links.words(url, language, how).catch((error) => {
+				if (error.unwritten) return { why: error.message };
+				throw error;
+			});
+		const { words, why } = await this.#inTime(`words ${url} ${language ?? ""}`, until, written, { holds: 600000 });
+		if (words) return words;
+		if (!(await this.speaker.wordsState()).by) throw new Refusal("call", `${why} A person who pastes a key for captions under Setup has it heard here.`);
+		const part = { language };
+		for (const key of ["from", "to", "last"]) {
+			if (wish[key] === undefined) continue;
+			part[key] = Number(wish[key]);
+			if (!(part[key] >= 0)) throw new Refusal("call", '"from", "to" and "last" are seconds, as "from":600,"to":900.');
+		}
+		const key = `heard ${url} ${JSON.stringify(part)}`;
+		if (wish.stop === true || wish.stop === "true") {
+			this.#jobs.get(key)?.end.abort();
+			throw new Refusal("call", "It is not listened to any further.");
+		}
+		const clean = (heard) =>
+			this.#at(project, "links", ({ seat }) => {
+				const { ok, got, why: no } = seat.message("text.heard", heard);
+				if (!ok) throw new Refusal("call", no);
+				return got.words;
+			});
+		return this.#inTime(key, until, (how) => this.heard.words(url, part, { ...how, clean }), { says: "being listened to" });
 	}
 
 	/** An operation with what its package wants that takes time: sounds by name, one from its source, where recordings belong. */

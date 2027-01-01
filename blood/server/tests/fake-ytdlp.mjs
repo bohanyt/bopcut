@@ -30,7 +30,7 @@ if (/^ytsearch\d+:$/.test(url.protocol)) {
 if (what === "gone") fail("Video unavailable. See  https://example.com/help for more");
 
 if (args.includes("-J")) {
-	const about = { title: "Big: day?", channel: "Ann", duration: 3725.5, language: "id", subtitles: { en: [{}], live_chat: [{}] }, automatic_captions: { en: [{}], id: [{}], "id-orig": [{}] } };
+	const about = { title: "Big: day?", channel: "Ann", duration: 3725.5, language: "id", subtitles: { en: [{}], live_chat: [{}] }, automatic_captions: { en: [{}], id: [{}], "id-orig": [{}] }, thumbnail: "https://videos.test/large.jpg", thumbnails: [{ url: "https://videos.test/tiny.jpg", width: 120 }, { url: "https://videos.test/card.jpg", width: 336 }, { url: "https://videos.test/large.jpg", width: 1280 }] };
 	const all = {
 		long: about,
 		slow: { ...about, title: "Slow", duration: 30 },

@@ -5,7 +5,10 @@ import { SAMPLE, project, scene, track } from "../lib/project.mjs";
 
 const SITE = "https://videos.test";
 
-export const seconds = 240;
+/** The picture of a video, as the site sends it. */
+const PICTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="336" height="188"><rect width="336" height="188" fill="#2a6"/><circle cx="168" cy="94" r="50" fill="#fd4"/></svg>`;
+
+export const seconds = 300;
 
 export default async function (page, check, given) {
 	// What the program below brings is no video: nothing may look into it.
@@ -54,6 +57,8 @@ async function run(page, check, { steps }) {
 
 	await check("a pasted link of a long video asks which part to take", async () => {
 		await tab.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+		// No site is asked for the picture either.
+		await tab.route(`${SITE}/**`, (route) => route.fulfill({ contentType: "image/svg+xml", body: PICTURE }));
 		await steps.make(id, JSON.stringify(SAMPLE));
 		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
 		await page.settle();
@@ -65,6 +70,8 @@ async function run(page, check, { steps }) {
 		// An hour is too long for all of it.
 		equal(await window.locator('[name="what"]').count(), 1, "choices");
 		equal(await window.locator('[name="from"]').inputValue(), "1:35", "the moment of the link");
+		await page.until(() => document.querySelector("#links .about img")?.naturalWidth > 0, "the picture of the video");
+		equal(await window.locator(".about img").getAttribute("src"), `${SITE}/card.jpg`, "the picture");
 		await page.look("long");
 		await window.locator('[name="to"]').fill("1:30");
 		await page.press("Fetch", "#links");
@@ -167,6 +174,50 @@ async function run(page, check, { steps }) {
 		equal((await page.report()).clips, 12, "clips");
 	});
 
+	await check("several parts are chosen at once, and go on the timeline in their order, as one step", async () => {
+		const times = () => tab.evaluate(() => [...document.querySelectorAll("#links .rows > div")].map((row) => [...row.querySelectorAll("input")].map(({ value }) => value).join("-")).join("; "));
+		const parts = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes.flatMap(({ tracks: { main, overlay } }) => [main, ...overlay].flatMap((row) => row.elements)).filter(({ name }) => /^Big_ day_ (30|20)\d-/.test(name)).sort((a, b) => a.startTime - b.startTime).map(({ name }) => name).join("; "));
+		await looks(`${SITE}/long?t=5m`, "Big: day?");
+		await window.locator('[name="to"]').fill("5:04");
+		await page.press("Another part", "#links");
+		await page.press("Another part", "#links");
+		equal(await times(), "5:00-5:04; -; -", "the rows");
+		// A picked line goes into the first empty row, and the next one in its place.
+		await page.press("Busiest chat moments", "#links");
+		const moment = window.locator('.parts ul[aria-label="Busiest chat moments"] button');
+		await moment.click({ timeout: 15000 });
+		equal(await times(), "5:00-5:04; 0:36-1:04; -", "where a picked part goes");
+		const row = window.locator(".rows > div").nth(1);
+		await row.locator('[name="from"]').fill("3:20");
+		await row.locator('[name="to"]').fill("3:10");
+		await page.press("Fetch", "#links");
+		equal(await line(), "Part 2: The end comes after the start", "what is wrong");
+		await row.locator('[name="to"]').fill("3:25");
+		await window.getByLabel("Put on the timeline").check();
+		await page.look("parts");
+		await page.press("Remove, part 3", "#links");
+		equal(await times(), "5:00-5:04; 3:20-3:25", "the rows that are left");
+		await page.press("Fetch", "#links");
+		await arrived("Big_ day_ 300-304");
+		await page.until(() => editor.report().clips === 14, "both parts on the timeline", 15000);
+		await page.settle();
+		equal(await parts(), "Big_ day_ 300-304.mp4; Big_ day_ 200-205.mp4", "their order");
+		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
+		await tab.evaluate(() => document.getElementById("surface").focus());
+		await page.key("Control+z");
+		await page.settle();
+		equal((await page.report()).clips, 12, "clips after one step back");
+	});
+
+	await check("only the sound of a part", async () => {
+		await looks(`${SITE}/long`, "Big: day?");
+		await window.locator('[name="to"]').fill("7");
+		await window.getByLabel("Sound only").check();
+		await page.press("Fetch", "#links");
+		await arrived("Big_ day_ 0-7.m4a");
+		equal((await page.report()).clips, 12, "clips");
+	});
+
 	await check("words find videos, and a press takes one", async () => {
 		const field = tab.locator('#bin [data-key="link"] input, #bin input[data-key="link"]').first();
 		await field.fill("rain");
@@ -182,25 +233,50 @@ async function run(page, check, { steps }) {
 		equal(await window.isVisible(), false, "the window after Escape");
 	});
 
-	await check("of a stream that still runs it takes the last minutes", async () => {
+	await check("of a stream that still runs one press takes the end, and what is said is heard", async () => {
 		let asked = null;
+		const heard = [];
+		let hears = false;
 		await tab.route("**/media/**", async (route) => {
 			// A file that is sent is no message.
 			const sent = JSON.parse(/^\{/.test(route.request().postData() ?? "") ? route.request().postData() : "{}");
-			if (sent?.do === "link") return route.fulfill({ json: { ok: true, title: "Now", by: "Ann", live: true, from: 0, to: 7200, long: 7200 } });
+			if (sent?.do === "link") return route.fulfill({ json: { ok: true, title: "Now", by: "Ann", live: true, from: 0, to: 7200, long: 7200, hears } });
+			if (sent?.do === "said") {
+				heard.push(sent);
+				if (heard.length === 1) return route.fulfill({ status: 202, json: { ok: true, fetching: { part: 0.4 } } });
+				return route.fulfill({ json: { ok: true, said: [[sent.from + 5, sent.from + 7, `from ${sent.from > 6300 ? "the end" : "before"}`], [sent.to - 9, sent.to - 6, "over there"]] } });
+			}
 			if (sent?.do !== "fetch") return route.fallback();
 			asked = sent;
 			return route.fulfill({ status: 422, json: { ok: false, kind: "call", why: "This stream can't be fetched: the site gives no list of its pieces." } });
 		});
 		await looks(`${SITE}/live`, "live now");
+		equal(await window.locator(".ways a").getAttribute("href"), "../?tab=setup", "where a key goes");
+		equal((await window.locator(".lasts button").allTextContents()).join(), "30 s,1 min,2 min,5 min,10 min", "the ends");
+		await page.key("Escape");
+		hears = true;
+		await looks(`${SITE}/live`, "live now");
+		await page.press("Read the last 10 min", "#links");
+		await window.locator(".parts li button").first().waitFor();
+		equal(heard.length, 2, "asks while it is listened to");
+		equal(Math.abs(heard[0].to - 7200) < 60 && heard[0].to - heard[0].from, 600, "the seconds that are heard");
+		equal(/^Read from 1:50:\d\d to 2:00:\d\d$/.test(await line()), true, `what was read (${await line()})`);
+		await page.press("10 min earlier", "#links");
+		await page.until(() => document.querySelector("#links .parts")?.textContent.includes("from before"), "what was said before");
+		equal(heard[2].to - heard[2].from, 1200, "the seconds that are heard then");
+		await page.press("over there", "#links");
+		equal(await tab.evaluate(() => [...document.querySelectorAll("#links .rows input")].every(({ value }) => /^(1:59|2:00):\d\d$/.test(value))), true, "the times of the picked line");
 		await page.look("live");
-		await window.locator('[name="last"]').fill("3");
-		await page.press("Fetch", "#links");
+		await page.press("The last 2 min", "#links");
 		await tab.locator(".coming.failed").waitFor();
-		equal(JSON.stringify([asked.url, asked.last]), JSON.stringify([`${SITE}/live`, 180]), "what the server was asked");
+		equal(JSON.stringify([asked.url, asked.last]), JSON.stringify([`${SITE}/live`, 120]), "what the server was asked");
 		// It says why, and stays until it was read.
 		equal(await tab.locator(".coming .side").textContent(), "This stream can't be fetched: the site gives no list of its pieces.", "why");
 		await page.look("failed");
+		asked = null;
+		await page.press("Try again", ".coming");
+		await tab.locator(".coming.failed").waitFor();
+		equal(asked?.last, 120, "what is asked again");
 		await page.press("Close: Now", ".coming");
 		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
 		await tab.unroute("**/media/**");
@@ -247,6 +323,22 @@ async function run(page, check, { steps }) {
 			await window.locator(".parts li button").first().click();
 		}),
 	);
+
+	await check("a stream that still runs, in both languages and sizes", async () => {
+		await tab.route("**/media/**", (route) => {
+			const sent = JSON.parse(/^\{/.test(route.request().postData() ?? "") ? route.request().postData() : "{}");
+			if (sent.do === "link") return route.fulfill({ json: { ok: true, title: "A long evening with everybody, and a name that goes on", by: "Ann", picture: `${SITE}/card.jpg`, live: true, from: 0, to: 7200, long: 7200, hears: true } });
+			return sent.do === "said" ? route.fulfill({ json: { ok: true, said: [[6700, 6702, "so"], [7100, 7104, "that was it"]] } }) : route.fallback();
+		});
+		await page.pictures("live", "#links", async (say) => {
+			await tab.evaluate(() => document.getElementById("surface").focus());
+			await looks(`${SITE}/live`, "A long evening");
+			await page.press(say("Another part", "Tambah bagian"), "#links");
+			await page.press(say("Read the last 10 min", "Baca 10 menit terakhir"), "#links");
+			await window.locator(".parts li button").first().waitFor();
+		});
+		await tab.unroute("**/media/**");
+	});
 
 	// The browser itself writes down every answer that was a no: those above are meant.
 	page.errors = page.errors.filter((one) => !one.includes("status of 422"));

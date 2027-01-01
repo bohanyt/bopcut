@@ -327,6 +327,10 @@ test "what a link is, in a line or two" {
     assert send("link", r#"{"person":true,"link":{"title":"Now","channel":"Ann","live":true,"from":100,"to":3700,"long":3600}}"#).starts_with(r#"{"title":"Now","by":"Ann","from":100,"to":3700,"long":3600,"live":true}"#)
     assert send("link", r#"{"person":true,"link":{"title":"Short","duration":61}}"#).starts_with(r#"{"title":"Short","duration":61,"captions":false,"chat":false}"#)
     assert send("link", r#"{"person":true,"link":{"title":"Short","captions":["en"],"chat":true}}"#) == "{\"title\":\"Short\",\"captions\":true,\"chat\":true}\n\"Short\".\nCaptions: en. media.said with this \"url\" shows what is said, \"find\" looks for words.\nIts chat was kept: media.chat shows where the most people wrote at once."
+    // What is said can be heard when the person gave a key for that.
+    assert send("link", r#"{"link":{"title":"Now","live":true,"long":30,"hears":true}}"#).ends_with("media.said with this \"url\" has its last 10 minutes heard, \"last\":1800 the last 30, \"from\" and \"to\" a part.")
+    assert send("link", r#"{"link":{"title":"Short","duration":61,"hears":true}}"#).ends_with("No captions: media.said with this \"url\", \"from\" and \"to\" has a part heard.")
+    assert send("link", r#"{"person":true,"link":{"title":"Now","live":true,"hears":true,"picture":"https://a.test/p.jpg"}}"#).starts_with(r#"{"title":"Now","hears":true,"picture":"https://a.test/p.jpg","live":true}"#)
     assert send("link", "{}") == r#""url" is missing: the link of the video, as "url":"https://example.com/watch?v=1"."#
 }
 

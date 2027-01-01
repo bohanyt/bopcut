@@ -71,18 +71,19 @@ const round = (seconds) => Math.round(seconds * 10) / 10;
 
 /**
  * The seconds a request means, counted from the list's first piece: `{ from, long, start }`, `start` from
- * the stream's start where that is known. `last`: the last so many seconds.
+ * the stream's start where that is known. `last`: the last so many seconds. `near`: as much of them as the site still has.
  */
-export function wantedOf(list, { start, end, last }, began) {
+export function wantedOf(list, { start, end, last, near }, began) {
 	const window = windowOf(list, began);
 	if (last !== undefined) {
 		const long = Math.min(last, window.long);
 		return { from: window.long - long, long, ...(window.end !== undefined && { start: round(window.end - long), end: round(window.end) }) };
 	}
 	if (window.start === undefined) throw cant(`This stream does not say when it began. Send "last" for its last seconds, ${Math.floor(window.long)} at most.`);
-	if (start < window.start - 0.05 || end > window.end + 0.05)
+	const [from, to] = near ? [Math.max(start, window.start), Math.min(end, window.end)] : [start, end];
+	if (to <= from || from < window.start - 0.05 || to > window.end + 0.05)
 		throw cant(`The stream can give ${Math.ceil(window.start)} to ${Math.floor(window.end)} s now, not ${round(start)} to ${round(end)}. Send seconds in that range, or "last" for its last seconds.`);
-	return { from: Math.max(0, start - window.start), long: end - start, start, end };
+	return { from: Math.max(0, from - window.start), long: to - from, start: from, end: to };
 }
 
 /**

@@ -495,6 +495,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 .coming.failed { flex-wrap: wrap; }
 .coming.failed button.signed { order: 1; }
 .coming.failed .side { order: 2; flex: 1 0 100%; padding: 0 var(--gap) var(--gap) 0; overflow-wrap: anywhere; line-height: 1.45; }
+.coming .again { order: 3; height: 24px; margin: 0 var(--gap) var(--gap) 0; padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); font: 500 var(--quiet-text) var(--letters); }
+.coming .again:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
 
 /* The card of work that takes minutes (aside.js), and what brings it back when it was made small. */
 .aside { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
@@ -814,8 +816,8 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links { width: 460px; }
 #links form { margin: 0; }
 #links .top { display: flex; align-items: center; gap: var(--gap); padding: var(--dialog-pad); }
-#links input:not([type="radio"]) { box-sizing: border-box; height: var(--control); padding: 0 8px; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--field); color: var(--field-ink, var(--ink)); font: 400 var(--text) var(--letters); }
-#links input:not([type="radio"]):focus-visible { outline: none; border-color: var(--accent); }
+#links input:not([type="radio"], [type="checkbox"]) { box-sizing: border-box; height: var(--control); padding: 0 8px; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--field); color: var(--field-ink, var(--ink)); font: 400 var(--text) var(--letters); }
+#links input:not([type="radio"], [type="checkbox"]):focus-visible { outline: none; border-color: var(--accent); }
 #links .top input { flex: 1; min-width: 0; }
 #links .top button { flex: none; width: var(--control); height: var(--control); border-radius: var(--radius); background: var(--button); }
 #links .top button:hover { background: var(--button-hover); }
@@ -825,14 +827,17 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links li button:not(.signed, .key):hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 #links li .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
 #links li .side { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--quiet); font-size: var(--quiet-text); font-weight: 400; }
-#links .about { padding: 0 var(--dialog-pad) var(--edge); color: var(--quiet); overflow-wrap: anywhere; line-height: 1.45; }
+#links .about { display: flex; align-items: center; gap: var(--edge); padding: 0 var(--dialog-pad) var(--edge); color: var(--quiet); overflow-wrap: anywhere; line-height: 1.45; }
 #links .about:empty { display: none; }
+#links .about img { flex: none; width: 112px; aspect-ratio: 16 / 9; border-radius: var(--radius); background: var(--button); object-fit: cover; }
+#links .about p { flex: 1; min-width: 0; }
 #links .about strong { display: block; color: var(--ink); font: 600 var(--text) / 1.45 var(--letters); }
 #links .rest { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
 #links .rest > * { flex: none; }
 /* The ways to look for a part (link-parts.js): what is said, line by line. */
 #links .ways { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); padding: 0 var(--dialog-pad) var(--edge); font-size: var(--quiet-text); font-weight: 400; }
 #links .ways:empty { display: none; }
+#links .ways a { color: var(--ink); text-underline-offset: 3px; }
 #links .ways button[aria-expanded="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
 #links:has(.parts > *) { width: 560px; }
 #links .parts input { display: block; width: calc(100% - 2 * var(--dialog-pad)); margin: 0 var(--dialog-pad) var(--gap); }
@@ -847,11 +852,19 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links .parts p { padding: var(--gap) var(--dialog-pad); color: var(--quiet); }
 #links .choices { padding: 0 var(--dialog-pad) var(--edge); }
 #links .choices:empty { display: none; }
-#links .choices > div { display: flex; align-items: center; gap: var(--gap); min-height: calc(var(--control) + 4px); font-weight: 400; }
+#links .choices > div, #links .rows > div { display: flex; align-items: center; gap: var(--gap); min-height: calc(var(--control) + 4px); font-weight: 400; }
 #links .choices label { display: flex; align-items: center; gap: 10px; }
-#links [type="radio"] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-#links .choices input:not([type="radio"]) { width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
-#links .choices input[name="from"] { margin-inline-start: auto; }
+#links :is([type="radio"], [type="checkbox"]) { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+/* The times of the parts stand under each other. */
+#links .choices > .part { align-items: flex-start; }
+#links .part > :first-child { min-height: calc(var(--control) + 4px); align-content: center; }
+#links .column { margin-inline-start: auto; }
+#links .rows input { width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
+#links .rows button { flex: none; width: 24px; height: 24px; background: none; }
+#links .more { width: 100%; margin-block: 2px var(--gap); font-size: var(--quiet-text); }
+#links .choices > .lasts { flex-wrap: wrap; padding-bottom: var(--gap); }
+#links .lasts .quiet { margin-inline-end: auto; }
+#links .choices > .boxes { flex-wrap: wrap; column-gap: calc(2 * var(--edge)); }
 #links footer { display: flex; align-items: center; gap: var(--edge); min-height: var(--control); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
 #links footer:not(:has(.line:not(:empty), .go:not([hidden]))) { display: none; }
 #links footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }

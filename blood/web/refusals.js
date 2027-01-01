@@ -68,6 +68,10 @@ const LINES = {
 	// Links and streams
 	"The server can't fetch links: yt-dlp is not installed on this computer. The person can install it, or bring the file in from a folder.": "Untuk mengambil link perlu yt-dlp, dan yt-dlp belum ada di komputer ini.",
 	"The server can't cut a stream: FFmpeg is not installed.": "Memotong siaran butuh FFmpeg, dan FFmpeg belum ada.",
+	"The sound can't be read: FFmpeg is not installed.": "Membaca suaranya butuh FFmpeg, dan FFmpeg belum ada.",
+	"This stream does not say when it began, so nobody knows when something is said in it. Fetch its last minutes, and have them heard.": "Siaran ini tidak memberi tahu kapan mulainya, jadi yang diucapkan tidak ketahuan waktunya. Ambil menit terakhirnya saja.",
+	"There is nothing between these seconds.": "Tidak ada apa-apa di antara waktu itu.",
+	"An hour is the most that is heard at once. Pick a shorter part.": "Paling lama satu jam sekali dengar. Pilih bagian yang lebih pendek.",
 	"There is a web page at this address, no picture. Drag the picture itself, or save it first.": "Alamat ini halaman web, bukan gambar. Tarik gambarnya langsung, atau simpan dulu.",
 	"The site's answer can't be read.": "Jawaban situsnya tidak terbaca.",
 	"This is the link of a list of videos. Send the link of one video.": "Ini link daftar video. Pakai link satu video.",

@@ -12,10 +12,12 @@ import { busiest, chatOf } from "../chat.js";
 import { ffmpegStill, Files } from "../files.js";
 import { serve } from "../http.js";
 import { setupHandler } from "../setup-http.js";
+import { gapsIn, LinkWords } from "../link-words.js";
 import { Links, wordsOf } from "../links.js";
 import { readList, wantedOf } from "../live.js";
 import { mediaHandler } from "../media-http.js";
 import { Outside } from "../outside.js";
+import { readWave } from "../speak.js";
 import { fetchPublic, Gate, isPublic, linkOf } from "../public.js";
 import { FFMPEG, make, numberOf } from "./numbered.mjs";
 import { makeHost, makeRooms, REAL, tempRoot, until } from "./setup.mjs";
@@ -24,7 +26,7 @@ const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set
 const COMMAND = [process.execPath, fileURLToPath(new URL("./fake-ytdlp.mjs", import.meta.url))];
 const SITE = "https://videos.test";
 
-async function start(t, { patience = 20000, lingers, ...more } = {}) {
+async function start(t, { patience = 20000, lingers, speaker, ...more } = {}) {
 	const root = await tempRoot(t);
 	process.env.FAKE_CALLS = `${root}/calls.txt`;
 	process.env.FAKE_LIVE = `${root}/live.json`;
@@ -35,7 +37,7 @@ async function start(t, { patience = 20000, lingers, ...more } = {}) {
 	const probe = async (path) => ({ kind: path.endsWith(".m4a") ? "audio" : "video", duration: 20, width: 1920, height: 1080, fps: 30, audio: 1 });
 	const files = new Files({ root, outside, probe });
 	const rooms = makeRooms(root);
-	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files, links, patience, lingers });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files, links, patience, lingers, ...(speaker && { speaker }) });
 	t.after(async () => {
 		await agents.close();
 		await rooms.close();
@@ -129,6 +131,9 @@ test("the list of a stream: its pieces, and which seconds it can give", () => {
 	assert.deepEqual(wantedOf(list, { last: 60 }, null), { from: 0, long: 10 });
 	assert.deepEqual(wantedOf(list, { start: 102, end: 105 }, began), { from: 2, long: 3, start: 102, end: 105 });
 	assert.throws(() => wantedOf(list, { start: 90, end: 105 }, began), /can give 100 to 110 s now, not 90 to 105/);
+	// Near enough: as much of it as is still there, and nothing when all of it is gone.
+	assert.deepEqual(wantedOf(list, { start: 90, end: 105, near: true }, began), { from: 0, long: 5, start: 100, end: 105 });
+	assert.throws(() => wantedOf(list, { start: 90, end: 95, near: true }, began), /can give 100 to 110 s now, not 90 to 95/);
 	assert.throws(() => wantedOf(list, { start: 1, end: 2 }, null), /does not say when it began\. Send "last" for its last seconds, 10 at most/);
 	assert.throws(() => readList('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:4,\na.ts', "https://a.test/"), /encrypted/);
 	assert.throws(() => readList("<html>", "https://a.test/"), /does not answer with a list/);
@@ -167,6 +172,44 @@ test("a part of a video by what is said in it: found, fetched once, and placed",
 	assert.match(await ask({ do: "media.fetch", url: `${SITE}/clip` }), /^1 media\.fetch: ok media=clip name=Clip\.mp4 kind=video duration=20 width=1920 height=1080$/);
 	assert.equal(await readFile(bin()[2].path, "utf8"), `${calls().at(-1)[0]} of clip`);
 	assert.match(await ask({ do: "media.said", url: `${SITE}/clip` }), /This video has no captions\. Fetch the part/);
+});
+
+test("what nobody wrote down is heard: each second once, and a word that two pieces share once", async () => {
+	assert.deepEqual(gapsIn([[20, 30], [5, 10]], 0, 40), [[0, 5], [10, 20], [30, 40]]);
+	assert.deepEqual(gapsIn([[0, 30], [10, 39.5]], 5, 40), [], "less than a second");
+	const asked = [];
+	// A word every ten seconds, half a second long.
+	const words = new LinkWords({
+		info: async () => ({ duration: 1500 }),
+		sound: async ({ start, end, live }) => {
+			asked.push([start, end]);
+			assert.equal(live, undefined);
+			return { sound: [start, end], start, end: Math.min(end, 1500) };
+		},
+		hear: async ([start, end], { language }) => {
+			assert.equal(language, "id");
+			const all = Array.from({ length: 151 }, (_, i) => i * 10).filter((at) => at >= start && at < end);
+			return { segments: [{ nobody: 0, sure: 0, words: all.map((at) => [`w${at}`, at - start, at - start + 0.5]) }] };
+		},
+	});
+	const clean = async ({ segments, from, until }) => segments.flatMap((one) => one.words).filter(([, a, b]) => (a + b) / 2 >= from && (a + b) / 2 < until);
+	const far = [];
+	const heard = (part) => words.words(`${SITE}/clip`, { language: "id", ...part }, { clean, told: ({ part }) => far.push(part) });
+	assert.deepEqual((await heard({ from: 100, to: 130 })).map(({ text, start, end }) => [text, start, end]), [["w100", 100, 100.5], ["w110", 110, 110.5], ["w120", 120, 120.5]]);
+	assert.deepEqual(asked, [[98, 132]]);
+	assert.deepEqual(far, [0.5]);
+	// Two at the same time, one of them wider: what was heard is not heard again.
+	const [all, some] = await Promise.all([heard({}), heard({ from: 100, to: 200 })]);
+	assert.equal(all.length, 150);
+	assert.equal(new Set(all.map((one) => one.text)).size, 150);
+	assert.equal(some.length, 10);
+	assert.ok(asked.every(([a, b]) => b - a <= 604), "no piece is longer than the service takes");
+	assert.deepEqual([asked[1], asked.length], [[0, 102], 5], "the part before it, and the rest in three");
+	for (const part of [{ from: 20, to: 10 }, { from: 1600 }]) await assert.rejects(heard(part), /nothing between these seconds/);
+	const long = new LinkWords({ info: async () => ({ duration: 9000 }) });
+	await assert.rejects(long.words("x", {}, { clean }), /An hour is the most/);
+	const unknown = new LinkWords({ info: async () => ({ live: true, long: 60 }) });
+	await assert.rejects(unknown.words("x", {}, { clean }), /does not say when it began/);
 });
 
 test("a long one goes on while the agent does something else, and a page sees how far it is", TIME, async (t) => {
@@ -414,21 +457,28 @@ test("what can't be fetched says why, and can be tried again", TIME, async (t) =
 	assert.match(await none.ask({ do: "media.link", url: `${SITE}/clip` }), /yt-dlp is not installed on this computer/);
 });
 
-test("the last seconds of a stream that still runs, cut to the picture", FFMPEG, async (t) => {
-	const { root, links } = await start(t, { anywhere: true });
+/** A stream that runs, of 8 seconds from 1:40 on, with its pieces on this computer. `asked` is what was fetched of it. */
+async function runningStream(t, root, more = {}) {
 	make(`${root}/whole.mp4`, { rate: "30", seconds: 8, more: ["-g", "60", "-keyint_min", "60", "-sc_threshold", "0"] });
-	const began = Date.parse("2026-01-01T00:00:00Z") / 1000;
 	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", `${root}/whole.mp4`, "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", "-hls_segment_filename", `${root}/p%d.ts`, `${root}/live.m3u8`], { windowsHide: true });
 	// As a site writes it while the stream runs: no end, and the time of day of the first piece.
 	const list = readFileSync(`${root}/live.m3u8`, "utf8").replace("#EXT-X-ENDLIST", "").replace("#EXTINF", "#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:01:40.000Z\n#EXTINF");
 	const asked = [];
 	const site = http.createServer(async (request, response) => {
 		asked.push(request.url);
-		response.end(request.url === "/live.m3u8" ? list : await readFile(`${root}${request.url}`));
+		response.end(request.url.endsWith(".m3u8") ? list : await readFile(`${root}${request.url}`));
 	});
 	await new Promise((done) => site.listen(0, "127.0.0.1", done));
 	t.after(() => site.close());
-	await writeFile(process.env.FAKE_LIVE, JSON.stringify({ url: `http://127.0.0.1:${site.address().port}/live.m3u8`, release_timestamp: began }));
+	const at = `http://127.0.0.1:${site.address().port}`;
+	const formats = [{ protocol: "m3u8_native", url: `${at}/large.m3u8`, tbr: 4000, acodec: "aac" }, { protocol: "m3u8_native", url: `${at}/silent.m3u8`, tbr: 90, acodec: "none" }, { protocol: "m3u8_native", url: `${at}/small.m3u8`, tbr: 200, acodec: "aac" }];
+	await writeFile(process.env.FAKE_LIVE, JSON.stringify({ url: `${at}/live.m3u8`, formats, release_timestamp: Date.parse("2026-01-01T00:00:00Z") / 1000, ...more }));
+	return { asked };
+}
+
+test("the last seconds of a stream that still runs, cut to the picture", FFMPEG, async (t) => {
+	const { root, links } = await start(t, { anywhere: true });
+	const { asked } = await runningStream(t, root);
 	assert.deepEqual(await links.info(`${SITE}/live`), { title: "Now", live: true, long: 8, from: 100, to: 108 });
 	const got = await links.fetch({ url: `${SITE}/live`, live: true, last: 3 });
 	assert.deepEqual([got.start, got.end], [105, 108]);
@@ -443,6 +493,38 @@ test("the last seconds of a stream that still runs, cut to the picture", FFMPEG,
 	assert.match(part.path, /\.m4a$/);
 	await part.drop();
 	await assert.rejects(links.fetch({ url: `${SITE}/live`, live: true, start: 10, end: 20 }), /can give 100 to 108 s now/);
+	assert.deepEqual(await readdir(`${root}/.fetch`), []);
+});
+
+test("what is said in a stream that still runs is heard, when the person gave a key for it", { ...FFMPEG, skip: FFMPEG.skip || TIME.skip }, async (t) => {
+	let by = null;
+	const heard = [];
+	const speaker = {
+		wordsState: async () => ({ by }),
+		async hear(sound, { language }) {
+			const { seconds, rate, channels } = readWave(sound);
+			heard.push([Math.round(seconds), rate, channels, language]);
+			return { segments: [{ nobody: 0, sure: 0, words: [["one", 0.5, 0.9], ["two", 2, 2.4], ["three", 5, 5.4]] }] };
+		},
+	};
+	const { root, ask, bin } = await start(t, { anywhere: true, speaker });
+	const { asked } = await runningStream(t, root);
+	await ask({ do: "new", name: "Film" });
+	const url = `${SITE}/live`;
+	assert.match(await ask({ do: "media.said", url }), /^1 media\.said: A stream that still runs has no captions yet\..* pastes a key for captions under Setup/);
+	assert.doesNotMatch(await ask({ do: "media.link", url }), /heard/);
+	by = "groq";
+	assert.match(await ask({ do: "media.link", url }), /has its last 10 minutes heard/);
+	// What is heard begins two seconds before, or where the stream does; a word outside of the part is not given.
+	assert.equal(await ask({ do: "media.said", url, from: 101, to: 104, language: "id" }), "1 media.said: ok lines=1\n102-102.4 two");
+	assert.deepEqual(heard, [[6, 16000, 1, "id"]]);
+	assert.ok(asked.includes("/small.m3u8") && !asked.includes("/large.m3u8"), "the smallest version with sound");
+	// Only the new seconds, up to the end of what there is.
+	assert.equal(await ask({ do: "media.said", url, last: 600, language: "id" }), "1 media.said: ok lines=4\n100.5-100.9 one\n102-102.4 two\n104-104.4 two\n107-107.4 three");
+	assert.deepEqual(heard.map(([seconds]) => seconds), [6, 3, 6]);
+	assert.match(await ask({ do: "media.said", url, from: "soon" }), /"from", "to" and "last" are seconds/);
+	assert.match(await ask({ do: "media.said", url, from: 101, to: 104, language: "id", stop: true }), /not listened to any further/);
+	assert.equal(bin().length, 0);
 	assert.deepEqual(await readdir(`${root}/.fetch`), []);
 });
 
