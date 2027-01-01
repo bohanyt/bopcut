@@ -136,7 +136,8 @@ test "music that goes down under the lines still does, and notes stay with them"
 
 test "volume keys made by hand go with their line" {
     let c = talked([(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)], [], [clip_from("song", .Sound("tune"), 0.0, 30.0)])
-    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k$t", time: at(t), value: .Number(0.0 - t) } for t in [0.0, 3.0, 5.0]]
+    let times: Vec<f64> = [0.0, 3.0, 5.0]
+    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k$t", time: at(t), value: .Number(0.0 - t) } for t in times]
     c.project.scenes[0].tracks.audio[0].clips[0].animations.push(project.Animation { path: "volume", channels: .One(project.Channel { keys }) })
     assert said_again(mut c, "w", "5") == ONLY && keys_line(c.project, "song") == "0:0 3:-3 8:-5"
 }

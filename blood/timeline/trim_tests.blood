@@ -3,7 +3,7 @@ namespace timeline
 
 test "clips get new times together" {
     let s = scene_of("text t: w 3-4\nmain m: a 0-3, b 3-5")
-    let all = [NewTimes { clip: "a", start: sec(0.0), end: sec(5.0) }, NewTimes { clip: "b", start: sec(5.0), end: sec(7.0) }, NewTimes { clip: "w", start: sec(5.0), end: sec(30.0) }]
+    let all: Vec<NewTimes> = [NewTimes { clip: "a", start: sec(0.0), end: sec(5.0) }, NewTimes { clip: "b", start: sec(5.0), end: sec(7.0) }, NewTimes { clip: "w", start: sec(5.0), end: sec(30.0) }]
     assert look(after(s, put_at(s, steady(), mut fresh(), all)?)?) == "text t: w 5-30\nmain m: a 0-5, b 5-7"
     // No further than the file, and not onto another one.
     assert look(after(s, put_at(s, steady(), mut fresh(), [NewTimes { clip: "b", start: sec(4.0), end: sec(40.0) }])?)?) == "text t: w 3-4\nmain m: a 0-3, b 4-24"

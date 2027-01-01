@@ -300,7 +300,7 @@ priv fn keys_along(t: Talk, c: project.Clip, start: tempo.Time, channel: project
         if !out.is_empty() && time <= out[out.len() - 1].time {
             // No time is left for the way up and down again.
             if last == .Up && steps[i] == .Before {
-                let _ = out.pop()
+                let _ = try out.pop()
                 last = .Until
                 continue
             }

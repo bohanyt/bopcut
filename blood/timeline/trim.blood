@@ -62,7 +62,7 @@ pub fn put_at(s: project.Scene, how: How, mut ids: Ids, all: Vec<NewTimes>) -> V
         if p.locked { fail .Locked }
         let c = old_clip(s, w, i)
         let by = x.end.sub(x.start).max(how.frame().min(p.duration)).sub(p.duration)
-        let ends = if is_still(c) { .None } else { c.source_duration }
+        let ends: Option<tempo.Time> = if is_still(c) { .None } else { c.source_duration }
         if ends is .Some(all) { by = by.min(Speed.of(c.retime).time_between(p.trim_start, all).sub(p.duration).max(tempo.Time.ZERO)) }
         if by != tempo.Time.ZERO {
             if is_still(c) && c.source_duration.is_some() { change(s, mut w, i) { mut c => c.source_duration = .None } }
