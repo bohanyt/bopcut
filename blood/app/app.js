@@ -146,11 +146,11 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 		// The copy that is being made is made, and no other one begins.
 		rest: () => agents.small.pause(5, { cut: false }),
 	});
-	/** Before its window closes the page asks for it (web/before-close.js). Small copies and tools are made anew the next time. */
+	/** Before its window closes the page asks for it (web/before-close.js). Small copies and tools are made anew the next time, and a page keeps its recording itself. */
 	const going = async (request, response) => {
 		if (request.url !== "/going") return false;
 		response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-		response.end(JSON.stringify({ going: [...new Set([...goesOn(), ...(offers ? changing.held() : [])])].filter((what) => what !== "small") }));
+		response.end(JSON.stringify({ going: [...new Set([...goesOn(), ...(offers ? changing.held() : [])])].filter((what) => !["small", "recording"].includes(what)) }));
 		return true;
 	};
 	const also = [
