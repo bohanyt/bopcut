@@ -157,11 +157,13 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let way: Vec<Step> = []
     let growth = if goes_on { 1.0 } else { picked.size }
     let turned = if goes_on { 0.0 } else { picked.turn }
+    // Picked again, the thing is measured against how it was where the keys that stay end.
+    let then = if from is .Some(t) { grown_at(w, old, t.sub(grid.frame()).max(old.start)) } else { (1.0, 0.0) }
     for x in points {
         if from is .Some(t) && x.time < t { continue }
         let (px, py) = on_video(rest, body, x)
-        let size = if grows && growth != 0.0 { x.size / growth } else { 1.0 }
-        let turn = if turns { (x.turn - turned) * side(rest.scale_x * rest.scale_y) } else { 0.0 }
+        let size = if grows && growth != 0.0 { then.0 * x.size / growth } else { 1.0 }
+        let turn = if turns { then.1 + (x.turn - turned) * side(rest.scale_x * rest.scale_y) } else { 0.0 }
         let (dx, dy) = point_at(picture.Place { turn, scale_x: size, scale_y: size }, offset_x, offset_y)
         way.push(Step { time: x.time.sub(old.start), at: [px + dx, py + dy, own_size.0 * size, own_size.1 * size, own_turn + turn], is_seen: x.is_seen })
     }
@@ -201,6 +203,10 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let travel = 0.0
     for i in 1..way.len() { travel += length(way[i].at[0] - way[i - 1].at[0], way[i].at[1] - way[i - 1].at[1]) }
     v.number("travel", travel)
+    if !lost.is_empty() && animation.flag_in(ask, "person")? == .Some(true) {
+        let since = short_time(lost[0].0.add(old.start))
+        v.text("told", if animation.field_text(ask, "lang")? == .Some("id") { "Bendanya tidak terlihat mulai ${since}, jadi klipnya menunggu di situ. Pindah ke saat bendanya terlihat, lalu klik lagi." } else { "It isn't seen from ${since} on, so the clip waits there. Go to where you see it and click it again." })
+    }
     animation.step(ask, p, "Follow a point", changes(w, [c]), v)?
 }
 
@@ -229,6 +235,7 @@ priv fn path_wanted(ask: std.json.DocNode, w: Work, video: project.Clip, c: proj
             send.json(key, exact)
         }
     }
+    if animation.field_text(ask, "lang")? is .Some(lang) { send.text("lang", lang) }
     for key in ["on", "size", "turn", "person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
     let v = feature.Values.new()
     v.json("needs", "[\"path\"]")
@@ -246,6 +253,19 @@ priv fn path_wanted(ask: std.json.DocNode, w: Work, video: project.Clip, c: proj
     if box is .Some(size) {
         v.json("width", animation.num(size.0))
         v.json("height", animation.num(size.1))
+    }
+    // Picked again, it is the thing it was: where that was last is a better hold than a second click.
+    if moment_in(ask, "from")? is .Some(t) {
+        let before = t.sub(p.settings.fps.grid().frame())
+        if before >= c.start && before >= video.start {
+            if point_then(w, video, c, before) is .Some(there) {
+                let one = feature.Values.new()
+                one.number("at", timeline.file_time(video, before).to_seconds())
+                one.json("x", animation.exact(tidied(there.0)))
+                one.json("y", animation.exact(tidied(there.1)))
+                v.json("known", one.done())
+            }
+        }
     }
     v.json("send", send.done())
     feature.says(v)
@@ -422,12 +442,12 @@ priv fn put_way(mut c: project.Clip, path: str, n: u64, way: Vec<Step>, kept: Ve
             if a.channels is .One(channel) { for k in channel.keys { if k.time < last { keys.push(k.clone()) } } }
             if last < tempo.Time.ZERO { continue }
             let was = picture.number_of(c.animations, path, last.ticks.to_f64(), c.params.number(path) ?? 0.0)
-            keys.push(project.Keyframe { id: "${c.id}:${path}:${last.ticks}", time: last, value: .Number(tidied(was)), segment: .Some("step"), tangent: .Some("flat") })
+            keys.push(project.Keyframe { id: "${c.id}:${path}:${last.ticks}", time: last, value: .Number(tidied(was)), segment: .Some("linear"), tangent: .Some("flat") })
         }
     }
     for i in kept {
         // A clip that waits jumps when the point is back.
-        let waits = !way[i].is_seen && i + 1 < way.len() && way[i + 1].is_seen
+        let waits = !way[i].is_seen && (i + 1 == way.len() || way[i + 1].is_seen)
         keys.push(project.Keyframe { id: "${c.id}:${path}:${way[i].time.ticks}", time: way[i].time, value: .Number(tidied(way[i].at[n])), segment: .Some(if waits { "step" } else { "linear" }), tangent: .Some("flat") })
     }
     if from.is_none() { c.params.set(path, .Number(tidied(way[kept[0]].at[n]))) }

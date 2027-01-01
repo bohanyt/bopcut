@@ -32,6 +32,7 @@ No scene change: a camera that swings, somebody who runs through, a flash of up 
 - **Where it is not seen** a point is `{ time, seen: false, sure: 0 }`, and `lost` has the stretch, up to the moment it is seen again. It goes on looking, in the whole picture, and goes on when the thing is back. Of a thing that is partly hidden the rest says where it is; its size and turn stay then. At the edge of the picture it is seen as long as about half of it is in.
 - It compares with the look at the pick, so it does not slide off little by little. When the look changes slowly (somebody turns, a sign lights up) later looks are remembered, too.
 - A plain place is refused: there is nothing to hold on to.
+- `known: { at, x, y }` is where the same thing was at an earlier moment. It is then found near the pick by how it looked there, and `size` and `turn` are counted from then. When nothing there looks like it, the pick stands alone.
 - `pathOf(answer)` makes the short rows that [`place.follow`](../../place/README.md) takes back as `path`: `[time, x, y, size, turn]`, or `[time]` where it is not seen.
 
 What it cannot do: tell two things apart that look the same, follow what looks quite different within a few pictures, or lean with a surface that turns away. Finding a face by itself, or knowing it from the side, needs a trained model and is left out.

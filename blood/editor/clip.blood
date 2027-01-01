@@ -77,6 +77,8 @@ priv fn draw_clip_over(s: Editor, t: project.Track, c: project.Clip, at: Span, r
                 if !heard.beats.is_empty() { draw_beats(s, c, heard, at, mut v) }
                 heard.plays.clone()
             } else { "" }
+            let waits = timeline.waits_of(c)
+            if !waits.is_empty() { draw_waits(s, c, waits, at, h, mut v) }
             if picked { v.rect("line", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { border: .Some(rgb(th.picked)), border_w: 2.0, radius: th.clip_radius }) }) }
             draw_name_over(s, t, c, w, h, plays, film || wave.is_some(), mut v)
             if picked && w >= 4.0 * GRIP_PT && !(c.locked || t.locked) { draw_grips(at, w, h, mut v) }
@@ -118,7 +120,8 @@ priv fn Editor.clip_told(s: Editor, t: project.Track, c: project.Clip, plays: st
     let hidden = if c.hidden || t.hidden { ", hidden" } else { "" }
     let locked = if c.locked || t.locked { ", locked" } else { "" }
     let audio = if plays.is_empty() { "" } else { ", ${s.fill("Audio {1}", plays)}" }
-    "${s.clip_name(c)}, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$audio"
+    let waits = if timeline.waits_of(c).is_empty() { "" } else { ", its point is lost" }
+    "${s.clip_name(c)}, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$audio$waits"
 }
 
 /// A short white bar at each end that can be held, only for the eye: the end itself takes the press.
@@ -144,9 +147,39 @@ fn draw_grip(s: Editor, id: str, mut v: ui.View<Msg>) {
     v.on_input({ move e => clip_input(s, c, false, false, move e) })
 }
 
+/// How high the line is under a part in which a clip waits for its point.
+const WAIT_H: f32 = 4.0
+
+/// A line at the foot for each part in which the clip waits because the point it stays by isn't seen.
+priv fn draw_waits(s: Editor, c: project.Clip, waits: Vec<timeline.Wait>, at: Span, h: f32, mut v: ui.View<Msg>) {
+    let w = at.b - at.a
+    let line = v.style(ui.Style { bg: .Some(rgb(s.theme.state_on)) })
+    v.col("waits", ui.Box { h: px(h), justify: .End }) { mut v =>
+        v.row("row", ui.Box { h: px(WAIT_H) }) { mut v =>
+            let x: f32 = 0.0
+            for i in 0..waits.len() {
+                let from = std.num.clamp(s.x_of(c.start.ticks + waits[i].from.ticks) - at.a, x, w)
+                let to = std.num.clamp(s.x_of(c.start.ticks + waits[i].to.ticks) - at.a, from, w)
+                if to - from < 1.0 { continue }
+                if from > x { v.spacer("to $i", px(from - x), .Fill) }
+                v.rect("wait $i", ui.Box { w: px(to - from), h: px(WAIT_H), style: line })
+                x = to
+            }
+        }
+    }
+}
+
 /// The title, and the beats of the clip where somebody found them.
 priv fn draw_top(s: Editor, t: project.Track, c: project.Clip, at: Span, h: f32, mut v: ui.View<Msg>) {
     let w = at.b - at.a
+    let waits = timeline.waits_of(c)
+    if !waits.is_empty() && w > s.theme.bar_w {
+        v.stack("top", ui.Box { h: px(h) }) { mut v =>
+            draw_waits(s, c, waits, at, h, mut v)
+            draw_title(s, t, c, w, h, if s.heard_of(c.id) is .Some(heard) { heard.plays.clone() } else { "" }, mut v)
+        }
+        return
+    }
     let heard = s.heard_of(c.id) ?? { draw_title(s, t, c, w, h, "", mut v); return }
     if heard.beats.is_empty() || w <= s.theme.bar_w { draw_title(s, t, c, w, h, heard.plays, mut v); return }
     v.stack("top", ui.Box { h: px(h) }) { mut v =>

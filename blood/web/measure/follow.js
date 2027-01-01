@@ -61,6 +61,23 @@ export function pick(picture, { x, y, width = 0, height = 0 }) {
 	return { pose, sides, patch: new Patch(pictures, pose, { width: sides[0], height: sides[1], isSoft: !isBox }), isBox };
 }
 
+/**
+ * The same thing in another picture, where somebody clicked on it: its pose against the one it was picked in, so that its
+ * size and turn go on. Nothing when what is there looks different.
+ */
+export function findNear(picked, picture, { x, y }) {
+	const pictures = halves(picture, 7);
+	const reach = Math.max(...picked.sides);
+	const tries = [];
+	for (const times of [1, 1.25, 0.8, 1.5, 0.65])
+		for (const { pose } of picked.patch.search(pictures, [x, y, times, 0], reach, 3)) {
+			const near = picked.patch.settle(pictures, pose, { isRigid: true, rounds: 6 });
+			for (const one of [near && picked.patch.settle(pictures, near), near]) if (one) tries.push({ pose: one, ...picked.patch.likeness(pictures, one) });
+		}
+	const best = tries.filter(({ pose, like, share }) => share >= INSIDE && like >= FOUND && Math.hypot(pose[0] - x, pose[1] - y) <= reach).sort((a, b) => b.like - a.like)[0];
+	return best && picked.patch.detail(pictures, best.pose) >= DETAIL ? best.pose : null;
+}
+
 export class Follower {
 	#pick;
 	/** The looks that are known: the first is that of the pick. */

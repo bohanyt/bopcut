@@ -7,7 +7,7 @@
 
 import { Cuts, CUTS_SIZE } from "./cuts.js";
 import { FaceFollower } from "./face.js";
-import { Follower, pick, sureOf } from "./follow.js";
+import { findNear, Follower, pick, sureOf } from "./follow.js";
 import { Shake } from "./shake.js";
 
 /** Points of the longer side of the small pictures. More are more exact, and slower. */
@@ -90,7 +90,7 @@ const jobs = {
 		return { steps };
 	},
 
-	async follow(film, { at, x, y, width, height, from, to, face, area }, tell) {
+	async follow(film, { at, x, y, width, height, from, to, face, area, known }, tell) {
 		if (![at, x, y, width ?? 1, height ?? 1].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) throw Error("Say where the thing is: `at` in seconds, `x` and `y` from 0 to 1, and for a box its `width` and `height`.");
 		const [start, end] = rangeOf(film, from, to);
 		if (!CLIPPED(at, start, end)) throw Error("The moment of the pick is not in the part to follow.");
@@ -108,7 +108,19 @@ const jobs = {
 			[left, top, across, down] = [one.left, one.top, whole.width, whole.height];
 			return one.picture;
 		};
-		const newFollower = () => (face ? new FaceFollower(picked, pickedIn) : new Follower(picked));
+		// Picked again, it is found by how it looked before, and its size and turn are counted from then.
+		let again = null;
+		const newFollower = () => {
+			if (face) return new FaceFollower(picked, pickedIn);
+			const one = new Follower(picked);
+			if (again) one.put(again);
+			return one;
+		};
+		const pickedAt = (place) => {
+			const [px, py] = [place.x * across - 0.5 - left, place.y * down - 0.5 - top];
+			if (px < -0.5 || py < -0.5 || px > picture.width - 0.5 || py > picture.height - 0.5) throw Error("This place is outside of the part to look at.");
+			return { x: px, y: py, width: (width ?? 0) * across, height: (height ?? 0) * down };
+		};
 		const add = (time, { pose, like, seen }) => {
 			if (!CLIPPED(time, start, end) && time !== first) return;
 			if (!seen) return points.push({ time, seen: false, sure: 0 });
@@ -125,18 +137,29 @@ const jobs = {
 		};
 		let lastTurn = 0;
 		let first = null;
+		let before = null;
+		if (known && !face && [known.at, known.x, known.y].every(Number.isFinite) && CLIPPED(known.at, film.first, film.end)) {
+			for await (const one of film.frames(known.at + SOON, known.at + SOON, small, looks)) {
+				picture = partOfFilm(one.picture);
+				// A place as plain as that says nothing: then it is the click alone.
+				try {
+					before = pick(picture, pickedAt(known));
+				} catch {}
+				break;
+			}
+		}
 		// From the pick on.
 		let follower = null;
 		for await (const one of film.frames(at + SOON, end, small, looks)) {
 			picture = partOfFilm(one.picture);
 			if (!picked) {
 				first = one.time;
-				const [px, py] = [x * across - 0.5 - left, y * down - 0.5 - top];
-				if (px < -0.5 || py < -0.5 || px > picture.width - 0.5 || py > picture.height - 0.5) throw Error("This place is outside of the part to look at.");
-				picked = pick(picture, { x: px, y: py, width: (width ?? 0) * across, height: (height ?? 0) * down });
+				const place = pickedAt({ x, y });
+				again = before && findNear(before, picture, place);
+				picked = again ? before : pick(picture, place);
 				pickedIn = picture;
 				follower = newFollower();
-				add(first, { pose: picked.pose, like: 1, seen: true });
+				add(first, { pose: again ?? picked.pose, like: 1, seen: true });
 			} else add(one.time, follower.next(picture));
 			tell((one.time - first) / (end - start));
 		}

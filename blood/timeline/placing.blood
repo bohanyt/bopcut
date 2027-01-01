@@ -191,6 +191,43 @@ pub fn edits_to(s: project.Scene, clips: Vec<project.Clip>) -> Vec<project.Edit>
     e.edits
 }
 
+/// A part of a clip, in its own time, in which it waits.
+@derive(Copy, Eq, Show)
+pub struct Wait { pub from: tempo.Time, pub to: tempo.Time }
+
+/// Where a clip that stays by a point of a video waits because the point was not seen: its keys keep it where it was up to
+/// a jump.
+pub fn waits_of(c: project.Clip) -> Vec<Wait> {
+    let out: Vec<Wait> = []
+    let on_point = if c.links.attached is .Some(a) { a.offset.is_some() } else { false }
+    if !on_point { return out }
+    let least = tempo.Time.seconds(0.2)
+    for one in c.animations {
+        if one.path != "transform.positionX" { continue }
+        if one.channels is .One(channel) {
+            for i in 0..channel.keys.len() {
+                if channel.keys[i].segment != .Some("step") { continue }
+                let from = channel.keys[i].time
+                let to = if i + 1 < channel.keys.len() { channel.keys[i + 1].time } else { from }
+                // The jump can be a frame long, after a key like the one before.
+                if i > 0 && to.sub(from) < least && is_as_still(c, channel.keys[i - 1].time, from) { from = channel.keys[i - 1].time }
+                let wait = Wait { from: from.max(tempo.Time.ZERO), to: to.min(c.duration) }
+                if wait.to.sub(wait.from) >= least { out.push(wait) }
+            }
+        }
+    }
+    out
+}
+
+/// Whether the clip is at the same place at both moments.
+priv fn is_as_still(c: project.Clip, one: tempo.Time, other: tempo.Time) -> bool {
+    for path in ["transform.positionX", "transform.positionY"] {
+        let by = picture.number_of(c.animations, path, one.ticks.to_f64(), 0.0) - picture.number_of(c.animations, path, other.ticks.to_f64(), 0.0)
+        if by > 0.01 || by < -0.01 { return false }
+    }
+    true
+}
+
 /// Where the clip that is followed was when `a` was made.
 pub fn held_place(a: project.Attachment) -> picture.Place { rest_of(a) }
 
