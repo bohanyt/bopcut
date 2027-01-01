@@ -299,19 +299,20 @@ export default async function (first, check, { steps }) {
 		await open(id);
 	});
 	await check("a film waits for graphics that start slowly", async () => {
-		const slow = await first.another({
-			film: true,
-			project: null,
-			prepare: () => {
-				const { requestAdapter } = GPU.prototype;
-				const comes = new Promise((done) => (window.cardComes = done));
-				GPU.prototype.requestAdapter = async function (...how) {
-					await comes;
-					return requestAdapter.apply(this, how);
-				};
-			},
+		const slow = await first.another({ film: true, project: null });
+		// From the next page on no card comes until it is let.
+		await slow.tab.addInitScript(() => {
+			const { requestAdapter } = GPU.prototype;
+			const comes = new Promise((done) => (window.cardComes = done));
+			GPU.prototype.requestAdapter = async function (...how) {
+				await comes;
+				return requestAdapter.apply(this, how);
+			};
 		});
-		equal(await slow.tab.evaluate((id) => editor.openShared(id), film), true, "opened");
+		const address = new URL(slow.tab.url());
+		address.search = new URLSearchParams({ shared: film });
+		await slow.tab.goto(address.href);
+		await slow.until(() => window.editor?.seat?.()?.online, "the project", 30000);
 		const takes = slow.tab.waitForRequest((request) => request.method() === "POST" && request.url().includes("/films/"), { timeout: 30000 });
 		const made = exported({ from: 1, to: 2, pace: "gentle" });
 		await Promise.race([takes, made]);
