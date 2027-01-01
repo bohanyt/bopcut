@@ -2,6 +2,7 @@
 // files, the date, and the words somebody speaks.
 import { onFrame, onMade, onStartedAgain, projectText, send, tell } from "./bridge.js";
 import { fonts, PLAIN } from "./fonts/fonts.js";
+import { fontsToGet } from "./get-font.js";
 import { media, SECOND } from "./media.js";
 import { giveBack, givenBy, isShared, lookAgain, takeBack } from "./projects.js";
 
@@ -26,6 +27,12 @@ export const fileList = () => [
 	})),
 	...media.gone.filter(({ id }) => !media.get(id)).map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),
 ];
+
+/** The families that are here besides those of the editor. Of the ones the texts name also an unusual one that this computer has. */
+export const fontsHere = () => fonts.here(new Set([...(projectText() ?? "").matchAll(/"fontFamily":("(?:[^"\\]|\\.)*")/g)].map(([, family]) => JSON.parse(family)).filter((family) => family.trim())));
+
+/** Tells which fonts a press can fetch. */
+export const tellFontsToGet = (by = send) => know("font_get", fontsToGet(), by);
 
 /** How large the picture of each file is. A 3D model has no size: it is seen in a picture as large as the frame. */
 export const sizesOf = (files) => files.flatMap(({ id, kind, width, height }) => (kind === "model" ? [{ id, frame: true }] : width > 0 && height > 0 ? [{ id, width, height }] : []));
@@ -131,7 +138,8 @@ export function tellFiles() {
 			const own = media.all().filter(({ font }) => font).map(({ info, font, url }) => ({ id: info.id, ...font, url }));
 			taken = new Set([...own.map(({ family }) => family), ...fonts.shipped, PLAIN].map((family) => String(family).toLowerCase()));
 			fonts.own([...own, ...media.shelf.filter(({ family }) => !taken.has(family.toLowerCase()))]);
-			know("fonts", fonts.here());
+			know("fonts", fontsHere());
+			tellFontsToGet(tell);
 			tellPacks();
 			know("media", files, send);
 		});

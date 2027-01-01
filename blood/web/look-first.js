@@ -1,9 +1,11 @@
 // What `export.check` found before an export, and `Show.look` in the finished file, as rows in the export window: a press
 // goes there. Their own lines are for an agent.
+import { PLAIN } from "./fonts/fonts.js";
 import { say } from "./words.js";
 
 const KINDS = {
 	offline: ["File is missing", "Filenya hilang"],
+	font: ["Fonts are not here", "Ada font yang tidak ada"],
 	light: ["Only a small copy is here yet", "Baru ada salinan kecil"],
 	"empty-start": ["Nothing shows at the start", "Awalnya kosong"],
 	"empty-end": ["Nothing shows at the end", "Akhirnya kosong"],
@@ -62,7 +64,12 @@ export function firstOf(list) {
 	return first ? `${wordsOf(first)}, ${clock(first.from)}` : "";
 }
 
-const wordsOf = ({ kind, name }) => (kind === "offline" && name ? say(`${name} is missing`, `${name} hilang`) : say(...KINDS[kind]));
+/** What is said of one that has a name. */
+const NAMES = {
+	offline: (name) => say(`${name} is missing`, `${name} hilang`),
+	font: (name) => say(`The font ${name} is not here: shown in ${PLAIN}`, `Font ${name} tidak ada: tampil dengan ${PLAIN}`),
+};
+const wordsOf = ({ kind, name }) => (name && NAMES[kind] ? NAMES[kind](name) : say(...KINDS[kind]));
 
 /** The findings as rows under a heading. `from` is in seconds. `each` as in `folded`. */
 export function findingRows(list, go, title = say("Worth a look", "Coba lihat dulu"), each = false) {

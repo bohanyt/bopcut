@@ -423,6 +423,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
     if !is_on_shelf(shelf, font) {
         let gone = if shelf.is_told { sheet.say("${font} is not here. This text is shown in ${PLAIN}.", "${font} tidak ada di sini. Teks ini tampil dengan ${PLAIN}.") } else { sheet.say("${font} does not come with the editor. Where it is missing, this text is shown in ${PLAIN}.", "${font} bukan font bawaan. Kalau tidak ada, teks ini tampil dengan ${PLAIN}.") }
         sheet.put("text", "fontGone", gone, with_side("quiet"))
+        font_buttons(mut sheet, shelf, font)
     }
     slider_part(mut sheet, s, ids, "size", "Font size", "Ukuran font")
     let color = sheet.say("Text color", "Warna teks")

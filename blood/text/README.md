@@ -72,7 +72,7 @@ A clip that plays backwards has no words: it is neither heard nor captioned.
 
 Different from the first editor: it hears the mix of the timeline, here each file is heard by itself. So a file is heard once, its words follow its clips, and agents read the same words. Two voices in two files at once are written apart. In a quiet recording a pause is lower than -40 dB: 25 dB under its loud parts.
 
-**Fonts.** Ten families come with the editor (`web/fonts`): those of `SHIPPED` in `fonts.blood`. `"fonts":["My Font"]` in a message names the ones that are here besides them, of files a person brought and, from the page, of the computer. A text may name any other: it is drawn in Arial then, and the answer of the message, the panel and `export.check` say so. Nothing is fetched from the internet; the first editor can do that for other families.
+**Fonts.** Ten families come with the editor (`web/fonts`): those of `SHIPPED` in `fonts.blood`. `"fonts":["My Font"]` in a message names the ones that are here besides them, of files a person brought and, from the page, of the computer. A text may name any other: it is drawn in Arial then, and the answer of the message, the panel and `export.check` say so. In the page the panel then has "Get it", which fetches the family from Google Fonts (`server/fonts.js`), and "Choose another": both answer `"needs":["font"]`, the first with the `"font"`. `"font_get"` says which families can't be fetched (`never`) and which are on their way (`coming`).
 
 **Saved styles** are in the data of the project (`text.saved.NAME`, and `text.default` for the one new texts get), so they stay when a text goes. A project from before has them on its texts: they are read there, and the next save or forget brings them over. They are kept beside the projects too (`own.blood`, `"library"` in `wants.txt`), so every project offers them, and the chosen one is chosen in each that says nothing else. What a project has under a name counts there. Undo takes a style out of the project, not out of what is kept beside it; `text.forget` takes it out of both. What was taken away is kept there under `gone`, the last twenty, and a button under the tiles brings the last one back. One of the six that always are there is only hidden: a text that names it still gets it. `captions` there is the style chosen for captions in every project, over `default`.
 
@@ -103,7 +103,7 @@ The server gives this package the styles as `"packs"`, apart from `"library"`, s
 | A text, its words, size and place | `style_tests` "a title in one message" |
 | Font, color, alignment, background, outline, glow, shadow, line height | `style_tests` "every short name of a look" |
 | A second outline, boxes around lines and words, words that pop in, the size of the word being said, space between words, the widest line | `panel_tests` "a second outline", "an outline in pixels", "boxes around lines" |
-| A font that is not here is named, with what is drawn instead | `fonts_tests` |
+| A font that is not here is named, with what is drawn instead, and can be fetched where that can be | `fonts_tests`; `server/tests/fonts.test.mjs` |
 | Styles with a name | `style_tests` "a style by its name", "a look is saved under a name", "saved styles stay", "a style from before" |
 | Saved styles in every project | `own_tests` |
 | Styles, fonts and templates of packs: after the person's own, and never kept as theirs | `packs_tests`; on the disk `server/tests/packs.test.mjs` |

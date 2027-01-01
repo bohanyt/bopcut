@@ -5,10 +5,12 @@
 import { onMade, openFilm, projectHost, report, send } from "./bridge.js";
 import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
+import { chooseFont, getFont } from "./get-font.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { colorsIn } from "./tones.js";
 import { givenBy, isShared, keptHere, onAsked, post, serverOnly, sharedSeat, takeIn } from "./projects.js";
 import { wavOf } from "./wav.js";
+import { tellFontsToGet } from "./wants.js";
 import { onlyInstalled, say } from "./words.js";
 
 /** A clip is measured so often at most, each time at the volume its answer asks for. */
@@ -57,6 +59,11 @@ export function fillNeeds() {
 		}
 		if (got?.needs?.includes("icon")) {
 			setTimeout(() => import("./icon-window.js").then(({ openIcons }) => openIcons()).catch((error) => note(error.message)));
+			return;
+		}
+		if (got?.needs?.includes("font")) {
+			// Without a name the person wants to see the others.
+			setTimeout(() => (got.font ? getFont(got.font, tellFontsToGet) : chooseFont()));
 			return;
 		}
 		if (got?.speaker || got?.needs?.includes("voiced")) {
