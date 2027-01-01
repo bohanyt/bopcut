@@ -11,7 +11,7 @@ import { project, scene, track } from "../lib/project.mjs";
 const SITE = "https://videos.test";
 const EMPTY = project("Trip", [scene("main", "Main", [], track("main", "Main", "video", [], { isMain: true }), [])]);
 
-export const seconds = 240;
+export const seconds = 320;
 
 export default async function (first, check, { steps }) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "from-link-")).replaceAll("\\", "/");
@@ -126,6 +126,76 @@ async function run(page, check, steps, { FAKE_GO }) {
 		fs.writeFileSync(FAKE_GO, "");
 		await page.until(() => [...document.querySelectorAll(".coming .side")].some((one) => one.textContent === "Full quality is in"), "the full one", 20000);
 		await page.look("full");
+	});
+
+	await check("of two small copies one that is stopped ends the wait, and one ask follows both", async () => {
+		await opened(`${id}-two`);
+		// A window to choose a file that only remembers what became of it.
+		await tab.evaluate(() => {
+			window.chosen = [];
+			window.showSaveFilePicker = async () => {
+				const one = { isGone: false };
+				window.chosen.push(one);
+				return { getFile: async () => ({ size: 0 }), remove: async () => void (one.isGone = true) };
+			};
+		});
+		let now = 0;
+		let most = 0;
+		const isFull = (request) => request.method() === "POST" && /"do":"full"/.test(request.postData() ?? "");
+		const begins = (request) => isFull(request) && (most = Math.max(most, ++now));
+		const ends = (request) => isFull(request) && now--;
+		tab.on("request", begins);
+		tab.on("requestfinished", ends);
+		tab.on("requestfailed", ends);
+		const small = tab.locator("#bin .tile", { hasText: "Trip" });
+		for (const [i, link] of ["big", "big?v=2"].entries()) {
+			await pastes(`${SITE}/${link}`);
+			await page.until((count) => editor.report().clips === count, "the clip", 20000, i + 1);
+		}
+		await page.until(() => document.querySelectorAll(".coming").length === 2, "both lines", 10000);
+		await page.wait(4000);
+		equal(most, 1, "asks at a time");
+		const wait = "Export when full quality is in";
+		const offered = (what) => page.until((what) => [...document.querySelectorAll("#export footer button")].filter((one) => one.offsetParent).map((one) => one.textContent).join() === what, `the buttons ${what}`, 10000, what);
+		await page.press("Export", "#head");
+		await planned();
+		await offered(`${wait},Export anyway`);
+		await page.press(wait, "#export");
+		equal(await footer(), "The export starts once full quality is in", "what it says");
+		await page.key("Escape");
+		await tab.locator(".coming .signed").last().click();
+		await page.until(() => document.querySelector("#note")?.textContent === "Full quality did not come, so nothing was exported", "that it waits no more", 10000);
+		equal(await tab.evaluate(() => window.chosen.map(({ isGone }) => isGone).join()), "true", "the empty file that was chosen");
+		equal(await tab.locator(".coming").count(), 1, "the line of the other one");
+		// The other one still comes, and that is no help for this film.
+		await page.press("Export", "#head");
+		await planned();
+		await offered("Export");
+		await page.look("one-stopped");
+		await page.key("Escape");
+		await page.press("Media", "#tabs");
+		equal(await small.count(), 2, "files");
+		tab.off("request", begins);
+		tab.off("requestfinished", ends);
+		tab.off("requestfailed", ends);
+
+		// What it waited with is taken away: it says so, and leaves no empty file.
+		await opened(`${id}-none`);
+		await pastes(`${SITE}/big`);
+		await page.until(() => editor.report().clips === 1, "the clip", 20000);
+		await page.press("Export", "#head");
+		await planned();
+		await offered(`${wait},Export anyway`);
+		await page.press(wait, "#export");
+		await page.key("Escape");
+		await tab.evaluate(() => document.getElementById("surface").focus());
+		await page.key("Control+a");
+		await page.key("Delete");
+		await page.until(() => editor.report().clips === 0, "no clip", 5000);
+		fs.writeFileSync(FAKE_GO, "");
+		await page.until(() => document.querySelector("#note")?.textContent === "There is nothing here to export", "why nothing is written", 20000);
+		await page.until(() => window.chosen.length === 2 && window.chosen[1].isGone, "the empty file to go", 5000);
+		await tab.evaluate(() => (window.showSaveFilePicker = undefined));
 	});
 
 	await check("two parts of a long video go on the timeline in their order, and into the film", async () => {

@@ -396,6 +396,7 @@ test "a whole video may come small first: the same file is the full one later" {
     assert send("fetch", "${open}\"media\":\"trip\",${SMALL}${close}") == r#"{"media":"trip","name":"Trip.mp4","kind":"video","duration":30,"width":1920,"height":1080,"light":true}"#
     assert ask_of(empty(), "list", "${open}${SMALL}${close}") == "{\"files\":1}\ntrip video 30s 1920x1080 \"Trip.mp4\" from https://a.test/v LIGHT COPY, the full one is on its way"
     assert send("full", "${open}\"media\":\"trip\",\"stopped\":true,${SMALL}${close}").contains(r#""light":{"height":1080,"stopped":true}"#)
+    assert send("full", "${open}\"media\":\"trip\",\"stopped\":true,\"why\":\"Too long.\",${SMALL}${close}").contains(r#""light":{"height":1080,"stopped":true,"why":"Too long."}"#)
     assert send("full", "${open}\"media\":\"trip\",\"path\":\"/p/Trip.mp4\",\"fps\":60,\"bytes\":9,${SMALL}${close}") == r#"{"media":"trip","kept":{"files":[{"id":"trip","name":"Trip.mp4","path":"/p/Trip.mp4","kind":"video","copied":true,"duration":30,"width":1920,"height":1080,"fps":60,"bytes":9,"link":"https://a.test/v"}]}}"#
     assert send("full", with_two(r#""media":"song","path":"/p/x.mp3""#)) == r#""song.mp3" is no light copy."#
     assert send("add", r#"{"path":"/p/Trip light.mp4","name":"Trip.mp4","duration":30,"light":1080}"#).contains(r#""light":{"height":1080}"#)

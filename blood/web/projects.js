@@ -506,6 +506,8 @@ function leave() {
 	seat = null;
 	shared = null;
 	setTrouble(null);
+	// What is known of its files is not about the next one.
+	for (const one of hearers) one([], null);
 }
 
 /** Asks the server again what files and fonts there are, where a server has the project. */

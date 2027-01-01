@@ -2,7 +2,7 @@
 // `export.plan`) and what is worth a look before (`export.check`), and the drawer of the preview writes it
 // (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
 import { frozenFilm, projectHost, projectText, report, send, wake, where } from "./bridge.js";
-import { isComing, onFull } from "./full.js";
+import { fullOf, onFull } from "./full.js";
 import { findingRows, firstOf } from "./look-first.js";
 import { keepVersion } from "./versions.js";
 import { media, SECOND } from "./media.js";
@@ -92,8 +92,8 @@ export function exportDialog(surface, view) {
 	let writing = null;
 	/** While a full version is waited for: `{ opened, scene, file, letGo }`, the project, the scene, and the file that was chosen. */
 	let waiting = null;
-	/** Whether a clip of the scene has only a small copy of its file yet. */
-	let isLight = false;
+	/** The files that clips of the scene play and that are only here as a small copy yet. */
+	let lights = [];
 	/** Resolves when the plan is that of the last choice. */
 	let planning = null;
 	/** Which state of the project the plan was made for: an agent goes on while the window is open. */
@@ -206,10 +206,14 @@ export function exportDialog(surface, view) {
 		note(say(`${name}: empty, and your files are in the bin`, `${name}: masih kosong, file-filemu ada di bin`));
 	}
 
+	/** Waiting for full quality helps only when all that the scene plays is on its way. */
+	const isWorthIt = () => lights.length > 0 && lights.every((id) => fullOf(id) === "coming");
+	const lightsIn = (list = []) => list.filter(({ kind }) => kind === "light").map(({ media }) => media);
+
 	function draw() {
 		title.textContent = say("Export", "Ekspor");
 		close.ariaLabel = say("Close", "Tutup");
-		const canWait = !writing && !!plan && !(plan.as in PLANLESS) && isLight && isComing();
+		const canWait = !writing && !!plan && !(plan.as in PLANLESS) && isWorthIt();
 		go.firstChild.textContent = writing ? say("Stop", "Hentikan") : waiting ? say("Cancel", "Batal") : canWait ? say("Export anyway", "Ekspor saja") : say("Export", "Ekspor");
 		go.classList.toggle("stops", !!writing || !!waiting);
 		go.disabled = !writing && !waiting && !plan;
@@ -419,9 +423,9 @@ export function exportDialog(surface, view) {
 		});
 		if (mine !== looked) return;
 		looks.replaceChildren(...findingRows(found.list ?? [], goIn(where().scene)));
-		const was = isLight;
-		isLight = (found.list ?? []).some(({ kind }) => kind === "light");
-		if (was !== isLight && !writing && !isReady()) draw();
+		const was = isWorthIt();
+		lights = lightsIn(found.list);
+		if (was !== isWorthIt() && !writing && !isReady()) draw();
 	}
 
 	/** Waits for the full versions, and exports then. The file is chosen now: a browser lets a page ask for it only at a press. */
@@ -450,25 +454,32 @@ export function exportDialog(surface, view) {
 			line.textContent = why;
 			if (!dialog.open) note(why);
 		}
+		await dropEmpty(was.file);
+		return was;
+	}
+
+	/** Takes the file away that was chosen for a film that is not written, when it is new. */
+	async function dropEmpty(file) {
 		try {
-			if ((await was.file?.getFile())?.size === 0) await was.file.remove?.();
+			if ((await file?.getFile())?.size === 0) await file.remove?.();
 		} catch {
 			// It stays empty where the person chose it.
 		}
-		return was;
 	}
 
 	async function goOnWhenFull() {
 		const mine = waiting;
 		if (!mine) return;
 		if (report().opened !== mine.opened) return waitNoMore(say("Another project was opened, so nothing was exported", "Proyek lain dibuka, jadi tidak ada yang diekspor"));
-		const { list = [] } = await ask("export.check", { ...ownFiles(), scene: mine.scene, ...partOf(), list: true }).catch(() => ({ list: [{ kind: "light" }] }));
+		// One that failed or was stopped is enough: the film would not be the one that was asked for.
+		const isMissed = () => lights.some((id) => ["failed", "stopped"].includes(fullOf(id)));
+		const found = await ask("export.check", { ...ownFiles(), scene: mine.scene, ...partOf(), list: true }).catch(() => null);
 		if (waiting !== mine) return;
-		if (list.some(({ kind }) => kind === "light")) {
-			if (!isComing()) await waitNoMore(say("Full quality did not come, so nothing was exported", "Kualitas penuh tidak masuk, jadi tidak ada yang diekspor"));
+		lights = found ? lightsIn(found.list) : lights.filter(fullOf);
+		if (lights.length) {
+			if (isMissed()) await waitNoMore(say("Full quality did not come, so nothing was exported", "Kualitas penuh tidak masuk, jadi tidak ada yang diekspor"));
 			return;
 		}
-		isLight = false;
 		if (where().scene !== mine.scene) return waitNoMore(say("Full quality is in: you can export now", "Kualitas penuh sudah masuk: bisa diekspor sekarang"));
 		await waitNoMore();
 		write(mine);
@@ -532,7 +543,7 @@ export function exportDialog(surface, view) {
 		if (!writing && !waiting) {
 			forget();
 			plan = null;
-			isLight = false;
+			lights = [];
 			line.textContent = "";
 			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
 			if (beforeOther) [choice.as, beforeOther] = [beforeOther, ""];
@@ -581,7 +592,13 @@ export function exportDialog(surface, view) {
 		await planning;
 		if (plan && !(plan.as in PLANLESS) && plannedAt !== report().revision) await (planning = plans());
 		const mine = plan;
-		if (!mine) return;
+		if (!mine) {
+			if (!chosen) return;
+			// It waited, and what it waited with is gone from the timeline.
+			line.textContent ||= say("There is nothing here to export", "Tidak ada yang bisa diekspor di sini");
+			if (!dialog.open) note(line.textContent);
+			return dropEmpty(chosen.file);
+		}
 		// The film is the edit at the press, however long the person takes to choose a file.
 		const { scene } = where();
 		const text = projectText();

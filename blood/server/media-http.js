@@ -33,9 +33,12 @@
 //                                        message again waits on, with "stop":true it ends;
 //                                        or {"do":"still","media":ID,"second":6.5}: the picture a
 //                                        video shows then comes into the bin;
-//                                        or {"do":"full","media":ID}: waits for the full version of a small copy
-//                                        from a link, as a `fetch` does, and begins it again when it failed or
-//                                        was stopped; with "stop":true the small copy stays, { stopped: true };
+//                                        or {"do":"full"}: { full: { ID: { is, part, left, bytes, why } } }, what
+//                                        becomes of the full version of each small copy from a link: `is` is
+//                                        "coming", "stopped" or "failed". It waits a moment, and is answered as
+//                                        a `fetch` is while one is coming. With "media":ID that one is begun,
+//                                        also when it failed or was stopped, and with "stop":true as well the
+//                                        small copy stays;
 //                                        or {"do":"small"}: { on, chosen, files, bytes, left, why } of
 //                                        the small copies of all projects, and `here`: { files, seconds,
 //                                        bytes }, how many videos of this one have none yet, how long
