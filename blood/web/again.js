@@ -1,13 +1,19 @@
-// Files of the project that are somewhere else now, and newer versions of files. "Find" looks for one in the opened folders.
-// When nothing there is surely the same recording, a small window shows what has its name, and the person says which it is.
+// Files of the project that are somewhere else now, and newer versions of files. "Relink…" looks for one in the opened
+// folders. When nothing there is surely the same recording, a small window shows what has its name, and the person says
+// which it is, chooses the file, or opens its folder. With several missing it has a row for each, and one folder gives
+// back all that are in it. Clips keep their trims, and undo has nothing to take back.
 // "Newer versions…" of a folder shows what would change before anything does. The server does both (`media.found`,
 // `media.renew`: media/README.md).
 import { send, wake } from "./bridge.js";
 import { canOpenFolders, openFolderHere } from "./folders.js";
-import { askMedia } from "./projects.js";
+import { howMany, missingFiles } from "./missing.js";
+import { askMedia, giveFor, isShared, openId } from "./projects.js";
 import { say } from "./words.js";
 
 const KINDS = { video: ["a video", "video"], audio: ["a sound", "suara"], image: ["a picture", "gambar"], model: ["a 3D model", "model 3D"], lut: ["a file of colors", "file warna"], font: ["a font", "font"] };
+
+/** What a person can choose for a file of each kind. A sound's clips play that of a video as well. */
+const ACCEPT = { video: "video/*", audio: "audio/*,video/*", image: "image/*,.glb,.lottie", model: ".glb,.gltf,.vrm,.fbx,.obj", lut: ".cube", font: ".ttf,.otf,.woff,.woff2" };
 
 const note = (text) => send({ kind: "note", text });
 const make = (tag, properties = {}, ...inside) => {
@@ -61,19 +67,56 @@ function differs(was, now) {
 /** One file it may be. `take` is what the button does. */
 function choice(was, file, take) {
 	const use = make("button", { type: "button", className: "use", textContent: say("Use this one", "Pakai ini") });
-	use.setAttribute("aria-label", `${use.textContent}: ${file.name}, ${file.folder}`);
+	use.setAttribute("aria-label", `${use.textContent}: ${[file.name, file.folder].filter(Boolean).join(", ")}`);
 	use.addEventListener("click", () => take());
 	const long = file.duration > 0 ? seconds(file.duration) : "";
 	return make(
 		"li",
 		{},
-		make("div", { className: "about" }, make("span", { className: "name", textContent: file.name, title: file.name }), make("span", { className: "side", textContent: long }), make("span", { className: "folder", textContent: file.folder, title: file.folder }), make("span", { className: "differs", textContent: differs(was, file) })),
+		make("div", { className: "about" }, make("span", { className: "name", textContent: file.name, title: file.name }), make("span", { className: "side", textContent: long }), ...(file.folder ? [make("span", { className: "folder", textContent: file.folder, title: file.folder })] : []), make("span", { className: "differs", textContent: differs(was, file) })),
 		use,
 	);
 }
 
-/** The button that opens a folder and has the file looked for again. */
-function folderButton(file, className = "") {
+/** The browser's window to choose files of this computer. Answers none when it was shut. */
+const filesOf = (accept, multiple = false) =>
+	new Promise((resolve) => {
+		const input = make("input", { type: "file", accept, multiple });
+		input.addEventListener("change", () => resolve([...input.files]));
+		input.addEventListener("cancel", () => resolve([]));
+		input.click();
+	});
+
+/** The button that has the person choose the file itself. */
+function fileButton(file, className = "") {
+	const button = make("button", { type: "button", className, textContent: say("Choose file", "Pilih file") });
+	button.addEventListener("click", async () => {
+		const [given] = await filesOf(ACCEPT[file.kind] ?? "");
+		if (given) give(file, given);
+	});
+	return button;
+}
+
+/** Puts a file the person chose in the place of the missing one. When it differs, they are asked first. */
+async function give(file, given, over = false) {
+	const isLast = missingFiles().length === 1;
+	document.getElementById("again")?.close();
+	note(say(`Taking ${given.name}`, `Mengambil ${given.name}`));
+	try {
+		const got = await giveFor(file.id, given, over);
+		tellFound(file, got);
+		// The others wait for theirs.
+		if (got && !got.left?.length && !isLast) askAll();
+	} catch (error) {
+		const { may, was, unfit } = error;
+		note(may ? "" : error.message);
+		if (may?.length) askWhich(file, was, may, () => give(file, given, true));
+		else if (unfit) askFolder(file, true);
+	}
+}
+
+/** The button that opens a folder, and then does `then`. */
+function folderButton(then, className = "") {
 	const button = make("button", { type: "button", className, textContent: say("Open folder", "Buka folder") });
 	button.addEventListener("click", async () => {
 		const dialog = button.closest("dialog");
@@ -82,7 +125,7 @@ function folderButton(file, className = "") {
 			// Null when no folder was chosen. A window that was shut meanwhile wants nothing more.
 			if ((await openFolderHere()) && dialog.open) {
 				dialog.close();
-				return await findAgain(file);
+				return await then();
 			}
 		} catch (error) {
 			note(error.message);
@@ -92,8 +135,83 @@ function folderButton(file, className = "") {
 	return button;
 }
 
+/** Looks for all that is missing in the opened folders, and asks about the rest. */
+export async function relink() {
+	const files = missingFiles();
+	if (files.length < 2) return findAgain(files[0]);
+	if (!isShared()) return askAll();
+	const project = openId();
+	const isMissing = ({ id }) => missingFiles().some((one) => one.id === id);
+	const left = [];
+	note(say("Looking for the missing files", "Mencari file yang hilang"));
+	for (const file of files) {
+		// One that was found brings the others of its folder.
+		if (!isMissing(file)) continue;
+		try {
+			await askMedia({ do: "found", media: file.id });
+		} catch ({ may, was, message }) {
+			if (!may) return note(message);
+			if (may.length) left.push({ media: file.id, name: file.name, was, may });
+		}
+		if (openId() !== project) return;
+	}
+	const back = files.filter((file) => !isMissing(file));
+	note(!back.length ? "" : back.length === 1 ? say(`${back[0].name} is back`, `${back[0].name} sudah ketemu`) : say(`${back.length} files are back`, `${back.length} file sudah ketemu`));
+	const unsure = left.filter(({ media }) => isMissing({ id: media }));
+	if (unsure.length) askOthers(unsure);
+	else if (missingFiles().length) askAll();
+}
+
+/** All that is missing, a row each: for one the file is chosen, and a folder is for all of them. */
+function askAll() {
+	const files = missingFiles();
+	if (!files.length) return;
+	const rows = files.map((file) => {
+		const button = fileButton(file, "use");
+		button.setAttribute("aria-label", `${button.textContent}: ${file.name}`);
+		const used = file.clips ? say(`${file.clips} ${several(file.clips, "clip", "clips")}`, `${file.clips} klip`) : say("In no clip", "Belum dipakai");
+		return make("li", {}, make("div", { className: "about" }, make("span", { className: "name", textContent: file.name, title: file.name }), make("span", { className: "side", textContent: used })), button);
+	});
+	const go = canOpenFolders() ? folderButton(relink, "go") : manyButton();
+	open(howMany(files.length), make("ul", {}, ...rows), make("div", { className: "buttons" }, cancelIn(say("Close", "Tutup")), go));
+	go.focus();
+}
+
+/** Where no folder can be opened, as on a phone: several files at once, each for the missing one of its name. */
+function manyButton() {
+	const button = make("button", { type: "button", className: "go", textContent: say("Choose files", "Pilih file") });
+	button.addEventListener("click", async () => {
+		const given = await filesOf("", true);
+		if (!given.length) return;
+		button.closest("dialog")?.close();
+		const files = missingFiles();
+		const unlike = [];
+		for (const file of files) {
+			const wanted = file.name.toLowerCase();
+			// The name of a clip may have no ending.
+			const one = given.find(({ name }) => [name.toLowerCase(), name.toLowerCase().replace(/\.\w+$/, "")].includes(wanted));
+			if (!one) continue;
+			try {
+				if (!(await giveFor(file.id, one))) return;
+			} catch (error) {
+				if (!error.may) return note(error.message);
+				unlike.push(file.name);
+			}
+		}
+		const back = files.length - missingFiles().length;
+		if (unlike.length) note(say(`Not the same file: ${unlike.join(", ")}`, `Bukan file yang sama: ${unlike.join(", ")}`));
+		else if (back) note(back === 1 ? say("1 file is back", "1 file sudah ketemu") : say(`${back} files are back`, `${back} file sudah ketemu`));
+		else note(say("None of them has the name of a missing file", "Tidak ada yang namanya sama dengan file yang hilang"));
+		askAll();
+	});
+	return button;
+}
+
 /** Looks for a file that is gone in the opened folders. */
 export async function findAgain(file) {
+	if (!file) return;
+	// Without a server there are no folders to look in.
+	if (!isShared()) return askFolder(file);
 	note(say(`Looking for ${file.name}`, `Mencari ${file.name}`));
 	try {
 		tellFound(file, await askMedia({ do: "found", media: file.id }));
@@ -107,21 +225,23 @@ export async function findAgain(file) {
 	}
 }
 
-/** Nothing has its name: the folder it is in may not be open yet. */
+/** Nothing has its name: the person chooses it, or opens the folder it is in. `unfit`: what was there is of another kind. */
 function askFolder(file, unfit) {
-	const why = unfit
-		? say(`There are files called ${file.name}, but its clips can't use them. Open the folder it is in.`, `Ada file bernama ${file.name}, tapi klipnya tidak bisa memakainya. Buka folder aslinya.`)
-		: say(`${file.name} is in none of the opened folders. Open its folder first.`, `${file.name} tidak ada di folder yang dibuka. Buka foldernya dulu.`);
-	if (!canOpenFolders()) return note(why);
-	const go = folderButton(file, "go");
-	open(say(`Can't find ${file.name}`, `${file.name} tidak ketemu`), make("p", { textContent: why }), make("div", { className: "buttons" }, cancelIn(), go));
+	const hasFolders = canOpenFolders();
+	const way = hasFolders ? say("Choose the file, or open its folder.", "Pilih filenya, atau buka foldernya.") : say("Choose the file.", "Pilih filenya.");
+	const why = unfit ? say("Its clips can't use that file.", "Klipnya tidak bisa memakai file itu.") : hasFolders ? say("It is in none of the opened folders.", "Tidak ada di folder yang dibuka.") : "";
+	const buttons = [fileButton(file), ...(hasFolders ? [folderButton(() => findAgain(file))] : [])];
+	const go = buttons.at(-1);
+	go.className = "go";
+	open(say(`Where is ${file.name}?`, `${file.name} di mana?`), make("p", { textContent: `${why} ${way}`.trim() }), make("div", { className: "buttons" }, cancelIn(), ...buttons));
 	go.focus();
 }
 
-function askWhich(file, was, may) {
-	const list = make("ul", {}, ...may.map((one) => choice(was, one, () => take(file, one).then((got) => tellFound(file, got)))));
+/** `use` is what the button of one does, for a file that is not on the server. */
+function askWhich(file, was, may, use = (one) => take(file, one).then((got) => tellFound(file, got))) {
+	const list = make("ul", {}, ...may.map((one) => choice(was, one, () => use(one))));
 	const title = may.length === 1 ? say(`Is this ${file.name}?`, `Apa ini ${file.name}?`) : say(`Which one is ${file.name}?`, `Yang mana ${file.name}?`);
-	open(title, list, make("div", { className: "buttons" }, cancelIn(), ...(canOpenFolders() ? [folderButton(file)] : [])));
+	open(title, list, make("div", { className: "buttons" }, cancelIn(), fileButton(file), ...(canOpenFolders() ? [folderButton(() => findAgain(file))] : [])));
 	list.querySelector("button").focus();
 }
 
@@ -157,15 +277,18 @@ function askOthers(left) {
 					note(error.message);
 				}
 				const list = line.parentElement;
-				line.remove();
+				// Another one of the same name is not asked about any more.
+				for (const other of [...(list?.children ?? [])]) if (other.dataset.media === media) other.remove();
+				if (!list) return;
 				if (!list.children.length) list.closest("dialog")?.close();
 				else list.querySelector("button").focus();
 			});
+			line.dataset.media = media;
 			return line;
 		}),
 	);
-	const text = say("These are missing too, and their folder has files with the same names.", "File-file ini juga hilang, dan di foldernya ada yang namanya sama.");
-	open(say("Use these too?", "Pakai ini juga?"), make("p", { textContent: text }), make("ul", {}, ...lines), make("div", { className: "buttons" }, cancelIn(say("Done", "Selesai"))));
+	const text = say("They have the names of missing files.", "Namanya sama dengan file yang hilang.");
+	open(say("Use these?", "Pakai ini?"), make("p", { textContent: text }), make("ul", {}, ...lines), make("div", { className: "buttons" }, cancelIn(say("Done", "Selesai"))));
 	lines[0].querySelector("button").focus();
 }
 

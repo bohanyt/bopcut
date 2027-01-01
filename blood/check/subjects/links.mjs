@@ -64,6 +64,7 @@ async function run(page, check, { steps }) {
 		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
 		await page.settle();
 		await page.readZoom();
+		await page.press("Close: 7 files are missing", ".coming");
 		await page.click(page.x(9000), FILM - 40);
 		await pastes(`${SITE}/long?t=1m35s`);
 		await window.waitFor();

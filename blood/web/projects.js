@@ -191,7 +191,7 @@ async function takeFiles() {
 		// The seat says that the server can't be reached.
 	}
 	if (from !== shared) return;
-	const gone = files.filter((file) => file.missing);
+	const gone = [...files.filter((file) => file.missing), ...(isListed ? lostAmong(files) : [])];
 	const at = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
 	const others = new Set();
 	if (stamped.of !== from) Object.assign(stamped, { of: from, files: new Map() });
@@ -224,7 +224,8 @@ async function takeFiles() {
 		if (renamed.length) send({ kind: "media", list: renamed });
 		for (const one of hearers) one(files, from);
 	}
-	if (String(gone.map((file) => file.id)) !== String(media.gone.map((file) => file.id))) {
+	const named = (list) => JSON.stringify(list.map(({ id, name }) => [id, name]));
+	if (named(gone) !== named(media.gone)) {
 		media.gone = gone;
 		media.changes++;
 	}
@@ -250,6 +251,12 @@ async function takeFiles() {
 			})),
 	);
 }
+/** The files that clips play and the server's list does not know: an old project came without them. */
+function lostAmong(files) {
+	const answer = seat?.message("media.lost", { kept: { files } });
+	return (answer?.ok ? answer.got.lost : []).map((file) => ({ ...file, lost: true }));
+}
+
 /** Whether the words of a file are known, for one that can have some. */
 const saysIn = ({ kind, words }) => (kind === "video" || kind === "audio" ? words !== undefined && words !== null && words !== false : undefined);
 
@@ -333,6 +340,36 @@ export async function takeIn(given, role) {
 	if (!isSame()) return null;
 	await takeFiles();
 	return media.get(made.media) ?? null;
+}
+
+/**
+ * Takes a file of this computer for the missing one `id`, and answers what `askMedia` does for `found`. One that is not
+ * surely the same fails with what differs, and is taken with `over`. Null when another project was opened meanwhile.
+ */
+export async function giveFor(id, given, over = false) {
+	const project = report()?.opened;
+	const isSame = () => report()?.opened === project;
+	const file = await asKnown(given);
+	// What the browser can't read the server may.
+	const opened = shared ? (isForServer(file) ? {} : await openFile(file).catch(() => ({}))) : await openFile(file);
+	if (!shared) {
+		try {
+			if (!isSame()) return null;
+			addFiles([keeper.gave(opened, file, id, over)]);
+			return {};
+		} catch (error) {
+			URL.revokeObjectURL(opened.url);
+			throw error;
+		}
+	}
+	if (opened.url) URL.revokeObjectURL(opened.url);
+	const { width, height } = opened;
+	const duration = opened.what === "image" ? 0 : opened.seconds;
+	const facts = Object.entries({ name: file.name, duration, width, height, found: id, over: over ? 1 : 0 }).filter(([, value]) => value);
+	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
+	if (!isSame()) return null;
+	await takeFiles();
+	return made;
 }
 
 /** Puts the mask of a cutout into the server's project, and answers its id. It is no file of the bin. */

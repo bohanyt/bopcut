@@ -297,8 +297,9 @@ export class Screen {
 			this.#telling = null;
 			if (media.coming) return this.#tellSoon();
 			for (const { name, problem } of this.#show?.notes ?? []) {
-				const file = media.get(name) ?? media.gone.find((one) => one.id === name);
-				const text = `${file?.info?.name ?? file?.name ?? name}: ${problem}`;
+				// Which files are missing stands on a card (missing.js).
+				if (media.gone.some((one) => one.id === name)) continue;
+				const text = problem.endsWith("it has no address.") && !media.get(name) ? say("A file of this project is missing", "Ada file proyek ini yang hilang") : `${media.get(name)?.info.name ?? name}: ${problem}`;
 				if (this.#told.has(text)) continue;
 				this.#told.add(text);
 				send({ kind: "note", text });

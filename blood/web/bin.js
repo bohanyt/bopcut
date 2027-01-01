@@ -3,13 +3,14 @@
 import { ready, send, wake } from "./bridge.js";
 import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
+import { howMany, missingFiles, RELINK } from "./missing.js";
 import { bringPicture, openLinks } from "./links.js";
 import { isPicture } from "./drop-parse.js";
 import { openModel } from "./model-view.js";
 import { FOR_SERVER, lottieOf, OTHER_MODELS } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
-import { findAgain } from "./again.js";
+import { findAgain, relink } from "./again.js";
 import { arranged, hasHead, isFiltered } from "./bin-head.js";
 import { isLong, openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
@@ -61,8 +62,10 @@ export function binParts([bring, , hint, missing]) {
 		drag: what !== "font",
 		...(["video", "sound", "model"].includes(what) && { twice: `${OPEN}${info.id}` }),
 	}));
-	for (const { id, name } of only3d || (hasOwnHead && isFiltered()) ? [] : media.gone)
-		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true, on: isShared() });
+	// What is missing stands before the rest, with how to get it back.
+	const gone = only3d || (hasOwnHead && isFiltered()) ? [] : missingFiles();
+	tiles.unshift(...gone.map(({ id, name }) => ({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true })));
+	const lacks = gone.length ? [{ kind: "text", key: "missing", label: howMany(gone.length) }, { kind: "button", key: "relink", label: say(...RELINK), sign: "link" }] : [];
 	if (hasOwnHead) {
 		const inFolders = folderParts(false);
 		if (!tiles.length && isFiltered()) tiles.push({ kind: "text", key: "none", label: say("No file like that", "Tidak ada file seperti itu"), side: "empty" });
@@ -70,7 +73,7 @@ export function binParts([bring, , hint, missing]) {
 			tiles.push({ kind: "landing", key: "import", label: hint });
 			if (isShared()) tiles.push({ kind: "button", key: "from link", label: say("Add from a link", "Tambah dari link"), sign: "link" });
 		}
-		return [...tiles, ...inFolders];
+		return [...lacks, ...tiles, ...inFolders];
 	}
 	const parts = [{ kind: "button", key: "import", label: bring }];
 	if (canOpenFolders()) parts.push({ kind: "button", key: "folder", label: say("Open folder", "Buka folder") });
@@ -78,6 +81,7 @@ export function binParts([bring, , hint, missing]) {
 	if (hasModels) parts.push({ kind: "button", key: ONLY_3D, label: "3D", side: only3d ? "now" : "" });
 	const inFolders = folderParts(only3d);
 	if (tiles.length + inFolders.length > MANY) parts.push({ kind: "search", key: "search", label: say("Search", "Cari") });
+	parts.push(...lacks);
 	if (tiles.length) parts.push(...tiles);
 	else if (!inFolders.length) parts.push({ kind: "text", key: "hint", label: hint, side: "empty" });
 	return [...parts, ...inFolders];
@@ -94,8 +98,9 @@ export async function binDid({ does, key, text }) {
 		else openLinks(link);
 	}
 	if (does !== "press") return;
-	const gone = media.gone.find(({ id }) => id === key);
-	if (key === "import") chooseFiles();
+	const gone = missingFiles().find(({ id }) => id === key);
+	if (key === "relink") relink();
+	else if (key === "import") chooseFiles();
 	else if (key === "from link") openLinks("");
 	else if (key === "folder") openFolderHere().catch((error) => note(error.message));
 	else if (key === ONLY_3D) {

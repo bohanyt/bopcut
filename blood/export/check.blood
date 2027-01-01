@@ -2,7 +2,8 @@
 /// them holds an export back.
 namespace export
 
-priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str }
+/// `name` is that of the file it is about, for a person who has to find it.
+priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str, name: str = "" }
 
 /// All that a check looks at.
 priv struct Look {
@@ -72,6 +73,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         let one = feature.Values.new()
         one.text("kind", f.kind)
         if !f.clip.is_empty() { one.text("clip", f.clip) }
+        if !f.name.is_empty() { one.text("name", f.name) }
         one.number("from", f.from.to_seconds())
         one.number("to", f.to.to_seconds())
         each.push(one.done())
@@ -163,7 +165,7 @@ priv fn find_media(look: Look, mut out: Vec<Finding>) {
             } else {
                 "The file \"${name}\" is only here as a small copy: ${clips} at ${sec(at.0)} s. Fetch the whole file first, or it comes out soft."
             }
-            out.push(Finding { kind: if missing { "offline" } else { "light" }, from: at.0, to: at.1, clip: at.2.clone(), say })
+            out.push(Finding { kind: if missing { "offline" } else { "light" }, from: at.0, to: at.1, clip: at.2.clone(), say, name })
         }
     }
 }
