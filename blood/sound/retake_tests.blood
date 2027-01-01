@@ -61,11 +61,17 @@ priv fn any_film(mut t: Dice) -> (project.Client, Vec<(f64, f64)>) {
     let file = at(film + t.pick(30).to_f64())
     song.source_duration = .Some(file)
     song.trim_end = file.sub(at(film))
+    // Sometimes one film under everything instead of the pictures.
+    if t.pick(6) == 0 { main = [video_from("p0", 0.0, film, film + t.pick(20).to_f64())] }
     let points: Vec<(f64, f64)> = [(0.0, 0.0)]
     let key: u64 = 0
     for _ in 0..t.pick(6) {
         key += 1 + t.pick(last / 3 + 1)
         if key < last { points.push((frames(key), 0.0 - t.pick(20).to_f64())) }
+    }
+    if t.pick(3) == 0 && key + 40 < last {
+        points.push((frames(last - 30), 0.0))
+        points.push((film, -60.0))
     }
     volume_of(mut song, points)
     let c = talked(lines, move main, [song])
@@ -178,4 +184,78 @@ test "after takes of several lines, one of each as long as the first brings near
     let told: u64 = 0
     for film in FIRST..FIRST + FILMS { if !wrong_among(film).is_empty() { told += 1 } }
     assert told * 33 <= FILMS
+}
+
+/// The clips of a track in the order of time.
+priv fn in_time(t: project.Track) -> Vec<project.Clip> {
+    let row: Vec<project.Clip> = [c.clone() for c in t.clips]
+    row.sort_by({ a, b => a.start.cmp(b.start) })
+    row
+}
+
+/// What a take may never do, whatever was done by hand before it: let two clips of a track change places, or open a hole
+/// between two that touched without telling. And nothing goes further than lines are long.
+priv fn broken_law(was: project.Scene, now: project.Scene, is_told: bool) -> str {
+    let frame = tempo.Rate.AT_30.grid().frame()
+    for place in was.track_places() {
+        let t = was.track_at(place) ?? continue
+        let row = in_time(t)
+        for i in 0..row.len() {
+            if is_line(row[i]) { continue }
+            let a = now.clip(row[i].id) ?? return "${row[i].id} is gone"
+            if a.start.sub(row[i].start).abs() > at(20.0) { return "${row[i].id} went far away" }
+            if i + 1 == row.len() || is_line(row[i + 1]) { continue }
+            let b = now.clip(row[i + 1].id) ?? return "${row[i + 1].id} is gone"
+            if b.start <= a.start { return "${row[i].id} and ${row[i + 1].id} changed places" }
+            if !is_told && row[i + 1].start.sub(row[i].end()).abs() < frame && b.start.sub(a.end()) >= frame { return "a hole before ${row[i + 1].id}" }
+        }
+    }
+    ""
+}
+
+/// Takes of any lines, and what people do by hand between them.
+priv fn lawless(film: u64) -> str {
+    let t = Dice.of(film)
+    let (c, lines) = any_film(mut t)
+    let said = "film $film\n${whole_film(c.project)} ${spans(c.project, "voice")}"
+    for i in 0..4 + t.pick(6) {
+        if t.pick(2) == 0 {
+            let others: Vec<str> = []
+            for place in c.project.scenes[0].clips_where({ x => !is_line(x) }) { if c.project.scenes[0].clip_at(place) is .Some(x) { others.push(x.id.clone()) } }
+            if others.is_empty() { continue }
+            let id = others[t.pick(others.len())].clone()
+            let (start, end) = if c.project.scenes[0].clip(id) is .Some(x) { (x.start.to_seconds(), x.end().to_seconds()) } else { (0.0, 0.0) }
+            let by = frames(1 + t.pick(40)) * (if t.pick(2) == 0 { 1.0 } else { -1.0 })
+            let what = t.pick(8)
+            let line = "l${t.pick(lines.len()) + 1}"
+            let done = match what {
+                0 | 1 | 2 => split_by_hand(mut c, id, tempo.Rate.AT_30.grid().nearest(at(start + (end - start) * (1 + t.pick(8)).to_f64() / 9.0)).to_seconds()),
+                3 => trim_by_hand(mut c, id, by, false),
+                4 => trim_by_hand(mut c, id, by, true),
+                5 => move_by_hand(mut c, line, by * 4.0),
+                6 => move_by_hand(mut c, id, by),
+                _ => delete_by_hand(mut c, id),
+            }
+            if done { said = "$said\nby hand $what of $id or $line by $by\n${whole_film(c.project)} ${spans(c.project, "voice")}" }
+            continue
+        }
+        let line = "l${t.pick(lines.len()) + 1}"
+        let length = num((1 + t.pick(70)).to_f64() / 8.0)
+        let was = c.project.scenes[0].clone()
+        let got = line_again(mut c, line, "w$i", length)
+        said = "$said\n$line $length s: $got\n${whole_film(c.project)} ${spans(c.project, "voice")}"
+        if !got.starts_with("ok ") { return "refused: $said\n" }
+        let law = broken_law(was, c.project.scenes[0], got.contains("stays") || got.contains("gap"))
+        if !law.is_empty() { return "$law: $said\n" }
+    }
+    ""
+}
+
+test "whatever is done by hand between takes, no clips change places and no hole opens untold" {
+    let wrong: Vec<str> = []
+    for film in FIRST..FIRST + FILMS {
+        let one = lawless(film)
+        if !one.is_empty() { wrong.push(one) }
+    }
+    assert "${wrong.len()} ${std.text.join(wrong, "\n")}" == "0 "
 }

@@ -503,3 +503,83 @@ test "a take of another line in between changes nothing about what comes back" {
     assert whole_film(c.project) == before
     assert !project.save(c.project).contains("voice.was") && !project.save(c.project).contains("voice.notes")
 }
+
+/// What somebody does by hand between two takes. False when it is refused.
+priv fn by_hand(mut c: project.Client, edits: Option<Vec<project.Edit>>) -> bool {
+    let all = edits ?? return false
+    (try c.run("By hand", all.clone(), .Strict)) is .Ok(_)
+}
+
+priv fn hand() -> timeline.How { timeline.How { fps: tempo.Rate.AT_30 } }
+
+priv fn split_by_hand(mut c: project.Client, id: str, time: f64) -> bool {
+    let ids = timeline.Ids.new("cut")
+    match try timeline.split(c.project.scenes[0], hand(), mut ids, [id.clone()], at(time), .Both) { .Ok(edits) => by_hand(mut c, .Some(edits.clone())), .Err(_) => false }
+}
+
+priv fn trim_by_hand(mut c: project.Client, id: str, by: f64, at_start: bool) -> bool {
+    let ids = timeline.Ids.new("trim")
+    let s = c.project.scenes[0].clone()
+    match if at_start { try timeline.trim_start(s, hand(), mut ids, [id.clone()], at(by)) } else { try timeline.trim_end(s, hand(), mut ids, [id.clone()], at(by)) } { .Ok(edits) => by_hand(mut c, .Some(edits.clone())), .Err(_) => false }
+}
+
+priv fn move_by_hand(mut c: project.Client, id: str, by: f64) -> bool {
+    let ids = timeline.Ids.new("move")
+    match try timeline.move_clips(c.project.scenes[0], hand(), mut ids, [id.clone()], at(by), .None) { .Ok(edits) => by_hand(mut c, .Some(edits.clone())), .Err(_) => false }
+}
+
+priv fn delete_by_hand(mut c: project.Client, id: str) -> bool {
+    let ids = timeline.Ids.new("gone")
+    match try timeline.delete(c.project.scenes[0], hand(), mut ids, [id.clone()]) { .Ok(edits) => by_hand(mut c, .Some(edits.clone())), .Err(_) => false }
+}
+
+test "pictures keep their order when one of them was changed after a take" {
+    let pictures: Vec<project.Clip> = [picture_from("A", 2.0, 3.0), picture_from("B", 5.0, 4.0), picture_from("C", 9.0, 3.0)]
+    let c = talked([(2.0, 12.0)], pictures.clone(), [])
+    assert line_again(mut c, "l1", "w", "4").starts_with("ok ") && spans(c.project, "main") == "A 2-3.2, B 3.2-4.8, C 4.8-6"
+    let d = project.Client.alone(c.project.clone())
+    assert split_by_hand(mut c, "C", 5.4) && spans(c.project, "main") == "A 2-3.2, B 3.2-4.8, C 4.8-5.4, cut1 5.4-6"
+    assert send(mut c, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && spans(c.project, "main") == "A 2-3.2, B 3.2-4.8, C 4.8-5.4, cut1 5.4-12"
+    assert trim_by_hand(mut d, "C", -0.3, false) && send(mut d, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ")
+    assert spans(d.project, "main") == "A 2-3.2, B 3.2-4.8, C 4.8-5.7"
+}
+
+test "what lay over a line that was moved by hand stays when that line is said again" {
+    let c = talked([(2.0, 12.0)], [], [])
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: [text_from("t", 9.0, 1.0)] })
+    assert line_again(mut c, "l1", "w", "4").starts_with("ok ") && spans(c.project, "texts") == "t 4.8-5.8"
+    assert move_by_hand(mut c, "l1", 18.0) && spans(c.project, "voice") == "l1 20-24"
+    assert send(mut c, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && spans(c.project, "texts") == "t 4.8-5.8"
+}
+
+test "a song that is too short for the film still fades out, and that it is too short is told" {
+    let song = clip_from("song", .Sound("tune"), 0.0, 58.0)
+    song.trim_end = at(2.0)
+    volume_of(mut song, [(0.0, 0.0), (56.0, 0.0), (58.0, -60.0)])
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 58.0)], [picture_from("film", 0.0, 58.0)], [song])
+    let before = whole_film(c.project)
+    assert said_again(mut c, "w", "8").ends_with(r#","gap":true}"#) && spans(c.project, "main") == "film 0-63"
+    assert spans(c.project, "music") == "song 0-60" && keys_line(c.project, "song") == "0:0 58:0 60:-60"
+    assert said_again(mut c, "x", "3").ends_with(r#""takes":3}"#) && whole_film(c.project) == before
+}
+
+test "a film under all lines is not cut, its own volume keys stay, and that the last line goes on after it is told" {
+    let film = video_from("song", 0.0, 60.0, 100.0)
+    volume_of(mut film, [(0.0, 0.0), (10.0, -5.0), (20.0, 0.0)])
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 58.5)], [film], [])
+    let before = whole_film(c.project)
+    assert said_again(mut c, "w", "1") == ONLY && whole_film(c.project) == before
+    assert said_again(mut c, "x", "8").ends_with(r#","gap":true}"#) && whole_film(c.project) == before
+    assert said_again(mut c, "y", "3").ends_with(r#""takes":4}"#) && whole_film(c.project) == before
+    // Where it makes way for the lines, it still does.
+    assert send(mut c, "duck", r#"{"clips":["song"],"speech":[[6,8]]}"#).starts_with("ok ") && keys_line(c.project, "song") == "0:0 5.85:0 6:-12 8:-12 8.5:0"
+    assert said_again(mut c, "z", "1").starts_with("ok ") && keys_line(c.project, "song") == "0:0 3.85:0 4:-12 6:-12 6.5:0"
+}
+
+test "an effect at the end of a line is as long as it is" {
+    let effect = clip_from("effect", .Sound("whoosh"), 4.5, 0.5)
+    effect.source_duration = .Some(at(0.5))
+    effect.trim_end = at(0.0)
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [], [effect])
+    assert said_again(mut c, "w", "8") == ONLY && spans(c.project, "music") == "effect 4.5-5"
+}
