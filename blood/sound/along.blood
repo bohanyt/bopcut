@@ -46,6 +46,8 @@ priv struct Talk {
     film: Option<tempo.Time> = .None
     /// The line got so short that something in it would hardly be seen: all in it move closer.
     squeeze: bool = false
+    /// How long the line was for the clip that knows the longest: all are squeezed by the same share, or they would change places.
+    longest: tempo.Time = tempo.Time.ZERO
     /// When the first recorded line begins, and whether there are others.
     first: tempo.Time = tempo.Time.ZERO
     alone: bool = true
@@ -115,8 +117,8 @@ priv fn is_carried(t: Talk, start: tempo.Time) -> bool {
 }
 
 /// Whether an end at or after that of the line goes with it: where a line begins or ends, or the whole film, or shortly
-/// after the last line.
-priv fn ends_with(t: Talk, end: tempo.Time) -> bool {
+/// after the last line, but not for a `sound`: a song goes with the film.
+priv fn ends_with(t: Talk, end: tempo.Time, sound: bool) -> bool {
     let close = t.close()
     if end.sub(t.stop) > close { return false }
     if end.sub(t.was).abs() <= close { return true }
@@ -128,7 +130,7 @@ priv fn ends_with(t: Talk, end: tempo.Time) -> bool {
         if end.sub(one.from).abs() <= close || end.sub(one.to).abs() <= close { return true }
         last = last.max(one.to)
     }
-    if end > last && end.sub(last) <= tempo.Time.seconds(HELD) { return true }
+    if !sound && end > last && end.sub(last) <= tempo.Time.seconds(HELD) { return true }
     if t.film is .Some(film) { end.sub(film).abs() <= close } else { false }
 }
 
@@ -171,7 +173,7 @@ priv fn read_ties(s: project.Scene, t: Talk, c: project.Clip, end: tempo.Time) -
         // An effect is as long as it is, and music from there on ends with the film.
         to = t.in_it(end)
         if t.film is .Some(film) { if end.sub(film).abs() <= t.close() { to = t.at_end(end) } }
-    } else if ends_with(t, end) { to = t.at_end(end) } else if from.side == .In { to = t.at_end(end) }
+    } else if ends_with(t, end, sound) { to = t.at_end(end) } else if from.side == .In { to = t.at_end(end) }
     Tied { from, to, joined }
 }
 
@@ -217,11 +219,13 @@ priv fn talk_of(s: project.Scene, how: timeline.How, line: str, mine: str, from:
     for one in others {
         let over = wished_end(s, one)
         end = end.max(over)
-        if ties_of(s, t, one).from.side == .End { goes = goes.max(over) }
+        let tied = ties_of(s, t, one)
+        if tied.from.side == .End || (tied.to.side == .End && !is_only_sound(one)) { goes = goes.max(over) }
     }
     if end.sub(goes) <= t.close() { t.film = .Some(end) }
     for one in others {
         let tie = ties_of(s, t, one).from
+        if tie.side == .In { t.longest = t.longest.max(tie.long) }
         if tie.side == .In && t.length() < tie.long && t.length().sub(tie.at) < tempo.Time.seconds(SEEN) { t.squeeze = true }
     }
     t
@@ -239,7 +243,7 @@ priv fn now_at(t: Talk, tie: Tie, scale: bool) -> tempo.Time {
 /// When a clip plays from now on, and is over.
 priv fn new_times(t: Talk, tied: Tied, sound: bool) -> (tempo.Time, tempo.Time) {
     let frame = t.grid.frame()
-    let from = now_at(t, tied.from, t.squeeze)
+    let from = now_at(t, Tie { side: tied.from.side, at: tied.from.at, long: tied.from.long.max(t.longest) }, t.squeeze)
     // What comes in before its line never comes in before this one.
     if tied.from.side == .End && t.again { from = from.max(t.from.add(frame)) }
     let to = if tied.to.side == .In && tied.from.side == .In { from.add(tied.to.at.sub(tied.from.at)) } else { now_at(t, tied.to, false) }

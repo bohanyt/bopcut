@@ -224,7 +224,7 @@ priv fn lawless(film: u64) -> str {
             for place in c.project.scenes[0].clips_where({ x => !is_line(x) }) { if c.project.scenes[0].clip_at(place) is .Some(x) { others.push(x.id.clone()) } }
             if others.is_empty() { continue }
             let id = others[t.pick(others.len())].clone()
-            let (start, end) = if c.project.scenes[0].clip(id) is .Some(x) { (x.start.to_seconds(), x.end().to_seconds()) } else { (0.0, 0.0) }
+            let (start, end) = if c.project.scenes[0].clip(id) is .Some(x) { (x.start.to_seconds(), x.end().to_seconds()) } else { (0.0f64, 0.0f64) }
             let by = frames(1 + t.pick(40)) * (if t.pick(2) == 0 { 1.0 } else { -1.0 })
             let what = t.pick(8)
             let line = "l${t.pick(lines.len()) + 1}"
