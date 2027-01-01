@@ -11,7 +11,7 @@ const PAGE = 65536;
 const TRAP_AT = 1024;
 const TRAP_NAME = "fake.fall";
 const FIELD = { name: "name", start: "startTime" };
-const WRITER_CALLS = ["run", "undo", "redo", "skip", "unskip", "begin", "again", "extend", "end", "cancel", "receive", "refused", "takeUp"];
+const WRITER_CALLS = ["run", "undo", "redo", "turn", "skip", "unskip", "begin", "again", "extend", "end", "cancel", "receive", "refused", "takeUp"];
 
 const fail = (kind, why, more) => ({ v: 1, ok: false, kind, why, ...more });
 
@@ -164,6 +164,8 @@ class Writer {
 					throw error;
 				}
 			}
+			case "turn":
+				return {};
 			case "skip": {
 				const kept = this.history.done.pop();
 				if (kept) this.history.skipped.push(kept);

@@ -58,6 +58,8 @@ export class Host {
 	broken = null;
 	/** A promise while a new module starts, when `start` can't answer at once. */
 	ready = null;
+	/** The count and the name of the last `turn`. */
+	#turn = "";
 	/** For checks: the next call goes through this export, with these numbers after the bytes. */
 	via = null;
 
@@ -98,6 +100,7 @@ export class Host {
 	 */
 	open(text, options = {}) {
 		const { as = "writer", history } = options;
+		this.#turn = "";
 		const bytes = toBytes(text);
 		const busy = this.#notNow();
 		if (busy && busy.kind !== "broken") return busy;
@@ -277,13 +280,20 @@ export class Host {
 		return this.#change("undo", { mode, ...(step && { step }) }, undefined, "Undo");
 	}
 
-	/** The writer's own steps, the next one first: `{ done, undone }`, each `{ step, label, about }`. */
+	/** The steps undo and redo take, the next one first: `{ done, undone }`, each `{ step, label, about }`, and `by` for what a program did. */
 	past() {
 		return this.#read("past").head;
 	}
 
 	redo(mode = "strict") {
 		return this.#change("redo", { mode }, undefined, "Redo");
+	}
+
+	/** A call of a program that is called `by` begins: its steps are one thing to undo for the person it works for. */
+	turn(by = "") {
+		if (this.#turn === `${this.next} ${by}`) return;
+		this.#change("turn", { label: by });
+		this.#turn = `${this.next} ${by}`;
 	}
 
 	/** Puts the step that undo would take aside, so that older ones can be undone. */

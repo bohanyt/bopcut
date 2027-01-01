@@ -327,6 +327,7 @@ A person's tab, a second tab and an agent are writers. Each sends steps to one `
 - **A refused step of a person.** The page takes its own version back, with the steps made after it that no longer fit, and `Outcome.refused` holds the label and the reason to show.
 - **Undo** is a new step of the same writer: its edits are the kept `back`, and it says it replaces the kept `edits`. Redo is the other way round. The caller picks the mode; strict is the safe one.
 - **Undo across writers.** When another writer changed the same field since, a strict undo is refused and the step stays in the history. The person can undo by force, or `History.skip()` it: older steps can then be undone, the skipped one stays done, and `unskip()` brings it back.
+- **Undo of what an agent did.** A writer that is no agent (`is_agent`) keeps the steps of the agents in its history too, where the log has them: before its own steps that still wait. The first step of a call names nothing, the others say with `turn` which was the first, and those that stand side by side become one (`history_came`; the id is then "agent#5-7"). `Client.begin_turn`, the call `turn` of the host, begins a call (`Agents` does it before each). The undo is a step of the person with `"undo":"agent#5-7"`, strict in every case. The agent, and a second tab of the person, take what it names out of what they can undo (`History.taken`) until somebody does it again. An undo or redo of the agent itself is one more thing that happened. When an undo is refused, the editor says why and passes over the step (`Editor.undo`).
 - **One step out of the middle** (`Client.undo_step`) is the same undo with the same rule: its `back`, strict against what it made. What a later step changed too is refused, and `Client.changed_by` names that step. Clips that would lie on each other afterwards, or a gap, are for the log to refuse, as after any step.
 - **Undo after a forced step.** Undoing the forced step puts back what it wrote over, and then the other writer's undo is exact again. Before that, the other writer's strict undo is refused with the reason.
 - **Undo of a removed clip whose track is gone.** The reverse of a removal carries the track without its clips and where it was (`home`). The undo brings the track back with the clip; redo takes both away again. The main track can't be removed, so its clips need none.
@@ -344,7 +345,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
  "back":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"Photo"}]}
 ```
 
-`mode` is `strict` or `forced`. `undo` or `redo` holds the id of the step it takes back or makes again; a fresh step has neither. `after`, when it is there, is the count of the writer's oldest step that waited for its answer when this one was made. `back[n-1-i]` belongs to `edits[i]`.
+`mode` is `strict` or `forced`. `undo` or `redo` holds the id of the step it takes back or makes again; a fresh step has neither. `after`, when it is there, is the count of the writer's oldest step that waited for its answer when this one was made. `turn` is the count of the first step of the same call of a program, and `by` what that program is called; both may be missing. `back[n-1-i]` belongs to `edits[i]`.
 
 | `do` | Keys |
 | --- | --- |
@@ -431,8 +432,9 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | `save` | `length` | | the file's text after the first line; with `"length":true` the length of the project is worked out in it, as the one who stores the file wants it: no edit keeps that length, so a writer's plain text says the one it was opened with |
 | `run` | `label`, `mode` | a list of edits | `seq` |
 | `undo`, `redo` | `mode`; for `undo` `step`: the count of one step to take back, and the later ones stay | | `seq` when there was a step. In a refusal of one with `step`, `later` is the step of this writer that changed the same since |
-| `past` | | | `done` and `undone`: this writer's last 30 steps, the next one to undo or redo first, each `{"step","label","about"}`, with the ids of the clips it changed |
+| `past` | | | `done` and `undone`: the last 30 steps of the history, the next one to undo or redo first, each `{"step","label","about"}`, and `"by"` for what a program did, with the ids of the clips it changed |
 | `skip`, `unskip` | | | `done` |
+| `turn` | `label`: what the program is called | | A call of a program begins: its steps are one thing to undo for a person |
 | `begin` | `label`, `mode` | | |
 | `again`, `extend` | | a list of edits | |
 | `end`, `cancel` | | | `seq` for `end` |

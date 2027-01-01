@@ -419,6 +419,11 @@ priv fn step_text(s: Step, edits: str, back: str) -> str {
         put_key(mut w, "after")
         w.out.push_str("${s.after}")
     }
+    if s.turn > 0 {
+        put_key(mut w, "turn")
+        w.out.push_str("${s.turn}")
+    }
+    if !s.by.is_empty() { put_text(mut w, "by", s.by) }
     put_text(mut w, "label", s.label)
     put_text(mut w, "mode", if s.mode is .Forced { "forced" } else { "strict" })
     match s.origin {

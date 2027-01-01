@@ -269,6 +269,7 @@ priv fn Session.act(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
         "run" => s.at_writer(ask, body),
         "undo" => s.at_writer(ask, body),
         "redo" => s.at_writer(ask, body),
+        "turn" => s.at_writer(ask, body),
         "skip" => s.at_writer(ask, body),
         "unskip" => s.at_writer(ask, body),
         "begin" => s.at_writer(ask, body),
@@ -312,6 +313,7 @@ priv fn Session.act_with(mut s: Session, mut c: project.Client, ask: Ask, line: 
         "run" => s.writer_does(mut c, ask, body),
         "undo" => s.writer_does(mut c, ask, body),
         "redo" => s.writer_does(mut c, ask, body),
+        "turn" => s.writer_does(mut c, ask, body),
         "skip" => s.writer_does(mut c, ask, body),
         "unskip" => s.writer_does(mut c, ask, body),
         "begin" => s.writer_does(mut c, ask, body),
@@ -430,14 +432,11 @@ priv fn end_with_faces(mut c: project.Client) {
     if !more.is_empty() { let _ = try c.extend(move more) }
 }
 
-/// An agent's writer has the name "agent", or one that begins with "agent-" (server/agents.js).
-priv fn is_agents(writer: str) -> bool { writer == "agent" || writer.starts_with("agent-") }
-
 /// What the step of a message does to the edits that wait for the person's answer. Every message of every package
 /// comes by here, so no package has to ask. A person's own changes are free, and so is what an agent sends with
 /// `"person":true`: what the person told it.
 priv fn held_after(c: project.Client, ask: Ask, edits: Vec<project.Edit>) -> review.Held {
-    if ask.person || !is_agents(c.writer()) || !review.any_held(c.project) { return review.Held {} }
+    if ask.person || !project.is_agent(c.writer()) || !review.any_held(c.project) { return review.Held {} }
     let after = c.project.clone()
     // Edits that don't fit are refused when they are done, with their reason.
     if (try after.apply_all(edits.clone())) is .Err(_) { return review.Held {} }
@@ -538,8 +537,8 @@ priv fn put_writer(mut h: Head, c: project.Client) {
 /// How many steps back `past` tells.
 priv const PAST: u64 = 30
 
-/// The writer's own steps: "done", what undo takes back, the next one first, and "undone", what redo does again.
-/// Each is {"step":COUNT,"label":TEXT,"about":[TEXT]}, a clip by its id, and one with words with how those begin.
+/// The steps of the history: "done", what undo takes back, the next one first, and "undone", what redo does again.
+/// Each is {"step":COUNT,"label":TEXT,"by":TEXT,"about":[TEXT]}, "by" only for what a program did for the person, a clip by its id, and one with words with how those begin.
 priv fn past_head(c: project.Client) -> Head {
     let h = head(true)
     put_past(mut h, "done", c.project, c.past(PAST))
@@ -562,6 +561,10 @@ priv fn push_past(mut h: Head, p: project.Project, past: project.Past) {
     h.out.push_str(past.step)
     h.out.push_str(",\"label\":")
     std.json.push_str(mut h.out, past.label)
+    if !past.by.is_empty() {
+        h.out.push_str(",\"by\":")
+        std.json.push_str(mut h.out, past.by)
+    }
     h.out.push_str(",\"about\":[")
     for i in 0..past.about.len() {
         if i > 0 { h.out.push_byte(',') }
@@ -740,6 +743,10 @@ priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
             }
         },
         "redo" => match try c.redo(ask.mode) { .Ok(seq) => done(seq), .Err(why) => step_refused(why) },
+        "turn" => {
+            c.begin_turn(ask.label)
+            head(true)
+        }
         "skip" => {
             let h = head(true)
             put_flag(mut h, "done", c.history.skip())

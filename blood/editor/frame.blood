@@ -206,7 +206,22 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
     }
     let name = if tool == "play" && s.playing { "Pause" } else { shell.tool_name(tool) }
     let sign = if !s.style.stands.signs { "" } else if tool == "play" && s.playing { "pause" } else { tool.clone() }
-    Part { kind: "button", key: tool.clone(), label: s.t(name), side: if sign.is_empty() { "" } else { s.key_of(tool) }, on, sign, held }
+    Part { kind: "button", key: tool.clone(), label: s.t(name), side: if sign.is_empty() { "" } else { s.key_of(tool) }, on, sign, held, hint: s.takes(tool) }
+}
+
+/// What undo or redo would take, and which program did it. Nothing for another tool.
+fn Editor.takes(s: Editor, tool: str) -> str {
+    let label = ""
+    let by = ""
+    if tool == "undo" {
+        label = s.t(s.work.undo_label() ?? "")
+        by = s.work.undo_by()
+    }
+    if tool == "redo" {
+        label = s.t(s.work.redo_label() ?? "")
+        by = s.work.redo_by()
+    }
+    if by.is_empty() { label } else { s.fill_two("{1}, by {2}", label, by) }
 }
 
 /// What a press in a room of the frame sends.

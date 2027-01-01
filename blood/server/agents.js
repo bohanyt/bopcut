@@ -90,6 +90,8 @@ const COPIED = Symbol("copied");
 const OUTSIDE = Symbol("outside");
 /** What still goes on after an answer: the files of a template are being kept. */
 const KEEPING = Symbol("keeping");
+/** Seats of the editor itself: what they do, the person did with a button. */
+const WORKERS = new Set(["page", "sounds"]);
 /** The picture an operation answers with. */
 const SHEET = Symbol("sheet");
 /** What was said of the fields that were worked out for an operation. */
@@ -596,6 +598,8 @@ export class Agents {
 		tools = { cutout: ownCutout().length > 0, separate: ownSeparate().length > 0 },
 	}) {
 		this.rooms = rooms;
+		/** What the program of an agent is called, or "": who hears their names says so (agent-http.js). */
+		this.nameOf = () => "";
 		this.makeHost = makeHost;
 		this.guides = guides;
 		this.idleAfter = idleAfter;
@@ -1002,6 +1006,8 @@ export class Agents {
 			}
 			// The steps of the others that are on their way are here after this.
 			await tick();
+			// What this call does is one thing to take back for the person.
+			place.host.turn(WORKERS.has(who) ? "" : this.nameOf(who) || "AI");
 			return work(place);
 		});
 		place.queue = turn.catch(() => {});

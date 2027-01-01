@@ -32,6 +32,7 @@ pub fn History.json(h: History) -> str {
     kept_json(mut out, "done", h.done)
     kept_json(mut out, "undone", h.undone)
     kept_json(mut out, "skipped", h.skipped)
+    if !h.taken.is_empty() { kept_json(mut out, "taken", h.taken) }
     out.push_byte('}')
     out.into_str_lossy()
 }
@@ -44,6 +45,10 @@ priv fn kept_json(mut out: std.bytes.Bytes, name: str, list: Vec<Kept>) {
         out.push_bytes(text_json(list[i].id))
         out.push_str(",\"label\":")
         out.push_bytes(text_json(list[i].label))
+        if !list[i].by.is_empty() {
+            out.push_str(",\"by\":")
+            out.push_bytes(text_json(list[i].by))
+        }
         out.push_str(",\"edits\":")
         out.push_str(list[i].edits)
         out.push_str(",\"back\":")
@@ -62,6 +67,7 @@ pub fn History.parse(text: str) -> History fails { BadStep } {
     h.done = read_kept(n, "done")?
     h.undone = read_kept(n, "undone")?
     h.skipped = read_kept(n, "skipped")?
+    h.taken = read_kept(n, "taken")?
     h
 }
 
@@ -88,7 +94,8 @@ priv fn read_kept(n: std.json.DocNode, name: str) -> Vec<Kept> fails { BadStep }
     if !list.is_array() { fail BadStep { why: "\"$name\" has to be a list" } }
     let items = list.elems()
     while items.next(list) is .Some(at) {
-        out.push(Kept { id: text_of(at, "id")?, label: text_of(at, "label")?, edits: list_of(at, "edits")?, back: list_of(at, "back")? })
+        let by = if at.get("by").is_some() { text_of(at, "by")? } else { "" }
+        out.push(Kept { id: text_of(at, "id")?, label: text_of(at, "label")?, by, edits: list_of(at, "edits")?, back: list_of(at, "back")? })
     }
     out
 }
