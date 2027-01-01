@@ -21,6 +21,8 @@ const RUN_FROM = 0.3;
 const STILL = -1e6;
 /** The largest side of a painted text, in pixels of its canvas. */
 const MOST = 4096;
+/** A text that makes itself smaller to fit gets no smaller than this share of its size. */
+const LEAST = 0.05;
 /** A text is painted for the next of these sizes above the one it has on the screen: each is this much larger than the last. */
 const LADDER = Math.SQRT2;
 /**
@@ -482,7 +484,7 @@ export class Texts {
 					const wider = line.words.length ? line.width + space * Math.max(word.scale, line.words[line.words.length - 1].scale) + word.width : word.width;
 					if (limit > 0 && line.words.length && wider > limit) {
 						lines.push(line);
-						line = { words: [word], width: word.width, isRest: true };
+						line = { words: [word], width: word.width };
 					} else {
 						line.words.push(word);
 						line.width = wider;
@@ -503,27 +505,36 @@ export class Texts {
 			}
 			return { lines, tooWide, space };
 		};
-
-		let px = base;
-		let made = wrap(px);
-		if (fitWidth > 0 && (made.tooWide || (mostLines > 0 && made.lines.length > mostLines))) {
-			// Smaller, down to half: the largest size at which it fits, found by halving the room eight times.
-			let low = 0.5;
-			let high = 1;
+		/** The largest share of the size, between these two, at which the text fits, found by halving the room eight times. */
+		const largest = (low, high, fits) => {
 			let best = null;
 			for (let round = 0; round < 8; round++) {
 				const middle = (low + high) / 2;
-				const tried = wrap(base * middle);
-				if (tried.tooWide || (mostLines > 0 && tried.lines.length > mostLines)) high = middle;
-				else {
-					low = middle;
-					best = middle;
-				}
+				if (fits(wrap(base * middle), base * middle)) low = best = middle;
+				else high = middle;
 			}
-			px = base * (best ?? 0.5);
+			return best;
+		};
+		const tall = ({ lines }, size) => lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * size;
+
+		let px = base;
+		let made = wrap(px);
+		// The lines somebody broke by hand are never too many.
+		const most = mostLines > 0 ? Math.max(mostLines, paragraphs.length) : Infinity;
+		const fits = ({ tooWide, lines }) => !tooWide && lines.length <= most;
+		if (fitWidth > 0 && !fits(made)) {
+			// Smaller, down to half. Still too long: it gets more lines, and only then smaller again, until they take no more
+			// than half of the frame. No word runs out of the picture.
+			const holds = (tried, size) => !tried.tooWide && tall(tried, size) <= frame.height / 2;
+			px = base * (largest(0.5, 1, fits) ?? (holds(wrap(base / 2), base / 2) ? 0.5 : (largest(LEAST, 0.5, holds) ?? LEAST)));
 			made = wrap(px);
-			// Still too long: what has no line of its own any more goes on in the last one and runs past the width.
-			while (mostLines > 0 && made.lines.length > mostLines && made.lines[made.lines.length - 1].isRest) made.lines[made.lines.length - 2].words.push(...made.lines.pop().words);
+		} else if (isCaption) {
+			// A caption keeps its size, but not one at which words of it lie outside of the frame.
+			const isInside = (tried, size) => tried.lines.every(({ width }) => width <= frame.width) && tall(tried, size) <= frame.height;
+			if (!isInside(made, px)) {
+				px = base * (largest(LEAST, 1, isInside) ?? LEAST);
+				made = wrap(px);
+			}
 		}
 		this.#use(fontOf(style, px), style.letterSpacing, style.fontKerning);
 		const metrics = this.#ink.measureText("Hg");
@@ -810,7 +821,9 @@ export class Texts {
 		}
 		const turns = now?.kind === "write-on" ? PEN_TURNS : TURNS;
 		const span = units > 1 ? Math.min(turns.most, Math.max(turns.least, turns.of / units)) : 1;
-		const howFar = (unit) => clamp01((now.share - (units > 1 ? (unit / (units - 1)) * (1 - span) : 0)) / span);
+		// The share says how much of the text is there: when it leaves it goes from 1 to 0, and the first letter goes first.
+		const gone = now?.leaves ? 1 - now.share : now?.share;
+		const howFar = (unit) => clamp01((gone - (units > 1 ? (unit / (units - 1)) * (1 - span) : 0)) / span);
 		for (const line of lines) {
 			const base = line.base;
 			const { middle } = line;
@@ -877,7 +890,7 @@ export class Texts {
 					if (now.kind === "scramble") {
 						// Another letter stands in its place until its turn has come; the turns are evenly spread.
 						piece.alpha *= now.leaves ? eased : 1;
-						const isTurned = now.leaves ? now.share <= (word.unit + i) / units + 1e-6 : now.share >= (word.unit + i + 1) / units - 1e-6;
+						const isTurned = now.leaves ? gone <= (word.unit + i) / units + 1e-6 : gone >= (word.unit + i + 1) / units - 1e-6;
 						if (!isTurned && !single) {
 							const pool = POOLS.find(([is]) => is.test(piece.text))?.[1] ?? line.words.flatMap((w) => w.letters).filter((l) => STRONG.test(l));
 							if (pool.length) {
@@ -909,14 +922,17 @@ export class Texts {
 		const last = pieces[pieces.length - 1];
 		let line = made.lines[0];
 		let x = line ? (line.isRight ? line.left + line.width : line.left) : 0;
-		let alpha = 1;
 		if (last) {
 			line = last.word.line;
 			x = last.isRight ? last.left - px * CARET * 1.5 : last.left + last.width + px * CARET * 0.5;
-			alpha = last.alpha;
 		}
-		if (!line || !(alpha > 0)) return null;
-		return [x, line.base - made.ascent * 0.92 * line.grow, px * CARET, (made.ascent * 0.92 + made.descent * 0.6) * line.grow, alpha];
+		if (!line || (last && !(last.alpha > 0))) return null;
+		const top = line.base - made.ascent * 0.92 * line.grow;
+		const tall = (made.ascent * 0.92 + made.descent * 0.6) * line.grow;
+		if (!last) return [x, top, px * CARET, tall, 1];
+		// It grows with a word that is being said.
+		const { cx, cy, grow } = last;
+		return [cx + (x - cx) * grow, cy + (top - cy) * grow, px * CARET * grow, tall * grow, last.alpha];
 	}
 
 	/** The boxes behind a text: one around all of it, one for each line, or one for each word. Where they overlap the colour is laid on once. */

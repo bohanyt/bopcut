@@ -1,0 +1,150 @@
+/// Steady noise out of a recording: hiss, a hum, a fan. How loud the noise is in each pitch is heard once, where nobody
+/// speaks (`web/sound/noise.js`), and stays with the clip as a short text. The effect "noise" takes that much away.
+namespace sound
+
+/// What the noise of a clip is, as the page or the server heard it.
+priv const FLOOR: str = "noiseFloor"
+priv const FLOOR_FORM: str = "\"floor\" is what the server heard, a text for each file. Leave it out."
+
+/// So many seconds around what a clip plays say what its room is like too. Of a long recording four parts do.
+priv const AROUND: f64 = 15.0
+priv const PART: f64 = 30.0
+
+/// The sound of a file, as `"floor"` names it: "rec", or "rec#2" for its third audio track.
+priv fn heard_file(c: project.Clip) -> str {
+    let number = audio_played(c)
+    if number == 0 { source_of(c) } else { "${source_of(c)}#$number" }
+}
+
+priv fn is_noise(text: str) -> bool {
+    let words = std.text.split(text, " ")
+    if words.len() < 10 || words.len() > 200 { return false }
+    for word in words {
+        let x = std.num.parse_f64(word) catch { std.Malformed { .. } => return false }
+        if !(x >= -400.0 && x <= 100.0) { return false }
+    }
+    true
+}
+
+/// The seconds of a file that are listened to, for clips that play `from` to `to` of it.
+priv fn listened(from: f64, to: f64) -> str {
+    let first = std.f64.max(from - AROUND, 0.0)
+    let last = to + AROUND
+    if last - first <= 4.0 * PART { return "[[${num(first)},${num(last)}]]" }
+    let step = (last - first - PART) / 3.0
+    let out: Vec<str> = []
+    for i in 0..4 {
+        let at = first + step * i.to_f64()
+        out.push("[${num(at)},${num(at + PART)}]")
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+/// The files of these clips with the parts to listen to, `[{"file":"rec#2","media":"rec","number":2,"parts":[[0,25]]}]`.
+priv fn rooms(clips: Vec<project.Clip>) -> str {
+    let files: Vec<str> = []
+    for c in clips { if !files.contains(heard_file(c)) { files.push(heard_file(c)) } }
+    let out: Vec<str> = []
+    for file in files {
+        let first = std.f64.INFINITY
+        let last = 0.0
+        let one = feature.Values.new()
+        for c in clips {
+            if heard_file(c) != file { continue }
+            let (from, to) = part_played(c)
+            if first == std.f64.INFINITY {
+                one.text("file", file)
+                one.text("media", source_of(c))
+                one.count("number", audio_played(c))
+            }
+            first = std.f64.min(first, from)
+            last = std.f64.max(last, to)
+        }
+        one.json("parts", listened(first, last))
+        out.push(one.done())
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+/// `sound.denoise`: takes steady noise out of clips, `"strength"` light, medium or strong, or `"amount"` in decibels.
+/// Without `"floor"` somebody has to listen first.
+priv fn denoise(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    if field_flag(ask, "off")? == Option.Some(true) { return change_sound(ask, p, "Remove effect") { mut new => without_effect(mut new, "noise") }? }
+    let e = effect_of("noise")
+    let wish = Wish { id: "noise", on: .Some(true) }
+    if field_text(ask, "strength")? is .Some(name) {
+        wish.style = style_named(e, name)
+        if wish.style.is_none() { fail no("\"strength\" is one of ${style_names(e)}.") }
+    }
+    if feature.has(ask, "amount") { wish.sets.push(Setting { knob: "amount", value: value_for(e.knobs[0], ask, "amount")? }) }
+    denoised(ask, p, wish)?
+}
+
+priv fn denoised(ask: std.json.DocNode, p: project.Project, wish: Wish) -> feature.Reply fails { No } {
+    if feature.has(ask, "track") { fail no("Each recording has a noise of its own. Send \"clips\" with the ids of clips, or \"all\", in place of \"track\".") }
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let id = in_indonesian(ask)?
+    let picked = pick(ask, s)?
+    let clips: Vec<project.Clip> = []
+    for one in picked.ids {
+        let c = s.clip(one) ?? continue
+        if !can_separate(c) { fail no(if is_person(ask)? { in_words("This one is no recording.", id) } else { "\"$one\" plays no file of its own. Send the clip of a video or a sound." }) }
+        clips.push(c.to_owned())
+    }
+    let floor = ask.get("floor") ?? {
+        let send = feature.Values.new()
+        send.text("do", "sound.denoise")
+        send.text("scene", s.id)
+        send.json("clips", list_json(picked.ids))
+        if wish.style is .Some(i) { send.text("strength", effect_of("noise").styles[i].name) }
+        for x in wish.sets { if x.value is .Number(n) { send.number(x.knob, n) } }
+        if id { send.text("lang", "id") }
+        if is_person(ask)? { send.flag("person", true) }
+        if may_change_all(ask)? { send.flag("over", true) }
+        let v = feature.Values.new()
+        v.json("needs", "[\"floor\"]")
+        v.json("clips", list_json(picked.ids))
+        v.json("rooms", rooms(clips))
+        v.json("send", send.done())
+        return feature.says(v)
+    }
+    if !floor.is_object() { fail no(FLOOR_FORM) }
+    let edits: Vec<project.Edit> = []
+    let quiet: Vec<str> = []
+    let last = project.Params.new()
+    for c in clips {
+        let heard = word_in(floor, heard_file(c))
+        if heard.is_empty() {
+            quiet.push(c.id.clone())
+            continue
+        }
+        if !is_noise(heard) { fail no(FLOOR_FORM) }
+        let new = c.params.clone()
+        with_effect(mut new, wish)
+        new.set(FLOOR, .Text(heard))
+        edits.append_move(param_edits(s.id, c, new))
+        last = move new
+    }
+    if quiet.len() == clips.len() { fail no(in_words("No steady noise is heard under it, so nothing changes.", id)) }
+    let v = feature.Values.new()
+    say_clips(mut v, picked)
+    if picked.ids.len() == 1 { told(mut v, last) }
+    if !quiet.is_empty() { v.json("quiet", list_json(quiet)) }
+    answer(ask, p, "Reduce noise", move edits, v)?
+}
+
+/// Whether somebody heard the noise of all these clips already, so that a setting of it can change by itself.
+priv fn knows_noise(ask: std.json.DocNode, p: project.Project) -> bool fails { No } {
+    if feature.has(ask, "track") { return false }
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    for id in pick(ask, s)?.ids { if s.clip(id) is .Some(c) { if c.params.text(FLOOR).is_none() { return false } } }
+    true
+}
+
+/// A press of a person: the selected recordings, each with its own noise.
+priv fn denoise_pressed(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> feature.Reply fails { No } {
+    let can: Vec<str> = [c.id.clone() for c in clips_of(s, ids) if can_separate(c)]
+    let v = order_for("denoise", s, if can.is_empty() { ids.clone() } else { can })
+    v.text("lang", if in_indonesian(ask)? { "id" } else { "en" })
+    again(p, "denoise", v)?
+}

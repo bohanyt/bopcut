@@ -62,6 +62,9 @@ body.fingers {
 .fingers .panel .plays .signed { width: 44px; height: 44px; }
 .fingers .panel .samples { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 .fingers .panel button.sample { height: 60px; }
+/* No pointer brings the cross out. The room around it is the cross's too. */
+.fingers .panel .sample .away { width: 22px; height: 22px; background: rgb(0 0 0 / 0.45); opacity: 1; }
+.fingers .panel .sample .away::before { content: ""; position: absolute; inset: -4px -4px -12px -12px; }
 .fingers .panel .tiles { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
 .fingers .panel .tile .label { font-size: var(--quiet-text); }
 .fingers .panel .channels button { width: 44px; height: 44px; }
@@ -136,10 +139,12 @@ body.fingers {
 
 /* The sheet. */
 .phone #sheet { align-items: flex-start; justify-content: flex-end; padding: 15px 0 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; background: var(--panel); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.35); touch-action: none; }
+/* Its box comes before the bar that it lies over, and the tracks are drawn below it. */
+.phone #script { z-index: 2; background: var(--panel); }
 .phone #sheet::before { content: ""; position: absolute; top: 7px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--quiet); opacity: 0.6; }
 .phone #sheet button.signed { width: 44px; height: 44px; }
 .phone #sheet svg.sign { width: 18px; height: 18px; }
-.phone :is(#sheet, #tabs, #title, #bin, #settings) { transform: translateY(var(--pulled, 0)); }
+.phone :is(#sheet, #tabs, #title, #bin, #settings, #script) { transform: translateY(var(--pulled, 0)); }
 .phone #title:not([role]) { padding: 0 12px; }
 /* What is selected and its panel scroll as one, the panel first: it is what the sheet was opened for. */
 .phone #settings:not([hidden]) { display: block; overflow: hidden auto; }
@@ -147,7 +152,7 @@ body.fingers {
 .phone #details:has(+ .panel:not(:empty)) { border-bottom: 0; }
 .phone #details { padding: 12px 12px 0; }
 @media (prefers-reduced-motion: no-preference) {
-	.phone :is(#sheet, #tabs, #title, #bin, #settings) { animation: rise 0.16s ease-out; }
+	.phone :is(#sheet, #tabs, #title, #bin, #settings, #script) { animation: rise 0.16s ease-out; }
 	@keyframes rise { from { transform: translateY(60px); opacity: 0; } }
 	.phone :is(#menu, #tile-menu) { animation: rise 0.14s ease-out; }
 }
@@ -211,6 +216,9 @@ body.fingers {
 .phone :is(#small, #away, .coming) { width: calc(100vw - 16px); max-width: none; }
 .phone .aside { border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; }
 /* The card of a file has its time beside its name: under the strip are its buttons. */
+.fingers #halves .tall input { height: 44px; }
+.phone #halves .tall { flex: 1 0 100%; order: -1; }
+.phone #halves .tall input { flex: 1; }
 .phone :is(#trimmer, #halves, #model-view) footer { flex-wrap: wrap; padding: 6px 12px; }
 .phone #trimmer h2 { padding-right: 140px; }
 .phone #trimmer footer .time:not(.time ~ .time) { position: absolute; top: 0; right: 56px; line-height: 46px; }

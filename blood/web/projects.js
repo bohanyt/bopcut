@@ -35,6 +35,10 @@ const ABOUT_STEP = {
 	openLost: ["could not go on", "tidak bisa dilanjutkan"],
 };
 
+/** What a seat tells when a step of the person is not in the project any more, and how often it did. */
+const TAKEN_BACK = new Set(["refused", "setAside", "dropped"]);
+let takenBack = 0;
+
 /** This tab's place at the project of a server (server/seat.js), and where that is. */
 let seat = null;
 let shared = null;
@@ -232,8 +236,8 @@ async function takeFiles() {
 	addFiles(
 		files
 			.filter((file) => !file.missing && (others.has(file.id) || !media.get(file.id)))
-			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
-			.map(({ id, name, kind, duration, width, height, audio, credit, words, small, family, weight, italic, for: role }) => ({
+			.map((file) => ({ ...file, ...saysIn(file) }))
+			.map(({ id, name, kind, duration, width, height, audio, credit, words, unheard, small, family, weight, italic, for: role }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
@@ -244,6 +248,7 @@ async function takeFiles() {
 				sounds: audio,
 				credit,
 				words,
+				unheard,
 				light: !!small,
 				role,
 				font: kind === "font" ? { family, weight, italic } : undefined,
@@ -257,8 +262,15 @@ function lostAmong(files) {
 	return (answer?.ok ? answer.got.lost : []).map((file) => ({ ...file, lost: true }));
 }
 
-/** Whether the words of a file are known, for one that can have some. */
-const saysIn = ({ kind, words }) => (kind === "video" || kind === "audio" ? words !== undefined && words !== null && words !== false : undefined);
+/**
+ * Of a file that can have words: how many are known, and whether some of it was not listened to yet. The stretches in `heard`
+ * are in order; words without any are somebody's who wrote down all of it.
+ */
+function saysIn({ kind, words, heard, duration }) {
+	if (kind !== "video" && kind !== "audio") return { words: undefined, unheard: undefined };
+	const isWhole = heard?.length ? heard[0][0] <= 0.5 && !(heard[0][1] < duration - 0.5) : words > 0;
+	return { words: Number(words) || 0, unheard: !isWhole };
+}
 
 /** The id of the open project: the server's, or that in its file. */
 export const openId = () => shared?.id ?? keeper?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
@@ -555,6 +567,7 @@ function hear(from, { kind, why: english, label, got }) {
 	// It is away because it changes, and `changing` says so.
 	if (isUpdating() && ["offline", "build", "loaded"].includes(kind)) return;
 	if (kind === "build") lookForUpdate();
+	if (TAKEN_BACK.has(kind)) takenBack += 1;
 	const why = inWords(english);
 	if (kind === "offline" || kind === "trouble") {
 		setTrouble(why);
@@ -610,6 +623,14 @@ export const troubleNow = () => trouble;
 
 /** For the checks: the seat at the server's project, when there is one. */
 export const sharedSeat = () => seat;
+
+/** Waits until the server has every step made so far. False when it took one back, or another project was opened. */
+export async function stepsTaken() {
+	if (!seat) return true;
+	const [from, before] = [seat, takenBack];
+	await from.settled();
+	return from === seat && takenBack === before;
+}
 
 // What the editor changed by itself goes to the server like the host's own answers.
 onMade((answer) => seat?.sent(answer));

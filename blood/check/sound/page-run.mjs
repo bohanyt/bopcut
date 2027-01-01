@@ -29,6 +29,7 @@ try {
 	await page.waitForFunction(() => window.check?.ready, null, { timeout: 10000 });
 	const all = { gateOn: true, eqLowCut: true, eqMid1Db: -3, eqHighDb: 2, compOn: true, compThreshold: -30, compMakeup: 4, satOn: true, deessOn: true, audioEffect: "radio", audioEffectAmount: 30, revOn: true, limitOn: true };
 	const each = {
+		"noise reduction": { noiseOn: true, noiseFloor: Array(66).fill(-70).join(" ") },
 		gate: { gateOn: true },
 		equalizer: { eqLowCut: true, eqMid2Db: 6 },
 		compressor: { compOn: true, compStyle: "punchy" },

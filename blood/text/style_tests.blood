@@ -121,7 +121,7 @@ test "refusals of a look say what to send" {
     assert send(mut c, "add", "{}") == r#"Send "text" with the words to show, as {"text":"WAIT FOR IT","start":0,"duration":2}."#
     assert send(mut c, "add", r#"{"text":"Hi","id":"a"}"#).starts_with("There is a clip \"a\" already.")
     assert send(mut c, "save", r#"{"clip":"a","name":"  "}"#).starts_with("Send \"name\" with what the style is called")
-    assert send(mut c, "forget", r#"{"name":"Mine"}"#) == "There is no saved style \"Mine\". There are no saved styles: text.save makes one."
+    assert send(mut c, "forget", r#"{"name":"Mine"}"#) == "There is no style \"Mine\". Send one of: Bold, Outline, Box, Keyword, Pop, Title."
     assert send(mut c, "fly", "{}") == "unknown"
 }
 

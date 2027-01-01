@@ -15,6 +15,7 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "styles" => list_styles(ask, p)?,
         "save" => save_style(ask, p)?,
         "forget" => forget_style(ask, p)?,
+        "bring_back" => bring_back(ask, p)?,
         "caption" => make_captions(ask, body, p)?,
         "hear" => ask_to_hear(ask, p)?,
         "names" => keep_names(ask, p)?,

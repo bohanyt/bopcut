@@ -1,16 +1,20 @@
 /// A person's saved styles in every project. They are in the project, so that it stays whole on another computer and Undo
 /// has them, and beside all projects as "library" (`wants.txt`), as `{"styles":{"Mine":{…}},"default":"Mine"}`. What the
-/// project has under a name counts there. What is kept beside the projects is not undone.
+/// project has under a name counts there. What is kept beside the projects is not undone: the styles that were taken away
+/// are under "gone" there, the last one at the end, and come back one after the other (`bring_back`).
 namespace text
 
 /// A saved style: its name and its look, as JSON.
 priv struct Kept { name: str, look: str }
 
-/// The saved styles a message can use, those of packs, and the one for what comes when the message names none.
-priv struct Wardrobe { saved: Vec<Kept>, packs: Vec<Kept>, usual: str }
+/// The saved styles a message can use, those of packs, and the one for what comes when the message names none. `spoken`
+/// is the one a person chose for captions, and `gone` what was taken away: one without a look is a style there always is.
+priv struct Wardrobe { saved: Vec<Kept>, packs: Vec<Kept>, usual: str, spoken: str = "", gone: Vec<Kept> = [] }
 
 /// So many styles are kept for every project: they travel with each message.
 priv const MOST_KEPT: u64 = 60
+/// So many that were taken away can come back.
+priv const MOST_GONE: u64 = 20
 
 /// Those kept beside the projects.
 priv fn library_of(ask: std.json.DocNode) -> Wardrobe {
@@ -18,9 +22,25 @@ priv fn library_of(ask: std.json.DocNode) -> Wardrobe {
     let library = ask.get("library") ?? return out
     if !library.is_object() { return out }
     if library.get("default") is .Some(n) { out.usual = "${n.as_str() ?? ""}" }
+    if library.get("captions") is .Some(n) { out.spoken = "${n.as_str() ?? ""}" }
     out.saved = styles_in(library)
+    if library.get("gone") is .Some(list) {
+        if list.is_array() {
+            let items = list.elems()
+            while items.next(list) is .Some(one) {
+                if !one.is_object() { continue }
+                let name = if one.get("name") is .Some(n) { "${n.as_str() ?? ""}" } else { "" }
+                if name.is_empty() { continue }
+                let look = if one.get("look") is .Some(x) { if x.is_object() { std.text.from_utf8_lossy(x.raw_bytes()) } else { "" } } else { "" }
+                out.gone.push(Kept { name, look })
+            }
+        }
+    }
     out
 }
+
+/// Whether a person took a style away that there always is.
+priv fn is_away(w: Wardrobe, name: str) -> bool { w.gone.any({ x => x.look.is_empty() && x.name.lower() == name.lower() }) }
 
 /// The styles under `"styles"`, by their names.
 priv fn styles_in(kept: std.json.DocNode) -> Vec<Kept> {
@@ -44,6 +64,8 @@ priv fn wardrobe(ask: std.json.DocNode, p: project.Project) -> Wardrobe {
     // A project that says there is none has none.
     let said: Option<str> = if p.data.text(FIRST_CHOICE) is .Some(own) { .Some(own) } else { choice_on_clips(p) }
     out.usual = said ?? kept.usual
+    out.spoken = kept.spoken.clone()
+    for one in kept.gone { out.gone.push(one.clone()) }
     out
 }
 
@@ -54,12 +76,18 @@ priv fn saved_look(w: Wardrobe, name: str) -> Option<project.Params> {
     .None
 }
 
-/// Every name there is: the saved ones, those of packs, then those there always are.
+/// Every name there is: the saved ones, those of packs, then those there always are, but for what was taken away.
 priv fn style_names(w: Wardrobe) -> Vec<str> {
     let out: Vec<str> = [x.name.clone() for x in w.saved]
     for one in w.packs { out.push(one.name.clone()) }
-    for name in STARTERS { if !out.contains(titled(name)) { out.push(titled(name)) } }
+    for name in STARTERS { if !out.contains(titled(name)) && !is_away(w, name) { out.push(titled(name)) } }
     out
+}
+
+/// The style a person chose for captions, as it is called.
+priv fn spoken_of(w: Wardrobe) -> Option<str> {
+    if saved_look(w, w.spoken).is_some() { return .Some(w.spoken.clone()) }
+    if starter(w.spoken).is_some() { .Some(titled(w.spoken.lower())) } else { .None }
 }
 
 /// The style a person chose for what gets none.
@@ -79,8 +107,51 @@ priv fn library_json(w: Wardrobe) -> str {
     let out = feature.Values.new()
     out.json("styles", if w.saved.is_empty() { "{}" } else { styles.done() })
     if !w.usual.is_empty() { out.text("default", w.usual) }
+    if !w.spoken.is_empty() { out.text("captions", w.spoken) }
+    if !w.gone.is_empty() {
+        let rows: Vec<str> = []
+        for one in w.gone {
+            let row = feature.Values.new()
+            row.text("name", one.name)
+            if !one.look.is_empty() { row.json("look", one.look) }
+            rows.push(row.done())
+        }
+        out.json("gone", "[${std.text.join(rows, ",")}]")
+    }
     out.done()
 }
+
+/// Keeps in mind what was taken away.
+priv fn note_gone(mut w: Wardrobe, name: str, look: str) {
+    w.gone.retain({ x => x.name != name || x.look.is_empty() != look.is_empty() })
+    w.gone.push(Kept { name: name.clone(), look: look.clone() })
+    while w.gone.len() > MOST_GONE { let _ = try w.gone.remove(0) }
+}
+
+/// Brings a style back that was taken away: the one with that name, or the last one. Once more, and the one before it
+/// comes. A text that has its look had it all the time.
+priv fn bring_back(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "name", false)?
+    let kept = library_of(ask)
+    let names: Vec<str> = [x.name.clone() for x in kept.gone]
+    if names.is_empty() { fail stop("No style was taken away.") }
+    let name = field_text(ask, "name")? ?? names[names.len() - 1].clone()
+    let at = names.len()
+    for i in 0..names.len() { if names[i] == name { at = i } }
+    if at == names.len() { fail stop("\"${name}\" was not taken away. Send one of: ${std.text.join(names, ", ")}.") }
+    let one = kept.gone[at].clone()
+    let _ = try kept.gone.remove(at)
+    if !one.look.is_empty() {
+        if kept.saved.len() >= MOST_KEPT { fail stop(too_many(kept)) }
+        // What was saved under that name since then stays.
+        if !kept.saved.any({ x => x.name == one.name }) { kept.saved.push(one.clone()) }
+    }
+    let v = feature.Values.new()
+    v.text("style", one.name)
+    kept_step(ask, p, "Bring back style", [], v, kept)?
+}
+
+priv fn too_many(w: Wardrobe) -> str { "There are ${MOST_KEPT} saved styles already. Take one away first, as {\"do\":\"text.forget\",\"name\":\"${w.saved[0].name}\"}." }
 
 /// The answer of a message that changes the saved styles. Where only what is beside the projects changes, it is no step.
 priv fn kept_step(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, move v: feature.Values, now: Wardrobe) -> feature.Reply fails { Stop } {

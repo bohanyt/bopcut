@@ -111,6 +111,9 @@ fn Editor.drop_step(mut s: Editor) { let _ = try s.make("\"do\":\"cancel\"", "")
 
 fn Editor.undo_step(mut s: Editor) fails { NotDone } { s.make("\"do\":\"undo\",\"mode\":\"forced\"", "")? }
 
+/// Passes over the step that undo would take.
+fn Editor.pass_step(mut s: Editor) fails { NotDone } { s.make("\"do\":\"skip\"", "")? }
+
 fn Editor.redo_step(mut s: Editor) fails { NotDone } { s.make("\"do\":\"redo\",\"mode\":\"forced\"", "")? }
 
 /// Ends a step that nothing holds any more, as the one of a name when the person is done typing it. An open

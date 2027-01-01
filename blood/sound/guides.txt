@@ -24,8 +24,12 @@ Listens to clips and makes them equally loud, by their volume. "clip", "clips", 
 == sound.clean
 A clearer voice in one go: quiet between words, no rumble, even, softer s sounds.
 {"do":"sound.clean","clip":"take"}
+== sound.denoise
+Takes steady noise out of a recording: hiss, hum, a fan, also under the words. It listens to the pauses first.
+{"do":"sound.denoise","clip":"take","strength":"medium"}
+"strength": light, medium or strong, or "amount" in dB, up to 30. "off":true gives the noise back. Not for music or wind.
 == sound.effect
-One effect on a clip, or with "track" on a whole track. "effect": gate, equalizer, compressor, saturation, de-esser, reverb, limiter, or a changed voice: muffled, echo, radio, robot.
+One effect on a clip, or with "track" on a whole track. "effect": noise reduction, gate, equalizer, compressor, saturation, de-esser, reverb, limiter, or a changed voice: muffled, echo, radio, robot.
 {"do":"sound.effect","clip":"take","effect":"reverb","style":"bathroom","mix":20}
 {"do":"sound.effect","clip":"take","effect":"radio"}
 "on":false switches it off, "remove":true takes it out. The styles and settings of one:
@@ -87,6 +91,9 @@ Voices: Kore (firm), Puck (upbeat), Charon (informative), Gacrux (mature), Sulaf
 == sound.takes
 The voices that a person recorded here, a line each, with every take of them and which one plays.
 {"do":"sound.takes"}
+== sound.lines
+Which lines of a script are recorded, by the codes they begin with, as A01.
+{"do":"sound.lines"}
 == sound.choose_take
 Another take of a recorded voice, by its number. It gets the place of the one that plays.
 {"do":"sound.choose_take","clip":"voice","take":1}

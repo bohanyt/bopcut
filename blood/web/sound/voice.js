@@ -62,9 +62,10 @@ class Radio {
 
 	#tune() {
 		const share = this.amount.now[0];
-		const [low, high] = [between(250, 500, share), between(5000, 2600, share)];
-		this.drive = 1 + 2 * share;
-		const shapes = row(24).flatMap((q) => [shape("high", low, this.rate, { q }), shape("low", high, this.rate, { q })]);
+		const [low, high] = [300 + 500 * share, 3400 - 1400 * share];
+		this.drive = 1 + 3 * share;
+		// The same filter twice: half of the sound is left at either edge.
+		const shapes = [1, 2].flatMap(() => [shape("high", low, this.rate), shape("low", high, this.rate)]);
 		this.filters = new Filters(shapes, this.filters);
 	}
 
@@ -105,51 +106,50 @@ class Echo {
 			this.into.step();
 			const into = this.into.now[0];
 			const share = this.amount.now[0];
-			const again = 0.25 + 0.3 * share;
+			const [first, again] = [0.25 + 0.5 * share, 0.2 + 0.5 * share];
 			// One step back is the sample before this one.
 			const [a, b] = [l.at(this.wait - 1), r.at(this.wait - 1)];
 			l.write(into * left[i] + again * a);
 			r.write(into * right[i] + again * b);
-			left[i] += 0.8 * share * a;
-			right[i] += 0.8 * share * b;
+			left[i] += first * a;
+			right[i] += first * b;
 		}
 	}
 }
 
 /**
- * A metal voice: the sound times a wave of 50 Hz, which leaves none of its own pitch, and then repeats a
- * hundredth of a second apart, which give it one pitch that never moves. The voice and the robot share the
- * power, so any amount is as loud.
+ * A metal voice: the sound times a wave of 45 Hz, which at the full amount leaves none of its own pitch, and then
+ * repeats 11 ms apart, which give it one pitch that never moves. Any amount is as loud.
  */
 class Robot {
-	static BACK = 0.6;
-
 	constructor(rate, amount, at, joins) {
 		this.rate = rate;
 		this.into = arrival(rate, joins);
 		this.amount = new Glide(rate, 20, [amount]);
-		this.wait = Math.round(rate / 100);
+		this.wait = Math.round(0.011 * rate);
 		this.past = [new Past(this.wait), new Past(this.wait)];
-		this.at = at % Math.round(rate / 50);
+		this.at = at % rate;
 	}
 
 	run(left, right, count) {
-		// The repeats alone would make it louder by this.
-		const loud = Math.SQRT2 * Math.sqrt(1 - Robot.BACK ** 2);
-		const round = Math.round(this.rate / 50);
 		for (let i = 0; i < count; i++) {
 			this.amount.step();
-			const share = (this.amount.now[0] * Math.PI) / 2;
-			const [voice, robot] = [this.amount.now[0] === 1 ? 0 : Math.cos(share), Math.sin(share)];
 			this.into.step();
-			const wave = this.into.now[0] * Math.sin((2 * Math.PI * this.at) / round);
-			this.at = (this.at + 1) % round;
+			const share = this.amount.now[0];
+			const into = this.into.now[0];
+			const robot = 0.35 + 0.65 * share;
+			const [first, again] = [0.5 + 0.3 * share, 0.45 + 0.25 * share];
+			// What the wave and the repeats do to the power of a sound with many pitches, undone.
+			const loud = 1 / Math.sqrt(((1 - robot) ** 2 + robot ** 2 / 2) * (1 + first ** 2 / (1 - again ** 2)));
+			const turn = loud * (1 - robot + robot * Math.sin((2 * Math.PI * 45 * this.at) / this.rate));
+			this.at = (this.at + 1) % this.rate;
 			for (let side = 0; side < 2; side++) {
 				const data = side ? right : left;
 				const past = this.past[side];
-				const ring = loud * wave * data[i] + Robot.BACK * past.at(this.wait - 1);
-				past.write(ring);
-				data[i] = voice * data[i] + robot * ring;
+				const ring = turn * data[i];
+				const back = past.at(this.wait - 1);
+				past.write(into * ring + again * back);
+				data[i] = ring + first * back;
 			}
 		}
 	}

@@ -25,6 +25,11 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         look.set(WORN, .Text(if saved_look(there, name).is_some() { name.clone() } else { titled(name.lower()) }))
         return persons_step(p, "Style", dressed(p, s, others_of(s, ids), look, true))
     }
+    if rest_after(key, "wear:") is .Some(name) { return caption_style(ask, p, s, name)? }
+    if key == "back" || key == "back:captions" {
+        hand_on(ask, mut v)
+        return again(p, "bring_back", v)?
+    }
     if rest_after(key, "template:") is .Some(name) {
         v.text("template", name)
         v.json("start", playhead(ask)?)
@@ -150,6 +155,8 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             if value.is_empty() { return feature.says(feature.Values.new()) }
             v.text("clip", first)
             v.text("name", value)
+            // Without it only this project would have the style.
+            hand_on(ask, mut v)
             return again(p, "save", v)?
         }
         "font" | "otherFont" => {
@@ -268,6 +275,26 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
 priv fn persons_step(p: project.Project, label: str, move edits: Vec<project.Edit>) -> feature.Reply {
     if edits.is_empty() { return feature.says(feature.Values.new()) }
     .Does { label: label.clone(), edits: timeline.claimed(p, move edits), values: "" }
+}
+
+/// The style of captions: of those here, which is a step, and of those to come in every project.
+priv fn caption_style(ask: std.json.DocNode, p: project.Project, s: project.Scene, name: str) -> feature.Reply fails { Stop } {
+    let there = wardrobe(ask, p)
+    let look = style_named(there, name)?
+    let called = if saved_look(there, name).is_some() { name.clone() } else { titled(name.lower()) }
+    look.set(WORN, .Text(called.clone()))
+    let v = feature.Values.new()
+    if ask.get("library").is_some() {
+        let kept = library_of(ask)
+        if kept.spoken != called {
+            kept.spoken = called
+            v.json("library", library_json(kept))
+        }
+    }
+    let ids = in_time(s, { c => is_caption(c) && !is_alone(c) && !is_shut(s, c) })
+    let edits = dressed(p, s, ids, look, true)
+    if edits.is_empty() { return feature.says(v) }
+    .Does { label: "Style", edits: timeline.claimed(p, move edits), values: v.done() }
 }
 
 /// A text at the playhead, to be written over.

@@ -103,6 +103,17 @@ export default async function (page, check, { steps }) {
 		await pick("Out", "fade");
 		equal((await textClip("x1")).params["animation.in"], "typewriter", "in");
 		equal((await textClip("x1")).params["animation.out"], "fade", "out");
+		// A bar after the last letter while it is typed.
+		await page.seek(3500);
+		await page.press("Animation", "#title");
+		const cursor = tab.getByRole("switch", { name: "Typing cursor" });
+		await cursor.click();
+		await page.wait();
+		equal((await textClip("x1")).params.typewriterCaret, true, `the typing cursor (${await note()})`);
+		await cursor.scrollIntoViewIfNeeded();
+		await page.look("typing-cursor");
+		await page.key("Control+z");
+		equal((await textClip("x1")).params.typewriterCaret, undefined, "the typing cursor after undo");
 		const slide = (await tab.locator('#settings select[aria-label="In"] option[value="push"]').count()) ? "push" : "letters";
 		await pick("In", slide);
 		await pick("Out", "letters");

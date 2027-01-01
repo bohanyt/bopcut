@@ -4,6 +4,7 @@
 //   PLAYWRIGHT   where playwright-core is
 //   TONGUE       en or id: the language of the person's browser
 //   SIZE         1440x900
+//   STORY        1: a short with one's own voice instead, see story.mjs
 //   CHROME_ARGS  as the way to draw without a graphics card
 // MEDIA is what media.sh made. After each step there is a picture, how long the page took to answer, and what a person
 // would see is wrong with the controls: words that are cut off, controls outside the window, two on one place, words of
@@ -49,6 +50,9 @@ const listenTo = (one) => {
 	one.on("response", (answer) => answer.status() >= 400 && wrong.push(`${answer.status()} ${answer.url()}`));
 };
 listenTo(page);
+// Another evening in place of the first hour: a short with one's own voice.
+const story = process.env.STORY ? await import("./story.mjs") : null;
+await story?.prepare(context);
 
 // What a person sees -------------------------------------------------------------------------------
 
@@ -322,6 +326,49 @@ async function answers(times, does, done) {
 	}
 	all.sort((a, b) => a - b);
 	return `${all[all.length >> 1]} ms in the middle, ${all.at(-1)} ms at most`;
+}
+
+/** Exports the film, or the `part` of it, with the window for it, as large as `size` says, and answers the file. */
+async function exportFilm(size, part = "") {
+	let file = "";
+	await step(`exported in ${size}`, async () => {
+		await press(t("Export", "Ekspor"), "#head");
+		await until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
+		const sizes = page.locator('#export [data-key="size"] select, #export select[data-key="size"]').first();
+		const index = (await sizes.locator("option").allTextContents()).findIndex((text) => text.startsWith(size));
+		if (index < 0) throw Error(`no ${size} among the sizes`);
+		await sizes.selectOption({ index });
+		if (part) await page.locator('#export [data-key="part"] select, #export select[data-key="part"]').first().selectOption(part);
+		await page.waitForTimeout(800);
+		const began = Date.now();
+		const coming = page.waitForEvent("download", { timeout: 1500000 });
+		coming.catch(() => {});
+		await press(t("Export", "Ekspor"), "#export footer");
+		const download = await coming;
+		const path = `${pictures}/${size}-${download.suggestedFilename()}`;
+		await download.saveAs(path);
+		file = path;
+		console.log(`        ${exported}`);
+		await key("Escape");
+		return `${download.suggestedFilename()}, ${(statSync(path).size / 1e6).toFixed(1)} MB in ${((Date.now() - began) / 1000).toFixed(0)} s`;
+	}, { limit: 1520000 });
+	return file;
+}
+
+/** What is told when all is done. */
+async function end() {
+	if (wrong.length) console.log(`\nThe page said:\n${[...new Set(wrong)].slice(0, 30).join("\n")}`);
+	console.log("\nThe slowest:");
+	for (const { name, took, stuck } of [...rows].sort((a, b) => b.took - a.took).slice(0, 10)) console.log(`  ${(took / 1000).toFixed(1)} s, stuck for ${stuck} ms  ${name}`);
+	console.log(`\n${rows.length} steps, ${failed} failed`);
+	writeFileSync(`${pictures}/steps.json`, JSON.stringify(rows, null, "\t"));
+	await chrome.close();
+	process.exit(failed || wrong.length ? 1 : 0);
+}
+
+if (story) {
+	await story.default({ page, at, media, pictures, t, tongue, isOwn, step, press, key, until, becomes, dropFiles, tile, inView, onClip, drag, goTo, secondAt, whole, still, allClips, mainClips, report, span, openTab, exportFilm, split: isOwn ? "w" : "Control+b" });
+	await end();
 }
 
 const TALK = "talk.mp4";
@@ -948,10 +995,4 @@ await step("the project opened again from the list", async () => {
 	return `${(await report()).clips} clips`;
 });
 
-if (wrong.length) console.log(`\nThe page said:\n${[...new Set(wrong)].slice(0, 30).join("\n")}`);
-console.log("\nThe slowest:");
-for (const { name, took, stuck } of [...rows].sort((a, b) => b.took - a.took).slice(0, 10)) console.log(`  ${(took / 1000).toFixed(1)} s, stuck for ${stuck} ms  ${name}`);
-console.log(`\n${rows.length} steps, ${failed} failed`);
-writeFileSync(`${pictures}/steps.json`, JSON.stringify(rows, null, "\t"));
-await chrome.close();
-process.exit(failed || wrong.length ? 1 : 0);
+await end();

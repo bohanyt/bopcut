@@ -11,7 +11,7 @@ const OWN_SETTINGS: [str; 7] = ["content", "iconName", "svg", "caption.name", "m
 const OWN_STARTS: [str; 7] = ["place.", "steady.", "cutout.", "transition.", "sound.", "text.", "part."]
 const SOUNDS: [str; 5] = ["volume", "pitch", "fadeIn", "fadeOut", "muted"]
 /// The settings of a sound effect begin with one of these and go on with a capital: "eqLowDb".
-const SOUND_STARTS: [str; 8] = ["audio", "gate", "eq", "comp", "sat", "deess", "rev", "limit"]
+const SOUND_STARTS: [str; 9] = ["audio", "noise", "gate", "eq", "comp", "sat", "deess", "rev", "limit"]
 
 /// The group of a setting. Empty for one that stays with its clip.
 priv fn group_of(key: str) -> str {
@@ -46,6 +46,8 @@ priv fn is_alike(a: project.Clip, b: project.Clip) -> bool { family(a) == family
 priv fn fits_on(from: project.Clip, to: project.Clip, key: str) -> bool {
     let group = group_of(key)
     if group.is_empty() { return false }
+    // Another recording has another noise.
+    if key.starts_with("noise") && from.media() != to.media() { return false }
     if group == "sound" { return is_heard(to) }
     if is_alike(from, to) { return true }
     if !in_picture(from) || !in_picture(to) { return false }

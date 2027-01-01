@@ -110,7 +110,7 @@ A transition draws both layers to pictures as large as the canvas, each with its
 | 14 | typed | how much of a text is typed, 0 to 1: a share of its letters in reading order. 1 is all of it. The settings `typewriter` and the preset are both in it. Below 1, and with the setting `typewriterCaret`, a caret stands after the last letter |
 | 15 | letters | how letters come one by one, a text: `letters`, `words`, `scramble` or `write-on`; else none |
 | 16 | motion | `pop` or `blur` in place of rising; else none |
-| 17 | share | how far the letters are, 0 to 1 |
+| 17 | share | how much of the text is there, 0 to 1. When the letters leave it goes from 1 to 0 |
 | 18 | step | goes up 20 times a second: scrambled letters change with it |
 | 19 | leaves | the letters go instead of coming |
 | 20, 21 | words | of a caption, in reading order |

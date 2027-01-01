@@ -13,6 +13,86 @@ export function scriptLines(text) {
 	return coded.length ? coded : raw.map((line) => line.trim()).filter(Boolean).map((said) => ({ code: null, text: said }));
 }
 
+const isSaid = (row) => !!row.trim() && !row.trim().startsWith("#");
+/** What is said in a line without a code, also of a list with numbers. */
+const wordsOf = (row) => /^\s*(?:\d{1,3}\s*[.)]\s+)?(.+?)\s*$/.exec(row)[1];
+const codeOf = (row) => CODED.exec(row)?.[1].toUpperCase();
+
+/** A code as it stands in a script: the letter of a line that came later is a small one. */
+const written = (code) => code.replace(/(\d)([A-Z])$/, (_, number, letter) => number + letter.toLowerCase());
+
+/**
+ * The codes of the lines `old` for the lines `now`, which are both `{ code, text }`: each keeps its own by its words, and
+ * the same words said twice in their order. Between two lines that were found, the others are the same ones with other
+ * words when there are as many as before. In another script nothing is found.
+ */
+function keptCodes(now, old) {
+	const left = new Map();
+	old.forEach(({ text }, i) => left.set(text, [...(left.get(text) ?? []), i]));
+	const own = new Set(now.map(({ code }) => code).filter(Boolean));
+	const found = now.map(({ code, text }) => {
+		if (code) return old.findIndex((one) => one.code === code);
+		const all = (left.get(text) ?? []).filter((i) => !own.has(old[i].code));
+		left.set(text, all.slice(1));
+		return all[0] ?? -1;
+	});
+	const kept = found.map((i) => (i >= 0 ? old[i].code : null));
+	if (!kept.some(Boolean)) return kept;
+	const spent = new Set([...own, ...kept]);
+	let [from, was] = [-1, -1];
+	for (let to = 0; to <= now.length; to++) {
+		const is = to === now.length ? old.length : found[to];
+		if (is < 0) continue;
+		if (to - from === is - was) {
+			for (let i = 1; i < to - from; i++) {
+				const { code } = old[was + i];
+				if (!now[from + i].code && !spent.has(code)) kept[from + i] = code;
+			}
+		}
+		[from, was] = [to, is];
+	}
+	return kept;
+}
+
+/**
+ * The text with a code on each line that is said: recordings go by it, whatever else is changed or added. Lines that are
+ * only written down get A01, A02 and so on, with a letter that is not among the codes that are `taken`. A line of the text
+ * `before` keeps its code. Where all of those had one, a new line gets that of the line above with a letter more, as A03b.
+ * Nothing changes in a script with notes between its lines.
+ */
+export function withCodes(text, before = "", taken = []) {
+	const rows = text.split(/\r?\n/);
+	const said = rows.filter(isSaid);
+	const bare = said.filter((row) => !codeOf(row));
+	const old = before.split(/\r?\n/).filter(isSaid);
+	const wasCoded = old.length > 0 && old.every(codeOf);
+	if (!bare.length || (bare.length < said.length && !wasCoded)) return text;
+	const linesOf = (all) => all.map((row) => ({ code: codeOf(row) ?? null, text: codeOf(row) ? scriptLines(row)[0].text : wordsOf(row) }));
+	const codes = wasCoded ? keptCodes(linesOf(said), linesOf(old)) : said.map(() => null);
+	said.forEach((row, i) => (codes[i] = codeOf(row) ?? codes[i]));
+	const spent = new Set([...codes.filter(Boolean), ...old.map(codeOf).filter(Boolean), ...taken]);
+	const lettersOf = (code) => /^[A-Z]+/.exec(code)[0];
+	const isNew = !codes.some(Boolean);
+	const letters = isNew ? ([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((one) => ![...spent].some((code) => lettersOf(code) === one)) ?? "A") : lettersOf(codes.find(Boolean));
+	const wide = Math.max(2, String(said.length).length);
+	let last = Math.max(0, ...[...spent].filter((code) => lettersOf(code) === letters).map((code) => Number(/\d+/.exec(code)[0])));
+	let above = "";
+	const next = () => {
+		const own = /^[A-Z]+\d+/.exec(above)?.[0];
+		const more = !isNew && own ? [..."BCDEFGHIJKLMNOPQRSTUVWXYZ"].find((one) => !spent.has(own + one)) : null;
+		return more ? own + more : letters + String(++last).padStart(wide, "0");
+	};
+	let i = 0;
+	return rows
+		.map((row) => {
+			if (!isSaid(row)) return row;
+			above = codes[i++] ?? next();
+			spent.add(above);
+			return codeOf(row) ? row : `${written(above)}. ${wordsOf(row)}`;
+		})
+		.join("\n");
+}
+
 /** Codes that more than one line has: recordings go by them. */
 export function repeatedCodes(lines) {
 	const seen = new Set();

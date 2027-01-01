@@ -66,7 +66,7 @@ export function drawCorners() {
 	const next = all.find((one) => one === open) ?? all.find(({ key }) => key === open?.key) ?? all[0] ?? null;
 	if (next?.key !== open?.key || next?.clip !== open?.clip) {
 		drop();
-		taken = -1;
+		leaveDots();
 	}
 	open = next;
 	lay();
@@ -161,11 +161,18 @@ function layArms(all) {
 /** Both handles go by the pointer, to opposite sides. */
 const curved = ([x, y], [toX, toY]) => [x, y, x - toX, y - toY, toX - x, toY - y];
 
-/** The drag is over, however it ended. What was moved stays. */
+/** No corner is the one that the keys are for. */
+function leaveDots() {
+	taken = -1;
+	if (dots.contains(document.activeElement)) document.activeElement.blur();
+}
+
+/** The drag is over, however it ended, and so is the step of an arrow that is still down. What was moved stays. */
 function drop() {
-	const was = drag;
+	const isMoved = isStepping || drag?.moved || drag?.isNew;
 	drag = null;
-	if (!was || drawing || !open || !(was.moved || was.isNew)) return;
+	isStepping = false;
+	if (!isMoved || drawing || !open) return;
 	const [{ settle }, text] = [open, written(corners)];
 	// It can end in the middle of a frame.
 	setTimeout(() => settle(text));
@@ -177,8 +184,9 @@ layer.addEventListener("pointerdown", (event) => {
 	event.stopPropagation();
 	const other = event.target.given;
 	if (other) {
+		rest();
 		open = other;
-		taken = -1;
+		leaveDots();
 	}
 	// The film can have changed without a frame since.
 	lay();
@@ -285,6 +293,8 @@ window.addEventListener(
 		if (drawing) {
 			if (typesIn(target) || document.querySelector("dialog:modal, #menu:not([hidden])")) return;
 			if (key === "Escape") stopMask();
+			// The clip is not at the playhead: the other keys are the timeline's.
+			else if (!place) return;
 			else if (key === "Enter") finish();
 			else if (key === "Backspace" || key === "Delete") drawing.corners.pop();
 			else return;

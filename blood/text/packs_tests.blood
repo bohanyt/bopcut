@@ -41,7 +41,7 @@ test "the Text tab shows what packs have after the person's own, with the pack's
     assert parts.contains("|sample style:Mine=|sample style:short-form: Bold=|sample style:short-form: Low=|sample style:Bold=|")
     assert parts.contains("|text mine=title|button template:own:price=|button template:short-form:opener=|more more=|")
     // They go with the folder of the pack, not here.
-    assert parts.contains("|button forget:Mine=|button forget-template:own:price=|end end=|")
+    assert parts.contains("|button forget-template:own:price=|end end=|")
     let read = match reply_of(c.project, "panel", with_packs(bin), "") { .Says { values, .. } => values.clone(), _ => "" }
     assert read.contains(r#""label":"Opener (Short form)""#) && read.contains(r#""label":"Price""#)
     assert send(mut c, "press", with_packs(r#"{"key":"style:short-form: Low","clips":[],"at":600000,"lang":"en"}"#)).starts_with("ok")

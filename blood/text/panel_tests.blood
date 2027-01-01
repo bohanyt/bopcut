@@ -78,7 +78,7 @@ test "a style, its place and its words are a press each" {
     assert wrote(mut c, "cap-1", "words", "Halo kalian, apa").starts_with("ok") && times(c.project, "cap-1").starts_with("Halo 0-0.3")
     assert pressed(mut c, "cap-1", "bold").starts_with("ok") && setting(c.project, "cap-1", "fontWeight") == "\"normal\""
     assert wrote(mut c, "cap-1", "save", "Mine").starts_with("ok")
-    assert shown(c, r#"{"clips":[],"at":0}"#).contains("|sample style:Mine=|") && shown(c, r#"{"clips":[],"at":0}"#).contains("|button forget:Mine=|")
+    assert shown(c, r#"{"clips":[],"at":0}"#).contains("|sample style:Mine=|")
     assert send(mut c, "press", r#"{"key":"forget:Mine","clips":[],"at":0}"#).starts_with("ok") && !shown(c, r#"{"clips":[],"at":0}"#).contains("Mine")
 }
 

@@ -29,7 +29,7 @@ The clip gets keyframes and a zoom; the other pieces of its file on that track g
 == place.halves
 A stream with the face in a corner: the game above and the face below, in all clips of the recording on the main track. First make the whole story there, one clip after another ("insert":true) with freeze and all; then send this once:
 {"do":"place.halves","media":"talk","face":[0.75,0.65,0.23,0.3]}
-"face": its box in the picture, [left, top, width, height] as shares. "game": a box for the other half. "side":"top" puts the face above. A clip that shows only the face (place.fill with "area") stays so.
+"face": its box in the picture, [left, top, width, height] as shares. "game": a box for the other half. "side":"top" puts the face above, "share":0.6 gives the game 60% of the height. A clip that shows only the face (place.fill with "area") stays so.
 Each clip gets a second one, ID-face, without sound. After a cut, a trim or a move they follow. Send it again for a clip added later.
 == place.people
 Several people in one recording: its clips are cut where another one begins to speak, and who speaks fills the frame. "point" is where they are in the picture, "said" when they speak, in seconds of the file.

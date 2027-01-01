@@ -1,0 +1,118 @@
+/// What the page shows beside a row while a cut rolls or a clip slips or slides: the pictures that meet at the cut,
+/// how far it went and what stops it (`web/cut-view.js`).
+namespace editor
+
+/// A fine trim that is being dragged, or that a key did last.
+struct FineSeen {
+    id: str
+    fine: timeline.Fine
+    frames: i64
+    /// What stopped it, and the clip that did.
+    stopped: Option<(timeline.Stop, str)>
+    keyed: bool
+    /// What the line with news says of it, which the card says as well.
+    said: str
+}
+
+/// One picture: `at` is the second of the file, and a clip without a file has its name there instead.
+@derive(Eq, Show, std.Json)
+pub struct Shot { pub label: str, pub name: str, pub media: str, pub at: f64 }
+
+/// `x` is where it happens, between `top` and `bottom` the row, all in points of the window. `turn` goes up with every
+/// key, and is 0 for a drag. `said` is the news that it stands for.
+@derive(Eq, Show, std.Json)
+pub struct CutView { pub name: str, pub place: str, pub moved: str, pub stops: str, pub shots: Vec<Shot>, pub x: f32, pub top: f32, pub bottom: f32, pub turn: u64, pub said: str }
+
+fn Editor.see_fine(mut s: Editor, id: str, fine: timeline.Fine, out: timeline.FineTrim, keyed: bool) {
+    let stopped: Option<(timeline.Stop, str)> = if out.stopped is .Some(at) { .Some((at.why, at.clip.clone())) } else { .None }
+    s.fine_seen = .Some(FineSeen { id: id.clone(), fine, frames: out.frames, stopped: move stopped, keyed, said: s.note.clone() })
+    if keyed { s.fine_turn += 1 }
+}
+
+/// Nothing, or the one that there is to show.
+fn Editor.cut_views(s: Editor) -> Vec<CutView> {
+    let none: Vec<CutView> = []
+    let .Some(seen) = s.fine_seen else { return none }
+    let at = s.scene().find_clip(seen.id) ?? return none
+    let c = s.scene().clip_at(at) ?? return none
+    let t = s.scene().track_at(at.track) ?? return none
+    let row = s.rows.find_index({ r => r.place == at.track }) ?? return none
+    let before = t.clips.find_index({ other => other.end() == c.start })
+    let after = t.clips.find_index({ other => other.start == c.end() })
+    let shots: Vec<Shot> = []
+    match seen.fine {
+        .Roll { side } => {
+            if side == .End { shots.push(s.shot(c, true, "Clip before")) } else if before is .Some(i) { shots.push(s.shot(t.clips[i], true, "Clip before")) }
+            if side == .Start { shots.push(s.shot(c, false, "Clip after")) } else if after is .Some(i) { shots.push(s.shot(t.clips[i], false, "Clip after")) }
+        }
+        .Slip => {
+            shots.push(s.shot(c, false, "First frame"))
+            shots.push(s.shot(c, true, "Last frame"))
+        }
+        .Slide => {
+            if before is .Some(i) { shots.push(s.shot(t.clips[i], true, "Clip before")) }
+            shots.push(s.shot(c, false, "This clip starts"))
+            shots.push(s.shot(c, true, "This clip ends"))
+            if after is .Some(i) { shots.push(s.shot(t.clips[i], false, "Clip after")) }
+        }
+    }
+    let start = c.start.ticks
+    let end = c.end().ticks
+    let from = s.in_tracks(start)
+    let to = s.in_tracks(end)
+    let cut = if seen.fine is .Roll { side } { if side == .Start { start } else { end } } else { start }
+    let (tool, place, x) = match seen.fine {
+        .Roll { side } => ("roll", s.fill("Cut at {1} s", s.seconds_text(cut)), if side == .Start { from } else { to })
+        .Slip => ("slip", s.fill("Recording from {1} s", s.seconds_text(timeline.file_time(c, c.start).ticks)), (from + to) / 2.0)
+        .Slide => ("slide", s.fill("Starts at {1} s", s.seconds_text(start)), (from + to) / 2.0)
+    }
+    let first = s.tracks_y()
+    let last = first + s.tracks_h()
+    let top = std.num.min(std.num.max(first + s.rows[row].top - s.down, first), last)
+    let bottom = std.num.min(std.num.max(first + s.rows[row].top + s.rows[row].height - s.down, first), last)
+    let one = if before is .Some(i) { t.clips[i].id.clone() } else { "" }
+    let other = if after is .Some(i) { t.clips[i].id.clone() } else { "" }
+    // The clip whose edge is held is itself before the cut, or after it.
+    if seen.fine is .Roll { side } { if side == .End { one = seen.id.clone() } else { other = seen.id.clone() } }
+    [CutView { name: s.t(shell.tool_name(tool)), place, moved: s.went(seen.fine, seen.frames), stops: s.what_stops(seen, one, other), shots, x, top, bottom, turn: if seen.keyed { s.fine_turn } else { 0 }, said: seen.said.clone() }]
+}
+
+/// Where a moment is in the window, or the nearer end of what is in view.
+priv fn Editor.in_tracks(s: Editor, at: i64) -> f32 { s.tracks_x() + std.num.min(std.num.max(s.x_of(at), 0.0), tracks_w(s)) }
+
+/// The first picture of a clip, or its last one.
+priv fn Editor.shot(s: Editor, c: project.Clip, last: bool, label: str) -> Shot {
+    // In the middle of the frame, where no rounding finds the one beside it.
+    let half = s.work.project.settings.fps.grid().frame().ticks / 2
+    let at = if last { c.end().ticks - half } else { c.start.ticks + half }
+    let media = if c.media() is .Some(id) { id.to_owned() } else { "" }
+    Shot { label: s.t(label), name: s.clip_name(c), media: move media, at: timeline.file_time(c, time(at)).to_seconds() }
+}
+
+/// As a person writes it: "2.5", and "2,5" in Indonesian.
+priv fn Editor.seconds_text(s: Editor, ticks: i64) -> str {
+    let all = std.f64.round(time(ticks).to_seconds() * 100.0).to_i64()
+    let whole = all / 100
+    let rest = all % 100
+    let mark = if s.settings.tongue == .Indonesian { "," } else { "." }
+    if rest == 0 { return "$whole" }
+    if rest % 10 == 0 { return "${whole}${mark}${rest / 10}" }
+    if rest < 10 { "${whole}${mark}0${rest}" } else { "${whole}${mark}${rest}" }
+}
+
+priv fn Editor.went(s: Editor, fine: timeline.Fine, frames: i64) -> str {
+    if frames == 0 { return s.t("Not moved yet") }
+    let count = if frames < 0 { -frames } else { frames }
+    let text = if fine is .Slip { if frames > 0 { "{1} frames later in the recording" } else { "{1} frames earlier in the recording" } } else if frames > 0 { "{1} frames later" } else { "{1} frames earlier" }
+    let said = s.fill(if count == 1 { text.replace("frames", "frame") } else { text }, "$count")
+    let ticks = s.work.project.settings.fps.grid().length(count).ticks
+    if ticks < SECOND { said } else { s.fill_two("{1} ({2} s)", said, s.seconds_text(ticks)) }
+}
+
+priv fn Editor.what_stops(s: Editor, seen: FineSeen, before: str, after: str) -> str {
+    let .Some((why, clip)) = seen.stopped else { return "" }
+    // Only a sound that goes along can meet one, on its own track.
+    if why == .Clip { return s.t("Another clip is in the way") }
+    let who = if clip == before { s.t("the clip before") } else if clip == after { s.t("the clip after") } else if clip == seen.id { s.t("this clip") } else if s.scene().clip(clip) is .Some(c) { s.clip_name(c) } else { return "" }
+    s.fill(match why { .Recording => "No more recording in {1}", .Length => "One frame is left of {1}", .Clip | .Transition => "A transition needs the rest of {1}" }, who)
+}

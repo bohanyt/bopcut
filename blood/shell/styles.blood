@@ -186,6 +186,8 @@ pub struct Stands {
     pub corner: Vec<str> = []
     /// The places are cards, which a person can move (`dock.blood`), and their tabs a column of signs.
     pub docks: bool = false
+    /// The script opens over the preview and not left of it, as the window and the frame are now (`script_above`).
+    pub script_above: bool = false
     /// The name of a clip lies on its pictures, which are as high as the clip, and a chosen one shows where it is held.
     pub name_over: bool = false
     /// Marks between two times of the ruler, and the notes in a row under them.

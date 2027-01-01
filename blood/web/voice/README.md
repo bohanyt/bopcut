@@ -12,8 +12,12 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - `recorder.state` goes along as `"recorder"` with `sound.panel`, `sound.press` and `sound.typed`.
 - An answer with `{"recorder":{"do":"start"}}` goes to `recorder.do(answer.recorder)`.
 - `recorder.key()` is the key for recording (Shift+R): it opens the microphone, starts, stops.
-- `recorder.do({ do: "now" })` is one button for all of it: it opens the microphone and begins, and pressed again it ends the take. `"onward"` then keeps the take and leaves the playhead at its end.
-- A take goes into the project as soon as it is made, so it lies on the timeline and can be heard there. `"review"` then lasts until a person is done with it: `{ do: "again" }` makes another take of the same clip, `{ do: "swap", value: 1 }` lets another one play, and `{ do: "keep" }` ends it, with its pauses closed when that was asked for. A take that nobody wants is undone or deleted as any clip.
+- `recorder.do({ do: "now" })` is one button for all of it: it opens the microphone and begins, and pressed again it ends the take. `"onward"` then keeps the take and leaves the playhead at its end, as `"keep"` does.
+- `recorder.do({ do: "redo", value: clip, ticks })` is the same button for a line that is on the timeline already: another take of that clip from where it begins, in place of all its pieces.
+- `recorder.do({ do: "line", value: clip, ticks })` says that the script shows another line before the take began. The take is about that one then: another one of `clip`, which begins at `ticks`, or without these a new one.
+- `recorder.follow()` when the project changed: which takes there are, and which one plays, is read from there.
+- A take goes into the project as soon as it is made, so it lies on the timeline and can be heard there. `"review"` then lasts until a person is done with it: `{ do: "again" }` makes another take of the same clip, `{ do: "listen" }` plays it, `{ do: "swap", value: 1 }` lets another one play, and `{ do: "keep" }` ends it, with its pauses closed when that was asked for. A take that nobody wants is undone or deleted as any clip.
+- `recorder.do({ do: "anew" })` is for a take that can't be kept, as a silent one: it goes, and the same one begins again.
 - `recorder.do({ do: "over" })` is for a line that was misread: what was said so far goes, and the take begins again where it began, with the microphone on all the while. `recorder.goesBack` is true until the film plays again.
 - `recorder.stop()` when the film is paused or the playhead moved while it records. Not when the film just ends: people speak on.
 - `recorder.busy` says that something was said which is not in the project yet: ask before the page closes.
@@ -22,11 +26,19 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 
 | Function | What |
 |---|---|
-| `place()` | `{ project, scene, at, lines, script }`: the scene that is open, the playhead in seconds. `lines` is `{ first, last }`, the codes of the lines of a script on screen, and `script` its text, when there is one |
+| `place()` | `{ project, scene, at, plays, lines, line, script }`: the scene that is open, the playhead in seconds, whether the film plays (it stops before a take). `lines` is `{ first, last }`, the codes of the lines of a script on screen, `line` the number of the one in the middle, and `script` its text, when there is one |
 | `play()` | Plays from the playhead. `{ at, latency }`: when it began (`Date.now()`), and after how many seconds a person sees and hears it |
-| `stop()`, `seek(at, scene)` | Without a scene in the one that is open |
+| `stop()`, `seek(at, scene, isPast)` | Without a scene in the one that is open. `isPast`: to the first frame that is not before `at` |
+| `listen(from, to, scene)` | Plays that part of the film, in seconds. It may be missing |
 | `mute(on)` | The preview is silent while somebody speaks, and then as it was |
 | `send(project, message)` | A message of `sound`, with what the server gives (`/given`). Answers its values |
+| `settled()` | Waits until the server has all steps. False when it took one back. It may be missing |
+| `next()` | Where a new take begins when that is not the playhead, in seconds: the place of the line of the script. Lines after it make room for it (`"between"`). Null for the playhead. It may be missing |
+| `rejoin()` | Where the playhead goes when a take is kept and that is not its end: where the person was before a line from earlier was said again. Asked once for each. Null for the end. It may be missing |
+| `before(scene, at)`, `endOf(scene, voice)` | The voice that ends right before this moment, and when that one is over now: the place of a take whose step the server took back. Null for none. They may be missing |
+| `voice(scene, clip)` | That clip as the project has it now: `{ at, end, media, takes, lines }`, in seconds. `media` is the take that plays, `takes` are `[{ media, length, name }]`, and `lines` the codes in the name of the one that plays. None without such a clip |
+| `holds(scene, id)` | Whether a clip of that scene has this file among its takes |
+| `back()` | A take that was gone from the timeline was put back when it was kept. It may be missing |
 | `files(project)` | `[{ id, name }]` of the bin |
 | `upload(project, name, length, blob)` | Into the bin. `{ id }` |
 | `read(project, id)`, `download(name, blob)` | A file of the bin as a `Blob`; a file for the person |
@@ -34,14 +46,15 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `changed()` | Draw the tab again |
 | `say(text)` | Something went wrong |
 | `other(name)` | The microphone that was chosen is not there, and this one is open instead. Once, until it was back. It may be missing |
-| `kept(clip)` | The take is a clip now. It may be missing |
-| `began()`, `over()` | A take begins; it starts over, so the script goes back to the line it began with. They may be missing |
+| `kept(clip, { project, media, name })` | The take is a clip now. It may be missing |
+| `began()`, `ended()`, `over()` | A take begins; it ends; it starts over, so the script goes back to the line it began with. They may be missing |
 
 ## Nothing that was said gets lost
 
 - **While it records,** ten pieces a second go from the thread of the sound (`capture.js`) into the store of the browser (`keep.js`). The server is not needed until the take is ended. A page that dies loses a tenth of a second at most, and `look()` finds the rest. A second page leaves it alone as long as the first one is there: the first holds a Web Lock, and a browser gives both the microphone and Web Locks only to a page that is `https` or `localhost`, so there is no recording without the lock.
 - **When the store is full or closed,** as in a private window, the pieces stay in memory until the page closes.
-- **When it is saved,** the browser forgets a take only after the project has its clip. Each step can be done again: the file is looked up by its name before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
+- **When it is saved,** the browser forgets a take only after the server has the step with its clip. A step that was refused, as when another window put something in that place, is done again. Who keeps a take whose clip is gone since, as after an undo, gets it back.
+- **A server that answers and is not heard:** each step can be done again. The file is looked up by its name and what is in it before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
 - **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Start over", and "Throw away" where it could not be saved, throw it away, and "Record it again" keeps the last one as another take.
 
 ## In its place in time

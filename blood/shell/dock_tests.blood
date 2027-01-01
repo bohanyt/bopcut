@@ -64,12 +64,20 @@ test "where a card is let go, and the one beside it for the arrow keys" {
 
 test "the script is a card while it is open, and the others are as before when it goes" {
     let d = own_dock()
-    let open = d.with_script()
+    let open = d.with_script(false)
     assert open.is_whole() && open.has_script() && open.text() == "col 100 ( row 50 ( bin 25 script 20 preview 30 settings 25 ) timeline 50 )"
-    assert open.with_script() == open && open.without_script().is_whole() && !open.without_script().has_script()
+    assert open.with_script(true) == open && open.without_script().is_whole() && !open.without_script().has_script()
+    assert d.with_script(true).text() == "col 100 ( row 50 ( bin 25 col 50 ( script 40 preview 60 ) settings 25 ) timeline 50 )" && d.with_script(true).without_script() == d
     let moved = open.moved(.Script, .Timeline, .Left)
     assert moved.is_whole() && read_dock(moved.text()) is .Some(again) && again.text() == moved.text()
     assert moved.without_script().is_whole()
+}
+
+test "the script opens where the picture stays larger" {
+    // A lying film in a wide box, and an upright one.
+    assert !script_above(Area { w: 940.0, h: 312.0 }, 16.0 / 9.0) && !script_above(Area { w: 640.0, h: 400.0 }, 9.0 / 16.0)
+    // A lying film in a box that is no wider than it is high, and one in which the lines have no room beside it.
+    assert script_above(Area { w: 700.0, h: 640.0 }, 16.0 / 9.0) && script_above(Area { w: 560.0, h: 312.0 }, 16.0 / 9.0)
 }
 
 test "a kept arrangement that is none gives the one of the style" {
