@@ -322,7 +322,7 @@ priv fn clip_input(s: Editor, c: project.Clip, left: bool, right: bool, move e: 
     match e.kind {
         .Down { button, clicks } if button == ui.Button.Left => {
             if clicks == 2 && c.content is .Compound { .. } { return .Send(.Enter(c.id.clone())) }
-            if on_effects_sign(s, c, e.x, e.y, e.rect.w, e.rect.h) { return .Send(.OpenEffects(c.id.clone())) }
+            if on_effects_sign(s, c, e.x, e.y, e.rect.w, e.rect.h) { return .Send(.EffectsOf(c.id.clone())) }
             if s.fine_at(e.x, e.rect.w, left, right, e.mods) is .Some(fine) { return .Send(.GrabFine { id: c.id.clone(), fine, x, y }) }
             .Send(.Grab { id: c.id.clone(), grip: grip_at(e.x, e.rect.w, left, right), x, y, more: e.mods.cmd || e.mods.shift })
         }

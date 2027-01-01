@@ -105,7 +105,7 @@ pub enum Msg {
     OpenTab(u64)
     OpenSettings(str)
     /// The effects of a clip, by the sign on it.
-    OpenEffects(str)
+    EffectsOf(str)
     /// The sheet of a phone: open at a part of a tab, and shut. And the menu of a track, or of the ground without one.
     OpenPart { place: Drawer, feature: str, part: str }
     CloseDrawer
@@ -661,7 +661,7 @@ impl ui.App<Msg> for Editor {
                 s.jumped = ""
                 s.open_drawer(.Settings)
             }
-            .OpenEffects(id) => { s.note = ""; s.pick(id, false); s.open_part(.Settings, "looks", "") }
+            .EffectsOf(id) => { s.note = ""; s.pick(id, false); s.open_part(.Settings, "looks", "") }
             .OpenPart { place, feature, part } => s.open_part(place, feature, part)
             .CloseDrawer => s.drawer = .Shut
             .OpenTrack(id) => { s.note = ""; s.menu = .Some(Menu { about: .Track { id: id.clone(), at: -1 }, x: 0.0, y: 0.0 }) }
