@@ -47,7 +47,7 @@ function Find-Button($words, $programs) {
 	foreach ($window in $ui::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $all)) {
 		$of = try { [Diagnostics.Process]::GetProcessById($window.Current.ProcessId).ProcessName } catch { "" }
 		if (-not ($programs | Where-Object { $of -like "$_*" })) { continue }
-		foreach ($one in $window.FindAll($under, $all)) { if (($one.Current.Name -replace "&", "") -eq $words -and $one.Current.IsEnabled -and -not $one.Current.IsOffscreen -and ($one.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or $one.Current.ClassName -match "Button$") -and $one.Current.ClassName -ne "CCPushButton") { return $one } }
+		foreach ($one in $window.FindAll($under, $all)) { if (($one.Current.Name -replace "&", "") -eq $words -and $one.Current.IsEnabled -and -not $one.Current.IsOffscreen -and ($one.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or $one.Current.ClassName -match "Button") -and $one.Current.ClassName -ne "CCPushButton") { return $one } }
 	}
 }
 function Press($words, $programs, $seconds = 60) {
@@ -80,7 +80,9 @@ function Get-Window { Get-Process -Name bopcut -ErrorAction SilentlyContinue | W
 function Push($words, $seconds = 20) {
 	$one = Wait-For $seconds { Find-Button $words @("bopcut") }
 	Assert $one "the window does not ask `"$words`""
-	$one.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+	$press = $null
+	if ($one.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke() }
+	else { $null = [Presses]::PostMessage([IntPtr]$one.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) }
 }
 function Open-It {
 	Start-Process $desktop
@@ -94,12 +96,19 @@ function Close-It($name, $answer) {
 	$window = Get-Window
 	Assert $window "there is no window to close"
 	$null = $window.CloseMainWindow()
-	if ($answer) {
-		Assert (Wait-For 20 { Find-Button $answer @("bopcut") }) "the window does not ask"
-		Save-Screen $name
-		Push $answer
+	try {
+		if ($answer) {
+			Assert (Wait-For 20 { Find-Button $answer @("bopcut") }) "the window does not ask"
+			Save-Screen $name
+			Push $answer
+		}
+		Assert (Wait-For 40 { -not (Get-Window) -and -not (Get-Ours) }) "it goes on: $((Get-Ours | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', ')"
+	} catch {
+		# The steps after this one begin anew.
+		Save-Screen "$name-trouble"
+		Get-Ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+		throw
 	}
-	Assert (Wait-For 40 { -not (Get-Window) -and -not (Get-Ours) }) "it goes on: $((Get-Ours | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', ')"
 }
 function Do-Part($part) {
 	node "$PSScriptRoot\newcomer.mjs" $part "$Out" $downloads $Releases | Out-Host

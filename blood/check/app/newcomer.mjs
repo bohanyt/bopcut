@@ -60,7 +60,8 @@ await page.evaluate(noDialog);
 const key = (name) => page.keyboard.press(name);
 const until = (condition, given = null, timeout = 20000) => page.waitForFunction(condition, given, { timeout });
 const report = () => page.evaluate(() => window.editor.report());
-const note = () => page.evaluate(() => document.querySelector("#note:not([hidden]), #line:not(:empty)")?.textContent ?? "").catch(() => "");
+// A page that hangs answers nothing at all.
+const note = () => Promise.race([page.evaluate(() => document.querySelector("#note:not([hidden]), #line:not(:empty)")?.textContent ?? "").catch(() => ""), sleep(3000).then(() => "(no answer)")]);
 const text = () => page.evaluate(() => window.editor.projectText());
 const isOpen = () => until(() => window.editor?.seat?.()?.online && window.editor.report(), null, 60000);
 const button = (name, inside = "body") => page.locator(inside).getByRole("button", { name, exact: true }).first();
@@ -84,7 +85,7 @@ async function step(name, does, limit = 90000) {
 	await page.screenshot({ path: join(pictures, `${label}.png`), timeout: 10000 }).catch((error) => console.log(`        no picture: ${error.message.split("\n")[0]}`));
 	const news = await note();
 	console.log(`${why ? "FAIL" : "ok  "}  ${name}  ${((Date.now() - began) / 1000).toFixed(1)} s${said ? `  (${said})` : ""}${why ? `  (${why})` : ""}${news ? `  the page says: "${news}"` : ""}`);
-	if (why) for (let i = 0; i < 2; i++) await key("Escape").catch(() => {});
+	if (why) for (let i = 0; i < 2; i++) await Promise.race([key("Escape").catch(() => {}), sleep(2000)]);
 }
 
 /** Lets a file of the computer go over the page, as from a folder. */
@@ -319,6 +320,10 @@ const PARTS = {
 	},
 };
 
+setTimeout(() => {
+	console.log(`FAIL  ${part} took more than 15 minutes`);
+	process.exit(1);
+}, 900000).unref();
 try {
 	await PARTS[part]();
 } finally {
