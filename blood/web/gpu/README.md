@@ -11,6 +11,7 @@ It draws what [`picture`](../../picture) can name and nothing else: the effects,
 | `wgsl.js` | the shared shader text: placing, the blend function, the blur, the distance field, masks, colour |
 | `effects.js` | the effects: when each one rests and the passes it runs |
 | `masks.js` | mask shapes and their numbers; text and free shapes |
+| `dry.js` | a stage on which nothing is drawn: writes down what a frame lacks, for who gets it ready before it shows (`drawer.lacks`) |
 | `transitions.js` | the transitions a shader mixes |
 | `color.js` | colours, curves and `.cube` tables as numbers |
 | `gradient.js` | CSS gradients for a background |

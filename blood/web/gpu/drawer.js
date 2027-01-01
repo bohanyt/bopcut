@@ -2,6 +2,7 @@
 // objects it takes, the colour space, and where each formula comes from.
 
 import { colorInto, curveTable, readCube } from "./color.js";
+import { Dry, DryShapes } from "./dry.js";
 import { BLUR_SIGMA, blurred, EFFECTS } from "./effects.js";
 import { gradientCanvas } from "./gradient.js";
 import { setMasks, Shapes } from "./masks.js";
@@ -64,6 +65,10 @@ function whenLost(device, told) {
 
 /** Pictures kept on the card beyond this many bytes go again, the one not seen for longest first. */
 const KEPT_BYTES = 512 * 1024 * 1024;
+/** So many points of a picture are sent to the card at once before it shows: a large one goes in parts. */
+const PART = 1_000_000;
+/** What was made to draw into before it is needed stays for so many frames more than other pictures do. */
+const EARLY = 300;
 
 export class Drawer {
 	/**
@@ -87,6 +92,8 @@ export class Drawer {
 	#tables;
 	#kept = new Map();
 	#keptBytes = 0;
+	/** Pictures that are on their way to the card in parts, by the same names. */
+	#begun = new Map();
 	#last = null;
 	#target = { view: null, format: COLOR };
 	#env = { width: 0, height: 0, unit: 1, px: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null, part: WHOLE, room: 0, texel: [1, 1] };
@@ -183,14 +190,8 @@ export class Drawer {
 	flat(layer, width, height, scale = 1, keep = null) {
 		if (this.lost) return null;
 		const s = this.#stage;
-		const look = { ...layer.looks[0], x: 0, y: 0, turn: 0, opacity: 1 };
-		const caught = (this.#caught = { now: null, width: 0, height: 0 });
 		s.begin();
-		try {
-			this.#layer(null, { source: layer.source, size: layer.size, kind: layer.kind, blend: "normal", looks: [look] }, scale, scale, width * scale, height * scale, 0, true);
-		} finally {
-			this.#caught = null;
-		}
+		const caught = this.#upright(layer, width, height, scale);
 		const { now } = caught;
 		if (now) {
 			if (!keep || keep.device !== this.device || keep.texture.width !== now.width || keep.texture.height !== now.height) {
@@ -207,6 +208,136 @@ export class Drawer {
 		}
 		s.end();
 		return now ? keep : null;
+	}
+
+	/** The picture of one layer as `flat` has it, in a room of the stage: `{ now, width, height }`. */
+	#upright(layer, width, height, scale) {
+		const look = { ...layer.looks[0], x: 0, y: 0, turn: 0, opacity: 1 };
+		const caught = (this.#caught = { now: null, width: 0, height: 0 });
+		try {
+			this.#layer(null, { source: layer.source, size: layer.size, kind: layer.kind, blend: "normal", looks: [look] }, scale, scale, width * scale, height * scale, 0, true);
+		} finally {
+			this.#caught = null;
+		}
+		return caught;
+	}
+
+	/**
+	 * What `frame` needs that is not made yet, for one that shows soon: see dry.js. Nothing is drawn or made. Nothing when
+	 * the device is lost. Not to be called while `draw` runs.
+	 */
+	lacks(frame) {
+		return this.#tried((dry) => dry.pass(E.copy, this.#target, this.#frame(frame, this.width, this.height, 0)));
+	}
+
+	/** The same for `flat`. */
+	lacksFlat(layer, width, height, scale = 1) {
+		return this.#tried((dry) => {
+			if (this.#upright(layer, width, height, scale).now) dry.pass(E.copy, { format: COLOR });
+		});
+	}
+
+	#tried(draw) {
+		if (this.lost) return null;
+		const [stage, shapes] = [this.#stage, this.#shapes];
+		const dry = new Dry(stage);
+		[this.#stage, this.#shapes] = [dry, new DryShapes(dry, shapes)];
+		try {
+			draw(dry);
+		} finally {
+			[this.#stage, this.#shapes] = [stage, shapes];
+		}
+		return dry;
+	}
+
+	/** Has pipelines of `lacks` made beside the page; `coming` says how many are not there yet. */
+	ready(pipelines) {
+		this.#stage.ready(pipelines);
+	}
+
+	get coming() {
+		return this.#stage.coming.size;
+	}
+
+	readyGradient(css, width, height) {
+		this.#gradientOf(css, width, height);
+	}
+
+	readyShape(asked) {
+		this.#stage.begin();
+		this.#shapes.of(...asked);
+		this.#stage.end();
+	}
+
+	readyRooms(rooms) {
+		const s = this.#stage;
+		for (const [width, height, format] of rooms) {
+			const entry = s.make(width, height, format, true);
+			entry.stamp = s.frame + EARLY;
+			s.give(entry);
+		}
+	}
+
+	/**
+	 * Sends a picture to the card before it is drawn, a part of a large one at a time: "more" while there is some left, "done",
+	 * or "full" when there is no room for it.
+	 */
+	send(source) {
+		const of = source.image ?? source.pixels;
+		const size = of && sizeOf(of);
+		if (this.lost || !(size?.[0] > 0 && size[1] > 0)) return "full";
+		const s = this.#stage;
+		const [width, height] = size;
+		const key = source.slot ?? of;
+		const { version } = source;
+		const kept = this.#kept.get(key);
+		if (kept?.entry.width === width && kept.entry.height === height) {
+			this.#fill(kept, source, width, height);
+			return "done";
+		}
+		let begun = this.#begun.get(key);
+		if (begun && (begun.of !== of || begun.version !== version || begun.entry.width !== width || begun.entry.height !== height)) {
+			this.#leaveBegun(key);
+			begun = null;
+		}
+		if (!begun) {
+			if (this.#keptBytes + width * height * 4 > KEPT_BYTES) return "full";
+			begun = { entry: s.make(width, height, COLOR, false), of, version, rows: 0, at: performance.now() };
+			this.#begun.set(key, begun);
+		}
+		const inParts = [globalThis.ImageBitmap, globalThis.OffscreenCanvas].some((kind) => kind && source.image instanceof kind);
+		if (inParts) {
+			const rows = Math.min(height - begun.rows, Math.max(1, Math.floor(PART / width)));
+			const origin = [0, begun.rows];
+			s.device.queue.copyExternalImageToTexture({ source: of, origin }, { texture: begun.entry.texture, origin, premultipliedAlpha: true }, [width, rows]);
+			begun.rows += rows;
+			if (begun.rows < height) return "more";
+		}
+		this.#begun.delete(key);
+		if (kept) this.#drop(key, kept);
+		const made = { entry: begun.entry, of: inParts ? of : null, version, stamp: s.frame, soon: performance.now() };
+		this.#kept.set(key, made);
+		this.#keptBytes += width * height * 4;
+		if (!inParts) this.#fill(made, source, width, height);
+		return "done";
+	}
+
+	#leaveBegun(key) {
+		const { entry } = this.#begun.get(key);
+		this.#stage.forget(entry.id);
+		entry.texture.destroy();
+		this.#begun.delete(key);
+	}
+
+	/** Lets go of what was sent before `time`, by the clock of the page, and never drawn. */
+	letGoSoon(time) {
+		for (const [key, { at }] of this.#begun) if (at < time) this.#leaveBegun(key);
+		for (const [key, kept] of this.#kept) if (kept.soon && kept.soon < time) this.#drop(key, kept);
+	}
+
+	/** What had to be made in the middle of drawing, in words, since the list was emptied. */
+	get firsts() {
+		return this.#stage.firsts;
 	}
 
 	/**
@@ -287,8 +418,9 @@ export class Drawer {
 	#empty() {
 		this.#shapes.close();
 		this.#tables.close();
-		for (const kept of this.#kept.values()) kept.entry.texture.destroy();
+		for (const kept of [...this.#kept.values(), ...this.#begun.values()]) kept.entry.texture.destroy();
 		this.#kept.clear();
+		this.#begun.clear();
 		this.#keptBytes = 0;
 		this.#stage.close();
 	}
@@ -341,20 +473,31 @@ export class Drawer {
 
 	#gradient(acc, css) {
 		const s = this.#stage;
-		const key = `${css}|${acc.width}|${acc.height}`;
-		let kept = this.#kept.get(key);
-		if (!kept) {
-			const canvas = gradientCanvas(css, acc.width, acc.height);
-			const entry = s.make(acc.width, acc.height, COLOR, false);
-			if (canvas) s.device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.texture, premultipliedAlpha: true }, [acc.width, acc.height]);
-			kept = { entry, of: css, version: 0, stamp: 0 };
-			this.#kept.set(key, kept);
-			this.#keptBytes += acc.width * acc.height * 4;
-		}
-		kept.stamp = s.frame;
+		const entry = this.#gradientOf(css, acc.width, acc.height);
 		s.set(0, 1, 1, 0, 0);
 		s.set(1, 0, 0, 1);
-		s.pass(E.copy, acc, kept.entry);
+		s.pass(E.copy, acc, entry);
+	}
+
+	#gradientOf(css, width, height) {
+		const s = this.#stage;
+		const key = `${css}|${width}|${height}`;
+		let kept = this.#kept.get(key);
+		if (s.isDry) {
+			if (!kept) s.gradients.push([css, width, height]);
+			return s.make(width, height, COLOR);
+		}
+		if (!kept) {
+			const canvas = gradientCanvas(css, width, height);
+			const entry = s.make(width, height, COLOR, false);
+			if (canvas) s.device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.texture, premultipliedAlpha: true }, [width, height]);
+			kept = { entry, of: css, version: 0, stamp: 0 };
+			this.#kept.set(key, kept);
+			this.#keptBytes += width * height * 4;
+			s.firsts.push("gradient");
+		}
+		kept.stamp = s.frame;
+		return kept.entry;
 	}
 
 	/** The pictures of the main track, each filling the canvas, blurred. */
@@ -700,27 +843,36 @@ export class Drawer {
 		const of = source.image ?? source.pixels;
 		if (!of) return null;
 		const key = source.slot ?? of;
-		const width = of.displayWidth ?? of.videoWidth ?? of.naturalWidth ?? of.width;
-		const height = of.displayHeight ?? of.videoHeight ?? of.naturalHeight ?? of.height;
+		const [width, height] = sizeOf(of);
 		if (!(width > 0 && height > 0)) return null;
 		let kept = this.#kept.get(key);
+		if (s.isDry) {
+			const isThere = of.isStandIn || (kept?.entry.width === width && kept.entry.height === height && kept.of === of && kept.version === source.version);
+			if (!isThere) s.pictures.push(source);
+			return s.make(width, height, COLOR);
+		}
 		if (kept && (kept.entry.width !== width || kept.entry.height !== height)) {
 			this.#drop(key, kept);
 			kept = undefined;
 		}
 		if (!kept) {
-			kept = { entry: s.make(width, height, COLOR, false), of: null, version: undefined, stamp: 0 };
+			kept = { entry: s.make(width, height, COLOR, false), of: null, version: undefined, stamp: 0, soon: 0 };
 			this.#kept.set(key, kept);
 			this.#keptBytes += width * height * 4;
+			s.firsts.push(`picture ${width}x${height}`);
 		}
 		kept.stamp = s.frame;
-		if (kept.of !== of || kept.version !== source.version) {
-			kept.of = of;
-			kept.version = source.version;
-			if (source.image) this.#send(of, kept.entry.texture, width, height);
-			else s.device.queue.writeTexture({ texture: kept.entry.texture }, this.#multiplied(of), { bytesPerRow: width * 4 }, [width, height]);
-		}
+		kept.soon = 0;
+		if (kept.of !== of || kept.version !== source.version) this.#fill(kept, source, width, height);
 		return kept.entry;
+	}
+
+	#fill(kept, source, width, height) {
+		const of = source.image ?? source.pixels;
+		kept.of = of;
+		kept.version = source.version;
+		if (source.image) this.#send(of, kept.entry.texture, width, height);
+		else this.#stage.device.queue.writeTexture({ texture: kept.entry.texture }, this.#multiplied(of), { bytesPerRow: width * 4 }, [width, height]);
 	}
 
 	/**
@@ -782,6 +934,8 @@ export class Drawer {
 		return out.subarray(0, d.length);
 	}
 }
+
+const sizeOf = (of) => [of.displayWidth ?? of.videoWidth ?? of.naturalWidth ?? of.width, of.displayHeight ?? of.videoHeight ?? of.naturalHeight ?? of.height];
 
 /** The tables of the effects `curves` and `lut` as pictures, made when a frame first needs them. */
 class Tables {
