@@ -1181,6 +1181,8 @@ export const en = {
 	"recording.incompleteTake": "Some audio at the end may be missing. Listen to the take before you keep it.",
 	"recording.silentTake": "The microphone captured silence. You can save the WAV.",
 	"recording.saveFailed": "Could not add the take to the timeline. Retry or save the WAV.",
+	"recording.unfinishedTake": "The page closed while this was being recorded. What was said is still here.",
+	"recording.addTake": "Put on the timeline",
 	"recording.takeInMemory": "The scene changed before the take could be added. Save the WAV or return to the original scene to retry.",
 	"recording.swapFailed": "Could not switch to this take. Check that its audio is still in Media.",
 	"shortcuts.action.roll-tool": "Roll the cut (tool)",

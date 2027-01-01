@@ -130,6 +130,11 @@ export class Microphone {
 		else onStart(this.firstFrame);
 	}
 
+	/** What was captured so far, without its first `from` pieces; those the worklet still holds come later. */
+	taken(from: number): Int16Array<ArrayBuffer>[] {
+		return this.track?.taken(from) ?? this.chunks.slice(from);
+	}
+
 	/** The samples captured, and whether all of them arrived (the worklet confirms it). */
 	async stop({ quietMs = 2000 } = {}): Promise<Taken> {
 		if (this.track) {

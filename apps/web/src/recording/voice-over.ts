@@ -18,6 +18,7 @@ import { takeSound, type TakeSound } from "./mic-check";
 import { Microphone, microphoneError, microphoneName, type MicrophoneInput, type OpenMicrophone } from "./microphone";
 import { findUneditedTake, placeTake, placeTakeCommand, type PlacedTake, type TakeAsset } from "./take-placement";
 import { alignedStartFrame, trimPcmStart, wavParts } from "./wav";
+import { unfinishedTakes, type KeptTake, type UnfinishedTakes } from "./unfinished-take";
 import { scriptLineInView, showScriptLine, takeNameWithLines, takeNumber, useScriptPanel } from "./script-store";
 import { requestTakeWords } from "./take-words";
 
@@ -46,7 +47,12 @@ export function nextTakeNumber(names: string[], templates: string[]): number {
 	return number;
 }
 
-type PendingTake = { session: Session; file: File; duration: MediaTime; silent: boolean; sound: TakeSound; name: string; asset?: TakeAsset; saving?: Promise<void> };
+type PendingTake = { session: Session; file: File; duration: MediaTime; silent: boolean; sound: TakeSound; name: string; asset?: TakeAsset; saving?: Promise<void>;
+	/** The same take in the browser's storage, until it is in the project or not wanted. */
+	kept?: KeptTake;
+	/** The page closed while it was recorded: it was found in the browser's storage. */
+	found?: boolean;
+};
 type Phase = "idle" | "setup" | "count-in" | "starting" | "recording" | "saving" | "review" | "recovery";
 type ErrorKey = ReturnType<typeof microphoneError>;
 
@@ -70,6 +76,8 @@ type Snapshot = {
 
 const key = "opencut-voice-over";
 const recoveryToast = "voice-over-recovery";
+/** At most this much of a take is lost when the page is gone without a word. */
+const KEEP_MS = 1000;
 const initialPreferences: Preferences = { deviceId: "", muteProject: true, noiseSuppression: false, countIn: 3, tighten: false };
 const initialSnapshot: Snapshot = {
 	phase: "idle", preferences: initialPreferences, devices: [], ready: false, micName: "", error: null,
@@ -107,6 +115,10 @@ export class VoiceOver {
 	/** A picked microphone that was not there: said once, not at every take, until it was back. */
 	private missedMic = "";
 	private pending: PendingTake | null = null;
+	/** The take being recorded as it goes to the browser's storage, and how many pieces of it are there. */
+	private keeping: { mic: MicrophoneInput; take: KeptTake; pieces: number; timer: ReturnType<typeof setInterval> } | null = null;
+	/** The project whose unfinished take was looked for. */
+	private lookedIn = "";
 	/** The script line on screen when the take started (Script panel open). */
 	private scriptFrom: string | null = null;
 	/** Where in the script that is. */
@@ -126,6 +138,7 @@ export class VoiceOver {
 		private openMicrophone: OpenMicrophone = Microphone.open,
 		private countInMs = 1000,
 		private saveTimeoutMs = 20_000,
+		private unfinished: UnfinishedTakes = unfinishedTakes,
 	) {
 		this.unsubscribers = [
 			editor.playback.onPlaybackInterrupt(() => {
@@ -133,6 +146,7 @@ export class VoiceOver {
 			}),
 			editor.scenes.subscribe(this.scopeChanged),
 			editor.project.subscribe(this.scopeChanged),
+			editor.media.subscribe(this.lookForUnfinished),
 		];
 	}
 
@@ -409,6 +423,7 @@ export class VoiceOver {
 
 	private leaveRecovery(pending: PendingTake): void {
 		this.pending = null;
+		void pending.kept?.remove();
 		toast.dismiss(recoveryToast);
 		this.leaveCapture();
 		// The take left as a file or was dropped: a write that is still running or landed late must not stay in the bin.
@@ -420,6 +435,8 @@ export class VoiceOver {
 
 	dispose(): void {
 		this.disposed = true;
+		this.stopKeeping()?.release();
+		this.pending?.kept?.release();
 		this.unsubscribers.forEach((unsubscribe) => unsubscribe());
 		this.leaveCapture();
 	}
@@ -547,6 +564,72 @@ export class VoiceOver {
 			outputLatency: audible ? mic.outputLatency : 0,
 		}) - firstFrame);
 		this.update({ phase: "recording", startedAt: performance.now() });
+		this.startKeeping(mic, session);
+	}
+
+	/** Once a second what was said goes to the browser's storage, so that a page that closes does not take it along. */
+	private startKeeping(mic: MicrophoneInput, { scope, startTime }: Session): void {
+		// Started over: what came before is dropped.
+		void this.stopKeeping()?.remove();
+		const take = this.unfinished.start({
+			projectId: scope.projectId, sceneId: scope.sceneId, startTime,
+			sampleRate: mic.sampleRate, trimFrames: this.trimFrames, scriptFrom: this.scriptFrom,
+		});
+		this.keeping = { mic, take, pieces: 0, timer: setInterval(this.keepMore, KEEP_MS) };
+		if (typeof window !== "undefined") window.addEventListener("pagehide", this.keepMore);
+	}
+
+	private keepMore = (): void => {
+		const { keeping } = this;
+		if (!keeping) return;
+		const samples = keeping.mic.taken(keeping.pieces);
+		keeping.pieces += samples.length;
+		void keeping.take.add(samples);
+	};
+
+	/** Ends the writing, with what of `all` is not there yet. The take stays in storage. */
+	private stopKeeping(all: readonly Int16Array<ArrayBuffer>[] = []): KeptTake | undefined {
+		const { keeping } = this;
+		if (!keeping) return undefined;
+		clearInterval(keeping.timer);
+		if (typeof window !== "undefined") window.removeEventListener("pagehide", this.keepMore);
+		this.keeping = null;
+		void keeping.take.add(all.slice(keeping.pieces));
+		return keeping.take;
+	}
+
+	/** Offers the take that was being recorded when this project's page closed, once its media are read. */
+	private lookForUnfinished = (): void => {
+		const projectId = this.editor.project.getActiveOrNull()?.metadata.id ?? "";
+		if (this.disposed || this.editor.renderOnly || this.lookedIn === projectId) return;
+		if (!projectId) { this.lookedIn = ""; return; }
+		if (!this.editor.media.isProjectMediaLoaded({ projectId })) return;
+		this.lookedIn = projectId;
+		void this.unfinished.find(projectId).then((found) => {
+			if (!found) return;
+			const { info, kept } = found;
+			const scope = this.getScope();
+			if (this.disposed || this.state.phase !== "idle" || this.pending || scope?.projectId !== projectId) return kept.release();
+			// Its scene may be gone: then it goes in the one on screen.
+			const sceneId = this.editor.scenes.getScenes().some(({ id }) => id === info.sceneId) ? info.sceneId : scope.sceneId;
+			const session: Session = { scope: { ...scope, sceneId }, startTime: info.startTime, takes: [], anchors: [], sounds: new Map() };
+			const pending = this.takeOf(session, trimPcmStart(found.chunks, info.trimFrames), info.sampleRate, takeNameWithLines(this.nextName(), info.scriptFrom, info.scriptFrom));
+			if (!pending || pending.silent) return void kept.remove();
+			this.pending = { ...pending, kept, found: true };
+			this.update({ phase: "recovery", error: "recording.unfinishedTake" });
+		});
+	};
+
+	/** The samples as a take to save; null when there are none. */
+	private takeOf(session: Session, chunks: Int16Array<ArrayBuffer>[], sampleRate: number, name: string): PendingTake | null {
+		const frames = chunks.reduce((total, chunk) => total + chunk.length, 0);
+		const duration = mediaTimeFromSeconds({ seconds: frames / sampleRate });
+		if (duration <= 0) return null;
+		return {
+			session, duration, name, sound: takeSound(chunks, sampleRate),
+			file: new File(wavParts(chunks, sampleRate), `${name}.wav`, { type: "audio/wav" }),
+			silent: !chunks.some((chunk) => chunk.some((sample) => Math.abs(sample) > 2)),
+		};
 	}
 
 	private async finished(mic: MicrophoneInput, session: Session, trimFrames: number) {
@@ -555,24 +638,23 @@ export class VoiceOver {
 		if (this.isCurrent(session.scope) && this.editor.playback.getIsPlaying()) this.editor.playback.pause();
 		this.unmute();
 		const { chunks: captured, complete } = await closing;
+		const kept = this.stopKeeping(captured);
 		const chunks = trimPcmStart(captured, trimFrames);
 		this.disconnect();
 		if (this.disposed) return;
 		if (!complete) toast.warning(getBrowserTranslator()("recording.incompleteTake"), { duration: 10_000 });
-		const frames = chunks.reduce((total, chunk) => total + chunk.length, 0);
-		const duration = mediaTimeFromSeconds({ seconds: frames / mic.sampleRate });
-		if (duration <= 0) {
+		const name = takeNameWithLines(this.nextName(), this.scriptFrom, scriptTo);
+		const pending = this.takeOf(session, chunks, mic.sampleRate, name);
+		if (!pending) {
+			void kept?.remove();
 			toast.error(getBrowserTranslator()("recording.emptyTake"));
 			this.leaveCapture();
 			return;
 		}
-		const name = takeNameWithLines(this.nextName(), this.scriptFrom, scriptTo);
 		this.scriptFrom = null;
-		const file = new File(wavParts(chunks, mic.sampleRate), `${name}.wav`, { type: "audio/wav" });
-		const silent = !chunks.some((chunk) => chunk.some((sample) => Math.abs(sample) > 2));
-		const pending = { session, file, duration, silent, name, sound: takeSound(chunks, mic.sampleRate) };
+		pending.kept = kept;
 		this.pending = pending;
-		if (silent) {
+		if (pending.silent) {
 			this.recover("recording.silentTake");
 			return;
 		}
@@ -607,6 +689,7 @@ export class VoiceOver {
 			if (this.disposed) return;
 			if (!this.isCurrent(session.scope)) return this.recover("recording.takeInMemory");
 			this.insert(session, pending.asset);
+			void pending.kept?.remove();
 			// Its words come in the background when the server has a speech-to-text service.
 			void requestTakeWords(this.editor, { projectId: session.scope.projectId, mediaId: pending.asset.mediaId, name: pending.asset.name });
 			session.takes.push(pending.asset);
@@ -685,6 +768,13 @@ export class VoiceOver {
 	};
 
 	private scopeChanged = (): void => {
+		// A found take waits in storage for its own project.
+		if (this.pending?.found && this.state.phase === "recovery" && this.editor.project.getActiveOrNull()?.metadata.id !== this.pending.session.scope.projectId) {
+			this.pending.kept?.release();
+			this.pending = null;
+			this.lookedIn = "";
+			this.leaveCapture();
+		}
 		if (this.captureScope && !this.isCurrent(this.captureScope)) {
 			this.closeSetup();
 			void this.stop();
@@ -744,7 +834,8 @@ export class VoiceOver {
 			this.releaseActivity?.();
 			this.releaseActivity = undefined;
 		}
-		const guard = !this.disposed && ["starting", "recording", "saving", "recovery"].includes(this.state.phase);
+		const guard = !this.disposed && ["starting", "recording", "saving", "recovery"].includes(this.state.phase) &&
+			!(this.state.phase === "recovery" && this.pending?.found);
 		if (typeof window !== "undefined" && this.guardAttached !== guard) {
 			this.guardAttached = guard;
 			if (guard) window.addEventListener("beforeunload", this.beforeUnload);
