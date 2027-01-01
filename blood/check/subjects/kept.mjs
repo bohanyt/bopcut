@@ -1,11 +1,14 @@
 // Without a server the browser keeps the person's work (web/alone): after a reload, after the browser was closed, after
 // it was killed in the middle of a save, and with a full disk. FILM is a video of 6 seconds (run.mjs).
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { equal, sameColor } from "../lib/checks.mjs";
 import { lastingBrowser, website } from "../lib/lasting.mjs";
 import { big } from "../lib/project.mjs";
 
-export const seconds = 420;
+export const seconds = 450;
 
 export default async function (_, check) {
 	const site = await website();
@@ -44,18 +47,25 @@ export default async function (_, check) {
 		await page.wait(1000);
 		await page.key("Escape");
 	};
-	const bring = async () => {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "others-"));
+	/** The same film, as another file. */
+	const other = (name) => {
+		const at = path.join(folder, name);
+		execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", process.env.FILM, "-c", "copy", "-metadata", `comment=${name}`, at]);
+		return at;
+	};
+	const bring = async (file = process.env.FILM) => {
 		await page.press("Media", "#tabs");
 		const chooser = page.tab.waitForEvent("filechooser");
 		await page.press("Import", "#bin");
-		await (await chooser).setFiles(process.env.FILM);
+		await (await chooser).setFiles(file);
 	};
 
 	await check("a video comes in and is cut, and the address names the project", async () => {
 		await bring();
 		await page.tab.locator("#bin .tile", { hasText: "colors.mp4" }).first().dblclick();
 		await page.tab.locator("#trimmer").waitFor({ timeout: 20000 });
-		await page.press("Add", "#trimmer");
+		await page.press("Add all", "#trimmer");
 		await page.until(() => editor.report().clips === 1, "the clip", 10000);
 		await page.press("Text", "#tabs");
 		await page.seek(2000);
@@ -83,6 +93,30 @@ export default async function (_, check) {
 		await back(3);
 		await shows("closed");
 		await exports();
+	});
+	await check("a file the browser lost is asked for, and one that is as long but another file is asked about first", async () => {
+		await page.tab.evaluate(async () => {
+			const id = new URLSearchParams(location.search).get("here");
+			const folder = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("projects")).getDirectoryHandle(id);
+			const files = await folder.getDirectoryHandle("files");
+			for (const name of await Array.fromAsync(files.keys())) await files.removeEntry(name);
+		});
+		await page.tab.reload();
+		await back(3);
+		const card = page.tab.locator('.kept[data-key="gone"]');
+		await card.locator(".buttons button").first().click();
+		const window = page.tab.locator("#again");
+		await window.waitFor();
+		const chooser = page.tab.waitForEvent("filechooser");
+		await window.locator("button", { hasText: "Choose file" }).click();
+		await (await chooser).setFiles(other("other.mp4"));
+		await window.locator("li").waitFor();
+		equal(`${await window.locator("h2").textContent()} ${await window.locator(".differs").textContent()}`, "Is this colors.mp4? As long, but not the very same file", "what it asks");
+		await page.look("another");
+		await window.locator("li .use").click();
+		await card.waitFor({ state: "detached" });
+		await shows("another");
+		await settled();
 	});
 	await check("two tabs do not write one project: the second says where it is open, and begins an empty one", async () => {
 		const one = page;
@@ -135,7 +169,7 @@ export default async function (_, check) {
 		await settled();
 		equal(await cards(), "", "what it complains of with room");
 		await quota.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 1000 });
-		await bring();
+		await bring(other("third.mp4"));
 		await page.until(() => document.querySelector('.kept:not([data-key="where"])'), "what it says of a file", 10000);
 		await settled();
 		await quota.send("Storage.overrideQuotaForOrigin", { origin });
@@ -263,5 +297,6 @@ export default async function (_, check) {
 	});
 
 	await browser.end();
+	fs.rmSync(folder, { recursive: true, force: true });
 	site.close();
 }

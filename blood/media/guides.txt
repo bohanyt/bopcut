@@ -36,9 +36,10 @@ The words said in a file with their seconds in the file, sent once by who heard 
 {"do":"media.words","media":"take-1","words":[{"text":"so","start":0.5,"end":0.8},{"text":"this","start":0.8,"end":1.1}]}
 Who heard only a part says which seconds, "heard":[[60,90]]: the words of the rest stay, and an empty "words" means that nobody speaks there.
 == media.said
-What is said in a file, a line for each stretch with its seconds: to find a moment. "from" and "to" pick a part, "find" the lines with some words. With "url" it is what the captions of a video on the internet say, before anything of it is fetched.
+What is said in a file, a line for each stretch with its seconds: to find a moment. "from" and "to" pick a part, "find" the lines with some words. With "url" it is what the captions of a video on the internet say, before anything of it is fetched. A stream that still runs has none: its "last" seconds, or "from" and "to", are heard when the person gave a key for that.
 {"do":"media.said","url":"https://example.com/watch?v=1","find":"goal"}
 {"do":"media.said","media":"take-1","from":0,"to":60}
+{"do":"media.said","url":"https://example.com/live","last":600}
 == media.chat
 Where the most people wrote at once in the chat of a stream that is over, the busiest first, and what they wrote. Nothing of the video is fetched. What they write about happened some seconds before: take media.fetch from 25 s before to the end of the line.
 {"do":"media.chat","url":"https://example.com/watch?v=1"}

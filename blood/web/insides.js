@@ -68,7 +68,7 @@ beforeDraw(() => {
 /** Whether a file shows something else than before: another one took its place, it is gone, or it is found again. */
 function isOther() {
 	const now = new Map(media.all().map(({ info, film }) => [info.id, film.first]));
-	for (const { id } of media.gone) now.set(id, 0);
+	for (const { id } of media.gone) if (!now.has(id)) now.set(id, 0);
 	const before = files;
 	files = now;
 	return [...now].some(([id, first]) => before.has(id) && before.get(id) !== first);

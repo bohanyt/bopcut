@@ -41,15 +41,17 @@ const KINDS = {
 };
 /** So many of one kind are one row, at the first of them. */
 const MANY = 3;
+/** Each of so many missing files has a row with its name. */
+const NAMED = 8;
 
-/** What to show of `[{ kind, from }]`, by time: `[{ kind, from, count }]`. Kinds nobody has words for are left out. `each`: every one has a row of its own. */
+/** What to show of `[{ kind, from }]`, by time: `[{ kind, from, count, name }]`. Kinds nobody has words for are left out. `each`: every one has a row of its own. */
 export function folded(list, each = false) {
 	const kinds = new Set(list.map(({ kind }) => kind).filter((kind) => KINDS[kind]));
 	return [...kinds]
 		.flatMap((kind) => {
 			const all = list.filter((one) => one.kind === kind);
 			const count = all.length;
-			return each || count < MANY ? all.map(({ from }) => ({ kind, from, count: 1 })) : [{ kind, from: all[0].from, count }];
+			return each || count < (kind === "offline" ? NAMED : MANY) ? all.map(({ from, name }) => ({ kind, from, count: 1, ...(name && { name }) })) : [{ kind, from: all[0].from, count }];
 		})
 		.sort((a, b) => a.from - b.from);
 }
@@ -57,8 +59,10 @@ export function folded(list, each = false) {
 /** The first of the findings in a line. */
 export function firstOf(list) {
 	const [first] = folded(list);
-	return first ? `${say(...KINDS[first.kind])}, ${clock(first.from)}` : "";
+	return first ? `${wordsOf(first)}, ${clock(first.from)}` : "";
 }
+
+const wordsOf = ({ kind, name }) => (kind === "offline" && name ? say(`${name} is missing`, `${name} hilang`) : say(...KINDS[kind]));
 
 /** The findings as rows under a heading. `from` is in seconds. `each` as in `folded`. */
 export function findingRows(list, go, title = say("Worth a look", "Coba lihat dulu"), each = false) {
@@ -72,11 +76,11 @@ export function findingRows(list, go, title = say("Worth a look", "Coba lihat du
 /** As the clock beside the preview has it. */
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${(Math.floor((seconds % 60) * 10) / 10).toFixed(1).padStart(4, "0")}`;
 
-function rowOf({ kind, from, count }, go) {
+function rowOf({ kind, from, count, name }, go) {
 	const button = Object.assign(document.createElement("button"), { type: "button" });
 	const time = document.createElement("time");
 	time.textContent = clock(from);
-	button.append(time, `${say(...KINDS[kind])}${count > 1 ? ` (${count})` : ""}`);
+	button.append(time, `${wordsOf({ kind, name })}${count > 1 ? ` (${count})` : ""}`);
 	button.addEventListener("click", () => go(from));
 	return button;
 }

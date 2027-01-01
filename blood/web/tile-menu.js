@@ -2,12 +2,14 @@
 // folder: newer versions of the project's files out of it, and to close it.
 import { findAgain, renewFrom } from "./again.js";
 import { send } from "./bridge.js";
+import { missingFiles, RELINK } from "./missing.js";
 import { closeFolder, folderAt } from "./folders.js";
 import { media } from "./media.js";
 import { canHear, hearFile } from "./needs.js";
 import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
 import { camerasItem } from "./recordings.js";
+import { fullOf, getFull } from "./full.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
@@ -108,6 +110,8 @@ function itemsOf(tile, key) {
 	const cameras = camerasItem(key);
 	if (cameras) picks.push(cameras);
 	if (there?.what === "model") picks.push([say("View 3D model", "Lihat model 3D"), () => openModel(key).catch((error) => note(error.message))]);
+	const gone = there ? null : missingFiles().find(({ id }) => id === key);
+	if (gone) picks.push([say(...RELINK), () => findAgain(gone)]);
 	// The rest is the server's to do.
 	if (!isShared()) return picks;
 	const folder = folderAt(key);
@@ -116,11 +120,13 @@ function itemsOf(tile, key) {
 			[say("Newer versions…", "Versi baru…"), () => renewFrom(folder)],
 			...(folder.isOpened ? [[say("Close folder", "Tutup folder"), () => closeFolder(folder.path).catch((error) => note(error.message))]] : []),
 		];
-	const file = there?.info ?? media.gone.find(({ id }) => id === key);
+	// One that only clips know can't get another name: the bin does not have it.
+	if (gone?.lost) return picks;
+	const file = there?.info ?? gone;
 	if (!file) return [];
 	return [
 		...picks,
-		...(there ? [] : [[say("Find", "Cari"), () => findAgain(file)]]),
+		...(["stopped", "failed"].includes(fullOf(key)) ? [[say("Get full quality", "Ambil kualitas penuh"), () => getFull(key)]] : []),
 		[say("Rename", "Ganti nama"), () => rename(tile, file)],
 		[say("Remove", "Keluarkan"), () => remove(file)],
 	];

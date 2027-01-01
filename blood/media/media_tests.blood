@@ -268,6 +268,12 @@ test "a file found again has to be the same recording" {
     // Where nobody could read how long the file is, the caller says it, or takes the file as it is.
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4""#)) == r#"The length of the file there is not known, and "Take 1.mp4" was 62.5 s. Send "duration" in seconds, or "over":true to take it as it is."#
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","over":true"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.5,"#)
+    // As long, and another file all the same: by its bytes, and where those are not known by its picture.
+    let long = r#""media":"take-1","path":"E:/moved/Take 1.mp4","duration":62.5"#
+    assert send("found", with_two("${long},\"bytes\":999")) == r#"The file there has 999 bytes, and "Take 1.mp4" had 1000: not the same file. Send "over":true to take it anyway."#
+    assert send("found", with_two("${long},\"bytes\":999,\"over\":true")).contains(r#""bytes":999,"words":120}"#)
+    assert send("found", with_two("${long},\"bytes\":1000,\"width\":1080,\"height\":1920")).starts_with(r#"{"media":"take-1""#)
+    assert send("found", with_two("${long},\"width\":1080,\"height\":1920")) == r#"The picture there is 1080x1920, and "Take 1.mp4" was 1920x1080. Send "over":true to take it anyway."#
     // Nothing was kept to compare with: a clip that goes on after its end says it is another one.
     let p = one_clip()
     p.scenes[0].tracks.main.clips[0].trim_start = tempo.Time.seconds(20.0)
@@ -327,6 +333,10 @@ test "what a link is, in a line or two" {
     assert send("link", r#"{"person":true,"link":{"title":"Now","channel":"Ann","live":true,"from":100,"to":3700,"long":3600}}"#).starts_with(r#"{"title":"Now","by":"Ann","from":100,"to":3700,"long":3600,"live":true}"#)
     assert send("link", r#"{"person":true,"link":{"title":"Short","duration":61}}"#).starts_with(r#"{"title":"Short","duration":61,"captions":false,"chat":false}"#)
     assert send("link", r#"{"person":true,"link":{"title":"Short","captions":["en"],"chat":true}}"#) == "{\"title\":\"Short\",\"captions\":true,\"chat\":true}\n\"Short\".\nCaptions: en. media.said with this \"url\" shows what is said, \"find\" looks for words.\nIts chat was kept: media.chat shows where the most people wrote at once."
+    // What is said can be heard when the person gave a key for that.
+    assert send("link", r#"{"link":{"title":"Now","live":true,"long":30,"hears":true}}"#).ends_with("media.said with this \"url\" has its last 10 minutes heard, \"last\":1800 the last 30, \"from\" and \"to\" a part.")
+    assert send("link", r#"{"link":{"title":"Short","duration":61,"hears":true}}"#).ends_with("No captions: media.said with this \"url\", \"from\" and \"to\" has a part heard.")
+    assert send("link", r#"{"person":true,"link":{"title":"Now","live":true,"hears":true,"picture":"https://a.test/p.jpg"}}"#).starts_with(r#"{"title":"Now","hears":true,"picture":"https://a.test/p.jpg","live":true}"#)
     assert send("link", "{}") == r#""url" is missing: the link of the video, as "url":"https://example.com/watch?v=1"."#
 }
 
@@ -392,6 +402,7 @@ test "a whole video may come small first: the same file is the full one later" {
     assert send("fetch", "${open}\"media\":\"trip\",${SMALL}${close}") == r#"{"media":"trip","name":"Trip.mp4","kind":"video","duration":30,"width":1920,"height":1080,"light":true}"#
     assert ask_of(empty(), "list", "${open}${SMALL}${close}") == "{\"files\":1}\ntrip video 30s 1920x1080 \"Trip.mp4\" from https://a.test/v LIGHT COPY, the full one is on its way"
     assert send("full", "${open}\"media\":\"trip\",\"stopped\":true,${SMALL}${close}").contains(r#""light":{"height":1080,"stopped":true}"#)
+    assert send("full", "${open}\"media\":\"trip\",\"stopped\":true,\"why\":\"Too long.\",${SMALL}${close}").contains(r#""light":{"height":1080,"stopped":true,"why":"Too long."}"#)
     assert send("full", "${open}\"media\":\"trip\",\"path\":\"/p/Trip.mp4\",\"fps\":60,\"bytes\":9,${SMALL}${close}") == r#"{"media":"trip","kept":{"files":[{"id":"trip","name":"Trip.mp4","path":"/p/Trip.mp4","kind":"video","copied":true,"duration":30,"width":1920,"height":1080,"fps":60,"bytes":9,"link":"https://a.test/v"}]}}"#
     assert send("full", with_two(r#""media":"song","path":"/p/x.mp3""#)) == r#""song.mp3" is no light copy."#
     assert send("add", r#"{"path":"/p/Trip light.mp4","name":"Trip.mp4","duration":30,"light":1080}"#).contains(r#""light":{"height":1080}"#)
@@ -418,7 +429,7 @@ test "the background behind a box stays out of the list, and in the bin as long 
     e.params.set("plateOf", .Text("take-1"))
     p.scenes[0].tracks.main.clips[0].effects.push(move e)
     assert ask_of(p, "list", "{${kept}}") == "{\"files\":1}\ntake-1 video 20s \"Take 1.mp4\""
-    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"wall","name":"background of clip","kind":"image"}]}"#
+    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"wall","name":"background of clip","kind":"image","for":"plate"}]}"#
     assert ask_of(p, "remove", "{\"media\":\"wall\",${kept}}").contains("is played by c0")
     assert send("list", "{${kept}}").contains("that no clip has any more: wall.")
 }
@@ -434,7 +445,7 @@ test "the mask of a cutout stays out of the list, and in the bin as long as a cl
     assert ask_of(p, "list", "{${kept}}") == "{\"files\":1}\ntake-1 video 20s \"Take 1.mp4\""
     // One that is gone is named with its clip, and so is one the bin doesn't know.
     assert ask_of(p, "list", "{\"gone\":[\"k1\"],${kept}}").contains("k1 video 5s \"k1.webm\" MISSING, played by c0")
-    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"k1","name":"mask of clip","kind":"video","duration":5}]}"#
+    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"k1","name":"mask of clip","kind":"video","duration":5,"for":"mask"}]}"#
     assert ask_of(p, "remove", "{\"media\":\"k1\",${kept}}").contains("is played by c0")
     assert send("list", "{${kept}}").ends_with("Masks of cutouts and backgrounds of boxes that no clip has any more: k1. media.remove takes one away.")
     assert send("remove", "{\"media\":\"k1\",${kept}}").starts_with(r#"{"media":"k1","kept":"#)

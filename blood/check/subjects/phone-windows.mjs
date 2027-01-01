@@ -102,9 +102,42 @@ export default async function (computer, check, { steps }) {
 		await gone("#links");
 	});
 
+	await check("a part is picked by what is said, from one line up to another, and the button that fetches stays on the screen", async () => {
+		await tab.route("**/media/**", (route) => {
+			const sent = JSON.parse(/^\{/.test(route.request().postData() ?? "") ? route.request().postData() : "{}");
+			if (sent.do === "link") return route.fulfill({ json: { ok: true, title: "A long evening with everybody, and a name that goes on", by: "Ann", duration: 7200, captions: true } });
+			const said = Array.from({ length: 40 }, (_, i) => [i * 10 + 2, i * 10 + 8, `line ${i} of what was said that evening`]);
+			return sent.do === "said" ? route.fulfill({ json: { ok: true, said } }) : route.fallback();
+		});
+		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
+		await page.wait(250);
+		await hand.press('#bin [data-key="link"] input');
+		await tab.keyboard.press("Control+a");
+		await tab.keyboard.type("https://videos.test/evening");
+		await tab.keyboard.press("Enter");
+		await tab.locator("#links .ways button").first().waitFor({ timeout: 10000 });
+		await hand.press("#links .ways button");
+		await tab.locator("#links .parts li").first().waitFor({ timeout: 10000 });
+		const times = () => tab.evaluate(() => [...document.querySelectorAll("#links .rows input")].map(({ value }) => value).join("-"));
+		await hand.press("#links .parts li:nth-child(2) button");
+		equal(await times(), "0:11-0:19", "one line");
+		await hand.press("#links .seek button");
+		await hand.press("#links .parts li:nth-child(3) button");
+		equal(await times(), "0:11-0:29", "up to the next one");
+		await fits("#links");
+		await fits("#links .go");
+		await page.look("link-part");
+		await hand.press("#links header button");
+		await page.wait(200);
+		await gone("#links");
+		await tab.unroute("**/media/**");
+	});
+
 	await check("a long press on a file opens its menu, and does nothing else", async () => {
 		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
 		await page.wait(250);
+		await tab.evaluate(() => document.querySelector("#bin .tile").scrollIntoView({ block: "center" }));
+		await page.wait(200);
 		const [left, top] = await box("#bin .tile");
 		const { clips } = await page.report();
 		await tab.evaluate(() => {

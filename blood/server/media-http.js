@@ -13,9 +13,13 @@
 //                                        moves (small.js). 404 while there is none; asking starts
 //                                        nothing. The list says "small":true when it is there
 //   PUT       {prefix}/{project}?name=   the bytes of a file the page sends: { ok: true, media, name, … }.
+//                                        With "&once=1" one that the project has already, with this name and
+//                                        these bytes, is not kept again: { ok: true, media, same: true }.
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe);
-//                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box
+//                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box.
+//                                        `found=ID` takes it for the missing file ID, as the message `found` does:
+//                                        what is answered is the same, and `over=1` says "over":true
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
 //                                        add, found, rename, remove, list, words, said, link, fetch, search,
 //                                        chat
@@ -31,6 +35,12 @@
 //                                        message again waits on, with "stop":true it ends;
 //                                        or {"do":"still","media":ID,"second":6.5}: the picture a
 //                                        video shows then comes into the bin;
+//                                        or {"do":"full"}: { full: { ID: { is, part, left, bytes, why } } }, what
+//                                        becomes of the full version of each small copy from a link: `is` is
+//                                        "coming", "stopped" or "failed". It waits a moment, and is answered as
+//                                        a `fetch` is while one is coming. With "media":ID that one is begun,
+//                                        also when it failed or was stopped, and with "stop":true as well the
+//                                        small copy stays;
 //                                        or {"do":"small"}: { on, chosen, files, bytes, left, why } of
 //                                        the small copies of all projects, and `here`: { files, seconds,
 //                                        bytes }, how many videos of this one have none yet, how long
@@ -165,7 +175,7 @@ const stampOf = ({ path = "", bytes = 0 }) => createHash("sha256").update(`${byt
 /** What the page may know of a file of the bin. */
 function shown(file, gone, small) {
 	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, for: role } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, stamp: stampOf(file), ...(role && { for: role }), ...(gone.has(id) && { missing: true }), ...(small.has(id) && { small: true }) };
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, stamp: stampOf(file), ...(role && { for: role }), ...(gone.has(id) && { missing: true, bytes: file.bytes }), ...(small.has(id) && { small: true }) };
 }
 
 /** The files with a small copy, by id. For the large ones without, one is made, and the page hears of it. */
@@ -291,9 +301,16 @@ async function takeFile(request, response, agents, project, asked) {
 	}
 	const known = {};
 	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));
-	const result = await agents.received(project, part, name, known, asked.get("for") ?? "");
-	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
-	else refuse(response, 422, "call", result.why);
+	const media = asked.get("found");
+	answer(response, await (media ? agents.receivedFor(project, part, name, known, { media, over: asked.get("over") === "1" }) : agents.received(project, part, name, known, asked.get("for") ?? "", "page", asked.get("once") === "1")));
+}
+
+/** Says what came of a message of `media`. */
+function answer(response, result) {
+	if (result.ok) return say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
+	if (result.fetching) return say(response, 202, { ok: true, fetching: result.fetching });
+	const { why, was, may, unfit } = result;
+	say(response, 422, { ok: false, kind: "call", why, ...(may && { may, was, ...(unfit && { unfit }) }) });
 }
 
 /** Does a message of `media` for the page. */
@@ -301,20 +318,16 @@ async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
 	if (name === "small") return doSmall(response, agents, project, fields);
-	if (!MESSAGES.includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "small"].join(", ")}.`);
+	if (!MESSAGES.includes(name) && name !== "full") return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small"].join(", ")}.`);
 	let result;
 	if (name === "found") result = await agents.foundFor(project, fields);
+	else if (name === "full") result = await agents.fullFor(project, fields);
 	else if (name === "still") result = await agents.still(project, fields.media, fields.second);
 	else {
 		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
 		result = answer.results?.[0] ?? answer;
 	}
-	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
-	else if (result.fetching) say(response, 202, { ok: true, fetching: result.fetching });
-	else {
-		const { why, was, may, unfit } = result;
-		say(response, 422, { ok: false, kind: "call", why, ...(may && { may, was, ...(unfit && { unfit }) }) });
-	}
+	answer(response, result);
 }
 
 /**
