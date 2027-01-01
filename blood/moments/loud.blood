@@ -51,7 +51,7 @@ priv fn stretches_in(one: std.json.DocNode, key: str) -> Vec<Span> {
 }
 
 /// What of the file was measured.
-fn Loud.heard(l: Loud) -> Vec<Span> { if l.parts.is_empty() { [Span { from: 0.0, to: l.levels.len().to_f64() * l.step }] } else { l.parts.clone() } }
+priv fn measured_parts(l: Loud) -> Vec<Span> { if l.parts.is_empty() { [Span { from: 0.0, to: l.levels.len().to_f64() * l.step }] } else { l.parts.clone() } }
 
 /// The level that a share of the numbers stays under. None when there are none.
 priv fn share_of(numbers: Vec<f64>, share: f64) -> Option<f64> {

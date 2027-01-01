@@ -63,12 +63,12 @@ priv fn rests(l: Loud) -> f64 {
     let quiet = 0.0f64
     for x in l.quiet { quiet += x.to - x.from }
     let all = 0.0f64
-    for x in l.heard() { all += x.to - x.from }
+    for x in measured_parts(l) { all += x.to - x.from }
     quiet / std.f64.max(all, 0.001)
 }
 
 /// Whether that is somebody who speaks, as far as the pauses tell.
-priv fn is_voice(l: Loud) -> bool { is_measured(l) && sound.rests_as_voice([(x.from, x.to) for x in l.heard()], [(x.from, x.to) for x in l.quiet]) }
+priv fn is_voice(l: Loud) -> bool { is_measured(l) && sound.rests_as_voice([(x.from, x.to) for x in measured_parts(l)], [(x.from, x.to) for x in l.quiet]) }
 
 /// What is heard of a file between its quiet places, without the clicks.
 priv fn heard_of(whole: Span, quiet: Vec<Span>) -> Vec<Span> {
