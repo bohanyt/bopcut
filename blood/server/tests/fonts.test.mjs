@@ -8,10 +8,13 @@ import { test } from "node:test";
 import { run } from "../../app/takeover.js";
 import { clip, simple, TEXT, track } from "../../check/lib/project.mjs";
 import { Agents } from "../agents.js";
+import { fontOf, onlyWeight, tablesOf } from "../font-file.js";
 import { familiesIn, OwnFonts, shelfOf } from "../fonts.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
-import { fakeGoogle, fontNamed } from "./fake-google-fonts.mjs";
+import { projectsHandler } from "../projects-http.js";
+import { fakeGoogle, fontNamed, fontOfSizes } from "./fake-google-fonts.mjs";
+import { savedBefore } from "./old-file.mjs";
 import { makeHost, makeRooms, newProject, REAL, tempRoot } from "./setup.mjs";
 
 const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
@@ -23,7 +26,7 @@ async function start(t, families) {
 	const root = await tempRoot();
 	const google = await fakeGoogle(families);
 	t.after(() => google.close());
-	return { root, google, fonts: new OwnFonts({ root, sites: google.sites, anywhere: true }), kept: `${root}/.library/fonts` };
+	return { root, google, fonts: new OwnFonts({ root, sites: google.sites, anywhere: true, room: () => 2 ** 40 }), kept: `${root}/.library/fonts` };
 }
 const about = (list) => list.map(({ id, family, weight, italic }) => [id, family, weight, italic]);
 const single = (family, stem) => ({
@@ -128,10 +131,65 @@ test("without a network one try is enough, and a page that wants a login counts 
 	await assert.rejects(fonts.get("Pen", []), { kind: "offline" });
 	google.asked.length = 0;
 	const wanted = ["Pen", "Ink"].map((family) => ({ family, faces: [] }));
-	assert.deepEqual(await fonts.getAll(wanted), ["Pen", "Ink"].map((family) => ({ family, ok: false, why: "Google Fonts can't be reached now. Try again later." })));
+	assert.deepEqual(await fonts.getUnasked(wanted), ["Pen", "Ink"].map((family) => ({ family, ok: false, why: "Google Fonts can't be reached now. Try again later." })));
 	assert.equal(google.asked.length, 1);
 	google.close();
 	await assert.rejects(fonts.get("Pen", []), { kind: "offline" });
+});
+
+test("a take-over that names more fonts than a person would gets some of them, and a full disk none", async (t) => {
+	const names = Array.from({ length: 30 }, (_, i) => `Pen ${i}`);
+	const { root, google, fonts } = await start(t, Object.fromEntries(names.map((name) => [name, { files: { "Pen-Regular.ttf": fontNamed(name) } }])));
+	await fonts.get("Pen 29", []);
+	const wanted = ["Pen 29", ...names].map((family) => ({ family, faces: [NORMAL] }));
+	const got = await fonts.getUnasked(wanted);
+	assert.deepEqual(got.filter(({ ok }) => ok).map(({ family }) => family), ["Pen 29", ...names.slice(0, 20), "Pen 29"], "what is here already counts for nothing");
+	assert.equal(got.find(({ ok }) => !ok).why, "So many fonts are not fetched at once.");
+	assert.equal(fonts.fonts().length, 21);
+	// Not one is asked for that is not fetched either.
+	assert.equal(google.asked.filter((one) => one.startsWith("/download")).length, 21);
+	const full = new OwnFonts({ root, sites: google.sites, anywhere: true, room: () => 2 ** 31 - 1 });
+	assert.deepEqual(await full.getUnasked([{ family: "Pen 25", faces: [] }]), [{ family: "Pen 25", ok: false, why: "The disk is nearly full." }]);
+	// A person who presses gets it.
+	await full.get("Pen 25", []);
+	assert.ok(full.has("Pen 25"));
+	const off = new OwnFonts({ root, sites: google.sites, anywhere: true, off: true });
+	google.asked.length = 0;
+	await assert.rejects(off.get("Pen 26", []), { kind: "offline" });
+	assert.deepEqual(google.asked, []);
+});
+
+test("all fonts of a take-over together are 200 MB at most", async (t) => {
+	const large = Buffer.concat([fontNamed("Large"), Buffer.alloc(50 << 20)]);
+	const names = ["Large A", "Large B", "Large C", "Large D", "Large E"];
+	const { google, fonts } = await start(t, Object.fromEntries(names.map((name) => [name, { files: { "Large-Regular.ttf": large } }])));
+	const got = await fonts.getUnasked(names.map((family) => ({ family, faces: [] })));
+	assert.deepEqual(got.map(({ ok }) => ok), [true, true, true, false, false]);
+	assert.equal(google.asked.length, 6);
+});
+
+test("a family comes with its bold, and with both leaning when a text leans", async (t) => {
+	const { fonts } = await start(t, { Ink: { files: Object.fromEntries([[400, false, "Regular"], [700, false, "Bold"], [400, true, "Italic"], [700, true, "BoldItalic"]].map(([weight, italic, name]) => [`Ink-${name}.ttf`, fontNamed("Ink", { weight, italic })])) } });
+	const faces = () => fonts.fonts().map(({ weight, italic }) => `${weight}${italic ? "i" : ""}`).join();
+	await fonts.get("Ink", [NORMAL]);
+	assert.equal(faces(), "400,700");
+	await fonts.get("Ink", [LEANING]);
+	assert.equal(faces(), "400,700,400i,700i");
+});
+
+test("only the weight of a variable font is left for the browser to set", async (t) => {
+	const given = fontOfSizes("Block");
+	const made = onlyWeight(given);
+	const axes = (bytes) => [16, 36].map((at) => tablesOf(bytes)("fvar").toString("latin1", at, at + 4)).join();
+	assert.deepEqual([axes(given), axes(made)], ["opsz,wght", "OPSZ,wght"]);
+	assert.deepEqual(fontOf(made), { family: "Block", weight: [100, 900], italic: false });
+	// The sums follow: that of the table, and that of the file, which the two changes in it moved by as much.
+	const sum = (bytes) => Array.from({ length: bytes.length / 4 }, (_, i) => bytes.readUInt32BE(i * 4)).reduce((a, b) => (a + b) >>> 0, 0);
+	assert.equal(sum(made), sum(given));
+	assert.equal(onlyWeight(fontNamed("Plain")).compare(fontNamed("Plain")), 0);
+	const { root, fonts } = await start(t, { Block: { files: { "Block-VariableFont_opsz,wght.ttf": given } } });
+	await fonts.get("Block", []);
+	assert.deepEqual(await readFile(`${root}/.library/fonts/block/block-variable.ttf`), made);
 });
 
 test("a name in small letters is found too", async (t) => {
@@ -139,7 +197,12 @@ test("a name in small letters is found too", async (t) => {
 	await fonts.get("market pen", []);
 	assert.ok(fonts.has("Market Pen"));
 	await assert.rejects(fonts.get("lost pen", []), { kind: "none", message: 'Google Fonts has no "lost pen".' });
-	assert.deepEqual(google.asked.filter((one) => one.startsWith("/download")), ["market pen", "Market Pen", "lost pen", "Lost Pen"].map((family) => `/download/list?family=${family}`));
+	assert.deepEqual(google.asked.filter((one) => one.startsWith("/download")), ["market pen", "Market Pen", "lost pen", "Lost Pen", "Lost PEN"].map((family) => `/download/list?family=${family}`));
+	for (const family of ["Noto Sans JP", "Press Start 2P", "IBM Plex Sans"]) {
+		google.families[family] = { files: { "Any-Regular.ttf": fontNamed(family) } };
+		await fonts.get(family.toLowerCase(), []);
+		assert.ok(fonts.has(family), family);
+	}
 });
 
 const text = (id, fontFamily, more = {}) => clip(id, id, TEXT, 0, 1000, { trimStart: 0, trimEnd: 0, params: { content: id, fontFamily, ...more } });
@@ -157,7 +220,7 @@ test("a project that comes over has its fonts, and says which one nobody has", T
 		await writeFile(`${from}/projects/${id}/project.json`, JSON.stringify(film(id, ...texts)));
 	}
 	const root = `${data}/projects`;
-	const own = new OwnFonts({ root, sites: google.sites, anywhere: true });
+	const own = new OwnFonts({ root, sites: google.sites, anywhere: true, room: () => 2 ** 40 });
 	const take = async (given) => {
 		const lines = [];
 		const count = await run({ from, data, makeHost, google: own, say: (line) => lines.push(line), ...given });
@@ -173,7 +236,7 @@ test("a project that comes over has its fonts, and says which one nobody has", T
 	assert.match(said, /FONT NOT HERE: "Lost Pen"\. Google Fonts has no "Lost Pen"\. Its texts are drawn in another one/);
 	assert.match(said, /FONT NOT HERE: "\.\.\/Up"/);
 	assert.deepEqual(google.asked.filter((one) => one.startsWith("/download")).sort(), ["Lost Pen", "Market Pen", "Roboto"].map((family) => `/download/list?family=${family}`), "each family once");
-	assert.deepEqual(own.fonts().map(({ family, weight }) => [family, weight]), [["Market Pen", 400], ["Market Pen", 700], ["Roboto", 400]]);
+	assert.deepEqual(own.fonts().map(({ family, weight }) => [family, weight]), [["Market Pen", 400], ["Market Pen", 700], ["Roboto", 400], ["Roboto", 700]]);
 	assert.deepEqual((await readdir(root)).filter((one) => !one.startsWith(".")).sort(), ["one", "two"]);
 	// Another one later needs no network; without one a project comes over all the same.
 	google.close();
@@ -186,6 +249,32 @@ test("a project that comes over has its fonts, and says which one nobody has", T
 	const [fourth, away] = await take({ write: true, ids: ["four"] });
 	assert.equal(fourth.done, 1, away);
 	assert.match(away, /FONT NOT HERE: "Ink"\. Google Fonts can't be reached now/);
+});
+
+test("an old project that is opened from a file gets its fonts by itself, and the page hears which came", TIME, async (t) => {
+	const { root, google, fonts } = await start(t, { "Market Pen": single("Market Pen", "MarketPen") });
+	const rooms = makeRooms(root);
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, fonts });
+	const web = await serve(rooms, { also: [mediaHandler(agents), projectsHandler(agents)] });
+	t.after(async () => {
+		await web.close();
+		await agents.close();
+		await rooms.close();
+	});
+	const open = async (id, ...texts) => {
+		const folder = `${await tempRoot()}/${id}`.replaceAll("\\", "/");
+		await mkdir(folder);
+		await writeFile(`${folder}/project.json`, JSON.stringify(film(id, ...texts)));
+		return (await fetch(`${web.at}/projects/file`, { method: "PUT", body: await savedBefore(folder, id) })).json();
+	};
+	const came = async (id) => (await (await fetch(`${web.at}/media/${id}`, { method: "POST", body: '{"do":"fonts"}' })).json()).fonts;
+	const made = await open("old", text("a", "Market Pen"), text("b", "Lost Pen"));
+	assert.deepEqual([made.ok, made.id, made.fonts], [true, "old", true], made.why);
+	assert.deepEqual(await came("old"), ["Market Pen"]);
+	assert.deepEqual([await came("old"), fonts.has("Market Pen")], [[], true], "it is said once");
+	google.asked.length = 0;
+	assert.equal((await open("next", text("a", "Market Pen"))).fonts, undefined);
+	assert.deepEqual([await came("next"), google.asked], [[], []]);
 });
 
 test("a person asks for the font of a text: the page gets it, and the check before an export has nothing to say of it", TIME, async (t) => {

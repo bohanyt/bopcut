@@ -89,7 +89,7 @@ export async function run({ from, data, rules = [], ids = [], all = false, again
 
 	/** All at the end: a family that many projects use is asked for once. */
 	async function takeFonts() {
-		for (const { family, ok, why } of await google.getAll([...wanted.values()])) say(ok ? `FONT: "${family}" came from Google Fonts` : `FONT NOT HERE: "${family}". ${why} Its texts are drawn in another one until you add the file`);
+		for (const { family, ok, why } of await google.getUnasked([...wanted.values()])) say(ok ? `FONT: "${family}" came from Google Fonts` : `FONT NOT HERE: "${family}". ${why} Its texts are drawn in another one until you get it there or add the file`);
 	}
 
 	/** What the person wrote for agents goes to the package that keeps their rules, where there is one. */

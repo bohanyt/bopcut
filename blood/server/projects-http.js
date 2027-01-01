@@ -76,9 +76,9 @@ export function projectsHandler(agents, { prefix = "/projects", app, data } = {}
 			else if (first === "file" && second === undefined && method === "PUT") {
 				try {
 					const { wanted, ...made } = await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost, facts: (path) => agents.files.facts(path), has: (...font) => agents.hasFont(...font) });
-					say(response, 200, { ok: true, ...made });
-					// The project opens without waiting for its fonts.
-					if (wanted) agents.fetchFonts(wanted);
+					// The project opens without waiting for its fonts: the page asks which came (`{"do":"fonts"}` in media-http.js).
+					if (wanted) agents.fetchFonts(made.id, wanted);
+					say(response, 200, { ok: true, ...made, ...(wanted && { fonts: true }) });
 				} catch (error) {
 					if (request.destroyed && !request.complete) return response.destroy(), true;
 					turnAway(request);

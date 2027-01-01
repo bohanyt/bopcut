@@ -582,6 +582,8 @@ export class Agents {
 
 	#places = new Map();
 	#sweep = null;
+	/** By project: the fonts that come for it without a press. */
+	#comingFonts = new Map();
 
 	/**
 	 * `rooms` are the projects (room.js). `makeHost()` answers a host for one agent at one project;
@@ -802,11 +804,26 @@ export class Agents {
 		return this.packs.fonts().some((one) => one.family.toLowerCase() === family.toLowerCase()) || this.fonts.has(family, faces);
 	}
 
-	/** Fetches fonts, `[{ family, faces }]`, as `OwnFonts.getAll`. Every open page looks for them then: another project may have waited for one too. */
-	async fetchFonts(wanted) {
-		const done = await this.fonts.getAll(wanted);
-		if (done.some(({ ok }) => ok)) this.rooms.tellAll?.({ e: "files" });
-		return done;
+	/** Fetches the fonts of a project that was just taken over, `[{ family, faces }]`, without a press: `OwnFonts.getUnasked`. */
+	fetchFonts(project, wanted) {
+		const coming = this.fonts.getUnasked(wanted).then((all) => {
+			const fonts = all.filter(({ ok }) => ok).map(({ family }) => family);
+			if (fonts.length) this.#tellOfFonts();
+			return fonts;
+		});
+		this.#comingFonts.set(project, coming);
+	}
+
+	/** Waits for those, for the page that opened the project, and answers the families that came. It is told once. */
+	async fetchedFonts(project) {
+		const fonts = (await this.#comingFonts.get(project)) ?? [];
+		this.#comingFonts.delete(project);
+		return { ok: true, got: { fonts } };
+	}
+
+	/** Every open page looks for them then: another project may have waited for one too. */
+	#tellOfFonts() {
+		this.rooms.tellAll?.({ e: "files" });
 	}
 
 	/** The same for the family of a text of this project, which a person asked for. No other name is asked for. */
@@ -814,8 +831,14 @@ export class Agents {
 		const text = await this.#at(project, "page", ({ seat }) => seat.host.save().text);
 		const wanted = familiesIn(JSON.parse(decoder.decode(text)).scenes).get(String(family).trim().toLowerCase());
 		if (!wanted) return no("No text of this project has this font any more.");
-		const [{ ok, why }] = await this.fetchFonts([wanted]);
-		return ok ? { ok, got: { family: wanted.family } } : no(why);
+		try {
+			await this.fonts.get(wanted.family, wanted.faces);
+		} catch (error) {
+			if (error.name !== "Refusal") throw error;
+			return no(error.message);
+		}
+		this.#tellOfFonts();
+		return { ok: true, got: { family: wanted.family } };
 	}
 
 	/**

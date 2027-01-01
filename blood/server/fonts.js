@@ -7,9 +7,10 @@
 //
 // Only the name of the family leaves this computer, and only to Google's font service. What comes back is read as a
 // font before it is kept (font-file.js). No name from a project or from the service becomes a path as it is.
+// A project that is taken over gets its fonts without a press, and may be a stranger's: see UNASKED.
 
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { fontOf } from "./font-file.js";
+import { existsSync, readdirSync, statfsSync, statSync } from "node:fs";
+import { fontOf, onlyWeight } from "./font-file.js";
 import { isDevice } from "./names.js";
 import { put, read } from "./outside.js";
 import { fetchPublic } from "./public.js";
@@ -21,6 +22,8 @@ const CLIENT = { "user-agent": "video-editor/1.0" };
 /** A list is this large at most, and all files of a family that are fetched at once. */
 const LARGEST_LIST = 4 << 20;
 const LARGEST_FAMILY = 64 << 20;
+/** What comes without a press, for one take-over: so many families, so much of all together, and nothing when the disk has less room than this. */
+const UNASKED = { families: 20, bytes: 200 << 20, room: 2 * 2 ** 30 };
 const LONGEST_LICENCE = 200_000;
 const LONGEST_NAME = 60;
 /** The licences of Google Fonts, by the files they come in. */
@@ -93,6 +96,26 @@ function chosen(list, faces) {
 /** What the file of a font ends with, by how it begins. */
 const endingOf = (bytes) => ({ OTTO: "otf", wOFF: "woff", wOF2: "woff2" })[bytes.toString("latin1", 0, 4)] ?? "ttf";
 
+/**
+ * How a name may be written there. In a text it can be in small letters, which a page takes and the service does not:
+ * "press start 2p" is "Press Start 2P", and "noto sans jp" is "Noto Sans JP".
+ */
+function spellingsOf(family) {
+	const words = family.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+	const short = family.replace(/\b(?:[a-z]{1,3}|\d+[a-z]+)\b/g, (word) => word.toUpperCase()).replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+	return [...new Set([family, words, short])];
+}
+
+/** How many bytes are free where the projects are. */
+function roomIn(folder) {
+	try {
+		const { bavail, bsize } = statfsSync(folder);
+		return bavail * bsize;
+	} catch {
+		return 0;
+	}
+}
+
 const none = (name) => new Refusal("none", `Google Fonts has no "${String(name).slice(0, LONGEST_NAME)}".`, { status: 422 });
 const away = () => new Refusal("offline", "Google Fonts can't be reached now. Try again later.", { status: 422 });
 
@@ -100,10 +123,10 @@ export class OwnFonts {
 	#last = Promise.resolve();
 	#end = new AbortController();
 
-	/** `root` is the folder of the projects. `sites` and `anywhere` are for the checks. */
-	constructor({ root, sites = SITES, anywhere = false }) {
+	/** `root` is the folder of the projects. With `off`, or BLOOD_FONTS=none around the editor, nobody is asked for a font. `sites`, `anywhere` and `room` are for the checks. */
+	constructor({ root, off = process.env.BLOOD_FONTS === "none", sites = SITES, anywhere = false, room = () => roomIn(root) }) {
 		this.folder = `${root.replace(/[\\/]+$/, "")}/.library/fonts`;
-		Object.assign(this, { sites, anywhere });
+		Object.assign(this, { off, sites, anywhere, room });
 	}
 
 	close() {
@@ -139,7 +162,7 @@ export class OwnFonts {
 		return !!about?.faces.length && faces.every((face) => about.asked.includes(faceKey(face)));
 	}
 
-	/** Fetches a family with these faces, unless it is here. Fails with a `Refusal` whose `kind` is "none", "offline" or "call". */
+	/** Fetches a family with these faces, unless it is here, and answers how many bytes came. Fails with a `Refusal` whose `kind` is "none", "offline" or "call". */
 	get(family, faces) {
 		// One after the other: two texts of one family would fetch it twice.
 		const now = this.#last.then(() => this.#get(family, faces));
@@ -147,14 +170,24 @@ export class OwnFonts {
 		return now;
 	}
 
-	/** The same for several, `[{ family, faces }]`: `[{ family, ok, why }]`. Without a network only the first one is tried. */
-	async getAll(wanted) {
+	/**
+	 * The same for the fonts of a take-over, `[{ family, faces }]`, as far as `UNASKED` goes: `[{ family, ok, why }]`. The
+	 * others come by a press at their text. Without a network only the first one is tried.
+	 */
+	async getUnasked(wanted) {
 		const out = [];
 		let cut = null;
+		let tried = 0;
+		let bytes = 0;
 		for (const { family, faces } of wanted) {
 			try {
-				if (cut) throw cut;
-				await this.get(family, faces);
+				if (!this.has(family, faces)) {
+					if (cut) throw cut;
+					if (tried >= UNASKED.families || bytes + LARGEST_FAMILY > UNASKED.bytes) throw new Refusal("call", "So many fonts are not fetched at once.");
+					if (this.room() < UNASKED.room) throw new Refusal("call", "The disk is nearly full.");
+					tried += 1;
+					bytes += await this.get(family, faces);
+				}
 				out.push({ family, ok: true });
 			} catch (error) {
 				if (error.kind === "offline") cut = error;
@@ -167,10 +200,11 @@ export class OwnFonts {
 	async #get(family, faces) {
 		const folder = folderOf(family);
 		if (!folder) throw none(family);
-		if (this.has(family, faces)) return;
+		if (this.has(family, faces)) return 0;
 		const were = this.#about(folder) ?? { faces: [], asked: [] };
-		// The ordinary one always: a text that is bold now may not stay so.
-		const asked = [...new Set([...were.asked, "400", ...faces.map(faceKey)])];
+		// The ordinary one and the bold one always: a text may change between them later, and a browser would smear a bold of its own.
+		const both = [...were.asked, "400", "700", ...faces.map(faceKey)];
+		const asked = [...new Set(both.some((key) => key.endsWith("i")) ? [...both, "400i", "700i"] : both)];
 		const { files, licence } = await this.#find(family);
 		const kept = [...were.faces];
 		const fresh = [];
@@ -178,11 +212,13 @@ export class OwnFonts {
 		for (const { url, axes, weight, italic } of chosen(files, asked.map((key) => ({ weight: Number.parseInt(key, 10), italic: key.endsWith("i") })))) {
 			const name = `${folder}-${axes ? "variable" : weight}${italic ? "-italic" : ""}`;
 			if (kept.some(({ file }) => file.replace(/\.\w+$/, "") === name)) continue;
-			const bytes = await this.#fetch(url, left);
-			left -= bytes.length;
+			const came = await this.#fetch(url, left);
+			left -= came.length;
 			let about;
+			let bytes;
 			try {
-				about = fontOf(bytes);
+				about = fontOf(came);
+				bytes = onlyWeight(came);
 			} catch (error) {
 				throw new Refusal("call", `What came for "${family}" can't be read as a font: ${error.message}.`, { status: 422 });
 			}
@@ -198,19 +234,19 @@ export class OwnFonts {
 		} catch (error) {
 			throw new Refusal("call", `"${family}" can't be kept on the disk (${error.code ?? "unknown"}).`, { status: 422 });
 		}
+		return LARGEST_FAMILY - left;
 	}
 
-	/** The list of a family. A text may have its name in small letters, which a page takes and the service does not. */
+	/** The list of a family, however a text writes its name. */
 	async #find(family) {
-		const called = family.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
-		try {
-			return await this.#list(family);
-		} catch (error) {
-			if (error.kind !== "none" || called === family) throw error;
-			return await this.#list(called).catch((other) => {
-				throw other.kind === "none" ? error : other;
-			});
+		for (const called of spellingsOf(family)) {
+			try {
+				return await this.#list(called);
+			} catch (error) {
+				if (error.kind !== "none") throw error;
+			}
 		}
+		throw none(family);
 	}
 
 	/** Which files the family has, and its licence. */
@@ -232,6 +268,7 @@ export class OwnFonts {
 
 	/** The bytes at an address of the service. With `family` a refusal means that there is none of that name. */
 	async #fetch(url, most, family) {
+		if (this.off) throw away();
 		const allowed = Object.values(this.sites);
 		try {
 			const { bytes } = await fetchPublic(url, { anywhere: this.anywhere, headers: CLIENT, most, timeout: 15000, signal: this.#end.signal, mayAsk: (_, { origin }) => allowed.includes(origin) });

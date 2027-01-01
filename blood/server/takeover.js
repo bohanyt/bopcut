@@ -315,7 +315,7 @@ export function withTakes(text, voices) {
  *   changes                `[{ at, was, now }]`: where the project's text comes out another
  *   unknown                what is in it that this editor can't draw
  *   unfound                fonts of its texts that no file was found for
- *   wanted                 those, and the ones that are here without a weight it uses: `[{ family, faces }]`, for `OwnFonts.getAll`
+ *   wanted                 those, and the ones that are here without a weight it uses: `[{ family, faces }]`, for `OwnFonts.getUnasked`
  *   left                   what stays in the other editor only
  *   picture                the small picture of its list, or null
  *   script                 the text of its script (`scriptIn`), or null
