@@ -3,11 +3,12 @@
 //   open      the first page is there            may       what the page may do without a question
 //   project   a new project is opened            listen    hears the keys that are pressed from now on
 //   sound     a sound is on the timeline        export    its sound is exported, up to the window to save in
+//   film      the whole film is, in the project from before
 //   picked    what the window says then          download  the same where the page has no such window
 //   full      the preview takes the whole screen  small     and gives it back
 //   link      goes to another site              dropped   a file came out of the Explorer
 //   slow      works on behind, as fast as before
-//   online    the page has its editor again
+//   online    the page has its editor again     record    a voice is being recorded
 //   keys      says which were heard              busy-…    says from now on that this goes on: busy-export, busy-steps, busy-
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
@@ -17,10 +18,10 @@ const [, , what, port, pictures] = process.argv;
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** Presses Export for a sound alone, which no graphics card is needed for. */
-async function exports(page) {
-	if (!(await page.isVisible("#export"))) await page.click('#head button:text-is("Export")');
-	await page.selectOption('#export select[aria-label="Format"]', "wav");
+/** Presses Export, for a sound alone or for the film. */
+async function exports(page, as = "wav") {
+	if (!(await page.isVisible("#export"))) await page.locator("#head").getByRole("button", { name: "Export", exact: true }).click();
+	await page.selectOption('#export select[aria-label="Format"]', as);
 	await page.waitForFunction(() => /^About/.test(document.querySelector("#export footer .line").textContent) && !document.querySelector("#export .go").disabled, null, { timeout: 30000 });
 	await page.click("#export .go");
 }
@@ -93,6 +94,11 @@ const DOES = {
 		assert.equal(await page.evaluate(() => typeof window.showSaveFilePicker), "function");
 		await exports(page);
 	},
+	async film(page) {
+		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
+		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report().clips > 0, null, { timeout: 60000 });
+		await exports(page, "mp4");
+	},
 	async cancelled(page) {
 		await sleep(500);
 		const line = await page.textContent("#export footer .line");
@@ -147,6 +153,16 @@ const DOES = {
 		});
 		console.log(JSON.stringify(told));
 		assert.ok(told.clocks > 100, "the clocks of the page are slowed");
+	},
+	async record(page) {
+		await page.keyboard.press("Escape");
+		await page.click('#bar [data-key="record"]');
+		await page.waitForSelector("#voice-before", { state: "visible", timeout: 10000 });
+		await page.selectOption("#voice-before select >> nth=-1", "0");
+		await page.click("#voice-before .go-record");
+		await page.waitForSelector("#voice-during", { state: "visible", timeout: 15000 });
+		await sleep(3000);
+		assert.equal(await page.evaluate(() => window.beforeClose()), "recording");
 	},
 	async online(page) {
 		await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 40000 });

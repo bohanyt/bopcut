@@ -245,9 +245,15 @@ try {
 	[void][Win]::MoveWindow($handle, 90, 50, 860, 610, $true)
 	$place = Get-Place $handle
 
+	# It is closed in the middle of a take: that is kept first.
+	function Get-Media { @(Get-ChildItem "$data\projects\*\media" -File -ErrorAction SilentlyContinue | ForEach-Object Name) }
+	$media = Get-Media
+	Use-Page record
 	$clock.Restart()
 	[void]$first.CloseMainWindow()
 	Test-That "it closes" ($first.WaitForExit(15000))
+	$takes = @(Get-Media | Where-Object { $media -notcontains $_ })
+	Test-That "the take is in the project: $($takes -join ', ')" ($takes.Count -ge 1)
 	"it took $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
 	Test-That "the editor ended with it" (Wait-For 5 { @(Get-Nodes).Count -eq 0 })
 	Test-That "and WebView2 too" (Wait-For 15 { @(Get-Views).Count -eq 0 })
@@ -261,6 +267,32 @@ try {
 	Start-Sleep 1
 	Test-That "where it was: $(Get-Place (Get-Window $first))" ((Get-Place (Get-Window $first)) -eq $place)
 	Test-That "it opens again" (Wait-For 40 { @(Get-Nodes).Count -eq 2 -and @(Get-Views).Count -gt 2 })
+
+	# A film is being written when the window is closed: it goes down, and closes when the film is whole.
+	$handle = Get-Window $first
+	$film = Join-Path $env:RUNNER_TEMP "my films\whole.mp4"
+	Show-Front
+	Use-Page film
+	Wait-Save "Save As"
+	[Windows.Forms.SendKeys]::SendWait("^a")
+	[Windows.Forms.SendKeys]::SendWait($film)
+	Start-Sleep -Milliseconds 500
+	[Windows.Forms.SendKeys]::SendWait("{ENTER}")
+	Start-Sleep 1
+	$clock.Restart()
+	[void]$first.CloseMainWindow()
+	$null = Wait-For 10 { $first.HasExited -or (Get-Box "Close when it is done") }
+	if ($first.HasExited) { "the film was done before anybody could ask" } else { Push-Button "Close when it is done" }
+	Test-That "the window closes by itself" ($first.WaitForExit(240000))
+	"after $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
+	# The index of an MP4 file is written last.
+	$text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($film))
+	"the film: $($text.Length) bytes"
+	Test-That "the film is whole" ($text.Length -gt 10000 -and $text.Contains("moov") -and $text.Contains("avc1"))
+
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Test-That "it opens once more" (Wait-For 40 { @(Get-Nodes).Count -eq 2 -and @(Get-Views).Count -gt 2 })
 	Stop-Process -Id $first.Id -Force
 	Test-That "an end without a word takes the editor along" (Wait-For 10 { @(Get-Nodes).Count -eq 0 })
 
