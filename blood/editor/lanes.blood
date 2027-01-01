@@ -46,9 +46,9 @@ const MARK: f32 = 10.0
 const OWN_MARK_H: f32 = 14.0
 /// A pointer that goes less far only pressed.
 const MARK_SLACK: f32 = 3.0
-/// The button for the lanes on a clip, and the least room for it.
+/// The button for the lanes on a clip, and the least room for it. Beside the sign of its effects it needs more.
 const TURN_W: f32 = 15.0
-const TURN_ROOM: f32 = 64.0
+const TURN_ROOM: f32 = 28.0
 
 // What is there ------------------------------------------------------------------------------------
 
@@ -775,7 +775,7 @@ priv fn Editor.mark_told(s: Editor, c: project.Clip, lane: str, one: Stack) -> s
 }
 
 /// A square on its corner: a line as wide as it is long.
-priv fn diamond(mut g: ui.canvas.Ctx, x: f32, y: f32, reach: f32, ink: ui.Color) {
+fn diamond(mut g: ui.canvas.Ctx, x: f32, y: f32, reach: f32, ink: ui.Color) {
     let side = reach * 1.41421356
     let half = reach / 2.0
     g.line(ui.canvas.Pt.new(x - half, y - half), ui.canvas.Pt.new(x + half, y + half), ui.canvas.StrokeStyle { ink, width: side })

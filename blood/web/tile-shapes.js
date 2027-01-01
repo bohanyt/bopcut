@@ -10,7 +10,7 @@ export function paintShape(canvas, { kind, width, height, settings, seconds, dur
 	if (!graphics) {
 		coming ??= import("./sources/graphics.js").then(
 			({ Graphics }) => {
-				graphics = new Graphics();
+				graphics = new Graphics({ changed: wake });
 				wake();
 			},
 			(error) => console.info(`No shapes on the tiles: ${error.message}`),
@@ -21,7 +21,8 @@ export function paintShape(canvas, { kind, width, height, settings, seconds, dur
 	const { image, size } = graphics.source(layer, null, 2) ?? {};
 	const ink = canvas.getContext("2d");
 	ink.clearRect(0, 0, canvas.width, canvas.height);
-	if (!image) return true;
+	// The picture of an icon may still be on its way.
+	if (!image) return !graphics.waiting;
 	const times = Math.min(2, canvas.width / width, canvas.height / height);
 	const [wide, high] = size.map((side) => side * times);
 	ink.drawImage(image, (canvas.width - wide) / 2, (canvas.height - high) / 2, wide, high);

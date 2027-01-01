@@ -224,6 +224,15 @@ priv fn moving_parts(mut own: project.Params, c: project.Clip, owner: Owner) {
     }
 }
 
+/// A shape as it is in the middle of its clip: all its settings. Nothing for what has no look of its own.
+pub fn shape_look(c: project.Clip) -> Option<project.Params> {
+    let .Graphic(kind) = c.content else { return .None }
+    if kind == WAVE || kind == "controller" || kind.ends_with("3d") { return .None }
+    let own = project.Params.new()
+    for e in c.params.entries_view() { if !is_said(e.key) { own.set(e.key, e.value.clone()) } }
+    .Some(settled(.Graphic, kind, own, c.animations, "params.", c.duration.ticks.to_f64() / 2.0))
+}
+
 /// The settings of its kind. What the rest of the layer says already is not among them.
 priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params {
     let own = project.Params.new()

@@ -146,6 +146,7 @@ pub fn read_laid(text: str) -> Option<Laid> {
 fn Editor.lay(mut s: Editor) {
     s.ask_panels()
     s.ask_heard()
+    s.follow_insides()
     s.follow_waves()
     s.follow_curves()
     let now = std.json.encode(s.lay_out())

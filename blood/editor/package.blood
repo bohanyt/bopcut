@@ -18,5 +18,5 @@ Package {
         Dep { name: "ui", allow_ffi: true },
         Dep { name: "ui.web", allow_ffi: true },
     ]
-    ffi: Ffi { symbols: ["editor_root", "open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*", "tell_surface", "report_surface", "plays_surface", "chrome_surface", "project_surface", "call_surface", "answer_surface", "made_surface", "back_surface", "facts_surface", "frame_surface", "sounds_surface", "waves_surface", "again_surface"] }
+    ffi: Ffi { symbols: ["editor_root", "open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*", "tell_surface", "report_surface", "plays_surface", "chrome_surface", "project_surface", "call_surface", "answer_surface", "made_surface", "back_surface", "facts_surface", "frame_surface", "sounds_surface", "waves_surface", "insides_surface", "again_surface"] }
 }

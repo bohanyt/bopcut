@@ -49,6 +49,33 @@ priv fn frame(mut c: ui.canvas.Ctx, pen: Pen, x0: f32, y0: f32, x1: f32, y1: f32
     line(mut c, pen, x0, y1, x0, y0)
 }
 
+/// A wand with two sparks, on a clip that has effects.
+fn draw_sign_effects(mut v: ui.View<Msg>, size: f32, ink: ui.Color) {
+    let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.4 }, scale: size / GRID }
+    v.canvas_static("effects sign", ui.Size { w: size, h: size }) { mut c =>
+        line(mut c, pen, 2.2, 13.8, 9.6, 6.4)
+        line(mut c, pen, 12.0, 1.6, 12.0, 6.4)
+        line(mut c, pen, 9.6, 4.0, 14.4, 4.0)
+        line(mut c, pen, 5.0, 2.4, 5.0, 5.6)
+        line(mut c, pen, 3.4, 4.0, 6.6, 4.0)
+        line(mut c, pen, 12.4, 9.4, 12.4, 12.6)
+        line(mut c, pen, 10.8, 11.0, 14.0, 11.0)
+    }
+}
+
+/// Two sheets, one over the other: a compound clip.
+fn draw_sign_sheets(mut v: ui.View<Msg>, size: f32, ink: ui.Color) {
+    let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.3 }, scale: size / GRID }
+    v.canvas_static("sheets sign", ui.Size { w: size, h: size }) { mut c =>
+        line(mut c, pen, 8.0, 2.0, 14.4, 5.8)
+        line(mut c, pen, 14.4, 5.8, 8.0, 9.6)
+        line(mut c, pen, 8.0, 9.6, 1.6, 5.8)
+        line(mut c, pen, 1.6, 5.8, 8.0, 2.0)
+        line(mut c, pen, 1.6, 9.8, 8.0, 13.6)
+        line(mut c, pen, 8.0, 13.6, 14.4, 9.8)
+    }
+}
+
 /// Two arrows, for a cut that can get a transition.
 fn draw_sign_join(mut v: ui.View<Msg>, size: f32, ink: ui.Color) {
     let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.3 }, scale: size / (GRID + 3.0) }

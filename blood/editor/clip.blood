@@ -6,6 +6,13 @@ const GRIP_PT: f32 = 8.0
 /// A name that does not fit is left out of a box narrower than this many times the size of its
 /// letters: there it would be cut to a letter or two.
 const LEAST_NAME: f32 = 2.5
+/// The signs before a name: how far from the edge they begin, so that the edge can still be held, how large each is,
+/// and the least room of a clip for one.
+const SIGN_AT: f32 = 6.0
+const SIGN: f32 = 12.0
+const SIGN_ROOM: f32 = 28.0
+/// The name of a compound clip stands on this, in black.
+const COMPOUND_GROUND: u32 = 0xf0a830
 /// Pictures lower than this are left out.
 const LEAST_FILM: f32 = 12.0
 
@@ -34,18 +41,88 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
         v.on_click(.Select { id: c.id.clone(), more: false })
         v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         // Thin layers have no room for pictures.
-        let film = row_h >= th.film_row_h && th.film_h >= LEAST_FILM && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
+        let film = row_h >= th.film_row_h && th.film_h >= LEAST_FILM && w > 2.0 * th.bar_w && has_strip(s.work.project, s.files, c)
         let wave = if bar { Option<Wave>.None } else { s.waves.lookup(c.id) }
-        if !film && wave is .Some(x) { draw_sounding(s, t, c, at, x, h, mut v) } else {
-            let low = if wave is .Some(x) { x.high } else { 0.0 }
-            let below = film && s.style.stands.name_below
-            if !below { draw_top(s, t, c, at, if film { th.clip_title_h } else { h }, mut v) }
-            if film { draw_film(s, c, at, low, mut v) }
-            if wave is .Some(x) { draw_wave(at, x, mut v) }
-            if below { draw_top(s, t, c, at, th.clip_title_h, mut v) }
-        }
+        if c.links.transition_of.is_some() && !bar {
+            v.stack("part", ui.Box { h: px(h) }) { mut v =>
+                v.col("inside", ui.Box { h: px(h) }) { mut v => draw_in_clip(s, t, c, at, h, film, wave, mut v) }
+                draw_stripes(w, h, mut v)
+            }
+        } else { draw_in_clip(s, t, c, at, h, film, wave, mut v) }
     }
     v.on_input({ move e => clip_input(s, c, at.starts, at.ends, move e) })
+}
+
+/// The name of a clip, its pictures and its sound.
+priv fn draw_in_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, h: f32, film: bool, wave: Option<Wave>, mut v: ui.View<Msg>) {
+    let th = s.theme
+    if !film && wave is .Some(x) { draw_sounding(s, t, c, at, x, h, mut v); return }
+    let low = if wave is .Some(x) { x.high } else { 0.0 }
+    let below = film && s.style.stands.name_below
+    if !below { draw_top(s, t, c, at, if film { th.clip_title_h } else { h }, mut v) }
+    if film { draw_film(s, c, at, low, mut v) }
+    if wave is .Some(x) { draw_wave(at, x, mut v) }
+    if below { draw_top(s, t, c, at, th.clip_title_h, mut v) }
+}
+
+/// Slanted lines over a clip that is a part of a transition.
+priv fn draw_stripes(w: f32, h: f32, mut v: ui.View<Msg>) {
+    v.canvas_static("stripes", ui.Size { w, h }) { mut g =>
+        let x = -h
+        while x < w {
+            g.line(ui.canvas.Pt.new(x, h), ui.canvas.Pt.new(x + h, 0.0), ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(0xffffff, 0.22), width: 4.0 })
+            x += 12.7
+        }
+    }
+}
+
+/// Whether the sign of its effects stands on a clip `w` wide. That of its keyframes goes first where only one has room.
+priv fn has_effects_sign(c: project.Clip, w: f32) -> bool {
+    !c.effects.is_empty() && c.links.transition_of.is_none() && w >= (if c.animations.is_empty() { SIGN_ROOM } else { SIGN_ROOM + SIGN + 4.0 })
+}
+
+/// Fingers have no button for the keyframes of a clip on it: there a sign says that it has some.
+priv fn has_keys_sign(s: Editor, c: project.Clip, w: f32) -> bool { s.fingers && w >= SIGN_ROOM && !c.animations.is_empty() && !animation.lanes_in(c).is_empty() }
+
+/// How much room the signs take, with the one before them: see `draw_clip_signs`.
+priv fn signs_w(s: Editor, c: project.Clip, w: f32, edge: f32) -> f32 {
+    let used: f32 = 0.0
+    if has_effects_sign(c, w) { used += SIGN + 3.0 }
+    if has_keys_sign(s, c, w) { used += SIGN + 3.0 }
+    if w >= SIGN_ROOM && s.insides.shapes.lookup(c.id).is_some() { used += SIGN + 8.0 }
+    if used > 0.0 { used + SIGN_AT - edge } else { used }
+}
+
+/// The signs before the name of a clip: its effects, and where no button shows them its keyframes. Answers how much room they took.
+priv fn draw_clip_signs(s: Editor, c: project.Clip, w: f32, edge: f32, mut v: ui.View<Msg>) -> f32 {
+    let used = signs_w(s, c, w, edge)
+    if used == 0.0 { return used }
+    let has_effects = has_effects_sign(c, w)
+    let has_keys = has_keys_sign(s, c, w)
+    let white = rgb(0xffffff)
+    v.spacer("before signs", px(SIGN_AT - edge), .Fill)
+    if has_effects {
+        draw_sign_effects(mut v, SIGN, white)
+        v.spacer("after effects", px(3.0), .Fill)
+    }
+    if has_keys {
+        v.canvas_static("keys sign", ui.Size { w: SIGN, h: SIGN }) { mut g => diamond(mut g, SIGN / 2.0, SIGN / 2.0, 3.6, white) }
+        v.spacer("after keys", px(3.0), .Fill)
+    }
+    if w >= SIGN_ROOM && s.insides.shapes.lookup(c.id) is .Some(number) {
+        v.image("shape", ui.Size { w: SIGN + 4.0, h: SIGN + 4.0 }, ui.ImageId { raw: number })
+        v.spacer("after shape", px(4.0), .Fill)
+    }
+    used
+}
+
+/// Whether a press at `x` and `y` of a clip is on the sign of its effects.
+priv fn on_effects_sign(s: Editor, c: project.Clip, x: f32, y: f32, w: f32, h: f32) -> bool {
+    if s.fingers || !has_effects_sign(c, w) || x < SIGN_AT || x > SIGN_AT + SIGN + 1.0 { return false }
+    // The name is in the middle where nothing else is on the clip.
+    let titled = has_strip(s.work.project, s.files, c) || s.waves.lookup(c.id).is_some()
+    if !titled || h < 2.0 * s.theme.clip_title_h { return (y - h / 2.0).abs() <= SIGN }
+    if s.style.stands.name_below && !s.style.stands.name_over { y >= h - s.theme.clip_title_h - 2.0 } else { y <= s.theme.clip_title_h + 4.0 }
 }
 
 /// A clip of a style that has the name on the pictures: those fill it, the sound lies over their foot, and a chosen clip
@@ -64,10 +141,11 @@ priv fn draw_clip_over(s: Editor, t: project.Track, c: project.Clip, at: Span, r
     v.col("clip ${c.id}", ui.Box { w: px(w), h: px(h), style: st }) { mut v =>
         v.on_click(.Select { id: c.id.clone(), more: false })
         v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        let film = row_h >= th.film_row_h && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
+        let film = row_h >= th.film_row_h && w > 2.0 * th.bar_w && has_strip(s.work.project, s.files, c)
         let wave = s.waves.lookup(c.id)
         v.stack("over", ui.Box { h: px(h) }) { mut v =>
             if film { draw_film(s, c, at, 0.0, mut v) }
+            if c.links.transition_of.is_some() { draw_stripes(w, h, mut v) }
             if wave is .Some(x) {
                 v.col("foot", ui.Box { h: px(h), justify: .End }) { mut v =>
                     v.stack("sound", ui.Box { h: px(x.high), style: v.style(ui.Style { bg: .Some(if film { ui.Color.from_rgb(0x000000, 0.35) } else { ui.Color.clear() }) }) }) { mut v => draw_wave(at, x, mut v) }
@@ -92,12 +170,14 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
     let edge: f32 = if on_picture { 4.0 } else { 8.0 }
     v.row("title", ui.Box { h: px(if on_picture { th.name_h + 4.0 } else { h }), align: if on_picture { ui.Align.End } else { ui.Align.Center } }) { mut v =>
         tell(mut v, s.clip_told(t, c, plays), w)
-        let room = w - 2.0 * edge - (if on_picture { 8.0 } else { 0.0 })
+        let sheets: f32 = if c.content is .Compound { .. } { 15.0 } else { 0.0 }
+        let room = w - 2.0 * edge - (if on_picture { 8.0 } else { 0.0 }) - sheets
         // A letter or two of a name say nothing.
         let name = if plays.is_empty() { s.clip_name(c) } else { "${s.clip_name(c)}  $plays" }
         if s.wide(name, look) > room && room < LEAST_NAME * look.size { return }
         v.spacer("edge", px(edge), .Fill)
-        if !on_picture {
+        if !on_picture && sheets == 0.0 {
+            room -= draw_clip_signs(s, c, w, edge, mut v)
             if c.content is .Graphic(kind) && (kind == "camera3d" || kind == "light3d" || kind == "ground3d") && room > 40.0 {
                 draw_space_sign(mut v, kind, 13.0, rgb(look.ink))
                 v.spacer("after sign", px(5.0), .Fill)
@@ -106,10 +186,28 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
             if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
             return
         }
+        if sheets > 0.0 { draw_compound_name(s, c, name, room, w, 4.0, mut v); return }
+        let signs = signs_w(s, c, w, edge)
+        room -= signs
         let ground = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, th.name_ground)), radius: 3.0 })
-        v.row("ground", ui.Box { w: px(std.num.min(s.wide(name, look), room) + 8.0), h: px(th.name_h), align: .Center, pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 0.0 }, style: ground }) { mut v =>
+        v.row("ground", ui.Box { w: px(std.num.min(s.wide(name, look), std.num.max(room, 0.0)) + 8.0 + signs), h: px(th.name_h), align: .Center, pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 0.0 }, style: ground }) { mut v =>
+            let _ = draw_clip_signs(s, c, w, edge, mut v)
             if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
         }
+    }
+}
+
+/// The name of a compound clip: black on amber, with two sheets before it.
+priv fn draw_compound_name(s: Editor, c: project.Clip, name: str, room: f32, w: f32, edge: f32, mut v: ui.View<Msg>) {
+    let look = TextStyle { face: s.theme.clip_text.face, size: s.theme.clip_text.size, ink: 0x000000 }
+    let used = draw_clip_signs(s, c, w, edge, mut v)
+    let left = room - used
+    if left < LEAST_NAME * look.size && s.wide(name, look) > left { return }
+    let st = v.style(ui.Style { bg: .Some(rgb(COMPOUND_GROUND)), radius: 3.0 })
+    v.row("ground", ui.Box { w: px(std.num.min(s.wide(name, look), left) + 21.0), h: px(s.theme.name_h), align: .Center, pad: ui.Insets { left: 3.0, top: 0.0, right: 3.0, bottom: 0.0 }, style: st }) { mut v =>
+        draw_sign_sheets(mut v, 11.0, rgb(0x000000))
+        v.spacer("after sheets", px(3.0), .Fill)
+        if say(s, mut v, "name", name, look, left) > 0.0 { v.decorative() }
     }
 }
 
@@ -118,7 +216,8 @@ priv fn Editor.clip_told(s: Editor, t: project.Track, c: project.Clip, plays: st
     let hidden = if c.hidden || t.hidden { ", hidden" } else { "" }
     let locked = if c.locked || t.locked { ", locked" } else { "" }
     let audio = if plays.is_empty() { "" } else { ", ${s.fill("Audio {1}", plays)}" }
-    "${s.clip_name(c)}, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$audio"
+    let effects = if c.effects.is_empty() { "" } else { ", with effects" }
+    "${s.clip_name(c)}, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$audio$effects"
 }
 
 /// A short white bar at each end that can be held, only for the eye: the end itself takes the press.
@@ -163,33 +262,34 @@ fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, play
         let audio = if plays.is_empty() { "" } else { s.fill("Audio {1}", plays) }
         tell(mut v, s.clip_told(t, c, plays), w)
         v.spacer("edge", px(2.0), .Fill)
+        if c.content is .Compound { .. } { draw_compound_name(s, c, name, w - 33.0, w, 2.0, mut v); return }
+        let free = w - draw_clip_signs(s, c, w, 2.0, mut v)
         // A letter or two of a name say nothing.
-        if s.wide(name, th.clip_text) > w - 12.0 && w - 12.0 < LEAST_NAME * th.clip_text.size { return }
-        let used = say(s, mut v, "name", name, th.clip_text, w - 12.0)
+        if s.wide(name, th.clip_text) > free - 12.0 && free - 12.0 < LEAST_NAME * th.clip_text.size { return }
+        let used = say(s, mut v, "name", name, th.clip_text, free - 12.0)
         if used > 0.0 { v.decorative() }
         let quiet = TextStyle { face: ui.FACE_REGULAR, size: th.clip_text.size, ink: th.clip_text.ink }
-        if !audio.is_empty() && used > 0.0 && used + 10.0 + s.wide(audio, quiet) <= w - 12.0 {
+        if !audio.is_empty() && used > 0.0 && used + 10.0 + s.wide(audio, quiet) <= free - 12.0 {
             v.spacer("before audio", px(8.0), .Fill)
-            let wide = say(s, mut v, "audio", audio, quiet, w - 22.0 - used)
+            let wide = say(s, mut v, "audio", audio, quiet, free - 22.0 - used)
             if wide > 0.0 { v.decorative() }
             used += wide + 8.0
         }
         // How long it is, where the style shows that and there is room for all of it.
         if s.style.stands.lengths {
             let long = clock_text(c.duration.ticks)
-            if used > 0.0 && used + 10.0 + s.wide(long, th.clip_text) <= w - 12.0 {
+            if used > 0.0 && used + 10.0 + s.wide(long, th.clip_text) <= free - 12.0 {
                 v.spacer("then", px(8.0), .Fill)
-                if say(s, mut v, "long", long, TextStyle { face: ui.FACE_REGULAR, size: th.clip_text.size, ink: th.clip_text.ink }, w - 22.0 - used) > 0.0 { v.decorative() }
+                if say(s, mut v, "long", long, TextStyle { face: ui.FACE_REGULAR, size: th.clip_text.size, ink: th.clip_text.ink }, free - 22.0 - used) > 0.0 { v.decorative() }
             }
         }
     }
 }
 
-/// The row of pictures from the clip's own file, side by side from where the clip starts, so they
+/// The row of pictures from the clip's own file or of what is in it, side by side from where the clip starts, so they
 /// move with it. Only those in view are declared. The first can start left of the view: the row is laid
 /// out from its right edge, since a gap can't be negative. The sound takes the last `low` points.
 priv fn draw_film(s: Editor, c: project.Clip, at: Span, low: f32, mut v: ui.View<Msg>) {
-    let m = s.file_of(c) ?? return
     let h = s.theme.film_h - low
     let w = if low > 0.0 { std.f32.round(h * 16.0 / 9.0) } else { s.theme.film_w }
     let speed = timeline.Speed.of(c.retime)
@@ -201,7 +301,7 @@ priv fn draw_film(s: Editor, c: project.Clip, at: Span, low: f32, mut v: ui.View
                 let into = tempo.Time { ticks: s.ticks((k + 0.5) * w) }
                 let shown = speed.media_after(c.trim_start, into)
                 if timeline.back_of(c) is .Some(all) { shown = all.sub(shown) }
-                v.image("p${k.to_i64()}", ui.Size { w, h }, ui.ImageId { raw: m.picture(shown.ticks) })
+                v.image("p${k.to_i64()}", ui.Size { w, h }, ui.ImageId { raw: s.strip_at(c, shown) })
                 k += 1.0
             }
         }
@@ -222,6 +322,7 @@ priv fn clip_input(s: Editor, c: project.Clip, left: bool, right: bool, move e: 
     match e.kind {
         .Down { button, clicks } if button == ui.Button.Left => {
             if clicks == 2 && c.content is .Compound { .. } { return .Send(.Enter(c.id.clone())) }
+            if on_effects_sign(s, c, e.x, e.y, e.rect.w, e.rect.h) { return .Send(.OpenEffects(c.id.clone())) }
             if s.fine_at(e.x, e.rect.w, left, right, e.mods) is .Some(fine) { return .Send(.GrabFine { id: c.id.clone(), fine, x, y }) }
             .Send(.Grab { id: c.id.clone(), grip: grip_at(e.x, e.rect.w, left, right), x, y, more: e.mods.cmd || e.mods.shift })
         }

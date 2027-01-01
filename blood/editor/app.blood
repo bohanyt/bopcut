@@ -104,6 +104,8 @@ pub enum Msg {
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
     OpenSettings(str)
+    /// The effects of a clip, by the sign on it.
+    OpenEffects(str)
     /// The sheet of a phone: open at a part of a tab, and shut. And the menu of a track, or of the ground without one.
     OpenPart { place: Drawer, feature: str, part: str }
     CloseDrawer
@@ -185,6 +187,8 @@ pub struct Editor {
     next_wave: u64 = 0
     wave_serial: u64 = 0
     waves_told: u64 = 0
+    /// What the compound clips and shapes of the open scene show, see `insides.blood`.
+    pub insides: Insides = Insides.none()
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     settings_tabs_opened: Map<str, str> = Map.new()
@@ -657,6 +661,7 @@ impl ui.App<Msg> for Editor {
                 s.jumped = ""
                 s.open_drawer(.Settings)
             }
+            .OpenEffects(id) => { s.note = ""; s.pick(id, false); s.open_part(.Settings, "looks", "") }
             .OpenPart { place, feature, part } => s.open_part(place, feature, part)
             .CloseDrawer => s.drawer = .Shut
             .OpenTrack(id) => { s.note = ""; s.menu = .Some(Menu { about: .Track { id: id.clone(), at: -1 }, x: 0.0, y: 0.0 }) }
