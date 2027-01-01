@@ -43,9 +43,9 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "sound.press" => ["media", "recorder", "finding", "dry", "tools"],
         "sound.moved" => ["media", "recorder", "finding", "dry", "tools"],
         "sound.typed" => ["recorder", "finding"],
-        "text.panel" => ["fonts", "library", "packs", "templates"],
+        "text.panel" => ["fonts", "library", "media", "packs", "templates"],
         "text.press" => ["fonts", "heard", "library", "media", "packs", "template_file", "templates", "words"],
-        "text.typed" => ["fonts", "library", "packs", "templates"],
+        "text.typed" => ["fonts", "library", "media", "packs", "templates"],
         _ => [],
     }
     out

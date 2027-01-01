@@ -30,7 +30,7 @@ priv fn too_short(length: tempo.Time) -> str { "It would show for ${num(length.t
 
 /// Puts a template above the pictures, filled in.
 priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "template start duration id track fields x y ${FIELD_NAMES}", false)?
+    check_names(ask, "template start duration id track fields media x y ${FIELD_NAMES}", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = std.text.join([d.id.clone() for d in DESIGNS], ", ")
     let wanted = field_text(ask, "template")? ?? fail stop("\"template\" is missing. Send one of: ${ids}.")
@@ -53,6 +53,7 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     // One of the person's own is put in as long as it was made, and then gets the length that was asked for.
     let end = start.add(asked ?? length)
     let given = given_fields(ask, inner)?
+    check_pictures(ask, given)?
     for one in given { for change in one.changes { put_change(mut inner, change) } }
     let v = feature.Values.new()
     v.text("clip", id)
@@ -160,7 +161,7 @@ priv fn changes_for(inner: project.Scene, f: project.TemplateField, n: std.json.
             .Flag(!(n.as_bool() ?? fail stop("The field \"${f.id}\" is true or false: whether it shows.")))
         } else if t.param == "mediaId" {
             .Text(n.as_str() ?? fail stop("The field \"${f.id}\" is the id of a picture, or \"\" for none."))
-        } else if t.param.ends_with("olor") || t.param == "fill" {
+        } else if is_color(t.param) {
             let color = picture.color_of(n.as_str() ?? "")
             if picture.Color.read(color).is_none() { fail stop("The field \"${f.id}\" is a color, as {\"${f.id}\":\"#ffd60a\"}.") }
             .Text(if t.takes == .Some("ink") { ink_on(color) } else { color })
@@ -173,6 +174,24 @@ priv fn changes_for(inner: project.Scene, f: project.TemplateField, n: std.json.
         out.push(Change { clip: t.clip.clone(), param: t.param.clone(), value })
     }
     out
+}
+
+/// Refuses a picture that is none of the project's, where the list of its files came along.
+priv fn check_pictures(ask: std.json.DocNode, given: Vec<Filled>) fails { Stop } {
+    let list = ask.get("media") ?? return
+    let have: Vec<str> = []
+    let i: u64 = 0
+    while list.at(i) is .Some(one) {
+        i += 1
+        if member_text(one, "kind") == "image" { have.push(member_text(one, "id")) }
+    }
+    for one in given {
+        for change in one.changes {
+            let id = if change.param == "mediaId" { change.value.text() ?? "" } else { "" }
+            if id.is_empty() || have.contains(id) { continue }
+            fail stop("There is no picture \"${id}\" in this project for the field \"${one.field}\". ${if have.is_empty() { "media.add brings one in" } else { "It has: ${std.text.join(have, ", ")}" }}.")
+        }
+    }
 }
 
 /// Which kind of value it is. 0 is one of any kind.
@@ -188,7 +207,7 @@ priv fn sort_of(v: project.Value) -> u64 {
 /// The value of a setting of a clip, as JSON.
 priv fn shown_value(c: project.Clip, param: str) -> str {
     if param == "hidden" { return if c.hidden { "false" } else { "true" } }
-    if param == "mediaId" { return feature.quoted(c.media() ?? "") }
+    if param == "mediaId" { return feature.quoted(if c.hidden { "" } else { c.media() ?? "" }) }
     match c.params.get_view(param) {
         .Some(.Number(x)) => num(x),
         .Some(.Flag(on)) => if on { "true" } else { "false" },
@@ -212,7 +231,15 @@ priv fn new_picture(c: project.Clip, change: Change) -> Option<project.Content> 
 
 /// Does a change to a scene that is not in the project yet.
 priv fn put_change(mut s: project.Scene, change: Change) {
-    for t in mut s.tracks.overlay { for c in mut t.clips { if c.id == change.clip { c.params.set(change.param, change.value.clone()) } } }
+    for t in mut s.tracks.overlay {
+        for c in mut t.clips {
+            if c.id != change.clip { continue }
+            if change.param == "hidden" { c.hidden = change.value == project.Value.Flag(true) } else if change.param == "mediaId" {
+                c.hidden = (change.value.text() ?? "").is_empty()
+                if new_picture(c, change) is .Some(new) { c.content = new.clone() }
+            } else { c.params.set(change.param, change.value.clone()) }
+        }
+    }
 }
 
 /// Empties the texts that are not among the `given` fields, once one text is, and answers which.
@@ -317,7 +344,7 @@ priv fn field_value(inner: project.Scene, f: project.TemplateField) -> Option<st
 /// Fills in a template that is there, gives it another length, or with `"fit":true` lays it out again for the frame
 /// the project has now.
 priv fn fill_template(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "clip fields duration fit ${FIELD_NAMES}", false)?
+    check_names(ask, "clip fields duration fit media ${FIELD_NAMES}", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let (id, shown) = template_clip(ask, p, s)?
     let c = s.clip(id) ?? fail stop(NO_SCENE)
@@ -328,6 +355,7 @@ priv fn fill_template(ask: std.json.DocNode, p: project.Project) -> feature.Repl
     if (field_flag(ask, "fit")? ?? false) { return made("Fit template", [fitted(ask, p, s, c, inner)?], v)? }
     let edits: Vec<project.Edit> = []
     let given = given_fields(ask, inner)?
+    check_pictures(ask, given)?
     for one in given { for change in one.changes { edits.append_move(change_edits(inner, change)) } }
     let new_length = time_of(ask, "duration")?
     let how = how_of(ask, p)?

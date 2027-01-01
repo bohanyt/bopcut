@@ -21,6 +21,7 @@ import { asKnown, isForServer, openFile } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
 import { saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
+import { isTemplateFile, takeTemplate } from "./templates.js";
 import { withTool } from "./tools.js";
 import { changing, isUpdating, lookForUpdate, onUpdate } from "./updates.js";
 import { onlyInstalled, say, titleOf } from "./words.js";
@@ -70,6 +71,11 @@ export const isProjectFile = (file) => /\.(json|bopcut)$/i.test(file.name);
 
 /** Opens such a file in place of the open project. Answers whether it did. */
 export async function openProjectFile(file) {
+	// It has the ending of a project's text too.
+	if (isTemplateFile(file)) {
+		takeTemplate(file);
+		return false;
+	}
 	if (!/\.bopcut$/i.test(file.name)) return openProject(await file.text());
 	if (keeper) return keeper.openFile(file);
 	try {
@@ -84,6 +90,9 @@ export async function openProjectFile(file) {
 
 /** Where this page's server has all of its projects. */
 export const projectsAddress = () => new URL("../projects", location.href).href;
+
+/** Where it has the person's own templates, or one of them (server/templates-http.js). */
+export const templatesAddress = (id) => new URL(`../templates${id ? `/${encodeURIComponent(id)}` : ""}`, location.href).href;
 
 /**
  * Opens the project `id` of this page's server, with everybody else who has it open. The steps

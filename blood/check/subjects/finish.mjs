@@ -157,7 +157,8 @@ export default async function (page, check, { steps }) {
 		await page.press("Text", "#tabs");
 		const more = tab.locator('#bin button[data-key="more"]');
 		if ((await more.count()) && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
-		const name = tab.locator('#bin [data-key="saveTemplate"] input, #bin input[data-key="saveTemplate"]').first();
+		await tab.locator('#bin [data-key="saveTemplate"]').click();
+		const name = tab.locator("#template-name");
 		await name.fill("My joke");
 		await name.press("Enter");
 		await tab.locator('#bin [data-key^="template:own:"]', { hasText: "My joke" }).first().waitFor({ timeout: 8000 });

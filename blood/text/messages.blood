@@ -34,6 +34,8 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "templates" => list_designs(ask)?,
         "template" => place_template(ask, p)?,
         "save_template" => save_template(ask, p)?,
+        "template_choices" => template_choices(ask, p)?,
+        "read_template" => read_template(ask)?,
         "forget_template" => forget_template(ask)?,
         "fields" => read_fields(ask, p)?,
         "fill" => fill_template(ask, p)?,

@@ -237,6 +237,16 @@ const LINES = {
 	"There is a project \"{1}\" here already, and it is not replaced.": "Proyek \"{1}\" sudah ada di sini, dan tidak ditimpa.",
 
 	// Templates
+	"This file is no template of this editor.": "File ini bukan template editor ini.",
+	"This template is gone.": "Template ini sudah tidak ada.",
+	"This template is from a newer version of the editor.": "Template ini dari versi editor yang lebih baru.",
+	"This template is damaged: a file in it is not what it says.": "Template ini rusak: ada file di dalamnya yang tidak cocok.",
+	"A picture of this template is missing in its file.": "Ada gambar template ini yang tidak ikut di filenya.",
+	"This file is too large for a template.": "File ini terlalu besar untuk template.",
+	"\"{1}\", which this template plays, is gone. Save the template again where the file is.": "\"{1}\" yang dipakai template ini sudah tidak ada. Simpan lagi templatenya dari proyek yang punya file itu.",
+	"What this template plays is more than {1} MB, too much for one file.": "Isi template ini lebih dari {1} MB, terlalu besar untuk satu file.",
+	"Type a name for the template.": "Ketik nama templatenya.",
+	"There is a template \"{1}\" already.": "Sudah ada template \"{1}\".",
 	"This template is larger than {1} kB. Save fewer clips.": "Template ini lebih besar dari {1} kB. Simpan lebih sedikit klip.",
 	"A template can't be kept as \"{1}\". Send another name.": "Template tidak bisa disimpan dengan nama \"{1}\". Pakai nama lain.",
 	"A clip of this template plays \"{1}\", which is not among the files of the project. Leave that clip out, or bring the file in: media.list shows them.": "Ada klip di template ini yang memutar \"{1}\", dan file itu tidak ada di proyek. Lepas klipnya, atau masukkan filenya.",

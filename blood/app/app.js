@@ -24,6 +24,7 @@ import { alone, markOf } from "../server/alone.js";
 import { Files } from "../server/files.js";
 import { foldersHandler } from "../server/folders-http.js";
 import { givenHandler } from "../server/given-http.js";
+import { templatesHandler } from "../server/templates-http.js";
 import { serve } from "../server/http.js";
 import { mediaHandler } from "../server/media-http.js";
 import { modelsHandler } from "../server/models-http.js";
@@ -142,7 +143,7 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	const also = [
 		alive,
 		...(offers ? [changing] : []),
-		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
+		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
 	];
 	const letGo = async () => {
 		if (offers) changing.close();

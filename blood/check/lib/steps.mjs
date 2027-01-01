@@ -16,6 +16,7 @@ import {
 	Files,
 	foldersHandler,
 	givenHandler,
+	templatesHandler,
 	handler,
 	httpLink,
 	Links,
@@ -102,7 +103,7 @@ export async function startSteps(wasm) {
 				opened.splice(opened.indexOf(path), 1);
 			},
 		};
-		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), setupHandler(agents)];
+		others = [mediaHandler(agents), givenHandler(agents), templatesHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), setupHandler(agents)];
 	};
 	outside();
 	const put = (files) => {

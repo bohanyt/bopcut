@@ -106,7 +106,7 @@ test "refusals about a person's own templates" {
     assert send(mut c, "save_template", r#"{"clips":["name"]}"#).starts_with("\"name\" is what the template is called")
     assert send(mut c, "save_template", r#"{"name":"A"}"#).starts_with("\"clips\" is missing.")
     assert send(mut c, "save_template", r#"{"name":"A","clips":["nobody"]}"#) == "There is no clip \"nobody\". Send one of: name, plate."
-    assert send(mut c, "save_template", r#"{"name":"A","clips":["take"]}"#) == "\"take\" is audio, and a template can't have that. Texts, shapes, stickers and effects go in."
+    assert send(mut c, "save_template", r#"{"name":"A","clips":["take"]}"#) == "\"take\" is audio, and a template can't have that. Texts, pictures, shapes, stickers and effects go in."
     assert send(mut c, "save_template", r#"{"name":"A","clips":["name"],"id":"../x"}"#).starts_with("\"id\" is made of a to z")
     assert send(mut c, "save_template", r#"{"name":"A","clips":["name"],"fields":{"x":{"clip":"name","set":"nothing"}}}"#).starts_with("The clip \"name\" has no setting \"nothing\" for the field \"x\".")
     assert send(mut c, "template", r#"{"template":"own:gone","start":0}"#) == "There is no template \"own:gone\". text.templates lists those there are."
@@ -117,13 +117,13 @@ test "refusals about a person's own templates" {
 
 test "the bin keeps the selected clips, places a template and takes it away" {
     let c = price()
-    assert !shown(c, r#"{"clips":[],"at":0}"#).contains("saveTemplate") && shown(c, r#"{"clips":["plate"],"at":0,"templates":[]}"#).contains("|field saveTemplate=|")
+    assert shown(c, r#"{"clips":["plate"],"at":0,"templates":[]}"#).contains("|button saveTemplate=|button addTemplate=|")
     // Where nobody would keep it, it isn't offered.
     assert !shown(c, r#"{"clips":["plate"],"at":0}"#).contains("saveTemplate")
-    let said = send_with(mut c, "typed", r#"{"place":"bin","clips":["name","plate"],"at":0,"key":"saveTemplate"}"#, "Harga")
+    let said = send(mut c, "save_template", r#"{"clips":["name","plate"],"name":"Harga"}"#)
     let file = file_in(said)
     assert said.starts_with(r#"{"template":"own:harga""#)
-    assert shown(c, "{\"clips\":[],\"at\":0,\"templates\":${listed("harga", file)}}").contains("|text mine=title|button template:own:harga=|more more=|button template:margin-name=|")
+    assert shown(c, "{\"clips\":[],\"at\":0,\"templates\":${listed("harga", file)}}").contains("|text mine=title|button template:own:harga=|more more=|button saveTemplate=|button addTemplate=|button template:margin-name=|")
     assert send(mut c, "press", "{\"place\":\"bin\",\"clips\":[],\"at\":0,\"key\":\"template:own:harga\",\"template_file\":${file}}").starts_with("ok")
     assert send(mut c, "press", "{\"place\":\"bin\",\"clips\":[],\"at\":0,\"key\":\"forget-template:own:harga\",\"template_file\":${file}}").contains(r#""keep_template":{"id":"harga","file":null}"#)
 }

@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import { Agents } from "../agents.js";
 import { Files } from "../files.js";
 import { Outside } from "../outside.js";
+import { serve } from "../http.js";
 import { renamed } from "../templates.js";
+import { templatesHandler } from "../templates-http.js";
 import { makeHost, makeRooms, REAL, tempRoot, until } from "./setup.mjs";
 
 const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
@@ -150,4 +152,90 @@ test("a template is only kept with all of its files, and what no template needs 
 	outside.setTemplate("odd", { ...card("logo"), files: { logo: { sha: "../../../secret", ending: "", name: "x", kind: "image" } } });
 	assert.doesNotMatch(await run("two", { do: "cards.place", template: "own:odd" }), /secret/);
 	assert.deepEqual(await readdir(join(root, "two", "media")).catch(() => []), []);
+});
+
+/** The server of a person's templates: `file(id)` downloads one, `add(file, as)` brings one in. */
+async function overHttp(t) {
+	const { agents, run, bin, outside, library } = await start(t);
+	const web = await serve(agents.rooms, { also: [templatesHandler(agents)] });
+	t.after(() => web.close());
+	const address = `${web.at}/templates`;
+	const post = async (at, body, headers = { origin: web.at }) => {
+		const got = await fetch(at, { method: "POST", body, headers });
+		return [got.status, await got.json()];
+	};
+	return {
+		agents,
+		run,
+		bin,
+		outside,
+		library,
+		post,
+		address,
+		file: async (id) => (await fetch(`${address}/${id}`)).text(),
+		add: async (file, as) => (await post(`${address}${as ? `?as=${as}` : ""}`, typeof file === "string" ? file : JSON.stringify(file))).at(1),
+		names: () => outside.templates().map(({ id, name }) => [id, name]),
+	};
+}
+
+test("a template is given as one file and taken in again, here or where another one has its name", TIME, async (t) => {
+	const { agents, run, outside, library, file, add, names, address, post } = await overHttp(t);
+	assert.match(await run("one", [{ do: "text.add", text: "Fresh bread", id: "hi", start: 0, duration: 2 }, { do: "place", media: "logo", duration: 2, id: "pic" }]), /2 place: ok/);
+	assert.match(await run("one", { do: "text.save_template", clips: ["hi", "pic"], name: "Our sign" }), /text\.save_template: ok/);
+	assert.deepEqual(names(), [["our-sign", "Our sign"]]);
+	const text = await file("our-sign");
+	const got = JSON.parse(text);
+	assert.deepEqual([got.format, got.v, Object.keys(got.files), Buffer.from(got.files.logo.data, "base64").toString()], ["bopcut-template", 2, ["logo"], "a picture"]);
+	assert.match((await fetch(`${address}/our-sign`)).headers.get("content-disposition"), /Our%20sign\.bopcut-template\.json$/);
+
+	assert.deepEqual(await add(text), { ok: true, id: "our-sign", name: "Our sign", known: true });
+	// Gone here, as on another computer.
+	await run("one", { do: "text.forget_template", template: "own:our-sign" });
+	assert.deepEqual([names(), await library()], [[], []]);
+	assert.deepEqual(await add(text), { ok: true, id: "our-sign", name: "Our sign" });
+	assert.equal((await library()).length, 1);
+	assert.match(await run("two", { do: "text.template", template: "own:our-sign", start: 0 }), /ok/);
+
+	// Another one of that name: the person decides.
+	const other = JSON.parse(text);
+	other.project.scenes[0].tracks.overlay.forEach((track) => track.elements.forEach((clip) => clip.params.content && (clip.params.content = "Good bye")));
+	assert.deepEqual(await add(other), { ok: true, taken: "Our sign" });
+	assert.equal(names().length, 1);
+	assert.deepEqual(await add(other, "new"), { ok: true, id: "our-sign-2", name: "Our sign 2" });
+	assert.deepEqual((await post(`${address}/our-sign-2`, '{"name":"Our sign"}'))[1].why, 'There is a template "Our sign" already.');
+	assert.deepEqual((await post(`${address}/our-sign-2`, '{"name":"Bye"}'))[1], { ok: true, id: "our-sign-2", name: "Bye" });
+	assert.deepEqual(names(), [["our-sign-2", "Bye"], ["our-sign", "Our sign"]]);
+	const third = JSON.parse(text);
+	third.project.scenes[0].tracks.overlay.forEach((track) => track.elements.forEach((clip) => clip.params.content && (clip.params.content = "Third")));
+	assert.deepEqual(await add(third, "replace"), { ok: true, id: "our-sign", name: "Our sign" });
+	assert.match(JSON.stringify(outside.template("our-sign").project), /Third/);
+	await agents.templates.idle();
+});
+
+test("a template of the editor before this one comes in with its pictures", TIME, async (t) => {
+	const { add, outside, run } = await overHttp(t);
+	const clip = (id, more) => ({ id, name: id, startTime: 0, duration: 240000, trimStart: 0, trimEnd: 0, params: {}, ...more });
+	const row = (id, type, elements) => ({ id, name: id, type, elements, hidden: false });
+	const old = {
+		format: "bopcut-template", v: 1, project: 31, id: "opener", name: "Opener", group: "titles", frame: { width: 1920, height: 1080 }, duration: 2, in: 0.5, out: 0.25,
+		fields: [{ id: "title", name: "Title", set: [{ element: "words", param: "content" }] }], fonts: [],
+		tracks: { overlay: [row("a", "text", [clip("words", { type: "text", params: { content: "Fresh bread", fontSize: 9, color: "#ffffff" } })]), row("b", "video", [clip("sun", { type: "image", mediaId: "sun" })])], main: { ...row("main", "video", []), muted: false }, audio: [] },
+		pictures: { sun: { type: "image/png", data: Buffer.from("a sun").toString("base64"), name: "sun.png" } },
+	};
+	assert.deepEqual(await add(old), { ok: true, id: "opener", name: "Opener" });
+	const kept = outside.template("opener");
+	assert.deepEqual([kept.about.fields, kept.project.scenes[0].template.in, kept.files.sun.name, kept.files.sun.kind], [[{ id: "title", name: "Title" }], 60000, "sun.png", "image"]);
+	assert.match(await run("two", { do: "text.template", template: "own:opener", start: 0, fields: { title: "Hi" } }), /ok/);
+	assert.match((await add({ ...old, pictures: {} })).why, /A picture of this template is missing/);
+});
+
+test("what is no template is refused, and nobody but the person brings one", TIME, async (t) => {
+	const { add, post, address, names, library } = await overHttp(t);
+	assert.equal((await add("hello")).why, "This file is no template of this editor.");
+	assert.equal((await add({ format: "bopcut-template", v: 9 })).why, "This template is from a newer version of the editor.");
+	assert.match((await add({ format: "bopcut-template", v: 2, about: { name: "x" }, project: { version: 31 } })).why, /can't be read/);
+	assert.equal((await post(address, "{}", {}))[0], 403);
+	assert.equal((await fetch(`${address}/..%2F..%2Fsecret`)).status, 404);
+	assert.equal((await post(`${address}/gone`, '{"name":"x"}'))[0], 404);
+	assert.deepEqual([names(), await library()], [[], []]);
 });

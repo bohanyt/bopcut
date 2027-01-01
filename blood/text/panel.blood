@@ -107,7 +107,10 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let sheet = Sheet { rows: [], id: (field_text(ask, "lang")? ?? "en") == "id" }
     let ids = picked(ask, s)?
-    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p)) } } else { bin_sheet(mut sheet, p, s, wardrobe(ask, p), mine_in(ask), can_be_template(ask, s)?) }
+    if (field_text(ask, "place")? ?? "bin") == "settings" {
+        let templates = picked_templates(ask, p, s)?
+        if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p)) } else if !templates.is_empty() { template_sheet(mut sheet, p, s, templates, ask) }
+    } else { bin_sheet(mut sheet, p, s, wardrobe(ask, p), mine_in(ask), ask.get("templates").is_some(), can_be_template(ask, s)?) }
     let v = feature.Values.new()
     v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
     feature.says(v)
@@ -120,15 +123,14 @@ priv fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop
     in_time(s, { c => is_text(c) && ids.contains(c.id) })
 }
 
-/// Whether clips are selected that a template can be made of. Who sends no list of templates can't keep one either.
+/// Whether clips are selected that a template can be made of.
 priv fn can_be_template(ask: std.json.DocNode, s: project.Scene) -> bool fails { Stop } {
-    if ask.get("templates").is_none() { return false }
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
     let ids = read ?? []
     !in_time(s, { c => ids.contains(c.id) && (goes_in(c) || c.content is .Compound { .. }) }).is_empty()
 }
 
-priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there: Wardrobe, mine: Vec<Mine>, can_save: bool) {
+priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there: Wardrobe, mine: Vec<Mine>, can_save: bool, has_some: bool) {
     let add = sheet.say("Add text", "Tambah teks")
     let title = sheet.say("Add title", "Tambah judul")
     sheet.button("add", add, true)
@@ -159,10 +161,11 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     let more = sheet.say("Templates and more", "Template dan lainnya")
     sheet.put("more", "more", more, feature.Values.new())
     if can_save {
-        let save = sheet.say("Save selection as template", "Simpan pilihan sebagai template")
-        let v = feature.Values.new()
-        v.text("side", "")
-        sheet.put("field", "saveTemplate", save, move v)
+        // The page opens a window for both (web/templates.js).
+        let save = sheet.say("Save selection as template…", "Simpan pilihan sebagai template…")
+        sheet.button("saveTemplate", save, has_some)
+        let add = sheet.say("Add a template file…", "Tambah file template…")
+        sheet.button("addTemplate", add, true)
     }
     for d in DESIGNS { sheet.button("template:${d.id}", sheet.say(titled(d.id.replace("-", " ")), design_label(d.id)), true) }
     if has {

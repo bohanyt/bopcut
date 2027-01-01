@@ -134,13 +134,18 @@ export default async function (first, check, { steps }) {
 		const hello = await page.clip("Hello");
 		await page.click(hello.x + hello.width / 2, hello.y + hello.height / 2);
 		await page.chooseInMenu(hello.x + hello.width / 2, "Save as template…", hello.y + hello.height / 2);
-		const name = tab.locator('#bin [data-key="saveTemplate"] input');
+		const name = tab.locator("#template-name");
 		await name.waitFor({ timeout: 5000 });
 		await settles(() => name.evaluate((field) => field === document.activeElement), "the field for its name is not ready to type in", 30);
+		// What changes each time is ticked, and can be called something else.
+		equal(await tab.locator("#template .choice :checked").count(), 1, "ticked");
+		await tab.locator('#template .choice[data-field="title"] [type="text"]').fill("Greeting");
+		await name.fill("");
+		await name.focus();
 		await tab.keyboard.type("My hello");
 		await page.look("template-name");
 		await tab.keyboard.press("Enter");
-		await tab.locator('#bin [data-key^="template:own:"]').waitFor({ timeout: 8000 });
+		await tab.locator("#template").waitFor({ state: "detached", timeout: 8000 });
 		await open(`${id}-2`);
 		await page.seek(4200);
 		await page.press("Text", "#tabs");

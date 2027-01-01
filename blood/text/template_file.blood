@@ -1,0 +1,58 @@
+/// A template that somebody brings as a file, looked at before it is kept: it is written again from what was read, so
+/// nothing of a file gets through that this version does not know.
+namespace text
+
+priv const WHAT_FILE: str = "Send another file: one that \"Download\" made of a template."
+
+/// Answers the template of a file as it is kept: {"about":{…},"project":{…}}. Changes nothing.
+priv fn read_template(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
+    check_names(ask, "template_file", false)?
+    let file = ask.get("template_file") ?? fail stop("\"template_file\" is missing. ${WHAT_FILE}")
+    let n = file.get("project") ?? fail stop("There is no template in this file. ${WHAT_FILE}")
+    let p = project.open(std.text.from_utf8_lossy(n.raw_bytes())) catch { why => fail stop("This template can't be read: ${why.message()}") }
+    if p.scenes.len() != 1 { fail stop("There is no template in this file. ${WHAT_FILE}") }
+    let inner = p.scenes[0].clone()
+    check_inside(inner)?
+    let group = "own"
+    let said = ""
+    if file.get("about") is .Some(about) {
+        said = member_text(about, "name")
+        let asked = member_text(about, "group")
+        if !asked.is_empty() && asked.char_count() <= 40 { group = asked }
+    }
+    if said.trim().is_empty() { if inner.template is .Some(t) { said = t.name.clone() } }
+    let name = "${said.trim()}"
+    if name.is_empty() || name.char_count() > 80 { fail stop("The template in this file has no name of up to 80 characters. ${WHAT_FILE}") }
+    let t = if inner.template is .Some(t) { t.clone() } else { project.Template { name: name.clone(), frame: .Some(frame_of(p, inner)) } }
+    t.name = name.clone()
+    // A field that writes nothing that is here would only refuse what is typed in it.
+    let fields: Vec<project.TemplateField> = []
+    for f in t.fields {
+        if fields.len() == MOST_FIELDS || f.id.is_empty() { continue }
+        if f.targets.is_empty() || !f.targets.all({ x => inner.clip(x.clip).is_some() }) { continue }
+        fields.push(f.clone())
+    }
+    t.fields = fields.clone()
+    inner.template = .Some(t)
+    inner.id = "template"
+    inner.name = name.clone()
+    inner.is_main = false
+    inner.kind = .Some("compound")
+    let length = inner.duration().to_seconds()
+    let settings = p.settings.clone()
+    let whole = project.save(project.Project { metadata: project.Metadata { id: "template" }, settings, scenes: [move inner], current_scene: "template" })
+    let v = feature.Values.new()
+    v.json("about", about_of(name, group, length, fields))
+    v.json("project", whole)
+    feature.says(v)
+}
+
+/// What a list says of a template.
+priv fn about_of(name: str, group: str, seconds: f64, fields: Vec<project.TemplateField>) -> str {
+    let about = feature.Values.new()
+    about.text("name", name)
+    about.text("group", group)
+    about.number("seconds", seconds)
+    about.json("fields", "[${std.text.join([field_json(f) for f in fields], ",")}]")
+    about.done()
+}

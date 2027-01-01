@@ -12,7 +12,7 @@ const SPLITS = {
 	moments: [{ part: "brief", name: () => "Brief", keys: /^$/ }, { part: "" }],
 	text: [
 		{ part: "", name: () => say("Text", "Teks") },
-		{ part: "templates", name: () => say("Templates", "Template"), from: ["mine"], keys: /^(saveTemplate$|template:|forget-template:)/ },
+		{ part: "templates", name: () => say("Templates", "Template"), from: ["mine"], keys: /^(saveTemplate$|addTemplate$|template:|forget-template:)/ },
 		{ part: "captions", name: () => say("Captions", "Caption"), from: ["captions"], keys: /^fillers$/, folds: ["listen"] },
 	],
 	sound: [

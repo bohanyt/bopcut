@@ -1,0 +1,90 @@
+/// What a template asks for: the choices of the window that saves one, pictures in one, its settings, and a file of one.
+namespace text
+
+/// The choices as "id kind on places" in a row.
+priv fn chosen(said: str) -> str {
+    let doc = std.json.Doc.parse(said) catch { _bad => return said.clone() }
+    let list = doc.root().get("choices") ?? return said.clone()
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while list.at(i) is .Some(n) {
+        i += 1
+        let on = if n.get("on") is .Some(x) { x.as_bool() ?? false } else { false }
+        let places = if n.get("places") is .Some(x) { num(x.as_f64() ?? 0.0) } else { "" }
+        out.push("${member_text(n, "id")} ${member_text(n, "kind")} ${if on { "on" } else { "off" }} ${places}")
+    }
+    std.text.join(out, ", ")
+}
+
+/// A logo, a name under it and the same name again, small.
+priv fn sign_of_two() -> project.Client needs { std.test.Asserts } {
+    let c = price()
+    assert_ok(send(mut c, "add", r##"{"text":"Toko Kopi","id":"shop","start":2,"duration":3,"size":5,"color":"#ffffff","y":300}"##))
+    let logo = project.Clip { id: "logo", content: .Image("logo-file"), start: tempo.Time.seconds(2.0), duration: tempo.Time.seconds(3.0) }
+    let row = project.Track { id: "pictures", kind: .Video, name: "Pictures" }
+    assert_ok(if act(mut c, [
+        .In { scene: "s", edit: .InsertTrack { track: Box.new(move row), to: project.TrackSpot { layer: .Overlay, before: .None } } },
+        project.Edit.insert_clip("s", "pictures", move logo, .None),
+    ]) { "ok" } else { "no logo" })
+    c
+}
+
+priv const ALL: str = r#"{"clips":["name","plate","shop","logo"],"media":[{"id":"logo-file","name":"logo.png","kind":"image","width":512,"height":256}]}"#
+
+test "the window offers texts, pictures and colors, and white is not ticked" {
+    let c = sign_of_two()
+    let before = project.save(c.project)
+    let said = send(mut c, "template_choices", ALL)
+    assert chosen(said) == "title text on 1, subtitle text on 1, picture picture on 1, color color on 2, color2 color off 1"
+    assert said.contains(r#""name":"Rp 15.000","most":20"#) && said.contains(r#""value":"Toko Kopi""#) && said.contains(r#""value":"logo-file""#)
+    assert project.save(c.project) == before
+    assert send(mut c, "template_choices", r#"{"clips":["name"],"lang":"id"}"#).contains(r#""name":"Judul""#)
+    assert send(mut c, "template_choices", r#"{"clips":["nobody"]}"#).starts_with("There is no clip \"nobody\".")
+}
+
+test "a field can write several settings, as the window sends them" {
+    let c = sign_of_two()
+    let ask = r##"{"clips":["name","plate"],"name":"Sale","fields":{"price":{"name":"Price","set":[{"clip":"name","set":"content"}]},"brand":{"name":"Brand","set":[{"clip":"name","set":"color"},{"clip":"plate","set":"fill"}]}}}"##
+    let file = file_in(send(mut c, "save_template", ask))
+    let d = wide()
+    assert_ok(send(mut d, "template", "{\"template\":\"own:sale\",\"id\":\"p\",\"start\":0,\"fields\":{\"price\":\"Free\",\"brand\":\"#0055ff\"},\"template_file\":${file}}"))
+    assert inner_setting(d.project, "p-scene", "plate", "fill") == "\"#0055ff\"" && inner_setting(d.project, "p-scene", "name", "color") == "\"#0055ff\""
+    assert send(mut c, "save_template", r#"{"clips":["name"],"name":"A","fields":{"x":{"set":[{"clip":"gone","set":"content"}]}}}"#).starts_with("The field \"x\" needs a clip of the template")
+}
+
+test "a picture is kept in a template, and another one takes its place" {
+    let c = sign_of_two()
+    let keep = "{\"name\":\"Shop\",${ALL[1..]}"
+    let file = file_in(send(mut c, "save_template", keep))
+    assert file.contains("\"mediaId\":\"logo-file\"") && file.contains("\"box.shape\":2")
+    let d = wide()
+    let media = r#""media":[{"id":"logo-file","name":"logo.png","kind":"image"},{"id":"other","name":"other.png","kind":"image"}]"#
+    assert_ok(send(mut d, "template", "{\"template\":\"own:shop\",\"id\":\"p\",\"start\":0,\"fields\":{\"title\":\"A\",\"picture\":\"other\"},${media},\"template_file\":${file}}"))
+    let put = if d.project.scene("p-scene") is .Some(s) { if s.clip("logo") is .Some(logo) { "${logo.media() ?? ""}" } else { "no clip" } } else { "no scene" }
+    assert put == "other"
+    assert send(mut d, "fill", "{\"clip\":\"p\",\"fields\":{\"picture\":\"nobody\"},${media}}").contains("nobody")
+}
+
+test "the settings of a template show what it asks for, and fill it in by hand" {
+    let c = wide()
+    let _ = send(mut c, "template", GUEST)
+    let sheet = shown(c, r#"{"place":"settings","clips":["guest"],"at":0,"lang":"en"}"#)
+    assert sheet.starts_with("|text template=title|text name:title=quiet|lines field:title=Budi Santoso|text name:subtitle=quiet|lines field:subtitle=Chef|")
+    assert sheet.contains("|color field:accent=")
+    assert_ok(send_with(mut c, "typed", r#"{"place":"settings","clips":["guest"],"at":0,"key":"field:title"}"#, "Sari Dewi"))
+    assert send(mut c, "fields", r#"{"clip":"guest"}"#).contains("Sari Dewi")
+    assert !undone(mut c).contains("Sari Dewi")
+    assert send_with(mut c, "typed", r#"{"place":"settings","clips":["guest"],"at":0,"lang":"en","key":"field:accent"}"#, "no color").starts_with("This is no color.")
+}
+
+test "a template that comes as a file is written anew, and one with anything else is refused" {
+    let c = price()
+    let file = file_in(send(mut c, "save_template", KEEP))
+    let said = send(mut c, "read_template", "{\"template_file\":${file}}")
+    // What one has kept itself comes out as it is.
+    assert said == file
+    assert send(mut c, "read_template", "{}").starts_with("\"template_file\" is missing.")
+    assert send(mut c, "read_template", r#"{"template_file":{"project":{"version":31}}}"#).starts_with("This template can't be read")
+    let odd = file.replace("\"type\":\"graphic\"", "\"type\":\"video\",\"mediaId\":\"x\"")
+    assert send(mut c, "read_template", "{\"template_file\":${odd}}").contains("a template can't have that")
+}

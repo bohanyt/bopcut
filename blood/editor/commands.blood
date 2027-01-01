@@ -338,7 +338,7 @@ priv fn can_sound(c: project.Clip) -> bool {
 /// Something of the selection can go into a template, and there is a place to keep one. As `can_be_template` in text/panel.blood.
 priv fn Editor.can_be_template(s: Editor) -> bool {
     if s.known.get_view("templates").is_none() { return false }
-    s.picked.items_view().any({ id => if s.scene().clip(id) is .Some(c) { c.content is .Text(_) | .Sticker { .. } | .Graphic(_) | .Compound { .. } } else { false } })
+    s.picked.items_view().any({ id => if s.scene().clip(id) is .Some(c) { c.content is .Text(_) | .Image(_) | .Sticker { .. } | .Graphic(_) | .Compound { .. } } else { false } })
 }
 
 /// Whether gaps on the main track close by themselves is the project's, and a step like any other.
@@ -442,8 +442,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Transitions => s.open_part(.Bin, "transitions", "cuts")
         .TurnSnapping => s.settings.snaps = !s.settings.snaps
         .TurnWords => s.settings.turn_words(if track.is_empty() { s.track_id(clip) } else { track.clone() })
-        // Its name is typed where the templates are.
-        .SaveTemplate => s.open_part(.Bin, "text", "saveTemplate")
+        .SaveTemplate => s.ask_page("template")
         .TurnClosing => s.turn_closing()
         .Turn { state } => s.switch_state(track, state)
         .TrackEffects => s.open_effects(track)

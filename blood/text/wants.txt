@@ -15,6 +15,8 @@ add, title, style, styles, caption, import: fonts
 templates, template, save_template, forget_template: templates
 # The files that one of them plays, in the project before it is placed.
 template, press: template_files
+# The pictures that can be filled in, and how large those are that a template is made of.
+template, fill, save_template, template_choices, panel, typed: media
 # Which files there are, the words they have, and the seconds of them that were heard.
 hear: media, spoken, heard
 # "Add captions" in the Text tab. A recording without words is told there, not refused before.

@@ -1,0 +1,221 @@
+/// What of some clips can be filled in each time once they are a template: their texts, pictures and colors. The window
+/// that saves one shows them with a tick each, and the settings of a template show what it asks for.
+namespace text
+
+priv struct Choice { field: project.TemplateField, kind: str, on: bool }
+
+/// What can be changed in `inner`. What its template asks for already comes first and is ticked; without one these are
+/// all texts and pictures, and the colors that are no black, white or grey. What has the same value is one choice.
+priv fn choices_in(inner: project.Scene, frame: project.Size, talk: Talk) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    if inner.template is .Some(t) {
+        for f in t.fields {
+            let kind = kind_of(inner, f)
+            if !kind.is_empty() { out.push(Choice { field: f.clone(), kind, on: true }) }
+        }
+    }
+    let is_first = out.is_empty()
+    let texts = repeated_words(inner, out)
+    // The largest text is the title and the next one the line below it, and they are listed as they are read.
+    let (first, second) = largest_two(inner, texts)
+    let count: u64 = if is_first { 2 } else { 0 }
+    for i in 0..texts.len() {
+        if out.len() >= MOST_FIELDS { break }
+        let c = inner.clip(texts[i][0]) ?? continue
+        let is_title = is_first && i == first
+        let is_below = is_first && i == second
+        if !is_title && !is_below { count += 1 }
+        let id = if is_title { "title" } else if is_below { "subtitle" } else { "text${count}" }
+        let name = if is_title { talk.say("Title", "Judul") } else if is_below { talk.say("Line below", "Baris bawah") } else { talk.say("Text ${count}", "Teks ${count}") }
+        out.push(Choice { field: project.TemplateField { id: free_field(out, id), name, fits: fits_now(c, frame), targets: [project.TemplateTarget { clip: x.clone(), param: "content" } for x in texts[i]] }, kind: "text", on: is_first })
+    }
+    let n: u64 = 0
+    for same in repeated_pictures(inner, out) {
+        n += 1
+        let id = if n == 1 { "picture" } else { "picture${n}" }
+        let name = if n == 1 { talk.say("Picture", "Gambar") } else { talk.say("Picture ${n}", "Gambar ${n}") }
+        out.push(Choice { field: project.TemplateField { id: free_field(out, id), name, targets: [project.TemplateTarget { clip: x.clone(), param: "mediaId" } for x in same] }, kind: "picture", on: is_first })
+    }
+    color_choices(inner, mut out, is_first, talk)
+    out
+}
+
+/// The colors that can be seen, those that make one copy differ from another first.
+priv fn color_choices(inner: project.Scene, mut out: Vec<Choice>, is_first: bool, talk: Talk) {
+    let seen: Vec<str> = []
+    let found: Vec<Vec<project.TemplateTarget>> = []
+    for at in inner.clips_where({ _ => true }) {
+        let c = inner.clip_at(at) ?? continue
+        // Black or white letters on a box stay readable on a box of another color.
+        let inked = is_text(c) && is_set(c, "background.enabled") && !moves(c, "color") && !moves(c, "background.color") && word_of(c, "color").lower() == ink_on(word_of(c, "background.color")).lower()
+        for param in COLORS {
+            let value = c.params.text(param) ?? continue
+            if !color_shows(c, param) || moves(c, param) || is_asked(out, c.id, param) || (inked && param == "color") { continue }
+            let low = value.lower()
+            let k = seen.find_index({ x => x == low }) ?? seen.len()
+            if k == seen.len() {
+                seen.push(low)
+                found.push([])
+            }
+            found[k].push(project.TemplateTarget { clip: c.id.clone(), param: param.clone() })
+            if inked && param == "background.color" { found[k].push(project.TemplateTarget { clip: c.id.clone(), param: "color", takes: .Some("ink") }) }
+        }
+    }
+    let n: u64 = 0
+    for plain in [false, true] {
+        for i in 0..seen.len() {
+            if is_plain(seen[i]) != plain { continue }
+            n += 1
+            let id = if n == 1 { "color" } else { "color${n}" }
+            let name = if n == 1 { talk.say("Color", "Warna") } else { talk.say("Color ${n}", "Warna ${n}") }
+            out.push(Choice { field: project.TemplateField { id: free_field(out, id), name, targets: found[i].clone() }, kind: "color", on: is_first && !plain })
+        }
+    }
+}
+
+/// What a field takes: "text", "picture", "color", "switch", "number", or nothing when it can't be set: its clips are
+/// gone, or it moves by keyframes.
+priv fn kind_of(inner: project.Scene, f: project.TemplateField) -> str {
+    for t in f.targets {
+        if t.takes.is_some() { continue }
+        let c = inner.clip(t.clip) ?? continue
+        if moves(c, t.param) { return "" }
+        if t.param == "content" { return "text" }
+        if t.param == "mediaId" { return "picture" }
+        if t.param == "hidden" { return "switch" }
+        if is_color(t.param) { return "color" }
+        return match c.params.get_view(t.param) {
+            .Some(.Number(_)) => "number",
+            .Some(.Flag(_)) => "switch",
+            _ => "text",
+        }
+    }
+    ""
+}
+
+priv fn is_color(param: str) -> bool { param.ends_with("olor") || param == "fill" || param == "stroke" }
+priv fn moves(c: project.Clip, param: str) -> bool { c.animations.any({ a => a.path == param }) }
+priv fn is_asked(all: Vec<Choice>, clip: str, param: str) -> bool { all.any({ x => x.field.targets.any({ t => t.clip == clip && t.param == param }) }) }
+
+/// `wanted`, or with the first number behind it that no field has.
+priv fn free_field(all: Vec<Choice>, wanted: str) -> str {
+    let id = wanted.clone()
+    let n: u64 = 2
+    while all.any({ x => x.field.id == id }) {
+        id = "${wanted}-${n}"
+        n += 1
+    }
+    id
+}
+
+/// The ids of the texts that nobody asks for yet, those with the same words together, from the top down.
+priv fn repeated_words(inner: project.Scene, asked: Vec<Choice>) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let words: Vec<str> = []
+    for id in as_read(inner, { c => is_text(c) }) {
+        let c = inner.clip(id) ?? continue
+        let text = words_text(c)
+        if text.trim().is_empty() || moves(c, "content") || is_asked(asked, id, "content") { continue }
+        if words.find_index({ x => x == text }) is .Some(i) { out[i].push(id.clone()) } else {
+            words.push(text.clone())
+            out.push([id.clone()])
+        }
+    }
+    out
+}
+
+priv fn repeated_pictures(inner: project.Scene, asked: Vec<Choice>) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    let files: Vec<str> = []
+    for id in as_read(inner, { c => is_picture(c) }) {
+        let c = inner.clip(id) ?? continue
+        let file = "${c.media() ?? ""}"
+        if is_asked(asked, id, "mediaId") { continue }
+        if files.find_index({ x => x == file }) is .Some(i) { out[i].push(id.clone()) } else {
+            files.push(file)
+            out.push([id.clone()])
+        }
+    }
+    out
+}
+
+priv fn is_picture(c: project.Clip) -> bool { if c.content is .Image(_) { true } else { false } }
+
+/// Clips by when they come, then from the top down.
+priv fn as_read(inner: project.Scene, wanted: project.Clip -> bool) -> Vec<str> {
+    let found: Vec<(i64, f64, str)> = []
+    for at in inner.clips_where(wanted) { if inner.clip_at(at) is .Some(c) { found.push((c.start.ticks, c.params.number(DOWN) ?? 0.0, c.id.clone())) } }
+    found.sort_by({ a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { (a.1 * 1000.0).to_i64().cmp((b.1 * 1000.0).to_i64()) } })
+    [x.2.clone() for x in found]
+}
+
+/// Which of these texts are the largest and the one after it. A number past the end is none.
+priv fn largest_two(inner: project.Scene, texts: Vec<Vec<str>>) -> (u64, u64) {
+    let sizes: Vec<f64> = []
+    for same in texts { sizes.push(if inner.clip(same[0]) is .Some(c) { amount_of(c, "fontSize") * (c.params.number("transform.scaleY") ?? 1.0).abs() } else { 0.0 }) }
+    let first = sizes.len()
+    for i in 0..sizes.len() { if first == sizes.len() || sizes[i] > sizes[first] { first = i } }
+    let second = sizes.len()
+    for i in 0..sizes.len() { if i != first && (second == sizes.len() || sizes[i] > sizes[second]) { second = i } }
+    (first, second)
+}
+
+/// Whether the color of this setting is to be seen on the clip as it is.
+priv fn color_shows(c: project.Clip, param: str) -> bool {
+    let color = picture.Color.read(c.params.text(param) ?? "") ?? return false
+    if color.a <= 0.0 { return false }
+    match param {
+        "background.color" => is_set(c, "background.enabled"),
+        "stroke.inner.color" => amount_of(c, "stroke.inner.width") > 0.0 || amount_of(c, "stroke.inner.widthPx") > 0.0,
+        "stroke" => (c.params.number("strokeWidth") ?? 0.0) > 0.0,
+        _ => true,
+    }
+}
+
+/// White, black and the greys: rarely what makes one copy differ from another.
+priv fn is_plain(color: str) -> bool {
+    let c = picture.Color.read(color) ?? return true
+    let parts = [std.f64.pow(c.r, 1.0 / 3.0), std.f64.pow(c.g, 1.0 / 3.0), std.f64.pow(c.b, 1.0 / 3.0)]
+    let most = std.f64.max(parts[0], std.f64.max(parts[1], parts[2]))
+    let least = std.f64.min(parts[0], std.f64.min(parts[1], parts[2]))
+    most - least < 0.06
+}
+
+/// What the selected clips would ask for as a template, and what it would be called.
+priv fn template_choices(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip clips lang media", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let talk = Talk { id: (field_text(ask, "lang")? ?? "en") == "id" }
+    let clips = named_clips(ask, s, "as {\"clips\":[\"title\",\"plate\"]}")?
+    let inner = taken(ask, p, s, clips, "template")?
+    check_inside(inner)?
+    let all = choices_in(inner, frame_of(p, s), talk)
+    let name = ""
+    if clips.len() == 1 { if s.clip(clips[0]) is .Some(c) { if inside_of(p, c).is_some() { name = c.name.clone() } } }
+    for x in all { if name.is_empty() && x.kind == "text" { if inner.clip(x.field.targets[0].clip) is .Some(c) { name = short(words_text(c)) } } }
+    let rows: Vec<str> = []
+    for x in all {
+        let v = feature.Values.new()
+        v.text("id", x.field.id)
+        v.text("name", x.field.name)
+        v.text("kind", x.kind)
+        v.json("value", field_value(inner, x.field) ?? "null")
+        v.flag("on", x.on)
+        v.count("places", x.field.targets.len())
+        v.json("set", "[${std.text.join([target_json(t) for t in x.field.targets], ",")}]")
+        rows.push(v.done())
+    }
+    let v = feature.Values.new()
+    v.text("name", name)
+    v.count("most", MOST_FIELDS)
+    v.json("choices", "[${std.text.join(rows, ",")}]")
+    feature.says(v)
+}
+
+priv fn target_json(t: project.TemplateTarget) -> str {
+    let v = feature.Values.new()
+    v.text("clip", t.clip)
+    v.text("set", t.param)
+    if t.takes is .Some(takes) { v.text("as", takes) }
+    v.done()
+}
