@@ -43,7 +43,7 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
         v.on_click(.Select { id: c.id.clone(), more: false })
         v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         // Thin layers have no room for pictures.
-        let film = row_h >= th.film_row_h && th.film_h >= LEAST_FILM && w > 2.0 * th.bar_w && has_strip(s.work.project, s.files, c, s.draws)
+        let film = s.has_film(c, row_h, w)
         let wave = if bar { Option<Wave>.None } else { s.waves.lookup(c.id) }
         if lost && !bar {
             v.stack("missing", ui.Box { h: px(h) }) { mut v =>
@@ -68,7 +68,7 @@ priv fn draw_in_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, h: 
     let below = film && s.style.stands.name_below
     if !below { draw_top(s, t, c, at, if film { th.clip_title_h } else { h }, mut v) }
     if film { draw_film(s, c, at, low, mut v) }
-    if wave is .Some(x) { draw_wave(at, x, mut v) }
+    if wave is .Some(x) { draw_heard(s, t, c, at, x, mut v) }
     if below { draw_top(s, t, c, at, th.clip_title_h, mut v) }
 }
 
@@ -159,7 +159,7 @@ priv fn draw_clip_over(s: Editor, t: project.Track, c: project.Clip, at: Span, r
             if c.links.transition_of.is_some() { draw_slants(w, h, mut v) }
             if wave is .Some(x) {
                 v.col("foot", ui.Box { h: px(h), justify: .End }) { mut v =>
-                    v.stack("sound", ui.Box { h: px(x.high), style: v.style(ui.Style { bg: .Some(if film { ui.Color.from_rgb(0x000000, 0.35) } else { ui.Color.clear() }) }) }) { mut v => draw_wave(at, x, mut v) }
+                    v.stack("sound", ui.Box { h: px(x.high), style: v.style(ui.Style { bg: .Some(if film { ui.Color.from_rgb(0x000000, 0.35) } else { ui.Color.clear() }) }) }) { mut v => draw_heard(s, t, c, at, x, mut v) }
                 }
             }
             let plays = if s.heard_of(c.id) is .Some(heard) {
@@ -376,6 +376,9 @@ priv fn clip_input(s: Editor, c: project.Clip, left: bool, right: bool, move e: 
             // The sign of its effects opens them when it is let go where it was pressed, and nothing else was meant.
             let is_plain = !(e.mods.cmd || e.mods.shift || e.mods.opt) && !s.gathers
             if is_plain && on_effects_sign(s, c, e.x, e.y, e.rect.w, e.rect.h) { return .Send(.GrabSign { id: c.id.clone(), x, y }) }
+            if is_plain && (clicks == 2 || !s.fingers) && grip_at(e.x, e.rect.w, left, right) == .Body && s.on_loud(c, e.x, e.y, e.rect.w, e.rect.h, e.rect.x) {
+                return .Send(if clicks == 2 { Msg.RestLoud(c.id.clone()) } else { Msg.GrabLoud { id: c.id.clone(), x, y } })
+            }
             .Send(.Grab { id: c.id.clone(), grip: grip_at(e.x, e.rect.w, left, right), x, y, more: e.mods.cmd || e.mods.shift })
         }
         .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id: c.id.clone(), x, y: e.rect.y + e.y })

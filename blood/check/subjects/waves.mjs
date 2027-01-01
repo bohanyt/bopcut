@@ -1,9 +1,11 @@
-// The sound drawn on the clips: it follows what is done to a clip, it is sharp, and a file is heard once.
+// The sound drawn on the clips: it follows what is done to a clip, it is sharp, and a file is heard once. And the line
+// over it that is pulled for the volume.
 import { equal } from "../lib/checks.mjs";
+import { Hand } from "../lib/hand.mjs";
 import { project, scene, track, video } from "../lib/project.mjs";
 import { knocks, talk, wav } from "../lib/sounds.mjs";
 
-export const seconds = 150;
+export const seconds = 175;
 
 const S = 120_000;
 /** How loud the file is, for 2 seconds each. */
@@ -67,16 +69,23 @@ export default async function (first, check, { steps }) {
 	const heights = async (shot, name, ink = INK, scale = 1, on = page) => {
 		const { x, y, width, height } = await on.clip(name);
 		return on.eye.evaluate(
-			([shot, x, foot, wide, tall, ink]) => {
+			([shot, x, foot, wide, tall, ink, thick]) => {
 				const { data, width } = seen[shot];
+				// The line of the volume lies over the drawing.
+				const isLine = (x, y) => [0, 1, 2].every((k) => data[(y * width + x) * 4 + k] > 240);
 				const isInk = (x, y) => ink.every((c, k) => Math.abs(data[(y * width + x) * 4 + k] - c) < 26);
 				return Array.from({ length: wide }, (_, i) => {
 					let high = 0;
-					while (high < tall && isInk(x + i, foot - 1 - high)) high++;
-					return high;
+					for (;;) {
+						while (high < tall && isInk(x + i, foot - 1 - high)) high++;
+						let over = 0;
+						while (over < thick && isLine(x + i, foot - 1 - high - over)) over++;
+						if (!over || !isInk(x + i, foot - 1 - high - over)) return high;
+						high += over;
+					}
 				});
 			},
-			[shot, ...[x, y + height - FOOT, width, height].map((v) => Math.round(v * scale)), ink],
+			[shot, ...[x, y + height - FOOT, width, height].map((v) => Math.round(v * scale)), ink, scale],
 		).then((all) => all.map((high) => high / scale));
 	};
 	/** Compares the drawing of a clip with its file at every half second, a little beside the steps. */
@@ -199,6 +208,96 @@ export default async function (first, check, { steps }) {
 		await page.look("again");
 		return follows("again", "All");
 	});
+	/** The line of a clip in a picture of the window: how far its one light row is from the top of the clip. */
+	const lineOf = async (shot, name, scale = 1, on = page) => {
+		const { x, y, width, height } = await on.clip(name);
+		return on.eye.evaluate(
+			([shot, x, y, wide, tall]) => {
+				const { data, width } = seen[shot];
+				wide = Math.min(wide, width - x);
+				const rows = [];
+				for (let down = 0; down < tall; down++) {
+					let light = 0;
+					for (let i = 4; i < wide - 4; i++) if ([0, 1, 2].every((k) => data[((y + down) * width + x + i) * 4 + k] > 240)) light++;
+					if (light > (wide - 8) * 0.8) rows.push(down);
+				}
+				return rows;
+			},
+			[shot, ...[x, y, width, height].map((v) => Math.round(v * scale))],
+		).then((rows) => rows.map((row) => row / scale));
+	};
+	const volume = async (name) => (await one(name)).params.volume ?? 0;
+	await check("the line over a sound is pulled for its volume, and says it beside the pointer", async () => {
+		const start = await lineOf("again", "All");
+		equal(start.length, 1, "light rows over the clip");
+		const { x, y, width } = await page.clip("All");
+		const from = [x + width * 0.3, y + start[0] + 0.5];
+		await page.drag(from, [from[0], from[1] + 35], { drop: false });
+		await page.look("pulled");
+		equal(await volume("All"), -12, "dB while it is pulled by 35 points");
+		await tab.mouse.up();
+		await tab.mouse.move(600, 200);
+		await page.settle();
+		await page.look("lower");
+		const now = await lineOf("lower", "All");
+		if (!(now[0] > start[0])) throw Error(`the line was at ${start[0]} and is at ${now}`);
+		const shown = await follows("lower", "All");
+		await page.key("Control+z");
+		equal(await volume("All"), 0, "dB after undo");
+		await page.key("Control+y");
+		equal(await volume("All"), -12, "dB after redo");
+		await tab.mouse.dblclick(from[0], y + now[0] + 0.5);
+		await page.settle();
+		equal(await volume("All"), 0, "dB after a double press");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		return shown;
+	});
+	await check("sideways the same press moves the clip, and a clip with volume keys has no line", async () => {
+		const { x, y, width } = await page.clip("Soft");
+		const [at] = await lineOf("again", "Soft");
+		await page.drag([x + width * 0.3, y + at + 0.5], [x + width * 0.3 + 12, y + at + 2]);
+		const moved = await one("Soft");
+		if (!(moved.startTime > 0)) throw Error("the clip did not move");
+		equal(moved.params.volume, -12, "its volume");
+		await page.key("Control+z");
+		await tab.evaluate(async () => (await import("./projects.js")).post("animation.keys", { clip: "soft", set: "volume", keys: [[0.5, -12], [4, 0]] }));
+		await tab.mouse.move(600, 200);
+		await page.settle();
+		await page.look("keyed");
+		equal((await lineOf("keyed", "Soft")).length, 0, "lines over it");
+		await page.key("Control+z");
+	});
+	await check("a finger pulls the knob on the selected clip, and the film stays where it is", async () => {
+		const phone = await first.another({ project: null, hand: [390, 844], sharpness: 2 });
+		const hand = new Hand(phone);
+		try {
+			await phone.openShared(id);
+			await phone.settle();
+			const loud = async () => JSON.parse(await phone.tab.evaluate(() => editor.projectText())).scenes[0].tracks.audio[0].elements[0].params.volume ?? 0;
+			const before = await phone.clip("All");
+			await hand.tap(before.x + 60, before.y + before.height / 2);
+			await phone.settle();
+			await phone.look("knob");
+			const [at] = await lineOf("knob", "All", 2, phone);
+			// A quarter into the part of it that is in view.
+			const seen = [Math.max(before.x, 0), Math.min(before.x + before.width, 390)];
+			const knob = [seen[0] + (seen[1] - seen[0]) / 4, before.y + at];
+			const { playhead } = await phone.report();
+			await hand.drag(knob, [knob[0], knob[1] + 48], { during: () => phone.look("knob-pulled") });
+			const now = await loud();
+			if (!(now < -6 && now > -20)) throw Error(`${now} dB after a pull by 48 points`);
+			equal((await phone.report()).playhead, playhead, "the time");
+			// Sideways it is the film that goes along.
+			await hand.drag(knob, [knob[0] - 60, knob[1] + 4], { during: () => phone.wait(120) });
+			if (!((await phone.report()).playhead > playhead)) throw Error("the film did not go along");
+			equal(await loud(), now, "dB after that");
+			await phone.noErrors();
+			return `${now} dB`;
+		} finally {
+			await phone.close();
+		}
+	});
 	await check("no errors in the tab", () => page.noErrors());
 	await page.close();
 
@@ -259,7 +358,9 @@ export default async function (first, check, { steps }) {
 					// The music has a low tone all along: light at the foot of the clip, and its own colour over that.
 					const box = await first.clip("Music");
 					const column = box.x + box.width * 0.52;
-					const [foot, above] = [await at(column, box.y + box.height - 4), await at(column, box.y + box.height * 0.55)];
+					// The line of the volume can lie at one of the two places above.
+					const [foot, one, other] = [await at(column, box.y + box.height - 4), await at(column, box.y + box.height * 0.55), await at(column, box.y + box.height * 0.65)];
+					const above = one[0] < other[0] ? one : other;
 					if (foot[0] - above[0] < 40) throw Error(`no sound to see in ${style}, ${width} wide: ${foot} under ${above}`);
 				}
 			}

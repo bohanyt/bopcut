@@ -513,6 +513,10 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {
         s.drag_fine(move d, fine, x, free)
         return
     }
+    if d.pull is .Some(pull) {
+        s.drag_loud(move d, pull, x, y, free)
+        return
+    }
     if !d.open {
         s.open_step(if d.grip == .Body { "Move" } else { "Trim" })
         d.open = true
