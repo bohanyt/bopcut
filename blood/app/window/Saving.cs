@@ -110,6 +110,8 @@ sealed class Saving
 			{
 				if (box.ShowDialog(window) == DialogResult.OK)
 				{
+					// The page finds an empty file there, as the browser's own window leaves one.
+					if (!File.Exists(box.FileName)) File.Create(box.FileName).Dispose();
 					files.Add(environment.CreateWebFileSystemFileHandle(box.FileName, CoreWebView2FileSystemHandlePermission.ReadWrite));
 					chosen = "true";
 					Remember(Path.GetDirectoryName(box.FileName));
@@ -117,7 +119,7 @@ sealed class Saving
 				else chosen = "false";
 			}
 		}
-		catch (Exception error) when (error is COMException || error is NotImplementedException || error is ArgumentException || error is InvalidOperationException)
+		catch (Exception error) when (error is COMException || error is NotImplementedException || error is ArgumentException || error is InvalidOperationException || error is IOException || error is UnauthorizedAccessException)
 		{
 			// The page asks the browser for its own window then.
 			Program.Log($"No window to save in: {error}");
