@@ -208,8 +208,13 @@ try {
 		Test-That "the film is where it was chosen, $($is.Length) bytes" ($is.Length -gt 100000 -and $is.LastWriteTime -ge $asked.AddSeconds(-2))
 	}
 	$downloads = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
+	"the downloads are in $downloads"
 	$old = @(Get-ChildItem $downloads)
-	Use-Page download
+	foreach ($how in "without", "refusing") {
+		Use-Page $how
+		Use-Page press
+		Use-Page downloaded
+	}
 	$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
 	Test-That "without that window it is in the downloads, each time: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')" (@($got | Where-Object { $_.Length -gt 100000 }).Count -eq 2)
 	$null = Save-Window $handle "window-downloaded"

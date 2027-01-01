@@ -172,9 +172,17 @@ sealed class MainWindow : Form
 		core.NavigationCompleted += Came;
 		core.DocumentTitleChanged += (_, __) => Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "bopcut" : core.DocumentTitle;
 		core.ContainsFullScreenElementChanged += (_, __) => place.Full(this, core.ContainsFullScreenElement);
+		core.DownloadStarting += Loads;
 		core.ProcessFailed += Fell;
 		KeepAwake();
 		if (at != null) Show(at);
+	}
+
+	/// <summary>A download goes where the browser puts it, with its own small window. What becomes of it is in the log.</summary>
+	static void Loads(object _, CoreWebView2DownloadStartingEventArgs e)
+	{
+		CoreWebView2DownloadOperation one = e.DownloadOperation;
+		one.StateChanged += (__, ___) => Program.Log($"Download to {one.ResultFilePath}: {one.State}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
 	}
 
 	void KeepAwake()

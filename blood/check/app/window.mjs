@@ -4,7 +4,8 @@
 //   project   a new project is opened            listen    hears the keys that are pressed from now on
 //   sound     a sound is on the timeline        export    its sound is exported, up to the window to save in
 //   film      the whole film is, in the project from before
-//   picked    what the window says then          download  the same where the page has no such window
+//   picked    what the window says then          without   it is ready where the page has no such window, and press presses it
+//   refusing  or has one that refuses           downloaded  what the window says then
 //   full      the preview takes the whole screen  small     and gives it back
 //   link      goes to another site              dropped   a file came out of the Explorer
 //   slow      works on behind, as fast as before
@@ -18,8 +19,8 @@ const [, , what, port, pictures] = process.argv;
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** Presses Export, for a sound alone or for the film. */
-async function exports(page, as = "wav") {
+/** Opens the window for an export, for a sound alone or for the film, up to its button. */
+async function prepares(page, as = "wav") {
 	// After an export it shows what was made, and begins anew when it is opened again.
 	if (await page.isVisible("#export")) {
 		await page.keyboard.press("Escape");
@@ -28,7 +29,21 @@ async function exports(page, as = "wav") {
 	await page.locator("#head").getByRole("button", { name: "Export", exact: true }).click();
 	await page.selectOption('#export select[aria-label="Format"]', as);
 	await page.waitForFunction(() => /^About/.test(document.querySelector("#export footer .line").textContent) && !document.querySelector("#export .go").disabled, null, { timeout: 30000 });
+}
+async function exports(page, as) {
+	await prepares(page, as);
 	await page.click("#export .go");
+}
+/** Presses it while no program that drives the page is there: one that is keeps downloads for itself. */
+async function pressAlone() {
+	const [{ webSocketDebuggerUrl }] = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter(({ type, url }) => type === "page" && /^http:\/\/127\.0\.0\.1:\d+\//.test(url));
+	const line = new WebSocket(webSocketDebuggerUrl);
+	await new Promise((done, fail) => Object.assign(line, { onopen: done, onerror: fail }));
+	line.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: 'document.querySelector("#export .go").click()', userGesture: true } }));
+	await new Promise((done) => (line.onmessage = done));
+	// The film is written and handed over meanwhile.
+	await sleep(4000);
+	line.close();
 }
 const exported = async (page) => {
 	await page.waitForFunction(() => /^Done/.test(document.querySelector("#export footer .line").textContent), null, { timeout: 30000 }).catch(() => {});
@@ -114,16 +129,19 @@ const DOES = {
 	async picked(page) {
 		assert.match(await exported(page), /in the folder you chose/);
 	},
-	async download(page) {
+	async without(page) {
 		await page.evaluate(() => {
-			window.picker = window.showSaveFilePicker;
+			window.picker ??= window.showSaveFilePicker;
 			window.showSaveFilePicker = undefined;
 		});
-		await exports(page);
-		assert.match(await exported(page), /in your downloads/);
-		// One that refuses gives no silent nothing either.
+		await prepares(page);
+	},
+	// One that refuses gives no silent nothing either.
+	async refusing(page) {
 		await page.evaluate(() => (window.showSaveFilePicker = async () => { throw new DOMException("not here", "SecurityError"); }));
-		await exports(page);
+		await prepares(page);
+	},
+	async downloaded(page) {
 		assert.match(await exported(page), /in your downloads/);
 		await page.evaluate(() => (window.showSaveFilePicker = window.picker));
 		await page.keyboard.press("Escape");
@@ -187,6 +205,10 @@ const DOES = {
 	},
 };
 
+if (what === "press") {
+	await pressAlone();
+	process.exit(0);
+}
 const { browser, page } = await inWindow();
 if (what.startsWith("busy-")) 
 	await page.evaluate((what) => {
