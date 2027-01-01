@@ -50,12 +50,10 @@ const at = new URL(page.url()).origin;
 const wrong = [];
 page.on("pageerror", (error) => wrong.push(String(error)));
 page.on("console", (line) => line.type() === "error" && wrong.push(line.text().slice(0, 300)));
-// A finished film goes to the made-up folder of downloads, and the window to choose a place is the system's.
+// A finished film goes to the made-up folder of downloads. Windows' own window to save in is looked at by window.ps1.
 const own = await browser.newBrowserCDPSession();
 await own.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: resolve(files), eventsEnabled: true }).catch((error) => console.log(`        downloads stay where they are: ${error.message.split("\n")[0]}`));
-const noDialog = () => void (window.showSaveFilePicker = undefined);
-await context.addInitScript(noDialog);
-await page.evaluate(noDialog);
+const noDialog = () => void (window.showSaveFilePicker = window.bopcutWindow = undefined);
 
 const key = (name) => page.keyboard.press(name);
 const until = (condition, given = null, timeout = 20000) => page.waitForFunction(condition, given, { timeout });
@@ -107,6 +105,7 @@ async function paste(link) {
 
 /** Opens the window of the export and chooses the smallest size. */
 async function askExport() {
+	await page.evaluate(noDialog);
 	await page.locator('#head [data-key="export"]').click();
 	await until(() => /^(About|Sekitar)/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 60000);
 	await page.locator('#export select[aria-label="Size"]').selectOption("540").catch(() => {});
