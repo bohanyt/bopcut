@@ -14,6 +14,7 @@ static class Native
 	[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
 	[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
 	public const int Restore = 9;
+	[DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr window);
 
 	[DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int what, ref int value, int size);
 	const int DarkOfOld = 19, Dark = 20, Caption = 35;

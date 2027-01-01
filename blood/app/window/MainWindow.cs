@@ -221,6 +221,16 @@ sealed class MainWindow : Form
 			if (web == null || IsDisposed) return;
 			web.Dock = DockStyle.Fill;
 		}
+		if (ActiveForm == this) FocusPage();
+	}
+
+	/// <summary>The keys are for the page. The view takes them only when it did not have them, as far as Windows Forms knows: so they go to the window first.</summary>
+	void FocusPage()
+	{
+		if (!isShown || web == null || IsDisposed) return;
+		ActiveControl = null;
+		Native.SetFocus(Handle);
+		web.Focus();
 	}
 
 	void KeepAwake()
@@ -342,6 +352,7 @@ sealed class MainWindow : Form
 			if (WindowState == FormWindowState.Minimized) Native.ShowWindow(Handle, Native.Restore);
 			Activate();
 			Native.SetForegroundWindow(Handle);
+			BeginInvoke((Action)FocusPage);
 			return;
 		}
 		// WM_QUERYENDSESSION. Windows Forms goes on calling every later close an end of Windows, so it is kept here.
