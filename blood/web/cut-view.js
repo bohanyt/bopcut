@@ -120,7 +120,7 @@ export function cutView(surface) {
 	let last = "";
 	/** So that the same news can come again later, as the line itself does it (chrome.js). */
 	const forget = () => covered && last === covered && send({ kind: "note", text: "" });
-	const left = (news) => (news === covered ? "" : news);
+	const unsaid = (news) => (news === covered ? "" : news);
 
 	function hide() {
 		clearTimeout(timer);
@@ -140,7 +140,7 @@ export function cutView(surface) {
 				setTimeout(forget);
 			}
 			if (!news) covered = "";
-			return left(news);
+			return unsaid(news);
 		}
 		covered = view.said;
 		if (view.turn > 0 && view.turn !== turn) {
@@ -169,6 +169,6 @@ export function cutView(surface) {
 		box.style.left = `${Math.max(GAP, Math.min(innerWidth - wide - GAP, left + view.x - wide / 2))}px`;
 		// Over the row, or under it where there is no room over it.
 		box.style.top = `${above >= 0 || top + view.bottom + GAP + tall > innerHeight ? Math.max(0, above) : top + view.bottom + GAP}px`;
-		return left(news);
+		return unsaid(news);
 	};
 }
