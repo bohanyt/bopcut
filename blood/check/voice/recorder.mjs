@@ -70,6 +70,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		},
 		read: async (project, id) => b.bin.find((file) => file.id === id).blob,
 		download: async (name, blob) => log.push(`save ${name} ${blob.size}`),
+		next: () => b.next ?? null,
 		settled: () => b.server?.() ?? true,
 		holds: (scene, media) => [...b.clips.values()].some(({ takes }) => takes.some((one) => one.media === media)),
 		voice(scene, clip) {
@@ -148,7 +149,7 @@ async function take(b, seconds = 2, level = 0.1) {
 	same("the file is as long", b.bin[0].blob.size, 44 + 2 * Math.round(length * RATE));
 	same("this browser forgot it", (await b.keep.left("p")).length, 0);
 	await b.press("keep");
-	same("nothing more is done when it is the one", [b.is, b.log.at(-1)], ["idle", "sound.take"]);
+	same("nothing more is done when it is the one, and the film stands at its end", [b.is, b.log.slice(-2)], ["idle", ["sound.take", "seek 6.9"]]);
 }
 {
 	const b = bench();
@@ -533,11 +534,12 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
 	await b.speak(1.5);
 	lines("A06", 5);
+	b.next = 4.9;
 	await b.push("line");
 	await b.speak(3);
-	same("the take is about the line that is shown, and behind the one it was for", [b.recorder.state.phase, b.place.at], ["recording", 4.9]);
+	same("the take is about the line that is shown, and in the place of that one", [b.recorder.state.phase, b.place.at], ["recording", 4.9]);
 	await record();
-	same("so no other line is replaced", ["again" in b.sent, b.sent.at, names.at(-1), b.clips.get("c-v1").takes.length], [false, 4.9, "A06-A06", 1]);
+	same("so no other line is replaced, and those after it make room", ["again" in b.sent, b.sent.between, b.sent.at, names.at(-1), b.clips.get("c-v1").takes.length], [false, true, 4.9, "A06-A06", 1]);
 	b.told = "none";
 	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
 	await settle();

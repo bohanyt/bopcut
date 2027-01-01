@@ -51,9 +51,10 @@ export class Recorder {
 	/** The take when it is done: `{ parts, rate, from, to, length, problem, pauses, saves }`. */
 	#made = null;
 	/**
-	 * The takes of one clip that a person compares until they are done: `{ project, scene, clip, instead, at, end, media, takes,
-	 * sounds }`. `media` is the one that plays, and `takes` are all, each `{ media, length, name }`. `#follow` reads these two, and where the clip
-	 * lies, from the project. `sounds` has by file what was heard in those that were made here: `{ told, pauses, saves }`.
+	 * The takes of one clip that a person compares until they are done: `{ project, scene, clip, instead, between, at, end,
+	 * media, takes, sounds }`. `media` is the one that plays, and `takes` are all, each `{ media, length, name }`. `#follow`
+	 * reads these two, and where the clip lies, from the project. `sounds` has by file what was heard in those that were
+	 * made here: `{ told, pauses, saves }`.
 	 */
 	#review = null;
 	/** The clip that the next take is another take of. */
@@ -62,6 +63,8 @@ export class Recorder {
 	#from = null;
 	/** Whether the next take goes in place of all that is left of that clip, also when it was cut since. */
 	#instead = false;
+	/** Whether the next take is a line among others, which make room for it. */
+	#between = false;
 	/** The turn in which a take began: a second press begins no other. */
 	#begun = 0;
 	/** The choice of another take that is on its way: "Done" waits for it. */
@@ -137,7 +140,7 @@ export class Recorder {
 			next: () => this.#done("next"),
 			onward: () => this.#done("onward", ticks === undefined ? null : ticks / SECOND),
 			swap: () => (this.#swaps = this.#swap(Number(value))),
-			now: () => this.#rightNow(null, ticks === undefined ? null : ticks / SECOND),
+			now: () => this.#rightNow(),
 			line: () => this.#aim(value ?? null, ticks === undefined ? null : ticks / SECOND),
 			redo: () => this.#rightNow(value, ticks / SECOND),
 			listen: () => this.#play(),
@@ -164,28 +167,35 @@ export class Recorder {
 
 	/**
 	 * One button for all of it: opens the microphone and begins, or ends the take. With a clip the take is another one of
-	 * that clip, from where it begins. Without one it can be given where the film goes first.
+	 * that clip, from where it begins.
 	 */
 	async #rightNow(clip = null, from = null) {
 		if (this.#phase === "recording" || this.#phase === "count") return this.do({ do: "stop" });
 		if (this.#phase !== "idle" && this.#phase !== "setup") return;
 		const isSetUp = this.#phase === "setup";
 		if (isSetUp && !this.#mic && this.#told === "opening") return;
-		if (!isSetUp || clip !== null || from !== null) [this.#again, this.#from, this.#instead] = [clip, from, clip !== null];
+		if (!isSetUp || clip !== null) [this.#again, this.#from, this.#instead] = [clip, from, clip !== null];
 		// A microphone that did not open is asked for again.
 		return isSetUp && this.#mic ? this.#start() : this.#next();
 	}
 
 	/**
 	 * The script shows another line before the take begins: it is about that one then. `clip` is what is on the timeline of it,
-	 * and `from` where the film goes, which is after the clip that was to be said again when nothing else is given.
+	 * and begins at `from`.
 	 */
 	async #aim(clip, from) {
-		if (!["setup", "count"].includes(this.#phase) || clip === this.#again) return;
-		if (clip === null) from ??= this.#page.voice(this.#page.place().scene, this.#again)?.end ?? null;
+		if (!["setup", "count"].includes(this.#phase) || (clip !== null && clip === this.#again)) return;
 		[this.#again, this.#from, this.#instead] = [clip, from, clip !== null];
 		if (this.#review?.clip !== clip) this.#review = null;
-		if (this.#phase === "count" && from !== null) await this.#page.seek?.(from, undefined, clip === null);
+		if (this.#phase === "count") await this.#goThere();
+	}
+
+	/** To where the next take begins: a clip that is said again, or the place of a line of the script. Without either the film stays. */
+	async #goThere() {
+		const isNew = this.#again === null;
+		const at = this.#from ?? (isNew ? (this.#page.next?.() ?? null) : null);
+		this.#between = isNew && at !== null;
+		if (at !== null) await this.#page.seek?.(at, undefined, isNew);
 	}
 
 	/** Plays the take that is there, from its beginning to its end. */
@@ -329,13 +339,16 @@ export class Recorder {
 		// A film that plays would go on through the countdown, and the take begin elsewhere.
 		if (this.#page.place().plays) await this.#page.stop?.();
 		if (turn !== this.#turn) return;
-		if (this.#from !== null) await this.#page.seek?.(this.#from, undefined, this.#again === null);
+		await this.#goThere();
 		if (turn !== this.#turn) return;
 		for (this.#count = this.#choice.countIn; this.#count > 0; this.#count--) {
 			this.#show("count");
 			await this.#wait(1000);
 			if (turn !== this.#turn) return;
 		}
+		// Another line may have been chosen in the last moment.
+		await this.#goThere();
+		if (turn !== this.#turn) return;
 		this.#page.began?.();
 		const { project, scene, at, lines: shown = null, line } = this.#page.place();
 		const again = this.#again;
@@ -343,7 +356,7 @@ export class Recorder {
 		const said = again === null ? null : this.#page.voice(scene, again);
 		const lines = said ? said.lines : shown;
 		this.#show("starting");
-		await this.#roll({ turn, project, scene, at: again === null ? at : (this.#from ?? at), again, instead: this.#instead, lines, line: lines && lines.first === shown?.first ? line : null });
+		await this.#roll({ turn, project, scene, at: again === null ? at : (this.#from ?? at), again, instead: this.#instead, between: this.#between, lines, line: lines && lines.first === shown?.first ? line : null });
 	}
 
 	/** From here on what is said is the take, and the film plays along. */
@@ -379,7 +392,7 @@ export class Recorder {
 		old.ends = true;
 		old.state = "over";
 		old.play = null;
-		const { turn, project, scene, at, again, instead, lines, line } = old;
+		const { turn, project, scene, at, again, instead, between, lines, line } = old;
 		const stored = [...this.#writes];
 		this.#page.over?.();
 		this.#show("recording", this.#told);
@@ -395,7 +408,7 @@ export class Recorder {
 			return this.#forget();
 		}
 		void Promise.all(stored).then(() => this.#keep.drop(old.id));
-		await this.#roll({ turn, project, scene, at, again, instead, lines, line }, true);
+		await this.#roll({ turn, project, scene, at, again, instead, between, lines, line }, true);
 	}
 
 	#note(take) {
@@ -498,11 +511,11 @@ export class Recorder {
 		}
 		if (turn !== this.#turn) return;
 		const { length, pauses, saves } = this.#made;
-		const { project, scene, at, instead, media } = take;
+		const { project, scene, at, instead, between, media } = take;
 		const { clip } = got;
 		const sounds = this.#review?.clip === clip ? this.#review.sounds : new Map();
 		sounds.set(media, { told: why, pauses, saves });
-		this.#review = { project, scene, clip, instead, at, end: at + length, media, takes: [{ media, length, name: take.name }], sounds };
+		this.#review = { project, scene, clip, instead, between, at, end: at + length, media, takes: [{ media, length, name: take.name }], sounds };
 		this.#follow();
 		this.#page.kept?.(clip, { project, media: take.media, name: take.name });
 		this.#take = null;
@@ -519,12 +532,12 @@ export class Recorder {
 	async #letGo(take, length, clip) {
 		this.#given.add(take.id);
 		try {
-			const { project, scene, at, media, name, instead } = take;
+			const { project, scene, at, media, name, instead, between } = take;
 			let isTaken = (await this.#page.settled?.()) ?? true;
 			for (let tries = 0; !isTaken && tries < 3; tries++) {
 				if (this.#page.place().project !== project) return;
 				if (this.#page.holds(scene, media)) break;
-				const got = await this.#place({ project, scene, at, media, name, again: clip, instead }, length);
+				const got = await this.#place({ project, scene, at, media, name, again: clip, instead, between }, length);
 				if (this.#review?.clip === clip) {
 					this.#review.clip = got.clip;
 					this.follow();
@@ -545,11 +558,11 @@ export class Recorder {
 	 * wants it in the film: it is put back. False when it can't be now.
 	 */
 	async #putBack(kept, turn) {
-		const { project, scene, at, clip, media, takes, instead } = kept;
+		const { project, scene, at, clip, media, takes, instead, between } = kept;
 		const { name, length } = takes.find((one) => one.media === media);
 		this.#show("saving");
 		try {
-			({ clip: kept.clip } = await this.#place({ project, scene, at, media, name, again: clip, instead }, length));
+			({ clip: kept.clip } = await this.#place({ project, scene, at, media, name, again: clip, instead, between }, length));
 		} catch (error) {
 			if (turn !== this.#turn) return false;
 			const isRefused = error instanceof Refused;
@@ -633,11 +646,9 @@ export class Recorder {
 			await this.#next();
 			return true;
 		}
-		// It is there before the next take can begin.
-		if (then === "onward") {
-			this.#show("saving");
-			await this.#page.seek?.(to ?? end, scene, true);
-		}
+		// It is there before the next take can begin: at the end of this one, or where the person was before a line from earlier.
+		this.#show("saving");
+		await this.#page.seek?.(to ?? this.#page.rejoin?.() ?? end, scene, true);
 		if (turn !== this.#turn) return true;
 		this.#rest();
 		// The script goes to its next line at once: a quick press must not find the old one.
@@ -659,7 +670,7 @@ export class Recorder {
 
 	/** Answers `{ clip, take, takes }`: the clip of the take, its number there, and how many that clip has. */
 	async #send(take) {
-		const { project, scene, at, again, instead, lines } = take;
+		const { project, scene, at, again, instead, between, lines } = take;
 		const length = this.#made.length;
 		if (!take.name) {
 			({ name: take.name } = await this.#page.send(project, { do: "sound.take_name", ...lines }));
@@ -674,7 +685,7 @@ export class Recorder {
 			take.media = (there ?? (await this.#page.upload(project, file, length, this.#blob()))).id;
 			await this.#note(take);
 		}
-		return this.#place({ project, scene, at, media: take.media, name: take.name, again, instead }, length);
+		return this.#place({ project, scene, at, media: take.media, name: take.name, again, instead, between }, length);
 	}
 
 	/** This take among the files of the project. Another window can have named one of its own the same: what is in them tells. */
@@ -689,8 +700,8 @@ export class Recorder {
 	}
 
 	/** Puts a file on the timeline, as another take of `again` when that is there. Sent twice, it is done once. */
-	async #place({ project, scene, at, media, name, again, instead }, length) {
-		const says = { do: "sound.take", scene, media, name, length, at, person: true };
+	async #place({ project, scene, at, media, name, again, instead, between }, length) {
+		const says = { do: "sound.take", scene, media, name, length, at, person: true, ...(between && { between }) };
 		if (!again) return this.#page.send(project, says);
 		try {
 			return await this.#page.send(project, { ...says, again, ...(instead && { instead }) });

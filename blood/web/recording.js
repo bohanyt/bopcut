@@ -48,47 +48,35 @@ export async function recordLine(said = null) {
 	if (!recorder) return false;
 	isQuick = true;
 	const { phase } = recorder.state;
-	if (phase === "review") {
-		const isKept = await recorder.do({ do: "onward", ticks: isBack() });
-		if (isKept) detour = null;
-		return isKept;
-	}
-	let from;
+	if (phase === "review") return recorder.do({ do: "onward" });
 	if (["idle", "setup"].includes(phase)) {
 		// While a line is listened to, the playhead is in the middle of it, and not where the person was.
-		const was = heard && isIn(heard) ? heard.was : undefined;
+		detour = said && placeNow(heard && isIn(heard) ? heard.was : undefined);
 		heard = null;
-		detour = said && placeNow(was);
-		if (!said) from = was;
 	}
-	void recorder.do(said ? { do: "redo", value: said.clip, ticks: said.ticks } : { do: "now", ticks: from });
+	void recorder.do(said ? { do: "redo", value: said.clip, ticks: said.ticks } : { do: "now" });
 	return false;
 }
 /** The script shows another line, and `said` is the take of that one: a take that did not begin yet is about it then. */
 export function chooseLine(said = null) {
 	if (!isQuick || !["setup", "count"].includes(recordingNow())) return;
-	const ticks = said ? said.ticks : isBack();
 	detour = said && (detour ?? placeNow());
-	void recorder.do({ do: "line", value: said?.clip, ticks });
+	void recorder.do({ do: "line", value: said?.clip, ticks: said?.ticks });
 }
 /** The line that was in view when the last take ended. */
 export const endedAt = () => endsAt;
 
 /**
  * Where the playhead was before a line from earlier was said again: once that is kept, the person goes on from there.
- * `after` is the voice that ended there: a longer take moves it, and the place with it.
+ * `after` is the voice that ended there, by its first take: a longer one moves it, and the place with it.
  */
 let detour = null;
+const voiceOf = (one) => one.params["voice.takes"][0].media;
 const placeNow = (at = report().playhead) => {
 	const { scene } = where();
 	const frame = SECOND / (report().fps || 30);
 	const before = voicesIn(scene).find((one) => at >= one.startTime + one.duration && at < one.startTime + one.duration + frame);
-	return { scene, at, after: before?.id };
-};
-const isBack = () => {
-	if (!detour || detour.scene !== where().scene) return undefined;
-	const after = voicesIn(detour.scene).find(({ id }) => id === detour.after);
-	return after ? after.startTime + after.duration : detour.at;
+	return { scene, at, after: before && voiceOf(before) };
 };
 /** The line that was listened to last, in ticks, and where the playhead was before it. */
 let heard = null;
@@ -118,8 +106,8 @@ export const recordingNow = () => recorder?.state.phase ?? "idle";
 
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
-/** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus(), press() }`. */
-let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {}, press() {} };
+/** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus(), press(), place(), keep() }`. */
+let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {}, press() {}, place: () => null, keep() {} };
 /** The places in the script where the take began and ended. */
 let begunAt = 0;
 let endsAt = 0;
@@ -178,6 +166,22 @@ export function recordVoices(view) {
 			if (scene !== where().scene) await this.seek(from, scene);
 			playPart(from, to);
 		},
+		next() {
+			const at = scriptOf.place();
+			if (at !== null) return at / SECOND;
+			if (!lineNow()) return null;
+			// None of its neighbours was said. Nothing is said over what was.
+			const last = Math.max(0, ...voicesIn(where().scene).map((one) => one.startTime + one.duration));
+			return report().playhead < last ? last / SECOND : null;
+		},
+		rejoin() {
+			const one = detour;
+			detour = null;
+			if (one?.scene !== where().scene) return null;
+			// It may be in pieces by now.
+			const after = voicesIn(one.scene).filter((clip) => voiceOf(clip) === one.after);
+			return (after.length ? Math.max(...after.map((clip) => clip.startTime + clip.duration)) : one.at) / SECOND;
+		},
 		mute: (on) => view.mute(on),
 		async send(project, { do: name, ...fields }) {
 			own(project);
@@ -221,7 +225,10 @@ export function recordVoices(view) {
 			if (project === openId()) wordsOfTake(id, name);
 		},
 		waits: () => void send({ kind: "note", text: say("What you just recorded waits here. It comes back when you open its project.", "Rekaman barusan disimpan di sini, dan muncul lagi waktu proyeknya kamu buka.") }),
-		began: () => void (begunAt = scriptOf.line()),
+		began() {
+			begunAt = scriptOf.line();
+			if (lineNow()) void scriptOf.keep();
+		},
 		ended: () => void (endsAt = scriptOf.line()),
 		over: () => scriptOf.show(begunAt),
 	});
@@ -230,7 +237,10 @@ export function recordVoices(view) {
 
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.
-		if (ok && got?.recorder) setTimeout(() => recorder.do(got.recorder));
+		if (ok && got?.recorder) {
+			if (got.recorder.do === "again" && got.recorder.value && recordingNow() === "idle") detour = placeNow();
+			setTimeout(() => recorder.do(got.recorder));
+		}
 		if (recorder.state.phase === "review") setTimeout(() => recorder.follow());
 	});
 	// The hands stay on the keys from line to line, and the clip that is selected meanwhile is the line before. So no key

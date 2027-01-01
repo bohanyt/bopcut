@@ -5,7 +5,7 @@ import { startWords } from "./brief.js";
 import { onFrame, projectHost, projectText, send, where } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot, sharedSeat } from "./projects.js";
 import { chooseLine, countNow, endedAt, listen, recordAgain, recorderTells, recordingNow, recordLine, startOver } from "./recording.js";
-import { repeatedCodes, scriptLines } from "./script-lines.js";
+import { repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
 import { sign } from "./signs.js";
 import { isTrouble, overTip, toldLine } from "./voice-card.js";
 import { say } from "./words.js";
@@ -32,8 +32,11 @@ const keepHow = () => {
 	}
 };
 
-/** The text of the open project, its mark at the server, whether an agent put it in place of another one, and what a person types in place of it: `{ text, from, base }`. */
-const script = { of: "", text: null, etag: null, before: false, isThere: false, failed: false };
+/**
+ * The text of the open project, and with a code on each line (`coded`), its mark at the server, whether an agent put it in
+ * place of another one, and what a person types in place of it: `{ text, from, base }`.
+ */
+const script = { of: "", text: null, coded: null, etag: null, before: false, isThere: false, failed: false };
 const typed = new Map();
 let lines = [];
 /** The takes that are on the timeline, by the places of the lines they say: `{ clip, ticks, end }` (`sound.lines`). */
@@ -48,7 +51,14 @@ export const isScriptOpen = () => isOpen;
 /** The place of that line, and the way back to one, also while it rolls by itself. */
 export const scriptLine = () => at;
 export const showLine = (line) => goTo(line);
-export const scriptText = () => script.text ?? "";
+export const scriptText = () => script.coded ?? "";
+/**
+ * Where the line goes that is shown, in ticks: after the one before it in the script, or before the one after it. Null when
+ * it has a take, or none of them has.
+ */
+export const placeOfLine = () => (lineInView() ? findPlace() : null);
+/** A take goes by the code of its line: codes that the text only has here are kept with it. */
+export const keepCodes = () => saveCodes();
 /** The button for the next thing to do gets the focus, unless somebody types. */
 export const focusRecord = () => takeFocus();
 /** And is pressed. */
@@ -56,6 +66,10 @@ export const pressRecord = () => pressIt();
 let goTo = () => {};
 let takeFocus = () => {};
 let pressIt = () => {};
+let findPlace = () => null;
+let saveCodes = () => {};
+/** The codes in the names of the takes. */
+const takenCodes = () => [...projectText().matchAll(/"name":"\S+ \d+ · ([A-Z]{1,4}\d+[A-Z]?)/g)].map(([, code]) => code);
 /** On a phone it is a sheet, and the bar has no button for it while a clip is selected. */
 export const turnScript = () => send(isOpen && document.body.classList.contains("phone") ? { kind: "press", part: "sheet", key: "close" } : { kind: "press", part: "bar", key: "script" });
 
@@ -131,7 +145,7 @@ export function scriptCard(place, surface) {
 	const smaller = tool("smaller", "A−", () => size(-STEP));
 	const larger = tool("larger", "A+", () => size(STEP));
 	const edit = make("button", { type: "button", className: "edit" });
-	edit.addEventListener("click", () => type(script.text ?? ""));
+	edit.addEventListener("click", () => type(script.coded ?? ""));
 	const back = make("button", { type: "button", className: "edit" });
 	back.addEventListener("click", async () => {
 		const { of } = script;
@@ -297,6 +311,29 @@ export function scriptCard(place, surface) {
 		mark();
 		draw();
 	}
+	findPlace = () => {
+		look();
+		if (said.has(at)) return null;
+		for (let i = at - 1; i >= 0; i--) if (said.has(i)) return said.get(i).end;
+		for (let i = at + 1; i < lines.length; i++) if (said.has(i)) return said.get(i).ticks;
+		return null;
+	};
+	saveCodes = async () => {
+		const { of, text, coded, etag } = script;
+		if (coded === text || of !== openId()) return;
+		try {
+			const response = await fetch(serverRoot("script"), { method: "PUT", headers: { "content-type": "application/json", ...(etag && { "if-match": etag }) }, body: JSON.stringify({ text: coded }) });
+			const answer = await response.json();
+			if (of !== script.of) return;
+			if (!answer.ok && response.status !== 412) throw Error(answer.why);
+			script.etag = response.headers.get("etag") ?? script.etag;
+			script.before = answer.before;
+			take(answer.text);
+		} catch (error) {
+			// The next take tries it again.
+			console.info(`The script: ${error.message}`);
+		}
+	};
 	/** The line that is read into the middle, or to the top when it is higher than the card. */
 	function center() {
 		const item = lines.length ? itemOf(at) : null;
@@ -361,11 +398,13 @@ export function scriptCard(place, surface) {
 	}
 
 	function take(text) {
+		if (script.isThere && text && text === script.coded) script.text = text;
 		if (text === script.text && script.isThere) return draw();
 		script.text = text;
+		script.coded = text && !scriptLines(text).some(({ code }) => code) ? withCodes(text, script.coded ?? "", takenCodes()) : text;
 		script.isThere = true;
 		const code = lines[at]?.code;
-		lines = text ? scriptLines(text) : [];
+		lines = text ? scriptLines(script.coded) : [];
 		// The line that was read is found again by its code.
 		const same = code ? lines.findIndex((one) => one.code === code) : -1;
 		at = same >= 0 ? same : Math.max(0, Math.min(lines.length - 1, at));
@@ -380,7 +419,7 @@ export function scriptCard(place, surface) {
 		const id = openId();
 		if (script.of !== id) {
 			stopRolling();
-			Object.assign(script, { of: id, text: null, etag: null, before: false, isThere: false, failed: false });
+			Object.assign(script, { of: id, text: null, coded: null, etag: null, before: false, isThere: false, failed: false });
 			lines = [];
 			said = new Map();
 			at = 0;
@@ -424,18 +463,19 @@ export function scriptCard(place, surface) {
 		draw();
 		takeFocus();
 	});
-	theirs.addEventListener("click", () => type(script.text ?? ""));
+	theirs.addEventListener("click", () => type(script.coded ?? ""));
 	form.addEventListener("submit", async (event) => {
 		event.preventDefault();
-		const { text, base } = editing();
+		const { text: written, base } = editing();
 		const { of } = script;
+		const text = withCodes(written, script.coded ?? "", takenCodes());
 		// The card still shows the project from before.
 		if (of !== openId()) return;
 		const address = serverRoot("script");
 		try {
 			const response = await fetch(address, { method: "PUT", headers: { "content-type": "application/json", ...(base && !isOther() && { "if-match": base }) }, body: JSON.stringify({ text }) });
 			const answer = await response.json();
-			if (of !== script.of) return void (answer.ok && typed.get(of)?.text === text && keepTyped(null, of));
+			if (of !== script.of) return void (answer.ok && typed.get(of)?.text === written && keepTyped(null, of));
 			script.etag = response.headers.get("etag") ?? script.etag;
 			if (typeof answer.before === "boolean") script.before = answer.before;
 			if (response.status === 412) return take(answer.text);
