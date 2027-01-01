@@ -79,6 +79,16 @@ priv fn any_film(mut t: Dice) -> (project.Client, Vec<(f64, f64)>) {
         free = from + long
     }
     c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: move texts })
+    let photos: Vec<project.Clip> = []
+    let clear: u64 = 0
+    for _ in 0..t.pick(3) {
+        let from = clear + t.pick(120)
+        let long = 10 + t.pick(150)
+        if from + long > last { break }
+        photos.push(picture_from("f${photos.len()}", frames(from), frames(long)))
+        clear = from + long + t.pick(3)
+    }
+    if !photos.is_empty() { c.project.scenes[0].tracks.overlay.push(project.Track { id: "photos", kind: .Video, clips: move photos }) }
     for i in 0..t.pick(4) {
         let note = project.Note { time: at(frames(t.pick(last))), id: .Some("n$i"), key: "n$i" }
         if t.pick(2) == 0 { note.duration = .Some(at(frames(1 + t.pick(40)))) }
@@ -124,6 +134,30 @@ priv fn wrong_with(film: u64) -> str {
     let got = line_again(mut c, line, "last", length)
     let after = "${whole_film(c.project)} ${spans(c.project, "voice")}"
     if got.contains("stays") || after == before { "" } else { "not as before: $said\n$line $length s: $got\n$after\n" }
+}
+
+/// The same when several lines are said again, one after the other, and then each is as long as it was.
+priv fn wrong_among(film: u64) -> str {
+    let t = Dice.of(film)
+    let (c, lines) = any_film(mut t)
+    let before = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+    let said = "film $film\n$before"
+    let order: Vec<(u64, f64)> = []
+    for _ in 0..2 + t.pick(4) { order.push((t.pick(lines.len()), (1 + t.pick(70)).to_f64() / 8.0)) }
+    let back = t.pick(lines.len())
+    for i in 0..lines.len() {
+        let k = (back + i) % lines.len()
+        order.push((k, lines[k].1 - lines[k].0))
+    }
+    for i in 0..order.len() {
+        let line = "l${order[i].0 + 1}"
+        let length = num(order[i].1)
+        let got = line_again(mut c, line, "w$i", length)
+        said = "$said\n$line $length s: $got\n${whole_film(c.project)} ${spans(c.project, "voice")}"
+        if !got.starts_with("ok ") { return "refused: $said\n" }
+        if got.contains("stays") { return "" }
+    }
+    if "${whole_film(c.project)} ${spans(c.project, "voice")}" == before { "" } else { "not as before: $said\n" }
 }
 
 test "after any takes of a line, one as long as the first brings all back" {
