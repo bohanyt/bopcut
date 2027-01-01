@@ -585,6 +585,8 @@ export default async function (first, check, { steps }) {
 		equal(await choice("Loudness").count(), 0, "lists for the loudness of no sound");
 		await page.wait(300);
 		await planned();
+		const quiet = () => tab.locator("#export .looks button", { hasText: "Music that is hardly heard" }).count();
+		equal(await quiet(), 0, "lines about music that will not be there");
 		await page.look("export-mute");
 		const download = tab.waitForEvent("download", { timeout: 150000 });
 		await tab.locator("#export .go").click();

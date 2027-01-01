@@ -26,6 +26,8 @@ const PICTURE = { png: ["Picture (PNG)", "Gambar (PNG)"] };
 const PLANLESS = { ...EDITORS, ...PICTURE };
 /** A picture and a sound: the sound can be left out. */
 const HAS_BOTH = ["mp4", "webm"];
+/** What `export.check` finds that only matters where there is a sound. */
+const ABOUT_SOUND = ["music-low", "cut-word"];
 /** What each kind of file is asked with, besides its name and part. */
 const ASKED = { mp4: ["size", "fps", "quality", "loudness"], webm: ["size", "fps", "quality", "loudness"], gif: ["width", "colors"], wav: ["loudness"] };
 
@@ -138,6 +140,7 @@ export function exportDialog(surface, view) {
 			draw();
 			return;
 		}
+		const wasSilent = isSilent();
 		if (does === "typed") choice[key] = text;
 		else if (["skip", "gently", "sound"].includes(key)) choice[key] = !choice[key];
 		else {
@@ -147,7 +150,7 @@ export function exportDialog(surface, view) {
 		keepChosen(choice);
 		draw();
 		planning = plans();
-		if (key === "part") look();
+		if (key === "part" || isSilent() !== wasSilent) look();
 	});
 
 	/**
@@ -449,7 +452,7 @@ export function exportDialog(surface, view) {
 			return {};
 		});
 		if (mine !== looked) return;
-		looks.replaceChildren(...findingRows(found.list ?? [], goIn(where().scene)));
+		looks.replaceChildren(...findingRows((found.list ?? []).filter(({ kind }) => !isSilent() || !ABOUT_SOUND.includes(kind)), goIn(where().scene)));
 	}
 
 	/** The scene that is seen, which the project need not have open, and the files: the server knows its own itself. */
@@ -458,6 +461,8 @@ export function exportDialog(surface, view) {
 
 	/** Whether the film is to be written without its sound. */
 	const isMute = () => HAS_BOTH.includes(choice.as) && !choice.sound;
+	/** Whether the file will have no sound, as a GIF never has. */
+	const isSilent = () => choice.as === "gif" || isMute();
 
 	/** Asks for the plan of what is chosen. A later choice wins over an answer that is on its way. */
 	let asked = 0;
