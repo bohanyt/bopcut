@@ -1,7 +1,8 @@
-// A font that a text names and that is not here: "Get it" has the editor's server fetch it from Google Fonts
-// (server/fonts.js), "Choose another" opens the list. Nothing is fetched without a press.
+// A font that a text names and that is not here: "Get it from Google Fonts" has the editor's server fetch it
+// (server/fonts.js), "Choose another" opens the list. Only for a project of the editor before this one the server
+// fetches by itself, and the page says what came.
 import { send } from "./bridge.js";
-import { FETCHED, USUAL } from "./fonts/fonts.js";
+import { FETCHED, fonts, USUAL } from "./fonts/fonts.js";
 import { askMedia, isShared } from "./projects.js";
 import { say } from "./words.js";
 
@@ -22,9 +23,10 @@ export async function getFont(family, told) {
 	if (coming.has(key)) return;
 	coming.add(key);
 	told();
-	let line = say(`${family} is here now`, `${family} sudah ada`);
+	let line;
 	try {
 		await askMedia({ do: "font", family });
+		line = fonts.isKept(family) ? say(`${family} comes when the export is done`, `${family} dipakai setelah ekspor selesai`) : say(`${family} is here now`, `${family} sudah ada`);
 	} catch (error) {
 		line = error.message;
 		if (/^Google Fonts has no /.test(error.english ?? line)) never.add(key);
@@ -32,6 +34,16 @@ export async function getFont(family, told) {
 	coming.delete(key);
 	told();
 	send({ kind: "note", text: line });
+}
+
+/** So many names fit in a line. */
+const NAMED = 4;
+/** Waits for the fonts of a project that was just opened from a file, and answers a line with those that came, or "". */
+export async function fetchedFonts() {
+	const { fonts: came = [] } = (await askMedia({ do: "fonts" })) ?? {};
+	if (!came.length) return "";
+	const names = [...came.slice(0, NAMED), ...(came.length > NAMED ? [say(`${came.length - NAMED} more`, `${came.length - NAMED} lagi`)] : [])].join(", ");
+	return say(`Fonts fetched from Google: ${names}`, `Font diambil dari Google: ${names}`);
 }
 
 /** Opens the list of fonts in the settings of the text. */

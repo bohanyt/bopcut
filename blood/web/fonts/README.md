@@ -15,6 +15,7 @@ fonts.own([{ id, family, weight, italic, url }]); // the font files of the proje
 fonts.here(); // the families besides the ten that are here: of those files, and usual ones the computer has
 await fonts.wait(`16px "Anton"`, "HELLO"); // before these letters are measured or drawn
 fonts.instead("Roboto"); // "Arial" when Roboto is not here, null when it is
+const release = fonts.keep(familiesIn(text)); // during an export these families stay as they are, here or not
 ```
 
 - **Nothing is drawn in another font first.** `Texts` (`web/sources/text.js`) asks `wait` before it paints or measures. Until then a text keeps the picture it had, or has none. A still picture and an export wait. A file that has not come after 30 s counts as missing.

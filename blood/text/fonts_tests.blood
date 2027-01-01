@@ -47,7 +47,7 @@ test "the panel offers what is here, and says so when a text has another" {
 test "a font that is not here can be fetched where that can be, and another one chosen everywhere" {
     let c = tall()
     let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","font":"Market Pen"}"#)
-    let get = r#"{"kind":"button","key":"fontGet","label":"Get it"}"#
+    let get = r#"{"kind":"button","key":"fontGet","label":"Get it from Google Fonts"}"#
     let other = r#"{"kind":"button","key":"fontOther","label":"Choose another"}"#
     let ways = shelves(c, r#","fonts":[],"font_get":{"never":["georgia"],"coming":[]}"#)
     assert ways.contains("Market Pen is not here. This text is shown in Arial.") && ways.contains("$get,$other")

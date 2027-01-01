@@ -5,6 +5,7 @@
 //   fonts.own([{ id, family, weight, italic, url }]);    // the project's own files, again whenever there are others
 //   fonts.here();                                        // ["My Pen", "Georgia"]: what is here besides the editor's
 //   fonts.instead("Roboto");                             // "Arial" when Roboto is not here, else null
+//   const release = fonts.keep(familiesIn(text));        // what is drawn in these stays as it is until release()
 
 import { SHIPPED } from "./list.js";
 
@@ -21,6 +22,9 @@ const PROBE = "mmMWQ@il1.,agRS";
 
 const keyOf = (family) => String(family).trim().toLowerCase();
 
+/** The families that the texts of a project name, each once. `text` is the project as it is saved. */
+export const familiesIn = (text) => [...new Set([...(text ?? "").matchAll(/"fontFamily":("(?:[^"\\]|\\.)*")/g)].map(([, family]) => JSON.parse(family)).filter((family) => family.trim()))];
+
 export class Fonts {
 	#set;
 	/** The names of the families that come with the editor. */
@@ -28,6 +32,9 @@ export class Fonts {
 	#shipped = new Set(this.shipped.map(keyOf));
 	/** The project's own: `{ family, face, is }` by the id of the file. */
 	#own = new Map();
+	/** The own ones as they were told last, and the families that stay as they are for now, a set for each who asked. */
+	#told = [];
+	#kept = new Set();
 	/** What was asked for and is settled: these letters of this font are here, or can't come. */
 	#settled = new Set();
 	/** What is on its way, by the same words. */
@@ -53,16 +60,18 @@ export class Fonts {
 	/** Takes the project's own fonts. `family`, `weight` (400, or [100, 900] of a font that has all between) and `italic` are what the file says of itself. */
 	own(list) {
 		if (!this.#set) return;
+		this.#told = list;
 		const now = new Map(list.map((one) => [one.id, one]));
 		let isOther = false;
-		for (const [id, { face, is }] of this.#own) {
+		for (const [id, { family, face, is }] of this.#own) {
+			if (this.isKept(family)) continue;
 			if (now.has(id) && is === JSON.stringify(now.get(id))) continue;
 			this.#set.delete(face);
 			this.#own.delete(id);
 			isOther = true;
 		}
 		for (const [id, one] of now) {
-			if (this.#own.has(id)) continue;
+			if (this.#own.has(id) || this.isKept(one.family)) continue;
 			// The name as it is, "20th Century" too: the browser puts the quotes itself, and any here would be part of it.
 			const face = new FontFace(one.family, `url(${JSON.stringify(one.url)})`, { weight: [one.weight ?? 400].flat().join(" "), style: one.italic ? "italic" : "normal", display: "swap" });
 			this.#set.add(face);
@@ -72,6 +81,23 @@ export class Fonts {
 		if (!isOther) return;
 		this.#settled.clear();
 		for (const told of [...this.#listeners]) told();
+	}
+
+	/**
+	 * Keeps these families as they are, here or not, until the answer is called: a film that is being written would change
+	 * in its middle when a font arrives. Others come and go meanwhile.
+	 */
+	keep(families) {
+		const kept = new Set(families.map(keyOf));
+		this.#kept.add(kept);
+		return () => {
+			if (this.#kept.delete(kept)) this.own(this.#told);
+		};
+	}
+
+	/** Whether another font for this family has to wait. */
+	isKept(family) {
+		return [...this.#kept].some((kept) => kept.has(keyOf(family)));
 	}
 
 	/**

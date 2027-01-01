@@ -68,7 +68,7 @@ priv fn font_buttons(mut sheet: Sheet, s: Shelf, family: str) {
         let is_name = !key.is_empty()
         for c in key.chars() { if !(c == ' ' || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { is_name = false } }
         if is_name && !ways.never.contains(key) {
-            let label = if is_coming { sheet.say("Getting it…", "Mengambil…") } else { sheet.say("Get it", "Ambil") }
+            let label = if is_coming { sheet.say("Getting it…", "Mengambil…") } else { sheet.say("Get it from Google Fonts", "Ambil dari Google Fonts") }
             sheet.button("fontGet", label, !is_coming)
         }
     }

@@ -12,7 +12,7 @@ import { panelIn } from "./panel.js";
 import { givenBy, post, sharedSeat } from "./projects.js";
 import { giving, saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
-import { fileList, fontsHere } from "./wants.js";
+import { fileList, fontsHere, keepFonts } from "./wants.js";
 import { pauseCopies } from "./small.js";
 import { clearGround, turnGround } from "./still.js";
 import { asksWhere, chooseInWindow } from "./in-window.js";
@@ -681,6 +681,7 @@ export function exportDialog(surface, view) {
 		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
 		const goOn = pauseCopies();
+		const release = keepFonts(text);
 		try {
 			film = await frozenFilm(media.facts(), { text, scene });
 			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
@@ -734,6 +735,7 @@ export function exportDialog(surface, view) {
 			if (dialog.open) ready.querySelector("button").focus({ preventScroll: true });
 			await lookThrough();
 		}
+		release();
 		goOn();
 	}
 
