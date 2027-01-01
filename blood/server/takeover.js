@@ -284,6 +284,29 @@ export function calledByFile(text, names) {
 	return count ? { text: encoder.encode(JSON.stringify(project)), count } : { text, count };
 }
 
+/** How the recorder there names what it made, in both of its languages: "Voice 3 · A03–A05". */
+const RECORDED = /^(Voice|Rekaman) \d+( · .+)?$/;
+
+/**
+ * The recordings of a voice in a project's text know here which takes there are of them: so a line of the script counts
+ * as said, and can be said again in its place. There only the name tells it. `names` has those of the files by their ids.
+ */
+export function withTakes(text, names) {
+	const project = JSON.parse(decoder.decode(text));
+	let count = 0;
+	for (const scene of project.scenes ?? [])
+		for (const track of scene.tracks?.audio ?? [])
+			for (const clip of track.elements ?? []) {
+				const name = names.get(clip.mediaId);
+				if (!RECORDED.test(name ?? "") || clip.params?.["voice.takes"]) continue;
+				const long = clip.sourceDuration ?? clip.duration + (clip.trimStart ?? 0) + (clip.trimEnd ?? 0);
+				if (!(long > 0)) continue;
+				clip.params = { ...clip.params, "voice.takes": [{ media: clip.mediaId, length: long / 120000, name }] };
+				count += 1;
+			}
+	return count ? encoder.encode(JSON.stringify(project)) : text;
+}
+
 /**
  * Looks at one project and writes nothing. `fonts` is what `fontsIn` answered. Answers
  *   id, name, changed      which one, and when its file was written last
@@ -301,7 +324,8 @@ export function calledByFile(text, names) {
  *   script                 the text of its script (`scriptIn`), or null
  *   brief                  what the person wants to make (`briefIn`), or null
  *   text                   the project as it was read
- *   named                  the same with its clips called by their files (`calledByFile`), which is what comes here
+ *   named                  the same with its clips called by their files (`calledByFile`) and its recordings known as such
+ *                          (`withTakes`), which is what comes here
  */
 export async function examine({ data, id, root, makeHost, fonts = [], script = null, brief = null }) {
 	const folder = `${slashes(data)}/projects/${id}`;
@@ -362,6 +386,7 @@ export async function examine({ data, id, root, makeHost, fonts = [], script = n
 			out.files.push({ id: file, name: own, path, bytes: (await stat(path)).size, kind: kindOf(path), duration: wanted.get(file)?.duration, ...facts, words });
 		}
 		out.named = calledByFile(text, shown);
+		out.named.text = withTakes(out.named.text, shown);
 		// Its fonts lie outside of it there, and in the project here: all files of a family, the bold ones too.
 		for (const [key, family] of familiesIn(project.scenes)) {
 			const faces = fonts.filter((one) => one.family.toLowerCase() === key);
