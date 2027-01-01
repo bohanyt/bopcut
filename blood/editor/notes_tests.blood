@@ -156,7 +156,7 @@ test "a note has a box of the picture, which shows while the playhead is in its 
 
 test "a note goes along with its clip, as one step" {
     let p = open()
-    let meme = clip(0, 1)
+    let meme = clip(0, 6)
     p.press(meme)
     let id = p.picked()
     p.seek(6000)
