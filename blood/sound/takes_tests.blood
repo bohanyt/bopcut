@@ -153,6 +153,33 @@ test "lines on two tracks make room together, and come back together" {
     assert project.save(c.project) == before
 }
 
+test "another take has none of the captions of the one before, and says what did not move with the lines" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "6", "\"at\":0")
+    let _ = recorded(mut c, "v2", "2", "\"at\":6")
+    let id = voice_id(c.project, "v1")
+    let other = voice_id(c.project, "v2")
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[1,2],[3,4.5]]}").starts_with("ok ")
+    let texts: Vec<project.Clip> = []
+    for one in c.project.scenes[0].tracks.audio[0].clips {
+        let word = project.Clip { id: "of-${one.id}", content: .Text(.Some(project.Caption { words: [] })), start: one.start, duration: at(1.0) }
+        word.links.caption_of = .Some(one.id.clone())
+        texts.push(move word)
+    }
+    texts.push(project.Clip { id: "title", content: .Text(.None), start: at(0.5), duration: at(1.0) })
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: move texts })
+    let before = project.save(c.project)
+    let said = recorded(mut c, "w1", "7", "\"again\":\"$id\",\"at\":0,\"instead\":true")
+    assert said == "ok {\"clip\":\"$id\",\"take\":2,\"takes\":2,\"captions\":3,\"stays\":true}"
+    assert voices(c.project) == "w1 0-7 0, v2 7.6-9.6 0"
+    // That of the next line went along with it.
+    let left: Vec<str> = ["${one.id} ${sec(one.start)}" for one in c.project.scenes[0].tracks.overlay[0].clips]
+    left.sort()
+    assert left.len() == 2 && left.contains("of-$other 7.6") && left.contains("title 0.5")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
 test "a line goes round a song that is in its way" {
     let c = talk()
     let _ = recorded(mut c, "v1", "2", "\"at\":16,\"track\":\"music\"")

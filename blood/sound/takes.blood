@@ -198,6 +198,43 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     if !is_longer { move_lines(mut b, moves)? }
 }
 
+/// Takes the captions of these clips away: their words are those of another take. Answers how many there were.
+priv fn drop_captions(mut b: Bench, of: Vec<str>) -> u64 fails { No } {
+    let s = b.p.scenes[0].clone()
+    let out: Vec<str> = []
+    for place in s.clips_where({ c => c.links.caption_of.is_some() && c.content is .Text(_) }) {
+        let c = s.clip_at(place) ?? continue
+        if c.links.caption_of is .Some(id) { if of.contains(id) && !is_locked(s, c.id) { out.push(c.id.clone()) } }
+    }
+    let count = out.len()
+    if count > 0 {
+        let gone = timeline.delete(s, b.how, mut b.ids, out) catch { why => fail said(why, s) }
+        use_edits(mut b, move gone)?
+    }
+    count
+}
+
+/// Whether recorded lines moved but for the clip `id`, and something else that begins from `from` on did not.
+priv fn leaves_behind(old: project.Scene, now: project.Scene, id: str, from: tempo.Time) -> bool {
+    let moved = false
+    let stayed = false
+    for place in old.clips_where({ _ => true }) {
+        let c = old.clip_at(place) ?? continue
+        let one = now.clip(c.id) ?? continue
+        if takes_of(c).is_empty() {
+            if c.start >= from && one.start == c.start && c.links.caption_of.is_none() && c.links.transition_of.is_none() { stayed = true }
+        } else if c.id != id && one.start != c.start { moved = true }
+    }
+    moved && stayed
+}
+
+/// What a person is told after a take: `"captions"` that went, and `"stays":true` when lines moved and pictures or music
+/// after them did not.
+priv fn tell_rest(mut v: feature.Values, b: Bench, old: project.Scene, id: str, from: tempo.Time, captions: u64) {
+    if captions > 0 { v.count("captions", captions) }
+    if leaves_behind(old, b.p.scenes[0], id, from) { v.flag("stays", true) }
+}
+
 /// The track where lines are said around this time: that of the last one before it, or else of the first one after it.
 priv fn lines_around(s: project.Scene, at: tempo.Time) -> Option<str> {
     let before: Option<str> = .None
@@ -278,7 +315,8 @@ priv fn take_answer(id: str, all: Vec<Take>, i: u64) -> feature.Values {
 /// `sound.take`: puts a recording on the timeline. With `"again"` it is another take of what that clip says, and takes
 /// its place. Where somebody cut, trimmed or moved that clip since, or locked it, it stays, and the take gets a clip of
 /// its own. With `"instead":true` it takes the place of all pieces of a voice that was cut. With `"between":true` a new one
-/// is a line among others, and those after it make room. Sent twice, it is done once.
+/// is a line among others, and those after it make room. The captions of the take that played so far go. Sent twice, it is
+/// done once.
 priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let media = field_text(ask, "media")? ?? fail no("\"media\" is missing: the id of the recording among the project's files.")
@@ -302,21 +340,27 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if is_whole(c) && c.start == start && !is_locked(s, id) {
             all.push(move new)
             let i = all.len() - 1
+            let captions = drop_captions(mut b, [id.clone()])?
             swap_take(mut b, id, all, i, c.end())?
-            return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(id, all, i))?
+            let v = take_answer(id, all, i)
+            tell_rest(mut v, b, s, id, start, captions)
+            return answer(ask, p, "Another take", std.mem.take(mut b.edits), v)?
         }
         let pieces = pieces_of(s, c)
         if field_flag(ask, "instead")? == Option.Some(true) && !pieces.is_empty() && c.retime.is_none() && !timeline.is_backwards(c) && !pieces.any({ one => is_locked(s, one.id) }) {
+            let captions = drop_captions(mut b, [one.id.clone() for one in pieces])?
             let rest: Vec<str> = [pieces[i].id.clone() for i in 1..pieces.len()]
             if !rest.is_empty() {
-                let gone = timeline.delete(s, b.how, mut b.ids, rest) catch { why => fail said(why, s) }
+                let gone = timeline.delete(b.p.scenes[0], b.how, mut b.ids, rest) catch { why => fail said(why, b.p.scenes[0]) }
                 use_edits(mut b, move gone)?
             }
             all.push(move new)
             let i = all.len() - 1
             let first = pieces[0].id.clone()
             swap_take(mut b, first, all, i, voice_end(s, pieces))?
-            return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(first, all, i))?
+            let v = take_answer(first, all, i)
+            tell_rest(mut v, b, s, first, start, captions)
+            return answer(ask, p, "Another take", std.mem.take(mut b.edits), v)?
         }
     } else if at.is_none() { fail no("\"at\" is missing: where the recording starts on the timeline, in seconds, as \"at\":12.5.") }
     let name = new.name.clone()
@@ -328,7 +372,9 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let wanted = field_text(ask, "track")? ?? ""
     if is_line { put_between(mut b, c, wanted)? } else { put_voice(mut b, move c, wanted)? }
     let made = timeline.new_clips(b.edits)
-    answer(ask, p, "Record a voice", std.mem.take(mut b.edits), take_answer(if made.is_empty() { "" } else { made[0] }, all, all.len() - 1))?
+    let v = take_answer(if made.is_empty() { "" } else { made[0] }, all, all.len() - 1)
+    tell_rest(mut v, b, s, "", start, 0)
+    answer(ask, p, "Record a voice", std.mem.take(mut b.edits), v)?
 }
 
 /// `sound.choose_take`: another take of a voice, by its number from 1 or by its file.
@@ -346,9 +392,11 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
     if !is_whole(c) { fail no("\"${id}\" was cut, trimmed or turned round since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
     let b = bench_for(ask, p, s, "take")?
+    let captions = drop_captions(mut b, [id.clone()])?
     swap_take(mut b, id, all, i, c.end())?
     let v = take_answer(id, all, i)
     v.number("length", all[i].length)
+    tell_rest(mut v, b, s, id, c.start, captions)
     answer(ask, p, "Choose a take", std.mem.take(mut b.edits), v)?
 }
 
@@ -509,5 +557,6 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     v.json("parts", list_json(parts))
     v.number("removed", removed.to_seconds())
     v.number("end", end_on(b, parts[parts.len() - 1]).to_seconds())
+    if whole { tell_rest(mut v, b, s, id, c.start, 0) }
     answer(ask, p, "Tighten pauses", std.mem.take(mut b.edits), v)?
 }
