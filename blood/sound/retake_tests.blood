@@ -193,8 +193,9 @@ priv fn in_time(t: project.Track) -> Vec<project.Clip> {
     row
 }
 
-/// What a take may never do, whatever was done by hand before it: let two clips of a track change places, or open a hole
-/// between two that touched without telling. And nothing goes further than lines are long.
+/// What a take may never do, whatever was done by hand before it: let two clips of a track change places, or open a black
+/// hole between two pictures that touched without telling. And nothing goes further than lines are long. Two titles can
+/// touch only since a line got short, and part again.
 priv fn broken_law(was: project.Scene, now: project.Scene, is_told: bool) -> str {
     let frame = tempo.Rate.AT_30.grid().frame()
     for place in was.track_places() {
@@ -207,7 +208,7 @@ priv fn broken_law(was: project.Scene, now: project.Scene, is_told: bool) -> str
             if i + 1 == row.len() || is_line(row[i + 1]) { continue }
             let b = now.clip(row[i + 1].id) ?? return "${row[i + 1].id} is gone"
             if b.start <= a.start { return "${row[i].id} and ${row[i + 1].id} changed places" }
-            if !is_told && row[i + 1].start.sub(row[i].end()).abs() < frame && b.start.sub(a.end()) >= frame { return "a hole before ${row[i + 1].id}" }
+            if !is_told && place == .Main && row[i + 1].start.sub(row[i].end()).abs() < frame && b.start.sub(a.end()) >= frame { return "a hole before ${row[i + 1].id}" }
         }
     }
     ""

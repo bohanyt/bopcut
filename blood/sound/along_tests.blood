@@ -583,3 +583,13 @@ test "an effect at the end of a line is as long as it is" {
     let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [], [effect])
     assert said_again(mut c, "w", "8") == ONLY && spans(c.project, "music") == "effect 4.5-5"
 }
+
+test "a song that stays fades out at its end, and a film stays whole when the last line went on after it" {
+    let song = clip_from("song", .Sound("tune"), 0.0, 12.0)
+    volume_of(mut song, [(0.0, 0.0), (11.0, 0.0), (12.0, -60.0)])
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [video_from("film", 0.0, 10.0, 30.0)], [song])
+    let before = whole_film(c.project)
+    assert said_again(mut c, "w", "6") == ONLY && whole_film(c.project) == before
+    assert line_again(mut c, "l3", "x", "8").ends_with(r#","gap":true}"#) && whole_film(c.project) == before
+    assert line_again(mut c, "l3", "y", "1").starts_with("ok ") && whole_film(c.project) == before
+}
