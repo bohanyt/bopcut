@@ -395,7 +395,7 @@ async function run(page, check, { steps }) {
 		await page.press("Media", "#tabs");
 		const plus = (name) => tab.locator(`#bin .tile[aria-label^="${name}"] .add`).click();
 		const buttons = async () => (await tab.locator('#trimmer footer button:visible:not(.signed)').allTextContents()).join();
-		const lengths = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.audio.flatMap((row) => row.elements.map(({ duration }) => Math.round(duration / 120000))).sort((a, b) => a - b).join());
+		const lengths = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes.flatMap(({ tracks: { main, overlay, audio } }) => [main, ...overlay, ...audio].flatMap((row) => row.elements.map(({ duration }) => Math.round(duration / 120000)))).sort((a, b) => a - b).join());
 		await plus("evening.wav");
 		await tab.locator("#trimmer").waitFor({ timeout: 15000 });
 		equal((await page.report()).clips, 0, "clips before a part is picked");
@@ -408,9 +408,11 @@ async function run(page, check, { steps }) {
 		equal((await tab.locator("#trimmer .strip").boundingBox()).y, strip.y, "where the strip is then");
 		await page.press("Add part", "#trimmer");
 		await page.until(() => editor.report().clips === 1, "the part", 10000);
+		await page.settle();
 		equal(Math.abs(Number(await lengths()) - 150) < 4, true, `its length (${await lengths()})`);
 		await page.press("Add all", "#trimmer");
 		await page.until(() => editor.report().clips === 2, "all of it", 10000);
+		await page.settle();
 		equal((await lengths()).endsWith(",300"), true, `the lengths (${await lengths()})`);
 		await page.key("Escape");
 		equal(await tab.locator("#trimmer").isVisible(), false, "the window after Escape");
