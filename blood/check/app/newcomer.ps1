@@ -228,8 +228,8 @@ Do-Step "Windows' list has it, and removes it" {
 	Assert (Wait-For 60 { -not (Test-Path $entry) -and -not (Get-Process -Name "_unins*", "_iu*" -ErrorAction SilentlyContinue) }) "it is still in Windows' list"
 	"$($app.DisplayName), and $($kept.Count) projects"
 }
-Do-Step "nothing of it stays but the projects" {
-	$left = @(@(Get-Ours | ForEach-Object { "$($_.Name) runs" }) + @($desktop, $menu, $place | Where-Object { Test-Path $_ }) + @(Get-ChildItem -Force $data | Where-Object { $_.Name -ne "projects" } | ForEach-Object FullName))
+Do-Step "nothing of it stays but the projects, and recordings that are in none yet" {
+	$left = @(@(Get-Ours | ForEach-Object { "$($_.Name) runs" }) + @($desktop, $menu, $place | Where-Object { Test-Path $_ }) + @(Get-ChildItem -Force $data | Where-Object { $_.Name -notin "projects", "port", "window" } | ForEach-Object FullName) + @(Get-ChildItem -Force "$data\window", "$data\window\EBWebView", "$data\window\EBWebView\Default" -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin "EBWebView", "Default", "IndexedDB", "WebStorage" } | ForEach-Object FullName))
 	Assert ($left.Count -eq 0) "there is: $($left -join ', ')"
 	Assert ($kept.Count -gt 0 -and -not (Compare-Object $kept (Get-Projects))) "the projects: $((Get-Projects) -join ', '), and there were $($kept -join ', ')"
 }
@@ -239,6 +239,20 @@ Do-Step "installed anew, it has the projects" {
 	$null = Open-It
 	Do-Part "again"
 	Close-It "closed-anew"
+}
+Do-Step "a recording that no project has yet outlives a fall of the program, a removal and a new installation" {
+	$null = Open-It
+	Do-Part "speaks"
+	Get-Ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+	Start-Sleep 5
+	$null = Start-Process (Get-ItemProperty $entry).UninstallString.Trim('"') -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -PassThru -Wait
+	Assert (Wait-For 60 { -not (Test-Path $entry) -and -not (Get-Process -Name "_unins*", "_iu*" -ErrorAction SilentlyContinue) }) "it is still in Windows' list"
+	Assert (-not (Test-Path "$place\bopcut.exe")) "the program is still there"
+	$run = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -PassThru -Wait
+	Assert ($run.ExitCode -eq 0) "the setup answers $($run.ExitCode)"
+	$null = Open-It
+	Do-Part "offered"
+	Close-It "closed-with-a-recording"
 }
 
 Copy-Item "$data\log.txt" "$Out\log.txt" -ErrorAction SilentlyContinue

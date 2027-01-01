@@ -5,6 +5,8 @@
 //                leaves: an export goes on when it ends
 //                typing: words are typed and nobody left the field when it ends
 //                again: all of that is there
+//                speaks: a line is being recorded when it ends
+//                offered: that recording is offered again
 //                update: a newer version comes, is taken, and the one before is taken back
 //   FILES        a folder with film.mp4, and where exports go
 //   PLAYWRIGHT   where playwright-core is
@@ -110,6 +112,13 @@ async function askExport(size) {
 	await until(() => /^(About|Sekitar)/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 60000);
 	await page.locator('#export select[aria-label="Size"]').selectOption(size);
 	await sleep(800);
+}
+
+/** From the list, when it is not open yet. */
+async function openProject() {
+	if (/shared=/.test(page.url())) return;
+	await page.locator(`a[href*="${told.project}"]`).first().click();
+	await isOpen();
 }
 
 const PARTS = {
@@ -259,6 +268,31 @@ const PARTS = {
 		await step("also the words that were being typed", async () => {
 			if (!(await text()).includes(WORDS)) throw Error("they are not there");
 		});
+	},
+
+	async speaks() {
+		await step("somebody speaks, and the program falls", async () => {
+			await openProject();
+			if (!(await page.locator("#script").isVisible())) await page.locator('#bar [data-key="script"]').click();
+			await page.locator("#script .record").click();
+			await page.locator('#voice-during[data-phase="recording"]:not([hidden])').waitFor({ timeout: 20000 });
+			await sleep(5000);
+			tell({ clips: (await report()).clips });
+		});
+	},
+
+	async offered() {
+		await step("what was said is offered again, and goes into the project", async () => {
+			await openProject();
+			const again = page.locator("#voice-during, #script").getByRole("button", { name: "Try again", exact: true }).first();
+			await again.waitFor({ timeout: 30000 });
+			await page.screenshot({ path: join(pictures, "offered-again.png") }).catch(() => {});
+			const before = await text();
+			await again.click();
+			await until((before) => window.editor.projectText() !== before, before, 30000);
+			return `${(await report()).clips} clips, and there were ${told.clips}`;
+		});
+		await page.evaluate(() => window.editor.seat().settled()).catch(() => {});
 	},
 
 	async update() {

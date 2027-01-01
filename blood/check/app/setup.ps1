@@ -165,7 +165,10 @@ Test-That "the shortcuts are gone" (-not (Test-Path $desktop) -and -not (Test-Pa
 $left = (Get-ChildItem -Force $place | ForEach-Object Name) -join ", "
 Test-That "of its folder there is left: $left" ($left -eq "mine.txt")
 $left = (Get-ChildItem -Force $data | ForEach-Object Name) -join ", "
-Test-That "of its data there is left: $left" ($left -eq "projects" -and (Test-Path "$data\projects\holiday\project.json"))
+# What the page keeps for itself, as a recording that is in no project yet, and the port it belongs to.
+$hadPage = Test-Path "$data\window\EBWebView\Default\IndexedDB"
+$inside = @(Get-ChildItem -Force "$data\window", "$data\window\EBWebView", "$data\window\EBWebView\Default" -ErrorAction SilentlyContinue | ForEach-Object Name | Where-Object { $_ -notin "EBWebView", "Default", "IndexedDB", "WebStorage" })
+Test-That "of its data there is left: $left; in it beside the page's own: $($inside -join ', ')" ($left -eq $(if ($hadPage) { "port, projects, window" } else { "projects" }) -and $inside.Count -eq 0 -and (Test-Path "$data\projects\holiday\project.json"))
 $left = (Get-ChildItem -Force "$data\projects" | ForEach-Object Name) -join ", "
 Test-That "and beside the projects: $left" ($left -notmatch "small|deleted|models|fetch")
 $left = @(foreach ($one in "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce") { (Get-ItemProperty $one -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object { "$($_.Name) $($_.Value)" -match "bopcut" } | ForEach-Object Name }) + @(Get-ChildItem HKCU:\Software | Where-Object { $_.PSChildName -match "bopcut" } | ForEach-Object Name)
