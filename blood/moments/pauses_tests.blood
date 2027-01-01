@@ -229,7 +229,8 @@ test "what is left after the most cuts of one press is told" {
     assert tried.starts_with("{\"cuts\":400,") && tried.contains("\"left\":50,")
     // What is left is selected, so that the same press goes on there.
     let done = send(mut c, "tighten", with(ONE_MICROPHONE, loud))
-    let row = c.project.scenes[0].tracks.audio[0].clips
+    let row: Vec<project.Clip> = [x.clone() for x in c.project.scenes[0].tracks.audio[0].clips]
+    row.sort_by({ a, b => a.start.cmp(b.start) })
     let last = row[row.len() - 1].id.clone()
     assert row.len() == 400 && done.contains("\"select\":[\"$last\"]")
     let again = send(mut c, "tighten", with("{\"clips\":[\"$last\"],\"voices\":[\"$last\"],\"person\":true,\"words\":{}}", loud))
