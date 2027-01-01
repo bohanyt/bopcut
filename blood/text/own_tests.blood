@@ -30,8 +30,46 @@ test "a style that is saved in one project is there in the next one" {
 
     // Taken away it is gone everywhere, but from a project that has it itself.
     let said = send_kept(mut two, mut library, "forget", r#"{"name":"Mine"}"#)
-    assert said.starts_with(r#"{"forgotten":"Mine","library":{"styles":{}}}"#) && library == r#"{"styles":{}}"#
+    assert said.starts_with(r#"{"forgotten":"Mine","library":{"styles":{},"gone":[{"name":"Mine","look":{"#) && library.starts_with(r#"{"styles":{},"gone":["#)
     assert send_kept(mut two, mut library, "styles", "{}").contains(r#""saved":[],"#) && send_kept(mut one, mut library, "styles", "{}").contains(r#""saved":["Mine"]"#)
+}
+
+test "what was taken away comes back, the last one first, and a style there always is can go too" {
+    let c = tall()
+    let library = r##"{"styles":{"Mine":{"color":"#0000ff"}},"default":"Bold"}"##.clone()
+    assert send_kept(mut c, mut library, "forget", r#"{"name":"Mine"}"#).starts_with(r#"{"forgotten":"Mine""#)
+    assert send_kept(mut c, mut library, "forget", r#"{"name":"Bold"}"#).starts_with(r#"{"forgotten":"Bold""#)
+    let left = send_kept(mut c, mut library, "styles", "{}")
+    assert left.contains(r#""saved":[],"starters":["Outline","Box","Keyword","Pop","Title"],"gone":["Mine","Bold"]"#) && !left.contains("default")
+    let bin = "{\"clips\":[],\"at\":0,\"lang\":\"en\",\"library\":${library}}"
+    assert !shown(c, bin).contains("style:Bold") && shown(c, bin).contains("|sample style:Title=|button back=|") && !shown(c, bin).contains("Mine")
+    // A text can still have it by its name, and it is refused once it is gone already.
+    assert send_kept(mut c, mut library, "add", r#"{"text":"Hi","id":"a","style":"Bold"}"#).contains(r#""style":"Bold""#)
+    assert send_kept(mut c, mut library, "forget", r#"{"name":"Bold"}"#).starts_with("There is no style \"Bold\". Send one of: Outline,")
+
+    assert send_kept(mut c, mut library, "press", r#"{"key":"back","clips":[],"at":0,"lang":"en"}"#).starts_with(r#"{"style":"Bold""#)
+    assert send_kept(mut c, mut library, "bring_back", "{}").starts_with(r#"{"style":"Mine""#) && library == r##"{"styles":{"Mine":{"color":"#0000ff"}}}"##
+    assert send_kept(mut c, mut library, "bring_back", "{}") == "No style was taken away."
+}
+
+test "the style chosen for captions is that of those here and of those to come in every project" {
+    let library = "{}"
+    let c = captioned()
+    assert send_kept(mut c, mut library, "press", r#"{"key":"wear:Box","clips":[],"at":0,"lang":"en"}"#).starts_with("ok") && library == r#"{"styles":{},"captions":"Box"}"#
+    assert setting(c.project, "cap-1", "background.enabled") == "true" && setting(c.project, "cap-3", "text.style") == "\"Box\""
+    let two = tall()
+    assert send_with(mut two, "caption", "{\"clip\":\"take\",\"library\":${library}}", TALK).contains(r#""style":"Box""#)
+    // A text that is no caption does not get it.
+    assert !send_kept(mut two, mut library, "add", r#"{"text":"Hi","id":"a"}"#).contains("Box")
+    let _ = send_kept(mut two, mut library, "forget", r#"{"name":"Box"}"#)
+    assert !library.contains("captions")
+}
+
+test "a style that is saved beside the preview is there in every project" {
+    let library = "{}"
+    let c = captioned()
+    let said = send_with(mut c, "typed", "{\"key\":\"save\",\"place\":\"settings\",\"clips\":[\"cap-1\"],\"at\":0,\"library\":${library}}", "Mine")
+    assert said.contains(r#""library":{"styles":{"Mine":{"#)
 }
 
 test "what the project says about a style counts there" {

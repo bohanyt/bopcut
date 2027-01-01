@@ -62,6 +62,9 @@ body.fingers {
 .fingers .panel .plays .signed { width: 44px; height: 44px; }
 .fingers .panel .samples { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 .fingers .panel button.sample { height: 60px; }
+/* No pointer brings the cross out. The room around it is the cross's too. */
+.fingers .panel .sample .away { width: 22px; height: 22px; background: rgb(0 0 0 / 0.45); opacity: 1; }
+.fingers .panel .sample .away::before { content: ""; position: absolute; inset: -4px -4px -12px -12px; }
 .fingers .panel .tiles { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
 .fingers .panel .tile .label { font-size: var(--quiet-text); }
 .fingers .panel .channels button { width: 44px; height: 44px; }

@@ -418,6 +418,9 @@
 .cards #bin .panel button.sample { height: 74px; border-radius: 6px; background: var(--button); }
 .cards #bin .panel button.sample:hover { background: var(--button-pressed); }
 .cards #bin .panel .sample .word { font-size: 17px; }
+.cards #bin .form .samples { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
+.cards #bin .form .samples button.sample { height: 48px; }
+.cards #bin .form .samples .word { font-size: 13px; }
 
 /* The way back out of a scene. */
 .cards #path { background: none; border-bottom: 1px solid var(--line); }

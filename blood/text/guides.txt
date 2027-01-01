@@ -69,6 +69,7 @@ Keeps the look of a text under a name. "default":true makes it the look of new o
 {"do":"text.save","clip":"hook","name":"Mine"}
 == text.forget
 {"do":"text.forget","name":"Mine"}
+Also one of those there always are. The last one that went, again: text.bring_back.
 == text.subtitles
 The captions as a file, after the first line of the answer. "as": srt or vtt. "from" and "to" for a part.
 {"do":"text.subtitles","as":"srt"}

@@ -3,7 +3,7 @@
 import { onFrame, onMade, onStartedAgain, projectText, send, tell } from "./bridge.js";
 import { fonts, PLAIN } from "./fonts/fonts.js";
 import { media, SECOND } from "./media.js";
-import { giveBack, givenBy, lookAgain, takeBack } from "./projects.js";
+import { giveBack, givenBy, isShared, lookAgain, takeBack } from "./projects.js";
 
 /** The messages that want the words of every file. The server has them. */
 const WORDS = new Set(["text.press", "moments.press", "moments.typed"]);
@@ -54,9 +54,26 @@ function tellPacks() {
 	const fonts = Object.entries(packs.fonts ?? {}).filter(([family]) => !taken.has(family.toLowerCase()));
 	keepFor("packs", { ...packs, fonts: Object.fromEntries(fonts) });
 }
+/** Without a server this browser keeps the saved styles itself. */
+const HERE = "editor.library.text";
+function stylesHere() {
+	try {
+		return JSON.parse(localStorage.getItem(HERE)) ?? {};
+	} catch {
+		return {};
+	}
+}
+function keepStylesHere(library) {
+	try {
+		localStorage.setItem(HERE, JSON.stringify(library));
+	} catch {
+		// No room or no storage: they last as long as the page.
+	}
+}
 async function askKept() {
 	const { fields } = await givenBy("text.panel");
-	if (fields.library) keepFor("library.text", fields.library);
+	const styles = fields.library ?? (isShared() ? null : (keeping.get("library.text") ?? stylesHere()));
+	if (styles) keepFor("library.text", styles);
 	// The styles of packs. When the last one is gone, that is said too.
 	if (fields.packs || packs) packs = fields.packs ?? {};
 	tellPacks();
@@ -68,6 +85,7 @@ const askAgain = () => askKept().catch((error) => console.info(`Nothing kept bes
 onMade(({ ok, name, got }) => {
 	if (!ok || (got?.library === undefined && got?.keep_template === undefined)) return;
 	const there = giveBack(name, got);
+	if (!isShared() && got.library !== undefined && name.startsWith("text.")) keepStylesHere(got.library);
 	// The answer comes in the middle of a frame.
 	if (got.library !== undefined) setTimeout(() => keepFor(`library.${name.split(".")[0]}`, got.library));
 	// What the list says of a template is the server's to read.
