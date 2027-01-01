@@ -234,6 +234,7 @@ priv fn apply_read(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
         }
     }
     p.revision = now
+    remember_frames(mut p)
     back
 }
 

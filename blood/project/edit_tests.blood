@@ -345,3 +345,16 @@ test "an edit this version doesn't know is refused by its name" {
     assert read_again(r#"{"do":"setClip","scene":"s","id":"c","set":"smell","to":1}"#) == "\"smell\" is not a field of a clip this version knows"
     assert read_again(r#"{"do":"removeClip","scene":"s","id":"c","later":[1,2]}"#) == r#"{"do":"removeClip","scene":"s","id":"c"}"#
 }
+
+test "each scene knows its frame: its own, or that of the project, also after the project's changes and back" {
+    let p = open(samples.EVERYTHING)?
+    let usual = p.settings.canvas
+    for s in p.scenes { assert s.frame == .Some(s.canvas ?? usual) }
+    let square = Size { width: 10.0, height: 10.0 }
+    let settings = p.settings.clone()
+    settings.canvas = square
+    let back = p.apply(.SetSettings { settings: Box.new(move settings) })?
+    for s in p.scenes { assert s.frame == .Some(s.canvas ?? square) }
+    let _ = p.apply(move back)?
+    for s in p.scenes { assert s.frame == .Some(s.canvas ?? usual) }
+}

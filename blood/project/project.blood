@@ -50,6 +50,7 @@ pub fn open(text: str) -> Project fails { Damage } {
         true
     }?
     if has_multicam(p) { p.version = VERSION }
+    remember_frames(mut p)
     p
 }
 

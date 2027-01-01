@@ -2,6 +2,7 @@
 // Places in the picture of the clip are shares, from its top left.
 import { openFilm, report } from "./bridge.js";
 import { Reader, Room } from "./frame/read.js";
+import { zoomNow } from "./gpu/effects.js";
 import { media } from "./media.js";
 
 let film = null;
@@ -12,7 +13,8 @@ let places = new Map();
 
 /**
  * `{ at(x, y), of(left, top), name, time, size }`, or null when the clip is not in the picture: `at` answers where a place of
- * the clip's picture is, as shares of the preview, and `of` the other way round. `name` is its file, `time` in ticks, `size` in pixels of the film.
+ * the clip's picture is, as shares of the preview, and `of` the other way round. `from(left, top)` is `of` for what is seen there,
+ * with the zooms that the picture went through; what lies on the box of the clip, as a crop, goes through none. `name` is its file, `time` in ticks, `size` in pixels of the film.
  */
 export function placeOf(clip) {
 	fresh();
@@ -64,8 +66,17 @@ function look(playhead) {
 	film.again();
 	if (filled === null) return;
 	const frame = reader.read(film.wasm.memory.buffer, room.at);
-	for (const { layer, from, to } of frame.items)
+	for (const { layer, from, to, effect } of frame.items) {
 		for (const one of [layer, from, to]) if (one) places.set(one.clip, placed(one, frame));
+		// A layer that zooms takes along all that is under it.
+		if (effect?.kind === "zoom") for (const one of places.values()) one.closer.push(closerOf(effect));
+	}
+}
+
+/** The point of the preview that a zoom goes to, in shares, and how many times larger it makes things now. */
+function closerOf({ settings, seconds }) {
+	const times = zoomNow({ amount: settings.get("amount", 100), ease: settings.get("ease", 0) }, seconds);
+	return { x: settings.get("centerX", 50) / 100, y: settings.get("centerY", 50) / 100, times };
 }
 
 function placed({ name, time, width, height, look, source, settings }, frame) {
@@ -77,9 +88,12 @@ function placed({ name, time, width, height, look, source, settings }, frame) {
 	const [frameWide, frameHigh] = [frame.width, frame.height];
 	const [scaleX, scaleY] = [Math.abs(look.scaleX), Math.abs(look.scaleY)];
 	const [lookX, lookY] = [look.x, look.y];
+	// In a scene with depth the frame of a zoom is around the clip.
+	const closer = frame.isSpace ? [] : look.effects.filter((effect) => effect.kind === "zoom").map(closerOf);
 	return {
 		name,
 		time,
+		closer,
 		kind: source,
 		isDeep: file?.what === "model" || (source === "text" && settings.get("text3d.enabled", false) === true),
 		size: [Math.abs(wide), Math.abs(high)],
@@ -97,6 +111,10 @@ function placed({ name, time, width, height, look, source, settings }, frame) {
 		of(left, top) {
 			const [right, down] = [left * frameWide - middleX, top * frameHigh - middleY];
 			return [(right * cos + down * sin) / wide + 0.5, (down * cos - right * sin) / high + 0.5];
+		},
+		from(left, top) {
+			for (const { x, y, times } of [...closer].reverse()) [left, top] = [x + (left - x) / times, y + (top - y) / times];
+			return this.of(left, top);
 		},
 	};
 }

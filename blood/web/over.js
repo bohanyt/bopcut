@@ -168,10 +168,10 @@ function layOthers(written) {
 	});
 }
 
-/** The place of the clip's picture under the pointer. */
-function under(event, clip) {
+/** The place of the clip's picture under the pointer: of its box, or with "from" of what is seen there. */
+function under(event, clip, way = "of") {
 	const { left, top, width, height } = layer.getBoundingClientRect();
-	return placeOf(clip)?.of((event.clientX - left) / width, (event.clientY - top) / height) ?? null;
+	return placeOf(clip)?.[way]((event.clientX - left) / width, (event.clientY - top) / height) ?? null;
 }
 
 /** The box after a way of the pointer or of the keys. */
@@ -234,7 +234,7 @@ window.addEventListener(
 async function take(event) {
 	const { clip, color, done } = picking;
 	const place = placeOf(clip);
-	const at = under(event, clip);
+	const at = under(event, clip, "from");
 	stopPicking();
 	if (!at || at.some((share) => share < 0 || share > 1)) return;
 	const words = at.map((share) => String(Number(share.toFixed(4))));

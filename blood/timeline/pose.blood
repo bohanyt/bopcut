@@ -1,8 +1,8 @@
 /// Where a clip is in the picture, and how it stays there when the clip it follows goes.
 namespace timeline
 
-/// The clips that others follow, as they were at one time, to work out places with.
-priv struct Poses { clips: Vec<project.Clip> = [], deep: bool = false }
+/// The clips that others follow, as they were at one time, to work out places with, and the frame they stood in.
+priv struct Poses { clips: Vec<project.Clip> = [], deep: bool = false, frame: Option<project.Size> = .None }
 
 /// What a place is made of: the setting of a clip, what it usually is, its name in `Attachment.rest`, and how far
 /// from it nobody sees a difference.
@@ -35,7 +35,7 @@ priv fn place_from(get: u64 -> f64) -> picture.Place {
 
 /// Takes along what `c` follows, and what that follows.
 priv fn poses_of(s: project.Scene, c: project.Clip) -> Poses {
-    let out = Poses { deep: s.is_3d() }
+    let out = Poses { deep: s.is_3d(), frame: s.frame }
     add_poses(mut out, s, c)
     out
 }
@@ -94,7 +94,9 @@ priv fn held_at(p: Poses, a: project.Attachment, h: project.Clip, time: f64, dep
     let at = holder_place(p, h, time, depth)
     let .Some(box) = picture.box_held(a) else { return at }
     let start = h.start.ticks.to_f64()
-    picture.placed(at, picture.inside_at(h, time.clamp(start, h.end().ticks.to_f64()) - start, box, at, p.deep))
+    // In the frame that is there, as the picture is drawn, whatever it was when they were put together.
+    let now = picture.Held { frame: p.frame ?? box.frame, ..box }
+    picture.placed(at, picture.inside_at(h, time.clamp(start, h.end().ticks.to_f64()) - start, now, at, p.deep))
 }
 
 /// Where the clip that is followed was when the other one was attached.

@@ -53,7 +53,7 @@ export const FIELDS = {
 	"animation.sway": "amount clip clips how over person scene seconds set",
 	"animation.tune": "amount clip clips kind loop mirror mode over past perSecond person repeat scene seconds seed set settle",
 	"animation.wiggle": "amount clip clips over perSecond person scene seed set",
-	"animation.zoom": "amount clip clips ease from off over person scene seconds slow x y",
+	"animation.zoom": "amount clip clips ease files from off over person scene seconds slow x y",
 	"cutout.kinds": "over person scene",
 	"cutout.panel": "at clips lang media over person place scene tools",
 	"habits.accept": "lang library now over person rule scene text",

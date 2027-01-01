@@ -1,0 +1,87 @@
+/// Which part of the frame a clip fills, for what goes to the middle of it when nobody says where.
+namespace animation
+
+/// The size of a file as "files" of the message has it, which the server adds. None for one that is not there.
+pub fn file_size(ask: std.json.DocNode, media: str) -> Option<project.Size> {
+    let list = ask.get("files")?
+    let item = list.at(file_row(list, media)?)?
+    let width = feature.number(item, "width") catch { _wrong => return .None }
+    let height = feature.number(item, "height") catch { _wrong => return .None }
+    if width is .Some(w) && height is .Some(h) && w > 0.0 && h > 0.0 && w < 1000000.0 && h < 1000000.0 { .Some(project.Size { width: w, height: h }) } else { .None }
+}
+
+/// Whether "files" says that a file has no size of its own and is seen in a picture as large as the frame: a 3D model.
+pub fn fills_frame(ask: std.json.DocNode, media: str) -> bool {
+    let list = ask.get("files") ?? return false
+    let item = list.at(file_row(list, media) ?? return false) ?? return false
+    let fills = item.get("frame") ?? return false
+    fills.as_bool() == Option.Some(true)
+}
+
+/// Which one of "files" the file is.
+priv fn file_row(list: std.json.DocNode, media: str) -> Option<u64> {
+    for i in 0..list.len() {
+        let item = list.at(i) ?? continue
+        let id = feature.text(item, "id") catch { _wrong => continue }
+        if id == Option.Some(media.clone()) { return .Some(i) }
+    }
+    .None
+}
+
+/// How large the clip is drawn at scale 1, in a flat scene. None for a text, and for a file nobody said the size of.
+priv fn drawn_size(ask: std.json.DocNode, p: project.Project, frame: project.Size, c: project.Clip) -> Option<project.Size> {
+    if picture.box_of(c) is .Some(box) { return picture.fitted(project.Size { width: box.shape, height: 1.0 }, frame) }
+    if c.media() is .Some(media) {
+        if fills_frame(ask, media.to_owned()) { return .Some(frame) }
+        return picture.fitted(file_size(ask, media.to_owned())?, frame)
+    }
+    match c.content {
+        .Sticker { width: .Some(width), height: .Some(height), .. } => picture.fitted(project.Size { width, height }, frame),
+        .Graphic(_) => picture.fitted(project.Size { width: 1.0, height: 1.0 }, frame),
+        .Compound { scene, .. } => picture.fitted(if p.scene(scene) is .Some(inner) { inner.canvas ?? p.settings.canvas } else { frame }, frame),
+        _ => .None,
+    }
+}
+
+/// The mask that a crop is. `place` makes it, and it says so itself.
+priv const CROP: str = "placeCrop"
+
+/// The middle of what shows of the clip at `time`, from the middle of the frame: of its box, without what a crop takes away
+/// and what lies outside of the frame. A file nobody said the size of counts as all of the frame, as a large one that is
+/// moved fills it too; a text is where it stands.
+priv fn middle_shown(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, time: tempo.Time) -> (f64, f64) {
+    let frame = s.canvas ?? p.settings.canvas
+    let at = timeline.seen_at(s, c, time)
+    let .Some(size) = drawn_size(ask, p, frame, c) else {
+        if c.media().is_some() { return (0.0, 0.0) }
+        return (at.x, at.y)
+    }
+    // Shares from the middle: what is left of the clip, and of the frame.
+    let (own, room) = ((-0.5f64, -0.5f64, 0.5f64, 0.5f64), (-0.5f64, -0.5f64, 0.5f64, 0.5f64))
+    for m in c.masks {
+        if m.params.flag(CROP) != Option.Some(true) { continue }
+        let (x, y) = (m.params.number("centerX") ?? 0.0, m.params.number("centerY") ?? 0.0)
+        let (wide, high) = ((m.params.number("width") ?? 1.0) / 2.0, (m.params.number("height") ?? 1.0) / 2.0)
+        // One that stays where it is in the frame while the clip moves, or one that goes with the clip.
+        let stays = m.params.flag("canvasLocked") == Option.Some(true)
+        let was = if stays { room } else { own }
+        let left = (std.f64.max(was.0, x - wide), std.f64.max(was.1, y - high), std.f64.min(was.2, x + wide), std.f64.min(was.3, y + high))
+        if stays { room = left } else { own = left }
+    }
+    let first = picture.placed(at, picture.Place { x: own.0 * size.width, y: own.1 * size.height })
+    let (left, top, right, bottom) = (first.x, first.y, first.x, first.y)
+    for corner in [(own.2, own.1), (own.2, own.3), (own.0, own.3)] {
+        let one = picture.placed(at, picture.Place { x: corner.0 * size.width, y: corner.1 * size.height })
+        left = std.f64.min(left, one.x)
+        top = std.f64.min(top, one.y)
+        right = std.f64.max(right, one.x)
+        bottom = std.f64.max(bottom, one.y)
+    }
+    left = std.f64.max(left, room.0 * frame.width)
+    top = std.f64.max(top, room.1 * frame.height)
+    right = std.f64.min(right, room.2 * frame.width)
+    bottom = std.f64.min(bottom, room.3 * frame.height)
+    // Nothing of it shows then.
+    if right <= left || bottom <= top { return (at.x, at.y) }
+    ((left + right) / 2.0, (top + bottom) / 2.0)
+}
