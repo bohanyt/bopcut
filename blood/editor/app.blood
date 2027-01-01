@@ -177,6 +177,8 @@ pub struct Editor {
     waves_told: u64 = 0
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
+    /// The files of the project that are not where they were, by their ids, see `missing.blood`.
+    missing: Vec<str> = []
     settings_tabs_opened: Map<str, str> = Map.new()
     /// The part of a panel that a tab of its own leads to, while that one is the open one ("place:pace", `panels.blood`).
     jumped: str = ""

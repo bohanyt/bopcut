@@ -222,7 +222,7 @@ export default async function (_, check) {
 			{ name: "poster.woff2", mimeType: "font/woff2", buffer: fs.readFileSync(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url)) },
 			{ name: "bad.ttf", mimeType: "font/ttf", buffer: Buffer.from("this is no font at all") },
 		]);
-		await page.until(() => editor.texts().some(({ text }) => text === "Can't open bad.ttf: it is no font"), "why the third did not come");
+		await page.until(() => editor.texts().some(({ text }) => text === "2 of 3 files added. 1 could not be opened. bad.ttf: it is no font"), "why the third did not come");
 		equal(await tab.locator("#bin .tile .letters").count(), 2, "fonts in the bin");
 		// The name of a .woff2 can't be read here: it is that of the file.
 		equal(await faces(), "Liberation Sans 700 italic,poster 400 normal", "the fonts of the page");

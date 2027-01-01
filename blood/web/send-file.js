@@ -9,7 +9,8 @@ export function sendFile(address, file, { far = () => {}, away = "the server can
 		request.onload = () => {
 			const answer = request.response;
 			if (answer?.ok) resolve(answer);
-			else reject(refusedFor(answer?.why ?? `the server answered ${request.status}`));
+			// What differs about a file that was to take the place of a missing one (again.js).
+			else reject(Object.assign(refusedFor(answer?.why ?? `the server answered ${request.status}`), answer?.may && { may: answer.may, was: answer.was, unfit: answer.unfit }));
 		};
 		request.open("PUT", address);
 		request.responseType = "json";

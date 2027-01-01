@@ -206,6 +206,19 @@ test("what would be lost is said before: a missing file, an effect nobody draws 
 	assert.deepEqual(await readdir(root), []);
 });
 
+test("a file that is missing there too comes over with its name, its length and its words, and the list says so", TIME, async (t) => {
+	const { data, id, file } = await present(t);
+	const root = (await tempRoot(t)).replaceAll("\\", "/");
+	await rm(`${data}/projects/${id}/media/${file}.mp4`);
+	const one = await examine({ data, id, root, makeHost });
+	assert.deepEqual([one.missing, one.files], [["My film: part 1.mp4"], []]);
+	await takeOver(one, { root, facts });
+	const { files } = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8"));
+	assert.deepEqual(files, [{ id: file, name: "My film_ part 1.mp4", kind: "video", duration: 12, width: 1280, height: 720, fps: 30, bytes: 4, path: "My film_ part 1.mp4", words: 1 }]);
+	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/words/${file}.json`, "utf8")), [{ text: "Good evening", start: 0.5, end: 0.9 }]);
+	assert.deepEqual(differences(JSON.parse(await readFile(`${data}/projects/${id}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), []);
+});
+
 test("the person's own fonts come along with the projects that use them", TIME, async (t) => {
 	const text = (id, startTime, fontFamily) => ({ id, type: "text", name: id, startTime, duration: 120000, trimStart: 0, trimEnd: 0, params: { content: id, fontFamily } });
 	const { data, id } = await present(t, (project) => project.scenes[0].tracks.overlay.push({ id: "words", type: "text", name: "Words", hidden: false, elements: [text("one", 0, "anton"), text("two", 120000, "Lost Pen"), text("three", 240000, "Arial")] }));

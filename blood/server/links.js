@@ -13,6 +13,7 @@ import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as pause } from "node:timers/promises";
 import { chatOf } from "./chat.js";
 import { readList, takePieces, wantedOf, windowOf } from "./live.js";
 import { fetchPublic, Gate, linkOf } from "./public.js";
@@ -22,6 +23,9 @@ const cant = (why) => new Refusal("call", why);
 const FOLDER = ".fetch";
 /** What is known of a link holds this long, in milliseconds. A stream that runs is asked again sooner. */
 const KNOWN = { video: 600000, live: 20000 };
+/** So many seconds may be missing at the end of a part of a stream that runs: they are waited for. */
+const SOON = 30;
+const isSoon = ({ end, isNow }, window) => !isNow && end > window.end + 0.05 && end - window.end <= SOON;
 /** What has to be free on the disk before anything is fetched. */
 const SPARE = 1024 * 1048576;
 /** The browsers whose logins yt-dlp can use. */
@@ -89,6 +93,28 @@ function shared(line, long) {
 	});
 }
 
+/** The smallest picture of a video that is sharp on a card, as `{ picture }`. */
+function pictureOf({ thumbnails, thumbnail }) {
+	const there = (Array.isArray(thumbnails) ? thumbnails : []).filter((one) => one?.width >= 320 && one.url).sort((a, b) => a.width - b.width);
+	const picture = there[0]?.url ?? thumbnail;
+	return isToShow(picture) ? { picture } : {};
+}
+
+/** Whether the page may show the picture at this address: a site must not send the browser into this network. */
+function isToShow(address) {
+	try {
+		return /^https:\/\/\S{1,2000}$/.test(address) && !!linkOf(address);
+	} catch {
+		return false;
+	}
+}
+
+/** The address of the smallest version of a stream that has sound: to hear what is said, a small one does. */
+function smallestOf(raw) {
+	const all = (raw.formats ?? []).filter((one) => /^m3u8/.test(one?.protocol) && one.url && one.acodec !== "none");
+	return all.sort((a, b) => (a.tbr ?? a.height ?? Infinity) - (b.tbr ?? b.height ?? Infinity))[0]?.url;
+}
+
 export class Links {
 	#known = new Map();
 	#running = new Set();
@@ -107,11 +133,12 @@ export class Links {
 		cookies = process.env.BLOOD_YTDLP_COOKIES_FROM_BROWSER || "",
 		most = 4096 * 1048576,
 		time = 3600000,
+		soon = 2000,
 		lookup,
 		anywhere = false,
 	}) {
 		this.folder = `${root.replace(/[\\/]+$/, "")}/${FOLDER}`;
-		Object.assign(this, { command, ffmpeg, ffprobe, cookies, most, time, lookup, anywhere });
+		Object.assign(this, { command, ffmpeg, ffprobe, cookies, most, time, soon, lookup, anywhere });
 	}
 
 	#isClosed = false;
@@ -163,17 +190,28 @@ export class Links {
 	}
 
 	/**
-	 * What a link is: `{ title, channel, duration, live, from, to, long, captions, chat, list }`, in seconds.
+	 * What a link is: `{ title, channel, duration, live, from, to, long, captions, chat, picture }`, in seconds.
 	 * For a stream that runs `from` and `to` are what can be fetched now, counted from its start, or
 	 * only `long` when it does not say when it began. `captions`: the languages, those made by a machine
-	 * with `auto` before. `chat`: the site kept what was written beside a stream that is over.
+	 * with `auto` before. `chat`: the site kept what was written beside a stream that is over. `picture`: the address of a
+	 * small one that stands for the video. `isNow`: what a stream can give has moved on since it was asked, and is told so.
 	 */
-	async info(address) {
+	async info(address, { isNow = false } = {}) {
 		const url = linkOf(address, this.anywhere).href;
 		const old = this.#known.get(url);
-		if (old && Date.now() - old.at < (old.live ? KNOWN.live : KNOWN.video)) return old.info;
+		const age = old ? Date.now() - old.at : Infinity;
+		if (age < (old?.live ? KNOWN.live : KNOWN.video)) {
+			if (!isNow || old.info.to === undefined) return old.info;
+			const later = Math.floor(age / 1000);
+			// One that keeps its beginning still has it.
+			return { ...old.info, from: old.info.from && old.info.from + later, to: old.info.to + later };
+		}
 		for (const [key, { at }] of this.#known) if (Date.now() - at > KNOWN.video) this.#known.delete(key);
-		const { raw, live, list } = await this.#ask(url);
+		return this.#noted(url, await this.#ask(url));
+	}
+
+	/** Keeps what yt-dlp said of a link for a while, and answers it as `info` does. */
+	#noted(url, { raw, live, list }) {
 		const captions = [...Object.keys(raw.subtitles ?? {}).filter((one) => one !== "live_chat"), ...this.#spoken(raw).map((one) => `auto ${one}`)];
 		const info = {
 			title: String(raw.title ?? "").slice(0, 200),
@@ -182,6 +220,7 @@ export class Links {
 			...(live && { live: true }),
 			...(captions.length && !live && { captions: captions.slice(0, 12) }),
 			...(raw.subtitles?.live_chat && !live && { chat: true }),
+			...pictureOf(raw),
 		};
 		if (list) {
 			const { long, start, end } = windowOf(list, this.#began(raw));
@@ -212,8 +251,8 @@ export class Links {
 		return raw.release_timestamp ?? raw.timestamp ?? null;
 	}
 
-	/** yt-dlp's own answer about a link, and the list of pieces of a stream that runs. */
-	async #ask(url, signal) {
+	/** yt-dlp's own answer about a link, and the list of pieces of a stream that runs: with `small` of its smallest version. */
+	async #ask(url, signal, { small } = {}) {
 		const { out } = await this.#run(["-J", "--flat-playlist", "--playlist-items", "1", "-f", "b[protocol^=m3u8][height<=1080]/b[protocol^=m3u8]/bv*+ba/b"], url, { signal, time: 60000 });
 		let raw;
 		try {
@@ -225,7 +264,7 @@ export class Links {
 		const live = raw.is_live === true || raw.live_status === "is_live";
 		if (raw.live_status === "is_upcoming") throw cant("This stream has not begun yet.");
 		if (!live) return { raw, live };
-		const from = raw.url ?? raw.requested_formats?.[0]?.url;
+		const from = (small && smallestOf(raw)) || (raw.url ?? raw.requested_formats?.[0]?.url);
 		if (!from) throw cant("This stream can't be fetched: the site gives no list of its pieces.");
 		return { raw, live, list: await this.#list(from, raw.http_headers, signal) };
 	}
@@ -244,7 +283,8 @@ export class Links {
 	/**
 	 * Fetches what `plan` says to a file of its own and answers `{ path, start, end, drop() }`: `start` and
 	 * `end` of a part, in seconds of the video. `plan` is `{ url, start, end, last, height, audio }`; without
-	 * times it is the whole video. `told({ part, left, bytes })` hears how far it is: a share, seconds.
+	 * times it is the whole video. Of a stream that runs, `near` takes as much of the part as the site still has, `isNow` does
+	 * not wait for an end that is not listed yet, and `small` takes its smallest version. `told({ part, left, bytes })` hears how far it is: a share, seconds.
 	 * `drop()` takes away what is left of it.
 	 */
 	async fetch(plan, { signal, told = () => {} } = {}) {
@@ -254,7 +294,18 @@ export class Links {
 		await this.#room();
 		await mkdir(folder, { recursive: true });
 		try {
-			const live = plan.live ? await this.#ask(url, signal) : null;
+			let live = plan.live ? await this.#ask(url, signal, plan) : null;
+			// The last seconds of a button end at the press, and the site lists them a few seconds later.
+			for (let i = 0; i < 10 && live?.list && isSoon(plan, windowOf(live.list, this.#began(live.raw))); i++) {
+				await pause(this.soon, undefined, { signal }).catch(() => {
+					throw cant("It is not fetched any further.");
+				});
+				live = await this.#ask(url, signal, plan);
+			}
+			if (plan.last !== undefined && !live?.list) {
+				this.#known.delete(url);
+				throw cant("This stream is over by now. Look at the link again for its video.");
+			}
 			if (live?.list) return { ...(await this.#live(live, plan, folder, signal, told)), drop };
 			const { start, end, height = 1080, audio } = plan;
 			const args = ["-o", `${folder.replaceAll("%", "%%")}/file.%(ext)s`, "--no-part", "--no-mtime", "--newline", "--progress", "--progress-template", `download:${PROGRESS}`];
@@ -269,6 +320,18 @@ export class Links {
 		} catch (error) {
 			await drop();
 			throw error;
+		}
+	}
+
+	/** The sound of a part, for who writes down what is said in it: `{ sound, start, end }`, `sound` a WAV file of 16 kHz. */
+	async sound(plan, { signal, told } = {}) {
+		const made = await this.fetch({ ...plan, audio: true, small: true, near: true, isNow: true }, { signal, told });
+		try {
+			const path = `${made.path}.wav`;
+			await this.#program([this.ffmpeg], ["-v", "error", "-nostdin", "-y", "-i", made.path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", path], { signal, missing: "The sound can't be read: FFmpeg is not installed." });
+			return { sound: await readFile(path), start: made.start, end: made.end };
+		} finally {
+			await made.drop();
 		}
 	}
 
@@ -340,21 +403,28 @@ export class Links {
 			page: one.url,
 			...(one.view_count >= 0 && one.view_count !== null && { views: Number(one.view_count) }),
 			...(["was_live", "post_live"].includes(one.live_status) && { over: true }),
-			...(/^https:/.test(one.thumbnails?.[0]?.url) && { preview: one.thumbnails[0].url }),
+			...(isToShow(one.thumbnails?.[0]?.url) && { preview: one.thumbnails[0].url }),
 		}));
 		return { results, running: videos.length - there.length };
 	}
 
-	/** The words said in a video, by its captions: `{ language, auto, words }`. `language`: one of them, or the best there is. */
+	/**
+	 * The words said in a video, by its captions: `{ language, auto, words }`. `language`: one of them, or the best there is.
+	 * Where there are none at all the refusal is marked `unwritten`: they can be heard (link-words.js).
+	 */
 	async words(address, language, { signal } = {}) {
 		const url = linkOf(address, this.anywhere).href;
-		const { raw, live } = await this.#ask(url, signal);
-		if (live) throw cant("A stream that still runs has no captions yet. Fetch its last minutes with media.fetch and \"last\", and have them heard.");
+		const found = await this.#ask(url, signal);
+		this.#noted(url, found);
+		const { raw, live } = found;
+		const unwritten = (why) => Object.assign(cant(why), { unwritten: true });
+		if (live) throw unwritten("A stream that still runs has no captions yet. Fetch its last minutes with media.fetch and \"last\", and have them heard.");
 		const written = Object.keys(raw.subtitles ?? {}).filter((one) => one !== "live_chat");
 		const heard = this.#spoken(raw);
 		const near = (all) => all.find((one) => one === language) ?? all.find((one) => language && one.startsWith(`${language}-`));
 		const pick = language ? (near(written) ?? near(heard)) : (written.find((one) => one === raw.language) ?? (heard.length ? undefined : written[0]) ?? heard[0]);
-		if (!pick) throw cant(written.length + heard.length ? `There are no captions in "${language}". There are: ${[...written, ...heard].slice(0, 12).join(", ")}.` : "This video has no captions. Fetch the part with media.fetch, and have it heard.");
+		if (!written.length && !heard.length) throw unwritten("This video has no captions. Fetch the part with media.fetch, and have it heard.");
+		if (!pick) throw cant(`There are no captions in "${language}". There are: ${[...written, ...heard].slice(0, 12).join(", ")}.`);
 		const auto = !written.includes(pick);
 		const folder = `${this.folder}/${randomUUID()}`;
 		await mkdir(folder, { recursive: true });

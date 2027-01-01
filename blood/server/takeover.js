@@ -217,6 +217,7 @@ async function aboutFiles(folder) {
 			.map(({ text, start, end, highlight }) => ({ text, start, end, ...(highlight === true && { highlight }) }));
 		out.set(String(about?.id ?? one.slice(0, -5)), {
 			file: typeof about?.diskFile === "string" ? basename(about.diskFile) : null,
+			bytes: number(about?.size),
 			name: typeof about?.name === "string" ? about.name : undefined,
 			facts: Object.fromEntries(Object.entries({ duration: number(about?.duration), width: number(about?.width), height: number(about?.height), fps: number(about?.fps), audio: about?.hasAudio === false ? 0 : undefined }).filter(([, value]) => value !== undefined)),
 			words,
@@ -290,6 +291,8 @@ export function calledByFile(text, names) {
  *   here                   "same" when it was copied before, "changed" when the original changed since, else null
  *   files                  `[{ id, name, path, bytes, kind, words }]`: what comes along
  *   missing                names of files that clips play and that are not there either
+ *   gone                   those of them that the other editor knew, as in `files` without a path: their names, lengths
+ *                          and words come along, so that the project here can say what it lacks and take it back
  *   changes                `[{ at, was, now }]`: where the project's text comes out another
  *   unknown                what is in it that this editor can't draw
  *   unfound                fonts of its texts that no file was found for
@@ -303,7 +306,7 @@ export function calledByFile(text, names) {
 export async function examine({ data, id, root, makeHost, fonts = [], script = null, brief = null }) {
 	const folder = `${slashes(data)}/projects/${id}`;
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
+	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], gone: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
 	out.here = await hereIs(slashes(root), id, text);
 	let project;
 	try {
@@ -334,20 +337,28 @@ export async function examine({ data, id, root, makeHost, fonts = [], script = n
 		const names = [];
 		const shown = new Map();
 		for (const file of new Set([...wanted.keys(), ...lying.keys()])) {
-			const { file: disk, name, words = [], facts = {} } = about.get(file) ?? {};
+			const { file: disk, name, words = [], facts = {}, bytes } = about.get(file) ?? {};
 			// Its name on the disk is its id, unless the other editor says otherwise.
 			if (!lying.has(file) && disk && kindOf(disk) && (await there(`${folder}/media/${disk}`))) lying.set(file, disk);
 			const called = basename(name ?? "", extname(name ?? "")).trim();
 			if (called) shown.set(file, called);
+			// The name comes from who made the file: it becomes one that every computer takes.
+			const ownName = (wish, path) => {
+				const named = host.message("media.name", { name: nameOf(wish, path), taken: names });
+				names.push(named.ok ? named.got.name : basename(path));
+				return names.at(-1);
+			};
 			if (!lying.has(file)) {
-				if (wanted.has(file)) out.missing.push(name ?? wanted.get(file).name);
+				if (!wanted.has(file)) continue;
+				const { name: called, kind, duration } = wanted.get(file);
+				out.missing.push(name ?? called);
+				if (!name) continue;
+				const own = ownName(name, disk ?? name);
+				out.gone.push({ id: file, name: own, kind: kindOf(own) ?? kind, duration, ...facts, ...(bytes && { bytes }), words });
 				continue;
 			}
 			const path = `${folder}/media/${lying.get(file)}`;
-			// The name comes from who made the file: it becomes one that every computer takes.
-			const named = host.message("media.name", { name: nameOf(name ?? wanted.get(file)?.name, path), taken: names });
-			const own = named.ok ? named.got.name : lying.get(file);
-			names.push(own);
+			const own = ownName(name ?? wanted.get(file)?.name, path);
 			out.files.push({ id: file, name: own, path, bytes: (await stat(path)).size, kind: kindOf(path), duration: wanted.get(file)?.duration, ...facts, words });
 		}
 		out.named = calledByFile(text, shown);
@@ -408,6 +419,11 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 			if (bytes > bavail * bsize - SPARE) throw new Refusal("full", `There is not enough room on the disk for the files of "${one.name}".`);
 		}
 		const files = [];
+		const keepWords = async (id, words) => {
+			if (!words.length) return;
+			await mkdir(`${beside}/words`, { recursive: true });
+			await writeFile(`${beside}/words/${id}.json`, JSON.stringify(words));
+		};
 		for (const file of one.files) {
 			let copied = false;
 			const does = file.kind === "font" ? "copy" : how;
@@ -427,10 +443,12 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 			const { words, path, name, id, duration, kind, ...known } = file;
 			const read = await facts(path);
 			files.push({ id, name, kind, ...(duration && { duration }), ...known, ...read, path: copied ? `${to}/media/${name}` : path, ...(copied && { copied }), ...(words.length && { words: words.length }) });
-			if (words.length) {
-				await mkdir(`${beside}/words`, { recursive: true });
-				await writeFile(`${beside}/words/${id}.json`, JSON.stringify(words));
-			}
+			await keepWords(id, words);
+		}
+		// One that is missing has its name for a path, as in a project out of a file (bundle.js).
+		for (const { words, ...known } of one.gone) {
+			files.push({ ...known, path: known.name, ...(words.length && { words: words.length }) });
+			await keepWords(known.id, words);
 		}
 		if (files.length) {
 			await mkdir(`${beside}/kept`, { recursive: true });

@@ -30,6 +30,8 @@ pub enum Command {
     Reverse
     /// Another file in the clip, which the page asks for.
     Swap
+    /// The file of the clip is missing: the page asks where it is.
+    Relink
     FollowFace, Halves, Rename, Delete
     /// The row of the cameras of a multicam clip.
     Angles
@@ -201,6 +203,7 @@ fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     let c = s.scene().clip(id) ?? return []
     let out: Vec<Item> = []
     if c.content is .Compound { .. } { out.push(Item { key: "open", label: "Open", does: .Open }) }
+    if s.lacks(c) { out.push(Item { key: "relink", label: "Relink…", does: .Relink }) }
     out.push(Item { key: "split", label: "Split", side: s.key_of("split-picked"), on: s.under_playhead().contains(id), does: .Split })
     out.push(Item { key: "cut", label: "Cut", side: s.key_of("cut"), does: .Cut })
     out.push(Item { key: "copy", label: "Copy", side: s.key_of("copy"), does: .Copy })
@@ -438,6 +441,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.turn_around(clip)
         .Swap => s.ask_swap(clip)
+        .Relink => s.ask_relink(clip)
         .FollowFace => s.follow_face(clip)
         .Halves => s.ask_halves(clip)
         .Release => { let edits = s.kept(); let _ = s.run(RELEASE, move edits) }

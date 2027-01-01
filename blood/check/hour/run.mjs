@@ -428,7 +428,7 @@ await step("half a minute to four minutes of it", async () => {
 	return page.locator("#trimmer footer").innerText().then((text) => text.replace(/\s+/g, " "));
 });
 await step("added to the timeline", async () => {
-	await press(t("Add", "Tambah"), "#trimmer");
+	await press(t("Add part", "Tambah bagian"), "#trimmer");
 	await becomes("a clip on the main track", (scene) => scene.tracks.main.elements.length === 1);
 	const [clip] = await mainClips();
 	await page.waitForTimeout(300);

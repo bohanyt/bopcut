@@ -42,7 +42,7 @@ priv struct Face { family: str, weight: Vec<f64>, italic: bool }
 
 /// The full version of a small copy: how many points its shorter side may have, and whether the person said to stay with
 /// the small one.
-priv struct Light { height: f64, stopped: bool }
+priv struct Light { height: f64, stopped: bool, why: str = "" }
 
 /// What has to be said of somebody else's sound, and the licence it is under.
 priv struct Credit { licence: str, url: str, by: str, title: str, page: str }
@@ -100,7 +100,7 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
 priv fn light_in(n: std.json.DocNode) -> Option<Light> {
     let l = n.get("light") ?? return .None
     let height = number_in(l, "height") ?? return .None
-    .Some(Light { height, stopped: flag_in(l, "stopped") ?? false })
+    .Some(Light { height, stopped: flag_in(l, "stopped") ?? false, why: text_in(l, "why") ?? "" })
 }
 
 priv fn face_in(n: std.json.DocNode) -> Option<Face> {
@@ -129,6 +129,7 @@ priv fn light_json(l: Light) -> str {
     let v = feature.Values.new()
     v.number("height", l.height)
     if l.stopped { v.flag("stopped", true) }
+    if !l.why.is_empty() { v.text("why", l.why) }
     v.done()
 }
 
@@ -352,7 +353,7 @@ priv fn file_line(f: File, gone: bool, users: Vec<str>) -> str {
     let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, ${if f.kind == "font" { "worn" } else { "played" }} by ${some_of(users)}" }
     let part = if f.link_from is .Some(a) && f.link_to is .Some(z) { " ${num(a)}-${num(z)}" } else { "" }
     let source = if f.link is .Some(url) { " from ${url}${part}" } else { "" }
-    let small = if f.light is .Some(l) { if l.stopped { " LIGHT COPY" } else { " LIGHT COPY, the full one is on its way" } } else { "" }
+    let small = if f.light is .Some(l) { if !l.why.is_empty() { " LIGHT COPY (${l.why})" } else if l.stopped { " LIGHT COPY" } else { " LIGHT COPY, the full one is on its way" } } else { "" }
     let face = if f.font is .Some(it) { " ${feature.quoted(it.family)}${if it.italic { " italic" } else { "" }}" } else { "" }
     "${f.id} ${f.kind}${face}${long}${size}${rate}${tracks}${spoken} ${name}${source}${small}${lost}"
 }

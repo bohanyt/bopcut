@@ -1,5 +1,5 @@
 // What the keeper of this browser's projects tells the person, in the corner where work that goes on stands: how far a
-// large file is, and what could not be kept. Nothing that is lost goes by silently: such a card stays until it is right again or closed.
+// large file is, and what could not be kept; and which files of any project are missing (../missing.js). Nothing that is lost goes by silently: such a card stays until it is right again or closed.
 import { corner, styleFrom } from "../aside.js";
 import { sign } from "../signs.js";
 import { say } from "../words.js";
@@ -31,6 +31,9 @@ export function showCard(key, { title, text, actions = [], isAlert = true }) {
 	corner().append(card);
 	cards.set(key, { card, says });
 }
+
+/** Whether the card is there, and was not closed. */
+export const isShown = (key) => !!cards.get(key)?.card.isConnected;
 
 export function hideCard(key) {
 	cards.get(key)?.card.remove();

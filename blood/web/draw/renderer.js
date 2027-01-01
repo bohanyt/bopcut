@@ -82,6 +82,9 @@ export async function renderer() {
 	function draw(frame, width, height, scale, whole = false) {
 		if (!machine || !(width > 0 && height > 0)) return false;
 		drawAgain = (next, whole) => draw(next, width, height, scale, whole);
+		// While the module starts again the host shows its last frame once more, whose bytes may be gone with the memory they
+		// were in: what is on the screen stays.
+		if (frame.count && !frame.quads.length) return false;
 		if (last.same(frame, width, height, scale, pictures.changes)) {
 			stats.skipped++;
 			return false;

@@ -183,7 +183,7 @@ export default async function (page, check, { steps }) {
 		await tab.settle();
 		// Without the folders that another subject has opened, which every project shows.
 		const says = await tab.tab.locator("#bin .tile[data-key]").evaluateAll((all) => all.filter((one) => !/^(at|into):/.test(one.dataset.key)).map((one) => `${one.ariaLabel}${one.ariaDisabled ? " off" : ""}`));
-		equal(says.join("; "), "hush.wav, 0:02; red.bmp; lost.mp4, Missing", "the bin");
+		equal(says.join("; "), "lost.mp4, Missing; Opening, Missing; Stream start, Missing; Boss fight, Missing; Reaction, Missing; Music, Missing; Boom, Missing; Voice, Missing; hush.wav, 0:02; red.bmp", "the bin: what is missing first, also what only the clips know");
 		await tab.look("server-files");
 		const red = await tab.tab.evaluate(() => {
 			const picture = document.querySelector('#bin [data-key="f2"] canvas');

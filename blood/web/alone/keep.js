@@ -5,6 +5,7 @@ import { newHost, onFrame, onStartedAgain, projectBytes, projectHost, projectTex
 import { media } from "../media.js";
 import { addFiles, cannotOpen, fileNameOf, keptBy, openProject } from "../projects.js";
 import { saveAs } from "../save-as.js";
+import { isUnlike } from "../unlike.js";
 import { say, titleOf } from "../words.js";
 import { ask, askToKeep, newId, trouble } from "./ask.js";
 import { hideCard, showCard, workLine } from "./cards.js";
@@ -159,10 +160,10 @@ function copy(one, { id, name, file }) {
 
 /**
  * A file of this computer came into the open project: `opened` is what `media.add` takes. The same file as one that is
- * missing takes its place, so that the clips have it again.
+ * missing takes its place, so that the clips have it again, and so does one that was chosen for the missing one `id`.
  */
-function took(opened, file) {
-	const missing = at.gone.find(({ name, bytes }) => name === file.name && (bytes === null || bytes === file.size));
+function took(opened, file, id) {
+	const missing = at.gone.find((one) => one.id === id) ?? at.gone.find(({ name, bytes }) => name === file.name && (bytes === null || bytes === file.size));
 	const taken = missing ? { ...opened, id: missing.id } : opened;
 	if (missing) isGone(at.gone.filter((one) => one !== missing));
 	at.files.set(taken.id, { bytes: file.size, type: file.type, file });
@@ -172,11 +173,44 @@ function took(opened, file) {
 	return taken;
 }
 
+/** So much is compared at a time. */
+const PIECE = 4 << 20;
+
+/** The id of the file of the open project that is this one: the same name and the same bytes. */
+async function same(file) {
+	for (const [id, one] of at.files) {
+		if (!one.file || one.file.size !== file.size || media.get(id)?.info.name !== file.name) continue;
+		let isSame = true;
+		for (let from = 0; isSame && from < file.size; from += PIECE) {
+			const [a, b] = await Promise.all([one.file, file].map(async (blob) => new Uint8Array(await blob.slice(from, from + PIECE).arrayBuffer())));
+			isSame = a.length === b.length && a.every((byte, i) => byte === b[i]);
+		}
+		if (isSame) return id;
+	}
+}
+
 function isGone(files) {
 	at.gone = files;
-	media.gone = files.map(({ id, name }) => ({ id, name }));
+	// The card with them is that of every project (missing.js).
+	media.gone = files.map(({ id, name, what, role }) => ({ id, name, kind: kindOf(what), ...(role && { for: role }) }));
 	media.changes++;
-	tellGone();
+}
+
+const kindOf = (what) => (what === "sound" ? "audio" : what);
+const factsOf = ({ what, seconds, width, height, bytes }) => ({ kind: kindOf(what), duration: what === "image" ? undefined : seconds, width, height, bytes: bytes ?? undefined });
+
+/**
+ * A file the person chose for the missing one `id`. One that is not surely the same is only taken with `over`: it fails
+ * with what differs, as the server does (`may`, `was`, `unfit`).
+ */
+function gave(opened, file, id, over) {
+	const was = factsOf(at.gone.find((one) => one.id === id) ?? {});
+	const now = { ...factsOf({ ...opened, bytes: file.size }), name: file.name };
+	const fits = !was.kind || now.kind === was.kind || (was.kind === "image" && now.kind === "model") || (was.kind === "audio" && now.kind === "video");
+	const no = (more) => Object.assign(Error(say("This file does not fit", "File ini tidak cocok")), { was, ...more });
+	if (!fits) throw no({ may: [], unfit: true });
+	if (!over && (isUnlike(was, now) || (was.duration > 0 && !(Math.abs(now.duration - was.duration) <= 0.1)))) throw no({ may: [{ ...now, over: true }] });
+	return took(opened, file, id);
 }
 
 // Words --------------------------------------------------------------------------------------------
@@ -205,14 +239,6 @@ async function again() {
 	for (const one of failed) copy(at, one);
 	at.since ||= performance.now();
 	await save(at);
-}
-
-function tellGone() {
-	if (!at.gone.length) return hideCard("gone");
-	showCard("gone", {
-		title: say("Files are missing", "Ada file yang hilang"),
-		text: say(`Not in this browser: ${namesOf(at.gone)}. Import it again.`, `Tidak ada di browser ini: ${namesOf(at.gone)}. Impor lagi ya.`),
-	});
 }
 
 /** Once in this browser, with the first file that comes in: where the work is, and what takes it away. */
@@ -439,7 +465,6 @@ function look({ state }) {
 		leave(at);
 		at = new Kept(newId());
 		hideCard("lost");
-		hideCard("gone");
 	}
 	changed();
 }
@@ -488,6 +513,8 @@ const keeper = {
 		return !!at.saving || copying > 0;
 	},
 	took,
+	same,
+	gave,
 	rest,
 	/** The key and the command for saving: it is saved already, and that is what one wants to hear. */
 	async save() {

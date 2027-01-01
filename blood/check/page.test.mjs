@@ -133,6 +133,9 @@ test("a box in a picture is moved and pulled, also turned and outside of it", ()
 test("three findings of a kind are one row, at the first", () => {
 	const list = [{ kind: "gap", from: 4 }, { kind: "flash", from: 2 }, { kind: "gap", from: 6 }, { kind: "gap", from: 9 }, { kind: "nobody knows", from: 1 }, { kind: "flash", from: 5 }];
 	assert.deepEqual(folded(list), [{ kind: "flash", from: 2, count: 1 }, { kind: "gap", from: 4, count: 3 }, { kind: "flash", from: 5, count: 1 }]);
+	// Of files that are missing each has its name.
+	const gone = ["a.mp4", "b.mp4", "c.mp4"].map((name, from) => ({ kind: "offline", from, name }));
+	assert.deepEqual(folded(gone), gone.map((one) => ({ ...one, count: 1 })));
 });
 
 test("the corners of a mask: where they are in the picture, and one more on a curve", () => {

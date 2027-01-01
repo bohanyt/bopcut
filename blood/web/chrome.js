@@ -57,6 +57,8 @@ import { freezeFrame } from "./freeze.js";
 import { EV } from "./ui/abi.js";
 import { halvesOf } from "./halves.js";
 import { pickNose } from "./nose.js";
+import { findAgain, relink } from "./again.js";
+import { missingFiles, showMissing } from "./missing.js";
 import { onUpdate, showUpdate, updateSign } from "./updates.js";
 import { panelDid } from "./wants.js";
 import { say } from "./words.js";
@@ -197,7 +199,7 @@ export function showPageChrome(surface, player, recordKey) {
 	openChanges = changes.open;
 	awayCard(surface, versions, changes.open);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, relink: (...id) => findAgain(missingFiles().find((file) => file.id === id.join(" "))), home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -240,6 +242,7 @@ export function showPageChrome(surface, player, recordKey) {
 		document.body.classList.toggle("cards", laid.cards.length > 0);
 		showPanels(laid);
 		showCards(laid.cards);
+		showMissing(laid, relink);
 		// The own style has its tabs as signs in a column, the others by name in a row.
 		const { style } = JSON.parse(laid.kept);
 		const inColumn = laid.cards.length > 0 && style === "bopcut";

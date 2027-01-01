@@ -31,7 +31,7 @@ export default async function (first, check) {
 		await (await chooser).setFiles(process.env.FILM);
 		await tab.locator("#bin .tile", { hasText: "colors.mp4" }).first().dblclick();
 		await tab.locator("#trimmer").waitFor({ timeout: 20000 });
-		await page.press("Add", "#trimmer");
+		await page.press("Add all", "#trimmer");
 		await page.until(() => editor.report().clips === 1, "the clip", 10000);
 		await page.press("Text", "#tabs");
 		equal(await tab.locator("#trimmer").isVisible(), false, "the window of the file, once the person goes on");
@@ -42,6 +42,15 @@ export default async function (first, check) {
 		await page.wait();
 		equal((await page.report()).clips, 3, "clips with the title");
 		await page.look("alone");
+	});
+
+	await check("without a server the same file brought in again is kept once", async () => {
+		await page.press("Media", "#tabs");
+		const chooser = tab.waitForEvent("filechooser");
+		await page.press("Import", "#bin");
+		await (await chooser).setFiles(process.env.FILM);
+		await page.until(() => document.querySelector("#note")?.textContent === "Already in Media, so that one is used: colors.mp4", "that it is there already", 20000);
+		equal(await tab.locator("#bin .tile", { hasText: "colors" }).count(), 1, "tiles of it");
 	});
 
 	await check("without a server it is exported", async () => {

@@ -164,7 +164,7 @@ export default async function (first, check, { steps }) {
 	await check("in the tall cut two clips fill the top and bottom halves", async () => {
 		await page.press("Media", "#tabs");
 		await tab.locator('#bin .tile[aria-label^="green.mp4"]').dblclick();
-		if (await tab.locator("#trimmer").isVisible()) await page.press("Add", "#trimmer");
+		if (await tab.locator("#trimmer").isVisible()) await page.press("Add all", "#trimmer");
 		await page.settle();
 		await page
 			.until(() => {

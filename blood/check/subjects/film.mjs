@@ -922,7 +922,7 @@ export default async function (first, check, { steps }) {
 		await page.key("i");
 		await seek(3.5);
 		await page.key("o");
-		await page.press("Add", "#trimmer");
+		await page.press("Add part", "#trimmer");
 		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 10000);
 		equal(JSON.stringify((await main())[1]), "[2.5,1,2.5]", "before, length and after");
 		// From a word to another one.
@@ -1084,7 +1084,7 @@ export default async function (first, check, { steps }) {
 		equal(await count(), 1, "clips on the main track");
 		await tile("walk.mp4").dblclick();
 		await tab.locator("#trimmer").waitFor({ timeout: 20000 });
-		await page.press("Add", "#trimmer");
+		await page.press("Add all", "#trimmer");
 		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 20000);
 		// The file of the project stands over the folder.
 		await tile("walk.mp4").click({ button: "right" });

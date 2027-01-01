@@ -1,4 +1,4 @@
-// Files that are gone and newer versions of files, by hand: "Find" on a tile and "Newer versions…" of a folder. All of
+// Files that are gone and newer versions of files, by hand: "Relink…" on a tile and "Newer versions…" of a folder. All of
 // the files are really there, on the disk of the server of the steps.
 import { equal } from "../lib/checks.mjs";
 import { project, scene, track } from "../lib/project.mjs";
@@ -57,12 +57,12 @@ export default async function (first, check, { steps }) {
 		steps.away("Moved", { "hum.wav": hum, "day 2/beep.wav": beep, "call.wav": sound(5, 500) });
 		await tile("hum.wav").click();
 		await window.waitFor();
-		equal(await window.locator("p").textContent(), "hum.wav is in none of the opened folders. Open its folder first.", "what it says");
+		equal(await window.locator("p").textContent(), "It is in none of the opened folders. Choose the file, or open its folder.", "what it says");
 		await page.look("nowhere");
 		await window.locator("button", { hasText: "Open folder" }).click();
 		await window.locator("li").waitFor();
 		await news("hum.wav is back, and 1 more from its folder");
-		equal(await bin(), "hum.wav, 0:04; beep.wav, 0:03; call.wav, Missing", "the bin after it was found");
+		equal(await bin(), "call.wav, Missing; hum.wav, 0:04; beep.wav, 0:03", "the bin after it was found");
 		equal((await lines([".name", ".side", ".differs"])).join("; "), "call.wav, 5 s, 2 s longer", "the one that is not the same");
 		await page.look("others");
 		await window.locator("button", { hasText: "Use this one" }).click();
@@ -78,7 +78,7 @@ export default async function (first, check, { steps }) {
 		await tab.locator("#bin .more", { hasText: "Bare" }).waitFor();
 		equal(await bin(), "murmur.wav, Missing", "the bin before");
 		await tile("murmur.wav").click({ button: "right" });
-		await tab.locator("#tile-menu button", { hasText: "Find" }).click();
+		await tab.locator("#tile-menu button", { hasText: "Relink…" }).click();
 		await news("murmur.wav is back");
 		equal(await bin(), "murmur.wav, 0:04", "the bin after");
 		equal(await window.count(), 0, "windows");
