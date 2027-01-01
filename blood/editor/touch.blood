@@ -52,6 +52,13 @@ fn Editor.finger(mut s: Editor, does: str, x: f32, y: f32) {
     match does {
         "start" => s.hold_end(.Left, x, down)
         "end" => s.hold_end(.Right, x, down)
+        "loud" => {
+            s.note = ""
+            s.slid_from = s.playhead
+            let c = s.only_picked() ?? return
+            let id = c.id.clone()
+            s.grab_loud(id, x, down, true)
+        }
         "take" => {
             s.note = ""
             s.slid_from = s.playhead

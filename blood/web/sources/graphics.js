@@ -482,7 +482,7 @@ export class Graphics {
 		ink.lineWidth = wide;
 		ink.lineCap = ["butt", "round", "square"].includes(s.lineCap) ? s.lineCap : "round";
 		ink.lineJoin = ["miter", "round", "bevel"].includes(s.lineJoin) ? s.lineJoin : "round";
-		const dash = Number(s.dash) || 0;
+		const dash = (Number(s.dash) || 0) * (s.ofBox === true ? Math.min(w, h) / BOX : 1);
 		ink.setLineDash(dash > 0 ? [dash, dash] : []);
 		ink.stroke(path);
 		ink.setLineDash([]);

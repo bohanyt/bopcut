@@ -55,7 +55,7 @@ priv fn fitting(heard: Heard, c: project.Clip) -> Vec<str> {
         .Speech => if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["tighten", "clean", "captions"] },
         .Music => ["duck", "beats", "fade"],
         // Nobody has read it yet: a video most likely speaks, a sound can be either.
-        .Unread => if is_sound(c) { ["tighten", "clean", "captions", "duck", "beats", "fade"] } else if c.content is .Video(_) { ["face", "clean", "captions"] } else { ["clean", "captions", "fade"] },
+        .Unread => if is_sound(c) { ["tighten", "clean", "captions", "duck", "beats", "fade"] } else if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["clean", "captions", "fade"] },
     }
 }
 
@@ -135,7 +135,7 @@ priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let first = s.clip(ids[0]) ?? fail no_clip(s, ids[0])
     match tool.key {
         "tighten" => {
-            if person { if words_first(ask, p, s, ids, "tighten")? is .Some(reply) { return move reply } }
+            if person { return pauses_asked(ask, p, s, ids)? }
             return tighten(ask, p)?
         }
         // In the editor a person clicks the nose; the press never comes here.
@@ -164,6 +164,16 @@ priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         }
         "duck" => {
             v.json("clips", list_json(ids))
+            // The page finds out who speaks when, and says how it went.
+            if person {
+                v.text("do", "sound.duck")
+                v.text("lang", if in_indonesian(ask)? { "id" } else { "en" })
+                let out = feature.Values.new()
+                out.json("needs", "[]")
+                out.json("clips", list_json(ids))
+                out.json("send", v.done())
+                return feature.says(out)
+            }
             if feature.has(ask, "words") && ask.get("words") is .Some(words) && words.is_object() { v.json("words", raw_of(ask, "words")) }
             sent_to("sound", "duck", v, p)?
         }
@@ -188,23 +198,57 @@ priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
 }
 
-/// For a person who presses a tool that needs the words of these clips: what has to be heard first, and the same press
-/// for after that. None when all of it was heard.
-priv fn words_first(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, tool: str) -> Option<feature.Reply> fails { No } {
+/// How much stays beside a voice whose pauses were found by how loud it is: its first and last sounds are soft.
+priv const PAD_HEARD: f64 = 0.12
+
+/// For a person who presses "tighten": the message that counts the pauses and cuts them, which the page shows first
+/// (web/pauses.js). Where not all words of these clips are known it goes by how loud they are, and `"media"` has the files
+/// the page listens to for that: theirs, and those of whatever else may be a voice.
+priv fn pauses_asked(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> feature.Reply fails { No } {
+    let send = feature.Values.new()
+    send.text("do", "moments.tighten")
+    send.text("scene", s.id)
+    send.json("clips", list_json(ids))
+    send.flag("person", true)
+    send.text("lang", if in_indonesian(ask)? { "id" } else { "en" })
+    let files: Vec<str> = []
+    if !knows_words(ask, p, s, ids) {
+        let voices = ids.clone()
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            if t.muted || t.hidden { continue }
+            for c in t.clips {
+                if !is_heard(c) { continue }
+                if !voices.contains(c.id) {
+                    let speaks = heard_as(ask, s, c) == .Speech
+                    if speaks { voices.push(c.id.clone()) } else if is_sound(c) { continue }
+                }
+                let file = file_of(c)
+                if !file.is_empty() && !files.contains(file) { files.push(file) }
+            }
+        }
+        send.json("voices", list_json(voices))
+        // Words of a part of it would make a pause of all the rest.
+        send.json("words", "{}")
+        send.number("pad", PAD_HEARD)
+    }
+    let v = feature.Values.new()
+    v.json("needs", "[\"pauses\"]")
+    v.json("clips", list_json(ids))
+    v.json("media", list_json(files))
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+/// Whether all that is said in these clips is known.
+priv fn knows_words(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
+    for id in ids { if s.clip(id) is .Some(c) { if words_of(ask, file_of(c)).is_empty() { return false } } }
     let v = feature.Values.new()
     v.text("scene", s.id)
     v.json("clips", list_json(ids))
     for key in ["words", "heard", "media"] { if feature.has(ask, key) { v.json(key, raw_of(ask, key)) } }
-    let said = match sent_to("text", "hear", v, p)? { .Says { values, .. } => values.clone(), other => return .Some(move other) }
-    if !said.contains("\"needs\"") { return .None }
-    let again = feature.Values.new()
-    again.text("do", "moments.press")
-    again.text("scene", s.id)
-    again.text("place", "settings")
-    again.text("key", "tool:$tool")
-    again.json("clips", list_json(ids))
-    for key in ["lang", "at"] { if feature.has(ask, key) { again.json(key, raw_of(ask, key)) } }
-    .Some(.Says { values: "${said[0..said.len() - 1]},\"send\":${again.done()}}", text: "" })
+    let reply = sent_to("text", "hear", v, p) catch { _no => return false }
+    match reply { .Says { values, .. } => !values.contains("\"needs\""), _ => false }
 }
 
 /// A message to another package, and its answer as it is.
