@@ -3,7 +3,8 @@ namespace animation
 
 /// The size of a file as "files" of the message has it, which the server adds. None for one that is not there.
 pub fn file_size(ask: std.json.DocNode, media: str) -> Option<project.Size> {
-    let item = file_row(ask, media)?
+    let list = ask.get("files")?
+    let item = list.at(file_row(list, media)?)?
     let width = feature.number(item, "width") catch { _wrong => return .None }
     let height = feature.number(item, "height") catch { _wrong => return .None }
     if width is .Some(w) && height is .Some(h) && w > 0.0 && h > 0.0 && w < 1000000.0 && h < 1000000.0 { .Some(project.Size { width: w, height: h }) } else { .None }
@@ -11,17 +12,18 @@ pub fn file_size(ask: std.json.DocNode, media: str) -> Option<project.Size> {
 
 /// Whether "files" says that a file has no size of its own and is seen in a picture as large as the frame: a 3D model.
 pub fn fills_frame(ask: std.json.DocNode, media: str) -> bool {
-    let .Some(item) = file_row(ask, media) else { return false }
+    let list = ask.get("files") ?? return false
+    let item = list.at(file_row(list, media) ?? return false) ?? return false
     let fills = item.get("frame") ?? return false
     fills.as_bool() == Option.Some(true)
 }
 
-priv fn file_row(ask: std.json.DocNode, media: str) -> Option<std.json.DocNode> from { ask } {
-    let list = ask.get("files")?
+/// Which one of "files" the file is.
+priv fn file_row(list: std.json.DocNode, media: str) -> Option<u64> {
     for i in 0..list.len() {
         let item = list.at(i) ?? continue
         let id = feature.text(item, "id") catch { _wrong => continue }
-        if id == Option.Some(media.clone()) { return .Some(item) }
+        if id == Option.Some(media.clone()) { return .Some(i) }
     }
     .None
 }

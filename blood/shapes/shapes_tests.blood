@@ -198,9 +198,8 @@ test "a shape from before frames were kept is where the picture is, also when th
     let _ = try free.run("let go", edits, .Strict)
     assert clip(free, "b").links.attached.is_none() && box_pictured(free, "b", 1.0) == "216 282 648 379"
     // In another frame the zoom goes to a point of that one, for the picture and for what is asked.
-    let settings = c.project.settings.clone()
-    settings.canvas = project.Size { width: 1080.0, height: 1080.0 }
-    let _ = try c.run("square", [project.Edit.SetSettings { settings: Box.new(move settings) }], .Strict)
+    let square = project.SceneEdit.SetScene { change: .Canvas(.Some(project.Size { width: 1080.0, height: 1080.0 })) }
+    let _ = try c.run("square", [project.Edit.In { scene: "s", edit: move square }], .Strict)
     assert box_pictured(c, "b", 1.0) == box_said(c, "b", 1.0) && box_said(c, "b", 1.0) == "216 -54 648 43"
 }
 
