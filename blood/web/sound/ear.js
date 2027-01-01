@@ -1,19 +1,23 @@
 // What the page alone knows of hearing: which clips and tracks play without their effects for now, and who watches
-// what an effect does (`down.js`). The mixer of the preview asks here (`ear` in web/sources/sound.js); an export never does.
+// what an effect does (`down.js`) or draws the tones behind an equalizer (`bands.js`). The mixer of the preview asks here (`ear` in web/sources/sound.js); an export never does.
 import { onFrame, onMade } from "../bridge.js";
 import { tellLasting } from "../wants.js";
 
 const dry = { clip: new Set(), track: new Set() };
 /** Meters on the page: `{ element, of, heard }`, where `of` answers `[kind, id]`. */
 const meters = new Set();
+/** Graphs on the page: `{ element, of, draw }`. */
+const graphs = new Set();
+/** The node that knows the tones of a clip or a track, by `kind id`. */
+const nodes = new Map();
 /** Who is told that something is to be heard otherwise. */
 const listeners = new Set();
 export const onHeardOtherwise = (listener) => listeners.add(listener);
 
-const watching = (kind, id) =>
-	[...meters].filter((one) => {
+const watching = (kind, id, all = meters) =>
+	[...all].filter((one) => {
 		// A panel that was built anew has others.
-		if (!one.element.isConnected) return void (one.seen && meters.delete(one));
+		if (!one.element.isConnected) return void (one.seen && all.delete(one));
 		one.seen = true;
 		const [of, whose] = one.of();
 		return of === kind && whose === id;
@@ -25,7 +29,15 @@ export const ear = {
 	heard(kind, id, values) {
 		for (const one of watching(kind, id)) one.heard(values);
 	},
+	isDrawn: (kind, id) => watching(kind, id, graphs).length > 0,
+	tones(kind, id, node) {
+		if (node) nodes.set(`${kind} ${id}`, node);
+		else nodes.delete(`${kind} ${id}`);
+	},
 };
+
+/** From now on `draw` gets the node with the tones of `of()` in each frame while the film plays, and null while it does not. */
+export const watchTones = (one) => graphs.add(one);
 
 /** From now on `heard` gets what the effects of `of()` do, about 20 times a second while they play. */
 export const watchEffects = (one) => meters.add(one);
@@ -38,8 +50,15 @@ function tellDry() {
 export function keepEar() {
 	let opened = -1;
 	onFrame(({ state }) => {
+		for (const one of graphs) {
+			if (one.element.isConnected) {
+				one.seen = true;
+				one.draw((state.playing && nodes.get(one.of().join(" "))) || null);
+			} else if (one.seen) graphs.delete(one);
+		}
 		if (state.opened === opened) return;
 		opened = state.opened;
+		nodes.clear();
 		dry.clip.clear();
 		dry.track.clear();
 	});

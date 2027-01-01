@@ -401,7 +401,7 @@ export class Mix {
 		const made = (key, settings, who, next, end, [kind, id]) => {
 			let strip = strips.get(key);
 			if (!strip) {
-				strip = { input: context.createGain(), node: null, isWatched: false, next: null, signature: null, end: null, until: 0, tail: 0, late: 0 };
+				strip = { input: context.createGain(), node: null, isWatched: false, tones: null, isDrawn: false, next: null, signature: null, end: null, until: 0, tail: 0, late: 0 };
 				strips.set(key, strip);
 			}
 			const signature = JSON.stringify(settings);
@@ -430,6 +430,18 @@ export class Mix {
 				if (strip.next) last.disconnect();
 				last.connect(next);
 				strip.next = next;
+				// Whoever listened in was cut off with it.
+				strip.isDrawn = false;
+			}
+			// The tones are heard after the effects, as the loudspeaker gets them.
+			const isDrawn = !!this.#ear?.isDrawn?.(kind, id);
+			if (strip.isDrawn !== isDrawn) {
+				strip.isDrawn = isDrawn;
+				strip.tones ??= new AnalyserNode(context, { fftSize: 4096, smoothingTimeConstant: 0.75 });
+				const last = strip.node ?? strip.input;
+				if (isDrawn) last.connect(strip.tones);
+				else last.disconnect(strip.tones);
+				this.#ear.tones(kind, id, isDrawn ? strip.tones : null);
 			}
 			if (strip.node && strip.end !== end) effects.end(strip.node, (strip.end = end));
 			late += strip.late;

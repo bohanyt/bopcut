@@ -354,7 +354,7 @@ priv fn effect_rows(mut sheet: Sheet, p: project.Params, pre: str, of: str) {
             add_put(mut sheet, "meter", "${pre}meter:$id", label, move v)
         }
         if !e.styles.is_empty() { add_choice(mut sheet, "${pre}style:$id", "Style", style_worn(p, e), [x.name.clone() for x in e.styles]) }
-        if id == "eq" { bands_part(mut sheet, p, e, pre) }
+        if id == "eq" { bands_part(mut sheet, p, e, pre, of) }
         for k in e.knobs { knob_part(mut sheet, p, e, k, pre) }
         add_button(mut sheet, "${pre}up:$id", "Earlier", "", i > 0)
         add_button(mut sheet, "${pre}down:$id", "Later", "", i + 1 < chain.len())
@@ -389,8 +389,9 @@ priv fn knob_part(mut sheet: Sheet, p: project.Params, e: Effect, k: Knob, pre: 
 
 priv const BANDS: [str; 7] = ["lowCut", "low", "mid1", "mid2", "mid3", "high", "highCut"]
 
-/// The equalizer as a graph with a point for each band. One that cuts is there while it is on.
-priv fn bands_part(mut sheet: Sheet, p: project.Params, e: Effect, pre: str) {
+/// The equalizer as a graph with a point for each band. One that cuts is there while it is on. `of` is the clip or the
+/// track whose sound the page draws behind it.
+priv fn bands_part(mut sheet: Sheet, p: project.Params, e: Effect, pre: str, of: str) {
     let rows: Vec<str> = []
     for name in BANDS {
         let cuts = name.ends_with("Cut")
@@ -411,6 +412,7 @@ priv fn bands_part(mut sheet: Sheet, p: project.Params, e: Effect, pre: str) {
         }
     }
     let v = feature.Values.new()
+    v.text(if pre.is_empty() { "clip" } else { "track" }, of)
     v.json("bands", "[${std.text.join(rows, ",")}]")
     v.json("values", now.done())
     let label = in_words(e.title, sheet.id)
