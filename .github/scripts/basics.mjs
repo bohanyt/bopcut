@@ -306,6 +306,31 @@ await run("text presets on a phone", async (start) => {
 	check("so can the last button of the sheet", end.on, end);
 });
 
+await run("a file dropped on the preview", async (start) => {
+	const o = await start(); const { page } = o;
+	await newProject(o); await draft(o, [redOnMain]);
+	await page.waitForFunction(() => window.agent.ready().mediaLoaded); await seek(page, 1);
+	/** What the page does with a picture held over, or dropped on, an element. */
+	const drag = (type, selector) => page.evaluate(async ([type, selector]) => {
+		const canvas = document.createElement("canvas"); canvas.width = canvas.height = 64; canvas.getContext("2d").fillRect(0, 0, 64, 64);
+		const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File([await new Promise((done) => canvas.toBlob(done))], "stall.png", { type: "image/png" }));
+		const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer });
+		const places = [...document.querySelectorAll(selector)].filter((place) => place.checkVisibility());
+		places.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0].dispatchEvent(event);
+		return event.defaultPrevented;
+	}, [type, selector]);
+	const preview = "canvas:not([data-timeline-element-id] canvas)";
+	await drag("dragenter", preview); await page.locator("[data-preview-drop]").waitFor();
+	await page.screenshot({ path: path.join(OUT, "preview-drop.png") });
+	check("the preview takes the file", await drag("drop", preview), false);
+	await page.waitForFunction(() => window.agent.editor.scenes.getActiveScene().tracks.overlay.some((track) => track.elements.length));
+	const now = await clips(page);
+	check("it is on the timeline at the playhead", now.length === 2 && now.some((c) => c.includes("stall") && c.includes(" 1.00+")), now);
+	check("the sign is gone", !(await page.locator("[data-preview-drop]").count()), "still there");
+	check("a file dropped elsewhere is refused, not opened", await drag("drop", "body"), false);
+	check("no error on the page", !o.errors.length, o.errors);
+});
+
 await run("a voice recorded", async (start) => {
 	const o = await start(); const { page } = o;
 	await newProject(o); await draft(o, [redOnMain]);

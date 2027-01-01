@@ -17,7 +17,8 @@ beforeEach(async () => {
 	dom = new Window();
 	const globals = {
 		window: dom, document: dom.document, navigator: dom.navigator, Node: dom.Node, Element: dom.Element,
-		HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement, IS_REACT_ACT_ENVIRONMENT: true,
+		HTMLElement: dom.HTMLElement, HTMLInputElement: dom.HTMLInputElement,
+		requestAnimationFrame: (then: () => void) => setTimeout(then, 0), IS_REACT_ACT_ENVIRONMENT: true,
 	};
 	const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 	restoreGlobals = () => {
