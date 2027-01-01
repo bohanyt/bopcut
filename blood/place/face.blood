@@ -433,8 +433,8 @@ priv fn put_face(mut c: project.Clip, stage: Stage, zoom: f64, looks: Vec<Look>,
         way.push(Step { time: look.time, at: [middle_x(stage.window) - x * stage.one.width * across, middle_y(stage.window) - y * stage.one.height * down, 1.0, 1.0, 0.0], is_seen: look.is_seen })
     }
     let kept = few_steps(way, 2.0)
-    put_way(mut c, "transform.positionX", 0, way, kept, .None, grid.frame())
-    put_way(mut c, "transform.positionY", 1, way, kept, .None, grid.frame())
+    put_way(mut c, "transform.positionX", 0, way, kept, .None, grid.frame(), false)
+    put_way(mut c, "transform.positionY", 1, way, kept, .None, grid.frame(), false)
     c.animations.retain({ a => a.path != "transform.scaleX" && a.path != "transform.scaleY" && a.path != "transform.rotate" })
     c.params.set("transform.scaleX", .Number(tidied(across)))
     c.params.set("transform.scaleY", .Number(tidied(down)))

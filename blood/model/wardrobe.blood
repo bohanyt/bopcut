@@ -249,7 +249,7 @@ priv fn face_fields(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>,
 }
 
 /// The face was changed in the tab: a feeling, the sticker of one place, or something extra.
-priv fn change_face(sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, fields: feature.Values) -> feature.Reply fails { animation.Stop } {
+priv fn change_face(sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, mut fields: feature.Values) -> feature.Reply fails { animation.Stop } {
     if faced(s, ids).is_none() { return .Unknown }
     let c = s.clip(ids[0]) ?? return .Unknown
     if at >= c.end() { fail animation.stop(sheet.say("Put the playhead over the clip.", "Taruh playhead di atas klipnya.")) }

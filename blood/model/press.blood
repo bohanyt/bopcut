@@ -109,7 +109,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         if !FEELING_NAMES.any({ x => x.0 == name }) { return .Unknown }
         let v = feature.Values.new()
         v.text("face", name)
-        return change_face(sheet, p, s, ids, at, v)?
+        return change_face(sheet, p, s, ids, at, mut v)?
     }
     if animation.after_word(key, "extra:") is .Some(name) {
         let parts = faced(s, ids) ?? return .Unknown
@@ -117,7 +117,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         let v = feature.Values.new()
         v.text("extra", name)
         v.flag("on", !is_out(c, "Extra_${name}", at.sub(c.start).clamp(tempo.Time.ZERO, c.duration)))
-        return if looks_after(parts, "Extra_").contains(name) { change_face(sheet, p, s, ids, at, v)? } else { .Unknown }
+        return if looks_after(parts, "Extra_").contains(name) { change_face(sheet, p, s, ids, at, mut v)? } else { .Unknown }
     }
     if key == "stickers" { return press_stickers(ask, p, s, ids)? }
     if key == "still" && (kind == .Alone || kind == .Stands) {
@@ -180,7 +180,7 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
         if !slots_of(parts)[i].looks.contains(value) { return .Unknown }
         let v = feature.Values.new()
         v.text(place, value)
-        return change_face(sheet, p, s, ids, at, v)?
+        return change_face(sheet, p, s, ids, at, mut v)?
     }
     if key == "pose" { return turn_part(sheet, p, s, ids, at, value)? }
     let t = animation.turn_of(p)

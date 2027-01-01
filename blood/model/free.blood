@@ -52,7 +52,7 @@ priv fn as_model(ask: std.json.DocNode, p: project.Project, who: Coming, media: 
     let fields = ask.fields()
     while fields.next(ask) is .Some(one) {
         let key = one.key_str()
-        if !["character", "character_file", "file", "look", "skin", "set", "sky", "color"].contains(key) { out.json(key, std.text.from_utf8_lossy(one.value.raw_bytes())) }
+        if !["character", "character_file", "file", "look", "skin", "set", "sky", "color"].any({ x => x == key }) { out.json(key, std.text.from_utf8_lossy(one.value.raw_bytes())) }
     }
     out.text("media", media)
     if !file.is_empty() { out.json("file", file) }

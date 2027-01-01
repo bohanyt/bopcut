@@ -16,7 +16,7 @@ test "a place fills a scene, right over its ground" {
     assert send(mut c, "add", "{\"scene\":\"stage\",\"set\":\"stage\",\"color\":\"red\",\"id\":\"place\",${STREAMER}}") == "ok {\"clip\":\"place\"}"
     assert text(c, "place", "modelPlacement") == "file" && clip(c, "place").name == "Stage" && number(c, "place", "transform.positionY") == number(c, "ann", "transform.positionY") - 1.0
     // It is in the middle, whoever stands there.
-    assert clip(c, "place").params.number("transform.positionX") ?? 0.0 == 0.0
+    assert (clip(c, "place").params.number("transform.positionX") ?? 0.0) == 0.0
 }
 
 test "what does not go together is refused before anything is made" {
