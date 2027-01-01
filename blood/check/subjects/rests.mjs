@@ -62,13 +62,13 @@ export default async function (first, check) {
 		const said = await line(first);
 		if (!/^3 jeda, hemat 2,[0-5] dtk$/.test(said)) throw Error(`it says "${said}"`);
 		equal(await tab.textContent("#pauses .also"), "Ikut hilang: 1 klip di dalam jeda", "what goes with them");
-		await tab.locator("#pauses input").fill("1.2");
+		await tab.locator("#pauses-shortest").fill("1.2");
 		const fewer = await line(first);
 		if (!/^1 jeda, hemat 1,[1-4] dtk$/.test(fewer)) throw Error(`longer than 1.2 s it says "${fewer}"`);
-		await tab.locator("#pauses input").fill("2");
+		await tab.locator("#pauses-shortest").fill("2");
 		equal(await line(first), "Tidak ada jeda sepanjang itu.", "longer than 2 s");
 		equal(await tab.locator("#pauses .go").isDisabled(), true, "nothing to press then");
-		await tab.locator("#pauses input").fill("0.4");
+		await tab.locator("#pauses-shortest").fill("0.4");
 		equal(JSON.stringify(await clipsOf(first)), before, "the clips");
 		return said;
 	});

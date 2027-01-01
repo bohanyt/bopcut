@@ -6,6 +6,11 @@ namespace sound
 /// it is quiet.
 priv const VOICE_RESTS: f64 = 0.08
 priv const VOICE_PAUSES: u64 = 2
+/// What a person says between two rests takes so long, in seconds. A beat or a click is shorter.
+priv const WORD: f64 = 0.2
+/// So many steps in a row, as long as each other but for this, are a beat.
+priv const IN_A_ROW: u64 = 6
+priv const IN_STEP: f64 = 0.05
 /// Stretches of a file so close, in seconds, are measured as one: a pause that was cut out between them says that
 /// somebody speaks.
 priv const NEXT_TO: f64 = 3.0
@@ -75,12 +80,16 @@ pub fn parts_played(s: project.Scene, ids: Vec<str>) -> (Vec<str>, str) {
     (files, "{${std.text.join(lists, ",")}}")
 }
 
-/// Whether what was measured in `parts` of a file is somebody who speaks: it rests several times while it goes on. The
-/// silence before it begins and after its end says nothing.
+/// Whether what was measured in `parts` of a file is somebody who speaks: it rests several times while it goes on, and
+/// what is between the rests is mostly longer than a beat and doesn't come in step. The silence before it begins and
+/// after its end says nothing.
 pub fn rests_as_voice(parts: Vec<(f64, f64)>, quiet: Vec<(f64, f64)>) -> bool {
     let count: u64 = 0
     let rests = 0.0f64
     let length = 0.0f64
+    let heard: u64 = 0
+    let words: u64 = 0
+    let steps: Vec<f64> = []
     for part in parts {
         let from = part.0
         let to = part.1
@@ -90,9 +99,25 @@ pub fn rests_as_voice(parts: Vec<(f64, f64)>, quiet: Vec<(f64, f64)>) -> bool {
         }
         if to <= from { continue }
         length += to - from
-        for q in quiet { if q.0 >= from && q.1 <= to { count += 1; rests += q.1 - q.0 } }
+        let at = from
+        for q in quiet {
+            if q.0 < from || q.1 > to { continue }
+            count += 1
+            rests += q.1 - q.0
+            heard += 1
+            if q.0 - at >= WORD { words += 1 }
+            if at > from { steps.push(q.1 - at) }
+            at = q.1
+        }
+        heard += 1
+        if to - at >= WORD { words += 1 }
     }
-    count >= VOICE_PAUSES && rests >= VOICE_RESTS * length
+    if count < VOICE_PAUSES || rests < VOICE_RESTS * length || words * 2 <= heard { return false }
+    if steps.len() < IN_A_ROW { return true }
+    let least = steps[0]
+    let most = steps[0]
+    for x in steps { least = std.f64.min(least, x); most = std.f64.max(most, x) }
+    most - least > IN_STEP
 }
 
 /// What the page has to measure, and the message for after that.
