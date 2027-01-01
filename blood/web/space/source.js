@@ -377,7 +377,9 @@ export class Space3d {
 		const goesOn = (step) => Object.assign(work, { step, from: 0, count: FEW, materials: new Set() });
 		if (work.painter !== painter) {
 			Object.assign(work, { painter, sent: new Set() });
-			work.isReady = () => painter.isReady(work.materials);
+			// Who asks a busy card for anything waits for it: so each step begins when the card has done the one before.
+			work.isReady = () => work.isDone() && painter.isReady(work.materials);
+			work.isDone = painter.untilDone();
 			goesOn(light ? "light programs" : "programs");
 		}
 		const isIdle = this.#frames - this.#shown > 1;
@@ -388,6 +390,8 @@ export class Space3d {
 			work.count = Math.max(FEW, Math.ceil(all / MOST_TURNS));
 			return work.from >= all;
 		};
+		if (work.step === "done") return "done";
+		if (!work.isReady()) return "waits";
 		work.said = work.step;
 		this.#longer = EARLY;
 		try {
@@ -397,7 +401,6 @@ export class Space3d {
 					work.step = "light";
 					return "more";
 				case "light":
-					if (!work.isReady()) return "waits";
 					light();
 					goesOn("programs");
 					return "more";
@@ -405,7 +408,6 @@ export class Space3d {
 					if (some((which) => painter.compile(draw, which, isIdle))) work.step = "textures";
 					return "more";
 				case "textures":
-					if (!work.isReady()) return "waits";
 					if (painter.send(models, work.sent)) return "more";
 					goesOn("shapes");
 				// falls through
@@ -428,6 +430,7 @@ export class Space3d {
 			work.step = "done";
 			throw error;
 		} finally {
+			work.isDone = painter.untilDone();
 			this.#longer = 0;
 		}
 	}

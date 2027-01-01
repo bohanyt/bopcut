@@ -190,6 +190,19 @@ export class Painter {
 		return areReady(this.#gl, materials);
 	}
 
+	/** Answers a function that says whether the card has done all it was asked to so far, without waiting for it. */
+	untilDone() {
+		const ink = this.#gl.getContext();
+		const mark = ink.fenceSync(ink.SYNC_GPU_COMMANDS_COMPLETE, 0);
+		ink.flush();
+		let isDone = false;
+		return () => {
+			if (isDone || ink.isContextLost() || ink.getSyncParameter(mark, ink.SYNC_STATUS) !== ink.SIGNALED) return isDone;
+			ink.deleteSync(mark);
+			return (isDone = true);
+		};
+	}
+
 	/** Sends the next texture of these models to the card: false when all are there. `sent`: a set of the caller, those it was tried with. */
 	send(models, sent) {
 		return sendTexture(this.#gl, models, sent);

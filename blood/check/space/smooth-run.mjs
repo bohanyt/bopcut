@@ -108,7 +108,8 @@ try {
 	tell("at its own speed", after);
 	const drawing = ({ slowest }, moment) => slowest.find(({ seconds }) => Math.abs(seconds - moment) < 0.1)?.drawing;
 	for (const moment of [ONE, TWO]) console.log(`       the 3D scene at ${moment} s: its first picture took ${ms(drawing(before, moment) ?? 0)} to draw before, ${ms(drawing(after, moment) ?? 0)} now (0: not among the slowest)`);
-	console.log(`       changes that had to make something: ${made.length} of 12 before, ${changes(after.pictures, [...flat, ONE, TWO]).filter(({ firsts }) => firsts.length).length} now`);
+	const still = changes(after.pictures, [...flat, ONE, TWO]).filter(({ firsts }) => firsts.length);
+	console.log(`       changes that had to make something: ${made.length} of 12 before, ${still.length} now ${still.map(({ moment, firsts }) => `(${moment} s: ${firsts.join(", ")})`).join(" ")}`);
 
 	await ask("open", { text, files });
 	const ten = await ask("play", { from: FIRST - 1, to: FIRST + 10 * STEP + 0.2, speed: SLOW });

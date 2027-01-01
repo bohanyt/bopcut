@@ -44,8 +44,9 @@ export class Slowest {
 		if (this.#now) this.#now.ahead += ms;
 	}
 
-	/** The film stopped: what comes after it is no gap. */
+	/** The film stopped: what comes after it is no gap, but what the last picture took is. */
 	ends() {
+		if (this.#now) this.#all.push({ ...this.#now, gap: this.#now.drawing + this.#now.ahead });
 		this.#now = null;
 	}
 
