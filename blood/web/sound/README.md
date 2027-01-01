@@ -149,9 +149,9 @@ The numbers come from `docs/agent/audio.md`, `docs/behaviour.md` and the old edi
 | Compressor | punchy lets go in 35% of its release after a short peak and in all of it after a long stretch; smooth lets half go in 30 ms and the rest in 0.5 to 5 s |
 | De-esser | the bend of its shelf is at 0.78 of the frequency, so that from the frequency on nearly all of the amount is there |
 | Muffled | a low pass at 2000 Hz (amount 0) down to 250 Hz (100) |
-| Radio | 250 to 5000 Hz (0), 500 to 2600 Hz (100) |
-| Echo | the first repeat is 0.8 of the amount, each next one 0.25 to 0.55 of the one before |
-| Robot | a wave of 50 Hz and repeats 10 ms apart |
+| Radio | 300 to 3400 Hz (0), 800 to 2000 Hz (100) |
+| Echo | the first repeat is 0.25 (0) to 0.75 (100) of the sound, each next one 0.2 to 0.7 of the one before |
+| Robot | a wave of 45 Hz and repeats 11 ms apart |
 | Reverb | eight delays: 13 to 38 ms for a room, 34 to 88 for a hall, 7 to 27 for a plate, times 0.5 to 1.5 for the size |
 | Pitch | grains 20 ms apart, moved by at most 12.5 ms |
 | Speech | the line is at 40% between the quiet tenth and the loud twentieth of the sound; pauses under 0.35 s belong to it, sounds under 0.12 s are none |
