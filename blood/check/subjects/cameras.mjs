@@ -346,6 +346,8 @@ export default async function (first, check, { steps }) {
 		await page.look("ask");
 		equal(await tab.locator("#cameras button.go").isDisabled(), false, "the button with two");
 		await tab.keyboard.press("Escape");
+		// It goes a moment after it shut.
+		for (let i = 0; i < 40 && (await tab.locator("#cameras").count()); i++) await page.wait(50);
 		equal(await tab.locator("#cameras").count(), 0, "the window after Escape");
 	});
 

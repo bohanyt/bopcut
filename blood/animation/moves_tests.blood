@@ -81,7 +81,7 @@ test "how far is in the numbers of the slider that was shown, also where a name 
     let c = project.Client.alone(film())
     let take = "\"take\""
     let percent = slider_word(Slider { least: 0.0, most: 400.0, step: 1.0, unit: "%", scale: 100.0 })
-    assert percent == "0/400/1/100/%" && slider_in(percent) is .Some(back) && back.scale == 100.0 && back.most == 400.0 && back.unit == "%"
+    assert percent == "0.0/400.0/1.0/100.0/%" && slider_in(percent) is .Some(back) && back.scale == 100.0 && back.most == 400.0 && back.unit == "%"
     assert slider_in("0/400/1/0/%").is_none() && slider_in("0/400").is_none() && slider_in("//1/1/") is .Some(open) && !open.most.is_finite()
     // By its name alone a width of a scale would go by whole sizes.
     assert pressed(mut c, take, 120000, "moves scaleX sway $percent").starts_with("ok")

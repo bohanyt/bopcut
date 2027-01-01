@@ -107,7 +107,7 @@ priv fn find_first(s: project.Scene, c: project.Clip, name: str) -> Option<Found
     if found.is_empty() { .None } else { .Some(found[0].clone()) }
 }
 
-/// What a slider goes through as one word, "0/400/1/100/%": both ends, a step, how many of its numbers are one of the
+/// What a slider goes through as one word, "0.0/400.0/1.0/100.0/%": both ends, a step, how many of its numbers are one of the
 /// setting, and the unit. An end that is not there is empty.
 priv fn slider_word(slider: Slider) -> str {
     let out: Vec<str> = [if x.is_finite() { exact(x) } else { "" } for x in [slider.least, slider.most, slider.step, slider.scale]]
@@ -130,7 +130,7 @@ priv fn slider_in(word: str) -> Option<Slider> {
     .Some(Slider { least: numbers[0] ?? picture.Limits.NONE.min, most: numbers[1] ?? picture.Limits.NONE.max, step, scale, unit: parts[4].clone() })
 }
 
-/// "moves x sway 0/400/1/100/%": the setting, what is meant of it, and its slider where the panel said that.
+/// "moves x sway 0.0/400.0/1.0/100.0/%": the setting, what is meant of it, and its slider where the panel said that.
 priv struct Meant { name: str, what: str, slider: Option<Slider> }
 
 priv fn moves_key(key: str) -> Option<Meant> {
