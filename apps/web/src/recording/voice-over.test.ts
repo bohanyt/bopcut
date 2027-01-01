@@ -146,11 +146,11 @@ function takesInStorage(found: { info: TakeInfo; chunks: Int16Array<ArrayBuffer>
 			release: () => { take.released = true; },
 		};
 	};
-	const store: UnfinishedTakes = { start: (info) => keep(info), find: async () => found && { ...found, kept: keep(found.info) } };
+	const store: UnfinishedTakes = { start: (info) => keep(info), find: async () => found && { ...found, partial: false, kept: keep(found.info) } };
 	return { takes, store };
 }
 
-function harness({ samples = Int16Array.of(500, 10, -500), failImport = false, storage = takesInStorage() } = {}) {
+function harness({ samples = Int16Array.of(500, 10, -500), failImport = false, storage = takesInStorage(), keepMs = 60_000 } = {}) {
 	const editor = setup({ empty: true });
 	let onLost = () => {};
 	const clock = { now: 1 };
@@ -167,7 +167,7 @@ function harness({ samples = Int16Array.of(500, 10, -500), failImport = false, s
 	const manager = new VoiceOver(editor, async (_options, _signal, _level, lost) => {
 		onLost = lost;
 		return mic;
-	}, 1, 20, storage.store);
+	}, 1, 20, storage.store, keepMs);
 	const assets: MediaAsset[] = [];
 	spyOn(editor.media, "getAssets").mockImplementation(() => assets);
 	const importFile = spyOn(editor.media, "importFile").mockImplementation(async ({ file, name }) => {
@@ -208,6 +208,15 @@ test("a take is in the browser's storage while it is recorded, until it is on th
 	expect(takes[1]).toMatchObject({ samples: [500, 10, -500], removed: true });
 });
 
+test("what is said goes to storage before the take is stopped, each sample once", async () => {
+	const { manager, start, takes } = harness({ keepMs: 1 });
+	await start();
+	for (let wait = 0; wait < 200 && !takes[0].samples.length; wait++) await Bun.sleep(5);
+	expect(takes[0].samples).toEqual([500, 10, -500]);
+	await manager.stop();
+	expect(takes[0]).toMatchObject({ samples: [500, 10, -500], removed: true });
+});
+
 test("a take that could not be saved stays in the browser's storage until it is discarded", async () => {
 	const { manager, start, takes } = harness({ failImport: true });
 	await start();
@@ -234,8 +243,26 @@ test.each(["main", "a deleted scene"])("a take cut off when the page closed is o
 	const [element] = editor.scenes.getActiveScene().tracks.audio.flatMap(({ elements }) => elements);
 	expect(element).toMatchObject({ name: "Voice 1 · A04", startTime: t(2) });
 	const { file } = importFile.mock.calls[0][0];
-	expect([...new Int16Array((await file.arrayBuffer()).slice(44))]).toEqual([500, 10, -500]);
+	expect([...new Int16Array((await (file as File).arrayBuffer()).slice(44))]).toEqual([500, 10, -500]);
 	expect(takes[0].removed).toBe(true);
+});
+
+test("a take found while the microphone was opened is offered once that is closed", async () => {
+	const storage = cutOff([9, 500, 10, -500]);
+	const { find } = storage.store;
+	const read = Promise.withResolvers<void>();
+	storage.store.find = async (projectId) => { await read.promise; return find(projectId); };
+	const { editor, manager, takes, waitFor } = harness({ storage });
+	spyOn(editor.media, "isProjectMediaLoaded").mockReturnValue(true);
+	editor.project.setActiveProject({ project: editor.project.getActive() });
+	manager.openSetup();
+	read.resolve();
+	await waitFor(() => manager.getSnapshot().ready);
+	expect(manager.getSnapshot().phase).toBe("setup");
+	expect(takes).toMatchObject([{ released: true, removed: false }]);
+	manager.closeSetup();
+	await waitFor(() => manager.getSnapshot().phase === "recovery");
+	expect(takes[1]).toMatchObject({ released: false, removed: false });
 });
 
 test("nothing is offered when nobody spoke before the page closed", async () => {

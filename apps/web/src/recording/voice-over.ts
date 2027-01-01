@@ -139,6 +139,7 @@ export class VoiceOver {
 		private countInMs = 1000,
 		private saveTimeoutMs = 20_000,
 		private unfinished: UnfinishedTakes = unfinishedTakes,
+		private keepMs = KEEP_MS,
 	) {
 		this.unsubscribers = [
 			editor.playback.onPlaybackInterrupt(() => {
@@ -575,7 +576,7 @@ export class VoiceOver {
 			projectId: scope.projectId, sceneId: scope.sceneId, startTime,
 			sampleRate: mic.sampleRate, trimFrames: this.trimFrames, scriptFrom: this.scriptFrom,
 		});
-		this.keeping = { mic, take, pieces: 0, timer: setInterval(this.keepMore, KEEP_MS) };
+		this.keeping = { mic, take, pieces: 0, timer: setInterval(this.keepMore, this.keepMs) };
 		if (typeof window !== "undefined") window.addEventListener("pagehide", this.keepMore);
 	}
 
@@ -603,13 +604,17 @@ export class VoiceOver {
 		const projectId = this.editor.project.getActiveOrNull()?.metadata.id ?? "";
 		if (this.disposed || this.editor.renderOnly || this.lookedIn === projectId) return;
 		if (!projectId) { this.lookedIn = ""; return; }
-		if (!this.editor.media.isProjectMediaLoaded({ projectId })) return;
+		// Once the recorder is free, `update` looks.
+		if (this.state.phase !== "idle" || this.pending || !this.editor.media.isProjectMediaLoaded({ projectId })) return;
 		this.lookedIn = projectId;
 		void this.unfinished.find(projectId).then((found) => {
 			if (!found) return;
 			const { info, kept } = found;
 			const scope = this.getScope();
-			if (this.disposed || this.state.phase !== "idle" || this.pending || scope?.projectId !== projectId) return kept.release();
+			if (this.disposed || this.state.phase !== "idle" || this.pending || scope?.projectId !== projectId) {
+				if (this.lookedIn === projectId) this.lookedIn = "";
+				return kept.release();
+			}
 			// Its scene may be gone: then it goes in the one on screen.
 			const sceneId = this.editor.scenes.getScenes().some(({ id }) => id === info.sceneId) ? info.sceneId : scope.sceneId;
 			const session: Session = { scope: { ...scope, sceneId }, startTime: info.startTime, takes: [], anchors: [], sounds: new Map() };
@@ -617,6 +622,7 @@ export class VoiceOver {
 			if (!pending || pending.silent) return void kept.remove();
 			this.pending = { ...pending, kept, found: true };
 			this.update({ phase: "recovery", error: "recording.unfinishedTake" });
+			if (found.partial) toast.warning(getBrowserTranslator()("recording.incompleteTake"), { duration: 10_000 });
 		});
 	};
 
@@ -775,6 +781,9 @@ export class VoiceOver {
 			this.lookedIn = "";
 			this.leaveCapture();
 		}
+		this.lookForUnfinished();
+		// Whether the take can go on the timeline depends on the scene that is open.
+		if (this.state.phase === "recovery") this.update({});
 		if (this.captureScope && !this.isCurrent(this.captureScope)) {
 			this.closeSetup();
 			void this.stop();
@@ -842,5 +851,6 @@ export class VoiceOver {
 			else window.removeEventListener("beforeunload", this.beforeUnload);
 		}
 		this.listeners.forEach((fn) => fn());
+		if (change.phase === "idle") this.lookForUnfinished();
 	}
 }

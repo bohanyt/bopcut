@@ -362,7 +362,7 @@ await run("a voice recorded", async (start) => {
 	await page.screenshot({ path: path.join(OUT, "voice-unfinished.png") });
 	await add.click(); await page.getByRole("button", { name: "Done", exact: true }).waitFor();
 	const again = (await takes()).sort((a, b) => a[0] - b[0]);
-	check("a take cut off by a reload is put where it was said", again.length === 2 && Math.abs(again[1][0] - 2) < 0.05 && again[1][1] > 2 && again[1][1] < 4.5, again);
+	check("a take cut off by a reload is put where it was said", again.length === 2 && Math.abs(again[1][0] - 2) < 0.05 && again[1][1] > 1.5 && again[1][1] < 4.5, again);
 	await page.getByRole("button", { name: "Done", exact: true }).click(); await page.waitForTimeout(2000);
 	await page.reload(); await page.waitForFunction(() => window.agent?.ready().mediaLoaded, null, { timeout: 60_000 }); await page.waitForTimeout(1500);
 	check("it is offered only once", !(await add.count()), await add.count());

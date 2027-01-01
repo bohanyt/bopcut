@@ -20,13 +20,15 @@ export type KeptTake = {
 	/** Leaves it in storage, for another page or another time. */
 	release(): void;
 };
+/** `partial`: storage took no more before the page closed, so its end is missing. */
+export type FoundTake = { info: TakeInfo; chunks: Int16Array<ArrayBuffer>[]; partial: boolean; kept: KeptTake };
 export type UnfinishedTakes = {
 	start(info: TakeInfo): KeptTake;
 	/** The newest take of a project that no open page is recording, held for this page. */
-	find(projectId: string): Promise<{ info: TakeInfo; chunks: Int16Array<ArrayBuffer>[]; kept: KeptTake } | null>;
+	find(projectId: string): Promise<FoundTake | null>;
 };
 
-type Row = TakeInfo & { id: string; begun: number };
+type Row = TakeInfo & { id: string; begun: number; partial?: boolean };
 type Piece = { takeId: string; samples: Int16Array<ArrayBuffer> };
 
 const NAME = "bopcut-unfinished-takes";
@@ -84,6 +86,15 @@ async function erase(id: string): Promise<void> {
 	await written(transaction);
 }
 
+/** Notes that what follows of a take is not in storage. A full disk may refuse this too. */
+async function markPartial(id: string): Promise<void> {
+	const transaction = (await open()).transaction(TAKES, "readwrite");
+	const takes = transaction.objectStore(TAKES);
+	const row: IDBRequest<Row | undefined> = takes.get(id);
+	row.onsuccess = () => { if (row.result) takes.put({ ...row.result, partial: true }); };
+	await written(transaction);
+}
+
 /** Writes come one after another; after the first that fails nothing more is written, so no hole is left in the sound. */
 function keep(id: string, begin: () => Promise<(() => void) | null | undefined>): KeptTake {
 	let failed = false;
@@ -105,6 +116,7 @@ function keep(id: string, begin: () => Promise<(() => void) | null | undefined>)
 		}).catch((error) => {
 			failed = true;
 			console.warn("An unfinished take is not kept:", error);
+			return markPartial(id).catch(() => {});
 		}),
 		remove: () => last = last.then(() => erase(id)).catch(() => {}).then(() => release?.()),
 		release: () => void last.then(() => release?.()),
@@ -138,8 +150,8 @@ export const unfinishedTakes: UnfinishedTakes = {
 					release();
 					continue;
 				}
-				const { id, begun: _, ...info } = row;
-				return { info, chunks: pieces.map(({ samples }) => samples), kept: keep(id, async () => release) };
+				const { id, begun: _, partial = false, ...info } = row;
+				return { info, partial, chunks: pieces.map(({ samples }) => samples), kept: keep(id, async () => release) };
 			}
 		} catch (error) {
 			console.warn("Unfinished takes could not be read:", error);

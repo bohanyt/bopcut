@@ -221,6 +221,7 @@ export function VoiceOverControl() {
 					{phase === "recovery" && (
 						<>
 							{state.error && <p role="alert" className="text-sm">{t(state.error)}</p>}
+							{state.error === "recording.unfinishedTake" && !voiceOver.canRetry() && <p className="text-sm">{t("recording.takeInMemory")}</p>}
 							<div className="flex justify-end gap-2">
 								{voiceOver.canRetry() && (
 									<Button size="sm" variant="outline" data-retry-take onClick={() => voiceOver.retryTake()}>{t(state.error === "recording.unfinishedTake" ? "recording.addTake" : "recording.retry")}</Button>
