@@ -49,6 +49,16 @@ priv fn sounds_inside(p: project.Project, s: project.Scene, c: project.Clip) -> 
     picture.sounds_in(p, s.id, c.start, c.end(), picture.Media {}).any({ x => !x.within.is_empty() && (x.within[0] == c.id || shows_scene(s, x.within[0], scene)) })
 }
 
+/// A voice pauses at least for this share of a recording.
+priv const RESTS: f64 = 0.05
+
+/// For how large a share of a recording nothing is heard.
+priv fn rests(l: Loud) -> f64 {
+    let quiet = 0.0f64
+    for x in l.quiet { quiet += x.to - x.from }
+    quiet / std.f64.max(l.levels.len().to_f64() * l.step, 0.001)
+}
+
 priv fn shows_scene(s: project.Scene, id: str, scene: str) -> bool {
     let c = s.clip(id) ?? return false
     if c.content is .Compound { scene: own, .. } { own == scene } else { false }
@@ -57,6 +67,8 @@ priv fn shows_scene(s: project.Scene, id: str, scene: str) -> bool {
 priv fn hear(ask: std.json.DocNode, p: project.Project, s: project.Scene, person: bool) -> Hearing fails { No } {
     let out = Hearing {}
     let named = field_texts(ask, "music")?
+    // Clips that a person says are voices, whether anybody knows a word of them or not.
+    let voices = field_texts(ask, "voices")?
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         if t.muted || t.hidden { continue }
@@ -80,10 +92,13 @@ priv fn hear(ask: std.json.DocNode, p: project.Project, s: project.Scene, person
             let loud = loud_of(ask, file)
             let is_music = named.contains(c.id) || named.contains(file)
             // Under a person's hand a sound without words is the music. An agent has to say so: it may be a voice.
-            if !is_music && words.is_empty() && person && is_sound(c) && c.params.get_view("voice.takes").is_none() { is_music = true }
+            let speaks = person && voices.contains(c.id)
+            if !is_music && !speaks && words.is_empty() && person && is_sound(c) && c.params.get_view("voice.takes").is_none() { is_music = true }
             if is_music { out.music.push(c.id.clone()); continue }
             plays_on = false
-            if words.is_empty() && loud.quiet.is_empty() {
+            // A video that is heard all the time, as a game under a voice, is none. It is cut along with the rest.
+            if person && !speaks && words.is_empty() && is_measured(loud) && rests(loud) < RESTS { continue }
+            if words.is_empty() && loud.quiet.is_empty() && !(person && is_measured(loud)) {
                 out.unknown.push(Span { from: c.start.to_seconds(), to: c.end().to_seconds() })
                 out.unknown_clips.push(c.id.clone())
                 continue
@@ -91,7 +106,7 @@ priv fn hear(ask: std.json.DocNode, p: project.Project, s: project.Scene, person
             for w in words {
                 if on_timeline(c, Span { from: w.from, to: w.to }) is .Some(x) { out.words.push(Spoken { text: w.text.clone(), from: x.from, to: x.to, filler: is_filler(w.text) }) }
             }
-            if loud.quiet.is_empty() { continue }
+            if loud.quiet.is_empty() && !words.is_empty() { continue }
             out.checked += 1
             let whole = Span { from: 0.0, to: if c.source_duration is .Some(all) { all.to_seconds() } else { loud.levels.len().to_f64() * loud.step } }
             for v in without_spans(whole, loud.quiet) {
@@ -217,6 +232,7 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     if s.is_compound() { fail no("This is the inside of a compound clip. Cut in the scene that shows it.") }
     let person = is_person(ask)?
+    let is_id = in_indonesian(ask)?
     let clips = clips_in(ask, s)?
     let wish = Wish {
         shortest: number_from(ask, "shortest", 0.1, 10.0, " seconds")? ?? SHORTEST
@@ -226,6 +242,10 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         tail: field_flag(ask, "tail")? ?? false
     }
     let h = hear(ask, p, s, person)?
+    if h.words.is_empty() && person {
+        if h.unknown_clips.is_empty() { fail no(if is_id { "Tidak ada yang terdengar bicara di sini." } else { "Nobody is heard speaking here." }) }
+        fail no(if is_id { "Suara klip ini belum bisa dibaca." } else { "The sound of this clip can't be read." })
+    }
     if h.words.is_empty() {
         if h.unknown_clips.is_empty() { fail no("Nobody speaks here that this scene knows of. Send the words of the recording once with media.words, then this again.") }
         fail no("The words of ${some_of(h.unknown_clips)} are not known, so nobody can tell its pauses. Send them once with media.words, then this again.")
@@ -266,7 +286,8 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if !on_voice.is_empty() { v.json("onVoice", list_json(on_voice)) }
     let only_tries = field_flag(ask, "try")? ?? false
     if frames.is_empty() {
-        if !skipped.is_empty() { fail no("The pauses are where ${some_of(h.unknown_clips)} is heard, and nobody knows what is said in it. If it is music, send \"music\":${list_json(h.unknown_clips)}. If somebody speaks in it, send its words once with media.words.") }
+        if person && !only_tries { fail no(if is_id { "Tidak ada jeda sepanjang itu." } else { "No pause is that long." }) }
+        if !skipped.is_empty() && !person { fail no("The pauses are where ${some_of(h.unknown_clips)} is heard, and nobody knows what is said in it. If it is music, send \"music\":${list_json(h.unknown_clips)}. If somebody speaks in it, send its words once with media.words.") }
         if only_tries { return .Says { values: v.done(), text: "No pause is long enough." } }
         fail no("Nothing changes: it is so already. No pause here is as long as ${num(wish.shortest)} s, and nobody says \"eh\".")
     }

@@ -376,6 +376,10 @@ export default async function (first, check, { steps }) {
 		await page.key("Control+z");
 		equal((await texts()).length, before, "captions after undo");
 		await tab.unroute(MODELS);
+		// The server is that of other subjects too, and with a key it hears every take.
+		await tab.evaluate(async () => {
+			for (const where of ["", "/words"]) await fetch(`${new URL("../speak", location.href).pathname}${where}`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"key":""}' });
+		});
 		return made;
 	});
 

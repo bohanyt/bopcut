@@ -131,7 +131,7 @@ test "what has to be heard first comes back with the message to send then" {
 test "music makes way with a switch: the page only sends the message, so that the server fills in the words" {
     let c = talk()
     assert shown(c, at_settings("song", "")).contains("|switch duck=|") && !shown(c, at_settings("a", "")).contains("duck")
-    assert push(mut c, "song", "duck") == r#"{"needs":[],"clips":["song"],"send":{"do":"sound.duck","scene":"s","clips":["song"],"person":true}}"#
+    assert push(mut c, "song", "duck") == r#"{"needs":[],"clips":["song"],"send":{"do":"sound.duck","scene":"s","clips":["song"],"person":true,"lang":"en"}}"#
     assert send(mut c, "duck", r#"{"clips":["song"],"person":true,"words":{"rec":[["so",2,2.5]]}}"#).starts_with("ok ")
     assert shown(c, at_settings("song", "")).contains("|switch duck=on|")
     assert push(mut c, "song", "duck").starts_with("ok ") && keys_line(c.project, "song") == "no keys"

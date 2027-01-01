@@ -1,5 +1,6 @@
 // Fingers on the timeline. One that goes along pulls the film under the playhead, or the tracks up and down; one that
-// lies still takes the clip under it up; the handles of the selected clip trim it at once; two change the zoom. A short
+// lies still takes the clip under it up; the handles of the selected clip trim it at once, and its knob is pulled up and
+// down for its volume; two change the zoom. A short
 // press is given to the host as a press of the pointer, so it does what a click does. What was held when the system
 // takes the fingers away, or a third one comes, is put back (editor/touch.blood).
 import { inject, onFrame, ready, report, send, wake } from "./bridge.js";
@@ -8,7 +9,7 @@ import { sendQuick } from "./quick.js";
 import { EV } from "./ui/abi.js";
 
 /** The rooms of editor/touch.blood. */
-const ROOMS = { 15: "ruler", 16: "lanes", 17: "start", 18: "end" };
+const ROOMS = { 15: "ruler", 16: "lanes", 17: "start", 18: "end", 22: "loud" };
 const RIGHT_BUTTON = 1 << 16;
 /** Points a finger moves by without meaning it, and milliseconds until a still one has taken hold. */
 const SLACK = 8;
@@ -31,7 +32,7 @@ export function feelTimeline(surface) {
 	});
 	/** The fingers that are down, by number: `[x, y]` in the surface. */
 	const fingers = new Map();
-	/** What they do: "" nothing yet, "along", "down", "hold", "end" (of a clip), "zoom", or "over" until all are lifted. */
+	/** What they do: "" nothing yet, "along", "down", "hold", "end" (of a clip), "loud" (its volume), "zoom", or "over" until all are lifted. */
 	let does = "";
 	let from = null;
 	let last = null;
@@ -43,6 +44,7 @@ export function feelTimeline(surface) {
 	/** Where the finger is that was not told yet. */
 	let told = null;
 
+	const holds = (what) => what === "hold" || what === "end" || what === "loud";
 	const pointOf = (event) => {
 		const box = surface.getBoundingClientRect();
 		return [event.clientX - box.left, event.clientY - box.top];
@@ -70,12 +72,12 @@ export function feelTimeline(surface) {
 	function end(stays, lets = "drop") {
 		const was = does;
 		// Where it was let go, if that was not told yet.
-		const to = stays && (was === "hold" || was === "end") && told;
+		const to = stays && holds(was) && told;
 		rest();
 		if (to) finger("move", (last = to));
 		does = "over";
 		if (was === "along") send({ kind: "slid", stays });
-		else if (was === "hold" || was === "end") finger(stays ? lets : "leave", last);
+		else if (holds(was)) finger(stays ? lets : "leave", last);
 		else if (was === "down") wake();
 	}
 
@@ -90,10 +92,10 @@ export function feelTimeline(surface) {
 				told = null;
 				last = [last[0] - dx, last[1] - dy];
 				sendQuick({ kind: "slide", dx: does === "along" ? dx : 0, dy: does === "down" ? dy : 0 });
-			} else if (does === "hold" || does === "end") {
+			} else if (holds(does)) {
 				const lanes = rooms.lanes;
 				if (told) last = told;
-				let by = lanes && hasMoved ? edge(last[0] - lanes[0], lanes[2]) : 0;
+				let by = lanes && hasMoved && does !== "loud" ? edge(last[0] - lanes[0], lanes[2]) : 0;
 				// Only for a finger that went there, not for one that began there.
 				if (by * (last[0] - from[0]) <= 0) by = 0;
 				if (by) {
@@ -216,6 +218,12 @@ export function feelTimeline(surface) {
 					told = at;
 					return follow();
 				}
+				if (isIn(rooms.loud, from) && Math.abs(dy) > Math.abs(dx)) {
+					does = "loud";
+					hasMoved = true;
+					last = at;
+					return finger("loud", at);
+				}
 				does = Math.abs(dx) >= Math.abs(dy) ? "along" : "down";
 				// It begins where it is now, without a jump.
 				last = at;
@@ -233,7 +241,7 @@ export function feelTimeline(surface) {
 			}
 			if (Math.hypot(dx, dy) >= SLACK) hasMoved = true;
 			// An edge or a clip that is only touched stays where it is.
-			if ((does === "hold" || does === "end") && !hasMoved) return;
+			if (holds(does) && !hasMoved) return;
 			told = at;
 			follow();
 		},

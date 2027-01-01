@@ -246,6 +246,7 @@ export default async function (first, check, { steps }) {
 		await page.wait(400);
 		equal((await page.report()).selected, 1, "Take is selected");
 		await quickTool("tighten");
+		await tab.locator("#pauses .go:not(:disabled)").click({ timeout: 20000 });
 		let lenAfter = lenBefore;
 		for (let i = 0; i < 100 && lenAfter > lenBefore - 0.5; i++) {
 			await page.wait(100);
