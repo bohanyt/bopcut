@@ -31,15 +31,17 @@ export const speechHere = () =>
 export const serviceHere = async () => {
 	if (!serverAddress("voice", "")) return null;
 	const { serviceAt } = await import("./speech/service.js");
-	return serviceAt(new URL("../speak", location.href).pathname, { refused: refusedFor })();
+	return serviceAt(speakAt(), { refused: refusedFor })();
 };
+const speakAt = () => new URL("../speak", location.href).pathname;
 
 const note = (text) => send({ kind: "note", text });
 
 async function makeCard() {
-	const [{ speechCard }, speech] = await Promise.all([import("./speech/card.js"), speechHere()]);
+	const [{ speechCard }, { keyForm }, { keepKey }, speech] = await Promise.all([import("./speech/card.js"), import("./speech/key.js"), import("./speech/service.js"), speechHere()]);
+	const keys = serverAddress("voice", "") ? (done) => keyForm({ say, save: keepKey(speakAt(), { refused: refusedFor }), done }) : null;
 	styleFrom(new URL("./speech/card.css", import.meta.url).href);
-	return speechCard({ room: makeRoom("speech", () => "Caption"), speech, memory: speech.memory, ask: post, post, say, note, play });
+	return speechCard({ room: makeRoom("speech", () => "Caption"), speech, memory: speech.memory, ask: post, post, say, note, play, keys });
 }
 
 async function makeSpeech() {

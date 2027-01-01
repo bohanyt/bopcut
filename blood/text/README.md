@@ -23,7 +23,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.forget` | `name` | Takes a style away: a saved one, or one of the six there always are |
 | `text.bring_back` | `name` | Brings one back that was taken away, without a name the last one |
 | `text.caption` | `words`, or a list for each file; `clip`, `media` or `timeline`; `count` (3), `said`, `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording. `said` is `[[from, to], …]`: only the words in these times, for one of several people in a file |
-| `text.hear` | `clips`, or `file` with `from` and `to`; `language`, `without`, `again` | Which seconds of which files still have to be heard: `"hear":[{"media","name","from","until"}]`. With `"needs":["heard"]` the engine in the page hears them. `without` names files not to listen to |
+| `text.hear` | `clips`, or `file` with `from` and `to`; `language`, `without`, `again` | Which seconds of which files still have to be heard: `"hear":[{"media","name","from","until"}]`. With `"needs":["heard"]` the engine in the page hears them, or the server by a service the person gave a key for. `without` names files not to listen to |
 | `text.names` | `names`: `["Dewi Lestari","Bali"]` | How names and special words are written in every caption made from now on. The list takes the place of the old one |
 | `text.speech`, `text.heard` | see "Captions from speech" | For that engine, not for agents |
 | `text.count` | `count`, `clip`, `track` | Shares the words out again, at most so many in a caption |

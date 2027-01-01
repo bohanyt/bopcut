@@ -3,7 +3,7 @@
 import { equal } from "../lib/checks.mjs";
 import { MENUS } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
-import { GOOGLE_KEY } from "../../server/tests/fake-voices.mjs";
+import { GOOGLE_KEY, GROQ_KEY } from "../../server/tests/fake-voices.mjs";
 import { knocks, talk, tone, wav } from "../lib/sounds.mjs";
 
 export const seconds = 180;
@@ -332,6 +332,44 @@ export default async function (first, check, { steps }) {
 		await tab.locator('#settings [data-key="moments tool:fade"]').click();
 		const { params } = await becomes("c2", (one) => /fade/i.test(JSON.stringify(one)), "no fade");
 		return JSON.stringify(params);
+	});
+
+	await check("captions ask for a model or a key, and a key that works writes them down", async () => {
+		// The models are not fetched here: the page only hears what there would be.
+		const MODELS = "**/models/speech";
+		await tab.route(MODELS, (route) => route.fulfill({ json: { ok: true, models: [{ id: "small", bytes: 249e6, here: 0, ready: false, offered: true, site: "models.example" }] } }));
+		const texts = async () => (await read()).scenes[0].tracks.overlay.flatMap((row) => row.elements);
+		const before = (await texts()).length;
+		await select("Camera");
+		await page.press("Text", "#tabs");
+		await tab.locator('#bin button[data-key="caption"]').click();
+		const card = tab.locator("#speech");
+		const field = card.locator("#speech-key");
+		await field.waitFor({ timeout: 10000 }).catch(async () => {
+			throw Error(`no field for a key. The page says "${await note()}"`);
+		});
+		await page.look("speech-key");
+		const { width, height } = tab.viewportSize();
+		await tab.setViewportSize({ width: 390, height: 780 });
+		await page.wait(300);
+		await page.look("speech-key-phone");
+		await tab.setViewportSize({ width, height });
+		await field.fill("gsk_made-up-other");
+		await field.press("Enter");
+		const wrong = card.getByRole("alert").filter({ hasText: "does not take this key" });
+		await wrong.waitFor({ timeout: 10000 });
+		await field.fill(GROQ_KEY);
+		await field.press("Enter");
+		for (let i = 0; i < 100 && (await texts()).length === before; i++) await page.wait(100);
+		const made = (await texts()).slice(before).map(({ params }) => params.content).join(" ");
+		if (!/\bw\d/i.test(made)) throw Error(`captions "${made}". The card says "${(await card.innerText().catch(() => "")).replace(/\s+/g, " ")}", the page "${await note()}"`);
+		equal((await tab.content()).includes(GROQ_KEY), false, "the key is seen again");
+		await page.look("speech-by-key");
+		await card.locator(".close").click();
+		await page.key("Control+z");
+		equal((await texts()).length, before, "captions after undo");
+		await tab.unroute(MODELS);
+		return made;
 	});
 
 	await check("a file that is brought in goes to the server, and to everybody", async () => {
