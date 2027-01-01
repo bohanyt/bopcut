@@ -606,7 +606,7 @@ test "a video of two lines goes with the second one, and a film stays when a lin
 }
 
 test "a picture that comes in before its line stays behind the one before it in a very short take" {
-    let c = talked([(0.0, 2.0), (2.0, 3.2), (3.2, 5.0)], [picture_from("p2", 2.067, 0.7), picture_from("p3", 2.767, 2.233)], [])
+    let c = talked([(0.0, 2.0), (2.0, 3.2), (3.2, 5.0)], [picture_from("p2", 62.0 / 30.0, 21.0 / 30.0), picture_from("p3", 83.0 / 30.0, 67.0 / 30.0)], [])
     let before = whole_film(c.project)
     assert said_again(mut c, "w", "0.4").starts_with("ok ") && spans(c.project, "main") == "p2 2.067-2.1, p3 2.1-4.2"
     assert said_again(mut c, "x", "1.2").starts_with("ok ") && whole_film(c.project) == before
