@@ -250,13 +250,15 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
         more.push(project.Edit.set_clip(s.id, old.id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move keys)) })))
     }
     for old in s.notes {
+        // One about a clip went with it.
+        if timeline.clip_of_note(s, old).is_some() { continue }
         let new = old.clone()
         new.time = old.time.add(start_by(go.talk, old.time))
         if old.duration is .Some(length) {
             let over = old.time.add(length)
             new.duration = .Some(over.add(end_by(go.talk, over) ?? start_by(go.talk, over)).sub(new.time).max(go.talk.grid.frame()))
         }
-        if new.time != old.time || new.duration != old.duration { more.push(.In { scene: s.id.clone(), edit: .ReplaceNote { id: old.key.clone(), note: Box.new(move new) } }) }
+        if new.time != old.time || new.duration != old.duration { more.push(.In { scene: s.id.clone(), edit: .ReplaceNote { id: old.key.clone(), note: Box.new(move new), only_place: true } }) }
     }
     use_edits(mut b, move more)?
     out
