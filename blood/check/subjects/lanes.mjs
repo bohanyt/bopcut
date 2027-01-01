@@ -143,8 +143,9 @@ export default async function (page, check) {
 			// Closer, or the two stand together in one mark that a finger can hit.
 			for (let i = 0; i < 9; i++) await phone.tab.evaluate(() => editor.send({ kind: "pinch", closer: true }));
 			await phone.wait(300);
-			const { x, y, height } = await phone.clip("Opening");
-			await hand.hold(Math.max(x, 60) + 20, y + height / 2);
+			const { x, y, width, height } = await phone.clip("Opening");
+			// Behind both: on a mark it would be the menu of that one.
+			await hand.hold(x + width * 0.8, y + height / 2);
 			await phone.wait(300);
 			await hand.press('#menu:not([hidden]) [data-key="lanes"]');
 			await phone.wait(300);
