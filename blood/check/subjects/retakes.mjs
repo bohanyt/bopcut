@@ -2,6 +2,7 @@
 // something else, another take chosen with the mouse, an undo, a count-in that is ended, somebody else in the project.
 // No take is lost and the keys go on after each of them. What was recorded is read back from the server.
 import { equal } from "../lib/checks.mjs";
+import { readable } from "../lib/ink.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { allTheSame } from "../lib/same.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
@@ -150,6 +151,7 @@ export default async function (first, check, { steps }) {
 		await button("#voice-during", "Take 2").waitFor({ timeout: 5000 });
 		await button("#voice-during", "Take 1").click();
 		await page.until((media) => editor.projectText().includes(`"mediaId":"${media}"`), "the first take to play", 5000, one.mediaId);
+		await readable(button("#voice-during", "Take 1"), "Take 1 under the pointer");
 		await page.look("chosen");
 		await keep("A04");
 		const now = (await lie(3))[2];
@@ -275,7 +277,8 @@ export default async function (first, check, { steps }) {
 			}
 			return ends;
 		}, [id, all]);
-		if (silent.some((one) => one > 0.1)) throw Error(`silent at their ends: ${silent.map((one) => one.toFixed(2)).join(" and ")} s`);
+		// A breath of 0.15 seconds stays beside each word, up to the next frame, and no piece of silence after it.
+		if (silent.some((one) => one > 0.15 + 1 / 30 + 0.01)) throw Error(`silent at their ends: ${silent.map((one) => one.toFixed(2)).join(" and ")} s`);
 		const texts = (await page.texts()).join("\n");
 		if (!texts.includes("Trek utama")) throw Error(`no "Trek utama" among ${JSON.stringify(texts.slice(0, 600))}`);
 		await page.look("indonesian");

@@ -2,6 +2,7 @@
 // twice, and one said again when all are done. What is on the timeline is read back from the server at the end.
 import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
+import { readable } from "../lib/ink.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
 
@@ -90,19 +91,7 @@ export default async function (first, check, { steps }) {
 				const { height } = await tab.locator("#script li[aria-current]").boundingBox();
 				if (high < 2 * height) throw Error(`the lines have ${high} points of height, and one takes ${height}`);
 				// The pointer is on the button, and its words are to be read all the same.
-				await page.wait(300);
-				const [ink, ground] = await record.evaluate((one) => {
-					const { color, backgroundColor } = getComputedStyle(one);
-					const pen = new OffscreenCanvas(1, 1).getContext("2d");
-					return [color, backgroundColor].map((fill) => {
-						pen.clearRect(0, 0, 1, 1);
-						pen.fillStyle = fill;
-						pen.fillRect(0, 0, 1, 1);
-						const [red, green, blue, there] = pen.getImageData(0, 0, 1, 1).data;
-						return ((0.3 * red + 0.6 * green + 0.1 * blue) * there) / 255;
-					});
-				});
-				if (Math.abs(ink - ground) < 100) throw Error(`"Keep and next" under the pointer: ink of ${Math.round(ink)} on ${Math.round(ground)}`);
+				await readable(record, "Keep and next under the pointer");
 				// It is heard with Space, and said once more.
 				const { playhead } = await page.report();
 				await tab.keyboard.press("Space");
