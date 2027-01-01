@@ -300,12 +300,12 @@ export default async function (first, check, { steps }) {
 	});
 	await check("a film waits for graphics that start slowly", async () => {
 		const slow = await first.another({ film: true, project: null });
-		// From the next page on no card comes until it is let.
+		// From the next page on the preview gets no card until it is let. The window itself draws with its own.
 		await slow.tab.addInitScript(() => {
 			const { requestAdapter } = GPU.prototype;
 			const comes = new Promise((done) => (window.cardComes = done));
 			GPU.prototype.requestAdapter = async function (...how) {
-				await comes;
+				if (how[0]?.powerPreference) await comes;
 				return requestAdapter.apply(this, how);
 			};
 		});
