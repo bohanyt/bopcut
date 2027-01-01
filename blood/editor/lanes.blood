@@ -198,7 +198,7 @@ priv fn ticks_by_path(marks: Vec<animation.Mark>) -> Map<str, Vec<i64>> {
 
 priv fn is_among(ticks: Map<str, Vec<i64>>, m: animation.Mark) -> bool {
     let list = ticks.get_view(m.path) ?? return false
-    let i = std.slice.partition_point(list, { at => at < m.at })
+    let i = std.slice.partition_point(list.view_of(), { at => at < m.at })
     i < list.len() && list[i] == m.at
 }
 
