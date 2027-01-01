@@ -6,7 +6,7 @@ import { EditorCore } from "@/core";
 import * as mediaProcessing from "@/media/processing";
 import { usePreviewFileDrop, useRefuseStrayFiles } from "@/media/use-file-drops";
 import { storageService } from "@/services/storage/service";
-import { fixture, getHost, t } from "@/timeline/__tests__/compound-fixtures";
+import { fixture, t } from "@/timeline/__tests__/compound-fixtures";
 
 let dom: Window;
 let root: Root;
@@ -32,8 +32,6 @@ beforeEach(async () => {
 	editor = EditorCore.createRenderOnly();
 	editor.audio.dispose();
 	const scenes = fixture();
-	const host = getHost(scenes);
-	host.tracks = { ...host.tracks, overlay: [], audio: [], main: { ...host.tracks.main, elements: [] } };
 	const date = new Date(0);
 	editor.project.setActiveProject({ project: {
 		metadata: { id: "p", name: "Project", duration: t(10), createdAt: date, updatedAt: date },
@@ -79,10 +77,10 @@ test("a file dropped on the preview goes on the timeline at the playhead", async
 	await act(async () => { drag("dragenter", "preview"); drag("dragenter", "inside"); drag("dragleave", "preview"); });
 	expect(dom.document.getElementById("preview")!.getAttribute("data-over")).toBe("true");
 	expect(drag("dragover", "inside").effect).toBe("copy");
-	const placed = new Promise<void>((resolve) => editor.timeline.subscribe(() => { if (clips().length) resolve(); }));
-	const clips = () => { const { overlay, main } = editor.scenes.getActiveScene().tracks; return [main, ...overlay].flatMap((track) => [...track.elements]); };
+	const placed = new Promise<void>((resolve) => editor.timeline.subscribe(() => { if (dropped().length) resolve(); }));
+	const dropped = () => { const { overlay, main } = editor.scenes.getActiveScene().tracks; return [main, ...overlay].flatMap((track) => [...track.elements]).filter(({ name }) => name === "walk.mp4"); };
 	await act(async () => { drag("drop", "inside"); await placed; });
-	expect(clips().map(({ name, startTime }) => [name, startTime])).toEqual([["walk.mp4", t(3)]]);
+	expect(dropped().map(({ startTime }) => startTime)).toEqual([t(3)]);
 	expect(dom.document.getElementById("preview")!.getAttribute("data-over")).toBe("false");
 });
 
