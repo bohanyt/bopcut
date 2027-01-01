@@ -521,7 +521,7 @@ export function exportDialog(surface, view) {
 			if (mine !== asked) return;
 			plan = null;
 			// That line is for an agent.
-			line.textContent = /^Nothing (shows|is heard)/.test(error.message) ? say("There is nothing here to export", "Tidak ada yang bisa diekspor di sini") : error.message;
+			line.textContent = /^(Nothing (shows|is heard)|The timeline is empty)/.test(error.message) ? say("There is nothing here to export", "Tidak ada yang bisa diekspor di sini") : error.message;
 		}
 		draw();
 	}
@@ -595,7 +595,6 @@ export function exportDialog(surface, view) {
 		if (!mine) {
 			if (!chosen) return;
 			// It waited, and what it waited with is gone from the timeline.
-			line.textContent ||= say("There is nothing here to export", "Tidak ada yang bisa diekspor di sini");
 			if (!dialog.open) note(line.textContent);
 			return dropEmpty(chosen.file);
 		}

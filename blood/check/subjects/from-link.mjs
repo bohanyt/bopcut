@@ -49,6 +49,8 @@ async function run(page, check, steps, { FAKE_GO }) {
 	};
 	const opened = async (name) => {
 		fs.rmSync(FAKE_GO, { force: true });
+		// The window to choose a file is the browser's: without it the film is downloaded.
+		await tab.evaluate(() => (window.showSaveFilePicker = undefined));
 		await steps.make(name, JSON.stringify(EMPTY));
 		equal(await tab.evaluate((id) => editor.openShared(id), name), true, "opened");
 		await page.settle();
@@ -74,8 +76,6 @@ async function run(page, check, steps, { FAKE_GO }) {
 
 	await check("a pasted link is on the timeline as a small copy, and the line at the edge says that the full one comes", async () => {
 		await tab.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-		// The window to choose a file is the browser's: without it the film is downloaded.
-		await tab.evaluate(() => (window.showSaveFilePicker = undefined));
 		await tab.route(`${SITE}/**`, (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="336" height="188"/>' }));
 		await opened(id);
 		await pastes(`${SITE}/big`);
@@ -131,14 +131,16 @@ async function run(page, check, steps, { FAKE_GO }) {
 	await check("of two small copies one that is stopped ends the wait, and one ask follows both", async () => {
 		await opened(`${id}-two`);
 		// A window to choose a file that only remembers what became of it.
-		await tab.evaluate(() => {
-			window.chosen = [];
-			window.showSaveFilePicker = async () => {
-				const one = { isGone: false };
-				window.chosen.push(one);
-				return { getFile: async () => ({ size: 0 }), remove: async () => void (one.isGone = true) };
-			};
-		});
+		const remembers = () =>
+			tab.evaluate(() => {
+				window.chosen = [];
+				window.showSaveFilePicker = async () => {
+					const one = { isGone: false };
+					window.chosen.push(one);
+					return { getFile: async () => ({ size: 0 }), remove: async () => void (one.isGone = true) };
+				};
+			});
+		await remembers();
 		let now = 0;
 		let most = 0;
 		const isFull = (request) => request.method() === "POST" && /"do":"full"/.test(request.postData() ?? "");
@@ -181,6 +183,7 @@ async function run(page, check, steps, { FAKE_GO }) {
 
 		// What it waited with is taken away: it says so, and leaves no empty file.
 		await opened(`${id}-none`);
+		await remembers();
 		await pastes(`${SITE}/big`);
 		await page.until(() => editor.report().clips === 1, "the clip", 20000);
 		await page.press("Export", "#head");
@@ -194,8 +197,7 @@ async function run(page, check, steps, { FAKE_GO }) {
 		await page.until(() => editor.report().clips === 0, "no clip", 5000);
 		fs.writeFileSync(FAKE_GO, "");
 		await page.until(() => document.querySelector("#note")?.textContent === "There is nothing here to export", "why nothing is written", 20000);
-		await page.until(() => window.chosen.length === 2 && window.chosen[1].isGone, "the empty file to go", 5000);
-		await tab.evaluate(() => (window.showSaveFilePicker = undefined));
+		await page.until(() => window.chosen.length === 1 && window.chosen[0].isGone, "the empty file to go", 5000);
 	});
 
 	await check("two parts of a long video go on the timeline in their order, and into the film", async () => {
