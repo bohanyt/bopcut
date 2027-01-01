@@ -44,6 +44,9 @@ export default async function (first, check, { steps }) {
 	};
 	const findings = async (name) => {
 		await page.press("Export", "#head");
+		// After an export the window has the file that was made.
+		const again = tab.locator("#export .ready button", { hasText: "Export again" });
+		if (await again.isVisible()) await again.click();
 		await page.until(() => document.querySelector("#export .looks")?.textContent, "what is worth a look", 20000);
 		await page.look(name);
 		const rows = await tab.locator("#export .looks button").allTextContents();

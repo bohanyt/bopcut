@@ -145,7 +145,8 @@ try {
 		await fresh(line("Plain Words", { fontFamily: "Brush Pen" }));
 		await ask("keep", ["Brush Pen"]);
 		await ask("own", [{ id: "pen", family: "Brush Pen", weight: 400, italic: false, url: "/web/fonts/luckiest-guy-400-latin.woff2" }]);
-		const notes = await ask("export", 0.5, 1.5);
+		// The browser of the checks also says something of the sound.
+		const notes = (await ask("export", 0.5, 1.5)).filter(({ name }) => name);
 		const near = await alike(await seen("exact"), plain.words);
 		t.check(near > 28 && notes.length === 1, "it waits until the film is done, which names it as missing", `${near.toFixed(1)} dB, ${JSON.stringify(notes)}`);
 		await ask("release");
