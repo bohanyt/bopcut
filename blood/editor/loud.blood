@@ -79,7 +79,8 @@ fn Editor.loud_at(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32) 
     let wave = s.waves.lookup(c.id)?
     if !s.has_loud(t, c, w, wave.high) { return .None }
     let th = s.theme
-    let foot = if s.style.stands.name_over { h - 1.0 } else if !s.has_film(c, h + th.row_gap, w) { h - th.clip_border } else if s.style.stands.name_below { th.clip_border + th.film_h } else { h - 2.0 }
+    // The border of a clip lies over what is in it and takes no room.
+    let foot = if s.style.stands.name_over { h } else if !s.has_film(c, h + th.row_gap, w) { h - th.clip_border } else if s.style.stands.name_below { th.film_h } else { th.clip_title_h + th.film_h }
     .Some(foot - wave.high + loud_down(c, wave.high))
 }
 

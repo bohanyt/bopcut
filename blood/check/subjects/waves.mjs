@@ -208,22 +208,22 @@ export default async function (first, check, { steps }) {
 		await page.look("again");
 		return follows("again", "All");
 	});
-	/** The line of a clip in a picture of the window: how far its one light row is from the top of the clip. */
+	/** The line of a clip in a picture of the window: how far its one light row is from the top of the clip. The border of a selected one is light too. */
 	const lineOf = async (shot, name, scale = 1, on = page) => {
 		const { x, y, width, height } = await on.clip(name);
 		return on.eye.evaluate(
-			([shot, x, y, wide, tall]) => {
+			([shot, x, y, wide, tall, edge]) => {
 				const { data, width } = seen[shot];
 				wide = Math.min(wide, width - x);
 				const rows = [];
-				for (let down = 0; down < tall; down++) {
+				for (let down = edge; down < tall - edge; down++) {
 					let light = 0;
 					for (let i = 4; i < wide - 4; i++) if ([0, 1, 2].every((k) => data[((y + down) * width + x + i) * 4 + k] > 240)) light++;
 					if (light > (wide - 8) * 0.8) rows.push(down);
 				}
 				return rows;
 			},
-			[shot, ...[x, y, width, height].map((v) => Math.round(v * scale))],
+			[shot, ...[x, y, width, height, 3].map((v) => Math.round(v * scale))],
 		).then((rows) => rows.map((row) => row / scale));
 	};
 	const volume = async (name) => (await one(name)).params.volume ?? 0;
@@ -327,7 +327,12 @@ export default async function (first, check, { steps }) {
 		for (const [i, loud] of STEPS.entries()) {
 			const column = x + ((i * 2 + 1.2) / LONG) * width;
 			let high = 0;
-			while (high < height && (await at(column, y + height - FOOT - 2 - high)).every((c, k) => Math.abs(c - VIDEO_INK[k]) < 26)) high++;
+			// The line of the volume lies over the drawing.
+			const isInk = async (up) => {
+				const seen = await at(column, y + height - FOOT - 2 - up);
+				return seen.every((c, k) => Math.abs(c - VIDEO_INK[k]) < 26) || (up > 0 && seen.every((c) => c > 240));
+			};
+			while (high < height && (await isInk(high))) high++;
 			highs.push(high);
 			const wanted = Math.max(1, loud ** 0.65 * 12);
 			if (Math.abs(high - wanted) > 1.6) throw Error(`${high} high in second ${i * 2 + 1}, expected ${wanted.toFixed(1)}`);

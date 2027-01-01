@@ -16,6 +16,8 @@ fn volume_of(p: Page, id: u64) -> f64 { if p.app.scene().clip("c$id") is .Some(c
 
 /// Presses the line of the music and goes `by` points up or down.
 fn Page.pull_loud(mut p: Page, by: f32) -> (f32, f32) {
+    // Long after the press before, so that the two are not a double one.
+    p.now += 1000000000
     let r = p.rect(loud_line(2, 8))
     let (x, y) = (r.x + 120.0, r.y + 0.5)
     p.at(ui.engine.EV_DOWN, x, y)
@@ -61,6 +63,7 @@ test "0 dB is felt, the ends stop it, and a double press sets it back" {
     let was = volume_of(p, 8)
     assert was < -5.0 && was > -7.0
     let r = p.rect(loud_line(2, 8))
+    p.now += 1000000000
     for _ in 0..2 {
         p.at(ui.engine.EV_DOWN, r.x + 200.0, r.y)
         p.at(ui.engine.EV_UP, r.x + 200.0, r.y)
@@ -125,10 +128,12 @@ test "in every style a press finds the line where it is drawn" {
         p.tell(r#"{"kind":"media","list":[{"id":"m2","name":"b.webm","len":984000,"first":11,"count":8,"sound":true}]}"#)
         p.redraw()
         let (video, music) = (loud_apart(p, 1, 2), loud_apart(p, 2, 8))
-        assert video >= 0.0
         assert music >= 0.0
-        assert video <= 1.0
-        assert music <= 1.0
+        // There the sound of a video is too low for a line.
+        if kind == .AfterEffects { assert video == -1.0 && music < 0.5; continue }
+        assert video >= 0.0
+        assert video < 0.5
+        assert music < 0.5
     }
 }
 
@@ -138,6 +143,9 @@ test "a finger pulls the knob of the selected clip" {
     p.redraw()
     assert p.win.surface(editor.LOUD_SLOT) is .None
     p.press(clip(2, 8))
+    // All of the film is in view, and the clip too narrow for a knob between its handles.
+    assert p.win.surface(editor.LOUD_SLOT) is .None
+    for _ in 0..2 { p.tell("{\"kind\":\"pinch\",\"closer\":true}") }
     let .Some(knob) = p.win.surface(editor.LOUD_SLOT) else { assert false; return }
     let r = p.rect(clip(2, 8))
     let (x, y) = (knob.rect.x + knob.rect.w / 2.0, knob.rect.y + knob.rect.h / 2.0)
