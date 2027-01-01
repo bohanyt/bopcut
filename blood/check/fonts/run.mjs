@@ -5,6 +5,8 @@
 //
 // The pictures go to SCRATCH/sources/fonts/.
 
+import { onlyWeight } from "../../server/font-file.js";
+import { fontOfSizes } from "../../server/tests/fake-google-fonts.mjs";
 import { keep, open, serve, tally } from "../sources/lib.mjs";
 import { project, text } from "../sources/projects.mjs";
 
@@ -136,6 +138,27 @@ try {
 		await ask("own", []);
 		await rest(800);
 		t.check((await alike(await seen(), plain.words)) > 45 && (await ask("notes")).length === 1, "when its file goes the text is drawn in Arial", JSON.stringify(await ask("notes")));
+	});
+
+	await part("a font that arrives while a film is written", async () => {
+		slow = 0;
+		await fresh(line("Plain Words", { fontFamily: "Brush Pen" }));
+		await ask("keep", ["Brush Pen"]);
+		await ask("own", [{ id: "pen", family: "Brush Pen", weight: 400, italic: false, url: "/web/fonts/luckiest-guy-400-latin.woff2" }]);
+		const notes = await ask("export", 0.5, 1.5);
+		const near = await alike(await seen("exact"), plain.words);
+		t.check(near > 28 && notes.length === 1, "it waits until the film is done, which names it as missing", `${near.toFixed(1)} dB, ${JSON.stringify(notes)}`);
+		await ask("release");
+		await ask("at", 1);
+		await rest(800);
+		t.check((await alike(await seen(), plain.words)) < 25 && (await ask("notes")).length === 0, "then the text is drawn in it", JSON.stringify(await ask("notes")));
+	});
+
+	await part("a variable font with an axis for the size", async () => {
+		const given = fontOfSizes("Block");
+		const wide = (bytes) => ask("wide", bytes.toString("base64"), "Plain Words");
+		const [itself, kept] = [await wide(given), await wide(onlyWeight(given))];
+		t.check(Math.abs(itself - 880) < 2 && Math.abs(kept - 660) < 2, "a browser sets it by itself, and not in a file that was fetched: lines break where they did", `${itself} and ${kept}`);
 	});
 
 	await part("a font that is not here", async () => {

@@ -79,6 +79,19 @@ report.swap = async (content, before, after) => {
 	return { kept, other, then };
 };
 report.own = (list) => fonts.own(list);
+let release = () => {};
+report.keep = (families) => void (release = fonts.keep(families));
+report.release = () => release();
+/** How wide these words are at 100 pixels in the font with these bytes. */
+report.wide = async (base64, words) => {
+	const face = await new FontFace("Wide", Uint8Array.from(atob(base64), (one) => one.charCodeAt(0)), { weight: "100 900" }).load();
+	document.fonts.add(face);
+	const ink = new OffscreenCanvas(1, 1).getContext("2d");
+	ink.font = '100px "Wide"';
+	const { width } = ink.measureText(words);
+	document.fonts.delete(face);
+	return width;
+};
 report.here = () => fonts.here();
 report.notes = () => show.notes;
 
