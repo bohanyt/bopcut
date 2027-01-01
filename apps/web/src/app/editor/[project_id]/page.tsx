@@ -24,6 +24,7 @@ import { editingTimelineSize, usePanelStore, useStyleLayout } from "@/editor/pan
 import { panelsIn } from "@/editor/panel-tree";
 import { DockGroups, DockPlace } from "@/components/editor/dock";
 import { useStyleShortcuts } from "@/actions/keybindings-store";
+import { useRefuseStrayFiles } from "@/media/use-file-drops";
 import { usePasteMedia } from "@/media/use-paste-media";
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -129,6 +130,7 @@ function ModelGraphicsStatusBanner() {
 function EditorLayout() {
 	const { t, style } = useI18n();
 	usePasteMedia();
+	useRefuseStrayFiles();
 	const editor = useEditor();
 	useStyleLayout(style);
 	useStyleShortcuts(style);

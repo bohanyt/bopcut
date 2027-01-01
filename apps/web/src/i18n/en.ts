@@ -713,6 +713,7 @@ export const en = {
 	"shots.title": "Split into shots",
 
 	"preview.compound": "Editing inside a compound clip",
+	"preview.dropHere": "Drop to add it at the playhead",
 	"preview.textOffCanvas": "Text runs past the canvas edge",
 	"preview.editTime": "Click to edit time",
 	"preview.timeInput": "Playhead time (hours:minutes:seconds:frames)",

@@ -14,8 +14,10 @@ import {
 import {
 	applyTextPreset,
 	createTextPreset,
+	replaceTextPreset,
 	validateTextPreset,
 } from "./presets";
+import { STARTER_PRESETS } from "./starter-presets";
 import { buildTextElement } from "@/timeline/element-utils";
 import { parseSubtitleFile } from "@/subtitles/parse";
 import { upsertPathKeyframe } from "@/animation";
@@ -238,6 +240,19 @@ test("stroke radii resolve em and px aliases; numeric style parameters are keyfr
 	const resolved = resolveTextStyle(el, 100, t(1));
 	expect(resolved.strokes.map(({ width }) => width)).toEqual([20, 20]);
 	expect(resolved.shadow).toMatchObject({ opacity: 0.8, offsetX: 10, blur: 4 });
+});
+
+test("a chosen style takes the place of the one before, and leaves size, place and lines alone", () => {
+	const style = (name: string) => STARTER_PRESETS.find((preset) => preset.name === name)!;
+	const el = element();
+	Object.assign(el.params, { fontSize: 7, textAlign: "left", "caption.maxWidth": 640, "transform.positionX": 200 });
+	const boxed = replaceTextPreset(el, style("Box"));
+	expect(boxed.params["background.enabled"]).toBe(true);
+	const keyword = replaceTextPreset(boxed, style("Keyword"));
+	expect(keyword.params["background.enabled"]).toBe(false);
+	expect(keyword.params).toMatchObject({ fontSize: 7, textAlign: "left", "caption.maxWidth": 640, "transform.positionX": 200, ...style("Keyword").style });
+	// The same look as on a text that never had the box.
+	expect(createTextPreset("a", keyword).style).toEqual(createTextPreset("a", replaceTextPreset(el, style("Keyword"))).style);
 });
 
 test("presets save only style and apply without changing content, timings, or placement", () => {

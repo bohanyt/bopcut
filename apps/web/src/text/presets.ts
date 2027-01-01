@@ -1,6 +1,7 @@
 import type { FontUse } from "@/fonts/types";
 import type { ParamValues } from "@/params";
 import type { CreateTextElement, TextElement } from "@/timeline";
+import { DEFAULTS } from "@/timeline/defaults";
 import { is3dText, TEXT_3D } from "@/text3d/params";
 import { TEXT_STYLE_KEYS } from "./style";
 import { resolveAnimationPathValueAtTime } from "@/animation";
@@ -194,6 +195,20 @@ export function applyTextPreset<T extends CreateTextElement>(
 			Object.entries(element.animations).filter(([key]) => !changes(key)),
 		);
 	return { ...element, params: { ...element.params, ...style, ...presetAnimationParams(animation) }, animations };
+}
+
+/** What fits a text to its frame and place: a style that does not name it leaves it as the text has it. */
+const FITTED: ReadonlySet<string> = new Set(["fontSize", "textAlign", "caption.maxWidth", "caption.noOrphan"]);
+
+/**
+ * The text in `preset` instead of the style it has: what a preset does not name (the starter ones name only
+ * their own settings) becomes as a new text has it, so no box or outline of the style before stays behind.
+ * Something the person animated keeps its keyframes and its value, unless the preset names it.
+ */
+export function replaceTextPreset<T extends CreateTextElement>(element: T, preset: TextStylePreset): T {
+	const fresh: ParamValues = { ...textParamDefaults(false), ...DEFAULTS.text.element.params };
+	const left = TEXT_STYLE_KEYS.filter((key) => key in element.params && !element.animations?.[key] && !(key in preset.style) && !FITTED.has(key) && fresh[key] !== undefined);
+	return applyTextPreset(element, { ...preset, style: { ...Object.fromEntries(left.map((key) => [key, fresh[key]])), ...preset.style } });
 }
 
 /** A preset as the list gives it: a pack's preset also names its pack (it cannot be deleted). */

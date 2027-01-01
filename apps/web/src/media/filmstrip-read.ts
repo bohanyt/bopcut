@@ -101,17 +101,23 @@ async function readFromRecording({ file, stretches, add, signal }: Read): Promis
 			// A second try in software goes on with what the first left.
 			await withSoftwareRetry(track, signal, async (decoded) => {
 				const samples = new VideoSampleSink(decoded).samplesAtTimestamps(reads.map(({ moment }) => moment));
-				for await (const sample of samples) {
-					try {
-						signal.throwIfAborted();
-						const { stretch, moment } = reads[0];
-						const image = sample && smallPicture({ width: sample.displayWidth, height: sample.displayHeight }, (context, width, height) =>
-							drawFrame(context, hdrTransfer(sample.colorSpace?.transfer), (drawn) => sample.draw(drawn, 0, 0, width, height)));
-						reads.shift();
-						done(stretch, sample ? { from: sample.timestamp, to: Math.max(sample.timestamp + sample.duration, moment + 2 * HAIR), image } : { ...stretch, image: null });
-					} finally {
-						sample?.close();
+				try {
+					for await (const sample of samples) {
+						try {
+							signal.throwIfAborted();
+							const { stretch, moment } = reads[0];
+							const image = sample && smallPicture({ width: sample.displayWidth, height: sample.displayHeight }, (context, width, height) =>
+								drawFrame(context, hdrTransfer(sample.colorSpace?.transfer), (drawn) => sample.draw(drawn, 0, 0, width, height)));
+							reads.shift();
+							done(stretch, sample ? { from: sample.timestamp, to: Math.max(sample.timestamp + sample.duration, moment + 2 * HAIR), image } : { ...stretch, image: null });
+						} finally {
+							sample?.close();
+						}
 					}
+				} finally {
+					// A loop whose next frame failed (the file was let go while it was read) does not end the reading by
+					// itself: what the decoder still gives would stay open.
+					await samples.return();
 				}
 			});
 		});

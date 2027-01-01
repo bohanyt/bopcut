@@ -17,7 +17,7 @@ import type { TextElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { distributeWordTimings } from "../caption";
 import {
-	applyTextPreset,
+	replaceTextPreset,
 	createTextPreset,
 	deleteTextPreset,
 	is3dPreset,
@@ -207,7 +207,7 @@ export function CaptionProperties({
 				locked++;
 				return [];
 			}
-			const patch = applyTextPreset(target, preset);
+			const patch = replaceTextPreset(target, preset);
 			// Subtitles keep wrapping: a preset from a title (width 0) would put long cues on one line.
 			if ((target as { caption?: unknown }).caption !== undefined) {
 				patch.params = { ...patch.params, "caption.maxWidth": subtitleWrapWidth({

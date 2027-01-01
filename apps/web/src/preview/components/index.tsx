@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditor } from "@/editor/use-editor";
+import { usePreviewFileDrop } from "@/media/use-file-drops";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n/provider";
@@ -105,11 +106,20 @@ export function PreviewPanel({
 		setContainer(node);
 	}, []);
 
+	const { t } = useI18n();
+	const { isOver, dropProps } = usePreviewFileDrop();
+
 	return (
 		<div
 			ref={handleContainerRef}
 			className="panel bg-background relative flex size-full min-h-0 min-w-0 flex-col rounded-sm border"
+			{...dropProps}
 		>
+			{isOver && (
+				<div data-preview-drop className="bg-background/70 border-primary pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-sm border-2 p-4 text-center text-sm font-medium">
+					{t("preview.dropHere")}
+				</div>
+			)}
 			{!isFullscreen && <PanelTitle panel="preview" />}
 			<PreviewCanvas
 				container={container}
