@@ -716,6 +716,7 @@ export const id = {
 	"shots.title": "Bagi per shot",
 
 	"preview.compound": "Sedang mengedit di dalam klip gabungan",
+	"preview.dropHere": "Lepas untuk menambahkannya di playhead",
 	"preview.textOffCanvas": "Teks melewati tepi kanvas",
 	"preview.editTime": "Klik untuk mengubah waktu",
 	"preview.timeInput": "Waktu playhead (jam:menit:detik:frame)",
