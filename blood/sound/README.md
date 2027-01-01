@@ -121,7 +121,9 @@ Another take only goes in place of a clip that nobody cut, trimmed, moved or loc
 
 The recorded lines after a take move with its end, in the same step and on all tracks that are not locked, when another take is longer or shorter, and when its pauses are closed as it is kept. The pause before each of them stays. From a silence of more than 0.6 seconds on they stay where they are, as long as there is room. With `"between":true` a new take is a line among others: those after it make room. Where something else, as a song, is in the way, a line goes to another track. Where a locked line is, the take does, and nothing moves.
 
-The captions of a clip go when another take plays in it, for they have the words of the one before: the answer says how many as `"captions"`. `"stays":true` in it means that lines moved and that pictures or music after them did not.
+The captions of a clip go when another take plays in it, for they have the words of the one before: the answer says how many as `"captions"`.
+
+What lies over the lines goes along (`along.blood`). A clip of another track that begins with a line, or between it and the next, moves as far as that line. One over the line that is said again gets longer or shorter with it, and one that ends with a line, or touched the next clip, still does. When the line gets so short that a picture in it would begin after its end, all in it move closer together. A song or a long video under everything stays, and so do the clips under a new line; the volume keys over moved lines and the notes go along. `"stays":true` in the answer means that something could not: it is locked, or a clip that stays is in its way. `"gap":true` means that a video is too short for its line now.
 
 A new take stands on the track of the take before it while that has room, so that what is said line after line stays together. `sound.lines` tells which lines of a script are on the timeline, by the names of the takes that play.
 

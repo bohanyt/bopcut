@@ -206,7 +206,8 @@ export function recordVoices(view) {
 				const got = await post(name, { ...fields, ...(name === "sound.take_name" && { lang: document.documentElement.lang }) });
 				const tells = [
 					got?.captions && say("The captions of this line had its old words, so they are gone.", "Teks otomatis baris ini masih memakai kata-kata lama, jadi dihapus."),
-					got?.stays && say("The lines after it moved. Pictures and music did not.", "Baris sesudahnya ikut bergeser. Gambar dan musik tidak."),
+					got?.stays && say("Something over the lines after it could not move with them and stays where it was.", "Ada yang tidak bisa ikut bergeser dengan baris sesudahnya, jadi tetap di tempatnya."),
+					got?.gap && say("A video is too short for its line now, so there is a gap.", "Ada video yang kurang panjang untuk barisnya, jadi ada celah."),
 				].filter(Boolean);
 				if (tells.length) send({ kind: "note", text: tells.join(" ") });
 				return got;
