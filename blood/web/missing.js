@@ -35,7 +35,10 @@ export const RELINK = ["Relink…", "Sambungkan lagi…"];
 
 /** Keeps the card with what is missing now. It comes by itself once for each file, so one that was closed stays away. */
 export function showMissing({ lacking }, relink) {
+	const shown = new Set(clips.keys());
 	clips = new Map(lacking.map(({ id, clips }) => [id, clips]));
+	// The bin shows a file that only clips know as long as there is one.
+	if (shown.size !== clips.size || [...shown].some((id) => !clips.has(id))) media.changes++;
 	const opened = report()?.opened;
 	if (told.opened !== opened) {
 		told = { opened, ids: new Set() };

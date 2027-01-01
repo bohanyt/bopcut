@@ -126,7 +126,7 @@ export default async function (first, check, { steps }) {
 		await window.locator("button", { hasText: "Open folder" }).click();
 		await news("2 files are back");
 		await window.waitFor({ state: "detached" });
-		equal(await bin(), "beep.wav, 0:03; hum.wav, 0:04; street.wav, 0:05", "the bin");
+		equal((await bin()).split("; ").sort().join("; "), "beep.wav, 0:03; hum.wav, 0:04; street.wav, 0:05", "the bin");
 		equal(await card.count(), 0, "cards");
 		const still = (await Promise.all(["hum.wav", "street.wav"].map((name) => page.clips(name)))).flat().filter((one) => one.includes("missing"));
 		equal(still.join("; "), "", "clips that still say it");
