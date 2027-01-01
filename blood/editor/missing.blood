@@ -14,13 +14,13 @@ const STRIPE_W: f32 = 4.0
 pub struct Lacking { pub id: str, pub clips: u64 }
 
 /// Reads which of the files are missing out of what the page told of all of them.
-priv fn missing_in(files: std.json.DocNode) -> Vec<str> {
+fn missing_in(files: std.json.DocNode) -> Vec<str> {
     let out: Vec<str> = []
     let all = files.elems()
     while all.next(files) is .Some(n) {
         let is_missing = if n.get("missing") is .Some(x) { x.as_bool() ?? false } else { false }
         if !is_missing { continue }
-        if n.get("id") is .Some(x) { if x.as_str() is .Some(id) { out.push(id.to_owned()) } }
+        if n.get("id") is .Some(x) { if x.as_str() is .Some(id) { out.push(id.clone()) } }
     }
     out
 }
@@ -46,7 +46,7 @@ fn Editor.clip_title(s: Editor, c: project.Clip) -> str {
 }
 
 /// The missing files with their clips: also those that need one for their colors, a mask or what is behind a box.
-priv fn Editor.lacking(s: Editor) -> Vec<Lacking> {
+fn Editor.lacking(s: Editor) -> Vec<Lacking> {
     let out: Vec<Lacking> = []
     for id in s.missing {
         let clips: u64 = 0

@@ -129,12 +129,12 @@ test "the clips of a missing file say so, and their menu gives it back: undo and
     p.right_click(clip(1, 3))
     assert !p.offers("relink") && !p.shows(title) && p.app.lay_out().lacking.is_empty()
     p.key(27, 0)
-    let was = p.app.work.project.clone()
+    let was = p.spot(3)
     p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":${std.json.encode(GONE)}}")
     assert p.shows(title) && p.win.a11y.speak(clip(1, 3)).contains(", missing") && !p.win.a11y.speak(clip(1, 1)).contains(", missing")
     assert p.app.lay_out().lacking == [editor.Lacking { id: "m3", clips: 1 }, editor.Lacking { id: "gone", clips: 0 }]
     p.choose(clip(1, 3), "relink")
-    assert p.app.menu is .None && p.app.lay_out().act == "relink m3" && p.app.work.project == was
+    assert p.app.menu is .None && p.app.lay_out().act == "relink m3" && p.spot(3) == was && p.app.work.undo_label().is_none()
     p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":\"[]\"}")
     assert !p.shows(title) && p.app.lay_out().lacking.is_empty()
 }
