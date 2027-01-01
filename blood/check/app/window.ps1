@@ -94,7 +94,25 @@ function Save-Screen($name) {
 }
 # Whether the page is seen in the window, and not only its ground: one picture has many colours then.
 function Test-Seen($when) {
-	Start-Sleep 1
+	Start-Sleep 2
+	$count = Get-Colors $when
+	if ($count -lt 12) {
+		"empty $when; what brings it back:"
+		Start-Sleep 3
+		"  waiting: $(Get-Colors $when)"
+		$box = New-Object Win+Box
+		[void][Win]::GetWindowRect($handle, [ref]$box)
+		[void][Win]::MoveWindow($handle, $box.Left, $box.Top, $box.Right - $box.Left, $box.Bottom - $box.Top + 9, $true)
+		Start-Sleep 2
+		"  another size: $(Get-Colors $when)"
+		[void][Win]::ShowWindow($handle, 6); Start-Sleep 1; [void][Win]::ShowWindow($handle, 9); Start-Sleep 2
+		"  down and up: $(Get-Colors $when)"
+		Show-Front
+		"  to the front: $(Get-Colors $when)"
+	}
+	Test-That "the page is seen $when, in $count colours" ($count -ge 12)
+}
+function Get-Colors($when) {
 	$box = New-Object Win+Box
 	[void][Win]::GetWindowRect($handle, [ref]$box)
 	$picture = New-Object Drawing.Bitmap ($box.Right - $box.Left), ($box.Bottom - $box.Top)
@@ -102,7 +120,7 @@ function Test-Seen($when) {
 	$colors = @{}
 	for ($y = 60; $y -lt $picture.Height - 20; $y += 7) { for ($x = 20; $x -lt $picture.Width - 20; $x += 7) { $colors[$picture.GetPixel($x, $y).ToArgb()] = $true } }
 	$picture.Save("$Out\seen-$($when -replace "\W+", "-").png")
-	Test-That "the page is seen $when, in $($colors.Count) colours" ($colors.Count -ge 12)
+	$colors.Count
 }
 function Show-Trouble($what) {
 	"windows now:"; [Seen]::Now() | ForEach-Object { "  $_" }

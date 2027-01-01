@@ -42,7 +42,7 @@ sealed class MainWindow : Form
 	CoreWebView2Environment environment;
 	/// <summary>Where the editor is, as "http://127.0.0.1:4870".</summary>
 	string at;
-	bool isShown, isAskedToEnd;
+	bool isShown, isAskedToEnd, wasDown;
 	/// <summary>When the editor was started again by itself, so that one that always falls over is not started for ever.</summary>
 	readonly Queue<DateTime> starts = new Queue<DateTime>();
 
@@ -205,6 +205,24 @@ sealed class MainWindow : Form
 		if (at != null) Show(at);
 	}
 
+	/// <summary>
+	/// The page can stay empty when its window was down for a while, though it goes on: another size has the view draw all of
+	/// it. That helps only a moment after the window is back. To hide and show the view would end what plays.
+	/// </summary>
+	async void ShowAgain()
+	{
+		foreach (int wait in new[] { 300, 600 })
+		{
+			await Task.Delay(wait);
+			if (web == null || IsDisposed || WindowState == FormWindowState.Minimized) return;
+			web.Dock = DockStyle.None;
+			web.Height -= 1;
+			await Task.Delay(60);
+			if (web == null || IsDisposed) return;
+			web.Dock = DockStyle.Fill;
+		}
+	}
+
 	void KeepAwake()
 	{
 		foreach (CoreWebView2ProcessInfo one in environment.GetProcessInfos()) Native.NoSlowing(one.ProcessId);
@@ -350,5 +368,7 @@ sealed class MainWindow : Form
 	{
 		base.OnSizeChanged(e);
 		if (WindowState != FormWindowState.Minimized) closing?.Back();
+		if (wasDown && WindowState != FormWindowState.Minimized) ShowAgain();
+		wasDown = WindowState == FormWindowState.Minimized;
 	}
 }

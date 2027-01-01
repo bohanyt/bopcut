@@ -45,8 +45,9 @@ static class Program
 		Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 		Application.ThreadException += (_, e) => Log($"The window: {e.Exception}");
 
+		// A backslash before the quote at the end of a folder takes the quote along, and what follows it.
 		int at = Array.IndexOf(args, "--data");
-		Named = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1].TrimEnd('"')) : null;
+		Named = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1].Split('"')[0].Trim()) : null;
 		string own = Named ?? Environment.GetEnvironmentVariable("BOPCUT_NEXT_DATA");
 		Data = string.IsNullOrEmpty(own) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "bopcut-next") : Path.GetFullPath(own);
 
