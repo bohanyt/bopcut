@@ -472,10 +472,16 @@ fn bars_distance(p: vec2f, half: vec2f, middle: vec2f, turn: vec2f, layer: vec2f
 	return box_distance(p, half);
 }
 ///   v0  the picture's size, how many masks    v1  the layer's size
+///   v2  how the layer lies in the picture: cosine and sine of its turn, pixels of it for one of the picture across and
+///       down, below 0 where it is mirrored    v3  its middle; 1 where the picture shows more than the layer
 ///   v4 + 4k  a mask: middle, half size | cosine, sine, soft edge, kind | mode, inverted, line, line's side | line's colour
 @fragment fn mask(in: Corner) -> @location(0) vec4f {
 	let size = P.v[0].xy;
-	let at = in.uv * size - size * 0.5;
+	let from = in.uv * size - P.v[3].xy;
+	let at = vec2f(from.x * P.v[2].x + from.y * P.v[2].y, from.y * P.v[2].x - from.x * P.v[2].y) * P.v[2].zw;
+	// A shape ends with the layer, also where an effect went on past it.
+	let past = abs(at) - P.v[1].xy * 0.5;
+	let within = select(1.0, clamp(0.5 - max(past.x, past.y), 0.0, 1.0), P.v[3].z > 0);
 	let n = i32(P.v[0].z);
 	var keep = 1.0;
 	var lines = vec4f(0);
@@ -491,6 +497,7 @@ fn bars_distance(p: vec2f, half: vec2f, middle: vec2f, turn: vec2f, layer: vec2f
 		var cover = clamp(0.5 - d, 0.0, 1.0);
 		// A soft edge is as wide as m1.z, half of it on each side of the edge. Only a split fades in a straight line.
 		if (m1.z > 0) { cover = select(feathered(d, m1.z), clamp(0.5 - d / m1.z, 0.0, 1.0), i32(m1.w) == 5); }
+		cover *= within;
 		if (m2.y > 0) { cover = 1 - cover; }
 		if (k == 0) { keep = select(cover, 1 - cover, m2.x == 1); }
 		else if (m2.x == 0) { keep = keep + cover - keep * cover; }

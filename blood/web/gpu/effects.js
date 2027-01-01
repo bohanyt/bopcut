@@ -3,7 +3,11 @@
 //
 // An effect reads one picture and answers a new one from the stage's store. `env` says how large the layer is
 // (`width`, `height`, in pixels of the picture the effect works on), how many of those pixels one "px" of a
-// setting is (`unit`), and the seconds since the clip began.
+// setting is (`px`: it shrinks with the layer), how many a pixel of a canvas with a short side of 1,080 is (`unit`),
+// and the seconds since the clip began.
+//
+// `frame` marks the effects that go by the frame and not by the layer, or reach past the layer's own edge. They
+// get a picture as large as the canvas with the layer in its place on it.
 
 import { colorInto } from "./color.js";
 import { E, FLOAT } from "./passes.js";
@@ -106,9 +110,10 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	let src = textureSampleLevel(A, soft, uv, 0);
 	var c = straight(src);
 	let y = luma(c);
-	let warm = vec3f(y * 1.07 + 0.03, y * 0.95 + 0.02, y * 0.78);
-	c = mix(c, warm, P.v[0].x);
-	// Flicker, a scratch and dust.
+	let warm = vec3f(y * 0.95 + 0.07, y * 0.83 + 0.055, y * 0.64 + 0.035);
+	c = mix(c, warm, 0.85 * P.v[0].x);
+	// The lamp lights the edges less. Then flicker, a scratch and dust.
+	c *= 1 - 0.35 * P.v[0].x * smoothstep(0.6, 1.5, length(in.uv * 2 - 1));
 	c *= 1 + (mixed(t, 3u, 0u) - 0.5) * 0.16 * wear;
 	let px = in.at.xy / P.v[0].w;
 	let line_at = mixed(t, 5u, 0u) * P.v[1].x;
@@ -357,6 +362,7 @@ const smooth = (t) => t * t * (3 - 2 * t);
 
 export const EFFECTS = {
 	blur: {
+		frame: true,
 		rest: (s) => !(s.intensity > 0),
 		run(stage, input, s, env) {
 			return blurred(stage, input, ((s.intensity * BLUR_SIGMA * env.unit * env.scale) / env.width) * input.width, env.open);
@@ -390,7 +396,7 @@ export const EFFECTS = {
 	sharpen: {
 		rest: (s) => !(s.intensity > 0),
 		run(stage, input, s, env) {
-			const soft = blurred(stage, input, ((s.radius * env.unit) / env.width) * input.width, false);
+			const soft = blurred(stage, input, ((s.radius * env.px) / env.width) * input.width, false);
 			stage.set(0, s.intensity / 50);
 			const out = stage.to(E.sharpen, env.width, env.height, input, soft);
 			stage.give(soft);
@@ -400,7 +406,7 @@ export const EFFECTS = {
 	grain: {
 		rest: (s) => !(s.intensity > 0),
 		run(stage, input, s, env) {
-			const size = Math.max(s.size * env.unit, 1e-3);
+			const size = Math.max(s.size * env.px, 1e-3);
 			// At least two places for each grain across a pixel, a power of two so that half the size doubles it.
 			let per = 1;
 			while (per < 2 / size && per < 8) per *= 2;
@@ -410,11 +416,12 @@ export const EFFECTS = {
 		},
 	},
 	glow: {
+		frame: true,
 		rest: (s) => !(s.intensity > 0),
 		run(stage, input, s, env) {
 			stage.set(0, s.threshold / 100);
 			const lit = stage.to(E.bright, input.width, input.height, input);
-			const soft = blurred(stage, lit, ((s.radius * env.unit) / env.width) * input.width, env.open);
+			const soft = blurred(stage, lit, ((s.radius * env.px) / env.width) * input.width, env.open);
 			stage.give(lit);
 			stage.set(0, s.intensity / 50);
 			const out = stage.to(E.glow, env.width, env.height, input, soft);
@@ -423,6 +430,7 @@ export const EFFECTS = {
 		},
 	},
 	zoom: {
+		frame: true,
 		rest: (s, env) => zoomNow(s, env.seconds) <= 1,
 		run(stage, input, s, env) {
 			// A part of the picture over all of it, read between its pixels.
@@ -435,6 +443,7 @@ export const EFFECTS = {
 		},
 	},
 	vignette: {
+		frame: true,
 		rest: (s) => !(s.intensity > 0),
 		run(stage, input, s, env) {
 			const from = 0.5 - 0.45 * (s.size / 100);
@@ -451,27 +460,30 @@ export const EFFECTS = {
 		},
 	},
 	"old-film": {
+		frame: true,
 		rest: (s) => !(s.intensity > 0) && !(s.wear > 0),
 		run(stage, input, s, env) {
-			stage.set(0, s.intensity / 100, s.wear / 100, Math.floor((env.seconds ?? 0) * 18), env.unit);
-			stage.set(1, env.width / env.unit);
+			stage.set(0, s.intensity / 100, s.wear / 100, Math.floor((env.seconds ?? 0) * 18), env.px);
+			stage.set(1, env.width / env.px);
 			return stage.to(E.film, env.width, env.height, input);
 		},
 	},
 	"rgb-split": {
+		frame: true,
 		rest: (s) => !(s.distance > 0),
 		run(stage, input, s, env) {
 			const turn = (s.angle * Math.PI) / 180;
-			const far = s.distance * env.unit;
+			const far = s.distance * env.px;
 			stage.set(0, (Math.cos(turn) * far) / env.width, (Math.sin(turn) * far) / env.height);
 			return stage.to(E.split, env.width, env.height, input);
 		},
 	},
 	pixelate: {
+		frame: true,
 		rest: (s) => !(s.size > 1),
 		run(stage, input, s, env) {
 			// Each block shows the mean of what it covers: first the means of stretches across, then of those down.
-			const block = Math.max(s.size * env.unit, 1e-3);
+			const block = Math.max(s.size * env.px, 1e-3);
 			const bx = (block * input.width) / env.width;
 			const by = (block * input.height) / env.height;
 			const nx = 2 * Math.ceil(input.width / (2 * bx));
@@ -521,7 +533,7 @@ export const EFFECTS = {
 				return out;
 			}
 			const quarter = Math.max(1, Math.min(...cut) / 4);
-			const fill = s.fill === "blur" ? blurred(stage, alone, quarter, true) : EFFECTS.pixelate.run(stage, alone, { size: quarter }, { width: cut[0], height: cut[1], unit: 1 });
+			const fill = s.fill === "blur" ? blurred(stage, alone, quarter, true) : EFFECTS.pixelate.run(stage, alone, { size: quarter }, { width: cut[0], height: cut[1], px: 1 });
 			stage.give(alone);
 			box();
 			const out = stage.to(E.erase_fill, width, height, input, fill);
@@ -530,6 +542,7 @@ export const EFFECTS = {
 		},
 	},
 	mirror: {
+		frame: true,
 		rest: () => false,
 		run(stage, input, s, env) {
 			stage.set(0, SIDES[s.side] ?? 0, s.position / 100, s.position / 100);
