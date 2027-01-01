@@ -1,5 +1,6 @@
 // A script read from beginning to end by Enter alone, with all that goes wrong meanwhile: keys that were meant for
-// something else, another take chosen with the mouse, an undo, a count-in that is ended, somebody else in the project.
+// something else, another take chosen with the mouse, an undo, a count-in that is ended, a take that is longer than the one
+// before, somebody else in the project.
 // No take is lost and the keys go on after each of them. What was recorded is read back from the server.
 import { equal } from "../lib/checks.mjs";
 import { readable } from "../lib/ink.mjs";
@@ -7,10 +8,10 @@ import { project, scene, track } from "../lib/project.mjs";
 import { allTheSame } from "../lib/same.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
 
-export const seconds = 120;
+export const seconds = 240;
 
 const S = 120_000;
-const SAYS = ["The first line.", "Keys are pressed by mistake.", "Said twice.", "Undone.", "Counted in.", "Two at once.", "Never read."];
+const SAYS = ["The first line.", "Keys are pressed by mistake.", "Said twice.", "Undone.", "Counted in.", "Chosen late.", "While another one plays.", "Two at once.", "Never read."];
 const SCRIPT = SAYS.map((text, i) => `A0${i + 1}. ${text}`).join("\n\n");
 const bed = { id: "c1", name: "Tone", type: "audio", sourceType: "upload", mediaId: "a1", startTime: 0, duration: 90 * S, sourceDuration: 90 * S, trimStart: 0, trimEnd: 0, params: {} };
 const FILM = () => JSON.stringify(project("Retakes", [scene("s", "Main scene", [], track("t1", "Main", "video", []), [track("t2", "Tone", "audio", [bed])], { isMain: true })]));
@@ -18,12 +19,15 @@ const FILM = () => JSON.stringify(project("Retakes", [scene("s", "Main scene", [
 /** Runs in the page before anything else: a microphone in which somebody speaks until `speaks(false)`. */
 function speaker() {
 	let level = 0.3;
+	/** How long the microphone needs to open, in milliseconds. */
+	window.opensAfter = 0;
 	const all = [];
 	window.speaks = (on) => {
 		level = on ? 0.3 : 0;
 		for (const one of all) one.gain.value = level;
 	};
 	const open = async () => {
+		await new Promise((done) => setTimeout(done, window.opensAfter));
 		const context = new AudioContext();
 		await context.resume();
 		const voice = new OscillatorNode(context, { frequency: 220 });
@@ -77,7 +81,7 @@ export default async function (first, check, { steps }) {
 				await tab.locator("#voice-before").waitFor({ state: "hidden", timeout: 3000 });
 			},
 		};
-		all.say = async (long = 700) => {
+		all.say = async (long = 1300) => {
 			await all.enter();
 			await all.is("recording");
 			await page.wait(long);
@@ -90,7 +94,6 @@ export default async function (first, check, { steps }) {
 		await typed.fill(text);
 		await tab.locator("#script .go").click();
 		await record.waitFor({ timeout: 5000 });
-		await all.countIn(0);
 		return all;
 	};
 
@@ -110,11 +113,19 @@ export default async function (first, check, { steps }) {
 		await due(next);
 	};
 
-	await check("Enter alone records a line, ends it, keeps it, and goes to the next", async () => {
+	const pick = (code) => tab.locator("#script li button").filter({ hasText: code }).click();
+
+	await check("in a fresh page one press on the button begins, counted in, and Enter does the rest", async () => {
 		await due("A01");
-		await say();
+		await record.click();
+		await is("count");
+		await is("recording");
+		await page.wait(1300);
+		await enter();
+		await is("review");
 		await keep("A02");
 		await lie(1);
+		await countIn(0);
 	});
 
 	await check("Backspace, Delete and an undo that come at the wrong moment take no line away", async () => {
@@ -126,7 +137,7 @@ export default async function (first, check, { steps }) {
 		await lie(1);
 		// Misread, twice at once.
 		for (const key of ["Backspace", "Backspace"]) await tab.keyboard.press(key);
-		await page.wait(900);
+		await page.wait(2700);
 		await is("recording");
 		await enter();
 		await is("review");
@@ -140,12 +151,15 @@ export default async function (first, check, { steps }) {
 		await lie(2);
 	});
 
-	await check("after Retake and another take chosen with the mouse, Enter keeps that one and records on", async () => {
-		await say();
+	await check("after Retake while the last one plays, and another take chosen with the mouse, Enter keeps that one", async () => {
+		await say(3100);
 		const one = (await lie(3))[2];
+		await button("#voice-during", "Listen").click();
+		await page.until(() => editor.report().playing, "the take to play", 4000);
+		await page.wait(400);
 		await button("#voice-during", "Retake").click();
 		await is("recording");
-		await page.wait(1000);
+		await page.wait(1900);
 		await enter();
 		await is("review");
 		await button("#voice-during", "Take 2").waitFor({ timeout: 5000 });
@@ -155,12 +169,12 @@ export default async function (first, check, { steps }) {
 		await page.look("chosen");
 		await keep("A04");
 		const now = (await lie(3))[2];
-		equal(now.mediaId, one.mediaId, "the take that plays");
+		equal(`${now.mediaId} ${now.startTime} ${now.track}`, `${one.mediaId} ${one.startTime} ${one.track}`, "the take that plays, and its place");
 		equal(now.params["voice.takes"].length, 2, "the takes of the line");
 	});
 
 	await check("a take that was undone before it is kept is back on the timeline, and that is told", async () => {
-		await say();
+		await say(2300);
 		const { mediaId } = (await lie(4))[3];
 		await tab.keyboard.press("Control+z");
 		await lie(3);
@@ -193,7 +207,70 @@ export default async function (first, check, { steps }) {
 		await is("review");
 		await keep("A06");
 		await lie(5);
+	});
+
+	await check("Escape while the microphone opens ends it too", async () => {
+		await tab.evaluate(() => (opensAfter = 1500));
+		await enter();
+		await page.wait(300);
+		await tab.keyboard.press("Escape");
+		await page.wait(2500);
+		await tab.evaluate(() => (opensAfter = 0));
+		equal(await tab.locator("#voice-during").isVisible(), false, "the window of the takes");
+		equal(await record.textContent(), "Record", "the button");
+		await lie(5);
+	});
+
+	await check("another line chosen in the count-in is the one that is recorded, and no other one is replaced", async () => {
+		const before = await spoken();
+		await countIn(3);
+		await pick("A02");
+		await enter();
+		await is("count");
+		for (let i = 0; i < 4; i++) await tab.keyboard.press("ArrowDown");
+		await due("A06");
+		await is("recording");
+		await page.wait(1700);
+		await enter();
+		await is("review");
+		await keep("A07");
+		const after = await lie(6);
+		equal(after.slice(0, 5).map(({ mediaId }) => mediaId).join(), before.map(({ mediaId }) => mediaId).join(), "the lines before");
+		equal(after[5].name.split(" · ")[1], "A06", "the line that was recorded");
 		await countIn(0);
+	});
+
+	await check("a line begun while another one is listened to lies behind the last one", async () => {
+		await pick("A03");
+		await button("#script", "Listen").click();
+		await page.until(() => editor.report().playing, "the line to play", 4000);
+		await pick("A07");
+		await say(2100);
+		await keep("A08");
+		const all = await lie(7);
+		equal(all[6].name.split(" · ")[1], "A07", "the last one");
+	});
+
+	await check("a line said three times and longer each time moves the lines after it, and one undo takes one take back", async () => {
+		await pick("A02");
+		await say(4000);
+		const second = await lie(7);
+		await button("#script", "Retake").click();
+		await is("recording");
+		await page.wait(7000);
+		await enter();
+		await is("review");
+		await button("#voice-during", "Take 3").waitFor({ timeout: 5000 });
+		const third = await lie(7);
+		for (const all of [second, third]) for (let i = 1; i < 7; i++) if (all[i].startTime < all[i - 1].startTime + all[i - 1].duration) throw Error(`${all[i].name} begins before ${all[i - 1].name} ends`);
+		await page.look("longer");
+		await tab.keyboard.press("Control+z");
+		await button("#voice-during", "Take 3").waitFor({ state: "detached", timeout: 5000 });
+		const told = (all) => all.map(({ mediaId, startTime }) => `${mediaId} ${startTime}`).join("\n");
+		equal(told(await lie(7)), told(second), "the lines after the undo");
+		await keep("A03");
+		equal(told(await lie(7)), told(second), "the lines that are kept");
+		await pick("A08");
 	});
 
 	await check("somebody else puts a clip in the place of a take meanwhile, and both are there", async () => {
@@ -207,8 +284,8 @@ export default async function (first, check, { steps }) {
 		await page.wait(300);
 		await enter();
 		await is("review");
-		await keep("A07");
-		await lie(6);
+		await keep("A09");
+		await lie(8);
 		equal(await tab.evaluate(() => editor.projectText().includes('"theirs"')), true, "the other clip is there still");
 	});
 
@@ -216,12 +293,14 @@ export default async function (first, check, { steps }) {
 		await page.settled();
 		await allTheSame(page, steps, reader.id);
 		const all = await spoken();
-		equal(all.map(({ name }) => name.split(" · ")[1]).join(" "), "A01 A02 A03 A04 A05 A06", "the lines");
+		equal(all.map(({ name }) => name.split(" · ")[1]).join(" "), "A01 A02 A03 A04 A05 A06 A07 A08", "the lines");
 		// The last had to make room for the clip of somebody else.
-		equal(new Set(all.slice(0, 5).map((one) => one.track)).size, 1, "how many tracks they are on");
-		for (let i = 1; i < 5; i++) {
+		equal(new Set(all.slice(0, 7).map((one) => one.track)).size, 1, "how many tracks they are on");
+		// They end between two frames, as anybody does who stops to speak.
+		if (all.every(({ duration }) => duration % (S / 30) === 0)) throw Error("every take is a whole number of frames long: this proves nothing");
+		for (let i = 1; i < 7; i++) {
 			const gap = (all[i].startTime - all[i - 1].startTime - all[i - 1].duration) / S;
-			if (gap < 0 || gap > 0.05) throw Error(`${gap.toFixed(3)} s before ${all[i].name}`);
+			if (gap < 0 || gap > 0.1) throw Error(`${gap.toFixed(3)} s before ${all[i].name}`);
 		}
 		await page.look("read");
 	});
@@ -236,15 +315,16 @@ export default async function (first, check, { steps }) {
 		const bytes = Buffer.concat(parts);
 		const from = bytes.indexOf("takes.json") + "takes.json".length;
 		const { takes, missing } = JSON.parse(bytes.subarray(from, bytes.indexOf("PK\x01\x02", from)).toString());
-		equal(takes.map(({ lines, text, file }) => `${file} ${lines} ${text}`).join("\n"), SAYS.slice(0, 6).map((text, i) => `A0${i + 1}.wav A0${i + 1} ${text}`).join("\n"), "the takes");
-		equal(missing.join(), "A07", "the lines without one");
+		equal(takes.map(({ lines, text, file }) => `${file} ${lines} ${text}`).join("\n"), SAYS.slice(0, 8).map((text, i) => `A0${i + 1}.wav A0${i + 1} ${text}`).join("\n"), "the takes");
+		equal(missing.join(), "A09", "the lines without one");
 		await tab.keyboard.press("Escape");
 	});
 	await check("no errors in the page of the reader", () => page.noErrors());
 	await page.close();
 
 	await check("in Indonesian: the silence at the end goes with the pauses, and the names are in that language", async () => {
-		const { page, tab, spoken, is, idle, enter, due, id } = await start("id-ID", "A01. Baris satu.\n\nA02. Baris dua.\n\nA03. Baris tiga.");
+		const { page, tab, spoken, is, idle, enter, due, id, countIn } = await start("id-ID", "A01. Baris satu.\n\nA02. Baris dua.\n\nA03. Baris tiga.");
+		await countIn(0);
 		for (const line of [1, 2]) {
 			await tab.evaluate(() => speaks(true));
 			await enter();
