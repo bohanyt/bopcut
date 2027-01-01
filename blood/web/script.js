@@ -4,7 +4,7 @@
 import { startWords } from "./brief.js";
 import { onFrame, projectHost, projectText, send, where } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot, sharedSeat } from "./projects.js";
-import { chooseLine, countNow, endedAt, listen, recordAgain, recorderTells, recordingNow, recordLine, startOver } from "./recording.js";
+import { canKeep, chooseLine, countNow, dropTake, endedAt, listen, recordAgain, recorderTells, recordingNow, recordLine, saveTake, startOver, tryAgain } from "./recording.js";
 import { repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
 import { sign } from "./signs.js";
 import { isTrouble, overTip, toldLine } from "./voice-card.js";
@@ -106,6 +106,7 @@ export function scriptCard(place, surface) {
 	// One spot for all of it: record, stop, keep and on to the next line.
 	record.addEventListener("click", async () => {
 		if (["starting", "saving"].includes(recordingNow())) return;
+		if (recordingNow() === "recovery") return tryAgain();
 		const one = said.get(at);
 		const isPartOf = (i) => !!one && said.get(i)?.clip === one.clip;
 		// One take of several lines is said again from its first one on.
@@ -143,6 +144,11 @@ export function scriptCard(place, surface) {
 	hearIt.addEventListener("click", () => listen(recordingNow() === "review" ? null : said.get(at)));
 	const retake = make("button", { type: "button", className: "edit" });
 	retake.addEventListener("click", () => recordAgain());
+	// For a take that was not kept, where the recorder has no window of its own.
+	const save = make("button", { type: "button", className: "edit" });
+	save.addEventListener("click", saveTake);
+	const drop = make("button", { type: "button", className: "edit" });
+	drop.addEventListener("click", dropTake);
 	const over = make("button", { type: "button", className: "edit" });
 	// The button that ends the take keeps the focus.
 	over.addEventListener("pointerdown", (event) => event.preventDefault());
@@ -183,7 +189,7 @@ export function scriptCard(place, surface) {
 		turnScript();
 		surface.focus({ preventScroll: true });
 	});
-	const tools = make("div", { className: "tools" }, record, over, hearIt, retake, up, down, roll, slower, faster, smaller, larger);
+	const tools = make("div", { className: "tools" }, record, over, save, drop, hearIt, retake, up, down, roll, slower, faster, smaller, larger);
 	// After the mouse the keys go on with the next step: Enter records, ends the take, and keeps it.
 	tools.addEventListener("click", ({ detail }) => detail && takeFocus());
 	/** What is wrong with the microphone or the take, where the recorder has no window of its own. */
@@ -244,13 +250,19 @@ export function scriptCard(place, surface) {
 		const phase = recordingNow();
 		const isOn = phase === "recording" || phase === "count";
 		const isKept = phase === "review";
+		const tells = recorderTells();
+		const isStuck = phase === "recovery" && !!tells;
 		record.classList.toggle("on", isOn);
 		record.classList.toggle("keeps", isKept);
 		record.ariaDisabled = ["starting", "saving"].includes(phase) ? "true" : null;
-		record.disabled = phase === "recovery";
-		record.lastChild.textContent = isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
+		record.disabled = phase === "recovery" && !isStuck;
+		record.lastChild.textContent = isStuck ? say("Try again", "Coba lagi") : isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
 		if (isKept) record.dataset.tip = say("Keeps this take and goes to the next line. Enter records it.", "Simpan take ini, lalu ke baris berikutnya. Enter untuk merekamnya.");
 		else delete record.dataset.tip;
+		drop.hidden = !isStuck;
+		drop.textContent = say("Discard", "Buang");
+		save.hidden = !isStuck || !canKeep();
+		save.textContent = say("Save WAV", "Simpan WAV");
 		over.hidden = phase !== "recording";
 		over.textContent = say("Start over", "Ulang dari awal");
 		over.dataset.tip = overTip();
@@ -259,8 +271,7 @@ export function scriptCard(place, surface) {
 		hearIt.hidden = !isKept && !(phase === "idle" && said.has(at));
 		hearIt.textContent = say("Listen", "Dengarkan");
 		// There is room for what is done with a take.
-		roll.hidden = smaller.hidden = larger.hidden = isKept;
-		const tells = recorderTells();
+		roll.hidden = smaller.hidden = larger.hidden = isKept || isStuck;
 		trouble.textContent = isTrouble(tells) || (tells && phase === "recovery") ? toldLine(tells) : "";
 		trouble.hidden = !trouble.textContent;
 		hint.hidden = !!now;

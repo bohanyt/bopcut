@@ -161,7 +161,7 @@ export function voiceCard(recorder, script) {
 		recording: [["stop", "Stop recording", "Berhenti merekam", true], ["over", "Start over", "Ulang dari awal"]],
 		review: [["listen", "Listen", "Dengarkan"], ["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
 		filed: [["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi"], ["discard", "Close", "Tutup", true]],
-		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true]],
+		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true], ["anew", "Record again", "Rekam lagi", true]],
 	};
 	/** One button for each take of this clip: the one that is pressed plays. */
 	function drawTakes(many, now) {
@@ -198,7 +198,7 @@ export function voiceCard(recorder, script) {
 		tighten.row.hidden = phase !== "review" || !shorter;
 		tighten.box.checked = !!tightens;
 		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
-		const under = (what === "filed" ? UNDER.filed : (UNDER[phase] ?? [])).filter(([key]) => key !== "retry" || retry);
+		const under = (what === "filed" ? UNDER.filed : (UNDER[phase] ?? [])).filter(([key]) => (key === "retry" ? retry : key !== "anew" || !retry));
 		const wanted = under.map(([, english]) => english).join() + document.documentElement.lang;
 		if (buttons.dataset.has === wanted) return;
 		buttons.dataset.has = wanted;

@@ -147,6 +147,7 @@ export class Recorder {
 			muted: () => this.#choose({ muted: !this.#choice.muted }),
 			again: () => (this.#phase === "review" && (value ?? this.#review.clip) === this.#review.clip ? this.#done("again") : this.#setup(value ?? null, ticks === undefined ? null : ticks / SECOND)),
 			retry: () => this.#phase === "recovery" && this.#put(),
+			anew: () => this.#anew(),
 			file: () => this.#asFile(),
 			files: () => this.#allFiles(),
 			discard: () => this.#discard(),
@@ -485,6 +486,23 @@ export class Recorder {
 		this.#turn++;
 		await this.#forget();
 		await this.look();
+	}
+
+	/** A take that is no good goes, and the same one begins again at once. */
+	async #anew() {
+		const take = this.#take;
+		if (this.#phase !== "recovery" || !take) return;
+		const turn = ++this.#turn;
+		this.#take = null;
+		this.#made = null;
+		this.#show("setup", "opening");
+		await this.#keep.drop(take.id);
+		if (turn !== this.#turn) return;
+		const { again = null, instead = false, at } = take;
+		[this.#again, this.#from, this.#instead] = [again, again === null ? null : at, instead];
+		// The script goes back to the line it was about.
+		this.#page.over?.();
+		await this.#next();
 	}
 
 	// ---- into the project

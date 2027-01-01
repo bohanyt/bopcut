@@ -335,6 +335,19 @@ async function take(b, seconds = 2, level = 0.1) {
 	same("only thrown away", [b.is, b.bin.length, (await b.keep.left("p")).length], ["idle", 0, 0]);
 	await take(b, 0.1);
 	same("a press by mistake is nothing", b.is, "idle");
+	await take(b, 2, 0);
+	await b.push("anew");
+	same("or said again at once, in the same place", [b.recorder.state.phase, b.place.at, b.bin.length, (await b.keep.left("p")).length], ["recording", 4, 0, 1]);
+	await b.speak(2);
+	await b.press("stop");
+	await b.press("keep");
+	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
+	await b.speak(2, 0);
+	await b.press("stop");
+	await b.push("anew");
+	await b.speak(2);
+	await b.press("stop");
+	same("also of a line that is there already", [b.is, b.sent.again, b.sent.instead, b.sent.at], ["review", "c-v1", true, 4]);
 }
 {
 	const b = bench({ fails: { upload: 1 } });

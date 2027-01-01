@@ -92,6 +92,11 @@ export function recordAgain() {
 	isQuick = true;
 	void recorder?.do({ do: "again" });
 }
+/** For a take that was not kept: once more with it, or with a new one where it can't be kept at all, as a silent one. */
+export const tryAgain = () => void recorder?.do({ do: canKeep() ? "retry" : "anew" });
+export const canKeep = () => !!recorder?.state.retry;
+export const dropTake = () => void recorder?.do({ do: "discard" });
+export const saveTake = () => void recorder?.do({ do: "file" });
 /** The take begins again where it began: a line was misread. */
 export const startOver = () => void recorder?.do({ do: "over" });
 /** Seconds left before the take begins. */

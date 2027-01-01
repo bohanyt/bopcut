@@ -9,7 +9,7 @@ const bed = { id: "c1", name: "Tone", type: "audio", sourceType: "upload", media
 const FILM = () => JSON.stringify(project("Script", [scene("s", "Main scene", [], track("t1", "Main", "video", []), [track("t2", "Tone", "audio", [bed])], { isMain: true })]));
 
 /** Runs in the page before anything else: a microphone in which somebody speaks until `speaks(false)`. */
-function speaker() {
+export function speaker() {
 	let level = 0.3;
 	/** How long the microphone needs to open, in milliseconds. */
 	window.opensAfter = 0;

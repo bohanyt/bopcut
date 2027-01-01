@@ -4,6 +4,7 @@ import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
 import { readable } from "../lib/ink.mjs";
 import { project, scene, track } from "../lib/project.mjs";
+import { speaker } from "../lib/reader.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
 
 export const seconds = 110;
@@ -167,7 +168,7 @@ export default async function (first, check, { steps }) {
 	await page.close();
 
 	await check("on a phone the script is a sheet under the film, and a line is recorded from it", async () => {
-		const phone = await start({ hand: [390, 844], lang: "en-US", sharpness: 2 });
+		const phone = await start({ hand: [390, 844], lang: "en-US", sharpness: 2, prepare: speaker });
 		const hand = new Hand(phone);
 		await hand.press('#bar [data-key="script"]');
 		await phone.wait(400);
@@ -186,6 +187,24 @@ export default async function (first, check, { steps }) {
 		await hand.press("#script .record");
 		for (let i = 0; i < 50 && !(await spokenOn(phone.tab)).length; i++) await phone.wait(100);
 		equal((await spokenOn(phone.tab)).length, 1, "clips with a voice");
+		// Nothing was heard of it: it is tried again from the same button.
+		await phone.tab.evaluate(() => speaks(false));
+		await hand.press("#script .record");
+		await shows("Stop recording", record);
+		await phone.wait(900);
+		await hand.press("#script .record");
+		await shows("Try again", record);
+		await phone.tab.locator("#script .edit").filter({ hasText: "Discard" }).waitFor({ timeout: 3000 });
+		await phone.look("script-phone-silent");
+		await phone.tab.evaluate(() => speaks(true));
+		await hand.press("#script .record");
+		await shows("Stop recording", record);
+		await phone.wait(1000);
+		await hand.press("#script .record");
+		await shows("Keep and next", record);
+		await hand.press("#script .record");
+		const [one, ...more] = await spokenOn(phone.tab);
+		equal(`${more.length} ${one.params["voice.takes"].length}`, "0 2", "other clips with a voice, and the takes of this one");
 		await hand.press('#script [data-key="close"]');
 		await phone.wait(300);
 		equal(await phone.tab.locator("#script").isVisible(), false, "the sheet after it was shut");

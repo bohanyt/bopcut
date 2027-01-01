@@ -17,6 +17,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - `recorder.do({ do: "line", value: clip, ticks })` says that the script shows another line before the take began. The take is about that one then: another one of `clip`, which begins at `ticks`, or without these a new one.
 - `recorder.follow()` when the project changed: which takes there are, and which one plays, is read from there.
 - A take goes into the project as soon as it is made, so it lies on the timeline and can be heard there. `"review"` then lasts until a person is done with it: `{ do: "again" }` makes another take of the same clip, `{ do: "listen" }` plays it, `{ do: "swap", value: 1 }` lets another one play, and `{ do: "keep" }` ends it, with its pauses closed when that was asked for. A take that nobody wants is undone or deleted as any clip.
+- `recorder.do({ do: "anew" })` is for a take that can't be kept, as a silent one: it goes, and the same one begins again.
 - `recorder.do({ do: "over" })` is for a line that was misread: what was said so far goes, and the take begins again where it began, with the microphone on all the while. `recorder.goesBack` is true until the film plays again.
 - `recorder.stop()` when the film is paused or the playhead moved while it records. Not when the film just ends: people speak on.
 - `recorder.busy` says that something was said which is not in the project yet: ask before the page closes.
