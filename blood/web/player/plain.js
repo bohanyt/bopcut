@@ -29,8 +29,10 @@ export class Plain {
 	#ink;
 	#color = [0, 0, 0, 0];
 	#env = { width: 0, height: 0, unit: 1, short: 0, scale: 1, seconds: 0, open: false, part: WHOLE, tables: TABLES };
-	/** The gradient that was drawn last: a background stays for a whole film. */
-	#back = { of: "", canvas: null };
+	/** The gradients that were drawn last, a few: a background stays for a whole film. */
+	#backs = new Map();
+	/** Pixels of the canvas for one of the whole frame. */
+	#k = 1;
 
 	/** With `isClear` nothing lies behind the layers. */
 	constructor(width, height, isClear = false) {
@@ -86,10 +88,11 @@ export class Plain {
 			ink.fillStyle = "#000";
 			ink.fillRect(0, 0, width, height);
 		}
+		this.#k = width / frame.width;
 		ink.save();
 		ink.scale(width / frame.width, height / frame.height);
 		ink.translate(frame.width / 2, frame.height / 2);
-		this.#frame(frame, width / frame.width);
+		this.#frame(frame, this.#k);
 		ink.restore();
 		return this.canvas;
 	}
@@ -98,12 +101,19 @@ export class Plain {
 	#frame({ width, height, background: back, items }, k) {
 		const ink = this.#ink;
 		if (isGradient(back)) {
-			const [w, h] = [Math.max(1, Math.round(width * k)), Math.max(1, Math.round(height * k))];
-			const of = `${back}|${w}|${h}`;
-			if (this.#back.of !== of) this.#back = { of, canvas: gradientCanvas(back, w, h) };
-			if (this.#back.canvas) ink.drawImage(this.#back.canvas, -width / 2, -height / 2, width, height);
+			const drawn = this.#gradient(back, Math.max(1, Math.round(width * this.#k)), Math.max(1, Math.round(height * this.#k)));
+			if (drawn) ink.drawImage(drawn, -width / 2, -height / 2, width, height);
 		} else if (back !== null && back !== undefined) this.#fill(back, 0x000000ff, width, height);
 		for (const { layer } of items) if (layer && layer.looks[0].opacity > 0) this.#layer(layer, k);
+	}
+
+	#gradient(css, width, height) {
+		const key = `${css}|${width}|${height}`;
+		if (!this.#backs.has(key)) {
+			if (this.#backs.size >= 4) this.#backs.delete(this.#backs.keys().next().value);
+			this.#backs.set(key, gradientCanvas(css, width, height));
+		}
+		return this.#backs.get(key);
 	}
 
 	#fill(color, usual, width, height) {

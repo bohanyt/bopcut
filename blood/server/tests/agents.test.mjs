@@ -92,7 +92,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(guides.get("color").topic, "text.style");
 	assert.match(guides.get("styles").topic, /^text\.styles$/);
 	assert.match(guides.get("fill").why, /^There is no guide "fill"\. Maybe one of these has it: place\.fill, .*\btransform\b.*\. guide topics names all\.$/);
-	assert.ok(guides.get("marks").why.length < 200);
+	assert.ok(guides.get("seconds").why.length < 200);
 	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${guides.listed}`);
 	// Several in one call: each under its name, the unknown ones say so, and one twice is one.
 	const both = guides.get("freeze, text.mark,fly,agent.Freeze,Text.Mark");

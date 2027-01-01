@@ -57,7 +57,7 @@ priv const LINES: [str; 21] = [
     r#"shake {"clip":"a1","at":1.2}: a hit; "kind":"hand-held" shakes softly all the time; "kind":"off" ends it"#,
     r#"held {"clip":"a1","like":"walk","strength":0.8}: as if somebody filmed it: calm, walk, run, jolt with "at", "video" with "start", or none"#,
     r#"blur {"clip":"a1"}: motion blur on what moves fast; "on":false ends it"#,
-    r#"zoom {"clip":"a1","from":3,"seconds":2,"amount":150,"ease":0.5}: goes closer on one clip in its place, "x" and "y" (0 to 100) are the point of its picture; without "clip" on everything under the texts"#,
+    r#"zoom {"clip":"a1","from":3,"seconds":2,"amount":150,"ease":0.5}: goes closer on one clip in its place, "x" and "y" (0 to 100) are the point of the frame, its own middle without them; without "clip" on everything under the texts"#,
     r#"read {"clip":"a1"}: what moves on a clip"#,
     r#"Several clips at once: "clips":["a1","a2"] in place of "clip"."#,
     r#"Settings: x, y, scale, turn, opacity, volume; animation.kinds {"clip":"a1"} lists those of a clip."#,

@@ -116,7 +116,8 @@ export function tellFiles() {
 			opened = state.opened;
 			// Another project: its window knows nothing yet.
 			lasting.clear();
-			for (const [field, value] of keeping) setTimeout(() => know(field, value, send));
+			// What holds by then: a style that was saved a moment ago may come in between, and an older list must not follow it.
+			for (const field of keeping.keys()) setTimeout(() => know(field, keeping.get(field), send));
 			askAgain();
 		}
 		const now = `${state.opened}/${media.changes}`;

@@ -593,6 +593,15 @@ test("what is kept of a history has a limit, and makes room for itself where not
 	assert.equal(putBack(storage, "owes", of(["step"])), true);
 	assert.equal(putBack(storage, "now", of([])), true);
 	assert.deepEqual([...stored.keys()], ["editor.place.x", "editor.unanswered.owes", "editor.unanswered.now"]);
+	// The lists of what an agent changed go too before a history does, those of other projects first.
+	for (const name of ["editor.unanswered.owes", "editor.unanswered.now"]) storage.removeItem(name);
+	storage.setItem("editor.ai-changes.other", "a list".repeat(20));
+	storage.setItem("editor.ai-changes.now", "a list".repeat(12));
+	assert.equal(putBack(storage, "now", { ...of([]), history: "h".repeat(200) }), true);
+	assert.deepEqual([...stored.keys()], ["editor.place.x", "editor.ai-changes.now", "editor.unanswered.now"]);
+	storage.removeItem("editor.unanswered.now");
+	assert.equal(putBack(storage, "now", { ...of([]), history: "h".repeat(320) }), true);
+	assert.deepEqual([...stored.keys()], ["editor.place.x", "editor.unanswered.now"]);
 	// Where a browser lets a page keep nothing there is no storage at all.
 	assert.equal(putBack(null, "now", of([])), false);
 	assert.equal(take(null, "now"), null);

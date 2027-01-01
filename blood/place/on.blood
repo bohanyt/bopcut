@@ -17,7 +17,7 @@ pub struct Lying {
     pub right: f64
     pub bottom: f64
     /// The box of the clip at scale 1, which `timeline.go_with_picture` wants.
-    pub box: project.Size
+    pub box: picture.Held
 }
 
 /// The picture of the clip `on` at `time`, with what a zoom or a steady picture does to it. "files" and "sizes" of the
@@ -30,12 +30,15 @@ pub fn lying(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: st
     let _ = ground_of(w, .Some(on.clone()), time)?
     let c = known_clip(w, on)
     let body = need_body(w, c)?
-    let box = project.Size { width: body.width, height: body.height }
-    let inner = picture.inside_at(c, time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64(), box)
-    let at = picture.placed(timeline.seen_at(w.s, c, time), inner)
+    let box = picture.Held { width: body.width, height: body.height, frame: w.canvas }
+    let local = time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64()
+    let stands = timeline.seen_at(w.s, c, time)
+    let at = picture.placed(stands, picture.inside_at(c, local, box, stands, w.s.is_3d()))
     let b = body.shows
     let (wide, high) = (std.f64.max(body.whole_width, 0.001), std.f64.max(body.whole_height, 0.001))
-    // The box stays where it is while the picture in it grows or turns: its corners, as they lie on the picture then.
+    // The box stays where it is while the picture in it is kept steady: its corners, as they lie on the picture then. A
+    // zoom takes the box along.
+    let inner = picture.steadied_at(c, local, box)
     let first = picture.within(inner, picture.Place { x: b.left, y: b.top })
     let (left, top, right, bottom) = (first.x, first.y, first.x, first.y)
     for corner in [(b.right, b.top), (b.right, b.bottom), (b.left, b.bottom)] {

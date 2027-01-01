@@ -18,7 +18,7 @@ priv fn place_at(stage: Stage, c: project.Clip, time: f64, above: Vec<str>) -> P
     let start = h.start.ticks.to_f64()
     let then = between(time, start, h.end().ticks.to_f64())
     let at = place_at(stage, h, then, on)
-    if box_held(link) is .Some(box) { at = placed(at, inside_at(h, then - start, box)) }
+    if box_held(link) is .Some(box) { at = placed(at, inside_at(h, then - start, Held { frame: stage.canvas, ..box }, at, stage.scene.is_3d())) }
     placed(at, within(rest_place(link.rest), own))
 }
 
