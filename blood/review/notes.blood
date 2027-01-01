@@ -45,7 +45,7 @@ priv fn note_of(p: project.Project, at: At) -> project.Note fails { Stop } {
 }
 
 priv fn put_note(at: At, move n: project.Note) -> project.Edit {
-    .In { scene: at.scene.clone(), edit: .ReplaceNote { id: at.key.clone(), note: Box.new(move n) } }
+    .In { scene: at.scene.clone(), edit: .ReplaceNote { id: at.key.clone(), note: Box.new(move n), only_place: false } }
 }
 
 /// Whether a note is the start of a chapter: `export.chapters` reads them.

@@ -172,7 +172,7 @@ priv fn history_came(mut h: History, at: u64, turn: u64, move kept: Kept) {
     let new = span_of(kept.id)
     if turn > 0 && at > 0 {
         let old = span_of(h.done[at - 1].id)
-        if old.writer == new.writer && old.first >= turn && !h.done[at - 1].passed {
+        if old.writer == new.writer && old.first >= turn && !h.done[at - 1].passed && !h.done[at - 1].exact {
             let was = h.done[at - 1].label.clone()
             h.done[at - 1].id = "${old.writer}#${old.first}-${new.last}"
             if !was.contains(kept.label) && was.len() + kept.label.len() <= LONG_LABEL { h.done[at - 1].label = "$was, ${kept.label}" }
@@ -297,6 +297,22 @@ priv fn touches(kept: Kept, thing: str, part: str) -> bool {
         if part.is_empty() || its.is_empty() || its == part { return true }
     }
     false
+}
+
+/// The same after it was redone. When the log refused to undo it, or will, the step was never away, and doing it again
+/// changes nothing: what takes it back is as before.
+priv fn history_redone(mut h: History, id: str, move back: str) {
+    if h.done.any({ k => k.id == id && is_idle(k.edits, back) }) { return }
+    history_set_back(mut h, id, move back)
+}
+
+/// Whether the edits found everything as they make it.
+priv fn is_idle(edits: str, back: str) -> bool {
+    let forth = read_edits_text(edits) catch { _damage => return false }
+    let was = was_of(read_edits_text(back) catch { _damage => return false })
+    if was.len() != forth.len() { return false }
+    for i in 0..was.len() { if bare_text(forth[i]) != was[i] { return false } }
+    true
 }
 
 /// What takes the step back now: it was applied again, after another writer's step.

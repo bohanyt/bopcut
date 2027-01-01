@@ -135,7 +135,9 @@ priv fn same_channel(a: project.Channel, b: project.Channel) -> bool {
 }
 
 priv fn emit_note(mut e: Emit, move note: project.Note) { emit(mut e, .InsertNote { note: Box.new(move note), before: .None }) }
-priv fn emit_note_change(mut e: Emit, key: str, move note: project.Note) { emit(mut e, .ReplaceNote { id: key.clone(), note: Box.new(move note) }) }
+priv fn emit_note_change(mut e: Emit, key: str, move note: project.Note) { emit(mut e, .ReplaceNote { id: key.clone(), note: Box.new(move note), only_place: false }) }
+/// Only when and how long it is, and its clips.
+priv fn emit_note_place(mut e: Emit, key: str, move note: project.Note) { emit(mut e, .ReplaceNote { id: key.clone(), note: Box.new(move note), only_place: true }) }
 priv fn emit_note_gone(mut e: Emit, key: str) { emit(mut e, .RemoveNote { id: key.clone() }) }
 
 priv fn emit_scene_change(mut e: Emit, move change: project.SceneChange) { emit(mut e, .SetScene { change }) }

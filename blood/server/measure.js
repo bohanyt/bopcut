@@ -12,7 +12,7 @@ const ROWS = {
 	cuts: ["cuts", ({ cuts }) => cuts.map(({ time, sure, lasts }) => [time, sure, lasts].map((n) => Math.round(n * 1000) / 1000))],
 };
 /** What `follow` is asked beside the part. */
-const PICK = ["at", "x", "y", "width", "height", "face", "area"];
+const PICK = ["at", "x", "y", "width", "height", "face", "area", "known"];
 /** So many measurements of one file are kept, the newest. */
 const KEPT = 24;
 /** Seconds of the file that count as the same. */
@@ -20,7 +20,7 @@ const NEAR = 0.002;
 
 export const MEASURES = new Set(Object.keys(ROWS));
 
-/** The rows for `what` ("path", "shake" or "cuts") of a file. `wish`: `from`, `to`, and for a path `at`, `x`, `y`, `width`, `height`, `face`, `area`. */
+/** The rows for `what` ("path", "shake" or "cuts") of a file. `wish`: `from`, `to`, and for a path `at`, `x`, `y`, `width`, `height`, `face`, `area`, `known`. */
 export async function rowsOf(what, path, wish, { signal, told, ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg", ffprobe = process.env.BLOOD_FFPROBE || "ffprobe" } = {}) {
 	const [kind, written] = ROWS[what];
 	const wishes = Object.fromEntries(["from", "to", ...(what === "path" ? PICK : [])].filter((name) => wish[name] !== undefined).map((name) => [name, wish[name]]));

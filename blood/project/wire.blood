@@ -223,9 +223,12 @@ priv fn write_scene_edit(mut w: Writer, scene: str, e: SceneEdit) {
             put_wish(mut w, "before", before)
         }
         .RemoveNote { id } => put_text(mut w, "id", id),
-        .ReplaceNote { id, note } => {
+        .ReplaceNote { id, note, only_place } => {
             put_text(mut w, "id", id)
-            put_note(mut w, note.view())
+            let n = note.view()
+            // Two moves are the same when they go to the same place, whatever was said meanwhile.
+            if only_place && w.bare { put_note(mut w, Note { time: n.time, duration: n.duration, clips: n.clips.clone() }) } else { put_note(mut w, n) }
+            if only_place { put_text(mut w, "only", "place") }
         }
         .SetScene { change } => write_scene_change(mut w, change),
     }

@@ -71,9 +71,16 @@ const HIDDEN = /^(Mouth(_.+)?|Eyelids|Lid[RL]|Brow[RL])$/;
 /** How far the feet may be off the floor, and the hips off the middle, as somebody may want it. */
 const OFF = 0.15;
 
-const times = (a, b) => Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((sum, k) => sum + a[k * 4 + (i % 4)] * b[Math.floor(i / 4) * 4 + k], 0));
+export const times = (a, b) => Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((sum, k) => sum + a[k * 4 + (i % 4)] * b[Math.floor(i / 4) * 4 + k], 0));
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-const at = (m, [x, y, z]) => [0, 1, 2].map((i) => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]);
+export const at = (m, [x, y, z]) => [0, 1, 2].map((i) => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]);
+/** What undoes a turn, a size and a place. */
+export function inverse(m) {
+	const [a, b, c, d, e, f, g, h, i] = [0, 1, 2, 4, 5, 6, 8, 9, 10].map((k) => m[k]);
+	const whole = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+	const back = [e * i - f * h, c * h - b * i, b * f - c * e, 0, f * g - d * i, a * i - c * g, c * d - a * f, 0, d * h - e * g, b * g - a * h, a * e - b * d, 0, 0, 0, 0, whole].map((value) => value / whole);
+	return [...back.slice(0, 12), ...at(back, placeOf(m)).map((value) => -value), 1];
+}
 export const placeOf = (m) => [m[12], m[13], m[14]];
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
@@ -607,7 +614,7 @@ export function spaceOf(glb, jsonEnd, json, worlds) {
 const middle = (a, b) => (a && b ? a.map((value, i) => (value + b[i]) / 2) : (a ?? b));
 
 /** Where a skinned mesh stands before any bone moved: as its first bone has it, or the one at `nth`. */
-function skinned(glb, jsonEnd, json, skin, worlds, nth = 0) {
+export function skinned(glb, jsonEnd, json, skin, worlds, nth = 0) {
 	const bone = worlds.get(skin.joints[nth]),
 		accessor = json.accessors?.[skin.inverseBindMatrices ?? -1];
 	if (!bone) return null;

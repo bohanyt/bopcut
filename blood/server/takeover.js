@@ -28,7 +28,7 @@ const MOST = 12;
 const SPARE = 200 * 1048576;
 const slashes = (path) => path.replaceAll("\\", "/").replace(/\/+$/, "");
 const there = (path) => stat(path).then(() => true, () => false);
-const decoder = new TextDecoder();
+const [encoder, decoder] = [new TextEncoder(), new TextDecoder()];
 
 /** The ids of the projects in the data folder of the other editor. */
 export async function projectsIn(data) {
@@ -260,6 +260,31 @@ function nameOf(wanted, path) {
 }
 
 /**
+ * The project with each clip called by the file it plays, as the other editor shows it: it keeps another name inside, for a
+ * clip that an agent put there often only "a" or "b". `names` has those of the files by their ids. What goes between two
+ * clips keeps its kind: "a (wipe)" becomes "beach (wipe)". Answers `{ text, count }`, `count` the clips that got one.
+ */
+export function calledByFile(text, names) {
+	const project = JSON.parse(decoder.decode(text));
+	let count = 0;
+	const look = (value) => {
+		if (value === null || typeof value !== "object") return;
+		if (!Array.isArray(value) && typeof value.mediaId === "string" && typeof value.name === "string" && "startTime" in value && names.has(value.mediaId)) {
+			const file = names.get(value.mediaId);
+			const name = value.transitionOf ? `${file}${/ \([^()]+\)$/.exec(value.name)?.[0] ?? ""}` : file;
+			// A face that was taken out of a picture says more than its file.
+			if (name !== value.name && value.name !== "Face") {
+				value.name = name;
+				count += 1;
+			}
+		}
+		Object.values(value).forEach(look);
+	};
+	look(project.scenes);
+	return count ? { text: encoder.encode(JSON.stringify(project)), count } : { text, count };
+}
+
+/**
  * Looks at one project and writes nothing. `fonts` is what `fontsIn` answered. Answers
  *   id, name, changed      which one, and when its file was written last
  *   refused                why it can't come over at all, or null
@@ -276,6 +301,7 @@ function nameOf(wanted, path) {
  *   script                 the text of its script (`scriptIn`), or null
  *   brief                  what the person wants to make (`briefIn`), or null
  *   text                   the project as it was read
+ *   named                  the same with its clips called by their files (`calledByFile`), which is what comes here
  */
 export async function examine({ data, id, root, makeHost, fonts = [], script = null, brief = null }) {
 	const folder = `${slashes(data)}/projects/${id}`;
@@ -309,10 +335,13 @@ export async function examine({ data, id, root, makeHost, fonts = [], script = n
 		const lost = host.message("media.lost", {});
 		const wanted = new Map((lost.ok ? lost.got.lost : []).map((one) => [one.id, one]));
 		const names = [];
+		const shown = new Map();
 		for (const file of new Set([...wanted.keys(), ...lying.keys()])) {
 			const { file: disk, name, words = [], facts = {}, bytes } = about.get(file) ?? {};
 			// Its name on the disk is its id, unless the other editor says otherwise.
 			if (!lying.has(file) && disk && kindOf(disk) && (await there(`${folder}/media/${disk}`))) lying.set(file, disk);
+			const called = basename(name ?? "", extname(name ?? "")).trim();
+			if (called) shown.set(file, called);
 			// The name comes from who made the file: it becomes one that every computer takes.
 			const ownName = (wish, path) => {
 				const named = host.message("media.name", { name: nameOf(wish, path), taken: names });
@@ -332,6 +361,7 @@ export async function examine({ data, id, root, makeHost, fonts = [], script = n
 			const own = ownName(name ?? wanted.get(file)?.name, path);
 			out.files.push({ id: file, name: own, path, bytes: (await stat(path)).size, kind: kindOf(path), duration: wanted.get(file)?.duration, ...facts, words });
 		}
+		out.named = calledByFile(text, shown);
 		// Its fonts lie outside of it there, and in the project here: all files of a family, the bold ones too.
 		for (const [key, family] of familiesIn(project.scenes)) {
 			const faces = fonts.filter((one) => one.family.toLowerCase() === key);
@@ -370,13 +400,14 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 	for (let n = 1; isSecond && (await there(`${root}/${id}`)); n += 1) id = `${one.id.slice(0, 70)}-again${n > 1 ? `-${n}` : ""}`;
 	const to = `${root}/${id}`;
 	if (await there(to)) throw new Refusal("taken", `"${one.name}" is here already.`);
-	let { name: called, text } = one;
-	const from = { what: "copy", of: one.id };
+	let called = one.name;
+	// Its clips have their names in it. What the original is known by later is the text as it was.
+	let { text } = one.named;
+	const from = { what: "copy", of: one.id, sum: hashOf(one.text) };
 	if (isSecond) {
 		const project = JSON.parse(decoder.decode(text));
 		called = `${one.name.slice(0, 180)} (${timeOf(one.changed)})`;
 		project.metadata = { ...project.metadata, name: called };
-		from.sum = hashOf(text);
 		text = Buffer.from(JSON.stringify(project));
 	}
 	const beside = `${root}/.opened-${randomUUID()}`;
@@ -450,6 +481,7 @@ export function said(one) {
 	if (one.here) lines.push(one.here === "same" ? "  is here already, and the original did not change since" : "  is here already, as it was before: the original changed since it was copied");
 	const worded = one.files.filter((file) => file.words.length).length;
 	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}${one.script ? ", its script" : ""}${one.brief ? ", its brief" : ""}`);
+	if (one.named?.count) lines.push(`  ${one.named.count} clip(s) are called by their file, as they were shown there`);
 	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);
 	if (one.missing.length) lines.push(`  MISSING there too: ${one.missing.map((name) => `"${name}"`).join(", ")}`);
 	if (one.unknown.length) lines.push(`  NOT DRAWN here, but kept in the file: ${one.unknown.join(", ")}`);

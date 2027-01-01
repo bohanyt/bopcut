@@ -5,6 +5,47 @@ namespace place
 /// Whether the clip stays by a point, not by a whole clip.
 priv fn is_on_point(c: project.Clip) -> bool { if c.links.attached is .Some(a) { a.offset.is_some() } else { false } }
 
+/// The video whose point the clip stays by, while both show.
+priv fn point_video(s: project.Scene, c: project.Clip, at: tempo.Time) -> Option<str> {
+    let a = c.links.attached.clone()?
+    if a.offset.is_none() || a.to.is_empty() || at < c.start || at >= c.end() { return .None }
+    let video = s.clip(a.to[0])?
+    if at >= video.start && at < video.end() { .Some(video.id.clone()) } else { .None }
+}
+
+priv fn is_in(x: timeline.Wait, c: project.Clip, at: tempo.Time) -> bool { at >= c.start.add(x.from) && at < c.start.add(x.to) }
+
+/// "1:03.5"
+priv fn short_time(time: tempo.Time) -> str {
+    let tenths = std.f64.round(time.to_seconds() * 10.0).to_i64()
+    let seconds = (tenths / 10) % 60
+    "${tenths / 600}:${if seconds < 10 { "0" } else { "" }}${seconds}.${tenths % 10}"
+}
+
+/// How much larger, and how much further turned, the thing at the point was at `time` than at the pick, by the clip that
+/// grows or turns with it.
+priv fn grown_at(w: Work, c: project.Clip, time: tempo.Time) -> (f64, f64) {
+    let a = c.links.attached.clone() ?? return (1.0, 0.0)
+    let own = timeline.own_at(w.s, timeline.stilled(c), time)
+    let size = if a.size is .Some(x) { if x != 0.0 { own.scale_x / x } else { 1.0 } } else { 1.0 }
+    (size, if a.turn is .Some(x) { own.turn - x } else { 0.0 })
+}
+
+/// Where in the picture of the video the point was at `time`, by the keys of the clip that stays by it. None where that
+/// can't be told: the size of the file isn't known, or its picture is kept steady.
+priv fn point_then(w: Work, video: project.Clip, c: project.Clip, time: tempo.Time) -> Option<(f64, f64)> {
+    let a = c.links.attached.clone()?
+    let offset = a.offset.clone()?
+    let body = body_for(w, video.id)?
+    if !a.to.contains(video.id) || picture.still_at(video, video, time.sub(video.start).ticks.to_f64()).is_some() { return .None }
+    let own = timeline.own_at(w.s, timeline.stilled(c), time)
+    let (size, turn) = grown_at(w, c, time)
+    let (dx, dy) = point_at(picture.Place { turn, scale_x: size, scale_y: size }, offset.number("x") ?? 0.0, offset.number("y") ?? 0.0)
+    let there = picture.within(timeline.held_place(a), picture.Place { x: own.x - dx, y: own.y - dy })
+    let (x, y) = (there.x / body.whole_width + 0.5, there.y / body.whole_height + 0.5)
+    if x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0 { .Some((x, y)) } else { .None }
+}
+
 /// The video whose picture the clip can follow at this time: the next one under it, or else the highest one over it.
 priv fn video_near(s: project.Scene, id: str, at: tempo.Time) -> Option<str> {
     let mine = layer_of(s, id)?
@@ -27,7 +68,18 @@ priv fn point_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>,
     let video: Option<str> = if at >= c.start && at < c.end() { video_near(s, c.id, at) } else { .None }
     let follows = is_on_point(c)
     if video.is_none() && !follows { return }
-    sheet.fold("onPoint", "Stick to something in the video", "Tempel ke benda di video", false)
+    let waits = timeline.waits_of(c)
+    sheet.fold("onPoint", "Stick to something in the video", "Tempel ke benda di video", !waits.is_empty())
+    for x in waits {
+        let (from, to) = (short_time(c.start.add(x.from)), short_time(c.start.add(x.to)))
+        sheet.button("lost:${c.start.add(x.from).ticks}", "Not seen ${from} to ${to}", "Tidak terlihat ${from} sampai ${to}", true)
+    }
+    if point_video(s, c, at) is .Some(id) {
+        let label = if waits.any({ x => is_in(x, c, at) }) { sheet.say("Click it again, from where it was lost", "Klik lagi, mulai dari saat hilang") } else { sheet.say("Click it again, from here on", "Klik lagi, mulai dari sini") }
+        let v = feature.Values.new()
+        v.text("clip", id)
+        sheet.put("pick", "pointAgain", label, v)
+    }
     if video is .Some(id) {
         for (key, en, theirs) in [("point", "Click it in the picture", "Klik bendanya di gambar"), ("pointAll", "Click it, and follow its size and turning too", "Klik bendanya, ikuti juga besar dan putarannya")] {
             let label = sheet.say(en, theirs)
@@ -45,6 +97,17 @@ priv fn point_picked(ask: std.json.DocNode, p: project.Project, sheet: animation
     let c = s.clip(ids[0]) ?? fail sheet.nothing_picked()
     if at < c.start || at > c.end() { fail sheet.stop("Move the playhead over this clip first.", "Taruh playhead di klip ini dulu.") }
     let video = video_near(s, c.id, at) ?? fail sheet.stop("There is no video under this clip here.", "Tidak ada video di bawah klip ini di sini.")
+    let v = pick_message(ask, sheet, s, c, video, value, at)?
+    if with_size {
+        v.flag("size", true)
+        v.flag("turn", true)
+    }
+    let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    follow(doc.root(), p)?
+}
+
+/// The fields of `place.follow` for a click in the video.
+priv fn pick_message(ask: std.json.DocNode, sheet: animation.Sheet, s: project.Scene, c: project.Clip, video: str, value: str, at: tempo.Time) -> feature.Values fails { animation.Stop } {
     let numbers: Vec<str> = []
     // A color can stand behind the place, which says nothing here.
     for word in std.text.split(value, " ") { if !word.is_empty() && numbers.len() < 2 { numbers.push(animation.exact(tidied(std.f64.clamp(sheet.typed_number(word, 1.0)?, 0.0, 1.0)))) } }
@@ -55,10 +118,21 @@ priv fn point_picked(ask: std.json.DocNode, p: project.Project, sheet: animation
     v.text("video", video)
     v.json("point", "[${std.text.join(numbers, ",")}]")
     v.json("at", animation.exact(at.to_seconds()))
-    if with_size {
-        v.flag("size", true)
-        v.flag("turn", true)
-    }
+    for key in ["files", "sizes", "lang"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    v
+}
+
+/// The point was clicked again. The clip goes on from where it was lost, when the playhead is in such a part, else from
+/// here; what was before stays.
+priv fn point_again(ask: std.json.DocNode, p: project.Project, sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, value: str, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    if ids.len() != 1 { fail sheet.stop("Select one clip for this.", "Pilih satu klip untuk ini.") }
+    let c = s.clip(ids[0]) ?? fail sheet.nothing_picked()
+    let video = point_video(s, c, at) ?? fail sheet.stop("Move the playhead to where this clip and the video both show.", "Taruh playhead di saat klip ini dan videonya sama-sama tampil.")
+    let from = at
+    let frame = p.settings.fps.grid().frame()
+    for x in timeline.waits_of(c) { if is_in(x, c, at) { from = if x.from > tempo.Time.ZERO { c.start.add(x.from).add(frame).min(at) } else { c.start } } }
+    let v = pick_message(ask, sheet, s, c, video, value, at)?
+    v.json("from", animation.exact(from.to_seconds()))
     let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
     follow(doc.root(), p)?
 }

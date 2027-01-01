@@ -1,7 +1,7 @@
 Notes with the person, and files or moments they choose from.
 also: notes, choices, versions
 == review.note
-Leaves the person a note at "start", or about the time up to "end" or a "clip".
+Leaves the person a note at "start", or about the time up to "end" or a "clip", and then moves with that clip.
 {"do":"review.note","text":"Is this pause meant?","start":2.5,"end":3}
 For an edit you are not sure of, add "review":true and the clip. The person keeps or rejects it; until then leave the clip as it is.
 {"do":"review.note","text":"I zoomed in here. Too much?","clip":"take","review":true}
@@ -39,7 +39,7 @@ The files on offer, and what the person chose.
 Puts an offered file on the timeline. Another pick for the same goal takes its place.
 {"do":"review.pick","goal":"jump","item":"1"}
 == review.versions
-The project as it was at earlier times: before your drafts, after an export, and what the person saved. What is different since one: {"do":"review.compare","version":"v1"}. When the person asks to go back: {"do":"review.restore","version":"v1","over":true}, alone in its call.
+The project as it was at earlier times: before your drafts, after an export, and what the person saved. What is different since one: {"do":"review.compare","version":"v1"}. One clip as it was then, the rest stays: {"do":"review.back","version":"v1","clip":"hook"}. When the person asks to go back with all: {"do":"review.restore","version":"v1","over":true}, alone in its call.
 {"do":"review.versions"}
 == review.version
 Keeps the project as it is now, as before a large rework. Before your own edits that is done for you.

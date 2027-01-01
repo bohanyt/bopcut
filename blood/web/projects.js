@@ -21,6 +21,7 @@ import { asKnown, isForServer, openFile } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
 import { saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
+import { isTemplateFile, takeTemplate } from "./templates.js";
 import { withTool } from "./tools.js";
 import { changing, isUpdating, lookForUpdate, onUpdate } from "./updates.js";
 import { onlyInstalled, say, titleOf } from "./words.js";
@@ -74,6 +75,11 @@ export const isProjectFile = (file) => /\.(json|bopcut)$/i.test(file.name);
 
 /** Opens such a file in place of the open project. Answers whether it did. */
 export async function openProjectFile(file) {
+	// It has the ending of a project's text too.
+	if (isTemplateFile(file)) {
+		takeTemplate(file);
+		return false;
+	}
 	if (!/\.bopcut$/i.test(file.name)) return openProject(await file.text());
 	if (keeper) return keeper.openFile(file);
 	try {
@@ -86,8 +92,20 @@ export async function openProjectFile(file) {
 	}
 }
 
+/** What this tab remembers, or null where the browser lets a page keep nothing: even asking for it fails there. */
+const storage = (() => {
+	try {
+		return sessionStorage;
+	} catch {
+		return null;
+	}
+})();
+
 /** Where this page's server has all of its projects. */
 export const projectsAddress = () => new URL("../projects", location.href).href;
+
+/** Where it has the person's own templates, or one of them (server/templates-http.js). */
+export const templatesAddress = (id) => new URL(`../templates${id ? `/${encodeURIComponent(id)}` : ""}`, location.href).href;
 
 /**
  * Opens the project `id` of this page's server, with everybody else who has it open. The steps
@@ -102,7 +120,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	]);
 	const host = await newHost();
 	// What the page before this one had not sent yet, when the editor changed to another version.
-	const kept = take(sessionStorage, id);
+	const kept = take(storage, id);
 	const joining = new Seat({
 		host,
 		link: httpLink(base, id),
@@ -110,6 +128,9 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		kept,
 		mode: "forced",
 		onTell: (told) => hear(joining, told),
+		onStep: (step) => {
+			if (joining === seat) for (const listener of stepListeners) listener(step);
+		},
 	});
 	coming = kept && { seat: joining, id };
 	try {
@@ -117,7 +138,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	} catch (error) {
 		coming = null;
 		// They are there for the next try.
-		if (kept) joining.keep(sessionStorage, id);
+		if (kept) joining.keep(storage, id);
 		shut(host.module?.window);
 		setTrouble(null);
 		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${error.message}` });
@@ -143,11 +164,13 @@ let coming = null;
 // A page that is loaded again, or comes back to the project in this tab, goes on with its history and with what the
 // server has not heard of yet. Nothing of it is written while the person works.
 addEventListener("pagehide", () => {
-	if (seat && shared) seat.keep(sessionStorage, shared.id);
-	if (coming) coming.seat.keep(sessionStorage, coming.id);
+	// What is being typed is done now.
+	document.activeElement?.blur();
+	if (seat && shared) seat.keep(storage, shared.id);
+	if (coming) coming.seat.keep(storage, coming.id);
 });
 // The browser had this very page waiting: it has all of it itself.
-addEventListener("pageshow", ({ persisted }) => persisted && shared && take(sessionStorage, shared.id));
+addEventListener("pageshow", ({ persisted }) => persisted && shared && take(storage, shared.id));
 
 const placeOf = (id) => `editor.place.${id}`;
 
@@ -158,7 +181,7 @@ function leaveForUpdate() {
 	if (seat && shared) {
 		const place = JSON.stringify(where());
 		const owes = seat.host.pending.size > 0;
-		if (!seat.keep(sessionStorage, shared.id) && owes) return false;
+		if (!seat.keep(storage, shared.id) && owes) return false;
 		try {
 			sessionStorage.setItem(placeOf(shared.id), place);
 		} catch {
@@ -631,6 +654,10 @@ const briefListeners = new Set();
 /** The same for what a program with an AI does here. */
 export const onAi = (listener) => void aiListeners.add(listener);
 const aiListeners = new Set();
+
+/** Calls `listener({ writer, body })` with each step of the server's log, before it is done in this page. */
+export const onStep = (listener) => void stepListeners.add(listener);
+const stepListeners = new Set();
 
 /** Why the server does not take what is changed, or null. */
 export const troubleNow = () => trouble;

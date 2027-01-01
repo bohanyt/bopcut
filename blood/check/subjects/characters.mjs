@@ -1,9 +1,10 @@
 // The tab "3D" of the bin: the free characters go on the timeline with one press or are dragged there, and stand in the
-// project as clips with a file of its own, also when an AI asks for one by its name.
+// project as clips with a file of its own, also when an AI asks for one by its name. An AI has others drawn from a few words,
+// with a place to stand in, and a face of stickers is put on and changed by hand.
 import { equal } from "../lib/checks.mjs";
 import { FILES, clip, project, scene, track, video } from "../lib/project.mjs";
 
-export const seconds = 200;
+export const seconds = 320;
 
 const TICKS = 120;
 const WALK = project("Walk", [
@@ -118,5 +119,63 @@ export default async function (page, check, { steps }) {
 		const all = await others();
 		equal(all[0].mediaId, all[1].mediaId, "the file of both");
 		await page.look("shared");
+	});
+
+	await check("places and somebody drawn from a few words", async () => {
+		const id = `made-${Date.now().toString(36)}`;
+		await steps.make(id, JSON.stringify(project("Made", [scene("s", "Main scene", [], track("m", "Video", "video", []), [], { isMain: true })])));
+		const LOOKS = [{ hair: "black", shirt: "red", glasses: true }, { hairStyle: "hijab", headwear: "teal", shirt: "white" }];
+		const SETS = ["yard", "house", "room", "studio", "street", "stage"];
+		const ops = SETS.flatMap((set, i) => [
+			{ do: "model.scene", start: i * 2, duration: 2, id: `in-${set}` },
+			{ do: "model.add", scene: `in-${set}`, set, ...(set === "street" && { sky: "night" }) },
+			{ do: "model.add", scene: `in-${set}`, look: LOOKS[i % 2], name: "Ann", id: `ann-${set}` },
+			{ do: "model.camera", scene: `in-${set}`, look: `ann-${set}`, up: 8, distance: 3 },
+		]);
+		await steps.edit(id, ops);
+		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+		await page.settle();
+		for (const [i, set] of SETS.entries()) {
+			await page.seek(i * 2000 + 1000);
+			await page.settle();
+			await page.look(`set-${set}`);
+		}
+	});
+
+	await check("a face of stickers goes on with one press, and is changed by hand", async () => {
+		const id = `face-${Date.now().toString(36)}`;
+		await steps.make(id, JSON.stringify(WALK));
+		await steps.edit(id, [{ do: "model.add", character: "plain", start: 0, duration: 6, name: "Ben" }]);
+		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+		await page.settle();
+		const ben = async () => (await others()).find(({ name }) => name === "Ben");
+		const before = (await ben()).mediaId;
+		await page.seek(1000);
+		const box = await page.clip("Ben");
+		await page.click(box.x + box.width / 2, box.y + box.height / 2);
+		await page.press("3D", "#title");
+		const face = tab.locator("#settings button.more", { hasText: "Face" }).first();
+		await face.scrollIntoViewIfNeeded();
+		if ((await face.getAttribute("aria-expanded")) !== "true") await face.click();
+		await page.wait();
+		const press = async (name) => {
+			const button = tab.locator("#settings").getByRole("button", { name, exact: true }).first();
+			await button.scrollIntoViewIfNeeded();
+			await button.click();
+			await page.settle();
+		};
+		await page.look("face-fold");
+		await press("Use a face of stickers");
+		await page.until((was) => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements)[0].mediaId !== was, "the file with the stickers", 30000, before);
+		await page.settle();
+		await page.look("face-stickers");
+		const still = JSON.stringify(await ben());
+		await press("Angry");
+		equal(JSON.stringify(await ben()) !== still, true, "the face has changed");
+		await page.look("face-angry");
+		await page.key("Control+z");
+		equal(JSON.stringify(await ben()), still, "the clip after one Undo");
+		await page.key("Control+z");
+		equal((await ben()).mediaId, before, "the file after the next");
 	});
 }

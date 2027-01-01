@@ -170,7 +170,8 @@ async function fill(got) {
 	const { v: _, do: name, mode: __, ...fields } = message;
 	const goOn = here();
 	if (name === "scenes.multicam") return makeMulticam(clips, goOn);
-	const rest = needs.filter((what) => !HERE.includes(what));
+	// A model that is made from a description, or gets another face, is the server's work.
+	const rest = needs.filter((what) => !HERE.includes(what) || (what === "character" && got.make));
 	if (rest.length) {
 		const seat = sharedSeat();
 		if (!seat) throw Error(serverOnly());
@@ -185,7 +186,7 @@ async function fill(got) {
 		fields.picture = await pictureOf(file, time);
 	}
 	if (needs.includes("colors")) fields.colors = await colorsIn(got);
-	if (needs.includes("character")) {
+	if (needs.includes("character") && !got.make) {
 		const { bringCharacter } = await import("./characters.js");
 		fields.character_file = await bringCharacter(got.of);
 		if (!fields.character_file) return;
@@ -225,8 +226,8 @@ async function fill(got) {
 		fields.places = await placesFor(clips);
 	}
 	if (needs.includes("path")) {
-		const { at, x, y, width, height, from, to, face, area } = got;
-		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, face, area, ...more })));
+		const { at, x, y, width, height, from, to, face, area, known } = got;
+		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, face, area, known, ...more })));
 		if (!fields.path) return;
 	}
 	if (needs.includes("plate")) {

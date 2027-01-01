@@ -337,7 +337,7 @@ priv fn difference(old: project.Scene, new: project.Scene) -> Vec<project.Edit> 
     out.append_move(timeline.edits_to(old, changed))
     out.append_move(fresh)
     for n in new.notes {
-        for was in old.notes { if was.key == n.key && (was.time != n.time || was.duration != n.duration) { out.push(.In { scene: old.id.clone(), edit: .ReplaceNote { id: n.key.clone(), note: Box.new(n.clone()) } }) } }
+        for was in old.notes { if was.key == n.key && (was.time != n.time || was.duration != n.duration) { out.push(.In { scene: old.id.clone(), edit: .ReplaceNote { id: n.key.clone(), note: Box.new(n.clone()), only_place: true } }) } }
     }
     for t in old.tracks.overlay { if new.track(t.id).is_none() { out.push(.In { scene: old.id.clone(), edit: .RemoveTrack { id: t.id.clone() } }) } }
     for t in old.tracks.audio { if new.track(t.id).is_none() { out.push(.In { scene: old.id.clone(), edit: .RemoveTrack { id: t.id.clone() } }) } }

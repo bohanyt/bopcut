@@ -1,0 +1,115 @@
+/// A note about a clip goes where the clip goes, and stays at the moment of it that it was put on: when the clip is moved,
+/// closes up, is cut, plays faster or starts later.
+namespace timeline
+
+/// The first clip a note names that is in the scene, rather one that plays at its moment.
+pub fn clip_of_note(s: project.Scene, n: project.Note) -> Option<str> {
+    let named: Vec<str> = if n.clips is .Some(ids) { ids.clone() } else { [] }
+    let first: Option<str> = .None
+    for id in named {
+        let c = s.clip(id) ?? continue
+        if c.start <= n.time && n.time < c.end() { return .Some(id.clone()) }
+        if first.is_none() { first = .Some(id.clone()) }
+    }
+    first
+}
+
+/// The clip a note at `time` is most likely about: the topmost one seen there, or else a sound.
+pub fn clip_under(s: project.Scene, time: tempo.Time) -> Option<str> {
+    let heard: Option<str> = .None
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if c.start > time || c.end() <= time { continue }
+            if !(place is .Audio(_)) && !t.hidden && !c.hidden { return .Some(c.id.clone()) }
+            if heard.is_none() { heard = .Some(c.id.clone()) }
+        }
+    }
+    heard
+}
+
+/// Lets a note belong to these clips, or to none.
+pub fn tie_note(s: project.Scene, note: str, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
+    for id in clips { if s.clip(id).is_none() { fail .NoClip { id: id.clone() } } }
+    change_note(s, note) { mut n => n.clips = if clips.is_empty() { .None } else { .Some(clips.clone()) } }?
+}
+
+/// The edits for the notes whose clips are somewhere else now.
+priv fn notes_along(s: project.Scene, how: How, w: Work) -> Vec<project.Edit> {
+    let e = emit_for(s)
+    for old in s.notes { if gone_along(s, how, w, old) is .Some(new) { emit_note_place(mut e, old.key, new.clone()) } }
+    e.edits
+}
+
+/// What is left of the clip `i`: itself and what was cut off from it, in the order of time.
+priv fn parts_of(w: Work, i: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for j in 0..w.pieces.len() { if !w.pieces[j].gone && (j == i || w.pieces[j].cut_from == .Some(i)) { out.push(j) } }
+    out.sort_by({ a, b => w.pieces[a].start.cmp(w.pieces[b].start) })
+    out
+}
+
+/// Whether something is left of the clip that the note goes along with.
+priv fn has_own_clip(s: project.Scene, w: Work, n: project.Note) -> bool {
+    let id = clip_of_note(s, n) ?? return false
+    let i = find_piece(s, w, id) ?? return false
+    !parts_of(w, i).is_empty()
+}
+
+/// The note as it is after the clip it belongs to changed. None when nothing about it is different.
+priv fn gone_along(s: project.Scene, how: How, w: Work, old: project.Note) -> Option<project.Note> {
+    let id = clip_of_note(s, old)?
+    let i = find_piece(s, w, id)?
+    let c = old_clip(s, w, i)
+    let parts = parts_of(w, i)
+    let new = old.clone()
+    let now: Vec<str> = []
+    if parts.is_empty() {
+        // It went into another clip, which plays it at the same time.
+        let k = w.pieces[i].into?
+        new.time = old.time.add(w.pieces[k].carried)
+        now.push(w.pieces[k].id.clone())
+    } else {
+        if parts.len() == 1 && w.pieces[parts[0]].start == c.start && w.pieces[parts[0]].duration == c.duration { return .None }
+        new.time = moment_now(s, how, w, i, parts, old.time, false).max(tempo.Time.ZERO)
+        if old.duration is .Some(length) {
+            let left = moment_now(s, how, w, i, parts, old.time.add(length), true).sub(new.time)
+            new.duration = if left > tempo.Time.ZERO { .Some(left) } else { .None }
+        }
+        // Of a clip that was cut it names the parts it is about now.
+        let end = new.time.add(new.duration ?? tempo.Time.TICK)
+        for j in parts { if w.pieces[j].start < end && end_of(w.pieces[j]) > new.time { now.push(w.pieces[j].id.clone()) } }
+        if now.is_empty() { now.push(w.pieces[parts[0]].id.clone()) }
+    }
+    let names: Vec<str> = []
+    if old.clips is .Some(ids) {
+        for x in ids {
+            if x != id { if !names.contains(x) { names.push(x.clone()) } } else { for y in now { if !names.contains(y) { names.push(y.clone()) } } }
+        }
+    }
+    new.clips = .Some(names)
+    if new.time == old.time && new.duration == old.duration && new.clips == old.clips { return .None }
+    .Some(new)
+}
+
+/// Where a moment of the clip `i` is now. One that was cut out goes to the nearest that is left, one before the clip or
+/// after it keeps its distance. `is_end`: it is the end of a span, which can be where the clip ends.
+priv fn moment_now(s: project.Scene, how: How, w: Work, i: u64, parts: Vec<u64>, time: tempo.Time, is_end: bool) -> tempo.Time {
+    let c = old_clip(s, w, i)
+    let inside = time.max(c.start).min(c.end())
+    let last = w.pieces[parts[parts.len() - 1]]
+    let at = last.start.add(inside.sub(c.start))
+    if parts.len() == 1 && last.duration != c.duration && end_of(last) == c.end() {
+        // Only its start is another. What it shows at a time stays so, also for a text, which has no time of its own.
+        at = inside
+    } else if parts.len() > 1 || (last.duration != c.duration && same_file(c, clip_of(s, w, i))) {
+        let media = media_time(c, inside)
+        for j in parts {
+            let p = w.pieces[j]
+            at = shown_at(p, Speed.of(clip_of(s, w, j).retime), media).max(p.start)
+            if at < end_of(p) || (is_end && at == end_of(p)) { break }
+        }
+    }
+    let edge = if is_end || time >= c.end() { end_of(last) } else { end_of(last).sub(how.frame()) }
+    at.min(edge).max(w.pieces[parts[0]].start).add(time.sub(inside))
+}

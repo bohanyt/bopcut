@@ -1,0 +1,116 @@
+/// The settings of a template: what can be filled in, one field for each that all of the selected ones have.
+namespace text
+
+/// The selected clips that show a template.
+priv fn picked_templates(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> Vec<str> fails { Stop } {
+    let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
+    let ids = read ?? []
+    in_time(s, { c => ids.contains(c.id) && inside_of(p, c).is_some() })
+}
+
+/// The scenes these clips show, the first one first.
+priv fn scenes_shown(p: project.Project, s: project.Scene, ids: Vec<str>) -> Vec<project.Scene> {
+    let out: Vec<project.Scene> = []
+    for id in ids { if s.clip(id) is .Some(c) { if inside_of(p, c) is .Some(shown) { if p.scene(shown) is .Some(inner) { out.push(inner.to_owned()) } } } }
+    out
+}
+
+/// The field of `inner` that has this id and takes the same kind of thing.
+priv fn same_field(inner: project.Scene, id: str, kind: str) -> Option<project.TemplateField> {
+    let .Some(t) = inner.template else { return .None }
+    for f in t.fields { if f.id == id && kind_of(inner, f) == kind { return .Some(f.clone()) } }
+    .None
+}
+
+priv fn template_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, ask: std.json.DocNode) {
+    let inners = scenes_shown(p, s, ids)
+    if inners.is_empty() { return }
+    let first = inners[0].clone()
+    let .Some(t) = first.template else { return }
+    let several = inners.len() > 1
+    let title = if several { sheet.say("${inners.len()} templates", "${inners.len()} template") } else { t.name.clone() }
+    sheet.put("text", "template", title, with_side("title"))
+    for f in t.fields {
+        let kind = kind_of(first, f)
+        if kind.is_empty() || !inners.all({ x => same_field(x, f.id, kind).is_some() }) { continue }
+        let value = field_value(first, f) ?? "null"
+        for x in inners { if same_field(x, f.id, kind) is .Some(other) { if (field_value(x, other) ?? "null") != value { value = "null" } } }
+        let key = "field:${f.id}"
+        let plain = plain_of(value)
+        match kind {
+            "text" => {
+                sheet.put("text", "name:${f.id}", f.name, with_side("quiet"))
+                sheet.put("lines", key, f.name, with_side(plain))
+            }
+            "color" => sheet.color(key, f.name, plain, false),
+            "switch" => sheet.toggle(key, f.name, value == "true"),
+            "picture" => picture_part(mut sheet, key, f.name, plain, ask),
+            _ => sheet.put("number", key, f.name, with_side(plain)),
+        }
+    }
+    if !several && is_for_another(p, s, ids[0], t) {
+        let label = sheet.say("Fit to this frame", "Pas dengan frame ini")
+        sheet.button("fitTemplate", label, true)
+    }
+}
+
+/// A value of `field_value` as a person reads it. One that the clips don't agree on is empty.
+priv fn plain_of(json: str) -> str {
+    let doc = std.json.Doc.parse("[${json}]") catch { _bad => return "" }
+    let n = doc.root().at(0) ?? return ""
+    if n.as_str() is .Some(text) { return "${text}" }
+    if n.as_f64() is .Some(x) { num(x) } else { "" }
+}
+
+/// The pictures of the project by their names, and none.
+priv fn picture_part(mut sheet: Sheet, key: str, label: str, now: str, ask: std.json.DocNode) {
+    let items: Vec<Item> = [Item { key: "", en: "None", id: "Tidak ada" }]
+    if ask.get("media") is .Some(list) {
+        let i: u64 = 0
+        while list.at(i) is .Some(one) {
+            i += 1
+            if member_text(one, "kind") != "image" { continue }
+            let name = member_text(one, "name")
+            items.push(Item { key: member_text(one, "id"), en: name.clone(), id: name.clone() })
+        }
+    }
+    if !items.any({ x => x.key == now }) { items.push(Item { key: now.clone(), en: now.clone(), id: now.clone() }) }
+    sheet.choice(key, label, now, items, false)
+}
+
+/// Whether one of our designs is laid out for another frame than the one it is in.
+priv fn is_for_another(p: project.Project, s: project.Scene, id: str, t: project.Template) -> bool {
+    let c = s.clip(id) ?? return false
+    if design_named(c.params.text(DESIGN) ?? "").is_none() { return false }
+    if t.frame is .Some(was) { was != frame_of(p, s) } else { false }
+}
+
+/// Fills `value` into the field `id` of all selected templates, as one step of the person's.
+priv fn fill_typed(ask: std.json.DocNode, p: project.Project, s: project.Scene, id: str, value: str, talk: Talk) -> feature.Reply fails { Stop } {
+    let edits: Vec<project.Edit> = []
+    for clip in picked_templates(ask, p, s)? {
+        let c = s.clip(clip) ?? continue
+        if is_shut(s, c) { fail stop(talk.say("\"${c.name}\" is locked. Unlock it first.", "\"${c.name}\" dikunci. Buka kuncinya dulu.")) }
+        let shown = inside_of(p, c) ?? continue
+        let inner = p.scene(shown) ?? continue
+        let .Some(t) = inner.template else { continue }
+        let k = t.fields.find_index({ f => f.id == id }) ?? continue
+        let kind = kind_of(inner, t.fields[k])
+        let json = match kind {
+            "number" => num(number_typed(value, talk)?),
+            "switch" => if field_value(inner, t.fields[k]) == .Some("true") { "false" } else { "true" },
+            _ => feature.quoted(value),
+        }
+        if kind == "color" && picture.Color.read(value).is_none() { fail stop(talk.say("This is no color. Write one as #ffd60a.", "Ini bukan warna. Tulis seperti #ffd60a.")) }
+        let fields = feature.Values.new()
+        fields.json(id, json)
+        let v = feature.Values.new()
+        v.text("scene", s.id)
+        v.text("clip", clip)
+        v.json("fields", fields.done())
+        let reply = again(p, "fill", v)?
+        if move reply is .Does { edits: more, .. } { edits.append_move(more) }
+    }
+    if edits.is_empty() { return feature.says(feature.Values.new()) }
+    .Does { label: "Fill in template", edits, values: "" }
+}

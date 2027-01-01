@@ -154,6 +154,38 @@ test "a note has a box of the picture, which shows while the playhead is in its 
     assert p.app.lay_out().boxed == "0.25 0.5 0.5 0.5"
 }
 
+test "a note goes along with its clip, as one step" {
+    let p = open()
+    let meme = clip(0, 6)
+    p.press(meme)
+    let id = p.picked()
+    p.seek(6000)
+    p.letter('m', 0)
+    let one = p.noted()
+    assert p.note_at(0) == 6000 && p.app.note_clip() == id
+    p.press(meme)
+    let r = p.rect(meme)
+    p.drag(r.x + 30.0, r.y + 10.0, 100.0)
+    assert p.note_at(0) == 8500
+    p.tool("undo")
+    assert p.note_at(0) == 6000
+    // Off its clip it stays, and on again it is the clip that is seen there.
+    p.press(mark(one))
+    p.says("details", "tie")
+    assert p.app.note_clip() == "" && p.app.scene().notes[0].clips.is_none()
+    p.press(meme)
+    p.drag(r.x + 30.0, r.y + 10.0, 100.0)
+    assert p.note_at(0) == 6000
+    p.tool("undo")
+    p.press(mark(one))
+    p.says("details", "tie")
+    assert p.app.note_clip() == id
+    // With nothing selected a note belongs to no clip.
+    p.seek(1000)
+    p.letter('m', 0)
+    assert p.app.note_clip() == "" && p.app.picked_note().is_some()
+}
+
 test "an answer in another cut is told too, also when both notes have the same name" {
     let track = track_json("t", "Video", "video", [])
     let note = "\"bookmarks\":[{\"id\":\"n1\",\"time\":0,\"note\":\"Look\",\"author\":\"user\"}],"

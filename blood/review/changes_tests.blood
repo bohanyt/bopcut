@@ -1,0 +1,64 @@
+/// Going through what an agent changed clip by clip, and taking one back.
+namespace review
+
+test "each clip that is different is told with what is different on it, and goes back alone" {
+    let c = studio()
+    let text = project.save(c.project)
+    assert told(send_with(mut c, "changes", "{}", text)) == "No clip is different."
+    assert act(mut c, [project.Edit.set_param("s", "hook", "content", .Some(.Text("LOOK"))), project.Edit.remove_clip("s", "b")])
+    let said = send_with(mut c, "changes", "{}", text)
+    assert told(said) == "hook changed: content \"WAIT\" -> \"LOOK\"\nb gone\nTo take one back, send review.back with its \"clip\" and the same \"version\"."
+    assert said.contains(r#"{"scene":"s","clip":"b","how":"gone","kind":"video","name":"","from":240000,"to":720000,"fields":[],"asked":""}"#)
+    assert said.contains(r#""fields":[{"name":"content","from":"\"WAIT\"","to":"\"LOOK\""}]"#)
+    assert send_with(mut c, "back", r#"{"clip":"hook","person":true}"#, text) == r#"ok {"clip":"hook"}"# && c.undo_label() == .Some("Undo one change")
+    assert told(send_with(mut c, "changes", "{}", text)).starts_with("b gone\n")
+    assert send_with(mut c, "back", r#"{"clip":"b","person":true}"#, text).starts_with("ok")
+    let old = project.open(text) catch { _bad => return assert false }
+    assert timelines_text(c.project) == timelines_text(old)
+    assert undo(mut c) && undo(mut c) && told(send_with(mut c, "changes", "{}", text)) == told(said)
+}
+
+test "a clip that only went along with a cut before it is none to look at" {
+    let c = studio()
+    let text = project.save(c.project)
+    let ids = timeline.Ids.new("x")
+    let how = timeline.How { fps: tempo.Rate.AT_30, ripple: .Main }
+    let edits = timeline.trim_end(c.project.scenes[0], how, mut ids, ["a"], at(-1.0)) catch { _why => return assert false }
+    assert act(mut c, move edits)
+    assert told(send_with(mut c, "changes", "{}", text)).starts_with("a changed: length 2 -> 1\nTo take")
+}
+
+test "the effects of a clip go back too" {
+    let c = studio()
+    let text = project.save(c.project)
+    let now = c.project.scenes[0].tracks.main.clips[0].clone()
+    now.effects = [project.Effect { id: "e1", kind: "blur" }]
+    assert act(mut c, [.In { scene: "s", edit: .ReplaceClip { id: "a", clip: Box.new(move now) } }])
+    assert told(send_with(mut c, "changes", "{}", text)).starts_with("a changed: effects none -> blur\n")
+    assert send_with(mut c, "back", r#"{"clip":"a","person":true}"#, text).starts_with("ok") && c.project.scenes[0].tracks.main.clips[0].effects.is_empty()
+}
+
+test "a clip that a note asks about says so, until the person answers" {
+    let c = studio()
+    let text = project.save(c.project)
+    assert act(mut c, [project.Edit.set_param("s", "hook", "content", .Some(.Text("LOOK")))])
+    assert send(mut c, "note", r#"{"text":"Louder?","clip":"hook","review":true}"#).starts_with("ok")
+    assert send_with(mut c, "changes", "{}", text).contains(r#""asked":"waits""#)
+    assert send(mut c, "keep", r#"{"note":"n1","person":true}"#).starts_with("ok")
+    assert send_with(mut c, "changes", "{}", text).contains(r#""asked":"kept""#)
+}
+
+test "what an agent can't take back says what to do instead" {
+    let c = studio()
+    let text = project.save(c.project)
+    assert send_with(mut c, "back", "{}", text).starts_with("\"clip\" is missing")
+    assert send_with(mut c, "back", r#"{"clip":"zoo"}"#, text).starts_with("There is no clip \"zoo\" in this scene, now or in that version.")
+    assert send(mut c, "back", r#"{"clip":"hook"}"#).starts_with("The text of the earlier version is missing.")
+    let hook = c.project.scenes[0].tracks.overlay[0].clips[0].clone()
+    hook.agent_id = .Some("title")
+    hook.human_fields = .Some(["params.content"])
+    hook.params.set("content", .Text("Mine"))
+    assert act(mut c, [.In { scene: "s", edit: .ReplaceClip { id: "hook", clip: Box.new(move hook) } }])
+    assert send_with(mut c, "back", r#"{"clip":"hook"}"#, text).starts_with("A person changed \"hook\" too.")
+    assert send_with(mut c, "back", r#"{"clip":"hook","over":true}"#, text).starts_with("ok")
+}

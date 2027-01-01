@@ -49,6 +49,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 {"needs":["path"],"clip":"hat","video":"v1","media":"take-1","from":3,"to":9.5,"at":5,"x":0.4,"y":0.2,"width":0.1,"height":0.2,"send":{"do":"place.follow","scene":"s","clip":"hat","video":"v1","at":2}}
 ```
 
+With `from` there is also `"known":{"at":4.9,"x":0.31,"y":0.22}`: where the thing was last, by the keys that stay. It is looked for by how it looked there, near the click, so its size and turn go on.
+
 `from`, `to` and `at` are seconds of the file `media`, `x`, `y`, `width` and `height` shares of its upright picture. Who measures it sends `send` again with `"path"`: rows as those of `points`, with the seconds of the file. The way from there to the timeline (trim, speed) is this package's.
 
 **A face in the middle.** `face.blood`. `place.face` with where the nose is changes nothing yet, and answers as `place.follow` does, with `"face":true` and, where only a part of the picture may show, `"area":[left,top,width,height]`: what is followed then is a face, and only in that part (`web/measure/README.md`). With the rows in `"path"` it is one step.
@@ -62,7 +64,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 **Backwards.** The clip plays its own file from the other end, so nothing is made or waited for. The setting `place.back` marks it (`timeline/back.blood`), and `picture` reads the file accordingly. The length of the file has to be known.
 
-**Follow a point.** For one selected clip with a video under it (or over it) at the playhead, `point.blood` offers the part `pick` with the id of that video in `clip`. A click comes back as `typed` with "x y" from 0 to 1, and the answer is that of `place.follow`: what to measure, and the message to send then. "Stop following" detaches it.
+**Follow a point.** For one selected clip with a video under it (or over it) at the playhead, `point.blood` offers the part `pick` with the id of that video in `clip`. A click comes back as `typed` with "x y" from 0 to 1, and the answer is that of `place.follow`: what to measure, and the message to send then. "Let go of it" detaches it. Where the point was not seen, the tab has a button for each part, which takes the playhead there, and the clip on the timeline has a line at its foot. "Click it again" is a click for the same thing: from where it was lost when the playhead is in such a part, else from the playhead on. What was before stays.
 
 **Steady.** No other file is made. `place.stabilize` on a video that was not measured yet changes nothing and answers
 
@@ -140,7 +142,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Attach, detach, controller | an attached clip stays where it is seen, and goes along from then on; a controller moves the clips that go with it |
 | Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; a point that is not measured yet, and its way in seconds of the file; on the point, growing and turning with it |
 | The point is covered | a clip waits where the point is lost, and jumps to it when it is back |
-| Pick the point again | a new pick goes on from a second and leaves what was before |
+| Pick the point again | a new pick goes on from a second and leaves what was before; picked again, a clip goes on as large and as turned as it was where the point was lost |
+| The parts in which the point is lost: in the tab, on the clip, and picking it again there | the parts in which the point is lost are listed, and a click in one goes on from where it began |
 | A face in the middle: what to measure, a tall frame, a small camera over a game, lost and found again (#2271), pieces, refusals, the click | `face_tests` |
 | Reverse | a clip plays its own file backwards, and forwards again |
 | Another file in a clip, in one or in all clips of a file; too short; other kinds; size; captions, sound, cutout and points of the old one; a person's choice | `swap_tests` |

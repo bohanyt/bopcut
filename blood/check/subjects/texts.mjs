@@ -151,7 +151,10 @@ export default async function (page, check) {
 		await page.openProject(TALK);
 		await select("Hello");
 		equal((await one("x1")).params["background.enabled"] ?? false, false, "the other project begins without it");
-		await page.until(() => document.querySelector('#settings .sample[data-key="style:Mine"]'), "the saved style in the other project");
+		await page.until(() => document.querySelector('#settings .sample[data-key="style:Mine"]'), "the saved style in the other project").catch(async (error) => {
+			const there = await tab.evaluate(() => `kept: ${localStorage.getItem("editor.library.text")?.slice(0, 300)}; tiles: ${[...document.querySelectorAll("#settings .sample")].map(({ dataset }) => dataset.key)}`);
+			throw Error(`${error.message}; ${there}`);
+		});
 		await tile("style:Mine").click();
 		await page.wait();
 		equal((await one("x1")).params["background.enabled"], true, `the look of the saved style (${await note()})`);

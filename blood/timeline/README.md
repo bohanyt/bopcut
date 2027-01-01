@@ -81,6 +81,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | A locked clip is moved by it, not cut | a locked clip moves up with a cut, but is not cut |
 | An agent finds the part after a cut by its own id | the part after a cut has a name of its own for an agent |
 | A note comes and goes with one key, but not one that waits for an answer | a press puts a note at the playhead, and another one takes it away |
+| A note about a clip goes along with it and stays on its picture | a note goes along with its clip; a note stays on the picture it was put on when its clip is trimmed or plays at another speed; a note belongs to the part of its clip that it is about; a note stays when its clip goes, and belongs to the compound clip that its clip went into; the clip a note is put on is the topmost one that is seen |
 | Text, span, place, resolved | notes; a note stays when another one is on the frame it is moved to |
 | Snap to clips, playhead, notes and beats, the nearest first | a drag can stick to the edges of other clips, the playhead, notes and beats; the nearest point in reach wins, and of two as near the first; a dragged clip sticks with the nearer end |
 | Snap to words from near by | words pull only from near, and not when they are guessed or hidden; in a caption with one guessed word the others still pull; an end that is trimmed sticks to the words of its own clip |

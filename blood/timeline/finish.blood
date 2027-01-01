@@ -9,7 +9,9 @@ priv fn finish(s: project.Scene, how: How, mut ids: Ids, move w: Work) -> Vec<pr
     make_room(s, mut ids, mut w)
     check_room(s, w)?
     if how.by == .Person { claim(s, mut w) } else if is_guarded(how) { need_free(s, w)? }
-    edits_of(s, mut w)
+    let edits = edits_of(s, mut w)
+    edits.append_move(notes_along(s, how, w))
+    edits
 }
 
 /// The parts of `freed` where nothing plays now, in their order.

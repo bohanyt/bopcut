@@ -41,6 +41,7 @@ A setting has one value for the whole clip or keyframes: those of a model and of
 | The way of one camera to the next shot, round people and inside the walls | `"ways"`, `[[2,"crane"],[0,""]]`: how many pieces of each of the answer's `"ways"` go through a thing, and through which. `[]` when there is none |
 | Where one stands on a part of a place, `"on":"hall.Stage"` in `model.place` and `model.add` | `"spots"`, `{"hall.Stage":[0,224,-931]}` in pixels of the scene. Without them the answer is `"needs":["spots"]`, with `"of"` and `"from"` |
 | The model of a free character (`web/characters`) as a file of the project | `"character_file"`, `{"media":"m7","file":{"parts","animations","height"}}`. Without it `model.add` with `"character"` answers `"needs":["character"]`, with the key of the character as `"of"`; everything else of the message is checked before |
+| The model that `model.add` with `"look"`, `"skin"` or `"set"`, and `model.stickers`, ask for | The same, with what to make as `"make"`: `{"look":{…}}`, `{"media":"m3"}` for a skin, `{"set":"street","sky":"night"}`, `{"face":"basic","media":"m1"}`. `"of"` is then the name of the file. `server/made-models.js` makes it and knows the words |
 | Which movement of a hand a camera has, and how much | For the movement of a video: `"curve"`, `h1:RATE:MOMENTS:SECOND:NAME`. Without it the answer is `"needs":["curve"]`, with the video, `"start"` and `"seconds"` |
 
 ## Messages
@@ -50,7 +51,7 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 | Message | What it does |
 |---|---|
 | `model.scene` | Puts clips into a 3D scene, makes an empty one, turns a compound clip into one or back, gives it a ground, also a wet one. Clips look as before |
-| `model.add` | Puts a model on the timeline or into a scene: `"media"` of the project, or a free `"character"` by its name (`free.blood`), which stands on the ground of a scene beside who is there |
+| `model.add` | Puts a model on the timeline or into a scene: `"media"` of the project, or a free `"character"` by its name (`free.blood`), which stands on the ground of a scene beside who is there. `"look"` draws one from a few words and `"skin"` takes a PNG skin; `"set"` brings a place to stand in, with its floor on the ground (`made.blood`) |
 | `model.place` | Moves, turns and sizes a clip; on the ground, toward a clip or the camera |
 | `model.play` | Plays an animation of the file, or holds one moment of it |
 | `model.pose` | Poses a character by a name, or single parts |
@@ -58,6 +59,7 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 | `model.light` | Lights a scene as a preset does, also in colors of one's own that are kept by a name; puts in, changes or removes a light; light from a photo |
 | `model.move` | A character waves, nods, walks somewhere, talks on a voice, breathes |
 | `model.face` | The feeling of a face, or one eye or mouth of it, until the next change |
+| `model.stickers` | The clip shows a copy of its character with a face of stickers, whose looks `model.face` changes: a drawn face that comes with the editor, or `"pack"`, a folder of one's own (`NOTES.md`, "Face stickers of one's own"). Other clips keep the file they have |
 | `model.look` | Turns the head to a clip or the camera |
 | `model.hold` | A hand holds another part of the model, or lets go |
 | `model.show` | A clip or a part comes or goes at a moment, or with `"state"` a thing looks different from then on: `{"hide":["Roof"],"show":["Smoke"]}`, `{"media":"m2"}` for another model in its place, `"there"` for how its clip begins. A state is all of it: what it does not name is as at the start of the clip, except the face |
@@ -76,7 +78,7 @@ Clips that go into a scene look as before: the first model gives it its camera, 
 
 A shot can begin with a `jolt`, written as keyframes. A shot alone is not held by hand: `held` is for the scene, and shots made later have it too.
 
-**The tab "3D".** `model.panel`, `model.press`, `model.typed` and `model.drag` are for the page (`contracts/features.md`, "A panel"), not for agents. `panel.blood` says what stands in the settings of a model, a camera, a light, a ground and a clip that shows a 3D scene; `press.blood` does it with the messages above. In the bin the tab has a tile for each free character: a press puts it at the playhead, and it can be dragged to the timeline. Under the ready-made motions one press takes them off: all keyframes of the parts go, those of the clip itself stay. A keyframe does not say whether a motion or a person made it, so turns that were keyed by hand go as well; one undo brings all of them back. A video chosen under "Held by hand" answers `"needs":["curve"]` and the message to send with the curve as `"send"`. The names of animations are there when the clip knows its file (`model.file`). `parts.blood` has the fold "Parts": one part is picked in the list or over the preview, the page keeps which and tells it as `"part"`. Over the preview it is turned by a drag (`typed` with the key `pose`), beside it by numbers; a turn with keyframes gets one at the playhead. Under a hand stands what it holds: a choice answers `"needs":["grip"]` with `"clip"`, `"hand"` and `"part"`, and as `"send"` the message `model.hold`, to which the page adds `"x"`, `"y"` and `"z"`, the place on the part where this hand takes it. Not there: moving, sizing and hiding a part, the photo of a light, and more than the lights a scene can have as a whole.
+**The tab "3D".** `model.panel`, `model.press`, `model.typed` and `model.drag` are for the page (`contracts/features.md`, "A panel"), not for agents. `panel.blood` says what stands in the settings of a model, a camera, a light, a ground and a clip that shows a 3D scene; `press.blood` does it with the messages above. In the bin the tab has a tile for each free character: a press puts it at the playhead, and it can be dragged to the timeline. Under the ready-made motions one press takes them off: all keyframes of the parts go, those of the clip itself stay. A keyframe does not say whether a motion or a person made it, so turns that were keyed by hand go as well; one undo brings all of them back. A video chosen under "Held by hand" answers `"needs":["curve"]` and the message to send with the curve as `"send"`. The names of animations are there when the clip knows its file (`model.file`). `parts.blood` has the fold "Parts": one part is picked in the list or over the preview, the page keeps which and tells it as `"part"`. Over the preview it is turned by a drag (`typed` with the key `pose`), beside it by numbers; a turn with keyframes gets one at the playhead. Under a hand stands what it holds: a choice answers `"needs":["grip"]` with `"clip"`, `"hand"` and `"part"`, and as `"send"` the message `model.hold`, to which the page adds `"x"`, `"y"` and `"z"`, the place on the part where this hand takes it. `wardrobe.blood` has the fold "Face" of a character: the feelings, each place of a face of stickers with what it can wear, what comes on top, as sweat or tears, and for one without stickers a button that puts them on. Not there: moving, sizing and hiding a part, the photo of a light, and more than the lights a scene can have as a whole.
 
 Not yet: `held` on a clip that is no camera has no message here; the settings are the same.
 
@@ -115,6 +117,8 @@ Not yet: `held` on a clip that is no camera has no message here; the settings ar
 | Breathing fills only free time and is out of step between characters | `move_tests` "breathing keeps every key" |
 | Talking on words: nods, pauses, a hand for each phrase; a voice beside the scene | `move_tests` "talking nods", "a voice beside the scene" |
 | Faces hold until the next change; stickers with their pupils; one that always smiles | `face_tests` "a face stays", "a face for some seconds", "a face of stickers" |
+| A face of stickers place by place: what there is, what is worn, a pupil that goes along with its eye; the fold "Face" | `wardrobe_tests` |
+| Characters and places made from a few words, and a face of stickers put on: what is asked for, and where they stand | `made_tests` |
 | Holding and letting go | `face_tests` "a hand takes hold" |
 | Things that come with a pop: 0.3, 1.18, 1 at 0, 0.08, 0.18 s | `face_tests` "things come and go" |
 | A thing that looks different from a moment on: what a look shows was not there before, the next look takes its place, another model stands where it stood | `state_tests` |

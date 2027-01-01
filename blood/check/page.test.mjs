@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
+import { ChangeList } from "../web/change-list.js";
 import { partsBetween } from "../web/changes.js";
 import { cornersOf, pathOf, withCorner, written } from "../web/corner-path.js";
 import { folded } from "../web/look-first.js";
@@ -192,4 +193,63 @@ test("no rule of the page looks through all of it for something", () => {
 	const web = new URL("../web/", import.meta.url);
 	for (const name of readdirSync(web).filter((one) => one.endsWith(".css")))
 		for (const [rule] of readFileSync(new URL(name, web), "utf8").matchAll(/(?:^|[\s,}])(?:body|html|:root|\.phone|\.cards|\.fingers|\.tops):(?:not\()?(?:has|:has)\(.*/gm)) assert.fail(`${name}: ${rule.trim()}`);
+});
+
+test("a clip that an AI changed goes back to what the person had, and asks when they changed it since", () => {
+	const project = { a: "one", b: "two" };
+	const bytes = () => new TextEncoder().encode(JSON.stringify(project));
+	// Like `review.changes`: every clip that is another one now.
+	const changesOf = (text) => {
+		const was = JSON.parse(new TextDecoder().decode(text));
+		return Object.keys(project).filter((clip) => was[clip] !== project[clip]).map((clip) => ({ scene: "s", clip, how: "changed", fields: [{ name: "content" }], asked: "" }));
+	};
+	const step = (clip, set = "params") => ({ edits: [{ do: "setClip", scene: "s", id: clip, set }] });
+	let list = new ChangeList();
+	const says = () => list.rows(changesOf).map(({ clip, mine }) => `${clip}${mine ? " too" : ""}`).join();
+	const before = (clip) => JSON.parse(new TextDecoder().decode(list.before({ scene: "s", clip })))[clip];
+	const agent = (clip, text) => {
+		list.agent(step(clip), bytes);
+		project[clip] = text;
+	};
+	const person = (clip, text, set) => {
+		project[clip] = text;
+		list.person(step(clip, set));
+	};
+
+	agent("a", "AI");
+	assert.equal(says(), "a");
+	// What the person did to another clip before the AI came to it is no part of what goes.
+	person("b", "mine");
+	assert.equal(says(), "a");
+	agent("b", "AI");
+	assert.equal(says(), "a,b");
+	assert.deepEqual([before("a"), before("b")], ["one", "mine"]);
+	// A change of theirs after it: told. Pushed along by another clip, with no other start: not.
+	person("a", "AI and mine");
+	person("b", "AI", "start");
+	assert.equal(says(), "a too,b");
+	// It is all there in a page that loads again.
+	list = ChangeList.read(list.written());
+	assert.equal(says(), "a too,b");
+	assert.equal(before("b"), "mine");
+	// Undo of what the AI did is no change of theirs.
+	list.person({ ...step("b"), undo: "agent-x#3-4" });
+	assert.equal(says(), "a too,b");
+	// Kept is kept, whatever the person does to it, until the AI changes it again.
+	list.answered(["s\na"]);
+	person("a", "only mine");
+	assert.equal(says(), "b");
+	agent("a", "AI again");
+	assert.equal(says().split(",").sort().join(), "a,b");
+	assert.equal(before("a"), "only mine");
+	// Nothing different is nothing to answer.
+	project.a = "only mine";
+	list.answered(["s\nb"]);
+	assert.equal(says(), "");
+	assert.equal(list.size, 0);
+	// A version from before: every clip that is another one since.
+	list.since(new TextEncoder().encode(JSON.stringify({ a: "only mine", b: "old" })), changesOf);
+	assert.equal(says(), "b");
+	assert.equal(ChangeList.read("no list").size, 0);
+	assert.equal(ChangeList.read(null).size, 0);
 });

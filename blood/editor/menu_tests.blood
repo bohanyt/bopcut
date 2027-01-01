@@ -47,7 +47,7 @@ test "the menu of a caption turns off that clips stick to the words of its track
     assert !p.app.lay_out().menu.any({ one => one.key == "words" })
 }
 
-test "a text is kept as a template from its menu, which asks for a name where the templates are" {
+test "a text is kept as a template from its menu, and the page asks what it is called" {
     let p = open()
     p.right_click(clip(0, 5))
     assert !p.app.lay_out().menu.any({ one => one.key == "template" })
@@ -55,7 +55,7 @@ test "a text is kept as a template from its menu, which asks for a name where th
     p.tell("{\"kind\":\"known\",\"field\":\"templates\",\"json\":\"[]\"}")
     p.right_click(clip(0, 5))
     p.command("template")
-    assert p.app.lay_out().open == "text" && p.app.lay_out().focus == "part saveTemplate"
+    assert p.app.lay_out().act == "template"
     p.right_click(clip(1, 1))
     assert !p.app.lay_out().menu.any({ one => one.key == "template" })
 }

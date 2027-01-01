@@ -31,7 +31,7 @@ const LOOK = 500;
 /** What a page may be doing. */
 const HOLDS = ["export", "recording", "cutout", "speech"];
 /** What a request to an address does that changes something. The steps are answered at once, and sent again when not. */
-const WORK = { agent: "agent", media: "file", projects: "file", voice: "speech", matte: "cutout" };
+const WORK = { agent: "agent", media: "file", projects: "file", voice: "speech", matte: "cutout", films: "export" };
 const NO_WORK = ["steps", "updates", "tools", "alive"];
 
 /** Counts what requests do: `through(handlers)` are the same handlers, `now()` is what is under way, each once. */

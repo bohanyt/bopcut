@@ -1,0 +1,83 @@
+/// Notes that belong to a clip.
+namespace timeline
+
+/// A scene with one note about `clip`, from `from` to `to`, or at `from` when they are the same.
+priv fn noted_scene(text: str, clip: str, from: f64, to: f64) -> project.Scene {
+    let s = scene_of(text)
+    s.notes = [project.Note { time: sec(from), id: .Some("note"), key: "note", clips: .Some([clip.clone()]), duration: if to > from { .Some(sec(to - from)) } else { .None } }]
+    s
+}
+
+/// "clip at from" or "clip at from-to" of the first note.
+priv fn about(s: project.Scene) -> str {
+    let n = s.notes[0].clone()
+    let end = if n.duration is .Some(long) { "-${show(n.time.add(long))}" } else { "" }
+    "${std.text.join(n.clips ?? [], ",")} at ${show(n.time)}$end"
+}
+
+test "a note goes along with its clip" {
+    let s = noted_scene("text t: w 1-3\nmain m: a 0-2, b 2-6, d 6-8", "b", 3.0, 4.0)
+    assert about(after(s, delete(s, closing(.Main), mut fresh(), ["a"])?)?) == "b at 1-2"
+    assert about(after(s, trim_end(s, closing(.Main), mut fresh(), ["a"], sec(-0.5))?)?) == "b at 2.5-3.5"
+    // What happens to other clips is nothing to it, and another note stays where it is.
+    assert about(after(s, delete(s, steady(), mut fresh(), ["a"])?)?) == "b at 3-4"
+    let t = noted_scene("text t: w 1-3\nmain m: a 0-2", "w", 2.0, 2.0)
+    t.notes.push(project.Note { time: sec(2.0), key: "~1" })
+    let moved = after(t, move_clips(t, steady(), mut fresh(), ["w"], sec(4.0), .None)?)?
+    assert about(moved) == "w at 6" && moved.notes[1].time == sec(2.0)
+}
+
+test "a note stays on the picture it was put on when its clip is trimmed or plays at another speed" {
+    let s = noted_scene("main m: a 0-4, b 4-8", "b", 6.0, 7.0)
+    assert about(after(s, trim_start(s, steady(), mut fresh(), ["b"], sec(1.0))?)?) == "b at 6-7"
+    assert about(after(s, trim_start(s, closing(.Main), mut fresh(), ["b"], sec(1.0))?)?) == "b at 5-6"
+    assert about(after(s, trim_end(s, steady(), mut fresh(), ["b"], sec(-0.5))?)?) == "b at 6-7"
+    assert about(after(s, set_speed(s, closing(.Main), mut fresh(), ["b"], at_rate(2.0))?)?) == "b at 5-5.5"
+    // One whose moment is cut off goes to the last frame that is left.
+    let p = noted_scene("main m: a 0-4, b 4-8", "b", 7.0, 7.0)
+    assert about(after(p, trim_end(p, steady(), mut fresh(), ["b"], sec(-2.0))?)?) == "b at 5.967"
+    let t = noted_scene("text t: w 2-5\nmain m: a 0-9", "w", 4.0, 4.0)
+    assert about(after(t, trim_start(t, steady(), mut fresh(), ["w"], sec(1.0))?)?) == "w at 4"
+}
+
+test "a note belongs to the part of its clip that it is about" {
+    let s = noted_scene("main m: a 0-4, b 4-8", "a", 3.0, 3.0)
+    let cut = after(s, split(s, steady(), mut fresh(), ["a"], sec(2.0), .Both)?)?
+    assert about(cut) == "n1 at 3"
+    assert about(after(s, split(s, steady(), mut fresh(), ["a"], sec(3.5), .Both)?)?) == "a at 3"
+    let long = noted_scene("main m: a 0-4, b 4-8", "a", 1.0, 3.0)
+    assert about(after(long, split(long, steady(), mut fresh(), ["a"], sec(2.0), .Both)?)?) == "a,n1 at 1-3"
+    // Cut out of the middle: what is left of the span, and a moment that went is at the cut.
+    assert about(after(long, cut_range(long, steady(), mut fresh(), sec(1.5), sec(2.5))?)?) == "a,n1 at 1-2"
+    assert about(after(s, cut_range(s, steady(), mut fresh(), sec(2.0), sec(3.5))?)?) == "n1 at 2"
+}
+
+test "a note stays when its clip goes, and belongs to the compound clip that its clip went into" {
+    let s = noted_scene("main m: a 0-4, b 4-8", "a", 3.0, 3.0)
+    let gone = after(s, delete(s, closing(.Main), mut fresh(), ["a"])?)?
+    assert about(gone) == "a at 3" && clip_of_note(gone, gone.notes[0]).is_none()
+    let p = project_of(noted_scene("main m: a 0-4, b 4-8", "b", 5.0, 5.0))
+    let _ = p.apply_all(make_compound(p, "s", steady(), mut fresh(), ["a", "b"], .None, "")?)?
+    let now = p.scenes[0]
+    assert clip_of_note(now, now.notes[0]) == .Some(now.tracks.main.clips[0].id.clone()) && now.notes[0].time == sec(5.0)
+}
+
+test "the clip a note is put on is the topmost one that is seen" {
+    let s = scene_of("text t: w 1-3\nmain m: a 0-4\naudio x: s 0-9")
+    assert clip_under(s, sec(2.0)) == .Some("w") && clip_under(s, sec(3.0)) == .Some("a") && clip_under(s, sec(5.0)) == .Some("s") && clip_under(s, sec(9.0)).is_none()
+    s.notes = [project.Note { time: sec(1.0), key: "~0" }]
+    let tied = after(s, tie_note(s, "~0", ["a"])?)?
+    assert about(tied) == "a at 1" && after(tied, tie_note(tied, "~0", [])?)?.notes[0].clips.is_none()
+    assert (try tie_note(s, "~0", ["q"])) is .Err(.NoClip(_))
+}
+
+test "an answer on a note stays when the move of its clip is taken back" {
+    let p = project_of(noted_scene("main m: a 0-4, b 4-8", "b", 5.0, 5.0))
+    let back = p.apply_all(trim_end(p.scenes[0], closing(.Main), mut fresh(), ["a"], sec(-1.0))?)?
+    assert about(p.scenes[0]) == "b at 4"
+    let said = p.scenes[0].notes[0].clone()
+    said.replies = [project.Reply { id: "r1", text: "yes", author: "agent", created_at: "" }]
+    let _ = p.apply(.In { scene: "s", edit: .ReplaceNote { id: "note", note: Box.new(move said), only_place: false } })?
+    let _ = p.apply_all(move back)?
+    assert about(p.scenes[0]) == "b at 5" && p.scenes[0].notes[0].replies.len() == 1
+}

@@ -38,6 +38,12 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let chosen = animation.picked(ask, s)?
     let at = animation.playhead(ask)?
     let t = animation.turn_of(p)
+    // A part in which the point wasn't seen: the playhead goes there.
+    if animation.after_word(key, "lost:") is .Some(ticks) {
+        let v = feature.Values.new()
+        v.whole("at", std.num.parse_i64(ticks) catch { std.Malformed { .. } => return .Unknown, std.Overflow { .. } => return .Unknown })
+        return feature.says(v)
+    }
     if key == "backwards" {
         let ids = turning(s, chosen)
         if ids.is_empty() { fail sheet.nothing_picked() }
@@ -241,6 +247,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         return t.done("Game and face")
     }
     if key == "goesWith" { return go_with(mut t, ask, sheet, s, ids, value, at)? }
+    if key == "pointAgain" { return point_again(ask, p, sheet, s, ids, value, at)? }
     if key == "point" || key == "pointAll" { return point_picked(ask, p, sheet, s, ids, value, key == "pointAll", at)? }
     if animation.after_word(key, "crop:") is .Some(side) {
         let i = CUTS.find_index({ x => x.0 == side }) ?? return .Unknown

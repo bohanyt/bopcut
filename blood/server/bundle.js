@@ -21,7 +21,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { copyFile, link, mkdir, open, readdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
-import { basename, extname } from "node:path";
+import { basename, extname, resolve } from "node:path";
 import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { FORMAT as FORMAT_NOW } from "./format.js";
@@ -324,12 +324,13 @@ async function before(id, got, { root, beside, makeHost, facts }) {
 	return { id, name: one.name, media: one.files.length, missing: one.missing };
 }
 
-/** The bytes of all files in a folder and the folders in it. */
-async function sizeOf(folder) {
+/** The bytes of all files in a folder and the folders in it, without the folder `but`. */
+async function sizeOf(folder, but) {
+	if (but && resolve(folder) === resolve(but)) return 0;
 	let bytes = 0;
 	for (const one of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
 		const path = `${folder}/${one.name}`;
-		if (one.isDirectory()) bytes += await sizeOf(path);
+		if (one.isDirectory()) bytes += await sizeOf(path, but);
 		else if (one.isFile()) bytes += (await stat(path).catch(() => null))?.size ?? 0;
 	}
 	return bytes;
@@ -362,14 +363,15 @@ async function filesIn(folder) {
 const together = (files) => files.reduce((sum, { size }) => sum + size, 0);
 
 /**
- * What takes space, looked at when somebody asks: `projects` as `[{ id, bytes, shared, media, versions, loose }]`, the
- * largest first, `shared`, what several projects have, each file once, `fetching`, what lies there of links, `library`,
- * the person's own sounds and styles, and `models`.
- * Of a project `bytes` is what comes free when it is deleted, `media`, `versions` and `loose` are parts of it, and `shared`
- * is what others have too, which stays. `loose` are copies in a project's folder that
- * its bin does not have. Files in the folders a person opened are theirs, and not counted.
+ * What takes space, looked at when somebody asks: `projects` as `[{ id, bytes, shared, media, versions, films, loose }]`,
+ * the largest first, `shared`, what several projects have, each file once, `fetching`, what lies there of links,
+ * `library`, the person's own sounds and styles, `models`, and `left`, what was deleted and could not be removed then.
+ * Of a project `bytes` is what comes free when it is deleted, `media`, `versions`, `films` (what was exported into its
+ * folder) and `loose` are parts of it, and `shared` is what others have too, which stays. `loose` are copies in a
+ * project's folder that its bin does not have. Files in the folders a person opened are theirs, and not counted.
+ * With `app`, the folder of the editor itself, its size is there as `app`, without `data`.
  */
-export async function space(root, ids, outside) {
+export async function space(root, ids, outside, { app, data } = {}) {
 	const projects = [];
 	/** Files with a name elsewhere too: their size by what they are. */
 	const several = new Map();
@@ -380,11 +382,37 @@ export async function space(root, ids, outside) {
 		// What the bin of a newer version says is not read here.
 		const isLoose = (await isNewer(`${root}/${id}`)) ? () => false : looseIn(outside, id);
 		const under = (folder, is = () => true) => together(own.filter(({ names }) => names.every((name) => name.startsWith(`/${folder}/`) && is(basename(name)))));
-		projects.push({ id, bytes: together(own), shared: together(all) - together(own), media: under("media"), versions: under("versions"), loose: under("media", isLoose) });
+		projects.push({ id, bytes: together(own), shared: together(all) - together(own), media: under("media"), versions: under("versions"), films: under("exports"), loose: under("media", isLoose) });
 	}
 	projects.sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
 	const [fetching, library, models] = [await sizeOf(`${root}/.fetch`), await sizeOf(`${root}/.library`), await sizeOf(`${root}/.models`)];
-	return { projects, shared: [...several.values()].reduce((sum, size) => sum + size, 0), fetching, library, models };
+	let left = 0;
+	for (const name of await leftIn(root)) left += await sizeOf(name);
+	return { projects, shared: [...several.values()].reduce((sum, size) => sum + size, 0), fetching, library, models, left, ...(app && { app: await sizeOf(app, data) }) };
+}
+
+/** The folders of deleted projects that are still there, and of projects that never came in whole. */
+async function leftIn(root) {
+	const out = [];
+	for (const { name } of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+		const [, what] = /^\.(deleted|opened)-[0-9a-f-]{36}$/.exec(name) ?? [];
+		// One that is being unpacked or copied is no such one: it is let be for a day.
+		if (what === "deleted" || (what && Date.now() - ((await stat(`${root}/${name}`).catch(() => null))?.mtimeMs ?? Infinity) > 86400000)) out.push(`${root}/${name}`);
+	}
+	return out;
+}
+
+/** Takes what was left behind away. Answers how many bytes that made free. */
+export async function clearLeft(root) {
+	let bytes = 0;
+	for (const folder of await leftIn(root)) {
+		const before = await filesIn(folder);
+		// A file that is still in use stays for the next time.
+		await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+		const still = new Set((await filesIn(folder)).map(({ key }) => key));
+		bytes += together(before.filter(({ key, others }) => !others && !still.has(key)));
+	}
+	return bytes;
 }
 
 /**
