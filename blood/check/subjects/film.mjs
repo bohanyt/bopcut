@@ -1229,6 +1229,21 @@ export default async function (first, check, { steps }) {
 		equal(await tab.locator("#cut-view").isVisible(), false, "it is gone with the drag");
 	});
 
+	await check("the card of a key covers its own news, and no others", async () => {
+		const said = await tab.evaluate(async () => {
+			const { cutView } = await import("./cut-view.js");
+			const show = cutView(document.body);
+			const box = document.body.lastElementChild;
+			const view = { name: "Roll the cut", place: "", moved: "1 frame later", stops: "", shots: [], x: 200, top: 300, bottom: 340, turn: 1 };
+			const out = [show(view, "It stops there"), show(view, "Another thing"), show(view, "Another thing"), box.hidden];
+			await new Promise((done) => setTimeout(done, 1700));
+			out.push(box.hidden, show(view, "Another thing"), show(view, ""), show(view, "It stops there"));
+			box.remove();
+			return out.join("|");
+		});
+		equal(said, "|Another thing|Another thing|false|true|Another thing||It stops there", "what is left to say");
+	});
+
 	await page.noErrors();
 	await page.close();
 }

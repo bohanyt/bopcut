@@ -130,4 +130,7 @@ test "while a cut rolls the page gets the pictures that meet there, and for a mo
     p.letter('y', 0)
     p.key(RIGHT, ALT)
     assert p.app.lay_out().cut_views[0].moved == "1 frame lebih awal di rekaman" && p.app.lay_out().cut_views[0].turn == 2
+    // After an undo it says nothing any more of what is gone.
+    p.letter('z', CTRL)
+    assert p.app.lay_out().cut_views.is_empty()
 }

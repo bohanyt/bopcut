@@ -323,10 +323,16 @@ async function askWords(mine) {
 	if (now !== mine) return;
 	if (!said?.length) throw Error("the server has none of them yet");
 	const { lines, search } = made;
-	const rolled = lines.scrollTop;
+	// Words can come in before those that are read: the line at the top stays there, and what was found last stays found.
+	const top = [...lines.children].find((line) => !line.hidden && line.dataset.first && line.offsetTop + line.offsetHeight > lines.scrollTop);
+	const from = top && lines.scrollTop - top.offsetTop;
+	const [read, picked] = [top, mine.searchPick].map((line) => line && mine.words[Number(line.dataset.first)]?.[1]);
 	fillLines(mine, said);
+	const lineAt = (second) => (second === undefined ? null : mine.spans[firstAfter(mine.words, second)]?.parentElement);
 	if (search.value) applySearch();
-	lines.scrollTop = rolled;
+	mine.searchPick = lineAt(picked ?? undefined);
+	const again = top && lineAt(read);
+	if (again && !again.hidden) lines.scrollTop = again.offsetTop + from;
 	drawReading();
 	stand();
 	draw();

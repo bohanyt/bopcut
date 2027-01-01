@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { run } from "../../app/takeover.js";
 import { named, unpacked } from "../bundle.js";
 import { renameSoon } from "../disk.js";
 import { briefIn, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver } from "../takeover.js";
@@ -77,7 +78,49 @@ test("a project comes over with its files, and the original is as it was", TIME,
 	await assert.rejects(takeOver(one, { root, facts }), /is here already/);
 	assert.equal((await examine({ data, id, root, makeHost })).here, "same");
 	await writeFile(`${data}/projects/${id}/project.json`, before[`${data}/projects/${id}/project.json`][0].replace("A day", "Another day"));
-	assert.equal((await examine({ data, id, root, makeHost })).here, "changed");
+	const changed = await examine({ data, id, root, makeHost });
+	assert.equal(changed.here, "changed");
+	// It can come as a second one, which says so in its name. The first is not touched, and then all is here.
+	const first = await everything(`${root}/${id}`);
+	await assert.rejects(takeOver(changed, { root, facts }), /is here already/);
+	const second = await takeOver(changed, { root, facts, again: true });
+	assert.deepEqual([second.id, second.name], [`${id}-again`, `Another day: "one" (${changed.changed.slice(0, 10)})`]);
+	assert.equal(JSON.parse(await fileText(root, second.id)).metadata.name, second.name);
+	assert.deepEqual(await everything(`${root}/${id}`), first);
+	const all = await examine({ data, id, root, makeHost });
+	assert.equal(all.here, "same");
+	await assert.rejects(takeOver(all, { root, facts, again: true }), /is here already/);
+});
+
+test("of many projects those that are here already are told apart from those that changed since", TIME, async (t) => {
+	const { data, id } = await present(t);
+	const own = (await tempRoot(t)).replaceAll("\\", "/");
+	const text = await readFile(`${data}/projects/${id}/project.json`, "utf8");
+	const more = [1, 2, 3, 4, 5, 6].map((n) => `film-${n}`);
+	for (const one of more) {
+		await mkdir(`${data}/projects/${one}`);
+		await writeFile(`${data}/projects/${one}/project.json`, text.replace('A day: \\"one\\"', one));
+	}
+	const asked = async (given) => {
+		const lines = [];
+		const count = await run({ from: data, data: own, ids: more, makeHost, say: (line) => lines.push(line), ...given });
+		return [count, lines.join("\n")];
+	};
+	const [first] = await asked({ write: true });
+	assert.deepEqual([first.done, first.failed, first.here], [6, 0, 0]);
+	await writeFile(`${data}/projects/film-3/project.json`, text.replace('A day: \\"one\\"', "film-3 longer"));
+	for (const given of [{}, { ids: [], all: true, write: true }]) {
+		const [count, said] = await asked(given);
+		assert.equal(count.here, 6, said);
+		assert.match(said, /Here already, and not changed there since: film-1 \(film-1\), film-2/);
+		assert.match(said, /CHANGED THERE since it was copied, and here as it was before: film-3 longer \(film-3\)\. --again/);
+		assert.doesNotMatch(said, /Nothing is lost or changed in .*film-3/);
+	}
+	const [again] = await asked({ ids: [], all: true, again: true, write: true });
+	assert.equal(again.done, 1);
+	const [last, said] = await asked({ write: false });
+	assert.deepEqual([last.here, last.failed], [6, 0], said);
+	assert.doesNotMatch(said, /CHANGED THERE/);
 });
 
 test("its script and its brief come along", TIME, async (t) => {

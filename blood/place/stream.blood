@@ -38,9 +38,10 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let face = area_at(ask, "face")? ?? fail animation.stop("\"face\" is missing: where the face is in the picture, as [left, top, width, height], each a share of it from 0 to 1. Look at it with media.look first.")
     let game = area_at(ask, "game")?
     let under = (word_in(ask, "side", ["bottom", "top"])? ?? "bottom") == "bottom"
-    let percent = share_of_game(ask)?
-    let (for_game, for_face) = parts_for(under, percent)
+    let asked = share_of_game(ask)?
     let media = animation.field_text(ask, "media")? ?? only_film(s)?
+    let percent = asked ?? kept_share(s, media) ?? 50
+    let (for_game, for_face) = parts_for(under, percent)
     let is_named = feature.has(ask, "clip") || feature.has(ask, "clips")
     let ids = if is_named { animation.clips_of(ask, s)? } else { parts_of_film(s, media) }
     for id in ids { if !on_main(s, id) { fail animation.stop("\"${id}\" is not on the main track. Put it there first: agent.move with \"track\":\"${s.tracks.main.id}\",\"insert\":true.") } }
@@ -118,14 +119,25 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     animation.step(ask, p, "Game and face", move edits, v)?
 }
 
-/// How many hundredths of the height the game gets: `"share":0.6`, or a half.
-priv fn share_of_game(ask: std.json.DocNode) -> i64 fails { animation.Stop } {
-    if !feature.has(ask, "share") { return 50 }
+/// What the faces of this file that are there already left for the game, in hundredths.
+priv fn kept_share(s: project.Scene, media: str) -> Option<i64> {
+    for id in parts_of_film(s, media) {
+        let face = twin_of(s, id) ?? continue
+        let words = std.text.split_whitespace(face.params.text(HALF_BOX) ?? "")
+        if words.len() == 6 { return .Some(std.text.parse_u64(words[5])?.to_i64()) }
+        if words.len() == 5 { return .Some(50) }
+    }
+    .None
+}
+
+/// How many hundredths of the height the game gets: `"share":0.6`.
+priv fn share_of_game(ask: std.json.DocNode) -> Option<i64> fails { animation.Stop } {
+    if !feature.has(ask, "share") { return .None }
     let wrong = "\"share\" is how much of the height the game gets, from 0.3 to 0.8: 0.6 leaves 0.4 for the face."
     let at = ask.get("share") ?? fail animation.stop(wrong)
     let share = at.as_f64() ?? fail animation.stop(wrong)
     if !(share >= 0.3 && share <= 0.8) { fail animation.stop(wrong) }
-    std.f64.round(share * 100.0).to_i64()
+    .Some(std.f64.round(share * 100.0).to_i64())
 }
 
 /// The parts of the frame for the game and the face.
@@ -190,10 +202,9 @@ priv fn face_drawn(mut t: animation.Turn, ask: std.json.DocNode, sheet: animatio
     v.json("clips", animation.names_json(wanted))
     v.json("face", "[${words[0]},${words[1]},${words[2]},${words[3]}]")
     v.text("side", words[4])
-    if words.len() == 6 {
-        let percent = std.num.parse_f64(words[5]) catch { std.Malformed { .. } => 50.0 }
-        v.json("share", animation.exact(percent / 100.0))
-    }
+    // Without a number the halves are meant, whatever the faces had before.
+    let percent = if words.len() == 6 { std.num.parse_f64(words[5]) catch { std.Malformed { .. } => 50.0 } } else { 50.0 }
+    v.json("share", animation.exact(percent / 100.0))
     tell(mut t, ask, "halves", v)?
 }
 

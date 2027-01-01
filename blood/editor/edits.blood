@@ -372,6 +372,7 @@ fn Editor.undo(mut s: Editor) {
     s.cancel_drag()
     s.leave_note()
     s.note = ""
+    s.fine_seen = .None
     s.renaming = .None
     let was = s.work.project.current_scene.clone()
     s.undo_step() catch { why => { s.note = why.message(); return } }
@@ -382,6 +383,7 @@ fn Editor.redo(mut s: Editor) {
     s.cancel_drag()
     s.leave_note()
     s.note = ""
+    s.fine_seen = .None
     s.renaming = .None
     let was = s.work.project.current_scene.clone()
     s.redo_step() catch { why => { s.note = why.message(); return } }

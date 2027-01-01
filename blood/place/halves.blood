@@ -34,7 +34,7 @@ priv fn share_named(name: str) -> Option<Part> {
     if !name.ends_with("%") { return .None }
     let words = std.text.split_whitespace(name[0..name.len() - 1])
     if words.len() != 2 { return .None }
-    let percent = std.num.parse_u64(words[1]) catch { std.Malformed { .. } => return .None }
+    let percent = std.text.parse_u64(words[1])?
     if percent == 0 || percent >= 100 { return .None }
     match words[0] { "top" => .Some(.Upper { percent }), "bottom" => .Some(.Lower { percent }), _ => .None }
 }
@@ -286,20 +286,21 @@ pub fn window_of(c: project.Clip) -> Option<Part> {
     if c.masks[i].params.flag(STAYS) != .Some(true) { return .None }
     let one = project.Size { width: 1.0, height: 1.0 }
     let b = crop_box(one, c.masks[i].params)
-    part_like(b, one, 0.001)
+    part_like(b, one, 0.001, true)
 }
 
 /// What a game or a face gets of the height at least, in hundredths.
 priv const LEAST_SHARE: i64 = 20
 
-priv fn part_like(b: Box4, canvas: project.Size, slack: f64) -> Option<Part> {
+/// The part that a box is. With `shares` also one of the height in whole hundredths, as the game and the face get.
+priv fn part_like(b: Box4, canvas: project.Size, slack: f64, shares: bool) -> Option<Part> {
     for name in PART_NAMES {
         let part = part_named(name) ?? continue
         if part == .Whole { continue }
         let h = box_of_part(part, canvas)
         if abs(b.left - h.left) < slack && abs(b.right - h.right) < slack && abs(b.top - h.top) < slack && abs(b.bottom - h.bottom) < slack { return .Some(part) }
     }
-    // A share of the height, in whole hundredths: what the game and the face get.
+    if !shares { return .None }
     let percent = std.f64.round((b.bottom - b.top) / canvas.height * 100.0).to_i64()
     if percent < LEAST_SHARE || percent > 100 - LEAST_SHARE { return .None }
     for part in [Part.Upper { percent: percent.to_u64() }, Part.Lower { percent: percent.to_u64() }] {
@@ -313,7 +314,8 @@ priv fn part_like(b: Box4, canvas: project.Size, slack: f64) -> Option<Part> {
 pub fn held_part(c: project.Clip, size: project.Size, canvas: project.Size) -> Part {
     if window_of(c) is .Some(part) { return part }
     let b = box_seen(c, size, canvas) ?? return .Whole
-    part_like(b, canvas, 1.0) ?? .Whole
+    // A film that is as wide as the frame can end at a hundredth by chance: a share has a crop, or is a face.
+    part_like(b, canvas, 1.0, crop_of(c).is_some() || c.params.get_view(HALF_OF).is_some()) ?? .Whole
 }
 
 /// The box in which a clip shows its picture, as its settings are, in the pixels of the frame from its middle. None when

@@ -104,6 +104,19 @@ export default async function (page, check) {
 		equal(await side(), "bottom", "the side after undo");
 	});
 
+	await check("in a narrow window Done is whole in the card", async () => {
+		await tab.setViewportSize({ width: 860, height: 720 });
+		await page.settle();
+		await pick("Round two");
+		await open();
+		const [whole, done] = [await card.boundingBox(), await tab.locator('#halves [data-does="done"]').boundingBox()];
+		await page.look("narrow");
+		if (done.x + done.width > whole.x + whole.width || done.y + done.height > whole.y + whole.height) throw Error(`Done ends outside of the card: ${JSON.stringify([whole, done])}`);
+		await page.key("Escape");
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await page.settle();
+	});
+
 	await check("a trim, a cut and a delete take the faces along, and one undo takes back both", async () => {
 		const start = await clips();
 		const one = await page.clip("Round two");

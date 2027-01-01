@@ -109,8 +109,8 @@ priv fn Editor.went(s: Editor, fine: timeline.Fine, frames: i64) -> str {
 
 priv fn Editor.what_stops(s: Editor, seen: FineSeen, before: str, after: str) -> str {
     let .Some((why, clip)) = seen.stopped else { return "" }
-    // Nothing but the start of the film keeps a clip from going on by itself.
-    if why == .Clip && clip == seen.id { return s.t("The timeline starts here") }
-    let who = if clip == before { s.t("the clip before") } else if clip == after { s.t("the clip after") } else { s.t("this clip") }
-    s.fill(match why { .Recording => "No more recording in {1}", .Length => "One frame is left of {1}", .Clip => "{1} is in the way", .Transition => "A transition needs the rest of {1}" }, who)
+    // Only a sound that goes along can meet one, on its own track.
+    if why == .Clip { return s.t("Another clip is in the way") }
+    let who = if clip == before { s.t("the clip before") } else if clip == after { s.t("the clip after") } else if clip == seen.id { s.t("this clip") } else if s.scene().clip(clip) is .Some(c) { s.clip_name(c) } else { return "" }
+    s.fill(match why { .Recording => "No more recording in {1}", .Length => "One frame is left of {1}", .Clip | .Transition => "A transition needs the rest of {1}" }, who)
 }

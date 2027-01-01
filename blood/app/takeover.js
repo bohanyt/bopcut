@@ -4,6 +4,9 @@
 //   node app/takeover.js --from FOLDER                    looks, writes nothing, and says of each project what comes
 //                                                         along and what would be lost or changed
 //   node app/takeover.js --from FOLDER --do ID ID …       copies these; --do all copies each that is not here yet
+//   node app/takeover.js --from FOLDER --again ID ID …    the same, and one that was copied before and changed there since
+//                                                         comes as a second project, with the day in its name; the one
+//                                                         here stays as it is. --again all does it for all of them
 //   --data FOLDER    the data folder of this editor, as app.js takes it
 //   --copy           copies the files of the projects; without it they get a second name, which takes no room
 //   --use            leaves the files where they are and uses them there
@@ -35,19 +38,19 @@ const blood = fileURLToPath(new URL("../", import.meta.url));
 /** More projects than this are summed up. */
 const MANY = 5;
 
-export async function run({ from, data, rules = [], ids = [], all = false, how = "link", write = false, core = join(blood, "core.wasm"), say = console.log }) {
+export async function run({ from, data, rules = [], ids = [], all = false, again = false, how = "link", write = false, core = join(blood, "core.wasm"), makeHost = null, say = console.log }) {
 	const root = join(data, "projects");
-	const compiled = await compile(readFileSync(core));
-	const makeHost = () => new Host(compiled);
+	const compiled = makeHost ? null : await compile(readFileSync(core));
+	makeHost ??= () => new Host(compiled);
 	const outside = new Outside({ root });
 	const files = new Files({ root, outside });
 	const there = await projectsIn(from);
 	const fonts = await fontsIn(from, rules);
 	for (const id of ids) if (!there.includes(id)) throw Error(`There is no project "${id}" in ${from}.`);
-	const count = { looked: 0, clean: 0, done: 0, failed: 0 };
+	const count = { looked: 0, clean: 0, done: 0, failed: 0, here: 0 };
 	const asked = ids.length ? ids : there;
 	// Of many projects the sum comes first, those without a loss are one line, and only the others are told in full.
-	const [clean, others] = [[], []];
+	const [clean, same, changed, others] = [[], [], [], []];
 	const many = asked.length > MANY;
 	for (const id of asked) {
 		const one = await examine({ data: from, id, root, makeHost, fonts, script: await scriptIn(from, id, rules), brief: await briefIn(from, id, rules) });
@@ -55,15 +58,22 @@ export async function run({ from, data, rules = [], ids = [], all = false, how =
 		const isClean = !one.refused && !one.missing.length && !one.unknown.length && !one.unfound.length && !one.changes.length;
 		count.looked += 1;
 		if (isClean) count.clean += 1;
-		const failed = count.failed;
+		const { failed, done } = count;
 		await copy(id, one, lines);
+		const stays = one.here && count.done === done;
+		if (stays) count.here += 1;
+		if (stays && one.here === "changed") changed.push(`${one.name} (${id})`);
 		if (!many) lines.forEach((line) => say(line));
-		else if (isClean && failed === count.failed) clean.push(`${one.name} (${id})`);
+		else if (stays && failed === count.failed) {
+			if (one.here === "same") same.push(`${one.name} (${id})`);
+		} else if (isClean && failed === count.failed) clean.push(`${one.name} (${id})`);
 		else others.push(...lines);
 	}
-	const sum = `${count.looked} project(s) looked at, ${count.clean} without a loss or a change${write ? `, ${count.done} copied, ${count.failed} not` : "; nothing was written"}`;
+	const sum = `${count.looked} project(s) looked at, ${count.clean} without a loss or a change${write ? `, ${count.done} copied, ${count.failed} not` : ""}${count.here ? `, ${count.here} here already` : ""}${write ? "" : "; nothing was written"}`;
 	say(sum);
 	if (clean.length) say(`Nothing is lost or changed in ${clean.join(", ")}`);
+	if (same.length) say(`Here already, and not changed there since: ${same.join(", ")}`);
+	if (changed.length) say(`CHANGED THERE since it was copied, and here as it was before: ${changed.join(", ")}. --again ID, or --again all, brings it as a second project beside the one here`);
 	others.forEach((line) => say(line));
 	await takeRules();
 	return count;
@@ -77,12 +87,12 @@ export async function run({ from, data, rules = [], ids = [], all = false, how =
 	}
 
 	async function copy(id, one, lines) {
-		if (!write || (all && (one.here || one.refused))) return;
+		if (!write || (all && (one.refused || one.here === "same" || (one.here && !again)))) return;
 		try {
 			mkdirSync(root, { recursive: true });
-			await takeOver(one, { root, how, facts: async (path) => ({ ...(await files.facts(path)), unread: undefined }) });
+			const { name } = await takeOver(one, { root, how, again, facts: async (path) => ({ ...(await files.facts(path)), unread: undefined }) });
 			if (how === "use" && one.files.length) await files.open(`${from}/projects/${id}/media`);
-			lines.push("  DONE: it is here now");
+			lines.push(name === one.name ? "  DONE: it is here now" : `  DONE: it is here as "${name}", beside the one from before`);
 			count.done += 1;
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
@@ -103,7 +113,7 @@ function written() {
 	const text = { type: "string" };
 	const flag = { type: "boolean" };
 	try {
-		return parseArgs({ allowPositionals: true, options: { from: text, data: text, rules: { ...text, multiple: true }, do: flag, copy: flag, use: flag, core: text, help: { ...flag, short: "h" } } });
+		return parseArgs({ allowPositionals: true, options: { from: text, data: text, rules: { ...text, multiple: true }, do: flag, again: flag, copy: flag, use: flag, core: text, help: { ...flag, short: "h" } } });
 	} catch (error) {
 		console.error(`${error.message}\n\n${help()}`);
 		process.exit(2);
@@ -123,13 +133,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 	const data = dataFolder(values.data);
 	usePaths(data);
 	const all = positionals.length === 1 && positionals[0] === "all";
-	if (values.do && !positionals.length) {
-		console.error("Which ones? --do all, or the ids that the look without --do names.");
+	const write = Boolean(values.do || values.again);
+	if (write && !positionals.length) {
+		console.error("Which ones? All of them with \"all\", or the ids that the look without --do names.");
 		process.exit(2);
 	}
 	try {
 		const rules = [...(values.rules ?? []), process.env.AGENT_PREFS, process.env.AGENT_WORKSPACE].filter(Boolean).map((one) => resolve(one));
-		const { failed } = await run({ from: resolve(values.from), data, rules, ids: all ? [] : positionals, all, write: Boolean(values.do), how: values.copy ? "copy" : values.use ? "use" : "link", ...(values.core && { core: resolve(values.core) }) });
+		const { failed } = await run({ from: resolve(values.from), data, rules, ids: all ? [] : positionals, all, again: Boolean(values.again), write, how: values.copy ? "copy" : values.use ? "use" : "link", ...(values.core && { core: resolve(values.core) }) });
 		process.exit(failed ? 1 : 0);
 	} catch (error) {
 		console.error(error.message);

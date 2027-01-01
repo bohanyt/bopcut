@@ -1,5 +1,6 @@
 // Beside the row while a cut rolls or a clip slips or slides: the pictures that meet there, how far it went and what
 // stops it (editor/cut_view.blood). Each picture has a video of its own, which is there only as long as it is shown.
+import { send } from "./bridge.js";
 import { pictures } from "./draw/pictures.js";
 import { openVideo, showFrame, withFrame } from "./frames.js";
 import { lightOf, media } from "./media.js";
@@ -56,7 +57,7 @@ class Still {
 		while (this.wanted && !this.#closed) {
 			const { file, at } = this.wanted;
 			const { canvas } = this;
-			const key = `${file.film?.first} ${at} ${canvas.width} ${canvas.height}`;
+			const key = `${file.film?.first} ${file.what === "image" ? 0 : at} ${canvas.width} ${canvas.height}`;
 			if (key === this.done) break;
 			this.#near(file, at);
 			try {
@@ -116,6 +117,9 @@ export function cutView(surface) {
 	let timer = 0;
 	/** What the line with news says of the same, which is not said twice. */
 	let covered = null;
+	let last = "";
+	/** So that the same news can come again later, as the line itself does it (chrome.js). */
+	const forget = () => covered && last === covered && send({ kind: "note", text: "" });
 
 	function hide() {
 		clearTimeout(timer);
@@ -127,17 +131,23 @@ export function cutView(surface) {
 
 	/** `view` is what the interface gave, or nothing. Answers the news that are left to show. */
 	return (view, news) => {
+		last = news;
 		const isOld = view && view.turn > 0 && view.turn === turn && box.hidden;
 		if (!view || isOld) {
-			if (!box.hidden) hide();
-			if (news === covered) return "";
+			if (!box.hidden) {
+				hide();
+				if (news === covered) setTimeout(forget);
+			}
+			if (news && news === covered) return "";
 			covered = null;
 			return news;
 		}
-		covered = news;
+		// What is said while the card of a key still stands is about something else.
+		const isOther = view.turn > 0 && view.turn === turn && news !== covered;
+		if (!isOther) covered = news;
 		if (view.turn > 0 && view.turn !== turn) {
 			clearTimeout(timer);
-			timer = setTimeout(hide, STAYS);
+			timer = setTimeout(() => (hide(), forget()), STAYS);
 		} else if (!view.turn) clearTimeout(timer);
 		turn = view.turn;
 		box.hidden = false;
@@ -161,6 +171,6 @@ export function cutView(surface) {
 		box.style.left = `${Math.max(GAP, Math.min(innerWidth - wide - GAP, left + view.x - wide / 2))}px`;
 		// Over the row, or under it where there is no room over it.
 		box.style.top = `${above >= 0 || top + view.bottom + GAP + tall > innerHeight ? Math.max(0, above) : top + view.bottom + GAP}px`;
-		return "";
+		return isOther ? news : "";
 	};
 }
