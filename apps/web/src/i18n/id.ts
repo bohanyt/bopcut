@@ -1184,6 +1184,8 @@ export const id = {
 	"recording.incompleteTake": "Bagian akhir rekaman mungkin ada yang hilang. Dengarkan dulu sebelum dipakai.",
 	"recording.silentTake": "Mikrofon merekam tanpa suara. Kamu bisa menyimpan file WAV.",
 	"recording.saveFailed": "Rekaman tidak bisa ditambahkan ke timeline. Coba lagi atau simpan file WAV.",
+	"recording.unfinishedTake": "Halaman tertutup waktu ini direkam. Yang sempat diucapkan masih ada.",
+	"recording.addTake": "Taruh di timeline",
 	"recording.takeInMemory": "Scene berubah sebelum rekaman bisa ditambahkan. Simpan file WAV atau kembali ke scene awal untuk mencoba lagi.",
 	"recording.swapFailed": "Tidak bisa beralih ke rekaman ini. Pastikan audionya masih ada di Media.",
 	"shortcuts.action.roll-tool": "Geser titik potong (alat)",

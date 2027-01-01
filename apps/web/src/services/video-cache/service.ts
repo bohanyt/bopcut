@@ -169,8 +169,11 @@ class VideoCursor {
 	private async advanceTo(time: number): Promise<VideoSample | null> {
 		const iterator = this.iterator;
 		while (iterator && this.next && this.current?.timestamp !== time) {
-			const next = await this.next;
+			const awaited = this.next;
+			const next = await awaited;
 			if (iterator !== this.iterator) return null;
+			// The read of a frame that was given up goes on beside this one and has taken it: see how far that got.
+			if (this.next !== awaited) continue;
 			if (!next) {
 				if (!this.current) throw new Error("No video frames could be decoded");
 				break;

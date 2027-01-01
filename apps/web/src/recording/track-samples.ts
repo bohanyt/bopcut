@@ -62,6 +62,11 @@ export class TrackSamples {
 		this.lost = false;
 	}
 
+	/** What was kept so far, without its first `from` pieces. */
+	taken(from: number): Int16Array<ArrayBuffer>[] {
+		return this.chunks?.slice(from) ?? [];
+	}
+
 	/** The samples up to now, and whether none of them are missing. */
 	async stop(quietMs = 2000): Promise<Taken> {
 		this.onStart = undefined;

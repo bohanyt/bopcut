@@ -6,6 +6,7 @@ import { runMigrations } from "@/actions/keybindings/migrations";
 import { decodePersistedKeybindingsState } from "@/actions/keybindings/persistence";
 import { isStorageQuotaExceededError } from "@/services/storage/quota";
 import type { MicrophoneInput } from "./microphone";
+import type { TakeInfo, UnfinishedTakes } from "./unfinished-take";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { PlayheadController } from "@/timeline/controllers/playhead-controller";
 
@@ -133,7 +134,23 @@ test("a retake keeps a take whose track was locked, and goes on another track", 
 	expect(second.tracks.audio.find(({ id }) => id === first.anchor.trackId)?.elements).toContain(first.anchor.element);
 });
 
-function harness({ samples = Int16Array.of(500, 10, -500), failImport = false } = {}) {
+/** The browser's storage for takes in progress, as lists of samples. */
+function takesInStorage(found: { info: TakeInfo; chunks: Int16Array<ArrayBuffer>[] } | null = null) {
+	const takes: { info: TakeInfo; samples: number[]; removed: boolean; released: boolean }[] = [];
+	const keep = (info: TakeInfo, samples: number[] = []) => {
+		const take = { info, samples, removed: false, released: false };
+		takes.push(take);
+		return {
+			add: async (chunks: readonly Int16Array<ArrayBuffer>[]) => { for (const chunk of chunks) take.samples.push(...chunk); },
+			remove: async () => { take.removed = true; },
+			release: () => { take.released = true; },
+		};
+	};
+	const store: UnfinishedTakes = { start: (info) => keep(info), find: async () => found && { ...found, partial: false, kept: keep(found.info) } };
+	return { takes, store };
+}
+
+function harness({ samples = Int16Array.of(500, 10, -500), failImport = false, storage = takesInStorage(), keepMs = 60_000 } = {}) {
 	const editor = setup({ empty: true });
 	let onLost = () => {};
 	const clock = { now: 1 };
@@ -143,13 +160,14 @@ function harness({ samples = Int16Array.of(500, 10, -500), failImport = false } 
 		getTime: () => clock.now,
 		start: (callback) => callback(48000),
 		restart: (callback) => callback(48000),
+		taken: (from) => [samples].slice(from),
 		stop: async () => { close(); return { chunks: [samples], complete: true }; },
 		close,
 	};
 	const manager = new VoiceOver(editor, async (_options, _signal, _level, lost) => {
 		onLost = lost;
 		return mic;
-	}, 1, 20);
+	}, 1, 20, storage.store, keepMs);
 	const assets: MediaAsset[] = [];
 	spyOn(editor.media, "getAssets").mockImplementation(() => assets);
 	const importFile = spyOn(editor.media, "importFile").mockImplementation(async ({ file, name }) => {
@@ -176,8 +194,86 @@ function harness({ samples = Int16Array.of(500, 10, -500), failImport = false } 
 		manager.record();
 		if (record) await waitFor(() => manager.getSnapshot().phase === "recording");
 	}
-	return { editor, manager, close, start, importFile, clock, onLost: () => onLost() };
+	return { editor, manager, takes: storage.takes, waitFor, close, start, importFile, clock, onLost: () => onLost() };
 }
+
+test("a take is in the browser's storage while it is recorded, until it is on the timeline", async () => {
+	const { manager, start, takes } = harness();
+	await start();
+	expect(takes).toMatchObject([{ info: { projectId: "voice-test", sceneId: "main", startTime: 0, sampleRate: 48000 }, samples: [], removed: false }]);
+	manager.startOver();
+	expect(takes.map(({ removed }) => removed)).toEqual([true, false]);
+	await manager.stop();
+	expect(manager.getSnapshot().phase).toBe("review");
+	expect(takes[1]).toMatchObject({ samples: [500, 10, -500], removed: true });
+});
+
+test("what is said goes to storage before the take is stopped, each sample once", async () => {
+	const { manager, start, takes } = harness({ keepMs: 1 });
+	await start();
+	for (let wait = 0; wait < 200 && !takes[0].samples.length; wait++) await Bun.sleep(5);
+	expect(takes[0].samples).toEqual([500, 10, -500]);
+	await manager.stop();
+	expect(takes[0]).toMatchObject({ samples: [500, 10, -500], removed: true });
+});
+
+test("a take that could not be saved stays in the browser's storage until it is discarded", async () => {
+	const { manager, start, takes } = harness({ failImport: true });
+	await start();
+	await manager.stop();
+	expect(manager.getSnapshot().phase).toBe("recovery");
+	expect(takes[0]).toMatchObject({ samples: [500, 10, -500], removed: false });
+	manager.discard();
+	expect(takes[0].removed).toBe(true);
+});
+
+const cutOff = (samples: number[], sceneId = "main") => takesInStorage({
+	info: { projectId: "voice-test", sceneId, startTime: t(2), sampleRate: 48000, trimFrames: 1, scriptFrom: "A04" },
+	chunks: [Int16Array.from(samples.slice(0, 2)), Int16Array.from(samples.slice(2))],
+});
+
+test.each(["main", "a deleted scene"])("a take cut off when the page closed is offered again, and goes where it was said (%s)", async (sceneId) => {
+	const { editor, manager, takes, importFile, waitFor } = harness({ storage: cutOff([9, 500, 10, -500], sceneId) });
+	spyOn(editor.media, "isProjectMediaLoaded").mockReturnValue(true);
+	editor.project.setActiveProject({ project: editor.project.getActive() });
+	await waitFor(() => manager.getSnapshot().phase === "recovery");
+	expect(manager.getSnapshot().error).toBe("recording.unfinishedTake");
+	expect(manager.canRetry()).toBe(true);
+	await manager.retryTake();
+	const [element] = editor.scenes.getActiveScene().tracks.audio.flatMap(({ elements }) => elements);
+	expect(element).toMatchObject({ name: "Voice 1 · A04", startTime: t(2) });
+	const { file } = importFile.mock.calls[0][0];
+	expect([...new Int16Array((await (file as File).arrayBuffer()).slice(44))]).toEqual([500, 10, -500]);
+	expect(takes[0].removed).toBe(true);
+});
+
+test("a take found while the microphone was opened is offered once that is closed", async () => {
+	const storage = cutOff([9, 500, 10, -500]);
+	const { find } = storage.store;
+	const read = Promise.withResolvers<void>();
+	storage.store.find = async (projectId) => { await read.promise; return find(projectId); };
+	const { editor, manager, takes, waitFor } = harness({ storage });
+	spyOn(editor.media, "isProjectMediaLoaded").mockReturnValue(true);
+	editor.project.setActiveProject({ project: editor.project.getActive() });
+	manager.openSetup();
+	read.resolve();
+	await waitFor(() => manager.getSnapshot().ready);
+	await Bun.sleep(0);
+	expect(manager.getSnapshot().phase).toBe("setup");
+	expect(takes).toMatchObject([{ released: true, removed: false }]);
+	manager.closeSetup();
+	await waitFor(() => manager.getSnapshot().phase === "recovery");
+	expect(takes[1]).toMatchObject({ released: false, removed: false });
+});
+
+test("nothing is offered when nobody spoke before the page closed", async () => {
+	const { editor, manager, takes } = harness({ storage: cutOff([9, 0, 1, 0]) });
+	spyOn(editor.media, "isProjectMediaLoaded").mockReturnValue(true);
+	editor.project.setActiveProject({ project: editor.project.getActive() });
+	await Bun.sleep(0);
+	expect(takes[0].removed).toBe(true);
+	expect(manager.getSnapshot().phase).toBe("idle");
+});
 
 test("count-in cancellation releases the mic and creates no timeline history", async () => {
 	const { editor, manager, close, start, importFile } = harness();

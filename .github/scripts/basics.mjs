@@ -352,6 +352,20 @@ await run("a voice recorded", async (start) => {
 	check("Start over leaves only what came after it", voice.length === 1 && voice[0][0] === 0 && voice[0][1] > 0.7 && voice[0][1] < 1.9, voice);
 	check("the clip on Main was not deleted by Backspace", (await clips(page)).some((c) => c.includes("red 0.00+3.00")), await clips(page));
 	await page.getByRole("button", { name: "Done", exact: true }).click();
+	// The page goes away in the middle of a take.
+	const takes = () => page.evaluate((ticks) => window.agent.editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements).map(({ startTime, duration }) => [startTime / ticks, duration / ticks]), TICKS);
+	await page.waitForTimeout(1500); await seek(page, 2);
+	await page.getByRole("button", { name: "Record voice-over", exact: true }).click(); await record.waitFor(); await page.waitForTimeout(800);
+	await record.click(); await page.locator("[data-start-over]").waitFor(); await page.waitForTimeout(3300);
+	page.on("dialog", (dialog) => dialog.accept().catch(() => {}));
+	await page.reload(); const add = page.locator("[data-retry-take]"); await add.waitFor({ timeout: 60_000 });
+	await page.screenshot({ path: path.join(OUT, "voice-unfinished.png") });
+	await add.click(); await page.getByRole("button", { name: "Done", exact: true }).waitFor();
+	const again = (await takes()).sort((a, b) => a[0] - b[0]);
+	check("a take cut off by a reload is put where it was said", again.length === 2 && Math.abs(again[1][0] - 2) < 0.05 && again[1][1] > 1.5 && again[1][1] < 4.5, again);
+	await page.getByRole("button", { name: "Done", exact: true }).click(); await page.waitForTimeout(2000);
+	await page.reload(); await page.waitForFunction(() => window.agent?.ready().mediaLoaded, null, { timeout: 60_000 }); await page.waitForTimeout(1500);
+	check("it is offered only once", !(await add.count()), await add.count());
 	check("no error on the page", !o.errors.length, o.errors);
 });
 

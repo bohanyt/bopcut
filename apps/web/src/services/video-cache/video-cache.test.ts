@@ -36,10 +36,12 @@ async function withVideo(
 		/** With `gop`: every frame the decoder works through, the ones from the key frame up to a seek's time too. */
 		work: number[];
 	}) => Promise<void>,
-	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw, transparent = false, gop, hardwareDecoders = Infinity }: {
+	{ width = 3840, height = 2160, rotation = 0, seekError, hardwareError, softwareError, draw, transparent = false, gop, hardwareDecoders = Infinity, frameMs = 0 }: {
 		width?: number; height?: number; rotation?: number; seekError?: Error;
 		/** Frames from one key frame to the next: the packets say where key frames are, and a seek decodes from one. */
 		gop?: number;
+		/** How long the decoder takes for each frame. */
+		frameMs?: number;
 		/** What the track says about transparency. */
 		transparent?: boolean;
 		/** Thrown by a decoder the browser picks itself, as a phone does once its hardware decoders are in use. */
@@ -102,6 +104,7 @@ async function withVideo(
 				const first = after < 0 ? frames.length - 1 : Math.max(0, after - 1);
 				if (gop !== undefined) work.push(...frames.slice(frames.indexOf(keyAt(first)), first).map(({ timestamp }) => timestamp));
 				for (const frame of frames.slice(first)) {
+					if (frameMs) await Bun.sleep(frameMs);
 					decoded.push(frame.timestamp);
 					work.push(frame.timestamp);
 					const sample: VideoSample = Object.create(VideoSample.prototype, {
@@ -452,6 +455,25 @@ test("identical requests share a frame while distinct exact times remain availab
 			cache.clear();
 		}
 	}));
+
+test("a read that goes on beside a given-up one closes every frame once and shows its own", () =>
+	withVideo(constantRate(1), async ({ file, starts, decoded, closed }) => {
+		const cache = new VideoCache();
+		await cache.getFrameAt({ file, time: 0 });
+		cache.finishFrame();
+		const stop = new AbortController();
+		const given = cache.getFrameAt({ file, time: 0.1, signal: stop.signal }).catch(() => "given up");
+		await Bun.sleep(1);
+		stop.abort();
+		expect(await given).toBe("given up");
+		cache.finishFrame();
+		expect((await cache.getFrameAt({ file, time: 0.2 }))?.timestamp).toBe(0.2);
+		expect(starts).toEqual([0]);
+		cache.clear();
+		await Bun.sleep(30);
+		const inOrder = (times: number[]) => times.toSorted((a, b) => a - b);
+		expect(inOrder(closed)).toEqual(inOrder(decoded));
+	}, { frameMs: 5 }));
 
 test.each([
 	{ seekError: undefined, message: "No video frames could be decoded" },
