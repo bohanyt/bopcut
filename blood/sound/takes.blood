@@ -103,34 +103,6 @@ priv fn bench_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, p
     }
 }
 
-/// By how much the recorded lines after `c` move, on all tracks that are not locked, when what it says was over at `was` and
-/// is over at its end now: in the order in which they can move, one after the other. All go as far, so each pause stays:
-/// what was put there was cut to it. What was said at the same time as another line still is. None where a locked line is
-/// in the way of a longer one.
-priv fn moves_after(s: project.Scene, how: timeline.How, c: project.Clip, was: tempo.Time) -> Option<Vec<(str, tempo.Time)>> {
-    let out: Vec<(str, tempo.Time)> = []
-    let is_longer = c.end() > was
-    let after: Vec<project.Clip> = []
-    for t in s.tracks.audio {
-        if t.locked { continue }
-        // Another track can have one over what was said so far: that one stays.
-        for one in t.clips { if one.id != c.id && was.sub(one.start) < how.frame() && !takes_of(one).is_empty() { after.push(one.clone()) } }
-    }
-    if c.end() == was || after.is_empty() { return .Some(out) }
-    after.sort_by({ a, b => a.start.cmp(b.start) })
-    let by = after_end(how.fps.grid(), was, c.end(), after[0].start, 0)
-    if by == tempo.Time.ZERO || (by < tempo.Time.ZERO) == is_longer { return .Some(out) }
-    for one in after {
-        if is_locked(s, one.id) {
-            if is_longer { return .None }
-            break
-        }
-        out.push((one.id.clone(), by))
-    }
-    if is_longer { out.reverse() }
-    .Some(out)
-}
-
 /// Moves lines one after the other. Where something else, as a song, is in the way of a later place, the line goes to
 /// another track. Before an earlier one it stops, and so do the lines after it.
 priv fn move_lines(mut b: Bench, moves: Vec<(str, tempo.Time)>) fails { No } {
@@ -169,10 +141,9 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     c.params.set(TAKES, .Json(takes_json(all)))
     let track = "${s.track_of(id) ?? ""}"
     let is_longer = c.end() > was
-    let go: Option<Along> = .None
-    if moves_after(s, b.how, c, was) is .Some(moves) { go = .Some(go_along(s, b.how, id, c, c.start, was, moves)) }
+    let go = go_along(s, b.how, id, c, c.start, was)
     let rest = Rest {}
-    if go is .Some(way) && is_longer { rest = carry_all(mut b, way)? }
+    if is_longer { rest = carry_all(mut b, go)? }
     let fits = false
     if b.p.scenes[0].track(track) is .Some(t) { fits = has_room(t, c.start, c.end(), id) }
     if fits {
@@ -182,7 +153,8 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
         use_edits(mut b, move gone)?
         put_voice(mut b, move c, "")?
     }
-    if go is .Some(way) && !is_longer { rest = carry_all(mut b, way)? }
+    if !is_longer { rest = carry_all(mut b, go)? }
+    remember(mut b, go, rest)?
     rest
 }
 
@@ -272,12 +244,15 @@ priv fn put_between(mut b: Bench, c: project.Clip, wanted: str) -> Rest fails { 
         for one in t.clips { if !takes_of(one).is_empty() && one.start > c.start.sub(b.how.frame()) { next = next.min(one.start) } }
     }
     if next < new.start { new.start = next }
-    let rest = Rest {}
-    if next < new.end() {
-        if moves_after(s, b.how, new, next) is .Some(moves) { rest = carry_all(mut b, go_along(s, b.how, "", new, new.start, next, moves))? }
-    }
     let track = lines_around(s, new.start) ?? wanted.clone()
+    if next >= new.end() {
+        put_voice(mut b, move new, track)?
+        return Rest {}
+    }
+    let go = go_along(s, b.how, "", new, new.start, next)
+    let rest = carry_all(mut b, go)?
     put_voice(mut b, move new, track)?
+    remember(mut b, go, rest)?
     rest
 }
 
@@ -587,7 +562,9 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if whole {
         let now = b.p.scenes[0].clone()
         if now.clip(parts[parts.len() - 1]) is .Some(last) {
-            if moves_after(now, b.how, last, c.end()) is .Some(moves) { rest = carry_all(mut b, go_along(now, b.how, id, last, c.start, c.end(), moves))? }
+            let go = go_along(now, b.how, id, last, c.start, c.end())
+            rest = carry_all(mut b, go)?
+            remember(mut b, go, rest)?
         }
     }
     let v = feature.Values.new()

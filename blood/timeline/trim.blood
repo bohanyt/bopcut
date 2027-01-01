@@ -63,7 +63,11 @@ pub fn put_at(s: project.Scene, how: How, mut ids: Ids, all: Vec<NewTimes>) -> V
         let c = old_clip(s, w, i)
         let by = x.end.sub(x.start).max(how.frame().min(p.duration)).sub(p.duration)
         let ends: Option<tempo.Time> = if is_still(c) { .None } else { c.source_duration }
-        if ends is .Some(all) { by = by.min(Speed.of(c.retime).time_between(p.trim_start, all).sub(p.duration).max(tempo.Time.ZERO)) }
+        if ends is .Some(all) {
+            let most = Speed.of(c.retime).time_between(p.trim_start, all).sub(p.duration).max(tempo.Time.ZERO)
+            if by > most { w.short.push(i) }
+            by = by.min(most)
+        }
         if by != tempo.Time.ZERO {
             if is_still(c) && c.source_duration.is_some() { change(s, mut w, i) { mut c => c.source_duration = .None } }
             cut_end(s, how, mut w, i, by)
@@ -75,48 +79,7 @@ pub fn put_at(s: project.Scene, how: How, mut ids: Ids, all: Vec<NewTimes>) -> V
         w.pieces[i].touched = true
         w.pieces[i].asked = false
     }
-    for i in 0..w.old { rest_cut(s, how, mut w, i) }
     finish(s, how, mut ids, move w)?
-}
-
-/// Says of a part of a transition that it is hidden only while its two clips are apart.
-priv const RESTS: str = "transition.rests"
-
-/// Hides the part `i` of a transition while the file of the clip before the cut ends too early, and shows it again.
-priv fn rest_cut(s: project.Scene, how: How, mut w: Work, i: u64) {
-    let part = old_clip(s, w, i).to_owned()
-    let into = part.links.transition_of.clone() ?? return
-    let from = part.links.transition_from.clone() ?? return
-    let j = find_piece(s, w, into) ?? return
-    let k = find_piece(s, w, from) ?? return
-    if w.pieces[i].locked { return }
-    let rests = part.params.flag(RESTS) == .Some(true)
-    if w.pieces[j].start.sub(end_of(w.pieces[k])) < how.frame() {
-        if rests {
-            change(s, mut w, i) { mut c =>
-                c.hidden = false
-                c.params = without_key(c.params, RESTS)
-            }
-        }
-        return
-    }
-    let all = old_clip(s, w, k).source_duration ?? return
-    if all.sub(piece_media_end(s, w, k)) > tempo.Time.TICK { return }
-    if !rests && old_clip(s, w, j).start.sub(old_clip(s, w, k).end()) >= how.frame() { return }
-    w.pieces[i].start = w.pieces[i].start.add(w.pieces[j].start.sub(old_clip(s, w, j).start)).max(tempo.Time.ZERO)
-    w.pieces[i].touched = true
-    w.pieces[i].follows = true
-    if rests || part.hidden { return }
-    change(s, mut w, i) { mut c =>
-        c.hidden = true
-        c.params.set(RESTS, .Flag(true))
-    }
-}
-
-priv fn without_key(p: project.Params, key: str) -> project.Params {
-    let out = project.Params.new()
-    for x in p.entries_view() { if x.key != key { out.set(x.key, x.value.clone()) } }
-    out
 }
 
 /// Whether the clips after this one move when it gets longer: its track closes its gaps, and each of them may move.
