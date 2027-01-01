@@ -35,6 +35,7 @@ import { soundsHandler } from "../server/sounds-http.js";
 import { briefHandler } from "../server/brief-http.js";
 import { scriptHandler } from "../server/script-http.js";
 import { versionsHandler } from "../server/versions-http.js";
+import { filmsHandler } from "../server/films.js";
 import { matteHandler } from "../server/matte-http.js";
 import { setupHandler } from "../server/setup-http.js";
 import { speakHandler } from "../server/speak-http.js";
@@ -136,14 +137,14 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 		updates,
 		rooms,
 		change,
-		busy: () => [...requests.now(), ...agents.under, ...(matte.busy() ? ["cutout"] : []), ...(tools.busy ? ["file"] : [])],
+		busy: () => [...requests.now(), ...agents.under, ...(matte.busy() ? ["cutout"] : []), ...(agents.films.busy ? ["export"] : []), ...(tools.busy ? ["file"] : [])],
 		// The copy that is being made is made, and no other one begins.
 		rest: () => agents.small.pause(5, { cut: false }),
 	});
 	const also = [
 		alive,
 		...(offers ? [changing] : []),
-		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
+		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), filmsHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
 	];
 	const letGo = async () => {
 		if (offers) changing.close();
@@ -159,6 +160,7 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 			const web = await serve(rooms, { port, also });
 			writeFileSync(join(data, "port"), String(web.port));
 			tools.at = web.at;
+			agents.films.at = web.at;
 			// What the person agreed to before; without a word of theirs nothing is fetched.
 			tools.start().catch((error) => console.log(`The tools could not be fetched: ${error.message}`));
 			updates?.start();

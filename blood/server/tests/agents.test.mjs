@@ -76,7 +76,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	// more with every message of one. A new package that does not fit gets the line `also: `.
 	assert.ok(first.text.length < 1500, `the first guide is long: ${first.text.length} characters, 1500 at most`);
 	assert.ok(topics.text.length < 1000, `the list of the topics is long: ${topics.text.length} characters`);
-	assert.match(topics.text, /\nAlso: .*export \(check, GIF, chapters\).*\.\nguide NAME lists what one has\.$/);
+	assert.match(topics.text, /\nAlso: .*export \(video, check, GIF\).*\.\nguide NAME lists what one has\.$/);
 	for (const pack of guides.also.keys()) assert.ok(!topics.text.includes(`\n${pack}: `), `"${pack}" stands in the list of the topics twice`);
 	// The four calls have a guide too, and what is asked for under another name is the list for it.
 	for (const { name } of TOOLS) assert.match(guides.get(name).text, new RegExp(`^${name} is .*call`), name);

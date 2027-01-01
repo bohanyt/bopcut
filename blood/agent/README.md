@@ -150,4 +150,4 @@ These need rules or data that are not behind a message yet. An agent that sends 
 | An answer to a note | `timeline` has no rule that adds one |
 | Several angles in one message, lining recordings up by their sound | `timeline.switch_angles` takes a list; lining up needs the sound of the files |
 | Covers, sound of a track, replacing a file | Their feature packages |
-| Export | The export worker |
+| Export | `export.video`: a page that nobody sees makes the file (`server/films.js`). The setting `BLOOD_BROWSER` names its browser, where Chrome or Edge are not to be taken |

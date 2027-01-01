@@ -1,0 +1,93 @@
+// Makes a film that an agent asked for while no person is there (server/films.js): in a browser nobody sees, or in a page
+// that has the project open. It is the same film a person gets with Export, of the project as it was when the agent
+// asked. Then the page looks through it as after an export, and sends the file and what it found to the server.
+import { frozenFilm } from "./bridge.js";
+import { media } from "./media.js";
+import { pauseCopies } from "./small.js";
+import { heldWhile } from "./updates.js";
+
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+/** The preview draws the film, and is loaded after the page. */
+const STARTS = 60000;
+/** The server hears so often that the page goes on. */
+const BEAT = 2000;
+/** A film up to so many seconds is looked through picture by picture. */
+const WHOLE = 180;
+/** The parts of the work: to write it, to look through it, to send it. */
+const [WRITTEN, LOOKED] = [0.8, 0.97];
+
+/** Asks the server about the film `id`, or tells it something. */
+async function tell(id, body) {
+	const response = await fetch(new URL(`../films/${encodeURIComponent(id)}`, location.href), { cache: "no-store", ...body });
+	const answer = await response.json().catch(() => ({}));
+	if (!response.ok) throw Object.assign(Error(answer.why ?? `The server answered ${response.status}.`), { status: response.status });
+	return answer;
+}
+const say = (id, what) => tell(id, { method: "POST", body: JSON.stringify(what) });
+
+/** A file of this page's own to write to, which no memory holds, and what takes it away again. */
+async function roomFor(name) {
+	const folder = await navigator.storage?.getDirectory?.().catch(() => null);
+	const file = await folder?.getFileHandle(name, { create: true }).catch(() => null);
+	// Without `createWritable` the film is kept in memory.
+	return file?.createWritable ? { file, clear: () => folder.removeEntry(name).catch(() => {}) } : { file: null, clear: () => {} };
+}
+
+export const makeAsked = (id, player) => heldWhile("export", made(id, player));
+
+async function made(id, player) {
+	let asked;
+	try {
+		asked = await tell(id);
+	} catch (error) {
+		// Another page has it, or nobody waits any more.
+		if (error.status === 409 || error.status === 410) return;
+		throw error;
+	}
+	const stop = new AbortController();
+	let part = 0;
+	const beats = setInterval(() => say(id, { part }).catch(({ status }) => status === 410 && stop.abort(Error("Nobody waits for it any more."))), BEAT);
+	const goOn = pauseCopies();
+	let film = null;
+	let room = null;
+	try {
+		for (const until = Date.now() + STARTS; !player.export; await wait(100)) if (Date.now() > until) throw Error(player.missing);
+		await media.coming;
+		const { plan, scene, text } = asked;
+		const [top, under] = plan.fps ?? [30, 1];
+		film = await frozenFilm(media.facts(), { text, scene });
+		room = await roomFor(`film-${id}`);
+		const how = {
+			film,
+			as: plan.as,
+			from: plan.from,
+			to: plan.to,
+			...(plan.width && { width: plan.width, height: plan.height, fps: top / under }),
+			bitrate: plan.bitrate,
+			colors: plan.colors,
+			loop: plan.loop,
+			sound: !!plan.sound,
+			loudness: plan.sound?.loudness,
+			ceiling: plan.sound?.ceiling,
+			signal: stop.signal,
+		};
+		const written = await player.export({ ...how, ...(room.file && { file: room.file }), progress: (share) => (part = WRITTEN * share) });
+		const file = room.file ? await room.file.getFile() : new Blob([written.bytes]);
+		const notes = written.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : problem));
+		const seen = await player.look({ ...how, file, whole: plan.to - plan.from <= WHOLE, progress: (share) => (part = WRITTEN + (LOOKED - WRITTEN) * share) }).catch((error) => {
+			if (stop.signal.aborted) throw error;
+			notes.push(`The file was not looked through: ${error.message}`);
+			return null;
+		});
+		part = LOOKED;
+		await tell(id, { method: "PUT", body: file });
+		await say(id, { done: { found: (seen?.found ?? []).map(({ kind, from, to, text }) => ({ kind, from, to, text })), notes: [...new Set(notes)] } });
+	} catch (error) {
+		if (!stop.signal.aborted) await say(id, { failed: error.message });
+	} finally {
+		clearInterval(beats);
+		goOn();
+		film?.close();
+		await room?.clear();
+	}
+}

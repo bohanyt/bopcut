@@ -59,6 +59,7 @@ import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { FIELDS } from "./fields.js";
 import { renamed, Templates } from "./templates.js";
+import { Films, shownFilm } from "./films.js";
 import { drawn } from "./timeline-picture.js";
 import { loadWants } from "./wants.js";
 import { fetchPicture } from "./web-picture.js";
@@ -92,6 +93,8 @@ const OUTSIDE = Symbol("outside");
 const KEEPING = Symbol("keeping");
 /** What `view` draws, once the operations of a list are done. */
 const LANES = Symbol("lanes");
+/** The film `export.video` asks for, which is made then too. */
+const FILM = Symbol("film");
 /** The picture an operation answers with. */
 const SHEET = Symbol("sheet");
 /** What was said of the fields that were worked out for an operation. */
@@ -590,6 +593,7 @@ export class Agents {
 		separate = separated,
 		speaker = new Speaker({ root: rooms.root }),
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
+		films = new Films({ root: rooms.root, tell: (project, head) => rooms.tell?.(project, head) }),
 		tools = { cutout: ownCutout().length > 0, separate: ownSeparate().length > 0 },
 	}) {
 		this.rooms = rooms;
@@ -602,6 +606,8 @@ export class Agents {
 		// What the packages want with a message (wants.js), what is kept outside the projects' texts
 		// (outside.js), and the files on disk (files.js).
 		this.wants = wants;
+		// Who makes a film without a person (films.js).
+		this.films = films;
 		this.outside = outside;
 		this.files = files;
 		// The files that the person's own templates play (templates.js).
@@ -1033,7 +1039,7 @@ export class Agents {
 			if (what === "check") {
 				const { got, text } = this.#checked(seat, id, { got: answer.got, text: plainly(said) }, args.scene);
 				const others = args.scene === undefined ? this.#otherCuts(seat, id) : null;
-				if (!others?.length) return { ok: true, project: id, ...got, text: text || "Nothing is wrong. The file is made when the person presses Export, at the top: no operation does that." };
+				if (!others?.length) return { ok: true, project: id, ...got, text: text || "Nothing is wrong. export.video makes the file, or the person does with Export, at the top." };
 				return { ok: true, project: id, ...this.#checkedAll(seat, id, { got, text }, others) };
 			}
 			// A cut that was opened hides the others from who reads only this.
@@ -1297,7 +1303,7 @@ export class Agents {
 				if (ready?.[REFUSED]) break;
 			}
 			const late = await this.#runAll(place, project, ops, one, results, label, until);
-			for (const [i, result] of results.entries()) results[i] = await this.#whenDrawn(project, await this.#whenKept(result), until);
+			for (const [i, result] of results.entries()) results[i] = await this.#whenMade(project, await this.#whenDrawn(project, await this.#whenKept(result), until), until);
 			return late;
 		} finally {
 			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
@@ -2574,6 +2580,24 @@ export class Agents {
 		}
 	}
 
+	/** An operation `export.video` with the film it asks for (films.js), and how that turned out. */
+	async #whenMade(project, result, until) {
+		const { [FILM]: film, ...plain } = result;
+		if (!film) return result;
+		const asked = JSON.stringify(film.asked);
+		try {
+			const made = await this.#inTime(`film ${project} ${asked}`, until, (how) => this.films.make({ project, scene: film.plan.scene, plan: film.plan, text: film.text }, how).then((one) => shownFilm(one, film)), { says: "being made" });
+			const { image, text, ...got } = made.answer;
+			return { ...plain, got, ...(image && { image }), text: made.of.equals(film.text) ? text : `${text}\nThe timeline has changed since this file was begun. Send it again for one with the changes.` };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			const { part, left } = error.fetching ?? {};
+			const far = [part > 0 && `${Math.floor(part * 100)} %`, left > 0 && `about ${Math.ceil(left)} s left`].filter(Boolean).join(", ");
+			const why = error.fetching ? `The file is still being made${far ? ` (${far})` : ""}. Send only ${JSON.stringify({ do: result.do, ...film.asked })} again to wait on: it is not begun twice.` : error.message;
+			return no(why, { do: result.do, ...(error.fetching && { fetching: error.fetching }) });
+		}
+	}
+
 	/** An operation `view` with its picture (timeline-picture.js). Its text stands by itself where nothing can be drawn. */
 	async #whenDrawn(project, result, until) {
 		const { [LANES]: lanes, ...plain } = result;
@@ -3177,6 +3201,10 @@ export class Agents {
 			} catch (error) {
 				if (error?.name !== "Refusal") throw error;
 				return no(error.message, { do: name });
+			}
+			if (full === "export.video") {
+				const { do: _, ...asked } = op;
+				return { ok: true, do: name, seq: null, got: {}, [FILM]: { asked, plan: got, text: Buffer.from(seat.host.save().text) } };
 			}
 			if (full === "agent.view") {
 				const { lanes, ...rest } = got;

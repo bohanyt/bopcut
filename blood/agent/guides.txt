@@ -47,7 +47,7 @@ any: the rest
 change: a finished one
 joke: a sound at a word
 meme: a turn, a boom
-Changing one: read shows the timeline, do changes it, check says what is wrong. The person exports it.
+Changing one: read shows the timeline, do changes it, check says what is wrong, export.video makes a file.
 do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
 Not there: guide topics names every operation, guide split,freeze tells of both.
@@ -354,7 +354,7 @@ Other shapes of a video that is there, each a cut of its own beside it, which st
 3. Shorter, only in the open cut. What follows on the main track comes along: {"do":"delete","clip":"p-3","ripple":true} {"do":"trim","clip":"me","end":6} {"do":"trim","clip":"p-1","end":{"clip":"p-1","plus":2}} {"do":"trim","clip":"p-2","end":{"clip":"p-2","plus":2}}
 What lies over it is moved, and the song ends with it: {"do":"move","clip":"hours","start":{"clip":"p-1"}} {"do":"trim","clip":"hours","end":{"endOf":"p-2"}} {"do":"trim","clip":"song","end":{"endOf":"p-2"}}
 4. Then check as a call, no operation: it looks at all cuts, also for words at the edge. read with "scene":"YouTube" shows one that is not open.
-5. The name of the file, of the open cut: {"do":"export.plan"} The person opens a cut and presses Export.
+5. The name of the file, of the open cut: {"do":"export.plan"} export.video makes it.
 == change
 A video that is there. read names its clips and tracks. Then one list of what was asked, and nothing else:
 Another file in its place: media.add, then {"do":"place.swap","clip":"p-2","media":"new"}

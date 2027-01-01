@@ -61,7 +61,7 @@ priv fn heard_of(c: project.Clip) -> bool { if c.content is .Video(_) { c.source
 
 /// The cuts, the holes and where no words stand, in lines.
 priv fn seen_in(s: project.Scene, from: tempo.Time, to: tempo.Time) -> Vec<str> {
-    let lines = ["${sec(from)} to ${sec(to)} s, left to right. The top lane lies in front."]
+    let lines: Vec<str> = ["${sec(from)} to ${sec(to)} s, left to right. The top lane lies in front."]
     let main: Vec<(tempo.Time, tempo.Time)> = []
     for c in s.tracks.main.clips { if c.links.transition_of.is_none() { main.push((c.start, c.end())) } }
     let cuts: Vec<str> = []

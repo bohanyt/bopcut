@@ -15,6 +15,7 @@ Each may name a `scene`. `from` and `to` are seconds of the timeline, on whole f
 |---|---|---|
 | `export.check` | `from`, `to`, `media`, `words`, `texts`, `fonts`, `list` | A line for each thing that is likely wrong, with what to send about it. With `"list":true` the first line has them too, as `kind`, `clip`, `from`, `to` for a page |
 | `export.plan` | `as` (`mp4`, `webm`, `gif`, `wav`), `from`, `to`, `size`, `fps`, `quality`, `bitrate`, `preview`, `sound`, `loudness`, `subtitles`, `title`, `name`; for a GIF `width`, `fps`, `colors`, `loop`; `media`, `allowMissing`, `limit`, `pace`, `lang` (of a name that nobody gave) | The plan, and one line about it |
+| `export.video` | as `export.plan` | The same plan. For an agent the server then makes the file without a person, looks through it and answers where it is (`server/films.js`, `web/unattended.js`) |
 | `export.presets` | | Sizes, frame rates, qualities, GIF widths, loudness, and how much a device draws |
 | `export.picture` | `at`, `size`, `transparent`, `name`, `media`, `allowMissing`, `lang` | The plan of a PNG of one moment. Without `at` the scene has to be a still picture |
 | `export.credits` | `from`, `to`, `media` | Lines that name whose sounds and pictures are in it, for the description |

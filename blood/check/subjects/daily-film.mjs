@@ -9,7 +9,7 @@ import { project, scene, track } from "../lib/project.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
 import { dice } from "../space/made-up.mjs";
 
-export const seconds = 240;
+export const seconds = 300;
 
 const S = 120_000;
 const part = (id, name, from) => ({ id, name, type: "video", mediaId: "v1", startTime: from * S, duration: 2 * S, sourceDuration: 6 * S, trimStart: from * S, trimEnd: (4 - from) * S, params: {} });
@@ -17,6 +17,11 @@ const HELLO = { id: "x1", name: "Hello", type: "text", startTime: 1 * S, duratio
 const TONE = { id: "a1", name: "Tone", type: "audio", sourceType: "upload", mediaId: "s1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, trimStart: 0, trimEnd: 0, params: {} };
 const day = (name, texts) =>
 	project(name, [scene("s", "Main scene", [track("t2", "Texts", "text", texts)], track("m", "Video", "video", [part("c1", "Red", 0), part("c2", "Green", 2), part("c3", "Blue", 4)]), [track("t3", "Sound", "audio", [TONE])], { isMain: true })]);
+
+const filesOfDay = () => [
+	{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
+	{ id: "s1", name: "tone.wav", kind: "audio", duration: 6, bytes: wav(6, tone(0.2)) },
+];
 
 export default async function (first, check, { steps }) {
 	if (!steps) {
@@ -28,10 +33,7 @@ export default async function (first, check, { steps }) {
 	const id = `day-${Date.now().toString(36)}`;
 	for (const [one, name, texts] of [[id, "Day", [HELLO]], [`${id}-2`, "Another day", []], [`${id}-3`, "Untitled", []]]) {
 		await steps.make(one, JSON.stringify(day(name, texts)));
-		steps.fill(one, [
-			{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
-			{ id: "s1", name: "tone.wav", kind: "audio", duration: 6, bytes: wav(6, tone(0.2)) },
-		]);
+		steps.fill(one, filesOfDay());
 	}
 	const page = await first.another({ film: true, project: null });
 	const { tab } = page;
@@ -246,6 +248,31 @@ export default async function (first, check, { steps }) {
 		await page.key("Escape");
 	});
 	if (await tab.locator("#export").evaluate((dialog) => dialog.open)) await page.key("Escape");
+	await check("an agent exports without a person: a browser nobody sees makes the file, and it is looked through", async () => {
+		const film = `${id}-4`;
+		await steps.make(film, JSON.stringify(day("Made alone", [HELLO])));
+		steps.fill(film, filesOfDay());
+		const facts = (path) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_type,nb_read_frames", "-count_frames", path]).toString()).streams;
+		const exported = async (fields) => {
+			for (;;) {
+				const answer = await steps.edit(film, [{ do: "export.video", ...fields }]).catch((error) => error.message);
+				if (typeof answer !== "string") return answer.results[0];
+				if (!/still being made/.test(answer)) throw Error(answer);
+			}
+		};
+		const made = await exported({ from: 1, to: 3 });
+		const streams = facts(made.got.file);
+		equal(streams.map((one) => one.codec_type).sort().join(), "audio,video", "what is in the file");
+		equal(streams.find((one) => one.codec_type === "video").nb_read_frames, "60", "pictures in the file");
+		equal(made.got.problems, 0, `problems found in it (${made.text})`);
+		fs.writeFileSync("check/pictures/made-alone.png", Buffer.from(made.image.data, "base64"));
+		// Where there is no such browser, the page that is open makes it.
+		await open(film);
+		steps.filmedBy([]);
+		equal(facts((await exported({ as: "wav" })).got.file).map((one) => one.codec_type).join(), "audio", "what is in the sound");
+		await open(id);
+	});
+
 	await check("in Indonesian a project without a name says so, and a 3D model shows itself in the bin", async () => {
 		await open(`${id}-3`, "capcut", "id");
 		await page.press("Ekspor", "#head");
