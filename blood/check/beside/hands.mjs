@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { draft, tool } from "../against/old.mjs";
 
-const { EDITOR = "http://127.0.0.1:3111", NEXT = "http://127.0.0.1:4861", DRIVER, DATA, PART = "" } = process.env;
+const { EDITOR = "http://127.0.0.1:3111", NEXT = "http://127.0.0.1:4861", DRIVER, DATA, PART = "", SIDE = "main,next" } = process.env;
 const [what, out, id] = process.argv.slice(2);
 const file = (path, type) => ({ path, name: path, type });
 const S = 120_000;
@@ -46,11 +46,11 @@ function lines(project) {
 		const rows = [...scene.tracks.overlay, scene.tracks.main, ...scene.tracks.audio];
 		const inside = scene.kind === "compound" ? `${scene.name}/` : "";
 		rows.forEach((row, r) => {
-			list.push([`track ${inside}${row.id}`, `${r} "${row.name}" ${row.type}${row.muted ? " muted" : ""}${row.hidden ? " hidden" : ""}${row.locked ? " locked" : ""}`]);
+			list.push([`track ${inside}${row.id}`, `"${row.name}" ${row.type} above "${rows[r + 1]?.name ?? "-"}"${row.muted ? " muted" : ""}${row.hidden ? " hidden" : ""}${row.locked ? " locked" : ""}`]);
 			for (const e of row.elements) {
 				const p = e.params ?? {};
 				const near = (v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v);
-				list.push([`clip ${inside}${e.id}`, `${e.type} "${String(e.name).slice(0, 24)}" row ${r} ${near(e.startTime / S)}+${near(e.duration / S)} trim ${near(e.trimStart / S)} x${near(p["transform.positionX"] ?? 0)} y${near(p["transform.positionY"] ?? 0)} s${near(p["transform.scaleX"] ?? 1)} r${near(p["transform.rotate"] ?? 0)}${e.type === "text" ? ` f${near(p.fontSize)} "${p.content}"` : ""}${p.volume !== undefined ? ` v${near(p.volume)}` : ""}${e.effects?.length ? ` fx ${e.effects.map((f) => f.type).join()}` : ""}${e.transitionOf ? " TRANSITION" : ""}${Object.entries(e.animations ?? {}).map(([k, a]) => ` ${k}:${a?.keys?.length}`).join("")}${e.hidden ? " hidden" : ""}`]);
+				list.push([`clip ${inside}${e.id}`, `${e.type} "${String(e.name).slice(0, 24)}" on "${row.name}" ${near(e.startTime / S)}+${near(e.duration / S)} trim ${near(e.trimStart / S)} x${near(p["transform.positionX"] ?? 0)} y${near(p["transform.positionY"] ?? 0)} s${near(p["transform.scaleX"] ?? 1)} r${near(p["transform.rotate"] ?? 0)}${e.type === "text" ? ` f${near(p.fontSize)} "${p.content}"` : ""}${p.volume !== undefined ? ` v${near(p.volume)}` : ""}${e.effects?.length ? ` fx ${e.effects.map((f) => f.type).join()}` : ""}${e.transitionOf ? " TRANSITION" : ""}${Object.entries(e.animations ?? {}).map(([k, a]) => ` ${k}:${a?.keys?.length}`).join("")}${e.hidden ? " hidden" : ""}`]);
 			}
 		});
 		list.push([`marks ${scene.name}`, String((scene.bookmarks ?? []).length)]);
@@ -149,6 +149,7 @@ async function look() {
 			await page.waitForTimeout(700);
 		};
 		const pick = async (called, nth) => { const b = await box(called, nth); await mouse.click(b.mx, b.y + 7); await page.waitForTimeout(200); return b; };
+		const tile = (name) => (isMain ? page.locator('[draggable="true"]') : page.locator('#bin .tile')).filter({ hasText: name }).filter({ visible: true }).first();
 		const words = () => page.evaluate(() => [...document.querySelectorAll('[role="menu"], #menu')].filter((m) => m.getClientRects().length).map((m) => m.innerText.replace(/\s*\n\s*/g, " | ")).join(" || "));
 		const noteNow = () => page.evaluate(() => [...document.querySelectorAll('#note, [data-sonner-toast], [role="status"]')].filter((m) => m.getClientRects().length).map((m) => m.innerText.replace(/\s+/g, " ").trim()).filter(Boolean).join(" / ").slice(0, 300));
 		const first = lines(await read());
@@ -189,7 +190,7 @@ async function look() {
 			await step(`11-menu-${n}`, async () => { const b = await box(called); await mouse.click(b.mx, b.y + 7, { button: "right" }); await page.waitForTimeout(300); return words(); });
 		await step("12-menu-two", async () => { await pick("nobody"); await page.keyboard.down("Control"); await pick("he opened"); await page.keyboard.up("Control"); const b = await box("nobody"); await mouse.click(b.mx, b.y + 7, { button: "right" }); await page.waitForTimeout(300); return words(); });
 		await step("13-menu-picture", async () => { await mouse.click(...(await on(0, 0)), { button: "right" }); await page.waitForTimeout(300); return words(); });
-		await step("14-menu-tile", async () => { await page.locator(isMain ? "body" : "#bin").getByText(/ticket/).first().click({ button: "right" }); await page.waitForTimeout(300); return words(); });
+		await step("14-menu-tile", async () => { await tile(/ticket/).click({ button: "right" }); await page.waitForTimeout(300); return words(); });
 		await step("15-menu-empty", async () => { const b = await box("so we all"); await mouse.click(b.right + 60, b.my, { button: "right" }); await page.waitForTimeout(300); return words(); });
 		await step("16-caption-moved", async () => { const b = await box("he opened"); await drag([b.mx, b.my], [b.mx + 60, b.my], { mid: "16a-moving" }); });
 		await step("17-caption-to-new-track", async () => { const b = await box("he opened"); await drag([b.mx, b.my], [b.mx, b.my - 60], { mid: "17a-moving-up" }); });
@@ -202,9 +203,9 @@ async function look() {
 		await step("24-split", async () => { await go(4.5); await pick("Shot 2"); await key("Control+b"); });
 		await step("25-delete-shot", async () => { await pick("Shot 2"); await key("Delete"); });
 		await step("26-order-of-shots", async () => { const a = await box("Shot 3"); const b = await box("Shot 1"); await drag([a.mx, a.my], [b.x + 8, a.my], { mid: "26a-between" }); });
-		await step("27-file-to-timeline", async () => { const t = page.locator(isMain ? "body" : "#bin").getByText(/ticket/).first(); const c = await t.boundingBox(); const b = await box("nobody"); await drag([c.x + c.width / 2, c.y - 20], [b.mx, b.y - 20], { mid: "27a-over" }); });
-		await step("28-file-to-picture", async () => { const t = page.locator(isMain ? "body" : "#bin").getByText(/ticket/).first(); const c = await t.boundingBox(); await drag([c.x + c.width / 2, c.y - 20], await on(0, 0), { mid: "28a-over" }); });
-		await step("29-file-on-a-clip", async () => { const t = page.locator(isMain ? "body" : "#bin").getByText(/harbour/).first(); const c = await t.boundingBox(); const b = await box("Shot 2"); await drag([c.x + c.width / 2, c.y - 20], [b.mx, b.my], { mid: "29a-over" }); });
+		await step("27-file-to-timeline", async () => { const t = tile(/ticket/); const c = await t.boundingBox(); const b = await box("nobody"); await drag([c.x + c.width / 2, c.y + Math.min(c.height / 2, 25)], [b.mx, b.y - 20], { mid: "27a-over" }); });
+		await step("28-file-to-picture", async () => { const t = tile(/ticket/); const c = await t.boundingBox(); await drag([c.x + c.width / 2, c.y + Math.min(c.height / 2, 25)], await on(0, 0), { mid: "28a-over" }); });
+		await step("29-file-on-a-clip", async () => { const t = tile(/harbour/); const c = await t.boundingBox(); const b = await box("Shot 2"); await drag([c.x + c.width / 2, c.y + Math.min(c.height / 2, 25)], [b.mx, b.my], { mid: "29a-over" }); });
 		await step("30-picture-pasted", async () => {
 			await go(5);
 			await page.evaluate(async () => {
@@ -214,8 +215,8 @@ async function look() {
 			});
 			await page.waitForTimeout(3000);
 		});
-		await step("31-transition", async () => { await press(/^Transitions/, "tab").catch(() => press(/^Effects/, "tab")); await page.waitForTimeout(1200); await picture("31a-tab"); const t = page.getByText(/^(Crossfade|Cross dissolve|Fade)$/i).first(); await t.scrollIntoViewIfNeeded(); const c = await t.boundingBox(); const b = await box("Shot 3"); await drag([c.x + c.width / 2, c.y - 20], [b.x, b.my], { mid: "31b-over" }); });
-		await step("32-effect", async () => { await press(/^Effects/, "tab"); await page.waitForTimeout(1200); await picture("32a-tab"); const t = page.getByText(/^Vignette$/).first(); await t.scrollIntoViewIfNeeded(); const c = await t.boundingBox(); const b = await box("Shot 2"); await drag([c.x + c.width / 2, c.y - 20], [b.mx, b.my], { mid: "32b-over" }); });
+		await step("31-transition", async () => { await press(/^Transitions/, "tab").catch(() => press(/^Effects/, "tab")); await page.waitForTimeout(1200); await picture("31a-tab"); const t = page.getByText(/^(Crossfade|Cross dissolve|Fade)$/i).first(); await t.scrollIntoViewIfNeeded(); const c = await t.boundingBox(); const b = await box("Shot 3"); await drag([c.x + c.width / 2, c.y + Math.min(c.height / 2, 25)], [b.x, b.my], { mid: "31b-over" }); });
+		await step("32-effect", async () => { await press(/^Effects/, "tab"); await page.waitForTimeout(1200); await picture("32a-tab"); const t = page.getByText(/^Vignette$/).first(); await t.scrollIntoViewIfNeeded(); const c = await t.boundingBox(); const b = await box("Shot 2"); await drag([c.x + c.width / 2, c.y + Math.min(c.height / 2, 25)], [b.mx, b.my], { mid: "32b-over" }); });
 		await step("33-text-tab", async () => { await press(/^Text/, "tab"); await page.waitForTimeout(800); });
 		await step("34-sounds-tab", async () => { await press(/^(Audio|Sounds)/, "tab"); await page.waitForTimeout(800); });
 		await step("35-two-captions-larger", async () => {
@@ -226,11 +227,11 @@ async function look() {
 		});
 		await step("36-caption-in-picture-moved", async () => { await go(2); await pick("nobody"); const a = await on(0, 460); const b = await on(6, 300); await drag(a, b, { mid: "36a-moving" }); });
 		await step("37-volume-line", async () => { const b = await pick("voice"); await drag([b.mx, b.my], [b.mx, b.my + 6], { mid: "37a-pulling" }); });
-		await step("38-inside", async () => { await go(2); const b = await box("Shot 1"); await mouse.dblclick(b.mx, b.my); await page.waitForTimeout(5000); await picture("38a-open"); await pick("Card"); await page.waitForTimeout(700); await picture("38b-card"); const a = await on(-120, -430); await drag(a, [a[0] + 50, a[1] + 30], { mid: "38c-moving" }); });
+		await step("38-inside", async () => { await go(2); const b = await box("Shot 1"); await mouse.dblclick(b.mx, b.my); await page.waitForTimeout(5000); await picture("38a-open"); await pick("(Card|ticket)"); await page.waitForTimeout(700); await picture("38b-card"); const a = await on(-120, -430); await drag(a, [a[0] + 50, a[1] + 30], { mid: "38c-moving" }); });
 		await step("39-after-escape", async () => page.evaluate(() => document.querySelector("#path, nav")?.innerText ?? ""));
-		await openIt(); await page.waitForTimeout(5000);
-		await step("40-inside-keyframes", async () => { await go(2); const b = await box("Shot 1"); await mouse.dblclick(b.mx, b.my); await page.waitForTimeout(3000); await pick("Card"); await key("u"); await page.waitForTimeout(500); await picture("40a-lanes"); await pick("Camera"); await page.waitForTimeout(500); await picture("40b-camera"); await pick("Word"); await page.waitForTimeout(500); });
-		await openIt(); await page.waitForTimeout(5000);
+		if (!PART || /4/.test(PART)) { await openIt(); await page.waitForTimeout(5000); }
+		await step("40-inside-keyframes", async () => { await go(2); const b = await box("Shot 1"); await mouse.dblclick(b.mx, b.my); await page.waitForTimeout(3000); await pick("(Card|ticket)"); await key("u"); await page.waitForTimeout(500); await picture("40a-lanes"); await pick("Camera"); await page.waitForTimeout(500); await picture("40b-camera"); await pick("Word"); await page.waitForTimeout(500); });
+		if (!PART || /4/.test(PART)) { await openIt(); await page.waitForTimeout(5000); }
 		await step("41-track-head-moved", async () => { const b = await box("nobody"); const l = await box("(\\*we|Label)"); await drag([60, b.my], [60, l.y - 4], { mid: "41a-pulling" }); });
 		await step("42-menu-track-head", async () => { const b = await box("nobody"); await mouse.click(60, b.my, { button: "right" }); await page.waitForTimeout(300); return words(); });
 		await step("43-export", async () => { await press(/^Export/); await page.waitForTimeout(3000); });
@@ -239,11 +240,22 @@ async function look() {
 		await step("46-number-pulled", async () => { await go(2); await pick("(\\*we|Label)"); const label = page.getByText(/^(Size|Font size)$/).first(); await label.scrollIntoViewIfNeeded(); const c = await label.boundingBox(); await drag([c.x + 8, c.y + c.height / 2], [c.x + 68, c.y + c.height / 2], { mid: "46a-pulling" }); });
 		await step("47-drag-up-with-alt", async () => { const b = await box("nobody"); await drag([b.mx, b.my], [b.mx + 90, b.my], { hold: ["Alt"], mid: "47a-alt" }); });
 		await step("48-note", async () => { await go(4); await key("m"); await page.waitForTimeout(500); await page.keyboard.type("too fast"); await key("Enter"); });
-		await step("49-replace", async () => { const chooser = page.waitForEvent("filechooser", { timeout: 4000 }); const b = await box("voice"); await mouse.click(b.mx, b.y + 7, { button: "right" }); await page.waitForTimeout(300); const item = page.getByText(/^(Replace|Replace media|Replace…|Replace media…)$/).first(); if (!(await item.isVisible())) await page.getByText(/^File$/).last().hover(); await page.waitForTimeout(400); await picture("49a-menu"); await item.click(); await chooser; return "a file is asked for"; });
+		await step("49-replace", async () => { const chooser = page.waitForEvent("filechooser", { timeout: 9000 }); chooser.catch(() => {}); const b = await box("voice"); await mouse.click(b.mx, b.y + 7, { button: "right" }); await page.waitForTimeout(300); const item = page.getByText(/^(Replace|Replace clip|Replace media|Replace…|Replace media…)$/).first(); if (!(await item.isVisible())) await page.getByText(/^File$/).last().hover(); await page.waitForTimeout(400); await picture("49a-menu"); await item.click(); await chooser; return "a file is asked for"; });
 		await step("50-search-and-list", async () => { await press(/^Media/, "tab"); await page.waitForTimeout(500); });
+		await step("51-many-files", async () => { const a = tile(/ticket/); const b = tile(/harbour/); await a.click(); await page.keyboard.down("Control"); await b.click(); await page.keyboard.up("Control"); await page.waitForTimeout(400); await b.click({ button: "right" }); await page.waitForTimeout(300); return words(); });
+		await step("52-many-files-dragged", async () => { const a = tile(/ticket/); const b = tile(/harbour/); await a.click(); await page.keyboard.down("Control"); await b.click(); await page.keyboard.up("Control"); const c = await b.boundingBox(); const e = await box("so we all"); await drag([c.x + c.width / 2, c.y + 25], [e.right + 120, e.my], { mid: "52a-over" }); });
+		await step("53-keys-in-3d", async () => { await go(2); const b = await box("Shot 1"); await mouse.dblclick(b.mx, b.my); await page.waitForTimeout(3000); await pick("(Card|ticket)"); const on = () => page.evaluate(() => [...document.querySelectorAll('[aria-pressed="true"]')].map((one) => one.ariaLabel || one.textContent).join(",")); const say = []; for (const k of ["1", "2", "3", "f", "Shift+F"]) { await key(k); await page.waitForTimeout(250); say.push(`${k}: ${await on()}`); } return say.join(" | "); });
+		await step("54-wheel-on-picture", async () => { await go(2); await mouse.move(...(await on(0, 0))); await page.keyboard.down("Control"); for (let i = 0; i < 4; i++) { await mouse.wheel(0, -120); await page.waitForTimeout(80); } await page.keyboard.up("Control"); await page.waitForTimeout(400); });
+		await step("55-drag-playhead", async () => { await go(0); const a = await box("nobody"); const top = await page.evaluate((isMain) => (isMain ? document.querySelector('[aria-label="Timeline ruler"]')?.getBoundingClientRect().y : null), isMain); const y = (top ?? a.y - 60) + 8; await drag([a.x + 30, y], [a.x + 200, y], { mid: "55a-pulling" }); });
+		await step("56-head-twice", async () => { const b = await box("nobody"); await mouse.dblclick(70, b.my); await page.waitForTimeout(400); return page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.ariaLabel}`); });
+		await step("57-locked", async () => { const b = await pick("he opened"); await mouse.click(b.mx, b.y + 7, { button: "right" }); await page.waitForTimeout(300); await page.getByText(/^Lock$/).first().click(); await page.waitForTimeout(300); await drag([b.mx, b.my], [b.mx + 60, b.my]); });
+		await step("58-tab-captions", async () => { await press(/^(Captions|Text)/, "tab"); await page.waitForTimeout(600); });
+		await step("59-deleted-and-ripple", async () => { await go(4); await key("q"); });
+		await step("60-two-shots-moved", async () => { await pick("Shot 2"); await page.keyboard.down("Control"); await pick("Shot 3"); await page.keyboard.up("Control"); const b = await box("Shot 2"); await drag([b.mx, b.my], [b.mx + 260, b.my], { mid: "60a-moving" }); });
 		await context.close();
 	};
-	for (const name of ["main", "next"]) await side(name).catch((error) => console.log(`${name} ENDED: ${error.message.slice(0, 500)}`));
+	process.on("unhandledRejection", (error) => console.log(`left behind: ${String(error.message).split("\n")[0]}`));
+	for (const name of SIDE.split(",")) await side(name).catch((error) => console.log(`${name} ENDED: ${error.message.slice(0, 500)}`));
 	await chrome.close();
 }
 

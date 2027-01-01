@@ -19,6 +19,11 @@ jobs:
     name: pictures of both
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [main, next]
+        part: ['^[012]', '^[3456]']
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -76,10 +81,12 @@ jobs:
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:4861/alive && break; sleep 1; done
           timeout 1300 node blood/check/beside/hands.mjs look "$RUNNER_TEMP/pictures" "$id" || echo "TOO LONG"
           cd "$RUNNER_TEMP/pictures"; mkdir -p ../both
-          for one in *.main.png; do s=${one%.main.png}; [ -f "$s.next.png" ] && ffmpeg -hide_banner -loglevel error -y -i "$one" -i "$s.next.png" -filter_complex vstack -q:v 4 "../both/$s.jpg"; done; ls ../both | wc -l
+          for one in *.png; do ffmpeg -hide_banner -loglevel error -y -i "$one" -q:v 5 "../both/${one%.png}.jpg"; done; ls ../both | wc -l
           cd "$GITHUB_WORKSPACE"
           cat "$RUNNER_TEMP/next.log" | tail -20
         env:
+          SIDE: ${{ matrix.side }}
+          PART: ${{ matrix.part }}
           VK_DRIVER_FILES: /opt/google/chrome/vk_swiftshader_icd.json
           VK_ICD_FILENAMES: /opt/google/chrome/vk_swiftshader_icd.json
 
@@ -87,7 +94,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: beside
+          name: beside-${{ matrix.side }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/both
           retention-days: 5
           if-no-files-found: ignore
