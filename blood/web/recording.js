@@ -125,10 +125,13 @@ export function recordVoices(view) {
 			send({ kind: "pause" });
 			for (let i = 0; i < 50 && report().playing; i++) await later(10);
 		},
-		async seek(at, scene = where().scene) {
-			send({ kind: "go", scene, at: Math.round(at * SECOND) });
+		async seek(at, scene = where().scene, isPast = false) {
+			// The playhead stands on a frame, the nearest one. Right before the end of a take there is no room for the next.
+			const frame = SECOND / (report().fps || 30);
+			const to = Math.round(isPast ? Math.ceil((at * SECOND) / frame - 0.001) * frame : at * SECOND);
+			send({ kind: "go", scene, at: to });
 			// It is there with the next frame.
-			for (let i = 0; i < 50 && Math.abs(report().playhead / SECOND - at) > 0.001; i++) await later(10);
+			for (let i = 0; i < 50 && Math.abs(report().playhead - to) > 0.51 * frame; i++) await later(10);
 		},
 		async listen(from, to, scene) {
 			if (scene !== where().scene) await this.seek(from, scene);

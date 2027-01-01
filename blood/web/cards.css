@@ -421,6 +421,12 @@
 .cards #bin .form .samples { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
 .cards #bin .form .samples button.sample { height: 48px; }
 .cards #bin .form .samples .word { font-size: 13px; }
+/* Else the names of the styles are cut off. */
+@container (width < 360px) { .cards #bin .form .samples { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } }
+@container (width < 290px) {
+	.cards #bin .form .samples button.sample { padding: 2px; }
+	.cards #bin .form .samples .word { font-size: 11px; }
+}
 
 /* The way back out of a scene. */
 .cards #path { background: none; border-bottom: 1px solid var(--line); }
@@ -441,7 +447,7 @@
 .script .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 2px; }
 .script button { border: 0; background: none; }
 .script button.signed { width: 28px; height: 28px; font: 500 12.6px var(--letters); }
-.script :is(button.signed, .edit, .record:not(.on)):hover { opacity: 0.75; background: none; }
+.script :is(button.signed, .edit, .record:not(.on, .keeps)):hover { opacity: 0.75; background: none; }
 .script :is(.edit, .record):not(.signed) { height: 28px; padding: 0 8px; font-weight: 500; }
 .script .record { display: inline-flex; align-items: center; gap: 8px; }
 .script .record i { width: 16px; height: 16px; border-radius: 50%; background: #fb2c36; }

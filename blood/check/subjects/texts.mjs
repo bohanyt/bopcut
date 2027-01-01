@@ -192,6 +192,7 @@ export default async function (page, check) {
 	});
 
 	await check("the folded settings unfold, and stay so for the next text", async () => {
+		await select("Nobody saw that.");
 		await page.press("More settings", "#settings");
 		equal(await tab.locator('#settings [role="switch"]').first().isVisible(), true, "a switch is in view");
 		await select("Hello");

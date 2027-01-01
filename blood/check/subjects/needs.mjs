@@ -89,6 +89,7 @@ export default async function (first, check, { steps }) {
 		const { params } = await becomes("c6", (one) => one.params.noiseOn === true, "the noise stays");
 		equal([params.noiseAmount, params.noiseFloor.split(" ").length, params.audioChain].join(), "12,66,noise", "what the clip has now");
 		await tab.locator('#settings [data-key="denoise"]').waitFor({ state: "detached" });
+		await tab.locator("#settings").getByText(/^noise reduction$/i).first().scrollIntoViewIfNeeded({ timeout: 5000 });
 		await page.look("denoise");
 		await page.key("Control+z");
 		equal((await clip("c6")).params.noiseFloor, undefined, "the noise after undo");
@@ -358,8 +359,6 @@ export default async function (first, check, { steps }) {
 		await field.press("Enter");
 		const wrong = card.getByRole("alert").filter({ hasText: "does not take this key" });
 		await wrong.waitFor({ timeout: 10000 });
-		// The browser writes that answer down as an error of its own.
-		page.errors = page.errors.filter((text) => !text.includes("/speak/words"));
 		await field.fill(GROQ_KEY);
 		await field.press("Enter");
 		for (let i = 0; i < 100 && (await texts()).length === before; i++) await page.wait(100);
@@ -367,6 +366,9 @@ export default async function (first, check, { steps }) {
 		if (!/\bw\d/i.test(made)) throw Error(`captions "${made}". The card says "${(await card.innerText().catch(() => "")).replace(/\s+/g, " ")}", the page "${await note()}"`);
 		equal((await tab.content()).includes(GROQ_KEY), false, "the key is seen again");
 		await page.look("speech-by-key");
+		// The browser writes some answers down as errors of its own: that of the wrong key, and that the server of this
+		// page cuts no sound out of files, so that the page does it.
+		page.errors = page.errors.filter((text) => !/\/speak\/words|404 .*\/voice\//.test(text));
 		await card.locator(".close").click();
 		await page.key("Control+z");
 		equal((await texts()).length, before, "captions after undo");

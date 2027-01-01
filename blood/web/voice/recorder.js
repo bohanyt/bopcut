@@ -519,7 +519,7 @@ export class Recorder {
 		if (then !== "again") this.#review = null;
 		if (then === "next" || then === "again") {
 			this.#show("setup", "opening");
-			await this.#page.seek?.(then === "next" ? end : at, scene);
+			await this.#page.seek?.(then === "next" ? end : at, scene, then === "next");
 			if (turn !== this.#turn) return true;
 			this.#again = then === "again" ? clip : null;
 			this.#from = null;
@@ -530,7 +530,7 @@ export class Recorder {
 		// It is there before the next take can begin.
 		if (then === "onward") {
 			this.#show("saving");
-			await this.#page.seek?.(to ?? end, scene);
+			await this.#page.seek?.(to ?? end, scene, to === null);
 		}
 		if (turn !== this.#turn) return true;
 		this.#rest();

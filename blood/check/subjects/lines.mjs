@@ -85,6 +85,12 @@ export default async function (first, check, { steps }) {
 			} else await say(line === 5 ? 1500 : 700);
 			if (line === 5) {
 				await page.look("script-take");
+				// What comes next is read along.
+				const high = await tab.locator("#script ol").evaluate((list) => list.clientHeight);
+				const { height } = await tab.locator("#script li[aria-current]").boundingBox();
+				if (high < 2 * height) throw Error(`the lines have ${high} points of height, and one takes ${height}`);
+				// The pointer is on the button, and its words are to be read all the same.
+				equal(await record.evaluate((one) => getComputedStyle(one).backgroundColor !== "rgba(0, 0, 0, 0)"), true, "Keep and next under the pointer");
 				// It is heard with Space, and said once more.
 				const { playhead } = await page.report();
 				await tab.keyboard.press("Space");
