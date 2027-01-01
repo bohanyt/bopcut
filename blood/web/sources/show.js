@@ -1,6 +1,7 @@
 // A film in a canvas, with its sound: the few calls a page needs. README.md says how to use them.
 
 import { Reader, Room } from "../frame/read.js";
+import { isProgram, Plain } from "../player/plain.js";
 import { Player } from "../player/player.js";
 import { breaks } from "./breaks.js";
 import { exportFilm } from "./export.js";
@@ -116,6 +117,9 @@ class Exact {
 		this.sources.player = this.player;
 		this.sources.use(device);
 		this.room = new Room(film.wasm);
+		/** Without a card most frames are drawn on a 2D canvas, many times faster; `plainly` counts them. */
+		this.plain = isProgram(device) ? new Plain(width, height, transparent) : null;
+		this.plainly = 0;
 		/** Milliseconds spent so far: on the frame of the module, on waiting for its sources, on drawing, on reading it back. */
 		this.times = { asking: 0, waiting: 0, drawing: 0, reading: 0 };
 	}
@@ -140,6 +144,12 @@ class Exact {
 			}
 		};
 		await ask();
+		if (this.plain?.can(player.frame)) {
+			this.plainly++;
+			const canvas = this.plain.draw(player.frame);
+			spent("drawing");
+			return canvas;
+		}
 		const draw = () => {
 			if (player.lost || !player.again(this.isRead ? this.context.getCurrentTexture() : undefined)) throw Error("The graphics card was lost.");
 		};
@@ -541,6 +551,7 @@ export class Show {
 			};
 			const made = await (as === "wav" ? exportSound(settings) : as === "gif" ? exportGif(settings) : exportFilm({ ...settings, as }));
 			made.level = heard?.level ?? null;
+			made.plainly = exact?.plainly ?? 0;
 			made.times = { ...exact?.times, ...made.times, ...(gently && { breaks: (exact ? drawing : mixing).took }) };
 			made.notes = [...[...made.notes, ...notes].map((problem) => ({ name: "", problem })), ...(exact?.sources.notes ?? []), ...(mix?.notes ?? [])];
 			return made;

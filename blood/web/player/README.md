@@ -67,6 +67,10 @@ Found while joining; `reel` was not changed.
 - **A frame that is a space** is not drawn by this drawer. Who draws it gets the picture of each flat clip in it, with effects and masks, from `player.flat(layer, frame, scale, keep)`. Until someone draws spaces, such a frame or compound clip stays empty and is counted in `player.left.spaces`.
 - **Texts, stickers, graphics and 3D models** come as pictures from `sources`; a text without `width` and `height` is shown at its picture's own pixels, so who draws it has to draw it for the size on screen.
 
+## Without a card
+
+`plain.js` draws a frame on a 2D canvas: pictures, colours, texts and compound clips that are placed, turned, scaled and see-through, nothing else. `isProgram(device)` says whether WebGPU is a program here, as SwiftShader. Then an export asks `Plain.can` of every frame and draws the plain ones this way, many times faster; the others go through the drawer as ever.
+
 ## Checks
 
 In [`blood/check/player`](../../check/player):
@@ -75,6 +79,7 @@ In [`blood/check/player`](../../check/player):
 |---|---|
 | `frames.mjs` | the check frames: the sample of `check/frame/sample.mjs` as written, at half the size, and with one thing changed at a time (no motion blur, a text mask, three moments of a transition, a colour behind, a known adjustment, a flat compound clip, nothing behind) |
 | `join.mjs` | without a browser: the cells of each frame, read and joined, are the frame the drawer should get; a frame joined again is the same objects |
+| `plain.mjs`, `plain.js` | in Chrome: plain frames on a 2D canvas against the same from the drawer (36 dB), which frames count as plain, and how long each way takes |
 | `run.mjs`, `page.js` | in Chrome: the player draws each frame from its cells, with made-up pictures as media. The picture is compared with the answer worked out in plain numbers (`check/gpu/expect.mjs`, 40 dB), a preview with an export byte for byte, and the frame shown again must make nothing new |
 
 On software graphics (the workflow `blood-gpu`) the eleven frames come to 43–52 dB against their answers, the sample at half size to 60 dB against the whole one made half as large; a preview in the page's canvas, an export into a canvas of its own and the bytes read from the card are the same bytes in every frame; the frame shown again makes no picture and no object.
