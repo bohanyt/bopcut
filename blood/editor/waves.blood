@@ -115,7 +115,7 @@ priv fn Editor.waves_in_view(s: Editor) -> InView {
             if s.x_of(c.start.ticks) >= w { break }
             let wide = c.duration.ticks.to_f64() * a_tick
             if wide < LEAST_WAVE_W { continue }
-            let high = s.wave_high(c, r.height)
+            let high = s.wave_high(c, r.base)
             if high == 0.0 { continue }
             let ink = s.wave_ink(t, c)
             let before = pictures_before(c.duration.ticks, s.zoom)

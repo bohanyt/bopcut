@@ -1,0 +1,72 @@
+/// Arrows that move a clip, a cut or keyframes by frames. However long one is held, all it did is one step of the history:
+/// the step stays open until the key is lifted, and each repeat is worked out anew from where it began, as a drag is.
+namespace editor
+
+/// The step of an arrow. `of` is what it moves, `frames` how far that went, and `marks` the keyframes as they were.
+pub struct Nudging { of: str, frames: i64, done: Vec<project.Edit>, marks: Vec<animation.Mark> }
+
+/// How far the arrow goes in all. Where the key is held, the project is as it was before its step; else a new one begins.
+fn Editor.held_frames(mut s: Editor, of: str, frames: i64) -> i64 {
+    let again = std.mem.replace(mut s.repeats, false)
+    if again && s.work.is_open() && s.nudging is .Some(n) && n.of == of {
+        let went = n.frames
+        let _ = try s.step_again([])
+        s.look()
+        return went + frames
+    }
+    s.end_nudge()
+    s.nudging = .Some(Nudging { of: of.clone(), frames: 0, done: [], marks: [] })
+    frames
+}
+
+/// Does the edits of an arrow, which are all it did since it was pressed. False when nothing moved.
+fn Editor.nudged(mut s: Editor, label: str, move edits: Vec<project.Edit>, frames: i64) -> bool {
+    let n = std.mem.take(mut s.nudging) ?? return s.run(label, move edits)
+    s.renaming = .None
+    if edits.is_empty() {
+        n.frames = 0
+        n.done = []
+        s.nudging = .Some(move n)
+        return false
+    }
+    let scene = "${s.scene().id}"
+    if !s.work.is_open() { s.begin_nudge(label) }
+    n.done = s.put_again(scene, move edits) catch { why => { s.note = why.message(); [] } }
+    n.frames = if n.done.is_empty() { 0 } else { frames }
+    s.look()
+    let went = !n.done.is_empty()
+    s.nudging = .Some(move n)
+    went
+}
+
+/// The step an arrow makes, where no other is open.
+fn Editor.begin_nudge(mut s: Editor, label: str) {
+    s.drop_drag()
+    s.held_note = .None
+    s.open_step(label)
+}
+
+/// It can't go that far: it stays where the last repeat brought it.
+fn Editor.not_nudged(mut s: Editor) {
+    let n = std.mem.take(mut s.nudging) ?? return
+    if s.work.is_open() && !n.done.is_empty() { let _ = try s.step_again(n.done); s.look() }
+    s.nudging = .Some(move n)
+}
+
+/// The key is lifted, or something else is done.
+fn Editor.end_nudge(mut s: Editor) {
+    s.repeats = false
+    if s.nudging.is_none() { return }
+    s.nudging = .None
+    if s.work.is_open() { let _ = try s.close_step() }
+    s.look()
+}
+
+/// Whether a message leaves the step of a held arrow open: the next repeat, and news that come by themselves.
+priv fn keeps_nudge(msg: Msg) -> bool {
+    match msg {
+        .Choose(c) => c == .NudgeBack || c == .NudgeOn || c == .NudgeFarBack || c == .NudgeFarOn
+        .News(n) => n is .Repeated | .Widths { .. } | .Media { .. } | .Known { .. } | .PlayedTo { .. } | .Shape { .. }
+        _ => false
+    }
+}

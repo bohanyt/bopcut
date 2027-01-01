@@ -332,15 +332,19 @@ fn Editor.go_frames(mut s: Editor, frames: i64) {
     s.show_time(grid.start_of(std.num.max(grid.nearest_frame(time(s.playhead)) + frames, 0)).ticks)
 }
 
-/// Moves the selected clips by whole frames, as one step.
+/// Moves the selected clips by whole frames: one step, however long the key is held (`nudge.blood`).
 fn Editor.nudge(mut s: Editor, frames: i64) {
+    if !s.lanes.marks.is_empty() { s.nudge_marks(frames); return }
     if s.picked.is_empty() { return }
     let hand = s.hand
     if hand != .Select && s.picked.len() == 1 { s.fine_by(hand, frames); return }
     let ids = s.picked.items()
     let was = s.first_start(ids)
-    let edits = timeline.nudge(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, ids, frames) catch { why => { s.note = why.message(); return } }
-    let _ = s.run("Move", move edits)
+    ids.sort()
+    let all = s.held_frames("move ${std.text.join(ids, " ")}", frames)
+    let edits = timeline.nudge(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, ids, all) catch { why => { s.not_nudged(); s.note = why.message(); return } }
+    s.note = ""
+    let _ = s.nudged("Move", move edits, all)
     if was.is_some() && s.first_start(ids) == was { s.note = FIRST_STAYS }
 }
 
@@ -370,6 +374,7 @@ fn Editor.remove(mut s: Editor, label: str) -> bool {
 
 fn Editor.undo(mut s: Editor) {
     s.cancel_drag()
+    s.leave_marks()
     s.leave_note()
     s.note = ""
     s.renaming = .None
@@ -380,6 +385,7 @@ fn Editor.undo(mut s: Editor) {
 
 fn Editor.redo(mut s: Editor) {
     s.cancel_drag()
+    s.leave_marks()
     s.leave_note()
     s.note = ""
     s.renaming = .None

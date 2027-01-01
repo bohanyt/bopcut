@@ -7,6 +7,8 @@ pub fn label_of(key: str) -> Option<(str, str)> {
         "x" | "centerX" => ("Position X", "Posisi X"),
         "y" | "centerY" => ("Position Y", "Posisi Y"),
         "scale" => ("Scale", "Skala"),
+        "scaleX" => ("Scale X", "Skala X"),
+        "scaleY" => ("Scale Y", "Skala Y"),
         "turn" | "rotation" => ("Rotation", "Putaran"),
         "opacity" => ("Opacity", "Opasitas"),
         "volume" => ("Volume", "Volume"),

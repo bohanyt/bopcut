@@ -40,6 +40,7 @@ export const FIELDS = {
 	"animation.keys": "at clip clips ease easing from keys over person replace scene seconds set to window",
 	"animation.kinds": "clip clips over person scene",
 	"animation.loop": "clip clips mirror over person scene set",
+	"animation.marks": "at by clip clips does ease easing list marks over person scene",
 	"animation.move": "at by clip clips from over person scene set to until",
 	"animation.panel": "at clips lang media over person place scene",
 	"animation.press": "at clips key lang over person scene",

@@ -2,7 +2,7 @@
 // host passes a plain letter or sign on by itself; this passes on the rest: keys with Ctrl or Alt, keys
 // with a name, signs with Shift, and letters of keyboards without Latin letters. In a text field all but
 // saving are the browser's own work.
-import { ALT, CTRL, inject, ready, SHIFT } from "./bridge.js";
+import { ALT, CTRL, inject, ready, send, SHIFT } from "./bridge.js";
 import { pasteKey } from "./links.js";
 import { EV } from "./ui/abi.js";
 
@@ -80,6 +80,10 @@ const AGAIN = new Set([
 	"zoom-in",
 	"zoom-out",
 ]);
+/** Of these all that a held key does is one step of the history: the editor hears that it is held, and when it is lifted. */
+const ONE_STEP = new Set(["nudge-back", "nudge-on", "nudge-far-back", "nudge-far-on"]);
+/** One of them was pressed and not lifted yet. */
+let isMoving = false;
 /** Where the keys without Ctrl and Alt belong to a list of the page. */
 const LISTS = "#menu, #tile-menu, dialog, .graph, #over, #pose";
 /** In these the arrows to the side go from button to button. */
@@ -150,6 +154,12 @@ function letterOf({ key, code }) {
 }
 
 export function passKeys() {
+	const lifted = () => {
+		if (isMoving && ready()) send({ kind: "released" });
+		isMoving = false;
+	};
+	window.addEventListener("keyup", lifted, true);
+	window.addEventListener("blur", lifted);
 	window.addEventListener(
 		"keydown",
 		(event) => {
@@ -194,6 +204,10 @@ export function passKeys() {
 				(event.altKey ? ALT : 0);
 			const f = /^f(\d+)$/.exec(name);
 			const code = f ? F1 + Number(f[1]) - 1 : (CODES[name] ?? name.codePointAt(0));
+			if (ONE_STEP.has(tool)) {
+				if (event.repeat && isMoving) send({ kind: "repeated" });
+				isMoving = true;
+			}
 			const give = () => inject(EV.key, mods, code, 0);
 			if (mayPaste) pasteKey(give);
 			else give();

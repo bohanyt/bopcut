@@ -1,0 +1,297 @@
+/// The keyframes of a clip as the timeline shows them: a lane for each setting that moves. And "animation.marks", what a
+/// hand does to keyframes it picked there. They are picked one by one, by their setting and their tick: two can be closer
+/// together than half a frame, which the messages for an agent take for one.
+namespace animation
+
+/// One keyframe of a clip: the setting, by its path in the project, and the ticks from the start of the clip.
+@derive(Eq, Show)
+pub struct Mark { pub path: str, pub at: i64 }
+
+/// What moves a setting. Of a color it is that of its first part, as all of them have their keyframes together.
+pub fn channel_in(a: project.Animation) -> Option<view project.Channel> {
+    match a.channels {
+        .One(channel) => .Some(channel),
+        .Parts(parts) => if parts.is_empty() { .None } else { .Some(parts[0].channel) },
+        .Json(_) => .None,
+    }
+}
+
+priv fn has_lane(a: project.Animation) -> bool {
+    let c = channel_in(a) ?? return false
+    !c.keys.is_empty() || c.rule.is_some() || c.follow.is_some()
+}
+
+/// Where the lane of a setting stands among the others: place and size, sound and color, the background of a text, what
+/// the clip has of its own, effects, masks, and the rest.
+priv fn lane_rank(path: str) -> u64 {
+    for i in 0..USUAL.len() { if USUAL[i].path == path { return i } }
+    if path == "volume" || path == "color" { 20 } else if path.starts_with("background.") { 21 } else if path.starts_with("params.") { 22 } else if path.starts_with("effects.") { 23 } else if path.starts_with("masks.") { 24 } else { 25 }
+}
+
+/// Which of the clip's `animations` have a lane, from the top one down.
+pub fn lanes_in(c: project.Clip) -> Vec<u64> {
+    let out: Vec<u64> = [i for i in 0..c.animations.len() if has_lane(c.animations[i])]
+    // Of the same rank they stay as the file has them.
+    out.sort_by_key { i => lane_rank(c.animations[i].path) * 1000 + i }
+    out
+}
+
+/// The name of a lane in both languages: "Opacity", "Mask · Width".
+pub fn lane_name(path: str) -> (str, str) {
+    if path == SHAKE { return ("Shake", "Guncangan") }
+    for x in USUAL { if x.path == path { return label_for(x.short) } }
+    if path.starts_with("effects.") || path.starts_with("masks.") {
+        let parts: Vec<str> = std.text.split(path, ".params.")
+        let (en, id) = label_for(parts[parts.len() - 1])
+        return if path.starts_with("masks.") { ("Mask · $en", "Mask · $id") } else { (en.clone(), id.clone()) }
+    }
+    if path.starts_with("part.") || path.starts_with("hold.") {
+        let words: Vec<str> = std.text.split(path, ".")
+        if words.len() == 3 {
+            let (en, id) = label_for(words[2])
+            return ("${words[1]} · $en", "${words[1]} · $id")
+        }
+    }
+    label_for(std.text.strip_prefix(path, "params.") ?? path.clone())
+}
+
+/// How a setting that moves by itself goes over its whole clip: heights from 0 to 1, evenly in time. Empty for one that
+/// only has keyframes, and for a color.
+pub fn lane_curve(s: project.Scene, c: project.Clip, path: str) -> Vec<f32> {
+    let i = c.animations.find_index({ a => a.path == path }) ?? return []
+    let .One(channel) = c.animations[i].channels else { return [] }
+    let rule = channel.rule.clone() ?? return []
+    let f = find_setting(s, c, path) ?? return []
+    if f.is_choice || f.is_color || c.duration <= tempo.Time.ZERO { return [] }
+    let long = c.duration.ticks.to_f64()
+    // So many for each time it turns, or a fast one is drawn as a slow wave that is not there.
+    let keys = channel.keys.len()
+    let round = match rule.text("kind") ?? "" {
+        "sway" => (rule.number("seconds") ?? 3.0) * 120000.0,
+        "wiggle" => 120000.0 / std.f64.max(rule.number("perSecond") ?? 2.0, 0.1),
+        "loop" => if keys > 1 { channel.keys[keys - 1].time.sub(channel.keys[0].time).ticks.to_f64() / (keys - 1).to_f64() } else { long },
+        _ => 30000.0,
+    }
+    let n = std.f64.round(std.f64.min(std.f64.max(long / std.f64.max(round, 1.0) * 12.0, 120.0), 1201.0)).to_u64()
+    let rest = f.rest.number() ?? 0.0
+    let values: Vec<f64> = [picture.number_at(channel, long * k.to_f64() / n.to_f64(), rest, f.limits) for k in 0..n + 1]
+    let least = values[0]
+    let most = values[0]
+    for x in values {
+        least = std.f64.min(least, x)
+        most = std.f64.max(most, x)
+    }
+    [if most > least { ((x - least) / (most - least)).to_f32() } else { 0.5f32 } for x in values]
+}
+
+/// The ready curves for the way to the next keyframe: the word for a message and the names.
+pub fn curve_list() -> Vec<Item> { items_of(CURVES) }
+
+/// The keyframe of a mark and its place among those of its setting.
+priv fn key_of(c: project.Clip, m: Mark) -> Option<(Vec<project.Keyframe>, u64)> {
+    let a = c.animations.find_index({ a => a.path == m.path })?
+    // The part of a color that changes here says the curve.
+    let found: Option<(Vec<project.Keyframe>, u64)> = .None
+    c.animations[a].each_channel { channel =>
+        if channel.keys.find_index({ k => k.time.ticks == m.at }) is .Some(i) {
+            let differs = i + 1 < channel.keys.len() && channel.keys[i].value != channel.keys[i + 1].value
+            if found.is_none() || differs { found = .Some((channel.keys.clone(), i)) }
+        }
+    }
+    found
+}
+
+/// The word of the curve that all these have on their way to the next keyframe. "" when they differ or it is none of the
+/// ready ones; None when after none of them comes another.
+pub fn curve_of(c: project.Clip, marks: Vec<Mark>) -> Option<str> {
+    let out: Option<str> = .None
+    for m in marks {
+        let (keys, i) = key_of(c, m) ?? continue
+        if i + 1 >= keys.len() || !(keys[i].value is .Number(_)) { continue }
+        let one = ease_key(ease_from_keys(keys, i))
+        if out is .Some(was) { if was != one { return .Some("") } }
+        out = .Some(one)
+    }
+    out
+}
+
+/// The keyframes as they are taken along: a list for `"does":"paste"`. Their times count from the first of them.
+pub fn marks_taken(s: project.Scene, c: project.Clip, marks: Vec<Mark>) -> str {
+    let first = std.i64.MAX
+    for m in marks { first = std.num.min(first, m.at) }
+    let rows: Vec<str> = []
+    for m in marks {
+        let f = find_setting(s, c, m.path) ?? continue
+        let (keys, i) = key_of(c, m) ?? continue
+        let v = feature.Values.new()
+        v.text("set", kind_name(c, f))
+        v.whole("time", m.at - first)
+        v.json("value", value_json(if f.is_color { .Text(color_at(lanes_of(c, f), i)) } else { keys[i].value.clone() }))
+        if !f.is_choice && i + 1 < keys.len() { v.json("ease", ease_json(ease_from_keys(keys, i))) }
+        rows.push(v.done())
+    }
+    "[${std.text.join(rows, ",")}]"
+}
+
+/// The curve of the first of these that has one on its way to the next keyframe, for `"does":"ease"`. "" without one.
+pub fn ease_taken(c: project.Clip, marks: Vec<Mark>) -> str {
+    for m in marks {
+        let (keys, i) = key_of(c, m) ?? continue
+        if i + 1 < keys.len() && keys[i].value is .Number(_) { return ease_json(ease_from_keys(keys, i)) }
+    }
+    ""
+}
+
+priv fn ease_json(ease: Ease) -> str {
+    match ease {
+        .Line => "\"linear\"",
+        .Hold => "\"hold\"",
+        .Bounce => "\"bounce\"",
+        .Curve { x1, y1, x2, y2 } => "[${std.text.join([exact(x) for x in [x1, y1, x2, y2]], ",")}]",
+    }
+}
+
+/// How far these can go together: they stay within the clip.
+pub fn within_clip(c: project.Clip, marks: Vec<Mark>, by: i64) -> i64 {
+    let first = std.i64.MAX
+    let last: i64 = 0
+    for m in marks {
+        first = std.num.min(first, m.at)
+        last = std.num.max(last, m.at)
+    }
+    if marks.is_empty() { return 0 }
+    std.num.min(std.num.max(by, -first), std.num.max(c.duration.ticks - last, 0))
+}
+
+/// The settings of the marks, each once and as the clip has it, with the ticks that were picked of it. Those that go as
+/// another clip does are left out, and when no other is left that is refused.
+priv fn picked_settings(s: project.Scene, c: project.Clip, marks: Vec<Mark>) -> Vec<(Found, Pick)> fails { Stop } {
+    let out: Vec<(Found, Pick)> = []
+    let paths: Vec<str> = []
+    let refusal: Option<Stop> = .None
+    for m in marks { if !paths.contains(m.path) { paths.push(m.path.clone()) } }
+    for path in paths {
+        let f = find_setting(s, c, path) ?? continue
+        need_own(c, f, lanes_of(c, f)) catch { why => { refusal = .Some(why); continue } }
+        out.push((f, Pick { at: [tempo.Time.of(m.at) for m in marks if m.path == path] }))
+    }
+    if out.is_empty() { fail refusal ?? no_keys(s, c).told("These keyframes are gone.", "Keyframe ini sudah tidak ada.") }
+    out
+}
+
+/// "animation.marks": `does` is "move" (`by`, in ticks), "delete", "ease" (`ease`), or "paste" (`at`, ticks from the start of
+/// the clip, and `list`, what `marks_taken` gave). `marks` are `[path, ticks]` each.
+priv fn marks(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let old = s.clip(ids[0]) ?? fail stop(NO_SCENE)
+    let does = field_text(ask, "does")? ?? ""
+    if does == "paste" { return paste_marks(ask, p, s, old)? }
+    let wrong = "\"marks\" is a list of [path, ticks], as [[\"opacity\",60000]]."
+    let list = ask.get("marks") ?? fail stop(wrong)
+    if !list.is_array() { fail stop(wrong) }
+    let marks: Vec<Mark> = []
+    for i in 0..list.len() {
+        let one = list.at(i) ?? fail stop(wrong)
+        if !one.is_array() || one.len() != 2 { fail stop(wrong) }
+        let path = one.at(0) ?? fail stop(wrong)
+        let at = one.at(1) ?? fail stop(wrong)
+        marks.push(Mark { path: path.as_str() ?? fail stop(wrong), at: std.f64.round(at.as_f64() ?? fail stop(wrong)).to_i64() })
+    }
+    let settings = picked_settings(s, old, marks)?
+    let new = old.to_owned()
+    let label = ""
+    match does {
+        "move" => {
+            label = "Move keyframes"
+            let by = tempo.Time.of(within_clip(old, marks, std.f64.round(field_number(ask, "by")? ?? 0.0).to_i64()))
+            for (f, pick) in settings {
+                let lanes = take_lanes(mut new, f)
+                for lane in mut lanes { shift_keys(mut lane.channel, pick, tempo.Time.ZERO, by) }
+                put_lanes(mut new, f, move lanes)
+            }
+        }
+        "delete" => {
+            label = "Delete keyframes"
+            for (f, pick) in settings {
+                let lanes = take_lanes(mut new, f)
+                for lane in mut lanes {
+                    lane.channel.keys.retain({ k => !is_picked(pick, k.time, tempo.Time.ZERO) })
+                    drop_weak_rule(mut lane.channel)
+                }
+                put_lanes(mut new, f, move lanes)
+            }
+        }
+        "ease" => {
+            label = "Ease"
+            let ease = ease_of(ask)? ?? fail stop("Send \"ease\" with one of: ${EASES}.")
+            for (f, pick) in settings {
+                if f.is_choice || (f.is_color && ease == .Bounce) { continue }
+                let lanes = take_lanes(mut new, f)
+                let times: Vec<tempo.Time> = [k.time for k in lanes[0].channel.keys if is_picked(pick, k.time, tempo.Time.ZERO)]
+                times.reverse()
+                for t in times { ease_from(mut lanes, old.id, f, t, ease)? }
+                put_lanes(mut new, f, move lanes)
+            }
+        }
+        _ => fail stop("\"does\" is one of: move, delete, ease, paste."),
+    }
+    let edits: Vec<project.Edit> = []
+    add_changes(mut edits, s.id, old, new)
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    // A curve they have already is nothing to tell a person of.
+    if edits.is_empty() { return feature.says(v) }
+    step(ask, p, label, move edits, v)?
+}
+
+/// One of the keyframes that are pasted, where it goes, and how far that is from where it should be.
+priv struct Pasted { at: tempo.Time, off: tempo.Time, value: project.Value, ease: Option<Ease> }
+
+/// Puts keyframes that were taken along onto the clip. One that would lie outside goes onto the nearer end; where several
+/// of a setting would lie there, only the nearest of them does. Settings the clip has not are left out.
+priv fn paste_marks(ask: std.json.DocNode, p: project.Project, s: project.Scene, old: project.Clip) -> feature.Reply fails { Stop } {
+    let wrong = "\"list\" is a list of {\"set\",\"time\",\"value\",\"ease\"}."
+    let list = ask.get("list") ?? fail stop(wrong)
+    if !list.is_array() { fail stop(wrong) }
+    let start = tempo.Time.of(std.f64.round(field_number(ask, "at")? ?? 0.0).to_i64())
+    let names: Vec<str> = []
+    let each: Vec<(str, Pasted)> = []
+    for i in 0..list.len() {
+        let one = list.at(i) ?? fail stop(wrong)
+        let name = field_text(one, "set")? ?? fail stop(wrong)
+        let wanted = start.add(tempo.Time.of(std.f64.round(field_number(one, "time")? ?? fail stop(wrong)).to_i64()))
+        let at = wanted.clamp(tempo.Time.ZERO, old.duration)
+        if !names.contains(name) { names.push(name.clone()) }
+        each.push((name, Pasted { at, off: wanted.sub(at).abs(), value: value_in(one.get("value") ?? fail stop(wrong))?, ease: ease_of(one)? }))
+    }
+    let new = old.to_owned()
+    let done: Vec<Mark> = []
+    for name in names {
+        let found = settings_of(s, old, name) catch { _none => continue }
+        let mine: Vec<Pasted> = []
+        for (of, x) in each {
+            if of != name { continue }
+            if mine.find_index({ other => other.at == x.at }) is .Some(i) { if x.off < mine[i].off { mine[i] = x.clone() } } else { mine.push(x.clone()) }
+        }
+        mine.sort_by({ (a: Pasted, b: Pasted) -> Ordering => b.at.cmp(a.at) })
+        for f in found {
+            let lanes = take_lanes(mut new, f)
+            need_own(old, f, lanes)?
+            for x in mine {
+                put_key(mut lanes, old.id, f, x.at, fitting(f, x.value)?)
+                done.push(Mark { path: f.path.clone(), at: x.at.ticks })
+            }
+            // From the last on, when all of them are there.
+            for x in mine { if x.ease is .Some(ease) { ease_from(mut lanes, old.id, f, x.at, ease)? } }
+            put_lanes(mut new, f, move lanes)
+        }
+    }
+    if done.is_empty() { fail stop("The clip \"${old.id}\" has none of these settings.").told("This clip doesn't have these settings. Select another one.", "Klip ini tidak punya pengaturan ini. Pilih klip lain.") }
+    let edits: Vec<project.Edit> = []
+    add_changes(mut edits, s.id, old, new)
+    let v = feature.Values.new()
+    put_clips(mut v, [old.id.clone()])
+    v.json("marks", "[${std.text.join(["[${feature.quoted(m.path)},${m.at}]" for m in done], ",")}]")
+    step(ask, p, "Paste keyframes", move edits, v)?
+}

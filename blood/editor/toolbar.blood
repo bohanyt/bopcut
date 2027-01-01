@@ -63,6 +63,7 @@ fn tool_msg(tool: str) -> Option<Msg> {
         "redo" => .Some(Msg.Redo)
         "save" => .Some(Msg.Save)
         "note" => .Some(Msg.AddNote)
+        "lanes" => .Some(Msg.Choose(Command.TurnLanes))
         "select" | "roll" | "slip" | "slide" => .Some(Msg.Choose(Command.Take { hand: hand_of(tool) ?? Hand.Select, once: false }))
         "snap" => .Some(Msg.Choose(Command.TurnSnapping))
         "close-gaps" => .Some(Msg.Choose(Command.TurnClosing))

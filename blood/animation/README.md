@@ -11,6 +11,7 @@ How things move. Each message works on one `"clip"` or on a list of `"clips"`, a
 | `animation.move` | `at` and `to`, or `by`; `set`, `from`, `until` pick keys |
 | `animation.copy` | `to` (clips), `at`, `set`, `from`, `until` |
 | `animation.delete`, `animation.clear` | `at` (a time or a list) or `from` and `until`; `set` |
+| `animation.marks` | For the interface: keyframes picked on the timeline, by setting and tick. `does`: `move` (`by` ticks), `delete`, `ease` (`ease`) with `marks` as `[path, ticks]`; `paste` with `at` and `list` |
 | `animation.ease` | `ease`: a name or `[x1,y1,x2,y2]`; `set`, `at` |
 | `animation.animate` | `in`, `out` (a name, or `{"type","seconds"}`), `inSeconds`, `outSeconds`; `"none"` takes one off |
 | `animation.sway` | `how` (`float`, `rock`, `pulse`), or `set` and `amount`; `seconds` for a round |
@@ -73,6 +74,7 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Moving, copying, deleting, clearing | moved keys keep their curve; copies go to other clips; single keys go |
 | A time outside the clip | a time outside the clip is refused, and in a list left out and told |
 | Several clips at once | one message changes several clips as one step |
+| Keyframes picked on the timeline: moved, deleted, eased, taken along | the tests of `marks_tests.blood` |
 | A changed value on a setting with keys | a value set on a setting with keys needs a time |
 | Locked clips, a person's changes | a locked clip is left alone; what a person set stays |
 | Sway, "while it shows" | a sway swings around the value |
