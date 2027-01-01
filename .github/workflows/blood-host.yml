@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     # Not on blood itself: it only takes commits whose checks passed on blood-gabung.
-    branches: ['blood-*']
+    branches: ['blood-*', '!blood-w6-first']
 
 permissions:
   contents: read
