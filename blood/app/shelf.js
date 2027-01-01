@@ -205,22 +205,28 @@ export class Shelf {
 		return this.#names().filter((name) => /^\.get-[0-9a-f]{64}$/.test(name) && kindOf(this.at(name)) === "file");
 	}
 
-	/** Deletes these, and says of each that stays why. */
+	/** Deletes these, and says of each that stays why. Answers whether one only stays because something reads in it. */
 	clear(names, say = () => {}) {
+		let isHeld = false;
 		for (const name of names) {
 			let why;
 			try {
 				why = this.remove(name);
 			} catch (error) {
 				why = error.code ?? error.message;
+				isHeld ||= HELD.has(error.code);
 			}
 			if (why) say(`The old version ${name} stays: ${why}.`);
 		}
+		return isHeld;
 	}
 
-	/** Takes away all that is ours, for who removes the editor. The folder goes when nothing else is in it. */
-	removeAll(say) {
-		this.clear([...this.leftovers(), ...this.#names().filter(isId)], say);
+	/**
+	 * Takes away all that is ours, for who removes the editor. The folder goes when nothing else is in it. There is no next
+	 * start that goes on with it, so it waits until Windows lets go of an editor that just ended.
+	 */
+	removeAll(say, patience = process.platform === "win32" ? 20000 : 0) {
+		for (const until = Date.now() + patience; this.clear([...this.leftovers(), ...this.#names().filter(isId)], say) && Date.now() < until; ) sleep(500);
 		for (const name of [...this.fetched(), "current.json", "current.json.part"]) if (kindOf(this.at(name)) === "file") unlinkSync(this.at(name));
 		if (kindOf(this.folder) === "folder" && !this.#names().length) rmdirSync(this.folder);
 	}
