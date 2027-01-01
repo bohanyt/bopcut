@@ -152,7 +152,7 @@ The numbers come from `docs/agent/audio.md`, `docs/behaviour.md` and the old edi
 | Radio | 300 to 3400 Hz (0), 800 to 2000 Hz (100) |
 | Echo | the first repeat is 0.25 (0) to 0.75 (100) of the sound, each next one 0.2 to 0.7 of the one before |
 | Robot | a wave of 45 Hz and repeats 11 ms apart |
-| Reverb | eight delays: 13 to 38 ms for a room, 34 to 88 for a hall, 7 to 27 for a plate, times 0.5 to 1.5 for the size |
+| Reverb | eight delays: 13 to 38 ms for a room, 34 to 88 for a hall, 7 to 27 for a plate, times 0.5 to 1.5 for the size; the lows are cut below 110, 70 and 140 Hz before them |
 | Pitch | grains 20 ms apart, moved by at most 12.5 ms |
 | Speech | the line is at 40% between the quiet tenth and the loud twentieth of the sound; pauses under 0.35 s belong to it, sounds under 0.12 s are none |
 
