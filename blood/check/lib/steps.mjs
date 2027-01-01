@@ -10,6 +10,7 @@ import { toText } from "../../web/host/message.js";
 import { compile } from "../../web/host/module.js";
 import { ffprobe } from "../../server/files.js";
 import { Films, filmsHandler, ownBrowser } from "../../server/films.js";
+import { fakeGoogle } from "../../server/tests/fake-google-fonts.mjs";
 import { fakeVoices, servicesAt } from "../../server/tests/fake-voices.mjs";
 import { wav } from "./sounds.mjs";
 import {
@@ -25,6 +26,7 @@ import {
 	makeProject,
 	mediaHandler,
 	Outside,
+	OwnFonts,
 	projectsHandler,
 	briefHandler,
 	scriptHandler,
@@ -74,6 +76,7 @@ export async function startSteps(wasm) {
 		.replaceAll("\\", "/");
 	// A slow link takes six seconds, so that there is time to stop it.
 	Object.assign(process.env, { FAKE_CALLS: `${root}/calls.txt`, FAKE_STEP: "60" });
+	const google = await fakeGoogle();
 	let rooms = await startRooms({ wasm: bytes, root });
 	let take = handler(rooms, { prefix: PREFIX });
 	let address = "";
@@ -95,7 +98,7 @@ export async function startSteps(wasm) {
 		const films = new Films({ root, tell: (project, head) => rooms.tell(project, head), browser: ownBrowser().concat("--no-sandbox", (process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)) });
 		films.at = address.slice(0, -PREFIX.length);
 		const speaker = new Speaker({ root, command: [], voiceModel: "", wordsModel: "", fetch: fakeVoices({ slow: 300 }).fetch, services: servicesAt("http://127.0.0.1:9") });
-		agents = new Agents({ rooms, speaker, films, outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root], probe }) });
+		agents = new Agents({ rooms, speaker, films, fonts: new OwnFonts({ root, sites: google.sites, anywhere: true }), outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root], probe }) });
 		// The project's own folder is open for `fill`, and is not shown.
 		const { files } = agents;
 		const shown = {
@@ -129,6 +132,8 @@ export async function startSteps(wasm) {
 	};
 	return {
 		root,
+		/** What stands in for Google Fonts: `families` is empty at first, `asked` has what it was asked. */
+		google,
 		/** Where the steps are. lib/server.mjs gives the address it serves at. */
 		at(base) {
 			address = `${base.replace(/\/+$/, "")}${PREFIX}`;
@@ -257,6 +262,7 @@ export async function startSteps(wasm) {
 			for (const seat of seats) seat.leave();
 			if (take) agents.close();
 			await rooms?.close();
+			google.close();
 			for (const folder of [root, ...apart]) fs.rmSync(folder, { recursive: true, force: true });
 		},
 	};
