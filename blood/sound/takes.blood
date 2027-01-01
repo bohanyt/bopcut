@@ -300,7 +300,7 @@ priv fn pieces_of(s: project.Scene, c: project.Clip) -> Vec<project.Clip> {
     for place in s.clips_where({ x => x.params.get_view(TAKES).is_some() }) {
         let one = s.clip_at(place) ?? continue
         let known = takes_of(one)
-        if !known.is_empty() && known[0].media == mine[0].media { all.push(one.clone()) }
+        if !known.is_empty() && known[0].media == mine[0].media { all.push(one.to_owned()) }
     }
     pieces_among(all, c)
 }

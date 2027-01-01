@@ -66,7 +66,7 @@ priv fn recorded_lines(ask: std.json.DocNode, p: project.Project) -> feature.Rep
             voices.push(all[0].media.clone())
             clips.push([])
         }
-        clips[k].push(c.clone())
+        clips[k].push(c.to_owned())
     }
     let out: Vec<RecordedLine> = []
     for k in 0..voices.len() {
