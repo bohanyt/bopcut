@@ -21,10 +21,18 @@ const codeOf = (row) => CODED.exec(row)?.[1].toUpperCase();
 /** A code as it stands in a script: the letter of a line that came later is a small one. */
 const written = (code) => code.replace(/(\d)([A-Z])$/, (_, number, letter) => number + letter.toLowerCase());
 
+const bits = (text) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+/** Whether one line is the other with some words changed. */
+const isAlike = (one, other) => {
+	const [a, b] = [bits(one), bits(other)];
+	return a.filter((bit) => b.includes(bit)).length * 2 >= Math.max(a.length, b.length, 1);
+};
+
 /**
  * The codes of the lines `old` for the lines `now`, which are both `{ code, text }`: each keeps its own by its words, and
  * the same words said twice in their order. Between two lines that were found, the others are the same ones with other
- * words when there are as many as before. In another script nothing is found.
+ * words when there are as many as before. In another script nothing is found; where it is only a greeting, or a line here and
+ * there, the others have to look like the ones they stand for.
  */
 function keptCodes(now, old) {
 	const left = new Map();
@@ -38,6 +46,7 @@ function keptCodes(now, old) {
 	});
 	const kept = found.map((i) => (i >= 0 ? old[i].code : null));
 	if (!kept.some(Boolean)) return kept;
+	const isSame = found.filter((i) => i >= 0).length * 2 >= now.length;
 	const spent = new Set([...own, ...kept]);
 	let [from, was] = [-1, -1];
 	for (let to = 0; to <= now.length; to++) {
@@ -45,8 +54,8 @@ function keptCodes(now, old) {
 		if (is < 0) continue;
 		if (to - from === is - was) {
 			for (let i = 1; i < to - from; i++) {
-				const { code } = old[was + i];
-				if (!now[from + i].code && !spent.has(code)) kept[from + i] = code;
+				const { code, text } = old[was + i];
+				if (!now[from + i].code && !spent.has(code) && (isSame || isAlike(text, now[from + i].text))) kept[from + i] = code;
 			}
 		}
 		[from, was] = [to, is];

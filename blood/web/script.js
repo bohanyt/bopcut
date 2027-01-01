@@ -328,7 +328,10 @@ export function scriptCard(place, surface) {
 			for (const { first, last, ...one } of (answer.ok && answer.got?.lines) || []) {
 				const from = lines.findIndex(({ code }) => code === first);
 				const to = lines.findIndex(({ code }) => code === last);
-				for (let i = from; from >= 0 && i <= to; i++) next.set(i, one);
+				// A line with a letter between them was added since, and nobody said it yet.
+				lines.forEach(({ code }, i) => {
+					if (i === from || i === to || (from >= 0 && i > from && i < to && /\d$/.test(code))) next.set(i, one);
+				});
 			}
 		}
 		if (JSON.stringify([...next]) === JSON.stringify([...said])) return;

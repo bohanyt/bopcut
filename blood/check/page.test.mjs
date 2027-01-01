@@ -28,6 +28,8 @@ test("lines of a script that are only written down get codes, and keep them", ()
 	assert.equal(withCodes("Two.\nOne.\nThree.", "A01. One.\nA02. Two.\nA03. Three."), "A02. Two.\nA01. One.\nA03. Three.");
 	// Another script of as many lines has none of the old ones.
 	assert.equal(withCodes("Red.\nGreen.\nBlue.", "A01. One.\nA02. Two.\nA03. Three.", ["A01"]), "B01. Red.\nB02. Green.\nB03. Blue.");
+	// Nor the others of one that only begins the same way, but for a line that is still nearly the same.
+	assert.equal(withCodes("Hello.\nRed.\nGreen is fine.\nBlue.\nThe end of it.", "A01. Hello.\nA02. One.\nA03. Two.\nA04. Three.\nA05. That is the end of it."), "A01. Hello.\nA01b. Red.\nA01c. Green is fine.\nA01d. Blue.\nA05. The end of it.");
 	// A take of a line that is gone has its code still.
 	assert.equal(withCodes("A01. One.\nNew.", "A01. One.", ["A01B"]), "A01. One.\nA01c. New.");
 	assert.equal(withCodes("Another script.", "", ["A01", "B02"]), "C01. Another script.");
