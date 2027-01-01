@@ -594,14 +594,13 @@ test("the end of a stream that is not listed yet is waited for, and one that is 
 });
 
 test("each press for the last seconds is a file of its own, where a stream does not say when it began", { ...FFMPEG, skip: FFMPEG.skip || TIME.skip }, async (t) => {
-	const { root, ask, bin } = await start(t, { anywhere: true });
+	// Nobody waits for the file, so the next ask comes while it is still fetched.
+	const { root, ask, bin } = await start(t, { anywhere: true, patience: 1 });
 	await runningStream(t, root, { release_timestamp: undefined });
 	await ask({ do: "new", name: "Film" });
-	const last = (press) => ask({ do: "media.fetch", url: `${SITE}/live`, last: 3, press });
-	await Promise.all([last(1), last(2)]);
-	assert.equal(bin().length, 2);
-	await Promise.all([last(3), last(3)]);
-	assert.equal(bin().length, 3, "one press that is asked for twice");
+	for (const press of [1, 2, 2, 1]) assert.match(await ask({ do: "media.fetch", url: `${SITE}/live`, last: 3, press }), /It is still being fetched/);
+	await until(async () => bin().length >= 2 && !(await readdir(`${root}/.fetch`)).length, "both files");
+	assert.equal(bin().length, 2, "a file for each press, however often it is asked for");
 });
 
 test("the page gets no picture from an address that is not public", async (t) => {
