@@ -40,8 +40,10 @@ async function hear({ id, of }) {
 	const answer = (sharedSeat() ?? projectHost()).message("text.hear", fields, after);
 	if (!answer.ok) throw Error(answer.why);
 	const { hear: rows = [], language, names } = answer.got ?? {};
-	if (!rows.length || speech.now) return;
-	const run = speech.listen({ hear: rows, language, names, model: "service", told: () => of !== openId() && run?.stop() });
+	if (!rows.length) return;
+	while (speech.now) await speech.now.done.catch(() => {});
+	if (of !== openId()) return;
+	const run = speech.listen({ hear: rows, language, names, model: "service", isQuiet: true, told: () => of !== openId() && run?.stop() });
 	const { failed } = await run.done;
 	if (failed.length) throw Error(failed[0].why);
 }
