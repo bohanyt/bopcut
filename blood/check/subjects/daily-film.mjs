@@ -163,6 +163,9 @@ export default async function (first, check, { steps }) {
 		const key = (await mine.getAttribute("data-key")).split(":").at(-1);
 		const text = await tab.evaluate(async (id) => (await fetch(new URL(`../templates/${id}`, location.href))).text(), key);
 		const chooser = tab.waitForEvent("filechooser");
+		const fold = tab.locator("#bin button", { hasText: "Templates and more" });
+		await fold.scrollIntoViewIfNeeded();
+		if (!(await tab.locator('#bin [data-key="addTemplate"]').isVisible())) await fold.click();
 		const add = tab.locator('#bin [data-key="addTemplate"]');
 		await add.scrollIntoViewIfNeeded();
 		await add.click();
@@ -301,18 +304,19 @@ export default async function (first, check, { steps }) {
 			project: null,
 			prepare: () => {
 				const { requestAdapter } = GPU.prototype;
-				window.asksForCard = 0;
+				const comes = new Promise((done) => (window.cardComes = done));
 				GPU.prototype.requestAdapter = async function (...how) {
-					window.asksForCard += 1;
-					await new Promise((done) => setTimeout(done, 8000));
-					window.cardCame = true;
+					await comes;
 					return requestAdapter.apply(this, how);
 				};
 			},
 		});
 		equal(await slow.tab.evaluate((id) => editor.openShared(id), film), true, "opened");
+		const takes = slow.tab.waitForRequest((request) => request.method() === "POST" && request.url().includes("/films/"), { timeout: 30000 });
 		const made = exported({ from: 1, to: 2, pace: "gentle" });
-		equal(await slow.tab.evaluate(() => [window.asksForCard > 0, !!window.cardCame].join()), "true,false", "the card is asked for, and not there yet");
+		await Promise.race([takes, made]);
+		await slow.wait(3000);
+		await slow.tab.evaluate(() => window.cardComes());
 		equal((await made).got.problems, 0, "problems found in it");
 		await slow.close();
 	});

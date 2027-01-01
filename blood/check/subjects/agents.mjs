@@ -307,7 +307,7 @@ export default async function (page, check, { steps }) {
 		// What is kept is not asked about again when the person goes on with it.
 		await steps.edit(id, [{ do: "text", clip: "c5", text: "ONCE MORE" }]);
 		await counts("2 AI changes");
-		await page.press("2 AI changes", "#head");
+		// The list is still open.
 		await row("c5").getByText("Keep", { exact: true }).click();
 		await counts("1 AI change");
 		await page.key("Escape");
