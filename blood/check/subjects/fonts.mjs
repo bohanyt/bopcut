@@ -69,6 +69,10 @@ export default async function (first, check, { steps }) {
 	await check("a font that is fetched during an export waits for its end, and the export names it as missing", async () => {
 		await tab.evaluate(() => {
 			window.showSaveFilePicker = undefined;
+			// A line is there for some seconds, which a page that looks through a film can take for one picture.
+			window.said = [];
+			const note = document.querySelector("#note");
+			new MutationObserver(() => window.said.push(note.textContent)).observe(note, { childList: true, characterData: true, subtree: true });
 		});
 		await page.press("Export", "#head");
 		const line = (start) => page.until((start) => new RegExp(start).test(document.querySelector("#export footer .line")?.textContent), `"${start}" in the window`, 40000, start);
@@ -86,7 +90,9 @@ export default async function (first, check, { steps }) {
 		await says("Lemon comes when the export is done");
 		equal(await part("fontGone").count(), 1, "lines about the font meanwhile");
 		await download;
-		await says("The font Lemon is not here: shown in Arial");
+		await page.until(() => window.said.some((one) => /^Done: /.test(one)), "the line after the export", 30000).catch(() => {});
+		const end = await tab.evaluate(() => window.said);
+		if (!end.some((one) => /^Done: .*The font Lemon is not here: shown in Arial/.test(one))) throw Error(`after the export it said: ${JSON.stringify(end)}`);
 	});
 
 	await check("after it the film is drawn in the letters that came", async () => {
