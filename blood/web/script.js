@@ -107,6 +107,8 @@ export function scriptCard(place, surface) {
 	record.addEventListener("click", async () => {
 		if (["starting", "saving"].includes(recordingNow())) return;
 		if (recordingNow() === "recovery") return tryAgain();
+		// A take that was kept a moment ago counts too.
+		if (recordingNow() === "idle") look();
 		const one = said.get(at);
 		const isPartOf = (i) => !!one && said.get(i)?.clip === one.clip;
 		// One take of several lines is said again from its first one on.
