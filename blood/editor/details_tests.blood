@@ -124,14 +124,15 @@ test "of a file only the part goes in that was picked before" {
 test "files dropped together go in one after another, as one step" {
     let p = open()
     p.seek(2000)
-    for (ticket, name) in [(7u64, "a.webm"), (8u64, "song.wav"), (9u64, "notes.txt"), (10u64, "b.webm")] { p.drop_with(ticket, name, SIDE + 300.0, DOWN + 45.0, 3) }
+    for (ticket, name) in [(7u64, "a.webm"), (8u64, "song.wav"), (9u64, "notes.txt"), (10u64, "b.webm")] { p.drop_with(ticket, name, 0.0, 0.0, 3) }
     p.opened(8, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":480000,\"first\":0,\"count\":0}")
     p.opened(10, "video", TRIP)
     p.tell("{\"kind\":\"failed\",\"ticket\":9,\"why\":\"not a video\"}")
     // The first one is still being opened.
     assert p.app.clips == 10 && p.app.note == "Can't open notes.txt: not a video"
     p.opened(7, "video", TRIP)
-    assert p.app.clips == 13 && p.app.picked.len() == 3 && p.app.note == "Added 3 files"
+    assert p.app.clips == 13 && p.app.picked.len() == 3
+    assert p.app.note == "3 of 4 files added. 1 could not be opened. notes.txt: not a video"
     // The videos after the end of the main track, the sound from the playhead on.
     let starts: Vec<i64> = []
     for id in p.app.picked.items() { if p.app.scene().clip(id) is .Some(c) { starts.push(c.start.ticks / 120) } }
@@ -155,6 +156,34 @@ test "a file that opens after another project was opened stays out" {
     p.tell_project(nested("s"))
     p.opened(7, "video", TRIP)
     assert p.app.clips == 3 && p.app.work.undo_label().is_none()
+}
+
+test "files dropped together at a place all begin from there, videos one after another" {
+    let p = open()
+    let x = SIDE + p.app.x_of(18000 * 120)
+    p.drop_file(6, "alone.webm", x, DOWN + 45.0)
+    p.opened(6, "video", TRIP)
+    let (_, alone) = p.new_one()
+    p.tool("undo")
+    for (ticket, name) in [(7u64, "a.webm"), (8u64, "song.wav"), (9u64, "b.webm"), (10u64, "two.wav")] { p.drop_with(ticket, name, x, DOWN + 45.0, 3) }
+    p.opened(9, "video", "{\"id\":\"m8\",\"name\":\"b.webm\",\"len\":480000,\"first\":50,\"count\":4}")
+    p.opened(8, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":480000,\"first\":0,\"count\":0}")
+    p.opened(10, "sound", "{\"id\":\"s8\",\"name\":\"two.wav\",\"len\":480000,\"first\":0,\"count\":0}")
+    assert p.app.clips == 10
+    p.opened(7, "video", TRIP)
+    assert p.app.clips == 14 && p.app.picked.len() == 4 && p.app.note == "Added 4 files"
+    let here = p.app.scene().id.clone()
+    assert p.starts_in(here, "trip.webm") == [alone] && p.starts_in(here, "b.webm") == [alone + 4000]
+    assert p.starts_in(here, "song.wav") == [18000] && p.starts_in(here, "two.wav") == [18000]
+    p.tool("undo")
+    assert p.app.clips == 10
+}
+
+test "when none of several files opens, that is said of all of them" {
+    let p = open()
+    for (ticket, name) in [(7u64, "a.txt"), (8u64, "b.txt")] { p.drop_with(ticket, name, 500.0, 350.0, 3) }
+    for ticket in [7u64, 8u64] { p.tell("{\"kind\":\"failed\",\"ticket\":$ticket,\"why\":\"no video\"}") }
+    assert p.app.clips == 10 && p.app.note == "0 of 2 files added. 2 could not be opened. a.txt: no video"
 }
 
 /// The starts of the clips with this name in a scene, in milliseconds.

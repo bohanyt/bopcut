@@ -8,7 +8,7 @@ import { isForServer, isTable, lottieOf } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
 import { swapFor } from "./swap.js";
-import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
+import { bring, isProjectFile, isShared, openProjectFile, sameIn } from "./projects.js";
 import { isSubtitles } from "./subtitle-file.js";
 
 const onProjects = (event) => !!event.target.closest?.("#projects");
@@ -69,7 +69,14 @@ export function putFiles(files, x, y) {
 	for (const file of projects) lottieOf(file).then((picture) => (picture ? take(picture, x, y, 0) : openProjectFile(file)));
 	// One file goes where it was dropped.
 	const drop = others.length > 1 ? newDrop() : 0;
-	for (const file of others) take(file, x, y, drop);
+	const same = [];
+	const all = others.map(async (file) => {
+		const how = await take(file, x, y, drop);
+		if (how === "same") same.push(file.name);
+		return how;
+	});
+	// After the news that they were added. What could not be opened is the more important one.
+	Promise.all(all).then((each) => same.length && !each.includes("missed") && note(sameIn(same)));
 }
 
 /** A tile of a panel was let go over the timeline. A file with Alt held goes into the clip under it, in place of its own. */
@@ -79,23 +86,21 @@ function putTile({ feature, key }, [x, y], isSwap) {
 	else send({ kind: "tile", feature, key, x, y });
 }
 
+/** Answers "same" for a file the project had already, and "missed" for one that can't be opened. */
 async function take(file, x, y, drop) {
-	// What it is, is known when it is there. A photo with its light is for a 3D scene.
-	if (isTable(file) || isForServer(file)) {
-		try {
-			const taken = await takeIn(file);
-			if (taken && taken.what !== "font" && !/\.hdr$/i.test(file.name)) placeFile(taken.info.id, x, y);
-		} catch (error) {
-			send({ kind: "note", text: cannotOpen(file.name, error) });
-		}
-		return;
-	}
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.name, x, y, drop });
 	try {
-		const taken = await takeIn(file);
-		if (taken) send({ kind: "opened", ticket, what: taken.what, media: taken.info });
+		const taken = await bring(file);
+		// What it is, is known when it is there. A font has no clip, and a photo with its light is for a 3D scene.
+		if (isTable(file) || isForServer(file)) {
+			send({ kind: "failed", ticket, why: "" });
+			if (taken && taken.what !== "font" && !/\.hdr$/i.test(file.name)) await placeFile(taken.info.id, x, y);
+			else note("");
+		} else if (taken) send({ kind: "opened", ticket, what: taken.what, media: taken.info });
+		return taken?.isSame ? "same" : "";
 	} catch (error) {
 		send({ kind: "failed", ticket, why: error.message });
+		return "missed";
 	}
 }

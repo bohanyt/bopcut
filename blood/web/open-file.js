@@ -2,6 +2,13 @@
 import { fontIn, isFont } from "./font-names.js";
 import { lengthOf, openVideo } from "./frames.js";
 import { LARGEST_LOTTIE, lottieFacts } from "./sources/lottie-facts.js";
+import { inWords } from "./refusals.js";
+import { say } from "./words.js";
+
+/** What a reader says that programs use too (font-names.js, space/parse.js), for the person. */
+const inTheirs = (error) => {
+	throw Error(inWords(error.message));
+};
 
 /** A picture stays on the timeline this long, in seconds. */
 export const PICTURE = 3;
@@ -29,32 +36,55 @@ export async function asKnown(file) {
 	const ending = OTHER_MODELS.find((one) => file.name.toLowerCase().endsWith(one));
 	if (!ending) return file;
 	const { asGlb } = await import("./space/parse.js");
-	const bytes = await asGlb(await file.arrayBuffer());
+	const bytes = await asGlb(await file.arrayBuffer()).catch(inTheirs);
 	return new File([bytes], `${file.name.slice(0, -ending.length)}.glb`, { type: "model/gltf-binary", lastModified: file.lastModified });
+}
+
+/**
+ * Whether it is a recording that was cut off, as when the program that made it stopped: an MP4 or MOV file without its index,
+ * which is written last. Only the beginning of each of its boxes is read.
+ */
+export async function isCutOff(file) {
+	if (!/\.(mp4|mov|m4v|m4a)$/i.test(file.name)) return false;
+	for (let at = 0, n = 0; at < file.size; n++) {
+		if (n > 10000) return false;
+		const view = new DataView(await file.slice(at, at + 16).arrayBuffer());
+		if (view.byteLength < 8) return n > 0;
+		const kind = String.fromCharCode(...new Uint8Array(view.buffer, 4, 4));
+		if (!n && kind !== "ftyp" && kind !== "wide" && kind !== "mdat") return false;
+		if (kind === "moov") return at + view.getUint32(0) > file.size;
+		const size = view.getUint32(0);
+		// 0 is all that is left, and 1 says that the size stands behind the name.
+		if (size === 0) return true;
+		const long = size === 1 && view.byteLength === 16 ? Number(view.getBigUint64(8)) : size;
+		if (long < 8) return false;
+		at += long;
+	}
+	return file.size > 0;
 }
 
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
 	const kind = file.type.split("/")[0];
 	if (isTable(file)) {
-		if (!/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await file.text())) throw Error("it has no table of colors");
+		if (!/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await file.text())) throw Error(say("it has no table of colors", "tidak ada tabel warna di dalamnya"));
 		return { id: crypto.randomUUID(), name: file.name, what: "lut", url: URL.createObjectURL(file) };
 	}
-	if (isFont(file)) return { id: crypto.randomUUID(), name: file.name, what: "font", font: await fontIn(file), url: URL.createObjectURL(file) };
+	if (isFont(file)) return { id: crypto.randomUUID(), name: file.name, what: "font", font: await fontIn(file).catch(inTheirs), url: URL.createObjectURL(file) };
 	if (/\.glb$/i.test(file.name)) return { id: crypto.randomUUID(), name: file.name, what: "model", url: URL.createObjectURL(file) };
 	if (/\.lottie$/i.test(file.name)) {
 		const facts = await lottieIn(file);
-		if (!facts) throw Error("it is no Lottie animation that can be read");
+		if (!facts) throw Error(say("it is no Lottie animation that can be read", "ini bukan animasi Lottie yang bisa dibaca"));
 		return { id: crypto.randomUUID(), name: file.name, what: "image", seconds: PICTURE, url: URL.createObjectURL(file), width: facts.width, height: facts.height };
 	}
 	if (!["image", "video", "audio"].includes(kind))
-		throw Error("this kind of file is not supported");
+		throw Error(say("this kind of file is not supported", "jenis file ini tidak didukung"));
 	const url = URL.createObjectURL(file);
 	const id = crypto.randomUUID();
 	try {
 		if (kind === "image") {
 			const bitmap = await createImageBitmap(file).catch(() => {
-				throw Error("the browser can’t read it");
+				throw Error(say("the browser can’t read it", "browser tidak bisa membacanya"));
 			});
 			const { width, height } = bitmap;
 			bitmap.close();
@@ -68,6 +98,8 @@ export async function openFile(file) {
 		return { id, name: file.name, what: "video", seconds, url, width, height };
 	} catch (error) {
 		URL.revokeObjectURL(url);
+		if (kind !== "image" && (await isCutOff(file)))
+			throw Error(say("the recording was cut off, and its index at the end is missing. Use the finished recording, or a repaired copy", "rekamannya terputus, jadi indeks di akhir file tidak ada. Pakai rekaman yang selesai, atau salinan yang sudah diperbaiki"));
 		throw error;
 	}
 }

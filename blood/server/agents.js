@@ -21,7 +21,7 @@
 
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { copyFile, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, open as openFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
 import { buildingModel } from "./buildings.js";
 import { otherModel } from "./other-models.js";
@@ -441,6 +441,24 @@ function within(promise, wait) {
 	return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
+/** Whether two files of the same size hold the same. */
+async function isSameFile(one, other) {
+	const both = await Promise.all([openFile(one), openFile(other)]);
+	try {
+		const pieces = both.map(() => Buffer.alloc(1 << 20));
+		for (let at = 0; ; ) {
+			const [a, b] = await Promise.all(both.map((file, i) => file.read(pieces[i], 0, pieces[i].length, at)));
+			// A read may bring less than there is.
+			const long = Math.min(a.bytesRead, b.bytesRead);
+			if (!long) return a.bytesRead === b.bytesRead;
+			if (pieces[0].compare(pieces[1], 0, long, 0, long)) return false;
+			at += long;
+		}
+	} finally {
+		await Promise.all(both.map((file) => file.close()));
+	}
+}
+
 function some(names, most = 20) {
 	return names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", ");
 }
@@ -756,9 +774,14 @@ export class Agents {
 	 * bin. `known` is what the page knows of it, for a computer without ffprobe, `role` what it is for, as `media.add` takes it. Answers what `media.add`
 	 * does, `{ ok, got }` or `{ ok: false, why }`; then the file is gone again.
 	 */
-	async received(project, part, name, known = {}, role = "", who = "page") {
+	async received(project, part, name, known = {}, role = "", who = "page", once = false) {
 		let path = null;
 		try {
+			const same = once ? await this.#sameAs(project, part, name) : null;
+			if (same) {
+				await this.files.drop(project, part);
+				return { ok: true, got: { media: same, same: true } };
+			}
 			path = await this.#settled(project, part, name, who);
 			const { unread } = await this.files.facts(path);
 			let result;
@@ -776,6 +799,19 @@ export class Agents {
 			if (error?.name === "Refusal") return no(error.message);
 			throw error;
 		}
+	}
+
+	/** The id of the file of the project that has this name, or had it when it came, and the same bytes. */
+	async #sameAs(project, part, name) {
+		// A second file with the name of another got a number behind it.
+		const plain = (text) => text.replace(/ \(\d+\)(?=(\.\w+)?$)/, "");
+		const { size } = await stat(part);
+		for (const file of this.outside.kept(project, "media")?.files ?? []) {
+			if (file.for || ![file.name, basename(file.path)].some((one) => plain(one) === plain(name))) continue;
+			const path = await this.files.find(project, file.path).catch(() => null);
+			if (path && (await stat(path)).size === size && (await isSameFile(path, part))) return file.id;
+		}
+		return null;
 	}
 
 	/** Gives a file that was sent its name in the project's folder, and answers where it is. */

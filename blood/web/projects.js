@@ -319,11 +319,13 @@ async function askOnce(fields, { tell = tellFar, goesOn = () => true } = {}) {
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
  * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
- * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`.
+ * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`. `once`: see `bring`.
  */
-export async function takeIn(given, role) {
+export async function takeIn(given, role, once = false) {
 	const project = report()?.opened;
 	const file = await asKnown(given);
+	const there = once && !shared ? media.get(await keeper?.same(file)) : null;
+	if (there) return { ...there, isSame: true };
 	const opened = shared && isForServer(file) ? {} : await openFile(file);
 	const isSame = () => report()?.opened === project;
 	if (!shared) {
@@ -335,12 +337,22 @@ export async function takeIn(given, role) {
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
-	const facts = Object.entries({ name: file.name, duration, width, height, for: role }).filter(([, value]) => value);
+	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0 }).filter(([, value]) => value);
 	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
 	if (!isSame()) return null;
 	await takeFiles();
-	return media.get(made.media) ?? null;
+	const taken = media.get(made.media) ?? null;
+	return taken && made.same ? { ...taken, isSame: true } : taken;
 }
+
+/**
+ * As `takeIn`, for a file the person brings: one with the same name and bytes as one of the project is not kept twice. Then the
+ * one that is there is answered, with `isSame`.
+ */
+export const bring = (file) => takeIn(file, undefined, true);
+
+/** What is said then. */
+export const sameIn = (names) => say(`Already in Media, so that one is used: ${names.join(", ")}`, `Sudah ada di Media, jadi yang itu dipakai: ${names.join(", ")}`);
 
 /**
  * Takes a file of this computer for the missing one `id`, and answers what `askMedia` does for `found`. One that is not

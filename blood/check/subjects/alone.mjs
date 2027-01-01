@@ -44,6 +44,15 @@ export default async function (first, check) {
 		await page.look("alone");
 	});
 
+	await check("without a server the same file brought in again is kept once", async () => {
+		await page.press("Media", "#tabs");
+		const chooser = tab.waitForEvent("filechooser");
+		await page.press("Import", "#bin");
+		await (await chooser).setFiles(process.env.FILM);
+		await page.until(() => document.querySelector("#note")?.textContent === "Already in Media, so that one is used: colors.mp4", "that it is there already", 20000);
+		equal(await tab.locator("#bin .tile", { hasText: "colors" }).count(), 1, "tiles of it");
+	});
+
 	await check("without a server it is exported", async () => {
 		await tab.evaluate(() => {
 			window.showSaveFilePicker = undefined;

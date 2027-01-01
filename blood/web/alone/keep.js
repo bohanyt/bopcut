@@ -172,6 +172,22 @@ function took(opened, file, id) {
 	return taken;
 }
 
+/** So much is compared at a time. */
+const PIECE = 4 << 20;
+
+/** The id of the file of the open project that is this one: the same name and the same bytes. */
+async function same(file) {
+	for (const [id, one] of at.files) {
+		if (!one.file || one.file.size !== file.size || media.get(id)?.info.name !== file.name) continue;
+		let isSame = true;
+		for (let from = 0; isSame && from < file.size; from += PIECE) {
+			const [a, b] = await Promise.all([one.file, file].map(async (blob) => new Uint8Array(await blob.slice(from, from + PIECE).arrayBuffer())));
+			isSame = a.length === b.length && a.every((byte, i) => byte === b[i]);
+		}
+		if (isSame) return id;
+	}
+}
+
 function isGone(files) {
 	at.gone = files;
 	// The card with them is that of every project (missing.js).
@@ -496,6 +512,7 @@ const keeper = {
 		return !!at.saving || copying > 0;
 	},
 	took,
+	same,
 	gave,
 	rest,
 	/** The key and the command for saving: it is saved already, and that is what one wants to hear. */

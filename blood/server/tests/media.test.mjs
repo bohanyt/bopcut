@@ -555,6 +555,25 @@ test("a page sends a file, brings one in and takes it out, and everybody hears t
 	assert.equal(tab.host.seen, 0, "none of it is a step");
 });
 
+test("a file that the project has already is not kept again when the page asks for that", TIME, async (t) => {
+	const { root, rooms, agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const send = async (more, body) => (await fetch(`${web.at}/media/my-files?${more}`, { method: "PUT", body })).json();
+	const kept = async () => (await readdir(`${root}/my-files/media`)).sort();
+	assert.equal((await send("name=take%201.mp4&once=1", "first")).media, "take-1");
+	assert.deepEqual(await send("name=take%201.mp4&once=1", "first"), { ok: true, media: "take-1", same: true });
+	assert.deepEqual(await kept(), ["take 1.mp4"]);
+	// Other bytes of the same length are another file, and it is known under the name it came with.
+	assert.equal((await send("name=take%201.mp4&once=1", "again")).name, "take 1 (2).mp4");
+	assert.equal((await send("name=take%201.mp4&once=1", "again")).media, "take-1-2");
+	// Under another name it is meant to be another one, and without the word all are kept.
+	assert.equal((await send("name=take%202.mp4&once=1", "first")).name, "take 2.mp4");
+	assert.equal((await send("name=take%202.mp4", "first")).name, "take 2 (2).mp4");
+	assert.deepEqual(await kept(), ["take 1 (2).mp4", "take 1.mp4", "take 2 (2).mp4", "take 2.mp4"]);
+});
+
 test("a copy for a file that is not taken after all goes again", TIME, async (t) => {
 	const { root, agents } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });

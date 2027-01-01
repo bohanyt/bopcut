@@ -8,7 +8,7 @@ import { bringPicture, openLinks } from "./links.js";
 import { isPicture } from "./drop-parse.js";
 import { openModel } from "./model-view.js";
 import { FOR_SERVER, lottieOf, OTHER_MODELS } from "./open-file.js";
-import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
+import { cannotOpen, isProjectFile, bring, isShared, openProjectFile, sameIn } from "./projects.js";
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
 import { findAgain, relink } from "./again.js";
 import { arranged, hasHead, isFiltered } from "./bin-head.js";
@@ -143,6 +143,8 @@ export const chooseCaptions = () => chooseFiles(SUBTITLES);
 
 /** Takes files into the bin, and opens a project file. */
 export async function bringIn(files) {
+	const same = [];
+	const missed = [];
 	for (const one of files) {
 		const file = (await lottieOf(one)) ?? one;
 		if (isProjectFile(file)) {
@@ -150,11 +152,16 @@ export async function bringIn(files) {
 			continue;
 		}
 		try {
-			await (isSubtitles(file) ? takeSubtitles(file) : takeIn(file));
+			if (isSubtitles(file)) await takeSubtitles(file);
+			else if ((await bring(file))?.isSame) same.push(file.name);
 		} catch (error) {
+			missed.push(`${file.name}: ${error.message}`);
 			send({ kind: "note", text: cannotOpen(file.name, error) });
 		}
 	}
+	if (missed.length && files.length > 1)
+		send({ kind: "note", text: `${say(`${files.length - missed.length} of ${files.length} files added. ${missed.length} could not be opened.`, `${files.length - missed.length} dari ${files.length} file ditambahkan. ${missed.length} tidak bisa dibuka.`)} ${missed[0]}` });
+	else if (same.length) send({ kind: "note", text: sameIn(same) });
 }
 
 /** The number a file has until it is open. */

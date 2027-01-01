@@ -13,6 +13,8 @@
 //                                        moves (small.js). 404 while there is none; asking starts
 //                                        nothing. The list says "small":true when it is there
 //   PUT       {prefix}/{project}?name=   the bytes of a file the page sends: { ok: true, media, name, … }.
+//                                        With "&once=1" one that the project has already, with this name and
+//                                        these bytes, is not kept again: { ok: true, media, same: true }.
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe);
 //                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box.
@@ -300,7 +302,7 @@ async function takeFile(request, response, agents, project, asked) {
 	const known = {};
 	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));
 	const media = asked.get("found");
-	answer(response, await (media ? agents.receivedFor(project, part, name, known, { media, over: asked.get("over") === "1" }) : agents.received(project, part, name, known, asked.get("for") ?? "")));
+	answer(response, await (media ? agents.receivedFor(project, part, name, known, { media, over: asked.get("over") === "1" }) : agents.received(project, part, name, known, asked.get("for") ?? "", "page", asked.get("once") === "1")));
 }
 
 /** Says what came of a message of `media`. */

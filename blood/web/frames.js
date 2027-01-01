@@ -1,5 +1,6 @@
 // Gets single frames out of videos and pictures, with one hidden video at a time.
 import { middleOf } from "./sources/lottie.js";
+import { say } from "./words.js";
 
 const LOAD_TIMEOUT = 8000;
 /** How long to wait for a frame that may never be announced, because it is on the screen already. */
@@ -77,7 +78,7 @@ export async function lengthOf(opened) {
 	const length = Number.isFinite(opened.duration)
 		? opened.duration
 		: opened.currentTime;
-	if (!(length > 0)) throw Error("it has no length");
+	if (!(length > 0)) throw Error(say("it has no length", "panjangnya tidak diketahui"));
 	return length;
 }
 
@@ -130,13 +131,13 @@ function when(target, name) {
 			finish(value);
 		};
 		const timer = setTimeout(
-			() => end(fail, Error("it took too long to open")),
+			() => end(fail, Error(say("it took too long to open", "terlalu lama dibuka"))),
 			LOAD_TIMEOUT,
 		);
 		target.addEventListener(name, () => end(done), { signal });
 		target.addEventListener(
 			"error",
-			() => end(fail, Error("the browser can’t play it")),
+			() => end(fail, Error(say("the browser can’t play it", "browser tidak bisa memutarnya"))),
 			{ signal },
 		);
 	});
