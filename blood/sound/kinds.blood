@@ -29,10 +29,11 @@ priv struct Effect {
 }
 
 /// In the order a sound usually goes through them.
-priv const USUAL: [str; 8] = ["gate", "eq", "comp", "sat", "deess", "fx", "rev", "limit"]
+priv const USUAL: [str; 9] = ["noise", "gate", "eq", "comp", "sat", "deess", "fx", "rev", "limit"]
 
 priv fn effect_of(name: str) -> Effect {
     match name {
+        "noise" => noise(),
         "gate" => gate(),
         "eq" => equalizer(),
         "comp" => compressor(),
@@ -73,6 +74,15 @@ priv fn style(name: str, sets: str) -> Style {
 priv fn number_or_text(word: str) -> project.Value {
     let x = std.num.parse_f64(word) catch { std.Malformed { .. } => return .Text(word.clone()) }
     .Number(x)
+}
+
+/// Works once the noise of the clip was heard: `denoise.blood`.
+priv fn noise() -> Effect {
+    Effect {
+        name: "noise", title: "noise reduction", also: ["noise", "denoise", "denoiser", "hiss", "hum"], says: "takes steady noise away, also under the words: hiss, hum, a fan"
+        knobs: [range("amount", "noiseAmount", 0.0, 30.0, 12.0, 10.0, "dB, by how much the noise goes down")]
+        styles: [style("light", "amount 6"), style("medium", "amount 12"), style("strong", "amount 20")]
+    }
 }
 
 priv fn gate() -> Effect {

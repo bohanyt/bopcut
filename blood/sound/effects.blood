@@ -104,6 +104,8 @@ priv fn effect(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         wish.sets.push(Setting { knob: e.knobs[i].name.clone(), value: value_for(e.knobs[i], ask, key)? })
     }
     if id == "eq" { cut_with_its_numbers(mut wish) }
+    // Its noise has to be heard first.
+    if id == "noise" && wish.on != Option.Some(false) && !knows_noise(ask, p)? { return denoised(ask, p, wish)? }
     change_sound(ask, p, e.title) { mut new =>
         if wish.id == "fx" && voice_kind(new).is_empty() && !wish.sets.any({ x => x.knob == "kind" }) { fail no("Send \"kind\": muffled, echo, radio or robot.") }
         if field_flag(ask, "on")? == Option.Some(false) && !chain_of(new).contains(wish.id) { fail no("There is no ${e.title} to switch off here.") }
@@ -163,7 +165,10 @@ priv fn copy(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     for id in picked.ids {
         let c = s.clip(id) ?? continue
         if is_compound(c) { fail no("\"${id}\" is a compound clip, which has only a volume. Leave it out.") }
-        edits.append_move(param_edits(s.id, c, with_effects_of(c.params, source.params)))
+        let new = with_effects_of(c.params, source.params)
+        // Another recording has another noise.
+        if heard_file(c) != heard_file(source) { without_effect(mut new, "noise") }
+        edits.append_move(param_edits(s.id, c, new))
     }
     let v = feature.Values.new()
     say_clips(mut v, picked)

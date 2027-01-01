@@ -141,6 +141,7 @@ export const FIELDS = {
 	"sound.copy": "by clip clips from media over person ripple scene",
 	"sound.credits": "media over person scene",
 	"sound.cut_to_beats": "by clips every length over person ripple scene",
+	"sound.denoise": "amount by clip clips floor lang media off over person ripple scene strength track",
 	"sound.drop": "at finding key lang media over person scene track",
 	"sound.duck": "amount attack by clip clips media off over person release ripple scene speech words",
 	"sound.find": "by found kind over person query scene sources",

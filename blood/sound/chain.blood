@@ -45,6 +45,7 @@ priv struct Power { key: str, off: bool }
 
 priv fn switch_of(id: str) -> Power {
     match id {
+        "noise" => Power { key: "noiseOn", off: false },
         "gate" => Power { key: "gateOn", off: false },
         "eq" => Power { key: "eqBypass", off: true },
         "comp" => Power { key: "compOn", off: false },
@@ -66,6 +67,7 @@ priv fn is_off(p: project.Params, id: str) -> bool {
 priv fn is_at_work(p: project.Params, id: str) -> bool {
     if is_off(p, id) { return false }
     match id {
+        "noise" => p.text(FLOOR).is_some(),
         "eq" => (p.flag("eqLowCut") ?? false) || (p.flag("eqHighCut") ?? false) || EQ_GAINS.any({ key => (p.number(key) ?? 0.0) != 0.0 }),
         "fx" => !voice_kind(p).is_empty(),
         _ => true,
@@ -123,6 +125,7 @@ priv fn without_effect(mut p: project.Params, id: str) {
     let e = effect_of(id)
     let gone: Vec<str> = [k.key.clone() for k in e.knobs]
     gone.push(switch_of(id).key.clone())
+    if id == "noise" { gone.push(FLOOR.clone()) }
     p = left_after(p, gone)
     // An empty order is kept only while it says of an effect with settings that it is not in use.
     let rest = left_after(p, [CHAIN.clone()])
@@ -138,7 +141,7 @@ priv fn left_after(p: project.Params, gone: Vec<str>) -> project.Params {
 
 /// Every key that belongs to an effect or to their order.
 priv fn effect_keys() -> Vec<str> {
-    let out: Vec<str> = [CHAIN.clone()]
+    let out: Vec<str> = [CHAIN.clone(), FLOOR.clone()]
     for id in USUAL {
         out.push(switch_of(id).key.clone())
         let e = effect_of(id)

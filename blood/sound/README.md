@@ -14,6 +14,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.order` | clips or `track`; `order` | The order of the effects, first to last |
 | `sound.clear` | clips or `track` | No effects |
 | `sound.copy` | `from`; clips | The effects of one clip for others, or for the rest of its track |
+| `sound.denoise` | clips; `strength` or `amount`, `off`, `floor` | Steady noise out of recordings: hiss, hum, a fan |
 | `sound.clean` | clips; `measured`, `try`, `once` | Gate, equalizer, compressor and de-esser for a voice, and its loudness, in one step |
 | `sound.normalize` | clips or `media`; `to`, `once`; `measured` | One loudness for several clips: `"voice"` (-16 LUFS, the usual), `"music"` (-14) or a number. Without `measured` it answers `needs`, and the server listens to the clips (`server/hear.js`) and sends it again |
 | `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, else at the words of the captions, else at the words of the recordings that are heard (`media.words`) |
@@ -61,8 +62,9 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | Setting of a clip | What |
 |---|---|
 | `volume`, `muted`, `fadeIn`, `fadeOut`, `pitch` | dB, a switch, seconds, seconds, semitones |
-| `audioChain` | The effects in their order: `gate`, `eq`, `comp`, `sat`, `deess`, `fx`, `rev`, `limit`, with commas |
-| `gate…`, `eq…`, `comp…`, `sat…`, `deess…`, `audioEffect…`, `rev…`, `limit…` | Their settings: `kinds.blood` has every key |
+| `noiseFloor` | The noise of a recording, heard once: the power of a hertz in each of 66 bands, in decibels. `web/sound/noise.js` makes and reads it |
+| `audioChain` | The effects in their order: `noise`, `gate`, `eq`, `comp`, `sat`, `deess`, `fx`, `rev`, `limit`, with commas |
+| `noise…`, `gate…`, `eq…`, `comp…`, `sat…`, `deess…`, `audioEffect…`, `rev…`, `limit…` | Their settings: `kinds.blood` has every key |
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
 | `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them |
 | `sound.typing` | The text whose typing this sound is, by its id |
@@ -92,7 +94,7 @@ A track has the same settings of effects in its `audioFx`. The project keeps the
 {"needs":["measured"],"clips":["a"],"settings":{"a":{"gateOn":true}},"send":{"do":"sound.clean","scene":"s","clips":["a"],"person":true}}
 ```
 
-The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beats`), with the effects of `settings` in place of their own when it is there, and sends `send` with the result: `"measured":{"a":-23.4}`, or for `"needs":["beats"]` the `"at"` and `"bar"`. With `"needs":[]` there is nothing to hear: `send` goes out as it is, and the server fills in what it lacks. When the answer has `"measure"`, it measures again as under "Measuring" and sends once more.
+The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beats`), with the effects of `settings` in place of their own when it is there, and sends `send` with the result: `"measured":{"a":-23.4}`, or for `"needs":["beats"]` the `"at"` and `"bar"`. "Reduce noise" needs the `"floor"` of each file in `"rooms"`: `{"file":"rec#2","media":"rec","number":2,"parts":[[0,25]]}` names the audio track and the seconds to listen to, and `"floor":{"rec#2":"-70 -71 …"}` is what comes back, null where nobody hears a noise. With `"needs":[]` there is nothing to hear: `send` goes out as it is, and the server fills in what it lacks. When the answer has `"measure"`, it measures again as under "Measuring" and sends once more.
 
 ## Recording a voice
 
@@ -241,6 +243,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Effects of a whole track, two tracks of one name, a locked one | "a whole track goes through effects of its own" |
 | Copying effects to the rest of a track | "copying gives the other clips…" |
 | One loudness; measured again when an effect holds back; silent, locked, short of it, over 0 dB | `volume_tests`: "clips get one loudness…", "a clip that an effect holds back…", "with a compressor…" |
+| Noise reduction | `denoise_tests`; the effect itself: `check/sound/noise.mjs` |
 | Clean voice | "a clean voice gets four effects…" |
 | The Sounds tab: what it shows, each press, both languages | `panel_tests` |
 | Effects of a whole track in the tab | "a whole track has effects of its own in the tab…" |

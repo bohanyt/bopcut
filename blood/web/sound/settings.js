@@ -1,8 +1,11 @@
 // The settings of the effects as numbers: the keys of the project, their limits, and what counts when nobody set
 // them. The table is that of `blood/sound/kinds.blood`; `check/sound` compares the two.
 
+import { LATE, readNoise } from "./noise.js";
+
 /** Effect, then setting: its key in the project, lowest, highest, usual. */
 export const NUMBERS = {
+	noise: { amount: ["noiseAmount", 0, 30, 12] },
 	gate: {
 		threshold: ["gateThreshold", -80, 0, -45],
 		reduction: ["gateReduction", -100, 0, -24],
@@ -76,7 +79,7 @@ export const FLAGS = {
 };
 
 /** The order a sound usually goes through them, and the switch of each: a second word says it switches off. */
-const POWER = { gate: "gateOn", eq: "eqBypass off", comp: "compOn", sat: "satOn", deess: "deessOn", fx: "audioEffectOff off", rev: "revOn", limit: "limitOn" };
+const POWER = { noise: "noiseOn", gate: "gateOn", eq: "eqBypass off", comp: "compOn", sat: "satOn", deess: "deessOn", fx: "audioEffectOff off", rev: "revOn", limit: "limitOn" };
 export const USUAL = Object.keys(POWER);
 
 const flag = (value) => value === true || value === 1 || value === "true";
@@ -100,11 +103,14 @@ export function valuesOf(name, settings) {
 	for (const [key, [stored, low, high, usual]] of Object.entries(NUMBERS[name])) out[key] = number(settings[stored], low, high, usual);
 	for (const [key, [stored, ...all]] of Object.entries(CHOICES[name] ?? {})) out[key] = choice(settings[stored], all);
 	for (const [key, stored] of Object.entries(FLAGS[name] ?? {})) out[key] = flag(settings[stored]);
+	// What the noise is was heard once and is no number; how loud the clip plays it says `picture`.
+	if (name === "noise") Object.assign(out, { noise: readNoise(settings.noiseFloor) && settings.noiseFloor, volume: number(settings.noiseVolume, -60, 20, 0) });
 	return out;
 }
 
 /** Whether an effect with these values changes the sound at all. */
 const CHANGES = {
+	noise: (v) => v.amount > 0 && v.noise !== null,
 	gate: (v) => v.reduction < 0,
 	eq: (v) => v.lowCut || v.highCut || [v.lowDb, v.mid1Db, v.mid2Db, v.mid3Db, v.highDb].some((db) => db !== 0),
 	// Smooth and punchy have a ratio of their own.
@@ -153,6 +159,7 @@ export function tail(settings) {
 
 /** Seconds until an effect has forgotten how it began. */
 const MEMORY = {
+	noise: () => 0.5,
 	gate: (v) => (v.hold + 8 * v.release) / 1000,
 	eq: () => 1,
 	comp: (v) => (v.kind === "clean" ? (8 * v.release) / 1000 : v.kind === "punchy" ? 5 : 20),
@@ -167,7 +174,8 @@ const MEMORY = {
 export const lead = (settings) => Math.min(30, Math.ceil(atWork(settings).reduce((sum, { name, values }) => sum + MEMORY[name](values), 0)));
 
 /** Samples the sound comes later than it went in. */
-export const delay = (settings) => (atWork(settings).some(({ name }) => name === "sat") ? 37 : 0);
+export const delay = (settings) => atWork(settings).reduce((sum, { name }) => sum + (LATER[name] ?? 0), 0);
+const LATER = { noise: LATE, sat: 37 };
 
 /** The same settings with every effect switched off. What is no effect stays: the pitch, the audio track of the file. */
 export function without(settings) {

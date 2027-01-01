@@ -6,6 +6,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { findBeats, RATE as BEAT_RATE } from "../web/sound/beats.js";
 import { Loudly, Waving } from "../web/sound/loud.js";
 import { covered, loudness } from "../web/sound/measure.js";
+import { Listener } from "../web/sound/noise.js";
 import { openFilm } from "../web/sources/film.js";
 import { apart, decoded, only, RATE, SECOND, soundsOf } from "./mix.js";
 
@@ -34,6 +35,16 @@ async function loud(path, ear, track = 0) {
 		ear.add(left, right);
 	}
 	return ear.result();
+}
+
+/** The noise of a few parts of a file. */
+async function floor(path, track, parts) {
+	const ear = new Listener(RATE);
+	for (const [from, to] of parts) {
+		const heard = await decoded(ffmpeg, path, from, to, { track });
+		if (heard) ear.add(heard.left, heard.right);
+	}
+	return ear.result()?.noise ?? null;
 }
 
 /** The first 20 minutes count, as in the page (`web/sound/measure.js`). */
@@ -95,7 +106,7 @@ async function coveredOnes({ sounds, ...rest }) {
 
 try {
 	const { path, track } = workerData;
-	parentPort.postMessage(what === "loud" ? { loud: await loud(path, new Loudly(RATE)) } : what === "wave" ? { wave: await loud(path, new Waving(RATE), track) } : what === "beats" ? { beats: await beats(path, track) } : what === "clips" ? { measured: await clipsMeasured(workerData) } : { covered: await coveredOnes(workerData) });
+	parentPort.postMessage(what === "loud" ? { loud: await loud(path, new Loudly(RATE)) } : what === "wave" ? { wave: await loud(path, new Waving(RATE), track) } : what === "floor" ? { floor: await floor(path, track, workerData.parts) } : what === "beats" ? { beats: await beats(path, track) } : what === "clips" ? { measured: await clipsMeasured(workerData) } : { covered: await coveredOnes(workerData) });
 } catch (error) {
 	parentPort.postMessage({ why: error.code === "ENOENT" ? "Nothing can be heard here: FFmpeg is not installed." : `Nothing can be heard: ${error.message}` });
 }

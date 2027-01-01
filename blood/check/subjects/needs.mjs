@@ -18,7 +18,7 @@ const SONG = project("Song", [
 		"Main scene",
 		[],
 		track("t1", "Video", "video", []),
-		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4), sound("c5", "Speech", "a6", 6, 5)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
+		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4), sound("c5", "Speech", "a6", 6, 5), sound("c6", "Hissing", "a7", 6, 20)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
 		{ isMain: true },
 	),
 ]);
@@ -39,6 +39,7 @@ export default async function (first, check, { steps }) {
 		// It was started this much later than the camera.
 		{ id: "a4", name: "microphone.wav", kind: "audio", duration: 5, bytes: wav(5, talk(0.75)) },
 		{ id: "a6", name: "speech.wav", kind: "audio", duration: 6, bytes: wav(6, talk(2)), words: [{ text: "so", start: 0.5, end: 0.8 }] },
+		{ id: "a7", name: "hissing.wav", kind: "audio", duration: 6, bytes: wav(6, (t) => (t % 1 < 0.5 ? 0.3 * Math.sin(1885 * t) : 0) + 0.02 * (Math.random() - 0.5)) },
 		// Somebody shouts after 20 seconds.
 		{ id: "a5", name: "long.wav", kind: "audio", duration: 40, bytes: wav(40, (t) => tone(t > 20 && t < 23 ? 0.6 : 0.02)(t)) },
 	]);
@@ -80,6 +81,23 @@ export default async function (first, check, { steps }) {
 		const { params } = await becomes("c1", (one) => one.params.audioChain, "nothing was cleaned");
 		await page.look("clean");
 		return params.audioChain;
+	});
+
+	await check("the noise of a recording is listened to and goes, as much as is chosen", async () => {
+		await select("Hissing");
+		await page.press("Reduce noise", "#settings");
+		const { params } = await becomes("c6", (one) => one.params.noiseOn === true, "the noise stays");
+		equal([params.noiseAmount, params.noiseFloor.split(" ").length, params.audioChain].join(), "12,66,noise", "what the clip has now");
+		await tab.locator('#settings [data-key="denoise"]').waitFor({ state: "detached" });
+		await page.look("denoise");
+		await page.key("Control+z");
+		equal((await clip("c6")).params.noiseFloor, undefined, "the noise after undo");
+		// From the menu of the clip too, and nothing to take away says so.
+		const box = await page.clip("Tone");
+		await page.openMenu(box.x + box.width / 2, box.y + box.height / 2);
+		await page.press("Reduce noise", MENUS);
+		for (let i = 0; i < 50 && !(await note()).startsWith("No steady noise"); i++) await page.wait(100);
+		equal(await note(), "No steady noise is heard under it, so nothing changes.", "a clean tone");
 	});
 
 	await check("the beats of a song are found", async () => {

@@ -20,6 +20,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "clear" => clear(ask, p)?,
         "copy" => copy(ask, p)?,
         "clean" => clean(ask, p)?,
+        "denoise" => denoise(ask, p)?,
         "normalize" => normalize(ask, p)?,
         "duck" => duck(ask, p)?,
         "beats" => beats(ask, p)?,

@@ -19,6 +19,11 @@ export async function waveOf(path, { track = 0, signal, ffmpeg = FFMPEG() } = {}
 	return (await inThread(work, { what: "wave", path, track, ffmpeg }, { signal, longest: 1800000, tooLong: "This recording is too long to measure.", fell: "It can't be measured" })).wave;
 }
 
+/** The steady noise in `parts` of a file, `[[from, to], …]` in seconds, as `sound.denoise` keeps it, or null where nobody hears one. */
+export async function floorOf(path, { track = 0, parts, signal, ffmpeg = FFMPEG() } = {}) {
+	return (await inThread(work, { what: "floor", path, track, parts, ffmpeg }, { signal, tooLong: "Listening to the noise takes too long.", fell: "The noise can't be heard" })).floor;
+}
+
 /** The beats of a song, one audio track of a file: `{ at, bar, bpm, strength }` as `web/sound/beats.js` finds them, or null. */
 export async function beatsOf(path, { track = 0, signal, ffmpeg = FFMPEG() } = {}) {
 	return (await inThread(work, { what: "beats", path, track, ffmpeg }, { signal, tooLong: "Finding the beats takes too long.", fell: "The beats can't be found" })).beats;

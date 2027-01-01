@@ -11,6 +11,8 @@ pub enum Command {
     Open, Split, Cut, Copy, Paste, PasteSettings, Duplicate, Group, Ungroup, TakeSound, ReturnSound
     /// The voice apart from what plays under it.
     Separate
+    /// Steady noise out of what a clip plays.
+    Denoise
     /// The selected texts, read aloud.
     Aloud
     /// Asks for the name under which the selected clips are kept as a template.
@@ -217,7 +219,10 @@ fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if c.content is .Video(_) {
         out.push(if c.source_audio { Item { key: "sound", label: "Detach sound", does: .TakeSound } } else { Item { key: "sound", label: "Put sound back", does: .ReturnSound } })
     }
-    if (c.content is .Video(_) && c.source_audio) || (c.content is .Sound(_)) { out.push(Item { key: "separate", label: "Separate voice", does: .Separate }) }
+    if (c.content is .Video(_) && c.source_audio) || (c.content is .Sound(_)) {
+        out.push(Item { key: "denoise", label: "Reduce noise", does: .Denoise })
+        out.push(Item { key: "separate", label: "Separate voice", does: .Separate })
+    }
     if c.content is .Text(_) && !(c.params.text("content") ?? "").trim().is_empty() { out.push(Item { key: "aloud", label: "Read aloud", does: .Aloud }) }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
     if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
@@ -421,6 +426,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .TakeSound => s.move_sound(true)
         .LineUp => s.press_sound("lineUp")
         .Separate => s.press_sound("separate")
+        .Denoise => s.press_sound("denoise")
         .Aloud => s.press_sound("aloud")
         .Multicam => s.press_sound("multicam")
         .ReturnSound => s.move_sound(false)

@@ -298,6 +298,7 @@ priv fn settings_sheet(mut sheet: Sheet, ask: std.json.DocNode, p: project.Proje
     }
     add_title(mut sheet, "loudness", "Loudness")
     if plain_clips { add_button(mut sheet, "clean", "Clean voice", "", !clips.any({ c => is_library(c) })) }
+    if clips.any({ c => can_separate(c) && !chain_of(c.params).contains("noise") }) { add_button(mut sheet, "denoise", "Reduce noise", "", true) }
     if clips.any({ c => can_separate(c) }) { add_button(mut sheet, "separate", "Separate voice", "", true) }
     add_button(mut sheet, "loud:voice", "As loud as a voice", "", true)
     add_button(mut sheet, "loud:music", "As loud as music", "", true)
@@ -363,7 +364,8 @@ priv fn effect_rows(mut sheet: Sheet, p: project.Params, pre: str, of: str) {
     if !chain.is_empty() { add_put(mut sheet, "end", "${pre}end", "", feature.Values.new()) }
     let more: Vec<str> = []
     for id in USUAL {
-        if chain.contains(id) { continue }
+        // Each recording has a noise of its own, so a track has none.
+        if chain.contains(id) || (id == "noise" && !pre.is_empty()) { continue }
         if id == "fx" { for kind in ["muffled", "echo", "radio", "robot"] { more.push(kind.clone()) } } else { more.push(effect_of(id).title.clone()) }
     }
     if !more.is_empty() { add_choice(mut sheet, "${pre}add", "Add an effect", "", more) }

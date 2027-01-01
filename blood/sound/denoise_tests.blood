@@ -1,0 +1,64 @@
+/// Steady noise out of a recording.
+namespace sound
+
+priv const ROOM: str = "-70 -71 -72 -73 -74 -75 -76 -77 -78 -79 -80 -81"
+
+test "the noise of each file is listened to once, and then it is one step" {
+    let c = talk()
+    let before = project.save(c.project)
+    assert send(mut c, "denoise", r#"{"clips":["a","b"],"strength":"strong"}"#) == r#"{"needs":["floor"],"clips":["a","b"],"rooms":[{"file":"rec","media":"rec","number":0,"parts":[[0,25]]}],"send":{"do":"sound.denoise","scene":"s","clips":["a","b"],"strength":"strong"}}"#
+    assert project.save(c.project) == before
+    assert send(mut c, "denoise", "{\"clips\":[\"a\",\"b\"],\"strength\":\"strong\",\"floor\":{\"rec\":\"$ROOM\"}}") == r#"ok {"clips":["a","b"]}"#
+    assert settings(c.project, "b", "") == "noiseAmount 20, noiseOn true, audioChain noise, noiseFloor $ROOM"
+    // Another strength needs nobody to listen, and is heard in the order of the others.
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"gate"}"#) == r#"ok {"clip":"a","effects":"noisereduction, gate"}"#
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"noise reduction","amount":8}"#) == r#"ok {"clip":"a","effects":"noisereduction, gate"}"#
+    assert settings(c.project, "a", "noiseA") == "noiseAmount 8"
+    assert send(mut c, "denoise", r#"{"clip":"a","off":true}"#) == r#"ok {"clip":"a","effects":"gate"}"#
+    assert settings(c.project, "a", "noise") == ""
+    for i in 0..4 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "a file without a steady noise stays as it is, and says so" {
+    let c = talk()
+    assert send(mut c, "denoise", r#"{"clip":"song","floor":{"tune":null}}"#) == "No steady noise is heard under it, so nothing changes."
+    assert send(mut c, "denoise", r#"{"clip":"song","lang":"id","floor":{"tune":null}}"#).starts_with("Tidak terdengar derau")
+    assert send(mut c, "denoise", "{\"clips\":\"all\",\"amount\":9,\"floor\":{\"rec\":\"$ROOM\",\"tune\":null}}") == r#"ok {"clips":["a","b","song"],"quiet":["song"]}"#
+    assert settings(c.project, "a", "noiseA") == "noiseAmount 9" && settings(c.project, "song", "") == ""
+}
+
+test "adding the effect by its name listens first too" {
+    let c = talk()
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"hiss","style":"light","over":true}"#).ends_with(r#""send":{"do":"sound.denoise","scene":"s","clips":["a"],"strength":"light","over":true}}"#)
+    assert send(mut c, "effect", r#"{"track":"music","effect":"denoise"}"#).starts_with("Each recording has a noise of its own.")
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"denoise","on":false}"#) == "There is no noise reduction to switch off here."
+    assert send(mut c, "denoise", r#"{"clip":"a","strength":"huge"}"#) == "\"strength\" is one of light, medium, strong."
+    assert send(mut c, "denoise", r#"{"clip":"a","amount":99}"#) == "\"amount\" is a number from 0 to 30."
+    assert send(mut c, "denoise", r#"{"clip":"a","floor":{"rec":"loud"}}"#) == FLOOR_FORM && send(mut c, "denoise", r#"{"clip":"a","floor":3}"#) == FLOOR_FORM
+}
+
+test "of a long recording four parts are listened to, on the audio track that plays" {
+    let c = talk()
+    c.project.scenes[0].tracks.main.clips[0].params.set(project.AUDIO_TRACK, .Number(2.0))
+    let said = send(mut c, "denoise", r#"{"clip":"a"}"#)
+    assert said.contains(r#""rooms":[{"file":"rec#2","media":"rec","number":2,"parts":[[0,25]]}]"#)
+    assert listened(0.0, 585.0) == "[[0,30],[190,220],[380,410],[570,600]]" && listened(100.0, 190.0) == "[[85,205]]"
+}
+
+test "a person presses a button, which is gone then, and sets how much" {
+    let c = talk()
+    assert shown(c, at_settings("a", "")).contains("|button clean=|button denoise=|button separate=|")
+    let asks = r#"{"needs":["floor"],"clips":["a"],"rooms":[{"file":"rec","media":"rec","number":0,"parts":[[0,25]]}],"send":{"do":"sound.denoise","scene":"s","clips":["a"],"person":true}}"#
+    assert push(mut c, "a", "denoise") == asks
+    // The same from the list of effects.
+    assert wrote(mut c, "a", "add", "noise reduction") == "same$asks"
+    assert send(mut c, "denoise", "{\"scene\":\"s\",\"clips\":[\"a\"],\"person\":true,\"floor\":{\"rec\":\"$ROOM\"}}") == r#"ok {"clip":"a","effects":"noisereduction"}"#
+    let parts = shown(c, at_settings("a", ""))
+    assert !parts.contains("button denoise") && parts.contains("|more fx:noise=|switch on:noise=on|choice style:noise=medium|number set:noise:amount=12|")
+    assert wrote(mut c, "a", "style:noise", "strong") == "ok" && settings(c.project, "a", "noiseA") == "noiseAmount 20"
+    // Its neighbour is of the same recording; the song has a room of its own.
+    assert send(mut c, "copy", r#"{"from":"a","clips":["b","song"]}"#).starts_with("ok ")
+    assert settings(c.project, "b", "noiseF") == "noiseFloor $ROOM" && settings(c.project, "song", "noise") == ""
+    assert push(mut c, "a", "out:noise").starts_with("ok ") && settings(c.project, "a", "") == ""
+}
