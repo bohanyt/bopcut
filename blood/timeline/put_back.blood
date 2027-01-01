@@ -95,11 +95,13 @@ priv fn come_again(s: project.Scene, how: How, mut ids: Ids, old: project.Scene,
         return insert_new(s, how, mut ids, move c, at)?.edits
     }
     if !on_main { c.start = stands_at(old, s, c.start) }
-    let track = old.track_of(c.id) ?? return add(s, how, mut ids, move c, .Auto)?
+    let track = ""
+    if old.track_of(c.id) is .Some(id) { track = id.to_owned() }
+    if track.is_empty() { return add(s, how, mut ids, move c, .Auto)? }
     if s.track(track) is .Some(t) {
         if !t.locked {
-            match try add(s, how, mut ids, c.clone(), .On { track: track.to_owned() }) {
-                .Ok(edits) => return edits,
+            match try add(s, how, mut ids, c.clone(), .On { track: track.clone() }) {
+                .Ok(edits) => return edits.clone(),
                 .Err(.NoRoom) => {}
                 .Err(why) => fail why,
             }
@@ -108,7 +110,7 @@ priv fn come_again(s: project.Scene, how: How, mut ids: Ids, old: project.Scene,
     }
     // Its track went with its last clip: it comes again under its name, for the others that were on it too.
     let own = Ids.named(track, "${track}-")
-    let at: Spot = if next_track(s, old, track) is .Some(below) { .Before { track: below } } else { .Last }
+    let at: Spot = if next_track(s, old, track) is .Some(below) { .Before { track: below.clone() } } else { .Last }
     add(s, how, mut own, move c, .New { at })?
 }
 
