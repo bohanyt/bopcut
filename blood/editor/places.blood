@@ -22,7 +22,7 @@ fn Editor.stand_cards(mut s: Editor) {
     if !s.docked() { s.cards = []; return }
     // The picture gets a little more than half, until a person moves the line. The script stands in the room of the
     // preview: with less than this there is a single line to read, and hardly a picture.
-    s.style.stands.upper_part = if s.settings.script { 0.6 } else { 0.55 }
+    s.style.stands.upper_part = if s.settings.script { 0.66 } else { 0.55 }
     let frame = s.scene().canvas ?? s.work.project.settings.canvas
     let room = s.settings.dock(s.settings.kind, s.style.stands).without_script().boxes(s.dock_area(), s.theme.dock_gap)
     for (place, a) in room { if place == .Preview { s.style.stands.script_above = shell.script_above(a, frame.width.to_f32() / std.num.max(frame.height.to_f32(), 1.0)) } }

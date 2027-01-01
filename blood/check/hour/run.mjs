@@ -335,9 +335,9 @@ async function exportFilm(size) {
 		await press(t("Export", "Ekspor"), "#head");
 		await until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
 		const sizes = page.locator('#export [data-key="size"] select, #export select[data-key="size"]').first();
-		const label = (await sizes.locator("option").allTextContents()).find((text) => text.startsWith(size));
-		if (!label) throw Error(`no ${size} among the sizes`);
-		await sizes.selectOption({ label });
+		const index = (await sizes.locator("option").allTextContents()).findIndex((text) => text.startsWith(size));
+		if (index < 0) throw Error(`no ${size} among the sizes`);
+		await sizes.selectOption({ index });
 		await page.waitForTimeout(800);
 		const began = Date.now();
 		const coming = page.waitForEvent("download", { timeout: 1500000 });
@@ -366,7 +366,7 @@ async function end() {
 }
 
 if (story) {
-	await story.default({ page, at, media, pictures, t, tongue, isOwn, step, press, key, until, becomes, dropFiles, tile, inView, onClip, drag, goTo, secondAt, whole, still, allClips, mainClips, report, span, openTab, exportFilm, split: SPLIT });
+	await story.default({ page, at, media, pictures, t, tongue, isOwn, step, press, key, until, becomes, dropFiles, tile, inView, onClip, drag, goTo, secondAt, whole, still, allClips, mainClips, report, span, openTab, exportFilm, split: isOwn ? "w" : "Control+b" });
 	await end();
 }
 
