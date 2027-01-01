@@ -95,7 +95,7 @@ const LEAVE = 0.3;
 
 /**
  * A whole take: `{ problem, pauses, saves }`. `problem` is "" or a word of the panel. `pauses` are `[from, to]` in
- * seconds; `saves` is how much shorter the take gets without the long ones inside it.
+ * seconds; `saves` is how much shorter the take gets without the long ones inside it and the one after the last word.
  */
 export function judge(samples, rate, lost = 0) {
 	const levels = [];
@@ -124,6 +124,6 @@ export function judge(samples, rate, lost = 0) {
 		}
 	}
 	const end = levels.length / STEPS;
-	const long = pauses.filter(([from, to]) => to - from >= LONG && from > 0 && to < end);
-	return { problem: problem(), pauses, saves: Math.round(long.reduce((sum, [from, to]) => sum + to - from - LEAVE, 0) * 10) / 10 };
+	const long = pauses.filter(([from, to]) => to - from >= LONG && from > 0);
+	return { problem: problem(), pauses, saves: Math.round(long.reduce((sum, [from, to]) => sum + to - from - (to < end ? LEAVE : LEAVE / 2), 0) * 10) / 10 };
 }

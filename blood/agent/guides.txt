@@ -342,7 +342,7 @@ Tall, and large at the bottom: transform with "fill":"bottom" in place of 5.
 == shorts
 Several shorts out of one long recording, each a cut of its own. In this order, with your names and times:
 1. {"do":"new","name":"Talk","shape":"tall"} and media.add for the file.
-2. What is said in them, in its seconds: {"do":"media.words","media":"talk","words":[["why",61.2,61.5],["fear",61.5,62],["my",245.2,245.4],["first",245.4,245.8]]} Nobody wrote it down: {"do":"text.hear","file":"talk"} in the open editor.
+2. What is said in them, in its seconds: {"do":"media.words","media":"talk","words":[["why",61.2,61.5],["fear",61.5,62],["my",245.2,245.4],["first",245.4,245.8]]} Nobody wrote it down: {"do":"text.hear","file":"talk"}.
 3. The first, from the start of a sentence to the end of one: {"do":"place","media":"talk","parts":[[61.2,76]],"fill":true,"id":"a"} {"do":"place.fill","clip":"a","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"WHY FEAR IT?","start":0,"duration":2.5} {"do":"scenes.rename","scene":"Main scene","name":"Fear"}
 4. Each other one the same way: {"do":"scenes.new","name":"Money","empty":true,"open":true} {"do":"place","media":"talk","parts":[[245.2,260]],"fill":true,"id":"b"} {"do":"place.fill","clip":"b","point":[0.4,0.4]} {"do":"text.caption","media":"talk","count":1,"size":6,"y":380} {"do":"text.title","text":"MY FIRST MONEY","start":0,"duration":2.5}
 5. "point": where who talks is, in parts of the picture. In the middle: no place.fill. "count":1 is a word at a time; 3 with "spoken":"#ffd60a" a line whose word lights up.
@@ -489,7 +489,7 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 == script
 [story] The whole job. Send it as one list, with your files and words:
 [story] do {"ops":[{"do":"new","name":"The heist","shape":"tall"},{"do":"media.add","path":"vo.mp3"},{"do":"media.words","media":"vo","words":[["They",0.5,0.8]]},{"do":"story.make","voice":"vo","music":{"file":"calm","louder":-3,"on":true},"parts":[{"say":"They planned it for weeks. But one of them talked.","show":["map",{"text":"WEEKS","when":"weeks","size":12,"color":"#ffd60a"},{"file":"phone","when":"But one"}]},{"clip":"meeting","from":52.3,"to":55,"said":[{"who":"Ann","says":"we go tonight"}]},{"say":"Nobody came.","show":{"need":"an empty street"}}]},{"do":"check"}]}
-[story] media.add for each file; its id is the name without the ending. Nobody wrote the words down: {"do":"text.hear","file":"vo"} in the open editor. No recording: {"do":"sound.speak","text":"They planned it."}
+[story] media.add for each file; its id is the name without the ending. Nobody wrote the words down: {"do":"text.hear","file":"vo"}. No recording: {"do":"sound.speak","text":"They planned it."}
 [story] "say": word for word. "show": the first with the line, others at "when", words of it, or evenly. "need": still to find. Captions come by themselves. "pauses":0.4 beside "parts": no silence stays longer.
 [story] A word larger in the captions: {"do":"text.mark","words":["weeks"],"size":1.6,"color":"#ffd60a"}
 [story] A change: story.make again, whole. What was changed on a clip since stays: {"do":"transform","clip":"text-1","y":-400}

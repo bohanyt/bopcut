@@ -7,7 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { Files } from "../files.js";
-import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf, waveOf } from "../hear.js";
+import { beatsOf, clicksOf, clipsLoud, coveredIn, floorOf, loudOf, waveOf } from "../hear.js";
 import { only, RATE, SECOND, soundsOf } from "../mix.js";
 import { Outside } from "../outside.js";
 import { openFilm } from "../../web/sources/film.js";
@@ -55,6 +55,22 @@ test("how loud a recording is, and where it is silent", { timeout: 60000, skip: 
 	await assert.rejects(loudOf(path, { ffmpeg: "no-such-program" }), /FFmpeg is not installed/);
 	// A picture has no sound to measure.
 	assert.deepEqual((await loudOf(`${folder}/none.wav`)).levels, []);
+});
+
+/** Half a second of a tone, half a second of nothing, and a hiss under all of it. */
+const HISSING = "aevalsrc='0.3*sin(2*PI*300*t)*lt(mod(t,1),0.5)+0.01*(random(0)-0.5)':s=48000:d=12";
+
+test("the noise under a voice, on any audio track of a file", { timeout: 60000, skip: TOOLS }, async (t) => {
+	const folder = await tempRoot(t);
+	const path = sound(`${folder}/said.wav`, HISSING);
+	const floor = await floorOf(path, { parts: [[0, 6], [6, 30]] });
+	const levels = floor.split(" ").map(Number);
+	// 0.01 wide from end to end is -50.8 dB, over 48000 hertz on both sides of zero.
+	assert.ok(levels.length === 66 && levels.slice(45, 60).every((level) => Math.abs(level + 97.6) < 3), floor);
+	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "anullsrc=d=12", "-i", path, "-map", "0", "-map", "1", `${folder}/two.mka`], { windowsHide: true });
+	assert.equal(await floorOf(`${folder}/two.mka`, { parts: [[0, 12]] }), null);
+	assert.equal((await floorOf(`${folder}/two.mka`, { track: 1, parts: [[0, 12]] })).split(" ").length, 66);
+	await assert.rejects(floorOf(path, { parts: [[0, 12]], ffmpeg: "no-such-program" }), /FFmpeg is not installed/);
 });
 
 test("the beats of a song, on any audio track of a file", { timeout: 60000, skip: TOOLS }, async (t) => {
@@ -245,6 +261,30 @@ test("an agent puts a wave on a song, which is heard once and goes with it", WIR
 	await ask({ do: "delete", clip: "song" });
 	const left = await ask({ do: "shapes.read" });
 	assert.ok(!/\bw2? wave/.test(left) && /4 to 6 s/.test(left), left);
+});
+
+test("an agent takes the hiss out of a recording, which is listened to once", WIRED, async (t) => {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	sound(`${footage}/said.wav`, HISSING);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	let heard = 0;
+	const floor = (...how) => (heard++, floorOf(...how));
+	const agents = new Agents({ rooms, outside, files: new Files({ root, outside, folders: [footage] }), reel: REEL, floor });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	await ask({ do: "new", name: "Reel", shape: "tall" });
+	await ask({ do: "media.add", path: "said.wav" }, { do: "place", media: "said", start: 0, duration: 12, id: "said" });
+	assert.match(await ask({ do: "sound.denoise", clip: "said", strength: "strong" }), /^1 sound\.denoise: ok .*noisereduction/);
+	assert.match(await ask({ do: "sound.denoise", clip: "said", strength: "light" }), /^1 sound\.denoise: ok /);
+	assert.equal(heard, 1);
+	assert.match(await ask({ do: "sound.read", clip: "said" }), /noisereduction: amount 6/);
 });
 
 test("an agent asks for the beats of a song and cuts to them", WIRED, async (t) => {

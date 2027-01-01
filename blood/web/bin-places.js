@@ -13,7 +13,7 @@ const SPLITS = {
 	text: [
 		{ part: "", name: () => say("Text", "Teks") },
 		{ part: "templates", name: () => say("Templates", "Template"), from: ["mine"], keys: /^(saveTemplate$|addTemplate$|template:|forget-template:)/ },
-		{ part: "captions", name: () => say("Captions", "Caption"), from: ["captions"], keys: /^fillers$/, folds: ["listen"] },
+		{ part: "captions", name: () => say("Captions", "Caption"), from: ["captions"], keys: /^fillers$/, folds: ["listen", "looks"] },
 	],
 	sound: [
 		{ part: "", name: () => say("Library", "Pustaka") },
@@ -84,11 +84,17 @@ function asForm(parts) {
 	const take = (wanted) => parts.filter(wanted);
 	const listen = take(({ key }) => key.startsWith("listen:"));
 	const heading = take(({ key }) => key === "listen").map(({ label }) => ({ kind: "text", key: "listen to", label, side: "over" }));
+	// A style counts for the captions that are here and for those to come.
+	const styles = take(({ key }) => key === "looks").map(({ label }) => ({ kind: "text", key: "looks of captions", label, side: "over" }));
+	const samples = take(({ kind }) => kind === "sample").map((one) => ({ ...one, shows: one.key.slice("wear:".length) }));
 	const count = take(({ key }) => key === "count").map((one) => ({ kind: "choice", key: one.key, label: one.label, side: one.side, items: WORDS }));
 	return [
 		{ kind: "button", key: BRING_CAPTIONS, label: say("Import", "Impor"), sign: "import" },
 		...take(({ key }) => key === "language"),
 		...count,
+		...(samples.length ? styles : []),
+		...samples,
+		...take(({ key }) => key === "back:captions"),
 		...heading,
 		...listen,
 		...take(({ key }) => key === "names"),

@@ -58,6 +58,8 @@ export class Host {
 	broken = null;
 	/** A promise while a new module starts, when `start` can't answer at once. */
 	ready = null;
+	/** The count and the name of the last `turn`. */
+	#turn = "";
 	/** For checks: the next call goes through this export, with these numbers after the bytes. */
 	via = null;
 
@@ -95,9 +97,13 @@ export class Host {
 	 *
 	 * A project that was open stays open when the file does not open: its journal, its history and
 	 * its unsent steps are as before, and the answer has `stays: true`.
+	 *
+	 * With `history`, `gap` says that the text has steps which that history knows nothing of: what is in it is undone
+	 * exactly then, or not at all.
 	 */
 	open(text, options = {}) {
-		const { as = "writer", history } = options;
+		const { as = "writer", history, gap = false } = options;
+		this.#turn = "";
 		const bytes = toBytes(text);
 		const busy = this.#notNow();
 		if (busy && busy.kind !== "broken") return busy;
@@ -138,7 +144,7 @@ export class Host {
 		this.role = as;
 		this.#noted(head);
 		if (history && as !== "log") {
-			const kept = encodeCall("setHistory", {}, history);
+			const kept = encodeCall("setHistory", gap ? { gap } : {}, history);
 			const set = this.#ask("setHistory", kept);
 			if (set.head.ok) {
 				start.push({ name: "setHistory", bytes: kept, ok: true });
@@ -277,13 +283,20 @@ export class Host {
 		return this.#change("undo", { mode, ...(step && { step }) }, undefined, "Undo");
 	}
 
-	/** The writer's own steps, the next one first: `{ done, undone }`, each `{ step, label, about }`. */
+	/** The steps undo and redo take, the next one first: `{ done, undone }`, each `{ step, label, about }`, and `by` for what a program did. */
 	past() {
 		return this.#read("past").head;
 	}
 
 	redo(mode = "strict") {
 		return this.#change("redo", { mode }, undefined, "Redo");
+	}
+
+	/** A call of a program that is called `by` begins: its steps are one thing to undo for the person it works for. */
+	turn(by = "") {
+		if (this.#turn === `${this.next} ${by}`) return;
+		this.#change("turn", { label: by });
+		this.#turn = `${this.next} ${by}`;
 	}
 
 	/** Puts the step that undo would take aside, so that older ones can be undone. */
@@ -378,8 +391,8 @@ export class Host {
 	}
 
 	/**
-	 * What a writer takes along when its page loads again: its name, its count, its history and the
-	 * steps the log has not answered. keep.js stores it.
+	 * What a writer takes along when its page loads again: its name, the last step of the log it has, its count, its
+	 * history and the steps the log has not answered. keep.js stores it.
 	 */
 	leave() {
 		let history = null;
@@ -393,6 +406,7 @@ export class Host {
 		}
 		return {
 			writer: this.writer,
+			seen: this.seen,
 			next: this.next,
 			history,
 			steps: [...this.pending.values()],
@@ -413,6 +427,7 @@ export class Host {
 			seen,
 			next: left.next,
 			history: left.history,
+			gap: seen !== left.seen,
 		});
 		if (!opened.ok) return opened;
 		return this.takeUp(left.steps, answered);

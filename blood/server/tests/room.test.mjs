@@ -263,6 +263,58 @@ test("a page that loads again goes on with its history and the steps it had not 
 	leaveAll([page, b, agentAgain, other]);
 });
 
+test("after steps that a tab never heard of, its own undo is exact or refused, and the history of another state is not used", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const line = flaky(directLink(rooms, "p"));
+	const a = makeSeat(rooms, "p", "tab-1", { link: line });
+	const b = makeSeat(rooms, "p", "tab-2");
+	await joinAll([a, b]);
+	a.run("One", [rename("c1", "one")]);
+	a.run("Zero", [rename("c0", "mine")]);
+	await allSettled(room, [a, b]);
+	const stored = new Map();
+	const storage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value), removeItem: (key) => void stored.delete(key) };
+	assert.equal(a.keep(storage, "p"), true);
+	const kept = take(storage, "p");
+
+	// Away while another tab goes on and the steps are let go of: it loads the whole text.
+	line.cut();
+	await until(() => a.tells.some((told) => told.kind === "offline"), "the tab to notice");
+	b.run("Theirs", [rename("c0", "theirs")]);
+	await allSettled(room, [b]);
+	await room.flush();
+	line.mend();
+	await allSettled(room, [a, b], "the tab to come back");
+	assert.equal(a.loads, 2);
+	const no = a.undo();
+	assert.equal(no.ok, false, "a tab's own step is not forced over what it never heard of");
+	assert.match(no.why, /changed in the meantime/);
+	assert.equal(a.host.skip().done, true);
+	assert.equal(a.undo().ok, true);
+	await allSettled(room, [a, b]);
+	assert.deepEqual([name(textOf(room.host), "c0"), name(textOf(room.host), "c1")], ["theirs", "clip 1"]);
+	leaveAll([a]);
+	a.host.dispose();
+
+	// The same for a page that loads again. On another line of steps, or an earlier state, nothing of it is there to undo.
+	const again = async (kept) => {
+		const seat = makeSeat(rooms, "p", "tab-1", { kept });
+		await joinAll([seat]);
+		const { done } = seat.host.past();
+		const { ok } = seat.undo();
+		leaveAll([seat]);
+		return [done.length, ok];
+	};
+	assert.deepEqual(await again({ ...kept }), [2, false]);
+	assert.deepEqual(await again({ ...kept, line: "another" }), [0, true]);
+	assert.deepEqual(await again({ ...kept, seen: 99 }), [0, true]);
+	leaveAll([b]);
+});
+
 test("the server stops at every place of a write: nothing it answered is lost, and the file is whole", TIME, async (t) => {
 	const text = makeProject(3);
 	const steps = 7;

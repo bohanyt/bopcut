@@ -21,6 +21,8 @@ const RUN_FROM = 0.3;
 const STILL = -1e6;
 /** The largest side of a painted text, in pixels of its canvas. */
 const MOST = 4096;
+/** A text that makes itself smaller to fit gets no smaller than this share of its size. */
+const LEAST = 0.05;
 /** A text is painted for the next of these sizes above the one it has on the screen: each is this much larger than the last. */
 const LADDER = Math.SQRT2;
 /**
@@ -445,10 +447,10 @@ export class Texts {
 	 * A text kept inside a width, laid out as the editor before this one did, so that saved projects look the same: which
 	 * words stand in each row, and the `share` of its size that it gets. A row that fits stays as it was typed. A longer one
 	 * breaks between its words, and its last word does not stand alone when the one before fits beside it. With too many rows,
-	 * or a word that is too wide, all of it gets smaller by fiftieths, down to half. Too long even then, its rows get as wide
-	 * as they must: nothing is cut off.
+	 * or a word that is too wide, all of it gets smaller by fiftieths, down to half. Too long even then, it gets more rows, and
+	 * only then smaller again, until they take no more than half of the frame: no word runs out of the picture.
 	 */
-	#inside(style, base, paragraphs) {
+	#inside(style, base, paragraphs, frame) {
 		this.#use(fontOf(style, base), style.letterSpacing, style.fontKerning);
 		const space = this.#width(" ");
 		const wide = (words) => this.#width(words.map(({ text }) => text).join(" "));
@@ -462,10 +464,12 @@ export class Texts {
 			const rows = inRoom(roomAt(share));
 			if (rows.length <= most && rows.every((words) => wide(words) <= roomAt(share))) return { rows, share };
 		}
-		let room = roomAt(0.5);
-		const widest = Math.max(...paragraphs.map(wide));
-		while (inRoom(room).length > most && room < widest) room = Math.max(1, room * 1.05);
-		return { rows: inRoom(room), share: 0.5 };
+		const holds = (share) => {
+			const rows = inRoom(roomAt(share));
+			return rows.every((words) => wide(words) <= roomAt(share)) && rows.length * style.lineHeight * base * share <= frame.height / 2;
+		};
+		const share = holds(0.5) ? 0.5 : (largest(LEAST, 0.5, holds) ?? LEAST);
+		return { rows: inRoom(roomAt(share)), share };
 	}
 
 	/** Lines, words and their places, in pixels of the frame, from the middle of the block of text. */
@@ -491,14 +495,26 @@ export class Texts {
 		} else for (const row of content.split("\n")) paragraphs.push(row.split(" ").map((text) => ({ text, isKey: false, isSpoken: false, shown: 1, isCut: false, scale: 1 })));
 
 		const fitWidth = !isCaption && style["fit.width"] > 0 ? style["fit.width"] : 0;
-		const { rows, share } = fitWidth > 0 ? this.#inside(style, base, paragraphs) : { rows: paragraphs, share: 1 };
-		const px = base * share;
-		const spacing = style.letterSpacing * share;
-		this.#use(fontOf(style, px), spacing, style.fontKerning);
-		const space = this.#width(" ") + (style["caption.wordSpacing"] || 0) * px;
-		for (const word of rows.flat()) word.width = this.#width(word.text) * word.scale;
+		const { rows, share: fitted } = fitWidth > 0 ? this.#inside(style, base, paragraphs, frame) : { rows: paragraphs, share: 1 };
 		const limit = isCaption ? style["caption.maxWidth"] : 0;
-		const made = { space, lines: rows.flatMap((words) => wrapped(words, limit, space, style["caption.noOrphan"])).map((words) => ({ words })) };
+		/** The lines at this share of the size. */
+		const at = (share) => {
+			const px = base * share;
+			const spacing = style.letterSpacing * share;
+			this.#use(fontOf(style, px), spacing, style.fontKerning);
+			const space = this.#width(" ") + (style["caption.wordSpacing"] || 0) * px;
+			for (const word of rows.flat()) word.width = this.#width(word.text) * word.scale;
+			return { share, px, spacing, space, lines: rows.flatMap((words) => wrapped(words, limit, space, style["caption.noOrphan"])).map((words) => ({ words })) };
+		};
+		let made = at(fitted);
+		if (isCaption) {
+			// A caption keeps its size, but not one at which words of it lie outside of the frame.
+			const isInside = ({ lines, space, px }) =>
+				lines.every(({ words }) => words.reduce((sum, word, i) => sum + word.width + (i ? space * Math.max(word.scale, words[i - 1].scale) : 0), 0) <= frame.width) &&
+				lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px <= frame.height;
+			if (!isInside(made)) made = at(largest(LEAST, 1, (share) => isInside(at(share))) ?? LEAST);
+		}
+		const { share, px, spacing } = made;
 		const metrics = this.#ink.measureText("Hg");
 		const ascent = metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent ?? px * 0.8;
 		const descent = metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent ?? px * 0.2;
@@ -785,7 +801,9 @@ export class Texts {
 		}
 		const turns = now?.kind === "write-on" ? PEN_TURNS : TURNS;
 		const span = units > 1 ? Math.min(turns.most, Math.max(turns.least, turns.of / units)) : 1;
-		const howFar = (unit) => clamp01((now.share - (units > 1 ? (unit / (units - 1)) * (1 - span) : 0)) / span);
+		// The share says how much of the text is there: when it leaves it goes from 1 to 0, and the first letter goes first.
+		const gone = now?.leaves ? 1 - now.share : now?.share;
+		const howFar = (unit) => clamp01((gone - (units > 1 ? (unit / (units - 1)) * (1 - span) : 0)) / span);
 		for (const line of lines) {
 			const base = line.base;
 			const { middle } = line;
@@ -852,7 +870,7 @@ export class Texts {
 					if (now.kind === "scramble") {
 						// Another letter stands in its place until its turn has come; the turns are evenly spread.
 						piece.alpha *= now.leaves ? eased : 1;
-						const isTurned = now.leaves ? now.share <= (word.unit + i) / units + 1e-6 : now.share >= (word.unit + i + 1) / units - 1e-6;
+						const isTurned = now.leaves ? gone <= (word.unit + i) / units + 1e-6 : gone >= (word.unit + i + 1) / units - 1e-6;
 						if (!isTurned && !single) {
 							const pool = POOLS.find(([is]) => is.test(piece.text))?.[1] ?? line.words.flatMap((w) => w.letters).filter((l) => STRONG.test(l));
 							if (pool.length) {
@@ -884,14 +902,17 @@ export class Texts {
 		const last = pieces[pieces.length - 1];
 		let line = made.lines[0];
 		let x = line ? (line.isRight ? line.left + line.width : line.left) : 0;
-		let alpha = 1;
 		if (last) {
 			line = last.word.line;
 			x = last.isRight ? last.left - px * CARET * 1.5 : last.left + last.width + px * CARET * 0.5;
-			alpha = last.alpha;
 		}
-		if (!line || !(alpha > 0)) return null;
-		return [x, line.base - made.ascent * 0.92 * line.grow, px * CARET, (made.ascent * 0.92 + made.descent * 0.6) * line.grow, alpha];
+		if (!line || (last && !(last.alpha > 0))) return null;
+		const top = line.base - made.ascent * 0.92 * line.grow;
+		const tall = (made.ascent * 0.92 + made.descent * 0.6) * line.grow;
+		if (!last) return [x, top, px * CARET, tall, 1];
+		// It grows with a word that is being said.
+		const { cx, cy, grow } = last;
+		return [cx + (x - cx) * grow, cy + (top - cy) * grow, px * CARET * grow, tall * grow, last.alpha];
 	}
 
 	/** The boxes behind a text: one around all of it, one for each line, or one for each word. Where they overlap the colour is laid on once. */
@@ -967,6 +988,17 @@ function popped(here) {
 	const at = clamp01(here) * (POP.length - 1);
 	const i = Math.min(POP.length - 2, Math.floor(at));
 	return POP[i] + (POP[i + 1] - POP[i]) * (at - i);
+}
+
+/** The largest share of the size, between these two, at which a text fits, found by halving the room eight times. Null when it fits at none. */
+function largest(low, high, fits) {
+	let best = null;
+	for (let round = 0; round < 8; round++) {
+		const middle = (low + high) / 2;
+		if (fits(middle)) low = best = middle;
+		else high = middle;
+	}
+	return best;
 }
 
 /** Words, each with its `width`, in rows of at most `limit` pixels, or in one when that is 0. With `isPaired` the last row has no single word when the one before it fits beside it. */

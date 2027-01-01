@@ -13,6 +13,7 @@ import { Films, filmsHandler, ownBrowser } from "../../server/films.js";
 import { fakeVoices, servicesAt } from "../../server/tests/fake-voices.mjs";
 import { wav } from "./sounds.mjs";
 import {
+	agentHandler,
 	Agents,
 	Files,
 	foldersHandler,
@@ -80,6 +81,8 @@ export async function startSteps(wasm) {
 	let agents = null;
 	/** Who answers for the files, and for what a message wants from outside. */
 	let others = [];
+	/** Who answers the programs that speak the Model Context Protocol. */
+	let programs = null;
 	const opened = [];
 	/** Folders beside the root, which no project sees before a person opens them. */
 	const apart = [];
@@ -107,6 +110,7 @@ export async function startSteps(wasm) {
 				opened.splice(opened.indexOf(path), 1);
 			},
 		};
+		programs = agentHandler(agents);
 		others = [mediaHandler(agents), givenHandler(agents), templatesHandler(agents), filmsHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), setupHandler(agents)];
 	};
 	outside();
@@ -136,7 +140,8 @@ export async function startSteps(wasm) {
 			const { pathname } = new URL(request.url, "http://localhost");
 			const other = ["/media/", "/given/", "/templates", "/films/", "/folders", "/versions/", "/projects", "/script/", "/brief/", "/speak"].findIndex((start) => pathname.startsWith(start));
 			if (other >= 0 && take) return others[other](request, response);
-			// No program with an AI comes to these checks.
+			if (pathname === "/agent/mcp" && take) return programs(request, response);
+			// The header of the page hears of no program with an AI.
 			if (pathname === "/agent/now") {
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, ai: null, work: null, now: Date.now() }));
 				return true;
@@ -161,6 +166,23 @@ export async function startSteps(wasm) {
 		/** The browser that makes what an agent exports, or none with `[]`: then an open page does. */
 		filmedBy(browser) {
 			agents.films.browser = browser;
+		},
+		/** A program that calls itself `name` and comes over the protocol. Answers `(id, ops)`, which does `ops` in one call. */
+		async program(name) {
+			let session = "";
+			let calls = 0;
+			const ask = async (method, params) => {
+				const answer = await fetch(`${address.slice(0, -PREFIX.length)}/agent/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(session && { "mcp-session-id": session }) }, body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method, params }) });
+				session ||= answer.headers.get("mcp-session-id") ?? "";
+				const { result, error } = await answer.json();
+				if (error) throw Error(`${method}: ${error.message}`);
+				return result;
+			};
+			await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name, version: "1" } });
+			return async (id, ops) => {
+				const { content, isError } = await ask("tools/call", { name: "do", arguments: { project: id, ops } });
+				if (isError) throw Error(content.map(({ text = "" }) => text).join(" ").slice(0, 400));
+			};
 		},
 		/** What an agent does with its tool "do". Fails with what it is told when that is no. */
 		async edit(id, ops, label) {

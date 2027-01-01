@@ -50,6 +50,7 @@ priv fn read_head(mut r: Reader, n: std.json.DocNode) -> Step fails { Damage } {
     let origin: Origin = if opt_text(mut r, n, "undo")? is .Some(of) { .Undo(move of) } else if opt_text(mut r, n, "redo")? is .Some(of) { .Redo(move of) } else { .Fresh }
     Step {
         writer: text_at(mut r, n, "writer")?, seq, base: opt_count(mut r, n, "base")? ?? 0, after: opt_count(mut r, n, "after")? ?? 0
+        turn: opt_count(mut r, n, "turn")? ?? 0, by: opt_text(mut r, n, "by")? ?? ""
         label: opt_text(mut r, n, "label")? ?? "", mode, origin
     }
 }

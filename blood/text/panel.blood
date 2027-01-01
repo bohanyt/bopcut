@@ -152,8 +152,14 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
         let label = sheet.say("Words per caption", "Kata per caption")
         sheet.number("count", label, .Some(usual_count(p).to_f64()), COUNT)
     }
+    let looks = sheet.say("Caption style", "Gaya caption")
+    sheet.put("more", "looks", looks, feature.Values.new())
+    style_parts(mut sheet, there, "wear", caption_look(p, s, there))
+    back_part(mut sheet, there, "back:captions")
+    sheet.put("end", "worn", "", feature.Values.new())
     sheet.title("styles", "Text styles", "Gaya teks")
-    style_parts(mut sheet, there, "")
+    style_parts(mut sheet, there, "style", "")
+    back_part(mut sheet, there, "back")
     if !mine.is_empty() {
         sheet.title("mine", "Your templates", "Template kamu")
         for one in mine { sheet.button("template:${whole_id(one)}", if one.pack.is_empty() { one.name.clone() } else { "${one.name} (${one.pack})" }, true) }
@@ -171,10 +177,6 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     if has {
         let fillers = sheet.say("Take out \"umm\"", "Buang kata \"eh\"")
         sheet.button("fillers", fillers, true)
-    }
-    for one in there.saved {
-        let label = sheet.say("Delete style ${one.name}", "Hapus gaya ${one.name}")
-        sheet.button("forget:${one.name}", label, true)
     }
     for one in mine {
         // A pack goes with its folder.
@@ -280,15 +282,36 @@ priv fn design_label(id: str) -> str {
     }
 }
 
-/// A tile for each style, those of the person first. `worn` is the one the text has.
-priv fn style_parts(mut sheet: Sheet, there: Wardrobe, worn: str) {
+/// The style that captions have here, or that those to come get.
+priv fn caption_look(p: project.Project, s: project.Scene, there: Wardrobe) -> str {
+    let all = in_time(s, { c => is_caption(c) && !is_alone(c) })
+    if all.get_view(0) is .Some(id) { if s.clip(id) is .Some(c) { return c.params.text(WORN) ?? "" } }
+    caption_choice(there) ?? (if is_tall(frame_of(p, s)) { "Bold" } else { "Keyword" })
+}
+
+/// The way back for a style that was taken away.
+priv fn back_part(mut sheet: Sheet, there: Wardrobe, key: str) {
+    let n = there.gone.len()
+    if n == 0 { return }
+    let name = there.gone[n - 1].name.clone()
+    let label = sheet.say("Bring back ${name}", "Kembalikan ${name}")
+    sheet.button(key, label, true)
+}
+
+/// A tile for each style, those of the person first. `worn` is the one the text has. All but those of packs can be taken
+/// away. `does` is the first word of their keys.
+priv fn style_parts(mut sheet: Sheet, there: Wardrobe, does: str, worn: str) {
     for name in style_names(there) {
         let look = if saved_look(there, name) is .Some(own) { own } else { starter(name) ?? project.Params.new() }
         let v = with_side(if worn == name { "now" } else { "" })
         v.json("look", look_drawn(look))
+        if !there.packs.any({ x => x.name == name }) {
+            v.text("away", "forget:${name}")
+            v.text("awayLabel", sheet.say("Delete ${name}", "Hapus ${name}"))
+        }
         // Two words, since the second one is drawn as the one that is said.
         let label = if name.trim().contains(" ") { name.clone() } else { sheet.say("${name} text", starter_label(name)) }
-        sheet.put("sample", "style:${name}", label, move v)
+        sheet.put("sample", "${does}:${name}", label, move v)
     }
 }
 
@@ -416,7 +439,14 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         sheet.pick("place:${spot.key}", label, (y - spot_down(c, spot.key, frame)).abs() <= 1.0)
     }
     sheet.title("styles", "Text styles", "Gaya teks")
-    style_parts(mut sheet, there, c.params.text(WORN) ?? "")
+    style_parts(mut sheet, there, "style", c.params.text(WORN) ?? "")
+    back_part(mut sheet, there, "back")
+    if ids.len() == 1 {
+        let save = sheet.say("Save style as", "Simpan gaya sebagai")
+        let v = feature.Values.new()
+        v.text("side", "")
+        sheet.put("field", "save", save, move v)
+    }
     sheet.title("animation", "Animation", "Animasi")
     let comes = sheet.say("In", "Masuk")
     sheet.choice("in", comes, word_of(c, "animation.in"), ways("animation.in"), false)
@@ -484,10 +514,6 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
             sheet.button("split", split, shown_words(c).len() > 1)
             sheet.button("merge", merge, true)
         }
-        let save = sheet.say("Save style as", "Simpan gaya sebagai")
-        let v = feature.Values.new()
-        v.text("side", "")
-        sheet.put("field", "save", save, move v)
     }
 }
 

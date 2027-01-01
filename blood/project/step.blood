@@ -40,6 +40,11 @@ pub struct Step {
     /// The count of the writer's oldest step that waited for the log when this one was made, 0 for none: the
     /// step is built on it, and the log may have refused it since.
     pub after: u64 = 0
+    /// The count of the first step of the call this one is part of, 0 when it is the first: what one call of an agent
+    /// did is taken back together.
+    pub turn: u64 = 0
+    /// What the program is called whose step it is, for a person. Empty for a person's own.
+    pub by: str = ""
     /// For the person: "Trim clip".
     pub label: str = ""
     pub mode: Mode = .Strict
@@ -50,6 +55,9 @@ pub struct Step {
 }
 
 pub fn step_id(writer: str, seq: u64) -> str { "$writer#$seq" }
+
+/// An agent's writer has the name "agent", or one that begins with "agent-" (server/agents.js).
+pub fn is_agent(writer: str) -> bool { writer == "agent" || writer.starts_with("agent-") }
 
 pub fn Step.id(s: Step) -> str { step_id(s.writer, s.seq) }
 

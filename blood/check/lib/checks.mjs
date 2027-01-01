@@ -17,9 +17,11 @@ export class Checks {
 			console.log(`  ok    ${what}${note ? `  (${note})` : ""}`);
 		} catch (error) {
 			this.failed++;
-			const [why] = String(error?.message ?? error).split("\n");
+			const [why, ...more] = String(error?.message ?? error).split("\n");
 			const line = /subjects[\\/]([\w-]+\.mjs:\d+)/.exec(error?.stack)?.[1];
 			console.log(`  FAIL  ${what}  (${why})${line ? `  at ${line}` : ""}`);
+			// What the browser waited for, when a press came to nothing.
+			for (const one of more.filter((one) => /^\s+- /.test(one)).slice(0, 8)) console.log(`          ${one.trim().slice(0, 220)}`);
 			await this.seen?.(this.failed);
 		}
 	}

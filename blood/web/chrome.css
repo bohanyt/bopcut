@@ -169,6 +169,20 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #angles .name { position: absolute; inset: auto 0 0; padding: 6px 5px 3px; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); color: #fff; font: 500 11px/13px var(--letters); text-align: start; }
 #angles .none { opacity: var(--off); }
 
+/* The pictures at a cut that is moved. It takes no press. */
+#cut-view { position: fixed; z-index: 3; box-sizing: border-box; min-width: 240px; padding: 8px; background: var(--menu); color: var(--ink); border: 1px solid var(--menu-line); border-radius: var(--menu-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); font: 500 var(--quiet-text) var(--letters); pointer-events: none; }
+#cut-view[hidden] { display: none; }
+#cut-view .stills { display: flex; justify-content: center; gap: 4px; margin-bottom: 6px; }
+#cut-view .stills:empty { display: none; }
+#cut-view figure { position: relative; display: grid; gap: 3px; margin: 0; text-align: center; color: var(--quiet); }
+#cut-view canvas { display: block; border-radius: 3px; background: #000; }
+#cut-view figure b { position: absolute; inset: 0 0 16px; display: grid; place-items: center; padding: 4px; overflow: hidden; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+#cut-view figure span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#cut-view header { display: flex; justify-content: space-between; gap: 16px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+#cut-view strong { display: block; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Its line is always there, so the pictures stay in place as an end is reached and left. */
+#cut-view p { min-height: 1.3em; margin: 0; }
+
 /* A file of the bin, opened to pick a part of it, and the words that are said in it (trimmer.js). */
 #trimmer, #trimmer-words, #halves, #model-view { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) var(--letters); user-select: none; }
 :is(#trimmer, #trimmer-words, #halves, #model-view)[hidden] { display: none; }
@@ -235,6 +249,9 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #halves .ask[hidden] { display: block; visibility: hidden; }
 #halves .sides { display: flex; gap: 2px; }
 #halves .sides button[aria-pressed="true"] { background: var(--button-hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
+#halves footer { flex-wrap: wrap; }
+#halves .tall { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--gap); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#halves .tall input { flex: 0 1 120px; min-width: 60px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 #halves button:disabled { opacity: var(--off); }
 /* A 3D model of the bin, seen before it is placed (model-view.js). */
 #model-view .picture { background: radial-gradient(#4a4d52, #202225); }
@@ -360,6 +377,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 .scene-bar .bare span { display: none; }
 .scene-bar p { min-width: 0; margin: 0; color: var(--quiet); font: 400 12px/1.25 var(--letters); white-space: normal; }
 @container (max-width: 520px) { .scene-bar .tools button span { display: none; } }
+/* In a narrow bar the buttons need the room, and the tip of the button says it. */
+@container (max-width: 640px) { .scene-bar:not(.floating) .how { display: none; } }
 .scene-bar.floating { position: absolute; inset: 0; pointer-events: none; }
 .scene-bar.floating :is(.tools, .views) { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); flex-direction: column; margin: 0; padding: 2px; border-radius: 8px; background: rgb(0 0 0 / 0.6); pointer-events: auto; }
 .scene-bar.floating .views { left: auto; right: 4px; }

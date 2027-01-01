@@ -247,8 +247,10 @@ priv fn list_styles(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let there = wardrobe(ask, p)
     v.json("saved", "[${std.text.join([feature.quoted(x.name) for x in there.saved], ",")}]")
     if !there.packs.is_empty() { v.json("packs", "[${std.text.join([feature.quoted(x.name) for x in there.packs], ",")}]") }
-    v.json("starters", "[${std.text.join([feature.quoted(titled(n)) for n in STARTERS], ",")}]")
+    v.json("starters", "[${std.text.join([feature.quoted(titled(n)) for n in STARTERS if !is_away(there, n)], ",")}]")
+    if !there.gone.is_empty() { v.json("gone", "[${std.text.join([feature.quoted(x.name) for x in there.gone], ",")}]") }
     if chosen_of(there) is .Some(name) { v.text("default", name) }
+    if spoken_of(there) is .Some(name) { v.text("captions", name) }
     let shelf = shelf_in(ask)?
     v.json("fonts", "[${std.text.join([feature.quoted(n) for n in shelf_names(shelf)], ",")}]")
     feature.says(v)
@@ -288,7 +290,7 @@ priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     if usual is .Some(on) { if on { edits.append_move(choose(p, name)) } else if (chosen_of(wardrobe(ask, p)) ?? "") == name { edits.append_move(choose(p, "")) } }
     let kept = library_of(ask)
     if kept.saved.find_index({ x => x.name == name }) is .Some(i) { kept.saved[i].look = json.clone() } else {
-        if kept.saved.len() >= MOST_KEPT { fail stop("There are ${MOST_KEPT} saved styles already. Take one away first, as {\"do\":\"text.forget\",\"name\":\"${kept.saved[0].name}\"}.") }
+        if kept.saved.len() >= MOST_KEPT { fail stop(too_many(kept)) }
         kept.saved.push(Kept { name: "${name}", look: json.clone() })
     }
     if usual is .Some(on) { if on { kept.usual = "${name}" } else if kept.usual == name { kept.usual = "" } }
@@ -315,16 +317,21 @@ priv fn brought_over(p: project.Project, but: str) -> Vec<project.Edit> {
     edits
 }
 
-/// Takes a saved style away. The texts that have its look keep it.
+/// Takes a style away, a saved one or one there always is. The texts that have its look keep it.
 priv fn forget_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "name", false)?
     let there = wardrobe(ask, p)
     let names: Vec<str> = [x.name.clone() for x in there.saved]
-    let have = if names.is_empty() { "There are no saved styles: text.save makes one." } else { "Send one of: ${std.text.join(names, ", ")}." }
+    for one in STARTERS { if !is_away(there, one) && !names.contains(titled(one)) { names.push(titled(one)) } }
+    let have = if names.is_empty() { "There are no styles left: text.bring_back has the last one again." } else { "Send one of: ${std.text.join(names, ", ")}." }
     let name = field_text(ask, "name")? ?? fail stop("\"name\" is missing. ${have}")
     if there.packs.any({ x => x.name == name }) { fail stop("\"${name}\" is of a pack and stays. ${have}") }
-    if !names.contains(name) { fail stop("There is no saved style \"${name}\". ${have}") }
+    if !names.contains(name) { fail stop("There is no style \"${name}\". ${have}") }
     let edits: Vec<project.Edit> = []
+    let kept = library_of(ask)
+    let look = ""
+    for one in there.saved { if one.name == name { look = one.look.clone() } }
+    note_gone(mut kept, name, look)
     if saved_names(p).contains(name) {
         edits = brought_over(p, name)
         let on_clip = false
@@ -332,11 +339,11 @@ priv fn forget_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply
         let left: Option<project.Value> = if on_clip { .Some(.Json("${FORGOTTEN}")) } else { .None }
         edits.push(project.Edit.set_data("${SAVED}${name}", move left))
     }
-    if (chosen_style(p) ?? "") == name { edits.append_move(choose(p, "")) }
+    if (chosen_style(p) ?? "").lower() == name.lower() { edits.append_move(choose(p, "")) }
     let v = feature.Values.new()
     v.text("forgotten", name)
-    let kept = library_of(ask)
     kept.saved.retain({ x => x.name != name })
-    if kept.usual == name { kept.usual = "" }
+    if kept.usual.lower() == name.lower() { kept.usual = "" }
+    if kept.spoken.lower() == name.lower() { kept.spoken = "" }
     kept_step(ask, p, "Forget style", move edits, v, kept)?
 }

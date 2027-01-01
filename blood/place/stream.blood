@@ -5,7 +5,8 @@ namespace place
 
 /// On the clip of the other half: the id of the clip on the main track that it goes with.
 priv const HALF_OF: str = "half.of"
-/// On the same clip: the box of the face that was given and the side it went to, as "0.75 0.6 0.25 0.4 bottom".
+/// On the same clip: the box of the face that was given and the side it went to, as "0.75 0.6 0.25 0.4 bottom", and how
+/// many hundredths of the height the game has where that is not a half, as "... bottom 60".
 priv const HALF_BOX: str = "half.box"
 
 /// The clip that this one is the face of.
@@ -32,11 +33,12 @@ pub fn follow_faces(before: project.Project, after: project.Project) -> Vec<proj
 }
 
 priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["media", "face", "game", "side"])?
+    need_names(ask, ["media", "face", "game", "side", "share"])?
     let s = scene_in(ask, p)?
     let face = area_at(ask, "face")? ?? fail animation.stop("\"face\" is missing: where the face is in the picture, as [left, top, width, height], each a share of it from 0 to 1. Look at it with media.look first.")
     let game = area_at(ask, "game")?
     let under = (word_in(ask, "side", ["bottom", "top"])? ?? "bottom") == "bottom"
+    let asked = share_of_game(ask)?
     let media = animation.field_text(ask, "media")? ?? only_film(s)?
     let is_named = feature.has(ask, "clip") || feature.has(ask, "clips")
     let ids = if is_named { animation.clips_of(ask, s)? } else { parts_of_film(s, media) }
@@ -73,12 +75,19 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 
     let track: Option<str> = .None
     let faces: Vec<str> = []
+    // Without a share each clip keeps its own, and one that had no face gets that of the others.
+    let others = kept_share(s, media) ?? 50
+    let shares: Vec<i64> = []
     for id in ids {
         let c = known_clip(all, id)
         let body = need_body(all, c)?
         let size = project.Size { width: body.whole_width, height: body.whole_height }
         let was: Option<project.Clip> = .None
         if old.find_index({ x => (x.params.text(HALF_OF) ?? "") == id }) is .Some(k) { was = .Some(old[k].clone()) }
+        let own: Option<i64> = if was is .Some(before) { share_left(before) } else { .None }
+        let percent = asked ?? own ?? others
+        shares.push(percent)
+        let (_, for_face) = parts_for(under, percent)
         let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
         let own_id = "${id}-face"
         let n: u64 = 2
@@ -86,8 +95,8 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             own_id = "${id}-face$n"
             n += 1
         }
-        let twin = face_for(c, was, own_id, size, all.canvas, if under { .Bottom } else { .Top }, face)
-        twin.params.set(HALF_BOX, .Text(box_words(face, under)))
+        let twin = face_for(c, was, own_id, size, all.canvas, for_face, face, box_words(face, under, percent))
+        twin.params.set(HALF_BOX, .Text(box_words(face, under, percent)))
         // All on one track right above the main one, so that titles and pictures stay over them.
         let to: timeline.Where = if track is .Some(there) { .On(there.clone()) } else { .New(.Last) }
         let more = timeline.add(now, how, mut names, move twin, to) catch { why => fail animation.stopped(why, now) }
@@ -99,26 +108,71 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         if track.is_none() { if after.scene(s.id) is .Some(done) { if done.track_of(new[0]) is .Some(there) { track = .Some(there.to_owned()) } } }
     }
 
-    let w = work_on(ask, p, s, ids, [])?
-    w.at = .None
-    need_flat(w, "Send place.set with \"scale\".")?
-    let made = covers(w, .Some(if under { "top" } else { "bottom" }), [(0.5, 0.5) for _ in ids], game, 1.0)?
-    edits.append_move(changes(w, made.clips))
+    let notes: Vec<str> = []
+    let done: Vec<i64> = []
+    for percent in shares {
+        if done.any({ x => x == percent }) { continue }
+        done.push(percent)
+        let some: Vec<str> = []
+        for i in 0..ids.len() { if shares[i] == percent { some.push(ids[i].clone()) } }
+        let (for_game, _) = parts_for(under, percent)
+        let w = work_on(ask, p, s, some, [])?
+        w.at = .None
+        need_flat(w, "Send place.set with \"scale\".")?
+        let made = covers(w, .Some(name_of_part(for_game)), [(0.5, 0.5) for _ in some], game, 1.0)?
+        edits.append_move(changes(w, made.clips))
+        for note in made.notes { if !notes.contains(note) { notes.push(note.clone()) } }
+    }
     let v = feature.Values.new()
     v.json("clips", "[${std.text.join([feature.quoted(id) for id in ids], ",")}]")
     v.json("faces", "[${std.text.join([feature.quoted(id) for id in faces], ",")}]")
     if !stay.is_empty() { v.json("stay", "[${std.text.join([feature.quoted(id) for id in stay], ",")}]") }
-    let notes = made.notes.clone()
     if !stay.is_empty() { notes.push("Those of \"stay\" show only a part of their picture and are as they were. Name them in \"clips\" for two halves too.") }
-    notes.push("After a cut, a trim or a move the faces follow. A clip that comes in later gets its face when you send this again. Captions with \"y\":0 are between the halves.")
+    notes.push("After a cut, a trim or a move the faces follow. A clip that comes in later gets its face when you send this again.${if !shares.any({ x => x != 50 }) { " Captions with \"y\":0 are between the halves." } else { "" }}")
     put_notes(mut v, notes)
     animation.step(ask, p, "Game and face", move edits, v)?
 }
 
-priv fn box_words(face: Area, under: bool) -> str {
+/// What the faces of this file that are there already left for the game, in hundredths.
+priv fn kept_share(s: project.Scene, media: str) -> Option<i64> {
+    for id in parts_of_film(s, media) {
+        let face = twin_of(s, id) ?? continue
+        if share_left(face) is .Some(percent) { return .Some(percent) }
+    }
+    .None
+}
+
+/// What this face left for the game.
+priv fn share_left(face: project.Clip) -> Option<i64> {
+    let words = std.text.split_whitespace(face.params.text(HALF_BOX) ?? "")
+    if words.len() == 5 { return .Some(50) }
+    if words.len() != 6 { return .None }
+    let percent = std.num.parse_f64(words[5]) catch { std.Malformed { .. } => return .None }
+    .Some(std.f64.round(percent).to_i64())
+}
+
+/// How many hundredths of the height the game gets: `"share":0.6`.
+priv fn share_of_game(ask: std.json.DocNode) -> Option<i64> fails { animation.Stop } {
+    if !feature.has(ask, "share") { return .None }
+    let wrong = "\"share\" is how much of the height the game gets, from 0.3 to 0.8: 0.6 leaves 0.4 for the face."
+    let at = ask.get("share") ?? fail animation.stop(wrong)
+    let share = at.as_f64() ?? fail animation.stop(wrong)
+    if !(share >= 0.3 && share <= 0.8) { fail animation.stop(wrong) }
+    .Some(std.f64.round(share * 100.0).to_i64())
+}
+
+/// The parts of the frame for the game and the face.
+priv fn parts_for(under: bool, percent: i64) -> (Part, Part) {
+    if percent == 50 { return if under { (Part.Top, Part.Bottom) } else { (Part.Bottom, Part.Top) } }
+    let (game, face) = (percent.to_u64(), (100 - percent).to_u64())
+    if under { (Part.Upper { percent: game }, Part.Lower { percent: face }) } else { (Part.Lower { percent: game }, Part.Upper { percent: face }) }
+}
+
+priv fn box_words(face: Area, under: bool, percent: i64) -> str {
     let (x, y) = (face.point.0 - face.only.0 / 2.0, face.point.1 - face.only.1 / 2.0)
     let sides = [animation.exact(tidied(n)) for n in [x, y, face.only.0, face.only.1]]
     sides.push(if under { "bottom" } else { "top" })
+    if percent != 50 { sides.push("$percent") }
     std.text.join(sides, " ")
 }
 
@@ -148,16 +202,16 @@ priv fn face_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, 
     if !can_fill(c) { v.flag("on", false) }
     let name = sheet.say("Game and face", "Game dan muka")
     sheet.put("face", "halves", name, v)
-    sheet.hint("halvesHint", "The game gets one half, the face the other, in all clips of this video. When you cut, trim or move one, its face goes along.", "Game dapat satu bagian, muka bagian lainnya, di semua klip video ini. Kalau klipnya dipotong atau digeser, mukanya ikut.")
+    sheet.hint("halvesHint", "The game gets one part of the frame, the face the other, in all clips of this video. When you cut, trim or move one, its face goes along.", "Game dapat satu bagian, muka bagian lainnya, di semua klip video ini. Kalau klipnya dipotong atau digeser, mukanya ikut.")
 }
 
-/// What was drawn there: the four shares of the box and "bottom" or "top", for all clips of the recording but those
-/// that show only a box of it.
+/// What was drawn there: the four shares of the box, "bottom" or "top" and the hundredths for the game, for all clips of
+/// the recording but those that show only a box of it.
 priv fn face_drawn(mut t: animation.Turn, ask: std.json.DocNode, sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, value: str) fails { animation.Stop } {
     let c = film_picked(s, ids) ?? fail sheet.nothing_picked()
     let media = c.media() ?? fail sheet.nothing_picked()
     let words = std.text.split_whitespace(value)
-    if words.len() != 5 { fail sheet.stop("Draw a box around the face.", "Gambar kotak di sekitar muka.") }
+    if words.len() != 5 && words.len() != 6 { fail sheet.stop("Draw a box around the face.", "Gambar kotak di sekitar muka.") }
     let all = parts_of_film(s, media)
     let w = work_on(ask, t.now, s, all, [])?
     let wanted: Vec<str> = []
@@ -169,6 +223,9 @@ priv fn face_drawn(mut t: animation.Turn, ask: std.json.DocNode, sheet: animatio
     v.json("clips", animation.names_json(wanted))
     v.json("face", "[${words[0]},${words[1]},${words[2]},${words[3]}]")
     v.text("side", words[4])
+    // Without a number the halves are meant, whatever the faces had before.
+    let percent = if words.len() == 6 { std.num.parse_f64(words[5]) catch { std.Malformed { .. } => 50.0 } } else { 50.0 }
+    v.json("share", animation.exact(percent / 100.0))
     tell(mut t, ask, "halves", v)?
 }
 
@@ -224,7 +281,7 @@ priv fn twin_of(s: project.Scene, id: str) -> Option<project.Clip> {
 
 /// The clip of the other half: the same part of the recording at the same time, without sound. What was set on the old
 /// one stays, also a zoom.
-priv fn face_for(c: project.Clip, was: Option<project.Clip>, own_id: str, size: project.Size, canvas: project.Size, part: Part, face: Area) -> project.Clip {
+priv fn face_for(c: project.Clip, was: Option<project.Clip>, own_id: str, size: project.Size, canvas: project.Size, part: Part, face: Area, words: str) -> project.Clip {
     let out = c.clone()
     out.id = own_id.clone()
     out.name = "Face"
@@ -245,7 +302,7 @@ priv fn face_for(c: project.Clip, was: Option<project.Clip>, own_id: str, size: 
         if c.params.get_view(timeline.BACK) is .Some(back) { out.params.set(timeline.BACK, back.to_owned()) } else { animation.drop_param(mut out, timeline.BACK) }
         // A zoom or a place that the face was given stays while it is in the same half.
         let by_hand = if old.human_fields is .Some(fields) { fields.any({ f => f.contains("transform.") || f.contains("mask") }) } else { false }
-        let same_box = if old.params.text(HALF_BOX) is .Some(text) { text == box_words(face, part == .Bottom) } else { true }
+        let same_box = if old.params.text(HALF_BOX) is .Some(text) { text == words } else { true }
         if same_box && held_part(old, size, canvas) == part && (goes_by_keys(old) || by_hand) { return out }
         out.animations.retain({ a => !a.path.starts_with("transform.") && !a.path.starts_with("masks.") })
     } else {

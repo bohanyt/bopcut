@@ -381,6 +381,37 @@ test('a list with "one" is one step: one undo takes all of it back', TIME, async
 	}
 });
 
+test("a person's undo takes back what an agent did in one call, and only then their own step", TIME, async (t) => {
+	const { agents, rooms } = await start(t);
+	agents.nameOf = () => "Helper";
+	await agents.tool("do", { ops: [{ do: "new", name: "Both" }, TAKE] });
+	const room = await rooms.open("both");
+	const seat = makeSeat(rooms, "both", "tab-1");
+	t.after(() => seat.leave());
+	await seat.join();
+	const [first] = JSON.parse(textOf(seat.host)).scenes;
+	const named = (name) => [{ do: "setClip", scene: first.id, id: "take", set: "name", to: name }];
+	assert.equal(seat.run("Rename", named("mine")).ok, true);
+	await seat.settled();
+	const mine = textOf(room.host);
+	const got = await agents.tool("do", { ops: [{ do: "split", clip: "take", at: 3 }, { do: "volume", clip: "a1", db: -6 }] });
+	assert.equal(got.ok, true, got.text);
+	const theirs = textOf(room.host);
+	await soon(new Promise((done) => setTimeout(function look() { textOf(seat.host) === theirs ? done() : setTimeout(look, 10); }, 10)), "the page to have it", 5000);
+	assert.deepEqual(seat.host.past().done.map(({ by }) => by), ["Helper", undefined]);
+	assert.equal(seat.undo().ok, true);
+	await seat.settled();
+	assert.equal(textOf(room.host), mine, "both steps of the call went with one undo");
+	// The agent has nothing to take back any more.
+	assert.match((await agents.tool("do", { ops: [{ do: "undo", list: true }] })).text, /place|Place/);
+	assert.equal(seat.redo().ok, true);
+	await seat.settled();
+	assert.equal(textOf(room.host), theirs);
+	assert.equal(seat.undo().ok && seat.undo().ok, true);
+	await seat.settled();
+	assert.notEqual(textOf(room.host), mine);
+});
+
 test("two agents at once never end with one id: the second one is made again", TIME, async (t) => {
 	const { agents, rooms } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "Both" }] }, "one");

@@ -49,6 +49,11 @@ export class Present {
 		return isNew;
 	}
 
+	/** What the program of `who` is called, or "". */
+	name(who) {
+		return this.#names.get(who) ?? "";
+	}
+
 	met(who, name) {
 		const said = plain(name);
 		const isNew = (this.#names.get(who) ?? "") !== said;

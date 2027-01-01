@@ -47,17 +47,80 @@ priv fn take_name(ask: std.json.DocNode) -> feature.Reply fails { No } {
     feature.says(v)
 }
 
+/// A voice on the timeline that says lines of a script: the first piece of it, where it is cut.
+priv struct RecordedLine { voice: str, first: str, last: str, clip: str, start: tempo.Time, end: tempo.Time, long: tempo.Time }
+
+/// `sound.lines`: which lines of a script are recorded, by the names of the takes that play: `"first"` and `"last"` are
+/// codes, and `"clip"` begins at `"ticks"`; its last piece ends at `"end"`. Of a line that is there twice, as with a part
+/// of it at the beginning of the film, the longer one counts.
+priv fn recorded_lines(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let voices: Vec<str> = []
+    let clips: Vec<Vec<project.Clip>> = []
+    for place in s.clips_where({ c => c.params.get_view(TAKES).is_some() }) {
+        let c = s.clip_at(place) ?? continue
+        let all = takes_of(c)
+        if all.is_empty() { continue }
+        let k = voices.find_index({ one => one == all[0].media }) ?? voices.len()
+        if k == voices.len() {
+            voices.push(all[0].media.clone())
+            clips.push([])
+        }
+        clips[k].push(c.to_owned())
+    }
+    let out: Vec<RecordedLine> = []
+    for k in 0..voices.len() {
+        for c in clips[k] {
+            let pieces = pieces_among(clips[k], c)
+            if pieces[0].id != c.id { continue }
+            let all = takes_of(c)
+            let i = playing(c) ?? continue
+            let after = numbered(all[i].name) ?? continue
+            let codes = rest_after(after.1, " · ") ?? continue
+            let ends = std.text.split(codes, "–")
+            let end = c.end()
+            let long = tempo.Time.ZERO
+            for one in pieces {
+                end = end.max(one.end())
+                long = long.add(one.duration)
+            }
+            let line = RecordedLine { voice: voices[k].clone(), first: ends[0].clone(), last: ends[ends.len() - 1].clone(), clip: c.id.clone(), start: c.start, end, long }
+            if out.find_index({ one => one.voice == voices[k] }) is .Some(n) {
+                if long > out[n].long || (long == out[n].long && c.start < out[n].start) { out[n] = move line }
+            } else { out.push(move line) }
+        }
+    }
+    let rows: Vec<str> = []
+    for one in out {
+        let v = feature.Values.new()
+        v.text("first", one.first)
+        v.text("last", one.last)
+        v.text("clip", one.clip)
+        v.whole("ticks", one.start.ticks)
+        v.whole("end", one.end.ticks)
+        rows.push(v.done())
+    }
+    let v = feature.Values.new()
+    v.json("lines", "[${std.text.join(rows, ",")}]")
+    feature.says(v)
+}
+
 priv struct Line { code: str, text: str }
 
-/// How long the code is that a line begins with, as in "A01. What is said." 0 for a line without one.
+/// How long the code is that a line begins with, as in "A01. What is said.", "a01) …" or "B12a: …". 0 for a line without
+/// one. The card of the script reads them the same way (`web/script-lines.js`).
 priv fn code_length(line: str) -> u64 {
     let raw: [u8] = line
     let n: u64 = 0
-    while n < raw.len() && raw[n] >= 65 && raw[n] <= 90 { n += 1 }
+    while n < raw.len() && is_letter(raw[n]) { n += 1 }
     let letters = n
     while n < raw.len() && raw[n] >= 48 && raw[n] <= 57 { n += 1 }
-    if letters == 0 || n == letters || n >= raw.len() || raw[n] != 46 { 0 } else { n }
+    if letters == 0 || letters > 4 || n == letters || n > letters + 4 { return 0 }
+    if n < raw.len() && raw[n] >= 97 && raw[n] <= 122 { n += 1 }
+    if n >= raw.len() || !(raw[n] == 46 || raw[n] == 58 || raw[n] == 41) { 0 } else { n }
 }
+
+priv fn is_letter(b: u8) -> bool { (b >= 65 && b <= 90) || (b >= 97 && b <= 122) }
 
 /// The lines of a script that have a code.
 priv fn script_lines(text: str) -> Vec<Line> {
@@ -67,7 +130,7 @@ priv fn script_lines(text: str) -> Vec<Line> {
         let n = code_length(line)
         if n == 0 { continue }
         let rest = line[n + 1..line.len()].clone()
-        out.push(Line { code: line[0..n].clone(), text: "${rest.trim()}" })
+        out.push(Line { code: "${line[0..n].upper()}", text: "${rest.trim()}" })
     }
     out
 }

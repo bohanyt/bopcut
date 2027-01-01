@@ -4,7 +4,7 @@ caption: words
 # A word that is a time, when no caption has it.
 when: spoken
 # The saved styles of the person, for every project.
-save, forget, styles, style, add, title, caption, import, panel, press, typed: library
+save, forget, bring_back, styles, style, add, title, caption, import, panel, press, typed: library
 # The styles and fonts of packs, apart from the person's own.
 styles, forget, style, add, title, caption, import, panel, press, typed: packs
 # The fonts the project brings, and the person's own templates.

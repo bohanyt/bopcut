@@ -31,8 +31,8 @@ const SETTLED = 0.1;
 const PIECE = 30;
 /** No effect remembers longer than this, in seconds. */
 const PAST = 30;
-/** Samples an effect may come late are taken off before it: a mix without a loudspeaker has this many before its start. */
-const EARLY = 128;
+/** Samples effects may come late are taken off before them: a mix without a loudspeaker has this many before its start. */
+const EARLY = 4096;
 const CACHE = 16 * 1024 * 1024;
 /** So many files stay open, and those used within the last pieces of sound; the others are opened again when they come back. */
 const FILES = 8;
@@ -104,7 +104,8 @@ export class Mix {
 			if (this.#run !== run) return;
 		}
 		// The clock starts now: this moment of the context, on a whole sample, is `seconds` of the timeline.
-		run.base = Math.ceil((context.currentTime + 0.06) * this.rate) / this.rate;
+		const late = Math.max(0, ...first.map(({ sound }) => [sound, ...sound.buses].reduce((sum, { settings }) => sum + effects.delay(settings), 0)));
+		run.base = Math.ceil((context.currentTime + 0.06) * this.rate + late) / this.rate;
 		this.#schedule(run, first, 0, frames);
 		run.next = 1;
 		run.timer = setInterval(() => this.#feed(run), 80);
@@ -127,6 +128,7 @@ export class Mix {
 				node.stop();
 				node.disconnect();
 				run.nodes.delete(node);
+				node.strip.filled = Math.min(node.strip.filled, node.begins);
 			}
 		run.next = first;
 		this.#feed(run);
@@ -369,8 +371,8 @@ export class Mix {
 			node.buffer = buffer;
 			node.window = index;
 			if (speed !== 1) node.playbackRate.value = speed;
-			const { input, late } = this.#strip(run, sound, at + frames / this.rate);
-			node.connect(input);
+			const { strip, late } = this.#strip(run, sound, at + frames / this.rate);
+			node.connect(strip.input);
 			// What the effects hold back is given to them that much earlier.
 			let when = Math.round((run.base + at) * this.rate - late) / this.rate;
 			let skip = 0;
@@ -382,7 +384,15 @@ export class Mix {
 				when += skip;
 				this.late++;
 			}
+			// An effect that came just now holds back more than the piece before this one knew of: nothing plays twice.
+			const twice = strip.filled - when;
+			if (isLive && twice > 0.5 / this.rate) {
+				skip += twice;
+				when += twice;
+			}
 			if (skip < frames / this.rate) node.start(when, skip * speed);
+			[node.strip, node.begins] = [strip, when];
+			strip.filled = when + Math.max(0, frames / this.rate - skip);
 			run.nodes.add(node);
 			node.onended = () => {
 				node.disconnect();
@@ -401,7 +411,7 @@ export class Mix {
 		const made = (key, settings, who, next, end, [kind, id]) => {
 			let strip = strips.get(key);
 			if (!strip) {
-				strip = { input: context.createGain(), node: null, isWatched: false, next: null, signature: null, end: null, until: 0, tail: 0, late: 0 };
+				strip = { input: context.createGain(), node: null, isWatched: false, tones: null, isDrawn: false, filled: 0, next: null, signature: null, end: null, until: 0, tail: 0, late: 0 };
 				strips.set(key, strip);
 			}
 			const signature = JSON.stringify(settings);
@@ -430,6 +440,18 @@ export class Mix {
 				if (strip.next) last.disconnect();
 				last.connect(next);
 				strip.next = next;
+				// Whoever listened in was cut off with it.
+				strip.isDrawn = false;
+			}
+			// The tones are heard after the effects, as the loudspeaker gets them.
+			const isDrawn = !!this.#ear?.isDrawn?.(kind, id);
+			if (strip.isDrawn !== isDrawn) {
+				strip.isDrawn = isDrawn;
+				strip.tones ??= new AnalyserNode(context, { fftSize: 4096, smoothingTimeConstant: 0.75 });
+				const last = strip.node ?? strip.input;
+				if (isDrawn) last.connect(strip.tones);
+				else last.disconnect(strip.tones);
+				this.#ear.tones(kind, id, isDrawn ? strip.tones : null);
 			}
 			if (strip.node && strip.end !== end) effects.end(strip.node, (strip.end = end));
 			late += strip.late;
@@ -446,7 +468,7 @@ export class Mix {
 		// Each lives until what comes into it has ended and rung out.
 		let ends = run.base + until;
 		for (const strip of [clip, ...chain]) ends = strip.until = Math.max(strip.until, ends + strip.tail);
-		return { input: clip.input, late };
+		return { strip: clip, late };
 	}
 
 	#closeFiles() {

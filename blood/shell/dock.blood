@@ -90,10 +90,21 @@ pub fn Dock.has_script(d: Dock) -> bool { d.places().any({ one => one == .Script
 /// How much of the preview's room the script takes when it opens, in percent.
 const SCRIPT_SHARE: f32 = 40.0
 
-/// The cards with the one of the script, left of the preview when it was not there.
-pub fn Dock.with_script(d: Dock) -> Dock {
+/// Narrower than this the large lines of a script break at almost every word, in points.
+const SCRIPT_LEAST: f32 = 240.0
+
+/// Whether the script opens over the preview, and not left of it: where the frame, `wide` times as wide as it is high,
+/// is larger that way, or the lines have no room beside it. `a` is the preview's box without the script.
+pub fn script_above(a: Area, wide: f32) -> bool {
+    let left = (100.0 - SCRIPT_SHARE) / 100.0
+    if a.w * (1.0 - left) < SCRIPT_LEAST { return true }
+    std.num.min(a.h, a.w * left / wide) <= std.num.min(a.h * left, a.w / wide)
+}
+
+/// The cards with the one of the script, at the preview when it was not there: left of it, or `above` it.
+pub fn Dock.with_script(d: Dock, above: bool) -> Dock {
     if d.has_script() { return d.clone() }
-    let out = beside(d, .Script, .Preview, .Left)
+    let out = beside(d, .Script, .Preview, if above { .Above } else { .Left })
     tidy(shared_out(out))
 }
 

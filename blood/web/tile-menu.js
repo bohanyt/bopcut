@@ -103,7 +103,7 @@ function itemsOf(tile, key) {
 	const picks = there?.url && ["video", "sound"].includes(there.what) ? [[say("Pick a part", "Ambil sebagian"), () => openTrimmer(key).catch((error) => note(error.message))]] : [];
 	if (picks.length && canHear()) {
 		picks.push([say("Find moments", "Cari momen"), () => openTrimmer(key, { reads: true }).catch((error) => note(error.message))]);
-		if (!there.words && !there.silent) picks.push([say("Get words", "Ambil kata"), () => hearFile(key)]);
+		if (there.unheard !== false && !there.silent) picks.push([say("Get words", "Ambil kata"), () => hearFile(key)]);
 	}
 	if (there?.what === "model") picks.push([say("View 3D model", "Lihat model 3D"), () => openModel(key).catch((error) => note(error.message))]);
 	// The rest is the server's to do.

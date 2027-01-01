@@ -27,6 +27,7 @@ REMOVE
 
   It never reads or changes the projects of the present bopcut by itself. To see what would come over:
     app\node.exe app\start.js --takeover --from FOLDER_OF_THE_OTHER_WORKSPACE
+  Add --do all to copy them. Later --again all brings each that changed there since, beside the one that is here.
 
 FFMPEG AND YT-DLP
   Taken from this computer when they are there. On Windows a missing one is downloaded from its makers, about 130 MB for

@@ -33,6 +33,11 @@
 .speech .models input { margin: 0; accent-color: var(--accent); }
 .speech .models .quiet { grid-column: 2; }
 
+.speech .key { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.speech .key div { display: flex; gap: 6px; }
+.speech .key input { flex: 1; min-width: 0; height: var(--control); box-sizing: border-box; padding: 0 8px; border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: inherit; }
+.speech .key a { color: inherit; }
+
 /* The words as they come: the last ones at the bottom. */
 .speech .words { flex: 1; min-height: 0; overflow: hidden; }
 /* The words to put right, a line for each caption. */

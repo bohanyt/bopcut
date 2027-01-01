@@ -239,6 +239,85 @@ export default async function (page, check, { steps }) {
 	const counts = (text) => page.until((text) => (document.querySelector('#head [data-key="changes"]')?.textContent ?? "") === text, `the header to say "${text}"`, 8000, text);
 	const clipNow = (id) => tab.evaluate((id) => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements).find((one) => one.id === id) ?? null, id);
 
+	await check("Ctrl+Z takes back what the AI did last, all of its call, then the person's own step, redo has both again, and so after a reload", async () => {
+		await leave();
+		id = `agents-undo-${Date.now().toString(36)}`;
+		await steps.make(id, JSON.stringify(SAMPLE));
+		await open();
+		await page.readZoom();
+		const boom = await page.clip("Boom");
+		await page.click(boom.x + boom.width / 2, boom.y + boom.height / 2);
+		await page.key("Delete");
+		await page.settled();
+		const does = await steps.program("Helper app");
+		await does(id, [{ do: "text", clip: "c7", text: "ONE" }, { do: "text", clip: "c5", text: "TWO" }]);
+		const stand = () => tab.evaluate(() => {
+			const { overlay, audio } = JSON.parse(editor.projectText()).scenes[0].tracks;
+			const all = [...overlay, ...audio].flatMap(({ elements }) => elements);
+			return [...["c7", "c5"].map((id) => all.find((one) => one.id === id).params.content ?? "-"), all.some(({ id }) => id === "c9") ? "boom" : "-"].join(" ");
+		});
+		const becomes = async (want, what) => {
+			for (const end = Date.now() + 8000; (await stand()) !== want; await page.wait(50)) if (Date.now() > end) throw Error(`${what}: "${await stand()}", expected "${want}" (${await note()})`);
+		};
+		const tip = (key, want) => page.until(([key, want]) => (document.querySelector(`[data-key="${key}"][data-tip]`)?.dataset.tip ?? "").split("\n").at(-1).includes(want), `the tip of ${key} to say "${want}"`, 8000, [key, want]);
+		await becomes("ONE TWO -", "the words of the AI");
+		await counts("2 AI changes");
+		try {
+			await page.setStyle("capcut", "en");
+			await tip("undo", ", by Helper app");
+			await page.look("undo-of-the-ai");
+			await page.key("Control+z");
+			await becomes("- - -", "after one undo");
+			// What was taken back is nothing to go through any more.
+			await counts("");
+			await tip("undo", "Delete");
+			await tip("redo", ", by Helper app");
+			await page.key("Control+z");
+			await becomes("- - boom", "after two");
+			await page.key("Control+Shift+z");
+			await becomes("- - -", "after one redo");
+			await page.key("Control+Shift+z");
+			await becomes("ONE TWO -", "after two");
+			await until(() => steps.stored(id).includes("TWO") && !steps.stored(id).includes('"c9"'), "the server to have it");
+		} finally {
+			await page.setStyle("plain", "en");
+		}
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await becomes("- - boom", "after two undos");
+
+		// What can't be done again is passed over: the person's own step behind it is not lost.
+		await does(id, [{ do: "text", clip: "c7", text: "THREE" }]);
+		await becomes("THREE - boom", "the next words of the AI");
+		const again = await page.clip("Boom");
+		await page.click(again.x + again.width / 2, again.y + again.height / 2);
+		await page.key("Delete");
+		await becomes("THREE - -", "after the person's delete");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await becomes("- - boom", "after two undos more");
+		await does(id, [{ do: "text", clip: "c7", text: "FOUR" }]);
+		await becomes("FOUR - boom", "other words of the AI");
+		await page.key("Control+Shift+z");
+		await page.until(() => /stays undone/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say why", 8000);
+		equal(await stand(), "FOUR - boom", "after a redo that can't be");
+		await page.look("redo-passed-over");
+		await page.key("Control+Shift+z");
+		await becomes("FOUR - -", "after the next redo");
+
+		await page.settled();
+		await tab.reload();
+		await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
+		await page.prepare();
+		await open();
+		await page.key("Control+z");
+		await becomes("FOUR - boom", "after a reload and one undo");
+		await page.key("Control+z");
+		await becomes("- - boom", "after a reload and two");
+		await page.readZoom();
+		id = first;
+	});
+
 	await check("what an AI changes in the open project is counted in the header, and told clip by clip", async () => {
 		await leave();
 		id = `agents-clips-${Date.now().toString(36)}`;

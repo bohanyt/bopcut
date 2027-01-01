@@ -149,10 +149,21 @@ function letterOf({ key, code }) {
 	return /^Key([A-Z])$/.exec(code)?.[1].toLowerCase() ?? "";
 }
 
+/** Who hears a key before the editor does, as a recording that runs. */
+const first = new Set();
+
+/** `takes(event)` answers whether the key was for it: then the editor does not get it. */
+export const keysFirst = (takes) => void first.add(takes);
+
 export function passKeys() {
 	window.addEventListener(
 		"keydown",
 		(event) => {
+			if ([...first].some((takes) => takes(event))) {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				return;
+			}
 			if (event.isComposing || !ready()) return;
 			const target = event.target;
 			// The list of shortcuts hears every key itself.
@@ -173,10 +184,14 @@ export function passKeys() {
 			if (!tool) return;
 			const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
 			if (typesIn(target) && tool !== "save") return;
+			// A tile that can be taken away takes this one itself (panel.js).
+			if (plain && /^(Delete|Backspace)$/.test(event.key) && target.closest?.(".sample[aria-keyshortcuts]")) return;
 			// The arrows and letters of a slider or an open list are its own.
 			if (plain && target.matches?.("input, select")) return;
 			if (plain && target.closest?.(LISTS)) return;
 			if (plain && (name === "left" || name === "right") && target.closest?.(ROWS) && !target.closest(".panel")) return;
+			// In the script they go from line to line. A jump of the film would end the take that is read.
+			if (plain && /^(up|down|pageup|pagedown)$/.test(name) && target.closest?.("#script")) return;
 			// Space on a button presses the button.
 			if (key === "space" && target.closest?.("button, a, [role=button]")) return;
 			// The host passes this one on by itself.

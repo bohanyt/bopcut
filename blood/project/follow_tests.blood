@@ -1,0 +1,208 @@
+/// A person goes back and forth in what they did and in what an agent did for them, in the order it came. The sides:
+/// 0 is the person, 1 the agent, 2 another person.
+namespace project
+
+priv fn shared() -> Room fails { Damage } {
+    let r = room(samples.EVERYTHING, 3)?
+    r.sides[1].c = Client.new(open(samples.EVERYTHING)?, "agent-a", 0, 1)
+    r.sides[1].c.begin_turn("Helper")
+    r
+}
+
+priv fn does(mut r: Room, who: u64, label: str, edit: Edit) -> bool {
+    let done = act(mut r.sides[who], label, [edit.clone()], if who == 1 { .Strict } else { .Forced })
+    settle(mut r)
+    done
+}
+
+/// Undo of the person, as the editor sends it, and everybody hears of it.
+priv fn back(mut r: Room) -> bool {
+    let done = undo(mut r.sides[0], .Forced)
+    settle(mut r)
+    done
+}
+
+priv fn again(mut r: Room) -> bool {
+    let done = redo(mut r.sides[0], .Forced)
+    settle(mut r)
+    done
+}
+
+priv fn stands(r: Room) -> str { "${name_of(r.log.project, "c-image")} ${start_of(r.log.project, "c-video")}" }
+
+test "undo takes back what was done last, the person's step or the agent's" {
+    let r = shared()?
+    assert does(mut r, 0, "Rename", rename("c-image", "mine"))
+    assert does(mut r, 1, "Move", start("c-video", 99))
+    assert stands(r) == "mine 99" && r.sides[0].c.undo_label() == .Some("Move") && r.sides[0].c.undo_by() == "Helper"
+    assert back(mut r) && stands(r) == "mine 0" && r.sides[0].c.undo_label() == .Some("Rename") && r.sides[0].c.undo_by() == ""
+    // For the agent it is not done any more, and for the other person nothing is there to undo.
+    assert r.sides[1].c.history.undo_count() == 0 && r.sides[2].c.history.undo_count() == 0
+    assert back(mut r) && stands(r) == "Photo 0" && !back(mut r)
+    assert r.sides[0].c.redo_label() == .Some("Rename") && again(mut r) && r.sides[0].c.redo_by() == "Helper"
+    assert again(mut r) && stands(r) == "mine 99" && !again(mut r)
+    r.sides[1].c.begin_turn("Helper")
+    assert r.sides[1].c.history.undo_count() == 1 && undo(mut r.sides[1], .Strict)
+    settle(mut r)
+    assert stands(r) == "mine 0" && agree(r) && told(r.sides[0]) == ""
+    // What the agent took back itself is the last thing that happened.
+    assert back(mut r) && stands(r) == "mine 99" && agree(r)
+}
+
+test "what an agent did in one call is one step to take back, and its next call another" {
+    let r = shared()?
+    assert does(mut r, 1, "Move", start("c-video", 50)) && does(mut r, 1, "Rename", rename("c-image", "one"))
+    assert does(mut r, 1, "Move", start("c-video", 60))
+    r.sides[1].c.begin_turn("Helper")
+    assert does(mut r, 1, "Rename", rename("c-image", "two"))
+    assert r.sides[0].c.history.undo_count() == 2 && back(mut r) && stands(r) == "one 60"
+    assert r.sides[1].c.history.undo_count() == 3 && r.sides[0].c.undo_label() == .Some("Move, Rename")
+    // The history goes along with a page that loads again.
+    let kept = r.sides[0].c.history.json()
+    r.sides[0].c.history = History.parse(kept)?
+    assert r.sides[0].c.history.json() == kept && r.sides[0].c.undo_by() == "Helper"
+    assert back(mut r) && stands(r) == "Photo 0" && r.sides[1].c.history.undo_count() == 0
+    assert again(mut r) && stands(r) == "one 60" && r.sides[1].c.history.undo_count() == 3
+    assert again(mut r) && stands(r) == "two 60" && agree(r) && told(r.sides[0]) == ""
+}
+
+test "a step of the person in the middle of a call stands between its parts" {
+    let r = shared()?
+    assert does(mut r, 1, "Move", start("c-video", 50)) && does(mut r, 0, "Rename", rename("c-image", "mine"))
+    assert does(mut r, 1, "Move", start("c-video", 60)) && does(mut r, 1, "Move", start("c-video", 70))
+    assert r.sides[0].c.history.undo_count() == 3
+    assert back(mut r) && stands(r) == "mine 50" && back(mut r) && stands(r) == "Photo 50" && back(mut r) && stands(r) == "Photo 0"
+    assert agree(r)
+}
+
+test "the order is the log's: the agent's step came first when the person's still waited" {
+    let r = shared()?
+    assert act(mut r.sides[1], "Move", [start("c-video", 99)], .Strict) && act(mut r.sides[0], "Rename", [rename("c-image", "mine")], .Forced)
+    let _ = serve(mut r, 1)
+    let _ = read_step(mut r.sides[0])
+    assert r.sides[0].c.undo_label() == .Some("Rename")
+    settle(mut r)
+    assert back(mut r) && stands(r) == "Photo 99" && back(mut r) && stands(r) == "Photo 0" && agree(r)
+}
+
+test "another person's change is never written over: the agent's step stays, with the reason, and can be passed over" {
+    let r = shared()?
+    assert does(mut r, 0, "Rename", rename("c-image", "mine")) && does(mut r, 1, "Move", start("c-video", 50)) && does(mut r, 2, "Move", start("c-video", 70))
+    assert r.sides[0].c.undo_by() == "Helper" && !back(mut r) && stands(r) == "mine 70"
+    assert told(r.sides[0]) == "not undone: the start of clip \"c-video\" in \"s-main\" changed in the meantime\n"
+    assert r.sides[0].c.history.skip() && back(mut r) && stands(r) == "Photo 70" && agree(r)
+    // The other person's own step is the last one they can undo.
+    assert r.sides[2].c.undo_by() == "" && undo(mut r.sides[2], .Forced)
+    settle(mut r)
+    assert stands(r) == "Photo 50" && agree(r)
+}
+
+test "a second tab of the person knows what was taken back in the first one" {
+    let r = shared()?
+    assert does(mut r, 1, "Move", start("c-video", 50))
+    assert r.sides[2].c.undo_by() == "Helper" && back(mut r) && r.sides[2].c.history.undo_count() == 0
+    assert again(mut r) && r.sides[2].c.history.undo_count() == 1 && stands(r) == "Photo 50" && agree(r)
+}
+
+test "a step says which call it is of and who made it" {
+    let c = Client.new(open(samples.EVERYTHING)?, "agent-a", 0, 1)
+    c.begin_turn("Helper")
+    let _ = c.run("Move", [start("c-video", 50)], .Strict)?
+    let _ = c.run("Move", [start("c-video", 60)], .Strict)?
+    let sent = c.unanswered()
+    assert sent[0].contains("\"by\":\"Helper\"") && !sent[0].contains("\"turn\"") && sent[1].contains("\"turn\":1,\"by\":\"Helper\"")
+    let read = Step.parse(sent[1])?
+    assert read.turn == 1 && read.by == "Helper" && read.json() == sent[1]
+}
+
+/// The labels of what undo takes, one after another.
+priv fn undoes(s: Side) -> str { std.text.join([p.label.clone() for p in s.c.past(9)], ",") }
+
+test "a step that can't be redone doesn't stand in the way of the person's work behind it" {
+    let r = shared()?
+    assert does(mut r, 1, "Volume", start("c-video", 6)) && does(mut r, 0, "Add text", rename("c-image", "text"))
+    assert back(mut r) && back(mut r) && stands(r) == "Photo 0"
+    r.sides[1].c.begin_turn("Helper")
+    assert does(mut r, 1, "Volume", start("c-video", 3))
+    // The agent's first step fits no more: refused with the reason, and passed over as the editor does.
+    assert !again(mut r) && told(r.sides[0]).starts_with("not redone: the start of clip")
+    assert r.sides[0].c.redo_label() == .Some("Volume") && r.sides[0].c.history.skip_redo()
+    assert r.sides[0].c.redo_label() == .Some("Add text") && again(mut r) && stands(r) == "text 3"
+    // With nothing else left it is asked again, and passed over again.
+    assert r.sides[0].c.redo_label() == .Some("Volume") && !again(mut r) && r.sides[0].c.history.skip_redo() && !r.sides[0].c.history.skip_redo()
+    assert back(mut r) && stands(r) == "Photo 3" && back(mut r) && stands(r) == "Photo 0" && agree(r)
+}
+
+test "a step that was passed over comes again when nothing else is left to undo" {
+    let r = shared()?
+    assert does(mut r, 0, "Rename", rename("c-image", "mine")) && does(mut r, 1, "Move", start("c-video", 50)) && does(mut r, 2, "Move", start("c-video", 70))
+    assert !back(mut r) && r.sides[0].c.history.skip() && back(mut r) && stands(r) == "Photo 70"
+    // It is there, in the tip of the button too, and goes once nothing is in its way.
+    assert r.sides[0].c.undo_label() == .Some("Move") && r.sides[0].c.undo_by() == "Helper" && !back(mut r)
+    assert undo(mut r.sides[2], .Forced)
+    settle(mut r)
+    assert stands(r) == "Photo 50" && back(mut r) && stands(r) == "Photo 0" && r.sides[0].c.undo_label().is_none() && agree(r)
+}
+
+test "undos that the log refuses go back to their places, also after a new step, and are passed over" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "One", [start("c-video", 10)], .Strict) && act(mut r.sides[0], "Two", [start("c-image", 130000)], .Strict)
+    settle(mut r)
+    // The other's steps are on their way.
+    assert act(mut r.sides[1], "Theirs", [start("c-video", 11), start("c-image", 130001)], .Forced)
+    let _ = serve(mut r, 1)
+    assert undo(mut r.sides[0], .Strict) && undo(mut r.sides[0], .Strict)
+    assert act(mut r.sides[0], "Three", [rename("c-image", "three")], .Strict)
+    assert r.sides[0].c.history.undo_count() == 1 && r.sides[0].c.history.redo_count() == 0
+    // The history goes along with the page meanwhile.
+    r.sides[0].c.history = History.parse(r.sides[0].c.history.json())?
+    settle(mut r)
+    assert undoes(r.sides[0]) == "Three,Two,One" && r.sides[0].c.history.skipped_count() == 2
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert name_of(r.log.project, "c-image") == "Photo" && r.sides[0].c.undo_label() == .Some("Two") && agree(r)
+}
+
+test "an undo that only the log refuses is not asked again and again" {
+    let r = room(samples.EVERYTHING, 2)?
+    r.log.keep_apart = true
+    assert act(mut r.sides[0], "Rename", [rename("c-image", "mine")], .Forced)
+    let was = start_of(r.log.project, "c-video")
+    assert act(mut r.sides[0], "Move away", [start("c-video", 90000000)], .Forced)
+    settle(mut r)
+    assert act(mut r.sides[1], "Put there", [start("c-image", was)], .Forced)
+    settle(mut r)
+    assert undo(mut r.sides[0], .Forced)
+    settle(mut r)
+    assert told(r.sides[0]).contains("refused: Move away: ") && start_of(r.log.project, "c-video") == 90000000
+    assert r.sides[0].c.undo_label() == .Some("Rename") && undo(mut r.sides[0], .Forced)
+    settle(mut r)
+    assert name_of(r.log.project, "c-image") == "Photo" && r.sides[0].c.undo_label() == .Some("Move away") && agree(r)
+}
+
+test "after a gap a person's own step is taken back exactly or not at all" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Rename", [rename("c-image", "mine")], .Forced) && act(mut r.sides[0], "Move", [start("c-video", 50)], .Forced)
+    settle(mut r)
+    assert act(mut r.sides[1], "Theirs", [start("c-video", 70)], .Forced)
+    settle(mut r)
+    r.sides[0].c.history.after_gap()
+    r.sides[0].c.history = History.parse(r.sides[0].c.history.json())?
+    assert !undo(mut r.sides[0], .Forced) && r.sides[0].c.history.skip() && undo(mut r.sides[0], .Forced)
+    // What is done from here on is known, and goes by force as before.
+    assert act(mut r.sides[0], "Move", [start("c-video", 80)], .Forced)
+    settle(mut r)
+    assert act(mut r.sides[1], "Theirs", [start("c-video", 90)], .Forced)
+    settle(mut r)
+    assert undo(mut r.sides[0], .Forced)
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 70 && name_of(r.log.project, "c-image") == "Photo" && agree(r)
+}
+
+priv fn old_kept(id: u64, label: str) -> str { "{\"id\":\"w0#$id\",\"label\":\"$label\",\"edits\":[],\"back\":[]}" }
+
+test "a history of an earlier version keeps its order" {
+    let h = History.parse("{\"v\":1,\"done\":[${old_kept(1, "a")}],\"undone\":[${old_kept(5, "e")},${old_kept(4, "d")}],\"skipped\":[${old_kept(3, "c")},${old_kept(2, "b")}]}")?
+    assert std.text.join([p.label.clone() for p in past_list(h.done, 9)], "") == "cba" && h.undo_label() == .Some("a") && h.skipped_count() == 2
+    assert h.redo_label() == .Some("d") && History.parse(h.json())?.json() == h.json()
+}

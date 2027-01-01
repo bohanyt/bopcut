@@ -71,7 +71,8 @@ priv fn animate(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let ids = free_clips(ask, s)?
     let comes = side_in(ask, "in")?
     let goes = side_in(ask, "out")?
-    if comes.name.is_none() && comes.seconds.is_none() && goes.name.is_none() && goes.seconds.is_none() {
+    let cursor = field_flag(ask, "cursor")?
+    if comes.name.is_none() && comes.seconds.is_none() && goes.name.is_none() && goes.seconds.is_none() && cursor.is_none() {
         fail stop("Send \"in\", \"out\" or both, as {\"in\":\"pop\",\"out\":\"fade\"}. In: ${preset_names(false, true)}. Out: ${preset_names(true, true)}.")
     }
     let edits: Vec<project.Edit> = []
@@ -84,6 +85,7 @@ priv fn animate(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         let new = old.to_owned()
         set_side(mut new, comes, "in", false)?
         set_side(mut new, goes, "out", true)?
+        if cursor is .Some(on) { set_cursor(mut new, on)? }
         add_changes(mut edits, s.id, old, new)
         let asked = length_of(new, "in", false) + length_of(new, "out", true)
         let room = room_for(new.duration)
@@ -118,6 +120,30 @@ priv fn set_side(mut c: project.Clip, side: Side, key: str, leaves: bool) fails 
     }
     if side.seconds is .Some(x) { c.params.set(length_path, .Number(x)) }
 }
+
+/// A bar after the last letter while the text types itself, and while it is taken back.
+priv fn set_cursor(mut c: project.Clip, on: bool) fails { Stop } {
+    if !on {
+        drop_param(mut c, CURSOR)
+        return
+    }
+    if !types_itself(c) && !is_half_typed(c) { fail stop("Nothing of \"${c.id}\" is typed, so it has no cursor. Send {\"in\":\"typewriter\",\"cursor\":true}.").told("Only a text that types itself has a cursor.", "Cuma teks yang mengetik sendiri yang punya kursor.") }
+    if stands_up(c) { fail stop("\"${c.id}\" has 3D letters, which have no cursor.").told("3D letters have no typing cursor.", "Huruf 3D tidak punya kursor ketik.") }
+    c.params.set(CURSOR, .Flag(true))
+}
+
+pub const CURSOR: str = "typewriterCaret"
+
+/// Whether letter after letter of a text comes or goes, by its animation or by keyframes of how much is typed.
+pub fn types_itself(c: project.Clip) -> bool {
+    is_text(c) && (c.params.text("animation.in") == .Some("typewriter") || c.params.text("animation.out") == .Some("typewriter") || c.animations.any({ a => a.path == "typewriter" }))
+}
+
+/// Whether a text stands there typed in part.
+priv fn is_half_typed(c: project.Clip) -> bool { is_text(c) && (c.params.number("typewriter") ?? 1.0) < 1.0 }
+
+/// Letters in 3D are drawn by the space they stand in, which has no cursor.
+priv fn stands_up(c: project.Clip) -> bool { c.params.flag("text3d.enabled") ?? false }
 
 /// Takes a setting away, so that it is what it usually is.
 pub fn drop_param(mut c: project.Clip, key: str) {

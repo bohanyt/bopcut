@@ -14,6 +14,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.order` | clips or `track`; `order` | The order of the effects, first to last |
 | `sound.clear` | clips or `track` | No effects |
 | `sound.copy` | `from`; clips | The effects of one clip for others, or for the rest of its track |
+| `sound.denoise` | clips; `strength` or `amount`, `off`, `floor` | Steady noise out of recordings: hiss, hum, a fan |
 | `sound.clean` | clips; `measured`, `try`, `once` | Gate, equalizer, compressor and de-esser for a voice, and its loudness, in one step |
 | `sound.normalize` | clips or `media`; `to`, `once`; `measured` | One loudness for several clips: `"voice"` (-16 LUFS, the usual), `"music"` (-14) or a number. Without `measured` it answers `needs`, and the server listens to the clips (`server/hear.js`) and sends it again |
 | `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, else at the words of the captions, else at the words of the recordings that are heard (`media.words`) |
@@ -33,7 +34,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
 | `sound.takes` | `clip` | The voices that were recorded here, each with its takes. A voice cut into pieces is one voice: "in 3 clips" |
 | `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file. Answers how long it is |
-| `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at`, `plays` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`, and `plays`, the file: only when nobody changed the clip since, nor plays another take |
+| `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at`, `plays` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`, and `plays`, the file: only when nobody changed the clip since, nor plays another take. Then the silence after the last word goes too |
 | `sound.line_up` | `clips`; `places`, `move` | Recordings of one moment in place by what they heard. `"move":false` only says how far each is off |
 | `sound.find` | `query`; `kind`, `sources` | Sounds (`effect`) or songs (`music`) by name, the best first, with what to send for each |
 | `sound.use` | `source`, `ref`, `at`; `kind`, `volume`, `seconds`, `track` | One of them on the timeline |
@@ -61,8 +62,9 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | Setting of a clip | What |
 |---|---|
 | `volume`, `muted`, `fadeIn`, `fadeOut`, `pitch` | dB, a switch, seconds, seconds, semitones |
-| `audioChain` | The effects in their order: `gate`, `eq`, `comp`, `sat`, `deess`, `fx`, `rev`, `limit`, with commas |
-| `gate…`, `eq…`, `comp…`, `sat…`, `deess…`, `audioEffect…`, `rev…`, `limit…` | Their settings: `kinds.blood` has every key |
+| `noiseFloor` | The noise of a recording, heard once: the power of a hertz in each of 66 bands, in decibels. `web/sound/noise.js` makes and reads it |
+| `audioChain` | The effects in their order: `noise`, `gate`, `eq`, `comp`, `sat`, `deess`, `fx`, `rev`, `limit`, with commas |
+| `noise…`, `gate…`, `eq…`, `comp…`, `sat…`, `deess…`, `audioEffect…`, `rev…`, `limit…` | Their settings: `kinds.blood` has every key |
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
 | `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them |
 | `sound.typing` | The text whose typing this sound is, by its id |
@@ -92,7 +94,7 @@ A track has the same settings of effects in its `audioFx`. The project keeps the
 {"needs":["measured"],"clips":["a"],"settings":{"a":{"gateOn":true}},"send":{"do":"sound.clean","scene":"s","clips":["a"],"person":true}}
 ```
 
-The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beats`), with the effects of `settings` in place of their own when it is there, and sends `send` with the result: `"measured":{"a":-23.4}`, or for `"needs":["beats"]` the `"at"` and `"bar"`. With `"needs":[]` there is nothing to hear: `send` goes out as it is, and the server fills in what it lacks. When the answer has `"measure"`, it measures again as under "Measuring" and sends once more.
+The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beats`), with the effects of `settings` in place of their own when it is there, and sends `send` with the result: `"measured":{"a":-23.4}`, or for `"needs":["beats"]` the `"at"` and `"bar"`. "Reduce noise" needs the `"floor"` of each file in `"rooms"`: `{"file":"rec#2","media":"rec","number":2,"parts":[[0,25]]}` names the audio track and the seconds to listen to, and `"floor":{"rec#2":"-70 -71 …"}` is what comes back, null where nobody hears a noise. With `"needs":[]` there is nothing to hear: `send` goes out as it is, and the server fills in what it lacks. When the answer has `"measure"`, it measures again as under "Measuring" and sends once more.
 
 ## Recording a voice
 
@@ -105,7 +107,7 @@ The recorder is in the page, `web/voice`: microphone, countdown, file, upload. H
 | Field | What |
 |---|---|
 | `phase` | `idle`, `setup`, `count`, `starting`, `recording`, `saving`, `review`, `recovery`. Without `recorder` the tab has no part for it |
-| `told` | What it has to say, as a word: `opening`, `listening`, `quiet`, `good`, `silent`, `loud`, `denied`, `none`, `busy`, `unplugged`, `away`, `take-loud`, `take-quiet`, `take-gaps`, `take-silent`, `before`, `failed`. The sentences are in `recorder.blood` |
+| `told` | What it has to say, as a word: `opening`, `listening`, `quiet`, `good`, `silent`, `loud`, `denied`, `none`, `busy`, `unplugged`, `away`, `take-loud`, `take-quiet`, `take-gaps`, `take-silent`, `before`, `failed`, `filed`, `tighten`, `gone`. The sentences are in `recorder.blood` |
 | `devices`, `device` | `[{"id":"a","name":"Desk"}]`, and the chosen one |
 | `countIn`, `quieter`, `ready` | Seconds to count down, less noise, whether "Record" can be pressed |
 | `count`, `seconds` | What the countdown shows, how long it records already |
@@ -115,7 +117,13 @@ The recorder is in the page, `web/voice`: microphone, countdown, file, upload. H
 
 A press of these parts (`record:start`, `record:keep` and so on), and "Record it again" at a clip with takes, changes nothing in the project. It answers what the recorder is to do: `{"recorder":{"do":"start"}}`, with `value` for a choice, and with `ticks`, where the clip begins, for another take of it. The recorder then sends `sound.take`, `sound.tighten` and `sound.take_name` itself.
 
-Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost.
+Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost. With `"instead":true`, as the script sends it for a line that is said again, it goes in place of all pieces the voice was cut into.
+
+The recorded lines after a take move with its end, in the same step and on all tracks that are not locked, when another take is longer or shorter, and when its pauses are closed as it is kept. The pause before each of them stays. From a silence of more than 0.6 seconds on they stay where they are, as long as there is room. With `"between":true` a new take is a line among others: those after it make room. Where something else, as a song, is in the way, a line goes to another track. Where a locked line is, the take does, and nothing moves.
+
+The captions of a clip go when another take plays in it, for they have the words of the one before: the answer says how many as `"captions"`. `"stays":true` in it means that lines moved and that pictures or music after them did not.
+
+A new take stands on the track of the take before it while that has room, so that what is said line after line stays together. `sound.lines` tells which lines of a script are on the timeline, by the names of the takes that play.
 
 ## Lining up by sound
 
@@ -239,6 +247,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Effects of a whole track, two tracks of one name, a locked one | "a whole track goes through effects of its own" |
 | Copying effects to the rest of a track | "copying gives the other clips…" |
 | One loudness; measured again when an effect holds back; silent, locked, short of it, over 0 dB | `volume_tests`: "clips get one loudness…", "a clip that an effect holds back…", "with a compressor…" |
+| Noise reduction | `denoise_tests`; the effect itself: `check/sound/noise.mjs` |
 | Clean voice | "a clean voice gets four effects…" |
 | The Sounds tab: what it shows, each press, both languages | `panel_tests` |
 | Effects of a whole track in the tab | "a whole track has effects of its own in the tab…" |

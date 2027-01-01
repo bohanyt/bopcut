@@ -9,7 +9,36 @@ import { cornersOf, pathOf, withCorner, written } from "../web/corner-path.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
+import { scriptLines, withCodes } from "../web/script-lines.js";
 import { TOPS, Tops } from "../web/tops.js";
+
+test("lines of a script that are only written down get codes, and keep them", () => {
+	const first = withCodes("One.\n\n2) Two.\n# a note\nThree.");
+	assert.equal(first, "A01. One.\n\nA02. Two.\n# a note\nA03. Three.");
+	// The same words again without codes, one of them changed, or one more.
+	assert.equal(withCodes("One.\nToo.\nThree.", first), "A01. One.\nA02. Too.\nA03. Three.");
+	assert.equal(withCodes("One.\nNew.\nTwo.\nThree.", first), "A01. One.\nA01b. New.\nA02. Two.\nA03. Three.");
+	assert.equal(withCodes("Before.\nA01. One.\nA02. Two.\nMore.\nAnd more.", "A01. One.\nA02. Two."), "A03. Before.\nA01. One.\nA02. Two.\nA02b. More.\nA02c. And more.");
+	// The same lines once more without codes, as they are in the file somebody has: with a letter, twice the same words, one
+	// with other words and one more, and two that changed places.
+	const four = "A01. One.\nA02. Two.\nA03. Three.\nA03b. One more.\nA04. Four.";
+	assert.equal(withCodes("One.\nTwo.\nThree.\nOne more.\nFour.", four), four);
+	assert.equal(withCodes("Yes.\nNo.\nYes.", "A01. Yes.\nA02. No.\nA03. Yes."), "A01. Yes.\nA02. No.\nA03. Yes.");
+	assert.equal(withCodes("One.\nTwo.\nTree.\nOne more.\nFour.\nFive.", four), "A01. One.\nA02. Two.\nA03. Tree.\nA03b. One more.\nA04. Four.\nA04b. Five.");
+	assert.equal(withCodes("Zero.\nOne.\nToo.\nThree.", "A01. One.\nA02. Two.\nA03. Three."), "A04. Zero.\nA01. One.\nA02. Too.\nA03. Three.");
+	assert.equal(withCodes("Two.\nOne.\nThree.", "A01. One.\nA02. Two.\nA03. Three."), "A02. Two.\nA01. One.\nA03. Three.");
+	// Another script of as many lines has none of the old ones.
+	assert.equal(withCodes("Red.\nGreen.\nBlue.", "A01. One.\nA02. Two.\nA03. Three.", ["A01"]), "B01. Red.\nB02. Green.\nB03. Blue.");
+	// Nor the others of one that only begins the same way, but for a line that is still nearly the same.
+	assert.equal(withCodes("Hello.\nRed.\nGreen is fine.\nBlue.\nThe end of it.", "A01. Hello.\nA02. One.\nA03. Two.\nA04. Three.\nA05. That is the end of it."), "A01. Hello.\nA01b. Red.\nA01c. Green is fine.\nA01d. Blue.\nA05. The end of it.");
+	// A take of a line that is gone has its code still.
+	assert.equal(withCodes("A01. One.\nNew.", "A01. One.", ["A01B"]), "A01. One.\nA01c. New.");
+	assert.equal(withCodes("Another script.", "", ["A01", "B02"]), "C01. Another script.");
+	for (const same of ["Notes\nA01. One.\nmore notes", "A01. One.\nA02. Two.", ""]) assert.equal(withCodes(same), same);
+	assert.equal(withCodes("Notes\nA01. One.\nmore", "Notes\nA01. One."), "Notes\nA01. One.\nmore");
+	const long = scriptLines(withCodes(Array.from({ length: 100 }, (_, i) => `Line ${i}`).join("\n")));
+	assert.equal(`${long[0].code} ${long[99].code}`, "A001 A100");
+});
 
 test("the settings have the names of the style, and keep their keys", () => {
 	const parts = [{ kind: "number", key: "opacity", label: "How solid" }, { kind: "text", key: "scale", label: "Size" }, { kind: "number", key: "speed", label: "Speed" }];

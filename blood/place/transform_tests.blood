@@ -288,6 +288,15 @@ test "a film turned upright by a quarter fills its part as it stands, and stays 
     }
 }
 
+test "a whole picture that ends at a hundredth of the height by chance is no part of the frame" {
+    let size = project.Size { width: 1920.0, height: 1080.0 }
+    let frame = project.Size { width: 1080.0, height: 1350.0 }
+    let c = alone()
+    // As wide as a frame of 4:5 it has 45% of its height, and here it lies at the top.
+    let _ = send(mut c, "set", r#"{"clip":"clip","y":-371.25}"#)
+    assert near(number(c, "clip", "transform.positionY"), -371.25) && held_part(clip(c, "clip"), size, frame) == .Whole
+}
+
 test "a half shows only a box of the picture, and is full of it" {
     let c = alone()
     let size = project.Size { width: 1600.0, height: 1200.0 }

@@ -19,17 +19,40 @@ export const captionsCard = () =>
 		throw error;
 	}));
 
+let listener = null;
+/** What listens: the card, and the words of a take in the background, have the same one. */
+export const speechHere = () =>
+	(listener ??= makeSpeech().catch((error) => {
+		listener = null;
+		throw error;
+	}));
+
+/** The service the person has a key of, or null. A project that is edited alone has no server, and so no key. */
+export const serviceHere = async () => {
+	if (!serverAddress("voice", "")) return null;
+	const { serviceAt } = await import("./speech/service.js");
+	return serviceAt(speakAt(), { refused: refusedFor })();
+};
+const speakAt = () => new URL("../speak", location.href).pathname;
+
+const note = (text) => send({ kind: "note", text });
+
 async function makeCard() {
-	const [{ speechCard }, { Speech }, { soundOf }, { serviceAt }] = await Promise.all([import("./speech/card.js"), import("./speech/speech.js"), import("./speech/sound.js"), import("./speech/service.js")]);
+	const [{ speechCard }, { keyForm }, { keepKey }, speech] = await Promise.all([import("./speech/card.js"), import("./speech/key.js"), import("./speech/service.js"), speechHere()]);
+	const keys = serverAddress("voice", "") ? (done) => keyForm({ say, save: keepKey(speakAt(), { refused: refusedFor }), done }) : null;
 	styleFrom(new URL("./speech/card.css", import.meta.url).href);
+	return speechCard({ room: makeRoom("speech", () => "Caption"), speech, memory: speech.memory, ask: post, post, say, note, play, keys });
+}
+
+async function makeSpeech() {
+	const [{ Speech }, { soundOf }] = await Promise.all([import("./speech/speech.js"), import("./speech/sound.js")]);
 	let memory = null;
 	try {
 		memory = localStorage;
 	} catch {
 		// No storage: it asks for the model again the next time.
 	}
-	const note = (text) => send({ kind: "note", text });
-	const speech = new Speech({
+	return new Speech({
 		// These only count: nothing of them is a step.
 		async rules(name, fields) {
 			const answer = projectHost().message(`text.${name}`, fields, undefined, "forced");
@@ -58,23 +81,21 @@ async function makeCard() {
 		}),
 		keep: (file, words, heard) => post("media.words", { media: file, words, heard }),
 		models: new URL("../models/speech", location.href).pathname,
-		// A project that is edited alone has no server, and so no key.
-		service: async () => (serverAddress("voice", "") ? serviceAt(new URL("../speak", location.href).pathname, { refused: refusedFor })() : null),
+		service: serviceHere,
 		memory,
 		during: (work) => heldWhile("speech", work),
 	});
-	return speechCard({ room: makeRoom("speech", () => "Caption"), speech, memory, ask: post, post, say, note, play });
 }
 
 /** The part that plays: from where it was started to its end, in ticks. */
 let part = null;
 
-/** Plays the open scene from one second to another. Another part, or a press on play, ends it. */
-export function play(from, to) {
+/** Plays the open scene from one second to another. Another part, or a press on play, ends it; `then` is done when it came to its end. */
+export function play(from, to, then) {
 	send({ kind: "pause" });
 	send({ kind: "go", scene: where().scene, at: Math.round(from * SECOND) });
 	const { playhead, length } = report();
-	part = { from: playhead, end: Math.min(Math.round(to * SECOND), length), begun: false };
+	part = { from: playhead, end: Math.min(Math.round(to * SECOND), length), begun: false, then };
 	if (part.end > playhead) send({ kind: "press", part: "player", key: "play" });
 }
 
@@ -86,7 +107,11 @@ onFrame(({ state }) => {
 	// Somebody went elsewhere: it goes on as any film does.
 	if (part && (state.playhead < from || state.playhead > end + SECOND)) part = null;
 	if (!part || state.playhead < end) return;
+	const { then } = part;
 	part = null;
 	// Not in the middle of a frame.
-	setTimeout(() => send({ kind: "pause" }));
+	setTimeout(() => {
+		send({ kind: "pause" });
+		then?.();
+	});
 });

@@ -50,11 +50,13 @@ let mood = "";
 const server = http.createServer(async (request, response) => {
 	const { pathname, searchParams } = new URL(request.url, "http://localhost");
 	if (pathname.startsWith("/media/")) {
-		const project = pathname.slice(7);
+		const [project, one] = pathname.slice(7).split("/");
 		const bin = bins.get(project) ?? [];
 		bins.set(project, bin);
 		const say = (value) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
-		if (request.method === "GET") return mood === "cut" ? request.socket.destroy() : say({ ok: true, files: bin.map(({ id, name }) => ({ id, name })) });
+		if (request.method === "GET" && !one) return mood === "cut" ? request.socket.destroy() : say({ ok: true, files: bin.map(({ id, name }) => ({ id, name })) });
+		const there = bin.find(({ id }) => id === one);
+		if (one && request.method === "GET") return there ? response.writeHead(200, { "content-type": "audio/wav" }).end(there.bytes) : response.writeHead(404).end();
 		const parts = [];
 		for await (const part of request) {
 			parts.push(part);
