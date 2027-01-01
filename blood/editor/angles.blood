@@ -116,3 +116,65 @@ fn Editor.make_multicam(mut s: Editor, clips: Vec<str>, places: str, now: str) {
     if s.piece() is .Some(id) { s.pick("$id", false) }
     s.note = if places.is_empty() { "Not lined up: their sound does not match" } else { "" }
 }
+
+/// Makes such a clip of files of the bin and puts it at the playhead, all as one step. First each stands on a track of its
+/// own behind everything else, where there is room to line them up. The first video is the lowest, so it is the first camera.
+fn Editor.cameras_of(mut s: Editor, files: Vec<str>, sounds: Vec<bool>, places: Vec<str>, now: str) {
+    if files.len() != sounds.len() || files.len() != places.len() { return }
+    let how = timeline.How.of(s.work.project)
+    let scene = "${s.scene().id}"
+    let first = s.length == 0
+    let new: Vec<project.Clip> = []
+    // None is moved before 0: each shares a part with the one next to it.
+    let from = s.length
+    for i in 0..files.len() {
+        let m = s.files.get_view(files[i]) ?? continue
+        let length = time(std.num.max(s.on_frame(m.len), how.frame().ticks))
+        from += length.ticks
+        new.push(project.Clip { id: "", content: if sounds[i] { .Sound(files[i].clone()) } else { .Video(files[i].clone()) }, name: m.name.clone(), duration: length, source_duration: .Some(length) })
+    }
+    if new.len() != files.len() { s.note = "This file is not in the project any more"; return }
+    s.renaming = .None
+    s.drop_drag()
+    s.held_note = .None
+    s.open_step("Multicam clip")
+    let clips: Vec<str> = []
+    for i in 0..new.len() {
+        let c = new[i].clone()
+        c.start = time(s.on_frame(from))
+        let edits = timeline.add(s.work.project.scenes[s.here], how, mut s.ids, move c, .New { at: if sounds[i] { .Last } else { .First } }) catch { why => { s.drop_step(); s.note = why.message(); return } }
+        for id in timeline.new_clips(edits) { clips.push(id.clone()) }
+        let _ = s.put(scene, move edits) catch { no => { s.drop_step(); s.note = no.why.clone(); return } }
+    }
+    let which = "\"scene\":${std.json.encode(scene)},\"clips\":${std.json.encode(clips)}"
+    let sure = clips.len() == places.len() && !places.any({ one => one.is_empty() || one.contains("\n") })
+    if sure {
+        let list = std.text.join(["${std.json.encode(clips[i])}:${places[i]}" for i in 0..clips.len()], ",")
+        let _ = try s.make("\"do\":\"sound.line_up\",$which,\"places\":{$list},\"person\":true,\"mode\":\"forced\"", "")
+    }
+    let _ = s.make("\"do\":\"scenes.multicam\",$which,\"now\":${std.json.encode(now)},\"mode\":\"forced\"", "") catch { no => { s.drop_step(); s.note = no.why.clone(); return } }
+    let made = s.made_clip() ?? { s.drop_step(); return }
+    match try s.to_playhead(made) {
+        .Ok(edits) => { let _ = s.put(scene, edits.clone()) catch { no => { s.drop_step(); s.note = no.why.clone(); return } } }
+        .Err(why) => { s.drop_step(); s.note = why.message(); return }
+    }
+    s.close_step() catch { no => { s.note = no.why.clone(); return } }
+    s.look()
+    s.angles_shut = false
+    s.show_new(first, [made.clone()])
+    s.picked = set_of([made])
+    s.note = if sure { "" } else { "Not lined up: their sound does not match" }
+}
+
+/// Where a clip that was made elsewhere goes: on the main track at the playhead, or above it where there is no room.
+priv fn Editor.to_playhead(mut s: Editor, id: str) -> Vec<project.Edit> fails { timeline.Refusal } {
+    let how = timeline.How.of(s.work.project)
+    let at = time(s.on_frame(s.playhead))
+    let c = s.scene().clip(id) ?? fail .NoClip { id: id.clone() }
+    let by = at.sub(c.start)
+    let main = s.scene().tracks.main.id.clone()
+    if how.ripple == .Main { return timeline.insert_on_main(s.work.project.scenes[s.here], how, mut s.ids, [id.clone()], at)?.edits.clone() }
+    timeline.move_clips(s.work.project.scenes[s.here], how, mut s.ids, [id.clone()], by, .Some(.On { track: main })) catch { _ =>
+        timeline.move_clips(s.work.project.scenes[s.here], how, mut s.ids, [id.clone()], by, .Some(.New { at: .Last }))?
+    }
+}

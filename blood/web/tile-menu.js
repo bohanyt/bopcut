@@ -7,6 +7,7 @@ import { media } from "./media.js";
 import { canHear, hearFile } from "./needs.js";
 import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
+import { camerasItem } from "./recordings.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
@@ -104,6 +105,8 @@ function itemsOf(tile, key) {
 		picks.push([say("Find moments", "Cari momen"), () => openTrimmer(key, { reads: true }).catch((error) => note(error.message))]);
 		if (!there.words && !there.silent) picks.push([say("Get words", "Ambil kata"), () => hearFile(key)]);
 	}
+	const cameras = camerasItem(key);
+	if (cameras) picks.push(cameras);
 	if (there?.what === "model") picks.push([say("View 3D model", "Lihat model 3D"), () => openModel(key).catch((error) => note(error.message))]);
 	// The rest is the server's to do.
 	if (!isShared()) return picks;

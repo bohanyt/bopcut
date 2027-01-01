@@ -10,6 +10,7 @@ import { FOR_SERVER, lottieOf, OTHER_MODELS } from "./open-file.js";
 import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
 import { findAgain } from "./again.js";
+import { anyChosen, choose, isChosen } from "./recordings.js";
 import { arranged, hasHead, isFiltered } from "./bin-head.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
@@ -25,6 +26,9 @@ export const newDrop = () => nextDrop++;
 
 /** Before the key of a file that is opened to pick a part of it. */
 const OPEN = "open ";
+
+/** Before the key of a file that is chosen beside others, and without one: none is any more. */
+const CHOOSE = "choose ";
 
 /** The key of the button that leaves only 3D models in the bin, and whether it is pressed. */
 const ONLY_3D = "only 3d";
@@ -59,6 +63,8 @@ export function binParts([bring, , hint, missing]) {
 		media: info.id,
 		// A font has no place on the timeline.
 		drag: what !== "font",
+		// With Ctrl or Shift several recordings are chosen (recordings.js).
+		...(["video", "sound"].includes(what) && { chooses: CHOOSE, chosen: isChosen(info.id) }),
 		...(["video", "sound", "model"].includes(what) && { twice: `${OPEN}${info.id}` }),
 	}));
 	for (const { id, name } of only3d || (hasOwnHead && isFiltered()) ? [] : media.gone)
@@ -95,6 +101,7 @@ export async function binDid({ does, key, text }) {
 	}
 	if (does !== "press") return;
 	const gone = media.gone.find(({ id }) => id === key);
+	if (key.startsWith(CHOOSE)) return key !== CHOOSE || anyChosen() ? choose(key.slice(CHOOSE.length)) : undefined;
 	if (key === "import") chooseFiles();
 	else if (key === "from link") openLinks("");
 	else if (key === "folder") openFolderHere().catch((error) => note(error.message));

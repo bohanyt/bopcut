@@ -264,6 +264,7 @@
 .panel .face .add svg { width: 14px; height: 14px; }
 .panel button.tile:is(:hover, :focus-visible) .add { opacity: 1; }
 .panel button.tile:hover .face { box-shadow: inset 0 0 0 1px var(--menu-line); }
+.panel button.tile[aria-pressed="true"] .face { box-shadow: 0 0 0 2px var(--accent); }
 .panel .tile .label { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--quiet-text) var(--letters); }
 
 /* A narrow place: a name stands over its slider. */

@@ -1032,7 +1032,7 @@ const watcher = new IntersectionObserver((seen) => {
 });
 
 /** `twice` is the key that a double press gives in place of its own, and `opens` says that one press does what there is to do. */
-function tile({ key, twice = key, media: id, drag, draws, shape, letters, picture: address, opens: isMissing }, { press }, feature) {
+function tile({ key, twice = key, media: id, drag, draws, shape, letters, picture: address, opens: isMissing, chooses }, { press }, feature) {
 	const picture = make("canvas", shape || address ? { width: 256, height: 144 } : { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
 	const add = make("span", { className: "add" }, sign("add"));
@@ -1085,6 +1085,9 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	// So is a shape, an emoji or a character added with one, as a text is: there is nothing to look at first.
 	const once = opens || !!shape || !!letters || !!address;
 	element.addEventListener("click", (event) => {
+		if (chooses && (event.ctrlKey || event.metaKey || event.shiftKey)) return void press(`${chooses}${key}`);
+		// Another press lets go of those that were chosen.
+		if (chooses) press(chooses);
 		if (once) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
 		if (event.detail === 0 || event.target.closest(".add")) does();
@@ -1092,7 +1095,7 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 		else if (inHand().fingers && !source()) does(twice);
 		else if (source()) listen(source());
 	});
-	element.addEventListener("dblclick", (event) => once || inHand().fingers || event.target.closest(".add") || does(twice));
+	element.addEventListener("dblclick", (event) => once || event.ctrlKey || event.metaKey || event.shiftKey || inHand().fingers || event.target.closest(".add") || does(twice));
 	// A long press is for its menu there.
 	element.draggable = !!drag && !inHand().fingers;
 	element.addEventListener("dragstart", (event) => {
@@ -1102,7 +1105,8 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	});
 	return {
 		element,
-		set({ label, side = "", hint, on, listen: from }) {
+		set({ label, side = "", hint, on, listen: from, chosen }) {
+			if (chooses) element.ariaPressed = chosen ? "true" : null;
 			sound = from ?? "";
 			setText(name, label);
 			if (hint) element.dataset.tip = hint;

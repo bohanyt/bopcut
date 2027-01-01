@@ -317,6 +317,38 @@ export default async function (first, check, { steps }) {
 		equal(await row.isVisible(), true, "the row from the menu");
 	});
 
+	await check("recordings chosen in Media become one clip, without a clip of them before", async () => {
+		await tab.evaluate(async () => (await import("./projects.js")).post("scenes.new", { name: "From Media" }));
+		await page.wait(500);
+		await page.press("Media", "#tabs");
+		const tile = (name) => tab.locator(`#bin button.tile[aria-label^="${name}"]`);
+		await tile("host.mp4").click({ modifiers: ["Control"] });
+		await tile("guest.mp4").click({ modifiers: ["Control"] });
+		equal(await tab.locator('#bin button.tile[aria-pressed="true"]').count(), 2, "the chosen files");
+		await page.look("chosen");
+		await tile("guest.mp4").click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Make a multicam clip" }).click();
+		const now = () => tab.evaluate(() => {
+			const { scenes, currentSceneId } = JSON.parse(editor.projectText());
+			const { overlay, main, audio } = scenes.find(({ id }) => id === currentSceneId).tracks;
+			return [...overlay, main, ...audio].flatMap(({ elements }) => elements).map(({ type, startTime }) => `${type} ${startTime / 120000}`).join();
+		});
+		for (let i = 0; i < 200 && !(await now()); i++) await page.wait(100);
+		equal(await now(), "compound 0", `what stands on the timeline (${await note()})`);
+		await page.look("from-media");
+		await page.key("Control+z");
+		equal(await now(), "", "after one undo");
+		// Without a choice a window asks which.
+		await tile("wide.mp4").click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Multicam clip with…" }).click();
+		equal(await tab.locator("#cameras button.go").isDisabled(), true, "the button with one of them");
+		await tab.locator("#cameras label", { hasText: "host.mp4" }).click();
+		await page.look("ask");
+		equal(await tab.locator("#cameras button.go").isDisabled(), false, "the button with two");
+		await tab.keyboard.press("Escape");
+		equal(await tab.locator("#cameras").count(), 0, "the window after Escape");
+	});
+
 	await check("no errors in the tab", () => page.noErrors());
 	await page.close();
 }

@@ -47,7 +47,7 @@ priv fn first_amount(p: project.Project, s: project.Scene, name: str, f: Found) 
 
 /// What a panel has beside the setting `name` of these clips: `now`, the word of the movement ("" when the clips differ),
 /// `curve`, heights from 0 to 100, and `inside`, the parts that set it.
-priv fn Sheet.moves_of(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, slider: Slider, is_color: bool) -> str {
+fn Sheet.moves_of(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, slider: Slider, is_color: bool) -> str {
     let now = same_of(s, ids) { c => movement_of(s, c, name).kind }
     let v = feature.Values.new()
     v.text("now", now)
@@ -203,7 +203,8 @@ priv fn tune(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = free_clips(ask, s)?
     let new_numbers: Vec<(str, f64)> = []
-    for (key, least, most) in [("amount", -100000.0, 100000.0), ("seconds", 0.1, 600.0), ("perSecond", 0.1, 30.0), ("seed", 0.0, 4294967295.0), ("past", 0.0, 2.0), ("settle", 0.05, 10.0)] {
+    let known: [(str, f64, f64); 6] = [("amount", -100000.0, 100000.0), ("seconds", 0.1, 600.0), ("perSecond", 0.1, 30.0), ("seed", 0.0, 4294967295.0), ("past", 0.0, 2.0), ("settle", 0.05, 10.0)]
+    for (key, least, most) in known {
         if number_in(ask, key, least, most)? is .Some(x) { new_numbers.push((key.clone(), x)) }
     }
     let mirror = flag_in(ask, "mirror")?

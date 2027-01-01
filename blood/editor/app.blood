@@ -492,6 +492,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Released => {}
         .Like { what } => s.paste_settings(what)
         .Angle { key, whole } => s.show_angle(key, whole)
+        .Cameras { files, sounds, places, now } => s.cameras_of(files, sounds, places, now)
         .Multicam { clips, places, now } => s.make_multicam(clips, places, now)
         .Go { scene, at } => { if s.scene().id == scene { s.show_time(at) } }
         .OpenCut { scene } => s.go_to_cut(scene)
