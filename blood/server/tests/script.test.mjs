@@ -52,6 +52,11 @@ test("a page reads and keeps the script, and never over one it has not seen", as
 	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Fourth!", before: true });
 	assert.equal((await agents.tool("do", { project: made.project, ops: [{ do: "script.set", text: "A01. Fifth" }] })).ok, true);
 	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Fourth!", before: true });
+	// A page that gives codes to the lines of an agent wrote nothing of its own: the one of the person stays.
+	assert.equal((await agents.tool("do", { project: made.project, ops: [{ do: "script.set", text: "One\nTwo" }] })).ok, true);
+	assert.deepEqual(await send({ text: "A01. One\nA02. Two", codes: true }), { ok: true, text: "A01. One\nA02. Two", before: true });
+	assert.equal((await agents.tool("do", { project: made.project, ops: [{ do: "script.set", text: "A01. Sixth" }] })).ok, true);
+	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Fourth!", before: true });
 	// No list takes it back, so it stands in none that is done as one.
 	assert.match((await agents.tool("do", { project: made.project, one: true, ops: [{ do: "script.set", text: "A01. x" }] })).text, /Send it alone/);
 	assert.equal((await fetch(`${web.at}/script/nothing`)).status, 404);

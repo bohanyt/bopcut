@@ -1,11 +1,12 @@
 // Somebody pastes sentences as they are, without codes, and records them: in two sittings with a reload between, now with
 // "Keep and next" and now with "Done", one of them after a long failed try, one again at the end, and one that is written
-// later. Each has its tick and its name, and they lie in the order of the script, without a hole and never two at once.
+// later. The text comes again without codes, and two lines change places. Each has its tick and its name, and they
+// lie in the order of the script, without a hole and never two at once.
 import { equal } from "../lib/checks.mjs";
 import { inOneRow, reader } from "../lib/reader.mjs";
 import { allTheSame } from "../lib/same.mjs";
 
-export const seconds = 200;
+export const seconds = 240;
 
 const SAYS = ["Good morning.", "This is the second one, and a little longer.", "Here somebody stumbles.", "1984 was a year.", "The fifth.", "After the reload.", "The last."];
 
@@ -56,7 +57,8 @@ export default async function (first, check, { steps }) {
 		await inOrder("A01 A02 A03 A04 A05");
 	});
 
-	await check("after a reload the script goes on behind the last line", async () => {
+	/** The project opened again in this tab, with the card of the script. */
+	const reload = async () => {
 		await page.settled();
 		await tab.reload();
 		await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
@@ -64,6 +66,30 @@ export default async function (first, check, { steps }) {
 		await page.settle();
 		if (!(await tab.locator("#script").isVisible())) await page.press("Script", "#bar");
 		await tab.locator("#script .record").waitFor({ timeout: 5000 });
+	};
+	/** Puts this text in place of the script. */
+	const write = async (change) => {
+		await tab.locator("#script .edit").filter({ hasText: /^Edit$/ }).click();
+		const field = tab.locator("#script textarea");
+		await field.fill(change(await field.inputValue()));
+		await tab.locator("#script .go").click();
+		await tab.locator("#script .record").waitFor({ timeout: 5000 });
+	};
+	const scriptKept = () => tab.evaluate(async (id) => (await (await fetch(`/script/${id}`)).json()).text, id);
+
+	await check("the same text once more without codes, by the person and by somebody else, keeps the ticks, also after a reload", async () => {
+		const coded = await scriptKept();
+		await write(() => SAYS.join("\n\n"));
+		await inOrder("A01 A02 A03 A04 A05");
+		equal(await scriptKept(), coded, "the script");
+		await tab.evaluate(([id, text]) => fetch(`/script/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }), [id, SAYS.join("\n\n")]);
+		for (let i = 0; i < 40 && (await scriptKept()) !== coded; i++) await page.wait(100);
+		equal(await scriptKept(), coded, "the script with the codes that the page gave it");
+		await reload();
+		await inOrder("A01 A02 A03 A04 A05");
+	});
+
+	await check("after a reload the script goes on behind the last line", async () => {
 		await pick("A06");
 		await say(1900);
 		await keep("A07");
@@ -95,12 +121,7 @@ export default async function (first, check, { steps }) {
 	});
 
 	await check("a line that is written later keeps the ticks of the others, and is recorded between them", async () => {
-		await tab.locator("#script .edit").filter({ hasText: /^Edit$/ }).click();
-		const field = tab.locator("#script textarea");
-		const text = await field.inputValue();
-		await field.fill(text.replace("A04. 1984 was a year.", "One more.\n\nA04. 1984 was a good year."));
-		await tab.locator("#script .go").click();
-		await tab.locator("#script .record").waitFor({ timeout: 5000 });
+		await write((text) => text.replace("A04. 1984 was a year.", "One more.\n\nA04. 1984 was a good year."));
 		await page.until(() => document.querySelectorAll("#script li.said").length === 6, "the six ticks", 4000);
 		await pick("A03B");
 		await say(1500);
@@ -109,12 +130,23 @@ export default async function (first, check, { steps }) {
 		await page.look("one-more");
 	});
 
+	await check("after two lines changed places in the script, the next one goes behind both", async () => {
+		await write((text) => text.replace("A05. The fifth.\n\nA06. After the reload.", "A06. After the reload.\n\nA05. The fifth."));
+		await pick("A07");
+		await say(1400);
+		await done();
+		const all = await lie(8);
+		equal(order(all), "A01 A02 A03 A03B A04 A05 A06 A07", "the lines on the timeline");
+		inOneRow(all, 0.05);
+		equal((await ticks()).join(" "), "A01 A02 A03 A03B A04 A06 A05 A07", "the lines with a tick");
+	});
+
 	await check("the server has all of it, and the script with its codes", async () => {
 		await page.settled();
 		await allTheSame(page, steps, id);
-		const kept = await tab.evaluate(async (id) => (await (await fetch(`/script/${id}`)).json()).text, id);
+		const kept = await scriptKept();
 		if (!kept.startsWith("A01. Good morning.\n\nA02. ") || !kept.includes("A03b. One more.")) throw Error(`the script: ${kept}`);
-		equal(order(await spoken()), "A01 A02 A03 A03B A04 A05 A06", "the lines");
+		equal(order(await spoken()), "A01 A02 A03 A03B A04 A05 A06 A07", "the lines");
 	});
 	await check("no errors in the page of the sentences", () => page.noErrors());
 	await page.close();

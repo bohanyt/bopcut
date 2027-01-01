@@ -53,8 +53,8 @@ export const scriptLine = () => at;
 export const showLine = (line) => goTo(line);
 export const scriptText = () => script.coded ?? "";
 /**
- * Where the line goes that is shown, in ticks: after the one before it in the script, or before the one after it. Null when
- * it has a take, or none of them has.
+ * Where the line goes that is shown, in ticks: after all that are above it in the script, or before those below it. Null
+ * when it has a take, or none of them has.
  */
 export const placeOfLine = () => (lineInView() ? findPlace() : null);
 /** A take goes by the code of its line: codes that the text only has here are kept with it. */
@@ -314,20 +314,24 @@ export function scriptCard(place, surface) {
 	findPlace = () => {
 		look();
 		if (said.has(at)) return null;
-		for (let i = at - 1; i >= 0; i--) if (said.has(i)) return said.get(i).end;
-		for (let i = at + 1; i < lines.length; i++) if (said.has(i)) return said.get(i).ticks;
-		return null;
+		// Lines can have changed their places in the script since they were recorded.
+		const all = [...said];
+		const above = all.filter(([i]) => i < at).map(([, { end }]) => end);
+		if (above.length) return Math.max(...above);
+		return all.length ? Math.min(...all.map(([, { ticks }]) => ticks)) : null;
 	};
 	saveCodes = async () => {
 		const { of, text, coded, etag } = script;
 		if (coded === text || of !== openId()) return;
 		try {
-			const response = await fetch(serverRoot("script"), { method: "PUT", headers: { "content-type": "application/json", ...(etag && { "if-match": etag }) }, body: JSON.stringify({ text: coded }) });
+			const response = await fetch(serverRoot("script"), { method: "PUT", headers: { "content-type": "application/json", ...(etag && { "if-match": etag }) }, body: JSON.stringify({ text: coded, codes: true }) });
 			const answer = await response.json();
 			if (of !== script.of) return;
 			if (!answer.ok && response.status !== 412) throw Error(answer.why);
 			script.etag = response.headers.get("etag") ?? script.etag;
 			script.before = answer.before;
+			// Who types already began from this text.
+			if (answer.ok && typed.get(of)?.base === etag) typed.get(of).base = script.etag;
 			take(answer.text);
 		} catch (error) {
 			// The next take tries it again.
@@ -413,6 +417,8 @@ export function scriptCard(place, surface) {
 		look();
 		draw();
 		requestAnimationFrame(center);
+		// A take keeps its line by them, also after a reload.
+		void saveCodes();
 	}
 
 	async function read() {
