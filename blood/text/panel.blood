@@ -6,9 +6,9 @@ namespace text
 priv struct Sheet { rows: Vec<str>, id: bool }
 
 /// The label in the language of the page.
-fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
+priv fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
 
-fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
+priv fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
     let v = feature.Values.new()
     v.text("kind", kind)
     v.text("key", key)
@@ -24,24 +24,24 @@ priv fn with_side(side: str) -> feature.Values {
     v
 }
 
-fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
+priv fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
     let label = sheet.say(en, id)
     sheet.put("text", key, label, with_side("title"))
 }
 
-fn Sheet.button(mut sheet: Sheet, key: str, label: str, on: bool) {
+priv fn Sheet.button(mut sheet: Sheet, key: str, label: str, on: bool) {
     let v = feature.Values.new()
     if !on { v.flag("on", false) }
     sheet.put("button", key, label, move v)
 }
 
 /// One of several of which some hold.
-fn Sheet.pick(mut sheet: Sheet, key: str, label: str, holds: bool) { sheet.put("button", key, label, with_side(if holds { "now" } else { "" })) }
+priv fn Sheet.pick(mut sheet: Sheet, key: str, label: str, holds: bool) { sheet.put("button", key, label, with_side(if holds { "now" } else { "" })) }
 
-fn Sheet.toggle(mut sheet: Sheet, key: str, label: str, on: bool) { sheet.put("switch", key, label, with_side(if on { "on" } else { "" })) }
+priv fn Sheet.toggle(mut sheet: Sheet, key: str, label: str, on: bool) { sheet.put("switch", key, label, with_side(if on { "on" } else { "" })) }
 
 /// `none`: it can be switched off, and an empty color is off.
-fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
+priv fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
     let v = feature.Values.new()
     v.text("side", now)
     if none { v.flag("none", true) }
@@ -49,7 +49,7 @@ fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
 }
 
 /// A slider. Without a number the selected texts differ.
-fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider: Slider) {
+priv fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider: Slider) {
     let v = feature.Values.new()
     v.text("side", if now is .Some(x) { num(x) } else { "" })
     v.number("least", slider.least)
@@ -59,7 +59,7 @@ fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider
     sheet.put("number", key, label, move v)
 }
 
-fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Vec<Item>, fonts: bool) {
+priv fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Vec<Item>, fonts: bool) {
     let v = feature.Values.new()
     v.text("side", now)
     if fonts { v.flag("font", true) }

@@ -207,7 +207,7 @@ priv fn sort_of(v: project.Value) -> u64 {
 /// The value of a setting of a clip, as JSON.
 priv fn shown_value(c: project.Clip, param: str) -> str {
     if param == "hidden" { return if c.hidden { "false" } else { "true" } }
-    if param == "mediaId" { return feature.quoted(if c.hidden { "" } else { c.media() ?? "" }) }
+    if param == "mediaId" { return feature.quoted(if c.hidden { "" } else { "${c.media() ?? ""}" }) }
     match c.params.get_view(param) {
         .Some(.Number(x)) => num(x),
         .Some(.Flag(on)) => if on { "true" } else { "false" },
