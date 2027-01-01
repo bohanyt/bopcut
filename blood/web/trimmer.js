@@ -81,7 +81,8 @@ function build() {
 	const get = button("words", () => hearFile(now.id));
 	const addAll = button("all", () => place(true));
 	const add = button("add", place, "go");
-	const picture = make("div", { className: "picture" }, video);
+	// Over the picture: in the row below it would push the strip away from under the pointer that marks a part.
+	const picture = make("div", { className: "picture" }, video, addAll);
 	const strip = make("canvas");
 	const [before, after] = [make("i", { className: "off" }), make("i", { className: "off" })];
 	const part = make("i", { className: "part" });
@@ -93,7 +94,7 @@ function build() {
 		make("header", {}, title, get, keep, close),
 		picture,
 		bar,
-		make("footer", {}, play, time, make("span", { className: "space" }), markIn, markOut, length, addAll, add),
+		make("footer", {}, play, time, make("span", { className: "space" }), markIn, markOut, length, add),
 	);
 	const search = make("input", { type: "search", dir: "auto", autocomplete: "off", spellcheck: false });
 	const lines = make("div", { className: "lines" });

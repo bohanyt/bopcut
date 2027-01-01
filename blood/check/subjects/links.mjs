@@ -404,8 +404,8 @@ async function run(page, check, { steps }) {
 		await page.click(strip.x + strip.width / 2, strip.y + strip.height / 2);
 		await page.key("o");
 		await page.until(() => document.querySelector('#trimmer [data-does="all"]:not([hidden])'), "the button that adds all", 5000);
-		equal(await buttons(), "In,Out,Add all,Add part", "the buttons with a part");
-		await page.look("part-of-long");
+		equal(await buttons(), "In,Out,Add part", "the buttons with a part");
+		equal((await tab.locator("#trimmer .strip").boundingBox()).y, strip.y, "where the strip is then");
 		await page.press("Add part", "#trimmer");
 		await page.until(() => editor.report().clips === 1, "the part", 10000);
 		equal(Math.abs(Number(await lengths()) - 150) < 4, true, `its length (${await lengths()})`);
@@ -417,5 +417,14 @@ async function run(page, check, { steps }) {
 		await plus("word.wav");
 		await page.until(() => editor.report().clips === 3, "the shorter one", 10000);
 		equal(await tab.locator("#trimmer").isVisible(), false, "the window for the shorter one");
+		await page.pictures("part-of-long", "#trimmer", async (say) => {
+			await page.press("Media", "#tabs");
+			await plus("evening.wav");
+			await tab.locator("#trimmer").waitFor({ timeout: 15000 });
+			const { x, y, width, height } = await tab.locator("#trimmer .strip").boundingBox();
+			await page.click(x + width / 2, y + height / 2);
+			await page.key("o");
+			await tab.getByRole("button", { name: say("Add part", "Tambah bagian") }).waitFor();
+		});
 	});
 }

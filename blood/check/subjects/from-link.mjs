@@ -58,8 +58,7 @@ async function run(page, check, steps, { FAKE_GO }) {
 	const exports = async () => {
 		await page.press("Export", "#head");
 		await planned();
-		const size = tab.locator('#export select[aria-label="Size"]');
-		await size.selectOption(await size.evaluate((select) => [...select.options].map(({ value }) => value).sort((a, b) => a - b)[0]));
+		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
 		await planned();
 	};
 	/** The film that `does` begins. */

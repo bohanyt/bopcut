@@ -189,6 +189,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #trimmer video[hidden] { display: none; }
 #trimmer .picture svg { width: 40px; height: 40px; }
 :is(#trimmer, #halves, #model-view) .picture[data-why]::after { content: attr(data-why); position: absolute; padding: 0 var(--edge); text-align: center; font: 400 var(--quiet-text) var(--letters); }
+#trimmer .picture button { position: absolute; right: var(--gap); bottom: var(--gap); box-shadow: 0 1px 6px rgb(0 0 0 / 0.5); }
 #trimmer .strip { position: relative; flex: none; height: 40px; margin: var(--gap) var(--edge) 0; background: var(--field); touch-action: none; }
 #trimmer .strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #trimmer .strip i { position: absolute; top: 0; bottom: 0; pointer-events: none; }
@@ -846,7 +847,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links .seek input { flex: 1; min-width: 0; }
 #links .seek button { flex: none; }
 #links .seek button[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
-#links .parts ul { height: clamp(120px, 100dvh - 510px, 200px); max-height: none; margin-bottom: var(--edge); border-block: 1px solid var(--line); padding-top: var(--gap); user-select: none; }
+#links .parts ul { height: clamp(120px, 100dvh - 550px, 200px); max-height: none; margin-bottom: var(--edge); border-block: 1px solid var(--line); padding-top: var(--gap); user-select: none; }
 #links .parts li { content-visibility: auto; contain-intrinsic-size: auto 30px; }
 #links .parts li button:not(.signed, .key) { align-items: baseline; height: auto; min-height: calc(var(--control) - 2px); padding-block: 5px; line-height: 1.35; }
 /* Each line is drawn by itself, so nothing shows outside of it. */

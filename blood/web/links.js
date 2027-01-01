@@ -364,7 +364,7 @@ function linksWindow() {
 			stop.hidden = !stops;
 		};
 		async function read(from, to, shows) {
-			[from, to] = [Math.floor(Math.max(from, to - MOST_HEARD)), Math.ceil(to)];
+			[from, to] = [Math.floor(Math.max(from, to - MOST_HEARD)), live ? Math.floor(to) : Math.ceil(to)];
 			const mine = turn;
 			let isStopped = false;
 			const goesOn = () => mine === turn && !isStopped;
