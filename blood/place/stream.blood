@@ -84,7 +84,7 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         let size = project.Size { width: body.whole_width, height: body.whole_height }
         let was: Option<project.Clip> = .None
         if old.find_index({ x => (x.params.text(HALF_OF) ?? "") == id }) is .Some(k) { was = .Some(old[k].clone()) }
-        let own = if was is .Some(before) { share_left(before) } else { .None }
+        let own: Option<i64> = if was is .Some(before) { share_left(before) } else { .None }
         let percent = asked ?? own ?? others
         shares.push(percent)
         let (_, for_face) = parts_for(under, percent)
