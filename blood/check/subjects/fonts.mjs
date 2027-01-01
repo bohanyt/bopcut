@@ -89,8 +89,9 @@ export default async function (first, check, { steps }) {
 
 	await check("in Indonesian too", async () => {
 		await page.key("Control+z");
-		await page.setStyle("capcut", "id");
+		// Before the style: there a text is called what it says.
 		await select("Second");
+		await page.setStyle("capcut", "id");
 		equal(await part("fontGone").textContent(), "Nobody Has tidak ada di sini. Teks ini tampil dengan Arial.", "the line at the text");
 		equal(await part("fontOther").textContent(), "Pilih yang lain", "the button");
 		await page.look("indonesian");
