@@ -198,6 +198,27 @@ priv fn end_cuts(s: project.Scene, how: How, mut w: Work) {
     }
 }
 
+/// Says of a part of a transition that it is hidden only while its two clips are apart.
+priv const RESTS: str = "transition.rests"
+
+/// Hides the part `i` of a transition at the start of the clip it leads into, which begins `by` later now.
+priv fn rest_cut(s: project.Scene, mut w: Work, i: u64, by: tempo.Time) {
+    let part = clip_from(s, place_of(w, i))
+    w.pieces[i].start = part.start.add(by).max(tempo.Time.ZERO)
+    w.pieces[i].follows = true
+    if part.hidden { return }
+    change(s, mut w, i) { mut c =>
+        c.hidden = true
+        c.params.set(RESTS, .Flag(true))
+    }
+}
+
+priv fn without_key(p: project.Params, key: str) -> project.Params {
+    let out = project.Params.new()
+    for x in p.entries_view() { if x.key != key { out.set(x.key, x.value.clone()) } }
+    out
+}
+
 /// The part `i` of the transition into the clip `j` stays at its start, and goes on with the clip before it from
 /// where that ends. It goes with either of the two, and when they don't touch any more.
 priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
@@ -211,6 +232,17 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
     if into.is_empty() || (before.is_some() && from.is_empty()) { return end_cut(s, mut w, i, into) }
     w.pieces[i].follows = true
     let now = w.pieces[into[0]].start
+    let rests = c.params.flag(RESTS) == Option.Some(true)
+    if before is .Some(k) {
+        let apart = now.sub(end_of(w.pieces[from[from.len() - 1]])) >= how.frame()
+        if apart && (rests || w.short.contains(k)) { return rest_cut(s, mut w, i, now.sub(old_clip(s, w, j).start)) }
+    }
+    if rests {
+        change(s, mut w, i) { mut c =>
+            c.hidden = false
+            c.params = without_key(c.params, RESTS)
+        }
+    }
     let start = c.start.add(now).sub(old_clip(s, w, j).start)
     let duration = c.duration
     let trim_start = c.trim_start
@@ -228,7 +260,7 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
         let ends = piece_media_end(s, w, last)
         let ended = media_time(old_clip(s, w, k), old_clip(s, w, k).end())
         let speed_same = same_speed(clip_of(s, w, last).retime, old_clip(s, w, k).retime)
-        if ends != ended || !speed_same || !same_file(clip_of(s, w, last), old_clip(s, w, k)) {
+        if rests || ends != ended || !speed_same || !same_file(clip_of(s, w, last), old_clip(s, w, k)) {
             if end_of(w.pieces[last]) != now { return end_cut(s, mut w, i, into) }
             if content is .Video(_) | .Compound { .. } { trim_start = ends.add(start).sub(now).max(tempo.Time.ZERO) } else if is_other { trim_start = tempo.Time.ZERO }
             // A part that held its last picture had another speed for that.

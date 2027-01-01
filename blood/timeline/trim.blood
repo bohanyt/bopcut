@@ -48,6 +48,42 @@ priv fn trim(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, side: Si
     finish(s, how, mut ids, move w)?
 }
 
+/// When a clip begins and ends from now on.
+pub struct NewTimes { pub clip: str, pub start: tempo.Time, pub end: tempo.Time }
+
+/// Gives clips on any tracks new times, all at once: where two touch before and after, their transition stays. They keep
+/// the start of their media, and an end goes no further than that reaches. They only make way for something else, so they
+/// get no marks of a person. Where a video is too short to touch the next one, their transition is hidden until they touch.
+pub fn put_at(s: project.Scene, how: How, mut ids: Ids, all: Vec<NewTimes>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let short: Vec<u64> = []
+    for x in all {
+        let i = find_piece(s, w, x.clip) ?? fail .NoClip { id: x.clip.clone() }
+        let p = w.pieces[i].clone()
+        if p.locked { fail .Locked }
+        let c = old_clip(s, w, i)
+        let by = x.end.sub(x.start).max(how.frame().min(p.duration)).sub(p.duration)
+        let ends: Option<tempo.Time> = if is_still(c) { .None } else { c.source_duration }
+        if ends is .Some(all) {
+            let most = Speed.of(c.retime).time_between(p.trim_start, all).sub(p.duration).max(tempo.Time.ZERO)
+            if by > most { short.push(i) }
+            by = by.min(most)
+        }
+        if by != tempo.Time.ZERO {
+            if is_still(c) && c.source_duration.is_some() { change(s, mut w, i) { mut c => c.source_duration = .None } }
+            cut_end(s, how, mut w, i, by)
+        }
+        if p.start != x.start {
+            w.pieces[i].start = x.start
+            w.pieces[i].placed = true
+        }
+        w.pieces[i].touched = true
+        w.pieces[i].asked = false
+    }
+    w.short = short
+    finish(s, how, mut ids, move w)?
+}
+
 /// Whether the clips after this one move when it gets longer: its track closes its gaps, and each of them may move.
 priv fn makes_room(s: project.Scene, how: How, w: Work, i: u64) -> bool {
     let p = w.pieces[i]

@@ -53,6 +53,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | The main track starts at 0: a clip a person moves to its front goes there. An agent's stays where it is put while gaps are open. When its first clip leaves, the others move up while gaps close, and stay while they are open | the clip that starts the main track goes to 0; deleting leaves a gap, or closes it on the tracks asked for; a range cut out leaves the rest of all tracks together, also behind a gap at the start; a clip that is first behind a gap is cut where it is, and goes to 0 when it is moved |
 | Dragged along the main track, the others make room, and the track still starts at 0 | a clip dragged along the main track leaves no gap at its start; clips go in between two others of the main track; a locked clip doesn't make way |
 | Clips that overlap in the file | clips that overlap in the file can be edited, but never overlap longer; a selection that overlaps already moves as one, but not onto a clip that stays |
+| New times for clips of any tracks in one step, as when a line under them is said again | clips get new times together |
 | Nudge by frames | a nudge goes from frame to frame; a nudge stops at another clip, and all of the clips go or none |
 | Locked clips and tracks | locked clips stay, and a locked track takes none |
 
