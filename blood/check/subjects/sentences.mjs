@@ -6,7 +6,7 @@ import { equal } from "../lib/checks.mjs";
 import { inOneRow, reader } from "../lib/reader.mjs";
 import { allTheSame } from "../lib/same.mjs";
 
-export const seconds = 270;
+export const seconds = 300;
 
 const SAYS = ["Good morning.", "This is the second one, and a little longer.", "Here somebody stumbles.", "1984 was a year.", "The fifth.", "After the reload.", "The last."];
 
@@ -145,6 +145,45 @@ export default async function (first, check, { steps }) {
 		await keep("A04");
 		await inOrder("A01 A02 A03 A03B A04 A05 A06");
 		await page.look("one-more");
+	});
+
+	await check("titles that were put to the lines stay with them when one is said again, longer and shorter", async () => {
+		const row = await lie(7);
+		const from = (one) => one.startTime / 120_000;
+		await steps.edit(id, row.map((one, i) => ({ do: "place", text: `LINE ${i + 1}`, start: from(one), duration: (row[i + 1] ? from(row[i + 1]) : from(one) + one.duration / 120_000) - from(one), id: `over-${i}`, ...(i === 0 && { track: "new" }) })));
+		const titles = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements).filter((one) => one.id.startsWith("over-")).sort((a, b) => a.startTime - b.startTime));
+		await page.until(() => editor.projectText().includes('"over-6"'), "the titles", 8000);
+		/** Each title begins with its line and ends where the next one begins. Two frames are allowed for. */
+		const together = async () => {
+			const [lines, over] = [await lie(7), await titles()];
+			equal(over.map((one) => one.id).join(" "), row.map((_, i) => `over-${i}`).join(" "), "the titles");
+			for (const [i, one] of lines.entries()) {
+				const end = lines[i + 1]?.startTime ?? one.startTime + one.duration;
+				const off = Math.max(Math.abs(over[i].startTime - one.startTime), Math.abs(over[i].startTime + over[i].duration - end)) / 120_000;
+				if (off > 0.07) throw Error(`the title over ${one.name} is ${off.toFixed(3)} s beside it`);
+			}
+			return lines;
+		};
+		await together();
+		const places = async () => (await titles()).map(({ startTime, duration }) => `${startTime} ${duration}`).join(", ");
+		const before = await places();
+		await pick("A02");
+		await say(3900);
+		const long = await together();
+		if (long[2].startTime < row[2].startTime + 120_000) throw Error("the lines did not move");
+		await page.look("titles");
+		equal(await tab.evaluate(() => document.querySelector("#note")?.textContent.includes("could not move") ?? false), false, "a note about something that stays");
+		await button("#script", "Retake").click();
+		await is("recording");
+		await page.wait(1200);
+		await enter();
+		await is("review");
+		await done();
+		await together();
+		for (let i = 0; i < 2; i++) await tab.keyboard.press("Control+z");
+		for (let i = 0; i < 40 && (await places()) !== before; i++) await page.wait(100);
+		equal(await places(), before, "the titles after two undos");
+		await together();
 	});
 
 	await check("after two lines changed places in the script, the next one goes behind both", async () => {

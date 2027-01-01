@@ -113,7 +113,14 @@ priv fn song_end(how: timeline.How, counted: Vec<tempo.Time>, r: Rhythm, at: tem
 }
 
 /// A copy of the scene on which one action of `timeline` follows another. All their edits are one step.
-priv struct Bench { p: project.Project, how: timeline.How, ids: timeline.Ids, edits: Vec<project.Edit> = [] }
+priv struct Bench {
+    p: project.Project
+    how: timeline.How
+    ids: timeline.Ids
+    edits: Vec<project.Edit> = []
+    /// Clips that only go along with what the step is about.
+    along: Vec<str> = []
+}
 
 priv fn use_edits(mut b: Bench, move edits: Vec<project.Edit>) fails { No } {
     let again = edits.clone()
