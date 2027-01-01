@@ -4,7 +4,8 @@
 // Nothing here keeps a file open: a write opens, writes, waits for the disk and closes. So an idle
 // server holds no handle, and a rename is never in the way of an open file.
 
-import { link, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, link, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 
 /** What a file system says that has no second name for a file. */
 const NO_LINKS = new Set(["EPERM", "ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EACCES"]);
@@ -118,6 +119,19 @@ export const disk = {
 		await renameSoon(from, to);
 	},
 
+	/** Gives the bytes of a file a second name, in place of what had it. What is put in the first one's place later is no change of this one. */
+	async keepAs(from, to) {
+		const beside = `${to}.new`;
+		await rm(beside, { force: true });
+		try {
+			await link(from, beside);
+		} catch (error) {
+			if (!NO_LINKS.has(error.code)) throw error;
+			await copyFile(from, beside);
+		}
+		await renameSoon(beside, to);
+	},
+
 	/** No error when it is not there. */
 	async remove(path) {
 		await rm(path, { force: true });
@@ -134,6 +148,10 @@ export const disk = {
 		} finally {
 			await folder?.close().catch(() => {});
 		}
+	},
+
+	async isThere(path) {
+		return existsSync(path);
 	},
 
 	async makeFolder(path) {
@@ -155,6 +173,17 @@ export function whyNotWritten(error) {
 			return "Another program holds the project's file.";
 		case "ENOENT":
 			return "The project's folder is gone.";
+		// What systems say of a disk that was pulled out, or a network drive that is away.
+		case "EIO":
+		case "ENXIO":
+		case "ENODEV":
+		case "EINVAL":
+		case "EBADF":
+		case "ESTALE":
+		case "ETIMEDOUT":
+		case "EHOSTUNREACH":
+		case "UNKNOWN":
+			return "The disk with the project does not answer.";
 		default:
 			return `The project could not be written: ${error?.message ?? error}`;
 	}

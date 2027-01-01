@@ -86,25 +86,18 @@ export class Room {
 	/** Reads the folder, opens its text in a new module, and plays the steps the log has since. */
 	static async open({ id, store, makeHost, build, options, onClose, versions, recovered }) {
 		const opened = await store.open();
+		if (opened.damaged) {
+			const why = recovered ? "" : await Room.#putTogether({ id, store, makeHost, versions }, opened.damaged);
+			if (why) return Room.open({ id, store, makeHost, build, options, onClose, versions, recovered: { kind: "recovered", why } });
+			await store.close();
+			throw opened.damaged.length ? new Refusal("damage", "This project's file is damaged, and there is no copy of it that opens.") : new Refusal("gone", "There is no project in this folder.");
+		}
 		if (recovered) opened.notes = [recovered];
 		const host = makeHost();
 		if (host.ready) await host.ready;
 		const at = host.open(opened.text, { as: "log", last: opened.last, answered: opened.answered });
 		if (!at.ok) {
-			const found = at.kind === "damage" && !isJson(opened.text) ? newestThatOpens(host, versions, id) : null;
 			host.dispose();
-			if (found) {
-				// Half a file, as after a power cut: the project goes on from its latest version.
-				try {
-					const aside = await store.replace(opened.text, found.text);
-					const note = { kind: "recovered", why: `The project's file was damaged. This is the version of ${found.at.slice(0, 16).replace("T", " ")} (UTC). The damaged file is kept as ${aside}.` };
-					return await Room.open({ id, store, makeHost, build, options, onClose, recovered: note });
-				} catch (error) {
-					await store.close();
-					if (error?.name === "Refusal") throw error;
-					throw new Refusal("trouble", `This project's file is damaged, and its latest version can't be stored now: ${error.message}`);
-				}
-			}
 			await store.close();
 			throw new Refusal(at.kind === "damage" ? "damage" : "broken", at.why ?? "This project can't be opened.");
 		}
@@ -134,6 +127,42 @@ export class Room {
 		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose, versions });
 		room.#right = { ...right, old: isOlder ? { text: opened.text, format: opened.format } : null };
 		return room;
+	}
+
+	/**
+	 * Puts a project together again whose file can't be read, as after a power cut: from what the file was made of
+	 * (`before` of store.js), or else from its latest version that opens. Answers the line for the person, or "" when there is neither.
+	 */
+	static async #putTogether({ id, store, makeHost, versions }, damaged) {
+		const host = makeHost();
+		try {
+			if (host.ready) await host.ready;
+			const before = await store.before();
+			let text = null;
+			let back = "";
+			if (before && host.open(before.text, { as: "log", last: before.last, answered: before.answered }).ok) {
+				let { isAll } = before;
+				for (const { last, records } of before.parts) {
+					if (host.state().last !== last) continue;
+					isAll = records.every((record) => (record.k === "step" ? host.propose(record.body) : record.k === "pass" ? host.pass(record.writer, record.seq) : { ok: true }).ok) && isAll;
+				}
+				const saved = host.broken ? { ok: false } : host.save({ length: true });
+				if (saved.ok) [text, back] = [saved.text, isAll ? "Everything in it is back." : "It is back as it was saved last."];
+			}
+			if (!text) {
+				const found = newestThatOpens(makeHost, versions, id);
+				if (!found) return "";
+				[text, back] = [found.text, `This is the version of ${found.at.slice(0, 16).replace("T", " ")} (UTC).`];
+			}
+			const aside = await store.replace(damaged, text);
+			return `The project's file was ${aside ? "damaged" : "gone"}. ${back}${aside ? ` The damaged file is kept as ${aside}.` : ""}`;
+		} catch (error) {
+			await store.close();
+			if (error?.name === "Refusal") throw error;
+			throw new Refusal("trouble", `This project's file is damaged, and it can't be put right now: ${whyNotWritten(error)}`);
+		} finally {
+			host.dispose();
+		}
 	}
 
 	/** Set while the project's file is one that was put right when it opened, or an older version's, and is not stored so yet. */
@@ -527,23 +556,17 @@ export class Room {
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 
-/** A file of a newer version, or with a wrong value in it, is JSON: it is told, and never replaced. */
-function isJson(bytes) {
-	try {
-		return typeof JSON.parse(new TextDecoder().decode(bytes)) === "object";
-	} catch {
-		return false;
-	}
-}
-
 /** The newest earlier version (versions.js) that opens: `{ at, text }`, or null. */
-function newestThatOpens(host, versions, id) {
+function newestThatOpens(makeHost, versions, id) {
 	for (const { id: version, at } of versions?.list(id) ?? []) {
+		const host = makeHost();
 		try {
 			const text = new Uint8Array(versions.text(id, version));
 			if (host.open(text, { as: "log", last: 0, answered: [] }).ok) return { at: String(at), text };
 		} catch {
 			// This one is gone or damaged too.
+		} finally {
+			host.dispose();
 		}
 	}
 	return null;

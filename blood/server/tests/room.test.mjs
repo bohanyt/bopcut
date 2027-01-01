@@ -1,6 +1,6 @@
 // node --test "blood/server/tests/*.test.mjs"     (CORE_WASM=path/to/core-check.wasm for the real module)
 import assert from "node:assert/strict";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { clip, makeProject, random, rename } from "../../web/host/tests/made-up.mjs";
 import { disk as realDisk } from "../disk.js";
@@ -825,6 +825,60 @@ test("a file that was cut short goes on from the latest version that opens, and 
 	await assert.rejects(next.open("later"), (error) => error.kind === "damage");
 	assert.match(await readFile(`${root}/later/project.json`, "utf8"), /"version":99/);
 	await next.close();
+});
+
+test("a file that can't be read is made again from what it was made of, with every step since", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const disk = faultyDisk(realDisk);
+	const rooms = makeRooms(root, { disk });
+	const room = await rooms.open("p");
+	const a = makeSeat(rooms, "p", "tab-1");
+	await joinAll([a]);
+	const texts = [];
+	for (const [i, name] of ["one", "two", "three"].entries()) {
+		a.run(name, [rename(`c${i}`, name)]);
+		await allSettled(room, [a]);
+		// The third is in the log only.
+		if (i < 2) assert.equal((await room.flush()).ok, true);
+		texts.push(textOf(room.host));
+	}
+	disk.state.dead = true;
+	a.leave();
+	const spoil = (name, how) => async (folder) => {
+		const bytes = await readFile(`${folder}/${name}`);
+		if (how === "gone") await rm(`${folder}/${name}`);
+		else await writeFile(`${folder}/${name}`, { half: bytes.subarray(0, bytes.length >> 1), zeros: Buffer.alloc(bytes.length), empty: "" }[how]);
+	};
+	const cases = [
+		...["half", "zeros", "empty", "gone"].map((how) => [[spoil("project.json", how)], texts[2], /^The project's file was (damaged|gone)\. Everything in it is back\./]),
+		[[spoil("project.json", "zeros"), spoil("steps.log", "zeros")], texts[1], /It is back as it was saved last\./],
+		[[spoil("project.json", "zeros"), spoil("steps.log", "gone")], texts[1], /It is back as it was saved last\./],
+		[[spoil("steps.log", "zeros")], texts[1], /^The last changes could not be read\. What is left of them is kept as steps\.damaged-\d+\.log\.$/],
+		[[spoil("owner.json", "zeros")], texts[2], null],
+	];
+	for (const [i, [harms, want, line]] of cases.entries()) {
+		const id = `case-${i}`;
+		await cp(`${root}/p`, `${root}/${id}`, { recursive: true });
+		for (const harm of harms) await harm(`${root}/${id}`);
+		const next = makeRooms(root);
+		const again = await next.open(id);
+		assert.equal(textOf(again.host), want, `case ${i}`);
+		if (line) assert.match(again.notes[0]?.why, line, `case ${i}`);
+		else assert.deepEqual(again.notes, []);
+		const b = makeSeat(next, id, "tab-2");
+		await joinAll([b]);
+		b.run("Four", [rename("c0", "four")]);
+		await allSettled(again, [b]);
+		const now = textOf(again.host);
+		b.leave();
+		await next.close();
+		const last = makeRooms(root);
+		const quiet = await last.open(id);
+		assert.deepEqual([textOf(quiet.host), quiet.notes], [now, []], `case ${i}, the next time`);
+		await last.close();
+	}
+	await rooms.close();
 });
 
 test("the project's file was changed by another program: its text counts, and the steps since are kept beside it", TIME, async (t) => {
