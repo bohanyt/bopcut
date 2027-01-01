@@ -143,37 +143,74 @@ export default async function (page, check, { steps }) {
 		equal((await clips(stage.sceneId)).length, before + 2, "clips in the open scene");
 	});
 
-	await check("the free view keeps the arrows, and shows the camera beside the picture", async () => {
-		const figure = (await clips()).find(({ name }) => name.startsWith("figure"));
-		await select(figure);
-		const grabs = () => tab.evaluate(() => [...document.querySelectorAll("#scene-hands [data-grab]")].map(({ dataset }) => dataset.grab));
-		const arrows = async () => (await grabs()).filter((grab) => grab.startsWith("arrow:")).length;
-		for (let i = 0; i < 50 && !(await arrows()); i++) await page.wait(200);
-		const before = await arrows();
-		if (!before) throw Error(`no arrows: ${await grabs()}`);
-		const press = (key) => tab.locator(`.scene-bar [data-key="${key}"]`).click();
-		await press("free");
-		await page.wait(500);
-		equal(await arrows(), before, "arrows in the free view");
-		equal(await tab.locator('.scene-bar [data-key="move"]').getAttribute("aria-pressed"), "true", "the tool");
-		const told = await tab.locator("#scene-hands .told").evaluate((one) => one.getClientRects()[0].height / Number.parseFloat(getComputedStyle(one).lineHeight));
-		if (told > 2.6) throw Error(`the note has ${told.toFixed(1)} lines`);
-		const boxOf = (id) => tab.locator(id).evaluate((one) => one.getBoundingClientRect().toJSON());
+	const grabs = () => tab.evaluate(() => [...document.querySelectorAll("#scene-hands [data-grab]")].map(({ dataset }) => dataset.grab));
+	const arrows = async () => (await grabs()).filter((grab) => grab.startsWith("arrow:")).length;
+	const inBar = (key) => tab.locator(`.scene-bar [data-key="${key}"]`).click();
+	const boxOf = (id) => tab.locator(id).evaluate((one) => one.getBoundingClientRect().toJSON());
+
+	for (const style of ["plain", "bopcut"])
+		await check(`the free view keeps the arrows and says little, in the style ${style}`, async () => {
+			await page.setStyle(style, "en");
+			await select((await clips()).find(({ name }) => name.startsWith("figure")));
+			for (let i = 0; i < 50 && !(await arrows()); i++) await page.wait(200);
+			const before = await arrows();
+			if (!before) throw Error(`no arrows: ${await grabs()}`);
+			await inBar("free");
+			await page.wait(500);
+			equal(await arrows(), before, "arrows in the free view");
+			equal(await tab.locator('.scene-bar [data-key="move"]').getAttribute("aria-pressed"), "true", "the tool");
+			const lines = await tab.locator("#scene-hands .told").evaluate((one) => one.getClientRects()[0].height / Number.parseFloat(getComputedStyle(one).lineHeight));
+			if (lines > 2.6) throw Error(`the note has ${lines.toFixed(1)} lines`);
+			await page.look(`free-view-${style}`);
+			await inBar("frame");
+			await page.wait(300);
+			equal(await arrows(), before, "arrows after the look at the clip");
+			await inBar("free");
+			await page.wait(300);
+			equal(await tab.locator("#scene-hands .told").isVisible(), false, "the note after the free view");
+			equal(await arrows(), before, "arrows after the free view");
+		});
+
+	await check("beside the picture the camera is seen in the free view, and taken", async () => {
+		await inBar("free");
+		await page.wait(300);
 		const [picture, room, bar] = [await boxOf("#preview"), await boxOf("#scene-hands"), await boxOf(".scene-bar")];
-		if (!(room.width > picture.width + 20 || room.height > picture.height + 20)) throw Error(`the free view is as large as the picture: ${JSON.stringify([picture, room])}`);
+		if (!(room.left < picture.left - 40)) throw Error(`no room beside the picture: ${JSON.stringify([picture, room])}`);
 		if (room.bottom > bar.top + 1) throw Error("it lies over its own bar");
-		await page.look("free-view");
-		// Around until the camera is seen from the side.
+		const cameras = (await clips()).filter(({ params }) => Object.keys(params ?? {}).some((key) => key.startsWith("camera"))).map(({ id }) => `icon:${id}`);
+		const sign = () =>
+			tab.evaluate((cameras) => {
+				const one = [...document.querySelectorAll("#scene-hands .mark[data-grab]")].find(({ dataset }) => cameras.includes(dataset.grab));
+				const box = one?.querySelector(".take").getBoundingClientRect();
+				return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2, id: one.dataset.grab.slice(5) } : null;
+			}, cameras);
+		// Around and back, until the camera is seen from the side.
 		await page.drag([picture.x + 12, picture.y + picture.height * 0.6], [picture.x + picture.width * 0.5, picture.y + picture.height * 0.7]);
+		await tab.mouse.move(picture.x + picture.width / 2, picture.y + picture.height / 2);
+		for (let i = 0; i < 8; i++) {
+			await tab.mouse.wheel(0, 100);
+			await page.wait(80);
+		}
+		let at = await sign();
+		if (!at) throw Error(`no sign of ${cameras}: ${await grabs()}`);
+		// The view is moved until the sign stands left of the picture.
+		const [x, y] = [(room.left + picture.left) / 2, picture.y + picture.height / 2];
+		for (let i = 0; i < 12 && Math.hypot(at.x - x, at.y - y) > 8; i++) {
+			const by = [x - at.x, y - at.y].map((way) => Math.max(-120, Math.min(120, way)));
+			const from = [picture.right - 130, picture.bottom - 12];
+			await tab.keyboard.down("Shift");
+			await page.drag(from, [from[0] + by[0], from[1] + by[1]]);
+			await tab.keyboard.up("Shift");
+			await page.wait(150);
+			at = (await sign()) ?? at;
+		}
+		await page.look("free-view-camera");
+		if (!(at.x < picture.left - 10)) throw Error(`the sign is at ${at.x}, the picture begins at ${picture.left}`);
+		await page.click(at.x, at.y);
 		await page.wait(400);
-		await page.look("free-view-turned");
-		await press("frame");
-		await page.wait(300);
-		equal(await arrows(), before, "arrows after the look at the clip");
-		await press("free");
-		await page.wait(300);
-		equal(await tab.locator("#scene-hands .told").isVisible(), false, "the note after the free view");
-		equal(await arrows(), before, "arrows after the free view");
+		if (!(await grabs()).includes(`aim:${at.id}`)) throw Error(`the camera is not selected: ${await grabs()}`);
+		await inBar("free");
+		await page.setStyle("plain", "en");
 	});
 
 	await check("a title gets letters in 3D with a depth, and is flat again", async () => {
