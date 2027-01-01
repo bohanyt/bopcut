@@ -104,7 +104,7 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     need_flat(w, "Send place.attach.")?
     if ids[0] == video.id || is_led_by(w.s, video.id, ids[0]) { fail animation.stop("\"${video.id}\" goes with \"${ids[0]}\", so that can't stay by a point of it. Send place.detach for \"${video.id}\" first.") }
     let old = nth_clip(w, 0)
-    if !feature.has(ask, "points") && !feature.has(ask, "path") { return path_wanted(ask, w, video.to_owned(), old)? }
+    if !feature.has(ask, "points") && !feature.has(ask, "path") { return path_wanted(ask, w, video.to_owned(), old, p.settings.fps.grid().frame())? }
     let body = need_body(w, video.to_owned())?
     let grid = p.settings.fps.grid()
     let grows = animation.flag_in(ask, "size")? ?? false
@@ -211,8 +211,8 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 }
 
 /// What somebody has to measure before a clip can follow a point: the file, where to look in it, in its own seconds,
-/// and the message to send then with "path".
-priv fn path_wanted(ask: std.json.DocNode, w: Work, video: project.Clip, c: project.Clip) -> feature.Reply fails { animation.Stop } {
+/// and the message to send then with "path". `frame` is how long a frame is.
+priv fn path_wanted(ask: std.json.DocNode, w: Work, video: project.Clip, c: project.Clip, frame: tempo.Time) -> feature.Reply fails { animation.Stop } {
     let point = pair_in(ask, "point")? ?? fail animation.stop("Send \"point\":[x,y], from 0 to 1 across and down the picture of \"${video.id}\", and \"at\" with the second it is there. Or \"points\", when you have measured it.")
     need_share("point", point.0, point.1)?
     let box = pair_in(ask, "box")?
@@ -256,7 +256,7 @@ priv fn path_wanted(ask: std.json.DocNode, w: Work, video: project.Clip, c: proj
     }
     // Picked again, it is the thing it was: where that was last is a better hold than a second click.
     if moment_in(ask, "from")? is .Some(t) {
-        let before = t.sub(p.settings.fps.grid().frame())
+        let before = t.sub(frame)
         if before >= c.start && before >= video.start {
             if point_then(w, video, c, before) is .Some(there) {
                 let one = feature.Values.new()
