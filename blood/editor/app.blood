@@ -30,10 +30,6 @@ pub enum Msg {
     DragTo { x: f32, y: f32, free: bool }
     Drop
     CancelDrag
-    /// A box over the empty part of the timeline, see `lasso.blood`.
-    Lasso { x: f32, y: f32, more: bool }
-    LassoTo { x: f32, y: f32 }
-    LassoEnd
     Scrub { x: f32, start: bool }
     ScrubEnd
     /// The wheel over the tracks, and over what is above and below them.
@@ -227,7 +223,6 @@ pub struct Editor {
     /// The answer that is typed under it, before it is sent.
     answering: str = ""
     held_note: Option<HeldNote> = .None
-    lasso: Option<Lasso> = .None
     /// The text that is being typed.
     renaming: Option<Typed> = .None
     scrubbing: bool = false
@@ -534,7 +529,7 @@ impl ui.App<Msg> for Editor {
             .ZoomIn => { if s.can_zoom_in() { s.zoom_to((s.zoom / ZOOM_JUMP + 1) * ZOOM_JUMP) } }
             .ZoomOut => { if s.zoom > 0 { s.zoom_to((s.zoom - 1) / ZOOM_JUMP * ZOOM_JUMP) } }
             .AtCut(clip) => { s.note = ""; s.noted = .None; s.renaming = .None; s.picked = set_of([clip.clone()]); s.open_part(.Bin, "transitions", "cuts") }
-            .Deselect => { s.note = ""; s.picked.clear(); s.noted = .None; s.renaming = .None; s.lasso = .None }
+            .Deselect => { s.note = ""; s.picked.clear(); s.noted = .None; s.renaming = .None }
             .Save => s.save()
             // A press has selected it already; this comes from the keyboard and screen readers.
             .Select { id, more } => { if more || !s.picked.contains(id) { s.pick(id, more) } }
@@ -546,9 +541,6 @@ impl ui.App<Msg> for Editor {
             .DragTo { x, y, free } => s.drag_to(x, y, free)
             .Drop => s.drop_drag()
             .CancelDrag => s.cancel_drag()
-            .Lasso { x, y, more } => s.begin_lasso(x, y, more)
-            .LassoTo { x, y } => s.pull_lasso(x, y)
-            .LassoEnd => s.lasso = .None
             .Scrub { x, start } => {
                 if start { s.scrubbing = true }
                 if s.fingers { s.scrub_at = if start { .Some(s.scroll + s.ticks(x)) } else { .None } } else { s.seek(s.scroll + s.ticks(x)) }

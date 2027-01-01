@@ -14,7 +14,7 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
             // `decorative` keeps this one, the ruler and the scroll bars out.
             v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
             v.decorative()
-            v.on_input({ move e => ground_input(s, move e) })
+            v.on_input({ move e => ground_input(move e) })
             v.col("rows", ui.Box { h: .Fill }) { mut v =>
                 draw_ruler(s, w, mut v)
                 v.col("lanes", ui.Box { h: px(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
@@ -28,7 +28,6 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
                 }
             }
             draw_joins(s, w, mut v)
-            draw_lasso(s, w, h, mut v)
             draw_marks(s, w, mut v)
             draw_notes(s, w, mut v)
             if s.snap is .Some(at) { draw_line("snap", s.x_of(at), w, 1.0, th.snap, mut v) }
@@ -187,12 +186,10 @@ priv fn draw_track(s: Editor, k: u64, shown: f32, w: f32, along: str, mut v: ui.
 fn wheel(dx: f32, dy: f32) -> ui.Reply<Msg> { .Send(.Scroll { dx, dy }) }
 fn wheel_sideways(dx: f32, dy: f32) -> ui.Reply<Msg> { .Send(.Sideways(if dx == 0.0 { dy } else { dx })) }
 
-priv fn ground_input(s: Editor, move e: ui.InputEvent) -> ui.Reply<Msg> {
+priv fn ground_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
         .Wheel { dx, dy, .. } => wheel(dx, dy)
-        .Down { button, .. } if button == ui.Button.Left => .Send(.Lasso { x: e.x, y: e.y - s.theme.ruler_h, more: e.mods.cmd || e.mods.shift })
-        .Move if s.lasso.is_some() => .Send(.LassoTo { x: e.x, y: e.y - s.theme.ruler_h })
-        .Up { .. } | .Cancel if s.lasso.is_some() => .Send(.LassoEnd)
+        .Down { button, .. } if button == ui.Button.Left => .Send(.Deselect)
         .Down { button, .. } if button == ui.Button.Right => .Send(.OpenTrackMenu { x: e.rect.x + e.x, y: e.rect.y + e.y })
         _ => .Pass
     }

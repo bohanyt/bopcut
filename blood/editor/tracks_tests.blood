@@ -18,34 +18,6 @@ test "a click selects a clip and a click on the empty track deselects it" {
     assert p.picked() == ""
 }
 
-test "a box pulled over the empty part of the timeline selects what it touches" {
-    let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000), clip_json(2, "two", video("m1"), 5000, 4000)])
-    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "words", TEXT, 0, 9000)])], main, [])]))
-    let r = p.rect(clip(1, 2))
-    let (x, y) = (r.x - 20.0, r.y + 10.0) // between the two
-    p.at(ui.engine.EV_DOWN, x, y)
-    p.at(ui.engine.EV_MOVE, x + 3.0, y)
-    assert p.picked() == "" // no more than a press that shakes
-    p.at(ui.engine.EV_MOVE, x + 50.0, y)
-    assert p.picked() == "c2"
-    p.at(ui.engine.EV_MOVE, x + 50.0, DOWN + 10.0) // up to the track of the text
-    assert p.picked() == "c2 c3"
-    p.at(ui.engine.EV_MOVE, x + 50.0, y)
-    p.at(ui.engine.EV_UP, x + 50.0, y)
-    assert p.picked() == "c2" && p.app.work.undo_label().is_none()
-    // Nothing follows the pointer any more.
-    p.at(ui.engine.EV_MOVE, x - 50.0, y)
-    assert p.picked() == "c2"
-    // With Ctrl what was selected stays.
-    p.send(ui.engine.EV_DOWN, 1, (x * 16.0).to_i32(), (y * 16.0).to_i32())
-    p.send(ui.engine.EV_MOVE, 1, ((x - 50.0) * 16.0).to_i32(), (y * 16.0).to_i32())
-    p.send(ui.engine.EV_UP, 1, ((x - 50.0) * 16.0).to_i32(), (y * 16.0).to_i32())
-    assert p.picked() == "c1 c2"
-    p.at(ui.engine.EV_DOWN, x, y)
-    p.at(ui.engine.EV_UP, x, y)
-    assert p.picked() == ""
-}
-
 test "a press with Ctrl adds a clip to the selection and takes it out again" {
     let p = open()
     p.press(clip(1, 3))
