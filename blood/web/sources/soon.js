@@ -81,12 +81,13 @@ export class Soon {
 	layer(read, frame) {
 		const { texts, graphics, emoji, pictures, videos, threeD, scale } = this.#of;
 		const isNew = this.isNew(read);
+		// Also of one that shows already: the shape of a mask would be drawn in another font, and stay like that.
+		if (this.#plan.isNear && !this.#of.hasLetters(read)) return this.#orStand(null, read);
 		if (this.#isSolid(read)) {
 			if (isNew && threeD?.soonLayer) this.#step(read, (work) => threeD.soonLayer(read, frame, scale, work));
 			return this.#stand(frame?.width, frame?.height);
 		}
 		if (!isNew || !this.#plan.isNear) return this.#orStand(undefined, read);
-		if (!this.#of.hasLetters(read)) return this.#orStand(null, read);
 		switch (read.source) {
 			case "text":
 				return this.#painted(texts, (may) => texts.early(read, frame, scale, may), read);
@@ -131,6 +132,21 @@ export class Soon {
 		const read = layer ?? frame;
 		if (threeD?.soonSpace && this.isNew(read)) this.#step(read, (work) => threeD.soonSpace(frame, layer, scale, work, this.#plan.isNear));
 		return this.#stand(frame.width, frame.height);
+	}
+
+	/**
+	 * Whether the drawer has the pipelines for what lies on a model in a 3D space, its effects and masks. They are made beside
+	 * the page when it has not.
+	 */
+	effects(read, frame, scale) {
+		const { player } = this.#of;
+		const isHere = this.#of.hasLetters(read);
+		const layer = isHere && player?.soonOne({ ...read, width: frame.width, height: frame.height, motion: [] }, frame);
+		const lacks = layer && player.drawer.lacksFlat(layer, frame.width, frame.height, scale);
+		if (lacks) player.drawer.ready(lacks.pipelines);
+		if (isHere && !lacks?.pipelines.size) return true;
+		this.isComing = true;
+		return false;
 	}
 
 	/**

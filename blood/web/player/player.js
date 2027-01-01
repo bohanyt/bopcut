@@ -23,6 +23,7 @@ export class Player {
 	#soon = null;
 	#luts = new Set();
 	#lutOf;
+	#sources;
 
 	/**
 	 * `width` and `height` are the pixels to draw: the frame's own for an export, fewer for a preview.
@@ -34,6 +35,7 @@ export class Player {
 	constructor(device, { width, height, sources = {}, transparent = false, onLost, onAgain } = {}) {
 		this.drawer = new Drawer(device, { width, height, onLost, onAgain });
 		this.#lutOf = sources.lut;
+		this.#sources = sources;
 		this.#join = new Join({ ...sources, lut: (id) => this.#lut(id) }, transparent);
 	}
 
@@ -55,12 +57,17 @@ export class Player {
 		this.#luts.delete(id);
 	}
 
+	#begins() {
+		this.drawer.firsts.length = 0;
+		this.drawer.fonts = this.#sources.fontsCame ?? 0;
+	}
+
 	/**
 	 * Reads the frame that begins at byte `at` of `memory` and draws it: into `target`, a texture such as a
 	 * canvas's current one, or without one onto the card, for `bytes`. False when the device is lost.
 	 */
 	show(memory, at = 0, target) {
-		this.drawer.firsts.length = 0;
+		this.#begins();
 		this.#frame = this.#join.frame(this.#reader.read(memory, at));
 		return this.drawer.draw(this.#frame, target);
 	}
@@ -70,7 +77,7 @@ export class Player {
 	 * until all of them are there, and draws with `again`. Answers what nobody could give, as `left`.
 	 */
 	prepare(memory, at = 0) {
-		this.drawer.firsts.length = 0;
+		this.#begins();
 		this.#frame = this.#join.frame(this.#reader.read(memory, at));
 		return this.left;
 	}

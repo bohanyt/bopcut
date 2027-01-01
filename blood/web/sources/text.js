@@ -205,6 +205,8 @@ export class Texts {
 	firsts = [];
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
+	/** Goes up with each font that came, or could not come: the letters of a mask may look different now. */
+	fontsCame = 0;
 	#of = new WeakMap();
 	#early = new Early();
 	#standing = new WeakMap();
@@ -225,6 +227,7 @@ export class Texts {
 		this.#changed = changed ?? (() => {});
 		this.#ends = fonts.onOthers(() => {
 			this.fontsSeen++;
+			this.fontsCame++;
 			this.#widths.clear();
 			this.#changed();
 		});
@@ -266,6 +269,7 @@ export class Texts {
 		if (!this.#waits.has(coming)) {
 			const done = () => {
 				this.#waits.delete(coming);
+				this.fontsCame++;
 				this.#widths.clear();
 				this.#changed();
 			};

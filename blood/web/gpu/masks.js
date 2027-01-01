@@ -114,11 +114,13 @@ export class Shapes {
 	constructor(stage) {
 		this.stage = stage;
 		this.kept = new Map();
+		/** Another number when letters may look different: a font came. */
+		this.fonts = 0;
 	}
 
 	#key(m, layerWidth, layerHeight, unit) {
 		const s = m.settings;
-		return `${m.kind}|${s.content ?? ""}|${s.fontFamily ?? ""}|${s.fontWeight ?? ""}|${s.fontStyle ?? ""}|${s.fontSize ?? ""}|${JSON.stringify(s.path ?? "")}|${s.scale ?? 1}|${Math.round(layerWidth)}|${Math.round(layerHeight)}|${unit}`;
+		return `${m.kind}|${m.kind === "text" ? this.fonts : 0}|${s.content ?? ""}|${s.fontFamily ?? ""}|${s.fontWeight ?? ""}|${s.fontStyle ?? ""}|${s.fontSize ?? ""}|${JSON.stringify(s.path ?? "")}|${s.scale ?? 1}|${Math.round(layerWidth)}|${Math.round(layerHeight)}|${unit}`;
 	}
 
 	/** The same as `of` when it is there already: undefined when it would have to be made. */

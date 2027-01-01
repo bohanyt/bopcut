@@ -69,6 +69,8 @@ const KEPT_BYTES = 512 * 1024 * 1024;
 const PART = 1_000_000;
 /** What was made to draw into before it is needed stays for so many frames more than other pictures do. */
 const EARLY = 300;
+/** A picture that a frame to come needs is not let go of for so many milliseconds. */
+const HELD = 4000;
 
 export class Drawer {
 	/**
@@ -106,6 +108,9 @@ export class Drawer {
 	#takes = null;
 	#asked = null;
 	#flat = null;
+	/** The numbers of the last two frames that were drawn: a picture used after the first of them may be one that shows. */
+	#drawnAt = [0, 0];
+	#fonts = 0;
 	/** Stops listening for the loss of the device. */
 	#leave = () => {};
 	/** While `flat` works: where the picture of the layer is left, in place of being put on a canvas. */
@@ -118,6 +123,8 @@ export class Drawer {
 		this.lost = null;
 		this.#stage = new Stage(device);
 		this.#shapes = new Shapes(this.#stage);
+		this.#shapes.fonts = this.#fonts;
+		this.#drawnAt = [0, 0];
 		this.#tables = new Tables(this.#stage, this.luts);
 		this.#env.tables = this.#tables;
 		this.#last = null;
@@ -134,6 +141,11 @@ export class Drawer {
 	/** After the device was lost: goes on with a new one. Pictures are sent to the card again as frames name them. */
 	rebuild(device) {
 		this.#start(device);
+	}
+
+	/** Another number when a font came: the letters of masks are drawn anew. */
+	set fonts(number) {
+		this.#fonts = this.#shapes.fonts = number;
 	}
 
 	/** What stopped the shaders from compiling, or nothing. For checks. */
@@ -161,6 +173,7 @@ export class Drawer {
 		if (this.lost) return false;
 		const s = this.#stage;
 		s.begin();
+		this.#drawnAt = [this.#drawnAt[1], s.frame];
 		if (this.#query) s.mark(this.#query, 0);
 		const out = this.#frame(frame, this.width, this.height, 0);
 		if (target) {
@@ -175,7 +188,7 @@ export class Drawer {
 		this.#last = out;
 		s.end();
 		if (s.frame % 256 === 0) this.#trim();
-		if (this.#keptBytes > KEPT_BYTES) this.#lighten();
+		if (this.#keptBytes > KEPT_BYTES) this.#lighten(KEPT_BYTES);
 		return true;
 	}
 
@@ -293,6 +306,7 @@ export class Drawer {
 		const kept = this.#kept.get(key);
 		if (kept?.entry.width === width && kept.entry.height === height) {
 			this.#fill(kept, source, width, height);
+			kept.held = performance.now() + HELD;
 			return "done";
 		}
 		let begun = this.#begun.get(key);
@@ -301,7 +315,9 @@ export class Drawer {
 			begun = null;
 		}
 		if (!begun) {
-			if (this.#keptBytes + width * height * 4 > KEPT_BYTES) return "full";
+			const room = KEPT_BYTES - width * height * 4;
+			if (this.#keptBytes > room) this.#lighten(room);
+			if (this.#keptBytes > room) return "full";
 			begun = { entry: s.make(width, height, COLOR, false), of, version, rows: 0, at: performance.now() };
 			this.#begun.set(key, begun);
 		}
@@ -315,7 +331,7 @@ export class Drawer {
 		}
 		this.#begun.delete(key);
 		if (kept) this.#drop(key, kept);
-		const made = { entry: begun.entry, of: inParts ? of : null, version, stamp: s.frame, soon: performance.now() };
+		const made = { entry: begun.entry, of: inParts ? of : null, version, stamp: s.frame, soon: performance.now(), held: performance.now() + HELD };
 		this.#kept.set(key, made);
 		this.#keptBytes += width * height * 4;
 		if (!inParts) this.#fill(made, source, width, height);
@@ -440,12 +456,16 @@ export class Drawer {
 		this.#kept.delete(key);
 	}
 
-	/** Too much is kept: those go that the last frames did not show. They are sent again when they come back. */
-	#lighten() {
+	/**
+	 * More than `most` bytes are kept: those go that the last frames did not show. They are sent again when they come back.
+	 * What the picture of now has stays, however much was got ready since, and what one to come needs.
+	 */
+	#lighten(most) {
 		const now = this.#stage.frame;
+		const time = performance.now();
 		for (const [key, kept] of [...this.#kept].sort((a, b) => a[1].stamp - b[1].stamp)) {
-			if (this.#keptBytes <= KEPT_BYTES || now - kept.stamp < 8) return;
-			this.#drop(key, kept);
+			if (this.#keptBytes <= most || now - kept.stamp < 8 || kept.stamp > this.#drawnAt[0]) return;
+			if (!(kept.held > time)) this.#drop(key, kept);
 		}
 	}
 
@@ -849,6 +869,7 @@ export class Drawer {
 		if (s.isDry) {
 			const isThere = of.isStandIn || (kept?.entry.width === width && kept.entry.height === height && kept.of === of && kept.version === source.version);
 			if (!isThere) s.pictures.push(source);
+			else if (kept) kept.held = performance.now() + HELD;
 			return s.make(width, height, COLOR);
 		}
 		if (kept && (kept.entry.width !== width || kept.entry.height !== height)) {
@@ -856,13 +877,13 @@ export class Drawer {
 			kept = undefined;
 		}
 		if (!kept) {
-			kept = { entry: s.make(width, height, COLOR, false), of: null, version: undefined, stamp: 0, soon: 0 };
+			kept = { entry: s.make(width, height, COLOR, false), of: null, version: undefined, stamp: 0, soon: 0, held: 0 };
 			this.#kept.set(key, kept);
 			this.#keptBytes += width * height * 4;
 			s.firsts.push(`picture ${width}x${height}`);
 		}
 		kept.stamp = s.frame;
-		kept.soon = 0;
+		kept.soon = kept.held = 0;
 		if (kept.of !== of || kept.version !== source.version) this.#fill(kept, source, width, height);
 		return kept.entry;
 	}

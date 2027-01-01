@@ -105,6 +105,11 @@ export class Sources {
 		return this.#arrived;
 	}
 
+	/** How often letters may have got another font: the shapes of masks go by it. */
+	get fontsCame() {
+		return this.texts.fontsCame;
+	}
+
 	/** Whether the fonts of its masks are here. The drawer sets their letters by itself, once: not before that. */
 	hasLetters(read) {
 		const written = (read.look?.masks ?? []).filter((mask) => mask.kind === "text");

@@ -199,7 +199,8 @@ export class Ahead {
 				drawer.readyGradient(...lacks.gradients[0]);
 				return "gradient";
 			}
-			if (lacks.shapes.length && !lacks.pipelines.size) {
+			// The letters of a mask may be among what is on its way.
+			if (lacks.shapes.length && !lacks.pipelines.size && !soon.isComing) {
 				drawer.readyShape(lacks.shapes[0]);
 				return "shape of a mask";
 			}
