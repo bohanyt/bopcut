@@ -62,9 +62,8 @@ test "a longer take moves the lines after it, and keeps the pause before each" {
     assert voices(c.project) == "v1 2-4 0, v2 4.4-6.4 0, v3 6.4-7.4 0, v4 9-10 0, v5 10-11 0"
     let before = project.save(c.project)
     let id = voice_id(c.project, "v1")
-    // The silence before the fourth one is the room for it.
     assert recorded(mut c, "w1", "3", "\"again\":\"$id\",\"at\":2").starts_with("ok ")
-    assert voices(c.project) == "w1 2-5 0, v2 5.4-7.4 0, v3 7.4-8.4 0, v4 9-10 0, v5 10-11 0"
+    assert voices(c.project) == "w1 2-5 0, v2 5.4-7.4 0, v3 7.4-8.4 0, v4 10-11 0, v5 11-12 0"
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
     // In front of one that was cut in pieces too, and when the longer take is chosen again.
@@ -72,8 +71,8 @@ test "a longer take moves the lines after it, and keeps the pause before each" {
     assert send(mut c, "tighten", "{\"clip\":\"$other\",\"longest\":0.3,\"leave\":0,\"pauses\":[[0.3,0.7]]}").starts_with("ok ")
     assert recorded(mut c, "w2", "4.5", "\"again\":\"$id\",\"at\":2").starts_with("ok ")
     let long = voices(c.project)
-    assert long == "w2 2-6.5 0, v2 6.9-8.9 0, v3 8.9-9.9 0, v4 10.5-10.8 0, v4 10.8-11.1 0, v5 11.5-12.5 0"
-    assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":1}").starts_with("ok ") && voices(c.project) == "v1 2-4 0, v2 4.4-6.4 0, v3 6.4-7.4 0, v4 8-8.3 0, v4 8.3-8.6 0, v5 9-10 0"
+    assert long == "w2 2-6.5 0, v2 6.9-8.9 0, v3 8.9-9.9 0, v4 11.5-11.8 0, v4 11.8-12.1 0, v5 12.5-13.5 0"
+    assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":1}").starts_with("ok ") && voices(c.project) == "v1 2-4 0, v2 4.4-6.4 0, v3 6.4-7.4 0, v4 9-9.3 0, v4 9.3-9.6 0, v5 10-11 0"
     assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":2}").starts_with("ok ") && voices(c.project) == long
 }
 
@@ -86,12 +85,12 @@ test "after a long failed try a short take leaves no hole, also where its pauses
     let _ = recorded(mut c, "w1", "1.99", "\"again\":\"$id\",\"at\":2")
     assert voices(c.project) == "w1 2-3.99 0, v2 4-6 0, v3 9-10 0"
     let _ = recorded(mut c, "w2", "10", "\"again\":\"$id\",\"at\":2")
-    assert voices(c.project) == "w2 2-12 0, v2 12-14 0, v3 14.6-15.6 0"
+    assert voices(c.project) == "w2 2-12 0, v2 12-14 0, v3 17-18 0"
     let _ = recorded(mut c, "w3", "1.5", "\"again\":\"$id\",\"at\":2")
-    assert voices(c.project) == "w3 2-3.5 0, v2 3.5-5.5 0, v3 6.1-7.1 0"
+    assert voices(c.project) == "w3 2-3.5 0, v2 3.5-5.5 0, v3 8.5-9.5 0"
     let _ = recorded(mut c, "w4", "3", "\"again\":\"$id\",\"at\":2")
     assert send(mut c, "tighten", "{\"clip\":\"$id\",\"whole\":true,\"at\":2,\"pauses\":[[1,2]]}").starts_with("ok ")
-    assert voices(c.project) == "w4 2-3.167 0, w4 3.167-4.333 0, v2 4.333-6.333 0, v3 6.933-7.933 0"
+    assert voices(c.project) == "w4 2-3.167 0, w4 3.167-4.333 0, v2 4.333-6.333 0, v3 9.333-10.333 0"
 }
 
 test "a line that was left out goes between the others" {
@@ -132,7 +131,7 @@ test "a piece of a line that was moved behind others is not its end" {
     }
     assert voices(c.project) == "v1 0-1.167 0, v1 1.167-2.5 0, v2 6-8 0, v3 8-10 0, v1 12-13.667 0"
     assert recorded(mut c, "w1", "7", "\"again\":\"$id\",\"at\":0,\"instead\":true").starts_with("ok ")
-    assert voices(c.project) == "w1 0-7 0, v2 7.6-9.6 0, v3 9.6-11.6 0"
+    assert voices(c.project) == "w1 0-7 0, v2 10.5-12.5 0, v3 12.5-14.5 0"
 }
 
 test "lines on two tracks make room together, and come back together" {
@@ -171,11 +170,11 @@ test "another take has none of the captions of the one before" {
     let before = project.save(c.project)
     let said = recorded(mut c, "w1", "7", "\"again\":\"$id\",\"at\":0,\"instead\":true")
     assert said == "ok {\"clip\":\"$id\",\"take\":2,\"takes\":2,\"captions\":3}"
-    assert voices(c.project) == "w1 0-7 0, v2 7.6-9.6 0"
+    assert voices(c.project) == "w1 0-7 0, v2 8.833-10.833 0"
     // That of the next line went along with it.
     let left: Vec<str> = ["${one.id} ${sec(one.start)}" for one in c.project.scenes[0].tracks.overlay[0].clips]
     left.sort()
-    assert left.len() == 2 && left.contains("of-$other 7.6") && left.contains("title 0.5")
+    assert left.len() == 2 && left.contains("of-$other 8.833") && left.contains("title 0.5")
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
 }
@@ -280,7 +279,7 @@ test "a line said again later goes in place of its pieces, and the page finds ea
     assert send(mut c, "lines", "{}") == "{\"lines\":[{\"first\":\"A01\",\"last\":\"A01\",\"clip\":\"$id\",\"ticks\":0,\"end\":500000$end,{\"first\":\"A02\",\"last\":\"A03\",\"clip\":\"$other\",\"ticks\":720000,\"end\":960000$end]$end"
     let again = "\"media\":\"v4\",\"length\":3,\"name\":\"Voice 4 · A01\",\"again\":\"$id\",\"at\":0"
     assert send(mut c, "take", "{$again,\"instead\":true$end").ends_with(r#","take":2,"takes":2}"#)
-    assert voices(c.project) == "v4 0-3 0, v2 6-8 0, v3 8-10 0"
+    assert voices(c.project) == "v4 0-3 0, v2 4.833-6.833 0, v3 6.833-8.833 0"
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == cut
     // Otherwise what somebody cut stays.
@@ -309,7 +308,7 @@ test "a copy of a line that was put elsewhere is no piece of it" {
     c.project.scenes[0].tracks.audio[0].clips.push(move teaser)
     assert send(mut c, "lines", "{}") == "{\"lines\":[{\"first\":\"A01\",\"last\":\"A01\",\"clip\":\"$id\",\"ticks\":240000,\"end\":820000$end]$end"
     assert send(mut c, "take", "{\"media\":\"v2\",\"length\":3,\"name\":\"Voice 2 · A01\",\"again\":\"$id\",\"at\":2,\"instead\":true$end").starts_with("ok ")
-    assert voices(c.project).contains("v1 0-1 0, v2 2-5 0, v1 ") && voices(c.project).contains("-24.833 0")
+    assert voices(c.project).contains("v1 0-1 0, v2 2-5 0, v1 ") && voices(c.project).contains("-23 0")
 }
 
 test "what a take needs" {
@@ -370,7 +369,7 @@ test "a voice in pieces is one voice, and one file" {
     assert voices(c.project).starts_with("v2 0-1.167 0, v2 1.167-2.5 0, v2 2.5-3.333 0")
     let said = send(mut c, "takes", "{}")
     assert said.starts_with("{\"voices\":2}\n") && said.contains("$id at 0, in 3 clips: 1 \"Take v1\" 3s, 2 \"Take v2\" 6s (plays)")
-    assert said.contains("$other at 20: 1 \"Take v3\" 2s (plays)")
+    assert said.contains("$other at 17.333: 1 \"Take v3\" 2s (plays)")
     let files = "\"media\":[{\"id\":\"v2\",\"name\":\"Voice 2 · A01\",\"length\":6}]"
     let saved = send(mut c, "take_files", "{\"script\":\"A01. One line only.\",$files}")
     assert std.text.split(saved, "\"file\":").len() == 2 && saved.contains("\"file\":\"A01.wav\"")
