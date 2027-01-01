@@ -159,8 +159,8 @@ export function changedSince(text) {
 export function changesSign() {
 	const count = base?.seat === sharedSeat() ? rows.length : 0;
 	if (!count) return [];
-	const says = say(count === 1 ? "1 change by the AI" : `${count} changes by the AI`, `${count} perubahan dari AI`);
-	return [{ kind: "button", key: "changes", label: held().phone ? `AI ${count}` : say(count === 1 ? "1 AI change" : `${count} AI changes`, `${count} perubahan AI`), says, side: "", on: true }];
+	const label = say(count === 1 ? "1 AI change" : `${count} AI changes`, `${count} perubahan AI`);
+	return [{ kind: "button", key: "changes", ...(held().phone ? { label: `AI ${count}`, says: label } : { label }), side: "", on: true }];
 }
 
 /** Answers `{ open(), close(), look() }`. */
