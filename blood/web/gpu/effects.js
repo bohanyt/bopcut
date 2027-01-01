@@ -597,7 +597,7 @@ function boxOf(s, part, w, h) {
 }
 
 /** How many times larger a zoom is now: it gets there slowly at both ends. */
-function zoomNow(s, seconds) {
+export function zoomNow(s, seconds) {
 	const most = Math.max(s.amount, 100) / 100;
 	if (!(s.ease > 0) || seconds === undefined || seconds === null) return most;
 	return 1 + (most - 1) * smooth(Math.min(1, Math.max(0, seconds / s.ease)));
