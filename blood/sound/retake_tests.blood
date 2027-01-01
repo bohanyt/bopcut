@@ -94,12 +94,12 @@ test "after any takes, one as long as the first brings all back" (seed: u64, mut
             said = "$said\n$line $length s: $got\n${whole_film(c.project)} ${spans(c.project, "voice")}"
             // What can't go along is told, and then it is for the person to see to.
             if got.contains("stays") { told = true }
-            if !got.starts_with("ok ") { fail no("refused:\n$said") }
-            if !told && !got.contains("gap") && !hole_in(c.project).is_empty() { fail no("a hole ${hole_in(c.project)}:\n$said") }
+            if !got.starts_with("ok ") { assert "refused:\n$said" == "" }
+            if !told && !got.contains("gap") && !hole_in(c.project).is_empty() { assert "a hole ${hole_in(c.project)}:\n$said" == "" }
         }
         let length = num(lines[k].1 - lines[k].0)
         let got = line_again(mut c, line, "last", length)
         let after = "${whole_film(c.project)} ${spans(c.project, "voice")}"
-        if !told && !got.contains("stays") && after != before { fail no("not as before:\n$said\n$line $length s: $got\n$after") }
+        if !told && !got.contains("stays") && after != before { assert "not as before:\n$said\n$line $length s: $got\n$after" == "" }
     }
 }
