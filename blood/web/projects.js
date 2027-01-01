@@ -123,10 +123,11 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	const host = await newHost();
 	// What the page before this one had not sent yet, when the editor changed to another version.
 	const kept = take(storage, id);
+	const writer = await ownName(id, kept?.writer);
 	const joining = new Seat({
 		host,
 		link: httpLink(base, id),
-		writer: kept?.writer ?? writerName(id),
+		writer,
 		kept,
 		mode: "forced",
 		onTell: (told) => hear(joining, told),
@@ -551,20 +552,50 @@ export async function takeBack(ids) {
 	for (const media of ids) await askMedia({ do: "media.remove", media }).catch(() => {});
 }
 
-/** This tab's name among the writers of a project. It stays the same when the page loads again. */
-function writerName(id) {
+/** The names this page holds, as long as it is there. */
+const names = new Set();
+/** How long a page that is loaded again waits for the one before it to let go of their name, in milliseconds. */
+const LEAVES = 3000;
+
+/**
+ * This tab's name among the writers of a project. It stays the same when the page loads again. A tab that was duplicated
+ * has all the first one remembers, its name too, and the steps of one would be taken for those of the other: a name that
+ * another page holds is not taken.
+ */
+async function ownName(id, kept) {
 	const key = `editor.writer.${id}`;
-	let name = null;
+	let name = kept;
 	try {
-		name = sessionStorage.getItem(key);
-		if (!name) {
-			name = `tab-${crypto.randomUUID().slice(0, 8)}`;
-			sessionStorage.setItem(key, name);
-		}
+		name ??= sessionStorage.getItem(key);
 	} catch {
 		// No storage: a new name every time.
 	}
-	return name ?? `tab-${crypto.randomUUID().slice(0, 8)}`;
+	// What was kept is of that name, and only one page gets it: the one before is just leaving.
+	if (kept) await holdName(`${id} ${kept}`, LEAVES);
+	else if (!name || !(await holdName(`${id} ${name}`))) {
+		name = `tab-${crypto.randomUUID().slice(0, 8)}`;
+		await holdName(`${id} ${name}`);
+	}
+	try {
+		sessionStorage.setItem(key, name);
+	} catch {
+		// As above.
+	}
+	return name;
+}
+
+/** Holds a name until the page is gone. False when another page has it, after `patience` milliseconds. */
+function holdName(name, patience = 0) {
+	if (!navigator.locks || names.has(name)) return true;
+	return new Promise((got) => {
+		const how = patience ? { signal: AbortSignal.timeout(patience) } : { ifAvailable: true };
+		const hold = (lock) => {
+			if (lock) names.add(name);
+			got(!!lock);
+			return lock && new Promise(() => {});
+		};
+		navigator.locks.request(`editor.writer ${name}`, how, hold).catch(() => got(false));
+	});
 }
 
 /** Lets go of the server's project, before another one opens. */
