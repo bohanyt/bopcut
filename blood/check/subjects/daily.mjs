@@ -111,6 +111,8 @@ async function notes(page, check) {
 		await page.key("Control+z");
 		await page.key("Control+z");
 		equal(await at(), "3", "the notes at the end");
+		// Chosen again, as the next check has it.
+		await page.click(page.x(3000) + 4, MARKS);
 	});
 	await check("from note to note by the keys: what it says is there to read", async () => {
 		await tab.locator('input[aria-label="Note text"]').fill("Too dark");
