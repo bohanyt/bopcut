@@ -193,6 +193,11 @@ test "a shape from before frames were kept is where the picture is, also when th
     // Ten percent down is 768 above the middle, and the zoom takes the middle of the clip that far down.
     let _ = zoom(mut c, r#"{"clip":"take","amount":200,"x":50,"y":10,"ease":0}"#)
     assert box_pictured(c, "b", 1.0) == "216 282 648 379" && box_said(c, "b", 1.0) == "216 282 648 379"
+    // Put at a place of the frame while the zoom is on, it is there.
+    let put = project.Client.alone(c.project.clone())
+    let told = std.json.Doc.parse("{\"clip\":\"b\",\"y\":0,${FILES}}") catch { _bad => return assert false }
+    let _ = ran(mut put, place.call("set", told.root(), "", put.project))
+    assert near(timeline.seen_at(put.project.scenes[0], clip(put, "b"), seconds(1.0)).y, 0.0) && box_pictured(put, "b", 1.0) == box_said(put, "b", 1.0)
     let free = project.Client.alone(c.project.clone())
     let edits = timeline.detach_at(free.project.scenes[0], "b", seconds(1.0)) catch { _no => return assert false }
     let _ = try free.run("let go", edits, .Strict)

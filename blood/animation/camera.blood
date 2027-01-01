@@ -155,7 +155,7 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
                 new.effects[i].enabled = true
                 if found.is_none() {
                     picture.each_setting(.Effect, "zoom") { x => new.effects[i].params.set(x.key, x.rest.clone()) }
-                    for x in own_point(ask, p, s, old, old.start) { new.effects[i].params.set(x.0, .Number(x.1)) }
+                    for x in own_point(ask, p, s, old, old.start, old.end()) { new.effects[i].params.set(x.0, .Number(x.1)) }
                 }
                 for x in sent { new.effects[i].params.set(x.0, .Number(x.1)) }
             }
@@ -166,12 +166,12 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     step(ask, p, "Zoom", move edits, v)?
 }
 
-/// Where a zoom on this clip goes when nobody says it: to the middle of what shows of it at `time`, or one in a half of the
+/// Where a zoom on this clip goes when nobody says it: to the middle of what shows of it from `from` to `to`, or one in a half of the
 /// frame, or one that was moved to show a face, would go out of it. In a scene with depth the frame is around the clip.
-priv fn own_point(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, time: tempo.Time) -> Vec<(str, f64)> {
+priv fn own_point(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, from: tempo.Time, to: tempo.Time) -> Vec<(str, f64)> {
     let frame = s.canvas ?? p.settings.canvas
     if s.is_3d() || !(frame.width >= 1.0 && frame.height >= 1.0) { return [] }
-    let (x, y) = middle_shown(ask, p, s, c, time)
+    let (x, y) = middle_shown(ask, p, s, c, from, to)
     [("centerX", percent_of(x, frame.width)), ("centerY", percent_of(y, frame.height))]
 }
 
@@ -235,7 +235,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         if !off {
             let e = project.Effect { id: new_effect_id(new, "zoom"), kind: "zoom" }
             picture.each_setting(.Effect, "zoom") { x => e.params.set(x.key, x.rest.clone()) }
-            for x in own_point(ask, p, s, old, old.start.add(start)) { e.params.set(x.0, .Number(x.1)) }
+            for x in own_point(ask, p, s, old, old.start.add(start), old.start.add(end)) { e.params.set(x.0, .Number(x.1)) }
             // One that gets slow keeps where it goes and how close.
             if (flag_in(ask, "slow")? ?? false) && old.effects.find_index({ e => is_zoom(e) }) is .Some(was) {
                 for key in ["amount", "centerX", "centerY"] { if old.effects[was].params.number(key) is .Some(x) { e.params.set(key, .Number(x)) } }
