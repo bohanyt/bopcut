@@ -145,6 +145,20 @@ test "a song that ends with the film does so again after a take that was longer 
     for length in ["30", "2", "3"] { assert line_again(mut c, "l4", "w$length", length).starts_with("ok ") && spans(c.project, "music") == (if length == "30" { "song 0-40" } else if length == "2" { "song 0-27" } else { "song 0-28" }) }
 }
 
+test "a picture that comes in before its line goes with it, and one that begins in the middle stays" {
+    for start in ["9.6", "8"] {
+        let from = if start == "8" { 8.0 } else { 9.6 }
+        let c = talked([(5.0, 7.0), (7.0, 10.0), (10.0, 13.0)], [picture_from("a", 7.0, from - 7.0), picture_from("b", from, 13.0 - from)], [])
+        let before = over_lines(c.project)
+        assert said_again(mut c, "w", "5") == ONLY && spans(c.project, "main") == (if start == "8" { "a 7-8, b 8-15" } else { "a 7-11.6, b 11.6-15" })
+        assert said_again(mut c, "x", "2").starts_with("ok ") && said_again(mut c, "y", "3").starts_with("ok ") && over_lines(c.project) == before
+    }
+    // The same at the end of the last line.
+    let d = talked([(0.0, 2.0), (2.0, 4.0)], [picture_from("a", 0.0, 3.8), picture_from("card", 3.8, 3.0)], [])
+    assert said_again(mut d, "w", "5") == ONLY && spans(d.project, "main") == "a 0-6.8, card 6.8-9.8"
+    assert said_again(mut d, "x", "2").starts_with("ok ") && spans(d.project, "main") == "a 0-3.8, card 3.8-6.8"
+}
+
 test "what was put to the end of the last line goes with that end" {
     let c = five([picture_from("card", 13.0, 3.0)], [])
     c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: [text_from("name", 13.5, 1.5)] })
@@ -290,7 +304,8 @@ test "a cut a frame or two beside the start of a line is the cut at that line" {
     // Lines follow each other as they are recorded: each begins on the first whole frame after the one before it ends.
     let long: Vec<f64> = [1.497, 1.301, 1.133, 2.19, 3.441, 1.32]
     let frame = tempo.Rate.AT_30.grid()
-    let frames: Vec<f64> = [-1.0, 0.0, 1.0, 2.0]
+    // The last one is a picture that comes in well before its line.
+    let frames: Vec<f64> = [-1.0, 0.0, 1.0, 2.0, -8.0]
     for off in frames {
         let lines: Vec<(f64, f64)> = []
         let end = tempo.Time.ZERO
