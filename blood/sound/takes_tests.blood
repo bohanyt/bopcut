@@ -277,6 +277,31 @@ test "a line said again later goes in place of its pieces, and the page finds ea
     assert send(mut c, "take", "{$again$end").starts_with("ok ") && voices(c.project).contains("v1 0-1.167")
 }
 
+test "a copy of a line that was put elsewhere is no piece of it" {
+    let c = talk()
+    let end = "}"
+    let _ = send(mut c, "take", r#"{"media":"v1","length":6,"name":"Voice 1 · A01","at":2}"#)
+    let id = voice_id(c.project, "v1")
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[3,4.5]]$end").starts_with("ok ")
+    assert voices(c.project) == "v1 2-5.167 0, v1 5.167-6.833 0"
+    // All of it once more at the end, and its first words at the beginning of the film.
+    let copies = c.project.scenes[0].tracks.audio[0].clips.clone()
+    for i in 0..copies.len() {
+        copies[i].id = "copy$i"
+        copies[i].start = copies[i].start.add(at(18.0))
+    }
+    let teaser = copies[0].clone()
+    teaser.id = "teaser"
+    teaser.start = at(0.0)
+    teaser.duration = at(1.0)
+    teaser.trim_end = at(5.0)
+    c.project.scenes[0].tracks.audio[0].clips.append_move(copies)
+    c.project.scenes[0].tracks.audio[0].clips.push(move teaser)
+    assert send(mut c, "lines", "{}") == "{\"lines\":[{\"first\":\"A01\",\"last\":\"A01\",\"clip\":\"$id\",\"ticks\":240000,\"end\":820000$end]$end"
+    assert send(mut c, "take", "{\"media\":\"v2\",\"length\":3,\"name\":\"Voice 2 · A01\",\"again\":\"$id\",\"at\":2,\"instead\":true$end").starts_with("ok ")
+    assert voices(c.project).contains("v1 0-1 0, v2 2-5 0, v1 ") && voices(c.project).contains("-24.833 0")
+}
+
 test "what a take needs" {
     let c = talk()
     assert send(mut c, "take", r#"{"length":2,"at":0}"#).starts_with("\"media\" is missing")

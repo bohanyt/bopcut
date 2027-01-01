@@ -48,27 +48,47 @@ priv fn take_name(ask: std.json.DocNode) -> feature.Reply fails { No } {
 }
 
 /// A voice on the timeline that says lines of a script: the first piece of it, where it is cut.
-priv struct RecordedLine { voice: str, first: str, last: str, clip: str, start: tempo.Time, end: tempo.Time }
+priv struct RecordedLine { voice: str, first: str, last: str, clip: str, start: tempo.Time, end: tempo.Time, long: tempo.Time }
 
 /// `sound.lines`: which lines of a script are recorded, by the names of the takes that play: `"first"` and `"last"` are
-/// codes, and `"clip"` begins at `"ticks"`; its last piece ends at `"end"`.
+/// codes, and `"clip"` begins at `"ticks"`; its last piece ends at `"end"`. Of a line that is there twice, as with a part
+/// of it at the beginning of the film, the longer one counts.
 priv fn recorded_lines(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
-    let out: Vec<RecordedLine> = []
+    let voices: Vec<str> = []
+    let clips: Vec<Vec<project.Clip>> = []
     for place in s.clips_where({ c => c.params.get_view(TAKES).is_some() }) {
         let c = s.clip_at(place) ?? continue
         let all = takes_of(c)
-        let i = playing(c) ?? continue
-        let after = numbered(all[i].name) ?? continue
-        let codes = rest_after(after.1, " · ") ?? continue
-        let ends = std.text.split(codes, "–")
-        let voice = all[0].media.clone()
-        if out.find_index({ one => one.voice == voice }) is .Some(k) {
-            out[k].end = out[k].end.max(c.end())
-            if c.start < out[k].start { out[k].clip = c.id.clone(); out[k].start = c.start }
-            continue
+        if all.is_empty() { continue }
+        let k = voices.find_index({ one => one == all[0].media }) ?? voices.len()
+        if k == voices.len() {
+            voices.push(all[0].media.clone())
+            clips.push([])
         }
-        out.push(RecordedLine { voice, first: ends[0].clone(), last: ends[ends.len() - 1].clone(), clip: c.id.clone(), start: c.start, end: c.end() })
+        clips[k].push(c.clone())
+    }
+    let out: Vec<RecordedLine> = []
+    for k in 0..voices.len() {
+        for c in clips[k] {
+            let pieces = pieces_among(clips[k], c)
+            if pieces[0].id != c.id { continue }
+            let all = takes_of(c)
+            let i = playing(c) ?? continue
+            let after = numbered(all[i].name) ?? continue
+            let codes = rest_after(after.1, " · ") ?? continue
+            let ends = std.text.split(codes, "–")
+            let end = c.end()
+            let long = tempo.Time.ZERO
+            for one in pieces {
+                end = end.max(one.end())
+                long = long.add(one.duration)
+            }
+            let line = RecordedLine { voice: voices[k].clone(), first: ends[0].clone(), last: ends[ends.len() - 1].clone(), clip: c.id.clone(), start: c.start, end, long }
+            if out.find_index({ one => one.voice == voices[k] }) is .Some(n) {
+                if long > out[n].long || (long == out[n].long && c.start < out[n].start) { out[n] = move line }
+            } else { out.push(move line) }
+        }
     }
     let rows: Vec<str> = []
     for one in out {

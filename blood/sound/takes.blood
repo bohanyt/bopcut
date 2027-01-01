@@ -291,14 +291,43 @@ priv fn voice_end(s: project.Scene, pieces: Vec<project.Clip>) -> tempo.Time {
     end
 }
 
-/// The clips that are left of the voice of `c`, the first one first: those of its track that know the same takes.
+/// The clips that are left of the voice of `c`, the first one first, on any track: what plays in one of them goes on in the
+/// next. A copy that was put somewhere else says the same once more, and is none of them.
 priv fn pieces_of(s: project.Scene, c: project.Clip) -> Vec<project.Clip> {
-    let out: Vec<project.Clip> = []
     let mine = takes_of(c)
-    let t = s.track("${s.track_of(c.id) ?? ""}") ?? return out
-    for one in t.clips {
-        let all = takes_of(one)
-        if !mine.is_empty() && !all.is_empty() && all[0].media == mine[0].media { out.push(one.clone()) }
+    if mine.is_empty() { return [] }
+    let all: Vec<project.Clip> = []
+    for place in s.clips_where({ x => x.params.get_view(TAKES).is_some() }) {
+        let one = s.clip_at(place) ?? continue
+        let known = takes_of(one)
+        if !known.is_empty() && known[0].media == mine[0].media { all.push(one.clone()) }
+    }
+    pieces_among(all, c)
+}
+
+/// Two pieces meet when they are this close in the file, in seconds.
+priv const MEETS: f64 = 0.01
+
+/// The same among the clips of one voice.
+priv fn pieces_among(voice: Vec<project.Clip>, c: project.Clip) -> Vec<project.Clip> {
+    let all: Vec<project.Clip> = []
+    for one in voice { if source_of(one) == source_of(c) { all.push(one.clone()) } }
+    all.sort_by({ a, b => a.start.cmp(b.start) })
+    let out: Vec<project.Clip> = [c.clone()]
+    let at = all.find_index({ one => one.id == c.id }) ?? return out
+    let slack = tempo.Time.seconds(MEETS)
+    let until = timeline.media_time(c, c.end())
+    for i in at + 1..all.len() {
+        if all[i].trim_start.add(slack) < until { continue }
+        until = timeline.media_time(all[i], all[i].end())
+        out.push(all[i].clone())
+    }
+    let from = c.trim_start
+    for i in 0..at {
+        let one = all[at - 1 - i].clone()
+        if timeline.media_time(one, one.end()) > from.add(slack) { continue }
+        from = one.trim_start
+        out.push(move one)
     }
     out.sort_by({ a, b => a.start.cmp(b.start) })
     out
