@@ -68,7 +68,8 @@ async function start(t) {
 	for (const name of ["One", "Two"]) await agents.tool("do", { ops: [{ do: "new", name }] });
 	await run("one", ["logo.png", "anton.woff2"].map((path) => ({ do: "media.add", path })));
 	const bin = (project) => (outside.kept(project, "media")?.files ?? []).map(({ id, name, kind }) => [id, name, kind]);
-	const library = async () => (await readdir(`${root}/.library/templates/files`)).sort();
+	// Without a template there is no such folder yet.
+	const library = async () => (await readdir(`${root}/.library/templates/files`).catch(() => [])).sort();
 	return { root, footage, agents, outside, run, bin, given, library };
 }
 

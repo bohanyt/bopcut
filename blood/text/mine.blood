@@ -78,7 +78,7 @@ priv fn save_template(ask: std.json.DocNode, p: project.Project) -> feature.Repl
     let group = field_text(ask, "group")? ?? "own"
     let file = feature.Values.new()
     file.json("about", about_of(name, group, length, fields))
-    file.json("project", whole)
+    file.json("project", "${whole.trim()}")
     let text = file.done()
     if text.len() > MOST_BYTES { fail stop("This is too much for a template: ${text.len() / 1000} kB of ${MOST_BYTES / 1000}. Leave out clips with many keyframes.") }
     let v = feature.Values.new()

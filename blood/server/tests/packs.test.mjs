@@ -372,7 +372,7 @@ test("a template of a pack brings its files, or is refused with the reason", TIM
 	assert.deepEqual(bin("two"), ["Wide Pen"], "its font came along");
 	assert.match(await run("two", { do: "text.forget_template", template: "short-form:price" }), /is of a pack and stays/);
 
-	// With a picture: the file is brought and the package says what it can't hold. The file goes again.
+	// With a picture: the file comes along too.
 	const sha = createHash("sha256").update("a picture").digest("hex");
 	const card = structuredClone(own);
 	const swap = (value) => {
@@ -387,7 +387,12 @@ test("a template of a pack brings its files, or is refused with the reason", TIM
 	const place = { do: "text.template", template: "short-form:card", start: 6 };
 	assert.match(await run("two", place), /The template "short-form:card" of the pack "Short form" plays a file that is not in templates\/files\./);
 	await put(root, "short-form", { [`templates/files/${sha}.png`]: "a picture" });
-	assert.match(await run("two", place), /is a picture, and templates can't have those yet/);
+	assert.match(await run("two", place), /ok clip=template-1/);
+	assert.deepEqual(bin("two"), ["Wide Pen", "logo.png"]);
+	const there = outside.kept("two", "media").files.find(({ name }) => name === "logo.png").id;
+	// Its clip goes before the file can.
+	await run("two", { do: "delete", clip: "template-1" });
+	assert.match(await run("two", { do: "media.remove", media: there }), /ok/);
 	assert.deepEqual(bin("two"), ["Wide Pen"]);
 	// For a press of the page: it hears what came along, and takes it out again. The file says what it is, not the pack.
 	const lying = structuredClone(card);

@@ -43,7 +43,7 @@ priv fn read_template(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     let whole = project.save(project.Project { metadata: project.Metadata { id: "template" }, settings, scenes: [move inner], current_scene: "template" })
     let v = feature.Values.new()
     v.json("about", about_of(name, group, length, fields))
-    v.json("project", whole)
+    v.json("project", "${whole.trim()}")
     feature.says(v)
 }
 

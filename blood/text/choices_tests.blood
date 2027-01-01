@@ -73,8 +73,8 @@ test "the settings of a template show what it asks for, and fill it in by hand" 
     assert sheet.contains("|color field:accent=")
     assert_ok(send_with(mut c, "typed", r#"{"place":"settings","clips":["guest"],"at":0,"key":"field:title"}"#, "Sari Dewi"))
     assert send(mut c, "fields", r#"{"clip":"guest"}"#).contains("Sari Dewi")
-    assert !undone(mut c).contains("Sari Dewi")
     assert send_with(mut c, "typed", r#"{"place":"settings","clips":["guest"],"at":0,"lang":"en","key":"field:accent"}"#, "no color").starts_with("This is no color.")
+    assert !undone(mut c).contains("Sari Dewi")
 }
 
 test "a template that comes as a file is written anew, and one with anything else is refused" {

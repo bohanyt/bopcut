@@ -156,7 +156,7 @@ test("export.video in a list of operations: how far it is, then the file, and it
 	goOn();
 	const then = await agents.tool("do", { ops: [{ do: "export.video", size: 720 }] });
 	assert.equal(then.ok, true, then.text);
-	assert.match(then.text, /The file is at .*\/trip\/exports\/Trip\.mp4\. Tell the person where\.[^]*The timeline has changed since this file was begun/);
+	assert.match(then.text, /The file is at .*\/trip\/exports\/Trip 720p\.mp4\. Tell the person where\.[^]*The timeline has changed since this file was begun/);
 	assert.equal(begun, 1);
 	// What can't be planned is refused before a browser opens.
 	const wrong = await agents.tool("do", { ops: [{ do: "export.video", size: 5 }] });

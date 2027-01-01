@@ -78,7 +78,7 @@ test("an agent's view comes with a picture, over the protocol as well", { ...FFM
 	});
 	const made = await agents.tool("do", { ops: [{ do: "new", name: "Seen" }, { do: "media.add", path: "film.mp4" }, { do: "place", media: "film", id: "take" }, { do: "split", clip: "take", at: 1 }, { do: "view" }] });
 	assert.equal(made.ok, true, made.text);
-	assert.match(made.text, /5 view: ok .*\n0 to 4 s, left to right\..*\nCuts on the main track: 1\.\nNo sound: 2-3\.\nBlue is video/);
+	assert.match(made.text, /5 view: ok .*\n0 to 4 s, left to right\..*\nCuts on the main track: 1\.\nNo sound: 2(\.0\d)?-(2\.9\d*|3)\.\nBlue is video/);
 	assert.ok(!made.text.includes("lanes"), "the lanes are for the picture alone");
 	assert.equal(head(made.results[4].image)[0], 1280);
 	const { result } = await mcp(agents)({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "do", arguments: { ops: [{ do: "view", from: 1, to: 2 }] } } });

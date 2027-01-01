@@ -3,6 +3,7 @@
 // each other, every clip with its id, pictures out of the videos, how loud the sounds are, and the cuts.
 import { encodePng } from "./blocks/png.js";
 import { pictureIn, ran } from "./look.js";
+import { FALLS } from "../web/sound/loud.js";
 
 const WIDTH = 1280;
 /** Left of the lanes stands which track it is. */
@@ -111,10 +112,14 @@ export function levelsOf(wave) {
 	const [, rate, letters] = /^(\d+):(.*)$/s.exec(wave ?? "") ?? [];
 	if (!rate) return null;
 	const value = (code) => (code >= 97 ? code - 71 : code >= 65 ? code - 65 : code >= 48 ? code + 4 : code === 43 ? 62 : 63) / 63;
-	return (second) => {
+	const level = (at) => (at >= 0 && at < letters.length ? value(letters.charCodeAt(at)) : 0);
+	const loud = (second) => level(Math.floor(second * rate));
+	// The levels fall slowly after a sound, for the eye: one that only falls is heard no more.
+	loud.isHeard = (second) => {
 		const at = Math.floor(second * rate);
-		return at >= 0 && at < letters.length ? value(letters.charCodeAt(at)) : 0;
+		return level(at) > level(at - 1) * FALLS + 1 / 63;
 	};
+	return loud;
 }
 
 /** The stretches of `from` to `to` in which nothing is heard, as `[[from, to], …]`. */
@@ -129,7 +134,7 @@ export function silentIn(lanes, levels, from, to) {
 	};
 	for (let n = 0; from + n * step < to - 1e-6; n += 1) {
 		const at = from + n * step;
-		const isHeard = heard.some((clip) => clip.from <= at && at < clip.to && levels.get(soundOf(clip))(inFile(clip, at)) > 0);
+		const isHeard = heard.some((clip) => clip.from <= at && at < clip.to && levels.get(soundOf(clip)).isHeard(inFile(clip, at)));
 		if (isHeard) over(at);
 		else since ??= at;
 	}
