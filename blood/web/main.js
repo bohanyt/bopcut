@@ -42,6 +42,7 @@ import {
 } from "./projects.js";
 import { opening } from "./opening.js";
 import { scrollQuick } from "./quick.js";
+import { insidesReady, insidesWith } from "./insides.js";
 import { triesWith } from "./tried.js";
 import { tellFiles } from "./wants.js";
 import { counted, wavesReady } from "./waves.js";
@@ -50,6 +51,7 @@ const surface = document.getElementById("surface");
 const player = addPreview(surface);
 offerSaves();
 triesWith(player);
+insidesWith(player);
 tellFiles();
 fillNeeds();
 keepFound();
@@ -118,6 +120,7 @@ window.editor = {
 	loseGraphics,
 	drawWhole,
 	filmsReady: () => filmsReady() && wavesReady(),
+	insidesReady,
 	waves: counted,
 	showSample,
 	texts: () => [...texts, ...pageTexts()],

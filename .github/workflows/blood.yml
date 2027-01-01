@@ -204,11 +204,11 @@ jobs:
           - part: server
             subjects: film cameras hearing models parts motions phone-film
           - part: daily
-            subjects: daily-film stills lottie waved
+            subjects: daily-film stills lottie waved marks
           - part: soundwork
             subjects: soundwork dropped stored heard-words
           - part: upright
-            subjects: upright together-film titles
+            subjects: upright together-film from-link titles
           - part: alone
             subjects: alone kept kept-list
           - part: website

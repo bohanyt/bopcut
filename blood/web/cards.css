@@ -276,6 +276,8 @@
 .settings-list .panel .number .mark { grid-area: 1 / 1; margin-inline: -2px -4px; }
 .settings-list .panel .number .name { grid-area: 1 / 2 / 2 / 4; min-height: 20px; line-height: 20px; }
 .settings-list .panel .number:not(:has(.mark)) .name { grid-column-start: 1; }
+.settings-list .panel .number:has(> .wave) .name { grid-column-end: 3; }
+.settings-list .panel .number .wave { grid-area: 1 / 3; justify-self: end; margin: 0 -2px 0 0; }
 .settings-list .panel .number input[type="range"] { grid-area: 2 / 1 / 3 / 3; }
 .settings-list .panel .number .box { grid-area: 2 / 3; width: 76px; height: 28px; border-color: var(--line); }
 .settings-list .panel .number:not(:has(input[type="range"])) .box { grid-area: 2 / 1 / 3 / 4; width: 100%; justify-self: stretch; }

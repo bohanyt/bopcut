@@ -11,6 +11,8 @@ import { say } from "./words.js";
 
 /** Degrees that a point of the way of the pointer turns it, and an arrow key. */
 const [BY_POINT, BY_KEY] = [0.5, 15];
+/** And by itself in a second. */
+const BY_ITSELF = 30;
 /** How far the camera is: where that of a clip stands, and how near and far it goes here. */
 const [REST, NEAR, FAR] = [3.5, 0.6, 14];
 /** Its picture has no more pixels than this for a point of the page. */
@@ -24,7 +26,7 @@ const make = (tag, properties = {}, ...inside) => {
 const clamp = (value, least, most) => Math.min(Math.max(value, least), most);
 
 /**
- * What is open: `{ id, file, project, painter, model, side: [x, y], away, moved: [x, y], name, plays, at, since }`. `side`
+ * What is open: `{ id, file, project, painter, model, side: [x, y], away, moved: [x, y], name, plays, at, since, turns }`. `side`
  * is how it is turned, in degrees; `away` and `moved` are the camera's; `at` is the second of its animation at `since`.
  */
 let now = null;
@@ -49,9 +51,11 @@ function build() {
 	const picture = make("div", { className: "picture" }, canvas);
 	const play = button("play", playOrPause, "signed");
 	const names = make("select");
+	const around = button("around", turnItself, "signed");
+	around.append(sign("turn-again"));
 	const reset = button("reset", () => show({ side: [0, 0], away: REST, moved: [0, 0] }));
 	const add = button("add", place, "go");
-	const box = make("section", { id: "model-view", tabIndex: -1, hidden: true }, make("header", {}, title, close), picture, make("footer", {}, play, names, make("span", { className: "space" }), reset, add));
+	const box = make("section", { id: "model-view", tabIndex: -1, hidden: true }, make("header", {}, title, close), picture, make("footer", {}, play, names, make("span", { className: "space" }), around, reset, add));
 	document.body.append(box);
 
 	names.addEventListener("change", () => {
@@ -68,6 +72,7 @@ function build() {
 		if (!from || !now) return;
 		const by = [event.clientX - from[0], event.clientY - from[1]];
 		from = [event.clientX, event.clientY];
+		now.turns = false;
 		if (event.shiftKey) move(...by);
 		else turn(by[0] * BY_POINT, by[1] * BY_POINT);
 	});
@@ -80,7 +85,7 @@ function build() {
 		},
 		{ passive: false },
 	);
-	return { box, title, close, picture, canvas, play, names, reset, add };
+	return { box, title, close, picture, canvas, play, names, around, reset, add };
 }
 
 /** Changes how it is seen, and draws that. */
@@ -112,6 +117,13 @@ function playOrPause() {
 	goOn(now);
 }
 
+/** Lets it turn, or stops it there. */
+function turnItself() {
+	if (!now?.model) return;
+	show({ turns: !now.turns });
+	goOn(now);
+}
+
 /** On the timeline, as `turn_as_seen` in editor/edits.blood sets it. One that never showed here goes as its file has it. */
 function place() {
 	if (!now?.isThere) return;
@@ -123,7 +135,8 @@ function place() {
 
 function draw() {
 	if (!now || !made) return;
-	const { play, picture, canvas } = made;
+	const { play, picture, canvas, around } = made;
+	around.ariaPressed = String(!!now.turns);
 	const drawn = now.plays ? "pause" : "play";
 	if (play.dataset.drawn !== drawn) {
 		play.dataset.drawn = drawn;
@@ -150,15 +163,20 @@ function why(text) {
 	else delete made.picture.dataset.why;
 	made.canvas.hidden = !!text;
 	made.add.disabled = !now?.isThere;
-	made.reset.disabled = !!text;
+	made.reset.disabled = made.around.disabled = !!text;
 }
 
-/** An animation is drawn again with every picture of the screen, while it plays. */
+/** It is drawn again with every picture of the screen, while its animation plays or it turns by itself. */
 function goOn(mine) {
-	if (mine.goesOn || !mine.plays) return;
+	if (mine.goesOn || !(mine.plays || mine.turns)) return;
 	mine.goesOn = true;
+	let before = performance.now();
 	const next = () => {
-		if (now !== mine || !mine.plays) return void (mine.goesOn = false);
+		if (now !== mine || !(mine.plays || mine.turns)) return void (mine.goesOn = false);
+		const passed = performance.now() - before;
+		before += passed;
+		// After a while in another tab it goes on from where it was.
+		if (mine.turns) mine.side = [mine.side[0], ((mine.side[1] + (BY_ITSELF * Math.min(passed, 100)) / 1000 + 180) % 360) - 180];
 		mine.isDrawn = false;
 		draw();
 		requestAnimationFrame(next);
@@ -176,9 +194,10 @@ export async function openModel(key) {
 	takeOver(shut);
 	leave();
 	if (report()?.playing) send({ kind: "pause" });
-	const mine = { id, file, project: report()?.opened, painter: null, model: null, side: [0, 0], away: REST, moved: [0, 0], name: "", plays: false, at: 0, since: 0, isDrawn: false, isThere: false, wasSeen: false };
+	const mine = { id, file, project: report()?.opened, painter: null, model: null, side: [0, 0], away: REST, moved: [0, 0], name: "", plays: false, turns: false, at: 0, since: 0, isDrawn: false, isThere: false, wasSeen: false };
 	now = mine;
-	const { box, title, close, canvas, play, names, reset, add } = made;
+	const { box, title, close, canvas, play, names, around, reset, add } = made;
+	around.ariaLabel = around.title = say("Turn by itself", "Putar sendiri");
 	title.textContent = file.info.name;
 	close.ariaLabel = say("Back", "Kembali");
 	reset.textContent = say("From the front", "Dari depan");

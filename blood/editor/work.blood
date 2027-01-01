@@ -94,7 +94,10 @@ fn Editor.make(mut s: Editor, first: str, body: str) fails { NotDone } {
 // A person's steps are forced: they write over what another writer changed meanwhile.
 
 /// Starts a step that is made over time. One that was open ends first.
-fn Editor.open_step(mut s: Editor, label: str) { let _ = try s.make("\"do\":\"begin\",\"label\":${std.json.encode(label)},\"mode\":\"forced\"", "") }
+fn Editor.open_step(mut s: Editor, label: str) {
+    s.nudging = .None
+    let _ = try s.make("\"do\":\"begin\",\"label\":${std.json.encode(label)},\"mode\":\"forced\"", "")
+}
 
 /// Does `edits` in place of all the open step did so far.
 fn Editor.step_again(mut s: Editor, edits: Vec<project.Edit>) fails { NotDone } { s.make("\"do\":\"again\"", edits_text(edits))? }
@@ -126,7 +129,7 @@ fn Editor.end_left_step(mut s: Editor) {
     let clip = s.drag is .Some(d) && d.open
     let mark = s.held_note is .Some(held) && held.open
     let text = s.renaming is .Some(now) && now.step
-    if !clip && !mark && !text && !s.sliding { let _ = try s.close_step() }
+    if !clip && !mark && !text && !s.sliding && s.nudging.is_none() { let _ = try s.close_step() }
 }
 
 /// The calls the editor made since the page last took them: a line `[[call, answer], …]` with their lengths
@@ -196,6 +199,10 @@ priv fn Editor.host_open(mut s: Editor, data: [u8]) {
     s.held_note = .None
     s.renaming = .None
     s.sliding = false
+    s.nudging = .None
+    s.lanes.held = .None
+    s.lanes.frame = .None
+    s.unpick_marks()
     // A writer that loads the server's text again stays where it is.
     if alone || s.work.project.metadata.id != before {
         s.start_project()
@@ -221,6 +228,8 @@ priv fn Editor.heard(mut s: Editor) {
         if mark { s.held_note = .None }
         if text { s.renaming = .None }
         s.sliding = false
+        s.nudging = .None
+        if s.lanes.held is .Some(h) && h.by != 0 { s.lanes.held = .None }
     }
     let was_empty = s.length == 0
     s.look()

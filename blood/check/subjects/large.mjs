@@ -79,7 +79,7 @@ export default async function (_, check) {
 		const there = Date.now() - began;
 		await tab.locator("#bin .tile").first().dblclick();
 		await tab.locator("#trimmer").waitFor({ timeout: 20000 });
-		await page.press("Add", "#trimmer");
+		await page.press("Add all", "#trimmer");
 		await inEditor();
 		const used = Date.now() - began;
 		await tab.evaluate(() => editor.here.settled());
@@ -101,9 +101,10 @@ export default async function (_, check) {
 		await browser.start();
 		const next = await browser.tab(address);
 		equal(await next.tab.title(), "Half", "the project");
+		await next.until(() => document.querySelector('#bin .tile:not([aria-label*="Missing"]), .kept[data-key="gone"]'), "the files of the project", 20000);
 		const said = await next.tab.evaluate(() => document.querySelector('.kept[data-key="gone"] .side')?.textContent ?? "");
 		if (!said) return "it was whole before the browser died";
-		equal(said, `Not in this browser: ${big.split("/").at(-1)}. Import it again.`, "what it says");
+		equal(said, big.split("/").at(-1), "what it says");
 		await next.look("gone");
 		const chooser = next.tab.waitForEvent("filechooser");
 		await next.press("Import", "#bin");

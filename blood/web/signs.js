@@ -17,6 +17,8 @@ const SIGNS = {
 	},
 	play: { fill: "M5 3.2v9.6l8-4.8z" },
 	pause: { fill: "M4.5 3.5h2.5v9h-2.5zM9 3.5h2.5v9H9z" },
+	keyframe: { line: "M8 2.6 13.4 8 8 13.4 2.6 8z" },
+	"wave-line": { line: "M1.8 8C3.3 3.4 5 3.4 6.4 8s3.1 4.6 4.6 0 2.7-3.7 3.4-2" },
 	halves: { line: "M4 2.5h8A1.5 1.5 0 0 1 13.5 4v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5zM2.5 8h11" },
 	split: { line: "M8 1.5v13M5.5 5H2.5v6h3M10.5 5h3v6h-3" },
 	"delete-left": { line: "M8 1.5v13M10.5 5h3v6h-3", dash: "M5.5 5H2.5v6h3" },

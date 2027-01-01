@@ -9,6 +9,7 @@ fn Editor.take_along(mut s: Editor) -> bool {
     if s.picked.is_empty() { return false }
     let taken = timeline.copy_from(s.work.project, s.scene().id, s.picked.items()) catch { why => { s.note = why.message(); return false } }
     s.copied = .Some(move taken)
+    s.lanes.taken = ""
     s.note = s.fill("Copied {1}", s.clips_text(s.picked.len()))
     true
 }
@@ -23,6 +24,7 @@ fn Editor.cut(mut s: Editor) {
     let edits = std.mem.replace(mut out.edits, [])
     if !s.run("Cut", move edits) { return }
     s.copied = .Some(move out.copied)
+    s.lanes.taken = ""
     s.ask_page("copied")
     if !s.hinted { s.note = s.fill("Cut {1}", s.clips_text(count)) }
 }

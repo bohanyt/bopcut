@@ -183,6 +183,10 @@ function comeBack(id) {
 onUpdate(() => {}, { leave: leaveForUpdate, line: (line) => setTrouble(line), note: (text) => send({ kind: "note", text }) });
 lookForUpdate();
 
+/** Who wants to hear what the server's list of the files says: `listener(files, project)`. */
+const hearers = [];
+export const onFiles = (listener) => void hearers.push(listener);
+
 /** What the server's list said of each file, for the open project (`of`): `{ stamp, isLight, version }` by id. */
 const stamped = { of: null, files: new Map() };
 
@@ -205,7 +209,7 @@ async function takeFiles() {
 		// The seat says that the server can't be reached.
 	}
 	if (from !== shared) return;
-	const gone = files.filter((file) => file.missing);
+	const gone = [...files.filter((file) => file.missing), ...(isListed ? lostAmong(files) : [])];
 	const at = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
 	const others = new Set();
 	if (stamped.of !== from) Object.assign(stamped, { of: from, files: new Map() });
@@ -236,8 +240,10 @@ async function takeFiles() {
 				if (there.get(info.id).name !== info.name) renamed.push(media.rename(info.id, there.get(info.id).name));
 			}
 		if (renamed.length) send({ kind: "media", list: renamed });
+		for (const one of hearers) one(files, from);
 	}
-	if (String(gone.map((file) => file.id)) !== String(media.gone.map((file) => file.id))) {
+	const named = (list) => JSON.stringify(list.map(({ id, name }) => [id, name]));
+	if (named(gone) !== named(media.gone)) {
 		media.gone = gone;
 		media.changes++;
 	}
@@ -264,6 +270,12 @@ async function takeFiles() {
 			})),
 	);
 }
+/** The files that clips play and the server's list does not know: an old project came without them. */
+function lostAmong(files) {
+	const answer = seat?.message("media.lost", { kept: { files } });
+	return (answer?.ok ? answer.got.lost : []).map((file) => ({ ...file, lost: true }));
+}
+
 /**
  * Of a file that can have words: how many are known, and whether some of it was not listened to yet. The stretches in `heard`
  * are in order; words without any are somebody's who wrote down all of it.
@@ -333,11 +345,13 @@ async function askOnce(fields, { tell = tellFar, goesOn = () => true } = {}) {
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
  * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
- * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`.
+ * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`. `once`: see `bring`.
  */
-export async function takeIn(given, role) {
+export async function takeIn(given, role, once = false) {
 	const project = report()?.opened;
 	const file = await asKnown(given);
+	const there = once && !shared ? media.get(await keeper?.same(file)) : null;
+	if (there) return { ...there, isSame: true };
 	const opened = shared && isForServer(file) ? {} : await openFile(file);
 	const isSame = () => report()?.opened === project;
 	if (!shared) {
@@ -349,11 +363,55 @@ export async function takeIn(given, role) {
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
-	const facts = Object.entries({ name: file.name, duration, width, height, for: role }).filter(([, value]) => value);
+	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0 }).filter(([, value]) => value);
 	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
 	if (!isSame()) return null;
 	await takeFiles();
-	return media.get(made.media) ?? null;
+	const taken = media.get(made.media) ?? null;
+	return taken && made.same ? { ...taken, isSame: true } : taken;
+}
+
+/**
+ * As `takeIn`, for a file the person brings: one with the same name and bytes as one of the project is not kept twice. Then the
+ * one that is there is answered, with `isSame`.
+ */
+export const bring = (file) => takeIn(file, undefined, true);
+
+/** What is said then. */
+export const sameIn = (names) => say(`Already in Media, so that one is used: ${names.join(", ")}`, `Sudah ada di Media, jadi yang itu dipakai: ${names.join(", ")}`);
+
+/**
+ * Takes a file of this computer for the missing one `id`, and answers what `askMedia` does for `found`. One that is not
+ * surely the same fails with what differs, and is taken with `over`. Null when another project was opened meanwhile.
+ */
+export async function giveFor(id, given, over = false) {
+	const project = report()?.opened;
+	const isSame = () => report()?.opened === project;
+	const file = await asKnown(given);
+	// What the browser can't read the server may.
+	const opened = shared ? (isForServer(file) ? {} : await openFile(file).catch(() => ({}))) : await openFile(file);
+	if (!shared) {
+		try {
+			if (!isSame()) return null;
+			addFiles([keeper.gave(opened, file, id, over)]);
+			return {};
+		} catch (error) {
+			URL.revokeObjectURL(opened.url);
+			throw error;
+		}
+	}
+	if (opened.url) URL.revokeObjectURL(opened.url);
+	const { width, height } = opened;
+	const duration = opened.what === "image" ? 0 : opened.seconds;
+	const was = media.gone.find((one) => one.id === id);
+	const kind = opened.what === "sound" ? "audio" : opened.what;
+	// Asked before it is sent: a large one takes its time, and would be sent once more afterwards.
+	if (!over && was?.kind === kind && was.bytes > 0 && was.bytes !== file.size) throw Object.assign(Error(say("This is another file", "Ini file lain")), { was, may: [{ name: file.name, kind, duration, width, height, bytes: file.size, over: true }] });
+	const facts = Object.entries({ name: file.name, duration, width, height, found: id, over: over ? 1 : 0 }).filter(([, value]) => value);
+	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
+	if (!isSame()) return null;
+	await takeFiles();
+	return made;
 }
 
 /** Puts the mask of a cutout into the server's project, and answers its id. It is no file of the bin. */
@@ -490,10 +548,12 @@ function leave() {
 	seat = null;
 	shared = null;
 	setTrouble(null);
+	// What is known of its files is not about the next one.
+	for (const one of hearers) one([], null);
 }
 
 /** Asks the server again what files and fonts there are, where a server has the project. */
-export const lookAgain = () => void takeFiles();
+export const lookAgain = () => takeFiles();
 
 /** Calls `listener(got)` when an agent asks for what only an open page can do: `got` is the answer with its `needs`. */
 export function onAsked(listener) {

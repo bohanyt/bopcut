@@ -31,7 +31,7 @@
 /* A name at the left, its control at the right. */
 .panel .row {
 	display: grid;
-	grid-template-columns: minmax(56px, 32%) minmax(0, 1fr) auto auto;
+	grid-template-columns: minmax(56px, 32%) minmax(0, 1fr) auto auto auto;
 	align-items: center;
 	column-gap: 8px;
 	min-height: var(--control);
@@ -102,10 +102,28 @@
 .panel button.mark[aria-pressed="true"] { color: var(--accent); }
 .panel button.mark[aria-pressed="true"] path { fill: currentColor; }
 
+/* What a setting does by itself (moves.js). */
+.panel button.wave { grid-column: 5; display: grid; place-items: center; width: 18px; margin-left: -6px; height: 20px; padding: 0; color: var(--quiet); opacity: 0.7; }
+.panel button.wave:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; }
+.panel button.wave.on { color: var(--accent); opacity: 1; }
+.panel button.wave svg { width: 14px; height: 14px; }
+.panel .moves { margin: 2px 0 8px; padding: 6px 8px; border-radius: var(--radius); background: var(--field); }
+.panel .moves[hidden] { display: none; }
+.panel .moves .ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; }
+.panel .moves .ways button { display: grid; justify-items: center; gap: 2px; height: auto; min-width: 0; padding: 6px 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--quiet); font: 400 10.5px/1.2 var(--letters); }
+.panel .moves .ways button svg { width: 40px; height: 24px; }
+.panel .moves .ways button path { fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linejoin: round; }
+.panel .moves .ways button:hover { background: var(--button); color: var(--ink); }
+.panel .moves .ways button[aria-pressed="true"] { background: var(--button); color: var(--accent); }
+.panel .moves .goes { display: block; width: 100%; height: 56px; margin: 6px 0; }
+.panel .moves .goes path { fill: none; stroke: var(--accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+
 /* In a narrow panel the names get the room. */
 @container (width < 260px) {
-	.panel .row { grid-template-columns: minmax(56px, 40%) minmax(0, 1fr) auto auto; column-gap: 6px; }
+	.panel .row { grid-template-columns: minmax(56px, 40%) minmax(0, 1fr) auto auto auto; column-gap: 6px; }
 	.panel .number .box { width: 64px; padding: 0 4px; }
+	/* With a wave at its end as well a slider would be a dot. */
+	.panel .row:has(> .wave) { grid-template-columns: minmax(56px, 33%) minmax(0, 1fr) auto auto auto; }
 }
 
 /* Numbers without a box, in the colour of what can be changed. */
@@ -255,13 +273,15 @@
 .panel .face .add svg { width: 14px; height: 14px; }
 .panel button.tile:is(:hover, :focus-visible) .add { opacity: 1; }
 .panel button.tile:hover .face { box-shadow: inset 0 0 0 1px var(--menu-line); }
+.panel button.tile[aria-pressed="true"] .face { box-shadow: 0 0 0 2px var(--accent); }
 .panel .tile .label { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--quiet-text) var(--letters); }
 
 /* A narrow place: a name stands over its slider. */
 @container (max-width: 210px) {
-	.panel .number:has(input[type="range"]) { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 2px; }
+	.panel .number:has(input[type="range"]) { grid-template-columns: minmax(0, 1fr) auto auto auto; row-gap: 2px; }
 	.panel .number:has(input[type="range"]) .name { grid-column: 1; }
 	.panel .number:has(input[type="range"]) .box { grid-column: 2; }
 	.panel .number:has(input[type="range"]) .mark { grid-column: 3; }
+	.panel .number:has(input[type="range"]) .wave { grid-column: 4; }
 	.panel .number input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
 }

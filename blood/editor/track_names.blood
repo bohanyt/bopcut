@@ -37,39 +37,48 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
     // Fingers are over nothing: what they can press is always seen.
     let quiet = heads == .Quiet && !s.fingers && !v.hover_within(here)
     v.col_at("name", k, ui.Box { h: px(shown), justify: .End, style: lane }) { mut v =>
-        if s.phone { draw_track_button(s, t, r.height, mut v); return }
-        let head = Head { row: k, main: r.place == .Main, height: r.height, name: s.track_label(t), code: s.track_code(k), quiet, changed: s.heard.tracks.contains(t.id) }
-        if heads == .Under && r.height >= TWO_LINES {
-            v.col("row", ui.Box { h: px(r.height), justify: .Center, gap: 2.0, pad: ui.Insets { left: th.edge, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
-                v.row("over", ui.Box { h: px(th.state_w), align: .Center }) { mut v => draw_head_name(s, head, th.side_w - th.edge - 8.0, mut v) }
-                v.row("under", ui.Box { h: px(th.state_w), align: .Center }) { mut v => draw_signs(s, t, head, false, mut v); draw_head_kind(s, t, head, mut v) }
-            }
-            return
-        }
-        v.row("row", ui.Box { h: px(r.height), align: .Center, pad: ui.Insets { left: if heads == .Before { 6.0 } else { th.edge }, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
-            let signs: f32 = if heads == .Before || t.kind == .Video { 3.0 } else { 2.0 }
-            let more: f32 = (if head.changed { 1.0f32 } else { 0.0f32 }) + (if s.docked() && head.code.is_empty() { 1.0f32 } else { 0.0f32 })
-            let room = th.side_w - th.edge - 8.0 - (signs + more) * th.state_w
-            if heads == .Before {
-                // The signs stand under each other, so a track without one of them has its room.
-                if head.code.is_empty() { draw_head_kind(s, t, head, mut v) }
-                draw_signs(s, t, head, true, mut v)
-                v.spacer("before name", px(6.0), .Fill)
-                if !head.code.is_empty() { draw_head_kind(s, t, head, mut v); v.spacer("after kind", px(6.0), .Fill) }
-                draw_head_name(s, head, room, mut v)
-                v.space()
-            } else {
-                draw_head_name(s, head, room, mut v)
-                v.space()
-                draw_signs(s, t, head, false, mut v)
-                draw_head_kind(s, t, head, mut v)
-            }
-        }
+        draw_head(s, k, t, quiet, mut v)
+        if r.height > r.base { if s.phone { v.spacer("lanes", .Fill, px(r.lanes_h())) } else { draw_lane_names(s, r, t, mut v) } }
     }
     if !s.docked() { return }
     // So that the pointer is known to be here also between the buttons.
     v.decorative()
     v.on_input({ move e => name_input(move e) })
+}
+
+/// The name and the buttons of a track, beside its clips.
+priv fn draw_head(s: Editor, k: u64, t: project.Track, quiet: bool, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let r = s.rows[k]
+    let heads = s.style.stands.heads
+    if s.phone { draw_track_button(s, t, r.base, mut v); return }
+    let head = Head { row: k, main: r.place == .Main, height: r.base, name: s.track_label(t), code: s.track_code(k), quiet, changed: s.heard.tracks.contains(t.id) }
+    if heads == .Under && r.base >= TWO_LINES {
+        v.col("row", ui.Box { h: px(r.base), justify: .Center, gap: 2.0, pad: ui.Insets { left: th.edge, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
+            v.row("over", ui.Box { h: px(th.state_w), align: .Center }) { mut v => draw_head_name(s, head, th.side_w - th.edge - 8.0, mut v) }
+            v.row("under", ui.Box { h: px(th.state_w), align: .Center }) { mut v => draw_signs(s, t, head, false, mut v); draw_head_kind(s, t, head, mut v) }
+        }
+        return
+    }
+    v.row("row", ui.Box { h: px(r.base), align: .Center, pad: ui.Insets { left: if heads == .Before { 6.0 } else { th.edge }, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
+        let signs: f32 = if heads == .Before || t.kind == .Video { 3.0 } else { 2.0 }
+        let more: f32 = (if head.changed { 1.0f32 } else { 0.0f32 }) + (if s.docked() && head.code.is_empty() { 1.0f32 } else { 0.0f32 })
+        let room = th.side_w - th.edge - 8.0 - (signs + more) * th.state_w
+        if heads == .Before {
+            // The signs stand under each other, so a track without one of them has its room.
+            if head.code.is_empty() { draw_head_kind(s, t, head, mut v) }
+            draw_signs(s, t, head, true, mut v)
+            v.spacer("before name", px(6.0), .Fill)
+            if !head.code.is_empty() { draw_head_kind(s, t, head, mut v); v.spacer("after kind", px(6.0), .Fill) }
+            draw_head_name(s, head, room, mut v)
+            v.space()
+        } else {
+            draw_head_name(s, head, room, mut v)
+            v.space()
+            draw_signs(s, t, head, false, mut v)
+            draw_head_kind(s, t, head, mut v)
+        }
+    }
 }
 
 /// What the parts of a track's head are drawn by.

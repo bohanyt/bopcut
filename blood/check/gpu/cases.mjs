@@ -229,6 +229,42 @@ fx("green-screen-blue", "chart", [effect("green-screen", { color: "#2040ff", sho
 );
 one("outline-card", "effect", layer("under"), layer("card", { scaleX: 0.5, scaleY: 0.5, effects: [effect("outline", { width: 30, color: "#ff00ff" })] }));
 
+// A layer that doesn't fill the canvas: a wide one in a tall canvas, a small turned one, one that is larger. What an
+// effect measures by the picture it measures by the canvas, and what it spreads goes on past the layer's edge.
+const onFrame = (name, list, more = {}, rest = {}, picture = "card") => one(`frame-${name}`, "effect", layer("under"), layer(picture, { effects: list, ...more }, rest));
+const SMALL = { x: 60, y: -130, scaleX: 0.5, scaleY: 0.5, turn: 20 };
+for (const [name, list] of [
+	["vignette", [effect("vignette", { intensity: 70 })]],
+	["blur", [effect("blur", { intensity: 40 })]],
+	["glow", [effect("glow", { intensity: 100, radius: 40, threshold: 30 })]],
+	["zoom", [effect("zoom", { amount: 160, centerX: 30, centerY: 60 })]],
+	["mirror", [effect("mirror", { side: "left", position: 40 })]],
+	["pixelate", [effect("pixelate", { size: 100 })]],
+	["rgb-split", [effect("rgb-split", { distance: 100, angle: 30 })]],
+	["old-film", [effect("old-film", { intensity: 100, wear: 0 })]],
+]) {
+	onFrame(`${name}-wide`, list);
+	onFrame(`${name}-small`, list, SMALL);
+}
+onFrame("vignette-large", [effect("vignette", { intensity: 100 })], { x: 80, scaleX: 1.6, scaleY: 1.6 }, {}, "scene");
+onFrame("vignette-flipped", [effect("vignette", { intensity: 100 })], { x: 80, scaleX: -1, scaleY: 1 });
+onFrame("vignette-screen", [effect("vignette", { intensity: 100, size: 80 })], { ...SMALL, opacity: 0.7 }, { blend: "screen" });
+onFrame("grey-vignette", [effect("black-white", {}), effect("vignette", { intensity: 100 })], SMALL);
+onFrame("sharpen-small", [effect("sharpen", { intensity: 100, radius: 10 })], { scaleX: 0.5, scaleY: 0.5 });
+onFrame("blur-text", [effect("blur", { intensity: 20 })], { scaleX: 0.5, scaleY: 0.5 }, { kind: "text" });
+onFrame("split-text", [effect("rgb-split", { distance: 60 })], { scaleX: 0.5, scaleY: 0.5 }, { kind: "text" });
+onFrame("blur-mask", [effect("blur", { intensity: 40 })], { ...SMALL, scaleX: -0.8, scaleY: 0.8, masks: [mask("heart", { centerX: 0.1, rotation: 20, feather: 10 })] });
+onFrame("blur-mask-inverted", [effect("blur", { intensity: 40 })], { ...SMALL, scaleX: 0.8, scaleY: 0.8, masks: [mask("ellipse", { inverted: true, feather: 10 })] });
+onFrame("vignette-mask-split", [effect("vignette", { intensity: 100 })], { x: 30, masks: [mask("split", { rotation: 30, feather: 20 })] });
+onFrame("blur-mask-line", [effect("blur", { intensity: 40 })], { ...SMALL, masks: [mask("rectangle", { width: 1, height: 1, strokeWidth: 30, strokeColor: "#ff4000", strokeAlign: "outside" })] });
+// A little less high than the canvas, as a video whose own shape is not quite that of the frame: still the canvas, or not
+// any more, and the same at half the size. The picture has no fine lines: to shrink it by so little softens those.
+onFrame("near-vignette", [effect("vignette", { intensity: 100 })], {}, { size: [WIDTH, HEIGHT - 0.4] }, "under");
+onFrame("near-blur", [effect("blur", { intensity: 60 })], {}, { size: [WIDTH, HEIGHT - 0.4] }, "under");
+onFrame("nearly-blur", [effect("blur", { intensity: 60 })], {}, { size: [WIDTH, HEIGHT - 0.8] }, "under");
+const drift = [-60, 0, 60].map((x) => look({ x, scaleX: 0.5, scaleY: 0.5, effects: [effect("vignette", { intensity: 100 })] }));
+add("own-frame-motion", "own", [{ layer: layer("under") }, { layer: { ...layer("card"), looks: [drift[1], ...drift] } }], { own: true });
+
 // Two effects in a row, and an effect over all that is under it.
 fx("chain", "scene", [effect("color-adjust", { saturation: -60 }), effect("blur", { intensity: 8 }), effect("vignette", {})]);
 add("adjust-blur", "adjust", [

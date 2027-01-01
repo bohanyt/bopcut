@@ -20,6 +20,27 @@ const SAME = 0.01;
 /** Whether a `steady` moves the picture at all. */
 export const isMoved = (s) => (s.scale ?? 1) > 0 && !!(s.x || s.y || s.turn || (s.scale ?? 1) !== 1);
 const ADDED = -1;
+/**
+ * A layer whose middle and sides are this near to those of the canvas is the canvas: half a pixel where its short side
+ * has 1,080. It is a share, so that a preview of any size decides as the export does. A video of 854 by 480 in a frame
+ * of 1,920 by 1,080 is 0.42 of a pixel short at two sides.
+ */
+const NEAR = 0.5 / 1080;
+/** The effects that go by the picture of the file, of which the layer shows a part. */
+const OF_FILE = ["erase", "cutout", "steady"];
+
+/** The first effect that goes by the frame and changes something, after the last of those that go by the file. */
+function firstOfFrame(effects, env) {
+	let first = null;
+	for (const e of effects) {
+		if (OF_FILE.includes(e.kind)) first = null;
+		else if (!first && EFFECTS[e.kind]?.frame) {
+			env.seconds = e.seconds;
+			if (!EFFECTS[e.kind].rest(e.settings, env)) first = e;
+		}
+	}
+	return first;
+}
 /** For each device, who wants to hear of its loss, and what was said when it is lost already. */
 const listeners = new WeakMap();
 /**
@@ -68,8 +89,9 @@ export class Drawer {
 	#keptBytes = 0;
 	#last = null;
 	#target = { view: null, format: COLOR };
-	#env = { width: 0, height: 0, unit: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null, part: WHOLE, room: 0, texel: [1, 1] };
+	#env = { width: 0, height: 0, unit: 1, px: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null, part: WHOLE, room: 0, texel: [1, 1] };
 	#drawn = [null, null, null];
+	#lies = { x: 0, y: 0, turn: 0, across: 1, down: 1 };
 	#color = new Float32Array(4);
 	#scratch = new Uint8Array(0);
 	#query = null;
@@ -368,7 +390,7 @@ export class Drawer {
 		const env = this.#env;
 		env.width = w;
 		env.height = h;
-		env.unit = Math.min(w, h) / 1080;
+		env.unit = env.px = Math.min(w, h) / 1080;
 		env.short = Math.min(w, h);
 		env.scale = 1;
 		env.seconds = effect.seconds;
@@ -465,17 +487,32 @@ export class Drawer {
 		const lw = Math.min(MOST, Math.max(1, Math.round(fullW)));
 		const lh = Math.min(MOST, Math.max(1, Math.round(fullH)));
 		env.unit = Math.min(w, h) / 1080;
-		env.short = layer.kind === "text" ? Math.min(w, h) : Math.min(lw, lh);
+		// The lines and grains of an effect shrink with the layer. A text has no size of its own: there the frame counts.
+		const isText = layer.kind === "text";
+		env.short = isText ? Math.min(w, h) : Math.min(fullW, fullH, MOST);
+		env.px = env.short / 1080;
 		env.open = false;
 		env.width = lw;
 		env.height = lh;
 		// How large the layer is beside the canvas: a blur is that much narrower.
-		env.scale = Math.sqrt((fullW * fullH) / (w * h));
+		env.scale = isText ? 1 : Math.sqrt((fullW * fullH) / (w * h));
 		// Which part of the file's picture the layer shows, and how large one pixel of the file is on it.
 		env.part = source.part ?? crop;
 		env.room = 0;
 		env.texel[0] = entry && !source.color ? lw / (entry.width * crop[2]) : 1;
 		env.texel[1] = entry && !source.color ? lh / (entry.height * crop[3]) : 1;
+		const caught = this.#caught;
+		// Where the layer lies in a picture of the whole frame. Caught, it is upright in the middle of one that holds it all.
+		const grow = caught ? Math.max(1, lw / w, lh / h) : 1;
+		const fw = grow > 1 ? Math.min(MOST, Math.round(w * grow)) : w;
+		const fh = grow > 1 ? Math.min(MOST, Math.round(h * grow)) : h;
+		const [atX, atY, hx, hy] = caught ? [fw / 2, fh / 2, lw / 2, lh / 2] : [cx, cy, fullW / 2, fullH / 2];
+		const [turn, sx, sy] = caught ? [0, 1, 1] : [look.turn, mx, my];
+		const isFrame = turn % 360 === 0 && sx > 0 && sy > 0 && Math.max(Math.abs(atX - fw / 2), Math.abs(atY - fh / 2), Math.abs(hx - fw / 2), Math.abs(hy - fh / 2)) < NEAR * Math.min(fw, fh);
+		// From this effect on the frame is worked on, with the layer in its place on it.
+		const framed = isFrame || !effects ? null : firstOfFrame(effects, env);
+		/** Nothing is done to the layer before. */
+		let isDirect = false;
 		let active = 0;
 		let room = 0;
 		// A picture that is kept steady is read in its new place at once, unless something is done to it before.
@@ -494,23 +531,33 @@ export class Drawer {
 					else active++;
 					continue;
 				}
+				if (e === framed) {
+					isDirect = active === 0;
+					active++;
+					break;
+				}
 				if (!fx || fx.rest(e.settings, env)) continue;
 				active++;
 				if (fx.room) room = Math.max(room, fx.room(e.settings, env));
 			}
 		const masked = masks && masks.length > 0;
-		const caught = this.#caught;
 		if (active === 0 && !masked && !caught) {
 			this.#place(target, entry, cx, cy, fullW / 2, fullH / 2, look.turn, mx, my, opacity, mode, true, crop, !!source.straight, colour, steady?.settings);
 			return;
 		}
 
-		const pw = lw + 2 * room;
-		const ph = lh + 2 * room;
+		let pw = lw + 2 * room;
+		let ph = lh + 2 * room;
 		let now = entry;
 		let own = false;
 		const texels = entry ? Math.max((entry.width * crop[2]) / lw, (entry.height * crop[3]) / lh) : 1;
-		if (caught || room > 0 || colour || source.straight || crop !== WHOLE || steady || texels > 1 + SAME) {
+		if (isDirect) {
+			[pw, ph] = [fw, fh];
+			now = s.take(pw, ph);
+			s.clear(now);
+			this.#place(now, entry, atX, atY, hx, hy, turn, sx, sy, 1, 0, true, crop, !!source.straight, colour, steady?.settings);
+			own = true;
+		} else if (caught || room > 0 || colour || source.straight || crop !== WHOLE || steady || texels > 1 + SAME) {
 			now = s.take(pw, ph);
 			s.clear(now);
 			this.#place(now, entry, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, crop, !!source.straight, colour, steady?.settings);
@@ -521,7 +568,19 @@ export class Drawer {
 		env.room = room;
 		if (effects)
 			for (const e of effects) {
-				const fx = EFFECTS[e.kind];
+				if (e === framed && !isDirect) {
+					const laid = s.take(fw, fh);
+					s.clear(laid);
+					this.#place(laid, now, atX, atY, (hx * pw) / lw, (hy * ph) / lh, turn, sx, sy, 1, 0, room === 0, WHOLE, false, null);
+					if (own) s.give(now);
+					now = laid;
+					own = true;
+					[pw, ph, room] = [fw, fh, 0];
+					env.width = pw;
+					env.height = ph;
+					env.room = 0;
+				}
+				const kind = EFFECTS[e.kind];
 				env.seconds = e.seconds;
 				let next;
 				if (e.kind === "cutout") {
@@ -538,12 +597,12 @@ export class Drawer {
 					next = s.take(pw, ph);
 					s.clear(next);
 					this.#place(next, now, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, part, false, null, e.settings, whole, part);
-				} else if (!fx || fx.rest(e.settings, env)) continue;
+				} else if (!kind || kind.rest(e.settings, env)) continue;
 				else {
 					// What is behind a box is another picture of the same place.
 					const plate = e.source && this.#picture(e.source);
 					env.plate = plate ? this.#laid(plate, env.part, pw, ph, lw, lh) : null;
-					next = fx.run(s, now, e.settings, env);
+					next = kind.run(s, now, e.settings, env);
 					if (env.plate) s.give(env.plate);
 					env.plate = null;
 				}
@@ -553,7 +612,12 @@ export class Drawer {
 			}
 		if (masked) {
 			const drawn = this.#drawn;
-			if (setMasks(s, masks, pw, ph, lw, lh, env.unit, this.#shapes, drawn) > 0) {
+			let lies = null;
+			if (framed) {
+				lies = this.#lies;
+				[lies.x, lies.y, lies.turn, lies.across, lies.down] = [atX, atY, turn, (sx * lw) / (2 * hx), (sy * lh) / (2 * hy)];
+			}
+			if (setMasks(s, masks, pw, ph, lw, lh, env.unit, this.#shapes, drawn, lies) > 0) {
 				const next = s.to(E.mask, pw, ph, now, drawn[0], drawn[1], drawn[2]);
 				if (own) s.give(now);
 				now = next;
@@ -566,7 +630,8 @@ export class Drawer {
 			caught.height = (fullH * ph) / lh;
 			return;
 		}
-		this.#place(target, now, cx, cy, ((fullW / 2) * pw) / lw, ((fullH / 2) * ph) / lh, look.turn, mx, my, opacity, mode, room === 0, WHOLE, false, null);
+		if (framed) this.#place(target, now, w / 2, h / 2, w / 2, h / 2, 0, 1, 1, opacity, mode, false, WHOLE, false, null);
+		else this.#place(target, now, cx, cy, ((fullW / 2) * pw) / lw, ((fullH / 2) * ph) / lh, look.turn, mx, my, opacity, mode, room === 0, WHOLE, false, null);
 		if (own) s.give(now);
 	}
 

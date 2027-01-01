@@ -61,9 +61,10 @@ const found = new Array(MOST_MASKS).fill(null);
  * Writes the numbers of a layer's masks for the pass that follows, and answers how many it wrote. `width` and
  * `height` are the picture the pass draws, `layerWidth` and `layerHeight` the layer inside it, all in the same
  * pixels; `unit` is how many of them one "px" is. `drawn` gets the pictures of drawn shapes, in the order of B,
- * C and D.
+ * C and D. `lies` says how the layer lies in the picture when it is not upright in the middle of it: `x`, `y`, `turn`
+ * in degrees, and how many of its pixels one of the picture is, `across` and `down`, below 0 where it is mirrored.
  */
-export function setMasks(stage, masks, width, height, layerWidth, layerHeight, unit, shapes, drawn) {
+export function setMasks(stage, masks, width, height, layerWidth, layerHeight, unit, shapes, drawn, lies = null) {
 	let n = 0;
 	let pictures = 0;
 	drawn[0] = drawn[1] = drawn[2] = null;
@@ -99,6 +100,9 @@ export function setMasks(stage, masks, width, height, layerWidth, layerHeight, u
 	}
 	stage.set(0, width, height, n);
 	stage.set(1, layerWidth, layerHeight);
+	const by = ((lies?.turn ?? 0) * Math.PI) / 180;
+	stage.set(2, Math.cos(by), Math.sin(by), lies?.across ?? 1, lies?.down ?? 1);
+	stage.set(3, lies?.x ?? width / 2, lies?.y ?? height / 2, lies ? 1 : 0);
 	return n;
 }
 

@@ -6,8 +6,9 @@ namespace editor
 struct Stand { key: str, sign: str, part: u8, group: str = "" }
 
 /// A line that is not here comes after those of "Edit".
-const STANDS: [Stand; 35] = [
+const STANDS: [Stand; 37] = [
     Stand { key: "open", sign: "folder-open", part: 0 }
+    Stand { key: "relink", sign: "link", part: 0 }
     Stand { key: "split", sign: "split", part: 1 }
     Stand { key: "cut", sign: "cut", part: 1 }
     Stand { key: "copy", sign: "duplicate", part: 1 }
@@ -22,6 +23,7 @@ const STANDS: [Stand; 35] = [
     Stand { key: "hide", sign: "eye-off", part: 3 }
     Stand { key: "lock", sign: "lock", part: 3 }
     Stand { key: "transition", sign: "transitions", part: 4 }
+    Stand { key: "lanes", sign: "key", part: 4 }
     Stand { key: "attach", sign: "link", part: 4 }
     Stand { key: "with none", sign: "detach", part: 4 }
     Stand { key: "angles", sign: "camera", part: 4 }
@@ -109,7 +111,9 @@ fn Editor.item_part(s: Editor, one: Item, sign: str) -> Part { Part { kind: "ite
 /// The signs of the lines in the menus of buttons. `after` has a line above it.
 struct Sign { key: str, sign: str, after: bool = false }
 
-const SIGNS: [Sign; 25] = [
+const SIGNS: [Sign; 27] = [
+    Sign { key: "graph", sign: "chart" }
+    Sign { key: "delete", sign: "delete", after: true }
     Sign { key: "delete-left", sign: "keep-right" }
     Sign { key: "delete-right", sign: "keep-left" }
     Sign { key: "cut-start", sign: "cut-start" }

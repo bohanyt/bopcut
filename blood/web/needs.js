@@ -51,6 +51,10 @@ export function fillNeeds() {
 			setTimeout(() => separate(got).catch((error) => note(error.message)));
 			return;
 		}
+		if (got?.needs?.includes("icon")) {
+			setTimeout(() => import("./icon-window.js").then(({ openIcons }) => openIcons()).catch((error) => note(error.message)));
+			return;
+		}
 		if (got?.speaker || got?.needs?.includes("voiced")) {
 			setTimeout(() => readAloud(got).catch((error) => note(error.message)));
 			return;
@@ -358,17 +362,38 @@ async function placesFor(clips) {
 		if (print) prints[clip] = print;
 		else places[clip] = { why: "no-sound" };
 	}
+	return { ...(await compared(prints)), ...places };
+}
+
+/** Where recordings belong beside each other, by what is heard in them. */
+async function compared(prints) {
 	const worker = new Worker(new URL("./places.js", import.meta.url), { type: "module" });
 	try {
-		const found = await new Promise((resolve, reject) => {
+		return await new Promise((resolve, reject) => {
 			worker.onmessage = ({ data }) => resolve(data);
 			worker.onerror = (event) => reject(Error(event.message || say("It can't be compared.", "Tidak bisa dibandingkan.")));
 			worker.postMessage(prints);
 		});
-		return { ...found, ...places };
 	} finally {
 		worker.terminate();
 	}
+}
+
+/** The same of files of the bin, which no clip plays yet. */
+export async function camerasOf(ids) {
+	const goOn = here();
+	note(say("Listening", "Mendengarkan"));
+	let places = ids.map(() => "");
+	try {
+		const { printOf } = await import("./sound/align.js");
+		const prints = {};
+		for (const id of ids) prints[id] = await soundOfFile("media", id, printOf);
+		const found = await compared(prints);
+		if (ids.every((id) => found[id]?.sure)) places = ids.map((id) => JSON.stringify(found[id]));
+	} catch (error) {
+		console.info(`Not lined up by sound: ${error.message}`);
+	}
+	if (goOn()) send({ kind: "cameras", files: ids, sounds: ids.map((id) => media.get(id)?.what === "sound"), places, now: new Date().toISOString() });
 }
 
 /** Makes one clip of these recordings. Where their sound says how they belong together, they are lined up by it. */

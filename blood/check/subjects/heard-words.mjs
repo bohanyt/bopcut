@@ -184,9 +184,9 @@ export default async function (first, check, { steps }) {
 			await tab.locator(`#bin .tile[aria-label^="${name}"]`).click({ button: "right" });
 			return (await tab.locator("#tile-menu button").allInnerTexts()).join("|");
 		};
-		equal(await menu("talk.mp4"), "Pick a part|Find moments|Rename|Remove", "the menu of one with words");
+		equal(await menu("talk.mp4"), "Pick a part|Find moments|Multicam clip with…|Rename|Remove", "the menu of one with words");
 		await tab.keyboard.press("Escape");
-		equal(await menu("unheard.mp4"), "Pick a part|Find moments|Get words|Rename|Remove", "the menu of one without");
+		equal(await menu("unheard.mp4"), "Pick a part|Find moments|Get words|Multicam clip with…|Rename|Remove", "the menu of one without");
 		await page.press("Find moments", "#tile-menu");
 		await tab.locator("#trimmer-words .none").waitFor({ timeout: 8000 });
 		equal(await tab.locator("#trimmer-words input").isVisible(), false, "the field to search without words");

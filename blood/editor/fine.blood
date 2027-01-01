@@ -99,13 +99,14 @@ fn Editor.fine_by(mut s: Editor, hand: Hand, frames: i64) {
     let ids = s.picked.items()
     let id = ids[0].clone()
     let fine: timeline.Fine = match hand { .Roll => .Roll { side: .End }, .Slide => .Slide, _ => .Slip }
-    let by = if hand == .Slip { -frames } else { frames }
+    let all = s.held_frames("${hand.key()} $id", frames)
+    let by = if hand == .Slip { -all } else { all }
     match try s.fine_edits(id, fine, by) {
         .Ok(out) => {
             let note = s.fine_note(out)
-            if s.run(fine_label(fine), out.edits.clone()) || out.frames == 0 { s.note = note; s.see_fine(id, fine, out, true) }
+            if s.nudged(fine_label(fine), out.edits.clone(), if hand == .Slip { -out.frames } else { out.frames }) || out.frames == 0 { s.note = note; s.see_fine(id, fine, out, true) }
         }
-        .Err(why) => { s.note = s.fine_why(why); s.fine_seen = .None }
+        .Err(why) => { s.not_nudged(); s.note = s.fine_why(why); s.fine_seen = .None }
     }
 }
 

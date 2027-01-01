@@ -205,7 +205,7 @@ fn Editor.ask_settings(mut s: Editor) {
     s.ask_page("like ${std.text.join(has, ",")} ${s.t("Paste settings")}")
 }
 
-priv fn Editor.is_locked(s: Editor, id: str) -> bool {
+fn Editor.is_locked(s: Editor, id: str) -> bool {
     let at = s.scene().find_clip(id) ?? return true
     let t = s.scene().track_at(at.track) ?? return true
     let c = s.scene().clip_at(at) ?? return true

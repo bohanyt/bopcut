@@ -57,7 +57,7 @@ pub fn own_keys() -> Vec<Bind> {
         bind("compound", ["alt+g"]), bind("uncompound", ["alt+shift+g"])
         bind("transition", ["t"]), bind("freeze", []), bind("hide-clips", []), bind("sound-apart", [])
         bind("note", ["m"]), bind("next-note", ["shift+m"]), bind("previous-note", ["ctrl+shift+m"])
-        bind("record", ["shift+r"]), bind("script", [])
+        bind("record", ["shift+r"]), bind("script", []), bind("lanes", ["u"])
         bind("next-cut", ["down"]), bind("previous-cut", ["up"])
         bind("frame-back", ["left"]), bind("frame-on", ["right"])
         bind("frame-far-back", []), bind("frame-far-on", [])
@@ -84,7 +84,7 @@ pub fn style_keys(kind: Kind) -> Vec<Bind> {
             bind("delete-left", ["alt+q"]), bind("delete-right", ["ctrl+alt+w"]), bind("close-left", ["q"]), bind("close-right", ["w"])
             bind("delete-close", ["shift+delete", "alt+backspace"]), bind("cut-out", ["'", "shift+backspace"]), bind("clear-marks", ["ctrl+shift+x"])
             bind("paste-settings", ["ctrl+alt+v"]), bind("snap", ["s"]), bind("transition", ["shift+d"]), bind("hide-clips", ["shift+e"])
-            bind("select", ["v"]), bind("roll", ["n"]), bind("slip", ["y"]), bind("slide", ["u"])
+            bind("select", ["v"]), bind("roll", ["n"]), bind("slip", ["y"]), bind("slide", ["u"]), bind("lanes", ["shift+u"])
         ]
         .AfterEffects => [
             bind("split-picked", ["ctrl+shift+d"]), bind("delete-left", ["alt+["]), bind("delete-right", ["alt+]"]), bind("compound", ["ctrl+shift+c"])
@@ -102,7 +102,7 @@ pub fn style_keys(kind: Kind) -> Vec<Bind> {
         .CapCut => [
             bind("split-picked", ["ctrl+b"]), bind("split", ["ctrl+shift+b"]), bind("delete-left", ["q"]), bind("delete-right", ["w"])
             bind("select", ["a"]), bind("deselect", ["alt+a"]), bind("hide-clips", ["v"]), bind("close-gaps", ["p"]), bind("sound-apart", ["ctrl+shift+s"])
-            bind("zoom-in", ["ctrl+=", "="]), bind("zoom-out", ["ctrl+-", "-"])
+            bind("zoom-in", ["ctrl+=", "="]), bind("zoom-out", ["ctrl+-", "-"]), bind("lanes", ["alt+k", "u"])
         ]
     }
 }
@@ -289,7 +289,7 @@ pub fn tool_name(tool: str) -> str {
         "nudge-back" => "Move back one frame", "nudge-on" => "Move on one frame"
         "nudge-far-back" => "Move back five frames", "nudge-far-on" => "Move on five frames"
         "zoom-in" => "Zoom in", "zoom-out" => "Zoom out", "show-all" => "Show all"
-        "script" => "Script", "snap" => "Snapping", "close-gaps" => "Close gaps"
+        "lanes" => "Show or hide keyframes", "script" => "Script", "snap" => "Snapping", "close-gaps" => "Close gaps"
         "select" => "Select", "roll" => "Roll the cut", "slip" => "Slip the content", "slide" => "Slide the clip"
         "select-track" => "Select track", "select-after" => "Select from playhead", "select-before" => "Select up to playhead"
         _ => tool.clone()

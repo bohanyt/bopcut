@@ -134,7 +134,7 @@ test "a clip goes along with another one from where it is" {
     assert wrote(mut c, r#""dot""#, 240000, "follow", "box") == "ok Follow"
     assert near(at(c, "dot", "x", 1.0), 0.0) && near(at(c, "dot", "x", 2.0), 100.0)
     let parts = shown(c, asked(r#""dot""#, 240000, ""))
-    assert parts.contains("|more moveMore=open|switch blur=|choice follow=box|switch follow:x=on|switch follow:y=on|switch follow:scale=|") && !parts.contains("|number x=")
+    assert parts.contains("|more moveMore=open|switch blur=|choice follow=box|switch follow:x=on|switch follow:y=on|switch follow:scale=|") && parts.contains("|number x=")
     assert pressed(mut c, r#""dot""#, 240000, "follow:scale").starts_with("ok") && pressed(mut c, r#""dot""#, 240000, "follow:y").starts_with("ok")
     assert shown(c, asked(r#""dot""#, 240000, "")).contains("|switch follow:x=on|switch follow:y=|switch follow:scale=on|")
     assert wrote(mut c, r#""dot""#, 240000, "followLate", "1") == "ok Follow" && near(at(c, "dot", "x", 2.0), 0.0)

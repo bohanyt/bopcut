@@ -1,5 +1,5 @@
 import { equal, sameColor } from "../lib/checks.mjs";
-import { FILM, FILM_W, RULER } from "../lib/page.mjs";
+import { FILM, FILM_W, RULER, SIDE } from "../lib/page.mjs";
 import { SAMPLE } from "../lib/project.mjs";
 
 const GREEN = [0, 160, 0];
@@ -156,8 +156,8 @@ export default async function (page, check) {
 		);
 		equal((await page.report()).clips, clips, "clips");
 	});
-	await check("files dropped together go in one after another, in one step", async () => {
-		const { clips, length } = await page.report();
+	await check("files dropped together go in where they were let go, one after another, in one step", async () => {
+		const { clips, scroll = 0 } = await page.report();
 		await page.drop(500, FILM, { copies: 2 });
 		await page.until(
 			(wanted) => editor.report().clips === wanted,
@@ -167,10 +167,18 @@ export default async function (page, check) {
 		);
 		await page.settle();
 		if (!(await says("Added 2 files"))) throw Error("nothing says that both are in");
-		const after = (await page.report()).length;
-		// Each is as long as the recording, and they follow the last clip of the main track.
-		const added = (after - length) / 120_000;
-		if (added < 3 || added > 7) throw Error(`the timeline got ${added} s longer`);
+		const from = await tab.evaluate((name) => {
+			const { main, overlay } = JSON.parse(editor.projectText()).scenes[0].tracks;
+			for (const { elements } of [main, ...overlay]) {
+				const second = elements.find((one) => one.name === `2 ${name}`);
+				const one = second && elements.find((one) => one.name === name && Math.abs(one.startTime + one.duration - second.startTime) < 120);
+				if (one) return one.startTime / 120_000;
+			}
+			return null;
+		}, NAME);
+		if (from === null) throw Error("they do not follow one another on one track");
+		const wanted = (500 - SIDE) / 40 + scroll / 120_000;
+		if (Math.abs(from - wanted) > 0.5) throw Error(`they begin at ${from} s, and were let go at ${wanted} s`);
 		await page.key("Control+z");
 		equal((await page.report()).clips, clips, "clips after one undo");
 		await page.key("Control+Shift+z");

@@ -24,7 +24,7 @@ export const fileList = () => [
 		...(words !== undefined && { words: words > 0 }),
 		...(credit && { credit }),
 	})),
-	...media.gone.map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),
+	...media.gone.filter(({ id }) => !media.get(id)).map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),
 ];
 
 /** How large the picture of each file is. A 3D model has no size: it is seen in a picture as large as the frame. */

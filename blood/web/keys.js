@@ -2,7 +2,7 @@
 // host passes a plain letter or sign on by itself; this passes on the rest: keys with Ctrl or Alt, keys
 // with a name, signs with Shift, and letters of keyboards without Latin letters. In a text field all but
 // saving are the browser's own work.
-import { ALT, CTRL, inject, ready, SHIFT } from "./bridge.js";
+import { ALT, CTRL, inject, ready, send, SHIFT } from "./bridge.js";
 import { pasteKey } from "./links.js";
 import { EV } from "./ui/abi.js";
 
@@ -80,6 +80,10 @@ const AGAIN = new Set([
 	"zoom-in",
 	"zoom-out",
 ]);
+/** Of these all that a held key does is one step of the history: the editor hears that it is held, and when it is lifted. */
+const ONE_STEP = new Set(["nudge-back", "nudge-on", "nudge-far-back", "nudge-far-on"]);
+/** One of them was pressed and not lifted yet. */
+let isMoving = false;
 /** Where the keys without Ctrl and Alt belong to a list of the page. */
 const LISTS = "#menu, #tile-menu, dialog, .graph, #over, #pose";
 /** In these the arrows to the side go from button to button. */
@@ -156,6 +160,12 @@ const first = new Set();
 export const keysFirst = (takes) => void first.add(takes);
 
 export function passKeys() {
+	const lifted = () => {
+		if (isMoving && ready()) send({ kind: "released" });
+		isMoving = false;
+	};
+	window.addEventListener("keyup", lifted, true);
+	window.addEventListener("blur", lifted);
 	window.addEventListener(
 		"keydown",
 		(event) => {
@@ -197,8 +207,11 @@ export function passKeys() {
 			// The host passes this one on by itself.
 			const signs = [...name].length === 1 || name === "space";
 			const same = name === "space" || event.key.toLowerCase() === name;
-			if (plain && signs && same && (!event.shiftKey || /^[a-z]$/.test(name)))
-				return;
+			if (plain && signs && same && (!event.shiftKey || /^[a-z]$/.test(name))) {
+				if (!ONE_STEP.has(tool)) return;
+				// But not that it is held, nor the repeats.
+				event.stopImmediatePropagation();
+			}
 			// Only the browser knows whether a link was copied, and says so when the key stays its own (links.js).
 			const mayPaste = tool === "paste" && key === "ctrl+v" && !event.repeat;
 			if (!mayPaste) event.preventDefault();
@@ -209,6 +222,10 @@ export function passKeys() {
 				(event.altKey ? ALT : 0);
 			const f = /^f(\d+)$/.exec(name);
 			const code = f ? F1 + Number(f[1]) - 1 : (CODES[name] ?? name.codePointAt(0));
+			if (ONE_STEP.has(tool)) {
+				send({ kind: "keyHeld", again: event.repeat && isMoving });
+				isMoving = true;
+			}
 			const give = () => inject(EV.key, mods, code, 0);
 			if (mayPaste) pasteKey(give);
 			else give();

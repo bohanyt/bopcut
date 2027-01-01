@@ -1,0 +1,837 @@
+/// The keyframes of clips on the timeline: marks on a selected clip, and a lane for each setting under a clip whose lanes
+/// are open. They are picked, dragged, copied and deleted here; the rules are those of `animation` (marks.blood).
+namespace editor
+
+/// What the timeline remembers of keyframes. None of it is in the project.
+pub struct Lanes {
+    /// The clips with their lanes open.
+    pub open: Set<str>
+    /// The picked keyframes, all of one clip, and the one a press with Shift counts from.
+    pub clip: str
+    pub marks: Vec<animation.Mark>
+    anchor: Option<animation.Mark> = .None
+    /// The clips that were selected when they were picked, and the state of the project they were looked at in.
+    with: Vec<str>
+    seen: u64 = 0
+    pub held: Option<HeldMark> = .None
+    pub frame: Option<MarkFrame> = .None
+    /// How what moves by itself goes, by clip and path, for lanes in view.
+    curves: Map<str, LaneCurve>
+    /// Keyframes that were copied last, and their curve. Empty after clips were copied.
+    pub taken: str = ""
+    taken_ease: str = ""
+}
+
+fn Lanes.none() -> Lanes { Lanes { open: Set.new(), clip: "", marks: [], with: [], curves: Map.new() } }
+
+/// A keyframe that the pointer holds. `name` is its element, which gets the moves, `mark` where it was at the press, and
+/// `from` the time under the pointer then. `along` are all that move, and `picks` whether those are the picked ones.
+pub struct HeldMark { name: str, lane: str, mark: animation.Mark, x: f32, from: i64, along: Vec<animation.Mark>, picks: bool, more: bool, range: bool, group: Vec<animation.Mark>, by: i64 = 0, moved: bool = false }
+
+/// A frame that is drawn over the lanes of a clip: two corners, as times and as points below the top of the first track.
+pub struct MarkFrame { x0: i64, y0: f32, x1: i64, y1: f32, had: Vec<animation.Mark>, more: bool, moved: bool = false }
+
+priv struct LaneCurve { seen: u64, heights: Vec<f32> }
+
+/// A mark on the timeline: the keyframes from one tick to another, which have no room beside each other.
+@derive(Copy)
+priv struct Spot { at: i64, a: u64, k: u64 }
+@derive(Eq, Show)
+struct Stack { name: str, x: f32, from: i64, to: i64, count: u64, picked: bool }
+
+/// How wide the hold of a mark is, and how large its drawing.
+fn Theme.mark_w(th: Theme) -> f32 { th.lane_h * 0.7 }
+const MARK: f32 = 10.0
+/// On a clip a mark is held in a low strip, so that its edges can be held above and below one.
+const OWN_MARK_H: f32 = 14.0
+/// A pointer that goes less far only pressed.
+const MARK_SLACK: f32 = 3.0
+/// The button for the lanes on a clip, and the least room for it. Beside the sign of its effects it needs more.
+const TURN_W: f32 = 15.0
+const TURN_ROOM: f32 = 28.0
+
+// What is there ------------------------------------------------------------------------------------
+
+/// Where the lanes of a row begin, below its clips.
+fn Row.lanes_h(r: Row) -> f32 { r.height - r.base }
+
+/// Which lanes of a row are in view.
+priv fn Editor.lanes_in_view(s: Editor, r: Row) -> (u64, u64) {
+    let h = s.theme.lane_h
+    let all = std.f32.round(r.lanes_h() / h).to_u64()
+    let top = r.top + r.base - s.down
+    let first = if top < 0.0 { std.f32.floor(-top / h).to_u64() } else { 0u64 }
+    let last = std.f32.ceil(std.num.max(s.tracks_h() - top, 0.0) / h).to_u64()
+    (std.num.min(first, all), std.num.min(last, all))
+}
+
+/// The keyframes of the clip's lanes `which` that are in view, as marks. Those without room for one of their own stand
+/// together. `lane` is the path when it is one lane, and "" for all of them on the clip itself.
+priv fn Editor.stacks(s: Editor, c: project.Clip, which: Vec<u64>, lane: str, w: f32) -> Vec<Stack> {
+    let wide = s.theme.mark_w()
+    let spots: Vec<Spot> = []
+    let held: Option<animation.Mark> = if s.lanes.held is .Some(h) && s.lanes.clip == c.id && h.lane == lane { .Some(animation.Mark { path: h.mark.path.clone(), at: h.mark.at + h.by }) } else { .None }
+    let least = s.scroll - s.ticks(wide) - c.start.ticks
+    let most = std.num.min(s.scroll + s.ticks(w + wide) - c.start.ticks, c.duration.ticks)
+    for a in which {
+        let channel = animation.channel_in(c.animations[a]) ?? continue
+        for k in 0..channel.keys.len() {
+            let at = channel.keys[k].time.ticks
+            // The held one stays declared wherever it is: its element gets the moves.
+            let is_held = held is .Some(m) && m.at == at && m.path == c.animations[a].path
+            if (at >= least && at >= 0 && at <= most) || is_held { spots.push(Spot { at, a, k }) }
+        }
+    }
+    spots.sort_by_key { one => one.at }
+    let picked: Vec<i64> = if s.lanes.clip == c.id { [m.at for m in s.lanes.marks if lane.is_empty() || m.path == lane] } else { [] }
+    picked.sort()
+    let out: Vec<Stack> = []
+    let here = false
+    for one in spots {
+        let x = std.num.clamp(s.x_of(c.start.ticks + one.at), -wide / 2.0, w + wide)
+        let is_held = held is .Some(m) && m.at == one.at && m.path == c.animations[one.a].path
+        let n = out.len()
+        if n == 0 || x - out[n - 1].x >= wide {
+            let id = if animation.channel_in(c.animations[one.a]) is .Some(channel) { channel.keys[one.k].id.clone() } else { "" }
+            out.push(Stack { name: "key $id", x, from: one.at, to: one.at, count: 1, picked: false })
+            here = false
+        } else {
+            out[n - 1].to = one.at
+            out[n - 1].count += 1
+        }
+        if is_held { here = true }
+        let i = out.len() - 1
+        if here && s.lanes.held is .Some(h) { out[i].name = h.name.clone() }
+    }
+    for i in 0..out.len() {
+        let after = std.slice.partition_point(picked, { at => at < out[i].from })
+        out[i].picked = after < picked.len() && picked[after] <= out[i].to
+        // Two never have one name.
+        if s.lanes.held is .Some(h) && out[i].name == h.name && !(held is .Some(m) && m.at >= out[i].from && m.at <= out[i].to) { out[i].name = "${h.name}+" }
+    }
+    out
+}
+
+/// The keyframes a mark stands for: of one setting, or with "" of all.
+priv fn marks_from(c: project.Clip, lane: str, from: i64, to: i64) -> Vec<animation.Mark> {
+    let out: Vec<animation.Mark> = []
+    for a in animation.lanes_in(c) {
+        if !lane.is_empty() && c.animations[a].path != lane { continue }
+        let channel = animation.channel_in(c.animations[a]) ?? continue
+        for k in channel.keys { if k.time.ticks >= from && k.time.ticks <= to { out.push(animation.Mark { path: c.animations[a].path.clone(), at: k.time.ticks }) } }
+    }
+    out.sort_by_key { m => m.at }
+    out
+}
+
+/// Works out the curves that came into view or changed. Only of settings that move by themselves.
+fn Editor.follow_curves(mut s: Editor) {
+    if s.lanes.open.is_empty() { return }
+    let end = s.scroll + s.ticks(tracks_w(s))
+    let new: Vec<(str, LaneCurve)> = []
+    for_rows_in_view(s) { k, shown =>
+        let _ = shown
+        let r = s.rows[k]
+        if r.height > r.base {
+            let (first, last) = s.lanes_in_view(r)
+            if s.scene().track_at(r.place) is .Some(t) {
+                for i in r.first_after(s.scroll)..r.order.len() {
+                    let c = t.clips[r.order[i]]
+                    if c.start.ticks >= end { break }
+                    if !s.lanes.open.contains(c.id) { continue }
+                    let list = animation.lanes_in(c)
+                    for n in first..std.num.min(last, list.len()) {
+                        let path = c.animations[list[n]].path.clone()
+                        if !(animation.channel_in(c.animations[list[n]]) is .Some(channel) && channel.rule.is_some()) { continue }
+                        let name = "${c.id} $path"
+                        if s.lanes.curves.lookup(name) is .Some(had) && had.seen == r.seen { continue }
+                        new.push((name, LaneCurve { seen: r.seen, heights: animation.lane_curve(s.scene(), c, path) }))
+                    }
+                }
+            }
+        }
+    }
+    if s.lanes.curves.len() > 400 { s.lanes.curves.clear() }
+    for (name, curve) in move new { s.lanes.curves.insert(move name, move curve) }
+}
+
+// Opening ------------------------------------------------------------------------------------------
+
+fn Editor.has_lanes(s: Editor, id: str) -> bool { if s.scene().clip(id) is .Some(c) { !animation.lanes_in(c).is_empty() } else { false } }
+
+/// Opens the lanes of these clips, or shuts them when all are open.
+fn Editor.turn_lanes(mut s: Editor, ids: Vec<str>) {
+    s.note = ""
+    let able: Vec<str> = [id.clone() for id in ids if s.has_lanes(id)]
+    if able.is_empty() { s.note = if ids.is_empty() { s.t("Select a clip first") } else { s.t("No keyframes on this clip yet") }; return }
+    let show = able.any({ id => !s.lanes.open.contains(id) })
+    for id in able { if show { let _ = s.lanes.open.insert(id.clone()) } else { let _ = s.lanes.open.remove(id) } }
+    s.stale = true
+    s.look()
+    s.down = std.num.clamp(s.down, 0.0, s.most_down())
+    if !show { return }
+    let at = s.scene().find_clip(able[0]) ?? return
+    let k = s.rows.find_index({ r => r.place == at.track }) ?? return
+    let r = s.rows[k]
+    if r.top + r.height > s.down + s.tracks_h() { s.scroll_down(std.num.min(r.top, r.top + r.height - s.tracks_h())) }
+}
+
+// Picking and dragging -----------------------------------------------------------------------------
+
+fn Editor.unpick_marks(mut s: Editor) {
+    s.lanes.marks = []
+    s.lanes.anchor = .None
+}
+
+/// The ticks of keyframes by their setting, in order: to ask for one of thousands.
+priv fn ticks_by_path(marks: Vec<animation.Mark>) -> Map<str, Vec<i64>> {
+    let out: Map<str, Vec<i64>> = Map.new()
+    let paths: Vec<str> = []
+    for m in marks { if paths.is_empty() || paths[paths.len() - 1] != m.path { if !paths.contains(m.path) { paths.push(m.path.clone()) } } }
+    for path in paths {
+        let ticks: Vec<i64> = [m.at for m in marks if m.path == path]
+        ticks.sort()
+        out.insert(path.clone(), move ticks)
+    }
+    out
+}
+
+priv fn is_among(ticks: Map<str, Vec<i64>>, m: animation.Mark) -> bool {
+    let list = ticks.get_view(m.path) ?? return false
+    let i = std.slice.partition_point(list.view_of(), { at => at < m.at })
+    i < list.len() && list[i] == m.at
+}
+
+/// Lets go of picked keyframes when other clips were selected, and forgets those that are gone, as after undo. The second only
+/// when the project is another one than before.
+fn Editor.mind_marks(mut s: Editor) {
+    if s.lanes.marks.is_empty() { return }
+    if s.lanes.with.len() != s.picked.len() || s.lanes.with.any({ id => !s.picked.contains(id) }) { s.unpick_marks(); return }
+    if s.lanes.seen == s.work.project.revision { return }
+    s.lanes.seen = s.work.project.revision
+    let there: Map<str, Vec<i64>> = if s.scene().clip(s.lanes.clip) is .Some(c) { ticks_by_path(marks_from(c, "", 0, c.duration.ticks)) } else { Map.new() }
+    s.lanes.marks.retain({ m => is_among(there, m) })
+}
+
+/// The marks of this clip are meant now, and the clip is selected, so that its settings show.
+priv fn Editor.mean_clip(mut s: Editor, clip: str) {
+    s.note = ""
+    s.noted = .None
+    s.renaming = .None
+    let marks: Vec<animation.Mark> = if s.lanes.clip == clip { s.lanes.marks.clone() } else { [] }
+    let anchor: Option<animation.Mark> = if s.lanes.clip == clip { s.lanes.anchor.clone() } else { .None }
+    s.pick_for_action(clip)
+    s.lanes.clip = clip.clone()
+    s.lanes.marks = move marks
+    s.lanes.anchor = move anchor
+    s.lanes.with = s.picked.items()
+    s.lanes.seen = 0
+}
+
+fn Editor.grab_mark(mut s: Editor, clip: str, lane: str, name: str, from: i64, to: i64, x: f32, more: bool, range: bool) {
+    s.leave_marks()
+    let group = if s.scene().clip(clip) is .Some(c) { marks_from(c, lane, from, to) } else { return }
+    if group.is_empty() { return }
+    s.mean_clip(clip)
+    let those = ticks_by_path(s.lanes.marks)
+    let had = group.any({ m => is_among(those, m) })
+    if !had && !more && !range {
+        s.lanes.marks = group.clone()
+        s.lanes.anchor = .Some(group[0].clone())
+    }
+    let picks = had || !(more || range)
+    s.lanes.held = .Some(HeldMark {
+        name: name.clone(), lane: lane.clone(), mark: group[0].clone(), x, from: s.scroll + s.ticks(x - s.tracks_x())
+        along: if picks { s.lanes.marks.clone() } else { group.clone() }, picks, more, range, group: group.clone()
+    })
+}
+
+/// The pointer is at `x` of the window and `y` below the top of the tracks: what it holds is there now.
+fn Editor.marks_to(mut s: Editor, x: f32, y: f32) {
+    if s.lanes.frame.is_some() { s.stretch_frame(s.scroll + s.ticks(x - s.tracks_x()), y + s.down); return }
+    let h = std.mem.take(mut s.lanes.held) ?? return
+    if !h.moved && std.f32.abs(x - h.x) < MARK_SLACK { s.lanes.held = .Some(move h); return }
+    let by: i64 = if s.scene().clip(s.lanes.clip) is .Some(c) {
+        let was = c.start.ticks + h.mark.at
+        animation.within_clip(c, h.along, s.on_frame(was + s.scroll + s.ticks(x - s.tracks_x()) - h.from) - was)
+    } else { 0 }
+    if h.moved && by == h.by { s.lanes.held = .Some(move h); return }
+    h.moved = true
+    s.note = ""
+    // Worked out from how it was at the press.
+    if s.sliding { s.drop_step() }
+    s.sliding = false
+    if by != 0 {
+        s.open_step("Move keyframes")
+        s.sliding = true
+        if !s.tell_marks("move", h.along, "\"by\":$by,") { by = 0 }
+    }
+    h.by = by
+    if h.picks { s.lanes.marks = shifted(h.along, by) }
+    s.lanes.anchor = .Some(animation.Mark { path: h.mark.path.clone(), at: h.mark.at + by })
+    s.lanes.held = .Some(move h)
+}
+
+priv fn shifted(marks: Vec<animation.Mark>, by: i64) -> Vec<animation.Mark> { [animation.Mark { path: m.path.clone(), at: m.at + by } for m in marks] }
+
+/// Lets go. Without a move it was a press: it picks, and the playhead goes there.
+fn Editor.drop_marks(mut s: Editor) {
+    if std.mem.take(mut s.lanes.frame) is .Some(f) {
+        if !f.moved && !f.more { s.unpick_marks() }
+        return
+    }
+    let h = std.mem.take(mut s.lanes.held) ?? return
+    if h.moved { s.sliding = false; return }
+    let to = h.group[0].at
+    let c = s.scene().clip(s.lanes.clip) ?? return
+    let at = c.start.ticks + to
+    if h.range && s.lanes.anchor is .Some(one) {
+        let between = marks_from(c, "", std.num.min(one.at, to), std.num.max(one.at, h.group[h.group.len() - 1].at))
+        // On a lane they are of that lane, and on the clip of all.
+        if !h.lane.is_empty() && one.path == h.lane { between.retain({ m => m.path == h.lane }) }
+        if h.more {
+            let those = ticks_by_path(between)
+            for m in s.lanes.marks { if !is_among(those, m) { between.push(m.clone()) } }
+        }
+        s.lanes.marks = move between
+    } else if h.more {
+        let those = ticks_by_path(h.group)
+        let many = s.lanes.marks.len()
+        s.lanes.marks.retain({ m => !is_among(those, m) })
+        let had = s.lanes.marks.len() < many
+        if !had { s.lanes.marks.append_cloned(h.group) }
+        s.lanes.anchor = .Some(h.group[0].clone())
+    } else {
+        s.lanes.marks = h.group.clone()
+        s.lanes.anchor = .Some(h.group[0].clone())
+    }
+    s.seek(at)
+}
+
+/// Gives up what is held: all is as it was at the press.
+fn Editor.leave_marks(mut s: Editor) {
+    if std.mem.take(mut s.lanes.frame) is .Some(f) { s.lanes.marks = f.had.clone() }
+    let h = std.mem.take(mut s.lanes.held) ?? return
+    if s.sliding { s.drop_step() }
+    s.sliding = false
+    if h.picks { s.lanes.marks = h.along.clone() }
+}
+
+/// From the keyboard and screen readers.
+fn Editor.pick_mark(mut s: Editor, clip: str, lane: str, from: i64, to: i64) {
+    s.grab_mark(clip, lane, "", from, to, 0.0, false, false)
+    s.drop_marks()
+}
+
+/// A press between the marks of a clip's lanes: a frame begins there.
+fn Editor.begin_frame(mut s: Editor, clip: str, x: f32, y: f32, more: bool) {
+    s.leave_marks()
+    s.mean_clip(clip)
+    let at = s.scroll + s.ticks(x - s.tracks_x())
+    s.lanes.frame = .Some(MarkFrame { x0: at, y0: y + s.down, x1: at, y1: y + s.down, had: s.lanes.marks.clone(), more })
+}
+
+priv fn Editor.stretch_frame(mut s: Editor, at: i64, y: f32) {
+    let f = std.mem.take(mut s.lanes.frame) ?? return
+    f.x1 = at
+    f.y1 = y
+    if !f.moved && s.points(distance(f.x0, f.x1)) < MARK_SLACK && std.f32.abs(f.y1 - f.y0) < MARK_SLACK { s.lanes.frame = .Some(move f); return }
+    f.moved = true
+    let found = if f.more { f.had.clone() } else { [] }
+    let had = ticks_by_path(found)
+    if s.scene().find_clip(s.lanes.clip) is .Some(place) {
+        if s.scene().clip_at(place) is .Some(c) {
+            let top: f32 = if s.rows.find_index({ r => r.place == place.track }) is .Some(k) { s.rows[k].top + s.rows[k].base } else { 0.0 }
+            let h = s.theme.lane_h
+            let near = s.ticks(MARK / 2.0)
+            let list = animation.lanes_in(c)
+            for n in 0..list.len() {
+                let middle = top + (n.to_f32() + 0.5) * h
+                if middle + MARK / 2.0 < std.num.min(f.y0, f.y1) || middle - MARK / 2.0 > std.num.max(f.y0, f.y1) { continue }
+                let from = std.num.min(f.x0, f.x1) - near - c.start.ticks
+                let to = std.num.max(f.x0, f.x1) + near - c.start.ticks
+                let path = c.animations[list[n]].path.clone()
+                let inside = marks_from(c, path, from, std.num.min(to, c.duration.ticks))
+                for m in inside { if !is_among(had, m) { found.push(m.clone()) } }
+            }
+        }
+    }
+    s.lanes.marks = move found
+    s.lanes.frame = .Some(move f)
+}
+
+// What is done to them -----------------------------------------------------------------------------
+
+/// One message about keyframes of the clip they are of. False when it was refused; the note says why.
+priv fn Editor.tell_marks(mut s: Editor, does: str, marks: Vec<animation.Mark>, more: str) -> bool {
+    let list = std.text.join(["[${std.json.encode(m.path)},${m.at}]" for m in marks], ",")
+    let first = "\"do\":\"animation.marks\",\"scene\":${std.json.encode(s.scene().id)},\"clip\":${std.json.encode(s.lanes.clip)},\"does\":\"$does\",\"marks\":[$list],$more\"person\":true,\"lang\":\"${s.settings.tongue.key()}\",\"mode\":\"forced\""
+    s.make(first, "") catch { no => { s.note = no.why.clone(); return false } }
+    s.look()
+    true
+}
+
+/// "1 keyframe", "3 keyframes".
+priv fn Editor.marks_text(s: Editor, n: u64) -> str { if n == 1 { s.t("1 keyframe") } else { s.fill("{1} keyframes", "$n") } }
+
+fn Editor.delete_marks(mut s: Editor) {
+    s.leave_marks()
+    s.note = ""
+    let marks = s.lanes.marks.clone()
+    if s.tell_marks("delete", marks, "") { s.unpick_marks() }
+}
+
+/// Takes the picked keyframes along for `paste_marks`.
+fn Editor.copy_marks(mut s: Editor) {
+    let c = s.scene().clip(s.lanes.clip) ?? return
+    let taken = animation.marks_taken(s.scene(), c, s.lanes.marks)
+    let ease = animation.ease_taken(c, s.lanes.marks)
+    s.lanes.taken = taken
+    s.lanes.taken_ease = ease
+    s.note = s.fill("Copied {1}", s.marks_text(s.lanes.marks.len()))
+    s.ask_page("copied")
+}
+
+fn Editor.cut_marks(mut s: Editor) {
+    s.copy_marks()
+    s.delete_marks()
+}
+
+/// Puts the copied keyframes onto the selected clip, the first of them at the playhead, and picks them.
+fn Editor.paste_marks(mut s: Editor) {
+    s.leave_marks()
+    let ids = s.picked.items()
+    ids.sort()
+    if ids.is_empty() { s.note = s.t("Select a clip first"); return }
+    let id = if ids.contains(s.lanes.clip) { s.lanes.clip.clone() } else { ids[0].clone() }
+    let start = if s.scene().clip(id) is .Some(c) { c.start.ticks } else { return }
+    s.note = ""
+    s.lanes.clip = id.clone()
+    s.lanes.with = s.picked.items()
+    let taken = s.lanes.taken.clone()
+    if !s.tell_marks("paste", [], "\"at\":${s.playhead - start},\"list\":$taken,") { return }
+    s.lanes.marks = made_marks(first_line(s.made[s.made.len() - 1].answer))
+    s.lanes.anchor = .None
+}
+
+/// The keyframes an answer names.
+priv fn made_marks(answer: str) -> Vec<animation.Mark> {
+    let out: Vec<animation.Mark> = []
+    let doc = std.json.Doc.parse_bytes(std.bytes.of_str(answer)) catch { _bad => return out }
+    let got = doc.root().get("got") ?? return out
+    let list = got.get("marks") ?? return out
+    if !list.is_array() { return out }
+    for i in 0..list.len() {
+        let one = list.at(i) ?? continue
+        let path = one.at(0) ?? continue
+        let at = one.at(1) ?? continue
+        out.push(animation.Mark { path: path.as_str() ?? continue, at: (at.as_f64() ?? continue).to_i64() })
+    }
+    out
+}
+
+/// Gives the picked keyframes the curve of the copied one.
+fn Editor.paste_ease(mut s: Editor) {
+    let ease = s.lanes.taken_ease.clone()
+    if ease.is_empty() { s.note = s.t("The copied keyframe has no curve"); return }
+    if s.lanes.marks.is_empty() { s.note = s.t("Select the keyframes that get the curve"); return }
+    s.note = ""
+    let marks = s.lanes.marks.clone()
+    let _ = s.tell_marks("ease", marks, "\"ease\":$ease,")
+}
+
+/// Moves the picked keyframes by whole frames.
+fn Editor.nudge_marks(mut s: Editor, frames: i64) {
+    let all = s.held_frames("keyframes ${s.lanes.clip}", frames)
+    // A held key goes on from where they were when it was pressed.
+    let marks = if s.nudging is .Some(n) && !n.marks.is_empty() { n.marks.clone() } else { s.lanes.marks.clone() }
+    let grid = timeline.How.of(s.work.project).fps.grid()
+    let c = s.scene().clip(s.lanes.clip) ?? return
+    let first = std.i64.MAX
+    for m in marks { first = std.num.min(first, m.at) }
+    let was = c.start.ticks + first
+    let to = grid.start_of(grid.nearest_frame(time(was)) + all).ticks
+    let by = animation.within_clip(c, marks, to - was)
+    s.note = ""
+    s.lanes.anchor = .None
+    s.lanes.marks = shifted(marks, by)
+    let went = grid.nearest_frame(time(was + by)) - grid.nearest_frame(time(was))
+    if by != 0 {
+        let mine = std.mem.take(mut s.nudging)
+        if !s.work.is_open() { s.begin_nudge("Move keyframes") }
+        s.nudging = move mine
+        if !s.tell_marks("move", marks, "\"by\":$by,") { s.lanes.marks = marks.clone(); went = 0 }
+    }
+    if s.nudging is .Some(n) { s.nudging = .Some(Nudging { of: n.of.clone(), frames: went, done: [], marks: move marks }) }
+}
+
+/// The menu of a mark.
+fn Editor.open_marks(mut s: Editor, clip: str, lane: str, from: i64, to: i64, x: f32, y: f32) {
+    s.leave_marks()
+    let group = if s.scene().clip(clip) is .Some(c) { marks_from(c, lane, from, to) } else { return }
+    if group.is_empty() { return }
+    s.mean_clip(clip)
+    let those = ticks_by_path(s.lanes.marks)
+    if !group.any({ m => is_among(those, m) }) {
+        s.lanes.anchor = .Some(group[0].clone())
+        s.lanes.marks = move group
+    }
+    s.menu = .Some(Menu { about: .Marks, x, y })
+}
+
+/// The curves for the way to the next keyframe, the graph of it, and what is done with the keyframes.
+fn Editor.mark_items(s: Editor) -> Vec<Item> {
+    let out: Vec<Item> = []
+    let c = s.scene().clip(s.lanes.clip) ?? return out
+    let free = !s.is_locked(c.id)
+    if animation.curve_of(c, s.lanes.marks) is .Some(now) {
+        let n: u64 = 0
+        for one in animation.curve_list() {
+            out.push(Item { key: "ease ${one.key}", label: if s.settings.tongue.key() == "id" { one.id.clone() } else { one.en.clone() }, side: if one.key == now { "now" } else { "" }, on: free, does: .Ease { nth: n } })
+            n += 1
+        }
+        out.push(Item { key: "graph", label: "Curve…", on: free, does: .EaseGraph })
+    }
+    out.push(Item { key: "copy", label: "Copy", side: s.key_of("copy"), does: .Copy })
+    if !s.lanes.taken_ease.is_empty() { out.push(Item { key: "paste-settings", label: "Paste curve", side: s.key_of("paste-settings"), on: free, does: .PasteSettings }) }
+    out.push(Item { key: "delete", label: if s.lanes.marks.len() == 1 { "Delete keyframe" } else { "Delete keyframes" }, side: s.key_of("delete"), on: free, does: .Delete })
+    out
+}
+
+fn Editor.ease_marks(mut s: Editor, nth: u64) {
+    let all = animation.curve_list()
+    if nth >= all.len() || s.lanes.marks.is_empty() { return }
+    s.note = ""
+    let marks = s.lanes.marks.clone()
+    let _ = s.tell_marks("ease", marks, "\"ease\":\"${all[nth].key}\",")
+}
+
+/// The graph stands in the settings, for the keyframe at the playhead.
+fn Editor.ease_graph(mut s: Editor) {
+    if s.lanes.marks.is_empty() { return }
+    let c = s.scene().clip(s.lanes.clip) ?? return
+    let at = c.start.ticks + s.lanes.marks[0].at
+    s.seek(at)
+    s.open_part(.Settings, "animation", "curve")
+}
+
+// Under fingers ------------------------------------------------------------------------------------
+
+/// A finger that lay still at this point of the tracks. True where lanes are: then it is about a keyframe or about nothing.
+fn Editor.take_mark(mut s: Editor, x: f32, along: f32, down: f32) -> bool {
+    let below = down + s.down
+    if below >= s.rows_h() { return false }
+    let r = s.rows[s.row_at(below)]
+    let into = below - r.top - r.base
+    if into < 0.0 { return false }
+    let id = s.clip_under(along, down) ?? return true
+    let c = s.scene().clip(id) ?? return true
+    if !s.lanes.open.contains(id) { return true }
+    let list = animation.lanes_in(c)
+    let n = (into / s.theme.lane_h).to_u64()
+    if n >= list.len() { return true }
+    let path = c.animations[list[n]].path.clone()
+    let at = s.scroll + s.ticks(along) - c.start.ticks
+    let near = s.ticks(shell.FINGER / 2.0)
+    let best: Option<i64> = .None
+    for m in marks_from(c, path, at - near, std.num.min(at + near, c.duration.ticks)) { if best is .Some(b) && distance(b, at) <= distance(m.at, at) { continue }; best = .Some(m.at) }
+    if best is .Some(b) { s.grab_mark(id, path, "", b, b, x, false, false) }
+    true
+}
+
+// Drawing ------------------------------------------------------------------------------------------
+
+/// The ground of the lanes under the clips of a row, with the curves of what moves by itself.
+fn draw_lanes(s: Editor, k: u64, t: project.Track, w: f32, mut v: ui.View<Msg>) {
+    let r = s.rows[k]
+    v.row("lanes", ui.Box { h: px(r.lanes_h()) }) { mut v =>
+        let x: f32 = 0.0
+        for i in r.first_after(s.scroll)..r.order.len() {
+            let c = t.clips[r.order[i]]
+            let from = s.x_of(c.start.ticks)
+            if from >= w { break }
+            if !s.lanes.open.contains(c.id) { continue }
+            let a = std.num.max(from, x)
+            let b = std.num.min(s.x_of(c.end().ticks), w)
+            if b - a < 1.0 { continue }
+            if a > x { v.spacer("gap ${c.id}", px(a - x), .Fill) }
+            x = b
+            draw_lanes_of(s, r, c, a, b, mut v)
+        }
+    }
+}
+
+priv fn draw_lanes_of(s: Editor, r: Row, c: project.Clip, a: f32, b: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let list = animation.lanes_in(c)
+    let (first, last) = s.lanes_in_view(r)
+    let ground = rgb(th.track_main)
+    let plain = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(ground, rgb(th.button_text.ink), 0.05)) })
+    let other = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(ground, rgb(th.button_text.ink), 0.09)) })
+    v.col("lanes ${c.id}", ui.Box { w: px(b - a), h: .Fill }) { mut v =>
+        if first > 0 { v.spacer("above", .Fill, px(first.to_f32() * th.lane_h)) }
+        for n in first..std.num.min(last, list.len()) {
+            let path = c.animations[list[n]].path.clone()
+            v.stack("lane $n", ui.Box { h: px(th.lane_h), style: if n % 2 == 0 { plain } else { other } }) { mut v =>
+                if s.lanes.curves.lookup("${c.id} $path") is .Some(curve) { draw_curve(s, c, curve.heights, a, b, mut v) }
+                // A phone has no room for it beside the tracks.
+                if s.phone {
+                    v.row("name", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 6.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        let _ = say(s, mut v, "name", s.lane_label(path), TextStyle { size: 10.0, ..th.quiet_text }, b - a - 8.0)
+                    }
+                }
+            }
+        }
+    }
+    v.decorative()
+    v.on_input({ move e => lanes_input(s, c, move e) })
+}
+
+priv fn lanes_input(s: Editor, c: project.Clip, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = e.rect.x + e.x
+    let y = e.rect.y + e.y - s.tracks_y()
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.FrameMarks { clip: c.id.clone(), x, y, more: e.mods.cmd || e.mods.shift })
+        .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id: c.id.clone(), x, y: e.rect.y + e.y })
+        .Move if s.lanes.frame.is_some() => .Send(.MarksTo { x, y })
+        .Up { .. } if s.lanes.frame.is_some() => .Send(.DropMarks)
+        .Cancel if s.lanes.frame.is_some() => .Send(.LeaveMarks)
+        .Wheel { dx, dy, .. } => wheel(dx, dy)
+        _ => .Pass
+    }
+}
+
+fn Editor.lane_label(s: Editor, path: str) -> str {
+    let (en, id) = animation.lane_name(path)
+    if s.settings.tongue.key() == "id" { id } else { en }
+}
+
+/// The curve of the part of a clip that lies from `a` to `b`.
+priv fn draw_curve(s: Editor, c: project.Clip, heights: Vec<f32>, a: f32, b: f32, mut v: ui.View<Msg>) {
+    if heights.len() < 2 { return }
+    let all = std.num.max(s.points(c.duration.ticks), 1.0)
+    let from = a - s.x_of(c.start.ticks)
+    let h = s.theme.lane_h
+    let last = (heights.len() - 1).to_f32()
+    let look = ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(s.theme.menu_hover, 0.8), width: 1.3 }
+    // No more lines than a canvas takes.
+    let step = std.num.max((b - a) / 240.0, 3.0)
+    v.canvas_static("curve", ui.Size { w: b - a, h }) { mut g =>
+        let before = ui.canvas.Pt.new(0.0, curve_y(heights, from / all * last, h))
+        let x = step
+        while x < b - a + step {
+            let to = std.num.min(x, b - a)
+            let next = ui.canvas.Pt.new(to, curve_y(heights, (from + to) / all * last, h))
+            g.line(before, next, look)
+            before = next
+            x += step
+        }
+    }
+}
+
+priv fn curve_y(heights: Vec<f32>, at: f32, h: f32) -> f32 {
+    let i = std.num.clamp(at, 0.0, (heights.len() - 1).to_f32())
+    let k = std.num.min(i.to_u64(), heights.len() - 2)
+    let high = heights[k] + (heights[k + 1] - heights[k]) * (i - k.to_f32())
+    h - 3.0 - high * (h - 6.0)
+}
+
+/// The names of the lanes beside them, in the column with the names of the tracks: those of the clip with the most.
+fn draw_lane_names(s: Editor, r: Row, t: project.Track, mut v: ui.View<Msg>) {
+    let th = s.theme
+    v.col("lanes", ui.Box { h: px(r.lanes_h()) }) { mut v =>
+        let k = t.clips.find_index({ c => c.id == r.tall }) ?? return
+        let c = t.clips[k]
+        let list = animation.lanes_in(c)
+        let (first, last) = s.lanes_in_view(r)
+        if first > 0 { v.spacer("above", .Fill, px(first.to_f32() * th.lane_h)) }
+        for n in first..std.num.min(last, list.len()) {
+            v.row("lane $n", ui.Box { h: px(th.lane_h), align: .Center, pad: ui.Insets { left: th.edge + 8.0, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
+                let _ = say(s, mut v, "name", s.lane_label(c.animations[list[n]].path), TextStyle { size: th.quiet_text.size - 1.0, ..th.quiet_text }, th.side_w - th.edge - 12.0)
+            }
+        }
+    }
+}
+
+/// Whether a clip in view has keyframes at all.
+priv fn Editor.shows_marks(s: Editor, w: f32) -> bool {
+    let end = s.scroll + s.ticks(w)
+    let found = false
+    for_rows_in_view(s) { k, shown =>
+        let _ = shown
+        let r = s.rows[k]
+        if !found && s.scene().track_at(r.place) is .Some(t) {
+            for i in r.first_after(s.scroll)..r.order.len() {
+                let c = t.clips[r.order[i]]
+                if c.start.ticks >= end { break }
+                if !c.animations.is_empty() { found = true; break }
+            }
+        }
+    }
+    found
+}
+
+/// The marks, over all rows, so that one at the end of a clip can reach past it. And the frame that is drawn.
+fn draw_marks_over(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
+    if !s.shows_marks(w) { return }
+    let th = s.theme
+    v.col("keys", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("times", .Fill, px(th.ruler_h))
+        v.stack("in", ui.Box { h: px(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            v.col("rows", ui.Box { h: px(h) }) { mut v =>
+                for_rows_in_view(s) { k, shown =>
+                    v.col_at("row", k, ui.Box { h: px(shown), justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v => draw_row_marks(s, k, w, mut v) }
+                }
+            }
+            if s.lanes.frame is .Some(f) && f.moved { draw_frame(s, f, w, mut v) }
+        }
+    }
+}
+
+priv fn draw_row_marks(s: Editor, k: u64, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let r = s.rows[k]
+    let t = s.scene().track_at(r.place) ?? return
+    let shown: Vec<u64> = []
+    for i in r.first_after(s.scroll)..r.order.len() {
+        let c = t.clips[r.order[i]]
+        if s.x_of(c.start.ticks) >= w { break }
+        if !c.animations.is_empty() { shown.push(r.order[i]) }
+    }
+    v.stack("own", ui.Box { h: px(r.base) }) { mut v =>
+        if shown.is_empty() { return }
+        v.row("marks", ui.Box { h: px(r.base), align: .Center }) { mut v =>
+            let all: Vec<Placed> = []
+            for i in shown {
+                let c = t.clips[i]
+                if s.picked.contains(c.id) { for one in s.stacks(c, animation.lanes_in(c), "", w) { all.push(Placed { clip: i, lane: "", stack: one.clone() }) } }
+            }
+            draw_stacks(s, t, all, OWN_MARK_H, mut v)
+        }
+        // Fingers find it in the menu of the clip.
+        if !s.fingers { draw_turns(s, t, r, shown, w, mut v) }
+    }
+    if r.height <= r.base { return }
+    let (first, last) = s.lanes_in_view(r)
+    let all = std.f32.round(r.lanes_h() / th.lane_h).to_u64()
+    if first > 0 { v.spacer("above", .Fill, px(first.to_f32() * th.lane_h)) }
+    for n in first..last {
+        v.row("lane $n", ui.Box { h: px(th.lane_h), align: .Center }) { mut v =>
+            let all: Vec<Placed> = []
+            for i in shown {
+                let c = t.clips[i]
+                if !s.lanes.open.contains(c.id) { continue }
+                let list = animation.lanes_in(c)
+                if n >= list.len() { continue }
+                let path = c.animations[list[n]].path.clone()
+                for one in s.stacks(c, [list[n]], path, w) { all.push(Placed { clip: i, lane: path.clone(), stack: one.clone() }) }
+            }
+            draw_stacks(s, t, all, th.lane_h, mut v)
+        }
+    }
+    if last < all { v.spacer("below", .Fill, px((all - last).to_f32() * th.lane_h)) }
+}
+
+/// A mark of the clip with this place on its track.
+struct Placed { clip: u64, lane: str, stack: Stack }
+
+/// Draws the marks of a row from left to right. The last of a clip and the first of the one right after it share the room
+/// between them, also at one moment.
+priv fn draw_stacks(s: Editor, t: project.Track, all: Vec<Placed>, h: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let wide = th.mark_w()
+    let end: f32 = 0.0
+    let accent = rgb(th.menu_hover)
+    for i in 0..all.len() {
+        let c = t.clips[all[i].clip]
+        let lane = all[i].lane
+        let one = all[i].stack
+        let a = std.num.max(one.x - wide / 2.0, end)
+        let b = one.x + wide / 2.0
+        if i + 1 < all.len() { b = std.num.min(b, std.num.max((one.x + all[i + 1].stack.x) / 2.0, a)) }
+        if b - a < 2.0 { continue }
+        if a > end { v.spacer("to ${c.id} ${one.name}", px(a - end), .Fill) }
+        end = b
+        let middle = one.x - a
+        v.stack("${c.id} ${one.name}", ui.Box { w: px(b - a), h: px(h) }) { mut v =>
+            v.on_click(.PickMark { clip: c.id.clone(), lane: lane.clone(), from: one.from, to: one.to })
+            v.describe(if one.picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            tell(mut v, s.mark_told(c, lane, one), b - a)
+            v.canvas_static("mark", ui.Size { w: b - a, h }) { mut g =>
+                diamond(mut g, middle, h / 2.0, MARK / 2.0 + 1.0, ui.Color.from_rgb(0x000000, 0.75))
+                diamond(mut g, middle, h / 2.0, MARK / 2.0 - 0.5, if one.picked { accent } else { rgb(0xffffff) })
+            }
+        }
+        v.on_input({ move e => mark_input(s, c, lane, one, move e) })
+    }
+}
+
+/// What a mark is called for a screen reader.
+priv fn Editor.mark_told(s: Editor, c: project.Clip, lane: str, one: Stack) -> str {
+    let at = clock_text(c.start.ticks + one.from)
+    if one.count > 1 { return s.fill_two("{1} keyframes at {2}", "${one.count}", at) }
+    if lane.is_empty() { return s.fill("Keyframe at {1}", at) }
+    s.fill_two("{1}: keyframe at {2}", s.lane_label(lane), at)
+}
+
+/// A square on its corner: a line as wide as it is long.
+fn diamond(mut g: ui.canvas.Ctx, x: f32, y: f32, reach: f32, ink: ui.Color) {
+    let side = reach * 1.41421356
+    let half = reach / 2.0
+    g.line(ui.canvas.Pt.new(x - half, y - half), ui.canvas.Pt.new(x + half, y + half), ui.canvas.StrokeStyle { ink, width: side })
+}
+
+priv fn mark_input(s: Editor, c: project.Clip, lane: str, one: Stack, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = e.rect.x + e.x
+    let held = s.lanes.held.is_some()
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.GrabMark { clip: c.id.clone(), lane: lane.clone(), name: one.name.clone(), from: one.from, to: one.to, x, more: e.mods.cmd, range: e.mods.shift })
+        .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMarks { clip: c.id.clone(), lane: lane.clone(), from: one.from, to: one.to, x, y: e.rect.y + e.y })
+        .Move if held => .Send(.MarksTo { x, y: e.rect.y + e.y - s.tracks_y() })
+        .Up { .. } if held => .Send(.DropMarks)
+        .Cancel if held => .Send(.LeaveMarks)
+        .Wheel { dx, dy, .. } => wheel(dx, dy)
+        _ => .Pass
+    }
+}
+
+/// A small button at the right of each clip with keyframes: it opens their lanes.
+priv fn draw_turns(s: Editor, t: project.Track, r: Row, shown: Vec<u64>, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    v.col("turns", ui.Box { h: px(r.base) }) { mut v =>
+        v.spacer("y", .Fill, px(th.row_gap / 2.0 + 2.0))
+        v.row("row", ui.Box { h: px(TURN_W) }) { mut v =>
+            let x: f32 = 0.0
+            for i in shown {
+                let c = t.clips[i]
+                let to = s.x_of(c.end().ticks)
+                let at = to - GRIP_PT - TURN_W - 2.0
+                if to > w || at < x || to - std.num.max(s.x_of(c.start.ticks), 0.0) < TURN_ROOM || animation.lanes_in(c).is_empty() { continue }
+                let open = s.lanes.open.contains(c.id)
+                let ground = if open { rgb(th.menu_hover) } else { ui.Color.from_rgb(0x000000, 0.45) }
+                v.spacer("to ${c.id}", px(at - x), .Fill)
+                x = at + TURN_W
+                v.stack("turn ${c.id}", ui.Box { w: px(TURN_W), h: px(TURN_W), style: v.style(ui.Style { bg: .Some(ground), hover_bg: .Some(ui.Color.over_srgb(ground, rgb(0xffffff), 0.2)), radius: 3.0 }) }) { mut v =>
+                    v.on_click(.TurnLanes(c.id.clone()))
+                    tell(mut v, s.t(if open { "Hide keyframes" } else { "Show keyframes" }), TURN_W)
+                    v.canvas_static("sign", ui.Size { w: TURN_W, h: TURN_W }) { mut g => diamond(mut g, TURN_W / 2.0, TURN_W / 2.0, 3.8, rgb(0xffffff)) }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_frame(s: Editor, f: MarkFrame, w: f32, mut v: ui.View<Msg>) {
+    let a = std.num.clamp(s.x_of(std.num.min(f.x0, f.x1)), 0.0, w)
+    let b = std.num.clamp(s.x_of(std.num.max(f.x0, f.x1)), a, w)
+    let top = std.num.max(std.num.min(f.y0, f.y1) - s.down, 0.0)
+    let low = std.num.max(std.num.max(f.y0, f.y1) - s.down, top)
+    let accent = s.theme.menu_hover
+    v.col("frame", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("y", .Fill, px(top))
+        v.row("row", ui.Box { h: px(low - top) }) { mut v =>
+            v.spacer("x", px(a), .Fill)
+            v.rect("box", ui.Box { w: px(b - a), h: px(low - top), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(accent, 0.18)), border: .Some(rgb(accent)), border_w: 1.0 }) })
+        }
+    }
+}

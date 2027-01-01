@@ -30,6 +30,8 @@ pub enum News {
     /// Where the person was, for an editor that started again: `Editor.way_back` made it. In and Out are on
     /// the scene `marked`, and -1 when not set.
     Back { scene: str, playhead: i64, scroll: i64, down: f32, zoom: u64, picked: Vec<str>, marked: str, from: i64, to: i64 }
+    /// Whether the page can draw pictures of the film, see `insides.blood`.
+    Draws { on: bool }
     /// Something random for the ids of new clips.
     Ids { start: str }
     /// What the window before this one counted for the page, see `Editor.report`: this one counts on from there.
@@ -53,6 +55,9 @@ pub enum News {
     Pull { dx: f32, dy: f32 }
     /// The export window turned the background of pictures on or off.
     Ground { clear: bool }
+    /// The next press is of a key that moves something and is held, the first time or `again`, and it was lifted: see `nudge.blood`.
+    KeyHeld { again: bool }
+    Released
     /// The key that was pressed for the tool that waits for one, as `shell` writes keys.
     Key { key: str }
     /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the
@@ -72,6 +77,8 @@ pub enum News {
     Like { what: Vec<str> }
     /// Another camera of the multicam clip at the playhead, from there on or in the whole piece.
     Angle { key: str, whole: bool }
+    /// So do these files of the bin, at the playhead: `sounds` says which have no picture, and `places` where each belongs, or "".
+    Cameras { files: Vec<str>, sounds: Vec<bool>, places: Vec<str>, now: str }
     /// These recordings become one multicam clip, see `Editor.make_multicam`.
     Multicam { clips: Vec<str>, places: str, now: str }
     /// How the editor is held, see `phone.blood`.

@@ -113,6 +113,23 @@ fn Editor.first_settings(s: Editor) -> str {
     ""
 }
 
+/// Chooses a clip and opens its effects beside the preview.
+fn Editor.show_effects(mut s: Editor, id: str) {
+    s.pick(id, false)
+    // Which tab is open is known by what the clip has panels for.
+    s.ask_panels()
+    s.open_part(.Settings, "looks", "")
+}
+
+/// Whether a hand that took a clip at the sign of its effects did not drag it yet.
+fn Editor.rests_on_sign(mut s: Editor, x: f32, y: f32) -> bool {
+    if !s.on_sign { return false }
+    if s.drag is .Some(d) && (x - d.x).abs() <= SIGN_SLACK && (y - d.y).abs() <= SIGN_SLACK { return true }
+    s.on_sign = false
+    false
+}
+const SIGN_SLACK: f32 = 3.0
+
 fn Editor.settings_open(s: Editor) -> str {
     let first = s.first_settings()
     if s.settings_tabs_opened.lookup(first) is .Some(wanted) {
@@ -204,6 +221,11 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     // It stands beside the animation that types.
     if d.feature == "animation" && d.does == "press" && d.key == "typing" {
         s.panel_did(Did { place: d.place.clone(), feature: "sound", does: d.does.clone(), key: d.key.clone(), text: "", held: false })
+        return
+    }
+    // What a setting does by itself is of one package, whichever panel the setting is in.
+    if d.key.starts_with("moves ") && d.feature != "animation" {
+        s.panel_did(Did { place: d.place.clone(), feature: "animation", does: d.does.clone(), key: d.key.clone(), text: d.text.clone(), held: d.held })
         return
     }
     // The recorder stands in the tab of the sounds.

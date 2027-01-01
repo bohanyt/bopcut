@@ -1,5 +1,5 @@
-// Files dropped on the timeline that are no plain video: a GIF, a photo of a phone, subtitles. And a clip played
-// backwards from its menu, and one held steady.
+// Files dropped on the timeline that are no plain video: a GIF, a photo of a phone, subtitles, and several at once. And a
+// clip played backwards from its menu, and one held steady.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -7,9 +7,10 @@ import path from "node:path";
 import { equal } from "../lib/checks.mjs";
 import { FILM, MENUS, SIDE } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
+import { tone as sine, wav } from "../lib/sounds.mjs";
 import { madeHeic } from "../../server/tests/made-heic.mjs";
 
-export const seconds = 90;
+export const seconds = 130;
 
 const EMPTY = project("Drop", [
 	scene("s", "Main scene", [], track("m", "Video", "video", []), [], { isMain: true }),
@@ -47,21 +48,26 @@ ffmpeg([
 	SHAKE,
 ]);
 
+const STILL = path.join(tmp, "still.png");
+ffmpeg(["-f", "lavfi", "-i", "color=c=orange:size=320x180", "-frames:v", "1", STILL]);
+
 const HEIC = path.join(tmp, "phone.heic");
 fs.writeFileSync(HEIC, madeHeic());
 
-async function dropBytes(page, x, y, name, type, bytes) {
+const dropBytes = (page, x, y, name, type, bytes) => dropAll(page, x, y, [[name, type, bytes]]);
+
+/** Lets several files go together. Each is `[name, type, bytes]`. */
+async function dropAll(page, x, y, files) {
 	await page.tab.evaluate(
-		([x, y, name, type, bytes]) => {
-			const file = new File([Uint8Array.from(bytes)], name, { type });
+		([x, y, files]) => {
 			const dataTransfer = new DataTransfer();
-			dataTransfer.items.add(file);
+			for (const [name, type, bytes] of files) dataTransfer.items.add(new File([Uint8Array.from(bytes)], name, { type }));
 			const surface = document.getElementById("surface");
 			const where = { clientX: x, clientY: y, bubbles: true, cancelable: true };
 			for (const kind of ["dragover", "drop"])
 				surface.dispatchEvent(new DragEvent(kind, { ...where, dataTransfer }));
 		},
-		[x, y, name, type, [...bytes]],
+		[x, y, files.map(([name, type, bytes]) => [name, type, [...bytes]])],
 	);
 }
 
@@ -233,5 +239,67 @@ export default async function (first, check, { steps }) {
 		return note();
 	});
 
+	await check("files dropped together begin where they were let go, and one that is broken is named with its reason", async () => {
+		await page0.setStyle("plain", "id");
+		if (steps) {
+			const id = `together-${Date.now().toString(36)}`;
+			await steps.make(id, JSON.stringify(EMPTY));
+			await tab.evaluate((id) => editor.openShared(id), id);
+			await page0.settle();
+		} else await page0.openProject(EMPTY);
+		const shake = fs.readFileSync(SHAKE);
+		const clips = () =>
+			tab.evaluate(() => {
+				const { overlay, main, audio } = JSON.parse(editor.projectText()).scenes[0].tracks;
+				const all = [...overlay, main, ...audio].flatMap(({ elements }) => elements);
+				return Object.fromEntries(all.map((one) => [one.name, { from: one.startTime / 120000, to: (one.startTime + one.duration) / 120000 }]));
+			});
+		const count = async () => (await page0.report()).clips;
+
+		await page0.key("Control+v");
+		await settles(async () => (await note()) === "Belum ada yang bisa ditempel.", "why nothing is pasted");
+
+		await dropBytes(page0, SIDE + 80, FILM, "shake.mp4", "video/mp4", shake);
+		await settles(async () => (await count()) === 1, "the first video");
+		await page0.settle();
+		await page0.readZoom();
+		const x = SIDE + 850;
+		const at = 850 / (page0.x(1000) - page0.x(0));
+		await dropAll(page0, x, FILM, [
+			["second.mp4", "video/mp4", shake],
+			["half.mp4", "video/mp4", shake.subarray(0, Math.floor(shake.length / 2))],
+			["tone.wav", "audio/wav", wav(1, sine(0.3, 440), 11050)],
+			["still.png", "image/png", fs.readFileSync(STILL)],
+		]);
+		await settles(async () => (await count()) === 4, "the three that open");
+		await settles(async () => /^3 dari 4 file ditambahkan\. 1 tidak bisa dibuka\. half\.mp4: rekamannya terputus/.test(await note()), "which one did not open, and why");
+		const said = await note();
+		await page0.settle();
+		await page0.look("together");
+		const { "second.mp4": second, "still.png": still, "tone.wav": tone, "shake.mp4": first } = await clips();
+		if (Math.abs(tone.from - at) > 0.25) throw Error(`the sound begins at ${tone.from}, not where it was let go, at ${at}`);
+		if (second.from < first.to - 0.001) throw Error(`the video begins at ${second.from}, over the one before`);
+		equal(still.from, second.to, "the picture begins where the video before it ends");
+		await page0.key("Control+z");
+		await settles(async () => (await count()) === 1, "one undo for all of them");
+
+		await dropBytes(page0, x, FILM, "note.txt", "text/plain", Buffer.from("words"));
+		await settles(async () => /note\.txt/.test(await note()) && /jenis file ini tidak didukung/.test(await note()), "why a text is not taken");
+		return said;
+	});
+
+	if (steps)
+		await check("the same file dropped again is the one in Media, and the page says so", async () => {
+			const before = (await page0.report()).clips;
+			await dropBytes(page0, SIDE + 850, FILM, "shake.mp4", "video/mp4", fs.readFileSync(SHAKE));
+			await settles(async () => (await page0.report()).clips === before + 1, "the clip");
+			await settles(async () => (await note()) === "Sudah ada di Media, jadi yang itu dipakai: shake.mp4", "that it is there already");
+			await page0.press("Media", "#tabs");
+			await tab.locator("#bin .tile", { hasText: "shake" }).first().waitFor();
+			equal(await tab.locator("#bin .tile", { hasText: "shake" }).count(), 1, "tiles of it");
+			await page0.look("same");
+		});
+
+	await page0.setStyle("plain", "en");
 	await page0.close();
 }

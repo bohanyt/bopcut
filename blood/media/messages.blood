@@ -122,6 +122,7 @@ priv fn list_lost(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
         one.text("name", x.name)
         one.text("kind", x.kind)
         if x.long is .Some(long) { one.number("duration", long) }
+        if !x.role.is_empty() { one.text("for", x.role) }
         parts.push(one.done())
     }
     let v = feature.Values.new()
@@ -307,8 +308,26 @@ priv fn too_short(p: project.Project, id: str, now: f64) -> Option<str> {
     .Some("The file there is ${num(now)} s long, and the clip \"${to.1}\" plays it up to ${num(to.0)} s: another recording. Send \"over\":true to take it anyway.")
 }
 
-/// A file that was missing is at `"path"` now. It has to be the same recording: the same kind, and as long
-/// to a tenth of a second, and no clip may go on after its end. `"over":true` takes another one in its place.
+/// Why a file that is as long is another one all the same: by how many bytes it has, and where that is not kept by the
+/// size of its picture.
+priv fn another(ask: std.json.DocNode, f: File) -> Option<str> fails { feature.Wrong } {
+    if f.bytes is .Some(before) {
+        if feature.number(ask, "bytes")? is .Some(now) {
+            if now == before { return .None }
+            return .Some("The file there has ${num(now)} bytes, and \"${f.name}\" had ${num(before)}: not the same file. Send \"over\":true to take it anyway.")
+        }
+    }
+    let wide = feature.number(ask, "width")? ?? return .None
+    let high = feature.number(ask, "height")? ?? return .None
+    let width = f.width ?? return .None
+    let height = f.height ?? return .None
+    if wide == width && high == height { return .None }
+    .Some("The picture there is ${num(wide)}x${num(high)}, and \"${f.name}\" was ${num(width)}x${num(height)}. Send \"over\":true to take it anyway.")
+}
+
+/// A file that was missing is at `"path"` now. It has to be the same one: the same kind, as long to a tenth of a second,
+/// with as many bytes or else a picture of the same size, and no clip may go on after its end. `"over":true` takes
+/// another one in its place.
 /// A file that clips play and the bin does not know comes into it here, under the id the clips have for it.
 priv fn found_again(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
@@ -339,6 +358,7 @@ priv fn found_again(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
         if duration is .Some(now) && (kind == "video" || kind == "audio") {
             if too_short(p, id, now) is .Some(why) { return feature.refuses(why) }
         }
+        if another(ask, b.files[i])? is .Some(why) { return feature.refuses(why) }
     }
     b.files[i].path = path.clone()
     b.files[i].kind = kind.clone()
@@ -362,7 +382,7 @@ priv fn found_again(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
 }
 
 /// The server says that the full version of a small copy is there: the same file of the project is that one from now on.
-/// `"stopped"` says instead whether it is still fetched.
+/// `"stopped"` says instead whether it is still fetched, and `"why"` what is in the way of it.
 priv fn full_came(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
     let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
@@ -373,7 +393,7 @@ priv fn full_came(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong 
     if feature.flag(ask, "stopped")? is .Some(stopped) {
         let height = 1080.0
         if b.files[i].light is .Some(l) { height = l.height }
-        b.files[i].light = .Some(Light { height, stopped })
+        b.files[i].light = .Some(Light { height, stopped, why: feature.text(ask, "why")? ?? "" })
         return keeps(b, mut v)
     }
     let path = feature.text(ask, "path")? ?? return feature.refuses("\"path\" is missing: where the full version is.")

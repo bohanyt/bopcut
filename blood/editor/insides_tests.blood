@@ -1,0 +1,156 @@
+/// What the clips of the timeline show of themselves: what is in a compound clip, a shape its look, and the signs of effects.
+namespace editor.window_tests
+
+const BLUR: str = ",\"effects\":[{\"id\":\"e1\",\"type\":\"blur\",\"params\":{\"intensity\":20},\"enabled\":true}]"
+const BOX: str = "\"type\":\"graphic\",\"definitionId\":\"rectangle\",\"params\":{\"fill\":\"#ff0000\"}"
+
+fn Page.sets_number(mut p: Page, scene: str, id: str, key: str, value: f64) {
+    let _ = try p.app.work.project.apply(project.Edit.set_param(scene, id, key, .Some(.Number(value))))
+    p.app.look()
+    p.app.lay()
+    p.redraw()
+}
+
+test "a compound clip is as high as a film and shows what is in it, each time of its scene another picture" {
+    let p = open_with(nested("s"))
+    assert p.app.rows[0].base == p.app.theme.film_row_h && p.shows(film(0, 2).child("p0"))
+    let c = p.app.scene().clip("c2") ?? { assert false; return }
+    let one = p.app.insides.scenes.get_view("inner") ?? { assert false; return }
+    // Twelve seconds, a picture for each half of one, by the place of the scene in the project.
+    assert one.count == 24 && one.seconds == 12.0 && one.first == 0x7000_0100
+    assert p.app.strip_at(c, tempo.Time { ticks: 0 }) == one.first && p.app.strip_at(c, tempo.Time { ticks: 360_000 }) == one.first + 6
+    assert p.app.strip_at(c, tempo.Time { ticks: 99_000_000 }) == one.first + 23
+}
+
+test "the page hears of it once, and again when anything in it is another" {
+    let p = open_with(nested("s"))
+    let first = p.app.insides_text()
+    assert first.contains("\"scene\":\"inner\"") && !first.contains("\"scene\":\"deep\"") && p.app.insides_text() == first
+    p.app.insides_heard()
+    assert p.app.insides_text() == ""
+    p.press(clip(0, 1))
+    assert p.app.insides_text() == ""
+    // A change of the scene in the scene is one of what it shows.
+    p.sets_number("deep", "c1", "opacity", 0.5)
+    assert p.app.insides_text().contains("\"scene\":\"inner\"") && p.app.insides_text() != first
+    // A change beside it is none.
+    p.app.insides_heard()
+    p.sets_number("s", "c1", "opacity", 0.5)
+    assert p.app.insides_text() == ""
+}
+
+test "a compound clip with nothing to be seen stays low" {
+    let main = track_json("t1", "", "video", [clip_json(1, "", compound("inner"), 0, 4000)])
+    let inner = scene_json("inner", "Sounds", "\"kind\":\"compound\",", [], track_json("m", "", "video", []), [track_json("a", "", "audio", [clip_json(2, "", sound("s1"), 0, 4000)])])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], main, []), inner]))
+    assert p.app.rows[0].base == p.app.theme.row_h && !p.shows(film(0, 1)) && p.app.insides_text() == ""
+}
+
+test "a piece of a multicam clip shows the pictures of its recording" {
+    let p = open_multicam()
+    p.tell("{\"kind\":\"media\",\"list\":[{\"id\":\"m1\",\"name\":\"a.webm\",\"len\":1440000,\"first\":40,\"count\":12},{\"id\":\"m2\",\"name\":\"b.webm\",\"len\":1440000,\"first\":70,\"count\":12}]}")
+    let id = p.app.picked_ids()[0].clone()
+    let c = p.app.scene().clip(id) ?? { assert false; return }
+    // The recording starts two seconds into its file.
+    assert p.app.strip_at(c, tempo.Time { ticks: 0 }) == 42 && p.app.strip_at(c, tempo.Time { ticks: 360_000 }) == 45
+    p.chooses(1, true)
+    let other = p.app.scene().clip(id) ?? { assert false; return }
+    assert p.app.strip_at(other, tempo.Time { ticks: 0 }) == 72
+}
+
+test "shapes that look the same have one picture, and another look another one" {
+    let over = track_json("g", "", "graphic", [clip_json(5, "Box", BOX, 0, 3000), clip_json(6, "Box 2", BOX, 3000, 3000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [over], track_json("m", "", "video", []), [])]))
+    let red = p.app.insides.shapes.lookup("c5") ?? 0
+    assert red >= 0x7c00_0000 && p.app.insides.shapes.lookup("c6") == .Some(red)
+    assert std.text.split(p.app.insides_text(), "\"at\":").len() == 2 && p.app.insides_text().contains("#ff0000")
+    assert p.shows(clip(0, 5).child("title").child("shape"))
+    p.sets_number("s", "c6", "cornerRadius", 40.0)
+    assert p.app.insides.shapes.lookup("c5") == .Some(red) && p.app.insides.shapes.lookup("c6") != .Some(red)
+    // While a hand drags its setting the picture stays, and then it is that of the last one.
+    let before = p.app.insides.shapes.lookup("c6")
+    p.app.sliding = true
+    p.sets_number("s", "c6", "cornerRadius", 10.0)
+    assert p.app.insides.shapes.lookup("c6") == before
+    p.app.sliding = false
+    p.app.lay()
+    assert p.app.insides.shapes.lookup("c6") != before
+}
+
+fn effects_sign(id: u64) -> ui.Id { clip(0, id).child("title").child("effects sign") }
+
+/// Two clips with effects, the second on the heels of the first.
+fn open_blurred(length: i64) -> Page {
+    let main = track_json("m", "", "video", [clip_json(1, "Beach", "${video("m1")},\"params\":{}$BLUR", 0, length), clip_json(2, "Waves", "${video("m2")},\"params\":{}$BLUR", length, 4000), clip_json(3, "Hills", video("m2"), length + 4000, 4000)])
+    open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], main, [])]))
+}
+
+test "the sign of effects is only one for a plain press that does not move" {
+    let p = open_blurred(4000)
+    let sign = p.rect(effects_sign(1))
+    let (x, y) = (sign.x + 5.0, sign.y + 5.0)
+    // One more to those that are chosen.
+    p.press(clip(0, 3))
+    p.send(ui.engine.EV_DOWN, 1, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    p.send(ui.engine.EV_UP, 1, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    assert p.picked() == "c1 c3"
+    // A drag that begins there takes the clips, and they stay chosen.
+    p.at(ui.engine.EV_DOWN, x, y)
+    p.at(ui.engine.EV_MOVE, x + 40.0, y)
+    assert p.app.drag is .Some(d) && d.open
+    p.at(ui.engine.EV_UP, x + 40.0, y)
+    assert p.picked() == "c1 c3"
+    assert p.app.lay_out().open_settings != "looks"
+    // A hand that trembles drags nothing.
+    let was = p.app.work.project.revision
+    p.drag(x, y, 2.0)
+    assert p.app.work.project.revision == was && p.picked() == "c1"
+    assert p.app.lay_out().open_settings == "looks"
+    // With another tool in hand it is as everywhere else on the clip.
+    p.app.hand = editor.Hand.Slip
+    p.at(ui.engine.EV_DOWN, x, y)
+    assert p.app.drag is .Some(d) && d.fine.is_some()
+    p.at(ui.engine.EV_UP, x, y)
+}
+
+test "where the name lies on the pictures a short clip has the sign that it can be pressed at" {
+    let p = open_blurred(400)
+    p.tell("{\"kind\":\"media\",\"list\":[{\"id\":\"m1\",\"name\":\"a.webm\",\"len\":984000,\"first\":40,\"count\":8}]}")
+    p.tell(kept("bopcut", "en"))
+    let row = root().child("cards").child("at timeline").child("card").child("tl").child("area").child("rows").child("lanes").child("track").index(0).child("clips")
+    let c = p.rect(row.child("clip c1"))
+    assert c.w >= 28.0 && c.w < 42.0
+    let at = row.child("clip c1").child("over").child("title").child("ground").child("effects sign")
+    let sign = p.rect(at)
+    assert sign.x >= c.x + 8.0 && sign.x + sign.w <= c.x + c.w
+    p.press(row.child("clip c3"))
+    p.press(at)
+    assert p.picked() == "c1" && p.app.lay_out().open_settings == "looks"
+}
+
+test "without a card that draws them a compound clip stays low, and is high again with one" {
+    let p = open_with(nested("s"))
+    p.tell("{\"kind\":\"draws\",\"on\":false}")
+    assert p.app.rows[0].base == p.app.theme.row_h && !p.shows(film(0, 2))
+    p.tell("{\"kind\":\"draws\",\"on\":true}")
+    assert p.app.rows[0].base == p.app.theme.film_row_h && p.shows(film(0, 2))
+}
+
+test "the sign on a clip with effects chooses it and opens them, the name beside it only chooses" {
+    let main = track_json("m", "", "video", [clip_json(1, "Beach", "${video("m1")},\"params\":{}$BLUR", 0, 4000), clip_json(2, "Waves", video("m2"), 4000, 4000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], main, [])]))
+    assert p.shows(effects_sign(1)) && !p.shows(effects_sign(2))
+    p.press(clip(0, 2))
+    p.press(effects_sign(1))
+    assert p.picked() == "c1" && p.app.lay_out().open_settings.contains("looks") && p.app.drag.is_none()
+    let name = p.rect(clip(0, 1).child("title").child("name"))
+    p.at(ui.engine.EV_DOWN, name.x + 10.0, name.y + 5.0)
+    assert p.app.drag.is_some()
+}
+
+test "a part of a transition has stripes, and no sign of the effects it took along" {
+    let over = track_json("g", "", "graphic", [clip_json(3, "Beach (flash)", "${BOX}$BLUR,\"transitionOf\":\"c2\"", 3800, 400)])
+    let main = track_json("m", "", "video", [clip_json(1, "Beach", video("m1"), 0, 4000), clip_json(2, "Waves", video("m2"), 4000, 4000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [over], main, [])]))
+    assert p.shows(clip(0, 3).child("part").child("stripes")) && !p.shows(clip(1, 1).child("part"))
+}

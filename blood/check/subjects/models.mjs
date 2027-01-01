@@ -159,6 +159,23 @@ export default async function (first, check, { steps }) {
 		return `${moves.toFixed(1)} % of the picture moves`;
 	});
 
+	await check("a model turns by itself until it is stopped or taken in hand", async () => {
+		await open("crane.glb");
+		await page.press("Pause", "#model-view");
+		const around = view.locator('[data-does="around"]');
+		equal(await around.getAttribute("aria-pressed"), "false", "at first");
+		await page.look("around", await canvas.boundingBox());
+		await around.click();
+		equal(await around.getAttribute("aria-pressed"), "true", "after a press");
+		await page.wait(900);
+		await around.click();
+		await page.wait(200);
+		equal(await around.getAttribute("aria-pressed"), "false", "after another");
+		await page.look("turned", await canvas.boundingBox());
+		const off = (await page.difference("around", "turned")).off;
+		if (!(off > 0.2)) throw Error(`only ${off} % of the picture changed`);
+	});
+
 	await check("the window in both languages and sizes", async () => {
 		await page.pictures("view", "#model-view", async (say) => {
 			await page.press("Media", "#tabs");

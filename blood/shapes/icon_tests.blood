@@ -1,0 +1,22 @@
+/// Icons: their drawing stays in the clip.
+namespace shapes
+
+priv const STAR: str = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor'><path d='M4 4h16'/></svg>"
+
+test "an icon keeps its drawing, and has a color and a place like a shape" {
+    let c = alone()
+    let said = send(mut c, "icon", "{\"icon\":\"lucide:party-popper\",\"svg\":\"${STAR}\",\"start\":2,\"color\":\"yellow\",\"id\":\"i\"}")
+    assert said.contains(r#""clip":"i""#)
+    let k = clip(c, "i")
+    assert k.content is .Graphic(kind) && kind == "icon" && k.name == "Party popper" && k.start == seconds(2.0) && k.duration == seconds(3.0)
+    assert k.params.text("svg") == .Some(STAR) && k.params.text("iconName") == .Some("lucide:party-popper") && k.params.text("color") is .Some(_)
+    let _ = send(mut c, "set", r##"{"clip":"i","color":"#00ff00"}"##)
+    assert clip(c, "i").params.text("color") == .Some("#00ff00") && clip(c, "i").params.text("svg") == .Some(STAR)
+}
+
+test "what is no drawing is refused, in the words of who sent it" {
+    let c = alone()
+    assert send(mut c, "icon", r#"{"icon":"lucide:star"}"#).starts_with("Send \"svg\"")
+    assert send(mut c, "icon", r#"{"icon":"lucide:star","svg":"404"}"#).starts_with("\"svg\" is one drawing")
+    assert send(mut c, "icon", r#"{"icon":"lucide:star","svg":"404","lang":"id","person":true}"#) == "Ikon ini tidak bisa dipakai. Pilih yang lain."
+}

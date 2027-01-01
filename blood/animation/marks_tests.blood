@@ -1,0 +1,76 @@
+/// Keyframes as a hand picks them on the timeline.
+namespace animation
+
+priv fn moving() -> project.Client {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"take","set":"opacity","keys":[[0,0,"ease-out"],[1,1],[2,0.5]]}"#)
+    let _ = send(mut c, "keys", r#"{"clip":"take","set":"x","keys":[[1,100],[3,200]]}"#)
+    c
+}
+
+priv fn marked(mut c: project.Client, more: str) -> str { send(mut c, "marks", "{\"clip\":\"take\",\"lang\":\"en\",\"person\":true,$more}") }
+
+priv fn curve_on(c: project.Client, marks: Vec<Mark>) -> Option<str> { if c.project.scenes[0].clip("take") is .Some(k) { curve_of(k, marks) } else { .None } }
+
+test "a clip has a lane for each setting that moves, place before opacity" {
+    let c = moving()
+    let _ = send(mut c, "sway", r#"{"clip":"take","set":"turn","amount":5}"#)
+    let k = c.project.scenes[0].clip("take") ?? { assert false; return }
+    let names: Vec<str> = [lane_name(k.animations[i].path).0.clone() for i in lanes_in(k)]
+    assert names == ["Position X", "Rotation", "Opacity"]
+    assert lane_name("masks.m1.params.width") == ("Mask · Width", "Mask · Lebar") && lane_name("effects.e1.params.intensity").0 == "Strength" && lane_name("params.fill").0 == "Fill color"
+    assert lane_name("transform.scaleX").0 == "Scale X"
+    // Only what moves by itself has a curve.
+    assert lane_curve(c.project.scenes[0], k, "opacity").is_empty()
+    let curve = lane_curve(c.project.scenes[0], k, "transform.rotate")
+    assert curve.len() > 100 && curve.any({ x => x > 0.98 }) && curve.any({ x => x < 0.02 })
+}
+
+test "picked keyframes move together, stay in the clip, and keep their curve" {
+    let c = moving()
+    assert marked(mut c, r#""does":"move","by":60000,"marks":[["opacity",120000],["transform.positionX",120000]]"#).starts_with("ok ")
+    assert at(c, "take", "opacity", 1.5) == 1.0 && at(c, "take", "x", 1.5) == 100.0 && at(c, "take", "x", 3.0) == 200.0
+    assert at(c, "take", "opacity", 0.5) > 0.4
+    // No further than the start, all by the same.
+    assert marked(mut c, r#""does":"move","by":-600000,"marks":[["opacity",180000],["opacity",240000]]"#).starts_with("ok ")
+    assert count(c, "take", "opacity") == 2 && at(c, "take", "opacity", 0.0) == 1.0 && at(c, "take", "opacity", 0.5) == 0.5
+}
+
+test "two keyframes closer than half a frame are told apart" {
+    let c = moving()
+    let _ = marked(mut c, r#""does":"move","by":-119000,"marks":[["opacity",120000]]"#)
+    assert count(c, "take", "opacity") == 3
+    assert marked(mut c, r#""does":"delete","marks":[["opacity",1000]]"#).starts_with("ok ")
+    assert count(c, "take", "opacity") == 2 && near(at(c, "take", "opacity", 0.0), 0.0)
+}
+
+test "a curve is given to picked keyframes only, and the menu knows it" {
+    let c = moving()
+    let first = Mark { path: "opacity", at: 0 }
+    let second = Mark { path: "opacity", at: 120000 }
+    assert curve_on(c, [first.clone()]) == .Some("ease-out") && curve_on(c, [second.clone()]) == .Some("linear")
+    assert curve_on(c, [first.clone(), second.clone()]) == .Some("") && curve_on(c, [Mark { path: "opacity", at: 240000 }]).is_none()
+    assert marked(mut c, r#""does":"ease","ease":"hold","marks":[["opacity",120000]]"#).starts_with("ok ")
+    assert curve_on(c, [second]) == .Some("hold") && curve_on(c, [first]) == .Some("ease-out")
+    assert marked(mut c, r#""does":"ease","ease":"hold","marks":[["opacity",120000]]"#).starts_with("{")
+}
+
+test "keyframes are taken to another clip with their values and curves" {
+    let c = moving()
+    let taken = if c.project.scenes[0].clip("take") is .Some(k) { marks_taken(c.project.scenes[0], k, [Mark { path: "opacity", at: 0 }, Mark { path: "opacity", at: 120000 }, Mark { path: "transform.positionX", at: 120000 }]) } else { "" }
+    let says = send(mut c, "marks", "{\"clip\":\"box\",\"lang\":\"en\",\"person\":true,\"does\":\"paste\",\"at\":120000,\"list\":$taken}")
+    assert says == r#"ok {"clip":"box","marks":[["opacity",240000],["opacity",120000],["transform.positionX",240000]]}"#
+    assert near(at(c, "box", "opacity", 1.0), 0.0) && at(c, "box", "opacity", 2.0) == 1.0 && at(c, "box", "opacity", 1.5) > 0.6 && at(c, "box", "x", 2.0) == 100.0
+    // What lies outside goes onto the nearer end, once.
+    let _ = send(mut c, "marks", "{\"clip\":\"dot\",\"lang\":\"en\",\"person\":true,\"does\":\"paste\",\"at\":600000,\"list\":$taken}")
+    assert count(c, "dot", "opacity") == 1 && near(at(c, "dot", "opacity", 4.0), 0.0)
+    assert send(mut c, "marks", "{\"clip\":\"song\",\"lang\":\"en\",\"person\":true,\"does\":\"paste\",\"at\":0,\"list\":$taken}") == "This clip doesn't have these settings. Select another one."
+}
+
+test "keyframes of a locked clip, or that another clip gives, stay" {
+    let c = moving()
+    let _ = send(mut c, "follow", r#"{"clip":"box","set":"opacity","to":"take"}"#)
+    assert send(mut c, "marks", r#"{"clip":"box","lang":"en","person":true,"does":"delete","marks":[["opacity",120000]]}"#).contains("goes along with another clip")
+    c.project.scenes[0].tracks.main.clips[0].locked = true
+    assert marked(mut c, r#""does":"delete","marks":[["opacity",120000]]"#).contains("locked")
+}

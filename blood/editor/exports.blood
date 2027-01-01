@@ -227,6 +227,8 @@ pub fn root(keep: u32) -> u32 {
         let _ = frame(h, 0.0, mut no_cells)
         let _ = sounds(h, 0.0, 0.0, mut no_cells)
         let _ = waves(h, mut no_cells)
+        let no_insides: Vec<u8> = []
+        let _ = insides(h, mut no_insides)
         again(h)
         close(h)
     }

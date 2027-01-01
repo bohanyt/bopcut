@@ -557,6 +557,9 @@ export function plays() {
 	return JSON.parse(guarded(() => readText(wasm.plays_surface)) ?? "[]");
 }
 
+/** What compound clips and shapes show on the timeline, as text (editor/insides.blood). Nothing when it is what it was. */
+export const insides = () => guarded(() => readText(wasm.insides_surface)) ?? "";
+
 /** What a film answers when it has nothing to show: no such scene (reel/README.md). */
 const NO_SCENE = 0xffffffff;
 let filmed = null;

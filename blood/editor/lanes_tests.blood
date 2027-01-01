@@ -1,0 +1,310 @@
+/// The keyframes on the timeline: marks on a clip, lanes under it, and what a hand does to them.
+namespace editor.window_tests
+
+/// The second clip of the main track, from 3.0 to 7.2 s, fades in and goes to the right.
+fn open_moving() -> Page {
+    let p = open()
+    p.sets("opacity", "[[0,0],[1,1],[2,0.5]]")
+    p.sets("x", "[[1,100]]")
+    p
+}
+
+fn Page.sets(mut p: Page, set: str, keys: str) {
+    let _ = try p.app.make("\"do\":\"animation.keys\",\"scene\":\"s\",\"clip\":\"c2\",\"set\":\"$set\",\"keys\":$keys,\"mode\":\"forced\"", "")
+    p.app.look()
+    p.app.lay()
+    p.redraw()
+}
+
+fn marks_of(row: u64) -> ui.Id { area().child("keys").child("in").child("rows").child("row").index(row) }
+fn key_mark(lane: u64, id: str) -> ui.Id { marks_of(1).child("lane $lane").child("c2 key c2:$id") }
+
+/// What the page says before a key that moves something.
+fn Page.holds(mut p: Page, again: bool) { p.tell("{\"kind\":\"keyHeld\",\"again\":$again}") }
+
+/// The ticks of the keyframes of a setting of the clip, in milliseconds.
+fn Page.keys_at(p: Page, path: str) -> Vec<i64> {
+    let c = p.app.scene().clip("c2") ?? return []
+    for a in c.animations { if a.path == path && a.channels is .One(channel) { return [k.time.ticks / 120 for k in channel.keys] } }
+    []
+}
+
+test "U opens a lane for each setting of the selected clip, the rows below go down, and U shuts them" {
+    let p = open_moving()
+    let below = p.rect(lane(2)).y
+    p.letter('u', 0)
+    assert p.app.note == "Select a clip first"
+    p.press(clip(1, 3))
+    p.letter('u', 0)
+    assert p.app.note == "No keyframes on this clip yet"
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    assert p.app.rows[1].base == 32.0 && p.app.rows[1].height == 72.0 && p.rect(lane(2)).y == below + 40.0
+    // The clip stays as high as it was, and its track has the names of the lanes.
+    assert p.rect(clip(1, 2)).h == 28.0
+    assert p.rect(key_mark(1, "opacity:0")).x == SIDE + 120.0 - 7.0 && p.rect(key_mark(1, "opacity:120000")).y == p.rect(lane(1)).y + 52.0
+    let text = std.text.from_utf8_slice(p.win.slab.v.decl.bytes.view_of())?
+    assert text.contains("Position X") && text.contains("Opacity: keyframe at ")
+    p.letter('u', 0)
+    assert p.app.rows[1].height == 32.0 && p.rect(lane(2)).y == below
+}
+
+test "a press on a mark picks it and puts the playhead there, a drag moves it as one step" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    p.press(key_mark(1, "opacity:120000"))
+    assert p.app.playhead == 4000 * 120 && p.app.lanes.marks.len() == 1 && p.picked() == "c2"
+    let r = p.rect(key_mark(1, "opacity:120000"))
+    p.drag(r.x + 7.0, r.y + 10.0, 20.0)
+    assert p.keys_at("opacity") == [0i64, 1500, 2000] && p.keys_at("transform.positionX") == [1000i64]
+    assert p.app.work.undo_label() == .Some("Move keyframes") && p.app.lanes.marks[0].at == 1500 * 120
+    p.letter('z', CTRL)
+    assert p.keys_at("opacity") == [0i64, 1000, 2000]
+    // No further than the end of the clip, and Escape gives a drag up.
+    p.at(ui.engine.EV_DOWN, r.x + 7.0, r.y + 10.0)
+    p.at(ui.engine.EV_MOVE, r.x + 700.0, r.y + 10.0)
+    assert p.keys_at("opacity") == [0i64, 2000, 4200]
+    p.key(27, 0)
+    assert p.keys_at("opacity") == [0i64, 1000, 2000]
+    p.at(ui.engine.EV_UP, r.x + 700.0, r.y + 10.0)
+    assert p.keys_at("opacity") == [0i64, 1000, 2000] && p.app.lanes.held.is_none()
+}
+
+test "Shift and Ctrl pick more marks, a frame picks what it touches, and Delete takes them away but not the clip" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    p.press(key_mark(1, "opacity:0"))
+    p.press_too(key_mark(0, "transform.positionX:120000"))
+    assert p.app.lanes.marks.len() == 2
+    p.press_too(key_mark(0, "transform.positionX:120000"))
+    assert p.app.lanes.marks.len() == 1
+    let r = p.rect(key_mark(1, "opacity:240000"))
+    p.send(ui.engine.EV_DOWN, 2, ((r.x + 7.0) * 16.0).to_i32(), ((r.y + 10.0) * 16.0).to_i32())
+    p.send(ui.engine.EV_UP, 2, ((r.x + 7.0) * 16.0).to_i32(), ((r.y + 10.0) * 16.0).to_i32())
+    assert p.app.lanes.marks.len() == 3
+    // From the right of the second second up to the first lane.
+    p.at(ui.engine.EV_DOWN, r.x + 20.0, r.y + 15.0)
+    p.at(ui.engine.EV_MOVE, r.x - 20.0, r.y - 10.0)
+    p.at(ui.engine.EV_MOVE, r.x - 50.0, r.y - 15.0)
+    assert p.app.lanes.marks.len() == 3 && p.app.lanes.frame.is_some()
+    p.at(ui.engine.EV_UP, r.x - 50.0, r.y - 15.0)
+    p.tool("delete")
+    assert p.keys_at("opacity") == [0i64] && p.keys_at("transform.positionX").is_empty() && p.app.clips == 10
+    assert p.app.rows[1].height == 52.0 && p.app.lanes.marks.is_empty()
+    p.letter('z', CTRL)
+    assert p.app.rows[1].height == 72.0
+    // Escape lets go of the marks first, then of the clip.
+    p.press(key_mark(1, "opacity:0"))
+    p.key(27, 0)
+    assert p.app.lanes.marks.is_empty() && p.picked() == "c2"
+    p.key(27, 0)
+    assert p.picked() == ""
+}
+
+test "copied keyframes go onto another clip at the playhead, and copied clips take their place again" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    p.press(key_mark(1, "opacity:0"))
+    p.press_too(key_mark(1, "opacity:120000"))
+    p.letter('c', CTRL)
+    assert p.app.note == "Copied 2 keyframes"
+    p.press(clip(1, 3))
+    p.seek(9000)
+    p.letter('v', CTRL)
+    let c = p.app.scene().clip("c3") ?? { assert false; return }
+    assert p.app.clips == 10 && c.animations.len() == 1 && c.animations[0].channels is .One(channel) && channel.keys.len() == 2 && channel.keys[0].time.ticks == 120000
+    assert p.app.lanes.marks.len() == 2 && p.app.lanes.clip == "c3"
+    p.key(27, 0)
+    p.letter('c', CTRL)
+    p.letter('v', CTRL)
+    assert p.app.clips == 11
+}
+
+test "the menu of a mark has the curves, and its clip the lanes" {
+    let p = open_moving()
+    p.right_click(clip(1, 2))
+    assert p.offers("lanes")
+    p.command("lanes")
+    let r = p.rect(key_mark(1, "opacity:120000"))
+    p.right_at(r.x + 7.0, r.y + 10.0)
+    assert p.offers("ease linear") && p.offers("graph") && p.offers("delete")
+    p.command("ease hold")
+    let c = p.app.scene().clip("c2") ?? { assert false; return }
+    assert c.animations[0].channels is .One(channel) && channel.keys[1].segment == Option.Some("step")
+    // After the last one comes no other, so it has no curve.
+    let last = p.rect(key_mark(1, "opacity:240000"))
+    p.right_at(last.x + 7.0, last.y + 10.0)
+    assert !p.offers("graph") && p.offers("copy")
+}
+
+test "what is dropped or dragged onto the lanes belongs to their track, and they scroll along" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    let r = p.rect(clip(1, 4))
+    // Onto the lanes of its own track: it stays on that.
+    p.at(ui.engine.EV_DOWN, r.x + 60.0, r.y + 10.0)
+    p.at(ui.engine.EV_MOVE, r.x + 100.0, r.y + 55.0)
+    p.at(ui.engine.EV_UP, r.x + 100.0, r.y + 55.0)
+    assert p.app.scene().find_clip("c4") is .Some(now) && now.track == .Main && p.spot(4).0 == 12000
+    p.app.resize(1000.0, 300.0)
+    p.send(ui.engine.EV_RESIZE, 0, 1000 * 16, 300 * 16)
+    p.app.scroll_down(50.0)
+    p.redraw()
+    // Of the clip and its lanes only the last lane and a part of the first are left.
+    assert p.app.down > 0.0 && p.rect(lane(1)).h < 72.0
+}
+
+test "a clip that sways has a lane with its curve" {
+    let p = open()
+    let _ = try p.app.make("\"do\":\"animation.sway\",\"scene\":\"s\",\"clip\":\"c2\",\"how\":\"rock\",\"mode\":\"forced\"", "")
+    p.app.look()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    p.redraw()
+    assert p.shows(lane(1).child("lanes").child("lanes c2").child("lane 0").child("curve"))
+}
+
+test "an arrow that is held is one step, and the next press another" {
+    let p = open()
+    p.press(clip(1, 4))
+    for i in 0..5 {
+        p.holds(i > 0)
+        p.key(63235, ALT)
+    }
+    p.tell("{\"kind\":\"released\"}")
+    assert p.spot(4).0 == 11166
+    p.key(63235, ALT)
+    p.tell("{\"kind\":\"released\"}")
+    assert p.spot(4).0 == 11200
+    p.letter('z', CTRL)
+    assert p.spot(4).0 == 11166
+    p.letter('z', CTRL)
+    assert p.spot(4).0 == 11000 && p.app.work.undo_label().is_none()
+    // Undo while the key is still held takes all of it back.
+    p.holds(false)
+    p.key(63235, ALT)
+    p.holds(true)
+    p.key(63235, ALT)
+    p.letter('z', CTRL)
+    assert p.spot(4).0 == 11000 && p.app.work.undo_label().is_none()
+}
+
+test "a held arrow rolls the cut as one step and comes back from where the footage ends at once" {
+    let p = open_touching()
+    p.press(clip(1, 1))
+    p.app.hand = .Roll
+    for i in 0..13 {
+        p.holds(i > 0)
+        p.key(63235, ALT_SHIFT)
+    }
+    assert p.spot(1) == (0, 5000) && p.app.note == "The footage ends here"
+    p.holds(true)
+    p.key(63234, ALT)
+    assert p.spot(1) == (0, 4966)
+    p.tell("{\"kind\":\"released\"}")
+    p.letter('z', CTRL)
+    assert p.spot(1) == (0, 3000) && p.app.work.undo_label().is_none()
+}
+
+test "a held arrow moves picked keyframes as one step" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    p.press(key_mark(1, "opacity:120000"))
+    for i in 0..3 {
+        p.holds(i > 0)
+        p.key(63235, ALT_SHIFT)
+    }
+    p.tell("{\"kind\":\"released\"}")
+    assert p.keys_at("opacity") == [0i64, 1500, 2000] && p.spot(2).0 == 3000 && p.app.lanes.marks[0].at == 180000
+    p.letter('z', CTRL)
+    assert p.keys_at("opacity") == [0i64, 1000, 2000]
+}
+
+test "a nudge that no held key makes is a step at once, which everybody hears of" {
+    let p = open()
+    p.press(clip(1, 4))
+    // A plain sign of a style, or a line of the menu: the page says nothing of a key that is held.
+    p.key(63235, ALT)
+    assert p.spot(4).0 == 11033 && !p.app.work.is_open()
+    p.right_click(clip(1, 4))
+    p.app.fingers = true
+    p.command("nudge-on")
+    p.app.fingers = false
+    assert p.spot(4).0 == 11066 && !p.app.work.is_open()
+    p.holds(false)
+    p.key(63235, ALT)
+    assert p.app.work.is_open()
+    p.tell("{\"kind\":\"released\"}")
+    assert p.spot(4).0 == 11100 && !p.app.work.is_open()
+    for want in [11066i64, 11033, 11000] {
+        p.letter('z', CTRL)
+        assert p.spot(4).0 == want
+    }
+}
+
+test "choosing clips by any way lets go of the keyframes" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    // All clips, also when Delete comes next.
+    p.press(key_mark(1, "opacity:0"))
+    p.letter('a', CTRL)
+    assert p.app.lanes.marks.is_empty() && p.app.picked.len() == 10
+    p.key(27, 0)
+    // The same clip in the picture.
+    p.press(key_mark(1, "opacity:0"))
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c2\"],\"more\":false}")
+    assert p.app.lanes.marks.is_empty() && p.picked() == "c2"
+    // Its menu on the timeline, and a line there.
+    p.press(key_mark(1, "opacity:0"))
+    p.right_click(clip(1, 2))
+    assert p.app.lanes.marks.is_empty()
+    p.key(27, 0)
+    // A clip that is taken out of the selection or gone.
+    p.press(key_mark(1, "opacity:0"))
+    p.app.picked = editor.set_of(["c2", "c3"])
+    p.letter('m', 0)
+    assert p.app.lanes.marks.is_empty()
+}
+
+test "with Select more a press picks one more keyframe" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    p.press(key_mark(1, "opacity:0"))
+    p.app.choose(.Gather)
+    p.press(key_mark(1, "opacity:120000"))
+    assert p.app.lanes.marks.len() == 2
+    p.press(key_mark(1, "opacity:120000"))
+    assert p.app.lanes.marks.len() == 1
+}
+
+test "a finger that lay still on a keyframe leaves the film where it is" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    let r = p.rect(key_mark(1, "opacity:120000"))
+    let was = p.app.playhead
+    p.tell("{\"kind\":\"finger\",\"does\":\"take\",\"x\":${r.x + 7.0},\"y\":${r.y + 10.0}}")
+    assert p.app.lanes.held.is_some()
+    p.tell("{\"kind\":\"finger\",\"does\":\"rest\",\"x\":${r.x + 7.0},\"y\":${r.y + 10.0}}")
+    assert p.app.playhead == was && p.app.lanes.held.is_none() && p.app.lanes.marks.len() == 1
+}
+
+test "the last keyframe of a clip and the first of the next both have a mark" {
+    let p = open()
+    let _ = try p.app.make("\"do\":\"animation.keys\",\"scene\":\"s\",\"clip\":\"c1\",\"set\":\"opacity\",\"keys\":[[0,0],[3,1]],\"mode\":\"forced\"", "")
+    p.sets("opacity", "[[0,0],[1,1]]")
+    p.app.turn_lanes(["c1", "c2"])
+    p.app.lay()
+    p.redraw()
+    // Both are at 3.0 s.
+    let last = p.rect(marks_of(1).child("lane 0").child("c1 key c1:opacity:360000"))
+    let first = p.rect(marks_of(1).child("lane 0").child("c2 key c2:opacity:0"))
+    assert last.w >= 6.0 && first.w >= 6.0 && last.x + last.w == first.x && first.x == SIDE + 120.0
+}

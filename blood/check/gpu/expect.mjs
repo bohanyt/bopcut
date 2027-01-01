@@ -216,22 +216,48 @@ export function define(effects, cover, mixes) {
 	Object.assign(MIXES, mixes);
 }
 
-/** A layer alone, after its effects and masks, as a picture as large as the layer is on the canvas. */
-function own(l, canvas) {
-	let k = l.looks[0];
+/** The effects that go by the frame, or reach past the layer's edge, and those that go by the picture of the file. */
+const BY_FRAME = ["blur", "glow", "zoom", "vignette", "old-film", "rgb-split", "pixelate", "mirror"];
+const BY_FILE = ["erase", "cutout", "steady"];
+
+/** A layer with its effects and masks by the look `k`, put on the canvas. Says whether this file can work it out. */
+function putOn(canvas, l, k, blend) {
+	const is = { framed: false };
+	const p = own(l, canvas, k, is);
+	if (!p) return false;
+	if (is.framed) place(canvas, p, [p.width, p.height], { ...k, x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1 }, blend);
+	else place(canvas, p, l.size, k, blend);
+	return true;
+}
+
+/**
+ * A layer alone by the look `k`, after its effects and masks: a picture as large as the layer is on the canvas, or,
+ * when `is.framed` is set, one of the whole canvas with the layer in its place. Its opacity is left out.
+ */
+function own(l, canvas, k = l.looks[0], is = {}) {
 	let p;
 	if (l.source.crop && k.effects[0]?.kind === "steady") {
 		// The whole picture is moved, and then its part is taken: what comes in lay outside of it.
 		const [, , cw, ch] = l.source.crop;
 		const whole = { ...l, source: { ...l.source, crop: undefined }, size: [l.size[0] / cw, l.size[1] / ch], looks: [{ ...k, effects: [k.effects[0]], masks: [] }] };
-		p = cutOut(own(whole, canvas), l.source.crop);
+		p = cutOut(own(whole, canvas, whole.looks[0]), l.source.crop);
 		k = { ...k, effects: k.effects.slice(1) };
 	} else p = sourceOf(l, canvas);
 	if (!p || (!k.effects.length && !k.masks.length)) return p;
 	// Effects work on the layer as large as it is on the canvas.
 	const w = Math.round(l.size[0] * Math.abs(k.scaleX));
 	const h = Math.round(l.size[1] * Math.abs(k.scaleY));
-	if (w !== p.width || h !== p.height) {
+	const fills = !k.x && !k.y && !k.turn && k.scaleX > 0 && k.scaleY > 0 && w === canvas.width && h === canvas.height;
+	const last = k.effects.findLastIndex((e) => BY_FILE.includes(e.kind));
+	const framed = fills ? -1 : k.effects.findIndex((e, i) => i > last && BY_FRAME.includes(e.kind));
+	const layOn = () => {
+		const frame = blank(canvas.width, canvas.height);
+		place(frame, p, l.size, { ...k, opacity: 1 }, "normal");
+		p = frame;
+		is.framed = true;
+	};
+	if (framed === 0) layOn();
+	else if (w !== p.width || h !== p.height) {
 		const scaled = blank(w, h);
 		const one = [0, 0, 0, 0];
 		for (let y = 0; y < h; y++)
@@ -242,14 +268,19 @@ function own(l, canvas) {
 		p = scaled;
 	}
 	const unit = Math.min(canvas.width, canvas.height) / 1080;
-	for (const e of k.effects) {
+	// An effect counted in px shrinks with its layer: a blur by the root of the share of the canvas the layer fills, the
+	// others with its shorter side. A text has no size of its own.
+	const isText = l.kind === "text";
+	const scale = isText ? 1 : Math.sqrt((w * h) / (canvas.width * canvas.height));
+	const px = isText ? unit : Math.min(w, h) / 1080;
+	for (const [i, e] of k.effects.entries()) {
+		if (i === framed && !is.framed) layOn();
 		const f = EFFECT[e.kind];
-		// An effect counted in px shrinks with its layer: by the root of the share of the canvas the layer fills.
-		p = f ? f(p, e.settings, unit, e.seconds, Math.sqrt((w * h) / (canvas.width * canvas.height)), l.source.crop ?? [0, 0, 1, 1]) : null;
+		p = f ? f(p, e.settings, e.kind === "blur" || e.kind === "green-screen" ? unit : px, e.seconds, scale, l.source.crop ?? [0, 0, 1, 1]) : null;
 		if (!p) return null;
 	}
 	if (k.masks.length) {
-		p = coverOf(p, k.masks, unit);
+		p = coverOf(p, k.masks, unit, is.framed ? { ...k, width: w, height: h } : null);
 		if (!p) return null;
 	}
 	return p;
@@ -271,14 +302,13 @@ function drawn(frame) {
 	for (const item of frame.items) {
 		if (item.layer) {
 			const l = item.layer;
-			const p = own(l, canvas);
-			if (!p) return null;
-			if (l.looks.length === 1) place(canvas, p, l.size, l.looks[0], l.blend);
-			else {
+			if (l.looks.length === 1) {
+				if (!putOn(canvas, l, l.looks[0], l.blend)) return null;
+			} else {
 				// Motion blur: the layer alone at each moment, added up in equal shares, then put on as one picture.
 				const sum = blank(canvas.width, canvas.height);
 				const n = l.looks.length - 1;
-				for (const k of l.looks.slice(1)) place(sum, p, l.size, { ...k, opacity: k.opacity / n }, "plus-lighter");
+				for (const k of l.looks.slice(1)) if (!putOn(sum, l, { ...k, opacity: k.opacity / n }, "plus-lighter")) return null;
 				const s = [0, 0, 0, 0];
 				for (let i = 0; i < canvas.d.length; i += 4) {
 					for (let c = 0; c < 4; c++) s[c] = sum.d[i + c];
@@ -296,8 +326,7 @@ function drawn(frame) {
 			if (!f) return null;
 			const sides = [t.from, t.to].map((l) => {
 				const side = blank(frame.width, frame.height);
-				const p = own(l, canvas);
-				if (p) place(side, p, l.size, l.looks[0], "normal");
+				putOn(side, l, l.looks[0], "normal");
 				return side;
 			});
 			const mixed = f(sides[0], sides[1], t.share, t.numbers);
@@ -531,30 +560,45 @@ const ALIGN = { inside: -1, center: 0, outside: 1 };
  * FEATHER px wide for each step, half on each side of the shape's edge, and rises as "smoothstep" does (a split
  * in a straight line); a line is LINE px wide for each step.
  */
-define({}, (p, masks, unit) => {
+define({}, (p, masks, unit, lies) => {
 	if (masks.some((m) => !INSIDE[m.kind])) return null;
 	const out = blank(p.width, p.height);
 	const plain = masks.every((m) => !(m.settings.feather > 0) && !(m.settings.strokeWidth > 0));
 	const line = [0, 0, 0, 0];
+	// The layer's size, and a place of the picture as one from the layer's middle: `lies` says how it lies in it.
+	const { width, height } = lies ?? p;
+	const back = ((lies?.turn ?? 0) * Math.PI) / 180;
+	const fromMiddle = (px, py) => {
+		const [dx, dy] = [px - p.width / 2 - (lies?.x ?? 0), py - p.height / 2 - (lies?.y ?? 0)];
+		return [(dx * Math.cos(back) + dy * Math.sin(back)) * (lies?.scaleX < 0 ? -1 : 1), (dy * Math.cos(back) - dx * Math.sin(back)) * (lies?.scaleY < 0 ? -1 : 1)];
+	};
+	/** How much of a pixel around a place lies on the layer: past it no shape goes on. */
+	const onLayer = (px, py) => {
+		if (!lies) return 1;
+		const [dx, dy] = fromMiddle(px, py);
+		return clamp01(0.5 - Math.max(Math.abs(dx) - width / 2, Math.abs(dy) - height / 2));
+	};
 	for (let y = 0; y < p.height; y++)
 		for (let x = 0; x < p.width; x++) {
+			const there = onLayer(x + 0.5, y + 0.5);
 			let keep = 1;
 			line[0] = line[1] = line[2] = line[3] = 0;
 			masks.forEach((m, at) => {
 				const s = m.settings;
-				const hw = ((m.kind === "cinematic-bars" ? 1 : (s.width ?? 1)) * p.width) / 2;
-				const hh = ((s.height ?? 1) * p.height) / 2;
+				const hw = ((m.kind === "cinematic-bars" ? 1 : (s.width ?? 1)) * width) / 2;
+				const hh = ((s.height ?? 1) * height) / 2;
 				const soft = (s.feather ?? 0) * FEATHER * unit;
 				const turn = ((s.rotation ?? 0) * Math.PI) / 180;
 				const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
 				const local = (px, py) => {
-					const dx = px - p.width / 2 - s.centerX * p.width;
-					const dy = py - p.height / 2 - s.centerY * p.height;
+					const [fromX, fromY] = fromMiddle(px, py);
+					const dx = fromX - s.centerX * width;
+					const dy = fromY - s.centerY * height;
 					return [dx * cos + dy * sin, dy * cos - dx * sin];
 				};
 				// Whether a point of the mask's own space lies inside the layer, half a pixel off its border.
 				const inLayer = (mx, my) =>
-					Math.abs(mx * cos - my * sin + s.centerX * p.width) < p.width / 2 - 0.5 && Math.abs(mx * sin + my * cos + s.centerY * p.height) < p.height / 2 - 0.5;
+					Math.abs(mx * cos - my * sin + s.centerX * width) < width / 2 - 0.5 && Math.abs(mx * sin + my * cos + s.centerY * height) < height / 2 - 0.5;
 				let cover;
 				if (plain) {
 					let n = 0;
@@ -573,12 +617,13 @@ define({}, (p, masks, unit) => {
 					const wide = (s.strokeWidth ?? 0) * LINE * unit;
 					if (wide > 0) {
 						const along = LINE_FAR[m.kind] ? LINE_FAR[m.kind](lx, ly, hw, hh) : d;
-						const stroke = clamp01(wide / 2 + 0.5 - Math.abs(along - ((ALIGN[s.strokeAlign] ?? 0) * wide) / 2));
+						const stroke = there * clamp01(wide / 2 + 0.5 - Math.abs(along - ((ALIGN[s.strokeAlign] ?? 0) * wide) / 2));
 						const c = [1, 3, 5].map((i) => parseInt(s.strokeColor.slice(i, i + 2), 16) / 255);
 						for (let k = 0; k < 3; k++) line[k] = c[k] * stroke + line[k] * (1 - stroke);
 						line[3] = stroke + line[3] * (1 - stroke);
 					}
 				}
+				cover *= there;
 				if (s.inverted) cover = 1 - cover;
 				if (at === 0) keep = m.mode === "subtract" ? 1 - cover : cover;
 				else if (m.mode === "subtract") keep *= 1 - cover;
@@ -663,6 +708,22 @@ define({
 			const keep = 1 - smoothstep(from, from + 0.45, Math.hypot((x + 0.5) / p.width - 0.5, (y + 0.5) / p.height - 0.5)) * (s.intensity / 100);
 			for (let c = 0; c < 3; c++) o[c] = p.d[i + c] * keep;
 			o[3] = p.d[i + 3];
+		});
+	},
+	// What of an old film is no chance: faded colours, and edges the lamp lights less.
+	"old-film": (p, s) => {
+		if (s.wear > 0) return null;
+		const k = s.intensity / 100;
+		return eachPixel(p, (x, y, o, i) => {
+			const a = p.d[i + 3];
+			o[3] = a;
+			o[0] = o[1] = o[2] = 0;
+			if (a <= 0) return;
+			const c = [p.d[i] / a, p.d[i + 1] / a, p.d[i + 2] / a];
+			const l = luma(c);
+			const warm = [0.07 + 0.95 * l, 0.055 + 0.83 * l, 0.035 + 0.64 * l];
+			const lit = 1 - 0.35 * k * smoothstep(0.6, 1.5, Math.hypot(((x + 0.5) / p.width) * 2 - 1, ((y + 0.5) / p.height) * 2 - 1));
+			for (let n = 0; n < 3; n++) o[n] = clamp01((c[n] + (warm[n] - c[n]) * 0.85 * k) * lit) * a;
 		});
 	},
 	// What is brighter than the threshold, blurred, laid on as "screen" does.

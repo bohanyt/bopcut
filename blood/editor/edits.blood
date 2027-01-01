@@ -5,7 +5,10 @@ namespace editor
 /// A dropped file that is still being opened, and where its clip goes. The track can be gone by then.
 /// `drop` is the same for the files that were dropped together, and 0 for one alone. `clip` is there when
 /// the file is open and waits for the others of its drop. `part` is what of the file is wanted, when not all.
-pub struct Waiting { ticket: u64, name: str, track: str, at: i64, drop: u64 = 0, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None, seen: Option<ModelSide> = .None }
+/// A file that is still being opened, and where its clip goes: the scene and the playhead are those of the moment it was
+/// asked for, since a part of a video from a link may take minutes. `aimed`: it was let go at a place, and not beside the
+/// timeline. `missed`: why it can't be opened.
+pub struct Waiting { ticket: u64, name: str, scene: str, track: str, at: i64, playhead: i64, drop: u64 = 0, aimed: bool = false, missed: Option<str> = .None, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None, seen: Option<ModelSide> = .None }
 
 /// The side a 3D model was seen from before it was placed, and its animation, see `News.Seen`.
 pub struct ModelSide { x: f64, y: f64, animation: str, still: f64 }
@@ -332,15 +335,19 @@ fn Editor.go_frames(mut s: Editor, frames: i64) {
     s.show_time(grid.start_of(std.num.max(grid.nearest_frame(time(s.playhead)) + frames, 0)).ticks)
 }
 
-/// Moves the selected clips by whole frames, as one step.
+/// Moves the selected clips by whole frames: one step, however long the key is held (`nudge.blood`).
 fn Editor.nudge(mut s: Editor, frames: i64) {
+    if !s.lanes.marks.is_empty() { s.nudge_marks(frames); return }
     if s.picked.is_empty() { return }
     let hand = s.hand
     if hand != .Select && s.picked.len() == 1 { s.fine_by(hand, frames); return }
     let ids = s.picked.items()
     let was = s.first_start(ids)
-    let edits = timeline.nudge(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, ids, frames) catch { why => { s.note = why.message(); return } }
-    let _ = s.run("Move", move edits)
+    ids.sort()
+    let all = s.held_frames("move ${std.text.join(ids, " ")}", frames)
+    let edits = timeline.nudge(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, ids, all) catch { why => { s.not_nudged(); s.note = why.message(); return } }
+    s.note = ""
+    let _ = s.nudged("Move", move edits, all)
     if was.is_some() && s.first_start(ids) == was { s.note = FIRST_STAYS }
 }
 
@@ -354,6 +361,7 @@ fn Editor.select_beside(mut s: Editor, track: str, after: bool) {
 }
 
 fn Editor.select_all(mut s: Editor, move ids: Vec<str>) {
+    s.unpick_marks()
     s.picked = set_of(move ids)
     s.noted = .None
     s.renaming = .None
@@ -370,6 +378,7 @@ fn Editor.remove(mut s: Editor, label: str) -> bool {
 
 fn Editor.undo(mut s: Editor) {
     s.cancel_drag()
+    s.leave_marks()
     s.leave_note()
     s.note = ""
     s.fine_seen = .None
@@ -388,6 +397,7 @@ fn Editor.undo(mut s: Editor) {
 
 fn Editor.redo(mut s: Editor) {
     s.cancel_drag()
+    s.leave_marks()
     s.leave_note()
     s.note = ""
     s.fine_seen = .None
@@ -623,7 +633,7 @@ fn Editor.cancel_drag(mut s: Editor) {
 fn Editor.wait_for(mut s: Editor, ticket: u64, move name: str, x: f32, y: f32, drop: u64) {
     s.note = s.fill("Opening {1}", name)
     let (at, track) = if x < 0.0 { (s.on_frame(s.playhead), "") } else { s.spot_at(x, y) }
-    s.waiting.push(Waiting { ticket, name, track, at, drop })
+    s.waiting.push(Waiting { ticket, name, scene: s.scene().id.clone(), track, at, playhead: s.playhead, drop, aimed: x != 0.0 || y != 0.0 })
 }
 
 /// The time and the track at this point of the window, for what is let go there. No track below the last, and none above
@@ -643,11 +653,12 @@ priv fn Editor.arrived(mut s: Editor, ticket: u64) -> Option<Waiting> {
 }
 
 fn Editor.failed(mut s: Editor, ticket: u64, why: str) {
-    let w = s.arrived(ticket) ?? return
+    let i = s.waiting.find_index({ w => w.ticket == ticket }) ?? return
+    let drop = s.waiting[i].drop
+    if why != "" { s.note = s.fill_two("Can't open {1}: {2}", s.waiting[i].name, why) }
+    if why == "" || drop == 0 { let _ = s.waiting.try_remove(i) } else { s.waiting[i].missed = .Some(why.clone()) }
     // The others of its drop go in without it.
-    if w.drop != 0 { s.place_drop(w.drop) }
-    if why == "" { return }
-    s.note = s.fill_two("Can't open {1}: {2}", w.name, why)
+    if drop != 0 { s.place_drop(drop) }
 }
 
 /// The file is open. Alone, all of it goes on the track it was dropped on, or on one with room for it; files
@@ -681,17 +692,77 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
         return
     }
     let w = s.arrived(ticket) ?? return
-    let edits = match try s.put_on(how, clip.clone(), w.track, w.at) {
+    let to = s.scene_for(w) ?? return
+    let edits = match try s.put_on(to, how, clip.clone(), w.track, w.at) {
         .Ok(edits) => edits
-        .Err(_) => timeline.add(s.work.project.scenes[s.here], how, mut s.ids, move clip, .Auto) catch { why => { s.note = why.message(); return } }
+        .Err(_) => timeline.add(s.work.project.scenes[to], how, mut s.ids, move clip, .Auto) catch { why => { s.note = why.message(); return } }
     }
     let new = timeline.new_clips(edits)
     edits.append_move(timeline.name_after_file(s.work.project, w.name))
+    s.put_there(to, "Add ${w.name}", move edits, move new, s.fill("Added {1}", w.name))
+}
+
+/// The scene a waiting file goes into. Says so when it is gone: the file stays among the media.
+priv fn Editor.scene_for(mut s: Editor, w: Waiting) -> Option<u64> {
+    let i = s.work.project.scene_index(w.scene)
+    if i.is_none() { s.note = s.fill("The scene is gone. In Media: {1}", w.name) }
+    i
+}
+
+/// The news about clips in another scene than the open one.
+priv fn there(note: str, scene: str) -> str { if scene.is_empty() { note.clone() } else { "$note · $scene" } }
+
+/// Puts the clips of a drop where it was let go, as one step: every sound at that moment, and the videos and pictures one
+/// after another from there, on the track of the first. Answers the new clips.
+priv fn Editor.put_aimed(mut s: Editor, to: u64, label: str, clips: Vec<project.Clip>, w: Waiting) -> Vec<str> fails { NotDone } {
+    s.drop_drag()
+    s.held_note = .None
+    s.open_step(label)
+    let scene = s.work.project.scenes[to].id.clone()
+    let how = timeline.How.of(s.work.project)
+    let new: Vec<str> = []
+    let at = w.at
+    let track = w.track.clone()
+    for c in clips {
+        let sounds = c.content is .Sound(_)
+        let one = c.clone()
+        one.start = time(if sounds { w.at } else { at })
+        let start = one.start.ticks
+        let on = if sounds { w.track.clone() } else { track.clone() }
+        let edits = match try s.put_on(to, how, one.clone(), on, start) {
+            .Ok(edits) => edits
+            .Err(_) => timeline.add(s.work.project.scenes[to], how, mut s.ids, move one, .Auto) catch { why => { s.drop_step(); fail NotDone { why: why.message() } } }
+        }
+        let came = timeline.new_clips(edits)
+        let _ = s.put(scene, move edits) catch { why => { s.drop_step(); fail why } }
+        if !sounds && !came.is_empty() {
+            if s.work.project.scenes[to].clip(came[0]) is .Some(placed) { at = placed.end().ticks }
+            if s.work.project.scenes[to].track_of(came[0]) is .Some(id) { track = id.to_owned() }
+        }
+        new.append_move(move came)
+    }
+    let named = timeline.name_after_file(s.work.project, clips[0].name)
+    let _ = s.put(scene, move named) catch { why => { s.drop_step(); fail why } }
+    s.close_step()?
+    new
+}
+
+/// Puts new clips into the scene they were meant for. In the open one they are seen and selected, and of another one the
+/// person, who went on there, only hears: `note` with its name.
+priv fn Editor.put_there(mut s: Editor, to: u64, label: str, move edits: Vec<project.Edit>, move new: Vec<str>, move note: str) {
+    if to != s.here {
+        let id = s.work.project.scenes[to].id.clone()
+        let name = s.work.project.scenes[to].name.clone()
+        s.step(id, label, move edits) catch { why => { s.note = why.message(); return } }
+        s.look()
+        s.note = there(note, name)
+        return
+    }
     let first = s.length == 0
-    if s.run("Add ${w.name}", move edits) {
+    if s.run(label, move edits) {
         s.show_new(first, new)
         s.picked = set_of(move new)
-        s.note = s.fill("Added {1}", w.name)
+        s.note = note
     }
 }
 
@@ -710,15 +781,15 @@ priv fn turn_as_seen(mut c: project.Clip, seen: ModelSide) {
 
 /// Puts a new clip on this track. Where the main track closes gaps it goes in between two clips, as one that is
 /// dragged there does.
-priv fn Editor.put_on(mut s: Editor, how: timeline.How, move clip: project.Clip, track: str, at: i64) -> Vec<project.Edit> fails { timeline.Refusal } {
-    if how.ripple == .Main && track == s.scene().tracks.main.id && clip.content is .Video(_) | .Image(_) {
-        return timeline.insert_new(s.work.project.scenes[s.here], how, mut s.ids, move clip, time(at))?.edits.clone()
+priv fn Editor.put_on(mut s: Editor, to: u64, how: timeline.How, move clip: project.Clip, track: str, at: i64) -> Vec<project.Edit> fails { timeline.Refusal } {
+    if how.ripple == .Main && track == s.work.project.scenes[to].tracks.main.id && clip.content is .Video(_) | .Image(_) {
+        return timeline.insert_new(s.work.project.scenes[to], how, mut s.ids, move clip, time(at))?.edits.clone()
     }
-    timeline.add(s.work.project.scenes[s.here], how, mut s.ids, move clip, .On { track: track.clone() })?
+    timeline.add(s.work.project.scenes[to], how, mut s.ids, move clip, .On { track: track.clone() })?
 }
 
 /// Brings what was just put in into view. The first clips of a timeline are all in view, however long they are.
-priv fn Editor.show_new(mut s: Editor, first: bool, clips: Vec<str>) {
+fn Editor.show_new(mut s: Editor, first: bool, clips: Vec<str>) {
     if first {
         // Under fingers it begins in the middle, and more than half of it in view would be small.
         if s.x_of(s.length) > tracks_w(s) { if s.fingers { s.zoom = s.zoom_that_fits(0.95) } else { s.show_all() } }
@@ -730,25 +801,46 @@ priv fn Editor.show_new(mut s: Editor, first: bool, clips: Vec<str>) {
     if x < 0.0 || x >= tracks_w(s) { s.scroll_to(at - s.ticks(tracks_w(s) / 4.0)) }
 }
 
-/// Puts in the files of one drop, once none of them is still being opened: one after another in the order
-/// they were dropped, pictures after the end of the main track and sound from the playhead on.
+/// Puts in the files of one drop, once none of them is still being opened, in the order they were dropped: where they were
+/// let go, or else pictures after the end of the main track and sound from where the playhead was then. Says which did not open.
 priv fn Editor.place_drop(mut s: Editor, drop: u64) {
-    if s.waiting.any({ w => w.drop == drop && w.clip.is_none() }) { return }
+    if s.waiting.any({ w => w.drop == drop && w.clip.is_none() && w.missed.is_none() }) { return }
     let clips: Vec<project.Clip> = []
     let rest: Vec<Waiting> = []
+    let one: Option<Waiting> = .None
+    let lost: u64 = 0
+    let why = ""
     for w in s.waiting {
-        if w.drop != drop { rest.push(w.clone()) } else if w.clip is .Some(c) { clips.push(c.clone()) }
+        if w.drop != drop { rest.push(w.clone()); continue }
+        if w.clip is .Some(c) { clips.push(c.clone()); one = .Some(w.clone()) }
+        if w.missed is .Some(reason) {
+            lost += 1
+            if why.is_empty() { why = "${w.name}: $reason" }
+        }
     }
     s.waiting = move rest
-    if clips.is_empty() { return }
-    let edits = timeline.add_all(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, clips, time(s.playhead)) catch { why => { s.note = why.message(); return } }
-    let new = timeline.new_clips(edits)
-    edits.append_move(timeline.name_after_file(s.work.project, clips[0].name))
+    let note = if clips.len() == 1 { s.fill("Added {1}", clips[0].name) } else { s.fill("Added {1} files", "${clips.len()}") }
+    if lost > 0 {
+        let some = s.fill_two("{1} of {2} files added.", "${clips.len()}", "${clips.len() + lost}")
+        note = "$some ${s.fill("{1} could not be opened.", "$lost")} $why"
+    }
+    // One alone has been told of by itself.
+    if clips.is_empty() && lost > 1 { s.note = note.clone() }
+    let w = one ?? return
+    let to = s.scene_for(w) ?? return
     let label = if clips.len() == 1 { "Add ${clips[0].name}" } else { "Add ${clips.len()} files" }
-    let first = s.length == 0
-    if s.run(label, move edits) {
+    if w.aimed {
+        let first = to == s.here && s.length == 0
+        let new = s.put_aimed(to, label, clips, w) catch { why => { s.note = why.message(); return } }
+        s.look()
+        s.note = if to == s.here { note } else { there(note, s.work.project.scenes[to].name) }
+        if to != s.here { return }
         s.show_new(first, new)
         s.picked = set_of(move new)
-        s.note = if clips.len() == 1 { s.fill("Added {1}", clips[0].name) } else { s.fill("Added {1} files", "${clips.len()}") }
+        return
     }
+    let edits = timeline.add_all(s.work.project.scenes[to], timeline.How.of(s.work.project), mut s.ids, clips, time(w.playhead)) catch { why => { s.note = why.message(); return } }
+    let new = timeline.new_clips(edits)
+    edits.append_move(timeline.name_after_file(s.work.project, clips[0].name))
+    s.put_there(to, label, move edits, move new, move note)
 }

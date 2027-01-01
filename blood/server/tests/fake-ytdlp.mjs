@@ -27,10 +27,11 @@ if (/^ytsearch\d+:$/.test(url.protocol)) {
 	console.log(JSON.stringify({ _type: "playlist", entries }));
 	process.exit(0);
 }
+if (what === "members") fail("Sign in to confirm who you are. Use --cookies-from-browser");
 if (what === "gone") fail("Video unavailable. See  https://example.com/help for more");
 
 if (args.includes("-J")) {
-	const about = { title: "Big: day?", channel: "Ann", duration: 3725.5, language: "id", subtitles: { en: [{}], live_chat: [{}] }, automatic_captions: { en: [{}], id: [{}], "id-orig": [{}] } };
+	const about = { title: "Big: day?", channel: "Ann", duration: 3725.5, language: "id", subtitles: { en: [{}], live_chat: [{}] }, automatic_captions: { en: [{}], id: [{}], "id-orig": [{}] }, thumbnail: "https://videos.test/large.jpg", thumbnails: [{ url: "https://videos.test/tiny.jpg", width: 120 }, { url: "https://videos.test/card.jpg", width: 336 }, { url: "https://videos.test/large.jpg", width: 1280 }] };
 	const all = {
 		long: about,
 		slow: { ...about, title: "Slow", duration: 30 },
@@ -79,14 +80,16 @@ if (what === "big") {
 	// A small one is there at once, a large one when the check says so.
 	const asked = after("-S").split(",")[0];
 	while (asked !== "res:360" && !existsSync(process.env.FAKE_GO)) await new Promise((done) => setTimeout(done, 20));
-	writeFileSync(after("-o").replace("%(ext)s", "mp4"), asked);
+	const film = process.env[asked === "res:360" ? "FAKE_SMALL" : "FAKE_FILM"];
+	if (film) copyFileSync(film, after("-o").replace("%(ext)s", "mp4"));
+	else writeFileSync(after("-o").replace("%(ext)s", "mp4"), asked);
 	process.exit(0);
 }
 if (what === "song") {
 	copyFileSync(process.env.FAKE_SOUND, after("-o").replace("%(ext)s", "m4a"));
 	process.exit(0);
 }
-if (what === "clip" && process.env.FAKE_FILM) {
+if (["clip", "long"].includes(what) && process.env.FAKE_FILM) {
 	copyFileSync(process.env.FAKE_FILM, after("-o").replace("%(ext)s", "mp4"));
 	process.exit(0);
 }
