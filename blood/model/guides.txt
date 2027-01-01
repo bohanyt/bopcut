@@ -7,6 +7,10 @@ Puts a 3D file of the project on the timeline:
 {"do":"model.add","media":"m1","start":0,"duration":4,"id":"hero"}
 A free character needs no file: streamer (anime), plain, casual, cap, long-hair, hijab or suit.
 {"do":"model.add","character":"streamer","start":4,"duration":3}
+One drawn from a few words, or "skin" with a PNG skin of the project:
+{"do":"model.add","look":{"hair":"black","shirt":"red","glasses":true},"start":4,"duration":3,"name":"Ann"}
+A place to stand in, for a "scene": yard, house, room, studio, street or stage ("sky" is day, sunset or night):
+{"do":"model.add","set":"street","sky":"night","start":4,"duration":3}
 With "scene" it goes into a 3D scene. "on":"ground" stands it on the ground; "x", "z", "turn", "size" as in model.place. "pixel":true for blocky models.
 == model.scene
 Puts clips into one 3D space, each before or behind the model as its track is. They look as they did:
@@ -42,6 +46,10 @@ A character does something for a while: wave, nod, shake, point, shrug, cheer, w
 The face from a moment on: neutral, happy, sad, angry, surprised, worried, smug.
 {"do":"model.face","clip":"hero","face":"happy","at":1}
 It stays until the next change, or for "seconds". "mouth", "eyes", "eyeR", "eyeL" and "extra" change one part, by the names of the model.
+== model.stickers
+Gives a character a face of stickers, in place of its own, for model.face to change:
+{"do":"model.stickers","clip":"hero"}
+The answer lists the eyes, mouths and extras. Of a wink: {"do":"model.face","clip":"hero","eyeR":"closed"}. "pack" is a folder with stickers of your own and a pack.json. "hide":["Mask"] takes parts of the head away.
 == model.look
 Turns the head to a clip of the scene, to the "camera" or "ahead"; the body stays:
 {"do":"model.look","clip":"hero","to":"title","at":0.5}

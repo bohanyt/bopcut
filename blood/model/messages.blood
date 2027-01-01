@@ -30,6 +30,7 @@ priv fn told(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Re
         "letters" => letters(ask, p)?,
         "move" => move_it(ask, p)?,
         "face" => face(ask, p)?,
+        "stickers" => stickers(ask, p)?,
         "look" => look(ask, p)?,
         "hold" => hold(ask, p)?,
         "show" => show(ask, p)?,

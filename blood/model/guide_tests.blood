@@ -1,9 +1,11 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace model
 
-priv const GUIDE: [str; 37] = [
+priv const GUIDE: [str; 40] = [
     r##"{"do":"model.add","media":"m1","start":0,"duration":4,"id":"hero"}"##,
     r##"{"do":"model.add","character":"streamer","start":4,"duration":3}"##,
+    r##"{"do":"model.add","look":{"hair":"black","shirt":"red","glasses":true},"start":4,"duration":3,"name":"Ann"}"##,
+    r##"{"do":"model.add","set":"street","sky":"night","start":4,"duration":3}"##,
     r##"{"do":"model.scene","clips":["hero","title"],"name":"Stage","id":"stage","ground":"#9098a8"}"##,
     r##"{"do":"model.scene","start":6,"duration":5,"id":"yard"}"##,
     r##"{"do":"model.scene","scene":"yard","ground":"#20242c","wet":0.7,"puddles":0.5}"##,
@@ -15,6 +17,7 @@ priv const GUIDE: [str; 37] = [
     r##"{"do":"model.move","clip":"hero","move":"wave","at":1,"seconds":1.5}"##,
     r##"{"do":"model.move","clip":"hero","move":"walk","to":{"x":-300},"at":2.6,"seconds":1.2}"##,
     r##"{"do":"model.face","clip":"hero","face":"happy","at":1}"##,
+    r##"{"do":"model.stickers","clip":"hero"}"##,
     r##"{"do":"model.look","clip":"hero","to":"title","at":0.5}"##,
     r##"{"do":"model.hold","clip":"hero","hand":"right","part":"Shovel"}"##,
     r##"{"do":"model.show","clip":"title","on":true,"at":1}"##,
@@ -47,8 +50,9 @@ priv fn follow_guide(mut c: project.Client, mut library: str, line: str) -> str 
     let name = doc.root().get("do") ?? return "no \"do\""
     let sent = name.as_str() ?? return "no \"do\""
     if sent == "model.shot" { return shoot(mut c, line) }
-    // The server brings the file of a free character.
-    if line.contains("\"character\"") { return send(mut c, "add", "${line[0..line.len() - 1]},${STREAMER}}") }
+    // The server brings the file of a free character, and of one that is made.
+    for mark in ["\"character\"", "\"look\":", "\"set\":"] { if line.contains(mark) { return send(mut c, "add", "${line[0..line.len() - 1]},${STREAMER}}") } }
+    if sent == "model.stickers" { return send(mut c, "stickers", "${line[0..line.len() - 1]},${MASKED}}") }
     send_kept(mut c, mut library, std.text.strip_prefix(sent, "model.") ?? sent.clone(), line)
 }
 

@@ -523,6 +523,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `hdr.js`, `hdr-worker.js` | A photo with real light (`.hdr`) as the picture a 3D scene reads |
 | `heic.js` | A photo as a phone writes it, as a JPEG |
 | `buildings.js`, `buildings-worker.js`, `blocks/`, `thread.js` | A building saved in Minecraft as a 3D model; `thread.js` runs what takes long beside the server |
+| `made-models.js`, `made-models-worker.js` | Models made from a few words or a picture, with what is in `blocks/`: a skin that is drawn (`skin.js`) or read and the character it is for (`person.js`), six places to stand in (`sets.js`), a face of stickers (`stickers.js`) that is drawn (`drawn-face.js`) or comes from a folder (`face-pack.js`) |
 | `same.js` | Media that several projects have is stored once |
 | `people.js` | What people did since a package learnt from it last: the steps of writers that are no agents, in memory only, the latest 500 or 1 MB of a project. `habits.gather` gets them after its first line, one in a line with what each replaced: before a draft of an agent begins, before `habits.list` and `habits.start`, before a project closes and before the server ends. What `habits.start` answers stands above the first `read` of each conversation |
 | `picture.js` | The small picture of a project for the list, `<project>/picture-<step>.webp`: which step it shows is in its name, so it is no part of the project and nothing has to be drawn to know that it is old. `web/project-picture.js` draws it when the page rests |
@@ -531,6 +532,29 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
 | `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
 | `folders-http.js` | `foldersHandler(agents)`: the folders the person opens, and what lies in them |
+
+### Face stickers of one's own
+
+A folder with PNGs, see-through around the drawing, and a `pack.json`:
+
+```json
+{"stickers":[
+  {"file":"eye.png","slot":"eye","look":"open","size":[0.8,0.6]},
+  {"file":"wink.png","slot":"eye","look":"closed","size":[0.8,0.6],"pupil":false},
+  {"file":"grin.png","slot":"mouth","look":"grin","size":[0.9,0.4]}]}
+```
+
+| Field | What it is |
+| --- | --- |
+| `slot` | `eye`, `pupil`, `brow`, `mouth` or `extra` |
+| `look` | one word, by which `model.face` finds it; `open` eyes, a `neutral` brow and a `smile` are worn at rest |
+| `size` | of the whole picture, wide and high. All lengths are in distances between the two eyes |
+| `side` | `R` or `L`, the character's own; without it for both, mirrored on the left |
+| `shift` | from its place, away from the nose and up |
+| `pupil` | under an eye: `false` for none, or `[away from the nose, up, size]` |
+| `style` | keeps the faces of several characters in one pack; `model.stickers` takes one with `"style"` |
+
+Beside `"stickers"`: `"places"`, where a slot goes on a head without a face, as `{"mouth":[0,-0.6]}`, and `"only":true`, which leaves out what the drawn face would add for the looks a pack does not have.
 
 ### The files of a project, for a page
 

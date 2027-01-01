@@ -1,0 +1,262 @@
+/// A face of stickers, worn place by place: another sticker in one place from a moment on, until the clip itself changes
+/// that place. Blinks stay, and so does the mouth that opens on each word.
+namespace model
+
+/// A blink is no longer than this, in seconds.
+priv const BLINK: f64 = 0.16
+
+/// What the mouth wears while it says a word.
+priv const TALKS: str = "*"
+
+/// A place that wears one sticker at a time: "eyeR", "eyeL", "mouth" or "extra:tears". `looks` is what it can wear, first
+/// what is there at rest.
+priv struct Slot { key: str, looks: Vec<str> }
+
+/// A setting that shows one look of a place.
+priv struct Switch { key: str, look: str, on: project.Value, off: project.Value }
+
+priv fn has_stickers(parts: Vec<str>) -> bool { !looks_after(parts, "EyeR_").is_empty() || !looks_after(parts, "Extra_").is_empty() }
+
+priv fn slots_of(parts: Vec<str>) -> Vec<Slot> {
+    let out: Vec<Slot> = []
+    if !has_stickers(parts) { return out }
+    for side in SIDES {
+        let looks: Vec<str> = ["open"]
+        looks.append_cloned(looks_after(parts, "Eye${side}_"))
+        if looks.len() > 1 { out.push(Slot { key: "eye${side}", looks: looks.clone() }) }
+    }
+    let mouths = looks_after(parts, "Mouth_")
+    let rest = mouth_at_rest(parts, mouths)
+    let worn: Vec<str> = [rest.clone()]
+    for x in mouths { if x != rest { worn.push(x.clone()) } }
+    if worn.len() > 1 { out.push(Slot { key: "mouth", looks: worn.clone() }) }
+    for x in looks_after(parts, "Extra_") { out.push(Slot { key: "extra:${x}", looks: ["", "on"] }) }
+    out
+}
+
+priv fn comes_out(part: str, look: str) -> Switch { Switch { key: "part.${part}.positionZ", look: look.clone(), on: .Number(OUT), off: .Number(0.0) } }
+priv fn shows_up(part: str, look: str) -> Switch { Switch { key: "part.${part}.visible", look: look.clone(), on: .Flag(true), off: .Flag(false) } }
+
+/// The part that shows a look which is not there at rest.
+priv fn part_for(slot: Slot, look: str) -> str {
+    if animation.after_word(slot.key, "extra:") is .Some(name) { return "Extra_${name}" }
+    if slot.key == "mouth" { return "Mouth_${look}" }
+    "Eye${slot.key[3..]}_${look}"
+}
+
+priv fn switches_of(slot: Slot, parts: Vec<str>) -> Vec<Switch> {
+    let out: Vec<Switch> = []
+    let rest = slot.looks[0].clone()
+    let is_eye = slot.key.starts_with("eye")
+    let side = if is_eye { slot.key[3..].clone() } else { "" }
+    if is_eye {
+        out.push(shows_up("Eye${side}", rest))
+        if parts.contains("Pupil${side}") { out.push(shows_up("Pupil${side}", rest)) }
+    } else if slot.key == "mouth" && !rest.is_empty() { out.push(shows_up("Mouth_${rest}", rest)) }
+    for i in 1..slot.looks.len() {
+        let look = slot.looks[i].clone()
+        out.push(comes_out(part_for(slot, look), look))
+        if is_eye && parts.contains("Pupil${side}_${look}") { out.push(shows_up("Pupil${side}_${look}", look)) }
+    }
+    out
+}
+
+priv fn is_out(c: project.Clip, part: str, time: tempo.Time) -> bool { now_of(c, "part.${part}.positionZ", time) > OUT / 2.0 }
+
+priv fn look_at(c: project.Clip, slot: Slot, time: tempo.Time) -> str {
+    if slot.key == "mouth" && is_out(c, "Mouth", time) { return TALKS.clone() }
+    for i in 1..slot.looks.len() { if is_out(c, part_for(slot, slot.looks[i]), time) { return slot.looks[i].clone() } }
+    slot.looks[0].clone()
+}
+
+/// What a place wears from a moment on. `passes`: a blink or a word, after which the sticker before it is back.
+priv struct WornFrom { time: tempo.Time, look: str, passes: bool }
+
+/// Each change of a place in order, and the moments `also`.
+priv fn changes_of(c: project.Clip, slot: Slot, switches: Vec<Switch>, also: Vec<tempo.Time>) -> Vec<WornFrom> {
+    let times: Vec<tempo.Time> = [tempo.Time.ZERO]
+    for t in also { if !times.any({ x => x == t }) { times.push(t) } }
+    for a in c.animations {
+        if !switches.any({ x => x.key == a.path }) && !(slot.key == "mouth" && a.path == "part.Mouth.positionZ") { continue }
+        let .One(channel) = a.channels else { continue }
+        for k in channel.keys { if !times.any({ x => x == k.time }) { times.push(k.time) } }
+    }
+    times.sort_by_key { t => t.ticks }
+    let looks: Vec<str> = []
+    for t in times { looks.push(look_at(c, slot, t)) }
+    let out: Vec<WornFrom> = []
+    for i in 0..times.len() {
+        let first = i
+        while first > 0 && looks[first - 1] == looks[i] { first -= 1 }
+        let next = i
+        while next < times.len() && looks[next] == looks[i] { next += 1 }
+        let blinks = slot.key.starts_with("eye") && looks[i] == "closed" && next < times.len() && times[next].sub(times[first]).to_seconds() <= BLINK
+        out.push(WornFrom { time: times[i], look: looks[i].clone(), passes: blinks || looks[i] == TALKS })
+    }
+    out
+}
+
+/// What a place wears at a moment; behind a blink or a word the sticker that comes back.
+priv fn worn_now(all: Vec<WornFrom>, time: tempo.Time, rest: str) -> str {
+    let out: Option<str> = .None
+    for x in all { if !x.passes && (x.time <= time || out.is_none()) { out = .Some(x.look.clone()) } }
+    out ?? rest.clone()
+}
+
+/// The same for a panel, which asks often: most moments need no search.
+priv fn wears(c: project.Clip, slot: Slot, parts: Vec<str>, time: tempo.Time) -> str {
+    let look = look_at(c, slot, time)
+    if look != TALKS && look != "closed" { return look }
+    worn_now(changes_of(c, slot, switches_of(slot, parts), [time]), time, slot.looks[0])
+}
+
+priv struct NewLook { time: tempo.Time, look: str, was: str }
+
+/// Another sticker in one place from `start` on, until that place changes next, or until `end` with what was there after it.
+priv fn wear_sticker(mut c: project.Clip, parts: Vec<str>, slot: Slot, look: str, start: tempo.Time, end: Option<tempo.Time>) {
+    let switches = switches_of(slot, parts)
+    let also: Vec<tempo.Time> = [start]
+    if end is .Some(e) { also.push(e) }
+    let all = changes_of(c, slot, switches, also)
+    let before = worn_now(all, start, slot.looks[0])
+    if before == look && end.is_none() { return }
+    let side = if slot.key.starts_with("eye") { slot.key[3..].clone() } else { "" }
+    let pupil = "Pupil${side}_${look}"
+    // Eyes that are shut do not blink.
+    let is_shut = !side.is_empty() && look != "open" && !parts.contains(pupil)
+    let steps: Vec<NewLook> = []
+    for x in all {
+        if x.time < start { continue }
+        let is_over = if end is .Some(e) { x.time >= e } else { !x.passes && x.look != before }
+        let stays = is_over || (x.passes && !(is_shut && x.look == "closed"))
+        steps.push(NewLook { time: x.time, look: if stays { x.look.clone() } else { look.clone() }, was: x.look.clone() })
+        if is_over { break }
+    }
+    let first = all[0].look.clone()
+    for x in switches {
+        if steps.all({ s => (s.look == x.look) == (s.was == x.look) }) { continue }
+        let set = setting_for(c, x.key) ?? continue
+        let rest = if c.params.get_view(x.key) is .Some(own) { own.to_owned() } else { set.rest.clone() }
+        let rows = take_rows(mut c, set, rest)
+        let channel = rows[0].channel.clone()
+        // Before its first key a part is as that key says.
+        if start > tempo.Time.ZERO && !channel.keys.any({ k => k.time <= start }) { put_key(mut channel.keys, c.id, set.path, tempo.Time.ZERO, if first == x.look { x.on.clone() } else { x.off.clone() }) }
+        for s in steps { put_key(mut channel.keys, c.id, set.path, s.time, if s.look == x.look { x.on.clone() } else { x.off.clone() }) }
+        if x.on is .Number(_) { for i in 0..channel.keys.len() { straight(mut channel.keys, i, "step") } }
+        c.animations.push(project.Animation { path: set.path.clone(), channels: .One(move channel) })
+    }
+    if !side.is_empty() && parts.contains(pupil) { bring_pupil(mut c, "Pupil${side}", pupil) }
+}
+
+/// A pupil that goes with one look of an eye comes out with it, and wanders as the one at rest does.
+priv fn bring_pupil(mut c: project.Clip, rest: str, pupil: str) {
+    let out = "part.${pupil}.positionZ"
+    if c.animations.any({ a => a.path == out }) { return }
+    for axis in ["X", "Y", "Z"] {
+        let more = if axis == "Z" { OUT } else { 0.0 }
+        let path = "part.${pupil}.position${axis}"
+        let keys: Vec<project.Keyframe> = []
+        for a in c.animations {
+            if a.path != "part.${rest}.position${axis}" { continue }
+            let .One(channel) = a.channels else { continue }
+            keys.append_cloned(channel.keys)
+        }
+        if keys.is_empty() {
+            if axis == "Z" { c.params.set(path, .Number(OUT)) }
+            continue
+        }
+        for k in mut keys {
+            k.id = "${c.id}:${path}:${k.time.ticks}"
+            k.value = .Number((k.value.number() ?? 0.0) + more)
+        }
+        c.animations.retain({ a => a.path != path })
+        c.animations.push(project.Animation { path: path.clone(), channels: .One(project.Channel { keys: keys.clone() }) })
+    }
+}
+
+/// Everything that was asked for on one face, from a moment on.
+priv fn wear_all(mut c: project.Clip, parts: Vec<str>, asked_for: Picks, start: tempo.Time, end: Option<tempo.Time>) fails { animation.Stop } {
+    for slot in slots_of(parts) {
+        if slot.key == "mouth" {
+            if asked_for.mouth is .Some(look) { wear_sticker(mut c, parts, slot, look, start, end) }
+        } else if slot.key == "extra:${asked_for.extra}" {
+            wear_sticker(mut c, parts, slot, if asked_for.on { "on" } else { "" }, start, end)
+        } else {
+            for n in 0..2 {
+                if slot.key != "eye${SIDES[n]}" || asked_for.eyes[n] == "." { continue }
+                wear_sticker(mut c, parts, slot, if asked_for.eyes[n].is_empty() { "open" } else { asked_for.eyes[n].clone() }, start, end)
+            }
+        }
+    }
+    let turn = asked_for.brow ?? return
+    for n in 0..2 {
+        let set = setting_for(c, "part.Eyebrow${SIDES[n]}.rotationZ") ?? continue
+        if !parts.contains("Eyebrow${SIDES[n]}") { continue }
+        let long = tempo.Time.seconds(0.15)
+        let back = now_of(c, set.key, if end is .Some(e) { e.min(c.duration) } else { start })
+        put(mut c, set, .Number(if n == 0 { turn } else { 0.0 - turn }), .Some(Span { at: start, end: if start == tempo.Time.ZERO { start } else { start.add(long).min(c.duration) }, ease: animation.Ease.Line }))?
+        if end is .Some(e) { if e.add(long) < c.duration { put(mut c, set, .Number(back), .Some(Span { at: e, end: e.add(long), ease: animation.Ease.Line }))? } }
+    }
+}
+
+priv const LOOK_NAMES: [(str, str, str); 20] = [
+    ("open", "Open", "Terbuka"), ("wide", "Wide", "Terbelalak"), ("angry", "Angry", "Marah"), ("sad", "Sad", "Sedih"), ("sleepy", "Sleepy", "Mengantuk"), ("closed", "Closed", "Tertutup"),
+    ("happy", "Happy", "Senang"), ("squeezed", "Squeezed shut", "Terpejam rapat"), ("smile", "Smile", "Senyum"), ("flat", "Flat", "Datar"), ("worried", "Worried", "Cemas"), ("smug", "Smug", "Sinis"),
+    ("talk", "Talking", "Bicara"), ("o", "Round", "Bulat"), ("grin", "Grin", "Nyengir"), ("laugh", "Laughing", "Tertawa"), ("shout", "Shouting", "Teriak"),
+    ("blush", "Blush", "Merona"), ("tears", "Tears", "Air mata"), ("sweat", "Sweat", "Keringat"),
+]
+
+priv fn look_item(look: str) -> animation.Item {
+    for x in LOOK_NAMES { if x.0 == look.lower() { return animation.item(look, x.1, x.2) } }
+    if look.is_empty() { return animation.item("none", "None", "Tidak ada") }
+    animation.item(look, look, look)
+}
+
+priv const FEELING_NAMES: [(str, str, str); 7] = [
+    ("neutral", "Neutral", "Biasa"), ("happy", "Happy", "Senang"), ("sad", "Sad", "Sedih"), ("angry", "Angry", "Marah"), ("surprised", "Surprised", "Kaget"), ("worried", "Worried", "Cemas"), ("smug", "Smug", "Sinis"),
+]
+
+priv const SLOT_NAMES: [(str, str, str); 3] = [("eyeR", "Right eye", "Mata kanan"), ("eyeL", "Left eye", "Mata kiri"), ("mouth", "Mouth", "Mulut")]
+
+/// The one clip whose face can change, with the parts of its file.
+priv fn faced(s: project.Scene, ids: Vec<str>) -> Option<Vec<str>> {
+    if ids.len() != 1 { return .None }
+    let f = file_of(s.clip(ids[0])?)?
+    if looks_after(f.parts, "Mouth_").is_empty() && !f.parts.contains("BrowR") && !has_stickers(f.parts) { return .None }
+    .Some(f.parts.clone())
+}
+
+/// The fold "Face": the feelings, and of a face of stickers each place. Right and left are the character's own.
+priv fn face_fields(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let parts = faced(s, ids) ?? return
+    let c = s.clip(ids[0]) ?? return
+    sheet.fold("face", "Face", "Wajah", false)
+    sheet.hint("faceHint", "Goes on at the playhead and stays until the face changes next.", "Dipakai mulai dari playhead sampai wajahnya berubah lagi.")
+    for x in FEELING_NAMES { sheet.button("face:${x.0}", x.1, x.2, true) }
+    let time = at.sub(c.start).clamp(tempo.Time.ZERO, c.duration)
+    for slot in slots_of(parts) {
+        let now = wears(c, slot, parts, time)
+        if SLOT_NAMES.find_index({ x => x.0 == slot.key }) is .Some(i) {
+            let items: Vec<animation.Item> = [look_item(x) for x in slot.looks]
+            sheet.choice("wear:${slot.key}", SLOT_NAMES[i].1, SLOT_NAMES[i].2, if now.is_empty() { "none" } else { now.clone() }, items)
+        }
+        if animation.after_word(slot.key, "extra:") is .Some(name) {
+            let one = look_item(name)
+            sheet.toggle("extra:${name}", one.en, one.id, now == "on")
+        }
+    }
+    if !has_stickers(parts) && parts.contains("Head") { sheet.button("stickers", "Use a face of stickers", "Pakai wajah dari stiker", true) }
+}
+
+/// The face was changed in the tab: a feeling, the sticker of one place, or something extra.
+priv fn change_face(sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, fields: feature.Values) -> feature.Reply fails { animation.Stop } {
+    if faced(s, ids).is_none() { return .Unknown }
+    let c = s.clip(ids[0]) ?? return .Unknown
+    if at >= c.end() { fail animation.stop(sheet.say("Put the playhead over the clip.", "Taruh playhead di atas klipnya.")) }
+    fields.text("scene", s.id)
+    fields.text("clip", c.id)
+    fields.json("at", animation.exact(at.max(c.start).sub(c.start).to_seconds()))
+    let t = animation.turn_of(p)
+    tell(mut t, "face", fields)?
+    t.done("Face")
+}

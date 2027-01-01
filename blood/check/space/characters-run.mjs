@@ -1,5 +1,6 @@
 // Draws the free characters (web/characters), each alone before a plain background: whole, and as on its tile in the
-// bin. Their arms are down, as a person stands.
+// bin. Their arms are down, as a person stands. Then heads with
+// a face of stickers, one of them drawn from a few words.
 //
 //   SCRATCH=<a folder outside the repository, with core.wasm> node characters-run.mjs
 //
@@ -10,6 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { keep, open, root, scratch, serve, tally } from "../sources/lib.mjs";
+import { drawnFace } from "../../server/blocks/drawn-face.js";
+import { personOf } from "../../server/blocks/person.js";
+import { drawSkin } from "../../server/blocks/skin.js";
+import { withStickers } from "../../server/blocks/stickers.js";
 import { modelOf } from "../../server/model-file.js";
 import { model, scene } from "./scenes.mjs";
 
@@ -18,7 +23,14 @@ const media = path.join(scratch, "media");
 fs.mkdirSync(media, { recursive: true });
 const names = fs.readdirSync(from).filter((name) => name.endsWith(".glb.gz")).map((name) => name.slice(0, -7));
 for (const name of names) fs.writeFileSync(path.join(media, `${name}.glb`), gunzipSync(fs.readFileSync(path.join(from, `${name}.glb.gz`))));
-const files = names.map((name) => ({ id: `${name}.glb`, model: true, silent: true }));
+const made = [];
+const make = (name, glb) => {
+	fs.writeFileSync(path.join(media, `${name}.glb`), glb);
+	made.push(name);
+};
+for (const name of ["streamer", "plain", "hijab"]) make(`face-${name}`, withStickers(new Uint8Array(fs.readFileSync(path.join(media, `${name}.glb`))), drawnFace()).glb);
+make("face-drawn", withStickers(personOf(drawSkin({ hairStyle: "long", hair: "blonde", glasses: true })), drawnFace()).glb);
+const files = [...names, ...made].map((name) => ({ id: `${name}.glb`, model: true, silent: true }));
 
 const t = tally();
 const { server } = await serve();
@@ -48,6 +60,14 @@ try {
 		await draw("-tile", NEAR, [512, 288]);
 	}
 	t.check(prints.size === names.length * 2, "no two of the pictures are the same");
+	for (const name of made) {
+		const drawn = await ask("scene", { name, text: scene([model("one", `${name}.glb`, { ...NEAR, cameraDistance: 1.6, modelTexture: "pixel" })], { isFlat: true, background: BACK, size: [512, 288] }), files });
+		keep("characters", `${name}.png`, await ask("png", { name }));
+		const { share } = await ask("where", { name, color: [0x39, 0x42, 0x4f], by: 3 });
+		t.check(drawn.notes.length === 0 && share < 0.92, `${name} is seen`, `${Math.round(100 - share * 100)} % of the picture${drawn.notes.length ? `; ${JSON.stringify(drawn.notes)}` : ""}`);
+		prints.add(drawn.print);
+	}
+	t.check(prints.size === names.length * 2 + made.length, "and those of the made ones neither");
 } catch (e) {
 	t.fail(String(e?.stack ?? e).slice(0, 2000));
 } finally {

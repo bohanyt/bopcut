@@ -43,38 +43,28 @@ priv fn add_free(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     let name = animation.field_text(ask, "character")? ?? ""
     let i = free_named(name) ?? fail animation.stop("${NO_FREE_ONE} ${free_ones_said()}. For a file of the project send \"media\".")
     if feature.has(ask, "media") { fail animation.stop("Send \"character\" for a free character, or \"media\" for a file of the project, not both.") }
-    let media = ""
-    let file = ""
-    if ask.get("character_file") is .Some(there) { if there.is_object() {
-        media = said_of(there, "media")
-        if there.get("file") is .Some(x) { file = std.text.from_utf8_lossy(x.raw_bytes()) }
-    } }
-    let line = as_model(ask, p, i, if media.is_empty() { FREE_ONES[i].key.clone() } else { media.clone() }, file)?
-    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
-    let reply = add(doc.root(), p)?
-    if !media.is_empty() { return reply }
-    // It would go in. Only its file is missing.
-    let v = feature.Values.new()
-    v.json("needs", "[\"character\"]")
-    v.text("of", FREE_ONES[i].key)
-    feature.says(v)
+    bring_model(ask, p, Coming { key: FREE_ONES[i].key.clone(), name: FREE_ONES[i].en.clone(), pixel: FREE_ONES[i].blocky }, .None)?
 }
 
 /// The same message about its file.
-priv fn as_model(ask: std.json.DocNode, p: project.Project, i: u64, media: str, file: str) -> str fails { animation.Stop } {
+priv fn as_model(ask: std.json.DocNode, p: project.Project, who: Coming, media: str, file: str) -> str fails { animation.Stop } {
     let out = feature.Values.new()
     let fields = ask.fields()
     while fields.next(ask) is .Some(one) {
         let key = one.key_str()
-        if key != "character" && key != "character_file" && key != "file" { out.json(key, std.text.from_utf8_lossy(one.value.raw_bytes())) }
+        if !["character", "character_file", "file", "look", "skin", "set", "sky", "color"].contains(key) { out.json(key, std.text.from_utf8_lossy(one.value.raw_bytes())) }
     }
     out.text("media", media)
     if !file.is_empty() { out.json("file", file) }
-    if !feature.has(ask, "id") { out.text("id", if named_anywhere(p, FREE_ONES[i].key) { free_name(p, "${FREE_ONES[i].key}-") } else { FREE_ONES[i].key.clone() }) }
-    if !feature.has(ask, "name") { out.text("name", FREE_ONES[i].en) }
-    if FREE_ONES[i].blocky && !feature.has(ask, "pixel") { out.flag("pixel", true) }
+    if !feature.has(ask, "id") { out.text("id", if named_anywhere(p, who.key) { free_name(p, "${who.key}-") } else { who.key.clone() }) }
+    if !feature.has(ask, "name") { out.text("name", who.name) }
+    if who.pixel && !feature.has(ask, "pixel") { out.flag("pixel", true) }
     let s = p.scene(scene_id(ask, p)?) ?? fail animation.stop(animation.NO_SCENE)
-    if s.is_3d() && !feature.has(ask, "on") {
+    if s.is_3d() && who.is_place {
+        if !feature.has(ask, "placement") { out.text("placement", "file") }
+        // A hair over the ground of the scene, which would show through its floor.
+        if !feature.has(ask, "y") && !feature.has(ask, "on") { out.number("y", ground_at(p, s, tempo.Time.seconds(animation.number_in(ask, "start", 0.0, 1000000.0)? ?? 0.0)) - 1.0) }
+    } else if s.is_3d() && !feature.has(ask, "on") {
         if !feature.has(ask, "y") { out.text("on", "ground") }
         if !feature.has(ask, "x") && !feature.has(ask, "z") {
             let x = room_beside(p, s, tempo.Time.seconds(animation.number_in(ask, "start", 0.0, 1000000.0)? ?? 0.0))

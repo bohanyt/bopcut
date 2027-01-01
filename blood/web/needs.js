@@ -165,7 +165,8 @@ async function fill(got) {
 	const { v: _, do: name, mode: __, ...fields } = message;
 	const goOn = here();
 	if (name === "scenes.multicam") return makeMulticam(clips, goOn);
-	const rest = needs.filter((what) => !HERE.includes(what));
+	// A model that is made from a description, or gets another face, is the server's work.
+	const rest = needs.filter((what) => !HERE.includes(what) || (what === "character" && got.make));
 	if (rest.length) {
 		const seat = sharedSeat();
 		if (!seat) throw Error(serverOnly());
@@ -180,7 +181,7 @@ async function fill(got) {
 		fields.picture = await pictureOf(file, time);
 	}
 	if (needs.includes("colors")) fields.colors = await colorsIn(got);
-	if (needs.includes("character")) {
+	if (needs.includes("character") && !got.make) {
 		const { bringCharacter } = await import("./characters.js");
 		fields.character_file = await bringCharacter(got.of);
 		if (!fields.character_file) return;

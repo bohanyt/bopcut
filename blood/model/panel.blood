@@ -230,6 +230,7 @@ priv fn model_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
             sheet.hint("stillHint", "Removing takes all keyframes of its parts, also those you made by hand.", "Menghapus membuang semua keyframe di bagian-bagiannya, termasuk yang kamu buat sendiri.")
         }
     }
+    face_fields(mut sheet, s, ids, at)
     part_parts(mut sheet, ask, p, s, ids, at)
     sheet.fold("shading", "Shading", "Pencahayaan", false)
     pick(mut sheet, s, ids, "modelShading")

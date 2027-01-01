@@ -1,0 +1,132 @@
+/// Models that are made from a few words or a picture: a blocky character by its look or its skin, a place to act in, and
+/// a character with a face of stickers. The server makes the file (`server/made-models.js`) and knows the words. So the
+/// message asks for it once, as for a free character, with what to make as `"make"`.
+namespace model
+
+/// The places there are (`server/blocks/sets.js`), and their names on the timeline.
+priv const PLACES: [(str, str); 6] = [("yard", "Yard"), ("house", "House"), ("room", "Room"), ("studio", "Studio"), ("street", "Street"), ("stage", "Stage")]
+
+/// What comes in with a model that is not one of the project's files yet.
+priv struct Coming { key: str, name: str, pixel: bool = true, is_place: bool = false }
+
+/// `model.add` with "look", "skin" or "set".
+priv fn add_made(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let sent: Vec<str> = [x.clone() for x in ["look", "skin", "set", "character", "media"] if feature.has(ask, x)]
+    if sent.len() > 1 { fail animation.stop("\"${sent[0]}\" and \"${sent[1]}\" are two ways to say which model. Send one of them.") }
+    let make = feature.Values.new()
+    let is_place = sent[0] == "set"
+    let key = "person"
+    let name = "Character"
+    if is_place {
+        key = (animation.field_text(ask, "set")? ?? "").trim().lower()
+        let i = PLACES.find_index({ x => x.0 == key }) ?? fail animation.stop("\"set\" is one of: ${std.text.join([x.0.clone() for x in PLACES], ", ")}. For a building of your own send \"media\".")
+        name = PLACES[i].1.clone()
+        make.text("set", key)
+        for x in ["sky", "color"] { if animation.field_text(ask, x)? is .Some(said) { make.text(x, said) } }
+    } else {
+        for x in ["sky", "color"] { if feature.has(ask, x) { fail animation.stop("\"${x}\" is for a \"set\".") } }
+        if sent[0] == "skin" { make.text("media", animation.field_text(ask, "skin")? ?? "") } else {
+            let look = ask.get("look") ?? fail animation.stop(LOOK_FORM)
+            if !look.is_object() { fail animation.stop(LOOK_FORM) }
+            make.json("look", std.text.from_utf8_lossy(look.raw_bytes()))
+        }
+    }
+    bring_model(ask, p, Coming { key: key.clone(), name: name.clone(), is_place }, .Some(make.done()))?
+}
+
+priv const LOOK_FORM: str = "\"look\" says how somebody looks, as {\"hair\":\"black\",\"shirt\":\"red\"}."
+
+/// Puts in what is coming once its file is there, and asks for that before. Everything else that is wrong is said first.
+priv fn bring_model(ask: std.json.DocNode, p: project.Project, who: Coming, make: Option<str>) -> feature.Reply fails { animation.Stop } {
+    let media = ""
+    let file = ""
+    if ask.get("character_file") is .Some(there) { if there.is_object() {
+        media = said_of(there, "media")
+        if there.get("file") is .Some(x) { file = std.text.from_utf8_lossy(x.raw_bytes()) }
+    } }
+    let line = as_model(ask, p, who, if media.is_empty() { who.key.clone() } else { media.clone() }, file)?
+    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    let reply = add(doc.root(), p)?
+    if !media.is_empty() { return reply }
+    // It would go in. Only its file is missing.
+    let v = feature.Values.new()
+    v.json("needs", "[\"character\"]")
+    if make is .Some(how) {
+        v.text("of", animation.field_text(ask, "name")? ?? who.key.clone())
+        v.json("make", how)
+    } else { v.text("of", who.key) }
+    feature.says(v)
+}
+
+priv const STICKERS_FORM: str = "Send \"clip\" with a character, as {\"clip\":\"hero\"}, and \"pack\" for stickers of your own: a folder with pictures and a pack.json."
+
+/// `model.stickers`: the clip shows a copy of its character whose face is stickers. Other clips keep the file they have.
+priv fn stickers(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip pack style hide head character_file")?
+    if !feature.has(ask, "clip") { fail animation.stop(STICKERS_FORM) }
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    need_model(old)?
+    let .Some(was) = old.media() else { fail animation.stop(STICKERS_FORM) }
+    let pack = animation.field_text(ask, "pack")? ?? "basic"
+    let hide = feature.texts(ask, "hide") catch { _wrong => fail animation.stop("\"hide\" is a list of parts of the head that go, as [\"Mask\"].") }
+    let .Some(there) = ask.get("character_file") else {
+        let make = feature.Values.new()
+        make.text("face", pack)
+        make.text("media", was)
+        for x in ["style", "head"] { if animation.field_text(ask, x)? is .Some(said) { make.text(x, said) } }
+        if hide is .Some(all) { make.json("hide", animation.names_json(all)) }
+        let v = feature.Values.new()
+        v.json("needs", "[\"character\"]")
+        v.text("of", "${called(old)} face")
+        v.json("make", make.done())
+        return feature.says(v)
+    }
+    let media = said_of(there, "media")
+    let sent = there.get("file") ?? fail animation.stop(FILE_FORM)
+    let file = read_file(sent) ?? fail animation.stop(FILE_FORM)
+    if media.is_empty() { fail animation.stop(FILE_FORM) }
+    let new = old.to_owned()
+    new.content = .Image(media.clone())
+    let kept = project.Params.new()
+    for e in new.params.entries_view() { if is_in_file(e.key, file) { kept.set(e.key, e.value.clone()) } }
+    new.params = kept
+    new.params.set(FILE, .Json(write_file(file)))
+    new.animations.retain({ a => is_in_file(a.path, file) })
+    let edits: Vec<project.Edit> = []
+    animation.add_changes(mut edits, at.scene, old, new)
+    let v = feature.Values.new()
+    v.text("clip", called(new))
+    for slot in slots_of(file.parts) {
+        if slot.key == "eyeR" { v.json("eyes", animation.names_json(slot.looks)) }
+        if slot.key == "mouth" { v.json("mouths", animation.names_json(slot.looks)) }
+    }
+    v.json("extras", animation.names_json(looks_after(file.parts, "Extra_")))
+    animation.step(ask, p, "Face of stickers", move edits, v)?
+}
+
+/// Whether a setting still means something with another file: one of a part does when the file has that part.
+priv fn is_in_file(key: str, file: File) -> bool {
+    let rest = animation.after_word(key, "part.") ?? return true
+    let words: Vec<str> = std.text.split(rest, ".")
+    file.parts.contains(words[0])
+}
+
+/// The button "Use a face of stickers". The file comes as for a free character, and the press is sent again with it.
+priv fn press_stickers(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> feature.Reply fails { animation.Stop } {
+    if faced(s, ids).is_none() { return .Unknown }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("clip", ids[0])
+    if ask.get("character_file") is .Some(x) { v.json("character_file", std.text.from_utf8_lossy(x.raw_bytes())) }
+    let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    let reply = stickers(doc.root(), p)?
+    let .Says { values, .. } = reply else { return reply }
+    let send = feature.Values.new()
+    send.text("do", "model.press")
+    for key in ["key", "scene", "clips", "at", "lang"] { if ask.get(key) is .Some(x) { send.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    let end = "}"
+    .Says { values: "${values[0..values.len() - 1]},\"send\":${send.done()}${end}", text: "" }
+}

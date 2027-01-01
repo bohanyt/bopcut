@@ -30,22 +30,36 @@ priv fn face_parts(c: project.Clip) -> Vec<str> {
 /// What comes after "Mouth_" or "EyeR_" in the names of the parts.
 priv fn looks_after(parts: Vec<str>, start: str) -> Vec<str> {
     let out: Vec<str> = []
-    for x in parts { if x.starts_with(start) && x.len() > start.len() { out.push(x[start.len()..].clone()) } }
+    for x in parts { if x.starts_with(start) && x.len() > start.len() && !x.ends_with("_of_file") { out.push(x[start.len()..].clone()) } }
     out
+}
+
+/// The mouth that is on a face while no other is. Of a face of stickers it comes before the mouth that talks; one that
+/// always smiles has this one. Empty for a blocky face, which has none.
+priv fn mouth_at_rest(parts: Vec<str>, mouths: Vec<str>) -> str {
+    if has_stickers(parts) {
+        for x in parts {
+            if x == "Mouth" { break }
+            if x.starts_with("Mouth_") && mouths.contains(x[6..]) { return x[6..].clone() }
+        }
+    }
+    if mouths.contains("Smile") && parts.contains("EyeR") { "Smile" } else { "" }
 }
 
 /// What one part of the face is to be: a number or a switch.
 priv struct Worn { key: str, to: project.Value }
 
-/// The settings of a whole face as it is to be worn, those too that go back to how they were made.
-priv fn worn(ask: std.json.DocNode, c: project.Clip) -> Vec<Worn> fails { animation.Stop } {
+/// What a message wants of a face. `eyes`: of each side, empty for the eye at rest and "." for no change. `extra` is
+/// empty when none is named, and `on` whether it comes.
+priv struct Picks { mouth: Option<str>, eyes: Vec<str>, brow: Option<f64>, extra: str, on: bool }
+
+priv fn picks_in(ask: std.json.DocNode, c: project.Clip) -> Picks fails { animation.Stop } {
     let parts = face_parts(c)
     let name = (animation.field_text(ask, "face")? ?? "").lower()
     let mouths = looks_after(parts, "Mouth_")
-    // One that always smiles has this mouth on it, and the others wait.
-    let rest = if mouths.contains("Smile") && parts.contains("EyeR") { "Smile" } else { "" }
+    let rest = mouth_at_rest(parts, mouths)
     let mouth: Option<str> = .None
-    let eyes = [".", "."]
+    let eyes: Vec<str> = [".", "."]
     let brow: Option<f64> = .None
     if !name.is_empty() {
         if FEELINGS.find_index({ x => x.name == name }) is .Some(i) {
@@ -75,8 +89,21 @@ priv fn worn(ask: std.json.DocNode, c: project.Clip) -> Vec<Worn> fails { animat
             if sent == "open" { eyes[n] = "" } else { eyes[n] = one_of(sent, have) ?? fail animation.stop("\"${called(c)}\" has no eyes \"${sent}\". It has: ${if have.is_empty() { "one pair that stays as it is" } else { "open, ${std.text.join(have, ", ")}" }}.") }
         }
     }
+    let extra = ""
+    if animation.field_text(ask, "extra")? is .Some(sent) {
+        let have = looks_after(parts, "Extra_")
+        extra = one_of(sent, have) ?? fail animation.stop("\"${called(c)}\" has no extra \"${sent}\". It has: ${if have.is_empty() { "none" } else { std.text.join(have, ", ") }}.")
+    }
+    Picks { mouth, eyes, brow, extra, on: animation.flag_in(ask, "on")? ?? true }
+}
+
+/// The settings of a whole face as it is to be worn, those too that go back to how they were made.
+priv fn worn(asked_for: Picks, parts: Vec<str>) -> Vec<Worn> {
+    let mouths = looks_after(parts, "Mouth_")
+    let rest = mouth_at_rest(parts, mouths)
+    let eyes = asked_for.eyes.clone()
     let out: Vec<Worn> = []
-    if mouth is .Some(m) {
+    if asked_for.mouth is .Some(m) {
         for x in mouths {
             if x == rest && !rest.is_empty() { out.push(Worn { key: "part.Mouth_${x}.visible", to: .Flag(x == m) }) } else { out.push(Worn { key: "part.Mouth_${x}.positionZ", to: .Number(if x == m { OUT } else { 0.0 }) }) }
         }
@@ -96,7 +123,7 @@ priv fn worn(ask: std.json.DocNode, c: project.Clip) -> Vec<Worn> fails { animat
             }
         }
     }
-    if brow is .Some(turn) {
+    if asked_for.brow is .Some(turn) {
         for n in 0..2 {
             let own = if n == 0 { turn } else { 0.0 - turn }
             // Brows of a blocky head wait inside it as well.
@@ -107,11 +134,7 @@ priv fn worn(ask: std.json.DocNode, c: project.Clip) -> Vec<Worn> fails { animat
             if parts.contains("Eyebrow${SIDES[n]}") { out.push(Worn { key: "part.Eyebrow${SIDES[n]}.rotationZ", to: .Number(own) }) }
         }
     }
-    if animation.field_text(ask, "extra")? is .Some(sent) {
-        let have = looks_after(parts, "Extra_")
-        let x = one_of(sent, have) ?? fail animation.stop("\"${called(c)}\" has no extra \"${sent}\". It has: ${if have.is_empty() { "none" } else { std.text.join(have, ", ") }}.")
-        out.push(Worn { key: "part.Extra_${x}.positionZ", to: .Number(if animation.flag_in(ask, "on")? ?? true { OUT } else { 0.0 }) })
-    }
+    if !asked_for.extra.is_empty() { out.push(Worn { key: "part.Extra_${asked_for.extra}.positionZ", to: .Number(if asked_for.on { OUT } else { 0.0 }) }) }
     out
 }
 
@@ -134,7 +157,9 @@ priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     need_model(old)?
     let new = old.to_owned()
     take_file(ask, mut new)?
-    let all = worn(ask, new)?
+    let asked_for = picks_in(ask, new)?
+    let parts = face_parts(new)
+    let all = worn(asked_for, parts)
     if all.is_empty() {
         if feature.has(ask, "face") || feature.has(ask, "mouth") { fail animation.stop("The model of \"${called(new)}\" has no face that can change: no part \"Mouth_...\", \"BrowR\" or \"EyeR_...\". model.read lists its parts.") }
         fail animation.stop("${FACE_FORM} Or \"mouth\", \"eyes\", \"eyeR\", \"eyeL\", \"extra\" one by one.")
@@ -149,7 +174,12 @@ priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         return changed(ask, p, "Face", at.scene, old, new)?
     }
     let start = animation.time_in(new, from ?? 0.0)?
-    let end: Option<tempo.Time> = if long is .Some(x) { .Some(start.add(tempo.Time.seconds(x))) } else { next_change(new, all, start) }
+    let until: Option<tempo.Time> = if long is .Some(x) { .Some(start.add(tempo.Time.seconds(x))) } else { .None }
+    if has_stickers(parts) {
+        wear_all(mut new, parts, asked_for, start, until)?
+        return changed(ask, p, "Face", at.scene, old, new)?
+    }
+    let end = if until.is_some() { until } else { next_change(new, all, start) }
     for x in all { wear(mut new, x, start, end)? }
     changed(ask, p, "Face", at.scene, old, new)?
 }

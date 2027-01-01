@@ -232,3 +232,6 @@ text Transparent
 text New
 text Graphic
 text Start
+
+# The name of a piece of furniture in a 3D room.
+text Table

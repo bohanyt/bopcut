@@ -1,0 +1,30 @@
+/// Models made from a few words: what is asked of the server, and where they stand.
+namespace model
+
+test "a drawn character asks for its file once, and goes in as any other" {
+    let c = stage()
+    assert send(mut c, "add", r#"{"look":{"hair":"black"},"start":1,"duration":2,"name":"Ann"}"#) == "{\"needs\":[\"character\"],\"of\":\"Ann\",\"make\":{\"look\":{\"hair\":\"black\"}}}\n"
+    assert send(mut c, "add", r#"{"skin":"m3"}"#) == "{\"needs\":[\"character\"],\"of\":\"person\",\"make\":{\"media\":\"m3\"}}\n"
+    assert send(mut c, "add", "{\"scene\":\"s\",\"look\":{\"hair\":\"black\"},\"start\":1,\"duration\":2,\"name\":\"Ann\",${STREAMER}}") == "ok {\"clip\":\"person\"}"
+    let k = clip(c, "person")
+    assert k.content is .Image(media) && media == "m-7" && k.name == "Ann" && k.start == seconds(1.0) && text(c, "person", "modelTexture") == "pixel"
+}
+
+test "a place fills a scene, right over its ground" {
+    let c = stage()
+    assert send(mut c, "add", r#"{"scene":"stage","set":"street","sky":"night"}"#) == "{\"needs\":[\"character\"],\"of\":\"street\",\"make\":{\"set\":\"street\",\"sky\":\"night\"}}\n"
+    assert send(mut c, "add", "{\"scene\":\"stage\",\"set\":\"stage\",\"color\":\"red\",\"id\":\"place\",${STREAMER}}") == "ok {\"clip\":\"place\"}"
+    assert text(c, "place", "modelPlacement") == "file" && clip(c, "place").name == "Stage" && number(c, "place", "transform.positionY") == number(c, "ann", "transform.positionY") - 1.0
+    // It is in the middle, whoever stands there.
+    assert clip(c, "place").params.number("transform.positionX") ?? 0.0 == 0.0
+}
+
+test "what does not go together is refused before anything is made" {
+    let c = stage()
+    assert send(mut c, "add", r#"{"set":"moon"}"#).starts_with("\"set\" is one of: yard, house, room, studio, street, stage.")
+    assert send(mut c, "add", r#"{"set":"street","media":"m1"}"#).starts_with("\"set\" and \"media\" are two ways to say which model.")
+    assert send(mut c, "add", r#"{"look":"tall"}"#).starts_with("\"look\" says how somebody looks")
+    assert send(mut c, "add", r#"{"look":{},"sky":"night"}"#) == "\"sky\" is for a \"set\"."
+    assert send(mut c, "add", r#"{"set":"street","size":"big"}"#).contains("\"size\"")
+    assert send(mut c, "add", r#"{"media":"m1","sky":"night"}"#).starts_with("\"sky\" means nothing here.")
+}

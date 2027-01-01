@@ -33,6 +33,7 @@ import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
 import { busiest, countChat } from "./chat.js";
 import { characterFile } from "./characters.js";
+import { madeModel } from "./made-models.js";
 import { colorsOf } from "./colors.js";
 import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
@@ -1520,7 +1521,7 @@ export class Agents {
 			fields.wave = {};
 			for (const clip of got.clips) fields.wave[clip] = await this.#waveIn(project, clip, fields.scene, text, until);
 		}
-		if (lacks.includes("character")) fields.character_file = await this.#character(project, got.of);
+		if (lacks.includes("character")) fields.character_file = await this.#character(project, got, until);
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
 		if (lacks.includes("loud")) {
 			await this.#measured(project, [got.media].flat(), until);
@@ -1568,9 +1569,9 @@ export class Agents {
 		return { fields, notes };
 	}
 
-	/** A free character as a file of the project, and what is in it. The same one again is the same file. */
-	async #character(project, key) {
-		const bytes = await characterFile(key);
+	/** A free character as a file of the project, or one that is made (made-models.js), and what is in it. The same one again is the same file. */
+	async #character(project, { of: key, make }, until) {
+		const bytes = make ? Buffer.from(await this.#madeModel(project, make, until)) : await characterFile(key);
 		for (const { id, kind, path, bytes: long } of this.outside.kept(project, "media")?.files ?? []) {
 			if (kind !== "model" || (long !== undefined && long !== bytes.length)) continue;
 			const real = await this.files.find(project, path).catch(() => null);
@@ -1579,10 +1580,32 @@ export class Agents {
 		}
 		const part = await this.files.place(project);
 		await writeFile(part, bytes);
-		const made = await this.received(project, part, `${key}.glb`, {}, "", "sounds");
+		const made = await this.received(project, part, `${key.replace(/[\\/:*?"<>|]+/g, " ").trim() || "model"}.glb`, {}, "", "sounds");
 		if (!made.ok) throw new Refusal("call", made.why);
 		const { path } = this.outside.kept(project, "media").files.find((one) => one.id === made.got.media);
 		return { media: made.got.media, file: modelOf(await this.files.find(project, path)) };
+	}
+
+	/** The bytes of a model that a message describes. A file it is made from is one of the project's, and a pack of stickers a folder that is open. */
+	async #madeModel(project, { media, face, look, set, sky, color, style, hide, head }, until) {
+		const make = { look, set, sky, color, style, hide, head };
+		const mark = createHash("sha256").update(JSON.stringify([media, face, make]));
+		if (media !== undefined) {
+			const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+			if (face === undefined && file?.kind !== "image") throw new Refusal("call", `"skin" is the id of a PNG of the project, and "${media}" is none: media.add brings one in. To have a character drawn, send "look" in place of "skin".`);
+			if (face !== undefined && file?.kind !== "model") throw new Refusal("call", `The file of this character is not here: "${media}".`);
+			const bytes = new Uint8Array(await readFile(await this.files.find(project, file.path)));
+			mark.update(bytes);
+			make[face === undefined ? "skin" : "of"] = bytes;
+		}
+		if (face !== undefined) {
+			make.face = face;
+			if (face !== "basic") {
+				const open = (path) => this.files.find(project, path, { folder: true });
+				make.folder = await open(face).catch((error) => open(`faces/${face}`).catch(() => Promise.reject(new Refusal("call", `"pack" is "basic", or a folder with your stickers and a pack.json. ${error.message}`))));
+			}
+		}
+		return this.#inTime(`made ${project} ${mark.digest("hex")}`, until, (more) => madeModel(make, more), { says: "being made" });
 	}
 
 	/** The beats of the song that a clip plays, on the audio track that it plays. */

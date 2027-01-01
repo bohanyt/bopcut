@@ -105,6 +105,21 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         }
         return t.done("Add motion")
     }
+    if animation.after_word(key, "face:") is .Some(name) {
+        if !FEELING_NAMES.any({ x => x.0 == name }) { return .Unknown }
+        let v = feature.Values.new()
+        v.text("face", name)
+        return change_face(sheet, p, s, ids, at, v)?
+    }
+    if animation.after_word(key, "extra:") is .Some(name) {
+        let parts = faced(s, ids) ?? return .Unknown
+        let c = s.clip(ids[0]) ?? return .Unknown
+        let v = feature.Values.new()
+        v.text("extra", name)
+        v.flag("on", !is_out(c, "Extra_${name}", at.sub(c.start).clamp(tempo.Time.ZERO, c.duration)))
+        return if looks_after(parts, "Extra_").contains(name) { change_face(sheet, p, s, ids, at, v)? } else { .Unknown }
+    }
+    if key == "stickers" { return press_stickers(ask, p, s, ids)? }
     if key == "still" && (kind == .Alone || kind == .Stands) {
         // Its parts go back to how they stood without keyframes. Where the clip itself goes stays.
         for id in ids {
@@ -159,6 +174,14 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
     if key == "part" { return pick_part(s, animation.picked(ask, s)?, value) }
     let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
     if animation.after_word(key, "hold:") is .Some(hand) { return take_hold(ask, p, s, ids, hand, value, at)? }
+    if animation.after_word(key, "wear:") is .Some(place) {
+        let parts = faced(s, ids) ?? return .Unknown
+        let i = slots_of(parts).find_index({ x => x.key == place }) ?? return .Unknown
+        if !slots_of(parts)[i].looks.contains(value) { return .Unknown }
+        let v = feature.Values.new()
+        v.text(place, value)
+        return change_face(sheet, p, s, ids, at, v)?
+    }
     if key == "pose" { return turn_part(sheet, p, s, ids, at, value)? }
     let t = animation.turn_of(p)
     if animation.after_word(key, "pick:") is .Some(name) {
