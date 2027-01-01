@@ -41,6 +41,7 @@ test "undo takes back what was done last, the person's step or the agent's" {
     assert back(mut r) && stands(r) == "Photo 0" && !back(mut r)
     assert r.sides[0].c.redo_label() == .Some("Rename") && again(mut r) && r.sides[0].c.redo_by() == "Helper"
     assert again(mut r) && stands(r) == "mine 99" && !again(mut r)
+    r.sides[1].c.begin_turn("Helper")
     assert r.sides[1].c.history.undo_count() == 1 && undo(mut r.sides[1], .Strict)
     settle(mut r)
     assert stands(r) == "mine 0" && agree(r) && told(r.sides[0]) == ""
