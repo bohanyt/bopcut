@@ -64,7 +64,7 @@ export function binParts([bring, , hint, missing]) {
 	}));
 	// What is missing stands before the rest, with how to get it back.
 	const gone = only3d || (hasOwnHead && isFiltered()) ? [] : missingFiles();
-	tiles.unshift(...gone.map(({ id, name }) => ({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true })));
+	tiles.unshift(...gone.map(({ id, name, kind }) => ({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true, draws: { video: "film", image: "image", model: "model" }[kind] })));
 	const lacks = gone.length ? [{ kind: "text", key: "missing", label: howMany(gone.length) }, { kind: "button", key: "relink", label: say(...RELINK), sign: "link" }] : [];
 	if (hasOwnHead) {
 		const inFolders = folderParts(false);
