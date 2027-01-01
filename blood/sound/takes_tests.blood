@@ -153,7 +153,7 @@ test "lines on two tracks make room together, and come back together" {
     assert project.save(c.project) == before
 }
 
-test "another take has none of the captions of the one before, and says what did not move with the lines" {
+test "another take has none of the captions of the one before" {
     let c = talk()
     let _ = recorded(mut c, "v1", "6", "\"at\":0")
     let _ = recorded(mut c, "v2", "2", "\"at\":6")
@@ -170,7 +170,7 @@ test "another take has none of the captions of the one before, and says what did
     c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: move texts })
     let before = project.save(c.project)
     let said = recorded(mut c, "w1", "7", "\"again\":\"$id\",\"at\":0,\"instead\":true")
-    assert said == "ok {\"clip\":\"$id\",\"take\":2,\"takes\":2,\"captions\":3,\"stays\":true}"
+    assert said == "ok {\"clip\":\"$id\",\"take\":2,\"takes\":2,\"captions\":3}"
     assert voices(c.project) == "w1 0-7 0, v2 7.6-9.6 0"
     // That of the next line went along with it.
     let left: Vec<str> = ["${one.id} ${sec(one.start)}" for one in c.project.scenes[0].tracks.overlay[0].clips]
@@ -189,7 +189,17 @@ test "a line goes round a song that is in its way" {
         if source_of(c.project.scenes[0].tracks.audio[0].clips[i]) == "x" { c.project.scenes[0].tracks.audio[0].clips[i].params = project.Params.new() }
     }
     let id = voice_id(c.project, "v1")
-    assert recorded(mut c, "w1", "3", "\"again\":\"$id\",\"at\":16").starts_with("ok ")
+    let before = project.save(c.project)
+    // It was put to the second line, and goes along with that.
+    assert recorded(mut c, "w1", "3", "\"again\":\"$id\",\"at\":16").ends_with(r#","takes":2}"#)
+    assert voices(c.project) == "w1 16-19 0, v2 19-21 0" && spans(c.project, "music").contains("21-24")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // A locked one stays.
+    for i in 0..c.project.scenes[0].tracks.audio[0].clips.len() {
+        if source_of(c.project.scenes[0].tracks.audio[0].clips[i]) == "x" { c.project.scenes[0].tracks.audio[0].clips[i].locked = true }
+    }
+    assert recorded(mut c, "w1", "3", "\"again\":\"$id\",\"at\":16").ends_with(r#","stays":true}"#)
     assert voices(c.project) == "v2 19-21 0, w1 16-19 1" && spans(c.project, "music").contains("20-23")
 }
 

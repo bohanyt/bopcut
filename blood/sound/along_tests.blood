@@ -1,0 +1,143 @@
+/// What goes along with the recorded lines when one of them is said again, and what stays.
+namespace sound
+
+/// Recorded lines `l1`, `l2` and so on from one time to another, pictures on the main track, and sounds under them.
+priv fn talked(lines: Vec<(f64, f64)>, move main: Vec<project.Clip>, move sounds: Vec<project.Clip>) -> project.Client {
+    let p = project_with(move main, move sounds)
+    let row = project.Track { id: "voice", name: "Voice", kind: .Audio }
+    for x in lines {
+        let n = row.clips.len() + 1
+        let length = at(x.1 - x.0)
+        let c = project.Clip { id: "l$n", name: "Line $n", content: .Sound("v$n"), start: at(x.0), duration: length, source_duration: .Some(length) }
+        c.params.set(TAKES, .Json(takes_json([Take { media: "v$n", length: x.1 - x.0, name: "Line $n" }])))
+        row.clips.push(move c)
+    }
+    p.scenes[0].tracks.audio.push(move row)
+    project.Client.alone(move p)
+}
+
+/// Four lines, each with its picture, a title in the second and one at the third, and a song that ends with them.
+priv fn four() -> project.Client {
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0), (7.0, 9.0)], [picture_from("p1", 0.0, 2.0), picture_from("p2", 2.0, 3.0), picture_from("p3", 5.0, 2.0), picture_from("p4", 7.0, 2.0)], [clip_from("song", .Sound("tune"), 0.0, 9.0)])
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: [text_from("t2", 3.0, 1.0), text_from("t3", 5.0, 1.5)] })
+    c
+}
+
+priv fn text_from(id: str, start: f64, length: f64) -> project.Clip { project.Clip { id: id.clone(), content: .Text(.None), start: at(start), duration: at(length) } }
+
+/// Says the line `l2` once more.
+priv fn said_again(mut c: project.Client, media: str, length: str) -> str { recorded(mut c, media, length, "\"again\":\"l2\"") }
+
+priv const ONLY: str = r#"ok {"clip":"l2","take":2,"takes":2}"#
+
+test "what was cut to a line stays cut to it when a line before gets longer or shorter" {
+    let c = four()
+    c.project.scenes[0].tracks.main.clips[2].agent_id = .Some("p3")
+    let before = project.save(c.project)
+    assert said_again(mut c, "w", "5") == ONLY
+    assert spans(c.project, "voice") == "l1 0-2, l2 2-7, l3 7-9, l4 9-11" && spans(c.project, "main") == "p1 0-2, p2 2-7, p3 7-9, p4 9-11"
+    assert spans(c.project, "texts") == "t2 3-4, t3 7-8.5" && spans(c.project, "music") == "song 0-11"
+    // It only went along: no mark of a person.
+    assert c.project.scenes[0].tracks.main.clips.any({ x => x.agent_id.is_some() && x.human_fields.is_none() })
+    // The title in the line would begin after its end.
+    assert said_again(mut c, "x", "1").starts_with("ok ") && spans(c.project, "voice") == "l1 0-2, l2 2-3, l3 3-5, l4 5-7"
+    assert spans(c.project, "main") == "p1 0-2, p2 2-3, p3 3-5, p4 5-7" && spans(c.project, "texts") == "t2 2.2-3, t3 3-4.5" && spans(c.project, "music") == "song 0-7"
+    for _i in 0..2 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "after thirty seconds by mistake two seconds bring everything back to its line" {
+    let c = four()
+    let before = project.save(c.project)
+    assert said_again(mut c, "w", "30") == ONLY && spans(c.project, "main") == "p1 0-2, p2 2-32, p3 32-34, p4 34-36"
+    assert said_again(mut c, "x", "2").starts_with("ok ")
+    assert spans(c.project, "main") == "p1 0-2, p2 2-4, p3 4-6, p4 6-8" && spans(c.project, "texts") == "t2 3-4, t3 4-5.5" && spans(c.project, "music") == "song 0-8"
+    assert send(mut c, "choose_take", r#"{"clip":"l2","take":1,"person":true}"#).starts_with("ok ") && spans(c.project, "main") == "p1 0-2, p2 2-5, p3 5-7, p4 7-9"
+    for _i in 0..3 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "pauses that are closed take along what comes after them" {
+    let c = four()
+    assert send(mut c, "tighten", r#"{"clip":"l2","person":true,"whole":true,"at":2,"pauses":[[2,3]]}"#).starts_with("ok ")
+    assert spans(c.project, "voice") == "l1 0-2, l2 2-4.167, l3 4.167-6.167, l4 6.167-8.167" && spans(c.project, "main") == "p1 0-2, p2 2-4.167, p3 4.167-6.167, p4 6.167-8.167"
+}
+
+test "a line that was left out takes along what comes after it, and has nothing over it yet" {
+    let c = four()
+    let before = project.save(c.project)
+    assert recorded(mut c, "n", "1.5", "\"at\":5,\"between\":true").ends_with(r#","take":1,"takes":1}"#)
+    assert spans(c.project, "main") == "p1 0-2, p2 2-5, p3 6.5-8.5, p4 8.5-10.5" && spans(c.project, "texts") == "t2 3-4, t3 6.5-8" && spans(c.project, "music") == "song 0-10.5"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a cut in the silence between two lines goes with the next one" {
+    let c = talked([(0.0, 2.0), (4.0, 6.0)], [picture_from("a", 0.0, 2.0), picture_from("b", 2.0, 2.0), picture_from("c", 4.0, 2.0)], [])
+    let id = "\"again\":\"l1\""
+    let before = project.save(c.project)
+    // The silence is long enough for it.
+    assert recorded(mut c, "w", "3", id).starts_with("ok ") && spans(c.project, "main") == "a 0-2, b 2-4, c 4-6"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert recorded(mut c, "x", "5", id).starts_with("ok ") && spans(c.project, "voice") == "l1 0-5, l2 5.6-7.6" && spans(c.project, "main") == "a 0-3.6, b 3.6-5.6, c 5.6-7.6"
+}
+
+test "what is locked stays, and so does what would lie on it" {
+    let c = four()
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "more", kind: .Video, locked: true, clips: [picture_from("q3", 5.0, 2.0)] })
+    assert said_again(mut c, "w", "5").ends_with(r#","stays":true}"#) && spans(c.project, "more") == "q3 5-7" && spans(c.project, "main") == "p1 0-2, p2 2-7, p3 7-9, p4 9-11"
+    let d = four()
+    d.project.scenes[0].tracks.main.clips[3].locked = true
+    assert said_again(mut d, "w", "5").ends_with(r#","stays":true}"#) && spans(d.project, "main") == "p1 0-2, p2 2-5, p3 5-7, p4 7-9"
+    assert spans(d.project, "voice") == "l1 0-2, l2 2-7, l3 7-9, l4 9-11" && spans(d.project, "texts") == "t2 3-4, t3 7-8.5"
+}
+
+test "a video goes on as far as its file, and then there is a gap" {
+    let c = four()
+    let short = clip_from("p2", .Video("rec"), 2.0, 3.0)
+    short.source_duration = .Some(at(4.0))
+    short.trim_end = at(1.0)
+    c.project.scenes[0].tracks.main.clips[1] = move short
+    assert said_again(mut c, "w", "5").ends_with(r#","gap":true}"#) && spans(c.project, "main") == "p1 0-2, p2 2-6, p3 7-9, p4 9-11"
+    // A film under all of them stays, and nothing is cut off it.
+    let d = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [clip_from("all", .Video("rec"), 0.0, 20.0)], [])
+    for length in ["5", "1"] { assert said_again(mut d, "w$length", length).starts_with("ok ") && spans(d.project, "main") == "all 0-20" }
+}
+
+test "a transition between two pictures goes along" {
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [clip_from("p2", .Video("one"), 2.0, 3.0), clip_from("p3", .Video("two"), 5.0, 2.0)], [])
+    let part = clip_from("x", .Video("one"), 5.0, 0.5)
+    part.trim_start = at(3.0)
+    part.trim_end = at(56.5)
+    part.links.transition_of = .Some("p3")
+    part.links.transition_from = .Some("p2")
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "over", kind: .Video, clips: [part] })
+    assert said_again(mut c, "w", "5") == ONLY && spans(c.project, "main") == "p2 2-7, p3 7-9" && spans(c.project, "over") == "x 7-7.5"
+    assert said_again(mut c, "y", "2").starts_with("ok ") && spans(c.project, "main") == "p2 2-4, p3 4-6" && spans(c.project, "over") == "x 4-4.5"
+}
+
+test "music that goes down under the lines still does, and notes stay with them" {
+    let c = talked([(1.0, 3.0), (4.0, 6.0), (7.0, 9.0)], [], [clip_from("song", .Sound("tune"), 0.0, 30.0)])
+    c.project.scenes[0].notes = [project.Note { time: at(2.0), id: .Some("n1"), key: "n1" }, project.Note { time: at(7.5), duration: .Some(at(1.0)), id: .Some("n2"), key: "n2" }, project.Note { time: at(8.0), id: .Some("n3"), key: "n3", clips: .Some(["l3"]) }]
+    assert send(mut c, "duck", r#"{"clips":["song"],"speech":[[1,3],[4,4.5],[5.3,6],[7,9]]}"#).starts_with("ok ")
+    let ducked = keys_line(c.project, "song")
+    assert ducked == "0:0 0.85:0 1:-12 3:-12 3.5:0 3.85:0 4:-12 4.5:-12 5:0 5.15:0 5.3:-12 6:-12 6.5:0 6.85:0 7:-12 9:-12 9.5:0"
+    // The pause before the third line is short now: no time to come up in between.
+    assert said_again(mut c, "w", "4") == ONLY && spans(c.project, "voice") == "l1 1-3, l2 4-8, l3 8.6-10.6" && spans(c.project, "music") == "song 0-30"
+    assert keys_line(c.project, "song") == "0:0 0.85:0 1:-12 3:-12 3.5:0 3.85:0 4:-12 8:-12 8.6:-12 10.6:-12 11.1:0"
+    assert std.text.join(["${sec(n.time)}" for n in c.project.scenes[0].notes], " ") == "2 9.1 9.6" && c.project.scenes[0].notes[1].duration == .Some(at(1.0))
+    let _ = try c.undo(.Strict)
+    assert keys_line(c.project, "song") == ducked
+    // The third line stays behind its silence.
+    assert said_again(mut c, "x", "1") == ONLY && spans(c.project, "voice") == "l1 1-3, l2 4-5, l3 7-9"
+    assert keys_line(c.project, "song") == "0:0 0.85:0 1:-12 3:-12 3.5:0 3.85:0 4:-12 5:-12 5.5:0 6.85:0 7:-12 9:-12 9.5:0"
+}
+
+test "volume keys made by hand go with their line" {
+    let c = talked([(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)], [], [clip_from("song", .Sound("tune"), 0.0, 30.0)])
+    let times: Vec<f64> = [0.0, 3.0, 5.0]
+    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k$t", time: at(t), value: .Number(0.0 - t) } for t in times]
+    c.project.scenes[0].tracks.audio[0].clips[0].animations.push(project.Animation { path: "volume", channels: .One(project.Channel { keys }) })
+    assert said_again(mut c, "w", "5") == ONLY && keys_line(c.project, "song") == "0:0 3:-3 8:-5"
+}
