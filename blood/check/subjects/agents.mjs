@@ -234,7 +234,7 @@ export default async function (page, check, { steps }) {
 		id = first;
 	});
 
-	await check("Ctrl+Z takes back what the AI did last, all of its call, then the person's own step, and redo has both again", async () => {
+	await check("Ctrl+Z takes back what the AI did last, all of its call, then the person's own step, redo has both again, and so after a reload", async () => {
 		await leave();
 		id = `agents-undo-${Date.now().toString(36)}`;
 		await steps.make(id, JSON.stringify(SAMPLE));
@@ -274,6 +274,39 @@ export default async function (page, check, { steps }) {
 		} finally {
 			await page.setStyle("plain", "en");
 		}
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await becomes("- - boom", "after two undos");
+
+		// What can't be done again is passed over: the person's own step behind it is not lost.
+		await does(id, [{ do: "text", clip: "c7", text: "THREE" }]);
+		await becomes("THREE - boom", "the next words of the AI");
+		const again = await page.clip("Boom");
+		await page.click(again.x + again.width / 2, again.y + again.height / 2);
+		await page.key("Delete");
+		await becomes("THREE - -", "after the person's delete");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await becomes("- - boom", "after two undos more");
+		await does(id, [{ do: "text", clip: "c7", text: "FOUR" }]);
+		await becomes("FOUR - boom", "other words of the AI");
+		await page.key("Control+Shift+z");
+		await page.until(() => /stays undone/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say why", 8000);
+		equal(await stand(), "FOUR - boom", "after a redo that can't be");
+		await page.look("redo-passed-over");
+		await page.key("Control+Shift+z");
+		await becomes("FOUR - -", "after the next redo");
+
+		await page.settled();
+		await tab.reload();
+		await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
+		await page.prepare();
+		await open();
+		await page.key("Control+z");
+		await becomes("FOUR - boom", "after a reload and one undo");
+		await page.key("Control+z");
+		await becomes("- - boom", "after a reload and two");
+		await page.readZoom();
 		id = first;
 	});
 

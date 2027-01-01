@@ -2,59 +2,138 @@
 /// one call of an agent did is one step here. It holds each step as its JSON and never the project: undo is a new step
 /// that says what it replaces, as every other step does (`client.blood`).
 ///
-/// A step whose undo is refused stays where it is. `skip` puts it aside so that older steps can be
-/// undone; it stays done in the project, and `unskip` brings it back.
+/// A step whose undo is refused, here or by the log, stays where it is. `skip` marks it as passed over, so that older
+/// steps can be undone: it stays done in the project. When nothing else is left the marks go, and it is the next again.
+/// The same goes for a step that can't be redone.
 namespace project
 
 pub struct History {
     priv done: Vec<Kept> = []
     priv undone: Vec<Kept> = []
-    priv skipped: Vec<Kept> = []
     /// Those another writer took back, as a person does with an agent's.
     priv taken: Vec<Kept> = []
+    /// Steps that were undone before a new one came, while the log may still refuse that undo: it is done then after all.
+    priv cleared: Vec<Kept> = []
+    /// The last number that was given (`Kept.at`, `Kept.un`).
+    priv count: u64 = 0
     /// Older steps are forgotten.
     pub limit: u64 = 200
 }
 
 /// A step: its edits and what takes them back, each as a JSON list. `id` names several steps of one call as "agent#5-7".
 /// `by` is what the program is called that made it, empty for a person's.
-priv struct Kept { id: str, label: str, by: str = "", edits: str, back: str }
+priv struct Kept {
+    id: str
+    label: str
+    by: str = ""
+    edits: str
+    back: str
+    /// Its place among the steps that are done, and among those that are undone: a higher number is a later one.
+    at: u64 = 0
+    un: u64 = 0
+    /// It could not be undone, or redone: others come first.
+    passed: bool = false
+    /// Steps of others may have come after it that this history does not have: it is undone exactly or not at all.
+    exact: bool = false
+}
 
 pub fn History.new() -> History { History {} }
 
 /// What undo and redo would do next, in the words of the step.
-pub fn History.undo_label(h: History) -> Option<view str> { if h.done.is_empty() { .None } else { .Some(h.done[h.done.len() - 1].label) } }
-pub fn History.redo_label(h: History) -> Option<view str> { if h.undone.is_empty() { .None } else { .Some(h.undone[h.undone.len() - 1].label) } }
+pub fn History.undo_label(h: History) -> Option<view str> {
+    let i = turn_in(h.done) ?? return .None
+    .Some(h.done[i].label)
+}
+pub fn History.redo_label(h: History) -> Option<view str> {
+    let i = turn_in(h.undone) ?? return .None
+    .Some(h.undone[i].label)
+}
 
 /// What the program is called whose step undo or redo would take. Empty for a person's own, or when there is none.
-pub fn History.undo_by(h: History) -> str { if h.done.is_empty() { "" } else { h.done[h.done.len() - 1].by.clone() } }
-pub fn History.redo_by(h: History) -> str { if h.undone.is_empty() { "" } else { h.undone[h.undone.len() - 1].by.clone() } }
+pub fn History.undo_by(h: History) -> str {
+    let i = turn_in(h.done) ?? return ""
+    h.done[i].by.clone()
+}
+pub fn History.redo_by(h: History) -> str {
+    let i = turn_in(h.undone) ?? return ""
+    h.undone[i].by.clone()
+}
 
-/// How many steps can be undone, redone, and are put aside.
-pub fn History.undo_count(h: History) -> u64 { h.done.len() }
+/// How many steps can be undone and redone, and how many that are done were passed over.
+pub fn History.undo_count(h: History) -> u64 { h.done.len() - h.skipped_count() }
 pub fn History.redo_count(h: History) -> u64 { h.undone.len() }
-pub fn History.skipped_count(h: History) -> u64 { h.skipped.len() }
-
-/// Puts the step that undo would take aside. False when there is none.
-pub fn History.skip(mut h: History) -> bool {
-    let kept = h.done.try_pop() ?? return false
-    h.skipped.push(move kept)
-    true
+pub fn History.skipped_count(h: History) -> u64 {
+    let n: u64 = 0
+    for k in h.done { if k.passed { n += 1 } }
+    n
 }
 
-/// Brings the step that was put aside last back as the next to undo.
+/// Passes over the step that undo would take. False when there is none that was not passed over already.
+pub fn History.skip(mut h: History) -> bool { pass_over(mut h.done) }
+/// The same for redo.
+pub fn History.skip_redo(mut h: History) -> bool { pass_over(mut h.undone) }
+
+/// The step that was passed over last can be undone again.
 pub fn History.unskip(mut h: History) -> bool {
-    let kept = h.skipped.try_pop() ?? return false
-    h.done.push(move kept)
+    let i = h.done.find_index({ k => k.passed }) ?? return false
+    h.done[i].passed = false
     true
 }
 
-/// A new step was done: what was undone can't be redone any more.
-priv fn history_did(mut h: History, move kept: Kept) {
-    h.undone.clear()
+/// Steps of others may be missing between this history and the project: whose they were is not known here.
+pub fn History.after_gap(mut h: History) {
+    for k in mut h.done { k.exact = true }
+    for k in mut h.undone { k.exact = true }
+    for k in mut h.taken { k.exact = true }
+    for k in mut h.cleared { k.exact = true }
+}
+
+/// The step whose turn it is: the last one that was not passed over, or the last one when all were.
+priv fn turn_in(list: Vec<Kept>) -> Option<u64> {
+    let i = list.len()
+    while i > 0 {
+        i -= 1
+        if !list[i].passed { return .Some(i) }
+    }
+    if list.is_empty() { .None } else { .Some(list.len() - 1) }
+}
+
+/// The same, to do it now: when all were passed over they begin anew.
+priv fn take_turn(mut list: Vec<Kept>) -> Option<u64> {
+    let i = turn_in(list) ?? return .None
+    if list[i].passed { for k in mut list { k.passed = false } }
+    .Some(i)
+}
+
+priv fn pass_over(mut list: Vec<Kept>) -> bool {
+    let i = turn_in(list) ?? return false
+    if list[i].passed { return false }
+    list[i].passed = true
+    true
+}
+
+/// A new step was done: what was undone can't be redone any more. The log has not answered yet the undos of `undoing`.
+priv fn history_did(mut h: History, move kept: Kept, undoing: Vec<str>) {
+    let old = std.mem.take(mut h.undone)
+    for k in move old { if undoing.contains(k.id) { h.cleared.push(move k) } }
+    history_last(mut h, move kept)
+}
+
+/// The step is the last one that was done.
+priv fn history_last(mut h: History, move kept: Kept) {
+    h.count += 1
+    kept.at = h.count
+    kept.passed = false
     h.done.push(move kept)
     if h.done.len() > h.limit { h.done.drop_front(h.done.len() - h.limit) }
-    if h.skipped.len() > h.limit { h.skipped.drop_front(h.skipped.len() - h.limit) }
+}
+
+/// The step is the last one that was undone. It keeps its place among the others, for when the log refuses that.
+priv fn history_undid(mut h: History, move kept: Kept) {
+    h.count += 1
+    kept.un = h.count
+    kept.passed = false
+    h.undone.push(move kept)
 }
 
 /// The writer and the counts that the id of a kept step names.
@@ -87,13 +166,13 @@ priv fn joined(a: str, b: str) -> str {
 /// Labels longer than this are not joined.
 priv const LONG_LABEL: u64 = 48
 
-/// An agent's step came: it is the next to undo, before the steps from the index `at` on, which the log takes after it.
+/// An agent's step came: it is the last one that was done, before the steps from the index `at` on, which the log takes after it.
 /// One of the call that began with the count `turn` joins those of that call that stand right before it.
 priv fn history_came(mut h: History, at: u64, turn: u64, move kept: Kept) {
     let new = span_of(kept.id)
     if turn > 0 && at > 0 {
         let old = span_of(h.done[at - 1].id)
-        if old.writer == new.writer && old.first >= turn {
+        if old.writer == new.writer && old.first >= turn && !h.done[at - 1].passed {
             let was = h.done[at - 1].label.clone()
             h.done[at - 1].id = "${old.writer}#${old.first}-${new.last}"
             if !was.contains(kept.label) && was.len() + kept.label.len() <= LONG_LABEL { h.done[at - 1].label = "$was, ${kept.label}" }
@@ -102,6 +181,14 @@ priv fn history_came(mut h: History, at: u64, turn: u64, move kept: Kept) {
             return
         }
     }
+    if at >= h.done.len() { return history_last(mut h, move kept) }
+    // It takes the number of the step it comes before, and all from there on move up.
+    let number = h.done[at].at
+    h.count += 1
+    for k in mut h.done { if k.at >= number { k.at += 1 } }
+    for k in mut h.undone { if k.at >= number { k.at += 1 } }
+    for k in mut h.cleared { if k.at >= number { k.at += 1 } }
+    kept.at = number
     insert_at(mut h.done, at, move kept)
     if h.done.len() > h.limit { h.done.drop_front(h.done.len() - h.limit) }
 }
@@ -114,7 +201,7 @@ priv fn history_taken(mut h: History, of: str) {
 }
 priv fn history_given(mut h: History, of: str) {
     let some = all_of(mut h.taken, of)
-    for kept in move some { h.done.push(move kept) }
+    for kept in move some { history_last(mut h, move kept) }
 }
 
 /// Takes out of the list what the id names.
@@ -140,17 +227,40 @@ priv fn pull(mut list: Vec<Kept>, id: str) -> Option<Kept> {
 priv fn history_forget(mut h: History, id: str) {
     let _ = pull(mut h.done, id)
     let _ = pull(mut h.undone, id)
-    let _ = pull(mut h.skipped, id)
+    let _ = pull(mut h.cleared, id)
 }
 
-/// The undo of the step was refused after all: it is done still.
-priv fn history_not_undone(mut h: History, id: str) { if pull(mut h.undone, id) is .Some(kept) { h.done.push(move kept) } }
+/// The log took the undo of the step: nothing brings it back but redo.
+priv fn history_is_undone(mut h: History, id: str) { let _ = pull(mut h.cleared, id) }
 
-/// The redo of the step was refused after all.
-priv fn history_not_redone(mut h: History, id: str) { if pull(mut h.done, id) is .Some(kept) { h.undone.push(move kept) } }
+/// The log refused the undo of the step: it is done still, in its old place, and passed over. Asked again the log would
+/// refuse it again.
+priv fn history_not_undone(mut h: History, id: str) {
+    let found = pull(mut h.undone, id)
+    if found.is_none() { found = pull(mut h.cleared, id) }
+    let kept = move found ?? {
+        // It was redone meanwhile: that redo has nothing to do any more.
+        if h.done.find_index({ k => k.id == id }) is .Some(i) { h.done[i].un = 0 }
+        return
+    }
+    kept.passed = true
+    let number = kept.at
+    let i = h.done.find_index({ k => k.at > number }) ?? h.done.len()
+    insert_at(mut h.done, i, move kept)
+}
+
+/// The same for its redo.
+priv fn history_not_redone(mut h: History, id: str) {
+    if h.done.any({ k => k.id == id && k.un == 0 }) { return }
+    let kept = pull(mut h.done, id) ?? return
+    kept.passed = true
+    let number = kept.un
+    let i = h.undone.find_index({ k => k.un > number }) ?? h.undone.len()
+    insert_at(mut h.undone, i, move kept)
+}
 
 priv fn history_has(h: History, id: str) -> bool {
-    h.done.any({ k => k.id == id }) || h.undone.any({ k => k.id == id }) || h.skipped.any({ k => k.id == id })
+    h.done.any({ k => k.id == id }) || h.undone.any({ k => k.id == id }) || h.cleared.any({ k => k.id == id })
 }
 
 /// A step, for one who looks back: its count, its words, and what it changed, each thing once. `by` as in `Kept`.
@@ -191,9 +301,5 @@ priv fn touches(kept: Kept, thing: str, part: str) -> bool {
 
 /// What takes the step back now: it was applied again, after another writer's step.
 priv fn history_set_back(mut h: History, id: str, move back: str) {
-    if h.done.find_index({ k => k.id == id }) is .Some(i) {
-        h.done[i].back = move back
-        return
-    }
-    if h.skipped.find_index({ k => k.id == id }) is .Some(i) { h.skipped[i].back = move back }
+    if h.done.find_index({ k => k.id == id }) is .Some(i) { h.done[i].back = move back }
 }

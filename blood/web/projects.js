@@ -111,9 +111,11 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		mode: "forced",
 		onTell: (told) => hear(joining, told),
 	});
+	coming = kept && { seat: joining, id };
 	try {
 		await joining.join();
 	} catch (error) {
+		coming = null;
 		// They are there for the next try.
 		if (kept) joining.keep(sessionStorage, id);
 		shut(host.module?.window);
@@ -122,6 +124,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		failed?.(error.message);
 		return false;
 	}
+	coming = null;
 	leave();
 	seat = joining;
 	shared = { id, base };
@@ -134,6 +137,17 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	media.coming = null;
 	return true;
 }
+
+/** A seat that is given what the page before this one kept, until its project is there. */
+let coming = null;
+// A page that is loaded again, or comes back to the project in this tab, goes on with its history and with what the
+// server has not heard of yet. Nothing of it is written while the person works.
+addEventListener("pagehide", () => {
+	if (seat && shared) seat.keep(sessionStorage, shared.id);
+	if (coming) coming.seat.keep(sessionStorage, coming.id);
+});
+// The browser had this very page waiting: it has all of it itself.
+addEventListener("pageshow", ({ persisted }) => persisted && shared && take(sessionStorage, shared.id));
 
 const placeOf = (id) => `editor.place.${id}`;
 

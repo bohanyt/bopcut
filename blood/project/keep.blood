@@ -31,8 +31,8 @@ pub fn History.json(h: History) -> str {
     out.push_str("{\"v\":$HISTORY_FORMAT")
     kept_json(mut out, "done", h.done)
     kept_json(mut out, "undone", h.undone)
-    kept_json(mut out, "skipped", h.skipped)
     if !h.taken.is_empty() { kept_json(mut out, "taken", h.taken) }
+    if !h.cleared.is_empty() { kept_json(mut out, "cleared", h.cleared) }
     out.push_byte('}')
     out.into_str_lossy()
 }
@@ -49,6 +49,10 @@ priv fn kept_json(mut out: std.bytes.Bytes, name: str, list: Vec<Kept>) {
             out.push_str(",\"by\":")
             out.push_bytes(text_json(list[i].by))
         }
+        out.push_str(",\"at\":${list[i].at}")
+        if list[i].un > 0 { out.push_str(",\"un\":${list[i].un}") }
+        if list[i].passed { out.push_str(",\"passed\":true") }
+        if list[i].exact { out.push_str(",\"exact\":true") }
         out.push_str(",\"edits\":")
         out.push_str(list[i].edits)
         out.push_str(",\"back\":")
@@ -66,8 +70,28 @@ pub fn History.parse(text: str) -> History fails { BadStep } {
     let h = History {}
     h.done = read_kept(n, "done")?
     h.undone = read_kept(n, "undone")?
-    h.skipped = read_kept(n, "skipped")?
     h.taken = read_kept(n, "taken")?
+    h.cleared = read_kept(n, "cleared")?
+    // An earlier version kept those that were passed over apart, the one that was passed over last at the end.
+    let apart = read_kept(n, "skipped")?
+    while !apart.is_empty() {
+        let kept = apart.try_pop() ?? return h
+        kept.passed = true
+        h.done.push(move kept)
+    }
+    // And it numbered nothing: their order is their number.
+    let last: u64 = 0
+    for k in mut h.done {
+        if k.at <= last { k.at = last + 1 }
+        last = k.at
+    }
+    for k in h.cleared { last = std.num.max(last, k.at) }
+    for k in h.undone { last = std.num.max(last, k.at) }
+    for k in mut h.undone {
+        if k.un == 0 { k.un = last + 1 }
+        last = std.num.max(last, k.un)
+    }
+    h.count = last
     h
 }
 
@@ -88,6 +112,13 @@ priv fn list_of(n: std.json.DocNode, key: str) -> str fails { BadStep } {
     raw_json(at)
 }
 
+priv fn kept_count(n: std.json.DocNode, key: str) -> u64 { std.num.max(whole_of(n, key) ?? 0, 0).to_u64() }
+
+priv fn kept_mark(n: std.json.DocNode, key: str) -> bool {
+    let at = n.get(key) ?? return false
+    at.as_bool() ?? false
+}
+
 priv fn read_kept(n: std.json.DocNode, name: str) -> Vec<Kept> fails { BadStep } {
     let out: Vec<Kept> = []
     let list = n.get(name) ?? return out
@@ -95,7 +126,10 @@ priv fn read_kept(n: std.json.DocNode, name: str) -> Vec<Kept> fails { BadStep }
     let items = list.elems()
     while items.next(list) is .Some(at) {
         let by = if at.get("by").is_some() { text_of(at, "by")? } else { "" }
-        out.push(Kept { id: text_of(at, "id")?, label: text_of(at, "label")?, by, edits: list_of(at, "edits")?, back: list_of(at, "back")? })
+        out.push(Kept {
+            id: text_of(at, "id")?, label: text_of(at, "label")?, by, edits: list_of(at, "edits")?, back: list_of(at, "back")?
+            at: kept_count(at, "at"), un: kept_count(at, "un"), passed: kept_mark(at, "passed"), exact: kept_mark(at, "exact")
+        })
     }
     out
 }

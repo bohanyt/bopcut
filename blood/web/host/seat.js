@@ -104,7 +104,7 @@ export class Seat {
 	 * the storage refused. A seat that never loaded the project keeps what it was given.
 	 */
 	keep(storage, project) {
-		return this.#kept ? putBack(storage, project, this.#kept) : keep(storage, project, this.host);
+		return this.#kept ? putBack(storage, project, this.#kept) : keep(storage, project, this.host, this.line);
 	}
 
 	// The person's or the agent's calls
@@ -213,9 +213,12 @@ export class Seat {
 		const mine = head.answered.find(([name]) => name === this.writer)?.[1] ?? 0;
 		const kept = this.host.role === "writer" ? null : this.#kept;
 		const how = { as: "writer", writer: this.writer, seen: head.last, next: Math.max(mine + 1, kept?.next ?? 0) };
-		let opened = this.host.role === "writer" ? this.host.reload(text, head.last, mine) : this.host.open(text, { ...how, history: kept?.history ?? undefined });
+		// The history of another state of the project, as one that was changed outside or put back, is of no use.
+		const isOther = !!kept?.line && (kept.line !== head.line || kept.seen > head.last);
+		const history = isOther ? undefined : (kept?.history ?? undefined);
+		let opened = this.host.role === "writer" ? this.host.reload(text, head.last, mine) : this.host.open(text, { ...how, history, gap: kept?.seen !== head.last });
 		// Another version of the editor may have kept a history that this one can't read. The project counts more.
-		if (!opened.ok && kept?.history) opened = this.host.open(text, how);
+		if (!opened.ok && history) opened = this.host.open(text, how);
 		if (!opened.ok) {
 			const error = Error(opened.why ?? "The project can't be opened.");
 			error.kind = opened.kind === "damage" ? "damage" : "closed";

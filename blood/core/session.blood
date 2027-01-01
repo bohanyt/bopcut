@@ -111,6 +111,8 @@ priv struct Ask {
     length: bool
     /// A message says that a person asked for it, or does it.
     person: bool
+    /// `setHistory`: the project has steps that the history knows nothing of.
+    gap: bool
 }
 
 priv fn line_end(data: [u8]) -> u64 {
@@ -136,7 +138,7 @@ priv fn read_ask(line: [u8]) -> Ask fails { Wrong } {
         why: text_or(n, "why", ""), mode
         number: count_or(n, "number", 0), seq: count_or(n, "seq", 0), seen: count_or(n, "seen", 0), next: count_or(n, "next", 1)
         last: count_or(n, "last", 0), answered: pairs_of(n, "answered")
-        step: count_or(n, "step", 0), length: flag_or(n, "length"), person: is_person(n)
+        step: count_or(n, "step", 0), length: flag_or(n, "length"), person: is_person(n), gap: flag_or(n, "gap")
     }
 }
 
@@ -272,6 +274,7 @@ priv fn Session.act(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
         "turn" => s.at_writer(ask, body),
         "skip" => s.at_writer(ask, body),
         "unskip" => s.at_writer(ask, body),
+        "skipRedo" => s.at_writer(ask, body),
         "begin" => s.at_writer(ask, body),
         "again" => s.at_writer(ask, body),
         "extend" => s.at_writer(ask, body),
@@ -316,6 +319,7 @@ priv fn Session.act_with(mut s: Session, mut c: project.Client, ask: Ask, line: 
         "turn" => s.writer_does(mut c, ask, body),
         "skip" => s.writer_does(mut c, ask, body),
         "unskip" => s.writer_does(mut c, ask, body),
+        "skipRedo" => s.writer_does(mut c, ask, body),
         "begin" => s.writer_does(mut c, ask, body),
         "again" => s.writer_does(mut c, ask, body),
         "extend" => s.writer_does(mut c, ask, body),
@@ -651,6 +655,7 @@ priv fn Session.history_of(mut s: Session, mut c: project.Client, ask: Ask, body
                 let limit = c.history.limit
                 c.history = move read
                 c.history.limit = limit
+                if ask.gap { c.history.after_gap() }
                 let h = head(true)
                 put_writer(mut h, c)
                 s.put(move h)
@@ -755,6 +760,11 @@ priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
         "unskip" => {
             let h = head(true)
             put_flag(mut h, "done", c.history.unskip())
+            h
+        }
+        "skipRedo" => {
+            let h = head(true)
+            put_flag(mut h, "done", c.history.skip_redo())
             h
         }
         "begin" => {
