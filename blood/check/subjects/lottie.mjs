@@ -101,6 +101,8 @@ export default async function (first, check, { steps }) {
 	]);
 	const page = await first.another({ film: true, project: null });
 	const { tab } = page;
+	// A browser remembers 250 files of a page, and the editor has nearly as many.
+	await tab.evaluate(() => performance.setResourceTimingBufferSize(2000));
 	equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
 	await page.settle();
 	await check("over a video it leaves the video to be seen around it", async () => {

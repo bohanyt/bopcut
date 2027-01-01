@@ -15,11 +15,12 @@ import {
 	wake,
 	where,
 } from "./bridge.js";
+import { holdClose } from "./before-close.js";
 import { take } from "./host/keep.js";
 import { media } from "./media.js";
 import { asKnown, isForServer, openFile } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
-import { saveAs } from "./save-as.js";
+import { download, saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
 import { isTemplateFile, takeTemplate } from "./templates.js";
 import { withTool } from "./tools.js";
@@ -43,6 +44,7 @@ let takenBack = 0;
 /** This tab's place at the project of a server (server/seat.js), and where that is. */
 let seat = null;
 let shared = null;
+holdClose("steps", () => !!seat?.host.pending.size);
 /** What keeps the open project in the browser on a page without a server (alone/keep.js), or null. */
 let keeper = null;
 export const keptBy = (one) => void (keeper = one);
@@ -730,7 +732,7 @@ export async function saveAsOne(what) {
 	const withMedia = what === "all";
 	if (!shared) return withMedia && keeper ? keeper.saveFile() : save();
 	await seat?.settled().catch(() => {});
-	Object.assign(document.createElement("a"), { href: `${projectsAddress()}/${encodeURIComponent(shared.id)}/file${withMedia ? "" : "?media=0"}`, download: "" }).click();
+	download(`${projectsAddress()}/${encodeURIComponent(shared.id)}/file${withMedia ? "" : "?media=0"}`);
 	send({ kind: "note", text: withMedia ? say("The project file is on its way to your downloads", "File proyek sedang diunduh") : say("The project file is on its way to your downloads. The media stay out.", "File proyek sedang diunduh, tanpa medianya") });
 }
 

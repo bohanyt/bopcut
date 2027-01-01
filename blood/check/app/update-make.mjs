@@ -31,10 +31,12 @@ const replaced = (path, from, to) => (bytes) => {
 	return Buffer.from(text.replace(from, to));
 };
 const EACH = { "blood/core.wasm": marked, "blood/web/editor.wasm": marked };
+/** The window of another version: a program does the same with some bytes behind its end. */
+const WINDOW = { "window/bopcut.exe": (bytes, name) => Buffer.concat([bytes, Buffer.from(name)]) };
 const NEWER = { "blood/server/format.js": replaced("format.js", "FORMAT = 1", "FORMAT = 2") };
 const VERSIONS = {
 	first: { number: 900001, change: {} },
-	second: { number: 900002, change: {} },
+	second: { number: 900002, change: WINDOW },
 	third: { number: 900003, format: 2, change: NEWER },
 	broken: { number: 900004, format: 2, change: { ...NEWER, "blood/app/app.js": () => Buffer.from("throw Error('This one does not start');\n") } },
 };
@@ -53,7 +55,7 @@ try {
 			writeFileSync(join(folder, path), bytes);
 			now[path] = [bytes.length, sumOf(bytes)];
 		};
-		for (const [path, make] of Object.entries({ ...EACH, ...change })) put(path, make(readFileSync(join(folder, path)), name));
+		for (const [path, make] of Object.entries({ ...EACH, ...change })) if (files[path]) put(path, make(readFileSync(join(folder, path)), name));
 		put("blood/updates.json", Buffer.from(JSON.stringify({ url: `${ADDRESS}/newest.json`, key })));
 		const list = Object.fromEntries(Object.entries(now).sort(([a], [b]) => (a < b ? -1 : 1)));
 		const id = `${number}-${sumOf(JSON.stringify(list)).slice(0, 12)}`;

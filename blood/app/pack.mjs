@@ -2,14 +2,15 @@
 //
 //   node app/pack.mjs --system windows|linux --core core.wasm --reel reel.wasm --editor editor.wasm
 //                     --packages node_modules --node FOLDER --out OUT [--number 12]
-//                     [--updates https://…/newest.json --key KEY]
+//                     [--window FOLDER] [--updates https://…/newest.json --key KEY]
 //
 // `--node` has the program of Node.js for that system (node.exe or node) and its LICENSE. `--number` is that of this
-// version, and has to grow from one to the next. `--updates` is where it looks for newer ones and `--key` the public key
+// version, and has to grow from one to the next. `--window` is what window/build.sh made, for Windows. `--updates` is where it looks for newer ones and `--key` the public key
 // they are signed with (updates.js, release.mjs); without both it never looks. Makes OUT/bopcut-next and says how large it is, with its ten largest
 // parts:
 //
 //   app/                  the starter (starter.js) and Node.js, which an update never changes
+//   bopcut.exe            the window of the editor on Windows, with what it needs beside it (window/README.md)
 //   versions/12-1a2b3c…/  this version (shelf.js), and versions/current.json, which names it
 
 import { createHash, createPublicKey } from "node:crypto";
@@ -21,7 +22,7 @@ import { ID, isId, STARTER } from "./choose.js";
 import { isList, NODE_NAMES } from "./shelf.js";
 import { blood, filesIn, isLoaded, NOTICES, put, takePackages, tellSize, withImports } from "./pack-parts.mjs";
 
-const { values: asked } = parseArgs({ options: Object.fromEntries(["system", "core", "reel", "editor", "packages", "node", "out", "number", "updates", "key"].map((name) => [name, { type: "string" }])) });
+const { values: asked } = parseArgs({ options: Object.fromEntries(["system", "core", "reel", "editor", "packages", "node", "out", "number", "window", "updates", "key"].map((name) => [name, { type: "string" }])) });
 for (const name of ["system", "core", "reel", "editor", "packages", "node", "out"]) if (!asked[name]) throw Error(`--${name} is missing`);
 const windows = asked.system === "windows";
 
@@ -29,9 +30,11 @@ const top = join(asked.out, "bopcut-next");
 /** This version, until its name is known. */
 const version = join(top, "versions", "new");
 const program = join(version, "blood");
+/** The sources of the window: only what is built of them is packed. */
+const sources = join(blood, "app", "window");
 rmSync(top, { recursive: true, force: true });
 
-for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(program, part), { recursive: true, filter: isLoaded });
+for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(program, part), { recursive: true, filter: (path) => path !== sources && isLoaded(path) });
 writeFileSync(join(program, "package.json"), '{ "private": true, "type": "module" }\n');
 // The library that hears speech is fetched, each file by its sum: it is not in the repository.
 const speech = join(blood, "web", "speech", "lib");
@@ -73,7 +76,12 @@ writeFileSync(page, withImports(readFileSync(page, "utf8"), Object.fromEntries(O
 // Whose the parts are.
 for (const [name, from] of NOTICES) put(from, join(notices, name));
 put(join(asked.node, "LICENSE"), join(notices, "node-LICENSE.txt"));
+if (asked.window) for (const name of readdirSync(join(asked.window, "notices"))) put(join(asked.window, "notices", name), join(notices, name));
 put(join(blood, "app", "onnxruntime-LICENSE.txt"), join(notices, "onnxruntime-LICENSE.txt"));
+
+// The window belongs to the version, which puts it beside the starter when it is another one (own-window.js).
+const ofWindow = asked.window ? readdirSync(asked.window, { withFileTypes: true }).filter((one) => one.isFile()).map(({ name }) => name) : [];
+for (const name of ofWindow) put(join(asked.window, name), join(version, "window", name));
 
 const node = NODE_NAMES[windows ? "windows" : "linux"];
 
@@ -96,6 +104,7 @@ writeFileSync(join(top, "app", "package.json"), `{ "private": true, "type": "mod
 put(join(asked.node, node), join(top, "app", node));
 put(join(blood, "app", "README.txt"), join(top, "README.txt"));
 if (windows) {
+	for (const name of ofWindow) put(join(asked.window, name), join(top, name));
 	writeFileSync(join(top, "Open the editor.cmd"), readFileSync(join(blood, "app", "start.cmd"), "utf8").replace(/\r?\n/g, "\r\n"));
 } else {
 	for (const [from, to] of [["start.sh", "open-the-editor.sh"], ["remove.sh", "remove-the-editor.sh"]]) {

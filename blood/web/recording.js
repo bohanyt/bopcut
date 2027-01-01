@@ -1,11 +1,12 @@
 // The recorder of a voice (voice/README.md) with this page: the preview, the project and its files. Its parts are in the
 // panel of the sounds, which is told what it does as "recorder".
+import { holdClose } from "./before-close.js";
 import { onFrame, onMade, projectText, report, send, where } from "./bridge.js";
 import { play as playPart } from "./captions.js";
 import { keysFirst, toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
 import { filesThere, openId, post, serverAddress, stepsTaken, takeIn } from "./projects.js";
-import { saveAs } from "./save-as.js";
+import { giving, saveAs } from "./save-as.js";
 import { wordsOfTake } from "./take-words.js";
 import { hasCard, voiceCard } from "./voice-card.js";
 import { Recorder, Refused } from "./voice/recorder.js";
@@ -239,6 +240,7 @@ export function recordVoices(view) {
 			return file(id);
 		},
 		download: (name, blob) => saveAs(blob, name),
+		giving,
 		heard: (peak) => card?.level(peak),
 		changed(...all) {
 			// The line from earlier is kept, or nobody said it after all.
@@ -305,6 +307,7 @@ export function recordVoices(view) {
 		if (!repeat) send({ kind: "note", text: say("A take is being made. Finish it first.", "Masih merekam. Selesaikan dulu.") });
 		return true;
 	});
+	holdClose("recording", () => recorder.busy || recorder.isLoose, () => void recorder.close());
 	window.addEventListener("beforeunload", (event) => {
 		if (recorder.busy || recorder.isLoose) event.preventDefault();
 	});

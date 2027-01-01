@@ -4,7 +4,7 @@
 import { newHost, onFrame, onStartedAgain, projectBytes, projectHost, projectText, report, send, shut, wake } from "../bridge.js";
 import { media } from "../media.js";
 import { addFiles, cannotOpen, fileNameOf, keptBy, openProject } from "../projects.js";
-import { saveAs } from "../save-as.js";
+import { giving, saveAs } from "../save-as.js";
 import { isUnlike } from "../unlike.js";
 import { say, titleOf } from "../words.js";
 import { ask, askToKeep, newId, trouble } from "./ask.js";
@@ -377,7 +377,8 @@ async function openFile(file) {
 }
 
 /** Saves a project of this browser as a file with its media in it, which the installed version opens too. */
-async function saveFile(id = at.id) {
+const saveFile = (id) => giving(makeFile(id));
+async function makeFile(id = at.id) {
 	const isOpen = id === at.id;
 	if (isOpen) await save(at);
 	const files = isOpen ? filesOf(at).map((one) => ({ ...one, blob: at.files.get(one.id)?.file ?? null })) : [];

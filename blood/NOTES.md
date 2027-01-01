@@ -15,7 +15,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
 | `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
-| `app/` | The editor as a person starts it: one file to open, the server with the pages, an icon near the clock, a data folder of its own; `pack.mjs` makes the folder, `pack-web.mjs` the one without a server for a website |
+| `app/` | The editor as a person starts it: one file to open, the server with the pages, a window of its own on Windows (`window/README.md`) or an icon near the clock, a data folder of its own; `pack.mjs` makes the folder, `pack-web.mjs` the one without a server for a website |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -112,7 +112,16 @@ A program that is packed with an address and a public key (`pack.mjs --updates U
 
 A release: pack with `--number` higher than ever before, with the same address and key; `release.mjs --key` with the private key, which never comes near the repository; put the archives there first and `newest.json` last.
 
-The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
+The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`), and `check/app/window.ps1` uses its window as a person does: closing it, saving an export, a file dragged in. What goes on in the page and must not be cut off says so with `holdClose` (`web/before-close.js`). Started by hand it takes some jobs alone: `gh workflow run blood-app.yml --ref BRANCH -f part="setup newcomer"`.
+
+#### The installer
+
+`app/setup.iss` makes one file for Windows out of the packed folder, for one person and without special rights: a page with what it needs, a bar, a button that opens the editor. Nothing signs it, so it stays in the jobs of that workflow.
+
+- **The window.** With `bopcut.exe` in the packed folder the shortcuts and the last button open that; without it the editor opens in the browser. Each version has its own in the folder `window`, and puts it beside the starter when another one is there, after an update as after the way back (`app/own-window.js`).
+- **One that runs.** The setup sees it by its programs, asks once, and closes the window as its own button does, so an export that goes on is asked about. When it stays open, nothing is installed over it and nothing is removed.
+- **Removing it.** Projects are never asked about and never deleted: at the end it says how many there are and where, and a new installation has them again. Recordings that are in no project yet stay with them (`IndexedDB` in the folder `window`, and the port it belongs to), and keys for speech, which it says. What goes: the program with all versions, the shortcuts, the tools, the log, what else the window kept (`window` and the files `window-….txt` in the data folder), small copies and models. Only who writes `/projects` behind the uninstaller deletes the projects too.
+- **A newcomer.** `check/app/newcomer.ps1` and `newcomer.mjs` are one evening on a clean Windows: installed with the mouse, opened by the shortcut, a video dropped in, links pasted, a line recorded, an export, closed in the middle of one and while somebody types, opened again, a newer version and back, removed, installed anew. It goes through the debugging port of the window. Each step has a picture, and one that fails does not stop the others.
 
 The editor without its server, for a website, is a folder of its own:
 
