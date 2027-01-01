@@ -3,7 +3,7 @@
 /** `file`: the handle of a file. `writable`: a stream that takes `{ type: "write", position, data }`. Neither: memory. */
 export async function openTarget({ file = null, writable = null } = {}) {
 	// A file that is empty now was made for this export: it goes again when the export does not end well.
-	const isNew = file ? (await file.getFile()).size === 0 : false;
+	const isNew = file && !file.isOld ? (await file.getFile()).size === 0 : false;
 	const thrownAway = async () => {
 		if (isNew) await file.remove?.().catch(() => {});
 	};

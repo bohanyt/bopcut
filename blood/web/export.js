@@ -508,7 +508,7 @@ export function exportDialog(surface, view) {
 	/** Takes the file away that was chosen for a film that is not written, when it is new. */
 	async function dropEmpty(file) {
 		try {
-			if ((await file?.getFile())?.size === 0) await file.remove?.();
+			if (!file?.isOld && (await file?.getFile())?.size === 0) await file.remove?.();
 		} catch {
 			// It stays empty where the person chose it.
 		}
@@ -718,6 +718,8 @@ export function exportDialog(surface, view) {
 			line.textContent = [line.textContent, ...new Set(problems.map((problem) => problem.replace(/\.$/, "")))].join(". ");
 			if (!dialog.open) note(line.textContent);
 		} catch (error) {
+			// It may not have got as far as the file.
+			await dropEmpty(file);
 			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : inWords(error.message);
 			if (!dialog.open) note(line.textContent);
 		}

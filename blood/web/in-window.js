@@ -16,9 +16,12 @@ export function chooseInWindow({ name, ending }) {
 		const hear = ({ data, additionalObjects }) => {
 			if (data?.saves !== id) return;
 			host.removeEventListener("message", hear);
-			done(data.chosen ? (additionalObjects?.[0] ?? null) : data.chosen === false ? undefined : null);
+			const file = additionalObjects?.[0] ?? null;
+			// One that was there before stays when the export does not end well, also an empty one (sources/target.js).
+			if (file && data.made === false) file.isOld = true;
+			done(data.chosen ? file : data.chosen === false ? undefined : null);
 		};
 		host.addEventListener("message", hear);
-		host.postMessage({ ask: "save", id, name, ending });
+		host.postMessage({ ask: "save", id, name, ending, lang: document.documentElement.lang });
 	});
 }

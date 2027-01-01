@@ -34,12 +34,89 @@ sealed class Saving
 		}
 	}
 
+	/// <summary>A file an export goes to: when this window made it, empty, and whether nothing lay beside it where the browser writes until the film is whole.</summary>
+	sealed class Begun
+	{
+		public long Made;
+		public bool IsAlone;
+		public string Path;
+	}
+	static string BegunList => Path.Combine(Program.Data, "window-exports.txt");
+	readonly List<Begun> begun = new List<Begun>();
+
 	static string LastFolder => Path.Combine(Program.Data, "window-saved-in.txt");
 
 	public Saving(Form window, Func<string, bool> isOurs)
 	{
 		this.window = window;
 		this.isOurs = isOurs;
+		// What an end without a word left.
+		try
+		{
+			foreach (string[] said in File.ReadAllLines(BegunList).Select((line) => line.Split(new[] { '|' }, 3)).Where((said) => said.Length == 3))
+				if (long.TryParse(said[0], out long made)) begun.Add(new Begun { Made = made, IsAlone = said[1] == "1", Path = said[2] });
+		}
+		catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+		{
+			// There is none.
+		}
+		Clean();
+	}
+
+	/// <summary>
+	/// Takes away what exports left that were cut off. Called when no page is there that could still write one. A film that was
+	/// there before stays as it was: until the new one is whole the browser writes beside it.
+	/// </summary>
+	public void Clean()
+	{
+		if (begun.Count == 0) return;
+		foreach (Begun one in begun.ToArray())
+			try
+			{
+				if (one.IsAlone) File.Delete(Beside(one.Path));
+				var file = new FileInfo(one.Path);
+				if (one.Made != 0 && file.Exists && file.Length == 0 && file.CreationTimeUtc.Ticks == one.Made)
+				{
+					file.Delete();
+					Program.Log($"An export did not end, and its empty file went: {one.Path}");
+				}
+				begun.Remove(one);
+			}
+			catch (DirectoryNotFoundException)
+			{
+				begun.Remove(one);
+			}
+			catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+			{
+				Program.Log($"What an export left stays for now: {error.Message}");
+			}
+		KeepBegun();
+	}
+
+	static string Beside(string path) => $"{path}.crswap";
+
+	void KeepBegun()
+	{
+		try
+		{
+			if (begun.Count == 0) File.Delete(BegunList);
+			else File.WriteAllLines(BegunList, begun.Select((one) => $"{one.Made}|{(one.IsAlone ? 1 : 0)}|{one.Path}"));
+		}
+		catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+		{
+			Program.Log($"The exports were not written down: {error.Message}");
+		}
+	}
+
+	/// <summary>The page finds an empty file there, as the browser's own window leaves one. Answers whether it was made for it.</summary>
+	bool Ready(string path)
+	{
+		bool isNew = !File.Exists(path);
+		if (isNew) File.Create(path).Dispose();
+		begun.RemoveAll((one) => string.Equals(one.Path, path, StringComparison.OrdinalIgnoreCase));
+		begun.Add(new Begun { Made = isNew ? File.GetCreationTimeUtc(path).Ticks : 0, IsAlone = !File.Exists(Beside(path)), Path = path });
+		KeepBegun();
+		return isNew;
 	}
 
 	public async Task Serve(CoreWebView2 core, CoreWebView2Environment environment)
@@ -79,6 +156,7 @@ sealed class Saving
 		[DataMember] public int id = 0;
 		[DataMember] public string name = "";
 		[DataMember] public string ending = "";
+		[DataMember] public string lang = "";
 	}
 
 	void Asked(object from, CoreWebView2WebMessageReceivedEventArgs e)
@@ -101,6 +179,8 @@ sealed class Saving
 	void Choose(CoreWebView2 core, Wish wish)
 	{
 		string chosen = "null";
+		bool isNew = false;
+		Program.Speak(wish.lang);
 		var files = new List<object>();
 		try
 		{
@@ -119,8 +199,7 @@ sealed class Saving
 			{
 				if (box.ShowDialog(window) == DialogResult.OK)
 				{
-					// The page finds an empty file there, as the browser's own window leaves one.
-					if (!File.Exists(box.FileName)) File.Create(box.FileName).Dispose();
+					isNew = Ready(box.FileName);
 					files.Add(environment.CreateWebFileSystemFileHandle(box.FileName, CoreWebView2FileSystemHandlePermission.ReadWrite));
 					chosen = "true";
 					Remember(Path.GetDirectoryName(box.FileName));
@@ -135,7 +214,7 @@ sealed class Saving
 			chosen = "null";
 			files.Clear();
 		}
-		string answer = $"{{\"saves\":{wish.id},\"chosen\":{chosen}}}";
+		string answer = $"{{\"saves\":{wish.id},\"chosen\":{chosen},\"made\":{(isNew ? "true" : "false")}}}";
 		if (files.Count > 0) core.PostWebMessageAsJson(answer, files);
 		else core.PostWebMessageAsJson(answer);
 	}

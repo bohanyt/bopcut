@@ -167,7 +167,7 @@ sealed class Closing
 		{
 			string[] said = (await asked).Trim('"').Split(' ');
 			if (said.Length < 2) return "";
-			Program.Indonesian = said[0] == "id";
+			Program.Speak(said[0]);
 			// A newer page may know of more than this window.
 			return said[1] == "" || Words.ContainsKey(said[1]) ? said[1] : "busy";
 		}

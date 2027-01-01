@@ -15,6 +15,6 @@
 
 **It is built** by `sh app/window/build.sh OUT` with the compiler of the .NET SDK, for the .NET Framework 4.8 that every Windows 10 and 11 has: nothing is installed for it. `build.sh` pins the WebView2 library by its sum. `pack.mjs --window OUT` puts it into the packed folder.
 
-**It keeps** in the editor's data folder: `window` (what the browser keeps for the page), `window-place.txt`, `window-saved-in.txt` with the folder of the last export, and `window-log.txt` with what went wrong in the window itself. The editor's own log is `log.txt`.
+**It keeps** in the editor's data folder: `window` (what the browser keeps for the page), `window-place.txt`, `window-saved-in.txt` with the folder of the last export, `window-exports.txt` with the files of exports that go on, so that one that is cut off leaves no empty file, and `window-log.txt` with what went wrong in the window itself. The editor's own log is `log.txt`.
 
 **Replacing it.** Windows does not let a program that runs be written over, but it can be renamed. Who brings another one renames `bopcut.exe` and the three `.dll` files beside it (to `bopcut.exe.old` and so on), puts the new ones in their places, and deletes the old ones at a later start. The one that runs goes on with its old files until it is closed.
