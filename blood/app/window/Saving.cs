@@ -47,6 +47,7 @@ sealed class Saving
 	{
 		CoreWebView2DownloadOperation one = e.DownloadOperation;
 		going.Add(one);
+		Program.Log($"Download to {one.ResultFilePath} begins, {one.TotalBytesToReceive} bytes");
 		one.StateChanged += (_, __) => Changed(one);
 		Changed(one);
 		// The page held the window until now.

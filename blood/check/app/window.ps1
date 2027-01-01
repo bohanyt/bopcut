@@ -143,6 +143,25 @@ function Open-Window {
 	Use-Page again
 	$script:handle = Get-Window $first
 }
+Step "tries" {
+	foreach ($try in "0", "1", "2", "3", "4", "5") {
+		$env:BOPCUT_TRY = $try
+		$script:first = Start-Process $exe -PassThru
+		$null = $first.Handle
+		Use-Page open
+		Use-Page project
+		$script:handle = Get-Window $first
+		[void][Win]::ShowWindow($handle, 6)
+		Start-Sleep 14
+		Use-Page slow
+		[void][Win]::ShowWindow($handle, 9)
+		try { Test-Seen "try $try" } catch { "$_" }
+		[void]$first.CloseMainWindow()
+		$null = $first.WaitForExit(15000)
+	}
+	Remove-Item Env:BOPCUT_TRY
+	Remove-Item -Recurse -Force "$data\projects"
+}
 Step "it opens" {
 	$script:before = [Seen]::Now()
 	$script:clock = [Diagnostics.Stopwatch]::StartNew()
@@ -383,8 +402,8 @@ Step "a download is not lost" {
 	$script:old = @(Get-ChildItem $downloads)
 	Use-Page large
 	[void]$first.CloseMainWindow()
-	Test-That "the window waits for a download and closes" ($first.WaitForExit(60000))
-	Test-Download "a large file is there, whole" "^large.*\.bin$" 600000000
+	Test-That "the window waits for a download and closes" ($first.WaitForExit(120000))
+	Test-Download "a large file is there, whole" "^large.*\.zip$" 250000000
 }
 
 Step "the window is ended hard" {

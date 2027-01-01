@@ -147,7 +147,9 @@ sealed class MainWindow : Form
 		{
 			string more = Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
 			// An older WebView2 than that of the day this was built will do.
-			var options = new CoreWebView2EnvironmentOptions($"{Unslowed} {more}".Trim(), null, "110.0.1587.40");
+			string unslowed = Try == "1" || Try == "5" ? Unslowed.Replace(" --disable-backgrounding-occluded-windows", "") : Unslowed;
+			if (Try == "4" || Try == "5") unslowed += " --disable-features=CalculateNativeWinOcclusion";
+			var options = new CoreWebView2EnvironmentOptions($"{unslowed} {more}".Trim(), null, "110.0.1587.40");
 			environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "window"), options);
 			environment.ProcessInfosChanged += (_, __) => KeepAwake();
 		}
@@ -188,9 +190,17 @@ sealed class MainWindow : Form
 	/// The view can stay empty when its window comes back, though the page goes on in it: another size has it draw all of it.
 	/// It is not hidden and shown for that, as a page that is hidden stops what plays.
 	/// </summary>
+	static readonly string Try = Environment.GetEnvironmentVariable("BOPCUT_TRY") ?? "";
 	async void ShowAgain()
 	{
 		if (web == null || IsDisposed) return;
+		if (Try == "2")
+		{
+			web.Visible = false;
+			web.Visible = true;
+			return;
+		}
+		if (Try == "3") await Task.Delay(600);
 		web.Dock = DockStyle.None;
 		web.Height -= 1;
 		await Task.Delay(50);

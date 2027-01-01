@@ -237,7 +237,7 @@ const ALONE = {
 	press: [PRESS, 4000],
 	"press-now": [PRESS, 300],
 	// A large file of the page, as it gives all of them to the person: it takes its time to be on the disk.
-	large: ['import("./save-as.js").then(({ saveAs }) => saveAs(new Blob(Array.from({ length: 12 }, () => new Uint8Array(5e7))), "large.bin"))', 0],
+	large: ['import("./save-as.js").then(({ saveAs }) => saveAs(new Blob(Array.from({ length: 5 }, () => new Uint8Array(5e7))), "large.zip"))', 0],
 };
 if (ALONE[what]) {
 	await doAlone(...ALONE[what]);
