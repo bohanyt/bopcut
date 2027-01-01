@@ -27,7 +27,7 @@ export const FIELDS = {
 	"agent.uncompound": "clip over person ripple scene",
 	"agent.ungroup": "clip clips over person scene",
 	"agent.volume": "clip db over person ripple scene volume",
-	"animation.animate": "*Seconds clip clips in out over person scene",
+	"animation.animate": "*Seconds clip clips cursor in out over person scene",
 	"animation.attach": "a1 at attach b1 clip clips do over person scene to",
 	"animation.bake": "clip clips over person scene set",
 	"animation.blur": "clip clips on over person scene shutter",

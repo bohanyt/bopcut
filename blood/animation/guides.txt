@@ -29,6 +29,7 @@ A clip as if somebody filmed it with a phone: "like" is calm, walk, run, or jolt
 == animation.animate
 How a clip comes and goes. "in": fade, pop, impact, push, blur; for texts also typewriter, letters, words, scramble, write-on. "out": fade, fall, dissolve. "none" takes one off.
 {"do":"animation.animate","clip":"hook","in":"pop","out":"fade","inSeconds":0.3}
+"cursor":true shows a bar after the last letter while a text with "typewriter" is typed.
 == animation.sway
 Moves a clip softly all the time it shows. "how": float, rock or pulse.
 {"do":"animation.sway","clip":"hook","how":"float"}
