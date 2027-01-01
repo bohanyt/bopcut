@@ -459,9 +459,12 @@ Step "an AI's export is not cut off" {
 	if (-not (Wait-For 10 { Get-Box "Close when it is done" })) { throw "FAILED nobody asks: $(Get-Content "$Out\ai.txt", "$Out\ai-errors.txt")" }
 	$null = Save-Window $handle "window-asks-for-an-ai"
 	Push-Button "Close when it is done"
-	Test-That "the window closes when the AI's film is done" ($first.WaitForExit(240000))
-	$null = $ai.WaitForExit(20000)
+	$clock.Restart()
+	$isOver = $ai.WaitForExit(180000)
+	"the AI waited $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s:"
 	Get-Content "$Out\ai.txt", "$Out\ai-errors.txt"
+	Test-That "the AI's export ends" $isOver
+	Test-That "the window closes when the AI's film is done" ($first.WaitForExit(20000))
 	Test-That "the AI has its film" ($ai.ExitCode -eq 0)
 }
 
