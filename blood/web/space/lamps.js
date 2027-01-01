@@ -132,6 +132,8 @@ AWAY.updateMatrixWorld();
 export class Lamps {
 	/** What a drawing uses stays for so many drawings longer: for one of a space that shows soon. */
 	longer = 0;
+	/** How many lamps with their shadows' pictures were let go of so far. */
+	dropped = 0;
 	#kept = new Map();
 	#drawings = 0;
 
@@ -153,7 +155,8 @@ export class Lamps {
 	 * is the height of the ground or null, `unit` a pixel of the canvas in units. Whether there are shadows to draw.
 	 */
 	light(scene, { lights, even }, { casters, takers, floor, unit }) {
-		this.#drawings++;
+		// An unseen drawing makes nothing of what shows older.
+		if (!this.longer) this.#drawings++;
 		let shadows = 0;
 		const add = (light) => {
 			// Every drawing of the picture has all the lights, whatever part of the space it draws.
@@ -209,6 +212,7 @@ export class Lamps {
 		}
 		for (const [key, { lamp, used }] of this.#kept)
 			if (this.#drawings - used >= KEEP) {
+				this.dropped++;
 				lamp.dispose();
 				this.#kept.delete(key);
 			}
@@ -226,6 +230,7 @@ export class Lamps {
 	letGoSoon() {
 		for (const [key, { lamp, used }] of this.#kept)
 			if (used > this.#drawings) {
+				this.dropped++;
 				lamp.dispose();
 				this.#kept.delete(key);
 			}

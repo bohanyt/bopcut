@@ -8,6 +8,7 @@
 import { Flats, Shelf, contentOf } from "./flats.js";
 import { lettersOf } from "./letters/place.js";
 import { aboveAndBelow, pointsOf } from "./photo.js";
+import { kindsOf, thingsFor, wordsOf } from "./kinds.js";
 import { atMoment, depthOf, isTool, nearness, sceneOf, unitsPerPixel, withPictures } from "./scene.js";
 import { animationClock, animationTime, isModel, modelOf, shownOf, sizeOf } from "./settings.js";
 
@@ -28,7 +29,7 @@ const TRIES = 3;
 const EARLY = 240;
 /** So many objects are got ready at once, or more where that would take more turns than this. */
 const FEW = 3;
-const MOST_TURNS = 20;
+const MOST_TURNS = 10;
 
 export const space3d = (given) => new Space3d(given);
 
@@ -59,6 +60,12 @@ export class Space3d {
 	#shown = -1;
 	/** Frames that what is taken now stays longer: for a picture to come. */
 	#longer = 0;
+	/** The words (kinds.js) of what was made for this painter: nothing of it has to be got ready again. */
+	#made = new Set();
+	/** What the painter had let go of when that was true. */
+	#dropped = 0;
+	/** The words of each space that shows, by its name, and in which frame it was asked for last. */
+	#showing = new Map();
 	#pointed = new Map();
 	#nth = 0;
 	#waits = new Set();
@@ -80,6 +87,7 @@ export class Space3d {
 	/** The device of WebGPU to answer textures of. */
 	use(device) {
 		this.#device = device;
+		this.#forgetMade();
 		this.#shelf.clear();
 		this.#standIns.clear();
 		if (this.#painter) this.#flats.use(device, !this.#painter.takes(device));
@@ -133,6 +141,7 @@ export class Space3d {
 				const isDrawn = this.#drawn(name, isModel(layer) ? "This 3D model" : "This text", () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas, turns }));
 				if (!isDrawn) return null;
 				this.drawn.models += turns?.length ?? 1;
+				this.#made.add(aloneOf(alone, turns));
 				return { canvas, size };
 			});
 		};
@@ -243,8 +252,11 @@ export class Space3d {
 			const done = this.#drawn("3D", "This 3D scene", () => this.#painter.space(space, { width, height, canvas: { width: frame.width, height: frame.height } }));
 			if (!done || (!done.isWhole && this.#given.exact)) return null;
 			this.drawn.spaces++;
+			if (done.isWhole && !this.#given.exact) this.#shows(within, kindsOf(stood));
 			return done;
 		});
+		const shown = this.#showing.get(within);
+		if (shown) shown.frame = this.#frames;
 		if (answer) for (const picture of pictures) picture.used();
 		return answer;
 	}
@@ -279,6 +291,7 @@ export class Space3d {
 					continue;
 				}
 				thing.model = model;
+				thing.nth = nth;
 				thing.settings = settings;
 				thing.clock = animationClock(thing.settings, read.seconds ?? 0);
 				thing.hasFinish = read.look.effects.length > 0 || read.look.masks.length > 0;
@@ -324,48 +337,124 @@ export class Space3d {
 		if (!alone) return this.waiting ? "waits" : "done";
 		const { model, settings, clock, width, height, sharp } = alone;
 		const turns = this.#blurOf(layer, model, settings).parts?.[0] ?? null;
-		const part = (work.solids ??= {});
-		const said = this.#getReady(part, `model ${layer.clip}`, [width, height], [model], () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: null, turns }));
-		[work.isReady, work.said] = [part.isReady, part.said];
-		return said;
+		this.#forgetDropped();
+		const words = aloneOf(alone, turns);
+		if (!work.round && this.#made.has(words)) {
+			this.#roomFor(`model ${layer.clip}`, width, height);
+			return "done";
+		}
+		work.round ??= { words: [words], state: {} };
+		return this.#goOn(work, `model ${layer.clip}`, [width, height], [model], () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: null, turns }));
 	}
 
 	/**
-	 * The same for a space, which `frame` and `layer` are as for `space`: first its models and its light, and the whole of it
-	 * once `isNear` says that its flat clips may be asked for.
+	 * The same for a space, which `frame` and `layer` are as for `space`: its models and its light, and its flat clips once
+	 * `isNear` says that they may be asked for. Only what was not made before is drawn for that: where a text comes into a
+	 * space that shows, its picture is sent to the card and nothing else.
 	 */
 	soonSpace(frame, layer, scale, work, isNear) {
 		const { soon } = this.#given;
 		work.isReady = null;
 		if (!this.#painter || !this.#device) this.#start().catch(() => {});
 		if (!soon || !this.#painter || !this.#device) return this.waiting ? "waits" : "done";
-		let hasFlats = false;
 		let isComing = false;
 		const flat = (...asked) => {
 			const made = soon.flat(...asked);
 			if (made === null) isComing = true;
 			return made;
 		};
+		const flats = (work.flats ??= new Map());
 		const pictureOf = (name, shown, within, sharp, key, hasVideo, thing) => {
-			hasFlats = true;
 			// Two clips at a cut are put together when they show; what was there before is there.
 			if (!isNear || thing.cut || !soon.isNew(thing.layer)) return null;
-			return this.#flats.picture(name, shown, within, sharp, key, hasVideo, flat, EARLY);
+			// Once is enough: a video would be another picture each time.
+			if (!flats.has(name)) {
+				const picture = this.#flats.picture(name, shown, within, sharp, key, hasVideo, flat, EARLY);
+				if (picture) flats.set(name, picture);
+			}
+			return flats.get(name) ?? null;
 		};
-		const { space, width, height, isWhole, within } = this.#stands(frame, layer, scale, pictureOf);
+		const stood = this.#stands(frame, layer, scale, pictureOf);
+		const { space, width, height, isWhole, within } = stood;
 		const solids = space.things.filter((thing) => isSolid(thing.layer));
 		const photo = [space.lights.around?.photo?.name, space.ground?.wet?.mask].some((name) => name && this.#pointed.get(name)?.isComing);
 		if (isComing || (!isWhole && (photo || this.#flats.waiting || solids.some(({ model }) => !model)) && this.waiting)) return "waits";
-		const isAll = isNear && hasFlats;
-		if (!isAll && !solids.length && !isNear) return "done";
 		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
-		for (const thing of space.things) if (thing.hasFinish) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, "soon");
+		if (!work.round) {
+			this.#forgetDropped();
+			const lacking = kindsOf(stood).filter(({ words }) => !this.#made.has(words));
+			if (!lacking.length) {
+				if (!this.#showing.has(within)) this.#roomFor(`space ${within}`, width, height);
+				return this.#sendCards(work, space);
+			}
+			work.round = { words: lacking.map(({ words }) => words), names: new Set(thingsFor(lacking, space.things).map(({ name }) => name)), state: {} };
+		}
+		const { round } = work;
+		space.things = space.things.filter(({ name }) => round.names.has(name));
+		const finished = space.things.filter(({ hasFinish, model }) => hasFinish && model);
+		if (!round.hasEffects) {
+			// All of them are asked for at once.
+			if (finished.map((thing) => soon.effects(thing.layer, frame, scale)).includes(false)) return "waits";
+			round.hasEffects = true;
+		}
+		for (const thing of finished) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, "soon");
 		const size = { width, height, canvas: { width: frame.width, height: frame.height } };
-		const part = (work[isAll ? "all" : "solids"] ??= {});
-		const light = () => this.#painter.light(space);
-		const said = this.#getReady(part, `space ${within}`, [width, height], solids.flatMap(({ model }) => model ?? []), () => this.#painter.space(space, size, true), light);
-		[work.isReady, work.said] = [part.isReady, part.said];
-		return said;
+		const models = space.things.flatMap(({ model }) => model ?? []);
+		return this.#goOn(work, `space ${within}`, [width, height], models, () => this.#painter.space(space, size, true), () => this.#painter.light(space));
+	}
+
+	/** Sends the pictures of flat clips to the card that are new in a space for which everything else is there, one for each call. */
+	#sendCards(work, space) {
+		const sent = (work.sent ??= new Set());
+		for (const thing of space.things) {
+			if (!thing.picture || sent.has(thing.name)) continue;
+			sent.add(thing.name);
+			this.#painter.sendCard(thing, space);
+			work.said = "card";
+			return "more";
+		}
+		return "done";
+	}
+
+	/** Makes the texture that the picture of this name goes into, and answers it. Nothing when it has one, as one that shows now. */
+	#roomFor(name, width, height) {
+		const entry = this.#shelf.take(name, "soon", newEntry, EARLY);
+		if (entry.answer.texture) return null;
+		this.#sized(entry, width, height);
+		return entry.answer.texture;
+	}
+
+	/** One step of the round of `work`. With the last one its words count as made. */
+	#goOn(work, ...given) {
+		const { state, words } = work.round;
+		const said = this.#getReady(state, ...given);
+		[work.isReady, work.said] = [state.isReady, state.said];
+		if (state.step !== "done") return said;
+		for (const each of words) this.#made.add(each);
+		work.round = work.isReady = null;
+		return "more";
+	}
+
+	/** A space is drawn whole: all that it needs was made. */
+	#shows(within, kinds) {
+		const words = kinds.map((each) => each.words);
+		for (const each of words) this.#made.add(each);
+		this.#showing.set(within, { words, frame: this.#frames });
+	}
+
+	/** Where the painter let go of something, only what shows now is surely there. */
+	#forgetDropped() {
+		for (const [within, { frame }] of this.#showing) if (this.#frames - frame > 1) this.#showing.delete(within);
+		const { dropped } = this.#painter;
+		if (dropped === this.#dropped) return;
+		this.#dropped = dropped;
+		this.#made = new Set([...this.#showing.values()].flatMap(({ words }) => words));
+	}
+
+	#forgetMade() {
+		this.#made.clear();
+		this.#showing.clear();
+		this.#dropped = 0;
 	}
 
 	/**
@@ -415,12 +504,9 @@ export class Space3d {
 					work.said = work.step;
 					if (!some((which) => painter.glance(draw, which, size, isIdle))) return "more";
 					work.step = "done";
-					// One of this name that shows now has its texture.
-					const entry = this.#shelf.take(name, "soon", newEntry, EARLY);
-					if (entry.answer.texture) return "more";
-					this.#sized(entry, ...size);
+					const texture = this.#roomFor(name, ...size);
 					// The way from there to this texture is made with the first picture that goes it.
-					if (isIdle) this.#device.queue.copyExternalImageToTexture({ source: painter.canvas }, { texture: entry.answer.texture, premultipliedAlpha: true }, size);
+					if (texture && isIdle) this.#device.queue.copyExternalImageToTexture({ source: painter.canvas }, { texture, premultipliedAlpha: true }, size);
 					return "more";
 				}
 			}
@@ -607,6 +693,7 @@ export class Space3d {
 	#again() {
 		this.#painter?.close();
 		this.#painter = this.#starting = null;
+		this.#forgetMade();
 		if (this.#isClosed) return;
 		if (++this.#lost >= TRIES) {
 			this.#starting = Promise.reject(Error("the graphics card was lost too often"));
@@ -625,6 +712,9 @@ export class Space3d {
 		if (!this.notes.some((n) => n.name === name && n.problem === problem)) this.notes.push({ name, problem });
 	}
 }
+
+/** The words of a layer that stands alone. */
+const aloneOf = ({ nth, settings, width, height }, turns) => `alone ${width}x${height} ${wordsOf(nth, settings)} ${settings.shadow.mode} ${settings.background.mode} ${turns ? "moving" : ""}`;
 
 const newEntry = () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } });
 

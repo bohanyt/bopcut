@@ -97,6 +97,23 @@ export class SpaceDrawing {
 		this.#scene.environmentRotation.set(0, 0, 0);
 	}
 
+	/** Sends the picture of a flat clip to the card that stands in this space soon. */
+	sendCard(thing, { lights: { lights } }) {
+		const isShaded = thing.receives && lights.some(({ shadow }) => shadow);
+		this.#cards.begin(EARLY);
+		const { uniforms } = this.#cards.card(thing.name, thing.picture, { opacity: 1, blend: thing.blend, order: 0, isShaded, anisotropy: this.#anisotropy });
+		this.#gl.initTexture(uniforms.picture.value);
+	}
+
+	get #anisotropy() {
+		return Math.min(8, this.#gl.capabilities.getMaxAnisotropy());
+	}
+
+	/** How often something was let go of that a space drawn before would need again. */
+	get dropped() {
+		return this.#lamps.dropped + this.#lens.dropped + this.#average.dropped + this.#around.dropped;
+	}
+
 	letGoSoon() {
 		this.#cards.letGoSoon();
 		this.#lamps.letGoSoon();
@@ -180,7 +197,7 @@ export class SpaceDrawing {
 				const throws = hasShadows && thing.blend === "normal" && thing.casts;
 				const takes = hasShadows && thing.receives;
 				if (thing.picture) {
-					const card = cards.card(thing.name, thing.picture, { opacity, blend: thing.blend, order, isShaded: takes, anisotropy: Math.min(8, gl.capabilities.getMaxAnisotropy()) });
+					const card = cards.card(thing.name, thing.picture, { opacity, blend: thing.blend, order, isShaded: takes, anisotropy: this.#anisotropy });
 					stand(card.holder, place, unit, camera);
 					const now = thing.drawnAt;
 					// Its picture has the scale of the frame's own moment in it; within a motion blur it can be another one.

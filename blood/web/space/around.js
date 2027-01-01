@@ -63,6 +63,8 @@ void main() {
 }
 
 export class Around {
+	/** How many lights were let go of so far. */
+	dropped = 0;
 	/** For each picture its light, and itself to be seen; the latest ones. */
 	#photos = new Map();
 	#ball = null;
@@ -107,6 +109,7 @@ void main() {
 		for (const [oldest, { light, seen }] of this.#photos) {
 			if (this.#photos.size <= PHOTOS) break;
 			this.#photos.delete(oldest);
+			this.dropped++;
 			light?.dispose();
 			seen?.dispose();
 		}
@@ -173,6 +176,7 @@ void main() {
 		for (const [oldest, unused] of this.#kept) {
 			if (this.#kept.size <= KEPT) break;
 			this.#kept.delete(oldest);
+			this.dropped++;
 			unused.dispose();
 		}
 		scene.environment = target.texture;

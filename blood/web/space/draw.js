@@ -227,6 +227,16 @@ export class Painter {
 		}
 	}
 
+	/** Sends the picture of one flat clip to the card that stands in the space `scene` soon. */
+	sendCard(thing, scene) {
+		this.#spaces.sendCard(thing, scene);
+	}
+
+	/** How often something was let go of that was made once for a size, a light or a shadow. */
+	get dropped() {
+		return (this.#space?.dropped ?? 0) + (this.#average?.dropped ?? 0);
+	}
+
 	/** Lets go of what only a space to come has used. */
 	letGoSoon() {
 		this.#space?.letGoSoon();
