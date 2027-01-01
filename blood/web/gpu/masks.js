@@ -162,6 +162,9 @@ export class Shapes {
 /** How many steps of a text mask's `fontSize` make the layer's height. */
 export const TEXT_STEPS = 90;
 
+/** No drawn shape gets a larger picture: a graphics card has to take it. */
+const WIDEST = 8192;
+
 /** Room around a drawn shape, so that its distance is known past its own edge. */
 const ROOM = 4;
 
@@ -192,19 +195,22 @@ const DRAWN = {
 	freeform(s, layerWidth, layerHeight) {
 		const scale = s.scale ?? 1;
 		const path = s.path;
-		const canvas = new OffscreenCanvas(Math.ceil(layerWidth * scale) + 2 * ROOM, Math.ceil(layerHeight * scale) + 2 * ROOM);
+		const cells = Array.isArray(path) ? path.map((p) => (Array.isArray(p) ? p : [p.x, p.y, p.inX, p.inY, p.outX, p.outY]).map((cell) => Number(cell) || 0)) : [];
+		// It can reach out of the picture, and a curve lies within its handles.
+		const reach = (k) => Math.max(0.5, ...cells.flatMap((p) => [p[k], p[k] + (p[k + 2] ?? 0), p[k] + (p[k + 4] ?? 0)]).map(Math.abs));
+		const [wide, high] = [layerWidth * reach(0), layerHeight * reach(1)].map((half) => Math.min(WIDEST, Math.ceil(2 * half * scale) + 2 * ROOM));
+		const canvas = new OffscreenCanvas(wide, high);
 		const c = canvas.getContext("2d");
 		c.fillStyle = "#fff";
 		c.translate(canvas.width / 2, canvas.height / 2);
 		c.scale(layerWidth * scale, layerHeight * scale);
 		if (typeof path === "string") c.fill(new Path2D(path));
-		else if (Array.isArray(path) && path.length > 2) {
+		else if (cells.length > 2) {
 			c.beginPath();
-			path.forEach((p, i) => {
-				const x = p.x ?? p[0];
-				const y = p.y ?? p[1];
-				if (i === 0) c.moveTo(x, y);
-				else c.lineTo(x, y);
+			c.moveTo(cells[0][0], cells[0][1]);
+			cells.forEach(([x, y, , , outX = 0, outY = 0], i) => {
+				const [toX, toY, inX = 0, inY = 0] = cells[(i + 1) % cells.length];
+				c.bezierCurveTo(x + outX, y + outY, toX + inX, toY + inY, toX, toY);
 			});
 			c.closePath();
 			c.fill();

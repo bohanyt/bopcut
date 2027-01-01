@@ -7,7 +7,7 @@ import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { colorsIn } from "./tones.js";
-import { givenBy, keptHere, onAsked, post, serverOnly, sharedSeat, takeIn } from "./projects.js";
+import { givenBy, isShared, keptHere, onAsked, post, serverOnly, sharedSeat, takeIn } from "./projects.js";
 import { wavOf } from "./wav.js";
 import { onlyInstalled, say } from "./words.js";
 
@@ -130,6 +130,27 @@ function hearForAgent(got) {
 		.catch((error) => note(error.message))
 		.finally(() => (hearing = false));
 }
+
+/** Gets the words of a file, whether a clip plays it or not. They stay with the file. */
+export async function hearFile(id) {
+	const file = media.get(id);
+	if (hearing || !file) return;
+	hearing = true;
+	try {
+		const { fields, after } = await givenBy("text.hear", { file: id, from: 0, to: file.info.len / SECOND });
+		const answer = (sharedSeat() ?? projectHost()).message("text.hear", fields, after);
+		if (!answer.ok) throw Error(answer.why);
+		if (!answer.got?.hear?.length) return note(say("All of it was heard already, and nobody speaks in it.", "Semuanya sudah didengar, dan tidak ada yang bicara di dalamnya."));
+		await showWords({ needs: ["heard"], hear: answer.got.hear, language: answer.got.language, names: answer.got.names });
+	} catch (error) {
+		note(error.message);
+	} finally {
+		hearing = false;
+	}
+}
+
+/** Whether there is somebody to hear: the editor's own server has what listens. */
+export const canHear = () => isShared() && !keptHere();
 
 /** Answers whether the open scene is still the one of now: another one did not ask for this. */
 function here() {

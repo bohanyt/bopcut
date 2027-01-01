@@ -99,6 +99,9 @@ priv fn need_mask_still(c: project.Clip, mask: str, i: u64, key: str) fails { an
 /// A shape of the message: its points as the project has them, around its middle, and where that is.
 priv struct Drawn { path: str, x: f64, y: f64 }
 
+/// No corner lies further from the middle, in shares of the clip. The page knows it too (`web/corners.js`).
+priv const FARTHEST: f64 = 8.0
+
 priv const CORNERS: str = "3 to 200 of them as [x, y], shares of the clip from its middle, as [[-0.3,0.3],[0,-0.3],[0.3,0.3]]. -0.5 is the left or top edge, 0.5 the right or bottom one. For a curve [x, y, inX, inY, outX, outY], with handles that count from the point."
 
 /// What the project calls the numbers of a point.
@@ -116,7 +119,7 @@ priv fn shape_drawn(ask: std.json.DocNode) -> Option<Drawn> fails { animation.St
         for k in 0..one.len() {
             let cell = one.at(k) ?? fail animation.stop(wrong)
             let x = cell.as_f64() ?? fail animation.stop(wrong)
-            if !(std.f64.abs(x) <= 2.0) { fail animation.stop(wrong) }
+            if !(std.f64.abs(x) <= FARTHEST) { fail animation.stop(wrong) }
             point.push(x)
         }
         while point.len() < 6 { point.push(0.0) }

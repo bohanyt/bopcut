@@ -63,6 +63,10 @@ test "the offer waits while another scene is open" {
     p.app.enter(made)
     p.app.look()
     assert p.offered() == ""
+    // One in there has its own.
+    p.brings(2, "m8", true)
+    assert p.offered() == "wider fill halves keep"
+    p.says("offer", "keep")
     p.app.back_to(0)
     p.app.look()
     assert p.offered() == "wider fill halves keep"

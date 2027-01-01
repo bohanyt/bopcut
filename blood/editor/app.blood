@@ -268,7 +268,7 @@ pub struct Editor {
     /// What each scene had, the recordings that were offered something, and what is offered now, see `offer.blood`.
     had: Vec<Had> = []
     offered: Vec<str> = []
-    offer: Option<Offer> = .None
+    offers: Vec<Offer> = []
     /// In and Out. They are the person's, not the project's.
     pub marks: timeline.Marks = timeline.Marks {}
 }

@@ -45,6 +45,7 @@ export default async function (first, check, { steps }) {
 	await steps.make(id, JSON.stringify(trip));
 	steps.fill(id, [
 		{ id: "v1", name: "talk.mp4", kind: "video", duration: 10, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(film), words: said },
+		{ id: "v2", name: "unheard.mp4", kind: "video", duration: 10, width: 320, height: 180, audio: 1, bytes: fs.readFileSync(film) },
 	]);
 	const page = await first.another({ film: true, project: null });
 	const { tab } = page;
@@ -160,6 +161,41 @@ export default async function (first, check, { steps }) {
 		await page.until((words) => editor.texts().some(({ text }) => text.includes(words)), "Kept for later", 8000, "Kept");
 		const after = await tab.locator("#trimmer-words span.kept").count();
 		if (after <= before) throw Error(`kept marks ${before} -> ${after}`);
+	});
+
+	await check("Shift+Enter keeps the part too, and the window stays", async () => {
+		await word("so").click();
+		await word("mungkin").click({ modifiers: ["Shift"] });
+		const kept = () => tab.evaluate(() => Object.keys(JSON.parse(editor.projectText()).packageData ?? {}).filter((key) => key.startsWith("moments.kept.")).length);
+		const before = await kept();
+		await tab.keyboard.press("Shift+Enter");
+		await page.until((count) => Object.keys(JSON.parse(editor.projectText()).packageData ?? {}).filter((key) => key.startsWith("moments.kept.")).length > count, "one more that is kept", 8000, before);
+		equal(await tab.locator("#trimmer").isVisible(), true, "the window after it");
+		await page.press("Back", "#trimmer");
+	});
+
+	await check("the menu of a file finds moments and gets words, and there is a request for an AI to copy", async () => {
+		await page.press("Media", "#tabs");
+		const menu = async (name) => {
+			await tab.locator(`#bin .tile[aria-label^="${name}"]`).click({ button: "right" });
+			return (await tab.locator("#tile-menu button").allInnerTexts()).join("|");
+		};
+		equal(await menu("talk.mp4"), "Pick a part|Find moments|Rename|Remove", "the menu of one with words");
+		await tab.keyboard.press("Escape");
+		equal(await menu("unheard.mp4"), "Pick a part|Find moments|Get words|Rename|Remove", "the menu of one without");
+		await page.press("Find moments", "#tile-menu");
+		await tab.locator("#trimmer-words .none").waitFor({ timeout: 8000 });
+		equal(await tab.locator("#trimmer-words input").isVisible(), false, "the field to search without words");
+		await page.look("no-words");
+		await tab.evaluate(() => (navigator.clipboard.writeText = async (text) => void (window.copied = text)));
+		await page.press("Copy request for AI", "#trimmer-words");
+		const text = await tab.evaluate(() => window.copied);
+		if (!/^Find moments in "unheard\.mp4" \(file v2, 0:10\) of my project "Heard" \(heard-words\)/.test(text)) throw Error(`copied: ${text}`);
+		await page.press("Get words", "#trimmer-words");
+		await tab.locator("#speech").waitFor({ timeout: 8000 });
+		await page.look("get-words");
+		await page.press("Close", "#speech");
+		await page.press("Back", "#trimmer");
 	});
 
 	await page.close();

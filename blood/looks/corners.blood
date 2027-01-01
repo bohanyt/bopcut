@@ -30,6 +30,11 @@ priv fn corners_part(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>
     let v = feature.Values.new()
     v.text("side", corners_of(m) ?? return)
     v.text("clip", ids[0])
+    let moves = c.animations.any({ a => ["centerX", "centerY", "scale", "rotation"].any({ key => a.path == std.text.join(["masks", m.id.clone(), "params", key.clone()], ".") }) })
+    if moves {
+        sheet.hint("cornersStay:${own.name}", "This mask moves by keyframes. Without them its corners can be dragged on the picture.", "Mask ini bergerak dengan keyframe. Kalau keyframe-nya dihapus, sudutnya bisa digeser di gambar.")
+        return
+    }
     let local = at.max(c.start).min(c.end()).sub(c.start).ticks.to_f64()
     for (key, name, usual) in [("x", "centerX", 0.0f64), ("y", "centerY", 0.0), ("scale", "scale", 1.0), ("turn", "rotation", 0.0)] {
         v.number(key, picture.number_of(c.animations, std.text.join(["masks", m.id.clone(), "params", name.clone()], "."), local, m.params.number(name) ?? usual))

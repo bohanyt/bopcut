@@ -684,6 +684,32 @@ export default async function (first, check, { steps }) {
 		return found;
 	});
 
+	await check("a shape drawn on the picture cuts the film out, its curves too", async () => {
+		await page.seek(1000);
+		const clip = await page.clip("Colors");
+		await page.click(clip.x + 20, clip.y + clip.height / 2);
+		await page.press("Effects", "#title");
+		await page.press("Draw a mask…", "#settings");
+		await tab.locator("#corners.draws").waitFor({ timeout: 8000 });
+		const { x, y, width, height } = await tab.locator("#preview").boundingBox();
+		const to = (right, down, how) => tab.mouse.move(x + width * right, y + height * down, how);
+		for (const [right, down, pullX, pullY] of [[0.3, 0.3], [0.6, 0.3], [0.6, 0.7, 0.5, 0.75]]) {
+			await to(right, down);
+			await tab.mouse.down();
+			if (pullX) await to(pullX, pullY, { steps: 4 });
+			await tab.mouse.up();
+		}
+		await tab.keyboard.press("Enter");
+		await tab.locator("#corners:not(.draws)").waitFor({ timeout: 8000 });
+		sameColor(await seen("masked", 0.5, 0.45), [255, 0, 0], "inside", 24);
+		sameColor(await seen("masked-curve", 0.625, 0.54), [255, 0, 0], "inside the curve, right of the line between its corners", 24);
+		sameColor(await seen("masked-out", 0.72, 0.54), [0, 0, 0], "outside", 24);
+		await page.look("masked-window");
+		await page.key("Control+z");
+		sameColor(await seen("unmasked", 0.72, 0.54), [255, 0, 0], "after undo", 24);
+		equal(await tab.locator("#corners").count(), 0, "corners after undo");
+	});
+
 	await check("a text follows a thing in the video", async () => {
 		const other = JSON.parse(JSON.stringify(TALK));
 		await steps.make(`${id}-3`, JSON.stringify(other));

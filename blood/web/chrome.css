@@ -173,7 +173,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #trimmer, #trimmer-words, #halves, #model-view { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) var(--letters); user-select: none; }
 :is(#trimmer, #trimmer-words, #halves, #model-view)[hidden] { display: none; }
 /* It lies over the picture, not over what the picture shows of the selected clip. */
-.over-preview :is(#handles, #pose, #scene-hands) { visibility: hidden; }
+.over-preview :is(#handles, #pose, #scene-hands, #corners) { visibility: hidden; }
 :is(#trimmer, #halves, #model-view):focus { outline: none; }
 :is(#trimmer, #halves, #model-view) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 :is(#trimmer, #halves, #model-view) button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
@@ -214,6 +214,13 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #trimmer-words p.hint { padding: 0; text-indent: 0; }
 #trimmer-words :is(p.hint, p.silence) { font: 400 var(--quiet-text) var(--letters); }
 #trimmer-words p.silence { cursor: pointer; }
+#trimmer-words .none { flex: 1; padding: var(--edge); }
+#trimmer-words .why { margin-bottom: 10px; font: 400 var(--quiet-text) / 1.5 var(--letters); color: var(--quiet); }
+#trimmer-words :is(input, .none, .lines, button)[hidden] { display: none; }
+#trimmer-words button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
+#trimmer-words button:hover { background: var(--button-hover); }
+#trimmer-words button.go { background: var(--accent); font-weight: 600; }
+#trimmer-words > button { margin: var(--gap) var(--edge) var(--edge); }
 /* The whole picture of a clip, to draw a box around the face in it (halves.js). */
 #halves .whole { position: relative; }
 #halves canvas { display: block; width: 100%; height: 100%; }
@@ -261,6 +268,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #corners .body { fill: rgb(255 255 255 / 0.08); stroke: #fff; stroke-width: 1.5; }
 #corners:not(.draws) .body { pointer-events: all; cursor: move; }
 #corners .edge { stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: copy; }
+#corners .other { fill: transparent; stroke: #fff; stroke-dasharray: 4 3; opacity: 0.7; pointer-events: all; cursor: pointer; }
+#corners.draws .other { display: none; }
 #corners .arms { stroke: #fff; stroke-width: 1; }
 #corners .handle { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; pointer-events: all; cursor: move; outline: none; }
 #corners.draws .handle { cursor: crosshair; }

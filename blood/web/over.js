@@ -46,20 +46,22 @@ let drag = null;
 
 const isShown = (element) => element.isConnected && element.getClientRects().length > 0;
 
-/** Whether something else covers the preview, as while a shape is drawn there (drawing.js). */
+/** What else covers the preview, as while a shape is drawn there (drawing.js), and whether the boxes here stay beside it. */
 let covered = false;
-const covering = new Set();
+const covering = new Map();
 /** `who` puts something there, or takes it away. */
-export function cover(who, now) {
-	if (now === covering.has(who)) return;
-	if (now) covering.add(who);
+export function cover(who, now, { shares = false } = {}) {
+	if (now ? covering.get(who) === shares : !covering.has(who)) return;
+	if (now) covering.set(who, shares);
 	else covering.delete(who);
-	covered = covering.size > 0;
+	covered = [...covering.values()].includes(false);
 	drawOver();
 }
+/** Whether a color or a point is picked from the picture. */
+export const isPicking = () => !!picking;
 
 /** Whether a panel has something over the preview: the handles stay away then. */
-export const isBusy = () => covered || !!(picking ?? area);
+export const isBusy = () => covering.size > 0 || !!(picking ?? area);
 
 /** While a value of a panel is on its way, what is drawn is another size than the box around it knows. */
 let changing = false;

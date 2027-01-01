@@ -1,8 +1,9 @@
 // The part "corners" of a panel: a mask of a shape of one's own. It is drawn over the preview, a corner with each press, and its
 // corners can be dragged there as long as its settings are open.
-import { onFrame, report, send, wake } from "./bridge.js";
+import { report, send, wake, where } from "./bridge.js";
 import { cornersOf, MOST, pathOf, withCorner, written } from "./corner-path.js";
-import { cover } from "./over.js";
+import { toEditor, typesIn } from "./keys.js";
+import { cover, isPicking } from "./over.js";
 import { placeOf } from "./placed.js";
 import { cutLikePreview } from "./stand.js";
 import { say } from "./words.js";
@@ -14,8 +15,11 @@ const PULLED = 4;
 const NEAR = 10;
 /** A step of the arrow keys, as a share of the picture. */
 const STEP = 0.005;
-/** No corner lies further from the middle of the picture. */
-const FAR = 2;
+const ARROWS = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] };
+/** No corner lies further from the middle of the picture (`shape_drawn` in looks/mask.blood). */
+const FAR = 8;
+/** Two presses on a corner within this time take it away. */
+const TWICE = 400;
 
 const draw = (tag, given = {}) => {
 	const made = document.createElementNS(SVG, tag);
@@ -28,12 +32,16 @@ const body = draw("path", { class: "body" });
 const edge = draw("path", { class: "edge" });
 const arms = draw("path", { class: "arms" });
 const dots = draw("g");
-layer.append(ground, body, edge, arms, dots);
+/** The shapes of the other masks that are open. A press on one takes it. */
+const others = draw("g");
+layer.append(ground, others, body, edge, arms, dots);
 
 const isShown = (element) => element.isConnected && element.getClientRects().length > 0;
 const inside = (value) => Math.min(FAR, Math.max(-FAR, value));
 
-/** The settings that are open: `{ element, key, clip, label, side, x, y, scale, turn, hold(text), settle(text) }`. */
+/** The settings that are on the page, and the ones whose corners are shown: `{ element, key, clip, label, side, x, y, scale, turn, hold(text), settle(text) }`. */
+const shown = new Set();
+let all = [];
 let open = null;
 /** The shape that is being drawn: `{ element, clip, done(text), ends(), corners, to, project }`. */
 let drawing = null;
@@ -42,13 +50,26 @@ let corners = [];
 let taken = -1;
 /** While the pointer is down: `{ pointer, start, was, part, at }`. */
 let drag = null;
+/** An arrow key is down: the step ends with it. */
+let isStepping = false;
+/** The corner that was pressed last, and when. */
+let pressed = { at: -1, time: 0 };
 
-/** The settings of such a mask are on the page. Called after every frame, as long as they are. */
-export function showCorners(given) {
-	if (open?.element.isConnected && open.key !== given.key && isShown(open.element)) return;
-	if (open === given || !isShown(given.element)) return;
-	open = given;
-	wake();
+/** The settings of such a mask are on the page. Called after every frame, as long as they are, and before `drawCorners`. */
+export const showCorners = (given) => isShown(given.element) && shown.add(given);
+
+/** Lays them over the preview. Called after every frame. */
+export function drawCorners() {
+	all = [...shown];
+	shown.clear();
+	// A panel makes its parts anew when one comes or goes, so they are known by their keys.
+	const next = all.find((one) => one === open) ?? all.find(({ key }) => key === open?.key) ?? all[0] ?? null;
+	if (next?.key !== open?.key || next?.clip !== open?.clip) {
+		drop();
+		taken = -1;
+	}
+	open = next;
+	lay();
 }
 
 export function startMask(given) {
@@ -62,9 +83,10 @@ export function startMask(given) {
 
 export function stopMask() {
 	const was = drawing;
+	if (!was) return;
 	drawing = drag = null;
-	was?.ends();
-	if (was) lay();
+	was.ends();
+	lay();
 }
 
 function finish() {
@@ -86,27 +108,33 @@ const under = ({ clientX, clientY }) => {
 };
 
 function lay() {
-	if (drawing && (!isShown(drawing.element) || report()?.opened !== drawing.project)) return void setTimeout(stopMask);
-	if (open && !isShown(open.element)) open = null;
+	// What is drawn is for the clip that was selected then.
+	if (drawing && (!isShown(drawing.element) || report()?.opened !== drawing.project || !(where().picked ?? []).includes(drawing.clip))) return void setTimeout(stopMask);
 	const now = drawing ?? open;
 	const preview = now && document.getElementById("preview")?.getBoundingClientRect();
-	place = preview?.width > 0 && !report()?.playing ? placeOf(now.clip) : null;
-	cover("corners", !!place);
-	if (!place) return layer.remove();
+	place = preview?.width > 0 && !report()?.playing && (drawing || !isPicking()) ? placeOf(now.clip) : null;
+	cover("corners", !!place, { shares: !drawing });
+	if (!place) {
+		drop();
+		return layer.remove();
+	}
 	if (!layer.isConnected) document.body.append(layer);
 	room = [preview.width, preview.height];
 	Object.assign(layer.style, { left: `${preview.left}px`, top: `${preview.top}px`, width: `${room[0]}px`, height: `${room[1]}px`, clipPath: cutLikePreview() });
 	layer.classList.toggle("draws", !!drawing);
-	if (!drawing && !drag) corners = cornersOf(open.side, { ...open, size: place.size });
-	const all = drawing ? drawing.corners : corners;
-	if (taken >= all.length) taken = -1;
-	const open_ = drawing?.to && !drag && all.length ? [...all, [...drawing.to, 0, 0, 0, 0]] : all;
-	const path = open_.length ? pathOf(open_, on, !!drawing) : "";
+	const shapeOf = (one) => cornersOf(one.side, { ...one, size: place.size });
+	if (!drawing && !drag && !isStepping) corners = shapeOf(open);
+	const those = drawing ? drawing.corners : corners;
+	if (taken >= those.length) taken = -1;
+	const line = drawing?.to && !drag && those.length ? [...those, [...drawing.to, 0, 0, 0, 0]] : those;
+	const path = line.length ? pathOf(line, on, !!drawing) : "";
+	const rest = drawing ? [] : all.filter((one) => one !== open && one.clip === open.clip);
+	others.replaceChildren(...rest.map((one) => Object.assign(draw("path", { class: "other", d: pathOf(shapeOf(one), on) }), { given: one })));
 	body.setAttribute("d", path);
 	edge.setAttribute("d", drawing ? "" : path);
-	layArms(all);
-	while (dots.childNodes.length > all.length) dots.lastChild.remove();
-	all.forEach(([x, y], i) => {
+	layArms(those);
+	while (dots.childNodes.length > those.length) dots.lastChild.remove();
+	those.forEach(([x, y], i) => {
 		const dot = dots.childNodes[i] ?? dots.appendChild(draw("circle", { class: "handle", r: 5, tabindex: 0, role: "button" }));
 		const [cx, cy] = on(x, y);
 		dot.setAttribute("cx", cx.toFixed(1));
@@ -133,11 +161,28 @@ function layArms(all) {
 /** Both handles go by the pointer, to opposite sides. */
 const curved = ([x, y], [toX, toY]) => [x, y, x - toX, y - toY, toX - x, toY - y];
 
+/** The drag is over, however it ended. What was moved stays. */
+function drop() {
+	const was = drag;
+	drag = null;
+	if (!was || drawing || !open || !(was.moved || was.isNew)) return;
+	const [{ settle }, text] = [open, written(corners)];
+	// It can end in the middle of a frame.
+	setTimeout(() => settle(text));
+}
+
 layer.addEventListener("pointerdown", (event) => {
 	if (event.button || drag) return;
 	event.preventDefault();
 	event.stopPropagation();
-	const start = under(event);
+	const other = event.target.given;
+	if (other) {
+		open = other;
+		taken = -1;
+	}
+	// The film can have changed without a frame since.
+	lay();
+	const start = place && under(event);
 	if (!start) return;
 	if (drawing) {
 		const all = drawing.corners;
@@ -169,13 +214,14 @@ layer.addEventListener("pointerdown", (event) => {
 	if (taken >= 0) dots.childNodes[taken]?.focus({ preventScroll: true });
 });
 layer.addEventListener("pointermove", (event) => {
-	const to = under(event);
+	const to = place && under(event);
 	if (!to) return;
 	if (drawing && !drag) {
 		drawing.to = to;
 		return lay();
 	}
 	if (event.pointerId !== drag?.pointer) return;
+	if (!event.buttons) return drop();
 	if (!drag.moved && Math.hypot(event.clientX - drag.from[0], event.clientY - drag.from[1]) < PULLED) return;
 	drag.moved = true;
 	const next = drag.was.map((one) => [...one]);
@@ -194,34 +240,25 @@ layer.addEventListener("pointermove", (event) => {
 });
 layer.addEventListener("pointerup", (event) => {
 	if (event.pointerId !== drag?.pointer) return;
-	const { moved, isNew } = drag;
-	const text = written(corners);
-	if (!drawing && open && (moved || isNew)) {
-		open.side = text;
-		Object.assign(open, { x: 0, y: 0, scale: 1, turn: 0 });
-		open.settle(text);
-	}
-	drag = null;
-	lay();
+	const { moved, isNew, part, at } = drag;
+	drop();
+	if (drawing) return lay();
+	const isPress = !moved && !isNew && part === "corner";
+	const isTwice = isPress && pressed.at === at && event.timeStamp - pressed.time < TWICE;
+	pressed = isPress && !isTwice ? { at, time: event.timeStamp } : { at: -1, time: 0 };
+	if (isTwice) without(at);
 });
-for (const lost of ["pointercancel", "lostpointercapture"])
-	layer.addEventListener(lost, (event) => {
-		if (event.pointerId !== drag?.pointer) return;
-		drag = null;
-		lay();
-	});
-layer.addEventListener("dblclick", (event) => {
-	// The layer took the pointer, so it is the target.
-	const at = [...dots.childNodes].indexOf(document.elementFromPoint(event.clientX, event.clientY));
-	if (!drawing && at >= 0) without(at);
+for (const lost of ["pointercancel", "lostpointercapture"]) layer.addEventListener(lost, (event) => event.pointerId === drag?.pointer && drop());
+window.addEventListener("blur", () => {
+	drop();
+	rest();
 });
 
+/** The frame after it shows what became of it. */
 function settled(next) {
 	corners = next;
-	const text = written(corners);
-	Object.assign(open, { side: text, x: 0, y: 0, scale: 1, turn: 0 });
-	open.settle(text);
-	lay();
+	open.settle(written(next));
+	wake();
 }
 
 function without(at) {
@@ -230,29 +267,42 @@ function without(at) {
 	settled(corners.filter((_, i) => i !== at));
 }
 
+/** The arrow is let go: all that it moved is one step. */
+function rest() {
+	if (!isStepping) return;
+	isStepping = false;
+	if (open) settled(corners);
+}
+window.addEventListener("keyup", ({ key }) => key.startsWith("Arrow") && rest(), true);
+
 // Before the keys of the editor (keys.js), which are for the timeline.
 window.addEventListener(
 	"keydown",
 	(event) => {
-		if (event.ctrlKey || event.metaKey || event.isComposing) return;
-		const { key } = event;
+		if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+		const { key, target } = event;
 		const at = drawing || !open ? -1 : [...dots.childNodes].indexOf(document.activeElement);
 		if (drawing) {
+			if (typesIn(target) || document.querySelector("dialog:modal, #menu:not([hidden])")) return;
 			if (key === "Escape") stopMask();
 			else if (key === "Enter") finish();
-			else if (key === "Backspace") drawing.corners.pop();
+			else if (key === "Backspace" || key === "Delete") drawing.corners.pop();
 			else return;
 			lay();
 		} else if (at < 0) return;
-		else if (key === "Delete" || key === "Backspace") without(at);
-		else {
-			const step = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[key];
-			if (!step) return;
-			settled(corners.map((one, i) => (i === at ? [inside(one[0] + step[0]), inside(one[1] + step[1]), ...one.slice(2)] : one)));
-		}
+		else if ((key === "Delete" || key === "Backspace") && !event.shiftKey) without(at);
+		else if (ARROWS[key] && !event.shiftKey) {
+			const [right, down] = ARROWS[key];
+			isStepping = true;
+			corners = corners.map((one, i) => (i === at ? [inside(one[0] + right), inside(one[1] + down), ...one.slice(2)] : one));
+			open.hold(written(corners));
+			lay();
+		} else if (key.length === 1) {
+			// The letters and Space are the editor's from here too.
+			toEditor(event);
+		} else return;
 		event.preventDefault();
 		event.stopImmediatePropagation();
 	},
 	true,
 );
-onFrame(lay);

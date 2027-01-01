@@ -119,7 +119,7 @@ export function openHalves(given) {
 	made ??= build();
 	const words = (given.side ?? "").split(" ");
 	const rect = words.slice(0, 4).map(Number);
-	now = { given, file, project: report()?.opened, rect: words.length === 5 && rect.every(Number.isFinite) ? rect : null, side: words[4] === "top" ? "top" : "bottom" };
+	now = { given, file, picked: String(where().picked), project: report()?.opened, rect: words.length === 5 && rect.every(Number.isFinite) ? rect : null, side: words[4] === "top" ? "top" : "bottom" };
 	const { card, title, close, ask, canvas, picture, sides, done, choice, box } = made;
 	title.textContent = given.label;
 	card.ariaLabel = given.label;
@@ -155,8 +155,7 @@ export function halvesOf(clip, media, second, ...side) {
 		send({ kind: "pickIn", clips: [clip], more: false });
 		panelDid({ place: "settings", feature: "place", does: "typed", key: "halves", text: value, held: false });
 	};
-	const isHere = () => (where().picked ?? []).includes(clip);
-	openHalves({ element: { isConnected: true }, isHere, label: say("Game and face", "Game dan muka"), media, second: Number(second), side: side.join(" "), done: text });
+	openHalves({ element: { isConnected: true }, label: say("Game and face", "Game dan muka"), media, second: Number(second), side: side.join(" "), done: text });
 }
 
 export function shutHalves() {
@@ -227,6 +226,6 @@ window.addEventListener(
 onFrame(({ state }) => {
 	if (!now) return;
 	// Another clip was selected, or the panel went. The listener is called in the middle of a frame.
-	if (state.opened !== now.project || state.playing || !now.given.element.isConnected || now.given.isHere?.() === false) return void setTimeout(shutHalves);
+	if (state.opened !== now.project || state.playing || !now.given.element.isConnected || String(where().picked) !== now.picked) return void setTimeout(shutHalves);
 	show();
 });

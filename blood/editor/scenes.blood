@@ -71,7 +71,7 @@ fn Editor.start_project(mut s: Editor) {
     s.opened += 1
     s.had = []
     s.offered = []
-    s.offer = .None
+    s.offers = []
     s.menu = .None
     s.dialog = .None
     s.projects = false

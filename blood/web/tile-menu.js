@@ -4,6 +4,7 @@ import { findAgain, renewFrom } from "./again.js";
 import { send } from "./bridge.js";
 import { closeFolder, folderAt } from "./folders.js";
 import { media } from "./media.js";
+import { canHear, hearFile } from "./needs.js";
 import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
 import { openTrimmer } from "./trimmer.js";
@@ -99,6 +100,10 @@ export function tileMenus(bin) {
 function itemsOf(tile, key) {
 	const there = media.get(key);
 	const picks = there?.url && ["video", "sound"].includes(there.what) ? [[say("Pick a part", "Ambil sebagian"), () => openTrimmer(key).catch((error) => note(error.message))]] : [];
+	if (picks.length && canHear()) {
+		picks.push([say("Find moments", "Cari momen"), () => openTrimmer(key, { reads: true }).catch((error) => note(error.message))]);
+		if (!there.words && !there.silent) picks.push([say("Get words", "Ambil kata"), () => hearFile(key)]);
+	}
 	if (there?.what === "model") picks.push([say("View 3D model", "Lihat model 3D"), () => openModel(key).catch((error) => note(error.message))]);
 	// The rest is the server's to do.
 	if (!isShared()) return picks;

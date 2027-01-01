@@ -19,6 +19,7 @@ import { clipsCopied, openLinks } from "./links.js";
 import { showCards } from "./dock.js";
 import { drawNoteBox, showNoteBox } from "./note-box.js";
 import { media } from "./media.js";
+import { drawCorners } from "./corners.js";
 import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
 import { inStyle } from "./names.js";
@@ -380,6 +381,7 @@ export function showPageChrome(surface, player, recordKey) {
 		binPanel.drawTiles();
 		settingsPanel.drawTiles();
 		list.drawTiles();
+		drawCorners();
 		drawOver();
 		drawPose();
 		handles.draw(state, slot(PREVIEW_SLOT), corner);

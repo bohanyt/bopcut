@@ -1,16 +1,19 @@
 // A video or sound of the bin, opened to pick the part of it that goes on the timeline: over the preview, with In and
-// Out, and beside it the words that are said in it. It stays open for the next part.
-import { onFrame, projectHost, report, send, wake } from "./bridge.js";
+// Out, and beside it the words that are said in it, to read, to search and to find moments in. It stays open for the
+// next part.
+import { onFrame, projectHost, projectText, report, send, wake } from "./bridge.js";
 import { newDrop, placeFile } from "./bin.js";
 import { pictures } from "./draw/pictures.js";
+import { copy } from "./finding.js";
 import { bringFromFolder, isInFolder } from "./folders.js";
 import { toolOf } from "./keys.js";
 import { lightOf, media, SECOND } from "./media.js";
-import { givenBy, post, sharedSeat } from "./projects.js";
+import { canHear, hearFile } from "./needs.js";
+import { givenBy, openId, post, sharedSeat } from "./projects.js";
 import { sign } from "./signs.js";
 import { boxAround, openOver, putAt, standOver, takeOver, underPreview } from "./stand.js";
 import { drawWave, waveOf } from "./waves.js";
-import { say } from "./words.js";
+import { say, titleOf } from "./words.js";
 
 /** A line of the words ends after so many, or before a pause of so many seconds. */
 const [LONGEST, PAUSE] = [14, 0.7];
@@ -73,6 +76,7 @@ function build() {
 	const length = make("span", { className: "time" });
 	const [markIn, markOut] = [button("in", () => mark("from")), button("out", () => mark("to"))];
 	const keep = button("keep", keepPart);
+	const get = button("words", () => hearFile(now.id));
 	const add = button("add", place, "go");
 	const picture = make("div", { className: "picture" }, video);
 	const strip = make("canvas");
@@ -83,14 +87,19 @@ function build() {
 	const box = make(
 		"section",
 		{ id: "trimmer", tabIndex: -1, hidden: true },
-		make("header", {}, title, keep, close),
+		make("header", {}, title, get, keep, close),
 		picture,
 		bar,
 		make("footer", {}, play, time, make("span", { className: "space" }), markIn, markOut, length, add),
 	);
 	const search = make("input", { type: "search", dir: "auto", autocomplete: "off", spellcheck: false });
 	const lines = make("div", { className: "lines" });
-	const words = make("section", { id: "trimmer-words", hidden: true }, search, lines);
+	/** In place of the words while there are none. */
+	const why = make("div", { className: "why" });
+	const getHere = button("words", () => hearFile(now.id), "go");
+	const none = make("div", { className: "none" }, why, getHere);
+	const ask = button("ask", () => copy(requestFor(now)));
+	const words = make("section", { id: "trimmer-words", hidden: true }, search, none, lines, ask);
 	document.body.append(box, words);
 	const seek = (event) => goTo(secondAt(event));
 
@@ -195,7 +204,7 @@ function build() {
 		if (now) picture.dataset.why = say("The browser can't play this file.", "Browser tidak bisa memutar file ini.");
 	});
 	screen = video;
-	return { box, title, close, play, time, length, markIn, markOut, keep, add, picture, strip, before, after, part, head, bar, words, search, lines };
+	return { box, title, close, play, time, length, markIn, markOut, keep, add, picture, strip, before, after, part, head, bar, words, search, lines, get, none, why, getHere, ask };
 }
 
 const frame = () => {
@@ -216,26 +225,68 @@ async function sayMoments(name, fields) {
 	return { ...(answer.got ?? {}), text: textOf(answer.text) };
 }
 
-/** Opens a file of the bin, or one of an opened folder, which comes into the project first. */
-export async function openTrimmer(key) {
+/** What a person gives their AI, to have it look for moments in this file. */
+function requestFor({ id, file, length }) {
+	const project = `"${titleOf(projectName())}" (${openId()})`;
+	const [name, long, at] = [file.info.name, clock(Math.round(length)).replace(/\.0$/, ""), `${location.origin}/agent`];
+	return say(
+		`Find moments in "${name}" (file ${id}, ${long}) of my project ${project} in bopcut. ${at} tells you how. Search what is said and what is loud with moments.search and moments.sounds, and do not read all of it. moments.list shows what I kept and turned down. Send up to 8 more with moments.propose, each 20 to 50 seconds: from where the situation is set up to right after the payoff, with a title and why in English.`,
+		`Cari momen di "${name}" (file ${id}, ${long}) di proyekku ${project} di bopcut. Caranya ada di ${at}. Cari yang diucapkan dan yang keras dengan moments.search dan moments.sounds, jangan baca semuanya. moments.list menunjukkan yang sudah kusimpan dan kutolak. Kirim paling banyak 8 lagi dengan moments.propose, masing-masing 20 sampai 50 detik: dari awal situasinya sampai tepat sesudah puncaknya, dengan judul dan alasan dalam bahasa Indonesia.`,
+	);
+}
+const projectName = () => JSON.parse(projectText()).metadata?.name;
+
+/** Shows the words, or why there are none and how to get them, when the person asked to read. */
+function drawReading() {
+	const { words, search, none, why, getHere, lines, get, ask } = made;
+	const there = media.get(now.id);
+	if (there.words && !now.isAsked) {
+		now.isAsked = true;
+		askWords(now).catch((error) => console.info(`No words: ${error.message}`));
+	}
+	const has = now.words.length > 0;
+	const can = !there.words && !there.silent && canHear();
+	get.hidden = !can || now.reads;
+	words.hidden = !has && !now.reads;
+	if (words.hidden) return;
+	search.hidden = lines.hidden = !has;
+	none.hidden = has;
+	getHere.hidden = !can;
+	why.textContent = can
+		? say("Get the words first, to read and search what is said.", "Ambil dulu kata-katanya, supaya bisa dibaca dan dicari.")
+		: there.words
+			? say("Loading the words", "Memuat kata-katanya")
+			: say("Nothing is said in this file.", "Tidak ada yang bicara di file ini.");
+	ask.hidden = !canHear();
+}
+
+/** Opens a file of the bin, or one of an opened folder, which comes into the project first. `reads`: to find moments in it. */
+export async function openTrimmer(key, { reads = false } = {}) {
 	const id = isInFolder(key) ? await bringFromFolder(key) : key;
 	const file = media.get(id);
 	// One that is made up in the page has nothing to play.
 	if (!file?.url || !["video", "sound"].includes(file.what)) return placeFile(id, 0, 0, newDrop());
 	made ??= build();
-	if (now?.id === id) return made.box.focus({ preventScroll: true });
+	if (now?.id === id) {
+		now.reads ||= reads;
+		wake();
+		return made.box.focus({ preventScroll: true });
+	}
 	takeOver(shut);
 	leave();
 	if (report()?.playing) send({ kind: "pause" });
 	const length = file.info.len / SECOND;
 	const [from, to] = kept.get(id) ?? [0, length];
-	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened, lastWord: null };
-	const { box, title, close, markIn, markOut, keep, add, bar, picture, search, lines, words } = made;
+	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened, lastWord: null, reads };
+	const { box, title, close, markIn, markOut, keep, add, bar, picture, search, lines, words, get, getHere, ask } = made;
 	title.textContent = file.info.name;
 	close.ariaLabel = say("Back", "Kembali");
 	markIn.textContent = say("In", "Awal");
 	markOut.textContent = say("Out", "Akhir");
 	keep.textContent = say("Keep for later", "Simpan dulu");
+	keep.title = "Shift+Enter";
+	get.textContent = getHere.textContent = say("Get words", "Ambil kata");
+	ask.textContent = say("Copy request for AI", "Salin permintaan buat AI");
 	add.textContent = say("Add", "Tambah");
 	bar.ariaLabel = say("Time", "Waktu");
 	box.ariaLabel = `${say("Pick a part", "Ambil sebagian")}: ${file.info.name}`;
@@ -253,7 +304,6 @@ export async function openTrimmer(key) {
 	stand();
 	draw();
 	box.focus({ preventScroll: true });
-	if (file.words) askWords(now).catch((error) => console.info(`No words: ${error.message}`));
 	wake();
 }
 
@@ -262,7 +312,7 @@ async function askWords(mine) {
 	const said = fields.words?.[mine.id];
 	if (now !== mine || !said?.length) return;
 	fillLines(mine, said);
-	made.words.hidden = false;
+	drawReading();
 	stand();
 	draw();
 	await askKept(mine);
@@ -633,8 +683,10 @@ window.addEventListener(
 			jumpSearch(event.shiftKey ? -1 : 1);
 		} else if (types) return;
 		else if ((key === "Enter" || key === " ") && target.localName === "button") return event.stopImmediatePropagation();
-		else if (key === "Enter") place();
-		else {
+		else if (key === "Enter") {
+			if (event.shiftKey) keepPart();
+			else place();
+		} else {
 			const does = KEYS[toolOf(event)];
 			if (!does) return;
 			does();
@@ -652,6 +704,7 @@ onFrame(({ state }) => {
 	if (!now) return;
 	// The listener is called in the middle of a frame.
 	if (state.opened !== now.project || state.playing || !media.get(now.id)) return void setTimeout(shut);
+	drawReading();
 	stand();
 	draw();
 });

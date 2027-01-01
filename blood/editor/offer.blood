@@ -39,7 +39,7 @@ fn Editor.look_offer(mut s: Editor) {
     let scene = s.scene().id.clone()
     let upright = stands(s)
     // In another scene it waits until they are back.
-    if s.offer is .Some(now) { if now.scene == scene && (!upright || !s.came(now.media).contains(now.clip)) { s.offer = .None } }
+    if s.offer_here() is .Some(now) { if !upright || !s.came(now.media).contains(now.clip) { s.end_offer() } }
     let files: Vec<str> = []
     for c in s.scene().tracks.main.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } }
     for t in s.scene().tracks.overlay { for c in t.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } } }
@@ -57,14 +57,21 @@ fn Editor.look_offer(mut s: Editor) {
     }
     if found is .Some(new) {
         s.offered.push(new.media.clone())
-        s.offer = found
+        s.end_offer()
+        s.offers.push(new)
     }
 }
 
 /// What is offered in the open scene.
 fn Editor.offer_here(s: Editor) -> Option<Offer> {
-    let now = s.offer?
-    if now.scene == s.scene().id { .Some(now.clone()) } else { .None }
+    let scene = s.scene().id.clone()
+    for one in s.offers { if one.scene == scene { return .Some(one.clone()) } }
+    .None
+}
+
+priv fn Editor.end_offer(mut s: Editor) {
+    let scene = s.scene().id.clone()
+    s.offers.retain({ one => one.scene != scene })
 }
 
 /// How high its bar is. Where the picture would get too small there is none.
@@ -89,7 +96,7 @@ fn Editor.offer_parts(s: Editor) -> Vec<Part> {
 
 fn Editor.take_offer(mut s: Editor, key: str) {
     let now = s.offer_here() ?? return
-    s.offer = .None
+    s.end_offer()
     if key == "keep" { return }
     if key == "halves" { s.ask_halves(now.clip); return }
     s.picked = set_of(s.came(now.media))

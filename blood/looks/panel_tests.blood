@@ -99,7 +99,7 @@ test "the settings show the look of the clip, and nothing without one" {
     let c = project.Client.alone(film())
     assert panel_of(c, "") == "||"
     let parts = panel_of(c, r#""one""#)
-    assert parts.starts_with("|choice look=none|choice effect=|choice mask=none|choice blend=normal|more is:color-adjust=|number new:color-adjust:brightness=0|") && parts.ends_with("|end end=|")
+    assert parts.starts_with("|choice look=none|choice effect=|choice mask=none|corners drawMask=|choice blend=normal|more is:color-adjust=|number new:color-adjust:brightness=0|") && parts.ends_with("|end end=|")
     assert parts.contains("|more is:green-screen=|switch has:green-screen=|") && !parts.contains("|choice cut=")
     // A text has no background to take out. "two" begins at a cut.
     assert !panel_of(c, r#""hey""#).contains("green-screen") && panel_of(c, r#""two""#).contains("|choice cut=none|")
@@ -290,6 +290,9 @@ test "a mask of a shape of one's own is drawn on the picture, and its corners ar
     let after = clip(c, "one").masks[0].clone()
     assert clip(c, "one").masks.len() == 1 && after.id == m.id && corners_of(after) is .Some(text) && text.contains(";")
     assert ((after.params.number("centerX") ?? 0.0) - 0.2).abs() < 0.0001 && ((after.params.number("centerY") ?? 0.0) - 0.2).abs() < 0.0001
+    // One that moves by keyframes keeps its corners.
+    assert pressed(mut c, r#""one""#, "keyed masks.${m.id}.centerX") == "ok Keyframe"
+    assert !panel_of(c, r#""one""#).contains("|corners corners:") && panel_of(c, r#""one""#).contains("|text cornersStay:${m.id}=quiet|")
 }
 
 test "a click on the background sets the color of the chroma key" {
