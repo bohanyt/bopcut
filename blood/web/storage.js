@@ -22,6 +22,9 @@ async function ask(rest = "", body, address = projectsAddress()) {
 /** The small copies are of all projects, whichever is asked. */
 const askSmall = (id, clear) => ask("", { do: "small", ...(clear && { clear }) }, new URL(`../media/${encodeURIComponent(id)}`, location.href).href);
 
+/** A part of a project smaller than this is not worth a word, in bytes. */
+const SMALL = 1e6;
+
 /** Answers what opens the window. */
 export function storageDialog(surface) {
 	const title = make("h2", { id: "storage-title" });
@@ -77,12 +80,19 @@ export function storageDialog(surface) {
 		const [first] = sizes.projects;
 		// An editor without ffmpeg makes none.
 		const small = first ? await askSmall(first.id).catch(() => null) : null;
+		// How loud recordings are, and the editor's own files.
+		const inBrowser = (await navigator.storage?.estimate?.().catch(() => null))?.usage ?? 0;
 		if (mine !== turn) return;
 		projects.replaceChildren(
-			...sizes.projects.map(({ id, bytes, shared }) =>
+			...sizes.projects.map(({ id, bytes, shared, versions, films }) =>
 				projectLine(names?.find((one) => one.id === id) ?? { id, name: id }, {
 					// What other projects have too stays when this one goes.
 					side: shared ? say(`${sizeOf(bytes)} + ${sizeOf(shared)} shared`, `${sizeOf(bytes)} + ${sizeOf(shared)} bersama`) : sizeOf(bytes),
+					// Parts of it, where they are worth a word.
+					more: [
+						...(films >= SMALL ? [say(`exported videos ${sizeOf(films)}`, `video jadi ${sizeOf(films)}`)] : []),
+						...(versions >= SMALL ? [say(`earlier versions ${sizeOf(versions)}`, `versi lama ${sizeOf(versions)}`)] : []),
+					],
 					gone: () => look().then(() => (line.textContent = freed(bytes)), fails),
 					fails: (why) => fails({ message: why }),
 				}),
@@ -98,9 +108,12 @@ export function storageDialog(surface) {
 				for (const { id } of loose) bytes += (await ask(`/${encodeURIComponent(id)}`, { clear: true })).bytes;
 				return bytes;
 			}],
+			[sizes.left, say("Deleted projects, not removed yet", "Proyek terhapus yang belum hilang"), async () => (await ask("", { left: true })).bytes],
 			[sizes.models, say("Models for the AI tools", "Model untuk alat AI")],
 			[sizes.library, say("Your sounds, styles and templates", "Suara, gaya, dan template kamu")],
 			[sizes.fetching, say("On their way from links", "Sedang diambil dari link")],
+			[sizes.app, say("The editor itself", "Editornya sendiri")],
+			[inBrowser, say("In this browser", "Di browser ini")],
 		];
 		others.replaceChildren(
 			...rows
@@ -110,7 +123,7 @@ export function storageDialog(surface) {
 		);
 		heading.hidden = !others.children.length;
 		// The loose files are in the folders of the projects already.
-		const all = [...sizes.projects.map(({ bytes }) => bytes), small?.bytes ?? 0, sizes.shared ?? 0, sizes.models, sizes.library, sizes.fetching].reduce((sum, bytes) => sum + bytes, 0);
+		const all = [...sizes.projects.map(({ bytes }) => bytes), small?.bytes ?? 0, sizes.shared ?? 0, sizes.models, sizes.library, sizes.fetching, sizes.left, sizes.app ?? 0, inBrowser].reduce((sum, bytes) => sum + bytes, 0);
 		total.textContent = say(`${sizeOf(all)} in all`, `Total ${sizeOf(all)}`);
 		// It reads whole files, so the rest does not wait for it.
 		repeats(mine).catch(fails);
