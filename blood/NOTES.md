@@ -621,6 +621,8 @@ Opening one trusts nothing. Only the places above count, each once and listed, w
 ```
 project.json   the project's file: its whole text, put in place in one go by a rename
 steps.log      what the log took since that text was written, added at the end
+project.before.json, steps.before.log
+               the pair before this one, for when project.json can't be read
 versions/      the earlier versions: list.json, and a text for each
 owner.json     says that this folder is written by this server, and where the project came from
 ```
