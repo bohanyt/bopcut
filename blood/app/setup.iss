@@ -128,13 +128,12 @@ Type: filesandordirs; Name: "{app}\app\notices"; Check: IsOlder('notices')
 Type: filesandordirs; Name: "{app}\app\blood"; Check: IsOlder('blood')
 
 ; What an update of the window left (own-window.js).
-Type: files; Name: "{app}\bopcut.exe.old"
-Type: files; Name: "{app}\bopcut.exe.config.old"
-Type: files; Name: "{app}\*.dll.old"
+Type: files; Name: "{app}\bopcut.exe.*old*"
+Type: files; Name: "{app}\*.dll.old*"
 
 [UninstallDelete]
 Type: files; Name: "{app}\bopcut.exe.*"
-Type: files; Name: "{app}\*.dll.old"
+Type: files; Name: "{app}\*.dll.old*"
 Type: files; Name: "{app}\*.dll.new"
 
 [Files]
@@ -168,6 +167,18 @@ Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; 
 [Code]
 const
 	LinkFlag = $400;
+	CloseMessage = $10;
+	Owner = 4;
+
+{ The windows of Windows itself, one after the other, and whose each is. }
+function NextWindow(Parent, After: HWND; ClassName, Title: LongInt): HWND;
+external 'FindWindowExW@user32.dll stdcall';
+function ProgramOf(Window: HWND; var Id: LongWord): LongWord;
+external 'GetWindowThreadProcessId@user32.dll stdcall';
+function IsSeen(Window: HWND): Boolean;
+external 'IsWindowVisible@user32.dll stdcall';
+function Related(Window: HWND; How: LongWord): HWND;
+external 'GetWindow@user32.dll stdcall';
 
 var
 	First: TWizardPage;
@@ -222,7 +233,7 @@ begin
 	Result := Icon.Checked;
 end;
 
-{ Which programs of this name in a folder run, as taskkill is told them, or ''. Windows is asked and not the editor: an
+{ Which programs of this name in a folder run, as ' /PID 12 /PID 34', or ''. Windows is asked and not the editor: an
   older one would take the question for a start. }
 function Running(Folder, Name: String): String;
 var
@@ -256,6 +267,23 @@ begin
 	Result := Running(Folder, 'bopcut.exe') + Running(Folder, 'node.exe') <> '';
 end;
 
+{ Closes the windows a person sees of these programs, as the button of each does. Not taskkill: that closes what lies
+  behind them too, and the window could not ask any more. }
+procedure CloseWindows(Programs: String);
+var
+	Window: HWND;
+	Id: LongWord;
+begin
+	Window := NextWindow(0, 0, 0, 0);
+	while Window <> 0 do begin
+		if IsSeen(Window) and (Related(Window, Owner) = 0) then begin
+			ProgramOf(Window, Id);
+			if Pos(' /PID ' + IntToStr(Id) + ' ', Programs + ' ') > 0 then PostMessage(Window, CloseMessage, 0, 0);
+		end;
+		Window := NextWindow(0, Window, 0, 0);
+	end;
+end;
+
 { Closes the window as its own button does, and waits so many seconds: it asks when something goes on in it. Then ends
   an editor that runs without a window, and waits until it is gone. }
 procedure StopEditor(Seconds: Integer);
@@ -265,7 +293,7 @@ var
 begin
 	Window := Running(ExpandConstant('{app}'), 'bopcut.exe');
 	if Window <> '' then begin
-		Exec(ExpandConstant('{sys}\taskkill.exe'), Window, '', SW_HIDE, ewWaitUntilTerminated, Answer);
+		CloseWindows(Window);
 		for I := 1 to Seconds * 2 do if Running(ExpandConstant('{app}'), 'bopcut.exe') <> '' then Sleep(500);
 		{ Somebody keeps it open. }
 		if Running(ExpandConstant('{app}'), 'bopcut.exe') <> '' then Exit;
@@ -495,6 +523,18 @@ begin
 	Abort;
 end;
 
+{ A folder by a part of its name: DelTree takes only files that way. }
+procedure RemoveDeleted(Projects: String);
+var
+	Found: TFindRec;
+begin
+	if not FindFirst(Projects + '\.deleted-*', Found) then Exit;
+	repeat
+		if ((Found.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and ((Found.Attributes and LinkFlag) = 0) then DelTree(Projects + '\' + Found.Name, True, True, True);
+	until not FindNext(Found);
+	FindClose(Found);
+end;
+
 procedure RemoveData;
 var
 	Data, Projects: String;
@@ -523,7 +563,7 @@ begin
 		DelTree(Projects + '\.fetch', True, True, True);
 		{ Small copies of videos, which are made again, and what is left of projects that were deleted. }
 		DelTree(Projects + '\.small', True, True, True);
-		DelTree(Projects + '\.deleted-*', True, True, True);
+		RemoveDeleted(Projects);
 		RemoveDir(Projects);
 	end;
 	{ Only when nothing is left in it. }

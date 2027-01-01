@@ -134,9 +134,14 @@ test("the window of the version that runs takes the place of another one, forwar
 	assert.deepEqual(now(), has("C"));
 	assert.equal(putWindow(shelf, B), true);
 	// One that is still in use, as a folder here, which can't be deleted as a file: nothing is half done.
-	mkdirSync(join(home, "bopcut.exe.old"));
+	const held = [".old", ".old2", ".old3"].map((end) => join(home, `bopcut.exe${end}`));
+	for (const one of held) mkdirSync(one);
 	assert.equal(putWindow(shelf, C), false);
-	rmdirSync(join(home, "bopcut.exe.old"));
+	for (const one of held.slice(1)) rmdirSync(one);
+	// With another name free it goes: forwards and back while one window is open.
+	assert.equal(putWindow(shelf, C), true);
+	assert.equal(putWindow(shelf, B), true);
+	rmdirSync(held[0]);
 	assert.deepEqual(now(), has("B"));
 	// A file of the version is not the one of its list: the window stays as it is.
 	writeFileSync(shelf.at(C, "window", "bopcut.exe"), "another");

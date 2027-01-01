@@ -12,6 +12,8 @@ import { madeIn } from "./shelf.js";
 
 /** What a window is made of. Nothing else of a version ever gets out of its folder. */
 const PART = /^window\/(bopcut\.exe|bopcut\.exe\.config|[A-Za-z0-9.]+\.dll)$/;
+/** What the files of a window that is still open are called. */
+const OLD = [".old", ".old2", ".old3"];
 const sumOf = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
 /** Deletes a file that may be in use. Answers whether it is gone. */
@@ -28,10 +30,10 @@ function gone(path) {
 export function putWindow(shelf, id) {
 	const files = Object.entries(madeIn(shelf.at(id))?.files ?? {}).flatMap(([path, [, sum]]) => (PART.test(path) ? [{ from: shelf.at(id, path), to: join(shelf.home, path.slice("window/".length)), sum }] : []));
 	if (!files.some(({ to }) => to.endsWith("bopcut.exe"))) return false;
-	const free = files.map(({ to }) => gone(`${to}.old`) && gone(`${to}.new`)).every(Boolean);
+	// Forwards and back while the same window is open: it still has its files under the first of these names.
+	const aside = new Map(files.map(({ to }) => [to, OLD.map((end) => `${to}${end}`).filter(gone)[0]]));
 	const other = files.filter(({ to, sum }) => !existsSync(to) || sumOf(to) !== sum);
-	// Two windows before this one is still open: the next start does it.
-	if (!other.length || !free) return false;
+	if (!other.length || !other.every(({ to }) => aside.get(to) && gone(`${to}.new`))) return false;
 	const done = [];
 	try {
 		for (const { from, to, sum } of other) {
@@ -40,7 +42,7 @@ export function putWindow(shelf, id) {
 		}
 		for (const { to } of other) {
 			const had = existsSync(to);
-			if (had) renameSync(to, `${to}.old`);
+			if (had) renameSync(to, aside.get(to));
 			done.push({ to, had });
 			renameSync(`${to}.new`, to);
 		}
@@ -48,11 +50,11 @@ export function putWindow(shelf, id) {
 		// All of them or none: they belong together.
 		for (const { to, had } of done.reverse()) {
 			gone(to);
-			if (had) renameSync(`${to}.old`, to);
+			if (had) renameSync(aside.get(to), to);
 		}
 		for (const { to } of other) gone(`${to}.new`);
 		throw error;
 	}
-	for (const { to } of other) gone(`${to}.old`);
+	for (const { to } of other) gone(aside.get(to));
 	return true;
 }

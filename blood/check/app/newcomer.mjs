@@ -225,8 +225,17 @@ const PARTS = {
 				await page.locator(`a[href*="${told.project}"]`).first().click();
 				await isOpen();
 			}
-			await page.locator('#tabs button[data-key="text"], #tabs button').filter({ hasText: /^(Text|Teks)$/ }).first().click();
-			await button("Add text", "#bin").click();
+			// Some parts of the bin stand together behind one sign: looked through, as somebody new does.
+			const add = button("Add text", "#bin");
+			for (const tab of await page.locator("#tabs button:visible").all()) {
+				await tab.click();
+				await sleep(400);
+				const place = page.locator("#bin-places button:visible").filter({ hasText: /^(Text|Teks)$/ }).first();
+				if (await place.isVisible()) await place.click();
+				await sleep(400);
+				if (await add.isVisible()) break;
+			}
+			await add.click();
 			const field = page.locator("#settings textarea").first();
 			await field.waitFor();
 			await field.click();
