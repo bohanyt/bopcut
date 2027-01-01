@@ -4,6 +4,7 @@
 import { hostFrame, onFrame } from "./bridge.js";
 import { ROLE } from "./ui/abi.js";
 import { positionIn } from "./pointer.js";
+import { say as words } from "./words.js";
 
 /** The pointer rests this long before a tip shows, in milliseconds. */
 const REST = 600;
@@ -22,6 +23,19 @@ function buttonAt(x, y) {
 			found = control;
 	}
 	return found;
+}
+
+/** Where the sign for its effects stands on a clip, from its left edge, and how wide a clip surely has it (editor/clip.blood). */
+const SIGN = [5, 22];
+const HAS_SIGN = 44;
+
+/** What the pointer is on: the sign for the effects of a clip says what it does, as it is no button of its own. */
+function controlAt(x, y) {
+	const found = buttonAt(x, y);
+	if (!found || found.rect[2] < HAS_SIGN || !/, (with effects|pakai efek)$/.test(found.name)) return found;
+	const [left, top, , height] = found.rect;
+	if (x < left + SIGN[0] || x > left + SIGN[1]) return found;
+	return { ...found, name: words("Show effects", "Tampilkan efek"), rect: [left + SIGN[0], top, SIGN[1] - SIGN[0], height] };
 }
 
 /** Whether the canvas shows all of a name in this box: some text, and none that was cut. */
@@ -74,7 +88,7 @@ export function showTips(surface) {
 		hide();
 		if (event.pointerType === "touch" || event.buttons) return;
 		const at = positionIn(surface, event);
-		timer = setTimeout(() => show(buttonAt(...at), at), REST);
+		timer = setTimeout(() => show(controlAt(...at), at), REST);
 	});
 	for (const kind of ["pointerdown", "pointerleave", "wheel"])
 		surface.addEventListener(kind, hide, { capture: true, passive: true });
@@ -136,7 +150,7 @@ export function showTips(surface) {
 		}
 		const { id, name, at } = shown;
 		const now = at
-			? buttonAt(...at)
+			? controlAt(...at)
 			: hostFrame()?.frame.controls.find((control) => control.id === id);
 		if (now?.id !== id || now.name !== name) hide();
 	});

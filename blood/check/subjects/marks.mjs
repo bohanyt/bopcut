@@ -65,6 +65,9 @@ export default async function (first, check) {
 	await check("the sign of its effects opens them, and the keyframes have their button", async () => {
 		equal(await page.offers("Show keyframes"), true, "the button for the keyframes");
 		const { x, y } = await page.clip("Opening");
+		await tab.mouse.move(x + 12, y + 10, { steps: 3 });
+		await tab.waitForFunction(() => !document.querySelector("#tip").hidden, null, { timeout: 4000 });
+		equal(await tab.evaluate(() => document.querySelector("#tip").textContent), "Show effects", "the tip of the sign");
 		await page.click(x + 12, y + 10);
 		equal((await page.report()).selected, 1, "selected clips");
 		await tab.locator("#settings", { hasText: "Blur" }).waitFor({ timeout: 5000 });
