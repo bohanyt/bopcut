@@ -161,6 +161,26 @@ export default async function (page, check) {
 		equal(await attached(), "null", "after undo");
 	});
 
+	await check("where a clip loses the point it stays by is marked on it and listed, and can be picked again there", async () => {
+		const points = Array.from({ length: 16 }, (_, i) => (i > 4 && i < 11 ? [12 + i / 10] : [12 + i / 10, 0.2 + i / 50, 0.5]));
+		await message("place.follow", { clip: "c7", video: "c4", on: true, points, sizes: { m4: [1920, 1080] } });
+		if (!(await one("c7")).attachedTo?.offset) throw Error(`it stays by no point (${await note()})`);
+		if (!/its point is lost/.test((await page.clip("Sticker")).says)) throw Error(`the clip says ${(await page.clip("Sticker")).says}`);
+		await page.seek(12100);
+		await select("Sticker");
+		await page.press("Transform", "#title");
+		await page.press("Not seen 0:12.4 to 0:13.1", "#settings");
+		equal(Math.round((await page.report()).playhead / 12000), 124, "the playhead, in tenths of a second");
+		const again = tab.locator('#settings [data-key="pointAgain"]');
+		equal((await again.textContent()).trim(), "Click it again, from where it was lost", "what can be done there");
+		await again.scrollIntoViewIfNeeded();
+		await page.look("point-lost");
+		await page.seek(13300);
+		equal((await again.textContent()).trim(), "Click it again, from here on", "what can be done later");
+		await page.key("Control+z");
+		equal((await one("c7")).attachedTo, undefined, "after undo");
+	});
+
 	await check("a keyframe is set at the playhead, and found again", async () => {
 		await page.seek(12000);
 		await select("Reaction");

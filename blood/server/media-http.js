@@ -259,7 +259,7 @@ export async function sendFile(request, response, path, tagged = tagOf) {
 }
 
 /** Writes what the caller sends to a new file, as it comes: a file of any length takes no memory. */
-function store(request, path) {
+export function store(request, path) {
 	return new Promise((resolve, reject) => {
 		const out = createWriteStream(path, { flags: "wx" });
 		let failed = null;

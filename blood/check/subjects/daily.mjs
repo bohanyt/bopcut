@@ -82,6 +82,38 @@ async function notes(page, check) {
 		equal(await boxOf(page), "", "the box, taken away");
 		equal((await notesOf(page))[0].box, undefined, "the box in the project");
 	});
+	await check("a note put on a clip moves with it, and stays when it is taken off", async () => {
+		const at = async () => (await notesOf(page)).map(({ time }) => time / S).join(" ");
+		const meme = async () => page.clip("Meme");
+		const pressed = () => tab.getByRole("button", { name: "With clip" }).first().getAttribute("aria-pressed");
+		let box = await meme();
+		await page.click(box.x + box.width / 2, box.y + box.height / 2);
+		await page.seek(6500); // beside the end of the other note, which has a handle
+		await page.key("m");
+		equal(`${await at()} ${await pressed()}`, "3 6.5 true", "the notes, and the switch of the new one");
+		await page.look("note-on-clip");
+		const move = async () => {
+			box = await meme();
+			const middle = [box.x + box.width / 2, box.y + box.height / 2];
+			await page.drag(middle, [middle[0] + page.x(2500) - page.x(0), middle[1]]);
+		};
+		await move();
+		equal(await at(), "3 9", "the notes after the clip moved");
+		await page.look("note-moved-along");
+		await page.key("Control+z");
+		equal(await at(), "3 6.5", "the notes after Undo");
+		await page.click(page.x(6500) + 4, MARKS);
+		await page.press("With clip", "#details");
+		equal(await pressed(), "false", "the switch");
+		await move();
+		equal(await at(), "3 6.5", "the notes after the clip moved without them");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal(await at(), "3", "the notes at the end");
+		// Chosen again, as the next check has it.
+		await page.click(page.x(3000) + 4, MARKS);
+	});
 	await check("from note to note by the keys: what it says is there to read", async () => {
 		await tab.locator('input[aria-label="Note text"]').fill("Too dark");
 		await page.key("Escape");
@@ -115,6 +147,9 @@ async function notesByTouch(first, check) {
 			await page.wait(300);
 			equal(await boxOf(page), "20 20 40 50", "the box");
 			await page.look("touch-box");
+			await hand.press('#bar [data-key="tie"]');
+			equal((await notesOf(page))[0]?.elementIds?.length, 1, "the clips of the note");
+			await page.look("touch-tie");
 		});
 		await check("by touch: no errors in the page", () => page.noErrors());
 	} finally {

@@ -14,7 +14,7 @@ What a person and an agent tell each other about a timeline: notes and their ans
 
 | Message | Fields | Does |
 |---|---|---|
-| `review.note` | `text`, `start`, `end`, `clip`, `clips`, `area`, `review` | Leaves a note, one open one on a frame: one that is done or was answered can stay beside it. A person's without text asks the agent to look; on a frame with a note it answers that one, with `there`. `area` is a part of the picture in shares of it |
+| `review.note` | `text`, `start`, `end`, `clip`, `clips`, `area`, `review` | Leaves a note, which goes along with its clip, one open one on a frame: one that is done or was answered can stay beside it. A person's without text asks the agent to look; on a frame with a note it answers that one, with `there`. `area` is a part of the picture in shares of it |
 | `review.notes` | `all`, `media` | The open notes, the newest first, also those in compound clips. An outdated one says why. `media` is `[{"id","made"}]`, for files that are newer than a note |
 | `review.answer` | `note`, `text` | Writes an answer under it |
 | `review.resolve` | `note`, `resolved` | Marks it as done, or opens it again |
@@ -38,6 +38,8 @@ The server keeps the files (`server/versions.js`), in the folder `versions` of t
 | `review.restore` | `label`, and the text | Brings it back in one step, with what other packages keep in the project. What the person chose since stays. `media` names files that nothing used any more; the server answers `missing` instead, those of them that are not in the bin. An agent needs `"over":true` |
 | `review.compare` | `limit` (40), and the text, or `{"from":…,"to":…}` with two | A line for each difference |
 | `review.away` | the same | The same, and the notes that are open: for an agent that comes back |
+| `review.changes` | the text | `changes`: each clip that is different, as `{"scene","clip","how","kind","name","from","to","fields","asked"}` with its settings as they were and are. Clips that only moved up with the film are left out |
+| `review.back` | `clip`, and the text | Puts this one clip back as it was then: one that is gone comes again, a new one goes, and one that changed has its settings, length and place again, over the same moment of the film. The rest stays. An agent needs `"over":true` where a person changed it too |
 | `review.since` | `since`, `versions` | For a person who comes back: how many changes drafts made, and the `version` to compare with |
 
 ```
@@ -76,6 +78,7 @@ Goals and moments are in the data of the project (`review.goal.NAME`, `review.mo
 | A version is kept once | `versions_tests` "a version is kept once" |
 | Bring one back, in one step | `versions_tests` "an earlier version comes back", "an earlier version without the open scene", "a version restored twice" |
 | Compare two | `versions_tests` "two versions are compared", "a clip that went to another track" |
+| What is different clip by clip, and one clip back | `changes_tests`, and where it goes: `timeline/put_back_tests.blood` |
 | While the agent or the person was away | `versions_tests` "what a person did", "a person who comes back" |
 | Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder", "on a main track that closes its gaps" |
 | Offered again; a clip that was cut | `offers_tests` "files proposed again", "a goal from before" |

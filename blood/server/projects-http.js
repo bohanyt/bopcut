@@ -1,8 +1,8 @@
 // The projects as a whole over HTTP, for the pages of this same server on this computer.
 //
 //   GET  {prefix}               what takes space, looked at now: { ok: true, projects: [{ id, bytes,
-//                               shared, media, versions, loose }], shared, fetching, library, models }, the
-//                               largest first (bundle.js). `bytes` comes free when the project is deleted,
+//                               shared, media, versions, films, loose }], shared, fetching, library, models,
+//                               left, app }, the largest first (bundle.js); `app` only where the host says which folder it is. `bytes` comes free when the project is deleted,
 //                               its `shared` is what other projects have too, and the `shared` beside the
 //                               projects is all of that, each file once
 //   GET  {prefix}?names=1       the list for a page of projects, the one changed last first:
@@ -14,7 +14,8 @@
 //                               the names that can be replaced, what that frees, and how many stay because their
 //                               project is open (same.js). It reads whole files, so ask when the person asks
 //   POST {prefix}               {"merge":true} makes one file with several names of them. The same answer.
-//                               Only when the person asks: it needs the `Origin` a browser sends
+//                               Only when the person asks: it needs the `Origin` a browser sends.
+//                               {"left":true} takes away what was deleted and could not be removed then: { ok: true, bytes }
 //   GET  {prefix}/{project}/file          the project as one file, to download
 //   GET  {prefix}/{project}/file?media=0  the same without its videos, pictures and sounds
 //   PUT  {prefix}/file          opens such a file, sent as it is: { ok: true, id, name, media, missing }.
@@ -39,14 +40,17 @@
 
 import { once } from "node:events";
 import { notLocal } from "./agent-http.js";
-import { clear, duplicate, fromBefore, named, packed, putAway, space, unpacked } from "./bundle.js";
+import { clear, clearLeft, duplicate, fromBefore, named, packed, putAway, space, unpacked } from "./bundle.js";
 import { bodyOf, foreign } from "./http.js";
 import { messageOf, refuse, say, sendFile, turnAway } from "./media-http.js";
 import { keepPicture, LARGEST_PICTURE, pictureIn } from "./picture.js";
 import { repeated } from "./same.js";
 
-/** Answers a function `(request, response)` that answers true when the request was for the projects as a whole. */
-export function projectsHandler(agents, { prefix = "/projects" } = {}) {
+/**
+ * Answers a function `(request, response)` that answers true when the request was for the projects as a whole. `app` is
+ * the folder of the editor itself and `data` that of the person's data, which may lie in it.
+ */
+export function projectsHandler(agents, { prefix = "/projects", app, data } = {}) {
 	const base = prefix.replace(/\/+$/, "");
 	const { rooms, outside, files } = agents;
 	const { root } = outside;
@@ -61,12 +65,14 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 			else if (!first && method === "GET" && searchParams.has("names")) say(response, 200, { ok: true, projects: await named(root, await rooms.list(), rooms.format) });
 			else if (!first && ((method === "GET" && searchParams.has("repeated")) || method === "POST")) {
 				const merge = method === "POST";
-				if (merge && !request.headers.origin) return refuse(response, 403, "call", "Only the person merges files, in the editor."), true;
-				if (merge && (await messageOf(request, response)).merge !== true) return refuse(response, 400, "call", 'Send {"merge":true}.'), true;
+				if (merge && !request.headers.origin) return refuse(response, 403, "call", "Only the person does this, in the editor."), true;
+				const asked = merge ? await messageOf(request, response) : {};
+				if (asked.left === true) return say(response, 200, { ok: true, bytes: await clearLeft(root) }), true;
+				if (merge && asked.merge !== true) return refuse(response, 400, "call", 'Send {"merge":true} or {"left":true}.'), true;
 				const newer = new Set();
 				for (const id of await rooms.list()) if (await rooms.isNewer(id)) newer.add(id);
 				say(response, 200, { ok: true, ...(await repeated(root, { merge, isOpen: (id) => rooms.isOpen(id) || newer.has(id) })) });
-			} else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside)) });
+			} else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside, { app, data })) });
 			else if (first === "file" && second === undefined && method === "PUT") {
 				try {
 					say(response, 200, { ok: true, ...(await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost, facts: (path) => agents.files.facts(path) })) });

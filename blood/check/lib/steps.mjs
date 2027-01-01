@@ -9,6 +9,7 @@ import { Host } from "../../web/host/host.js";
 import { toText } from "../../web/host/message.js";
 import { compile } from "../../web/host/module.js";
 import { ffprobe } from "../../server/files.js";
+import { Films, filmsHandler, ownBrowser } from "../../server/films.js";
 import { fakeVoices, servicesAt } from "../../server/tests/fake-voices.mjs";
 import { wav } from "./sounds.mjs";
 import {
@@ -17,6 +18,7 @@ import {
 	Files,
 	foldersHandler,
 	givenHandler,
+	templatesHandler,
 	handler,
 	httpLink,
 	Links,
@@ -89,8 +91,11 @@ export async function startSteps(wasm) {
 	const outside = () => {
 		const kept = new Outside({ root });
 		// No real service is asked, and the keys are made up.
+		// A browser of its own makes what an agent exports, drawing as the one of the checks does.
+		const films = new Films({ root, tell: (project, head) => rooms.tell(project, head), browser: ownBrowser().concat("--no-sandbox", (process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)) });
+		films.at = address.slice(0, -PREFIX.length);
 		const speaker = new Speaker({ root, command: [], voiceModel: "", wordsModel: "", fetch: fakeVoices({ slow: 300 }).fetch, services: servicesAt("http://127.0.0.1:9") });
-		agents = new Agents({ rooms, speaker, outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root], probe }) });
+		agents = new Agents({ rooms, speaker, films, outside: kept, tools: { cutout: true }, separate, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root], probe }) });
 		// The project's own folder is open for `fill`, and is not shown.
 		const { files } = agents;
 		const shown = {
@@ -106,7 +111,7 @@ export async function startSteps(wasm) {
 			},
 		};
 		programs = agentHandler(agents);
-		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), setupHandler(agents)];
+		others = [mediaHandler(agents), givenHandler(agents), templatesHandler(agents), filmsHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), setupHandler(agents)];
 	};
 	outside();
 	const put = (files) => {
@@ -127,12 +132,13 @@ export async function startSteps(wasm) {
 		/** Where the steps are. lib/server.mjs gives the address it serves at. */
 		at(base) {
 			address = `${base.replace(/\/+$/, "")}${PREFIX}`;
+			agents.films.at = address.slice(0, -PREFIX.length);
 		},
 		address: () => address,
 		/** For lib/server.mjs. While the server is stopped, who asks is cut off. */
 		handle(request, response) {
 			const { pathname } = new URL(request.url, "http://localhost");
-			const other = ["/media/", "/given/", "/folders", "/versions/", "/projects", "/script/", "/brief/", "/speak"].findIndex((start) => pathname.startsWith(start));
+			const other = ["/media/", "/given/", "/templates", "/films/", "/folders", "/versions/", "/projects", "/script/", "/brief/", "/speak"].findIndex((start) => pathname.startsWith(start));
 			if (other >= 0 && take) return others[other](request, response);
 			if (pathname === "/agent/mcp" && take) return programs(request, response);
 			// The header of the page hears of no program with an AI.
@@ -157,6 +163,10 @@ export async function startSteps(wasm) {
 		},
 		/** A new project of the server with this text. */
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),
+		/** The browser that makes what an agent exports, or none with `[]`: then an open page does. */
+		filmedBy(browser) {
+			agents.films.browser = browser;
+		},
 		/** A program that calls itself `name` and comes over the protocol. Answers `(id, ops)`, which does `ops` in one call. */
 		async program(name) {
 			let session = "";

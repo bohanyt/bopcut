@@ -37,6 +37,10 @@ pub fn Editor.clip_name(s: Editor, c: project.Clip) -> str {
     if own == "Face" && place.face_of(c).is_some() { return s.t("Face") }
     // A text says more than the name an agent gave it.
     if s.docked() && c.content is .Text(_) && !(one_line(c.params.text("content") ?? "")).is_empty() { return one_line(c.params.text("content") ?? "") }
+    // What an agent called it only for itself, as "a", says less than its file. A 3D model is somebody with a name.
+    if !own.is_empty() && c.agent_id == .Some(own.clone()) && c.params.text("modelPlacement").is_none() {
+        if s.file_of(c) is .Some(m) { if !m.name.is_empty() { return one_line(without_ending(m.name)) } }
+    }
     if !own.is_empty() { return own }
     let shown = match c.content {
         .Text(_) => one_line(c.params.text("content") ?? "")

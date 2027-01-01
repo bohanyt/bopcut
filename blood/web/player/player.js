@@ -113,6 +113,11 @@ export class Player {
 		return this.drawer.read();
 	}
 
+	/** The frame read last, as the drawer takes it: for who draws it another way. It holds as long as that of `again`. */
+	get frame() {
+		return this.#frame;
+	}
+
 	/** What the last frame named and nobody could give: `{ sources, spaces }`. */
 	get left() {
 		return this.#join.left;

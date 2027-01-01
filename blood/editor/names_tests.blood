@@ -11,6 +11,18 @@ test "a clip without a name is called after what it shows" {
     assert editor.track_name(s.tracks.main) == "Video" && editor.scene_name(p.app.work.project.scenes[2]) == "Compound"
 }
 
+test "a clip that only an agent had a word for is called by its file" {
+    let p = open_with(nested("s"))
+    p.tell("{\"kind\":\"media\",\"list\":[{\"id\":\"m2\",\"name\":\"harbour walk.mp4\",\"len\":1200000,\"first\":0,\"count\":0}]}")
+    let c = p.app.work.project.scenes[1].tracks.main.clips[1].clone()
+    c.name = "a"
+    assert p.app.clip_name(c) == "a"
+    c.agent_id = .Some("a")
+    assert p.app.clip_name(c) == "harbour walk"
+    c.params.set("modelPlacement", .Text("fit"))
+    assert p.app.clip_name(c) == "a"
+}
+
 test "a main track nobody named is called so in the language of the person" {
     let p = open_with(nested("s"))
     let track = p.app.work.project.scenes[1].tracks.main.clone()

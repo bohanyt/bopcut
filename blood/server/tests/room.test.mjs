@@ -315,6 +315,70 @@ test("after steps that a tab never heard of, its own undo is exact or refused, a
 	leaveAll([b]);
 });
 
+test("a page that loads again has in its history what came meanwhile, and a step that was refused meanwhile as it is", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(4));
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const stored = new Map();
+	const storage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value), removeItem: (key) => void stored.delete(key) };
+	/** The page goes. Answers what it kept. */
+	const goes = (seat) => {
+		assert.equal(seat.keep(storage, "p"), true);
+		seat.leave();
+		seat.host.dispose();
+		return take(storage, "p");
+	};
+	const now = (...ids) => ids.map((id) => name(textOf(room.host), id));
+	const agent = makeSeat(rooms, "p", "agent-1", { mode: "strict" });
+	let line = flaky(directLink(rooms, "p"));
+	const first = makeSeat(rooms, "p", "tab-1", { link: line });
+	await joinAll([agent, first]);
+	first.run("Mine", [rename("c1", "mine")]);
+	await allSettled(room, [agent, first]);
+	// One more is not sent when the page goes, and an agent is first at the same clip.
+	line.cut();
+	await until(() => first.tells.some((told) => told.kind === "offline"), "the tab to notice");
+	first.run("Late", [rename("c0", "late")]);
+	const kept = goes(first);
+	agent.host.turn("Helper");
+	agent.run("Theirs", [rename("c0", "theirs")]);
+	await allSettled(room, [agent]);
+
+	line = flaky(directLink(rooms, "p"));
+	const page = makeSeat(rooms, "p", "tab-1", { link: line, kept });
+	await joinAll([page]);
+	await allSettled(room, [agent, page]);
+	assert.deepEqual(page.host.past().done.map(({ label, by }) => [label, by]), [["Late", undefined], ["Theirs", "Helper"], ["Mine", undefined]]);
+	assert.deepEqual(now("c0", "c1"), ["late", "mine"]);
+	page.undo();
+	await allSettled(room, [agent, page]);
+	assert.deepEqual(now("c0", "c1"), ["theirs", "mine"]);
+	page.undo();
+	await allSettled(room, [agent, page]);
+	assert.deepEqual(now("c0", "c1"), ["clip 0", "mine"]);
+
+	// An undo that the server refuses while no page is there: the step is done still, and the new page says why.
+	const other = makeSeat(rooms, "p", "tab-2");
+	await joinAll([other]);
+	const before = room.heard.get("tab-1");
+	other.run("Other", [rename("c1", "other")]);
+	page.undo("strict");
+	line.cut();
+	await until(() => room.heard.get("tab-1") > before, "the server to answer");
+	await allSettled(room, [agent, other]);
+	const next = makeSeat(rooms, "p", "tab-1", { kept: goes(page) });
+	await joinAll([next]);
+	await allSettled(room, [agent, other, next]);
+	assert.deepEqual(next.tells.filter(({ kind }) => kind === "refused").map(({ label }) => label), ["Mine"]);
+	const { done, undone } = next.host.past();
+	assert.ok(done.some(({ label }) => label === "Mine") && !undone.some(({ label }) => label === "Mine"), JSON.stringify({ done, undone }));
+	assert.equal(textOf(next.host), textOf(room.host));
+	assert.deepEqual(now("c1"), ["other"]);
+	leaveAll([agent, other, next]);
+});
+
 test("the server stops at every place of a write: nothing it answered is lost, and the file is whole", TIME, async (t) => {
 	const text = makeProject(3);
 	const steps = 7;

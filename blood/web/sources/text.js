@@ -409,7 +409,7 @@ export class Texts {
 		const kerning = kerningOf(style.fontKerning);
 		const pieces = new Map();
 		for (const piece of this.#pieces(made, style, layer)) pieces.set(piece.nth === undefined ? piece.word : `${piece.word.index} ${piece.nth}`, piece);
-		this.#use(font, style.letterSpacing, style.fontKerning);
+		this.#use(font, made.spacing, style.fontKerning);
 		const isTyped = made.typed < made.letters;
 		const [letters, words] = [[], []];
 		// A letter that comes in grows, in place of fading in.
@@ -440,7 +440,36 @@ export class Texts {
 		}
 		const block = [0, 0, 0, 0];
 		blockOf(made, 0, 0, block);
-		return { size: px, spacing: style.letterSpacing, letters, words, block };
+		return { size: px, spacing: made.spacing, letters, words, block };
+	}
+
+	/**
+	 * A text kept inside a width, laid out as the editor before this one did, so that saved projects look the same: which
+	 * words stand in each row, and the `share` of its size that it gets. A row that fits stays as it was typed. A longer one
+	 * breaks between its words, and its last word does not stand alone when the one before fits beside it. With too many rows,
+	 * or a word that is too wide, all of it gets smaller by fiftieths, down to half. Too long even then, it gets more rows, and
+	 * only then smaller again, until they take no more than half of the frame: no word runs out of the picture.
+	 */
+	#inside(style, base, paragraphs, frame) {
+		this.#use(fontOf(style, base), style.letterSpacing, style.fontKerning);
+		const space = this.#width(" ");
+		const wide = (words) => this.#width(words.map(({ text }) => text).join(" "));
+		for (const word of paragraphs.flat()) word.width = this.#width(word.text);
+		const most = style["fit.lines"] > 0 ? Math.max(Math.round(style["fit.lines"]), paragraphs.length) : Infinity;
+		const inRoom = (room) => paragraphs.flatMap((words) => (wide(words) <= room ? [words] : wrapped(words.filter(({ text }) => text), Math.max(1, room), space, true)));
+		// Measured in the full size: in a smaller one the width holds so much more, and the room in the box gets smaller too.
+		const roomAt = (share) => style["fit.width"] / share - 2 * boxOf(style, 1).padX;
+		for (let step = 0; step <= 25; step++) {
+			const share = 1 - step / 50;
+			const rows = inRoom(roomAt(share));
+			if (rows.length <= most && rows.every((words) => wide(words) <= roomAt(share))) return { rows, share };
+		}
+		const holds = (share) => {
+			const rows = inRoom(roomAt(share));
+			return rows.every((words) => wide(words) <= roomAt(share)) && rows.length * style.lineHeight * base * share <= frame.height / 2;
+		};
+		const share = holds(0.5) ? 0.5 : (largest(LEAST, 0.5, holds) ?? LEAST);
+		return { rows: inRoom(roomAt(share)), share };
 	}
 
 	/** Lines, words and their places, in pixels of the frame, from the middle of the block of text. */
@@ -466,77 +495,26 @@ export class Texts {
 		} else for (const row of content.split("\n")) paragraphs.push(row.split(" ").map((text) => ({ text, isKey: false, isSpoken: false, shown: 1, isCut: false, scale: 1 })));
 
 		const fitWidth = !isCaption && style["fit.width"] > 0 ? style["fit.width"] : 0;
-		const mostLines = !isCaption && fitWidth > 0 ? style["fit.lines"] : 0;
-
-		const wrap = (px) => {
-			this.#use(fontOf(style, px), style.letterSpacing, style.fontKerning);
+		const { rows, share: fitted } = fitWidth > 0 ? this.#inside(style, base, paragraphs, frame) : { rows: paragraphs, share: 1 };
+		const limit = isCaption ? style["caption.maxWidth"] : 0;
+		/** The lines at this share of the size. */
+		const at = (share) => {
+			const px = base * share;
+			const spacing = style.letterSpacing * share;
+			this.#use(fontOf(style, px), spacing, style.fontKerning);
 			const space = this.#width(" ") + (style["caption.wordSpacing"] || 0) * px;
-			// The room in the box gets smaller with the letters.
-			const limit = isCaption ? style["caption.maxWidth"] : fitWidth > 0 ? Math.max(1, fitWidth - 2 * boxOf(style, px / base).padX) : 0;
-			const lines = [];
-			let tooWide = false;
-			for (const words of paragraphs) {
-				let line = { words: [], width: 0 };
-				const first = lines.length;
-				for (const word of words) {
-					word.width = this.#width(word.text) * word.scale;
-					if (limit > 0 && word.width > limit) tooWide = true;
-					const wider = line.words.length ? line.width + space * Math.max(word.scale, line.words[line.words.length - 1].scale) + word.width : word.width;
-					if (limit > 0 && line.words.length && wider > limit) {
-						lines.push(line);
-						line = { words: [word], width: word.width };
-					} else {
-						line.words.push(word);
-						line.width = wider;
-					}
-				}
-				lines.push(line);
-				// No last line of one word, when the word before it fits beside it.
-				const last = lines[lines.length - 1];
-				const before = lines[lines.length - 2];
-				if (isCaption && style["caption.noOrphan"] && lines.length - first >= 2 && last.words.length === 1 && before.words.length >= 2) {
-					const moved = before.words[before.words.length - 1];
-					const pair = moved.width + space * Math.max(moved.scale, last.words[0].scale) + last.words[0].width;
-					if (!(limit > 0) || pair <= limit) {
-						before.words.pop();
-						last.words.unshift(moved);
-					}
-				}
-			}
-			return { lines, tooWide, space };
+			for (const word of rows.flat()) word.width = this.#width(word.text) * word.scale;
+			return { share, px, spacing, space, lines: rows.flatMap((words) => wrapped(words, limit, space, style["caption.noOrphan"])).map((words) => ({ words })) };
 		};
-		/** The largest share of the size, between these two, at which the text fits, found by halving the room eight times. */
-		const largest = (low, high, fits) => {
-			let best = null;
-			for (let round = 0; round < 8; round++) {
-				const middle = (low + high) / 2;
-				if (fits(wrap(base * middle), base * middle)) low = best = middle;
-				else high = middle;
-			}
-			return best;
-		};
-		const tall = ({ lines }, size) => lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * size;
-
-		let px = base;
-		let made = wrap(px);
-		// The lines somebody broke by hand are never too many.
-		const most = mostLines > 0 ? Math.max(mostLines, paragraphs.length) : Infinity;
-		const fits = ({ tooWide, lines }) => !tooWide && lines.length <= most;
-		if (fitWidth > 0 && !fits(made)) {
-			// Smaller, down to half. Still too long: it gets more lines, and only then smaller again, until they take no more
-			// than half of the frame. No word runs out of the picture.
-			const holds = (tried, size) => !tried.tooWide && tall(tried, size) <= frame.height / 2;
-			px = base * (largest(0.5, 1, fits) ?? (holds(wrap(base / 2), base / 2) ? 0.5 : (largest(LEAST, 0.5, holds) ?? LEAST)));
-			made = wrap(px);
-		} else if (isCaption) {
+		let made = at(fitted);
+		if (isCaption) {
 			// A caption keeps its size, but not one at which words of it lie outside of the frame.
-			const isInside = (tried, size) => tried.lines.every(({ width }) => width <= frame.width) && tall(tried, size) <= frame.height;
-			if (!isInside(made, px)) {
-				px = base * (largest(LEAST, 1, isInside) ?? LEAST);
-				made = wrap(px);
-			}
+			const isInside = ({ lines, space, px }) =>
+				lines.every(({ words }) => words.reduce((sum, word, i) => sum + word.width + (i ? space * Math.max(word.scale, words[i - 1].scale) : 0), 0) <= frame.width) &&
+				lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px <= frame.height;
+			if (!isInside(made)) made = at(largest(LEAST, 1, (share) => isInside(at(share))) ?? LEAST);
 		}
-		this.#use(fontOf(style, px), style.letterSpacing, style.fontKerning);
+		const { share, px, spacing } = made;
 		const metrics = this.#ink.measureText("Hg");
 		const ascent = metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent ?? px * 0.8;
 		const descent = metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent ?? px * 0.2;
@@ -597,10 +575,12 @@ export class Texts {
 			}
 		}
 		// More lines than one grow up, down or both ways from where one line would stand.
-		const one = style.lineHeight * px;
+		const box = boxOf(style, share);
 		const grow = style["fit.grow"];
-		const shift = fitWidth > 0 && grow === "up" ? -(height - one) / 2 : fitWidth > 0 && grow === "down" ? (height - one) / 2 : 0;
-		return { lines: made.lines, px, ascent, descent, box: boxOf(style, px / base), left: -width * from, width, height, shift, isCaption, count: index };
+		// The other edge, that of the box too, stays where one line in the full size has it.
+		const taller = height / 2 + box.padY - ((style.lineHeight * base) / 2 + boxOf(style, 1).padY);
+		const shift = fitWidth > 0 && grow === "up" ? -taller : fitWidth > 0 && grow === "down" ? taller : 0;
+		return { lines: made.lines, px, spacing, ascent, descent, box, left: -width * from, width, height, shift, isCaption, count: index };
 	}
 
 	#paint(entry, style, layer, frame, sharp) {
@@ -663,7 +643,7 @@ export class Texts {
 		place(main);
 		place(ink);
 		ink.font = fontOf(style, px);
-		if ("letterSpacing" in ink) ink.letterSpacing = `${style.letterSpacing}px`;
+		if ("letterSpacing" in ink) ink.letterSpacing = `${made.spacing}px`;
 		if ("fontKerning" in ink) ink.fontKerning = kerningOf(style.fontKerning);
 		ink.textBaseline = "alphabetic";
 		ink.lineJoin = "round";
@@ -858,7 +838,7 @@ export class Texts {
 					if (have < word.letters.length) {
 						if (line.isMixed) continue;
 						whole.text = word.letters.slice(0, have).join("");
-						this.#use(fontOf(style, px), style.letterSpacing, style.fontKerning);
+						this.#use(fontOf(style, px), made.spacing, style.fontKerning);
 						whole.width = this.#width(whole.text) * word.scale;
 						if (whole.isRight) whole.left = word.x + word.width - whole.width;
 					} else if (line.isMixed && typed < line.words.reduce((m, w) => Math.max(m, w.first + w.letters.length), 0)) continue;
@@ -872,7 +852,7 @@ export class Texts {
 				// Piece by piece.
 				const single = now.kind === "words" || word.isJoined || line.isRight || line.isMixed;
 				const count = single ? 1 : word.letters.length;
-				this.#use(fontOf(style, px), style.letterSpacing, style.fontKerning);
+				this.#use(fontOf(style, px), made.spacing, style.fontKerning);
 				for (let i = 0; i < count; i++) {
 					const far = howFar(word.unit + (single ? 0 : i));
 					const here = now.leaves ? 1 - far : far;
@@ -1008,6 +988,37 @@ function popped(here) {
 	const at = clamp01(here) * (POP.length - 1);
 	const i = Math.min(POP.length - 2, Math.floor(at));
 	return POP[i] + (POP[i + 1] - POP[i]) * (at - i);
+}
+
+/** The largest share of the size, between these two, at which a text fits, found by halving the room eight times. Null when it fits at none. */
+function largest(low, high, fits) {
+	let best = null;
+	for (let round = 0; round < 8; round++) {
+		const middle = (low + high) / 2;
+		if (fits(middle)) low = best = middle;
+		else high = middle;
+	}
+	return best;
+}
+
+/** Words, each with its `width`, in rows of at most `limit` pixels, or in one when that is 0. With `isPaired` the last row has no single word when the one before it fits beside it. */
+function wrapped(words, limit, space, isPaired) {
+	const gap = (a, b) => space * Math.max(a.scale, b.scale);
+	const rows = [[]];
+	let width = 0;
+	for (const word of words) {
+		const row = rows[rows.length - 1];
+		const wider = row.length ? width + gap(row[row.length - 1], word) + word.width : word.width;
+		if (limit > 0 && row.length && wider > limit) rows.push([word]);
+		else row.push(word);
+		width = rows[rows.length - 1] === row ? wider : word.width;
+	}
+	const [before, last] = rows.slice(-2);
+	if (isPaired && last?.length === 1 && before.length > 1) {
+		const moved = before[before.length - 1];
+		if (moved.width + gap(moved, last[0]) + last[0].width <= limit) last.unshift(before.pop());
+	}
+	return rows;
 }
 
 /** The room between a text and the edges of its box, and the line around it, in pixels of the frame. `fitted`: how much smaller the text is than its size says. */

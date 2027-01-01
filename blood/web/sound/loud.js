@@ -113,7 +113,7 @@ const WAVE = 2;
 /** Longer than this a recording gets fewer levels a second, so that a project stays small. */
 const MOST_LEVELS = 180000;
 /** How much of a level is left one level later: it goes up at once and falls softly. */
-const FALLS = 0.74;
+export const FALLS = 0.74;
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /** Takes the sound as `Loudly` does and answers what `shapes.wave` keeps: `"25:AAx9…"`, from silence to as loud as it gets. */

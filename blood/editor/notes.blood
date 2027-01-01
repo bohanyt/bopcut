@@ -138,11 +138,12 @@ fn Editor.note_items(s: Editor) -> Vec<Item> {
 }
 
 /// Puts a note at the playhead and selects it, or takes away the notes that are on that frame. The text
-/// is not asked for: a key that marks moments while the video plays must stay that key.
+/// is not asked for: a key that marks moments while the video plays must stay that key. It belongs to the selected clips
+/// that play there.
 fn Editor.add_note(mut s: Editor) {
     let at = s.on_frame(s.playhead)
     let there = s.scene().notes.any({ n => s.on_frame(n.time.ticks) == at })
-    let edits = timeline.toggle_note(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, project.Note { time: time(at), author: .Some("user") })
+    let edits = timeline.toggle_note(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, project.Note { time: time(at), author: .Some("user"), clips: s.picked_at(at) })
     if edits.is_empty() {
         if there { s.note = s.t("This note waits for an answer") }
         return
@@ -186,6 +187,36 @@ fn Editor.span_note(mut s: Editor) {
     s.settle(if spans { "Note on a moment" } else { "Note on a range" }, move edits)
 }
 
+/// The selected clips that play at this time, for the note that is put there.
+priv fn Editor.picked_at(s: Editor, at: i64) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    for id in s.picked_ids() { if s.scene().clip(id) is .Some(c) { if c.start.ticks <= at && c.end().ticks > at { out.push(id.clone()) } } }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+/// The clip the selected note goes along with, or "".
+fn Editor.note_clip(s: Editor) -> str {
+    let n = s.picked_note() ?? return ""
+    timeline.clip_of_note(s.scene(), n) ?? ""
+}
+
+/// The clip the selected note would belong to, or "".
+fn Editor.clip_for_note(s: Editor) -> str {
+    let n = s.picked_note() ?? return ""
+    timeline.clip_under(s.scene(), n.time) ?? ""
+}
+
+/// Lets the selected note go along with the clip that is seen at its time, or with none.
+fn Editor.tie_note(mut s: Editor) {
+    let id = s.noted.clone() ?? return
+    let has = !s.note_clip().is_empty()
+    let under = s.clip_for_note()
+    if !has && under.is_empty() { s.note = s.t("No clip plays there"); return }
+    let to: Vec<str> = if has { [] } else { [under.clone()] }
+    let edits = try timeline.tie_note(s.scene(), id, to)
+    s.settle(if has { "Take a note off its clip" } else { "Note on a clip" }, move edits)
+}
+
 /// The box of the selected note: the page asks for one, which comes back as `NOTE_BOX`, or it is taken away.
 fn Editor.box_note(mut s: Editor) {
     let id = s.noted.clone() ?? return
@@ -208,7 +239,7 @@ fn Editor.note_boxed(mut s: Editor, text: str) {
         return
     }
     let before: Vec<str> = [n.key.clone() for n in s.scene().notes]
-    let edits = timeline.add_note(s.work.project.scenes[s.here], mut s.ids, project.Note { time: time(s.on_frame(s.playhead)), author: .Some("user"), area: .Some(timeline.note_area(area)) })
+    let edits = timeline.add_note(s.work.project.scenes[s.here], mut s.ids, project.Note { time: time(s.on_frame(s.playhead)), author: .Some("user"), area: .Some(timeline.note_area(area)), clips: s.picked_at(s.on_frame(s.playhead)) })
     if !s.run("Note on a box", move edits) { return }
     let new = ""
     for n in s.scene().notes { if !before.any({ one => one == n.key }) { new = n.key.clone() } }

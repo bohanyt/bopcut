@@ -9,10 +9,48 @@
 //
 // `storage` is anything with getItem, setItem and removeItem.
 
-import { toText } from "./message.js";
+import { toBytes, toText } from "./message.js";
 
 const KEEP_FORMAT = 1;
-const key = (project) => `editor.unanswered.${project}`;
+const BEGINS = "editor.unanswered.";
+const key = (project) => `${BEGINS}${project}`;
+/** The most of a history that is kept, in letters: a browser has room for five million of all projects of a tab. */
+const MOST_HISTORY = 1e6;
+
+/** The newest steps of a history, as many as there is room for. */
+export function newestOf(history, most = MOST_HISTORY) {
+	if (!history || history.length <= most) return history;
+	const all = JSON.parse(history);
+	let left = most;
+	const last = (list = [], room = left) => {
+		let from = list.length;
+		for (; from > 0; from -= 1) {
+			const size = JSON.stringify(list[from - 1]).length + 1;
+			if (size > room) break;
+			room -= size;
+			left -= size;
+		}
+		return list.slice(from);
+	};
+	// What can be redone gets a part of it, and what can be undone the rest.
+	return JSON.stringify({ v: all.v, cleared: last(all.cleared, left / 8), undone: last(all.undone, left / 4), done: last(all.done), taken: last(all.taken) });
+}
+
+/**
+ * The history without the steps of `steps` up to the count `answered`, and those they did again: others may have come
+ * before them in the log, so what the history has to take them back may be out of date.
+ */
+export function withoutThose(history, steps, answered) {
+	const gone = new Set();
+	for (const text of steps) {
+		const { writer, seq, undo, redo } = JSON.parse(toText(toBytes(text)));
+		if (seq <= answered && !undo) gone.add(redo ?? `${writer}#${seq}`);
+	}
+	if (!history || !gone.size) return history;
+	const all = JSON.parse(history);
+	for (const [name, list] of Object.entries(all)) if (Array.isArray(list)) all[name] = list.filter(({ id }) => !gone.has(id));
+	return JSON.stringify(all);
+}
 
 /**
  * Stores what `host.leave()` gives, with the line of steps it follows (`line`); without the history when the storage has too little room for both. False when it
@@ -26,7 +64,7 @@ export function keep(storage, project, host, line = "") {
 		line,
 		seen: left.seen,
 		next: left.next,
-		history: left.history,
+		history: newestOf(left.history),
 		steps: left.steps.map(toText),
 	};
 	return putBack(storage, project, value) || putBack(storage, project, { ...value, history: null });
@@ -34,9 +72,25 @@ export function keep(storage, project, host, line = "") {
 
 /** Stores what `take` gave again: for a page that goes before it could use it. */
 export function putBack(storage, project, kept) {
+	const text = JSON.stringify(kept);
+	const put = () => {
+		try {
+			storage.setItem(key(project), text);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	return put() || (makeRoom(storage, project) && put());
+}
+
+/** Takes away what is kept of other projects, when nothing of it is still to be sent. Answers whether there was any. */
+function makeRoom(storage, project) {
 	try {
-		storage.setItem(key(project), JSON.stringify(kept));
-		return true;
+		const others = Array.from({ length: storage.length ?? 0 }, (_, i) => storage.key(i)).filter((name) => name?.startsWith(BEGINS) && name !== key(project));
+		const idle = others.filter((name) => !JSON.parse(storage.getItem(name))?.steps?.length);
+		for (const name of idle) storage.removeItem(name);
+		return idle.length > 0;
 	} catch {
 		return false;
 	}

@@ -104,8 +104,9 @@ export function aboutOf(id, file) {
 	if (!file || typeof file !== "object" || Array.isArray(file)) return null;
 	const { name, group, seconds, fields } = file.about ?? {};
 	const word = (value) => line(value, 100) || undefined;
+	const plays = Object.keys(file.files ?? {}).length;
 	const known = (Array.isArray(fields) ? fields : []).filter((one) => word(one?.id)).slice(0, 40);
-	return { id, name: word(name) ?? id, ...(word(group) && { group: word(group) }), ...(seconds > 0 && Number.isFinite(seconds) && { seconds }), fields: known.map((one) => ({ id: word(one.id), name: word(one.name) ?? word(one.id) })) };
+	return { id, name: word(name) ?? id, ...(word(group) && { group: word(group) }), ...(seconds > 0 && Number.isFinite(seconds) && { seconds }), ...(plays && { plays }), fields: known.map((one) => ({ id: word(one.id), name: word(one.name) ?? word(one.id) })) };
 }
 
 export class Outside {
@@ -143,7 +144,7 @@ export class Outside {
 	/** What the list says of each template file, as long as the file is the same: `{ stamp, about }` by id. */
 	#templates = new Map();
 
-	/** The person's own templates, by their names: `[{ id, name, group, seconds, fields: [{ id, name }] }]`, as `"about"` in each file says. */
+	/** The person's own templates, by their names: `[{ id, name, group, seconds, plays, fields: [{ id, name }] }]`, as `"about"` in each file says. `plays`: so many files come with it. */
 	templates() {
 		const folder = `${this.root}/.library/templates`;
 		const out = [];
@@ -166,6 +167,11 @@ export class Outside {
 		const path = `${this.root}/.library/templates/${id}.json`;
 		if (!isTemplate(id) || !(statSync(path, { throwIfNoEntry: false })?.size <= LARGEST_TEMPLATE)) return null;
 		return read(path);
+	}
+
+	/** Whether a template can have this id. */
+	canKeep(id) {
+		return isTemplate(id);
 	}
 
 	/** Keeps a template, or with null takes it away. */

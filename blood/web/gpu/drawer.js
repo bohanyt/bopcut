@@ -18,7 +18,7 @@ const WHOLE = [0, 0, 1, 1];
 /** A picture this little larger than its place on the target counts as the same size: one point a pixel. */
 const SAME = 0.01;
 /** Whether a `steady` moves the picture at all. */
-const isMoved = (s) => (s.scale ?? 1) > 0 && !!(s.x || s.y || s.turn || (s.scale ?? 1) !== 1);
+export const isMoved = (s) => (s.scale ?? 1) > 0 && !!(s.x || s.y || s.turn || (s.scale ?? 1) !== 1);
 const ADDED = -1;
 /**
  * A layer whose middle and sides are this near to those of the canvas is the canvas: half a pixel where its short side

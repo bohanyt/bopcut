@@ -93,8 +93,11 @@ pub fn cut_beside(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to
         }
     }
     // A person's length and start change with all else here: that is what was asked.
+    // A note about a clip that is still there goes along with it.
+    let along: Vec<str> = []
+    for n in s.notes { if has_own_clip(s, w, n) { along.push(n.key.clone()) } }
     let edits = finish(s, How { over: true, ..how }, mut ids, move w)?
-    edits.append_move(cut_notes(s, how, start, end))
+    edits.append_move(cut_notes(s, how, start, end, along))
     edits
 }
 
@@ -106,10 +109,11 @@ priv fn goes_along(s: project.Scene, w: Work, i: u64, start: tempo.Time) -> bool
 }
 
 /// Notes after the cut move up. Those inside go to where it was, a frame apart, to be told from each other.
-priv fn cut_notes(s: project.Scene, how: How, start: tempo.Time, end: tempo.Time) -> Vec<project.Edit> {
+priv fn cut_notes(s: project.Scene, how: How, start: tempo.Time, end: tempo.Time, along: Vec<str>) -> Vec<project.Edit> {
     let e = emit_for(s)
     let next = start
     for old in s.notes {
+        if along.contains(old.key) { continue }
         let new = old.clone()
         let inside = old.time >= start && old.time < end
         if inside {
@@ -120,7 +124,7 @@ priv fn cut_notes(s: project.Scene, how: How, start: tempo.Time, end: tempo.Time
             let left = without(old.time.add(length), start, end).sub(without(old.time, start, end))
             new.duration = if left > tempo.Time.ZERO { .Some(left) } else { .None }
         }
-        if new.time != old.time || new.duration != old.duration { emit_note_change(mut e, old.key, move new) }
+        if new.time != old.time || new.duration != old.duration { emit_note_place(mut e, old.key, move new) }
     }
     e.edits
 }

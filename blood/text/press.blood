@@ -6,8 +6,8 @@ namespace text
 priv fn rest_after(key: str, first: str) -> Option<str> { if key.starts_with(first) && key.len() > first.len() { .Some(key[first.len()..].clone()) } else { .None } }
 
 /// The language of the page.
-priv struct Talk { id: bool }
-fn Talk.say(t: Talk, en: str, id: str) -> str { if t.id { id.clone() } else { en.clone() } }
+pub struct Talk { id: bool }
+pub fn Talk.say(t: Talk, en: str, id: str) -> str { if t.id { id.clone() } else { en.clone() } }
 
 /// A press on a button, a tile or a switch.
 priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
@@ -60,6 +60,14 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             return feature.says(v)
         }
         _ => {}
+    }
+    if rest_after(key, "field:") is .Some(field) { return fill_typed(ask, p, s, field, "", talk)? }
+    if key == "fitTemplate" {
+        let clips = picked_templates(ask, p, s)?
+        if clips.is_empty() { return .Unknown }
+        v.text("clip", clips[0])
+        v.flag("fit", true)
+        return again(p, "fill", v)?
     }
     let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
     let c = s.clip(first) ?? fail stop(NO_SCENE)
@@ -131,13 +139,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         if ids.get_view(0) is .Some(id) { if (field_text(ask, "place")? ?? "bin") == "settings" { v.text("track", s.track_of(id) ?? "") } }
         return again(p, "count", v)?
     }
-    if key == "saveTemplate" {
-        if value.is_empty() { return feature.says(feature.Values.new()) }
-        v.text("name", value)
-        if ask.get("clips") is .Some(clips) { v.json("clips", std.text.from_utf8_lossy(clips.raw_bytes())) }
-        hand_on(ask, mut v)
-        return again(p, "save_template", v)?
-    }
+    if rest_after(key, "field:") is .Some(field) { return fill_typed(ask, p, s, field, given, talk)? }
     let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
     let c = s.clip(first) ?? fail stop(NO_SCENE)
     free_only(s, ids, talk)?

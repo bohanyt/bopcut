@@ -1,0 +1,105 @@
+/// A picture of the timeline for an agent: what stands where, as the server draws it (server/timeline-picture.js), and a
+/// few lines that say the same for who can't see pictures.
+namespace agent
+
+/// So many cuts, holes and silent stretches are listed.
+priv const MOST_TOLD: u64 = 24
+
+/// The clips between `"from"` and `"to"`, a lane for each track from the top down. What the picture needs is `"lanes"`,
+/// which the server takes out of the answer: `[{"track","kind","clips":[{"id","kind","from","to","says","media","at"}]}]`.
+priv fn view_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let whole = s.duration()
+    if whole <= tempo.Time.ZERO { return feature.refuses("There is nothing to see: the timeline has no clips. Send place first.") }
+    let from = (time_of(ask, "from")? ?? tempo.Time.ZERO).max(tempo.Time.ZERO)
+    let to = (time_of(ask, "to")? ?? whole).min(whole)
+    if from >= to { return feature.refuses("\"from\" and \"to\" are seconds of the timeline, which goes from 0 to ${sec(whole)}. Send a \"from\" that is before \"to\".") }
+    let lanes: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let clips: Vec<str> = []
+        for c in t.clips { if c.start < to && c.end() > from && c.links.transition_of.is_none() { clips.push(block(p, c)) } }
+        if clips.is_empty() && place != .Main { continue }
+        let v = feature.Values.new()
+        v.text("track", t.id)
+        v.text("kind", if place == .Main { "main" } else { t.kind.name().to_owned() })
+        if t.hidden { v.flag("hidden", true) }
+        if t.muted { v.flag("muted", true) }
+        v.json("clips", "[${std.text.join(clips, ",")}]")
+        lanes.push(v.done())
+    }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.number("from", from.to_seconds())
+    v.number("to", to.to_seconds())
+    v.json("lanes", "[${std.text.join(lanes, ",")}]")
+    .Says { values: v.done(), text: std.text.join(seen_in(s, from, to), "\n") }
+}
+
+priv fn block(p: project.Project, c: project.Clip) -> str {
+    let v = feature.Values.new()
+    v.text("id", c.id)
+    let is_said = if c.content is .Text(.Some(_)) { true } else { false }
+    v.text("kind", if is_said { "caption" } else { "${c.content.kind()}" })
+    v.number("from", c.start.to_seconds())
+    v.number("to", c.end().to_seconds())
+    if is_text(c) { v.text("says", first_words(c)) }
+    if c.hidden { v.flag("hidden", true) }
+    if c.media() is .Some(media) {
+        v.text("media", media)
+        // Which seconds of its file it plays.
+        v.number("at", timeline.file_time(c, c.start).to_seconds())
+        v.number("until", timeline.file_time(c, c.end()).to_seconds())
+        if c.params.number("sound.track") is .Some(n) { v.number("sound", n) }
+    }
+    if !heard_of(p, c) { v.flag("silent", true) }
+    v.done()
+}
+
+/// Whether something of a clip is heard: its own sound, or one in the scene of a compound clip.
+priv fn heard_of(p: project.Project, c: project.Clip) -> bool {
+    if c.hidden || (c.params.flag("muted") ?? false) { return false }
+    match c.content {
+        .Video(_) => c.source_audio,
+        .Compound { scene, .. } => !picture.sounds_in(p, scene, c.trim_start, c.trim_start.add(c.duration), picture.Media {}).is_empty(),
+        _ => is_sound(c),
+    }
+}
+
+/// The cuts, the holes and where no words stand, in lines.
+priv fn seen_in(s: project.Scene, from: tempo.Time, to: tempo.Time) -> Vec<str> {
+    let lines: Vec<str> = ["${sec(from)} to ${sec(to)} s, left to right. The top lane lies in front."]
+    let main: Vec<(tempo.Time, tempo.Time)> = []
+    for c in s.tracks.main.clips { if c.links.transition_of.is_none() { main.push((c.start, c.end())) } }
+    let cuts: Vec<str> = []
+    for a in main { if a.0 > from && a.0 < to && main.any({ b => b.1 == a.0 }) { cuts.push(sec(a.0)) } }
+    lines.push(if cuts.is_empty() { "No cuts on the main track." } else { "Cuts on the main track: ${few_of(cuts)}." })
+    let holes = free_of(main, from, to)
+    if !holes.is_empty() { lines.push("Nothing on the main track: ${few_of(holes)}. check says what to send about a hole.") }
+    let words: Vec<(tempo.Time, tempo.Time)> = []
+    for at in s.clips_where({ c => is_text(c) && !c.hidden }) { if s.clip_at(at) is .Some(c) { words.push((c.start, c.end())) } }
+    let bare = free_of(words, from, to)
+    if !words.is_empty() && !bare.is_empty() { lines.push("No words on the picture: ${few_of(bare)}.") }
+    lines
+}
+
+/// The stretches between `from` and `to` of half a second and more that none of `taken` covers, as "1.5-3".
+priv fn free_of(taken: Vec<(tempo.Time, tempo.Time)>, from: tempo.Time, to: tempo.Time) -> Vec<str> {
+    let all = taken.clone()
+    all.sort_by({ a, b => a.0.cmp(b.0) })
+    let out: Vec<str> = []
+    let at = from
+    let least = tempo.Time.seconds(0.5)
+    for x in all {
+        if x.0 >= to { break }
+        if x.0.sub(at) >= least { out.push("${sec(at)}-${sec(x.0)}") }
+        at = at.max(x.1)
+    }
+    if to.sub(at) >= least { out.push("${sec(at)}-${sec(to)}") }
+    out
+}
+
+priv fn few_of(all: Vec<str>) -> str {
+    if all.len() <= MOST_TOLD { return std.text.join(all, ", ") }
+    "${std.text.join([all[i].clone() for i in 0..MOST_TOLD], ", ")} and ${all.len() - MOST_TOLD} more"
+}

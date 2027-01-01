@@ -234,6 +234,11 @@ export default async function (page, check, { steps }) {
 		id = first;
 	});
 
+	const list = tab.locator("#changes");
+	const row = (clip) => list.locator(`li[data-clip="${clip}"]`);
+	const counts = (text) => page.until((text) => (document.querySelector('#head [data-key="changes"]')?.textContent ?? "") === text, `the header to say "${text}"`, 8000, text);
+	const clipNow = (id) => tab.evaluate((id) => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements).find((one) => one.id === id) ?? null, id);
+
 	await check("Ctrl+Z takes back what the AI did last, all of its call, then the person's own step, redo has both again, and so after a reload", async () => {
 		await leave();
 		id = `agents-undo-${Date.now().toString(36)}`;
@@ -256,12 +261,15 @@ export default async function (page, check, { steps }) {
 		};
 		const tip = (key, want) => page.until(([key, want]) => (document.querySelector(`[data-key="${key}"][data-tip]`)?.dataset.tip ?? "").split("\n").at(-1).includes(want), `the tip of ${key} to say "${want}"`, 8000, [key, want]);
 		await becomes("ONE TWO -", "the words of the AI");
+		await counts("2 AI changes");
 		try {
 			await page.setStyle("capcut", "en");
 			await tip("undo", ", by Helper app");
 			await page.look("undo-of-the-ai");
 			await page.key("Control+z");
 			await becomes("- - -", "after one undo");
+			// What was taken back is nothing to go through any more.
+			await counts("");
 			await tip("undo", "Delete");
 			await tip("redo", ", by Helper app");
 			await page.key("Control+z");
@@ -291,7 +299,7 @@ export default async function (page, check, { steps }) {
 		await does(id, [{ do: "text", clip: "c7", text: "FOUR" }]);
 		await becomes("FOUR - boom", "other words of the AI");
 		await page.key("Control+Shift+z");
-		await page.until(() => /stays undone/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say why", 8000);
+		await page.until(() => /^Can't redo .+, by Helper app: it was changed since/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say why", 8000);
 		equal(await stand(), "FOUR - boom", "after a redo that can't be");
 		await page.look("redo-passed-over");
 		await page.key("Control+Shift+z");
@@ -306,7 +314,117 @@ export default async function (page, check, { steps }) {
 		await becomes("FOUR - boom", "after a reload and one undo");
 		await page.key("Control+z");
 		await becomes("- - boom", "after a reload and two");
+
+		// Letters that are being typed when the page loads again are not lost.
 		await page.readZoom();
+		await page.click(...(await middle("Title")));
+		await page.press("Text", "#title");
+		await tab.locator("#settings textarea").first().fill("Half a word");
+		await tab.reload();
+		await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
+		await page.prepare();
+		await open();
+		await becomes("- Half a word boom", "what was typed");
+		await page.readZoom();
+		id = first;
+	});
+
+	await check("what an AI changes in the open project is counted in the header, and told clip by clip", async () => {
+		await leave();
+		id = `agents-clips-${Date.now().toString(36)}`;
+		await steps.make(id, JSON.stringify(SAMPLE));
+		await open();
+		await page.readZoom();
+		// What the person does is none of it.
+		const boom = await page.clip("Boom");
+		await page.click(boom.x + boom.width / 2, boom.y + boom.height / 2);
+		await page.key("Delete");
+		await page.settled();
+		await steps.edit(id, [{ do: "text", clip: "c7", text: "LOOK" }, { do: "text.add", text: "BRAND NEW", id: "fresh", start: 20 }, { do: "delete", clip: "c8" }]);
+		await counts("3 AI changes");
+		await page.press("3 AI changes", "#head");
+		await list.waitFor();
+		equal((await list.locator("li").evaluateAll((all) => all.map((one) => one.dataset.clip))).sort().join(), "c7,c8,fresh", "the clips in the list");
+		equal(await row("c7").locator("p").allTextContents().then(String), 'Text: – → "LOOK"', "what is different on the text");
+		equal(await row("fresh").locator("p").textContent(), "New", "the new one");
+		equal(await row("c8").locator("p").textContent(), "Deleted", "the one that went");
+		await page.look("clip-by-clip");
+	});
+
+	await check("one clip goes back and the others stay, one is kept, and undo has the AI's again", async () => {
+		await row("c7").getByText("Undo", { exact: true }).click();
+		await counts("2 AI changes");
+		equal((await clipNow("c7")).params.content, undefined, `the words of before (${await note()})`);
+		if (!(await clipNow("fresh"))) throw Error("the new text went too");
+		await row("fresh").getByText("Keep", { exact: true }).click();
+		await counts("1 AI change");
+		// By the keyboard: the keys stay in the list, and Enter on Undo brings the deleted one back.
+		await row("c8").getByText("Undo", { exact: true }).focus();
+		await tab.keyboard.press("Enter");
+		await counts("");
+		equal(await list.isVisible(), false, "the list, when nothing is left");
+		await until(() => steps.stored(id).includes('"c8"'), "the clip at the server");
+		await page.click(1000, 650);
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal((await clipNow("c7")).params.content, "LOOK", "the words after two undos");
+	});
+
+	await check("a clip that the person changed too asks before it goes back, a kept one stays kept, and the list outlives a reload", async () => {
+		const title = async () => (await clipNow("c5")).params.content;
+		const writes = async (text) => {
+			await page.click(...(await middle("Title")));
+			await page.press("Text", "#title");
+			await tab.locator("#settings textarea").first().fill(text);
+			await page.click(1000, 650);
+			await until(() => steps.stored(id).includes(text), "the words at the server");
+		};
+		await steps.edit(id, [{ do: "text", clip: "c5", text: "FROM THE AI" }, { do: "text", clip: "fresh", text: "NEWER" }]);
+		await counts("2 AI changes");
+		await writes("Mine");
+		await page.press("2 AI changes", "#head");
+		await row("c5").getByText("Undo", { exact: true }).click();
+		equal(await row("c5").locator("p").last().textContent(), "You changed it too. Your change goes as well.", "the question");
+		equal(await title(), "Mine", "the words before the answer");
+		await page.look("changed-too");
+		await row("c5").getByText("Leave it", { exact: true }).click();
+		await row("c5").getByText("Undo", { exact: true }).click();
+		await row("c5").getByText("Undo both", { exact: true }).click();
+		await counts("1 AI change");
+		equal(await title(), undefined, `the words of before (${await note()})`);
+		await page.click(1000, 650);
+
+		// What is kept is not asked about again when the person goes on with it.
+		await steps.edit(id, [{ do: "text", clip: "c5", text: "ONCE MORE" }]);
+		await counts("2 AI changes");
+		// The list is still open.
+		await row("c5").getByText("Keep", { exact: true }).click();
+		await counts("1 AI change");
+		await page.key("Escape");
+		await writes("Mine again");
+		await page.wait(800);
+		await counts("1 AI change");
+
+		await tab.reload();
+		await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
+		await page.prepare();
+		await open();
+		await page.readZoom();
+		await counts("1 AI change");
+		await page.press("1 AI change", "#head");
+		await row("fresh").getByText("Undo", { exact: true }).click();
+		await counts("");
+		equal((await clipNow("fresh")).params.content, "BRAND NEW", "the words of the other one");
+		equal(await title(), "Mine again", "the words of the kept one");
+	});
+
+	await check("the list of changes in both languages and sizes", async () => {
+		await steps.edit(id, [{ do: "text", clip: "c7", text: "A longer line of text that says what happens next" }, { do: "move", clip: "c7", start: 13.5 }]);
+		await counts("1 AI change");
+		await page.pictures("changes", "#changes", () => tab.locator('#head [data-key="changes"]').click());
+		await page.press("1 AI change", "#head");
+		await page.press("Keep all", "#changes");
+		await counts("");
 		id = first;
 	});
 
@@ -351,6 +469,12 @@ export default async function (page, check, { steps }) {
 			await tab.locator("#away .buttons button").first().focus();
 		};
 		await page.pictures("away", "#away", comes);
+		await comes();
+		await page.press("Clip by clip", "#away");
+		await list.waitFor();
+		equal(await list.locator("li").count() > 0, true, "clips in the list");
+		await page.look("away-clips");
+		await page.key("Escape");
 		await comes();
 		await page.press("Earlier versions", "#away");
 		await tab.locator("#versions li button").first().waitFor();

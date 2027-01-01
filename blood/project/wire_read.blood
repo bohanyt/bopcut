@@ -229,7 +229,7 @@ priv fn read_scene_edit(mut r: Reader, n: std.json.DocNode, name: str) -> SceneE
         "setTrack" => .SetTrack { id: text_at(mut r, n, "id")?, change: read_track_change(mut r, n)? },
         "insertNote" => .InsertNote { note: Box.new(read_note_value(mut r, n)?), before: opt_text(mut r, n, "before")? },
         "removeNote" => .RemoveNote { id: text_at(mut r, n, "id")? },
-        "replaceNote" => .ReplaceNote { id: text_at(mut r, n, "id")?, note: Box.new(read_note_value(mut r, n)?) },
+        "replaceNote" => .ReplaceNote { id: text_at(mut r, n, "id")?, note: Box.new(read_note_value(mut r, n)?), only_place: (opt_text(mut r, n, "only")? ?? "") == "place" },
         "setScene" => .SetScene { change: read_scene_change(mut r, n)? },
         _ => fail damage_at(r, "\"$name\" is not an edit this version knows"),
     }

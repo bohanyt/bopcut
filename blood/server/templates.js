@@ -5,6 +5,7 @@
 //
 // A template that is kept takes the files of its project along. In another project they come into the files there when
 // the template is placed, and one that is there already is taken as it is: the ids in the template are changed to those.
+// As one file, to give to somebody: template-file.js.
 
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -151,11 +152,22 @@ export class Templates {
 		for (const name of names) if (!named.has(name)) await rm(`${this.folder}/${name}`, { force: true }).catch(() => {});
 	}
 
+	/** Does `work` when nothing else keeps or takes away, and then takes away the files that nothing names. */
+	alone(work) {
+		return this.#next(async () => {
+			try {
+				return await work();
+			} finally {
+				await this.#clean();
+			}
+		});
+	}
+
 	/**
 	 * A file as its pack's template names it, with what it says of itself. What the template says of it counts only where
 	 * nothing here can read it, and who made it, as the template says, is left out: nobody here knows whether that is so.
 	 */
-	async #seen(path, one) {
+	async seen(path, one) {
 		const { bytes: _, unread, kind = kindOf(path), ...known } = await this.files.facts(path);
 		const { duration, width, height, fps, audio } = one;
 		const said = Object.entries(unread ? { duration, width, height, fps, audio } : {}).filter(([, value]) => Number.isFinite(value) && value >= 0);
@@ -176,7 +188,7 @@ export class Templates {
 			if (!isFile(said)) continue;
 			const path = `${folder}/${said.sha}${said.ending}`;
 			const about = await stat(path).catch(() => null);
-			const one = pack !== undefined && about?.isFile() ? await this.#seen(path, said) : said;
+			const one = pack !== undefined && about?.isFile() ? await this.seen(path, said) : said;
 			const bin = this.outside.kept(project, "media")?.files ?? [];
 			// Letters look for their family, not for an id.
 			if (!ids.has(was) && bin.some((file) => familyOf(file) && familyOf(file) === familyOf(one))) continue;

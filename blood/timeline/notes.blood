@@ -83,8 +83,8 @@ priv fn change_note(s: project.Scene, note: str, f: (mut project.Note) -> ()) ->
     let old = s.note(note) ?? fail .NoNote { id: note.clone() }
     let new = old.to_owned()
     f(mut new)
-    if new.time == old.time && new.text == old.text && new.duration == old.duration && new.resolved == old.resolved && new.area == old.area { return [] }
+    if new.time == old.time && new.text == old.text && new.duration == old.duration && new.resolved == old.resolved && new.area == old.area && new.clips == old.clips { return [] }
     let e = emit_for(s)
-    emit_note_change(mut e, note, move new)
+    if new.text == old.text && new.resolved == old.resolved && new.area == old.area { emit_note_place(mut e, note, move new) } else { emit_note_change(mut e, note, move new) }
     e.edits
 }

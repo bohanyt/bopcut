@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { link, mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
-import { packed, unpacked } from "../bundle.js";
+import { packed, space, unpacked } from "../bundle.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { Outside } from "../outside.js";
@@ -209,6 +209,47 @@ test("a file that two projects share is said beside what comes free", TIME, asyn
 	assert.deepEqual(await clear.json(), { ok: true, bytes: 0 });
 	assert.deepEqual((await space())[0].shared, 0);
 	assert.equal((await (await fetch(from.at)).json()).shared, 0);
+});
+
+test("what takes space names exported videos, earlier versions and what a deletion left, which the person clears", TIME, async (t) => {
+	const from = await film(t);
+	const before = await (await fetch(from.at)).json();
+	assert.deepEqual([before.left, before.app, before.projects[0].films], [0, undefined, 0]);
+	const write = async (path, size) => {
+		await mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true });
+		await writeFile(path, "x".repeat(size));
+	};
+	await write(`${from.root}/${from.id}/exports/Film.mp4`, 3000);
+	await write(`${from.root}/${from.id}/versions/v9000.json`, 500);
+	const gone = `${from.root}/.deleted-00000000-0000-4000-8000-000000000001`;
+	const [halfway, fresh] = [2, 3].map((n) => `${from.root}/.opened-00000000-0000-4000-8000-00000000000${n}`);
+	await write(`${gone}/media/take.mp4`, 2000);
+	await write(`${halfway}/media/take.mp4`, 700);
+	await write(`${fresh}/media/take.mp4`, 90);
+	const old = new Date(Date.now() - 2 * 86400000);
+	await utimes(halfway, old, old);
+	const after = await (await fetch(from.at)).json();
+	assert.deepEqual([after.left, after.projects[0].films, after.projects[0].versions - before.projects[0].versions], [2700, 3000, 500]);
+	assert.equal(after.projects[0].bytes - before.projects[0].bytes, 3500);
+	const clear = (headers) => fetch(from.at, { method: "POST", headers, body: '{"left":true}' }).then(async (got) => [got.status, await got.json()]);
+	// No agent's call leads here.
+	assert.equal((await clear({}))[0], 403);
+	assert.ok(existsSync(gone));
+	assert.deepEqual(await clear({ origin: new URL(from.at).origin }), [200, { ok: true, bytes: 2700 }]);
+	assert.deepEqual([gone, halfway, fresh, `${from.root}/${from.id}/exports/Film.mp4`].map(existsSync), [false, false, true, true]);
+	assert.equal((await (await fetch(from.at)).json()).left, 0);
+	await rm(fresh, { recursive: true });
+});
+
+test("the size of the editor itself leaves the person's data out where that lies in it", async (t) => {
+	const app = await tempRoot(t);
+	await mkdir(`${app}/data/projects`, { recursive: true });
+	await mkdir(`${app}/web`);
+	await writeFile(`${app}/web/page.js`, "x".repeat(40));
+	await writeFile(`${app}/data/projects/big`, "x".repeat(4000));
+	const root = `${app}/data/projects`;
+	assert.equal((await space(root, [], new Outside({ root }), { app, data: `${app}/data` })).app, 40);
+	assert.equal("app" in (await space(root, [], new Outside({ root }))), false);
 });
 
 test("a project is deleted whole or not at all, and who has it open hears of it", TIME, async (t) => {

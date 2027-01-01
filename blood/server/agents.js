@@ -33,6 +33,7 @@ import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
 import { busiest, countChat } from "./chat.js";
 import { characterFile } from "./characters.js";
+import { madeModel } from "./made-models.js";
 import { colorsOf } from "./colors.js";
 import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
@@ -61,6 +62,8 @@ import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { FIELDS } from "./fields.js";
 import { renamed, Templates } from "./templates.js";
+import { Films, shownFilm } from "./films.js";
+import { drawn } from "./timeline-picture.js";
 import { loadWants } from "./wants.js";
 import { fetchPicture } from "./web-picture.js";
 import { LARGEST_LOTTIE, lottieFacts } from "../web/sources/lottie-facts.js";
@@ -91,6 +94,10 @@ const COPIED = Symbol("copied");
 const OUTSIDE = Symbol("outside");
 /** What still goes on after an answer: the files of a template are being kept. */
 const KEEPING = Symbol("keeping");
+/** What `view` draws, once the operations of a list are done. */
+const LANES = Symbol("lanes");
+/** The film `export.video` asks for, which is made then too. */
+const FILM = Symbol("film");
 /** Seats of the editor itself: what they do, the person did with a button. */
 const WORKERS = new Set(["page", "sounds"]);
 /** The picture an operation answers with. */
@@ -616,6 +623,7 @@ export class Agents {
 		separate = separated,
 		speaker = new Speaker({ root: rooms.root }),
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
+		films = new Films({ root: rooms.root, tell: (project, head) => rooms.tell?.(project, head) }),
 		tools = { cutout: ownCutout().length > 0, separate: ownSeparate().length > 0 },
 	}) {
 		this.rooms = rooms;
@@ -630,6 +638,8 @@ export class Agents {
 		// What the packages want with a message (wants.js), what is kept outside the projects' texts
 		// (outside.js), and the files on disk (files.js).
 		this.wants = wants;
+		// Who makes a film without a person (films.js).
+		this.films = films;
 		this.outside = outside;
 		this.files = files;
 		// The files that the person's own templates play (templates.js).
@@ -1143,7 +1153,7 @@ export class Agents {
 			if (what === "check") {
 				const { got, text } = this.#checked(seat, id, { got: answer.got, text: plainly(said) }, args.scene);
 				const others = args.scene === undefined ? this.#otherCuts(seat, id) : null;
-				if (!others?.length) return { ok: true, project: id, ...got, text: text || "Nothing is wrong. The file is made when the person presses Export, at the top: no operation does that." };
+				if (!others?.length) return { ok: true, project: id, ...got, text: text || "Nothing is wrong. export.video makes the file, or the person does with Export, at the top." };
 				return { ok: true, project: id, ...this.#checkedAll(seat, id, { got, text }, others) };
 			}
 			// A cut that was opened hides the others from who reads only this.
@@ -1407,7 +1417,7 @@ export class Agents {
 				if (ready?.[REFUSED]) break;
 			}
 			const late = await this.#runAll(place, project, ops, one, results, label, until);
-			for (const [i, result] of results.entries()) results[i] = await this.#whenKept(result);
+			for (const [i, result] of results.entries()) results[i] = await this.#whenMade(project, await this.#whenDrawn(project, await this.#whenKept(result), until), until);
 			return late;
 		} finally {
 			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
@@ -1665,7 +1675,7 @@ export class Agents {
 			fields.floor = {};
 			for (const room of got.rooms) fields.floor[room.file] = await this.#floorIn(project, room, until);
 		}
-		if (lacks.includes("character")) fields.character_file = await this.#character(project, got.of);
+		if (lacks.includes("character")) fields.character_file = await this.#character(project, got, until);
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
 		if (lacks.includes("loud")) {
 			await this.#measured(project, [got.media].flat(), until);
@@ -1713,9 +1723,9 @@ export class Agents {
 		return { fields, notes };
 	}
 
-	/** A free character as a file of the project, and what is in it. The same one again is the same file. */
-	async #character(project, key) {
-		const bytes = await characterFile(key);
+	/** A free character as a file of the project, or one that is made (made-models.js), and what is in it. The same one again is the same file. */
+	async #character(project, { of: key, make }, until) {
+		const bytes = make ? Buffer.from(await this.#madeModel(project, make, until)) : await characterFile(key);
 		for (const { id, kind, path, bytes: long } of this.outside.kept(project, "media")?.files ?? []) {
 			if (kind !== "model" || (long !== undefined && long !== bytes.length)) continue;
 			const real = await this.files.find(project, path).catch(() => null);
@@ -1724,10 +1734,32 @@ export class Agents {
 		}
 		const part = await this.files.place(project);
 		await writeFile(part, bytes);
-		const made = await this.received(project, part, `${key}.glb`, {}, "", "sounds");
+		const made = await this.received(project, part, `${key.replace(/[\\/:*?"<>|]+/g, " ").trim() || "model"}.glb`, {}, "", "sounds");
 		if (!made.ok) throw new Refusal("call", made.why);
 		const { path } = this.outside.kept(project, "media").files.find((one) => one.id === made.got.media);
 		return { media: made.got.media, file: modelOf(await this.files.find(project, path)) };
+	}
+
+	/** The bytes of a model that a message describes. A file it is made from is one of the project's, and a pack of stickers a folder that is open. */
+	async #madeModel(project, { media, face, look, set, sky, color, style, hide, head }, until) {
+		const make = { look, set, sky, color, style, hide, head };
+		const mark = createHash("sha256").update(JSON.stringify([media, face, make]));
+		if (media !== undefined) {
+			const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+			if (face === undefined && file?.kind !== "image") throw new Refusal("call", `"skin" is the id of a PNG of the project, and "${media}" is none: media.add brings one in. To have a character drawn, send "look" in place of "skin".`);
+			if (face !== undefined && file?.kind !== "model") throw new Refusal("call", `The file of this character is not here: "${media}".`);
+			const bytes = new Uint8Array(await readFile(await this.files.find(project, file.path)));
+			mark.update(bytes);
+			make[face === undefined ? "skin" : "of"] = bytes;
+		}
+		if (face !== undefined) {
+			make.face = face;
+			if (face !== "basic") {
+				const open = (path) => this.files.find(project, path, { folder: true });
+				make.folder = await open(face).catch((error) => open(`faces/${face}`).catch(() => Promise.reject(new Refusal("call", `"pack" is "basic", or a folder with your stickers and a pack.json. ${error.message}`))));
+			}
+		}
+		return this.#inTime(`made ${project} ${mark.digest("hex")}`, until, (more) => madeModel(make, more), { says: "being made" });
 	}
 
 	/** The beats of the song that a clip plays, on the audio track that it plays. */
@@ -1797,12 +1829,12 @@ export class Agents {
 	}
 
 	/** The way of a point, the shake or the scene changes of a file: measured once, and kept beside the project. */
-	async #rows(project, what, { media, from, to, at, x, y, width, height, face, area }, until) {
+	async #rows(project, what, { media, from, to, at, x, y, width, height, face, area, known: then }, until) {
 		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
 		if (!file) throw new Refusal("call", `"${media}" is no file of this project: media.list shows them.`);
 		const path = await this.files.find(project, file.path);
 		const { size, mtimeMs } = await stat(path);
-		const [stamp, wish] = [`${size} ${Math.round(mtimeMs)}`, { from, to, at, x, y, width, height, face, area }];
+		const [stamp, wish] = [`${size} ${Math.round(mtimeMs)}`, { from, to, at, x, y, width, height, face, area, known: then }];
 		const before = known(this.outside.measured(project, media), what, wish, stamp);
 		if (before) return before;
 		const rows = await this.#inTime(`measure ${project} ${media} ${stamp} ${what} ${JSON.stringify(wish)}`, until, (how) => this.measure(what, path, wish, how), { holds: 60000, says: "being measured" });
@@ -2869,6 +2901,49 @@ export class Agents {
 		}
 	}
 
+	/** An operation `export.video` with the film it asks for (films.js), and how that turned out. */
+	async #whenMade(project, result, until) {
+		const { [FILM]: film, ...plain } = result;
+		if (!film) return result;
+		const asked = JSON.stringify(film.asked);
+		try {
+			const made = await this.#inTime(`film ${project} ${asked}`, until, (how) => this.films.make({ project, scene: film.plan.scene, plan: film.plan, text: film.text, words: film.words?.text ? film.words : null }, how).then((one) => shownFilm(one, film)), { says: "being made" });
+			const { image, text, ...got } = made.answer;
+			return { ...plain, got, ...(image && { image }), text: made.of.equals(film.text) ? text : `${text}\nThe timeline has changed since this file was begun. Send it again for one with the changes.` };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			const { part, left } = error.fetching ?? {};
+			const far = [part > 0 && `${Math.floor(part * 100)} %`, left > 0 && `about ${Math.ceil(left)} s left`].filter(Boolean).join(", ");
+			const why = error.fetching ? `The file is still being made${far ? ` (${far})` : ""}. Send only ${JSON.stringify({ do: result.do, ...film.asked })} again to wait on: it is not begun twice.` : error.message;
+			return no(why, { do: result.do, ...(error.fetching && { fetching: error.fetching }) });
+		}
+	}
+
+	/** An operation `view` with its picture (timeline-picture.js). Its text stands by itself where nothing can be drawn. */
+	async #whenDrawn(project, result, until) {
+		const { [LANES]: lanes, ...plain } = result;
+		if (!lanes) return result;
+		const files = this.outside.kept(project, "media")?.files ?? [];
+		const fileOf = (media) => files.find((one) => one.id === media);
+		const pathOf = async (media) => (fileOf(media) ? this.files.find(project, fileOf(media).path).catch(() => null) : null);
+		try {
+			const { image, lines } = await drawn(lanes, {
+				pathOf,
+				waveOf: async (media, track) => {
+					const path = await pathOf(media);
+					if (!path) return false;
+					if (fileOf(media).audio === 0) return "1:";
+					const { size, mtimeMs } = await stat(path);
+					return this.#inTime(`wave ${project} ${media} ${track} ${size} ${Math.round(mtimeMs)}`, Math.min(until, Date.now() + 15000), (how) => this.wave(path, { track, ...how }), { holds: 600000, says: "being listened to" });
+				},
+			});
+			return { ...plain, image, text: [plain.text, ...lines].join("\n") };
+		} catch (error) {
+			console.warn(`The timeline was not drawn: ${error.stack ?? error}`);
+			return plain;
+		}
+	}
+
 	/** The files that clips play and the bin does not know: an old project comes without its bin. */
 	#lost(seat, bin) {
 		const answer = seat.message("media.lost", { kept: bin });
@@ -3357,6 +3432,14 @@ export class Agents {
 		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: beside.join("\n") }) };
 	}
 
+	/** The subtitles that an export wants beside its file, `{ as, text }`; `{ why }` when there are none, null when nobody asked. */
+	#wordsOf(seat, { subtitles, subtitlesNote }) {
+		if (!subtitles) return subtitlesNote ? { why: subtitlesNote } : null;
+		const { do: writes, ...of } = subtitles;
+		const answer = seat.message(writes, of);
+		return answer.ok && answer.text ? { as: of.as, text: decoder.decode(answer.text) } : { why: `The subtitles were not written: ${answer.why ?? "there was nothing to write."}` };
+	}
+
 	/** The clips that `place` made of several parts under one name: "bg-1", "bg-2" and so on for "bg", in that order. */
 	#partsNamed(seat, scene, name) {
 		const { scenes = [], currentSceneId } = JSON.parse(decoder.decode(seat.host.save().text));
@@ -3451,6 +3534,14 @@ export class Agents {
 			} catch (error) {
 				if (error?.name !== "Refusal") throw error;
 				return no(error.message, { do: name });
+			}
+			if (full === "export.video") {
+				const { do: _, ...asked } = op;
+				return { ok: true, do: name, seq: null, got: {}, [FILM]: { asked, plan: got, words: this.#wordsOf(seat, got), text: Buffer.from(seat.host.save().text) } };
+			}
+			if (full === "agent.view") {
+				const { lanes, ...rest } = got;
+				return { ok: true, do: name, seq: null, got: rest, text: decoder.decode(answer.text), [LANES]: { ...rest, lanes } };
 			}
 			if (typeof got.save === "string" && answer.text) {
 				try {

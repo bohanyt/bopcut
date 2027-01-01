@@ -1,6 +1,7 @@
 // What an AI did to the project while the person was away: one line when it is opened, which plays the parts that are
 // different now. It goes by itself with the person's first edit. When the project was open last is this browser's to
 // remember; what was changed since, `review.since` says (review/versions.blood).
+import { changedSince } from "./ai-changes.js";
 import { corner } from "./aside.js";
 import { onFrame, onMade, projectText, send, where } from "./bridge.js";
 import { partsBetween } from "./changes.js";
@@ -38,14 +39,16 @@ function isOpen(id) {
 	}
 }
 
-/** Tells what happened since the last time, each time a project of the server is opened. `versions()` opens their window. */
-export function awayCard(surface, versions) {
+/** Tells what happened since the last time, each time a project of the server is opened. `versions()` opens their
+ * window, `changes()` the list of what is different, clip by clip. */
+export function awayCard(surface, versions, changes) {
 	const line = make("p", { className: "text" });
 	line.setAttribute("role", "status");
 	const close = make("button", { type: "button", className: "signed" }, sign("close"));
 	const play = make("button", { type: "button" });
 	const earlier = make("button", { type: "button" });
-	const card = make("section", { id: "away", hidden: true }, line, close, make("div", { className: "buttons" }, earlier, play));
+	const each = make("button", { type: "button" });
+	const card = make("section", { id: "away", hidden: true }, line, close, make("div", { className: "buttons" }, earlier, each, play));
 	corner().append(card);
 	/** The version to compare with, by its id, and its project once it was read. */
 	let version = null;
@@ -64,7 +67,8 @@ export function awayCard(surface, versions) {
 			const from = version;
 			const response = await fetch(`${serverRoot("versions")}/${encodeURIComponent(from)}`, { cache: "no-store" });
 			if (!response.ok) throw refusedFor((await response.json()).why);
-			before = { version: from, project: await response.json() };
+			const text = await response.text();
+			before = { version: from, text, project: JSON.parse(text) };
 		}
 		return partsBetween(before.project, JSON.parse(projectText()), where().scene);
 	}
@@ -91,6 +95,8 @@ export function awayCard(surface, versions) {
 			? say(`The AI changed ${count === 1 ? "1 place" : `${count} places`} while you were away`, `AI mengubah ${count} bagian selama kamu pergi`)
 			: say("The AI was here while you were away. No clip is different", "AI bekerja selama kamu pergi. Tidak ada klip yang berubah");
 		play.hidden = !count;
+		each.hidden = !changedSince(before.text);
+		each.textContent = say("Clip by clip", "Per klip");
 		play.textContent = say("Play the changes", "Putar perubahannya");
 		earlier.textContent = say("Earlier versions", "Versi sebelumnya");
 		card.ariaLabel = say("While you were away", "Selama kamu pergi");
@@ -115,6 +121,10 @@ export function awayCard(surface, versions) {
 	onMade(({ send: steps }) => steps?.length && setTimeout(shut));
 
 	play.addEventListener("click", () => playChanges().catch((error) => note(error.message)));
+	each.addEventListener("click", () => {
+		shut();
+		changes();
+	});
 	earlier.addEventListener("click", () => {
 		shut();
 		versions();

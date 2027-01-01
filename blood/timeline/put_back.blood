@@ -1,0 +1,169 @@
+/// One clip again as it was in an earlier version of its scene, while everything else stays as it is now.
+namespace timeline
+
+/// Where a clip that starts at `start` in `old` stands now when nobody moved it: over the same moment of the main
+/// track. Where that is gone, or nothing played there, at the same time.
+pub fn stands_at(old: project.Scene, s: project.Scene, start: tempo.Time) -> tempo.Time {
+    for was in old.tracks.main.clips {
+        if start < was.start || start >= was.end() { continue }
+        let now = s.clip(was.id) ?? return start
+        if !same_speed(was.retime, now.retime) { return start.add(now.start).sub(was.start) }
+        let moment = media_time(was, start)
+        let from = media_time(now, now.start)
+        if moment >= from && moment < media_time(now, now.end()) { return start.add(now.start).sub(was.start).sub(Speed.of(now.retime).time_between(media_time(was, was.start), from)) }
+        // It was cut in two, and the moment is in the other part.
+        for c in s.tracks.main.clips {
+            if c.id == now.id || !same_file(c, was) || !same_speed(c.retime, was.retime) { continue }
+            let first = media_time(c, c.start)
+            if moment >= first && moment < media_time(c, c.end()) { return c.start.add(Speed.of(c.retime).time_between(first, moment)) }
+        }
+        return start
+    }
+    start
+}
+
+/// Whether the clips that are on the main track in both come in another order around this one.
+pub fn is_reordered(old: project.Scene, s: project.Scene, clip: str) -> bool {
+    let was = clip_on_main(old, clip) ?? return false
+    let now = clip_on_main(s, clip) ?? return false
+    for a in old.tracks.main.clips {
+        if a.id == clip { continue }
+        let b = clip_on_main(s, a.id) ?? continue
+        if (a.start < was) != (b < now) { return true }
+    }
+    false
+}
+
+/// The start of this clip, when it is on the main track.
+priv fn clip_on_main(s: project.Scene, id: str) -> Option<tempo.Time> {
+    for c in s.tracks.main.clips { if c.id == id { return .Some(c.start) } }
+    .None
+}
+
+/// Puts the clip back as `old` has it: one that is gone comes again, one that wasn't there goes, and one that changed
+/// has its settings, its length and its part of the file again. On a main track that closes its gaps it stays where it
+/// is, for `back_in_order`; elsewhere it goes back to its track and its place. What is in its way there stays: then it
+/// goes to a track with room. The effects and masks of one that is still there stay as they are.
+pub fn put_back(s: project.Scene, how: How, mut ids: Ids, old: project.Scene, clip: str) -> Vec<project.Edit> fails { Refusal } {
+    let .Some(was) = old.clip(clip) else { return delete(s, how, mut ids, [clip.clone()])? }
+    let before = was.to_owned()
+    let gone: Map<str, Vec<str>> = Map.new()
+    for at in old.clips_where({ c => s.find_clip(c.id).is_none() && c.id != clip }) { if old.clip_at(at) is .Some(c) { gone.insert(c.id.clone(), []) } }
+    if before.links.attached is .Some(a) {
+        if all_now(a.to, gone).is_empty() {
+            let begin = before.start
+            let length = before.duration
+            stand_alone(poses_of(old, was), how, mut ids, mut before, begin, length)
+        }
+    }
+    relink_clip(mut before, gone)
+    if s.find_clip(clip).is_none() { return come_again(s, how, mut ids, old, move before)? }
+    let there = stands_at(old, s, before.start)
+    let now = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
+    if (try again_as(s, how, mut ids, old, before, there, false)) is .Ok(edits) { return edits.clone() }
+    // One of the main track rather stays where it is now than leave it.
+    if clip_on_main(old, clip).is_some() { if (try again_as(s, how, mut ids, old, before, now.start, false)) is .Ok(edits) { return edits.clone() } }
+    again_as(s, how, mut ids, old, before, there, true)?
+}
+
+/// Takes its clip out of its place on the main track and puts it after the clips it came after in `old`, when it is
+/// no longer there. Only while the main track closes its gaps: elsewhere `put_back` does it.
+pub fn back_in_order(s: project.Scene, how: How, mut ids: Ids, old: project.Scene, clip: str) -> Vec<project.Edit> fails { Refusal } {
+    if how.ripple == .Off || clip_on_main(old, clip).is_none() { return [] }
+    if clip_on_main(s, clip).is_some() && !is_reordered(old, s, clip) { return [] }
+    insert_on_main(s, how, mut ids, [clip.clone()], after_its_earlier(s, old, clip))?.edits
+}
+
+/// The end of the last clip that came before this one on the main track of `old` and is still there.
+priv fn after_its_earlier(s: project.Scene, old: project.Scene, clip: str) -> tempo.Time {
+    let was = clip_on_main(old, clip) ?? return tempo.Time.ZERO
+    let end = tempo.Time.ZERO
+    let latest = tempo.Time.LEAST
+    for c in old.tracks.main.clips {
+        if c.id == clip || c.start >= was || c.start < latest || clip_on_main(s, c.id).is_none() { continue }
+        let now = s.clip(c.id) ?? continue
+        latest = c.start
+        end = now.end()
+    }
+    end
+}
+
+priv fn come_again(s: project.Scene, how: How, mut ids: Ids, old: project.Scene, move c: project.Clip) -> Vec<project.Edit> fails { Refusal } {
+    let on_main = clip_on_main(old, c.id).is_some()
+    if on_main && ripples(how, .Main) && !s.tracks.main.clips.is_empty() && !s.tracks.main.locked {
+        let at = after_its_earlier(s, old, c.id)
+        return insert_new(s, how, mut ids, move c, at)?.edits
+    }
+    if !on_main { c.start = stands_at(old, s, c.start) }
+    let track = ""
+    if old.track_of(c.id) is .Some(id) { track = id.to_owned() }
+    if track.is_empty() { return add(s, how, mut ids, move c, .Auto)? }
+    if s.track(track) is .Some(t) {
+        if !t.locked {
+            match try add(s, how, mut ids, c.clone(), .On { track: track.clone() }) {
+                .Ok(edits) => return edits.clone(),
+                .Err(.NoRoom) => {}
+                .Err(why) => fail why,
+            }
+        }
+        return add(s, how, mut ids, move c, .Auto)?
+    }
+    // Its track went with its last clip: it comes again under its name, for the others that were on it too.
+    let own = Ids.named(track, "${track}-")
+    let at: Spot = if next_track(s, old, track) is .Some(below) { .Before { track: below.clone() } } else { .Last }
+    add(s, how, mut own, move c, .New { at })?
+}
+
+/// The nearest track below this one in its layer of `old` that is still there.
+priv fn next_track(s: project.Scene, old: project.Scene, track: str) -> Option<str> {
+    if next_in(s, old.tracks.overlay, track) is .Some(id) { return .Some(id.clone()) }
+    next_in(s, old.tracks.audio, track)
+}
+
+priv fn next_in(s: project.Scene, layer: Vec<project.Track>, track: str) -> Option<str> {
+    let found = false
+    for t in layer {
+        if found && s.find_track(t.id).is_some() { return .Some(t.id.clone()) }
+        if t.id == track { found = true }
+    }
+    .None
+}
+
+/// The clip with everything `before` has, at `start`. `elsewhere`: on another track when something is in the way.
+priv fn again_as(s: project.Scene, how: How, mut ids: Ids, old: project.Scene, before: project.Clip, start: tempo.Time, elsewhere: bool) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let i = find_piece(s, w, before.id) ?? fail .NoClip { id: before.id.clone() }
+    let here = w.pieces[i].row
+    if w.rows[here].locked { fail .TrackLocked }
+    if before.locked && w.pieces[i].locked { fail .Locked }
+    let home = here
+    if old.track_of(before.id) is .Some(track) {
+        if w.rows.find_index({ r => r.id == track }) is .Some(row) { if !w.rows[row].locked { home = row } }
+    }
+    let closes = ripples(how, w.rows[home].layer)
+    // On a track that closes its gaps it has its place among the others.
+    let row = if closes { here } else { home }
+    let from = w.pieces[i].start
+    let end = end_of(w.pieces[i])
+    let has_room = makes_room(s, how, w, i)
+    w.clips.push(before.clone())
+    w.pieces[i].clip = .Some(w.clips.len() - 1)
+    w.pieces[i].locked = false
+    w.pieces[i].touched = true
+    w.pieces[i].asked = true
+    w.pieces[i].follows = elsewhere
+    w.pieces[i].row = row
+    w.pieces[i].duration = before.duration
+    w.pieces[i].trim_start = before.trim_start
+    w.pieces[i].trim_end = before.trim_end
+    if row != here || !ripples(how, w.rows[here].layer) {
+        w.pieces[i].start = start
+        w.pieces[i].placed = start != from
+        if row != here && ripples(how, w.rows[here].layer) { w.rows[here].freed.push(Span { from, to: end }) }
+    } else {
+        let to = end_of(w.pieces[i])
+        if to > end && has_room { push_on(mut w, i, end, to.sub(end)) }
+        if to < end { w.rows[here].freed.push(Span { from: to, to: end }) }
+    }
+    finish(s, how, mut ids, move w)?
+}

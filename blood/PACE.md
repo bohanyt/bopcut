@@ -15,6 +15,19 @@ One row a day, for `DESIGN.md` 7.1. It is meant to show it as it is, also when i
 | 29 Dec (second count, 20:30) | 80 of 106 | 62 of 106 | 63 of 82, usable 52 of 82 | 0 | nothing to catch up with | - | about 1 h |
 | 30 Dec (count of the morning) | 86 of 108 | 70 of 108 | 62 of 71, usable 59 of 71 | 0 | nothing to catch up with | - | about 1 h |
 | 31 Dec (not counted again) | at least 86 of 108 | at least 70 of 108 | at least 62 of 71, usable 59 of 71 | 0 | nothing to catch up with | - | about 1 h |
+| 1 Jan (count of the night) | 74 of 106 | 73 of 106 | behaviours 39 of 41 | 0 | nothing to catch up with | - | about 1 h |
+
+## 1 January
+
+- The night's count reads the lines more strictly than the one of 30 December: a line with one part missing is "no". So 74 is less than 86, and nothing went away.
+- The day's measure was one evening of a person: a script of thirteen lines, recorded one by one with mistakes, cut, a photo, an agent's captions and music, and the finished file. Before the test was written the editor was thought to do this. The first run failed 14 and 21 of its 33 steps, about half of them by faults of the test itself.
+- What it and the readers of the code found in the recorder: two clips for one line, a line on top of another after a reload, a hole behind a shorter take, no way to replace a line of a script without numbers, a recorder that hung. Each was ordinary use. By the evening the whole test was green in two languages, in three of the last four rounds.
+- Undo took the person's own photo away when an agent had cut a clip after it. Nobody had written down what undo does with an agent's work; now it takes back what came last.
+- Without a graphics card an export was 11 to 20 times as long as its film. A frame of only pictures and texts is drawn on a 2D canvas now: 273 seconds became 17 for the same film of 26 seconds. It took an afternoon, because all pictures go through one place.
+- Readers who got only the code and the wish found more than the checks did, and two of them followed thirteen lines through the code with numbers. Three rounds for the recorder, two for undo.
+- Bad for us: one shadowed name turned fifteen browser jobs red, "separate the voice" had been broken for hours, one piece that had never met the compiler cost a round, and a change of a zoom moved the arrows that stick to a button. One check still fails now and then, and nobody knows why.
+- The language is five releases behind. That waits until the branches are together.
+- Lost to other things: the laptop was at 95 degrees for most of the day from the many short processes of its helpers, so nothing was compiled on it, and its disk was nearly full.
 
 ## 31 December
 

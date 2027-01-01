@@ -25,8 +25,50 @@ const EDITORS = { premiere: ["Timeline for Premiere", "Timeline untuk Premiere"]
 const PICTURE = { png: ["Picture (PNG)", "Gambar (PNG)"] };
 /** Those that need no plan. */
 const PLANLESS = { ...EDITORS, ...PICTURE };
+/** A picture and a sound: the sound can be left out. */
+const HAS_BOTH = ["mp4", "webm"];
+/** What `export.check` finds that only matters where there is a sound. */
+const ABOUT_SOUND = ["music-low", "cut-word"];
 /** What each kind of file is asked with, besides its name and part. */
 const ASKED = { mp4: ["size", "fps", "quality", "loudness"], webm: ["size", "fps", "quality", "loudness"], gif: ["width", "colors"], wav: ["loudness"] };
+
+/** What stays chosen for the next export, also after the page was loaded again: what each choice can be. The rest belongs to one project. */
+const STAYS = { as: Object.keys(FORMATS), quality: Object.keys(QUALITIES), loudness: ["", "-14", "-16"], colors: ["smaller", "better"], sound: [true, false], gently: [true, false] };
+const CHOSEN = "editor.export";
+
+function chosenLast() {
+	try {
+		const kept = JSON.parse(localStorage.getItem(CHOSEN)) ?? {};
+		return Object.fromEntries(Object.entries(STAYS).flatMap(([key, can]) => (can.includes(kept[key]) ? [[key, kept[key]]] : [])));
+	} catch {
+		return {};
+	}
+}
+
+function keepChosen(choice) {
+	// A cover or a timeline for another editor is for once.
+	const as = choice.as in FORMATS ? choice.as : chosenLast().as;
+	try {
+		localStorage.setItem(CHOSEN, JSON.stringify(Object.fromEntries(Object.keys(STAYS).map((key) => [key, key === "as" ? as : choice[key]]))));
+	} catch {
+		// Without room to keep it, it is chosen again next time.
+	}
+}
+
+/** How much of the film is written, in hundredths, or null while none is. */
+let written = null;
+let tellWritten = () => {};
+export const exported = () => written;
+/** `does` is called when that is another number. */
+export function onExport(does) {
+	tellWritten = does;
+}
+function setWritten(share) {
+	const now = share === null ? null : Math.floor(share * 100);
+	if (now === written) return;
+	written = now;
+	tellWritten();
+}
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -85,7 +127,7 @@ export function exportDialog(surface, view) {
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
 
-	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, gently: false };
+	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, gently: false, sound: true, ...chosenLast() };
 	let presets = null;
 	let plan = null;
 	/** While a film is written: what stops it, and how far it is. */
@@ -105,15 +147,17 @@ export function exportDialog(surface, view) {
 			draw();
 			return;
 		}
+		const wasSilent = isSilent();
 		if (does === "typed") choice[key] = text;
-		else if (key === "skip" || key === "gently") choice[key] = !choice[key];
+		else if (["skip", "gently", "sound"].includes(key)) choice[key] = !choice[key];
 		else {
 			if (does === "press") EXTRAS[key]?.().catch((error) => (line.textContent = error.message));
 			return;
 		}
+		keepChosen(choice);
 		draw();
 		planning = plans();
-		if (key === "part") look();
+		if (key === "part" || isSilent() !== wasSilent) look();
 	});
 
 	/**
@@ -280,7 +324,8 @@ export function exportDialog(surface, view) {
 			}),
 		};
 		// Loudness comes with the writers that measure the sound.
-		for (const key of ASKED[choice.as] ?? []) if (key !== "loudness" || formats.includes("wav")) parts.push(asked[key]());
+		for (const key of ASKED[choice.as] ?? []) if (key !== "loudness" || (formats.includes("wav") && !isMute())) parts.push(asked[key]());
+		if (HAS_BOTH.includes(choice.as)) parts.push({ kind: "switch", key: "sound", label: say("With sound", "Dengan suara"), side: choice.sound ? "on" : "" });
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
 		if (!goesOn) parts.push({ kind: "switch", key: "gently", label: say("Keep my computer usable (up to twice as long)", "Komputer tetap ringan (sampai 2x lebih lama)"), side: choice.gently ? "on" : "" });
@@ -422,7 +467,7 @@ export function exportDialog(surface, view) {
 			return {};
 		});
 		if (mine !== looked) return;
-		looks.replaceChildren(...findingRows(found.list ?? [], goIn(where().scene)));
+		looks.replaceChildren(...findingRows((found.list ?? []).filter(({ kind }) => !isSilent() || !ABOUT_SOUND.includes(kind)), goIn(where().scene)));
 		const was = isWorthIt();
 		lights = lightsIn(found.list);
 		if (was !== isWorthIt() && !writing && !isReady()) draw();
@@ -496,6 +541,11 @@ export function exportDialog(surface, view) {
 	const ownFiles = () => ({ scene: where().scene, ...(!sharedSeat() && { media: fileList() }) });
 	const partOf = () => (choice.part === "marks" && marked()) || {};
 
+	/** Whether the film is to be written without its sound. */
+	const isMute = () => HAS_BOTH.includes(choice.as) && !choice.sound;
+	/** Whether the file will have no sound, as a GIF never has. */
+	const isSilent = () => choice.as === "gif" || isMute();
+
 	/** Asks for the plan of what is chosen. A later choice wins over an answer that is on its way. */
 	let asked = 0;
 	async function plans() {
@@ -510,7 +560,8 @@ export function exportDialog(surface, view) {
 		try {
 			// A missing file is among what is worth a look, and holds nothing back.
 			const fields = { as, lang: document.documentElement.lang, allowMissing: true, ...partOf(), ...(name.trim() && { name }), ...(as !== "gif" && { subtitles: "srt" }) };
-			for (const key of ASKED[as]) if (choice[key]) fields[key] = Number(choice[key]) || choice[key];
+			for (const key of ASKED[as]) if (choice[key] && !(key === "loudness" && isMute())) fields[key] = Number(choice[key]) || choice[key];
+			if (isMute()) fields.sound = false;
 			let made = await ask("export.plan", { ...ownFiles(), ...fields });
 			// Chapters and subtitles count from where the file begins.
 			if (made.emptyStart && choice.skip) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, from: made.emptyStart })), emptyStart: made.emptyStart, file: made.file };
@@ -610,6 +661,7 @@ export function exportDialog(surface, view) {
 		if (file === undefined) return;
 		await forget();
 		writing = new AbortController();
+		setWritten(0);
 		const letGo = holdUpdate("export");
 		const { opened } = report();
 		bar.value = 0;
@@ -642,10 +694,11 @@ export function exportDialog(surface, view) {
 				signal: writing.signal,
 				progress(share) {
 					bar.value = share;
+					setWritten(share);
 					line.textContent = `${Math.floor(share * 100)}%`;
 				},
 			});
-			console.info(`Export: ${made.frames} pictures; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
+			console.info(`Export: ${made.frames} pictures, ${made.plainly ?? 0} of them without a shader; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
 			last = { how: { ...how, file: file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open };
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = file
@@ -660,6 +713,7 @@ export function exportDialog(surface, view) {
 			if (!dialog.open) note(line.textContent);
 		}
 		writing = null;
+		setWritten(null);
 		letGo();
 		const said = line.textContent;
 		if (last) showReady();

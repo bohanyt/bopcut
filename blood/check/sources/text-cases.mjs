@@ -56,6 +56,7 @@ add("gradient", { content: "Sunset", fontSize: 14, fontWeight: "bold", color: "l
 add("fit", { content: "How a small team built a video editor in one year", fontSize: 8, "fit.width": 840, "fit.lines": 2, ...BOX }, { frame: WIDE });
 add("fit-one-word", { content: "Incomprehensibilities", fontSize: 12, "fit.width": 600, "fit.lines": 1 }, { frame: WIDE });
 add("fit-rest", { content: "One and some more words than fit", fontSize: 8, "fit.width": 300, "fit.lines": 1, "background.enabled": true, "background.color": "#2060ff" }, { frame: WIDE });
+add("fit-pair", { content: "WHO TOOK THE TICKETS?", fontSize: 5, fontWeight: "bold", "fit.width": 780, ...BOX, "background.shape": "line" });
 // More words than its lines hold: more lines, no word outside of the frame.
 const LONG = "Ternyata yang mengambil tiketnya selama ini adalah tukang roti di ujung jalan itu sendiri";
 for (const fontSize of [8, 12.6, 20]) add(`fit-long-${fontSize}`, { content: LONG, fontSize, "fit.width": 810, "fit.lines": 3 }, { inside: true });
