@@ -101,12 +101,13 @@ priv fn line_by(t: Talk, start: tempo.Time) -> tempo.Time {
 }
 
 /// What the start of something is tied to that is over at `end`. What comes in right before the end of the line and is over
-/// the next one for longer belongs to that one, but not when it begins nearer to the start of this one.
+/// the next one for longer belongs to that one, but not when it begins nearer to the start of this one. Counted from the
+/// first frame after the line, for that stays where it is from take to take.
 priv fn start_tie(t: Talk, start: tempo.Time, end: tempo.Time) -> Tie {
     if t.again && start.sub(t.from) <= t.close() { return stays_at(start) }
-    let early = t.was.sub(start)
+    let early = t.end_was.sub(start)
     if early <= t.close() { return t.at_end(start) }
-    if early <= tempo.Time.seconds(LEAD) && end.sub(t.was) > early && (!t.again || early < start.sub(t.from)) { return t.at_end(start) }
+    if early <= tempo.Time.seconds(LEAD) && end.sub(t.end_was) > early && (!t.again || early < start.sub(t.from)) { return t.at_end(start) }
     if t.again { t.in_it(start) } else { stays_at(start) }
 }
 
@@ -121,8 +122,8 @@ priv fn is_carried(t: Talk, start: tempo.Time) -> bool {
 priv fn ends_with(t: Talk, end: tempo.Time, sound: bool) -> bool {
     let close = t.close()
     if end.sub(t.stop) > close { return false }
-    if end.sub(t.was).abs() <= close { return true }
-    let last = t.was
+    if end.sub(t.end_was).abs() <= close { return true }
+    let last = t.end_was
     for i in 0..t.lines.len() {
         let one = t.lines[i].clone()
         if t.stop.sub(one.from) <= close { continue }
@@ -161,7 +162,7 @@ priv fn read_ties(s: project.Scene, t: Talk, c: project.Clip, end: tempo.Time) -
     let sound = is_only_sound(c)
     let from = start_tie(t, c.start, end)
     if from.side == .End && !is_line(c) && !is_carried(t, c.start) { from = stays_at(c.start) }
-    let after = end.sub(t.was)
+    let after = end.sub(t.end_was)
     if !t.again && after <= t.close() { return Tied { from, to: stays_at(end) } }
     let joined = is_joined(s, c, end, t.grid.frame())
     let to = stays_at(end)
@@ -204,7 +205,7 @@ priv fn talk_of(s: project.Scene, how: timeline.How, line: str, mine: str, from:
     if t.lines.is_empty() && t.again {
         let tail: Option<tempo.Time> = .None
         for one in others {
-            if is_only_sound(one) || one.start.sub(was) > tempo.Time.seconds(HELD) { continue }
+            if is_only_sound(one) || one.start.sub(t.end_was) > tempo.Time.seconds(HELD) { continue }
             let tie = start_tie(t, one.start, wished_end(s, one))
             if known_of(one, t) is .Some(k) { tie = k.tied.from }
             if tie.side == .End { tail = .Some((tail ?? one.start).min(one.start)) }
@@ -629,7 +630,7 @@ priv struct NoteTied { key: str, tied: Tied }
 /// What a time over the lines is tied to that is no clip.
 priv fn time_tie(t: Talk, at: tempo.Time) -> Tie {
     if t.again && at.sub(t.from) <= t.close() { return stays_at(at) }
-    if t.was.sub(at) <= t.close() { return if is_carried(t, at) { t.at_end(at) } else { stays_at(at) } }
+    if t.end_was.sub(at) <= t.close() { return if is_carried(t, at) { t.at_end(at) } else { stays_at(at) } }
     if t.again { t.in_it(at) } else { stays_at(at) }
 }
 
@@ -638,7 +639,7 @@ priv fn notes_of(s: project.Scene, t: Talk) -> Vec<NoteTied> {
     for n in s.notes {
         if timeline.clip_of_note(s, n).is_some() { continue }
         let end = n.time.add(n.duration ?? tempo.Time.ZERO)
-        let to = if t.again && end.sub(t.was).abs() <= t.close() { t.at_end(end) } else { time_tie(t, end) }
+        let to = if t.again && end.sub(t.end_was).abs() <= t.close() { t.at_end(end) } else { time_tie(t, end) }
         out.push(NoteTied { key: n.key.clone(), tied: kept_note(s, t, n) ?? Tied { from: time_tie(t, n.time), to } })
     }
     out
@@ -745,7 +746,7 @@ priv fn kept_notes(go: Along, s: project.Scene, next: Talk) -> Option<project.Va
     for x in notes_of(go.scene, go.talk) {
         let n = s.note(x.key) ?? continue
         let end = n.time.add(n.duration ?? tempo.Time.ZERO)
-        let to = if end.sub(next.was).abs() <= next.close() { next.at_end(end) } else { time_tie(next, end) }
+        let to = if end.sub(next.end_was).abs() <= next.close() { next.at_end(end) } else { time_tie(next, end) }
         let read = Tied { from: time_tie(next, n.time), to }
         if is_same_tied(x.tied, read, next.grid.frame()) { continue }
         out.push(note_json(x.key, tied_at(x.tied, next.from.neg()), n.time.sub(next.from), n.duration ?? tempo.Time.ZERO))
