@@ -258,10 +258,10 @@ export async function sendFile(request, response, path, tagged = tagOf) {
 	}
 }
 
-/** Writes what the caller sends to a new file, as it comes: a file of any length takes no memory. */
+/** Writes what the caller sends to a new file, as it comes: a file of any length takes no memory. It is on the disk then: a page lets go of a recording after this. */
 export function store(request, path) {
 	return new Promise((resolve, reject) => {
-		const out = createWriteStream(path, { flags: "wx" });
+		const out = createWriteStream(path, { flags: "wx", flush: true });
 		let failed = null;
 		out.on("error", (error) => {
 			failed ??= error;
