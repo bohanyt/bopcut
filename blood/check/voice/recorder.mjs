@@ -71,6 +71,11 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		read: async (project, id) => b.bin.find((file) => file.id === id).blob,
 		download: async (name, blob) => log.push(`save ${name} ${blob.size}`),
 		next: () => b.next ?? null,
+		rejoin() {
+			const { was = null } = b;
+			b.was = null;
+			return was;
+		},
 		settled: () => b.server?.() ?? true,
 		holds: (scene, media) => [...b.clips.values()].some(({ takes }) => takes.some((one) => one.media === media)),
 		voice(scene, clip) {
@@ -149,7 +154,7 @@ async function take(b, seconds = 2, level = 0.1) {
 	same("the file is as long", b.bin[0].blob.size, 44 + 2 * Math.round(length * RATE));
 	same("this browser forgot it", (await b.keep.left("p")).length, 0);
 	await b.press("keep");
-	same("nothing more is done when it is the one, and the film stands at its end", [b.is, b.log.slice(-2)], ["idle", ["sound.take", "seek 6.9"]]);
+	same("nothing more is done when it is the one, and the film stands at its end", [b.is, b.log.slice(-2)], ["idle", ["sound.take", "seek 7"]]);
 }
 {
 	const b = bench();
@@ -288,7 +293,7 @@ async function take(b, seconds = 2, level = 0.1) {
 	check("it offers to tighten, and doesn't by itself", b.recorder.state.saves > 1 && b.recorder.state.tighten === false, JSON.stringify(b.recorder.state));
 	await b.press("tighten");
 	await b.press("keep");
-	same("tightened, only as nobody changed it", [b.log.at(-1), b.sent.whole, b.sent.at, b.sent.plays, b.sent.pauses.length > 0], ["sound.tighten", true, 4, "v1", true]);
+	same("tightened, only as nobody changed it, and the film stands at the new end", [b.log.slice(-2), b.sent.whole, b.sent.at, b.sent.plays, b.sent.pauses.length > 0], [["sound.tighten", "seek 5.5"], true, 4, "v1", true]);
 }
 {
 	const b = bench({ fails: { "sound.tighten": 1 } });
@@ -436,6 +441,16 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const b = bench();
 	await take(b);
 	await b.press("keep");
+	// A line from earlier is said again, by the button of the script or by the one in the window of the takes.
+	for (const [what, was] of [["keep", 12], ["onward", 13]]) {
+		await take(b);
+		b.was = was;
+		await b.press(what);
+		same(`${what}: the film goes back to where the person was`, [b.is, b.log.at(-1), b.was], ["idle", `seek ${was}`, null]);
+	}
+	await take(b);
+	await b.press("keep");
+	same("once, and then to the end of the take", b.log.at(-1), "seek 14.9");
 	await b.press("files");
 	check("all takes in one zip", b.log.at(-1).startsWith("save takes.zip "), b.log.at(-1));
 }
