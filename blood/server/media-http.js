@@ -268,12 +268,14 @@ export function store(request, path) {
 		});
 		// Only after this is the file free to be moved or taken away.
 		out.on("close", () => (failed ? reject(failed) : resolve()));
-		request.on("close", () => {
-			if (request.complete) return;
+		const left = () => {
+			if (request.readableEnded) return;
 			failed ??= Object.assign(Error("The caller left."), { left: true });
 			out.destroy();
-		});
-		request.pipe(out);
+		};
+		request.on("close", left);
+		if (request.destroyed) left();
+		else request.pipe(out);
 	});
 }
 

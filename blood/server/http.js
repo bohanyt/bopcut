@@ -105,6 +105,10 @@ export function bodyOf(request, response, largest, tooMuch = "This is too large 
 			resolve(out);
 		};
 		request.on("error", reject);
+		// A page that was killed says nothing more, also when that was before anybody listened here.
+		const left = () => reject(Object.assign(Error("The caller left."), { left: true }));
+		if (request.destroyed) return left();
+		request.on("close", left);
 		if (Number(request.headers["content-length"]) > largest) return tooLarge();
 		request.on("data", take);
 		request.on("end", whole);
