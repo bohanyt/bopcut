@@ -11,7 +11,7 @@ const ADDRESS = new URL("../updates", import.meta.url).href;
 const serverSays = (what) => !!globalThis.performance?.getEntriesByType?.("navigation")[0]?.serverTiming?.some(({ name }) => name === what);
 export const hasUpdates = serverSays("updates");
 /** Who ends this editor, for an update or with its window, asks there what goes on. A website has nobody to ask. */
-const GOING = serverSays("editor") && new URL("../going", import.meta.url).href;
+const GOING = serverSays("going") && new URL("../going", import.meta.url).href;
 /** How often is asked how far it is while the editor changes, in milliseconds, and how long it may be away. */
 const OFTEN = 500;
 const PATIENCE = 120000;

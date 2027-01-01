@@ -152,7 +152,7 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 		alive,
 		goingHandler({ holds, goesOn: () => goesOn().filter((what) => what !== "small") }),
 		...(offers ? [changing] : []),
-		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents, { app: program, data }), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), filmsHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
+		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents, { app: program, data }), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), filmsHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers, hears: true })]),
 	];
 	const letGo = async () => {
 		if (offers) changing.close();
