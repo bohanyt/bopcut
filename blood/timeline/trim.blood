@@ -56,6 +56,7 @@ pub struct NewTimes { pub clip: str, pub start: tempo.Time, pub end: tempo.Time 
 /// get no marks of a person. Where a video is too short to touch the next one, their transition is hidden until they touch.
 pub fn put_at(s: project.Scene, how: How, mut ids: Ids, all: Vec<NewTimes>) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
+    let short: Vec<u64> = []
     for x in all {
         let i = find_piece(s, w, x.clip) ?? fail .NoClip { id: x.clip.clone() }
         let p = w.pieces[i].clone()
@@ -65,7 +66,7 @@ pub fn put_at(s: project.Scene, how: How, mut ids: Ids, all: Vec<NewTimes>) -> V
         let ends: Option<tempo.Time> = if is_still(c) { .None } else { c.source_duration }
         if ends is .Some(all) {
             let most = Speed.of(c.retime).time_between(p.trim_start, all).sub(p.duration).max(tempo.Time.ZERO)
-            if by > most { w.short.push(i) }
+            if by > most { short.push(i) }
             by = by.min(most)
         }
         if by != tempo.Time.ZERO {
@@ -79,6 +80,7 @@ pub fn put_at(s: project.Scene, how: How, mut ids: Ids, all: Vec<NewTimes>) -> V
         w.pieces[i].touched = true
         w.pieces[i].asked = false
     }
+    w.short = short
     finish(s, how, mut ids, move w)?
 }
 

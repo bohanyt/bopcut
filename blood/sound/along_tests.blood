@@ -393,7 +393,7 @@ test "a song that fades out with the last line fades out at its new end" {
 test "what somebody changed after a take is taken as it is" {
     let c = talked([(5.0, 7.0), (7.0, 10.0), (10.0, 13.0)], [picture_from("a", 7.0, 1.5), picture_from("b", 8.5, 1.5), picture_from("p5", 10.0, 3.0)], [])
     assert said_again(mut c, "w", "1") == ONLY && spans(c.project, "main") == "a 7-7.5, b 7.5-8, p5 8-11"
-    let kept = c.project.scenes[0].clip("b")?.to_owned()
+    let kept = c.project.scenes[0].tracks.main.clips[1].clone()
     assert recall(kept) is .Some(_)
     // A copy is another clip.
     kept.id = "copy"
