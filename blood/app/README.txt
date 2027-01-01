@@ -1,16 +1,17 @@
 bopcut-next: a trial build of the new editor
 
 START
-  Windows: take the whole folder out of the zip file, then open "Open the editor.cmd".
-           A black window shows for a moment and closes by itself.
+  Windows: take the whole folder out of the zip file, then open bopcut.exe.
+           "Open the editor.cmd" opens it in your browser instead: a black window shows for a moment and closes by
+           itself.
            If nothing happens, open a command prompt in this folder and run:
              app\node.exe app\start.js --here
   Linux:   sh open-the-editor.sh
 
-  It opens in your browser. Chrome or Edge is best.
+  In a browser Chrome or Edge is best.
 
 STOP
-  Windows: right-click the pink icon near the clock, then Stop.
+  Windows: close the window. Opened in the browser: right-click the pink icon near the clock, then Stop.
   Linux:   Ctrl+C.
 
 WHERE THINGS ARE

@@ -6,7 +6,7 @@ name: Blood app
 on:
   workflow_dispatch:
   push:
-    branches: ['blood-host', 'blood-host-*', 'blood-gabung']
+    branches: ['blood-host', 'blood-host-*', 'blood-gabung', 'blood-w1-window']
 
 permissions:
   contents: read
@@ -63,12 +63,16 @@ jobs:
           mv linux/bin/node linux/node
           cp linux/LICENSE windows/LICENSE
 
+      - name: Build the window for Windows
+        run: sh app/window/build.sh "$RUNNER_TEMP/window"
+
       - name: Pack
         run: |
           for system in windows linux; do
             echo "== $system"
+            window=; [ $system = linux ] || window="--window $RUNNER_TEMP/window"
             node app/pack.mjs --system $system --core "$RUNNER_TEMP/core.wasm" --reel "$RUNNER_TEMP/reel.wasm" --editor "$RUNNER_TEMP/editor.wasm" \
-              --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/$system" --out "$RUNNER_TEMP/out-$system" --number ${{ github.run_number }}
+              --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/$system" --out "$RUNNER_TEMP/out-$system" --number ${{ github.run_number }} $window
           done
           (cd "$RUNNER_TEMP/out-windows" && zip -qr9 "$RUNNER_TEMP/bopcut-next-windows-x64.zip" bopcut-next)
           tar -czf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/out-linux" bopcut-next
@@ -220,6 +224,39 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blood-app-pictures-windows
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+  window:
+    name: its own window on Windows
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      - name: Open it, and close it
+        shell: powershell
+        run: |
+          npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
+          $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
+          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures"
+
+      - name: Keep the pictures and the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-app-pictures-window
           path: ${{ runner.temp }}/pictures
           retention-days: 3
           if-no-files-found: ignore
