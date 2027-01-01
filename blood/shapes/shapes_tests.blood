@@ -180,7 +180,53 @@ test "in a tall frame a zoom on a wide clip goes to a point of the frame, as the
     let rest = project.Params.new()
     for e in link.rest.entries_view() { if !e.key.starts_with("frame") { rest.set(e.key, e.value.clone()) } }
     let _ = try c.run("old", [project.Edit.set_clip("s", "b", .Attached(.Some(project.Attachment { rest, ..link.clone() })))], .Strict)
-    assert box_pictured(c, "b", 1.0) == "-54 282 378 379"
+    assert box_pictured(c, "b", 1.0) == "-54 282 378 379" && box_said(c, "b", 1.0) == "-54 282 378 379"
+}
+
+test "a shape from before frames were kept is where the picture is, also when the frame changes and when it lets go" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"b"}"#)
+    let link = clip(c, "b").links.attached ?? return assert false
+    let rest = project.Params.new()
+    for e in link.rest.entries_view() { if !e.key.starts_with("frame") { rest.set(e.key, e.value.clone()) } }
+    let _ = try c.run("old", [project.Edit.set_clip("s", "b", .Attached(.Some(project.Attachment { rest, ..link.clone() })))], .Strict)
+    // Ten percent down is 768 above the middle, and the zoom takes the middle of the clip that far down.
+    let _ = zoom(mut c, r#"{"clip":"take","amount":200,"x":50,"y":10,"ease":0}"#)
+    assert box_pictured(c, "b", 1.0) == "216 282 648 379" && box_said(c, "b", 1.0) == "216 282 648 379"
+    // Put at a place of the frame while the zoom is on, it is there.
+    let put = project.Client.alone(c.project.clone())
+    let told = std.json.Doc.parse("{\"clip\":\"b\",\"y\":0,${FILES}}") catch { _bad => return assert false }
+    let _ = ran(mut put, place.call("set", told.root(), "", put.project))
+    assert near(timeline.seen_at(put.project.scenes[0], clip(put, "b"), seconds(1.0)).y, 0.0) && box_pictured(put, "b", 1.0) == box_said(put, "b", 1.0)
+    let free = project.Client.alone(c.project.clone())
+    let edits = timeline.detach_at(free.project.scenes[0], "b", seconds(1.0)) catch { _no => return assert false }
+    let _ = try free.run("let go", edits, .Strict)
+    assert clip(free, "b").links.attached.is_none() && box_pictured(free, "b", 1.0) == "216 282 648 379"
+    // In another frame the zoom goes to a point of that one, for the picture and for what is asked.
+    let square = project.SceneEdit.SetScene { change: .Canvas(.Some(project.Size { width: 1080.0, height: 1080.0 })) }
+    let _ = try c.run("square", [project.Edit.In { scene: "s", edit: move square }], .Strict)
+    assert box_pictured(c, "b", 1.0) == box_said(c, "b", 1.0) && box_said(c, "b", 1.0) == "216 -54 648 43"
+}
+
+test "a clip that is cropped to its half shows nothing outside of it when it zooms" {
+    // "cam" over the lower half and "take" over the upper one, both 16:9.
+    let p = film()
+    for c in mut p.scenes[0].tracks.overlay[1].clips { c.content = .Video("screen") }
+    let c = project.Client.alone(p)
+    for (id, part) in [("cam", "bottom"), ("take", "top")] {
+        let doc = std.json.Doc.parse("{\"clip\":\"${id}\",\"part\":\"${part}\",${FILES}}") catch { _bad => return assert false }
+        let _ = ran(mut c, place.call("fill", doc.root(), "", c.project))
+    }
+    let _ = zoom(mut c, r#"{"clip":"cam","amount":150,"x":50,"y":75,"ease":0}"#)
+    let doc = std.json.Doc.parse("{${FILES}}") catch { _bad => return assert false }
+    let there = place.lying(doc.root(), c.project, c.project.scenes[0], "cam", seconds(1.0)) catch { _no => return assert false }
+    // Its picture goes from -240 to 1200 now, and from 0 to 960 of that shows.
+    assert near(there.plane.y, 480.0) && near(there.height, 1440.0) && near(there.top, 1.0 / 6.0) && near(there.bottom, 5.0 / 6.0)
+    let found = [place.under(doc.root(), c.project, c.project.scenes[0], 0.0, y, seconds(1.0)) ?? "" for y in [-100.0f64, 100.0, 900.0]]
+    assert found == ["take", "cam", "cam"]
+    // What is on a part that the crop hides is said, and what shows is not.
+    assert send(mut c, "add", r#"{"kind":"box","on":"cam","area":[0.45,0.05,0.1,0.05],"id":"h"}"#).contains("is cropped away")
+    assert !send(mut c, "add", r#"{"kind":"box","on":"cam","area":[0.45,0.4,0.1,0.1],"id":"v"}"#).contains("is cropped away")
 }
 
 test "a zoom for a while, of the clip or of all that is under a layer" {

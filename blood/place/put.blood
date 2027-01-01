@@ -8,6 +8,8 @@ priv struct Ground {
     /// The whole picture in canvas pixels, below 0 where it is mirrored.
     width: f64
     height: f64
+    /// The box of the clip it is the picture of, at scale 1.
+    holder: Option<picture.Held> = .None
 }
 
 priv fn Ground.at(g: Ground, x: f64, y: f64) -> (f64, f64) { ((x - 0.5) * g.width, (y - 0.5) * g.height) }
@@ -131,20 +133,25 @@ priv fn put_by_point(ask: std.json.DocNode, w: Work, c: project.Clip, other: Opt
     flat.y = ay - dy
     let goal = picture.placed(ground.plane, flat)
     if other is .Some(id) { note_ground(w, c, id, goal, points, time, mut notes)? }
-    settled(ask, w, c, other, goal)?
+    settled(ask, w, c, other, ground.holder, goal)?
 }
 
 /// The clip at `goal`, which is where it is at its largest, with all its keys. On another clip it goes with that from
-/// now on, unless "attach" is false.
-priv fn settled(ask: std.json.DocNode, w: Work, c: project.Clip, other: Option<str>, goal: picture.Place) -> project.Clip fails { animation.Stop } {
+/// now on, unless "attach" is false: with its picture, also where a zoom takes that, when `holder` is its box.
+priv fn settled(ask: std.json.DocNode, w: Work, c: project.Clip, other: Option<str>, holder: Option<picture.Held>, goal: picture.Place) -> project.Clip fails { animation.Stop } {
     let time = time_for(w, c)
     let out = c.clone()
     let still = at_largest(timeline.stilled(c), time.sub(c.start).ticks.to_f64())
     let goes_with = other.is_some() && (animation.flag_in(ask, "attach")? ?? !feature.has(ask, "beside"))
     if goes_with {
         let to: Vec<str> = [other.clone() ?? ""]
-        timeline.go_with(w.s, mut out, to.clone(), time) catch { why => fail animation.stopped(why, w.s) }
-        timeline.go_with(w.s, mut still, to, time) catch { why => fail animation.stopped(why, w.s) }
+        if holder is .Some(box) {
+            timeline.go_with_picture(w.s, mut out, to.clone(), time, box) catch { why => fail animation.stopped(why, w.s) }
+            timeline.go_with_picture(w.s, mut still, to, time, box) catch { why => fail animation.stopped(why, w.s) }
+        } else {
+            timeline.go_with(w.s, mut out, to.clone(), time) catch { why => fail animation.stopped(why, w.s) }
+            timeline.go_with(w.s, mut still, to, time) catch { why => fail animation.stopped(why, w.s) }
+        }
     }
     timeline.shift_own(mut out, w.s.is_3d(), timeline.own_at(w.s, still, time), timeline.own_for(w.s, still, time, goal))
     out
@@ -156,7 +163,9 @@ priv fn ground_of(w: Work, other: Option<str>, time: tempo.Time) -> Ground fails
     if w.s.is_3d() && on.params.flag("transform.faceCamera") == .Some(true) { fail animation.stop("\"${id}\" always turns to the camera, so nothing stays on a point of it. Send another \"on\".") }
     let body = need_body(w, on)?
     let at = timeline.seen_at(w.s, on, time)
-    Ground { plane: picture.Place { scale_x: 1.0, scale_y: 1.0, ..at }, width: body.whole_width * at.scale_x, height: body.whole_height * at.scale_y }
+    let box = picture.Held { width: body.width, height: body.height, frame: w.canvas }
+    if picture.moves_inside(on) { at = picture.placed(at, picture.inside_at(on, time.sub(on.start).max(tempo.Time.ZERO).min(on.duration).ticks.to_f64(), box, at, w.s.is_3d())) }
+    Ground { plane: picture.Place { scale_x: 1.0, scale_y: 1.0, ..at }, width: body.whole_width * at.scale_x, height: body.whole_height * at.scale_y, holder: .Some(box) }
 }
 
 /// One point under `key`, or two. Without it the middle.
@@ -240,5 +249,5 @@ priv fn put_beside(ask: std.json.DocNode, w: Work, c: project.Clip, other: str) 
         "top" | "above" => { goal.y -= half_y }
         _ => { goal.y += half_y }
     }
-    settled(ask, w, c, .Some(other.clone()), goal)?
+    settled(ask, w, c, .Some(other.clone()), .None, goal)?
 }

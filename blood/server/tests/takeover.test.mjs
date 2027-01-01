@@ -160,6 +160,42 @@ test("its script and its brief come along", TIME, async (t) => {
 	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/kept/brief.json`, "utf8")), { goal: "Part 3", sources: [{ id: "a1", kind: "link", value: "https://example.com", by: "agent", added: Date.parse("2025-03-04T05:06:07.000Z") }], updated: Date.parse("2025-03-05T00:00:00.000Z") });
 });
 
+test("a voice that was recorded to a script goes on here: its lines are said, and one can be said again", TIME, async (t) => {
+	const { data, id } = await present(t, (project) => {
+		const line = (i, from, long, more = {}) => ({ id: `v${i}`, name: `Voice ${i} · A0${i}`, type: "audio", mediaId: `voice-${i}`, startTime: from * 120000, duration: long * 120000, trimStart: 0, trimEnd: 0, sourceType: "upload", sourceDuration: long * 120000, params: { volume: 0, muted: false }, ...more });
+		// The second one was made shorter at its end, and the song is nobody's voice.
+		project.scenes[0].tracks.audio = [
+			{ id: "voices", name: "Audio", type: "audio", muted: false, elements: [line(1, 0, 1.5), line(2, 1.5, 2, { sourceDuration: 300000, trimEnd: 60000 }), line(3, 3.5, 1.25)] },
+			{ id: "songs", name: "Audio", type: "audio", muted: false, elements: [line(4, 0, 4, { name: "song" })] },
+			// Called like a recording, but a file somebody had; and a recording at twice its speed, whose clip does not say how long it is.
+			{ id: "others", name: "Audio", type: "audio", muted: false, elements: [line(5, 0, 4), line(6, 20, 2, { sourceDuration: undefined, retime: { rate: 2 } })] },
+		];
+	});
+	for (const [i, name, duration] of [[1, "Voice 1 · A01.wav", 1.5], [2, "Voice 2 · A02.wav", 2.5], [3, "Voice 3 · A03.wav", 1.25], [4, "song.wav", 4], [5, "Voice 001.m4a", 4], [6, "Voice 6 · A04.wav", 4]]) {
+		const disk = `voice-${i}${name.slice(name.lastIndexOf("."))}`;
+		await writeFile(`${data}/projects/${id}/media/${disk}`, "tone");
+		await writeFile(`${data}/projects/${id}/media/_metadata/voice-${i}.json`, JSON.stringify({ id: `voice-${i}`, fileName: name, diskFile: disk, name, type: "audio", size: 4, duration }));
+	}
+	const root = await tempRoot(t);
+	const one = await examine({ data, id, root, makeHost, script: "A01. One.\nA02. Two.\nA03. Three.\nA04. Four." });
+	assert.deepEqual([one.refused, one.missing, one.changes], [null, [], []], said(one).join("\n"));
+	await takeOver(one, { root, facts });
+	assert.match(JSON.parse(await readFile(`${root}/${id}/kept/script.json`, "utf8")).text, /^A01\. One\./);
+	const taken = JSON.parse(await fileText(root, id)).scenes[0].tracks.audio.flatMap(({ elements }) => elements).map(({ id, params }) => [id, params["voice.takes"]?.[0].length ?? null]);
+	assert.deepEqual(taken, [["v1", 1.5], ["v2", 2.5], ["v3", 1.25], ["v4", null], ["v5", null], ["v6", 4]]);
+	const host = makeHost();
+	t.after(() => host.dispose());
+	if (host.ready) await host.ready;
+	assert.equal(host.open(await fileText(root, id), { as: "writer", writer: "tab", seen: 0 }).ok, true);
+	const lines = () => host.message("sound.lines", {}).got.lines.map(({ first, last, clip, ticks, end }) => [first, last, clip, ticks / 120000, end / 120000]);
+	assert.deepEqual(lines(), [["A01", "A01", "v1", 0, 1.5], ["A02", "A02", "v2", 1.5, 3.5], ["A03", "A03", "v3", 3.5, 4.75], ["A04", "A04", "v6", 20, 22]]);
+	// The first line once more, longer: it is the take that plays now, and the others make room.
+	const again = host.message("sound.take", { media: "new", name: "Voice 5 · A01", length: 2.5, at: 0, again: "v1", instead: true, person: true });
+	assert.equal(again.ok, true, again.why);
+	assert.deepEqual([again.got.clip, again.got.takes], ["v1", 2]);
+	assert.deepEqual(lines().slice(0, 3).map(([line, , , from, to]) => [line, from, to]), [["A01", 0, 2.5], ["A02", 2.5, 4.5], ["A03", 4.5, 5.75]]);
+});
+
 test("its small picture and the day it was changed come along", TIME, async (t) => {
 	const { data, id } = await present(t);
 	const original = `${data}/projects/${id}`;

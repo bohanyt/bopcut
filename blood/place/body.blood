@@ -44,7 +44,7 @@ priv fn body_of(ask: std.json.DocNode, p: project.Project, canvas: project.Size,
         _ => .None,
     }
     let has_file = c.media().is_some()
-    let drawn: Option<project.Size> = if file is .Some(size) { picture.fitted(size, canvas) } else if !has_file { sent_size(ask, c.id)? } else if fills_frame(ask, (c.media() ?? "").to_owned()) { .Some(canvas) } else { .None }
+    let drawn: Option<project.Size> = if file is .Some(size) { picture.fitted(size, canvas) } else if !has_file { sent_size(ask, c.id)? } else if animation.fills_frame(ask, (c.media() ?? "").to_owned()) { .Some(canvas) } else { .None }
     let .Some(size) = drawn else { return .None }
     let whole = size
     let shows = around(size)
@@ -90,29 +90,7 @@ priv fn sent_size(ask: std.json.DocNode, id: str) -> Option<project.Size> fails 
 /// What the caller says goes before what the server knows.
 priv fn size_of_file(ask: std.json.DocNode, media: str) -> Option<project.Size> fails { animation.Stop } {
     if sent_size(ask, media)? is .Some(size) { return .Some(size) }
-    let list = ask.get("files") ?? return .None
-    for i in 0..list.len() {
-        let item = list.at(i) ?? continue
-        let id = feature.text(item, "id") catch { _wrong => continue }
-        if id != Option.Some(media.clone()) { continue }
-        let width = feature.number(item, "width") catch { _wrong => continue }
-        let height = feature.number(item, "height") catch { _wrong => continue }
-        if width is .Some(w) && height is .Some(h) && w > 0.0 && h > 0.0 && w < 1000000.0 && h < 1000000.0 { return .Some(project.Size { width: w, height: h }) }
-    }
-    .None
-}
-
-/// Whether "files" says that a file has no size of its own and is seen in a picture as large as the frame: a 3D model.
-priv fn fills_frame(ask: std.json.DocNode, media: str) -> bool {
-    let list = ask.get("files") ?? return false
-    for i in 0..list.len() {
-        let item = list.at(i) ?? continue
-        let id = feature.text(item, "id") catch { _wrong => continue }
-        if id != Option.Some(media.clone()) { continue }
-        let fills = item.get("frame") ?? return false
-        return fills.as_bool() == Option.Some(true)
-    }
-    false
+    animation.file_size(ask, media)
 }
 
 /// The part of a clip that has something in it: [left, top, right, bottom] as shares of its box.

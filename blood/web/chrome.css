@@ -605,7 +605,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #cameras label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(#like, #cameras) label:hover { background: var(--menu-hover); }
 :is(#like, #cameras) label:has(:disabled) { opacity: var(--off); background: none; }
-#like [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+:is(#like, #cameras) [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
 :is(#like, #cameras, #icons, #save-it, #template, #again) button.go { background: var(--accent); font-weight: 600; }
 :is(#like, #cameras, #icons, #save-it, #template, #again) button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 

@@ -46,7 +46,7 @@ priv fn few(s: project.Scene, ids: Vec<str>) -> project.Scene {
         clips.push(c.to_owned())
         if c.links.attached is .Some(a) { open.append_move(a.to.clone()) }
     }
-    project.Scene { id: s.id.clone(), space: s.space.clone(), canvas: s.canvas, tracks: project.Tracks { main: project.Track { id: "few", kind: .Video, clips: move clips } } }
+    project.Scene { id: s.id.clone(), space: s.space.clone(), canvas: s.canvas, frame: s.frame, tracks: project.Tracks { main: project.Track { id: "few", kind: .Video, clips: move clips } } }
 }
 
 /// A time of the timeline, in seconds. None when it isn't sent.

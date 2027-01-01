@@ -299,12 +299,62 @@ test "a slow zoom goes on from the first picture of a clip to its last" {
 /// The amount of the only zoom of the clip, and none when it has no or more of them.
 priv fn closer(c: project.Client, id: str, time: f64) -> f64 { at(c, id, "effects.zoom.amount", time) }
 
+test "a zoom goes to the middle of what shows of a clip" {
+    // A wide film fills a tall frame, moved so that a face at 0.7 of it is in the middle: 3413 wide and 683 to the left.
+    let files = r#""files":[{"id":"rec","width":1920,"height":1080}]"#
+    let filled = project.Client.alone(film())
+    for (path, x) in [("transform.scaleX", 3.16f64), ("transform.scaleY", 3.16), ("transform.positionX", -683.0)] { let _ = try filled.run("set", [project.Edit.set_param("s", "take", path, .Some(.Number(x)))], .Strict) }
+    let c = project.Client.alone(filled.project.clone())
+    let _ = send(mut c, "zoom", "{\"clip\":\"take\",\"amount\":200,${files}}")
+    assert at(c, "take", "effects.zoom.centerX", 0.0) == 50.0 && at(c, "take", "effects.zoom.centerY", 0.0) == 50.0
+    // So does one for a while, and one of a file nobody said the size of.
+    for line in ["{\"clip\":\"take\",\"from\":2,\"seconds\":2,${files}}", r#"{"clip":"take"}"#] {
+        let other = project.Client.alone(filled.project.clone())
+        let _ = send(mut other, "zoom", line)
+        assert at(other, "take", "effects.zoom.centerX", 0.0) == 50.0 && at(other, "take", "effects.zoom.centerY", 0.0) == 50.0
+    }
+    // A half of the frame, with the same way across: what shows is the lower half, in the middle.
+    let _ = try filled.run("half", [
+        project.Edit.set_param("s", "take", "transform.scaleX", .Some(.Number(1.58)))
+        project.Edit.set_param("s", "take", "transform.scaleY", .Some(.Number(1.58)))
+        project.Edit.set_param("s", "take", "transform.positionX", .Some(.Number(-300.0)))
+        project.Edit.set_param("s", "take", "transform.positionY", .Some(.Number(480.0)))
+    ], .Strict)
+    let half = project.Client.alone(filled.project.clone())
+    let _ = send(mut half, "zoom", "{\"clip\":\"take\",${files}}")
+    assert at(half, "take", "effects.zoom.centerX", 0.0) == 50.0 && near(at(half, "take", "effects.zoom.centerY", 0.0), 75.0)
+    // A crop: of a clip as wide as the frame only its left half shows.
+    let cut = film()
+    let mask = project.Mask { id: "m", kind: "rectangle" }
+    for (key, x) in [("centerX", -0.25f64), ("centerY", 0.0), ("width", 0.5), ("height", 1.0)] { mask.params.set(key, .Number(x)) }
+    mask.params.set("placeCrop", .Flag(true))
+    cut.scenes[0].tracks.main.clips[0].masks.push(mask)
+    let left = project.Client.alone(cut)
+    let _ = send(mut left, "zoom", "{\"clip\":\"take\",${files}}")
+    assert at(left, "take", "effects.zoom.centerX", 0.0) == 25.0 && at(left, "take", "effects.zoom.centerY", 0.0) == 50.0
+    // One that slides in is not there yet when it begins: it is measured where it comes to stand.
+    let slid = project.Client.alone(film())
+    let _ = send(mut slid, "keys", r#"{"clip":"take","set":"x","keys":[[0,1080],[0.5,0]]}"#)
+    let _ = send(mut slid, "zoom", "{\"clip\":\"take\",\"amount\":200,${files}}")
+    assert at(slid, "take", "effects.zoom.centerX", 0.0) == 50.0 && at(slid, "take", "effects.zoom.centerY", 0.0) == 50.0
+    // A file nobody said the size of counts as large as the frame: half as large, it is in the lower half.
+    let _ = try filled.run("small", [
+        project.Edit.set_param("s", "take", "transform.scaleX", .Some(.Number(0.5)))
+        project.Edit.set_param("s", "take", "transform.scaleY", .Some(.Number(0.5)))
+        project.Edit.set_param("s", "take", "transform.positionX", .Some(.Number(0.0)))
+    ], .Strict)
+    let small = project.Client.alone(filled.project.clone())
+    let _ = send(mut small, "zoom", r#"{"clip":"take"}"#)
+    assert at(small, "take", "effects.zoom.centerX", 0.0) == 50.0 && near(at(small, "take", "effects.zoom.centerY", 0.0), 75.0)
+}
+
 test "a zoom on one clip for a while: about its own middle, in its place, and the others stay" {
     let c = project.Client.alone(film())
     // Two halves of a split layout.
     let _ = send(mut c, "set", r#"{"clip":"box","set":"y","value":-480}"#)
     let _ = send(mut c, "set", r#"{"clip":"box","set":"scale","value":0.5}"#)
     let _ = send(mut c, "set", r#"{"clip":"dot","set":"y","value":480}"#)
+    let _ = send(mut c, "set", r#"{"clip":"dot","set":"scale","value":0.5}"#)
     let .Some(before) = picture.frame_at(c.project, "s", seconds(3.0), picture.Media {}) else { return assert false }
     assert send(mut c, "zoom", r#"{"clip":"dot","from":2,"seconds":2,"amount":150,"ease":0.5}"#) == r#"ok {"clip":"dot","at":"2-4"}"#
     // "dot" starts at 1 s.

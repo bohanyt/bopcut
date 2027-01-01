@@ -38,6 +38,27 @@ test "a clip on a point of a photo stays on it" {
     }
 }
 
+/// Sends a zoom, a message of another package.
+priv fn zoom(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "bad" }
+    ran(mut c, animation.call("zoom", doc.root(), "", c.project))
+}
+
+test "a clip on a point of a photo goes where a zoom takes that point" {
+    // The photo is 1080 wide: three quarters across are 270 from the middle, and 540 twice as close.
+    let first = alone()
+    let _ = send(mut first, "put", r#"{"clip":"hey","on":"photo","point":[0.75,0.5]}"#)
+    assert near(seen(first, "hey", 1.0).x, 270.0)
+    let _ = zoom(mut first, r#"{"clip":"photo","amount":200,"x":50,"y":50,"ease":0}"#)
+    assert near(seen(first, "hey", 1.0).x, 540.0)
+    let later = alone()
+    let _ = zoom(mut later, r#"{"clip":"photo","amount":200,"x":50,"y":50,"ease":0}"#)
+    let _ = send(mut later, "put", r#"{"clip":"hey","on":"photo","point":[0.75,0.5]}"#)
+    assert near(seen(later, "hey", 1.0).x, 540.0)
+    let _ = zoom(mut later, r#"{"clip":"photo","off":true}"#)
+    assert near(seen(later, "hey", 1.0).x, 270.0)
+}
+
 test "a clip that is on another one already can be put elsewhere on it" {
     let c = with_params("photo", [("transform.rotate", 10.0)])
     let _ = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.4,0.3],"width":0.1}"#)
