@@ -3,11 +3,15 @@
 //   open      the first page is there            may       what the page may do without a question
 //   project   a new project is opened            listen    hears the keys that are pressed from now on
 //   sound     a sound is on the timeline        export    its sound is exported, up to the window to save in
-//   picked    what the window says then          download  the same where the page has no such window
+//   filmed    the film is ready to be downloaded, and press-now presses it and looks away
+//   large     a large file is downloaded
+//   film      the whole film is, in the project from before
+//   picked    what the window says then          without   it is ready where the page has no such window, and press presses it
+//   refusing  or has one that refuses           downloaded  what the window says then
 //   full      the preview takes the whole screen  small     and gives it back
 //   link      goes to another site              dropped   a file came out of the Explorer
 //   slow      works on behind, as fast as before
-//   online    the page has its editor again
+//   online    the page has its editor again     record    a voice is being recorded
 //   keys      says which were heard              busy-…    says from now on that this goes on: busy-export, busy-steps, busy-
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
@@ -17,12 +21,31 @@ const [, , what, port, pictures] = process.argv;
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** Presses Export for a sound alone, which no graphics card is needed for. */
-async function exports(page) {
-	if (!(await page.isVisible("#export"))) await page.click('#head button:text-is("Export")');
-	await page.selectOption('#export select[aria-label="Format"]', "wav");
+/** Opens the window for an export, for a sound alone or for the film, up to its button. */
+async function prepares(page, as = "wav") {
+	// After an export it shows what was made, and begins anew when it is opened again.
+	if (await page.isVisible("#export")) {
+		await page.keyboard.press("Escape");
+		await page.waitForSelector("#export", { state: "hidden", timeout: 5000 });
+	}
+	await page.locator("#head").getByRole("button", { name: "Export", exact: true }).click();
+	await page.selectOption('#export select[aria-label="Format"]', as);
 	await page.waitForFunction(() => /^About/.test(document.querySelector("#export footer .line").textContent) && !document.querySelector("#export .go").disabled, null, { timeout: 30000 });
+}
+async function exports(page, as) {
+	await prepares(page, as);
 	await page.click("#export .go");
+}
+/** Does something in the page while no program that drives it is there: one that is keeps downloads for itself. */
+async function doAlone(expression, wait) {
+	const [{ webSocketDebuggerUrl }] = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter(({ type, url }) => type === "page" && /^http:\/\/127\.0\.0\.1:\d+\//.test(url));
+	const line = new WebSocket(webSocketDebuggerUrl);
+	await new Promise((done, fail) => Object.assign(line, { onopen: done, onerror: fail }));
+	line.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, userGesture: true, awaitPromise: true } }));
+	const { data } = await new Promise((done) => (line.onmessage = done));
+	assert.ok(!JSON.parse(data).result?.exceptionDetails, data);
+	await sleep(wait);
+	line.close();
 }
 const exported = async (page) => {
 	await page.waitForFunction(() => /^Done/.test(document.querySelector("#export footer .line").textContent), null, { timeout: 30000 }).catch(() => {});
@@ -93,6 +116,17 @@ const DOES = {
 		assert.equal(await page.evaluate(() => typeof window.showSaveFilePicker), "function");
 		await exports(page);
 	},
+	async filmed(page) {
+		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
+		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report().clips > 0, null, { timeout: 60000 });
+		await page.evaluate(() => (window.showSaveFilePicker = undefined));
+		await prepares(page, "mp4");
+	},
+	async film(page) {
+		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
+		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report().clips > 0, null, { timeout: 60000 });
+		await exports(page, "mp4");
+	},
 	async cancelled(page) {
 		await sleep(500);
 		const line = await page.textContent("#export footer .line");
@@ -103,16 +137,19 @@ const DOES = {
 	async picked(page) {
 		assert.match(await exported(page), /in the folder you chose/);
 	},
-	async download(page) {
+	async without(page) {
 		await page.evaluate(() => {
-			window.picker = window.showSaveFilePicker;
+			window.picker ??= window.showSaveFilePicker;
 			window.showSaveFilePicker = undefined;
 		});
-		await exports(page);
-		assert.match(await exported(page), /in your downloads/);
-		// One that refuses gives no silent nothing either.
+		await prepares(page);
+	},
+	// One that refuses gives no silent nothing either.
+	async refusing(page) {
 		await page.evaluate(() => (window.showSaveFilePicker = async () => { throw new DOMException("not here", "SecurityError"); }));
-		await exports(page);
+		await prepares(page);
+	},
+	async downloaded(page) {
 		assert.match(await exported(page), /in your downloads/);
 		await page.evaluate(() => (window.showSaveFilePicker = window.picker));
 		await page.keyboard.press("Escape");
@@ -148,6 +185,16 @@ const DOES = {
 		console.log(JSON.stringify(told));
 		assert.ok(told.clocks > 100, "the clocks of the page are slowed");
 	},
+	async record(page) {
+		await page.keyboard.press("Escape");
+		await page.click('#bar [data-key="record"]');
+		await page.waitForSelector("#voice-before", { state: "visible", timeout: 10000 });
+		await page.selectOption("#voice-before select >> nth=-1", "0");
+		await page.click("#voice-before .go-record");
+		await page.waitForSelector("#voice-during", { state: "visible", timeout: 15000 });
+		await sleep(3000);
+		assert.equal(await page.evaluate(() => window.beforeClose()), "recording");
+	},
 	async online(page) {
 		await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 40000 });
 		await page.evaluate(() => window.editor.seat().settled());
@@ -166,7 +213,23 @@ const DOES = {
 	},
 };
 
+/** What is done alone, and how long is looked on: a film is written and handed over meanwhile, or is not done yet. */
+const PRESS = 'document.querySelector("#export .go").click()';
+const ALONE = {
+	press: [PRESS, 4000],
+	"press-now": [PRESS, 300],
+	// A large file of the page, as it gives all of them to the person: it takes its time to be on the disk.
+	large: ['import("./save-as.js").then(({ saveAs }) => saveAs(new Blob(Array.from({ length: 12 }, () => new Uint8Array(5e7))), "large.bin"))', 0],
+};
+if (ALONE[what]) {
+	await doAlone(...ALONE[what]);
+	process.exit(0);
+}
 const { browser, page } = await inWindow();
-if (what.startsWith("busy-")) await page.evaluate((what) => (window.beforeClose = () => what), what.slice(5));
+if (what.startsWith("busy-")) 
+	await page.evaluate((what) => {
+		window.ownAnswer ??= window.beforeClose;
+		window.beforeClose = what ? () => what : window.ownAnswer;
+	}, what.slice(5));
 else await DOES[what](page);
 await browser.close();

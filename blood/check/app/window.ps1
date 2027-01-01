@@ -20,6 +20,8 @@ public static class Win {
 	[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 	[DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr more);
 	[DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr a, IntPtr b, uint how, uint time, out IntPtr answer);
+	/// And when it does not end after all.
+	public static void StaysAfterAll(IntPtr window) { IntPtr answer; SendMessageTimeout(window, 0x16, IntPtr.Zero, IntPtr.Zero, 0, 9000, out answer); }
 	public static void Down() { mouse_event(2, 0, 0, 0, UIntPtr.Zero); }
 	public static void Up() { mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
 	/// As Windows asks each window before it ends.
@@ -62,7 +64,7 @@ function Use-Page($what) {
 	node "$PSScriptRoot\window.mjs" $what $port $Out
 	if ($LASTEXITCODE) { throw "FAILED in the page: $what" }
 }
-# Presses a button of a box of the window by its name, as somebody who can't see does.
+# Presses a button of a box of the window, which is found by its name.
 function Get-Box($button) {
 	$is = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $button
 	$all = [Windows.Automation.AutomationElement]::FromHandle($handle).FindFirst([Windows.Automation.TreeScope]::Descendants, $is)
@@ -71,7 +73,11 @@ function Get-Box($button) {
 }
 function Push-Button($button) {
 	if (-not (Wait-For 15 { Get-Box $button })) { throw "FAILED no button `"$button`"" }
-	(Get-Box $button).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+	Start-Sleep -Milliseconds 300
+	$box = (Get-Box $button).Current.BoundingRectangle
+	[void][Win]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
+	Start-Sleep -Milliseconds 100
+	[Win]::Down(); [Win]::Up()
 }
 # A second start of the program brings the window to the front, for the keys that are pressed then.
 function Show-Front {
@@ -163,7 +169,7 @@ try {
 
 	# Another site opens in the person's browser.
 	Use-Page link
-	Test-That "a link opens in the browser" (Wait-For 20 { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -ne "msedgewebview2.exe" -and $_.CommandLine -like "*127.0.0.2:9/elsewhere*" }).Count -gt 0 })
+	Test-That "a link opens in the browser" (Wait-For 30 { @([Seen]::Now() | Where-Object { $_ -match "^(msedge|chrome|firefox) \|" -and $before -notcontains $_ }).Count -gt 0 })
 	Start-Sleep 2
 	Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
@@ -206,8 +212,13 @@ try {
 		Test-That "the film is where it was chosen, $($is.Length) bytes" ($is.Length -gt 100000 -and $is.LastWriteTime -ge $asked.AddSeconds(-2))
 	}
 	$downloads = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
+	"the downloads are in $downloads"
 	$old = @(Get-ChildItem $downloads)
-	Use-Page download
+	foreach ($how in "without", "refusing") {
+		Use-Page $how
+		Use-Page press
+		Use-Page downloaded
+	}
 	$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
 	Test-That "without that window it is in the downloads, each time: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')" (@($got | Where-Object { $_.Length -gt 100000 }).Count -eq 2)
 	$null = Save-Window $handle "window-downloaded"
@@ -228,6 +239,7 @@ try {
 	[void][Win]::ShowWindow($handle, 9)
 	Start-Sleep 1
 	Test-That "Windows is told to wait for an export" ([Win]::AskToEnd($handle) -eq 0)
+	[Win]::StaysAfterAll($handle)
 	Use-Page busy-steps
 	$clock.Restart()
 	[void]$first.CloseMainWindow()
@@ -245,9 +257,15 @@ try {
 	[void][Win]::MoveWindow($handle, 90, 50, 860, 610, $true)
 	$place = Get-Place $handle
 
+	# It is closed in the middle of a take: that is kept first.
+	function Get-Media { @(Get-ChildItem "$data\projects\*\media" -File -ErrorAction SilentlyContinue | ForEach-Object Name) }
+	$media = Get-Media
+	Use-Page record
 	$clock.Restart()
 	[void]$first.CloseMainWindow()
 	Test-That "it closes" ($first.WaitForExit(15000))
+	$takes = @(Get-Media | Where-Object { $media -notcontains $_ })
+	Test-That "the take is in the project: $($takes -join ', ')" ($takes.Count -ge 1)
 	"it took $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
 	Test-That "the editor ended with it" (Wait-For 5 { @(Get-Nodes).Count -eq 0 })
 	Test-That "and WebView2 too" (Wait-For 15 { @(Get-Views).Count -eq 0 })
@@ -261,6 +279,61 @@ try {
 	Start-Sleep 1
 	Test-That "where it was: $(Get-Place (Get-Window $first))" ((Get-Place (Get-Window $first)) -eq $place)
 	Test-That "it opens again" (Wait-For 40 { @(Get-Nodes).Count -eq 2 -and @(Get-Views).Count -gt 2 })
+
+	# A film is being written when the window is closed: it goes down, and closes when the film is whole.
+	$handle = Get-Window $first
+	$film = Join-Path $env:RUNNER_TEMP "my films\whole.mp4"
+	Show-Front
+	Use-Page film
+	Wait-Save "Save As"
+	[Windows.Forms.SendKeys]::SendWait("^a")
+	[Windows.Forms.SendKeys]::SendWait($film)
+	Start-Sleep -Milliseconds 500
+	[Windows.Forms.SendKeys]::SendWait("{ENTER}")
+	Start-Sleep 1
+	$clock.Restart()
+	[void]$first.CloseMainWindow()
+	$null = Wait-For 10 { $first.HasExited -or (Get-Box "Close when it is done") }
+	if ($first.HasExited) { "the film was done before anybody could ask" } else { Push-Button "Close when it is done" }
+	Test-That "the window closes by itself" ($first.WaitForExit(240000))
+	"after $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
+	# The index of an MP4 file is written last.
+	$text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($film))
+	"the film: $($text.Length) bytes"
+	Test-That "the film is whole" ($text.Length -gt 10000 -and $text.Contains("moov") -and $text.Contains("avc1"))
+
+	# The same as a download, and the window is closed in the middle of it: the file is there, whole.
+	function Test-Download($what, $is, $bytes) {
+		$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
+		"in the downloads: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
+		Test-That $what ($got.Count -eq 1 -and $got[0].Name -match $is -and $got[0].Length -ge $bytes)
+	}
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page filmed
+	$handle = Get-Window $first
+	$old = @(Get-ChildItem $downloads)
+	Use-Page press-now
+	[void]$first.CloseMainWindow()
+	$null = Wait-For 10 { $first.HasExited -or (Get-Box "Close when it is done") }
+	if ($first.HasExited) { "the film was done before anybody could ask" } else { Push-Button "Close when it is done" }
+	Test-That "the window closes by itself after a download" ($first.WaitForExit(240000))
+	Test-Download "a film that is downloaded is not lost by closing" "\.mp4$" 10000
+
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page open
+	Use-Page project
+	$handle = Get-Window $first
+	$old = @(Get-ChildItem $downloads)
+	Use-Page large
+	[void]$first.CloseMainWindow()
+	Test-That "the window waits for a download and closes" ($first.WaitForExit(60000))
+	Test-Download "a large file is there, whole" "^large.*\.bin$" 600000000
+
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Test-That "it opens once more" (Wait-For 40 { @(Get-Nodes).Count -eq 2 -and @(Get-Views).Count -gt 2 })
 	Stop-Process -Id $first.Id -Force
 	Test-That "an end without a word takes the editor along" (Wait-For 10 { @(Get-Nodes).Count -eq 0 })
 

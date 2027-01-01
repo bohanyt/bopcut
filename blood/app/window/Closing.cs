@@ -31,7 +31,7 @@ sealed class Closing
 
 	readonly Form window;
 	readonly Func<WebView2> page;
-	bool isAsking, isWaiting, mayGo;
+	bool isAsking, isWaiting, isShuttingDown, mayGo;
 
 	/// <summary>`page` is the view while it shows the editor, else null.</summary>
 	public Closing(Form window, Func<WebView2> page)
@@ -164,10 +164,16 @@ sealed class Closing
 
 	async void WaitThenGo()
 	{
-		while (await Going(false) != "") await Task.Delay(300);
+		if (isShuttingDown) return;
+		isShuttingDown = true;
+		while (isShuttingDown && await Going(false) != "") await Task.Delay(300);
 		ShutdownBlockReasonDestroy(window.Handle);
+		if (!isShuttingDown) return;
 		Go();
 	}
+
+	/// <summary>The person told Windows to stay.</summary>
+	public void Stays() => isShuttingDown = false;
 }
 
 enum Choice { Keep, WhenDone, Now }
