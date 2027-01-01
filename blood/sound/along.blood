@@ -60,8 +60,9 @@ priv const LEAD: f64 = 0.5
 /// What follows the last line within so many seconds belongs to its end: a picture that is held for a moment, an end card.
 priv const HELD: f64 = 2.0
 
-/// On a clip that a take left so that its ties can't be read: what it is (`clip`, `start`, `length`, `trim`, `shows`), the
-/// ties to a `line`, those of its volume `keys`, and how much its file was too `short`. All times in ticks.
+/// On a clip that a take left so that its ties can't be read: what it is (`clip`, `start`, `length`, `trim`, `shows`), how
+/// much its file was too `short`, and for each of the `lines` that it can't be read for, the ties to that one and those of
+/// its volume `keys`. All times in ticks, those that stay from the start of the line too.
 priv const WAS: str = "voice.was"
 
 /// The same for notes, on the clip of the line.
@@ -150,7 +151,7 @@ priv fn read_ties(s: project.Scene, t: Talk, c: project.Clip, end: tempo.Time) -
 
 /// The ties of a clip: those that were kept of it for this line, or those that can be read.
 priv fn ties_of(s: project.Scene, t: Talk, c: project.Clip) -> Tied {
-    if recall(c) is .Some(k) { if k.line == t.line && t.again { if k.tied is .Some(tied) { return tied } } }
+    if known_of(c, t) is .Some(k) { return k.tied }
     read_ties(s, t, c, wished_end(s, c))
 }
 
@@ -172,7 +173,7 @@ priv fn talk_of(s: project.Scene, how: timeline.How, line: str, mine: str, from:
         for one in others {
             if is_only_sound(one) || one.start.sub(was) > tempo.Time.seconds(HELD) { continue }
             let tie = start_tie(t, one.start, wished_end(s, one))
-            if recall(one) is .Some(k) { if k.line == t.line { if k.tied is .Some(tied) { tie = tied.from } } }
+            if known_of(one, t) is .Some(k) { tie = k.tied.from }
             if tie.side == .End { tail = .Some((tail ?? one.start).min(one.start)) }
         }
         t.tail = tail
@@ -218,7 +219,10 @@ priv fn new_times(t: Talk, tied: Tied, sound: bool) -> (tempo.Time, tempo.Time) 
 }
 
 /// What was kept of a clip, when it is still as the take left it.
-priv struct Recalled { line: str, tied: Option<Tied>, short: tempo.Time, keys: Vec<(Tie, tempo.Time)> }
+priv struct Recalled { short: tempo.Time = tempo.Time.ZERO, lines: Vec<Known> = [] }
+
+/// What a clip, or a note, and its keys are tied to for one line. Of each key also its time in the clip since.
+priv struct Known { line: str, tied: Tied, keys: Vec<(Tie, tempo.Time)> = [] }
 
 priv fn recall(c: project.Clip) -> Option<Recalled> {
     let .Some(.Json(text)) = c.params.get_view(WAS) else { return .None }
@@ -226,18 +230,61 @@ priv fn recall(c: project.Clip) -> Option<Recalled> {
     let it = doc.root()
     if word_in(it, "clip") != c.id || ticks_in(it, "start")? != c.start || ticks_in(it, "length")? != c.duration { return .None }
     if ticks_in(it, "trim")? != c.trim_start || ticks_in(it, "shows")? != timeline.media_time(c, c.end()) { return .None }
-    let out = Recalled { line: word_in(it, "line"), tied: .None, short: ticks_in(it, "short") ?? tempo.Time.ZERO, keys: [] }
-    if tie_in(it, "from") is .Some(from) { if tie_in(it, "to") is .Some(to) { out.tied = .Some(Tied { from, to, joined: ticks_in(it, "joined").is_some() }) } }
-    if it.get("keys") is .Some(list) {
-        if list.is_array() {
-            let items = list.elems()
-            while items.next(list) is .Some(item) {
-                let n = numbers_of(item) ?? return .Some(out)
-                if n.len() == 4 { out.keys.push((tie_from(n), tempo.Time.nearest(n[3]))) }
-            }
-        }
+    let out = Recalled { short: ticks_in(it, "short") ?? tempo.Time.ZERO }
+    let list = it.get("lines") ?? return .Some(out)
+    if !list.is_array() { return .Some(out) }
+    let items = list.elems()
+    while items.next(list) is .Some(one) { if known_in(one) is .Some(k) { out.lines.push(move k) } }
+    .Some(out)
+}
+
+priv fn known_in(it: std.json.DocNode) -> Option<Known> {
+    let out = Known { line: word_in(it, "line"), tied: Tied { from: tie_in(it, "from")?, to: tie_in(it, "to")?, joined: ticks_in(it, "joined").is_some() } }
+    let list = it.get("keys") ?? return .Some(out)
+    if !list.is_array() { return .Some(out) }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        let n = numbers_of(item) ?? return .Some(out)
+        if n.len() == 4 { out.keys.push((tie_from(n), tempo.Time.nearest(n[3]))) }
     }
     .Some(out)
+}
+
+/// What is kept of the clip for the line that is said again.
+priv fn known_of(c: project.Clip, t: Talk) -> Option<Known> {
+    if !t.again { return .None }
+    let k = recall(c)?
+    for one in k.lines { if one.line == t.line { return .Some(Known { line: one.line.clone(), tied: tied_at(one.tied, t.from), keys: [(tie_at(x.0, t.from), x.1) for x in one.keys] }) } }
+    .None
+}
+
+/// Kept ties that stay count from the start of their line, so that they hold while the line moves.
+priv fn tie_at(t: Tie, from: tempo.Time) -> Tie { if t.side == .Stay { stays_at(t.at.add(from)) } else { t } }
+priv fn tied_at(t: Tied, from: tempo.Time) -> Tied { Tied { from: tie_at(t.from, from), to: tie_at(t.to, from), joined: t.joined } }
+
+/// The same tie when what it is of went `by` further than its line.
+priv fn later(t: Tie, by: tempo.Time) -> Tie { Tie { side: t.side, at: t.at.add(by), long: t.long } }
+
+/// The same for everything that is known for one line, when another line moved them. None when the line is gone.
+priv fn known_on(go: Along, s: project.Scene, k: Known, by_from: tempo.Time, by_to: tempo.Time, keys: Vec<(tempo.Time, tempo.Time)>) -> Option<Known> {
+    let line = s.clip(k.line)?
+    let was = go.scene.clip(k.line)?
+    let by = line.start.sub(was.start)
+    let out = Known { line: k.line.clone(), tied: Tied { from: later(k.tied.from, by_from.sub(by)), to: later(k.tied.to, by_to.sub(by)), joined: k.tied.joined } }
+    if keys.len() == k.keys.len() {
+        for i in 0..keys.len() { out.keys.push((later(k.keys[i].0, by_from.add(keys[i].1).sub(keys[i].0).sub(by)), keys[i].1)) }
+    }
+    .Some(out)
+}
+
+priv fn known_json(k: Known) -> str {
+    let v = feature.Values.new()
+    v.text("line", k.line)
+    v.json("from", "[${tie_numbers(k.tied.from)}]")
+    v.json("to", "[${tie_numbers(k.tied.to)}]")
+    if k.tied.joined { v.count("joined", 1) }
+    if !k.keys.is_empty() { v.json("keys", "[${std.text.join(["[${tie_numbers(x.0)},${x.1.ticks}]" for x in k.keys], ",")}]") }
+    v.done()
 }
 
 priv fn ticks_in(it: std.json.DocNode, key: str) -> Option<tempo.Time> {
@@ -339,7 +386,7 @@ priv fn new_line(s: project.Scene, t: Talk, c: project.Clip) -> tempo.Time {
     let tied = ties_of(s, t, c)
     let (from, _to) = new_times(t, tied, true)
     // One that overlaps the end of this one goes on doing so. Others begin on a whole frame after it.
-    if t.was.sub(c.start) >= t.grid.frame() || recall(c).is_some() { from } else { c.start.add(line_by(t, c.start)) }
+    if t.was.sub(c.start) >= t.grid.frame() || known_of(c, t).is_some() { from } else { c.start.add(line_by(t, c.start)) }
 }
 
 /// Who can't go where it was to: a clip, which stays then, or a line.
@@ -545,7 +592,7 @@ priv fn kept_note(s: project.Scene, t: Talk, n: project.Note) -> Option<Tied> {
     while items.next(list) is .Some(it) {
         if word_in(it, "note") != n.key { continue }
         if ticks_in(it, "at")? != n.time.sub(t.from) || ticks_in(it, "length")? != (n.duration ?? tempo.Time.ZERO) { return .None }
-        return .Some(Tied { from: tie_in(it, "from")?, to: tie_in(it, "to")? })
+        return .Some(tied_at(Tied { from: tie_in(it, "from")?, to: tie_in(it, "to")? }, t.from))
     }
     .None
 }
@@ -592,19 +639,15 @@ priv fn remember(mut b: Bench, go: Along, rest: Rest) fails { No } {
         let read = read_ties(s, next, c, c.end().add(short))
         let keys = kept_keys(go, next, old, c, c.end().add(short), read)
         let is_lost = if is_line(c) { !is_same_tie(base.from, read.from, frame) } else { !is_same_tied(base, read, frame) || is_late(base.from, read.from) }
-        if t.again && (is_lost || !keys.is_empty()) {
-            put_ties(mut v, t.line, base)
-            if !keys.is_empty() { v.json("keys", "[${std.text.join(keys, ",")}]") }
-        } else if was is .Some(k) {
-            // What another line knows of it goes along, when it only went as a whole.
-            let by = c.start.sub(old.start)
-            if k.line != t.line && c.duration == old.duration { if k.tied is .Some(known) {
-                let tied = known
-                if tied.from.side == .Stay { tied.from.at = tied.from.at.add(by) }
-                if tied.to.side == .Stay { tied.to.at = tied.to.at.add(by) }
-                put_ties(mut v, k.line, tied)
-            } }
+        let lines: Vec<str> = []
+        if t.again && (is_lost || !keys.is_empty()) { lines.push(known_json(Known { line: t.line.clone(), tied: tied_at(base, t.from.neg()), keys: [(tie_at(x.0, t.from.neg()), x.1) for x in keys] })) }
+        if was is .Some(k) {
+            for one in k.lines {
+                if one.line == t.line { continue }
+                if known_on(go, s, one, c.start.sub(old.start), c.end().add(short).sub(wished), times_of(old, c)) is .Some(now) { lines.push(known_json(now)) }
+            }
         }
+        if !lines.is_empty() { v.json("lines", "[${std.text.join(lines, ",")}]") }
         let value: Option<project.Value> = .None
         if !v.done().is_empty() {
             v.text("clip", c.id)
@@ -618,15 +661,19 @@ priv fn remember(mut b: Bench, go: Along, rest: Rest) fails { No } {
         push_kept(mut more, s, c, WAS, value)
         if more.len() > count { b.along.push(c.id.clone()) }
     }
-    if t.again { if s.clip(t.line) is .Some(line) { push_kept(mut more, s, line, NOTES, kept_notes(go, s, next)) } }
+    for place in s.clips_where({ x => x.params.get_view(NOTES).is_some() || (t.again && x.id == t.line) }) {
+        let line = s.clip_at(place) ?? continue
+        push_kept(mut more, s, line, NOTES, if line.id == t.line { kept_notes(go, s, next) } else { notes_on(go, s, line) })
+    }
     use_edits(mut b, move more)?
 }
 
-priv fn put_ties(mut v: feature.Values, line: str, tied: Tied) {
-    v.text("line", line)
-    v.json("from", "[${tie_numbers(tied.from)}]")
-    v.json("to", "[${tie_numbers(tied.to)}]")
-    if tied.joined { v.count("joined", 1) }
+/// The times of the volume keys of a clip in it, before and now. Empty when some of them went.
+priv fn times_of(old: project.Clip, c: project.Clip) -> Vec<(tempo.Time, tempo.Time)> {
+    let was = volume_channel(old) ?? return []
+    let now = volume_channel(c) ?? return []
+    if was.keys.len() != now.keys.len() { return [] }
+    [(was.keys[i].time, now.keys[i].time) for i in 0..now.keys.len()]
 }
 
 priv fn kept_notes(go: Along, s: project.Scene, next: Talk) -> Option<project.Value> {
@@ -637,15 +684,46 @@ priv fn kept_notes(go: Along, s: project.Scene, next: Talk) -> Option<project.Va
         let to = if end.sub(next.was).abs() <= next.close() { next.at_end(end) } else { time_tie(next, end) }
         let read = Tied { from: time_tie(next, n.time), to }
         if is_same_tied(x.tied, read, next.grid.frame()) { continue }
-        let v = feature.Values.new()
-        v.text("note", x.key)
-        v.json("from", "[${tie_numbers(x.tied.from)}]")
-        v.json("to", "[${tie_numbers(x.tied.to)}]")
-        v.whole("at", n.time.sub(next.from).ticks)
-        v.whole("length", (n.duration ?? tempo.Time.ZERO).ticks)
-        out.push(v.done())
+        out.push(note_json(x.key, tied_at(x.tied, next.from.neg()), n.time.sub(next.from), n.duration ?? tempo.Time.ZERO))
     }
-    if out.is_empty() { .None } else { .Some(.Json("[${std.text.join(out, ",")}]")) }
+    notes_value(out)
+}
+
+priv fn note_json(key: str, tied: Tied, at: tempo.Time, length: tempo.Time) -> str {
+    let v = feature.Values.new()
+    v.text("note", key)
+    v.json("from", "[${tie_numbers(tied.from)}]")
+    v.json("to", "[${tie_numbers(tied.to)}]")
+    v.whole("at", at.ticks)
+    v.whole("length", length.ticks)
+    v.done()
+}
+
+priv fn notes_value(all: Vec<str>) -> Option<project.Value> { if all.is_empty() { .None } else { .Some(.Json("[${std.text.join(all, ",")}]")) } }
+
+/// What another line knows of notes, after this one moved them. None when it knows nothing.
+priv fn notes_on(go: Along, s: project.Scene, line: project.Clip) -> Option<project.Value> {
+    let .Some(.Json(text)) = line.params.get_view(NOTES) else { return .None }
+    let was = go.scene.clip(line.id) ?? return .None
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    let list = doc.root()
+    if !list.is_array() { return .None }
+    let out: Vec<str> = []
+    let items = list.elems()
+    while items.next(list) is .Some(it) {
+        let key = word_in(it, "note")
+        let old = go.scene.note(key) ?? continue
+        let now = s.note(key) ?? continue
+        let from = tie_in(it, "from") ?? continue
+        let to = tie_in(it, "to") ?? continue
+        let length = old.duration ?? tempo.Time.ZERO
+        // Somebody moved it since.
+        if ticks_in(it, "at") != .Some(old.time.sub(was.start)) || ticks_in(it, "length") != .Some(length) { continue }
+        let by = now.time.sub(old.time).sub(line.start.sub(was.start))
+        let long = now.duration ?? tempo.Time.ZERO
+        out.push(note_json(key, Tied { from: later(from, by), to: later(to, by.add(long).sub(length)) }, now.time.sub(line.start), long))
+    }
+    notes_value(out)
 }
 
 /// A key that `sound.duck` made: on the way down, where it is down, until where it is, and back up.
@@ -684,8 +762,8 @@ priv fn read_keys(t: Talk, c: project.Clip, end: tempo.Time, tied: Tied, keys: V
 }
 
 priv fn ties_of_keys(t: Talk, c: project.Clip, end: tempo.Time, tied: Tied, keys: Vec<project.Keyframe>) -> Vec<Tie> {
-    if recall(c) is .Some(k) {
-        if t.again && k.line == t.line && k.keys.len() == keys.len() && !keys.is_empty() {
+    if known_of(c, t) is .Some(k) {
+        if k.keys.len() == keys.len() && !keys.is_empty() {
             let same = true
             for i in 0..keys.len() { if k.keys[i].1 != keys[i].time { same = false } }
             if same { return [x.0 for x in k.keys] }
@@ -694,8 +772,8 @@ priv fn ties_of_keys(t: Talk, c: project.Clip, end: tempo.Time, tied: Tied, keys
     read_keys(t, c, end, tied, keys)
 }
 
-/// What to keep of the keys of a clip, as JSON. Empty when their ties can be read.
-priv fn kept_keys(go: Along, next: Talk, old: project.Clip, c: project.Clip, end: tempo.Time, now_tied: Tied) -> Vec<str> {
+/// What to keep of the keys of a clip. Empty when their ties can be read.
+priv fn kept_keys(go: Along, next: Talk, old: project.Clip, c: project.Clip, end: tempo.Time, now_tied: Tied) -> Vec<(Tie, tempo.Time)> {
     let was = volume_channel(old) ?? return []
     let now = volume_channel(c) ?? return []
     let tied = ties_of(go.scene, go.talk, old)
@@ -705,7 +783,7 @@ priv fn kept_keys(go: Along, next: Talk, old: project.Clip, c: project.Clip, end
     let same = true
     for i in 0..base.len() { if now.keys[i].time != tempo.Time.ZERO && !is_same_tie(base[i], read[i], next.grid.frame()) { same = false } }
     if same { return [] }
-    ["[${tie_numbers(base[i])},${now.keys[i].time.ticks}]" for i in 0..base.len()]
+    [(base[i], now.keys[i].time) for i in 0..base.len()]
 }
 
 /// The keys of a volume over the lines, each with its line. Those of a clip that goes as a whole go with it.
