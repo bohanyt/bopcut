@@ -258,6 +258,37 @@ export default async function ({ page, at, media, pictures, t, tongue, isOwn, st
 		await still("story-photo");
 	});
 
+	await step("one line said again under the pictures, and they go along", async () => {
+		const [line, lasts] = [2, 2300];
+		/** How far each piece of the street begins from its line, and the photo from the line it is for. */
+		const apart = async () => {
+			const lines = await spoken();
+			const photo = (await allClips()).find(({ name }) => name.startsWith("photo"));
+			return [...(await mainClips()).map((piece, i) => piece.startTime - lines[i].startTime), photo.startTime - lines[4].startTime].map((ticks) => ticks / S);
+		};
+		const before = await apart();
+		const was = await lineAt(line);
+		await page.locator('#bar [data-key="script"]').click();
+		await page.locator(lines).nth(line).locator("button").first().click();
+		await due(line);
+		await hums(toneOf(line));
+		await page.locator("#script .record").click();
+		await long(line, lasts);
+		await key("Enter");
+		await idle();
+		await inOrder(LINES.length);
+		const now = await lineAt(line);
+		if (now.to - now.from < was.to - was.from + 0.8) throw Error(`it is not longer: ${(now.to - now.from).toFixed(2)} s`);
+		const after = await apart();
+		const off = after.map((gap, i) => Math.abs(gap - before[i]));
+		if (after.length !== before.length || Math.max(...off) > 0.07) throw Error(`the pictures are off by ${off.map((one) => one.toFixed(2)).join(" ")} s`);
+		const pieces = await mainClips();
+		const holes = pieces.slice(1).map((piece, i) => (piece.startTime - pieces[i].startTime - pieces[i].duration) / S);
+		if (Math.max(...holes.map(Math.abs)) > 0.07) throw Error(`holes between the pictures: ${holes.map((one) => one.toFixed(2)).join(" ")}`);
+		await page.locator('#bar [data-key="script"]').click();
+		return `${(now.to - now.from - was.to + was.from).toFixed(2)} s longer`;
+	});
+
 	// The AI, as a program that got the sentence of "Connect your AI": by the address in it, and the protocol it names.
 	let address = "";
 	let session = "";

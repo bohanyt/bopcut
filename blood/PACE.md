@@ -16,6 +16,18 @@ One row a day, for `DESIGN.md` 7.1. It is meant to show it as it is, also when i
 | 30 Dec (count of the morning) | 86 of 108 | 70 of 108 | 62 of 71, usable 59 of 71 | 0 | nothing to catch up with | - | about 1 h |
 | 31 Dec (not counted again) | at least 86 of 108 | at least 70 of 108 | at least 62 of 71, usable 59 of 71 | 0 | nothing to catch up with | - | about 1 h |
 | 1 Jan (count of the night) | 74 of 106 | 73 of 106 | behaviours 39 of 41 | 0 | nothing to catch up with | - | about 1 h |
+| 2 Jan (not counted again) | at least 74 of 106 | at least 73 of 106 | behaviours 39 of 41 | 0 | nothing to catch up with | - | about 0.5 h |
+
+## 2 January
+
+- The measure of the night was whether it is an application: a double click, a window of its own within a second, no console and no browser tab, and nothing lost when it is closed. It is, on GitHub's Windows and on two real laptops. A newcomer's evening is a test of its own now: install, drop a video, paste a link, record, export, update, go back a version, remove, install again.
+- Closing was most of the work. An export, a download, a recording, words that were just typed and a film an assistant makes each end in another way, and each had been lost once. The worst find of a reader: removing the editor also removed recordings that were in no project yet.
+- A page that had been minimized for long came back empty. One remedy was not enough, two together are, and a test looks at the pixels.
+- On a real card a film of 12 minutes and 44 seconds is exported in two and a half minutes, and it plays at 130 to 140 pictures a second.
+- What lies over recorded lines goes along when one is said again. Three rounds of readers found wrong orders, each time in films somebody had changed by hand. In the end random films found what readers and written tests did not, and the rule became one in place of several.
+- "Close pauses" cut soft speech, a guest who said one thing, and sound that could not be read. Now it cuts nothing where somebody may speak.
+- Bad for us: a helper reported twice that its tests passed, and the job that runs them had not finished. One test of 1,362 was wrong itself, and cost a round.
+- Lost to other things: GitHub did not answer most calls from here for hours.
 
 ## 1 January
 

@@ -69,6 +69,8 @@ priv struct Work {
     old: u64 = 0
     /// Those of them that are videos without their own sound: it can be a clip of its own.
     silent: Vec<u64> = []
+    /// Clips that should be longer than their files are. A transition after one waits until the two clips touch again.
+    short: Vec<u64> = []
 }
 
 priv fn layer_of(place: project.TrackPlace) -> Layer { match place { .Overlay(_) => .Overlay, .Main => .Main, .Audio(_) => .Audio } }
