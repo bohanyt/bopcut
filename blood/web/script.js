@@ -151,8 +151,14 @@ export function scriptCard(place, surface) {
 		script.failed = true;
 		draw();
 	});
-	const again = tool("again", "turn-again", () => read());
-	const close = tool("close", "close", turnScript);
+	const again = tool("again", "turn-again", async () => {
+		await read();
+		if (lines.length) takeFocus();
+	});
+	const close = tool("close", "close", () => {
+		turnScript();
+		surface.focus({ preventScroll: true });
+	});
 	const tools = make("div", { className: "tools" }, record, over, hearIt, retake, up, down, roll, slower, faster, smaller, larger);
 	// After the mouse the keys go on with the next step: Enter records, ends the take, and keeps it.
 	tools.addEventListener("click", ({ detail }) => detail && takeFocus());
