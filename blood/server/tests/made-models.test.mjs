@@ -177,7 +177,7 @@ test("an agent has a character drawn, a place built and a face put on, each kept
 		{ do: "model.face", clip: "ann", face: "angry", at: 1 },
 		{ do: "model.face", clip: "ann", eyeR: "closed", at: 2, seconds: 0.5 },
 	);
-	assert.equal(made[5].clip, "Ann");
+	assert.equal(made[5].clip, "ann");
 	assert.ok(made[5].eyes.includes("closed") && made[5].mouths.length > 3 && made[5].extras.length, JSON.stringify(made[5]));
 	assert.deepEqual(names(), ["Ann face.glb", "Ann.glb", "person.glb", "photo.png", "skin.png", "street.glb"]);
 	// Stickers somebody drew, from a folder that is open, by its name too.

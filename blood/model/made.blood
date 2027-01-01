@@ -80,7 +80,7 @@ priv fn stickers(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
         if hide is .Some(all) { make.json("hide", animation.names_json(all)) }
         let v = feature.Values.new()
         v.json("needs", "[\"character\"]")
-        v.text("of", "${called(old)} face")
+        v.text("of", "${if old.name.is_empty() { called(old) } else { old.name.clone() }} face")
         v.json("make", make.done())
         return feature.says(v)
     }
