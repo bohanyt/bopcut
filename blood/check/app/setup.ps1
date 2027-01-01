@@ -18,7 +18,8 @@ function Test-That($what, $is) { if ($is) { "ok    $what" } else { throw "FAILED
 function Wait-For($seconds, [scriptblock]$until) {
 	for ($end = (Get-Date).AddSeconds($seconds); (Get-Date) -lt $end; Start-Sleep -Milliseconds 100) { $got = & $until; if ($got) { return $got } }
 }
-function Get-Nodes { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like "*app.js*--icon*" }) }
+function Get-Nodes { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like "*app.js*" }) }
+function Get-Windows { @(Get-Process -Name bopcut -ErrorAction SilentlyContinue) }
 
 # The window of the installer: the only one of its program that has a button.
 function Get-Wizard { $ui::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -eq "TWizardForm" } | Select-Object -First 1 }
@@ -121,9 +122,10 @@ $before = @([Seen]::Now())
 $seen = @{}
 $count = ([regex]::Matches((Read-Log), "It runs already at")).Count
 $clock = [Diagnostics.Stopwatch]::StartNew()
-Start-Process $desktop
-$null = Wait-For 20 { foreach ($one in [Seen]::Now()) { if ($before -notcontains $one) { $seen[$one] = [Math]::Round($clock.Elapsed.TotalSeconds, 1) } }; ([regex]::Matches((Read-Log), "It runs already at")).Count -gt $count }
-Test-That "a double click finds the one that runs" (([regex]::Matches((Read-Log), "It runs already at")).Count -gt $count)
+$again = Start-Process $desktop -PassThru
+$isOver = { if (Get-Windows) { $again.HasExited } else { ([regex]::Matches((Read-Log), "It runs already at")).Count -gt $count } }
+$null = Wait-For 20 { foreach ($one in [Seen]::Now()) { if ($before -notcontains $one) { $seen[$one] = [Math]::Round($clock.Elapsed.TotalSeconds, 1) } }; & $isOver }
+Test-That "a double click finds the one that runs" ((& $isOver) -and @(Get-Nodes).Count -eq 1 -and @(Get-Windows).Count -le 1)
 "windows meanwhile, with the second they were last seen: $(@($seen.Keys | ForEach-Object { "$_ at $($seen[$_])" }) -join '; ')"
 Test-That "no window of a console opened on the screen" (@($seen.Keys | Where-Object { $_ -match "^(node|cmd|conhost|OpenConsole|WindowsTerminal) \|" -and $_ -notmatch "\(minimized\)" }).Count -eq 0)
 
@@ -141,7 +143,7 @@ New-Item -ItemType Directory -Force "$data\projects\holiday" | Out-Null
 Set-Content "$data\projects\holiday\project.json" "dear"
 Set-Content "$place\mine.txt" "mine"
 # What comes together in some weeks.
-foreach ($one in "$data\window\EBWebView\Default\Cookies", "$data\updates.json", "$data\projects\.small\a.mp4", "$data\projects\.deleted-1\project.json", "$place\bopcut.exe.WebView2\EBWebView\Local State") { New-Item -ItemType Directory -Force (Split-Path $one) | Out-Null; Set-Content $one "left" }
+foreach ($one in "$data\window\EBWebView\Default\Cookies", "$data\updates.json", "$data\projects\.small\a.mp4", "$data\projects\.deleted-1\project.json", "$place\bopcut.exe.WebView2\EBWebView\Local State") { if (-not (Test-Path $one)) { New-Item -ItemType Directory -Force (Split-Path $one) | Out-Null; Set-Content $one "left" } }
 function Remove-It($word) {
 	$run = Start-Process $app.UninstallString.Trim('"') -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", $word -PassThru -Wait
 	# It goes on in a copy of itself.
@@ -149,7 +151,7 @@ function Remove-It($word) {
 	Test-That "it is out of Windows' list" (-not (Test-Path $entry))
 }
 Remove-It "/keep"
-Test-That "nothing of it runs" (@(Get-Nodes).Count -eq 0)
+Test-That "nothing of it runs" (@(Get-Nodes).Count -eq 0 -and @(Get-Windows).Count -eq 0)
 Test-That "the shortcuts are gone" (-not (Test-Path $desktop) -and -not (Test-Path $menu))
 $left = (Get-ChildItem -Force $place | ForEach-Object Name) -join ", "
 Test-That "of its folder there is left: $left" ($left -eq "mine.txt")

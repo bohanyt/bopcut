@@ -1,0 +1,58 @@
+// The window of the editor on Windows, `bopcut.exe` with what it needs beside it. It lies beside the starter, where the
+// shortcuts lead, and every version brings the one that belongs to it in its folder `window`. When a version runs, its
+// window takes the place of the one that is there: after an update, and after the way back too.
+//
+// Windows lets nobody write over a program that runs, but gives it another name: the window that is open goes on with its
+// old files until it is closed (window/README.md). They go at a later start.
+
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
+import { madeIn } from "./shelf.js";
+
+/** What a window is made of. Nothing else of a version ever gets out of its folder. */
+const PART = /^window\/(bopcut\.exe|bopcut\.exe\.config|[A-Za-z0-9.]+\.dll)$/;
+const sumOf = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+/** Deletes a file that may be in use. Answers whether it is gone. */
+function gone(path) {
+	try {
+		if (existsSync(path)) unlinkSync(path);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Puts the window of version `id` beside the starter. Answers whether another one is there now. */
+export function putWindow(shelf, id) {
+	const files = Object.entries(madeIn(shelf.at(id))?.files ?? {}).flatMap(([path, [, sum]]) => (PART.test(path) ? [{ from: shelf.at(id, path), to: join(shelf.home, path.slice("window/".length)), sum }] : []));
+	if (!files.some(({ to }) => to.endsWith("bopcut.exe"))) return false;
+	const free = files.map(({ to }) => gone(`${to}.old`) && gone(`${to}.new`)).every(Boolean);
+	const other = files.filter(({ to, sum }) => !existsSync(to) || sumOf(to) !== sum);
+	// Two windows before this one is still open: the next start does it.
+	if (!other.length || !free) return false;
+	const done = [];
+	try {
+		for (const { from, to, sum } of other) {
+			copyFileSync(from, `${to}.new`);
+			if (sumOf(`${to}.new`) !== sum) throw Error(`${to}.new is not the one of the list`);
+		}
+		for (const { to } of other) {
+			const had = existsSync(to);
+			if (had) renameSync(to, `${to}.old`);
+			done.push({ to, had });
+			renameSync(`${to}.new`, to);
+		}
+	} catch (error) {
+		// All of them or none: they belong together.
+		for (const { to, had } of done.reverse()) {
+			gone(to);
+			if (had) renameSync(`${to}.old`, to);
+		}
+		for (const { to } of other) gone(`${to}.new`);
+		throw error;
+	}
+	for (const { to } of other) gone(`${to}.old`);
+	return true;
+}

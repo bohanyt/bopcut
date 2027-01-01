@@ -3,9 +3,9 @@
 ;
 ;   ISCC.exe /DPacked=<folder with bopcut-next> /DOut=<folder> setup.iss
 ;
-; When that folder has bopcut.exe, the window of the editor, the shortcuts and the last button open it. The setup asks one
-; thing of it: `bopcut.exe --close` ends the one that runs, with its editor, and comes back when both are gone. Without it
-; they start the editor itself, which opens in the browser.
+; When that folder has bopcut.exe, the window of the editor (window/), the shortcuts and the last button open it. One that
+; is open is closed as a person closes it, so it asks when something goes on in it. Without bopcut.exe they start the
+; editor itself, which opens in the browser.
 ;
 ; Versions of the editor lie in {app}\versions, and the starter in {app}\app chooses one (starter.js). A setup brings one,
 ; and an update another beside it. An older copy has the editor itself in {app}\app\blood: that goes.
@@ -94,7 +94,7 @@ en.PickFolder=Where should bopcut go? It gets a folder of its own there.
 en.Icon=Shortcut on the desktop
 en.Open=Open bopcut
 en.Runs=bopcut is open
-en.RunsNote=It has to close first. What you did is saved. An export that still runs stops.
+en.RunsNote=It has to close first. What you did is saved. If an export is still going on, it asks you first.
 en.CloseIt=Close it and go on
 en.StillRuns=bopcut did not close. Close its window yourself, then try again.
 en.Projects=Your projects stay on this computer: %1, in%n%2%n%nInstall bopcut again and they are all there.
@@ -115,7 +115,7 @@ id.PickFolder=bopcut mau ditaruh di mana? Nanti dapat folder sendiri di situ.
 id.Icon=Pintasan di desktop
 id.Open=Buka bopcut
 id.Runs=bopcut lagi terbuka
-id.RunsNote=Harus ditutup dulu. Yang sudah kamu kerjakan tersimpan. Ekspor yang masih jalan berhenti.
+id.RunsNote=Harus ditutup dulu. Yang sudah kamu kerjakan tersimpan. Kalau ekspor masih jalan, kamu ditanya dulu.
 id.CloseIt=Tutup dan lanjut
 id.StillRuns=bopcut belum tertutup. Tutup sendiri jendelanya, lalu coba lagi.
 id.Projects=Proyek kamu tetap ada di komputer ini: %1, di%n%2%n%nPasang bopcut lagi, semuanya ada di situ.
@@ -126,6 +126,16 @@ id.Projects=Proyek kamu tetap ada di komputer ini: %1, di%n%2%n%nPasang bopcut l
 Type: files; Name: "{autodesktop}\{#Name}.lnk"; Check: IsOlder('blood')
 Type: filesandordirs; Name: "{app}\app\notices"; Check: IsOlder('notices')
 Type: filesandordirs; Name: "{app}\app\blood"; Check: IsOlder('blood')
+
+; What an update of the window left (own-window.js).
+Type: files; Name: "{app}\bopcut.exe.old"
+Type: files; Name: "{app}\bopcut.exe.config.old"
+Type: files; Name: "{app}\*.dll.old"
+
+[UninstallDelete]
+Type: files; Name: "{app}\bopcut.exe.*"
+Type: files; Name: "{app}\*.dll.old"
+Type: files; Name: "{app}\*.dll.new"
 
 [Files]
 Source: "{#Packed}\bopcut-next\app\*"; DestDir: "{app}\app"; Flags: recursesubdirs ignoreversion
@@ -212,25 +222,28 @@ begin
 	Result := Icon.Checked;
 end;
 
-{ Whether the editor in a folder runs, its window or what is behind it. Windows is asked and not the editor: an older
-  one would take the question for a start. }
-function RunsIn(Folder: String): Boolean;
+{ Which programs of this name in a folder run, as taskkill is told them, or ''. Windows is asked and not the editor: an
+  older one would take the question for a start. }
+function Running(Folder, Name: String): String;
 var
 	Locator, Service, Found, One: Variant;
 	Path: String;
-	I: Integer;
+	I, Id: Integer;
 begin
-	Result := False;
+	Result := '';
 	try
 		Locator := CreateOleObject('WbemScripting.SWbemLocator');
 		Service := Locator.ConnectServer('.', 'root\CIMV2');
-		Found := Service.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name = "node.exe" OR Name = "bopcut.exe"');
+		Found := Service.ExecQuery('SELECT ExecutablePath, ProcessId FROM Win32_Process WHERE Name = "' + Name + '"');
 		for I := 0 to Found.Count - 1 do begin
 			One := Found.ItemIndex(I);
 			{ Of somebody else's program Windows does not say where it is. }
 			if not VarIsNull(One.ExecutablePath) then begin
 				Path := One.ExecutablePath;
-				if CompareText(Copy(Path, 1, Length(Folder) + 1), Folder + '\') = 0 then Result := True;
+				if CompareText(Copy(Path, 1, Length(Folder) + 1), Folder + '\') = 0 then begin
+					Id := One.ProcessId;
+					Result := Result + ' /PID ' + IntToStr(Id);
+				end;
 			end;
 		end;
 	except
@@ -238,14 +251,25 @@ begin
 	end;
 end;
 
-{ Ends the editor that runs, and waits until it is gone. }
-procedure StopEditor;
+function RunsIn(Folder: String): Boolean;
+begin
+	Result := Running(Folder, 'bopcut.exe') + Running(Folder, 'node.exe') <> '';
+end;
+
+{ Closes the window as its own button does, and waits so many seconds: it asks when something goes on in it. Then ends
+  an editor that runs without a window, and waits until it is gone. }
+procedure StopEditor(Seconds: Integer);
 var
 	Answer, I: Integer;
-	Starter: String;
+	Window, Starter: String;
 begin
-	if FileExists(ExpandConstant('{app}\bopcut.exe')) then
-		Exec(ExpandConstant('{app}\bopcut.exe'), '--close', '', SW_HIDE, ewWaitUntilTerminated, Answer);
+	Window := Running(ExpandConstant('{app}'), 'bopcut.exe');
+	if Window <> '' then begin
+		Exec(ExpandConstant('{sys}\taskkill.exe'), Window, '', SW_HIDE, ewWaitUntilTerminated, Answer);
+		for I := 1 to Seconds * 2 do if Running(ExpandConstant('{app}'), 'bopcut.exe') <> '' then Sleep(500);
+		{ Somebody keeps it open. }
+		if Running(ExpandConstant('{app}'), 'bopcut.exe') <> '' then Exit;
+	end;
 	Starter := ExpandConstant('{app}\app\start.js');
 	{ An older copy. }
 	if not FileExists(Starter) then Starter := ExpandConstant('{app}\app\blood\app\start.js');
@@ -390,7 +414,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-	StopEditor;
+	StopEditor(60);
 	Result := '';
 	if RunsIn(ExpandConstant('{app}')) then Result := CustomMessage('StillRuns');
 end;
@@ -438,10 +462,37 @@ begin
 	for I := 1 to ParamCount do if CompareText(ParamStr(I), Asked) = 0 then Result := True;
 end;
 
-{ What the window keeps for itself: a browser's folder, and nothing of the person's. }
+{ What the window keeps for itself: a browser's folder, and nothing of the person's. That browser ends a little later. }
 procedure RemoveWindow(Folder: String);
+var
+	I: Integer;
 begin
-	if not IsLink(Folder) and (DirExists(Folder + '\EBWebView') or FileExists(Folder + '\Local State')) then DelTree(Folder, True, True, True);
+	if IsLink(Folder) or not (DirExists(Folder + '\EBWebView') or FileExists(Folder + '\Local State')) then Exit;
+	for I := 1 to 20 do if DirExists(Folder) then begin
+		DelTree(Folder, True, True, True);
+		if DirExists(Folder) then Sleep(500);
+	end;
+end;
+
+{ Without questions it does not wait for an answer either. Else who keeps the window open keeps the editor. }
+procedure CloseForGood;
+var
+	Answer: Integer;
+	Window: String;
+begin
+	if UninstallSilent then begin
+		StopEditor(10);
+		Window := Running(ExpandConstant('{app}'), 'bopcut.exe');
+		if Window = '' then Exit;
+		Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T' + Window, '', SW_HIDE, ewWaitUntilTerminated, Answer);
+		StopEditor(10);
+		Exit;
+	end;
+	repeat
+		StopEditor(60);
+		if not RunsIn(ExpandConstant('{app}')) then Exit;
+	until MsgBox(CustomMessage('StillRuns'), mbError, MB_RETRYCANCEL) <> IDRETRY;
+	Abort;
 end;
 
 procedure RemoveData;
@@ -458,6 +509,8 @@ begin
 	DeleteFile(Data + '\tools\yt-dlp.exe');
 	DeleteFile(Data + '\tools\yt-dlp.exe.part');
 	if not IsLink(Data + '\tools') then RemoveDir(Data + '\tools');
+	DeleteFile(Data + '\window-log.txt');
+	DeleteFile(Data + '\window-place.txt');
 	DeleteFile(Data + '\log.txt');
 	DeleteFile(Data + '\log.txt.old');
 	DeleteFile(Data + '\port');
@@ -481,7 +534,7 @@ procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
 	if Step = usUninstall then begin
 		Everything := IsAsked('/projects');
-		StopEditor;
+		CloseForGood;
 		RemoveVersions;
 		RemoveWindow(ExpandConstant('{app}\bopcut.exe.WebView2'));
 	end;

@@ -9,10 +9,11 @@
 //   FILES        a folder with film.mp4, and where exports go
 //   PLAYWRIGHT   where playwright-core is
 //   PORT         the debugging port of the window
-//   STAND_IN     set while that is a window of Edge: it asks for the microphone, where ours doesn't
+//   PLACE        where the editor is installed, for the window an update brings
 //   FFPROBE      the program that looks at a finished film
 // It goes through the debugging port, so the window is the one the person has, with the page as it is. A step that fails
 // does not stop the ones after it. It presses, types, drops and pastes; what the page knows is only read.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -52,7 +53,6 @@ page.on("console", (line) => line.type() === "error" && wrong.push(line.text().s
 // A finished film goes to the made-up folder of downloads, and the window to choose a place is the system's.
 const own = await browser.newBrowserCDPSession();
 await own.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: resolve(files), eventsEnabled: true }).catch((error) => console.log(`        downloads stay where they are: ${error.message.split("\n")[0]}`));
-if (process.env.STAND_IN) await own.send("Browser.grantPermissions", { origin: at, permissions: ["audioCapture"] });
 const noDialog = () => void (window.showSaveFilePicker = undefined);
 await context.addInitScript(noDialog);
 await page.evaluate(noDialog);
@@ -259,6 +259,13 @@ const PARTS = {
 		const runs = async (id) => {
 			for (const end = Date.now() + 90000; (await state().catch(() => null))?.id !== id; await sleep(300)) if (Date.now() > end) throw Error(`version ${id} does not run`);
 		};
+		/** The window that lies beside the starter is the one this version brought. */
+		const hasWindow = async (id) => {
+			const [, sum] = JSON.parse(readFileSync(join(process.env.PLACE, "versions", id, "made.json"), "utf8")).files["window/bopcut.exe"];
+			const now = () => createHash("sha256").update(readFileSync(join(process.env.PLACE, "bopcut.exe"))).digest("hex");
+			for (const end = Date.now() + 60000; now() !== sum; await sleep(500)) if (Date.now() > end) throw Error("bopcut.exe is not that of this version");
+			return `${sum.slice(0, 8)}; beside it ${readdirSync(process.env.PLACE).join(", ")}`;
+		};
 		const first = (await state())?.id;
 		const second = idOf("second");
 		try {
@@ -290,6 +297,7 @@ const PARTS = {
 				await until((clips) => window.editor.report().clips >= clips, told.clips ?? 1, 30000);
 				return `version ${second}`;
 			}, 200000);
+			await step("its window is in its place, while the one before is open", () => hasWindow(second));
 			await step("the version before is where one finds it, and comes back", async () => {
 				await page.goto(`${at}/?tab=setup`);
 				await page.locator('#edition button:text("Go back to the version before")').click();
@@ -299,6 +307,7 @@ const PARTS = {
 				await runs(first);
 				return `version ${first}`;
 			}, 120000);
+			await step("and its window too", () => hasWindow(first));
 			await step("its projects are there", async () => {
 				await page.goto(`${at}/`);
 				await page.locator(`a[href*="${told.project}"]`).first().waitFor({ timeout: 30000 });

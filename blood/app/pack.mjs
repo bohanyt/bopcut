@@ -79,6 +79,10 @@ put(join(asked.node, "LICENSE"), join(notices, "node-LICENSE.txt"));
 if (asked.window) for (const name of readdirSync(join(asked.window, "notices"))) put(join(asked.window, "notices", name), join(notices, name));
 put(join(blood, "app", "onnxruntime-LICENSE.txt"), join(notices, "onnxruntime-LICENSE.txt"));
 
+// The window belongs to the version, which puts it beside the starter when it is another one (own-window.js).
+const ofWindow = asked.window ? readdirSync(asked.window, { withFileTypes: true }).filter((one) => one.isFile()).map(({ name }) => name) : [];
+for (const name of ofWindow) put(join(asked.window, name), join(version, "window", name));
+
 const node = NODE_NAMES[windows ? "windows" : "linux"];
 
 // What it is made of, by which an update and a deletion go. Node.js counts as a part of it, and lies with the starter.
@@ -100,7 +104,7 @@ writeFileSync(join(top, "app", "package.json"), `{ "private": true, "type": "mod
 put(join(asked.node, node), join(top, "app", node));
 put(join(blood, "app", "README.txt"), join(top, "README.txt"));
 if (windows) {
-	if (asked.window) for (const { name } of readdirSync(asked.window, { withFileTypes: true }).filter((one) => one.isFile())) put(join(asked.window, name), join(top, name));
+	for (const name of ofWindow) put(join(asked.window, name), join(top, name));
 	writeFileSync(join(top, "Open the editor.cmd"), readFileSync(join(blood, "app", "start.cmd"), "utf8").replace(/\r?\n/g, "\r\n"));
 } else {
 	for (const [from, to] of [["start.sh", "open-the-editor.sh"], ["remove.sh", "remove-the-editor.sh"]]) {

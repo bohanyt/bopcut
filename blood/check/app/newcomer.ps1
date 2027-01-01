@@ -69,19 +69,18 @@ $env:BOPCUT_NEXT_DATA = $data
 $env:USERPROFILE = $home_
 $env:APPDATA = "$home_\AppData\Roaming"
 $env:LOCALAPPDATA = "$home_\AppData\Local"
-# Only the stand-in asks for this one (stand-in.cs).
-$env:BOPCUT_NEXT_WINDOW = "edge"
 $env:PORT = "9333"
-# A microphone that beeps, and a program that draws where there is no graphics card. Whether somebody may use the
+# A microphone that beeps, and a program that draws where there is no graphics card. Whether the page may use the
 # microphone is for the window to say: nothing here switches that question off.
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$env:PORT --use-fake-device-for-media-stream --enable-unsafe-webgpu --enable-unsafe-swiftshader --ignore-gpu-blocklist"
 
 function Get-Ours { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)" -like "$place\*" }) }
-# The program that has the window: ours, or Edge in its place.
-function Get-Window {
-	$of = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='bopcut.exe'" | Where-Object { "$($_.ExecutablePath)" -like "$place\*" -or ($_.CommandLine -like "*--app=*" -and $_.CommandLine -notlike "*--type=*") } | ForEach-Object ProcessId)
-	if (-not $of.Count) { return }
-	Get-Process -Id $of -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object -First 1
+function Get-Window { Get-Process -Name bopcut -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$place\*" -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object -First 1 }
+# A button of a question the window asks.
+function Push($words, $seconds = 20) {
+	$one = Wait-For $seconds { Find-Button $words @("bopcut") }
+	Assert $one "the window does not ask `"$words`""
+	$one.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 function Open-It {
 	Start-Process $desktop
@@ -90,15 +89,16 @@ function Open-It {
 	$null = Wait-For 30 { try { (Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$env:PORT/json/version").StatusCode -eq 200 } catch { $false } }
 	$window
 }
-function Close-It($name) {
+# -Answer: what the person says when it asks, and then it has to ask.
+function Close-It($name, $answer) {
 	$window = Get-Window
 	Assert $window "there is no window to close"
 	$null = $window.CloseMainWindow()
-	Start-Sleep 2
-	Save-Screen $name
-	# Ours may ask first, in its own words.
-	$null = Wait-For 5 { -not (Get-Window) }
-	foreach ($words in "Close anyway", "Close", "Yes") { if (Get-Window) { $one = Find-Button $words @("bopcut"); if ($one) { $null = [Presses]::PostMessage([IntPtr]$one.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); "asked, and answered: $words" } } }
+	if ($answer) {
+		Assert (Wait-For 20 { Find-Button $answer @("bopcut") }) "the window does not ask"
+		Save-Screen $name
+		Push $answer
+	}
 	Assert (Wait-For 40 { -not (Get-Window) -and -not (Get-Ours) }) "it goes on: $((Get-Ours | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', ')"
 }
 function Do-Part($part) {
@@ -143,8 +143,8 @@ $env:FFPROBE = ($tools -split ";" | ForEach-Object { "$_\ffprobe.exe" } | Where-
 # What somebody has from their phone.
 if (-not $ffmpeg) { "there is no FFmpeg, so there is no film"; exit 1 }
 & $ffmpeg -v error -nostdin -y -f lavfi -i testsrc2=s=1280x720:r=30:d=6 -f lavfi -i sine=440:d=6 -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -movflags +faststart "$downloads\film.mp4"
-# The stand-in is a window of Edge, which asks for the microphone itself.
-if (-not (Test-Path "$place\*WebView2*")) { $env:STAND_IN = "1" }
+# For the window that an update brings (own-window.js).
+$env:PLACE = $place
 
 "== opened by the shortcut"
 Do-Step "the window is there within seconds, and no other one was seen" {
@@ -158,12 +158,12 @@ Do-Step "the window is there within seconds, and no other one was seen" {
 	Save-Screen "opened"
 	$list = @($seen.Keys | ForEach-Object { "$_ at $($seen[$_]) s" }) -join "; "
 	Assert $came "no window came: $list"
-	Assert (@($seen.Keys | Where-Object { $_ -match "^(node|cmd|conhost|OpenConsole|WindowsTerminal|powershell|chrome|firefox|iexplore) \|" }).Count -eq 0) "others came: $list"
+	Assert (@($seen.Keys | Where-Object { $_ -match "^(node|cmd|conhost|OpenConsole|WindowsTerminal|powershell|msedge|chrome|firefox|iexplore) \|" }).Count -eq 0) "others came: $list"
 	Assert ($long -lt 20) "it took $long s"
 	"after $long s: $list"
 }
 Do-Step "the evening" { Do-Part "first" }
-Do-Step "closed in the middle of an export" { Do-Part "leaves"; Close-It "closed-in-an-export" }
+Do-Step "closed in the middle of an export" { Do-Part "leaves"; Close-It "closed-in-an-export" "Close now" }
 Do-Step "opened again, and closed while words are typed" { $null = Open-It; Do-Part "typing"; Close-It "closed-while-typing" }
 Do-Step "opened again, and all is there" { $null = Open-It; Do-Part "again" }
 Do-Step "a newer version, and back" { Do-Part "update" }
@@ -173,13 +173,17 @@ Do-Step "the window is the same after that" { Assert (Get-Window) "it is gone"; 
 $kept = Get-Projects
 Do-Step "Windows' list has it, and removes it" {
 	$app = Get-ItemProperty $entry
-	# As somebody does who forgot that it is open.
+	# As somebody does who forgot that it is open, and that an export goes on.
 	$null = Open-It
+	Do-Part "leaves"
 	$null = Start-Process $app.UninstallString.Trim('"') -PassThru
 	$removers = @("_unins", "_iu", "unins")
 	Assert (Wait-For 30 { Find-Button "Yes" $removers }) "nobody asks"
 	Save-Screen "remove-1"
 	Press "Yes" $removers
+	Assert (Wait-For 20 { Find-Button "Close now" @("bopcut") }) "the window goes without a word about the export"
+	Save-Screen "remove-asks"
+	Push "Close now"
 	Assert (Wait-For 120 { Find-Button "OK" $removers }) "it does not end"
 	Save-Screen "remove-2"
 	Press "OK" $removers

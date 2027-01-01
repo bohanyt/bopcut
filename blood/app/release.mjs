@@ -6,7 +6,7 @@
 // one or two lines of what is new: { "en": ["…"], "id": ["…"] }. FOLDER gets newest.json, newest.json.sig and the
 // archives, each named by its sum. Put the archives there first and newest.json last, when all of it is published.
 //
-// Three archives, by how often they change: Node.js; the packages, the fonts and the library that hears speech; and the
+// Three archives, by how often they change: Node.js; the packages, the fonts, the library that hears speech and the window on Windows; and the
 // program. An update brings those that are others.
 
 import { createHash, createPrivateKey, sign } from "node:crypto";
@@ -25,7 +25,7 @@ const { files, format } = madeIn(join(versions, id));
 const isNode = (path) => Object.values(NODE_NAMES).includes(path);
 const pathOf = (path) => (isNode(path) ? join(asked.packed, "app", path) : join(versions, id, path));
 
-const kindOf = (path) => (isNode(path) ? "node" : /^(notices|blood\/node_modules|blood\/web\/(fonts|speech\/lib))\//.test(path) ? "parts" : "program");
+const kindOf = (path) => (isNode(path) ? "node" : /^(window|notices|blood\/node_modules|blood\/web\/(fonts|speech\/lib))\//.test(path) ? "parts" : "program");
 mkdirSync(asked.out, { recursive: true });
 const archives = [];
 for (const kind of ["node", "parts", "program"]) {
