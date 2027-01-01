@@ -158,7 +158,7 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let growth = if goes_on { 1.0 } else { picked.size }
     let turned = if goes_on { 0.0 } else { picked.turn }
     // Picked again, the thing is measured against how it was where the keys that stay end.
-    let then = if from is .Some(t) { grown_at(w, old, t.sub(grid.frame()).max(old.start)) } else { (1.0, 0.0) }
+    let then: (f64, f64) = if from is .Some(t) { grown_at(w, old, t.sub(grid.frame()).max(old.start)) } else { (1.0, 0.0) }
     for x in points {
         if from is .Some(t) && x.time < t { continue }
         let (px, py) = on_video(rest, body, x)
