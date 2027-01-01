@@ -31,7 +31,9 @@ async function prepares(page, as = "wav") {
 	}
 	await page.locator("#head").getByRole("button", { name: "Export", exact: true }).click();
 	await page.selectOption('#export select[aria-label="Format"]', as);
-	await page.waitForFunction(() => /^About/.test(document.querySelector("#export footer .line").textContent) && !document.querySelector("#export .go").disabled, null, { timeout: 30000 });
+	await page.waitForFunction(() => /^About/.test(document.querySelector("#export footer .line").textContent) && !document.querySelector("#export .go").disabled, null, { timeout: 30000 }).catch(async (error) => {
+		throw Error(`the export says "${await page.textContent("#export footer .line")}": ${error.message}`);
+	});
 }
 async function exports(page, as) {
 	await prepares(page, as);
@@ -108,7 +110,7 @@ const DOES = {
 		const project = new URL(page.url()).searchParams.get("shared");
 		const sent = await (await fetch(`${at}/media/${project}?name=tone.wav&duration=3`, { method: "PUT", body: wav(3, tone(0.3, 440)) })).json();
 		assert.equal(sent.ok, true, JSON.stringify(sent));
-		const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "do", arguments: { project, ops: [{ do: "place", media: sent.media, duration: 3, id: "tone" }] } } };
+		const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "do", arguments: { project, ops: [{ do: "place", media: sent.media, duration: 3, id: "tone" }, { do: "text.title", text: "A film", start: 0, duration: 4 }] } } };
 		const said = await (await fetch(`${at}/agent/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(call) })).json();
 		assert.ok(said.result && !said.result.isError, JSON.stringify(said));
 		await page.waitForFunction((media) => window.editor.projectText().includes(`"${media}"`), sent.media, { timeout: 10000 });

@@ -38,7 +38,7 @@ sealed class MainWindow : Form
 	CoreWebView2Environment environment;
 	/// <summary>Where the editor is, as "http://127.0.0.1:4870".</summary>
 	string at;
-	bool isShown, isAskedToEnd;
+	bool isShown, isAskedToEnd, wasDown;
 	/// <summary>When the editor was started again by itself, so that one that always falls over is not started for ever.</summary>
 	readonly Queue<DateTime> starts = new Queue<DateTime>();
 
@@ -173,11 +173,29 @@ sealed class MainWindow : Form
 		core.NavigationStarting += Goes;
 		core.NavigationCompleted += Came;
 		core.DocumentTitleChanged += (_, __) => Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "bopcut" : core.DocumentTitle;
-		core.ContainsFullScreenElementChanged += (_, __) => place.Full(this, core.ContainsFullScreenElement);
+		core.ContainsFullScreenElementChanged += (_, __) =>
+		{
+			place.Full(this, core.ContainsFullScreenElement);
+			ShowAgain();
+		};
 		await saving.Serve(core, environment);
 		core.ProcessFailed += Fell;
 		KeepAwake();
 		if (at != null) Show(at);
+	}
+
+	/// <summary>
+	/// The view can stay empty when its window comes back, though the page goes on in it: another size has it draw all of it.
+	/// It is not hidden and shown for that, as a page that is hidden stops what plays.
+	/// </summary>
+	async void ShowAgain()
+	{
+		if (web == null || IsDisposed) return;
+		web.Dock = DockStyle.None;
+		web.Height -= 1;
+		await Task.Delay(50);
+		if (web == null || IsDisposed) return;
+		web.Dock = DockStyle.Fill;
 	}
 
 	void KeepAwake()
@@ -325,5 +343,7 @@ sealed class MainWindow : Form
 	{
 		base.OnSizeChanged(e);
 		if (WindowState != FormWindowState.Minimized) closing?.Back();
+		if (wasDown && WindowState != FormWindowState.Minimized) ShowAgain();
+		wasDown = WindowState == FormWindowState.Minimized;
 	}
 }

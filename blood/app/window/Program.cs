@@ -2,10 +2,12 @@
 // page with the WebView2 that Windows has, and ends the editor when it is closed. README.md says how it is built.
 //
 //   bopcut.exe [--data FOLDER]     opens the window, or brings the one that is there to the front
+//   bopcut.exe --browser           as on a computer without WebView2: the editor opens in the browser
 using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -71,7 +73,7 @@ static class Program
 			if (!TakeOrShow(one, seen, front)) return 0;
 			try
 			{
-				if (!HasWebView())
+				if (args.Contains("--browser") || !HasWebView())
 				{
 					InBrowser();
 					return 0;
