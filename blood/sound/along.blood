@@ -644,7 +644,7 @@ priv fn remember(mut b: Bench, go: Along, rest: Rest) fails { No } {
         if was is .Some(k) {
             for one in k.lines {
                 if one.line == t.line { continue }
-                if known_on(go, s, one, c.start.sub(old.start), c.end().add(short).sub(wished), times_of(old, c)) is .Some(now) { lines.push(known_json(now)) }
+                if known_on(go, s, one, c.start.sub(old.start), c.end().add(short).sub(wished), key_moves(old, c)) is .Some(now) { lines.push(known_json(now)) }
             }
         }
         if !lines.is_empty() { v.json("lines", "[${std.text.join(lines, ",")}]") }
@@ -669,7 +669,7 @@ priv fn remember(mut b: Bench, go: Along, rest: Rest) fails { No } {
 }
 
 /// The times of the volume keys of a clip in it, before and now. Empty when some of them went.
-priv fn times_of(old: project.Clip, c: project.Clip) -> Vec<(tempo.Time, tempo.Time)> {
+priv fn key_moves(old: project.Clip, c: project.Clip) -> Vec<(tempo.Time, tempo.Time)> {
     let was = volume_channel(old) ?? return []
     let now = volume_channel(c) ?? return []
     if was.keys.len() != now.keys.len() { return [] }
