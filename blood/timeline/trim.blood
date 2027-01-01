@@ -58,7 +58,7 @@ pub fn put_at(s: project.Scene, how: How, mut ids: Ids, all: Vec<NewTimes>) -> V
     let w = work_on(s)
     for x in all {
         let i = find_piece(s, w, x.clip) ?? fail .NoClip { id: x.clip.clone() }
-        let p = w.pieces[i]
+        let p = w.pieces[i].clone()
         if p.locked { fail .Locked }
         let c = old_clip(s, w, i)
         let by = x.end.sub(x.start).max(how.frame().min(p.duration)).sub(p.duration)

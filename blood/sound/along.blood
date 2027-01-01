@@ -235,15 +235,16 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
     for place in s.clips_where({ _ => true }) {
         let old = s.clip_at(place) ?? continue
         if is_line(old) { continue }
-        let new = b.p.scenes[0].clip(old.id) ?? continue
+        let start = start_on(b, old.id)
+        let end = end_on(b, old.id)
         let wanted = go.places.find_index({ x => x.clip == old.id })
         if wanted is .Some(i) {
             b.along.push(old.id.clone())
-            if !(old.content is .Sound(_) | .LibrarySound(_)) && go.places[i].end.sub(new.end()) >= go.talk.grid.frame() { out.gap = true }
+            if !(old.content is .Sound(_) | .LibrarySound(_)) && go.places[i].end.sub(end) >= go.talk.grid.frame() { out.gap = true }
         }
         if is_locked(s, old.id) || (!b.how.over && timeline.is_persons(old, "keyframes.volume")) { continue }
         let channel = volume_channel(old) ?? continue
-        let keys = keys_along(go.talk, old, new.start, channel)
+        let keys = keys_along(go.talk, old, start, channel)
         if keys == channel { continue }
         if wanted.is_none() { b.along.push(old.id.clone()) }
         more.push(project.Edit.set_clip(s.id, old.id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move keys)) })))
@@ -252,8 +253,8 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
         let new = old.clone()
         new.time = old.time.add(start_by(go.talk, old.time))
         if old.duration is .Some(length) {
-            let end = old.time.add(length)
-            new.duration = .Some(end.add(end_by(go.talk, end) ?? start_by(go.talk, end)).sub(new.time).max(go.talk.grid.frame()))
+            let over = old.time.add(length)
+            new.duration = .Some(over.add(end_by(go.talk, over) ?? start_by(go.talk, over)).sub(new.time).max(go.talk.grid.frame()))
         }
         if new.time != old.time || new.duration != old.duration { more.push(.In { scene: s.id.clone(), edit: .ReplaceNote { id: old.key.clone(), note: Box.new(move new) } }) }
     }
