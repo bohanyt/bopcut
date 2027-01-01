@@ -1,5 +1,6 @@
 // The brief: what the person wants to make and what to use for it, in the place for AI. An agent reads it first. The
 // server keeps it (server/brief.js) a moment after it was typed, and tells when somebody else wrote in it.
+import { holdClose } from "./before-close.js";
 import { projectText } from "./bridge.js";
 import { media } from "./media.js";
 import { isShared, onBrief, openId, serverRoot } from "./projects.js";
@@ -221,6 +222,7 @@ export function briefPanel() {
 		warn();
 	}
 
+	holdClose("typed", () => unsent.size > 0 || turn !== kept, () => void keep());
 	const stays = (event) => event.preventDefault();
 	/** Asks before the page closes, while something typed could not be kept. What is only on its way goes along (`pagehide`). */
 	function warn() {

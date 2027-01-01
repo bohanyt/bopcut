@@ -1,0 +1,311 @@
+# Opens the packed editor by bopcut.exe, as a double press on it does, and looks at its window:
+#   window.ps1 -Folder <bopcut-next> -Out <folder for pictures and logs>
+# What is in the page is looked at by window.mjs, through the port for that of WebView2.
+param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out)
+$ErrorActionPreference = "Stop"
+New-Item -ItemType Directory -Force $Out | Out-Null
+
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class Win {
+	[StructLayout(LayoutKind.Sequential)] public struct Box { public int Left, Top, Right, Bottom; }
+	[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Box box);
+	[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+	[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+	[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+	[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+	[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool paint);
+	[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+	[DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr more);
+	[DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr a, IntPtr b, uint how, uint time, out IntPtr answer);
+	public static void Down() { mouse_event(2, 0, 0, 0, UIntPtr.Zero); }
+	public static void Up() { mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+	/// As Windows asks each window before it ends.
+	public static long AskToEnd(IntPtr window) { IntPtr answer; return SendMessageTimeout(window, 0x11, IntPtr.Zero, IntPtr.Zero, 0, 9000, out answer) == IntPtr.Zero ? -1 : answer.ToInt64(); }
+}
+"@
+[void][Win]::SetProcessDPIAware()
+. "$PSScriptRoot\seen.ps1"
+
+$data = Join-Path $env:RUNNER_TEMP "window data"
+$port = 9333
+$env:BOPCUT_NEXT_DATA = $data
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --use-fake-device-for-media-stream --enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist"
+$exe = "$Folder\bopcut.exe"
+
+function Test-That($what, $is) { if ($is) { "ok    $what" } else { throw "FAILED $what" } }
+function Wait-For($seconds, [scriptblock]$until) {
+	$end = (Get-Date).AddSeconds($seconds)
+	while ((Get-Date) -lt $end) { if (& $until) { return $true }; Start-Sleep -Milliseconds 50 }
+	return $false
+}
+function Get-Nodes { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -like "$Folder*" }) }
+function Get-Views { @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like "*window data*" }) }
+function Get-Window($process) { $process.Refresh(); if ($process.HasExited) { [IntPtr]::Zero } else { $process.MainWindowHandle } }
+function Get-Place($handle) { $box = New-Object Win+Box; [void][Win]::GetWindowRect($handle, [ref]$box); "$($box.Left) $($box.Top) $($box.Right - $box.Left) $($box.Bottom - $box.Top)" }
+# What a person sees of the window, as a picture; answers the colour of its middle.
+function Save-Window($handle, $name) {
+	$box = New-Object Win+Box
+	[void][Win]::GetWindowRect($handle, [ref]$box)
+	$picture = New-Object Drawing.Bitmap ([Math]::Max(1, $box.Right - $box.Left)), ([Math]::Max(1, $box.Bottom - $box.Top))
+	$pen = [Drawing.Graphics]::FromImage($picture)
+	$pen.CopyFromScreen($box.Left, $box.Top, 0, 0, $picture.Size)
+	$pen.Dispose()
+	$color = $picture.GetPixel([int]($picture.Width / 2), [int]($picture.Height * 0.8))
+	$picture.Save("$Out\$name.png")
+	$picture.Dispose()
+	$color
+}
+function Use-Page($what) {
+	node "$PSScriptRoot\window.mjs" $what $port $Out
+	if ($LASTEXITCODE) { throw "FAILED in the page: $what" }
+}
+# Presses a button of a box of the window by its name, as somebody who can't see does.
+function Get-Box($button) {
+	$is = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $button
+	$all = [Windows.Automation.AutomationElement]::FromHandle($handle).FindFirst([Windows.Automation.TreeScope]::Descendants, $is)
+	if (-not $all) { $all = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ProcessId -eq $first.Id } | ForEach-Object { $_.FindFirst([Windows.Automation.TreeScope]::Descendants, $is) } | Select-Object -First 1 }
+	$all
+}
+function Push-Button($button) {
+	if (-not (Wait-For 15 { Get-Box $button })) { throw "FAILED no button `"$button`"" }
+	(Get-Box $button).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+# A second start of the program brings the window to the front, for the keys that are pressed then.
+function Show-Front {
+	$again = Start-Process $exe -PassThru
+	$null = $again.WaitForExit(10000)
+	Start-Sleep 1
+	if ([Win]::GetForegroundWindow() -ne $handle) { "the window is not in front" }
+}
+function Save-Screen($name) {
+	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+	$picture = New-Object Drawing.Bitmap $screen.Width, $screen.Height
+	[Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+	$picture.Save("$Out\$name.png")
+}
+function Show-Trouble {
+	"windows now:"; [Seen]::Now() | ForEach-Object { "  $_" }
+	foreach ($name in "window-log.txt", "log.txt") { if (Test-Path "$data\$name") { "== $name"; Get-Content "$data\$name" -Tail 60; Copy-Item "$data\$name" $Out } }
+	Save-Screen "failed"
+}
+
+try {
+	$before = [Seen]::Now()
+	$clock = [Diagnostics.Stopwatch]::StartNew()
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Test-That "the window comes" (Wait-For 20 { (Get-Window $first) -ne [IntPtr]::Zero })
+	$handle = Get-Window $first
+	$at = $clock.Elapsed.TotalSeconds
+	Start-Sleep -Milliseconds 150
+	$color = Save-Window $handle "window-waiting"
+	"the window is there after $([Math]::Round($at, 2)) s, and is $color"
+	Test-That "it is dark from the beginning" ($color.R -lt 60 -and $color.G -lt 60 -and $color.B -lt 60)
+
+	Use-Page open
+	"the page is there after $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
+	Start-Sleep 1
+	$null = Save-Window $handle "window-first-page"
+	Use-Page project
+	Use-Page may
+	Start-Sleep 2
+	$null = Save-Window $handle "window-project"
+	$first.Refresh()
+	"its title is `"$($first.MainWindowTitle)`""
+	Test-That "one editor runs in it: $(@(Get-Nodes).Count) programs" (@(Get-Nodes).Count -eq 2)
+
+	# A second time: the first one comes up, and nothing else opens.
+	[void][Win]::ShowWindow($handle, 6)
+	Test-That "it is minimized" (Wait-For 5 { [Win]::IsIconic($handle) })
+	$second = Start-Process $exe -PassThru
+	Test-That "a second start ends by itself" ($second.WaitForExit(10000))
+	Test-That "and brings the window back" (Wait-For 5 { -not [Win]::IsIconic($handle) })
+	"in front: $([Win]::GetForegroundWindow() -eq $handle)"
+	$new = @([Seen]::Now() | Where-Object { $before -notcontains $_ })
+	"windows that came: $($new -join '; ')"
+	Test-That "no window of a console, and no browser" (@($new | Where-Object { $_ -match "^(node|cmd|conhost|OpenConsole|WindowsTerminal|powershell|rundll32|msedge|chrome|firefox) \|" }).Count -eq 0)
+
+	# The browser's own keys are the page's.
+	Show-Front
+	Use-Page listen
+	foreach ($key in "{F5}", "^p", "^f") { [Windows.Forms.SendKeys]::SendWait($key); Start-Sleep -Milliseconds 400 }
+	Use-Page keys
+
+	# A file out of the Explorer.
+	$file = Join-Path $env:RUNNER_TEMP "dragged.wav"
+	node -e "import('file:///' + process.argv[1].replaceAll('\\', '/')).then(({ wav, tone }) => fs.writeFileSync(process.argv[2], wav(2, tone(0.3, 300))))" "$PSScriptRoot\..\lib\sounds.mjs" $file
+	[void][Win]::MoveWindow($handle, 130, 0, 890, 700, $true)
+	$drag = Start-Process powershell -ArgumentList "-NoProfile -STA -ExecutionPolicy Bypass -File `"$PSScriptRoot\window-drag.ps1`" `"$file`"" -WindowStyle Hidden -PassThru
+	Test-That "there is a file to drag" (Wait-For 20 { [Seen]::Now() -match "drag from here" })
+	Start-Sleep 1
+	[void][Win]::SetCursorPos(60, 30); Start-Sleep -Milliseconds 200
+	[Win]::Down(); Start-Sleep -Milliseconds 300
+	foreach ($step in 1..20) { [void][Win]::SetCursorPos(60 + $step * 27, 30 + $step * 29); Start-Sleep -Milliseconds 40 }
+	Start-Sleep -Milliseconds 500
+	$null = Save-Window $handle "window-dragged-over"
+	[Win]::Up()
+	Use-Page dropped
+	$null = $drag.WaitForExit(5000)
+	"ok    a file dragged from another program is in the project"
+
+	# The preview on the whole screen, and back.
+	[void][Win]::MoveWindow($handle, 60, 40, 900, 620, $true)
+	$place = Get-Place $handle
+	Use-Page full
+	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+	Save-Screen "window-full"
+	Test-That "the preview has the whole screen: $(Get-Place $handle)" ((Get-Place $handle) -eq "0 0 $($screen.Width) $($screen.Height)")
+	Use-Page small
+	Test-That "and gives it back: $(Get-Place $handle)" ((Get-Place $handle) -eq $place)
+
+	# Another site opens in the person's browser.
+	Use-Page link
+	Test-That "a link opens in the browser" (Wait-For 20 { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -ne "msedgewebview2.exe" -and $_.CommandLine -like "*127.0.0.2:9/elsewhere*" }).Count -gt 0 })
+	Start-Sleep 2
+	Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+	# Behind, and down in the taskbar, it is as fast as in front.
+	Use-Page slow
+	[void][Win]::ShowWindow($handle, 6)
+	Start-Sleep 12
+	Use-Page slow
+	[void][Win]::ShowWindow($handle, 9)
+	Start-Sleep 1
+
+	# An export asks Windows where to. Cancelled, chosen, and over the same file again.
+	$film = Join-Path $env:RUNNER_TEMP "my films\first one.wav"
+	New-Item -ItemType Directory -Force (Split-Path $film) | Out-Null
+	function Wait-Save($title) {
+		Test-That "Windows shows `"$title`"" (Wait-For 20 { [Seen]::Now() -match "\| $title" })
+		Start-Sleep 1
+	}
+	Show-Front
+	Use-Page sound
+	Use-Page export
+	Wait-Save "Save As"
+	Save-Screen "window-save-as"
+	[Windows.Forms.SendKeys]::SendWait("{ESC}")
+	Use-Page cancelled
+	foreach ($time in 1, 2) {
+		Use-Page export
+		Wait-Save "Save As"
+		[Windows.Forms.SendKeys]::SendWait("^a")
+		[Windows.Forms.SendKeys]::SendWait($film)
+		Start-Sleep -Milliseconds 500
+		$asked = Get-Date
+		[Windows.Forms.SendKeys]::SendWait("{ENTER}")
+		if ($time -eq 2) {
+			Wait-Save "Confirm Save As"
+			[Windows.Forms.SendKeys]::SendWait("%y")
+		}
+		Use-Page picked
+		$is = Get-Item $film
+		Test-That "the film is where it was chosen, $($is.Length) bytes" ($is.Length -gt 100000 -and $is.LastWriteTime -ge $asked.AddSeconds(-2))
+	}
+	$downloads = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
+	$old = @(Get-ChildItem $downloads)
+	Use-Page download
+	$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
+	Test-That "without that window it is in the downloads, each time: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')" (@($got | Where-Object { $_.Length -gt 100000 }).Count -eq 2)
+	$null = Save-Window $handle "window-downloaded"
+
+	# What goes on is not cut off.
+	Use-Page busy-export
+	[void]$first.CloseMainWindow()
+	$null = Wait-For 15 { Get-Box "Keep it open" }
+	$null = Save-Window $handle "window-asks"
+	Push-Button "Keep it open"
+	Start-Sleep 1
+	Test-That "it stays when the person wants that" (-not $first.HasExited)
+	[void]$first.CloseMainWindow()
+	Push-Button "Close when it is done"
+	Test-That "it goes down" (Wait-For 5 { [Win]::IsIconic($handle) })
+	Start-Sleep 2
+	Test-That "and waits" (-not $first.HasExited)
+	[void][Win]::ShowWindow($handle, 9)
+	Start-Sleep 1
+	Test-That "Windows is told to wait for an export" ([Win]::AskToEnd($handle) -eq 0)
+	Use-Page busy-steps
+	$clock.Restart()
+	[void]$first.CloseMainWindow()
+	Push-Button "Keep it open"
+	"steps that do not get through are asked about after $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
+	Use-Page busy-
+	Start-Sleep 1
+	if ($first.HasExited) { throw "FAILED it stays after Windows did not end after all" }
+
+	# The editor falls over under the window: it comes again by itself.
+	$inner = Get-Nodes | Where-Object { $_.CommandLine -like "*app.js*" } | Select-Object -First 1
+	Stop-Process -Id $inner.ProcessId -Force
+	Test-That "an editor that fell over comes again" (Wait-For 30 { $now = @(Get-Nodes); $now.Count -eq 2 -and @($now | Where-Object { $_.ProcessId -eq $inner.ProcessId }).Count -eq 0 })
+	Use-Page online
+	[void][Win]::MoveWindow($handle, 90, 50, 860, 610, $true)
+	$place = Get-Place $handle
+
+	$clock.Restart()
+	[void]$first.CloseMainWindow()
+	Test-That "it closes" ($first.WaitForExit(15000))
+	"it took $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
+	Test-That "the editor ended with it" (Wait-For 5 { @(Get-Nodes).Count -eq 0 })
+	Test-That "and WebView2 too" (Wait-For 15 { @(Get-Views).Count -eq 0 })
+	$said = Get-Content "$data\log.txt" -Raw
+	Test-That "the editor was ended as a person ends it" ($said -match "Stopping\.")
+
+	# It falls over: nothing of it stays. And it comes where it was.
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Test-That "the window comes again" (Wait-For 20 { (Get-Window $first) -ne [IntPtr]::Zero })
+	Start-Sleep 1
+	Test-That "where it was: $(Get-Place (Get-Window $first))" ((Get-Place (Get-Window $first)) -eq $place)
+	Test-That "it opens again" (Wait-For 40 { @(Get-Nodes).Count -eq 2 -and @(Get-Views).Count -gt 2 })
+	Stop-Process -Id $first.Id -Force
+	Test-That "an end without a word takes the editor along" (Wait-For 10 { @(Get-Nodes).Count -eq 0 })
+
+	# One that runs already is shown, and stays when the window goes. The screen it was on is gone.
+	Set-Content "$data\window-place.txt" "-9000 -9000 900 600 0"
+	$env:BROWSER = "none"
+	$editor = Start-Process "$Folder\app\node.exe" "`"$Folder\app\start.js`" --here" -PassThru -WindowStyle Hidden
+	Test-That "an editor without a window runs" (Wait-For 40 { ((Get-Content "$data\log.txt" -Raw) -split "Stopping\.")[-1] -match "The editor is at" -and @(Get-Nodes).Count -eq 2 })
+	Start-Sleep 2
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page open
+	$place = (Get-Place (Get-Window $first)) -split " "
+	Test-That "the window is on a screen: $place" ([int]$place[0] -ge -8 -and [int]$place[1] -ge 0)
+	[void]$first.CloseMainWindow()
+	Test-That "the window over it closes" ($first.WaitForExit(15000))
+	Start-Sleep 1
+	Test-That "the editor that ran before goes on" (@(Get-Nodes).Count -eq 2)
+	# It ends while a window shows it: the window starts one of its own.
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page open
+	$old = @(Get-Nodes | ForEach-Object ProcessId)
+	& "$Folder\app\node.exe" "$Folder\app\start.js" --stop
+	Test-That "the window starts its own when the one it showed ends" (Wait-For 40 { $now = @(Get-Nodes | Where-Object { $old -notcontains $_.ProcessId }); $now.Count -eq 2 })
+	Use-Page open
+	[void]$first.CloseMainWindow()
+	Test-That "that one ends with it" ($first.WaitForExit(15000) -and (Wait-For 5 { @(Get-Nodes).Count -eq 0 }))
+
+	# A computer without WebView2.
+	$env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = "$env:RUNNER_TEMP\nothing here"
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Test-That "without WebView2 it says so" (Wait-For 20 { (Get-Window $first) -ne [IntPtr]::Zero })
+	Save-Screen "window-no-webview"
+	[Windows.Forms.SendKeys]::SendWait("{ENTER}")
+	Test-That "and the editor starts for the browser" ((Wait-For 40 { @(Get-Nodes).Count -ge 1 }) -and $first.WaitForExit(10000))
+	Start-Sleep 5
+	Remove-Item Env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER
+	& "$Folder\app\node.exe" "$Folder\app\start.js" --stop
+	"PASS"
+} catch {
+	"$_"
+	Show-Trouble
+	exit 1
+} finally {
+	foreach ($name in "window-log.txt", "log.txt") { if (Test-Path "$data\$name") { Copy-Item "$data\$name" $Out } }
+}

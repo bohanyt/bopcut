@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: one job alone with what it needs (linux, windows, setup, newcomer, takeover), or nothing for all
+        description: only these jobs, such as "setup newcomer" (linux, windows, window, setup, newcomer, takeover), or nothing for all
         default: ''
   push:
-    branches: ['blood-host', 'blood-host-*', 'blood-gabung']
+    branches: ['blood-host', 'blood-host-*', 'blood-gabung', 'blood-w1-window']
 
 permissions:
   contents: read
@@ -67,12 +67,16 @@ jobs:
           mv linux/bin/node linux/node
           cp linux/LICENSE windows/LICENSE
 
+      - name: Build the window for Windows
+        run: sh app/window/build.sh "$RUNNER_TEMP/window"
+
       - name: Pack
         run: |
           for system in windows linux; do
             echo "== $system"
+            window=; [ $system = linux ] || window="--window $RUNNER_TEMP/window"
             node app/pack.mjs --system $system --core "$RUNNER_TEMP/core.wasm" --reel "$RUNNER_TEMP/reel.wasm" --editor "$RUNNER_TEMP/editor.wasm" \
-              --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/$system" --out "$RUNNER_TEMP/out-$system" --number ${{ github.run_number }}
+              --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/$system" --out "$RUNNER_TEMP/out-$system" --number ${{ github.run_number }} $window
           done
           (cd "$RUNNER_TEMP/out-windows" && zip -qr9 "$RUNNER_TEMP/bopcut-next-windows-x64.zip" bopcut-next)
           tar -czf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/out-linux" bopcut-next
@@ -98,7 +102,7 @@ jobs:
   linux:
     name: start it on Linux
     needs: pack
-    if: contains(fromJSON('["", "linux"]'), inputs.part || '')
+    if: ${{ !inputs.part || contains(inputs.part, 'linux') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -184,7 +188,7 @@ jobs:
   windows:
     name: start it on Windows
     needs: pack
-    if: contains(fromJSON('["", "windows"]'), inputs.part || '')
+    if: ${{ !inputs.part || contains(inputs.part, 'windows') }}
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -230,12 +234,46 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  window:
+    name: its own window on Windows
+    needs: pack
+    if: ${{ !inputs.part || contains(inputs.part, 'window') }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      - name: Open it, and close it
+        shell: powershell
+        run: |
+          npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
+          $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
+          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures"
+
+      - name: Keep the pictures and the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-app-pictures-window
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
   # The editor as a program that Windows installs. A trial: nobody signed it, so it is made, tried and deleted in one job
   # and is no artifact.
   setup:
     name: install it on Windows
     needs: pack
-    if: contains(fromJSON('["", "setup"]'), inputs.part || '')
+    if: ${{ !inputs.part || contains(inputs.part, 'setup') }}
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -250,11 +288,9 @@ jobs:
           name: bopcut-next-windows-x64
           path: ${{ runner.temp }}/packed
 
-      # With the window of the editor, or with what stands in for it until the packed folder has one.
       - name: Make the installer
         shell: powershell
         run: |
-          & blood\check\app\stand-in.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next"
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DPacked=$env:RUNNER_TEMP\packed" "/DOut=$env:RUNNER_TEMP\setup" blood\app\setup.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures" | Out-Null
@@ -308,7 +344,7 @@ jobs:
   newcomer:
     name: the first evening of a newcomer
     needs: pack
-    if: contains(fromJSON('["", "newcomer"]'), inputs.part || '')
+    if: ${{ !inputs.part || contains(inputs.part, 'newcomer') }}
     runs-on: windows-2025
     timeout-minutes: 50
     steps:
@@ -326,7 +362,6 @@ jobs:
       - name: Make an installer that looks for updates in this job
         shell: powershell
         run: |
-          & blood\check\app\stand-in.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next"
           npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
           node blood\check\app\update-make.mjs --packed "$env:RUNNER_TEMP\packed\bopcut-next" --out "$env:RUNNER_TEMP\versions"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -356,7 +391,7 @@ jobs:
   # Projects of the editor before this one, made in it.
   present:
     name: projects of the present editor
-    if: contains(fromJSON('["", "takeover"]'), inputs.part || '')
+    if: ${{ !inputs.part || contains(inputs.part, 'takeover') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

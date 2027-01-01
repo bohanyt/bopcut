@@ -1,6 +1,7 @@
 // The card of the script: what is said, line by line, large enough to read while one records. The line that is read stands
 // in the middle; the arrow keys go to the next one, and it can roll by itself. The server keeps the text (server/script-http.js)
 // and tells when an agent wrote another one; nothing here asks again and again.
+import { holdClose } from "./before-close.js";
 import { startWords } from "./brief.js";
 import { onFrame, projectHost, projectText, send, where } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot, sharedSeat } from "./projects.js";
@@ -90,11 +91,13 @@ const named = (element, name) => {
 	element.dataset.tip = name;
 };
 const leaves = (event) => event.preventDefault();
+const isUnsaved = () => [...typed.values()].some(({ text, from }) => text !== from);
+holdClose("typed", isUnsaved);
 
 function keepTyped(edit, of = script.of) {
 	if (edit) typed.set(of, edit);
 	else typed.delete(of);
-	if ([...typed.values()].some(({ text, from }) => text !== from)) addEventListener("beforeunload", leaves);
+	if (isUnsaved()) addEventListener("beforeunload", leaves);
 	else removeEventListener("beforeunload", leaves);
 }
 
