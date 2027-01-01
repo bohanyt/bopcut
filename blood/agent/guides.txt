@@ -543,6 +543,10 @@ Takes your last step back, and says what it was and which one is next. "redo" do
 Send each alone, not in a list with "one".
 {"do":"undo"}
 {"do":"undo","list":true}
+== view
+A picture of the timeline: a lane for each track, each clip with its id, how loud it is, the cuts and the holes. Its lines say the same. For where a cut, a sound and the words stand to each other.
+{"do":"view"}
+{"do":"view","from":0,"to":20}
 == over
 What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change. The person can also allow it themselves, in the menu of the clip: "Let the AI change this again".
 == more

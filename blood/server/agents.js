@@ -59,6 +59,7 @@ import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { FIELDS } from "./fields.js";
 import { renamed, Templates } from "./templates.js";
+import { drawn } from "./timeline-picture.js";
 import { loadWants } from "./wants.js";
 import { fetchPicture } from "./web-picture.js";
 import { LARGEST_LOTTIE, lottieFacts } from "../web/sources/lottie-facts.js";
@@ -89,6 +90,8 @@ const COPIED = Symbol("copied");
 const OUTSIDE = Symbol("outside");
 /** What still goes on after an answer: the files of a template are being kept. */
 const KEEPING = Symbol("keeping");
+/** What `view` draws, once the operations of a list are done. */
+const LANES = Symbol("lanes");
 /** The picture an operation answers with. */
 const SHEET = Symbol("sheet");
 /** What was said of the fields that were worked out for an operation. */
@@ -1294,7 +1297,7 @@ export class Agents {
 				if (ready?.[REFUSED]) break;
 			}
 			const late = await this.#runAll(place, project, ops, one, results, label, until);
-			for (const [i, result] of results.entries()) results[i] = await this.#whenKept(result);
+			for (const [i, result] of results.entries()) results[i] = await this.#whenDrawn(project, await this.#whenKept(result), until);
 			return late;
 		} finally {
 			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
@@ -2571,6 +2574,31 @@ export class Agents {
 		}
 	}
 
+	/** An operation `view` with its picture (timeline-picture.js). Its text stands by itself where nothing can be drawn. */
+	async #whenDrawn(project, result, until) {
+		const { [LANES]: lanes, ...plain } = result;
+		if (!lanes) return result;
+		const files = this.outside.kept(project, "media")?.files ?? [];
+		const fileOf = (media) => files.find((one) => one.id === media);
+		const pathOf = async (media) => (fileOf(media) ? this.files.find(project, fileOf(media).path).catch(() => null) : null);
+		try {
+			const { image, lines } = await drawn(lanes, {
+				pathOf,
+				waveOf: async (media, track) => {
+					const path = await pathOf(media);
+					if (!path) return false;
+					if (fileOf(media).audio === 0) return "1:";
+					const { size, mtimeMs } = await stat(path);
+					return this.#inTime(`wave ${project} ${media} ${track} ${size} ${Math.round(mtimeMs)}`, Math.min(until, Date.now() + 15000), (how) => this.wave(path, { track, ...how }), { holds: 600000, says: "being listened to" });
+				},
+			});
+			return { ...plain, image, text: [plain.text, ...lines].join("\n") };
+		} catch (error) {
+			console.warn(`The timeline was not drawn: ${error.stack ?? error}`);
+			return plain;
+		}
+	}
+
 	/** The files that clips play and the bin does not know: an old project comes without its bin. */
 	#lost(seat, bin) {
 		const answer = seat.message("media.lost", { kept: bin });
@@ -3149,6 +3177,10 @@ export class Agents {
 			} catch (error) {
 				if (error?.name !== "Refusal") throw error;
 				return no(error.message, { do: name });
+			}
+			if (full === "agent.view") {
+				const { lanes, ...rest } = got;
+				return { ok: true, do: name, seq: null, got: rest, text: decoder.decode(answer.text), [LANES]: { ...rest, lanes } };
 			}
 			if (typeof got.save === "string" && answer.text) {
 				try {

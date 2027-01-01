@@ -1,0 +1,44 @@
+/// What the picture of the timeline is drawn from, and the lines that say the same.
+namespace agent
+
+test "a view lists the clips of each track from the top down, with the seconds of their files" {
+    let c = three_parts()
+    let _ = send(mut c, "place", r#"{"text":"HELLO","duration":2,"id":"hook"}"#)
+    let _ = send(mut c, "place", r#"{"media":"song","kind":"audio","duration":10,"id":"song"}"#)
+    let all = send(mut c, "view", "{}")
+    let hook = all.find("\"id\":\"hook\",\"kind\":\"text\",\"from\":0,\"to\":2,\"says\":\"HELLO\"") ?? 0
+    let take = all.find("\"id\":\"a1\",\"kind\":\"video\",\"from\":4,\"to\":7,\"media\":\"rec\",\"at\":34,\"until\":37") ?? 0
+    let song = all.find("\"id\":\"song\",\"kind\":\"audio\",\"from\":0,\"to\":10,\"media\":\"song\",\"at\":0,\"until\":10") ?? 0
+    assert hook > 0 && take > hook && song > take
+    assert all.starts_with("{\"scene\":\"s\",\"from\":0,\"to\":10,\"lanes\":[")
+    assert all.ends_with("}\n0 to 10 s, left to right. The top lane lies in front.\nCuts on the main track: 4, 7.\nNo words on the picture: 2-10.")
+}
+
+test "a view of a part has what plays there, and tells of a hole" {
+    let c = three_parts()
+    let _ = send(mut c, "delete", r#"{"clip":"a1","ripple":false}"#)
+    let all = send(mut c, "view", r#"{"from":5,"to":9}"#)
+    assert !all.contains("\"take\"") && all.contains("\"a2\"")
+    assert all.ends_with("\n5 to 9 s, left to right. The top lane lies in front.\nNo cuts on the main track.\nNothing on the main track: 5-7. check says what to send about a hole.")
+    // Past the end there is nothing to draw.
+    assert send(mut c, "view", r#"{"from":5,"to":90}"#).starts_with("{\"scene\":\"s\",\"from\":5,\"to\":10,")
+}
+
+test "a clip that is turned off or silent says so in a view" {
+    let c = with_take()
+    if c.project.scenes[0].clip("take") is .Some(take) {
+        let other = take.to_owned()
+        other.hidden = true
+        other.source_audio = false
+        replace_clip(mut c, "take", other)
+    } else { assert false }
+    assert send(mut c, "view", "{}").contains("\"hidden\":true,\"media\":\"rec\",\"at\":30,\"until\":40,\"silent\":true}")
+}
+
+test "a view that can't be says what to send" {
+    let c = project.Client.alone(empty())
+    assert send(mut c, "view", "{}") == "There is nothing to see: the timeline has no clips. Send place first."
+    let d = with_take()
+    assert send(mut d, "view", r#"{"from":12}"#) == "\"from\" and \"to\" are seconds of the timeline, which goes from 0 to 10. Send a \"from\" that is before \"to\"."
+    assert send(mut d, "view", r#"{"from":"soon"}"#).contains("\"from\"")
+}

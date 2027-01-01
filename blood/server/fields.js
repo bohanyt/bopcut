@@ -26,6 +26,7 @@ export const FIELDS = {
 	"agent.trim": "a another before begins clip end file has is it its more no note nothing over person plays ripple scene start that there to",
 	"agent.uncompound": "clip over person ripple scene",
 	"agent.ungroup": "clip clips over person scene",
+	"agent.view": "from over person scene to",
 	"agent.volume": "clip db over person ripple scene volume",
 	"animation.animate": "*Seconds clip clips in out over person scene",
 	"animation.attach": "a1 at attach b1 clip clips do over person scene to",
