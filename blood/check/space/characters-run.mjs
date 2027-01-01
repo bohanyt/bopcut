@@ -1,6 +1,6 @@
 // Draws the free characters (web/characters), each alone before a plain background: whole, and as on its tile in the
 // bin. Their arms are down, as a person stands. Then heads with
-// a face of stickers, one of them drawn from a few words.
+// a face of stickers, one of them drawn from a few words, and the places to stand in.
 //
 //   SCRATCH=<a folder outside the repository, with core.wasm> node characters-run.mjs
 //
@@ -13,6 +13,7 @@ import { gunzipSync } from "node:zlib";
 import { keep, open, root, scratch, serve, tally } from "../sources/lib.mjs";
 import { drawnFace } from "../../server/blocks/drawn-face.js";
 import { personOf } from "../../server/blocks/person.js";
+import { SET_NAMES, setOf } from "../../server/blocks/sets.js";
 import { drawSkin } from "../../server/blocks/skin.js";
 import { withStickers } from "../../server/blocks/stickers.js";
 import { modelOf } from "../../server/model-file.js";
@@ -30,7 +31,9 @@ const make = (name, glb) => {
 };
 for (const name of ["streamer", "plain", "hijab"]) make(`face-${name}`, withStickers(new Uint8Array(fs.readFileSync(path.join(media, `${name}.glb`))), drawnFace()).glb);
 make("face-drawn", withStickers(personOf(drawSkin({ hairStyle: "long", hair: "blonde", glasses: true })), drawnFace()).glb);
-const files = [...names, ...made].map((name) => ({ id: `${name}.glb`, model: true, silent: true }));
+const places = SET_NAMES.map((set) => `set-${set}`);
+for (const set of SET_NAMES) fs.writeFileSync(path.join(media, `set-${set}.glb`), setOf({ set, ...(set === "street" && { sky: "night" }) }));
+const files = [...names, ...made, ...places].map((name) => ({ id: `${name}.glb`, model: true, silent: true }));
 
 const t = tally();
 const { server } = await serve();
@@ -67,7 +70,14 @@ try {
 		t.check(drawn.notes.length === 0 && share < 0.92, `${name} is seen`, `${Math.round(100 - share * 100)} % of the picture${drawn.notes.length ? `; ${JSON.stringify(drawn.notes)}` : ""}`);
 		prints.add(drawn.print);
 	}
-	t.check(prints.size === names.length * 2 + made.length, "and those of the made ones neither");
+	for (const name of places) {
+		const drawn = await ask("scene", { name, text: scene([model("one", `${name}.glb`, { cameraElevation: 14, cameraDistance: 0.8, modelTexture: "pixel" })], { isFlat: true, background: BACK, size: [640, 360] }), files });
+		keep("characters", `${name}.png`, await ask("png", { name }));
+		const { share } = await ask("where", { name, color: [0x39, 0x42, 0x4f], by: 3 });
+		t.check(drawn.notes.length === 0 && share < 0.8, `${name} is seen`, `${Math.round(100 - share * 100)} % of the picture${drawn.notes.length ? `; ${JSON.stringify(drawn.notes)}` : ""}`);
+		prints.add(drawn.print);
+	}
+	t.check(prints.size === names.length * 2 + made.length + places.length, "and those of the made ones neither");
 } catch (e) {
 	t.fail(String(e?.stack ?? e).slice(0, 2000));
 } finally {
