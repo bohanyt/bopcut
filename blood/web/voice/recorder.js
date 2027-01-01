@@ -64,6 +64,8 @@ export class Recorder {
 	#instead = false;
 	/** The choice of another take that is on its way: "Done" waits for it. */
 	#swaps = null;
+	/** The takes that the project has, and the server not yet: their copies in the browser stay until then. */
+	#given = new Set();
 	#choice = { device: "", countIn: 3, quieter: false, tighten: false, muted: true };
 
 	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, wait = pause } = {}) {
@@ -461,10 +463,66 @@ export class Recorder {
 		const { project, scene, at } = take;
 		const { clip, take: number = 1, takes = 1 } = got;
 		const sounds = this.#review?.clip === clip ? this.#review.sounds : new Map();
-		sounds.set(number, { length, told: why, pauses, saves, media: take.media });
+		sounds.set(number, { length, told: why, pauses, saves, media: take.media, name: take.name });
 		this.#review = { project, scene, at, clip, take: number, takes, sounds };
 		this.#page.kept?.(clip, { project, media: take.media, name: take.name });
-		await this.#forget();
+		this.#take = null;
+		this.#made = null;
+		void this.#letGo(take, length, clip);
+		this.#rest();
+	}
+
+	/**
+	 * The copy in the browser goes once the server has the take. It can refuse the step, as when another window put
+	 * something in that place at the same moment: then the take is put on the timeline again. What fails here stays in the
+	 * browser, where `look` finds it.
+	 */
+	async #letGo(take, length, clip) {
+		this.#given.add(take.id);
+		try {
+			const { project, scene, at, media, name } = take;
+			let isTaken = (await this.#page.settled?.()) ?? true;
+			for (let tries = 0; !isTaken && tries < 3; tries++) {
+				if (this.#page.place().project !== project) return;
+				if (this.#page.holds(scene, media)) break;
+				const got = await this.#place({ project, scene, at, media, name, again: clip }, length);
+				if (this.#review?.clip === clip) this.#moved(this.#review, got);
+				clip = got.clip;
+				isTaken = (await this.#page.settled?.()) ?? true;
+			}
+			if (isTaken || this.#page.holds(scene, media)) await this.#keep.drop(take.id);
+		} catch {
+			// The server is away for good, or the project full: see above.
+		} finally {
+			this.#given.delete(take.id);
+		}
+	}
+
+	/** The take that plays is in another clip now, or has another number there. */
+	#moved(kept, { clip, take = 1, takes = 1 }) {
+		kept.sounds.set(take, kept.sounds.get(kept.take));
+		Object.assign(kept, { clip, take, takes });
+	}
+
+	/**
+	 * The clip of the takes that are compared is gone, by an undo or a key that was meant for something else. Who keeps a take
+	 * wants it in the film: it is put back. False when it can't be now.
+	 */
+	async #putBack(kept) {
+		const { project, scene, at, clip, take, sounds } = kept;
+		const { media, name, length } = sounds.get(take);
+		const turn = ++this.#turn;
+		this.#show("saving");
+		try {
+			this.#moved(kept, await this.#place({ project, scene, at, media, name, again: clip }, length));
+		} catch (error) {
+			if (turn === this.#turn) this.#show("review", error instanceof Refused ? "failed" : "tighten");
+			return false;
+		}
+		if (turn !== this.#turn) return false;
+		this.#show("review");
+		this.#page.back?.();
+		return true;
 	}
 
 	/** Another project was opened: this one can't take what was said for that. It stays in the browser, and `look` finds it there. */
@@ -497,7 +555,10 @@ export class Recorder {
 		await this.#swaps;
 		const kept = this.#review;
 		if (this.#phase !== "review" || !kept) return false;
-		const { project, scene, at, clip, take, sounds } = kept;
+		const { project, scene, at, sounds } = kept;
+		const { media: wanted } = sounds.get(kept.take) ?? {};
+		if (wanted && this.#page.holds?.(scene, wanted) === false && !(await this.#putBack(kept))) return false;
+		const { clip, take } = kept;
 		const { length = 0, pauses, saves = 0, media } = sounds.get(take) ?? {};
 		const turn = ++this.#turn;
 		let end = at + length;
@@ -534,7 +595,9 @@ export class Recorder {
 		}
 		if (turn !== this.#turn) return true;
 		this.#rest();
-		await this.look();
+		// The script goes to its next line at once: a quick press must not find the old one.
+		const looks = this.look();
+		if (then !== "onward") await looks;
 		return true;
 	}
 
@@ -560,13 +623,29 @@ export class Recorder {
 		const file = `${take.name}.wav`;
 		if (!take.media) {
 			// An answer that got lost on its way: the file is there already.
-			const there = take.sent ? (await this.#page.files(project)).find((one) => one.name === file || one.name === take.name) : null;
+			const there = take.sent ? await this.#sent(project, [file, take.name]) : null;
 			take.sent = true;
 			await this.#note(take);
 			take.media = (there ?? (await this.#page.upload(project, file, length, this.#blob()))).id;
 			await this.#note(take);
 		}
-		const says = { do: "sound.take", scene, media: take.media, name: take.name, length, at, person: true };
+		return this.#place({ project, scene, at, media: take.media, name: take.name, again, instead }, length);
+	}
+
+	/** This take among the files of the project. Another window can have named one of its own the same: what is in them tells. */
+	async #sent(project, names) {
+		const mine = new Uint8Array(await this.#blob().arrayBuffer());
+		for (const one of await this.#page.files(project)) {
+			if (!names.includes(one.name)) continue;
+			const its = new Uint8Array(await (await this.#page.read(project, one.id)).arrayBuffer());
+			if (its.length === mine.length && its.every((byte, i) => byte === mine[i])) return one;
+		}
+		return null;
+	}
+
+	/** Puts a file on the timeline, as another take of `again` when that is there. Sent twice, it is done once. */
+	async #place({ project, scene, at, media, name, again, instead }, length) {
+		const says = { do: "sound.take", scene, media, name, length, at, person: true };
 		if (!again) return this.#page.send(project, says);
 		try {
 			return await this.#page.send(project, { ...says, again, ...(instead && { instead }) });
@@ -591,7 +670,12 @@ export class Recorder {
 		const turn = this.#turn;
 		for (const kept of await this.#keep.left(this.#page.place().project)) {
 			if (turn !== this.#turn || this.#phase !== "idle") return;
-			if (!(await this.#keep.claim(kept.id))) continue;
+			if (this.#given.has(kept.id) || !(await this.#keep.claim(kept.id))) continue;
+			// The page was left before it heard that the server has it.
+			if (kept.media && this.#page.holds?.(kept.scene, kept.media)) {
+				await this.#keep.drop(kept.id);
+				continue;
+			}
 			const take = { ...kept, state: "done" };
 			const made = await this.#build(take);
 			if (turn !== this.#turn || this.#phase !== "idle") return;

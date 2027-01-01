@@ -18,7 +18,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 	const log = [];
 	const sleepers = [];
 	const hiss = noise(1, 5);
-	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, takes: {}, latency: 0, ...more };
+	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, takes: {}, gone: new Set(), latency: 0, ...more };
 	const failing = (what) => {
 		if (!b.fails[what]) return;
 		b.fails[what]--;
@@ -66,6 +66,9 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		},
 		read: async (project, id) => b.bin.find((file) => file.id === id).blob,
 		download: async (name, blob) => log.push(`save ${name} ${blob.size}`),
+		settled: () => b.server?.() ?? true,
+		holds: (scene, media) => !b.gone.has(media) && Object.values(b.takes).some((all) => all.includes(media)),
+		back: () => log.push("back"),
 	};
 	const open = async (asked) => {
 		if (b.told) throw Object.assign(new Error(), { told: b.told });
@@ -465,6 +468,61 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	back();
 	await settle();
 	same("ended on the way back there is no take, and the microphone is off", [b.is, b.log, b.recorder.busy, await b.keep.left("p")], ["idle", ["mic off", "heard"], false, []]);
+}
+{
+	// The server takes the step back once, as when another window put something in that place at the same moment.
+	const b = bench();
+	const answers = [];
+	b.server = () => new Promise((done) => answers.push(done));
+	await take(b);
+	same("until the server has a take, its copy stays in the browser", [b.is, (await b.keep.left("p")).length], ["review", 1]);
+	await b.press("keep");
+	same("and nobody is asked about it meanwhile", [b.is, (await b.keep.left("p")).length], ["idle", 1]);
+	b.gone.add("v1");
+	b.log.length = 0;
+	answers.shift()(false);
+	await settle();
+	same("a take the server took back is put there again", [b.log, b.sent.media, b.sent.at, (await b.keep.left("p")).length], [["sound.take"], "v1", 4, 1]);
+	b.gone.clear();
+	answers.shift()(true);
+	await settle();
+	same("then the browser forgets it", (await b.keep.left("p")).length, 0);
+}
+{
+	const b = bench();
+	await take(b);
+	b.gone.add("v1");
+	b.log.length = 0;
+	const isKept = await b.press("onward");
+	same("a take that an undo took away is back when it is kept", [isKept, b.log.slice(0, 2), b.sent.media, b.is], [true, ["sound.take", "back"], "v1", "idle"]);
+	b.gone.clear();
+	await take(b);
+	b.gone.add("v2");
+	b.fails["sound.take"] = 1;
+	same("without the server it is not called kept", [await b.press("onward"), b.recorder.state.phase], [false, "review"]);
+	same("and a second try puts it back", [await b.press("onward"), b.sent.media, b.is], [true, "v2", "idle"]);
+}
+{
+	// Two windows name their takes at the same moment, and the answer of this one's upload gets lost.
+	const b = bench();
+	await take(b);
+	await b.press("keep");
+	const [theirs] = b.bin;
+	theirs.name = "Voice 2.wav";
+	b.fails.upload = 1;
+	await take(b, 3);
+	same("the upload did not arrive", b.is, "recovery away");
+	await b.press("retry");
+	same("a file of another window with the same name is not taken for it", [b.is, b.bin.length, b.sent.media], ["review", 2, "v2"]);
+}
+{
+	// The page was left before the server answered, though it had the take.
+	const b = bench();
+	b.server = () => new Promise(() => {});
+	await take(b);
+	const next = bench({ keep: b.keep, takes: b.takes, bin: b.bin });
+	await next.recorder.look();
+	same("a take that is in the project is not offered again", [next.is, (await b.keep.left("p")).length], ["idle", 0]);
 }
 {
 	const b = bench();

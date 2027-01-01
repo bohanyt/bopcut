@@ -51,8 +51,11 @@ export const showLine = (line) => goTo(line);
 export const scriptText = () => script.text ?? "";
 /** The button for the next thing to do gets the focus, unless somebody types. */
 export const focusRecord = () => takeFocus();
+/** And is pressed. */
+export const pressRecord = () => pressIt();
 let goTo = () => {};
 let takeFocus = () => {};
+let pressIt = () => {};
 /** On a phone it is a sheet, and the bar has no button for it while a clip is selected. */
 export const turnScript = () => send(isOpen && document.body.classList.contains("phone") ? { kind: "press", part: "sheet", key: "close" } : { kind: "press", part: "bar", key: "script" });
 
@@ -92,6 +95,8 @@ export function scriptCard(place, surface) {
 		const [of, line] = [script.of, at];
 		if ((await recordLine(said.get(at))) && script.of === of && at === line) go(at + 1);
 	});
+	// A key that is held presses a button again and again: the take would end as soon as it began.
+	record.addEventListener("keydown", (event) => event.key === "Enter" && event.repeat && event.preventDefault());
 	// On any button Space presses it. Here the film plays, as when nothing has the focus, and a new take is heard.
 	for (const does of ["keydown", "keyup"]) {
 		record.addEventListener(does, (event) => {
@@ -103,7 +108,12 @@ export function scriptCard(place, surface) {
 			else send({ kind: "press", part: "player", key: "play" });
 		});
 	}
-	takeFocus = () => document.activeElement?.matches("input, textarea, select") || record.focus({ preventScroll: true });
+	pressIt = () => record.click();
+	takeFocus = () => {
+		const now = document.activeElement;
+		const types = now?.checkVisibility?.() && now.matches("textarea, select, input:not([type=checkbox], [type=radio], [type=range])");
+		if (!types) record.focus({ preventScroll: true });
+	};
 	const hearIt = make("button", { type: "button", className: "edit" });
 	hearIt.addEventListener("click", () => listen(recordingNow() === "review" ? null : said.get(at)));
 	const retake = make("button", { type: "button", className: "edit" });
@@ -143,6 +153,8 @@ export function scriptCard(place, surface) {
 	const again = tool("again", "turn-again", () => read());
 	const close = tool("close", "close", turnScript);
 	const tools = make("div", { className: "tools" }, record, over, hearIt, retake, up, down, roll, slower, faster, smaller, larger);
+	// After the mouse the keys go on with the next step: Enter records, ends the take, and keeps it.
+	tools.addEventListener("click", ({ detail }) => detail && takeFocus());
 	/** What is wrong with the microphone or the take, where the recorder has no window of its own. */
 	const trouble = make("p", { className: "told", role: "status", hidden: true });
 	const head = make("header", {}, make("div", { className: "top" }, title, back, edit, again, close), tools, trouble);
@@ -244,7 +256,10 @@ export function scriptCard(place, surface) {
 			make("li", { ariaHidden: "true", className: "apart" }),
 			...lines.map(({ code, text }, i) => {
 				const button = make("button", { type: "button" }, ...(code ? [make("small", { textContent: code })] : []), text);
-				button.addEventListener("click", () => go(i));
+				button.addEventListener("click", () => {
+					go(i);
+					takeFocus();
+				});
 				return make("li", {}, button);
 			}),
 			make("li", { ariaHidden: "true", className: "apart" }),
@@ -399,6 +414,7 @@ export function scriptCard(place, surface) {
 	cancel.addEventListener("click", () => {
 		keepTyped(null);
 		draw();
+		takeFocus();
 	});
 	theirs.addEventListener("click", () => type(script.text ?? ""));
 	form.addEventListener("submit", async (event) => {
@@ -419,6 +435,7 @@ export function scriptCard(place, surface) {
 			script.failed = false;
 			keepTyped(null);
 			take(text.trim() ? text : null);
+			if (lines.length) takeFocus();
 		} catch (error) {
 			console.info(`The script: ${error.message}`);
 			if (of !== script.of) return;
@@ -437,7 +454,7 @@ export function scriptCard(place, surface) {
 			event.preventDefault();
 			event.stopPropagation();
 			go(at + by);
-		} else if (event.key === "Escape") surface.focus({ preventScroll: true });
+		} else if (event.key === "Escape" && recordingNow() === "idle") surface.focus({ preventScroll: true });
 	});
 	new ResizeObserver(() => rolls || center()).observe(list);
 	onScript(() => read());

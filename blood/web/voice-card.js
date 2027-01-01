@@ -103,7 +103,16 @@ export function voiceCard(recorder, script) {
 		event.stopPropagation();
 		// As Done.
 		if (event.key === "Escape" && recorder.state.phase === "review") void recorder.do({ do: "keep" });
+		// A key that is held presses a button again and again: what follows would be over before it is seen.
+		if (event.key === "Enter" && event.repeat) event.preventDefault();
 	});
+	/** The button for the next step gets the focus: that of the script, or the first one here. */
+	const goOn = () => {
+		if (script.isOpen() && recorder.state.phase !== "recovery") script.focus();
+		else if (!during.hidden) buttons.querySelector(".first")?.focus({ preventScroll: true });
+	};
+	// After the mouse, and after a take was chosen, the keys go on with that step.
+	during.addEventListener("click", ({ detail, target }) => (detail || takes.contains(target)) && setTimeout(goOn));
 	addEventListener("pointerdown", (event) => {
 		if (before.hidden || event.target.closest?.('#voice-before, #script, #bar [data-key="script"], #bar [data-key="record"]')) return;
 		shut();
@@ -245,10 +254,9 @@ export function voiceCard(recorder, script) {
 			if (isBefore) stand();
 			// Until there is something to press, its keys go to the window itself: Escape shuts it.
 			if (isBefore && (wasHidden || document.activeElement === before)) (start.disabled ? before : start).focus({ preventScroll: true });
-			// The button that was pressed is gone: the next one gets the focus, unless the script has one of its own.
+			// The button that was pressed is gone: the one for the next step gets the focus, also once the take is kept.
 			const now = isDuring ? state.phase : "";
-			if (now !== shown && now === "review" && script.isOpen()) script.focus();
-			else if (now !== shown && (now === "recovery" || (["recording", "review"].includes(now) && !script.isOpen()))) buttons.querySelector(".first")?.focus({ preventScroll: true });
+			if (!isBefore && (now !== shown || !wasHidden)) goOn();
 			shown = now;
 			if (isBefore) setupBar.append(meter);
 			else if (isDuring) takeBar.append(meter);

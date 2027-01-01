@@ -1,10 +1,10 @@
 // The recorder of a voice (voice/README.md) with this page: the preview, the project and its files. Its parts are in the
 // panel of the sounds, which is told what it does as "recorder".
-import { onFrame, onMade, report, send, where } from "./bridge.js";
+import { onFrame, onMade, projectText, report, send, where } from "./bridge.js";
 import { play as playPart } from "./captions.js";
-import { keysFirst } from "./keys.js";
+import { keysFirst, toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
-import { filesThere, openId, post, takeIn } from "./projects.js";
+import { filesThere, openId, post, serverAddress, stepsTaken, takeIn } from "./projects.js";
 import { saveAs } from "./save-as.js";
 import { wordsOfTake } from "./take-words.js";
 import { hasCard, voiceCard } from "./voice-card.js";
@@ -18,6 +18,10 @@ const later = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Where Backspace deletes a letter. */
 const isField = (target) => target.isContentEditable || target.matches?.("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button])");
+/** From the countdown until a take is in the project. */
+const MAKES = new Set(["count", "starting", "recording", "saving"]);
+/** The tools that change nothing in the film. */
+const LOOKS = /^(play|save$|record$|script$|copy$|snap$|zoom|show-all|to-|frame-|second|next-|previous-|select|deselect)/;
 
 let recorder = null;
 
@@ -85,8 +89,8 @@ export const recordingNow = () => recorder?.state.phase ?? "idle";
 
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
-/** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus() }`. */
-let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {} };
+/** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus(), press() }`. */
+let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {}, press() {} };
 /** The place in the script where the take began. */
 let begunAt = 0;
 export function hearLine(ask, script) {
@@ -104,7 +108,7 @@ export function recordVoices(view) {
 	const own = (project) => {
 		if (project !== openId()) throw Error("Another project is open");
 	};
-	const file = (id) => fetch(media.get(id)?.url).then((response) => response.blob());
+	const file = (id) => fetch(media.get(id)?.url ?? serverAddress("media", encodeURIComponent(id))).then((response) => response.blob());
 
 	recorder = new Recorder({
 		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, plays: report().playing, script: scriptOf.text(), ...linesNow() }),
@@ -141,11 +145,17 @@ export function recordVoices(view) {
 		async send(project, { do: name, ...fields }) {
 			own(project);
 			try {
-				return await post(name, fields);
+				return await post(name, { ...fields, ...(name === "sound.take_name" && { lang: document.documentElement.lang }) });
 			} catch (error) {
 				throw error.refused ? new Refused(error.message) : error;
 			}
 		},
+		settled: stepsTaken,
+		holds(scene, id) {
+			const tracks = JSON.parse(projectText()).scenes.find((one) => one.id === scene)?.tracks.audio ?? [];
+			return tracks.some(({ elements }) => elements.some(({ params }) => params?.["voice.takes"]?.some((take) => take.media === id)));
+		},
+		back: () => void send({ kind: "note", text: say("That take was gone from the timeline. It is back.", "Take itu sudah hilang dari timeline. Sekarang ada lagi.") }),
 		files: async (project) => {
 			own(project);
 			return filesThere();
@@ -180,11 +190,29 @@ export function recordVoices(view) {
 		// The answer comes in the middle of a frame.
 		if (ok && got?.recorder) setTimeout(() => recorder.do(got.recorder));
 	});
-	// While somebody speaks it is for a line that was misread: the hands stay on the keys, and no clip is deleted.
+	// The hands stay on the keys from line to line, and the clip that is selected meanwhile is the line before. So no key
+	// changes the film while a take is made, and none deletes a clip from the script or the window of the takes.
 	keysFirst((event) => {
 		const { key, target, repeat, ctrlKey, metaKey, altKey, shiftKey } = event;
-		if (key !== "Backspace" || recorder.state.phase !== "recording" || ctrlKey || metaKey || altKey || shiftKey || isField(target)) return false;
-		if (!repeat) startOver();
+		if (isField(target)) return false;
+		const { phase } = recorder.state;
+		const isPlain = !ctrlKey && !metaKey && !altKey && !shiftKey;
+		if (key === "Escape" && isPlain && phase === "count") {
+			void recorder.do({ do: "stop" });
+			return true;
+		}
+		// Nothing has the focus, or the film: the key is for the one button all the same.
+		if (key === "Enter" && isPlain && ["count", "recording", "review"].includes(phase) && scriptOf.isOpen() && (target === document.body || target.id === "surface")) {
+			if (!repeat) scriptOf.press();
+			return true;
+		}
+		if (key === "Backspace" || key === "Delete") {
+			if (key === "Backspace" && isPlain && phase === "recording" && !repeat) startOver();
+			return MAKES.has(phase) || !!target.closest?.("#script, #voice-before, #voice-during");
+		}
+		const tool = MAKES.has(phase) ? toolOf(event) : null;
+		if (!tool || LOOKS.test(tool)) return false;
+		if (!repeat) send({ kind: "note", text: say("A take is being made. Finish it first.", "Masih merekam. Selesaikan dulu.") });
 		return true;
 	});
 	window.addEventListener("beforeunload", (event) => {

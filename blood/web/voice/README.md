@@ -29,6 +29,9 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `listen(from, to, scene)` | Plays that part of the film, in seconds. It may be missing |
 | `mute(on)` | The preview is silent while somebody speaks, and then as it was |
 | `send(project, message)` | A message of `sound`, with what the server gives (`/given`). Answers its values |
+| `settled()` | Waits until the server has all steps. False when it took one back. It may be missing |
+| `holds(scene, id)` | Whether a clip of that scene has this file among its takes |
+| `back()` | A take that was gone from the timeline was put back when it was kept. It may be missing |
 | `files(project)` | `[{ id, name }]` of the bin |
 | `upload(project, name, length, blob)` | Into the bin. `{ id }` |
 | `read(project, id)`, `download(name, blob)` | A file of the bin as a `Blob`; a file for the person |
@@ -43,7 +46,8 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 
 - **While it records,** ten pieces a second go from the thread of the sound (`capture.js`) into the store of the browser (`keep.js`). The server is not needed until the take is ended. A page that dies loses a tenth of a second at most, and `look()` finds the rest. A second page leaves it alone as long as the first one is there: the first holds a Web Lock, and a browser gives both the microphone and Web Locks only to a page that is `https` or `localhost`, so there is no recording without the lock.
 - **When the store is full or closed,** as in a private window, the pieces stay in memory until the page closes.
-- **When it is saved,** the browser forgets a take only after the project has its clip. Each step can be done again: the file is looked up by its name before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
+- **When it is saved,** the browser forgets a take only after the server has the step with its clip. A step that was refused, as when another window put something in that place, is done again. Who keeps a take whose clip is gone since, as after an undo, gets it back.
+- **A server that answers and is not heard:** each step can be done again. The file is looked up by its name and what is in it before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
 - **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Start over", and "Throw away" where it could not be saved, throw it away, and "Record it again" keeps the last one as another take.
 
 ## In its place in time
