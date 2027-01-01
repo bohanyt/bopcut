@@ -71,12 +71,9 @@ export const endedAt = () => endsAt;
  * `after` is the voice that ended there, by its first take: a longer one moves it, and the place with it.
  */
 let detour = null;
-const voiceOf = (one) => one.params["voice.takes"][0].media;
 const placeNow = (at = report().playhead) => {
 	const { scene } = where();
-	const frame = SECOND / (report().fps || 30);
-	const before = voicesIn(scene).find((one) => at >= one.startTime + one.duration && at < one.startTime + one.duration + frame);
-	return { scene, at, after: before && voiceOf(before) };
+	return { scene, at, after: voiceBefore(scene, at) };
 };
 /** The line that was listened to last, in ticks, and where the playhead was before it. */
 let heard = null;
@@ -117,6 +114,18 @@ const CODES = /^\S+ \d+ · (.+?)(?:–(.+?))?(?:\.wav)?$/;
 const voicesIn = (scene) => {
 	const tracks = JSON.parse(projectText()).scenes.find((one) => one.id === scene)?.tracks.audio ?? [];
 	return tracks.flatMap(({ elements }) => elements.filter(({ params }) => params?.["voice.takes"]?.length));
+};
+const voiceOf = (one) => one.params["voice.takes"][0].media;
+/** The voice that ends right before this moment, by its first take. Null for none. */
+const voiceBefore = (scene, at) => {
+	const frame = SECOND / (report().fps || 30);
+	const one = voicesIn(scene).find(({ startTime, duration }) => at >= startTime + duration && at < startTime + duration + frame);
+	return one ? voiceOf(one) : null;
+};
+/** When that voice is over now, in ticks: it may have moved, and be in pieces. */
+const endOf = (scene, voice) => {
+	const all = voicesIn(scene).filter((one) => voiceOf(one) === voice);
+	return all.length ? Math.max(...all.map(({ startTime, duration }) => startTime + duration)) : null;
 };
 export function hearLine(ask, script) {
 	lineNow = ask;
@@ -178,9 +187,12 @@ export function recordVoices(view) {
 			const one = detour;
 			detour = null;
 			if (one?.scene !== where().scene) return null;
-			// It may be in pieces by now.
-			const after = voicesIn(one.scene).filter((clip) => voiceOf(clip) === one.after);
-			return (after.length ? Math.max(...after.map((clip) => clip.startTime + clip.duration)) : one.at) / SECOND;
+			return (endOf(one.scene, one.after) ?? one.at) / SECOND;
+		},
+		before: (scene, at) => voiceBefore(scene, Math.round(at * SECOND)),
+		endOf(scene, voice) {
+			const end = endOf(scene, voice);
+			return end === null ? null : end / SECOND;
 		},
 		mute: (on) => view.mute(on),
 		async send(project, { do: name, ...fields }) {
@@ -217,7 +229,11 @@ export function recordVoices(view) {
 		},
 		download: (name, blob) => saveAs(blob, name),
 		heard: (peak) => card?.level(peak),
-		changed: tell,
+		changed(...all) {
+			// The line from earlier is kept, or nobody said it after all.
+			if (recordingNow() === "idle") detour = null;
+			tell(...all);
+		},
 		say: (text) => void send({ kind: "note", text }),
 		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
 		kept(clip, { project, media: id, name }) {
@@ -238,8 +254,10 @@ export function recordVoices(view) {
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.
 		if (ok && got?.recorder) {
-			if (got.recorder.do === "again" && got.recorder.value && recordingNow() === "idle") detour = placeNow();
-			setTimeout(() => recorder.do(got.recorder));
+			setTimeout(() => {
+				if (got.recorder.do === "again" && got.recorder.value && recordingNow() === "idle") detour = placeNow();
+				void recorder.do(got.recorder);
+			});
 		}
 		if (recorder.state.phase === "review") setTimeout(() => recorder.follow());
 	});

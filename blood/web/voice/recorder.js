@@ -538,11 +538,14 @@ export class Recorder {
 		this.#given.add(take.id);
 		try {
 			const { project, scene, at, media, name, instead, between } = take;
+			const before = this.#page.before?.(scene, at) ?? null;
 			let isTaken = (await this.#page.settled?.()) ?? true;
 			for (let tries = 0; !isTaken && tries < 3; tries++) {
 				if (this.#page.place().project !== project) return;
 				if (this.#page.holds(scene, media)) break;
-				const got = await this.#place({ project, scene, at, media, name, again: clip, instead, between }, length);
+				// What was done meanwhile may have moved the place: the clip that it is another take of, or the line before it.
+				const now = this.#page.voice(scene, clip)?.at ?? (before === null ? null : this.#page.endOf?.(scene, before)) ?? at;
+				const got = await this.#place({ project, scene, at: now, media, name, again: clip, instead, between }, length);
 				if (this.#review?.clip === clip) {
 					this.#review.clip = got.clip;
 					this.follow();

@@ -631,6 +631,23 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("one that took the place of all pieces of a line does so again", [b.sent.media, b.sent.again, b.sent.instead], ["v2", "c-v1", true]);
 }
 {
+	// The same, and the line before it got longer meanwhile.
+	const b = bench();
+	const answers = [];
+	let end = 4;
+	b.server = () => new Promise((done) => answers.push(done));
+	Object.assign(b.page, { before: (scene, at) => (at === end ? "line" : null), endOf: (scene, voice) => (voice === "line" ? end : null) });
+	await take(b);
+	await b.press("keep");
+	b.clips.clear();
+	end = 6.5;
+	answers.shift()(false);
+	await settle();
+	same("a take the server took back goes behind the line before it, where that ends now", [b.sent.media, b.sent.at], ["v1", 6.5]);
+	answers.shift()(true);
+	await settle();
+}
+{
 	const b = bench();
 	await take(b);
 	b.clips.clear();

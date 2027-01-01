@@ -34,6 +34,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `settled()` | Waits until the server has all steps. False when it took one back. It may be missing |
 | `next()` | Where a new take begins when that is not the playhead, in seconds: the place of the line of the script. Lines after it make room for it (`"between"`). Null for the playhead. It may be missing |
 | `rejoin()` | Where the playhead goes when a take is kept and that is not its end: where the person was before a line from earlier was said again. Asked once for each. Null for the end. It may be missing |
+| `before(scene, at)`, `endOf(scene, voice)` | The voice that ends right before this moment, and when that one is over now: the place of a take whose step the server took back. Null for none. They may be missing |
 | `voice(scene, clip)` | That clip as the project has it now: `{ at, end, media, takes, lines }`, in seconds. `media` is the take that plays, `takes` are `[{ media, length, name }]`, and `lines` the codes in the name of the one that plays. None without such a clip |
 | `holds(scene, id)` | Whether a clip of that scene has this file among its takes |
 | `back()` | A take that was gone from the timeline was put back when it was kept. It may be missing |

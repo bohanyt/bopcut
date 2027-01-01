@@ -12,7 +12,7 @@ const SAYS = ["Good morning.", "This is the second one, and a little longer.", "
 
 export default async function (first, check, { steps }) {
 	const somebody = await reader(first, steps, "sentences", "en-US", SAYS.join("\n\n"));
-	const { id, page, tab, spoken, is, idle, enter, due, say, countIn, button, lie, keep, pick } = somebody;
+	const { id, page, tab, record, spoken, is, idle, enter, due, say, countIn, button, lie, keep, pick } = somebody;
 	const ticks = () => tab.locator("#script li.said small").allTextContents();
 	/** The lines on the timeline, as they follow each other. */
 	const order = (all) => all.map(({ name }) => name.split(" · ")[1]).join(" ");
@@ -52,8 +52,25 @@ export default async function (first, check, { steps }) {
 		await say(3200);
 		await keep("A05");
 		await inOrder("A01 A02 A03 A04");
-		await say(1300);
-		await keep("A06");
+		// One from earlier is to be said again, and then it is not. What is recorded after that by the window is at its end.
+		await countIn(3);
+		await pick("A02");
+		await enter();
+		await is("count");
+		await tab.keyboard.press("Escape");
+		await idle();
+		await countIn(0);
+		await pick("A05");
+		await page.key("Shift+R");
+		await button("#voice-before", "Record").click();
+		await is("recording");
+		await page.wait(1300);
+		await record.click();
+		await is("review");
+		await done();
+		const last = (await lie(5))[4];
+		const { playhead } = await page.report();
+		if (Math.abs(playhead - last.startTime - last.duration) > 4000) throw Error(`the playhead is at ${playhead / 120_000} s, and the line ends at ${(last.startTime + last.duration) / 120_000} s`);
 		await inOrder("A01 A02 A03 A04 A05");
 	});
 
