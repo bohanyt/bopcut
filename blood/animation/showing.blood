@@ -47,18 +47,22 @@ priv fn drawn_size(ask: std.json.DocNode, p: project.Project, frame: project.Siz
 priv const CROP: str = "placeCrop"
 
 /// The middle of what shows of the clip from `from` to `to`, at the moment at which most of it does: a clip that slides in
-/// is not there yet when it begins. From the middle of the frame.
+/// is not there yet when it begins. Where as much shows at several moments, the one nearest to the middle counts: a clip is
+/// on its way at its ends. From the middle of the frame.
 priv fn middle_shown(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, from: tempo.Time, to: tempo.Time) -> (f64, f64) {
     let frame = s.canvas ?? p.settings.canvas
     let sized: Option<project.Size> = drawn_size(ask, p, frame, c)
     // A file nobody said the size of counts as large as the frame.
     if sized.is_none() && c.media().is_some() { sized = .Some(frame) }
-    let first = timeline.seen_at(s, c, from)
-    let .Some(size) = sized else { return (first.x, first.y) }
-    let best = (first.x, first.y)
-    let most = 0.0
     let long = to.sub(from).ticks.to_f64()
-    for i in 0..9 {
+    let .Some(size) = sized else {
+        let stands = timeline.seen_at(s, c, tempo.Time.nearest(from.ticks.to_f64() + long / 2.0))
+        return (stands.x, stands.y)
+    }
+    // One that is never seen is gone to the middle of the frame, and not to an edge of it.
+    let best = (0.0f64, 0.0f64)
+    let most = 0.0
+    for i in [4u64, 3, 5, 2, 6, 1, 7, 0, 8] {
         let time = tempo.Time.nearest(from.ticks.to_f64() + std.f64.max(long - 1.0, 0.0) * i.to_f64() / 8.0)
         if shown_part(c, size, frame, timeline.seen_at(s, c, time)) is .Some(part) {
             let area = (part.2 - part.0) * (part.3 - part.1)
