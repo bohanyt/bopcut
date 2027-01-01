@@ -114,13 +114,15 @@ priv fn come_again(s: project.Scene, how: How, mut ids: Ids, old: project.Scene,
 
 /// The nearest track below this one in its layer of `old` that is still there.
 priv fn next_track(s: project.Scene, old: project.Scene, track: str) -> Option<str> {
-    for layer in [old.tracks.overlay, old.tracks.audio] {
-        let found = false
-        for t in layer {
-            if found && s.find_track(t.id).is_some() { return .Some(t.id.clone()) }
-            if t.id == track { found = true }
-        }
-        if found { return .None }
+    if next_in(s, old.tracks.overlay, track) is .Some(id) { return .Some(id.clone()) }
+    next_in(s, old.tracks.audio, track)
+}
+
+priv fn next_in(s: project.Scene, layer: Vec<project.Track>, track: str) -> Option<str> {
+    let found = false
+    for t in layer {
+        if found && s.find_track(t.id).is_some() { return .Some(t.id.clone()) }
+        if t.id == track { found = true }
     }
     .None
 }
