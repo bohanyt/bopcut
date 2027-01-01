@@ -126,8 +126,9 @@ try {
 		t.check(off.every((one) => one?.every((x) => Math.abs(x - 6) <= 1.8)), `${name}: the box lies around the button before, in and after the zoom`, JSON.stringify(off));
 		const wide = out.stills.map(({ button }) => button && button[2] - button[0]);
 		t.check(wide[2] > wide[0] * 1.5 && wide[1] > wide[0] + 4 && wide[1] < wide[2] && Math.abs(wide[3] - wide[0]) < 2, `${name}: and it did zoom`, JSON.stringify(wide));
-		const tips = out.stills.map(({ button, arrow }) => (button && arrow ? [arrow[1] - button[3], middle(arrow) - middle(button)] : null));
-		t.check(tips.every((one) => one && one[0] >= 0 && one[0] < 20 && Math.abs(one[1]) < 2.5), `${name}: the tip of the arrow stays at the button`, JSON.stringify(tips));
+		// It comes from under the button, or from above where that has the room when the zoom is closest, and from the same side all the time.
+		const tips = out.stills.map(({ button, arrow }) => (button && arrow ? [arrow[1] > button[1] ? arrow[1] - button[3] : button[1] - arrow[3], middle(arrow) - middle(button), arrow[1] > button[1]] : null));
+		t.check(tips.every((one) => one && one[0] >= 0 && one[0] < 20 && Math.abs(one[1]) < 2.5 && one[2] === tips[0][2]), `${name}: the tip of the arrow stays at the button`, JSON.stringify(tips));
 		// The compression takes up to 5 pixels of the thin end of an arrow that just stopped growing.
 		t.check(agree(out, 5), `${name}: the preview and the exported film show the same`, JSON.stringify([out.stills, out.canvas, out.film]));
 	}

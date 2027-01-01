@@ -151,8 +151,8 @@ test "a mirrored shape stays mirrored when only its place or turn is sent" {
 test "a zoom inside of the clip takes along what is on a thing in it, whichever came first" {
     let c = alone()
     let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"b"}"#)
-    // To the middle of the thing: it grows there around its own middle.
-    assert zoom(mut c, r#"{"clip":"take","amount":200,"x":70,"y":14}"#).contains("take")
+    // To the middle of the thing in the frame: it grows there around its own middle.
+    assert zoom(mut c, r#"{"clip":"take","amount":200,"x":70,"y":38.61}"#).contains("take")
     let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"late"}"#)
     for id in ["b", "late"] { assert box_said(c, id, 1.0) == "0 -267 432 -170" && box_pictured(c, id, 1.0) == "0 -267 432 -170" }
     // It takes 0.2 s to get there.
@@ -162,7 +162,25 @@ test "a zoom inside of the clip takes along what is on a thing in it, whichever 
     assert box_said(c, "b", 1.0) == "108 -267 324 -170"
     // The clip itself is moved and mirrored too.
     change(mut c, "take", [("transform.scaleX", -1.0), ("transform.positionY", 100.0)])
-    assert box_said(c, "late", 1.0) == "-432 -167 0 -70" && box_pictured(c, "late", 1.0) == "-432 -167 0 -70"
+    assert box_said(c, "late", 1.0) == "-864 -67 -432 30" && box_pictured(c, "late", 1.0) == "-864 -67 -432 30"
+}
+
+test "in a tall frame a zoom on a wide clip goes to a point of the frame, as the picture does" {
+    let c = alone()
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"b"}"#)
+    // 75 % across and 10 % down are 270 right of the middle and 768 above it: what lies there stays, the rest goes away from it.
+    let _ = zoom(mut c, r#"{"clip":"take","amount":200,"x":75,"y":10,"ease":0}"#)
+    // 270 + (108 - 270) * 2 = -54, and -768 + (-243 + 768) * 2 = 282.
+    assert box_pictured(c, "b", 1.0) == "-54 282 378 379" && box_said(c, "b", 1.0) == "-54 282 378 379"
+    // One that is put on it now is at the same place, and so is one that is taken off it.
+    let _ = send(mut c, "add", r#"{"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"duration":10,"id":"late"}"#)
+    assert box_pictured(c, "late", 1.0) == "-54 282 378 379"
+    // One from before, which does not know its frame, is drawn in the one that is there.
+    let link = clip(c, "b").links.attached ?? return assert false
+    let rest = project.Params.new()
+    for e in link.rest.entries_view() { if !e.key.starts_with("frame") { rest.set(e.key, e.value.clone()) } }
+    let _ = try c.run("old", [project.Edit.set_clip("s", "b", .Attached(.Some(project.Attachment { rest, ..link.clone() })))], .Strict)
+    assert box_pictured(c, "b", 1.0) == "-54 282 378 379"
 }
 
 test "a zoom for a while, of the clip or of all that is under a layer" {
