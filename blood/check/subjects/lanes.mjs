@@ -140,6 +140,8 @@ export default async function (page, check) {
 		const times = () => phone.tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.find(({ id }) => id === "c1").animations.opacity.keys.map(({ time }) => time / 120000));
 		try {
 			await phone.tab.evaluate(async () => (await import("./projects.js")).post("animation.keys", { clip: "c1", set: "opacity", keys: [[0.5, 0], [1.5, 1]] }));
+			// Closer, or the two stand together in one mark that a finger can hit.
+			for (let i = 0; i < 9; i++) await phone.tab.evaluate(() => editor.send({ kind: "pinch", closer: true }));
 			await phone.wait(300);
 			const { x, y, height } = await phone.clip("Opening");
 			await hand.hold(Math.max(x, 60) + 20, y + height / 2);

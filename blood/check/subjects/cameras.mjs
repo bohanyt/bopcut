@@ -318,7 +318,7 @@ export default async function (first, check, { steps }) {
 	});
 
 	await check("recordings chosen in Media become one clip, without a clip of them before", async () => {
-		const made = await tab.evaluate(async () => (await import("./projects.js")).post("scenes.new", { name: "From Media" }));
+		const made = await tab.evaluate(async () => (await import("./projects.js")).post("scenes.new", { name: "From Media", empty: true }));
 		await tab.evaluate((scene) => editor.send({ kind: "openCut", scene }), made.scene);
 		await page.wait(500);
 		await page.press("Media", "#tabs");
