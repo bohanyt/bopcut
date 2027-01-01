@@ -70,16 +70,18 @@ jobs:
           compression-level: 0
 
   hour:
-    name: a whole video by hand (${{ matrix.tongue }})
+    name: ${{ matrix.story && 'a short with your own voice' || 'a whole video by hand' }} (${{ matrix.tongue }})
     needs: pack
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - { tongue: en, size: 1440x900, style: bopcut }
           - { tongue: id, size: 1920x1080, style: capcut }
+          - { tongue: id, size: 1920x1080, style: bopcut, story: 1 }
+          - { tongue: en, size: 1536x730, style: capcut, story: 1 }
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -125,12 +127,13 @@ jobs:
           TONGUE: ${{ matrix.tongue }}
           STYLE: ${{ matrix.style }}
           SIZE: ${{ matrix.size }}
+          STORY: ${{ matrix.story }}
 
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: blood-hour-pictures-${{ matrix.tongue }}
+          name: blood-hour-pictures-${{ matrix.tongue }}${{ matrix.story && '-story' || '' }}
           path: ${{ runner.temp }}/pictures
           retention-days: 3
           if-no-files-found: ignore
