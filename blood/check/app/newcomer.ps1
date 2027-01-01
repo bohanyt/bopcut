@@ -28,6 +28,7 @@ function Do-Step($what, [scriptblock]$does) {
 		$script:bad += $what
 		"FAIL  $what  $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s  ($($_.Exception.Message))"
 		Save-Screen "trouble-$($script:bad.Count)"
+		[Seen]::Now() | ForEach-Object { "      on the screen: $_" }
 	}
 }
 function Assert($is, $why) { if (-not $is) { throw $why } }
@@ -40,12 +41,13 @@ function Save-Screen($name) {
 	[Drawing.Graphics]::FromImage($picture).CopyFromScreen($box.X, $box.Y, 0, 0, $picture.Size)
 	$picture.Save("$Out\screen-$name.png")
 }
-# A button with these words, in any window of a program whose name begins with one of these.
+# A button with these words, in any window of a program whose name begins with one of these. What an older kind of button
+# is, Windows often does not say here: then its class does.
 function Find-Button($words, $programs) {
 	foreach ($window in $ui::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $all)) {
 		$of = try { [Diagnostics.Process]::GetProcessById($window.Current.ProcessId).ProcessName } catch { "" }
 		if (-not ($programs | Where-Object { $of -like "$_*" })) { continue }
-		foreach ($one in $window.FindAll($under, $all)) { if (($one.Current.Name -replace "&", "") -eq $words -and $one.Current.IsEnabled -and -not $one.Current.IsOffscreen -and $one.Current.ControlType -eq [Windows.Automation.ControlType]::Button) { return $one } }
+		foreach ($one in $window.FindAll($under, $all)) { if (($one.Current.Name -replace "&", "") -eq $words -and $one.Current.IsEnabled -and -not $one.Current.IsOffscreen -and ($one.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or $one.Current.ClassName -match "Button$") -and $one.Current.ClassName -ne "CCPushButton") { return $one } }
 	}
 }
 function Press($words, $programs, $seconds = 60) {
@@ -59,12 +61,10 @@ function Press($words, $programs, $seconds = 60) {
 $home_ = "$env:RUNNER_TEMP\home of somebody"
 $downloads = "$home_\Downloads"
 $data = "$home_\AppData\Local\bopcut-next"
-New-Item -ItemType Directory -Force $downloads, "$home_\Documents", "$home_\AppData\Roaming", "$home_\AppData\Local" | Out-Null
-$local = [Environment]::GetFolderPath("LocalApplicationData")
-$place = "$local\Programs\bopcut-next"
-$desktop = "$([Environment]::GetFolderPath('Desktop'))\bopcut-next.lnk"
-$menu = "$([Environment]::GetFolderPath('Programs'))\bopcut-next.lnk"
+New-Item -ItemType Directory -Force $downloads, "$home_\Desktop", "$home_\Documents", "$home_\AppData\Roaming\Microsoft\Windows\Start Menu\Programs", "$home_\AppData\Local" | Out-Null
 $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B0C7A1E2-5D43-4E0B-9C57-3E1F6A2D8B94}_is1"
+$desktops = [Environment]::GetFolderPath("Desktop")
+$menus = [Environment]::GetFolderPath("Programs")
 $env:BOPCUT_NEXT_DATA = $data
 $env:USERPROFILE = $home_
 $env:APPDATA = "$home_\AppData\Roaming"
@@ -120,6 +120,13 @@ Do-Step "one press, and it is ready" {
 	Assert (Wait-For 180 { Find-Button "Open bopcut" $setups }) "its last page did not come"
 	Save-Screen "install-3"
 }
+# Where Windows says that it went: into the made-up home folder or the real one.
+$place = "$((Get-ItemProperty $entry -ErrorAction SilentlyContinue).InstallLocation)".TrimEnd("\")
+if (-not $place) { "it is not installed"; Get-Content "$Out\setup.log" -Tail 40 -ErrorAction SilentlyContinue; exit 1 }
+$desktop = "$home_\Desktop", $desktops | ForEach-Object { "$_\bopcut-next.lnk" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+$menu = "$home_\AppData\Roaming\Microsoft\Windows\Start Menu\Programs", $menus | ForEach-Object { "$_\bopcut-next.lnk" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+"it is in $place, with $desktop and $menu"
+if (-not $desktop -or -not $menu) { "a shortcut is missing"; exit 1 }
 Do-Step "its last button opens the editor" {
 	Press "Open bopcut" $setups
 	Assert (Wait-For 60 { Get-Window }) "no window came"
@@ -128,13 +135,10 @@ Do-Step "its last button opens the editor" {
 	Save-Screen "opened-by-the-installer"
 }
 Do-Step "what the person agreed to is fetched" {
-	Assert (Test-Path $entry) "there is no program to fetch it"
 	Assert (Wait-For 300 { (Test-Path "$data\tools\ffprobe.exe") -or (Get-Command ffprobe -ErrorAction SilentlyContinue) }) "no FFmpeg after five minutes"
 	$null = Wait-For 120 { (Test-Path "$data\tools\yt-dlp.exe") -or (Get-Command yt-dlp -ErrorAction SilentlyContinue) }
 	(Get-ChildItem "$data\tools" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ", "
 }
-# Without the program there is no evening.
-if (-not (Test-Path $entry)) { "it is not installed"; exit 1 }
 Do-Step "the window is closed, and nothing of it goes on" { Close-It "closed" }
 
 $tools = "$data\tools;$env:PATH"

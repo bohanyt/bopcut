@@ -34,9 +34,14 @@ function Press-Named($name) {
 # A question in front of the installer, and its buttons.
 function Get-Question { $wizard = Get-Wizard; $ui::RootElement.FindAll($under, (New-Object Windows.Automation.PropertyCondition $ui::ClassNameProperty, "#32770")) | Where-Object { -not $wizard -or $_.Current.ProcessId -eq $wizard.Current.ProcessId } | Select-Object -First 1 }
 function Press-Asked($name) {
-	$one = Wait-For 20 { $asked = Get-Question; if ($asked) { $asked.FindAll($under, [Windows.Automation.Condition]::TrueCondition) | Where-Object { ($_.Current.Name -replace "&", "") -eq $name -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Select-Object -First 1 } }
-	if (-not $one) { Save-Picture "trouble"; throw "FAILED nobody asks `"$name`"" }
-	$one.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+	$one = Wait-For 20 { $asked = Get-Question; if ($asked) { $asked.FindAll($under, [Windows.Automation.Condition]::TrueCondition) | Where-Object { ($_.Current.Name -replace "&", "") -eq $name -and $_.Current.ClassName -eq "Button" } | Select-Object -First 1 } }
+	if (-not $one) {
+		Save-Picture "trouble"
+		$asked = Get-Question
+		if ($asked) { foreach ($part in $asked.FindAll($under, [Windows.Automation.Condition]::TrueCondition)) { Write-Host "  $($part.Current.ClassName): $($part.Current.Name)" } } else { [Seen]::Now() | ForEach-Object { Write-Host "  $_" } }
+		throw "FAILED nobody asks `"$name`""
+	}
+	$null = [Presses]::PostMessage([IntPtr]$one.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
 	Start-Sleep -Milliseconds 700
 }
 function Show-Page { $wizard = Get-Wizard; if ($wizard) { $wizard.FindAll($under, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } | ForEach-Object { "  $($_.Current.ClassName): $($_.Current.Name)" } } }
