@@ -26,7 +26,16 @@ test("the files of the versions: the newest first, and what is let go of leaves 
 	// A text that no list names is from a server that stopped: its number is not used again.
 	await writeFile(`${folder}/v7.json`, "cut short");
 	assert.equal(versions.add("p", { at: "2026-01-02T03:04:07.000Z", kind: "saved" }, "three", ["v1"]), "v8");
-	assert.deepEqual((await readdir(folder)).sort(), ["list.json", "v2.json", "v8.json"]);
+	assert.deepEqual((await readdir(folder)).sort(), ["list.json", "list.json.copy", "v2.json", "v8.json"]);
+	// A list that can't be read, as after a power cut: its copy counts, and without one the texts themselves. None of them goes for it.
+	const now = versions.list("p");
+	await writeFile(`${folder}/list.json`, Buffer.alloc(40));
+	assert.deepEqual(versions.list("p"), now);
+	for (const name of ["list.json", "list.json.copy"]) await writeFile(`${folder}/${name}`, Buffer.alloc(40));
+	assert.deepEqual(versions.list("p").map((one) => one.id), ["v8", "v2"]);
+	assert.equal(versions.add("p", { at: "2026-01-02T03:04:08.000Z", kind: "saved" }, "four"), "v9");
+	assert.deepEqual(versions.list("p").map((one) => one.id), ["v9", "v8", "v2"]);
+	assert.equal(String(versions.text("p", "v2")), "two");
 	for (const id of ["v1", "v7", "list", "../../p/project", "", undefined]) assert.throws(() => versions.text("p", id), /There is no version/);
 	assert.throws(() => versions.list("../p"), /is no project/);
 });

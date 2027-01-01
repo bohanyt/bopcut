@@ -11,8 +11,10 @@
 //   .library/<package>.json          what a package keeps for the person, for every project
 //   .library/templates/<id>.json     the person's own templates, a file each. One that somebody copies there counts too
 //
-// A file is written whole beside its place and renamed into it, so a reader never sees half of
-// one. They are read and written in one go, without waiting: they are small, and a call that is
+// A file is written whole beside its place, waited for until it is on the disk, and renamed into it, so a reader never
+// sees half of one. What nobody could make again (the bin above all) has a copy beside it, `<name>.copy`: when a bad
+// disk or a power cut spoilt the file all the same, the copy takes its place, and the spoilt one stays as
+// `<name>.damaged-<time>`. They are read and written in one go, without waiting: they are small, and a call that is
 // given one is made in the same breath (agents.js).
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -31,41 +33,70 @@ export const LARGEST_TEMPLATE = 256 << 10;
 /** So many are listed. */
 const MOST_TEMPLATES = 300;
 
+const COPY = ".copy";
 let writes = 0;
 
 /** The value in a small JSON file, or null. */
 export function read(file) {
 	if (!existsSync(file)) return null;
+	const bytes = readFileSync(file);
 	try {
-		return JSON.parse(readFileSync(file, "utf8"));
+		return JSON.parse(bytes.toString("utf8"));
 	} catch {
-		// Half a file can't be there (see above): this one was changed by hand. It counts as none.
-		return null;
+		return fromCopy(file);
 	}
 }
 
-function write(file, value) {
+/** What the copy of a spoilt file says, which takes its place. Null without one: then it counts as none. */
+function fromCopy(file) {
+	let value = null;
+	try {
+		const text = readFileSync(`${file}${COPY}`, "utf8");
+		value = JSON.parse(text);
+		renameSync(file, `${file}.damaged-${Date.now()}`);
+		put(file, text);
+		console.warn(`${file} could not be read. Its copy took its place.`);
+	} catch {
+		// What could be read counts, also where nothing can be written.
+	}
+	return value;
+}
+
+function write(file, value, has = {}) {
 	if (value === null || value === undefined) {
-		rmSync(file, { force: true });
+		for (const one of [file, `${file}${COPY}`]) rmSync(one, { force: true });
 		return;
 	}
-	put(file, JSON.stringify(value));
+	put(file, JSON.stringify(value), has);
 }
 
-/** Writes a file whole beside its place and renames it into it. */
-export function put(file, text) {
+/** Writes a file whole beside its place and renames it into it. With `copy` the same is written once more, for `read`. */
+export function put(file, text, { copy = false } = {}) {
 	mkdirSync(dirname(file), { recursive: true });
 	writes += 1;
 	const beside = `${file}.${process.pid}-${writes}.new`;
-	writeFileSync(beside, text);
-	for (let i = 0; ; i++) {
-		try {
-			return renameSync(beside, file);
-		} catch (error) {
-			// Windows lets nobody take a name that a virus scanner reads at that moment (disk.js).
-			if (process.platform !== "win32" || i === 10 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
-			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+	try {
+		writeFileSync(beside, text, { flush: true });
+		for (let i = 0; ; i++) {
+			try {
+				renameSync(beside, file);
+				break;
+			} catch (error) {
+				// Windows lets nobody take a name that a virus scanner reads at that moment (disk.js).
+				if (process.platform !== "win32" || i === 10 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+				Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+			}
 		}
+	} catch (error) {
+		// On a full disk what came of it would only take room.
+		rmSync(beside, { force: true });
+		throw error;
+	}
+	if (!copy) return;
+	try {
+		writeFileSync(`${file}${COPY}`, text);
+	} catch {
+		// The file itself is there.
 	}
 }
 
@@ -130,7 +161,7 @@ export class Outside {
 	}
 
 	setKept(project, pack, value) {
-		write(this.#in(project, "kept", pack, PACKAGE), value);
+		write(this.#in(project, "kept", pack, PACKAGE), value, { copy: true });
 	}
 
 	library(pack) {
@@ -138,7 +169,7 @@ export class Outside {
 	}
 
 	setLibrary(pack, value) {
-		write(this.#library(pack), value);
+		write(this.#library(pack), value, { copy: true });
 	}
 
 	/** What the list says of each template file, as long as the file is the same: `{ stamp, about }` by id. */
