@@ -19,6 +19,8 @@ const framesOf = ({ wide, tall, text }) => {
 		["mirrored, cut off, a colour", film([layer(wide, [1920, 1080], { scaleX: -1 }), layer({ ...tall, crop: [0.1, 0.2, 0.7, 0.5] }, [800, 1000], { x: 300 }), layer({ color: 0xffcc0080 }, [500, 200], { y: -300, turn: -5 })]), true],
 		["on a gradient", film([layer(tall, [607.5, 1080])], "linear-gradient(135deg, #ff5f6d 0%, #ffc371 100%)"), true],
 		["a compound clip", film([layer(wide, [1920, 1080]), layer({ frame: inside }, [540, 960], { x: 400, scaleX: 0.9, scaleY: 0.9 })], null), true],
+		["a little smaller, between two pixels", film([layer(wide, [1920, 1080], { scaleX: 0.9, scaleY: 0.9, x: 0.4, y: 0.3 }), layer(tall, [540, 960], { scaleX: 0.73, scaleY: 0.73, x: 500.6 })]), true],
+		["much smaller", film([layer(wide, [1920, 1080], { scaleX: 0.3, scaleY: 0.3, x: -300.5 }), layer(text, [540, 960], { scaleX: 0.4, scaleY: 0.4, x: 400 })]), true],
 		["an effect that does nothing now", film([layer(wide, [1920, 1080], { effects: [blur(0)] }), { adjust: blur(0) }]), true],
 		["an effect", film([layer(wide, [1920, 1080], { effects: [blur(20)] })]), false],
 		["an effect over all", film([layer(wide, [1920, 1080]), { adjust: blur(20) }]), false],
@@ -47,7 +49,7 @@ async function start() {
 	};
 	const sources = { wide: await bitmap("scene", 1920, 1080), tall: await bitmap("scene-2", 540, 960), text: await bitmap("shapes", 540, 960) };
 	const rows = [];
-	for (const [width, height] of [[960, 540], [1920, 1080]]) {
+	for (const [width, height] of [[960, 540], [1280, 720], [1920, 1080]]) {
 		const drawer = new Drawer(device, { width, height });
 		const plain = new Plain(width, height);
 		for (const [name, frame, isPlain] of framesOf(sources)) {

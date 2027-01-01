@@ -81,14 +81,27 @@ export function putBack(storage, project, kept) {
 			return false;
 		}
 	};
-	return put() || (makeRoom(storage, project) && put());
+	return put() || (makeRoom(storage, project) && put()) || (forgetList(storage, project) && put());
 }
 
-/** Takes away what is kept of other projects, when nothing of it is still to be sent. Answers whether there was any. */
+/** Where the list of what an agent changed is kept (ai-changes.js): whole projects as they were. An undo matters more. */
+const LISTS = "editor.ai-changes.";
+function forgetList(storage, project) {
+	try {
+		const isThere = storage.getItem(LISTS + project) !== null;
+		storage.removeItem(LISTS + project);
+		return isThere;
+	} catch {
+		return false;
+	}
+}
+
+/** Takes away what is kept of other projects, when nothing of it is still to be sent, and their lists. Answers whether there was any. */
 function makeRoom(storage, project) {
 	try {
-		const others = Array.from({ length: storage.length ?? 0 }, (_, i) => storage.key(i)).filter((name) => name?.startsWith(BEGINS) && name !== key(project));
-		const idle = others.filter((name) => !JSON.parse(storage.getItem(name))?.steps?.length);
+		const names = Array.from({ length: storage.length ?? 0 }, (_, i) => storage.key(i)).filter(Boolean);
+		const others = names.filter((name) => name.startsWith(BEGINS) && name !== key(project));
+		const idle = [...others.filter((name) => !JSON.parse(storage.getItem(name))?.steps?.length), ...names.filter((name) => name.startsWith(LISTS) && name !== LISTS + project)];
 		for (const name of idle) storage.removeItem(name);
 		return idle.length > 0;
 	} catch {
