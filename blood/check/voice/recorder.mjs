@@ -18,7 +18,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 	const log = [];
 	const sleepers = [];
 	const hiss = noise(1, 5);
-	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, takes: {}, gone: new Set(), latency: 0, ...more };
+	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, clips: new Map(), latency: 0, ...more };
 	const failing = (what) => {
 		if (!b.fails[what]) return;
 		b.fails[what]--;
@@ -31,7 +31,10 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 			failing("play");
 			return { at: b.now + 100, latency: b.latency };
 		},
-		stop: async () => log.push("stop"),
+		stop: async () => {
+			log.push("stop");
+			b.place = { ...b.place, plays: false };
+		},
 		mute: async (on) => log.push(on ? "mute" : "heard"),
 		listen: async (from, to) => log.push(`listen ${from}-${Math.round(to * 10) / 10}`),
 		seek: async (at) => {
@@ -46,12 +49,13 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 			b.sent = fields;
 			if (what === "sound.take") {
 				failing("answer of the take");
-				const clip = fields.again ?? `c-${fields.media}`;
-				const all = (b.takes[clip] ??= []);
-				if (!all.includes(fields.media)) all.push(fields.media);
-				return { clip, take: all.length, takes: all.length };
+				const { media, name, length, at } = fields;
+				const clip = b.clips.has(fields.again) ? fields.again : `c-${media}`;
+				const { takes = [] } = b.clips.get(clip) ?? {};
+				if (!takes.some((one) => one.media === media)) b.clips.set(clip, { at, media, takes: [...takes, { media, name, length }] });
+				return { clip };
 			}
-			if (what === "sound.choose_take") return { clip: fields.clip, take: fields.take, takes: b.takes[fields.clip].length, length: 7 };
+			if (what === "sound.choose_take") return void (b.clips.get(fields.clip).media = fields.take);
 			if (what === "sound.tighten") return { end: 5.5 };
 			if (what === "sound.take_files") return { takes: b.bin.map(({ id }) => ({ media: id, file: `${id}.wav` })), missing: [] };
 		},
@@ -67,7 +71,11 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		read: async (project, id) => b.bin.find((file) => file.id === id).blob,
 		download: async (name, blob) => log.push(`save ${name} ${blob.size}`),
 		settled: () => b.server?.() ?? true,
-		holds: (scene, media) => !b.gone.has(media) && Object.values(b.takes).some((all) => all.includes(media)),
+		holds: (scene, media) => [...b.clips.values()].some(({ takes }) => takes.some((one) => one.media === media)),
+		voice(scene, clip) {
+			const one = b.clips.get(clip);
+			return one ? { lines: null, ...one, end: one.at + one.takes.find(({ media }) => media === one.media).length } : null;
+		},
 		back: () => log.push("back"),
 	};
 	const open = async (asked) => {
@@ -198,7 +206,7 @@ async function take(b, seconds = 2, level = 0.1) {
 	await b.speak(2);
 	await b.press("stop");
 	await b.push("again");
-	same("once more: the last one stays, the playhead is where it began", [b.log.slice(-5), b.sent.at], [["sound.take", "seek 5.9", "mic on", "mute", "play"], 5.9]);
+	same("once more: the last one stays, the playhead is where it began", [b.log.slice(-5), b.sent.at], [["seek 5.9", "mic on", "seek 5.9", "mute", "play"], 5.9]);
 	await b.speak(2);
 	await b.press("stop");
 	await b.press("keep");
@@ -227,7 +235,7 @@ async function take(b, seconds = 2, level = 0.1) {
 	await b.press("stop");
 	same("said again, there are two and the new one plays", [b.is, b.recorder.state.take, b.recorder.state.takes, b.sent.again], ["review", 2, 2, "c-v1"]);
 	await b.press("swap", 1);
-	same("the first one plays", [b.is, b.recorder.state.take, b.log.at(-1), b.sent.clip, b.sent.take], ["review", 1, "sound.choose_take", "c-v1", 1]);
+	same("the first one plays", [b.is, b.recorder.state.take, b.log.at(-1), b.sent.clip, b.sent.take], ["review", 1, "sound.choose_take", "c-v1", "v1"]);
 	const calls = b.log.length;
 	await b.press("swap", 1);
 	await b.press("swap", 3);
@@ -250,7 +258,7 @@ async function take(b, seconds = 2, level = 0.1) {
 	await b.press("discard");
 	same("and is thrown away alone", [b.is, b.recorder.state.takes, (await b.keep.left("p")).length], ["review", 2, 0]);
 	await b.press("onward");
-	same("the end is that of the take that plays", [b.is, b.log.at(-1)], ["idle", "seek 11"]);
+	same("the end is that of the take that plays", [b.is, b.log.at(-1)], ["idle", "seek 5.9"]);
 
 	await take(b);
 	b.place = { ...b.place, project: "q" };
@@ -470,6 +478,116 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("ended on the way back there is no take, and the microphone is off", [b.is, b.log, b.recorder.busy, await b.keep.left("p")], ["idle", ["mic off", "heard"], false, []]);
 }
 {
+	// A take is listened to, and the film runs on while the next thing is asked for.
+	const b = bench();
+	await take(b);
+	b.place = { ...b.place, plays: true, at: 5.2 };
+	await b.push("again");
+	await b.speak(3);
+	await b.press("stop");
+	same("said again while the last one plays, it lies where that one does", [b.sent.again, b.sent.at, b.recorder.state.takes, b.clips.size], ["c-v1", 4, 2, 1]);
+	b.place = { ...b.place, plays: true, at: 5.2 };
+	b.log.length = 0;
+	await b.press("onward");
+	same("and kept while it plays, the film stops first and stands at its end", [b.log, b.place.at], [["stop", "seek 6.9"], 6.9]);
+}
+{
+	// An undo while takes are compared, and then the button that keeps one.
+	const b = bench();
+	await take(b);
+	await b.push("again");
+	await b.speak(4);
+	await b.press("stop");
+	const clip = b.clips.get("c-v1");
+	b.clips.set("c-v1", { ...clip, media: "v1", takes: clip.takes.slice(0, 1) });
+	let drawn = 0;
+	b.page.changed = () => drawn++;
+	b.recorder.follow();
+	same("the window has the one that is left", [drawn > 0, b.recorder.state.take, b.recorder.state.takes], [true, 1, 1]);
+	b.log.length = 0;
+	same("and that one is kept, with its own end", [await b.press("onward"), b.log], [true, ["seek 5.9"]]);
+}
+{
+	// Another line of the script is chosen before the take begins.
+	const b = bench();
+	const lines = (code, line) => (b.place = { ...b.place, line, lines: { first: code, last: code } });
+	const names = [];
+	const send = b.page.send;
+	b.page.send = (project, message) => {
+		if (message.do === "sound.take_name") names.push(`${message.first ?? ""}-${message.last ?? ""}`);
+		return send(project, message);
+	};
+	await b.press("open");
+	await b.press("countIn", "0");
+	await b.press("close");
+	const record = async () => {
+		await b.speak(1);
+		await b.press("now");
+		await b.press("onward");
+	};
+	lines("A04", 3);
+	await b.push("now");
+	await record();
+	b.clips.get("c-v1").lines = { first: "A04", last: "A04" };
+	await b.press("countIn", "3");
+	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
+	await b.speak(1.5);
+	lines("A06", 5);
+	await b.push("line");
+	await b.speak(3);
+	same("the take is about the line that is shown, and behind the one it was for", [b.recorder.state.phase, b.place.at], ["recording", 4.9]);
+	await record();
+	same("so no other line is replaced", ["again" in b.sent, b.sent.at, names.at(-1), b.clips.get("c-v1").takes.length], [false, 4.9, "A06-A06", 1]);
+	b.told = "none";
+	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
+	await settle();
+	b.told = "";
+	await b.push("line");
+	await b.press("countIn", "0");
+	await b.push("now");
+	await record();
+	same("nor after a microphone that was not there", ["again" in b.sent, names.at(-1)], [false, "A06-A06"]);
+	// From the panel of a clip, with the script somewhere else.
+	await b.recorder.do({ do: "again", value: "c-v1", ticks: 4 * 120_000 });
+	await b.push("start");
+	await b.speak(1);
+	lines("A07", 6);
+	await b.press("stop");
+	same("another take of a clip has the name of its line, whatever the script shows", [b.sent.again, names.at(-1)], ["c-v1", "A04-A04"]);
+}
+{
+	const b = bench();
+	await b.press("open");
+	await b.press("countIn", "3");
+	let held;
+	const { seek, stop } = b.page;
+	b.place.plays = true;
+	b.page.stop = () => new Promise((done) => (held = done));
+	await b.push("now");
+	await b.push("now");
+	await b.push("start");
+	Object.assign(b.page, { seek, stop });
+	held();
+	await settle();
+	const counts = [b.recorder.state.count];
+	for (let i = 0; i < 2; i++) counts.push((await b.speak(1), b.recorder.state.count));
+	same("pressed twice right before the countdown there is one", counts, [3, 2, 1]);
+	await b.press("close");
+}
+{
+	let opens;
+	const b = bench();
+	const open = b.page;
+	const recorder = new Recorder(open, { keep: b.keep, open: () => new Promise((done) => (opens = done)), list: async () => [], now: () => b.now, wait: async () => {} });
+	void recorder.do({ do: "now" });
+	await settle();
+	await recorder.close();
+	let isShut = false;
+	opens({ rate: RATE, latency: 0, device: "desk", name: "", flush: async () => {}, close: async () => (isShut = true) });
+	await settle();
+	same("ended while the microphone opens, nothing is recorded and it is off again", [recorder.state.phase, isShut], ["idle", true]);
+}
+{
 	// The server takes the step back once, as when another window put something in that place at the same moment.
 	const b = bench();
 	const answers = [];
@@ -478,28 +596,34 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("until the server has a take, its copy stays in the browser", [b.is, (await b.keep.left("p")).length], ["review", 1]);
 	await b.press("keep");
 	same("and nobody is asked about it meanwhile", [b.is, (await b.keep.left("p")).length], ["idle", 1]);
-	b.gone.add("v1");
+	b.clips.clear();
 	b.log.length = 0;
 	answers.shift()(false);
 	await settle();
 	same("a take the server took back is put there again", [b.log, b.sent.media, b.sent.at, (await b.keep.left("p")).length], [["sound.take"], "v1", 4, 1]);
-	b.gone.clear();
 	answers.shift()(true);
 	await settle();
 	same("then the browser forgets it", (await b.keep.left("p")).length, 0);
+	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
+	await b.speak(1);
+	await b.press("now");
+	b.clips.clear();
+	b.sent = null;
+	answers.shift()(false);
+	await settle();
+	same("one that took the place of all pieces of a line does so again", [b.sent.media, b.sent.again, b.sent.instead], ["v2", "c-v1", true]);
 }
 {
 	const b = bench();
 	await take(b);
-	b.gone.add("v1");
+	b.clips.clear();
 	b.log.length = 0;
 	const isKept = await b.press("onward");
 	same("a take that an undo took away is back when it is kept", [isKept, b.log.slice(0, 2), b.sent.media, b.is], [true, ["sound.take", "back"], "v1", "idle"]);
-	b.gone.clear();
 	await take(b);
-	b.gone.add("v2");
+	b.clips.delete("c-v2");
 	b.fails["sound.take"] = 1;
-	same("without the server it is not called kept", [await b.press("onward"), b.recorder.state.phase], [false, "review"]);
+	same("without the server it is not called kept, and it says why", [await b.press("onward"), b.is], [false, "review gone"]);
 	same("and a second try puts it back", [await b.press("onward"), b.sent.media, b.is], [true, "v2", "idle"]);
 }
 {
@@ -520,7 +644,7 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const b = bench();
 	b.server = () => new Promise(() => {});
 	await take(b);
-	const next = bench({ keep: b.keep, takes: b.takes, bin: b.bin });
+	const next = bench({ keep: b.keep, clips: b.clips, bin: b.bin });
 	await next.recorder.look();
 	same("a take that is in the project is not offered again", [next.is, (await b.keep.left("p")).length], ["idle", 0]);
 }

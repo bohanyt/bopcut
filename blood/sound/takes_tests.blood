@@ -52,13 +52,42 @@ test "a take gets a track that has room; another take is in its place, and each 
     assert project.save(c.project) == before
 }
 
-test "a longer take that has no room goes to another track, and the clip stays the same one" {
+test "a longer take moves the lines after it, and keeps the pause before each" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "2", "\"at\":2")
+    let _ = recorded(mut c, "v2", "2", "\"at\":4.4")
+    let _ = recorded(mut c, "v3", "1", "\"at\":6.4")
+    let _ = recorded(mut c, "v4", "1", "\"at\":9")
+    let _ = recorded(mut c, "v5", "1", "\"at\":10")
+    assert voices(c.project) == "v1 2-4 0, v2 4.4-6.4 0, v3 6.4-7.4 0, v4 9-10 0, v5 10-11 0"
+    let before = project.save(c.project)
+    let id = voice_id(c.project, "v1")
+    // The silence before the fourth one is the room for it.
+    assert recorded(mut c, "w1", "3", "\"again\":\"$id\",\"at\":2").starts_with("ok ")
+    assert voices(c.project) == "w1 2-5 0, v2 5.4-7.4 0, v3 7.4-8.4 0, v4 9-10 0, v5 10-11 0"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // In front of one that was cut in pieces too, and when the longer take is chosen again.
+    let other = voice_id(c.project, "v4")
+    assert send(mut c, "tighten", "{\"clip\":\"$other\",\"longest\":0.3,\"leave\":0,\"pauses\":[[0.3,0.7]]}").starts_with("ok ")
+    assert recorded(mut c, "w2", "4.5", "\"again\":\"$id\",\"at\":2").starts_with("ok ")
+    let long = voices(c.project)
+    assert long == "w2 2-6.5 0, v2 6.9-8.9 0, v3 8.9-9.9 0, v4 10.5-10.8 0, v4 10.8-11.1 0, v5 11.5-12.5 0"
+    assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":1}").starts_with("ok ") && voices(c.project).starts_with("v1 2-4 0, v2 6.9-8.9 0")
+    assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":2}").starts_with("ok ") && voices(c.project).starts_with("w2 2-6.5 0, v2 6.9-8.9 0")
+}
+
+test "a longer take with something else behind it goes to another track, and the clip stays the same one" {
     let c = talk()
     let _ = recorded(mut c, "v1", "2", "\"at\":16,\"track\":\"music\"")
     let _ = recorded(mut c, "v2", "2", "\"at\":19,\"track\":\"music\"")
     assert voices(c.project) == "v1 16-18 0, v2 19-21 0"
     let id = voice_id(c.project, "v1")
-    assert recorded(mut c, "v3", "5", "\"again\":\"$id\"").starts_with("ok ") && voices(c.project) == "v3 16-21 0, v2 19-21 1"
+    for i in 0..c.project.scenes[0].tracks.audio[0].clips.len() {
+        if source_of(c.project.scenes[0].tracks.audio[0].clips[i]) == "v2" { c.project.scenes[0].tracks.audio[0].clips[i].params = project.Params.new() }
+    }
+    assert recorded(mut c, "v3", "5", "\"again\":\"$id\"").starts_with("ok ") && voices(c.project) == "v3 16-21 0"
+    assert spans(c.project, "music").contains("19-21") && !spans(c.project, "music").contains("16-")
     assert voice_id(c.project, "v3") == id
 }
 

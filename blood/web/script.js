@@ -4,7 +4,7 @@
 import { startWords } from "./brief.js";
 import { onFrame, projectHost, projectText, send, where } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot, sharedSeat } from "./projects.js";
-import { countNow, listen, recordAgain, recorderTells, recordingNow, recordLine, startOver } from "./recording.js";
+import { chooseLine, countNow, endedAt, listen, recordAgain, recorderTells, recordingNow, recordLine, startOver } from "./recording.js";
 import { repeatedCodes, scriptLines } from "./script-lines.js";
 import { sign } from "./signs.js";
 import { isTrouble, overTip, toldLine } from "./voice-card.js";
@@ -93,7 +93,8 @@ export function scriptCard(place, surface) {
 	record.addEventListener("click", async () => {
 		if (["starting", "saving"].includes(recordingNow())) return;
 		const [of, line] = [script.of, at];
-		if ((await recordLine(said.get(at))) && script.of === of && at === line) go(at + 1);
+		// Who went to another line while the take was compared is there already.
+		if ((await recordLine(said.get(at))) && script.of === of && at === line && at === endedAt()) go(at + 1);
 	});
 	// A key that is held presses a button again and again: the take would end as soon as it began.
 	record.addEventListener("keydown", (event) => event.key === "Enter" && event.repeat && event.preventDefault());
@@ -300,6 +301,7 @@ export function scriptCard(place, surface) {
 	function go(i) {
 		stopRolling();
 		at = Math.max(0, Math.min(lines.length - 1, i));
+		chooseLine(said.get(at));
 		mark();
 		center();
 		draw();

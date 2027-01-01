@@ -49,18 +49,47 @@ export async function recordLine(said = null) {
 	isQuick = true;
 	const { phase } = recorder.state;
 	if (phase === "review") {
-		const goesBack = detour?.scene === where().scene ? detour.at : null;
-		const isKept = await recorder.do({ do: "onward", ...(goesBack !== null && { ticks: goesBack }) });
+		const isKept = await recorder.do({ do: "onward", ticks: isBack() });
 		if (isKept) detour = null;
 		return isKept;
 	}
-	if (["idle", "setup"].includes(phase)) detour = said && { scene: where().scene, at: heard && isIn(heard) ? heard.was : report().playhead };
-	void recorder.do(said ? { do: "redo", value: said.clip, ticks: said.ticks } : { do: "now" });
+	let from;
+	if (["idle", "setup"].includes(phase)) {
+		// While a line is listened to, the playhead is in the middle of it, and not where the person was.
+		const was = heard && isIn(heard) ? heard.was : undefined;
+		heard = null;
+		detour = said && placeNow(was);
+		if (!said) from = was;
+	}
+	void recorder.do(said ? { do: "redo", value: said.clip, ticks: said.ticks } : { do: "now", ticks: from });
 	return false;
 }
+/** The script shows another line, and `said` is the take of that one: a take that did not begin yet is about it then. */
+export function chooseLine(said = null) {
+	if (!isQuick || !["setup", "count"].includes(recordingNow())) return;
+	const ticks = said ? said.ticks : isBack();
+	detour = said && (detour ?? placeNow());
+	void recorder.do({ do: "line", value: said?.clip, ticks });
+}
+/** The line that was in view when the last take ended. */
+export const endedAt = () => endsAt;
 
-/** Where the playhead was before a line from earlier was said again: once that is kept, the person goes on from there. */
+/**
+ * Where the playhead was before a line from earlier was said again: once that is kept, the person goes on from there.
+ * `after` is the voice that ended there: a longer take moves it, and the place with it.
+ */
 let detour = null;
+const placeNow = (at = report().playhead) => {
+	const { scene } = where();
+	const frame = SECOND / (report().fps || 30);
+	const before = voicesIn(scene).find((one) => at >= one.startTime + one.duration && at < one.startTime + one.duration + frame);
+	return { scene, at, after: before?.id };
+};
+const isBack = () => {
+	if (!detour || detour.scene !== where().scene) return undefined;
+	const after = voicesIn(detour.scene).find(({ id }) => id === detour.after);
+	return after ? after.startTime + after.duration : detour.at;
+};
 /** The line that was listened to last, in ticks, and where the playhead was before it. */
 let heard = null;
 const isIn = ({ from, to }) => report().playhead >= from && report().playhead <= to;
@@ -91,8 +120,16 @@ export const recordingNow = () => recorder?.state.phase ?? "idle";
 let lineNow = () => null;
 /** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus(), press() }`. */
 let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {}, press() {} };
-/** The place in the script where the take began. */
+/** The places in the script where the take began and ended. */
 let begunAt = 0;
+let endsAt = 0;
+/** What a take is called after its number: the codes of its lines. */
+const CODES = /^\S+ \d+ · (.+?)(?:–(.+?))?(?:\.wav)?$/;
+/** The clips of recorded voices. */
+const voicesIn = (scene) => {
+	const tracks = JSON.parse(projectText()).scenes.find((one) => one.id === scene)?.tracks.audio ?? [];
+	return tracks.flatMap(({ elements }) => elements.filter(({ params }) => params?.["voice.takes"]?.length));
+};
 export function hearLine(ask, script) {
 	lineNow = ask;
 	scriptOf = script;
@@ -111,7 +148,7 @@ export function recordVoices(view) {
 	const file = (id) => fetch(media.get(id)?.url ?? serverAddress("media", encodeURIComponent(id))).then((response) => response.blob());
 
 	recorder = new Recorder({
-		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, plays: report().playing, script: scriptOf.text(), ...linesNow() }),
+		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, plays: report().playing, script: scriptOf.text(), line: scriptOf.line(), ...linesNow() }),
 		async play() {
 			const { playing, playhead, length } = report();
 			if (playhead >= length) throw Error("Nothing plays here");
@@ -151,9 +188,13 @@ export function recordVoices(view) {
 			}
 		},
 		settled: stepsTaken,
-		holds(scene, id) {
-			const tracks = JSON.parse(projectText()).scenes.find((one) => one.id === scene)?.tracks.audio ?? [];
-			return tracks.some(({ elements }) => elements.some(({ params }) => params?.["voice.takes"]?.some((take) => take.media === id)));
+		holds: (scene, id) => voicesIn(scene).some(({ params }) => params["voice.takes"].some((take) => take.media === id)),
+		voice(scene, clip) {
+			const one = voicesIn(scene).find(({ id }) => id === clip);
+			if (!one) return null;
+			const takes = one.params["voice.takes"];
+			const [, first, last = first] = CODES.exec(takes.find(({ media }) => media === one.mediaId)?.name ?? "") ?? [];
+			return { at: one.startTime / SECOND, end: (one.startTime + one.duration) / SECOND, media: one.mediaId, takes, lines: first ? { first, last } : null };
 		},
 		back: () => void send({ kind: "note", text: say("That take was gone from the timeline. It is back.", "Take itu sudah hilang dari timeline. Sekarang ada lagi.") }),
 		files: async (project) => {
@@ -181,6 +222,7 @@ export function recordVoices(view) {
 		},
 		waits: () => void send({ kind: "note", text: say("What you just recorded waits here. It comes back when you open its project.", "Rekaman barusan disimpan di sini, dan muncul lagi waktu proyeknya kamu buka.") }),
 		began: () => void (begunAt = scriptOf.line()),
+		ended: () => void (endsAt = scriptOf.line()),
 		over: () => scriptOf.show(begunAt),
 	});
 
@@ -189,6 +231,7 @@ export function recordVoices(view) {
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.
 		if (ok && got?.recorder) setTimeout(() => recorder.do(got.recorder));
+		if (recorder.state.phase === "review") setTimeout(() => recorder.follow());
 	});
 	// The hands stay on the keys from line to line, and the clip that is selected meanwhile is the line before. So no key
 	// changes the film while a take is made, and none deletes a clip from the script or the window of the takes.
@@ -197,8 +240,9 @@ export function recordVoices(view) {
 		if (isField(target)) return false;
 		const { phase } = recorder.state;
 		const isPlain = !ctrlKey && !metaKey && !altKey && !shiftKey;
-		if (key === "Escape" && isPlain && phase === "count") {
-			void recorder.do({ do: "stop" });
+		// The window of the microphone has an Escape of its own.
+		if (key === "Escape" && isPlain && (phase === "count" || (phase === "setup" && isQuick))) {
+			void recorder.close();
 			return true;
 		}
 		// Nothing has the focus, or the film: the key is for the one button all the same.

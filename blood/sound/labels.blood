@@ -123,6 +123,7 @@ priv fn words_known() -> Vec<Word> {
         word("Opening the microphone…", "Membuka mikrofon…"), word("Say something.", "Coba bicara."), word("It hears you.", "Suaramu terdengar.")
         word("It hears nothing. Is the microphone muted?", "Tidak terdengar apa-apa. Mikrofonnya bisu?"), word("Too loud: your voice breaks.", "Terlalu keras: suaramu pecah.")
         word("Starting…", "Mulai…"), word("Recording", "Merekam"), word("Saving…", "Menyimpan…")
+        word("The server is away, so the take is not back on the timeline yet. Keep it again.", "Server sedang tidak bisa dihubungi, jadi take-nya belum kembali ke timeline. Simpan lagi."),
         word("The server is away, so the pauses are as they were. Keep it again.", "Server sedang tidak bisa dihubungi, jadi jedanya masih seperti semula. Simpan lagi.")
         word("This take is too loud: the voice breaks.", "Take ini terlalu keras: suaranya pecah."), word("This take is hard to hear.", "Take ini sulit terdengar.")
         word("A little of this take is missing.", "Sedikit dari take ini hilang.")

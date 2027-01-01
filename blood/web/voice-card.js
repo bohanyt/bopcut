@@ -32,6 +32,7 @@ export function toldLine(told) {
 		case "unplugged": return say("The microphone came loose. What you said is kept.", "Mikrofonnya terlepas. Yang sudah kamu ucapkan tersimpan.");
 		case "away": return say("The project can't be reached. The take is safe here and is kept by itself later.", "Proyeknya belum bisa dihubungi. Rekamannya aman di sini dan nanti tersimpan sendiri.");
 		case "tighten": return say("The project can't be reached, so the pauses are still as they were. Press Done again.", "Proyeknya belum bisa dihubungi, jadi jedanya masih seperti semula. Tekan Selesai lagi.");
+		case "gone": return say("The project can't be reached, so the take is not back on the timeline yet. Press Done again.", "Proyeknya belum bisa dihubungi, jadi take-nya belum kembali ke timeline. Tekan Selesai lagi.");
 		case "take-loud": return say("This take is too loud in places, so it breaks.", "Take ini terlalu keras di beberapa bagian, jadi suaranya pecah.");
 		case "take-quiet": return say("This take is very soft.", "Suara di take ini pelan sekali.");
 		case "take-gaps": return say("A little of this take is missing. Listen to it before you keep it.", "Ada sedikit bagian yang hilang. Dengarkan dulu sebelum disimpan.");
@@ -43,7 +44,7 @@ export function toldLine(told) {
 }
 /** What the button does that begins a take anew. */
 export const overTip = () => say("Misread? The take begins again where it began, and what was said so far is dropped.", "Salah baca? Rekamannya mulai lagi dari titik awal, dan yang tadi diucapkan dibuang.");
-export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "away", "failed", "tighten", "take-loud", "take-gaps", "take-silent"].includes(told);
+export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "away", "failed", "tighten", "gone", "take-loud", "take-gaps", "take-silent"].includes(told);
 
 /** `recorder` is the recorder, and `script` `{ isOpen(), turn(), focus() }` its neighbour, the card of the script. */
 export function voiceCard(recorder, script) {

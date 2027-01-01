@@ -14,6 +14,8 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - `recorder.key()` is the key for recording (Shift+R): it opens the microphone, starts, stops.
 - `recorder.do({ do: "now" })` is one button for all of it: it opens the microphone and begins, and pressed again it ends the take. `"onward"` then keeps the take and leaves the playhead at its end.
 - `recorder.do({ do: "redo", value: clip, ticks })` is the same button for a line that is on the timeline already: another take of that clip from where it begins, in place of all its pieces.
+- `recorder.do({ do: "line", value: clip, ticks })` says that the script shows another line before the take began. The take is about that one then: another one of `clip`, or a new one at `ticks`.
+- `recorder.follow()` when the project changed: which takes there are, and which one plays, is read from there.
 - A take goes into the project as soon as it is made, so it lies on the timeline and can be heard there. `"review"` then lasts until a person is done with it: `{ do: "again" }` makes another take of the same clip, `{ do: "listen" }` plays it, `{ do: "swap", value: 1 }` lets another one play, and `{ do: "keep" }` ends it, with its pauses closed when that was asked for. A take that nobody wants is undone or deleted as any clip.
 - `recorder.do({ do: "over" })` is for a line that was misread: what was said so far goes, and the take begins again where it began, with the microphone on all the while. `recorder.goesBack` is true until the film plays again.
 - `recorder.stop()` when the film is paused or the playhead moved while it records. Not when the film just ends: people speak on.
@@ -23,13 +25,14 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 
 | Function | What |
 |---|---|
-| `place()` | `{ project, scene, at, plays, lines, script }`: the scene that is open, the playhead in seconds, whether the film plays (it stops before a take). `lines` is `{ first, last }`, the codes of the lines of a script on screen, and `script` its text, when there is one |
+| `place()` | `{ project, scene, at, plays, lines, line, script }`: the scene that is open, the playhead in seconds, whether the film plays (it stops before a take). `lines` is `{ first, last }`, the codes of the lines of a script on screen, `line` the number of the one in the middle, and `script` its text, when there is one |
 | `play()` | Plays from the playhead. `{ at, latency }`: when it began (`Date.now()`), and after how many seconds a person sees and hears it |
 | `stop()`, `seek(at, scene, isPast)` | Without a scene in the one that is open. `isPast`: to the first frame that is not before `at` |
 | `listen(from, to, scene)` | Plays that part of the film, in seconds. It may be missing |
 | `mute(on)` | The preview is silent while somebody speaks, and then as it was |
 | `send(project, message)` | A message of `sound`, with what the server gives (`/given`). Answers its values |
 | `settled()` | Waits until the server has all steps. False when it took one back. It may be missing |
+| `voice(scene, clip)` | That clip as the project has it now: `{ at, end, media, takes, lines }`, in seconds. `media` is the take that plays, `takes` are `[{ media, length, name }]`, and `lines` the codes in the name of the one that plays. None without such a clip |
 | `holds(scene, id)` | Whether a clip of that scene has this file among its takes |
 | `back()` | A take that was gone from the timeline was put back when it was kept. It may be missing |
 | `files(project)` | `[{ id, name }]` of the bin |
@@ -40,7 +43,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `say(text)` | Something went wrong |
 | `other(name)` | The microphone that was chosen is not there, and this one is open instead. Once, until it was back. It may be missing |
 | `kept(clip, { project, media, name })` | The take is a clip now. It may be missing |
-| `began()`, `over()` | A take begins; it starts over, so the script goes back to the line it began with. They may be missing |
+| `began()`, `ended()`, `over()` | A take begins; it ends; it starts over, so the script goes back to the line it began with. They may be missing |
 
 ## Nothing that was said gets lost
 

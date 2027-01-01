@@ -103,8 +103,34 @@ priv fn bench_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, p
     }
 }
 
-/// The clip plays the take `i` of `all` from now on. A take too long for the place goes to another track.
-priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64) fails { No } {
+/// By how much the recorded lines after `c` move, when what it says was over at `was` and now ends later: the last one
+/// first. The pause before each stays, up to that of a long silence, and what is left of a longer one is the room. None
+/// where something else than a line, or one that is locked, is in the way.
+priv fn pushed_by(s: project.Scene, how: timeline.How, t: project.Track, c: project.Clip, was: tempo.Time) -> Option<Vec<(str, tempo.Time)>> {
+    if t.kind != .Audio || t.locked { return .None }
+    let after: Vec<project.Clip> = []
+    for one in t.clips { if one.id != c.id && one.end() > c.start { after.push(one.clone()) } }
+    after.sort_by({ a, b => a.start.cmp(b.start) })
+    let out: Vec<(str, tempo.Time)> = []
+    let before = was
+    let now = c.end()
+    for one in after {
+        if one.start < c.start { return .None }
+        let pause = one.start.sub(before).max(tempo.Time.ZERO).min(tempo.Time.seconds(LONG_PAUSE))
+        let to = how.fps.grid().ceil(now.add(pause))
+        before = one.end()
+        if to <= one.start { break }
+        if takes_of(one).is_empty() || is_locked(s, one.id) { return .None }
+        now = to.add(one.duration)
+        out.push((one.id.clone(), to.sub(one.start)))
+    }
+    out.reverse()
+    .Some(out)
+}
+
+/// The clip plays the take `i` of `all` from now on, and `was` is when what it said so far was over. For a longer take the
+/// lines after it move up; where they can't, it goes to another track.
+priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time) fails { No } {
     let s = b.p.scenes[0].clone()
     let old = s.clip(id) ?? fail no_clip(s, id)
     let c = old.to_owned()
@@ -118,6 +144,14 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64) fails { No } {
     c.params.set(TAKES, .Json(takes_json(all)))
     let track = "${s.track_of(id) ?? ""}"
     let fits = if s.track(track) is .Some(t) { has_room(t, c.start, c.end(), id) } else { false }
+    if !fits {
+        if s.track(track) is .Some(t) {
+            if pushed_by(s, b.how, t, c, was) is .Some(moves) {
+                for one in moves { shift_on(mut b, [one.0.clone()], one.1)? }
+                fits = true
+            }
+        }
+    }
     if fits {
         use_edits(mut b, [.In { scene: s.id.clone(), edit: .ReplaceClip { id: id.clone(), clip: Box.new(move c) } }])?
         return
@@ -174,7 +208,7 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if is_whole(c) && c.start == start && !is_locked(s, id) {
             all.push(move new)
             let i = all.len() - 1
-            swap_take(mut b, id, all, i)?
+            swap_take(mut b, id, all, i, c.end())?
             return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(id, all, i))?
         }
         let pieces = pieces_of(s, c)
@@ -187,7 +221,7 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             all.push(move new)
             let i = all.len() - 1
             let first = pieces[0].id.clone()
-            swap_take(mut b, first, all, i)?
+            swap_take(mut b, first, all, i, pieces[pieces.len() - 1].end())?
             return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(first, all, i))?
         }
     } else if at.is_none() { fail no("\"at\" is missing: where the recording starts on the timeline, in seconds, as \"at\":12.5.") }
@@ -216,7 +250,7 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
     if !is_whole(c) { fail no("\"${id}\" was cut, trimmed or turned round since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
     let b = bench_for(ask, p, s, "take")?
-    swap_take(mut b, id, all, i)?
+    swap_take(mut b, id, all, i, c.end())?
     let v = take_answer(id, all, i)
     v.number("length", all[i].length)
     answer(ask, p, "Choose a take", std.mem.take(mut b.edits), v)?
