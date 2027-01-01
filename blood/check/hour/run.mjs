@@ -328,8 +328,8 @@ async function answers(times, does, done) {
 	return `${all[all.length >> 1]} ms in the middle, ${all.at(-1)} ms at most`;
 }
 
-/** Exports the film with the window for it, as large as `size` says, and answers the file. */
-async function exportFilm(size) {
+/** Exports the film, or the `part` of it, with the window for it, as large as `size` says, and answers the file. */
+async function exportFilm(size, part = "") {
 	let file = "";
 	await step(`exported in ${size}`, async () => {
 		await press(t("Export", "Ekspor"), "#head");
@@ -338,6 +338,7 @@ async function exportFilm(size) {
 		const index = (await sizes.locator("option").allTextContents()).findIndex((text) => text.startsWith(size));
 		if (index < 0) throw Error(`no ${size} among the sizes`);
 		await sizes.selectOption({ index });
+		if (part) await page.locator('#export [data-key="part"] select, #export select[data-key="part"]').first().selectOption(part);
 		await page.waitForTimeout(800);
 		const began = Date.now();
 		const coming = page.waitForEvent("download", { timeout: 1500000 });

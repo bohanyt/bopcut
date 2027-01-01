@@ -382,7 +382,7 @@ export default async function ({ page, at, media, pictures, t, tongue, isOwn, st
 		await wait(300);
 		return tongue;
 	});
-	const large = await exportFilm("1080p");
+	const large = await exportFilm("1080p", "marks");
 	await step("1080 lines, and as long as the part", async () => {
 		if (!large) throw Error("there is no file");
 		const { format, streams } = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_format", "-show_streams", "-of", "json", large], { encoding: "utf8" }));
