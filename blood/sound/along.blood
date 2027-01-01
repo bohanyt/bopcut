@@ -263,9 +263,9 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
 
 /// A key that `sound.duck` made: on the way down, where it is down, until where it is, and back up.
 @derive(Copy, Eq)
-priv enum Step { Before, Down, Until, Up, Other }
+priv enum DuckStep { Before, Down, Until, Up, Other }
 
-priv fn step_of(keys: Vec<project.Keyframe>, i: u64) -> Step {
+priv fn step_of(keys: Vec<project.Keyframe>, i: u64) -> DuckStep {
     if !keys[i].id.contains("-duck-") { return .Other }
     let here = keys[i].value.number() ?? 0.0
     let before = if i > 0 { keys[i - 1].value.number() ?? here } else { here }
@@ -277,10 +277,10 @@ priv fn step_of(keys: Vec<project.Keyframe>, i: u64) -> Step {
 priv fn keys_along(t: Talk, c: project.Clip, start: tempo.Time, channel: project.Channel) -> project.Channel {
     let keys = channel.keys.clone()
     if channel.follow.is_some() || keys.any({ k => is_of_beep(k) || k.id.contains("-kept-") }) { return channel.clone() }
-    let steps: Vec<Step> = [step_of(keys, i) for i in 0..keys.len()]
+    let steps: Vec<DuckStep> = [step_of(keys, i) for i in 0..keys.len()]
     let at: Vec<tempo.Time> = [c.start.add(k.time) for k in keys]
     let out: Vec<project.Keyframe> = []
-    let last: Step = .Other
+    let last: DuckStep = .Other
     let skipped = false
     for i in 0..keys.len() {
         // Where the take before was quiet inside the line nobody knows of this one: the music stays down.
@@ -315,7 +315,7 @@ priv fn keys_along(t: Talk, c: project.Clip, start: tempo.Time, channel: project
 }
 
 /// Whether the music goes down once more inside the line that is said again, after the key `i`.
-priv fn has_more(t: Talk, steps: Vec<Step>, at: Vec<tempo.Time>, i: u64) -> bool {
+priv fn has_more(t: Talk, steps: Vec<DuckStep>, at: Vec<tempo.Time>, i: u64) -> bool {
     for k in i + 1..steps.len() { if steps[k] == .Down { return at[k] < t.was } }
     false
 }
