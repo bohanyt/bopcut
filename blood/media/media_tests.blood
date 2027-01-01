@@ -422,7 +422,7 @@ test "the background behind a box stays out of the list, and in the bin as long 
     e.params.set("plateOf", .Text("take-1"))
     p.scenes[0].tracks.main.clips[0].effects.push(move e)
     assert ask_of(p, "list", "{${kept}}") == "{\"files\":1}\ntake-1 video 20s \"Take 1.mp4\""
-    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"wall","name":"background of clip","kind":"image"}]}"#
+    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"wall","name":"background of clip","kind":"image","for":"plate"}]}"#
     assert ask_of(p, "remove", "{\"media\":\"wall\",${kept}}").contains("is played by c0")
     assert send("list", "{${kept}}").contains("that no clip has any more: wall.")
 }
@@ -438,7 +438,7 @@ test "the mask of a cutout stays out of the list, and in the bin as long as a cl
     assert ask_of(p, "list", "{${kept}}") == "{\"files\":1}\ntake-1 video 20s \"Take 1.mp4\""
     // One that is gone is named with its clip, and so is one the bin doesn't know.
     assert ask_of(p, "list", "{\"gone\":[\"k1\"],${kept}}").contains("k1 video 5s \"k1.webm\" MISSING, played by c0")
-    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"k1","name":"mask of clip","kind":"video","duration":5}]}"#
+    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"k1","name":"mask of clip","kind":"video","duration":5,"for":"mask"}]}"#
     assert ask_of(p, "remove", "{\"media\":\"k1\",${kept}}").contains("is played by c0")
     assert send("list", "{${kept}}").ends_with("Masks of cutouts and backgrounds of boxes that no clip has any more: k1. media.remove takes one away.")
     assert send("remove", "{\"media\":\"k1\",${kept}}").starts_with(r#"{"media":"k1","kept":"#)

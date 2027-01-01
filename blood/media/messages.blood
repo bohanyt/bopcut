@@ -122,6 +122,7 @@ priv fn list_lost(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
         one.text("name", x.name)
         one.text("kind", x.kind)
         if x.long is .Some(long) { one.number("duration", long) }
+        if !x.role.is_empty() { one.text("for", x.role) }
         parts.push(one.done())
     }
     let v = feature.Values.new()

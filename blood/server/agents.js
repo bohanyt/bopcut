@@ -759,18 +759,7 @@ export class Agents {
 	async received(project, part, name, known = {}, role = "", who = "page") {
 		let path = null;
 		try {
-			path = await this.#at(project, who, async ({ seat }) => {
-				for (let attempt = 1; ; attempt += 1) {
-					const named = seat.message("media.name", { name, taken: await this.files.copies(project) });
-					if (!named.ok) throw new Refusal("call", named.why ?? `"${name}" is no name for a file.`);
-					try {
-						return await this.files.settle(project, part, named.got.name);
-					} catch (error) {
-						// Another file took the name in this moment.
-						if (error?.name !== "Refusal" || attempt >= 3) throw error;
-					}
-				}
-			});
+			path = await this.#settled(project, part, name, who);
 			const { unread } = await this.files.facts(path);
 			let result;
 			do {
@@ -782,6 +771,47 @@ export class Agents {
 			const used = result.ok && (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path);
 			if (!used) await this.files.drop(project, path);
 			return result;
+		} catch (error) {
+			await this.files.drop(project, path ?? part);
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
+		}
+	}
+
+	/** Gives a file that was sent its name in the project's folder, and answers where it is. */
+	#settled(project, part, name, who) {
+		return this.#at(project, who, async ({ seat }) => {
+			for (let attempt = 1; ; attempt += 1) {
+				const named = seat.message("media.name", { name, taken: await this.files.copies(project) });
+				if (!named.ok) throw new Refusal("call", named.why ?? `"${name}" is no name for a file.`);
+				try {
+					return await this.files.settle(project, part, named.got.name);
+				} catch (error) {
+					// Another file took the name in this moment.
+					if (error?.name !== "Refusal" || attempt >= 3) throw error;
+				}
+			}
+		});
+	}
+
+	/**
+	 * As `received`, for a file the person chose for the missing one `media`. Answers what `foundFor` does; a file that
+	 * is not taken goes again, and `may` has its facts, with `over` when the package takes it with that.
+	 */
+	async receivedFor(project, part, name, known, { media, over }) {
+		let path = null;
+		try {
+			path = await this.#settled(project, part, name, "page");
+			const { unread } = await this.files.facts(path);
+			const result = await this.foundFor(project, { ...(unread && known), media, path, ...(over && { over: true }) });
+			if (result.ok) return result;
+			const seen = await this.#at(project, "page", ({ seat }) => {
+				const file = this.#lacks(seat, project).find(({ id }) => id === media);
+				return file && this.#mayBe(seat, project, file, [path]);
+			});
+			await this.files.drop(project, path);
+			if (!seen) return result;
+			return { ...result, ...seen, may: seen.may.map(({ path: _, folder: _folder, ...one }) => ({ ...one, name })) };
 		} catch (error) {
 			await this.files.drop(project, path ?? part);
 			if (error?.name === "Refusal") return no(error.message);

@@ -490,6 +490,31 @@ test("a page hears which files a missing one may be, and the others of its folde
 	assert.equal((await agents.foundFor("gone", { media: "one" })).ok, true);
 });
 
+test("a page sends the file that is missing: it takes its place, and one that differs is asked about first", TIME, async (t) => {
+	const { at, agents, outside, root } = await start(t);
+	await writeFile(`${at.footage}/one.mp4`, "one");
+	await agents.tool("do", { ops: [{ do: "new", name: "Sent" }, { do: "media.add", path: `${at.footage}/one.mp4` }, { do: "place", media: "one", duration: 60, id: "clip" }] });
+	await rm(`${at.footage}/one.mp4`);
+	const text = await fileText(root, "sent");
+	const send = async (name, bytes, over) => {
+		const part = await agents.files.place("sent");
+		await writeFile(part, bytes);
+		return agents.receivedFor("sent", part, name, {}, { media: "one", over });
+	};
+	// Too short for the clip: nothing of it stays, and the page can say what differs.
+	const no = await send("short.mp4", "one, but short");
+	assert.deepEqual([no.ok, no.was.duration, no.may], [false, 62.5, [{ name: "short.mp4", kind: "video", duration: 12.5, width: 1920, height: 1080, bytes: 14, over: true }]]);
+	assert.deepEqual(await agents.files.copies("sent"), []);
+	const file = () => outside.kept("sent", "media").files.find(({ id }) => id === "one");
+	const yes = await send("other.mp4", "one, written again");
+	assert.deepEqual([yes.ok, file().name, file().path, file().copied], [true, "one.mp4", `${outside.copies("sent").replaceAll("\\", "/")}/other.mp4`, true]);
+	// The project is as it was: its clips have the file back, and no step was made.
+	assert.equal(await fileText(root, "sent"), text);
+	await rm(file().path);
+	assert.equal((await send("short.mp4", "one, but short", true)).ok, true);
+	assert.equal(file().duration, 12.5);
+});
+
 test("a page sends a file, brings one in and takes it out, and everybody hears that the bin changed", TIME, async (t) => {
 	const { root, at, rooms, agents, outside } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });

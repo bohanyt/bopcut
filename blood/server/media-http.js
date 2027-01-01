@@ -15,7 +15,9 @@
 //   PUT       {prefix}/{project}?name=   the bytes of a file the page sends: { ok: true, media, name, … }.
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe);
-//                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box
+//                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box.
+//                                        `found=ID` takes it for the missing file ID, as the message `found` does:
+//                                        what is answered is the same, and `over=1` says "over":true
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
 //                                        add, found, rename, remove, list, words, said, link, fetch, search,
 //                                        chat
@@ -294,9 +296,16 @@ async function takeFile(request, response, agents, project, asked) {
 	}
 	const known = {};
 	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));
-	const result = await agents.received(project, part, name, known, asked.get("for") ?? "");
-	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
-	else refuse(response, 422, "call", result.why);
+	const media = asked.get("found");
+	answer(response, await (media ? agents.receivedFor(project, part, name, known, { media, over: asked.get("over") === "1" }) : agents.received(project, part, name, known, asked.get("for") ?? "")));
+}
+
+/** Says what came of a message of `media`. */
+function answer(response, result) {
+	if (result.ok) return say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
+	if (result.fetching) return say(response, 202, { ok: true, fetching: result.fetching });
+	const { why, was, may, unfit } = result;
+	say(response, 422, { ok: false, kind: "call", why, ...(may && { may, was, ...(unfit && { unfit }) }) });
 }
 
 /** Does a message of `media` for the page. */
@@ -313,12 +322,7 @@ async function doMessage(request, response, agents, project) {
 		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
 		result = answer.results?.[0] ?? answer;
 	}
-	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
-	else if (result.fetching) say(response, 202, { ok: true, fetching: result.fetching });
-	else {
-		const { why, was, may, unfit } = result;
-		say(response, 422, { ok: false, kind: "call", why, ...(may && { may, was, ...(unfit && { unfit }) }) });
-	}
+	answer(response, result);
 }
 
 /**
