@@ -51,7 +51,7 @@ priv fn follow_guide(mut c: project.Client, mut library: str, line: str) -> str 
     let sent = name.as_str() ?? return "no \"do\""
     if sent == "model.shot" { return shoot(mut c, line) }
     // The server brings the file of a free character, and of one that is made.
-    for mark in ["\"character\"", "\"look\":", "\"set\":"] { if line.contains(mark) { return send(mut c, "add", "${line[0..line.len() - 1]},${STREAMER}}") } }
+    for mark in ["\"character\"", "\"look\":", "\"set\":"] { if sent == "model.add" && line.contains(mark) { return send(mut c, "add", "${line[0..line.len() - 1]},${STREAMER}}") } }
     if sent == "model.stickers" { return send(mut c, "stickers", "${line[0..line.len() - 1]},${MASKED}}") }
     send_kept(mut c, mut library, std.text.strip_prefix(sent, "model.") ?? sent.clone(), line)
 }

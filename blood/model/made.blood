@@ -97,6 +97,7 @@ priv fn stickers(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     new.animations.retain({ a => is_in_file(a.path, file) })
     let edits: Vec<project.Edit> = []
     animation.add_changes(mut edits, at.scene, old, new)
+    if media != was { edits.push(project.Edit.set_clip(at.scene, old.id, .Content(new.content.clone()))) }
     let v = feature.Values.new()
     v.text("clip", called(new))
     for slot in slots_of(file.parts) {
