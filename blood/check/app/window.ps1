@@ -469,7 +469,9 @@ Step "an AI's export is not cut off" {
 	"the AI waited $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s:"
 	Get-Content "$Out\ai.txt", "$Out\ai-errors.txt"
 	Test-That "the AI's export ends" $isOver
-	Test-That "the window closes when the AI's film is done" ($first.WaitForExit(20000))
+	$isClosed = $first.WaitForExit(20000)
+	if (-not $isClosed) { foreach ($i in 1..3) { Use-Page going-says; Start-Sleep 3 } }
+	Test-That "the window closes when the AI's film is done" $isClosed
 	Test-That "the AI has its film" ($ai.ExitCode -eq 0)
 	Remove-Item Env:BLOOD_BROWSER
 }

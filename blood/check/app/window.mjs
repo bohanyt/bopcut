@@ -128,6 +128,10 @@ const DOES = {
 		for (const end = Date.now() + 30000; !(await (await fetch(`${origin}/going`)).json()).going.includes("export"); await sleep(50)) assert.ok(Date.now() < end, "the AI's export does not begin");
 		assert.equal(await page.evaluate(() => window.beforeClose()), "export");
 	},
+	async "going-says"(page) {
+		const { origin } = new URL(page.url());
+		console.log(`the page: "${await page.evaluate(() => window.beforeClose())}"; the server: ${await (await fetch(`${origin}/going`)).text()}; its address: ${page.url()}`);
+	},
 	// Where the button for the full screen is, and from now on what it is answered.
 	async whole(page) {
 		await page.evaluate(() => {
