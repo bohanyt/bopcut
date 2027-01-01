@@ -1,5 +1,5 @@
-/// The fold "Parts" of the tab "3D": one part of a model is picked there or over the preview, and turned by numbers or by
-/// a drag. Which one is picked is no part of the project: the page keeps it and tells it as "part".
+/// The fold "Parts" of the tab "3D": one part of a model is picked there or over the preview, shown or hidden, turned,
+/// moved and sized by numbers, and turned by a drag. Which one is picked is no part of the project: the page keeps it and tells it as "part".
 namespace model
 
 /// The parts of a character, as a person calls them. Right and left are the character's own.
@@ -11,33 +11,65 @@ priv const BODY_PARTS: [(str, str, str); 13] = [
 ]
 
 /// More names than this in a list are of no use to anybody.
-priv const MOST_PARTS: u64 = 60
+priv const MOST_PARTS: u64 = 400
+
+/// More lines than this over the preview hide the model.
+priv const MOST_LINES: u64 = 60
 
 /// The three turns of a part. Tip is to the front and back, as a nod.
 priv const TURNS: [(str, str, str); 3] = [("rotationX", "Tip", "Angguk"), ("rotationY", "Turn", "Toleh"), ("rotationZ", "Lean", "Miring")]
 
-/// The parts one can pick, by the names of the file: of a character its limbs, of another model what its file names.
+priv const PART_MOVES: [(str, str, str); 3] = [("positionX", "Right", "Ke kanan"), ("positionY", "Up", "Ke atas"), ("positionZ", "Forward", "Ke depan")]
+
+priv fn is_limb(name: str) -> bool { BODY_PARTS.any({ x => x.0 == name }) }
+
+/// The parts one can pick, by the names of the file: of a character first its limbs, then what else its file names.
 priv fn parts_to_pick(c: project.Clip) -> Vec<str> {
     if !(c.content is .Image(_)) { return [] }
     let .Some(f) = file_of(c) else { return [x.0.clone() for x in BODY_PARTS] }
-    if is_character(f) { return [x.0.clone() for x in BODY_PARTS if f.parts.contains(x.0)] }
-    let out = f.parts.clone()
+    let out: Vec<str> = []
+    let has_limbs = is_character(f)
+    if has_limbs { for x in BODY_PARTS { if f.parts.contains(x.0) { out.push(x.0.clone()) } } }
+    for x in f.parts { if !(has_limbs && is_limb(x)) && !x.ends_with("_of_file") { out.push(x.clone()) } }
     out.truncate(MOST_PARTS)
     out
 }
 
-/// The same for several clips: only when they have the same ones.
+/// The same for several clips: the ones that all of them have.
 priv fn parts_shared(s: project.Scene, ids: Vec<str>) -> Vec<str> {
-    let list = animation.same_of(s, ids) { c => std.text.join(parts_to_pick(c), "\n") }
-    if list.is_empty() { return [] }
-    let out: Vec<str> = []
-    for name in std.text.split(list, "\n") { out.push(name.clone()) }
+    let out: Option<Vec<str>> = .None
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let own = parts_to_pick(c)
+        let both: Vec<str> = if out is .Some(was) { [x.clone() for x in was if own.contains(x)] } else { own.clone() }
+        out = .Some(both)
+    }
+    out ?? []
+}
+
+/// Which of them have a line over the preview: the limbs of a character, which would be lost among its teeth and hair.
+priv fn parts_to_turn(s: project.Scene, id: str, names: Vec<str>) -> Vec<str> {
+    let c = s.clip(id) ?? return []
+    let limbs_only = if file_of(c) is .Some(f) { is_character(f) } else { true }
+    let out: Vec<str> = [x.clone() for x in names if !limbs_only || is_limb(x)]
+    out.truncate(MOST_LINES)
     out
+}
+
+/// How far a part is moved by the whole slider: as far as the model is high.
+priv fn part_reach(s: project.Scene, ids: Vec<str>) -> animation.Slider {
+    let high: f64 = 0.0
+    for id in ids { if s.clip(id) is .Some(c) { if file_of(c) is .Some(f) { high = std.f64.max(high, f.height) } } }
+    if high <= 0.0 { high = 2.0 }
+    let step = if high < 0.5 { 0.001 } else if high < 50.0 { 0.01 } else if high < 500.0 { 0.1 } else { 1.0 }
+    let most = std.f64.max(1.0, std.f64.round(high / step)) * step
+    animation.Slider { least: -most, most, step }
 }
 
 priv fn part_item(name: str) -> animation.Item {
     for x in BODY_PARTS { if x.0 == name { return animation.item(x.0, x.1, x.2) } }
-    animation.item(name, name, name)
+    let called = name.replace("_", " ")
+    animation.item(name, called, called)
 }
 
 /// The part that is picked: the one the page tells, else the first.
@@ -57,7 +89,8 @@ priv fn part_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
     if ids.len() == 1 {
         let label = sheet.say("Drag a part in the preview to turn it. With Shift it tips toward you or away.", "Seret bagiannya di pratinjau untuk memutarnya. Dengan Shift, bagiannya miring ke arahmu atau menjauh.")
         let rows: Vec<str> = []
-        for x in items {
+        for name in parts_to_turn(s, ids[0], names) {
+            let x = part_item(name)
             // An arm goes where its hand holds something.
             if busy.contains(x.key) { continue }
             let one = feature.Values.new()
@@ -73,9 +106,15 @@ priv fn part_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
     }
     sheet.choice("part", "Part", "Bagian", now, items)
     if busy.contains(now) { sheet.hint("busy", "This arm goes to what its hand holds. To pose it, pick the hand and let go.", "Lengan ini mengikuti benda yang dipegang tangannya. Untuk mengatur posenya, pilih tangannya lalu lepaskan.") }
+    sheet.setting(p, s, ids, "part.${now}.visible", "Shown", "Terlihat", animation.Slider { least: 0.0, most: 1.0, step: 1.0 }, at)
     for x in TURNS { sheet.setting(p, s, ids, "part.${now}.${x.0}", x.1, x.2, animation.Slider { least: -180.0, most: 180.0, step: 1.0, unit: "°" }, at) }
+    let reach = part_reach(s, ids)
+    for x in PART_MOVES { sheet.setting(p, s, ids, "part.${now}.${x.0}", x.1, x.2, reach.clone(), at) }
+    sheet.setting(p, s, ids, "part.${now}.scale", "Size", "Ukuran", part_size(), at)
     hold_parts(mut sheet, p, s, ids, now, at)
 }
+
+priv fn part_size() -> animation.Slider { animation.Slider { least: 0.0, most: 300.0, step: 1.0, unit: "%", scale: 100.0 } }
 
 /// The slider of a part, by the name of its setting.
 priv fn part_line(key: str) -> Option<Slide> {
@@ -86,8 +125,24 @@ priv fn part_line(key: str) -> Option<Slide> {
         return .None
     }
     for x in TURNS { if x.0 == words[2] { return .Some(degrees(key, x.1, x.2)) } }
+    for x in PART_MOVES { if x.0 == words[2] { return .Some(line(key, x.1, x.2, -2.0, 2.0, 0.01, "")) } }
+    if words[2] == "scale" { return .Some(Slide { key: key.clone(), en: "Size", id: "Ukuran", slider: part_size() }) }
+    if words[2] == "visible" { return .Some(line(key, "Shown", "Terlihat", 0.0, 1.0, 1.0, "")) }
     .None
 }
+
+/// Shows a part or hides it: for the whole clip, or from the playhead on when it has keyframes.
+priv fn show_part(sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, key: str, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    if !parts_shared(s, ids).contains(part_switched(key)) { return .Unknown }
+    let now = animation.setting_now(p, s, ids, key, at) ?? return .Unknown
+    let on = now.value != Option.Some(project.Value.Flag(true))
+    let t = animation.turn_of(p)
+    t.set(sheet, p, s, ids, key, at, .Flag(on))?
+    t.done(if on { "Show part" } else { "Hide part" })
+}
+
+/// What a step is called that sets a part.
+priv fn part_step(key: str) -> str { if key.contains(".position") { "Move part" } else if key.ends_with(".scale") { "Size part" } else { "Turn part" } }
 
 /// Parts of a face, and what a file has for its own ends: nobody holds them.
 priv fn can_be_held(name: str) -> bool {

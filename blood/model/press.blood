@@ -82,6 +82,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         t.mark(p, s, ids, name, at)?
         return t.done(if now.mark == "on" { "Delete keyframe" } else { "Keyframe" })
     }
+    if !part_switched(key).is_empty() { return show_part(sheet, p, s, ids, key, at)? }
     if animation.after_word(key, "flag:") is .Some(name) {
         let i = FLAGS.find_index({ x => x.0 == name }) ?? return .Unknown
         let on = ids.all({ id => if s.clip(id) is .Some(c) { is_on(c, name) } else { false } })
@@ -206,6 +207,7 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
         if kind != .Camera || value.is_empty() { return .Unknown }
         return movement_of(ask, p, s, ids, value)?
     }
+    if !part_switched(key).is_empty() { return .Unknown }
     let x = line_of(key) ?? return .Unknown
     if still_lines().any({ y => y.key == key }) {
         let number = sheet.typed_number(value, x.slider.scale)?
@@ -219,7 +221,7 @@ priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.R
     let now = animation.setting_now(p, s, ids, key, at) ?? return .Unknown
     let to: project.Value = if picture.Color.read(value).is_some() && value.starts_with("#") { .Text(value) } else { .Number(within(now.limits, sheet.typed_number(value, x.slider.scale)?)) }
     t.set(sheet, p, s, ids, key, at, to)?
-    t.done(if key.starts_with("part.") { "Turn part" } else { "Set ${x.en.lower()}" })
+    t.done(if key.starts_with("part.") { part_step(key) } else { "Set ${x.en.lower()}" })
 }
 
 /// Holds a camera, or all of the scene a clip shows.

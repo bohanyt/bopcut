@@ -186,6 +186,7 @@ priv fn part_number(c: project.Clip, name: str) -> Option<Found> {
     if !is_model { return .None }
     if c.params.get_view("model.file") is .Some(file) { if file is .Json(text) { if !text.contains("\"${words[1]}\"") { return .None } } }
     let is_hold = words[0] == "hold"
+    if words[2] == "visible" && !is_hold { return .Some(Found { name: name.clone(), path: name.clone(), home: .Clip(name.clone()), rest: .Flag(c.params.flag(name) ?? true), limits: picture.Limits.NONE, is_choice: true }) }
     let limits = picture.Limits { min: -100000.0, max: 100000.0 }
     let usual: f64 = match words[2] {
         "positionX" | "positionY" | "positionZ" => 0.0,

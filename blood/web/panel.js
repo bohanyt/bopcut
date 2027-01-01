@@ -506,17 +506,19 @@ const KINDS = {
 			},
 		};
 	},
-	switch({ key }, { press }) {
-		const element = make("button", { type: "button", className: "row switch", role: "switch" });
+	switch(first, hands) {
+		const button = make("button", { type: "button", className: "row switch", role: "switch" });
 		const name = make("span", { className: "name" });
-		element.append(name, make("span", { className: "knob" }));
-		element.addEventListener("click", () => element.ariaDisabled === "true" || press(key));
+		button.append(name, make("span", { className: "knob" }));
+		button.addEventListener("click", () => button.ariaDisabled === "true" || hands.press(first.key));
+		const mark = markOf(first, hands);
 		return {
-			element,
-			set({ label, side, on }) {
-				setText(name, label);
-				element.ariaChecked = String(side === "on");
-				setOff(element, on);
+			element: mark ? make("div", { className: "marked" }, button, mark) : button,
+			set(part) {
+				setText(name, part.label);
+				button.ariaChecked = String(part.side === "on");
+				setOff(button, part.on);
+				setMark(mark, part);
 			},
 		};
 	},
