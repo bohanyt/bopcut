@@ -10,7 +10,22 @@ const all = { recording: [], export: [], download: [], file: [], typed: [], step
  */
 export const holdClose = (what, isOn, end = () => {}) => void all[what].push({ isOn, end });
 
-/** Answers what goes on, the most important first, or "". With `isEnding` the page closes as soon as it can: a take is ended and kept. */
+/** What goes on behind the page, for an AI or for another page: the window ends all of it. */
+function behind() {
+	try {
+		// The window wants the answer at once, and it comes from this computer.
+		const ask = new XMLHttpRequest();
+		ask.open("GET", new URL("../going", import.meta.url), false);
+		ask.send();
+		const { going } = JSON.parse(ask.responseText);
+		return ["export", "file"].find((what) => going.includes(what)) ?? going[0] ?? "";
+	} catch {
+		// An editor that is gone does nothing.
+		return "";
+	}
+}
+
+/** Answers what goes on, the most important first, or "". What the window has no words for it calls "busy". With `isEnding` the page closes as soon as it can: a take is ended and kept. */
 window.beforeClose = (isEnding = false) => {
 	for (const [what, those] of Object.entries(all)) {
 		const on = those.filter(({ isOn }) => isOn());
@@ -18,5 +33,5 @@ window.beforeClose = (isEnding = false) => {
 		if (isEnding) for (const { end } of on) end();
 		return what;
 	}
-	return "";
+	return behind();
 };

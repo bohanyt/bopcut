@@ -88,6 +88,8 @@ export function openBrowser(url, browser = process.env.BROWSER) {
 function keepLog(path) {
 	if (existsSync(path) && statSync(path).size > 1 << 20) renameSync(path, `${path}.old`);
 	const out = createWriteStream(path, { flags: "a" });
+	// A full disk is no reason to end.
+	out.on("error", () => {});
 	for (const way of ["log", "error", "warn"]) {
 		const say = console[way].bind(console);
 		console[way] = (...words) => {
@@ -134,16 +136,26 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	const matte = matteHandler(agents);
 	const requests = busyBy();
 	const offers = !!updates?.source;
+	/** What the server does now that its end would cut off. */
+	const goesOn = () => [...requests.now(), ...agents.under, ...(matte.busy() ? ["cutout"] : []), ...(agents.films.busy ? ["export"] : [])];
 	const changing = offers && updatesHandler({
 		updates,
 		rooms,
 		change,
-		busy: () => [...requests.now(), ...agents.under, ...(matte.busy() ? ["cutout"] : []), ...(agents.films.busy ? ["export"] : []), ...(tools.busy ? ["file"] : [])],
+		busy: () => [...goesOn(), ...(tools.busy ? ["file"] : [])],
 		// The copy that is being made is made, and no other one begins.
 		rest: () => agents.small.pause(5, { cut: false }),
 	});
+	/** Before its window closes the page asks for it (web/before-close.js). Small copies and tools are made anew the next time. */
+	const going = async (request, response) => {
+		if (request.url !== "/going") return false;
+		response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+		response.end(JSON.stringify({ going: [...new Set([...goesOn(), ...(offers ? changing.held() : [])])].filter((what) => what !== "small") }));
+		return true;
+	};
 	const also = [
 		alive,
+		going,
 		...(offers ? [changing] : []),
 		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents, { app: program, data }), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), filmsHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
 	];

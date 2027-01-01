@@ -68,10 +68,11 @@ export function updatesHandler({ updates, rooms, busy = () => [], rest = () => {
 	let timer = null;
 	updates.here = () => rooms.tellAll({ e: "newer" });
 
-	function under() {
+	function held() {
 		for (const [key, { until }] of holds) if (until < Date.now()) holds.delete(key);
-		return [...new Set([...[...holds.values()].map(({ what }) => what), ...busy()])];
+		return [...holds.values()].map(({ what }) => what);
 	}
+	const under = () => [...new Set([...held(), ...busy()])];
 
 	async function state(more = {}) {
 		return { ok: true, run, id: updates.id, on: await updates.isOn(), waits: updates.offer(), back: updates.back(), taking: taking && { id: taking.id, waits: taking.waits }, ...more };
@@ -129,5 +130,7 @@ export function updatesHandler({ updates, rooms, busy = () => [], rest = () => {
 		return true;
 	}
 	handle.close = () => clearTimeout(timer);
+	/** What pages said that they do. */
+	handle.held = held;
 	return handle;
 }
