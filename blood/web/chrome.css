@@ -189,7 +189,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #trimmer video[hidden] { display: none; }
 #trimmer .picture svg { width: 40px; height: 40px; }
 :is(#trimmer, #halves, #model-view) .picture[data-why]::after { content: attr(data-why); position: absolute; padding: 0 var(--edge); text-align: center; font: 400 var(--quiet-text) var(--letters); }
-#trimmer .picture button { position: absolute; right: var(--gap); bottom: var(--gap); box-shadow: 0 1px 6px rgb(0 0 0 / 0.5); }
+#trimmer .picture button { position: absolute; right: var(--gap); bottom: var(--gap); color: var(--ink); box-shadow: 0 1px 6px rgb(0 0 0 / 0.5); }
 #trimmer .strip { position: relative; flex: none; height: 40px; margin: var(--gap) var(--edge) 0; background: var(--field); touch-action: none; }
 #trimmer .strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #trimmer .strip i { position: absolute; top: 0; bottom: 0; pointer-events: none; }
