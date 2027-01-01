@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
-import { busyBy, updatesHandler } from "../../app/updates-http.js";
+import { busyBy, goingHandler, holdsOf, updatesHandler } from "../../app/updates-http.js";
 import { sleep, until } from "./setup.mjs";
 import { A, B, C } from "./shelf-kit.mjs";
 
@@ -118,4 +118,26 @@ test("the switch, a look now, and a version that came", TIME, async (t) => {
 	assert.equal((await ask({ look: true })).why, "the signature is not ours");
 	updates.here();
 	assert.deepEqual(it.told, ["newer"]);
+});
+
+test("also where nobody looks for newer versions the window hears what goes on, but not of its own page", TIME, async (t) => {
+	let goes = [];
+	const handle = goingHandler({ holds: holdsOf(), goesOn: () => goes });
+	const server = http.createServer(async (request, response) => (await handle(request, response)) || response.writeHead(404).end());
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	t.after(() => (server.closeAllConnections(), server.close()));
+	const at = `http://127.0.0.1:${server.address().port}`;
+	const going = async (page) => (await (await fetch(`${at}/going?page=${page}`)).json()).going;
+	const tell = async (said, headers = { origin: at }) => (await fetch(`${at}/going`, { method: "POST", body: JSON.stringify(said), headers })).status;
+	assert.deepEqual(await going("mine"), []);
+	assert.equal(await tell({ hold: "export", page: "other", on: true }), 200);
+	assert.equal(await tell({ hold: "recording", page: "other", on: true }), 200);
+	assert.deepEqual([await going("mine"), await going("other")], [["export"], []]);
+	goes = ["work", "export"];
+	assert.deepEqual(await going("mine"), ["work", "export"]);
+	assert.equal(await tell({ hold: "export", page: "other", on: false }), 200);
+	goes = [];
+	assert.deepEqual(await going("mine"), []);
+	assert.deepEqual([await tell({ hold: "sleep", page: "other" }), await tell({ hold: "export", page: "x" }, { origin: "https://example.com" })], [400, 403]);
+	assert.deepEqual(await going("mine"), []);
 });
