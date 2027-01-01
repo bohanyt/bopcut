@@ -137,7 +137,7 @@ export const unfinishedTakes: UnfinishedTakes = {
 	async find(projectId) {
 		try {
 			// Nothing was ever recorded here: no database is made by looking.
-			if (!(await indexedDB.databases()).some(({ name }) => name === NAME)) return null;
+			if (typeof indexedDB === "undefined" || !(await indexedDB.databases()).some(({ name }) => name === NAME)) return null;
 			const rows: Row[] = await settled((await open()).transaction(TAKES).objectStore(TAKES).getAll());
 			for (const row of rows.sort((a, b) => b.begun - a.begun)) {
 				const isOld = Date.now() - row.begun > FORGOTTEN_MS;

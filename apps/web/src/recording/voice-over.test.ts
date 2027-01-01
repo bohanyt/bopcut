@@ -258,6 +258,7 @@ test("a take found while the microphone was opened is offered once that is close
 	manager.openSetup();
 	read.resolve();
 	await waitFor(() => manager.getSnapshot().ready);
+	await Bun.sleep(0);
 	expect(manager.getSnapshot().phase).toBe("setup");
 	expect(takes).toMatchObject([{ released: true, removed: false }]);
 	manager.closeSetup();
