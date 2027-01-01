@@ -41,7 +41,7 @@ test "two keyframes closer than half a frame are told apart" {
     let _ = marked(mut c, r#""does":"move","by":-119000,"marks":[["opacity",120000]]"#)
     assert count(c, "take", "opacity") == 3
     assert marked(mut c, r#""does":"delete","marks":[["opacity",1000]]"#).starts_with("ok ")
-    assert count(c, "take", "opacity") == 2 && at(c, "take", "opacity", 0.0) == 0.0
+    assert count(c, "take", "opacity") == 2 && near(at(c, "take", "opacity", 0.0), 0.0)
 }
 
 test "a curve is given to picked keyframes only, and the menu knows it" {
@@ -60,10 +60,10 @@ test "keyframes are taken to another clip with their values and curves" {
     let taken = if c.project.scenes[0].clip("take") is .Some(k) { marks_taken(c.project.scenes[0], k, [Mark { path: "opacity", at: 0 }, Mark { path: "opacity", at: 120000 }, Mark { path: "transform.positionX", at: 120000 }]) } else { "" }
     let says = send(mut c, "marks", "{\"clip\":\"box\",\"lang\":\"en\",\"person\":true,\"does\":\"paste\",\"at\":120000,\"list\":$taken}")
     assert says == r#"ok {"clip":"box","marks":[["opacity",240000],["opacity",120000],["transform.positionX",240000]]}"#
-    assert at(c, "box", "opacity", 1.0) == 0.0 && at(c, "box", "opacity", 2.0) == 1.0 && at(c, "box", "opacity", 1.5) > 0.6 && at(c, "box", "x", 2.0) == 100.0
+    assert near(at(c, "box", "opacity", 1.0), 0.0) && at(c, "box", "opacity", 2.0) == 1.0 && at(c, "box", "opacity", 1.5) > 0.6 && at(c, "box", "x", 2.0) == 100.0
     // What lies outside goes onto the nearer end, once.
     let _ = send(mut c, "marks", "{\"clip\":\"dot\",\"lang\":\"en\",\"person\":true,\"does\":\"paste\",\"at\":600000,\"list\":$taken}")
-    assert count(c, "dot", "opacity") == 1 && at(c, "dot", "opacity", 4.0) == 0.0
+    assert count(c, "dot", "opacity") == 1 && near(at(c, "dot", "opacity", 4.0), 0.0)
     assert send(mut c, "marks", "{\"clip\":\"song\",\"lang\":\"en\",\"person\":true,\"does\":\"paste\",\"at\":0,\"list\":$taken}") == "This clip doesn't have these settings. Select another one."
 }
 

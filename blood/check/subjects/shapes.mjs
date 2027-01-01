@@ -203,7 +203,10 @@ export default async function (page, check) {
 			return route.fulfill({ json: { icons: ["lucide:rocket", "lucide:rocking-chair", "other:rocket", "lucide:<b>"] }, headers });
 		});
 		const had = (await shapes()).length;
-		await page.press("Icons…", "#bin");
+		// The field of the search stays over the panel while it scrolls.
+		const button = tab.locator('#bin [data-key="icons"]');
+		await button.evaluate((one) => one.scrollIntoView({ block: "center" }));
+		await button.click();
 		const box = tab.locator("#icons");
 		await box.locator("button[data-icon]").first().waitFor();
 		await box.locator("input").fill("rock");

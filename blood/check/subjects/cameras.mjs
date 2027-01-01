@@ -318,7 +318,8 @@ export default async function (first, check, { steps }) {
 	});
 
 	await check("recordings chosen in Media become one clip, without a clip of them before", async () => {
-		await tab.evaluate(async () => (await import("./projects.js")).post("scenes.new", { name: "From Media" }));
+		const made = await tab.evaluate(async () => (await import("./projects.js")).post("scenes.new", { name: "From Media" }));
+		await tab.evaluate((scene) => editor.send({ kind: "openCut", scene }), made.scene);
 		await page.wait(500);
 		await page.press("Media", "#tabs");
 		const tile = (name) => tab.locator(`#bin button.tile[aria-label^="${name}"]`);
@@ -328,11 +329,10 @@ export default async function (first, check, { steps }) {
 		await page.look("chosen");
 		await tile("guest.mp4").click({ button: "right" });
 		await tab.locator("#tile-menu button", { hasText: "Make a multicam clip" }).click();
-		const now = () => tab.evaluate(() => {
-			const { scenes, currentSceneId } = JSON.parse(editor.projectText());
-			const { overlay, main, audio } = scenes.find(({ id }) => id === currentSceneId).tracks;
+		const now = () => tab.evaluate((open) => {
+			const { overlay, main, audio } = JSON.parse(editor.projectText()).scenes.find(({ id }) => id === open).tracks;
 			return [...overlay, main, ...audio].flatMap(({ elements }) => elements).map(({ type, startTime }) => `${type} ${startTime / 120000}`).join();
-		});
+		}, made.scene);
 		for (let i = 0; i < 200 && !(await now()); i++) await page.wait(100);
 		equal(await now(), "compound 0", `what stands on the timeline (${await note()})`);
 		await page.look("from-media");

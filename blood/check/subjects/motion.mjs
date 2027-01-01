@@ -232,7 +232,7 @@ export default async function (page, check) {
 			await page.press(say("Animation", "Animasi"), "#title");
 			await tab.locator(`#settings select[aria-label="${say("While it shows", "Selama tampil")}"]`).selectOption("float");
 			await page.wait();
-			await tab.locator("#settings button", { hasText: say("Turn into keyframes", "Jadikan keyframe") }).scrollIntoViewIfNeeded();
+			await tab.locator('#settings [data-key="bake"]').scrollIntoViewIfNeeded();
 			await page.wait();
 		});
 	});

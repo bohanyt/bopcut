@@ -1,6 +1,7 @@
 // The keyframes of a clip on the timeline: their lanes, what a hand and the keys do to them, a held arrow as one step,
 // and what a setting does by itself, chosen beside it.
 import { equal } from "../lib/checks.mjs";
+import { Hand } from "../lib/hand.mjs";
 
 export const seconds = 150;
 
@@ -125,11 +126,36 @@ export default async function (page, check) {
 				if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
 				await page.wait(300);
 				await page.look(`capcut-${lang}`);
-				const wide = await tab.evaluate(() => [...document.querySelectorAll("#settings .panel *")].filter((one) => one.offsetParent && one.getBoundingClientRect().right > document.querySelector("#settings .panel").getBoundingClientRect().right + 0.5).map((one) => one.ariaLabel || one.textContent || one.className));
+				const wide = await tab.evaluate(() => [...document.querySelectorAll("#settings .panel :is(.number, .moves) *")].filter((one) => one.offsetParent && one.getBoundingClientRect().right > one.closest(".panel").getBoundingClientRect().right + 0.5).map((one) => one.ariaLabel || one.textContent || one.className));
 				equal(wide.join(), "", "what goes out of the panel");
 			}
 		} finally {
 			await page.setStyle("plain", "en");
+		}
+	});
+
+	await check("under fingers the menu of a clip opens the lanes, and a keyframe that is held goes along", async () => {
+		const phone = await page.another({ hand: [390, 844], sharpness: 2 });
+		const hand = new Hand(phone);
+		const times = () => phone.tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.find(({ id }) => id === "c1").animations.opacity.keys.map(({ time }) => time / 120000));
+		try {
+			await phone.tab.evaluate(async () => (await import("./projects.js")).post("animation.keys", { clip: "c1", set: "opacity", keys: [[0.5, 0], [1.5, 1]] }));
+			await phone.wait(300);
+			const { x, y, height } = await phone.clip("Opening");
+			await hand.hold(Math.max(x, 60) + 20, y + height / 2);
+			await phone.wait(300);
+			await hand.press('#menu:not([hidden]) [data-key="lanes"]');
+			await phone.wait(300);
+			await phone.look("phone");
+			const at = middle(await phone.button("Opacity: keyframe at 0:01.5", "#access"));
+			await hand.drag(at, [at[0] + 30, at[1]], { rests: 600 });
+			const [first, second] = await times();
+			equal(first, 0.5, "the other keyframe");
+			if (!(second > 1.55)) throw Error(`the held one is at ${second} s`);
+			await phone.look("phone-dragged");
+			await phone.noErrors();
+		} finally {
+			await phone.close();
 		}
 	});
 

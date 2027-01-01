@@ -10,7 +10,8 @@ test "an icon keeps its drawing, and has a color and a place like a shape" {
     let k = clip(c, "i")
     assert k.content is .Graphic(kind) && kind == "icon" && k.name == "Party popper" && k.start == seconds(2.0) && k.duration == seconds(3.0)
     assert k.params.text("svg") == .Some(STAR) && k.params.text("iconName") == .Some("lucide:party-popper") && k.params.text("color") is .Some(_)
-    assert send(mut c, "set", r##"{"clip":"i","color":"#00ff00"}"##).starts_with("ok") && clip(c, "i").params.text("svg") == .Some(STAR)
+    let _ = send(mut c, "set", r##"{"clip":"i","color":"#00ff00"}"##)
+    assert clip(c, "i").params.text("color") == .Some("#00ff00") && clip(c, "i").params.text("svg") == .Some(STAR)
 }
 
 test "what is no drawing is refused, in the words of who sent it" {

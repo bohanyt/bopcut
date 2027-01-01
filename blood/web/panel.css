@@ -103,7 +103,7 @@
 .panel button.mark[aria-pressed="true"] path { fill: currentColor; }
 
 /* What a setting does by itself (moves.js). */
-.panel button.wave { grid-column: 5; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; color: var(--quiet); opacity: 0.7; }
+.panel button.wave { grid-column: 5; display: grid; place-items: center; width: 18px; margin-left: -6px; height: 20px; padding: 0; color: var(--quiet); opacity: 0.7; }
 .panel button.wave:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; }
 .panel button.wave.on { color: var(--accent); opacity: 1; }
 .panel button.wave svg { width: 14px; height: 14px; }
@@ -122,6 +122,8 @@
 @container (width < 260px) {
 	.panel .row { grid-template-columns: minmax(56px, 40%) minmax(0, 1fr) auto auto auto; column-gap: 6px; }
 	.panel .number .box { width: 64px; padding: 0 4px; }
+	/* With a wave at its end as well a slider would be a dot. */
+	.panel .row:has(> .wave) { grid-template-columns: minmax(56px, 33%) minmax(0, 1fr) auto auto auto; }
 }
 
 /* Numbers without a box, in the colour of what can be changed. */
