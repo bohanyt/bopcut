@@ -2,6 +2,7 @@
 // panel of the sounds, which is told what it does as "recorder".
 import { onFrame, onMade, report, send, where } from "./bridge.js";
 import { play as playPart } from "./captions.js";
+import { keysFirst } from "./keys.js";
 import { media, SECOND } from "./media.js";
 import { filesThere, openId, post, takeIn } from "./projects.js";
 import { saveAs } from "./save-as.js";
@@ -178,13 +179,12 @@ export function recordVoices(view) {
 		if (ok && got?.recorder) setTimeout(() => recorder.do(got.recorder));
 	});
 	// While somebody speaks it is for a line that was misread: the hands stay on the keys, and no clip is deleted.
-	window.addEventListener("keydown", (event) => {
+	keysFirst((event) => {
 		const { key, target, repeat, ctrlKey, metaKey, altKey, shiftKey } = event;
-		if (key !== "Backspace" || recorder.state.phase !== "recording" || ctrlKey || metaKey || altKey || shiftKey || isField(target)) return;
-		event.preventDefault();
-		event.stopImmediatePropagation();
+		if (key !== "Backspace" || recorder.state.phase !== "recording" || ctrlKey || metaKey || altKey || shiftKey || isField(target)) return false;
 		if (!repeat) startOver();
-	}, true);
+		return true;
+	});
 	window.addEventListener("beforeunload", (event) => {
 		if (recorder.busy || recorder.isLoose) event.preventDefault();
 	});

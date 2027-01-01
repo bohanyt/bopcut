@@ -91,6 +91,9 @@ Voices: Kore (firm), Puck (upbeat), Charon (informative), Gacrux (mature), Sulaf
 == sound.takes
 The voices that a person recorded here, a line each, with every take of them and which one plays.
 {"do":"sound.takes"}
+== sound.lines
+Which lines of a script are recorded, by the codes they begin with, as A01.
+{"do":"sound.lines"}
 == sound.choose_take
 Another take of a recorded voice, by its number. It gets the place of the one that plays.
 {"do":"sound.choose_take","clip":"voice","take":1}

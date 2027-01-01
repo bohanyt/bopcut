@@ -115,6 +115,7 @@ export default async function (first, check, { steps }) {
 			const gap = (all[i].startTime - all[i - 1].startTime - all[i - 1].duration) / S;
 			if (Math.abs(gap) > 0.1) throw Error(`${gap.toFixed(2)} s before ${all[i].name}`);
 		}
+		// Backspace was for the take alone, and not for the clip that is selected, the line before.
 		if (all[2].duration > 1.5 * S) throw Error(`the line that began again is ${all[2].duration / S} s long: what was misread is in it`);
 		equal(all[4].params["voice.takes"]?.length, 2, "the takes of the line that was said twice");
 		equal(await tab.locator("#script li.said").count(), LINES, "the lines with a mark");

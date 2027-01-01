@@ -1005,7 +1005,7 @@ function number(first, hands) {
 
 /** Gives the keys to the part `key` of the same panel, once `element` is gone from it. */
 function keysTo(element, key) {
-	const box = element.closest(".panel");
+	const box = element.closest("#bin, #settings") ?? element.parentElement;
 	const until = performance.now() + 2000;
 	const look = () => {
 		if (element.isConnected) return void (performance.now() < until && requestAnimationFrame(look));

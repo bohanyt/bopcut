@@ -191,7 +191,7 @@ export default async function (first, check, { steps }) {
 			all = (await read()).scenes[0].tracks.audio.flatMap((row) => row.elements);
 		}
 		equal(all.length, before + 1, `clips with sound (${await note()})`);
-		const take = all.find((one) => !["c1", "c2", "c3", "c4", "c5"].includes(one.id));
+		const take = all.find((one) => !["c1", "c2", "c3", "c4", "c5", "c6"].includes(one.id));
 		const [at, long] = [take.startTime / S, take.duration / S];
 		if (Math.abs(at - 2) > 0.1 || long < 1.5 || long > 4) throw Error(`the take is at ${at} s and ${long} s long`);
 		equal((await page.report()).playing, false, "playing after the take");

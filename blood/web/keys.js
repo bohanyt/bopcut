@@ -149,10 +149,21 @@ function letterOf({ key, code }) {
 	return /^Key([A-Z])$/.exec(code)?.[1].toLowerCase() ?? "";
 }
 
+/** Who hears a key before the editor does, as a recording that runs. */
+const first = new Set();
+
+/** `takes(event)` answers whether the key was for it: then the editor does not get it. */
+export const keysFirst = (takes) => void first.add(takes);
+
 export function passKeys() {
 	window.addEventListener(
 		"keydown",
 		(event) => {
+			if ([...first].some((takes) => takes(event))) {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				return;
+			}
 			if (event.isComposing || !ready()) return;
 			const target = event.target;
 			// The list of shortcuts hears every key itself.

@@ -79,7 +79,7 @@ export function voiceCard(recorder, script) {
 	const countName = make("span");
 	const count = choice("countIn");
 	const start = button(does("start"), "go-record");
-	const before = make("section", { id: "voice-before", role: "dialog", hidden: true }, make("label", { className: "over" }, deviceName, device), setupBar, told, turnScript, files, muted.row, make("label", { className: "tick" }, countName, count), quieter.row, start);
+	const before = make("section", { id: "voice-before", role: "dialog", tabIndex: -1, hidden: true }, make("label", { className: "over" }, deviceName, device), setupBar, told, turnScript, files, muted.row, make("label", { className: "tick" }, countName, count), quieter.row, start);
 
 	// While and after.
 	const title = make("b");
@@ -243,7 +243,8 @@ export function voiceCard(recorder, script) {
 			before.hidden = !isBefore;
 			during.hidden = !isDuring;
 			if (isBefore) stand();
-			if (isBefore && wasHidden) start.focus({ preventScroll: true });
+			// Until there is something to press, its keys go to the window itself: Escape shuts it.
+			if (isBefore && (wasHidden || document.activeElement === before)) (start.disabled ? before : start).focus({ preventScroll: true });
 			// The button that was pressed is gone: the next one gets the focus, unless the script has one of its own.
 			const now = isDuring ? state.phase : "";
 			if (now !== shown && now === "review" && script.isOpen()) script.focus();

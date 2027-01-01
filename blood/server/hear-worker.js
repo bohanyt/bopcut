@@ -41,7 +41,7 @@ async function loud(path, ear, track = 0) {
 async function floor(path, track, parts) {
 	const ear = new Listener(RATE);
 	for (const [from, to] of parts) {
-		const heard = await decoded(ffmpeg, path, from, to, { track });
+		const heard = await decoded(ffmpeg, path, from, to, { track, exact: true });
 		if (heard) ear.add(heard.left, heard.right);
 	}
 	return ear.result()?.noise ?? null;
