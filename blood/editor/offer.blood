@@ -38,7 +38,8 @@ priv fn Editor.came(s: Editor, media: str) -> Vec<str> {
 fn Editor.look_offer(mut s: Editor) {
     let scene = s.scene().id.clone()
     let upright = stands(s)
-    if s.offer is .Some(now) { if now.scene != scene || !upright || !s.came(now.media).contains(now.clip) { s.offer = .None } }
+    // In another scene it waits until they are back.
+    if s.offer is .Some(now) { if now.scene == scene && (!upright || !s.came(now.media).contains(now.clip)) { s.offer = .None } }
     let files: Vec<str> = []
     for c in s.scene().tracks.main.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } }
     for t in s.scene().tracks.overlay { for c in t.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } } }
@@ -60,9 +61,15 @@ fn Editor.look_offer(mut s: Editor) {
     }
 }
 
+/// What is offered in the open scene.
+fn Editor.offer_here(s: Editor) -> Option<Offer> {
+    let now = s.offer?
+    if now.scene == s.scene().id { .Some(now.clone()) } else { .None }
+}
+
 /// How high its bar is. Where the picture would get too small there is none.
 fn Editor.offer_h(s: Editor, room: f32) -> f32 {
-    if s.offer.is_none() || room < OFFER_H + ANGLES_LEAST { return 0.0 }
+    if s.offer_here().is_none() || room < OFFER_H + ANGLES_LEAST { return 0.0 }
     if s.fingers { shell.FINGER } else { OFFER_H }
 }
 
@@ -73,7 +80,7 @@ fn Editor.rows_under(s: Editor, room: f32) -> f32 {
 }
 
 fn Editor.offer_parts(s: Editor) -> Vec<Part> {
-    let now = s.offer ?? return []
+    let now = s.offer_here() ?? return []
     let out: Vec<Part> = [text_part("wider", s.t("This clip is wider than the frame"), "quiet"), press_part("fill", s.t("Fill the frame"), true)]
     if s.can_halve(now.clip) { out.push(press_part("halves", s.t("Game and face"), true)) }
     out.push(press_part("keep", s.t("Keep the bars"), true))
@@ -81,7 +88,7 @@ fn Editor.offer_parts(s: Editor) -> Vec<Part> {
 }
 
 fn Editor.take_offer(mut s: Editor, key: str) {
-    let now = (s.offer ?? return).clone()
+    let now = s.offer_here() ?? return
     s.offer = .None
     if key == "keep" { return }
     if key == "halves" { s.ask_halves(now.clip); return }

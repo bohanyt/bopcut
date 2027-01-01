@@ -1,7 +1,7 @@
 // The part "face" of a panel, opened: the whole picture of a clip over the preview, to draw a box around the face in it
 // and to say which half of the frame it goes to. The panel gets both as one text when it is done.
 import { inBox, LEAST, pulled } from "./box.js";
-import { onFrame, report, send, wake } from "./bridge.js";
+import { onFrame, report, send, wake, where } from "./bridge.js";
 import { withFrame } from "./frames.js";
 import { media } from "./media.js";
 import { sign } from "./signs.js";
@@ -155,7 +155,8 @@ export function halvesOf(clip, media, second, ...side) {
 		send({ kind: "pickIn", clips: [clip], more: false });
 		panelDid({ place: "settings", feature: "place", does: "typed", key: "halves", text: value, held: false });
 	};
-	openHalves({ element: { isConnected: true }, label: say("Game and face", "Game dan muka"), media, second: Number(second), side: side.join(" "), done: text });
+	const isHere = () => (where().picked ?? []).includes(clip);
+	openHalves({ element: { isConnected: true }, isHere, label: say("Game and face", "Game dan muka"), media, second: Number(second), side: side.join(" "), done: text });
 }
 
 export function shutHalves() {
@@ -226,6 +227,6 @@ window.addEventListener(
 onFrame(({ state }) => {
 	if (!now) return;
 	// Another clip was selected, or the panel went. The listener is called in the middle of a frame.
-	if (state.opened !== now.project || state.playing || !now.given.element.isConnected) return void setTimeout(shutHalves);
+	if (state.opened !== now.project || state.playing || !now.given.element.isConnected || now.given.isHere?.() === false) return void setTimeout(shutHalves);
 	show();
 });

@@ -72,7 +72,7 @@ const JOIN_W: f32 = 16.0
 
 /// While the pointer is over a track: a small sign at each cut without a transition, whose press leads to them.
 priv fn draw_joins(s: Editor, w: f32, mut v: ui.View<Msg>) {
-    if s.fingers || !s.docked() || s.drag.is_some() { return }
+    if s.fingers || !s.docked() || s.drag.is_some() || s.hand != .Select { return }
     let lanes = v.scope_id().child("rows").child("lanes")
     for_rows_in_view(s) { k, shown =>
         let _ = shown

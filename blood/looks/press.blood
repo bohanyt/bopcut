@@ -411,6 +411,19 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         send_to(mut t, "erase", v)?
         return t.done("Remove a logo or text")
     }
+    if key == "drawMask" {
+        v.text("shape", "freeform")
+        v.flag("new", true)
+        v.json("points", points_told(sheet, value)?)
+        send_to(mut t, "mask", v)?
+        return t.done("Change mask")
+    }
+    if animation.after_word(key, "corners:") is .Some(name) {
+        v.text("mask", name)
+        v.json("points", points_told(sheet, value)?)
+        send_to(mut t, "mask", v)?
+        return t.done("Change mask")
+    }
     if animation.after_word(key, "maskArea:") is .Some(name) {
         drag_mask(mut t, sheet, p, s, ids, name, at, value)?
         return t.done("Change mask")

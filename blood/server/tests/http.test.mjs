@@ -347,4 +347,30 @@ test("over HTTP: pages listen through a socket, which other sites and other addr
 	assert.equal(textOf(three.host), textOf(room.host));
 	for (const seat of [one, two, three]) seat.leave();
 	await until(() => room.listeners.size === 0, "the server to let go of them");
+	// One that refuses is asked twice, one that only takes too long every time.
+	const asked = async (Socket) => {
+		const link = httpLink(web.url, "p", { build: BUILD, Socket, handshake: 20 });
+		for (let i = 0; i < 4; i++)
+			await new Promise((done) => {
+				const heard = link.listen({ writer: "tab-4", after: 0, line: "" }, (head) => (head.e === "closed" ? done() : setTimeout(heard_close)));
+				const heard_close = () => heard.close();
+			});
+		return Socket.made;
+	};
+	class Slow {
+		static made = 0;
+		constructor() {
+			Slow.made += 1;
+		}
+		close() {}
+	}
+	class Refuses extends None {
+		static made = 0;
+		constructor() {
+			super();
+			Refuses.made += 1;
+		}
+	}
+	assert.equal(await asked(Refuses), 2);
+	assert.equal(await asked(Slow), 4);
 });

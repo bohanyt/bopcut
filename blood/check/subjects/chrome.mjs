@@ -160,7 +160,7 @@ export default async function (page, check) {
 		"a menu lies over the preview and over the timeline",
 		async () => {
 			// So low that the menu of a clip has to go up, and just high enough that it stays under the head.
-			const low = 630;
+			const low = 670;
 			await tab.setViewportSize({ width: 1100, height: low });
 			await page.wait(300);
 			const clip = await page.clip("Stream start");

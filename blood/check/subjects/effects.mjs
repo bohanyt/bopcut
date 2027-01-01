@@ -279,6 +279,59 @@ export default async function (page, check) {
 		await page.key("Control+z");
 	});
 
+	await check("a mask of a shape of one's own is drawn on the picture, and its corners are changed there", async () => {
+		await fresh(12000);
+		await select("Reaction");
+		await effectsSettings();
+		await page.press("Draw a mask…", "#settings");
+		const layer = tab.locator("#corners.draws");
+		await layer.waitFor({ timeout: 8000 });
+		await tab.locator("#corners .ground").scrollIntoViewIfNeeded();
+		const box = await tab.locator("#preview").boundingBox();
+		const at = (x, y) => [box.x + box.width * x, box.y + box.height * y];
+		const press = async (x, y) => {
+			await tab.mouse.move(...at(x, y), { steps: 3 });
+			await tab.mouse.down();
+			await tab.mouse.up();
+		};
+		await press(0.35, 0.35);
+		await press(0.65, 0.35);
+		await drag(at(0.65, 0.65), at(0.55, 0.7));
+		await press(0.35, 0.65);
+		equal(await tab.locator("#corners .handle:not(.arm)").count(), 4, "corners while it is drawn");
+		await press(0.35, 0.35);
+		await tab.locator("#corners:not(.draws)").waitFor({ timeout: 8000 });
+		await page.wait(300);
+		const mask = async () => (await one("c4")).masks?.at(-1);
+		const points = async () => {
+			const { path } = (await mask()).params;
+			return typeof path === "string" ? JSON.parse(path) : path;
+		};
+		equal((await mask()).type, "freeform", "a shape of one's own");
+		equal((await points()).length, 4, "corners");
+		await page.look("drawn-mask");
+		const dots = tab.locator("#corners .handle:not(.arm)");
+		const middle = async (i) => {
+			const spot = await dots.nth(i).boundingBox();
+			return [spot.x + spot.width / 2, spot.y + spot.height / 2];
+		};
+		const [first, second] = [await middle(0), await middle(1)];
+		await drag(first, [first[0] - 20, first[1] - 15]);
+		const moved = await middle(0);
+		if (Math.hypot(moved[0] - first[0] + 20, moved[1] - first[1] + 15) > 3) throw Error(`the corner went from ${first} to ${moved}`);
+		await tab.mouse.click((moved[0] + second[0]) / 2, (moved[1] + second[1]) / 2);
+		await page.wait(300);
+		equal((await points()).length, 5, "one corner more");
+		await tab.mouse.dblclick(...(await middle(1)));
+		await page.wait(300);
+		equal((await points()).length, 4, "and less");
+		await page.key("Control+z");
+		equal((await points()).length, 5, "after undo");
+		for (let i = 0; i < 3; i++) await page.key("Control+z");
+		equal(((await one("c4")).masks ?? []).length, 0, "masks after undo");
+		equal(await tab.locator("#corners").count(), 0, "corners over the picture");
+	});
+
 	await check("motion blur is switched on and off, and its shutter changed", async () => {
 		await fresh(12000);
 		await select("Reaction");

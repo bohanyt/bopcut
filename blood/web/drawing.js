@@ -38,7 +38,7 @@ export function startDrawing(given) {
 	waits = { ...given, project: report()?.opened };
 	ask.textContent = say("Drag on the picture to draw", "Tarik di gambarnya untuk menggambar");
 	document.body.append(layer);
-	cover(true);
+	cover("drawing", true);
 	lay();
 	wake();
 }
@@ -50,7 +50,7 @@ export function stopDrawing() {
 	layer.remove();
 	svg.replaceChildren();
 	was.ends();
-	cover(false);
+	cover("drawing", false);
 }
 
 /** Lays it over the preview. */

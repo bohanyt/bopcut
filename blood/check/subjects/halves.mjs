@@ -52,7 +52,7 @@ export default async function (page, check) {
 
 	await check("a box around the face puts the game above and the face below, as one step", async () => {
 		await page.openProject(STREAM);
-		await tab.evaluate((file) => editor.addFiles(madeUpFiles([file])), { ...FILES[0], id: "rec", name: "stream.webm", seconds: 60, width: 1920, height: 1080 });
+		await tab.evaluate((file) => editor.addFiles(madeUpFiles([file])), { ...FILES[0], id: "rec", name: "round.webm", seconds: 60, width: 1920, height: 1080 });
 		await page.settle();
 		await pick("Round one");
 		await page.press("Transform", "#title");
@@ -147,9 +147,9 @@ export default async function (page, check) {
 		const offer = tab.locator("#offer");
 		const come = async () => {
 			await page.openProject(NOTHING);
-			await tab.evaluate((file) => editor.addFiles(madeUpFiles([file])), { ...FILES[0], id: "rec", name: "stream.webm", seconds: 60, width: 1920, height: 1080 });
+			await tab.evaluate((file) => editor.addFiles(madeUpFiles([file])), { ...FILES[0], id: "rec", name: "round.webm", seconds: 60, width: 1920, height: 1080 });
 			await page.settle();
-			await tab.locator("#bin .tile", { hasText: "stream.webm" }).first().dblclick();
+			await tab.locator("#bin .tile", { hasText: "round.webm" }).first().dblclick();
 			await offer.waitFor();
 		};
 		await page.setStyle("bopcut", "en");

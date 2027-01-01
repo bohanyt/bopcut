@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
 import { partsBetween } from "../web/changes.js";
+import { cornersOf, pathOf, withCorner, written } from "../web/corner-path.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
@@ -102,6 +103,26 @@ test("a box in a picture is moved and pulled, also turned and outside of it", ()
 test("three findings of a kind are one row, at the first", () => {
 	const list = [{ kind: "gap", from: 4 }, { kind: "flash", from: 2 }, { kind: "gap", from: 6 }, { kind: "gap", from: 9 }, { kind: "nobody knows", from: 1 }, { kind: "flash", from: 5 }];
 	assert.deepEqual(folded(list), [{ kind: "flash", from: 2, count: 1 }, { kind: "gap", from: 4, count: 3 }, { kind: "flash", from: 5, count: 1 }]);
+});
+
+test("the corners of a mask: where they are in the picture, and one more on a curve", () => {
+	const side = "-0.1 -0.1 0 0 0 0;0.1 -0.1 0 0 0.1 0;0.1 0.1 0 0 0 0";
+	assert.equal(written(cornersOf(side, {})), side);
+	// A quarter turn in a picture twice as wide as high.
+	const [first] = cornersOf("0.1 0 0 0 0.1 0;0 0 0 0 0 0;0 0.1 0 0 0 0", { x: 0.2, y: 0.1, turn: 90, scale: 2, size: [200, 100] });
+	assert.deepEqual(first.map((cell) => Number(cell.toFixed(6)) + 0), [0.2, 0.5, 0, 0, 0, 0.4]);
+	const corners = cornersOf(side, {});
+	const on = (x, y) => [x * 1000, y * 1000];
+	assert.equal(pathOf(corners, on), "M-100.0 -100.0C-100.0 -100.0 100.0 -100.0 100.0 -100.0C200.0 -100.0 100.0 100.0 100.0 100.0C100.0 100.0 -100.0 -100.0 -100.0 -100.0Z");
+	const more = withCorner(corners, [0.14, 0], [100, 100]);
+	assert.equal(more.at, 2);
+	assert.equal(more.corners.length, 4);
+	// The curve is the same: its middle was the corner that came.
+	assert.deepEqual(more.corners[2].slice(0, 2).map((cell) => Number(cell.toFixed(4))), [0.1375, 0]);
+	assert.deepEqual(more.corners[1].slice(4).map((cell) => Number(cell.toFixed(4))), [0.05, 0]);
+	// On a straight line it is sharp.
+	const sharp = withCorner(corners, [0, 0.02], [100, 100]);
+	assert.deepEqual([sharp.at, ...sharp.corners[3].slice(2)], [3, 0, 0, 0, 0]);
 });
 
 test("the parts of the film that are different from an earlier version", () => {

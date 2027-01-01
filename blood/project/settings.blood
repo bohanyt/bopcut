@@ -55,7 +55,7 @@ pub struct ViewState {
 /// Whether it says no more than a file without settings does.
 priv fn says_the_usual(s: Settings) -> bool {
     s.fps == tempo.Rate.AT_30 && s.canvas == DEFAULT_CANVAS && s.canvas_mode.is_none() && s.last_custom_canvas.is_none()
-        && s.original_canvas.is_none() && !s.canvas_chosen && !s.ripples_main && s.background.is_empty() && s.shutter_angle.is_none()
+        && s.original_canvas.is_none() && !s.canvas_chosen && !s.says_closing() && s.background.is_empty() && s.shutter_angle.is_none()
         && s.audio_tracks.is_empty()
 }
 
@@ -127,6 +127,12 @@ priv const SETTINGS_FIELDS: [str; 10] = [
 /// Whether the project says anything about gaps on its main track: that they close, or that a person turned it off.
 pub fn Settings.says_closing(s: Settings) -> bool {
     s.ripples_main || (if index_of_name(SETTINGS_FIELDS, "ripplesMain") is .Some(i) { has_field(s.layout, i) } else { false })
+}
+
+/// Turns that on or off, and says so in the file either way.
+pub fn Settings.close_gaps(mut s: Settings, on: bool) {
+    s.ripples_main = on
+    if index_of_name(SETTINGS_FIELDS, "ripplesMain") is .Some(i) { if !has_field(s.layout, i) { s.layout.order.push(i) } }
 }
 
 priv fn read_settings(mut r: Reader, n: std.json.DocNode) -> Settings fails { Damage } {

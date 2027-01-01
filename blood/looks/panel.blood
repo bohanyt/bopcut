@@ -247,6 +247,7 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
         if now == "freeform" { shapes.push(item_of(SHAPE_NAMES, "freeform")) }
         shapes.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
         sheet.choice("mask", "Mask", "Mask", now, shapes)
+        draw_mask_part(mut sheet, ids)
     }
     sheet.choice("blend", "Blend mode", "Mode blend", animation.same_of(s, ids) { c => c.params.text("blendMode") ?? "normal" }, [blend_item(x) for x in BLENDS])
     copy_parts(mut sheet, s, ids)
@@ -362,6 +363,7 @@ priv fn mask_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Sc
             sheet.choice("how:${own.name}", "Mask mode", "Mode mask", now, [item_of(HOW_NAMES, x.key) for x in HOW_NAMES])
         }
         mask_area_part(mut sheet, s, ids, own, at)
+        corners_part(mut sheet, s, ids, own, at)
         setting_parts(mut sheet, p, s, ids, "masks", own, at)
         if own.name == all[all.len() - 1].name { sheet.choice("maskMore", "Add a mask", "Tambah mask", "", shape_items()) }
         sheet.button("unmask:${own.name}", "Remove", "Hapus", true)

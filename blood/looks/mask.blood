@@ -93,7 +93,7 @@ priv fn put_mask(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
 /// A setting with keyframes shows those, not the value that would be set.
 priv fn need_mask_still(c: project.Clip, mask: str, i: u64, key: str) fails { animation.Stop } {
     let path = std.text.join(["masks", mask.clone(), "params", key.clone()], ".")
-    if c.animations.any({ a => a.path == path }) { fail animation.stop("\"${key}\" has keyframes on \"${c.id}\", which show instead of its value. Send animation.set with \"set\":\"masks.${i}.${key}\" and \"at\", or animation.clear first.") }
+    if c.animations.any({ a => a.path == path }) { fail animation.stop("\"${key}\" has keyframes on \"${c.id}\", which show instead of its value. Send animation.set with \"set\":\"masks.${i}.${key}\" and \"at\", or animation.clear first.").told("This mask moves by keyframes. Remove them first.", "Mask ini bergerak dengan keyframe. Hapus dulu keyframe-nya.") }
 }
 
 /// A shape of the message: its points as the project has them, around its middle, and where that is.

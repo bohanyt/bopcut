@@ -72,6 +72,30 @@ test "L and J play on and back, twice as fast with each press, and K stops" {
     assert p.app.playing && p.app.pace == 1
 }
 
+test "J at the end of the film goes back from there" {
+    let p = open()
+    p.app.seek(p.app.length)
+    let end = p.app.playhead
+    p.letter('j', 0)
+    assert p.app.playing && p.app.pace == -1 && p.app.playhead == end
+    p.tell("{\"kind\":\"playedTo\",\"at\":$end}")
+    assert p.app.playing
+    p.tell("{\"kind\":\"playedTo\",\"at\":120000}")
+    assert p.app.playing && p.app.playhead == 120000
+}
+
+test "in the CapCut style Q leaves the gap where a person turned closing off" {
+    let p = open()
+    p.tell(kept("capcut", "en"))
+    p.app.turn_closing()
+    p.app.turn_closing()
+    assert !p.app.work.project.settings.ripples_main && p.app.work.project.settings.says_closing()
+    p.app.picked = editor.set_of(["c2"])
+    p.app.seek(5 * editor.SECOND)
+    p.letter('q', 0)
+    assert p.app.clips == 10 && p.spot(3).0 == 8000
+}
+
 test "W cuts only the selected clip, S all that plays there" {
     let p = open()
     p.press(clip(1, 2))
@@ -137,7 +161,7 @@ test "T goes to the next cut each time, the selected clip's first, and the secon
     assert !first.is_empty() && p.picked() == "c2" && p.app.playing
     p.letter('k', 0)
     p.app.picked = Set.new()
-    p.seek(5200)
+    p.app.seek(6 * editor.SECOND)
     p.letter('t', 0)
     assert p.app.transitions().len() > first.len()
     let all = p.app.transitions().len()

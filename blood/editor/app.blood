@@ -362,6 +362,7 @@ priv fn Editor.play(mut s: Editor) {
     s.playing = !s.playing && s.length > 0
     s.pace = 1
     s.tour = []
+    if s.playing { s.tour_back = .None }
     if s.playing && s.playhead >= s.length {
         s.playhead = 0
         s.scroll_to(0)
@@ -379,7 +380,8 @@ fn Editor.shuttle(mut s: Editor, by: i64) {
     let pace = if s.playing && (s.pace > 0) == (by > 0) { by * std.num.min(FASTEST, s.pace * by * 2) } else { by }
     if !s.playing {
         if by < 0 && s.playhead == 0 { return }
-        s.play()
+        // At the end the film is not begun again: it goes back from there.
+        if by < 0 { s.playing = true } else { s.play() }
     }
     s.tour = []
     s.tour_back = .None
@@ -409,7 +411,7 @@ priv fn Editor.played_to(mut s: Editor, told: i64) {
             at = s.tour[0].0
         }
     }
-    if at >= s.length || (s.pace < 0 && at <= 0) { s.playing = false }
+    if (s.pace > 0 && at >= s.length) || (s.pace < 0 && at <= 0) { s.playing = false }
     s.playhead = std.num.clamp(at, 0, s.length)
     let x = s.x_of(s.playhead)
     if x < 0.0 || x > tracks_w(s) { s.scroll_to(s.playhead) }

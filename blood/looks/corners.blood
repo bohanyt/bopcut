@@ -1,0 +1,59 @@
+/// A mask of a shape of one's own: its corners as the page has them over the preview (`web/corners.js`), and what was drawn or
+/// dragged there as the points of a message.
+namespace looks
+
+/// The corners of the mask as "x y inX inY outX outY; …", from the middle of the mask before its size and turn. None for
+/// another shape, and for one that stays on the frame while the clip moves.
+priv fn corners_of(m: project.Mask) -> Option<str> {
+    if m.kind != "freeform" || m.params.flag("canvasLocked") == .Some(true) { return .None }
+    let .Some(.Json(path)) = m.params.get_view("path") else { return .None }
+    let doc = std.json.Doc.parse(path) catch { _bad => return .None }
+    let list = doc.root()
+    if !list.is_array() || list.len() < 3 { return .None }
+    let out: Vec<str> = []
+    for i in 0..list.len() {
+        let one = list.at(i) ?? return .None
+        if !one.is_object() { return .None }
+        let cells: Vec<str> = []
+        for key in POINT_CELLS { cells.push(digits((one.get(key) ?? return .None).as_f64() ?? return .None)) }
+        out.push(std.text.join(cells, " "))
+    }
+    .Some(std.text.join(out, ";"))
+}
+
+/// The corners over the preview, of one clip at a time.
+priv fn corners_part(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, own: Own, at: tempo.Time) {
+    if ids.len() != 1 { return }
+    let c = s.clip(ids[0]) ?? return
+    let i = mask_named(c, own.name) ?? return
+    let m = c.masks[i].clone()
+    let v = feature.Values.new()
+    v.text("side", corners_of(m) ?? return)
+    v.text("clip", ids[0])
+    let local = at.max(c.start).min(c.end()).sub(c.start).ticks.to_f64()
+    for (key, name, usual) in [("x", "centerX", 0.0f64), ("y", "centerY", 0.0), ("scale", "scale", 1.0), ("turn", "rotation", 0.0)] {
+        v.number(key, picture.number_of(c.animations, std.text.join(["masks", m.id.clone(), "params", name.clone()], "."), local, m.params.number(name) ?? usual))
+    }
+    sheet.put("corners", "corners:${own.name}", sheet.say("Drag its corners on the picture. A press on its edge adds one, two on a corner take it away.", "Geser sudutnya di gambar. Klik garisnya untuk menambah sudut, klik dua kali di sudut untuk menghapusnya."), v)
+}
+
+/// The button that lets a person draw one.
+priv fn draw_mask_part(mut sheet: animation.Sheet, ids: Vec<str>) {
+    if ids.len() != 1 { return }
+    let v = feature.Values.new()
+    v.text("clip", ids[0])
+    sheet.put("corners", "drawMask", sheet.say("Draw a mask…", "Gambar mask…"), v)
+}
+
+/// What the page tells of corners, as the "points" of a message.
+priv fn points_told(sheet: animation.Sheet, value: str) -> str fails { animation.Stop } {
+    let out: Vec<str> = []
+    for one in std.text.split(value, ";") {
+        let cells: Vec<str> = []
+        for word in std.text.split_whitespace(one) { cells.push(animation.exact(sheet.typed_number(word, 1.0)?)) }
+        if cells.is_empty() { continue }
+        out.push("[${std.text.join(cells, ",")}]")
+    }
+    if out.len() < 3 { fail sheet.stop("A shape has three corners or more.", "Bentuk butuh minimal tiga sudut.") }
+    "[${std.text.join(out, ",")}]"
+}

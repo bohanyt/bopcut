@@ -78,6 +78,7 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 				for (const { head, body } of frames.push(bytes)) if (!closed) onEvent(head, body);
 			};
 			/** Hears it all through a socket. Answers whether there was one. */
+			let isLate = false;
 			const bySocket = () =>
 				new Promise((done) => {
 					let late;
@@ -103,6 +104,7 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 					// One that is neither taken nor refused would keep the seat from asking again.
 					late = setTimeout(() => {
 						if (opened) return;
+						isLate = true;
 						done(false);
 						socket.close();
 					}, handshake);
@@ -123,8 +125,8 @@ export function httpLink(base, id, { build = "", fetch: given, Socket = given ? 
 						if (!closed) onEvent({ e: "failed", kind: head.kind ?? "closed", why: head.why ?? `the server answered ${response.status}` }, null);
 						return;
 					}
-					// The server is there, so it was the socket it did not take.
-					refused += 1;
+					// The server is there, so it was the socket it did not take. One that only took long may be quicker the next time.
+					if (!isLate) refused += 1;
 					const reader = response.body.getReader();
 					for (;;) {
 						const { done, value } = await reader.read();

@@ -101,6 +101,8 @@ fn Editor.come_back(mut s: Editor, scene: str, playhead: i64, scroll: i64, down:
 /// Shows the last scene of the path from its start.
 priv fn Editor.arrive(mut s: Editor, playhead: i64) {
     s.playing = false
+    s.tour = []
+    s.tour_back = .None
     s.picked.clear()
     s.noted = .None
     s.stale = true
@@ -238,6 +240,7 @@ fn Editor.look(mut s: Editor) {
         let Stop { playhead, scroll, down, zoom, .. } = s.path[s.path.len() - 1]
         s.playing = false
         s.tour = []
+        s.tour_back = .None
         s.playhead = std.num.clamp(playhead, 0, s.length)
         if zoom is .Some(z) {
             s.zoom = z

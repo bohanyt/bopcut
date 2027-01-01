@@ -48,8 +48,13 @@ const isShown = (element) => element.isConnected && element.getClientRects().len
 
 /** Whether something else covers the preview, as while a shape is drawn there (drawing.js). */
 let covered = false;
-export function cover(now) {
-	covered = now;
+const covering = new Set();
+/** `who` puts something there, or takes it away. */
+export function cover(who, now) {
+	if (now === covering.has(who)) return;
+	if (now) covering.add(who);
+	else covering.delete(who);
+	covered = covering.size > 0;
 	drawOver();
 }
 

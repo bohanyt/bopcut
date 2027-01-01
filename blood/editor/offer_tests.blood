@@ -19,7 +19,7 @@ fn Page.offered(p: Page) -> str {
 
 /// A recording is dropped behind everything on the main track.
 fn Page.brings(mut p: Page, ticket: u64, media: str, wide: bool) {
-    p.drop_file(ticket, "$media.webm", SIDE + 700.0, p.rect(lane(0)).y + 20.0)
+    p.drop_file(ticket, "$media.webm", SIDE + p.app.x_of(p.app.length) + 20.0, p.rect(lane(0)).y + 20.0)
     p.opened(ticket, "video", wide_file(media, wide))
 }
 
@@ -51,6 +51,21 @@ test "the offer goes with the clip, and comes when the frame is turned up" {
     p.app.delete()
     p.app.look()
     assert p.offered() == "" && p.app.clips == 0
+}
+
+test "the offer waits while another scene is open" {
+    let p = open_with(framed([clip_json(1, "Old", video("m1"), 0, 4000)], true))
+    p.brings(1, "m9", true)
+    assert p.offered() == "wider fill halves keep"
+    p.app.picked = editor.set_of(["c1"])
+    p.app.make_compound()
+    let made = p.picked()
+    p.app.enter(made)
+    p.app.look()
+    assert p.offered() == ""
+    p.app.back_to(0)
+    p.app.look()
+    assert p.offered() == "wider fill halves keep"
 }
 
 test "game and face asks the page for a box in the clip, also from its menu" {

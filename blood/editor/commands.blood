@@ -342,9 +342,9 @@ priv fn Editor.can_be_template(s: Editor) -> bool {
 }
 
 /// Whether gaps on the main track close by themselves is the project's, and a step like any other.
-priv fn Editor.turn_closing(mut s: Editor) {
+fn Editor.turn_closing(mut s: Editor) {
     let new = s.work.project.settings.clone()
-    new.ripples_main = !new.ripples_main
+    new.close_gaps(!new.ripples_main)
     let _ = s.run("Close gaps", [.SetSettings { settings: Box.new(move new) }])
 }
 

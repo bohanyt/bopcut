@@ -6,6 +6,7 @@ import { curvePart, rampsPart } from "./curve.js";
 import { easingPart } from "./easing.js";
 import { wake } from "./bridge.js";
 import { held as inHand } from "./hands.js";
+import { showCorners, startMask, stopMask } from "./corners.js";
 import { startDrawing, stopDrawing } from "./drawing.js";
 import { toEditor, typesIn } from "./keys.js";
 import { openHalves } from "./halves.js";
@@ -778,6 +779,39 @@ const KINDS = {
 				setText(label, text);
 				setOff(element, on);
 			},
+		};
+	},
+	/** A mask of a shape of one's own: a button to draw one, or what one does with its corners, which are over the preview. */
+	corners({ key, side }, { hold, settle }) {
+		if (side === undefined) {
+			const label = make("span", { className: "label" });
+			const element = make("button", { type: "button", className: "pick", ariaPressed: "false" }, sign("edit"), label);
+			let part = null;
+			element.addEventListener("click", () => {
+				if (element.ariaDisabled === "true") return;
+				if (element.ariaPressed === "true") return stopMask();
+				element.ariaPressed = "true";
+				startMask({ element, clip: part.clip, done: (text) => settle(key, text), ends: () => (element.ariaPressed = "false") });
+			});
+			return {
+				element,
+				set(next) {
+					part = next;
+					setText(label, next.label);
+				},
+				/** Only a clip that is in the picture now can be drawn on. */
+				draw: () => setOff(element, part.on !== false && !!placeOf(part.clip)),
+			};
+		}
+		const element = make("p", { className: "text quiet" });
+		const given = { element, key, hold: (text) => hold(key, text), settle: (text) => settle(key, text) };
+		return {
+			element,
+			set({ label, clip, side: now, x, y, scale, turn }) {
+				setText(element, label);
+				Object.assign(given, { clip, side: now, x, y, scale, turn });
+			},
+			draw: () => showCorners(given),
 		};
 	},
 	/** The box and the side are chosen over the preview. */

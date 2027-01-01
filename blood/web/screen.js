@@ -48,6 +48,8 @@ export class Screen {
 	#pace = 1;
 	/** Backwards: since when, and from which second. */
 	#back = null;
+	/** Which time it plays: what watched an earlier one ends. */
+	#run = 0;
 	/** The playhead this told the interface, or was told by it. */
 	#at = -1;
 	#told = new Set();
@@ -173,12 +175,17 @@ export class Screen {
 	/** Backwards there is no sound to follow: each picture is gone to, as when the playhead is dragged. */
 	#playBack(show, seconds) {
 		this.#plays = true;
+		const run = ++this.#run;
+		let last = -1;
 		this.#back = { since: performance.now(), from: seconds };
 		const follow = (now) => {
-			if (!this.#plays || !this.#back || show !== this.#show) return;
+			if (run !== this.#run || !this.#back || show !== this.#show) return;
 			const { since, from } = this.#back;
 			const at = Math.max(0, Math.round((from + (Math.max(0, now - since) / 1000) * this.#pace) * SECOND));
-			if (at !== this.#at) {
+			// Once for each picture of the film, as below; its start is told of in any case, for that is where it ends.
+			const picture = Math.floor((at / SECOND) * this.#rate + 0.001);
+			if (at === 0 || (at !== this.#at && (picture !== last || held().phone))) {
+				last = picture;
 				this.#at = at;
 				show.at(at / SECOND);
 				sendQuick({ kind: "playedTo", at });
@@ -190,15 +197,16 @@ export class Screen {
 
 	#play(show, seconds, pace) {
 		this.#plays = true;
+		const run = ++this.#run;
 		levelsPlay(true);
 		show.play(seconds, pace).catch((error) => {
-			if (show !== this.#show || !this.#plays) return;
+			if (show !== this.#show || run !== this.#run) return;
 			send({ kind: "pause" });
 			send({ kind: "note", text: error.message });
 		});
 		let last = -1;
 		const follow = () => {
-			if (!this.#plays || show !== this.#show) return;
+			if (run !== this.#run || show !== this.#show) return;
 			const at = Math.round(show.time * SECOND);
 			// The interface is drawn once for each picture of the film: more often costs as much as the film itself. On a
 			// phone the tracks run under the playhead, as smoothly as the screen can. The end lies between two pictures.
@@ -217,6 +225,7 @@ export class Screen {
 	pause() {
 		if (this.#plays) levelsPlay(false);
 		this.#plays = false;
+		this.#run += 1;
 		this.#back = null;
 		this.#show?.stop();
 	}

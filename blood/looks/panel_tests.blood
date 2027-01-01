@@ -277,6 +277,21 @@ test "a mask is dragged on the picture, and gets keyframes where it has some" {
     assert wrote(mut c, r#""one""#, "maskArea:one:rectangle", "0 0 0 0") == "Draw a box on the picture."
 }
 
+test "a mask of a shape of one's own is drawn on the picture, and its corners are moved there" {
+    let c = project.Client.alone(film())
+    assert panel_of(c, r#""one""#).contains("|corners drawMask=|") && !panel_of(c, r#""one""#).contains("corners:")
+    assert wrote(mut c, r#""one""#, "drawMask", "0 0 0 0 0 0;0.1 0 0 0 0 0") == "A shape has three corners or more."
+    assert wrote(mut c, r#""one""#, "drawMask", "-0.1 -0.2 0 0 0 0;0.3 -0.2 0 0 0 0;0.3 0.2 0.05 0 -0.05 0") == "ok Change mask"
+    let m = clip(c, "one").masks[0].clone()
+    let now = panel_of(c, r#""one""#)
+    assert m.kind == "freeform" && now.contains("|corners corners:${m.id}=")
+    // Again, as the page has it: the place goes into the corners.
+    assert wrote(mut c, r#""one""#, "corners:${m.id}", "0 0 0 0 0 0;0.4 0 0 0 0 0;0.4 0.4 0 0 0 0;0 0.4 0 0 0 0") == "ok Change mask"
+    let after = clip(c, "one").masks[0].clone()
+    assert clip(c, "one").masks.len() == 1 && after.id == m.id && corners_of(after) is .Some(text) && text.contains(";")
+    assert ((after.params.number("centerX") ?? 0.0) - 0.2).abs() < 0.0001 && ((after.params.number("centerY") ?? 0.0) - 0.2).abs() < 0.0001
+}
+
 test "a click on the background sets the color of the chroma key" {
     let c = project.Client.alone(film())
     let _ = pressed(mut c, r#""one""#, "has:green-screen")
