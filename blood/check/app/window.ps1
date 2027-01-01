@@ -92,19 +92,53 @@ function Save-Screen($name) {
 	[Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
 	$picture.Save("$Out\$name.png")
 }
-function Show-Trouble {
+function Show-Trouble($what) {
 	"windows now:"; [Seen]::Now() | ForEach-Object { "  $_" }
 	foreach ($name in "window-log.txt", "log.txt") { if (Test-Path "$data\$name") { "== $name"; Get-Content "$data\$name" -Tail 60; Copy-Item "$data\$name" $Out } }
-	Save-Screen "failed"
+	Save-Screen "failed-$($what -replace "\W+", "-")"
 }
 
-try {
-	$before = [Seen]::Now()
-	$clock = [Diagnostics.Stopwatch]::StartNew()
-	$first = Start-Process $exe -PassThru
+$failed = @()
+# A part of the check. One that fails is told of, all that runs is ended, and the next one begins anew.
+function Step($name, [scriptblock]$does) {
+	"== $name"
+	try { . $does } catch {
+		"$_"
+		Show-Trouble $name
+		$script:failed += $name
+		Get-Process bopcut, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+		Start-Sleep 2
+		@(Get-Nodes) + @(Get-Views) | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+		Remove-Item Env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER -ErrorAction SilentlyContinue
+	}
+}
+$downloads = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
+function Test-Download($what, $is, $bytes) {
+	$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
+	"in the downloads: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
+	Test-That $what ($got.Count -eq 1 -and $got[0].Name -match $is -and $got[0].Length -ge $bytes)
+}
+function Wait-Save($title) {
+	Test-That "Windows shows `"$title`"" (Wait-For 20 { [Seen]::Now() -match "\| $title" })
+	Start-Sleep 1
+}
+function Get-Media { @(Get-ChildItem "$data\projects\*\media" -File -ErrorAction SilentlyContinue | ForEach-Object Name) }
+# The window with the first project, when it is not there.
+function Open-Window {
+	if ($first -and -not $first.HasExited) { return }
+	$script:first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page open
+	Use-Page again
+	$script:handle = Get-Window $first
+}
+Step "it opens" {
+	$script:before = [Seen]::Now()
+	$script:clock = [Diagnostics.Stopwatch]::StartNew()
+	$script:first = Start-Process $exe -PassThru
 	$null = $first.Handle
 	Test-That "the window comes" (Wait-For 20 { (Get-Window $first) -ne [IntPtr]::Zero })
-	$handle = Get-Window $first
+	$script:handle = Get-Window $first
 	$at = $clock.Elapsed.TotalSeconds
 	Start-Sleep -Milliseconds 150
 	$color = Save-Window $handle "window-waiting"
@@ -133,13 +167,19 @@ try {
 	$new = @([Seen]::Now() | Where-Object { $before -notcontains $_ })
 	"windows that came: $($new -join '; ')"
 	Test-That "no window of a console, and no browser" (@($new | Where-Object { $_ -match "^(node|cmd|conhost|OpenConsole|WindowsTerminal|powershell|rundll32|msedge|chrome|firefox) \|" }).Count -eq 0)
+}
 
+Step "the browser's own keys" {
+	Open-Window
 	# The browser's own keys are the page's.
 	Show-Front
 	Use-Page listen
 	foreach ($key in "{F5}", "^p", "^f") { [Windows.Forms.SendKeys]::SendWait($key); Start-Sleep -Milliseconds 400 }
 	Use-Page keys
+}
 
+Step "files, full screen, links and speed" {
+	Open-Window
 	# A file out of the Explorer.
 	$file = Join-Path $env:RUNNER_TEMP "dragged.wav"
 	node -e "import('file:///' + process.argv[1].replaceAll('\\', '/')).then(({ wav, tone }) => fs.writeFileSync(process.argv[2], wav(2, tone(0.3, 300))))" "$PSScriptRoot\..\lib\sounds.mjs" $file
@@ -159,7 +199,7 @@ try {
 
 	# The preview on the whole screen, and back.
 	[void][Win]::MoveWindow($handle, 60, 40, 900, 620, $true)
-	$place = Get-Place $handle
+	$script:place = Get-Place $handle
 	Use-Page full
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 	Save-Screen "window-full"
@@ -180,14 +220,13 @@ try {
 	Use-Page slow
 	[void][Win]::ShowWindow($handle, 9)
 	Start-Sleep 1
+}
 
+Step "an export is saved" {
+	Open-Window
 	# An export asks Windows where to. Cancelled, chosen, and over the same file again.
-	$film = Join-Path $env:RUNNER_TEMP "my films\first one.wav"
+	$script:film = Join-Path $env:RUNNER_TEMP "my films\first one.wav"
 	New-Item -ItemType Directory -Force (Split-Path $film) | Out-Null
-	function Wait-Save($title) {
-		Test-That "Windows shows `"$title`"" (Wait-For 20 { [Seen]::Now() -match "\| $title" })
-		Start-Sleep 1
-	}
 	Show-Front
 	Use-Page sound
 	Use-Page export
@@ -212,9 +251,7 @@ try {
 		$is = Get-Item $film
 		Test-That "the film is where it was chosen, $($is.Length) bytes" ($is.Length -gt 100000 -and $is.LastWriteTime -ge $asked.AddSeconds(-2))
 	}
-	$downloads = (New-Object -ComObject Shell.Application).NameSpace("shell:Downloads").Self.Path
-	"the downloads are in $downloads"
-	$old = @(Get-ChildItem $downloads)
+	$script:old = @(Get-ChildItem $downloads)
 	foreach ($how in "without", "refusing") {
 		Use-Page $how
 		Use-Page press
@@ -223,7 +260,10 @@ try {
 	$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
 	Test-That "without that window it is in the downloads, each time: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')" (@($got | Where-Object { $_.Length -gt 100000 }).Count -eq 2)
 	$null = Save-Window $handle "window-downloaded"
+}
 
+Step "closing asks" {
+	Open-Window
 	# What goes on is not cut off.
 	Use-Page busy-export
 	[void]$first.CloseMainWindow()
@@ -249,18 +289,20 @@ try {
 	Use-Page busy-
 	Start-Sleep 1
 	if ($first.HasExited) { throw "FAILED it stays after Windows did not end after all" }
+}
 
+Step "the editor falls over, and a take is kept" {
+	Open-Window
 	# The editor falls over under the window: it comes again by itself.
 	$inner = Get-Nodes | Where-Object { $_.CommandLine -like "*app.js*" } | Select-Object -First 1
 	Stop-Process -Id $inner.ProcessId -Force
 	Test-That "an editor that fell over comes again" (Wait-For 30 { $now = @(Get-Nodes); $now.Count -eq 2 -and @($now | Where-Object { $_.ProcessId -eq $inner.ProcessId }).Count -eq 0 })
 	Use-Page online
 	[void][Win]::MoveWindow($handle, 90, 50, 860, 610, $true)
-	$place = Get-Place $handle
+	$script:place = Get-Place $handle
 
 	# It is closed in the middle of a take: that is kept first.
-	function Get-Media { @(Get-ChildItem "$data\projects\*\media" -File -ErrorAction SilentlyContinue | ForEach-Object Name) }
-	$media = Get-Media
+	$script:media = Get-Media
 	Use-Page record
 	$clock.Restart()
 	[void]$first.CloseMainWindow()
@@ -272,9 +314,11 @@ try {
 	Test-That "and WebView2 too" (Wait-For 15 { @(Get-Views).Count -eq 0 })
 	$said = Get-Content "$data\log.txt" -Raw
 	Test-That "the editor was ended as a person ends it" ($said -match "Stopping\.")
+}
 
+Step "it comes where it was, and a film is finished" {
 	# It falls over: nothing of it stays. And it comes where it was.
-	$first = Start-Process $exe -PassThru
+	$script:first = Start-Process $exe -PassThru
 	$null = $first.Handle
 	Test-That "the window comes again" (Wait-For 20 { (Get-Window $first) -ne [IntPtr]::Zero })
 	Start-Sleep 1
@@ -282,8 +326,8 @@ try {
 	Test-That "it opens again" (Wait-For 40 { @(Get-Nodes).Count -eq 2 -and @(Get-Views).Count -gt 2 })
 
 	# A film is being written when the window is closed: it goes down, and closes when the film is whole.
-	$handle = Get-Window $first
-	$film = Join-Path $env:RUNNER_TEMP "my films\whole.mp4"
+	$script:handle = Get-Window $first
+	$script:film = Join-Path $env:RUNNER_TEMP "my films\whole.mp4"
 	Show-Front
 	Use-Page film
 	Wait-Save "Save the export"
@@ -302,18 +346,15 @@ try {
 	$text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($film))
 	"the film: $($text.Length) bytes"
 	Test-That "the film is whole" ($text.Length -gt 10000 -and $text.Contains("moov") -and $text.Contains("avc1"))
+}
 
+Step "a download is not lost" {
 	# The same as a download, and the window is closed in the middle of it: the file is there, whole.
-	function Test-Download($what, $is, $bytes) {
-		$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
-		"in the downloads: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
-		Test-That $what ($got.Count -eq 1 -and $got[0].Name -match $is -and $got[0].Length -ge $bytes)
-	}
-	$first = Start-Process $exe -PassThru
+	$script:first = Start-Process $exe -PassThru
 	$null = $first.Handle
 	Use-Page filmed
-	$handle = Get-Window $first
-	$old = @(Get-ChildItem $downloads)
+	$script:handle = Get-Window $first
+	$script:old = @(Get-ChildItem $downloads)
 	Use-Page press-now
 	[void]$first.CloseMainWindow()
 	$null = Wait-For 10 { $first.HasExited -or (Get-Box "Close when it is done") }
@@ -321,52 +362,58 @@ try {
 	Test-That "the window closes by itself after a download" ($first.WaitForExit(240000))
 	Test-Download "a film that is downloaded is not lost by closing" "\.mp4$" 10000
 
-	$first = Start-Process $exe -PassThru
+	$script:first = Start-Process $exe -PassThru
 	$null = $first.Handle
 	Use-Page open
 	Use-Page project
-	$handle = Get-Window $first
-	$old = @(Get-ChildItem $downloads)
+	$script:handle = Get-Window $first
+	$script:old = @(Get-ChildItem $downloads)
 	Use-Page large
 	[void]$first.CloseMainWindow()
 	Test-That "the window waits for a download and closes" ($first.WaitForExit(60000))
 	Test-Download "a large file is there, whole" "^large.*\.bin$" 600000000
+}
 
-	$first = Start-Process $exe -PassThru
+Step "the window is ended hard" {
+	$script:first = Start-Process $exe -PassThru
 	$null = $first.Handle
 	Test-That "it opens once more" (Wait-For 40 { @(Get-Nodes).Count -eq 2 -and @(Get-Views).Count -gt 2 })
 	Stop-Process -Id $first.Id -Force
 	Test-That "an end without a word takes the editor along" (Wait-For 10 { @(Get-Nodes).Count -eq 0 })
+}
 
+Step "an editor that runs already" {
 	# One that runs already is shown, and stays when the window goes. The screen it was on is gone.
 	Set-Content "$data\window-place.txt" "-9000 -9000 900 600 0"
 	$env:BROWSER = "none"
 	$editor = Start-Process "$Folder\app\node.exe" "`"$Folder\app\start.js`" --here" -PassThru -WindowStyle Hidden
 	Test-That "an editor without a window runs" (Wait-For 40 { ((Get-Content "$data\log.txt" -Raw) -split "Stopping\.")[-1] -match "The editor is at" -and @(Get-Nodes).Count -eq 2 })
 	Start-Sleep 2
-	$first = Start-Process $exe -PassThru
+	$script:first = Start-Process $exe -PassThru
 	$null = $first.Handle
 	Use-Page open
-	$place = (Get-Place (Get-Window $first)) -split " "
+	$script:place = (Get-Place (Get-Window $first)) -split " "
 	Test-That "the window is on a screen: $place" ([int]$place[0] -ge -8 -and [int]$place[1] -ge 0)
 	[void]$first.CloseMainWindow()
 	Test-That "the window over it closes" ($first.WaitForExit(15000))
 	Start-Sleep 1
 	Test-That "the editor that ran before goes on" (@(Get-Nodes).Count -eq 2)
 	# It ends while a window shows it: the window starts one of its own.
-	$first = Start-Process $exe -PassThru
+	$script:first = Start-Process $exe -PassThru
 	$null = $first.Handle
 	Use-Page open
-	$old = @(Get-Nodes | ForEach-Object ProcessId)
+	$script:old = @(Get-Nodes | ForEach-Object ProcessId)
 	& "$Folder\app\node.exe" "$Folder\app\start.js" --stop
 	Test-That "the window starts its own when the one it showed ends" (Wait-For 40 { $now = @(Get-Nodes | Where-Object { $old -notcontains $_.ProcessId }); $now.Count -eq 2 })
 	Use-Page open
 	[void]$first.CloseMainWindow()
 	Test-That "that one ends with it" ($first.WaitForExit(15000) -and (Wait-For 5 { @(Get-Nodes).Count -eq 0 }))
+}
 
+Step "no WebView2" {
 	# A computer without WebView2.
 	$env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = "$env:RUNNER_TEMP\nothing here"
-	$first = Start-Process $exe -PassThru
+	$script:first = Start-Process $exe -PassThru
 	$null = $first.Handle
 	Test-That "without WebView2 it says so" (Wait-For 20 { (Get-Window $first) -ne [IntPtr]::Zero })
 	Save-Screen "window-no-webview"
@@ -375,11 +422,8 @@ try {
 	Start-Sleep 5
 	Remove-Item Env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER
 	& "$Folder\app\node.exe" "$Folder\app\start.js" --stop
-	"PASS"
-} catch {
-	"$_"
-	Show-Trouble
-	exit 1
-} finally {
-	foreach ($name in "window-log.txt", "log.txt") { if (Test-Path "$data\$name") { Copy-Item "$data\$name" $Out } }
 }
+
+foreach ($name in "window-log.txt", "log.txt") { if (Test-Path "$data\$name") { Copy-Item "$data\$name" $Out } }
+if ($failed.Count) { "FAILED parts: $($failed -join '; ')"; exit 1 }
+"PASS"

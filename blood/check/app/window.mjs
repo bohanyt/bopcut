@@ -1,6 +1,7 @@
 // Looks into the window of the editor (window.ps1) through the port WebView2 opens for that:
 //   PLAYWRIGHT=…/index.mjs node check/app/window.mjs WHAT PORT PICTURES
 //   open      the first page is there            may       what the page may do without a question
+//   again     the first project is opened again
 //   project   a new project is opened            listen    hears the keys that are pressed from now on
 //   sound     a sound is on the timeline        export    its sound is exported, up to the window to save in
 //   filmed    the film is ready to be downloaded, and press-now presses it and looks away
@@ -116,6 +117,10 @@ const DOES = {
 		assert.deepEqual(await page.evaluate(() => [typeof window.showSaveFilePicker, window.bopcutWindow]), ["function", { saves: true }]);
 		await exports(page);
 	},
+	async again(page) {
+		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
+		await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 60000 });
+	},
 	async filmed(page) {
 		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
 		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report().clips > 0, null, { timeout: 60000 });
@@ -150,7 +155,11 @@ const DOES = {
 	},
 	// One that refuses gives no silent nothing either.
 	async refusing(page) {
-		await page.evaluate(() => (window.showSaveFilePicker = async () => { throw new DOMException("not here", "SecurityError"); }));
+		await page.evaluate(() => {
+			window.bopcutWindow.saves = false;
+			window.picker ??= window.showSaveFilePicker;
+			window.showSaveFilePicker = async () => { throw new DOMException("not here", "SecurityError"); };
+		});
 		await prepares(page);
 	},
 	async downloaded(page) {
