@@ -11,6 +11,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "add" => add_shape(ask, p)?,
         "set" => set_shapes(ask, p)?,
         "emoji" => add_emoji(ask, p)?,
+        "icon" => add_icon(ask, p)?,
         "wave" => add_wave(ask, p)?,
         "kinds" => kinds(ask)?,
         "read" => read(ask, p)?,

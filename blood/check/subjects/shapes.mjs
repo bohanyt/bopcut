@@ -191,5 +191,37 @@ export default async function (page, check) {
 		});
 	});
 
+	await check("an icon is looked for in a window and put at the playhead with its drawing", async () => {
+		const drawing = (name) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 ${name.length}h16"/></svg>`;
+		const words = [];
+		// Nothing of a check goes out to the library.
+		await tab.route("https://api.iconify.design/**", (route) => {
+			const { pathname, searchParams } = new URL(route.request().url());
+			const headers = { "access-control-allow-origin": "*" };
+			if (pathname !== "/search") return route.fulfill({ contentType: "image/svg+xml", headers, body: drawing(pathname) });
+			words.push(searchParams.get("query"));
+			return route.fulfill({ json: { icons: ["lucide:rocket", "lucide:rocking-chair", "other:rocket", "lucide:<b>"] }, headers });
+		});
+		const had = (await shapes()).length;
+		await page.press("Icons…", "#bin");
+		const box = tab.locator("#icons");
+		await box.locator("button[data-icon]").first().waitFor();
+		await box.locator("input").fill("rock");
+		await box.locator('button[data-icon="rocking-chair"]').waitFor();
+		equal(await box.locator("button[data-icon]").count(), 2, "the icons that were found");
+		equal(words.at(-1), "rock", "what was asked for");
+		await page.look("icons");
+		await box.locator('button[data-icon="rocket"]').click();
+		await box.waitFor({ state: "detached" });
+		await page.wait(300);
+		const made = (await shapes()).find(({ definitionId }) => definitionId === "icon");
+		equal((await shapes()).length, had + 1, "shapes");
+		equal(made?.params.iconName, "lucide:rocket", "its name");
+		equal(made.params.svg, drawing("/lucide/rocket.svg"), "its drawing");
+		await page.key("Control+z");
+		equal((await shapes()).length, had, "shapes after undo");
+		await tab.unroute("https://api.iconify.design/**");
+	});
+
 	await check("no errors in the page", () => page.noErrors());
 }

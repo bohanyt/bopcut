@@ -5,13 +5,13 @@
 
 :root { --letters: system-ui, sans-serif; } /* Others in most styles: letters/letters.js. */
 
-.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming {
+.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming {
 	color: var(--ink);
 	font: 500 var(--text) var(--letters);
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #swap, #save-it, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -41,16 +41,16 @@
 }
 
 #bar { gap: var(--gap); padding: 0 var(--edge); background: var(--toolbar); }
-:is(#bar, #details, #dialog, #like, #cameras, #swap, #save-it, #again) button {
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #again) button {
 	flex: none;
 	height: var(--control);
 	padding: 0 var(--edge);
 	border-radius: var(--radius);
 	background: var(--button);
 }
-:is(#bar, #details, #dialog, #like, #cameras, #swap, #save-it, #again) button:hover { background: var(--button-hover); }
-:is(#bar, #details, #dialog, #like, #cameras, #swap, #save-it, #again) button:active { background: var(--button-pressed); }
-:is(#bar, #details, #dialog, #like, #cameras, #swap, #save-it, #again) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #again) button:hover { background: var(--button-hover); }
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #again) button:active { background: var(--button-pressed); }
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #again) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
 #bar .space { flex: 1; }
 
 /* A button that shows a drawing (signs.js) in place of its words. */
@@ -64,10 +64,10 @@ button.signed {
 	border-radius: var(--radius);
 	background: none;
 }
-:is(#bar, #details, #dialog, #like, #cameras, #swap, #save-it, #again) button.signed { padding: 0; background: none; }
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #again) button.signed { padding: 0; background: none; }
 button.signed:hover { background: var(--button-hover); }
 button.signed:active { background: var(--button-pressed); }
-button.signed[aria-disabled="true"], :is(#bar, #details, #dialog, #like, #cameras, #swap, #save-it, #again) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
+button.signed[aria-disabled="true"], :is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #again) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
 svg.sign { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 svg.sign .fill { fill: currentColor; stroke: none; }
 svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
@@ -546,7 +546,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #menu [aria-current="true"] .side { color: var(--ink); }
 
 /* A dialog, in the middle of the window. */
-#dialog, #like, #cameras, #swap, #save-it, #again {
+#dialog, #like, #cameras, #icons, #swap, #save-it, #again {
 	box-sizing: border-box;
 	width: var(--dialog-wide);
 	max-width: calc(100vw - 2 * var(--edge));
@@ -556,24 +556,30 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 	border-radius: var(--menu-radius);
 	box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
 }
-#dialog::backdrop, #like::backdrop, #cameras::backdrop, #swap::backdrop, #save-it::backdrop, #again::backdrop { background: rgb(0 0 0 / var(--dim)); }
-:is(#dialog, #like, #cameras, #swap, #save-it, #again) form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
-:is(#dialog, #like, #cameras, #swap, #save-it, #again) h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#dialog::backdrop, #like::backdrop, #cameras::backdrop, #icons::backdrop, #swap::backdrop, #save-it::backdrop, #again::backdrop { background: rgb(0 0 0 / var(--dim)); }
+:is(#dialog, #like, #cameras, #icons, #swap, #save-it, #again) form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
+:is(#dialog, #like, #cameras, #icons, #swap, #save-it, #again) h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #dialog input { width: 100%; }
-:is(#dialog, #like, #cameras, #swap, #save-it, #again) .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
+:is(#dialog, #like, #cameras, #icons, #swap, #save-it, #again) .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
 
 /* Which settings of the copied clip are pasted (like.js). */
 :is(#like, #cameras) { width: 240px; }
 :is(#like, #cameras) h2 { font-weight: 600; }
 :is(#like, #cameras) .groups { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--gap)); }
 :is(#like, #cameras) label { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 var(--gap); border-radius: var(--radius); }
+#icons { width: min(460px, 94vw); }
+#icons h2 { font-weight: 600; }
+#icons input { height: var(--control); min-width: 0; padding: 0 var(--gap); border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: inherit; }
+#icons .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); align-content: start; gap: 4px; height: 300px; max-height: 50vh; overflow-y: auto; }
+#icons .list button { display: grid; place-items: center; height: 52px; padding: 0; border-radius: var(--radius); background: #33363c; }
+#icons p { min-height: 1.3em; margin: 0; color: var(--quiet); }
 #cameras .groups { max-height: 50vh; overflow-y: auto; }
 #cameras label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(#like, #cameras) label:hover { background: var(--menu-hover); }
 :is(#like, #cameras) label:has(:disabled) { opacity: var(--off); background: none; }
 #like [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-:is(#like, #cameras, #save-it, #again) button.go { background: var(--accent); font-weight: 600; }
-:is(#like, #cameras, #save-it, #again) button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+:is(#like, #cameras, #icons, #save-it, #again) button.go { background: var(--accent); font-weight: 600; }
+:is(#like, #cameras, #icons, #save-it, #again) button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
 /* When the browser copies no picture (still.js). */
 #save-it p { margin: 0; user-select: text; }

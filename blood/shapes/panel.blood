@@ -92,6 +92,7 @@ priv fn bin_parts(mut sheet: animation.Sheet) {
     sheet.title("emoji", "Emoji", "Emoji")
     for x in FIRST_SIGNS { if signs_for(x.0) is .Some(sign) { sign_tile(mut sheet, sign, name_of(sign), x.1) } }
     sheet.field("anyEmoji", "Another emoji", "Emoji lain", "")
+    sheet.button("icons", "Icons…", "Ikon…", true)
     sheet.title("hand", "Drawn by hand", "Digambar tangan")
     for x in FORMS { if !x.hand.is_empty() { shape_tile(mut sheet, x, true) } }
     sheet.title("hits", "Hit effects", "Efek pukulan")

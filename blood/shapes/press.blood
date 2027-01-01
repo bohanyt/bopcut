@@ -82,6 +82,12 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let key = animation.field_text(ask, "key")? ?? ""
     let at = animation.playhead(ask)?
     if key.starts_with("shape:") || key.starts_with("emoji:") { return put_tile(ask, p, s, key, at)? }
+    // The page has the window for them, as they come from outside.
+    if key == "icons" {
+        let v = feature.Values.new()
+        v.json("needs", "[\"icon\"]")
+        return feature.says(v)
+    }
     if animation.after_word(key, "wave:") is .Some(style) { return press_wave(ask, p, s, style)? }
     let ids = mine_in(s, animation.picked(ask, s)?)
     if ids.is_empty() { fail sheet.nothing_picked() }

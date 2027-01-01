@@ -1,0 +1,32 @@
+/// An icon: a drawing in one color out of a free library. The page looks for it and fetches it (`web/icon-window.js`); the
+/// drawing itself is kept in the clip, so the film needs no network afterwards.
+namespace shapes
+
+/// The longest drawing that is kept, in bytes.
+priv const MOST_DRAWN: u64 = 60000
+
+priv fn add_icon(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let name = animation.field_text(ask, "icon")? ?? fail animation.stop("Send \"icon\" with its name, as \"lucide:star\", and \"svg\" with its drawing.")
+    let svg = animation.field_text(ask, "svg")? ?? fail animation.stop("Send \"svg\" with the drawing of the icon as text, from <svg to </svg>. Nothing is fetched here.")
+    let drawing = svg.trim().clone()
+    if !drawing.starts_with("<svg") || !drawing.ends_with("</svg>") || drawing.len() > MOST_DRAWN {
+        fail animation.stop("\"svg\" is one drawing of at most ${MOST_DRAWN} bytes, from <svg to </svg>.").told("This icon can't be used. Pick another one.", "Ikon ini tidak bisa dipakai. Pilih yang lain.")
+    }
+    let known: Vec<str> = [x.clone() for x in PLACE_FIELDS]
+    for x in ["icon", "svg", "start", "duration", "id", "scene"] { known.push(x.clone()) }
+    let frame = frame_in(ask, p)?
+    let shorter = std.f64.min(frame.width, frame.height)
+    let c = project.Clip { id: "", content: .Graphic("icon"), name: icon_title(name) }
+    c.params.set("iconName", .Text(name.trim().clone()))
+    c.params.set("svg", .Text(drawing))
+    let set = dress(ask, "icon", mut c.params, known)?
+    let body = Body { kind: "icon", line: 0.0, outline: false, width: shorter / 4.0, height: shorter / 4.0, bend: .None }
+    put_in(ask, p, move c, body, set, USUAL_TIME)?
+}
+
+/// "lucide:party-popper" is "Party popper".
+priv fn icon_title(name: str) -> str {
+    let parts: Vec<str> = std.text.split(name.trim(), ":")
+    let words = parts[parts.len() - 1].replace("-", " ")
+    if words.is_empty() { "Icon" } else { "${words[0..1].upper()}${words[1..]}" }
+}

@@ -51,6 +51,10 @@ export function fillNeeds() {
 			setTimeout(() => separate(got).catch((error) => note(error.message)));
 			return;
 		}
+		if (got?.needs?.includes("icon")) {
+			setTimeout(() => import("./icon-window.js").then(({ openIcons }) => openIcons()).catch((error) => note(error.message)));
+			return;
+		}
 		if (got?.speaker || got?.needs?.includes("voiced")) {
 			setTimeout(() => readAloud(got).catch((error) => note(error.message)));
 			return;

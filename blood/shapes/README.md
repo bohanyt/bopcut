@@ -6,6 +6,7 @@ Shapes over the picture: boxes, circles and arrows on a thing in a clip, lines a
 |---|---|
 | `shapes.add` | `kind` (below), `hand`; where: `on` with `area` or `point`, or `x`, `y`, `width`, `height`, `turn`; `from` for an arrow or a line; `start`, `duration`, `id`; the look: `color`, `fill`, `line`, `draw`, and every setting of the kind |
 | `shapes.set` | `clip` or `clips`, and any of these but `kind`, `hand`, `start`, `duration` and `id`. A place is for one clip |
+| `shapes.icon` | `icon`: its name, as `lucide:star`. `svg`: its drawing, which is kept in the clip. `color`; where and when as in `shapes.add`. The page fetches the drawing, never this package |
 | `shapes.emoji` | `emoji`: a word or the sign. Where and when as in `shapes.add` |
 | `shapes.wave` | `of`: the clip, or a list of clips, whose sound it shows; `style` (bars, line, dots), `color`, `count`, `thickness`; `x`, `y`, `width`, `height`, `turn` or `area`; `id`; `hear` (below) |
 | `shapes.kinds` | A line for each message and shape. With `of`: the settings of one |
@@ -52,6 +53,7 @@ A graphic of the kind `wave` that goes with a clip by `links.captionOf`, as a ca
 | Bin: a tile for each shape, emoji, those drawn by hand, hit effects | At the playhead for 3 s, in the middle of the frame. `drop`: where it is let go |
 | Wave of the selected sound: Bars, Wavy line, Dots | On the clip with sound that is selected, or on the only one there is; the page listens to its file first |
 | Another emoji | A word or the sign |
+| Icons | A window of the page that looks for one in Lucide (`web/icon-window.js`) |
 | Settings: colors, line, what the kind has, size, More | On the selected shapes, one slider for several of one kind; keyframes with `animation` |
 | Draw itself on | `draw` of 0.6 s |
 | Goes with | The clip that the shapes follow, or nothing, as in the settings of `place` |
