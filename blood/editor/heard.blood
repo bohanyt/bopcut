@@ -91,8 +91,8 @@ fn Editor.beat_times(s: Editor, moving: Vec<str>) -> Vec<tempo.Time> {
         if one.beats.is_empty() || moving.contains(one.clip) { continue }
         let c = s.scene().clip(one.clip) ?? continue
         let step = s.beat_step(one.beats, STICKY_PT)
-        if step == 0 || step > BAR { continue }
-        for i in 0..one.beats.len() { if step == 1 || begins_bar(i, one.bar) { out.push(time(c.start.ticks + one.beats[i])) } }
+        if step == 0 { continue }
+        for i in 0..one.beats.len() { if (i.to_i64() - one.bar) % step == 0 { out.push(time(c.start.ticks + one.beats[i])) } }
     }
     out
 }
@@ -113,6 +113,8 @@ fn draw_beats(s: Editor, c: project.Clip, heard: HeardClip, at: Span, mut v: ui.
                 if (i.to_i64() - heard.bar) % step != 0 { continue }
                 let size = if first { BAR_DOT } else { BEAT_DOT }
                 let to = s.x_of(c.start.ticks + heard.beats[i]) - at.a - size / 2.0
+                // The one on the very first picture: a trimmed song often begins with it.
+                if to < 0.0 && to >= -size { to = 0.0 }
                 if to < x { continue }
                 if to + size >= w { break }
                 if to > x { v.spacer("to $i", px(to - x), .Fill) }

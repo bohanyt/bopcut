@@ -189,14 +189,14 @@ export function marksOf({ scene, view, room, reach, sizes, tool, aiming, picked,
 	}
 	return { parts, readout: drag?.readout ? { text: drag.readout, ...readoutAt() } : null, isOutside: !!only && !isHeld && !(middle && middle.x >= -left && middle.y >= -above && middle.x <= room.width + right && middle.y <= room.height + below) };
 
-	/** Beside the handle whose number it is, within the preview. */
+	/** Beside the handle whose number it is, within what is drawn. */
 	function readoutAt() {
 		let spot = { x: room.width / 2, y: 8 };
 		const axis = /^arrow:(.)$/.exec(drag.grab)?.[1];
 		const [arrow] = middle && axis ? arrowsAt(view, at, [axis], sizes, 0) : [];
 		if (arrow) spot = { x: arrow.to.x + arrow.way.x * 40, y: arrow.to.y + arrow.way.y * 30 - 10 };
 		else if (middle) spot = { x: middle.x, y: middle.y + (shown === "turn" ? sizes.ring + 12 : 14) };
-		return { x: clamp(spot.x, 28, room.width - 28), y: clamp(spot.y, 4, room.height - 28) };
+		return { x: clamp(spot.x, 28 - left, room.width + right - 28), y: clamp(spot.y, 4 - above, room.height + below - 28) };
 	}
 }
 

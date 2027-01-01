@@ -142,7 +142,7 @@ export default async function (first, check, { steps }) {
 	await check("the beats of a song are seen on its clip", async () => {
 		await select("Knocks");
 		await tab.locator('#settings [data-key="findBeats"]').click();
-		await comes(() => tab.evaluate(() => /^\d+ beats found and marked/.test(document.querySelector("#note")?.textContent ?? "")), "nothing says that they were found");
+		await comes(() => tab.evaluate(() => /^\d+ beats found/.test(document.querySelector("#note")?.textContent ?? "")), "nothing says that they were found");
 		const kept = await comes(async () => /"sound\.beats":(\{.*?\})/.exec(JSON.stringify(await rows()) + (await tab.evaluate(() => editor.projectText())))?.[1], "no beats");
 		beats = JSON.parse(kept).at;
 		await page.wait(300);

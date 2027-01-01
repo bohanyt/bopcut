@@ -1046,6 +1046,18 @@ export default async function (first, check, { steps }) {
 		if (others < 60) throw Error(`only ${others} places look different`);
 		await page.look("parts-lines");
 		const differ = (one, other) => one.filter((color, i) => color.some((part, k) => Math.abs(part - other[i][k]) > 24)).length;
+		// An arm is a bone: what is drawn on it has to go too, and to come back.
+		await tab.locator('#settings select[aria-label="Part"]').selectOption({ label: "Left arm" });
+		const shown = tab.locator('#settings [data-key="part.ArmL.visible"] button.switch');
+		await shown.scrollIntoViewIfNeeded();
+		await shown.click();
+		await page.settle();
+		const gone = differ(await pixels("parts-hidden"), after);
+		if (gone < 15) throw Error(`without the left arm only ${gone} places look different`);
+		await page.key("Control+z");
+		await page.settle();
+		const back = differ(await pixels("parts-back"), after);
+		if (back > 3) throw Error(`with the left arm again ${back} places look different`);
 		// The right hand on the head, and gone from it.
 		await tab.locator('#settings select[aria-label="Part"]').selectOption({ label: "Right hand" });
 		const list = tab.locator('#settings [data-key="hold:HandR"] select');
@@ -1066,7 +1078,7 @@ export default async function (first, check, { steps }) {
 		const moved = differ(moving, await pixels("motion-off"));
 		if (moved < 60) throw Error(`with the motion only ${moved} places look different`);
 		for (let i = 0; i < 5; i++) await page.key("Control+z");
-		return `of ${before.length} places ${others} look different when posed, ${held} with a hand that holds, ${moved} in a motion`;
+		return `of ${before.length} places ${others} look different when posed, ${gone} without an arm, ${held} with a hand that holds, ${moved} in a motion`;
 	});
 
 	await check("a folder is opened, a file of it goes on the timeline, gets a name and goes", async () => {
