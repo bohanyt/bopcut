@@ -136,6 +136,8 @@ export default async function (computer, check, { steps }) {
 	await check("a long press on a file opens its menu, and does nothing else", async () => {
 		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
 		await page.wait(250);
+		await tab.evaluate(() => document.querySelector("#bin .tile").scrollIntoView({ block: "center" }));
+		await page.wait(200);
 		const [left, top] = await box("#bin .tile");
 		const { clips } = await page.report();
 		await tab.evaluate(() => {
