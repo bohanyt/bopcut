@@ -2103,7 +2103,7 @@ export class Agents {
 				const link = await this.#inTime(`about ${url}`, until, () => this.links.info(url));
 				return { do: name, ...(wish.person !== undefined && { person: wish.person }), link: { ...link, hears: !!(await this.speaker.wordsState()).by } };
 			}
-			if (name === "media.said") return { ...fields, do: name, words: await this.#saidIn(project, url, wish, until) };
+			if (name === "media.said") return { ...fields, do: name, words: await this.#saidIn(project, url, { ...wish, stop }, until) };
 			if (name === "media.chat") {
 				const chat = await this.#inTime(`chat ${url}`, until, (how) => this.links.chat(url, how), { holds: 600000, says: "being fetched" });
 				if (!chat) throw new Refusal("call", "This video has no chat to read: only a stream that is over may have one.");
