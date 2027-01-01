@@ -1,10 +1,15 @@
 What to check before an export, and what the file will be.
-also: check, GIF, chapters
+also: video, check, GIF
 == export.check
 What to look at before an export: missing files, gaps, an empty start, texts outside the frame, captions over each other, cut words. Each line says what to send about it. None of them holds an export back.
 {"do":"export.check"}
 Only a part:
 {"do":"export.check","from":0,"to":3}
+== export.video
+Makes the file while no person is there, looks through it from start to end and shows you moments of it. The answer says where the file is. A film takes about as long as it plays: until then you hear how far it is, and send the same again.
+{"do":"export.video"}
+"from", "to", "size", "as" and the other fields are those of export.plan:
+{"do":"export.video","size":720}
 == export.plan
 What the file will be: size, frames, bytes, name. "as": mp4 (when left out), webm, gif or wav (only the sound).
 "size" is the shorter side: 540, 720, 1080, 1440, 2160. "quality": very_high, high, medium, low. "from" and "to" for a part. "subtitles":"srt" for a file of the captions.

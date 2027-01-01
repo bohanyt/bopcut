@@ -16,6 +16,7 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
     match name {
         "read" => read(ask, p),
         "check" => problems(ask, p),
+        "view" => view_of(ask, p)?,
         "place" => place_clip(ask, body, p)?,
         "split" => split(ask, p)?,
         "trim" => trim(ask, p)?,

@@ -10,6 +10,7 @@ import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
 import { camerasItem } from "./recordings.js";
 import { fullOf, getFull } from "./full.js";
+import { templateItems } from "./templates.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
@@ -20,8 +21,8 @@ export function tileMenus(bin) {
 	const menu = Object.assign(document.createElement("div"), { id: "tile-menu", popover: "auto", role: "menu" });
 	document.body.append(menu);
 	const open = (event) => {
-		const tile = event.target.closest(".tile, .more");
-		const items = (tile && itemsOf(tile, tile.dataset.key)) ?? [];
+		const tile = event.target.closest('.tile, .more, [data-key^="template:own:"]');
+		const items = (tile && (tile.dataset.key?.startsWith("template:") ? templateItems(tile.dataset.key) : itemsOf(tile, tile.dataset.key))) ?? [];
 		if (!items.length) return;
 		menu.replaceChildren(...items.map(([label, does]) => itemOf(menu, label, does)));
 		menu.showPopover();

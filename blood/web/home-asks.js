@@ -108,8 +108,8 @@ export function askName(name, does) {
 export function askAway(names, does) {
 	const [title, text] =
 		names.length === 1
-			? [say(`Delete "${names[0]}"?`, `Hapus "${names[0]}"?`), say("The project and its files in the editor's folder are gone for good. Your own files stay.", "Proyek dan file-nya di folder editor hilang selamanya. File aslimu tetap ada.")]
-			: [say(`Delete these ${names.length} projects?`, `Hapus ${names.length} proyek?`), say("The projects and their files in the editor's folder are gone for good. Your own files stay.", "Semua proyek itu dan file-nya di folder editor hilang selamanya. File aslimu tetap ada.")];
+			? [say(`Delete "${names[0]}"?`, `Hapus "${names[0]}"?`), say("The project and its files in the editor's folder are gone for good, also the videos an AI exported there. Your own files stay.", "Proyek dan file-nya di folder editor hilang selamanya, termasuk video yang diekspor AI di situ. File aslimu tetap ada.")]
+			: [say(`Delete these ${names.length} projects?`, `Hapus ${names.length} proyek?`), say("The projects and their files in the editor's folder are gone for good, also the videos an AI exported there. Your own files stay.", "Semua proyek itu dan file-nya di folder editor hilang selamanya, termasuk video yang diekspor AI di situ. File aslimu tetap ada.")];
 	const stay = button(say("Cancel", "Batal"), "plain", () => dialog.close());
 	const dialog = ask(title, make("p", { textContent: text }), make("footer", {}, stay, button(say("Delete", "Hapus"), "main bad", () => (dialog.close(), does()))));
 	stay.focus();

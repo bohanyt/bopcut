@@ -21,7 +21,7 @@ priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
         lines.push("held: ${HANDS}")
         lines.push("lens: natural, wide, long")
     }
-    if of.is_empty() || of == "characters" { lines.push("character (model.add): ${free_ones_said()}") }
+    if of.is_empty() || of == "characters" { lines.push("character (model.add): ${free_ones_said()}. Or \"look\":{\"hair\":\"black\",\"shirt\":\"red\"} draws one, and \"set\" brings a place: ${std.text.join([x.0.clone() for x in PLACES], ", ")}") }
     if of == "style" { lines.push("style: ${std.text.join(["${x.name}${said(x.key)}" for x in style_names()], ", ")}") }
     if of == "letters" { lines.push("letters: look (${std.text.join([x.clone() for x in picture.LETTER_LOOKS], ", ")}), ${std.text.join(["${x.name}${said(x.key)}" for x in letter_names()], ", ")}") }
     if of == "set" {

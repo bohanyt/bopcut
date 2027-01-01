@@ -42,6 +42,8 @@ priv struct Piece {
     locked: bool = false
     /// The piece it was cut off from.
     cut_from: Option<u64> = .None
+    /// The piece it went into, as a clip of a compound one.
+    into: Option<u64> = .None
     /// The action itself is about it, so it doesn't follow another clip now.
     touched: bool = false
     /// The action names this clip: what changes on it is what was asked for.

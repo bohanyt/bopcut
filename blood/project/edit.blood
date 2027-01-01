@@ -46,8 +46,9 @@ pub enum SceneEdit {
     /// A new note needs an id or a key.
     InsertNote { note: Box<Note>, before: Option<str> }
     RemoveNote { id: str }
-    /// A new note without id and key keeps the key of the old one.
-    ReplaceNote { id: str, note: Box<Note> }
+    /// A new note without id and key keeps the key of the old one. With `only_place` its time, its duration and its clips
+    /// are taken and the rest stays as it is, so that undoing a move keeps an answer that came since.
+    ReplaceNote { id: str, note: Box<Note>, only_place: bool }
 
     SetScene { change: SceneChange }
 }
@@ -346,13 +347,20 @@ priv fn apply_in(mut s: Scene, move edit: SceneEdit, now: u64) -> SceneEdit fail
             let next: Option<str> = if s.notes.get_view(index) is .Some(n) { .Some(n.key.clone()) } else { .None }
             .InsertNote { note: Box.new(move old), before: next }
         }
-        .ReplaceNote { id, note } => {
+        .ReplaceNote { id, note, only_place } => {
             let new = note.take()
             let index = s.note_index(id) ?? fail .NoNote { id }
+            if only_place {
+                let old = s.notes[index].clone()
+                s.notes[index].time = new.time
+                s.notes[index].duration = new.duration
+                s.notes[index].clips = new.clips.clone()
+                return .ReplaceNote { id, note: Box.new(move old), only_place }
+            }
             if new.key.is_empty() { new.key = new.id.clone() ?? id.clone() }
             if new.key != id && s.note_index(new.key).is_some() { fail .IdTaken { id: new.key.clone() } }
             let key = new.key.clone()
-            .ReplaceNote { id: key, note: Box.new(std.mem.replace(mut s.notes[index], move new)) }
+            .ReplaceNote { id: key, note: Box.new(std.mem.replace(mut s.notes[index], move new)), only_place }
         }
         .SetScene { change } => .SetScene { change: change_scene(mut s, move change) },
     }

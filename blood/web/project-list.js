@@ -43,10 +43,10 @@ function pictureOf(address, { width, height, picture, src }) {
 }
 
 /**
- * One line of the list: its picture, its name over its length, shape and day, and a button that saves it, or else `side`. `gone()` is called when the project was deleted
+ * One line of the list: its picture, its name over its length, shape and day, and a button that saves it, or else `side`. `more` are facts beside those, and come first. `gone()` is called when the project was deleted
  * or has another name, `opened()` when one of this browser took the place of the open one, `fails(why)` when something did not work.
  */
-export function projectLine(project, { side, gone, opened = () => {}, fails }) {
+export function projectLine(project, { side, more = [], gone, opened = () => {}, fails }) {
 	const { id, name, changed, seconds, width, height } = project;
 	const address = `${projectsAddress()}/${encodeURIComponent(id)}`;
 	const own = keptHere();
@@ -75,7 +75,7 @@ export function projectLine(project, { side, gone, opened = () => {}, fails }) {
 		make("a", { href: `${address}/file`, download: "" }).click();
 	});
 	const tools = make("span", { className: "tools" }, ...(side ? [] : [save]));
-	const facts = make("span", { className: "facts" });
+	const facts = make("span", { className: "facts" }, ...more.map((text) => make("span", { textContent: text })));
 	if (seconds > 0) facts.append(make("span", { textContent: lengthOf(seconds) }));
 	if (width > 0 && height > 0) facts.append(make("span", { textContent: shapeOf(width, height) }));
 	if (own && !side) facts.append(make("span", { className: "size", textContent: sizeOf(project.bytes) }));

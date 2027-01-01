@@ -35,6 +35,7 @@ import { keepProjectPicture } from "./project-picture.js";
 import {
 	addFiles,
 	offerSaves,
+	onAsked,
 	openFolder,
 	openProject,
 	openShared,
@@ -136,13 +137,22 @@ wake();
 const asked = new URLSearchParams(location.search);
 const folder = asked.get("project");
 const shared = asked.get("shared");
+/** A film an agent asked for while no person is there to press Export (server/films.js). */
+const makeFilm = (id) => import("./unattended.js").then(({ makeAsked }) => makeAsked(id, player)).catch((error) => console.info(`No film: ${error.message}`));
+/** Nobody sees this page: it goes once its film is done, or when the server can't be reached and nobody else ends it. */
+const goes = () => {
+	close();
+	location.replace("about:blank");
+};
+onAsked((got) => got?.film && makeFilm(got.film));
 if (shared) {
 	const veil = opening();
 	openShared(shared, undefined, { there: veil.close, failed: veil.failed }).then((opened) => {
 		if (!opened) return;
+		if (asked.get("film")) return makeFilm(asked.get("film")).then(goes);
 		rememberProject();
 		takeArrived(asked).catch((error) => send({ kind: "note", text: error.message }));
-	}, (error) => veil.failed(error.message));
+	}, (error) => (asked.get("film") ? goes() : veil.failed(error.message)));
 } else if (folder)
 	openFolder(folder).then(
 		(opened) => opened && rememberProject(),

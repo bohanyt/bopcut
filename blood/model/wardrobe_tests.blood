@@ -1,0 +1,120 @@
+/// A face of stickers: where it comes from, and wearing another one from a moment on.
+namespace model
+
+priv const MASKED: str = r#""character_file":{"media":"m-9","file":{"parts":["Body","Chest","Head","ArmR","ForearmR","HandR","ArmL","ForearmL","HandL","LegR","LegL","Shovel","Smoke","EyeR","EyeL","PupilR","PupilL","EyebrowR","EyebrowL","Mouth_Smile","Mouth","EyeR_angry","PupilR_angry","EyeL_angry","PupilL_angry","EyeR_closed","EyeL_closed","EyeR_sad","PupilR_sad","EyeL_sad","PupilL_sad","Mouth_Angry","Mouth_Open","Extra_tears"],"height":1.9}}"#
+
+/// The stage, where ann has such a face.
+priv fn masked() -> project.Client {
+    let c = stage()
+    let _ = send(mut c, "stickers", "{\"clip\":\"ann\",${MASKED}}")
+    c
+}
+
+/// She blinks at 1, is angry from 3 to 4, and says a word at 0.5 and one at 3.2.
+priv fn acted_out() -> project.Client {
+    let c = masked()
+    let eyes = r#""part.EyeR.visible":[[0,true],[1,false],[1.1,true],[3,false],[4,true]],"part.EyeR_closed.positionZ":[[0,0,"hold"],[1,0.0625,"hold"],[1.1,0,"hold"]],"part.EyeR_angry.positionZ":[[0,0,"hold"],[3,0.0625,"hold"],[4,0,"hold"]],"part.PupilR.positionX":[[0,0.01],[2,0.02]]"#
+    let words = r#""part.Mouth.positionZ":[[0,0,"hold"],[0.5,0.0625,"hold"],[0.7,0,"hold"],[3.2,0.0625,"hold"],[3.4,0,"hold"]]"#
+    let _ = send(mut c, "act", "{\"scene\":\"stage\",\"actions\":[{\"who\":\"ann\",\"do\":\"nod\",\"when\":1}],\"acted\":{\"ann\":{${eyes},${words}}}}")
+    c
+}
+
+/// Whether the part is out at each of these seconds: "y" or "-".
+priv fn outs(c: project.Client, part: str, times: Vec<f64>) -> str { std.text.join([if is_out(clip(c, "ann"), part, seconds(t)) { "y" } else { "-" } for t in times], "") }
+
+priv fn shown(c: project.Client, part: str, time: f64) -> bool { is_part_seen(clip(c, "ann"), "part.${part}.visible", seconds(time)) }
+
+test "a character gets a face of stickers, and keeps what it did with its own parts" {
+    let c = stage()
+    let _ = send(mut c, "pose", r#"{"clip":"ann","parts":{"Head":{"turn":25}}}"#)
+    let _ = send(mut c, "place", r#"{"clip":"ann","turn":30}"#)
+    assert send(mut c, "stickers", r#"{"clip":"ann"}"#) == "{\"needs\":[\"character\"],\"of\":\"ann face\",\"make\":{\"face\":\"basic\",\"media\":\"m-ann\"}}\n"
+    assert send(mut c, "stickers", r#"{"clip":"ann","pack":"faces/mine","style":"dad","hide":["Mask"]}"#).contains(r#""make":{"face":"faces/mine","media":"m-ann","style":"dad","hide":["Mask"]}"#)
+    let said = send(mut c, "stickers", "{\"clip\":\"ann\",${MASKED}}")
+    assert said == "ok {\"clip\":\"ann\",\"eyes\":[\"open\",\"angry\",\"closed\",\"sad\"],\"mouths\":[\"Smile\",\"Angry\",\"Open\"],\"extras\":[\"tears\"]}"
+    let k = clip(c, "ann")
+    assert k.content is .Image(media) && media == "m-9"
+    assert number(c, "ann", "part.Head.rotationY") == 25.0 && number(c, "ann", "rotationY") == 30.0
+    assert send(mut c, "stickers", r#"{"clip":"title"}"#).contains("not a 3D model")
+    assert send(mut c, "stickers", r#"{}"#).starts_with("Send \"clip\" with a character")
+}
+
+test "what only the old face had goes with it" {
+    let c = stage()
+    let _ = send(mut c, "face", r#"{"clip":"car","face":"happy"}"#)
+    let _ = send(mut c, "show", r#"{"clip":"car","part":"Door","on":false,"at":2}"#)
+    assert send(mut c, "stickers", "{\"clip\":\"car\",${MASKED}}").starts_with("ok ")
+    assert clip(c, "car").params.number("part.Mouth_Happy.positionZ").is_none() && keys(c, "car", "part.Door.visible").is_empty()
+}
+
+test "a sticker is worn from a moment on, and the other eye stays" {
+    let c = masked()
+    assert send(mut c, "face", r#"{"clip":"ann","eyeR":"angry","at":2}"#).starts_with("ok ")
+    assert outs(c, "EyeR_angry", [0.0, 1.9, 2.0, 4.5]) == "--yy" && keys(c, "ann", "part.EyeR.visible") == "0=true 2=false"
+    assert keys(c, "ann", "part.PupilR_angry.visible") == "0=false 2=true" && outs(c, "PupilR_angry", [3.0]) == "y" && !shown(c, "PupilR", 3.0)
+    assert outs(c, "EyeL_angry", [3.0]) == "-" && shown(c, "EyeL", 3.0)
+    // The one it wears already changes nothing. Another one before it ends there.
+    assert !send(mut c, "face", r#"{"clip":"ann","eyeR":"angry","at":3}"#).starts_with("ok ")
+    let _ = send(mut c, "face", r#"{"clip":"ann","eyeR":"sad","at":1}"#)
+    assert outs(c, "EyeR_sad", [0.5, 1.5, 2.5]) == "-y-" && outs(c, "EyeR_angry", [1.5, 2.5]) == "-y"
+}
+
+test "a sticker ends where the clip changes that place, and blinks go on" {
+    let c = acted_out()
+    let _ = send(mut c, "face", r#"{"clip":"ann","eyeR":"sad","at":0.5}"#)
+    let times: Vec<f64> = [0.2, 0.6, 1.05, 2.0, 3.5, 4.5]
+    assert outs(c, "EyeR_sad", times) == "-y-y--" && outs(c, "EyeR_closed", times) == "--y---" && outs(c, "EyeR_angry", times) == "----y-"
+    assert !shown(c, "EyeR", 2.0) && shown(c, "EyeR", 4.5) && shown(c, "PupilR_sad", 2.0) && !shown(c, "PupilR_sad", 1.05)
+    // Its pupil wanders as the one at rest does.
+    assert keys(c, "ann", "part.PupilR_sad.positionX") == keys(c, "ann", "part.PupilR.positionX")
+    // Eyes that are shut do not blink.
+    let shut = acted_out()
+    let _ = send(mut shut, "face", r#"{"clip":"ann","eyeR":"closed","at":0.5}"#)
+    assert outs(shut, "EyeR_closed", times) == "-yyy--"
+}
+
+test "the mouth that says a word stays, and the one that was asked for comes back after it" {
+    let c = acted_out()
+    let _ = send(mut c, "face", r#"{"clip":"ann","mouth":"angry","at":0.6}"#)
+    assert outs(c, "Mouth_Angry", [0.3, 0.65, 1.0, 3.3, 3.6]) == "--y-y" && outs(c, "Mouth", [0.65, 1.0, 3.3]) == "y-y"
+    assert shown(c, "Mouth_Smile", 0.3) && !shown(c, "Mouth_Smile", 1.0) && !shown(c, "Mouth_Smile", 3.3)
+}
+
+test "for some seconds, and then as it was" {
+    let c = acted_out()
+    let _ = send(mut c, "face", r#"{"clip":"ann","eyeR":"sad","extra":"tears","at":2.5,"seconds":1}"#)
+    assert outs(c, "EyeR_sad", [2.0, 2.7, 3.2, 3.6]) == "-yy-" && outs(c, "EyeR_angry", [2.7, 3.2, 3.6, 4.5]) == "--y-"
+    assert outs(c, "Extra_tears", [2.0, 3.0, 4.0]) == "-y-" && shown(c, "EyeR", 4.5)
+    let _ = send(mut c, "face", r#"{"clip":"ann","face":"angry","at":1,"seconds":1}"#)
+    assert keys(c, "ann", "part.EyebrowR.rotationZ") == "1=0 1.15=-18 2=-18 2.15=0"
+}
+
+test "the tab has a fold for the face, and each press goes on at the playhead" {
+    let c = masked()
+    let seen = parts_seen(c, "\"ann\"", 1.0, "")
+    assert seen.contains("|more face=|text faceHint=quiet|button face:neutral=|") && seen.contains("|choice wear:eyeR=open|choice wear:eyeL=open|choice wear:mouth=Smile|")
+    assert !seen.contains("stickers=") && seen.contains(" extra:tears=")
+    assert pressed(mut c, 1, "\"ann\"", 1.0, "face:angry") == "ok Face"
+    assert outs(c, "EyeR_angry", [0.5, 2.0]) == "-y" && outs(c, "Mouth_Angry", [0.5, 2.0]) == "-y" && keys(c, "ann", "part.EyebrowL.rotationZ") == "1=0 1.15=18"
+    assert parts_seen(c, "\"ann\"", 2.0, "").contains("|choice wear:eyeR=angry|choice wear:eyeL=angry|choice wear:mouth=Angry|")
+    assert wrote(mut c, 1, "\"ann\"", 2.0, "wear:mouth", "Open") == "ok Face" && outs(c, "Mouth_Open", [1.5, 2.5]) == "-y"
+    assert wrote(mut c, 1, "\"ann\"", 2.0, "wear:mouth", "Tail") == "unknown" && wrote(mut c, 1, "\"ann\"", 2.0, "wear:nose", "Open") == "unknown"
+    assert pressed(mut c, 1, "\"ann\"", 1.0, "extra:tears") == "ok Face" && pressed(mut c, 1, "\"ann\"", 3.0, "extra:tears") == "ok Face"
+    assert outs(c, "Extra_tears", [0.5, 2.0, 4.0]) == "-y-" && pressed(mut c, 1, "\"ann\"", 1.0, "extra:hat") == "unknown"
+    assert pressed(mut c, 1, "\"ann\"", 9.0, "face:sad") == "Put the playhead over the clip."
+}
+
+test "a face of its own has the feelings, and can be given stickers" {
+    let c = stage()
+    let _ = send(mut c, "place", r#"{"clip":"car","file":{"parts":["Head","Mouth","Mouth_Happy","Mouth_Sad","BrowR","BrowL"]},"size":1}"#)
+    let seen = parts_seen(c, "\"car\"", 0.0, "")
+    assert seen.contains("|button face:smug=|button stickers=|") && !seen.contains("wear:")
+    assert pressed(mut c, 1, "\"car\"", 1.0, "face:happy") == "ok Face" && worn_z(c, "car", "Mouth_Happy", 2.0) == 0.0625 && worn_z(c, "car", "Mouth_Happy", 0.5) == 0.0
+    let first = pressed(mut c, 1, "\"car\"", 1.0, "stickers")
+    assert first.contains("\"make\":{\"face\":\"basic\",\"media\":\"m-car\"},\"send\":{\"do\":\"model.press\",\"key\":\"stickers\",")
+    let line = asked(c, 1, "\"car\"", 1.0, "stickers")
+    let then = message(c.project, "press", "${line[0..line.len() - 1]},${MASKED}}")
+    assert carried_out(mut c, then) == "ok Face of stickers" && parts_seen(c, "\"car\"", 1.0, "").contains("|choice wear:eyeR=open|")
+    // Ann's file has no face at all.
+    assert !parts_seen(c, "\"ann\"", 0.0, "").contains("|more face=")
+}

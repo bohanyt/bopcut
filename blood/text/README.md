@@ -40,7 +40,9 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.import` | the file as `text` or after the first line of the message; `start`, `track`, `style`, a look | A `.srt` or `.vtt` file as captions |
 | `text.templates` | `group` | The templates and their fields |
 | `text.template` | `template`, `start`, `duration`, `id`, `track`, `x`, `y`, fields | Places one, filled in. `x` and `y`: where its title stands, from the middle |
-| `text.save_template` | `clips` or `clip`, `name`, `group`, `fields`, `id` | Keeps clips, or what is in a compound clip, as a template for every project. No step |
+| `text.save_template` | `clips` or `clip`, `name`, `group`, `fields`, `id`, `media` | Keeps clips, or what is in a compound clip, as a template for every project. No step |
+| `text.template_choices` | `clips` or `clip`, `lang`, `media` | For the window that saves one: the texts, pictures and colors that can change, which are ticked, and what each writes |
+| `text.read_template` | `template_file` | For a template that comes as a file: what of it is kept, written anew. No step |
 | `text.forget_template` | `template` | Takes one of the person's own away. One of a pack stays |
 | `text.fields` | `clip` | What a template says now |
 | `text.panel`, `text.press`, `text.typed` | see `contracts/features.md`, "A panel" | The Text tab. For the page, not for agents |
@@ -151,7 +153,7 @@ Not in this package:
 | Snap to words (#2265) | `timeline` has it (`snap.blood`) |
 | Turned text (#2261), how letters look | `picture` and the player |
 | A full disk (#2264) | The server saves |
-| Own templates | `mine_tests`. Open: pictures in them, the files of the first editor (`.bopcut-template.json`), giving one to somebody as a file, and bringing clips up to date with a template that was saved again |
+| Own templates | `mine_tests`. `choices_tests`: what changes each time, pictures, the settings of one, a file of one; on the disk `server/tests/templates.test.mjs`. Open: bringing clips up to date with a template that was saved again, and how the first editor turned or moved a whole template |
 | A size measured from the letters | No widths here: the size is worked out from the number of letters, and `fit.width` and `fit.lines` let the player make it fit |
 
 ## Where the rules are from

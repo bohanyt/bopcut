@@ -3,13 +3,15 @@
 // software one.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { ownBrowser } from "../../server/films.js";
+import { openHidden } from "../../server/hidden.js";
 import { equal } from "../lib/checks.mjs";
 import { FILM } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
 import { dice } from "../space/made-up.mjs";
 
-export const seconds = 240;
+export const seconds = 420;
 
 const S = 120_000;
 const part = (id, name, from) => ({ id, name, type: "video", mediaId: "v1", startTime: from * S, duration: 2 * S, sourceDuration: 6 * S, trimStart: from * S, trimEnd: (4 - from) * S, params: {} });
@@ -17,6 +19,11 @@ const HELLO = { id: "x1", name: "Hello", type: "text", startTime: 1 * S, duratio
 const TONE = { id: "a1", name: "Tone", type: "audio", sourceType: "upload", mediaId: "s1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, trimStart: 0, trimEnd: 0, params: {} };
 const day = (name, texts) =>
 	project(name, [scene("s", "Main scene", [track("t2", "Texts", "text", texts)], track("m", "Video", "video", [part("c1", "Red", 0), part("c2", "Green", 2), part("c3", "Blue", 4)]), [track("t3", "Sound", "audio", [TONE])], { isMain: true })]);
+
+const filesOfDay = () => [
+	{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
+	{ id: "s1", name: "tone.wav", kind: "audio", duration: 6, bytes: wav(6, tone(0.2)) },
+];
 
 export default async function (first, check, { steps }) {
 	if (!steps) {
@@ -28,10 +35,7 @@ export default async function (first, check, { steps }) {
 	const id = `day-${Date.now().toString(36)}`;
 	for (const [one, name, texts] of [[id, "Day", [HELLO]], [`${id}-2`, "Another day", []], [`${id}-3`, "Untitled", []]]) {
 		await steps.make(one, JSON.stringify(day(name, texts)));
-		steps.fill(one, [
-			{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
-			{ id: "s1", name: "tone.wav", kind: "audio", duration: 6, bytes: wav(6, tone(0.2)) },
-		]);
+		steps.fill(one, filesOfDay());
 	}
 	const page = await first.another({ film: true, project: null });
 	const { tab } = page;
@@ -134,13 +138,18 @@ export default async function (first, check, { steps }) {
 		const hello = await page.clip("Hello");
 		await page.click(hello.x + hello.width / 2, hello.y + hello.height / 2);
 		await page.chooseInMenu(hello.x + hello.width / 2, "Save as template…", hello.y + hello.height / 2);
-		const name = tab.locator('#bin [data-key="saveTemplate"] input');
+		const name = tab.locator("#template-name");
 		await name.waitFor({ timeout: 5000 });
 		await settles(() => name.evaluate((field) => field === document.activeElement), "the field for its name is not ready to type in", 30);
+		// What changes each time is ticked, and can be called something else.
+		equal(await tab.locator("#template .choice :checked").count(), 1, "ticked");
+		await tab.locator('#template .choice[data-field="title"] [type="text"]').fill("Greeting");
+		await name.fill("");
+		await name.focus();
 		await tab.keyboard.type("My hello");
 		await page.look("template-name");
 		await tab.keyboard.press("Enter");
-		await tab.locator('#bin [data-key^="template:own:"]').waitFor({ timeout: 8000 });
+		await tab.locator("#template").waitFor({ state: "detached", timeout: 8000 });
 		await open(`${id}-2`);
 		await page.seek(4200);
 		await page.press("Text", "#tabs");
@@ -150,6 +159,30 @@ export default async function (first, check, { steps }) {
 		await mine.click();
 		await settles(async () => JSON.stringify(await read()).includes("Hello there"), "the text is not there");
 		await page.look("template-placed");
+		// Two files with templates of that name: each is asked about, also when the browser counted them.
+		const key = (await mine.getAttribute("data-key")).split(":").at(-1);
+		const text = await tab.evaluate(async (id) => (await fetch(new URL(`../templates/${id}`, location.href))).text(), key);
+		const chooser = tab.waitForEvent("filechooser");
+		const fold = tab.locator("#bin button", { hasText: "Templates and more" });
+		await fold.scrollIntoViewIfNeeded();
+		if (!(await tab.locator('#bin [data-key="addTemplate"]').isVisible())) await fold.click();
+		const add = tab.locator('#bin [data-key="addTemplate"]');
+		await add.scrollIntoViewIfNeeded();
+		await add.click();
+		await (await chooser).setFiles(["Hi you", "Hi all"].map((words, i) => ({ name: `My hello.bopcut-template${i ? " (1)" : ""}.json`, mimeType: "application/json", buffer: Buffer.from(text.replaceAll("Hello there", words)) })));
+		const asks = tab.locator("#template");
+		const press = (name) => asks.getByRole("button", { name, exact: true }).click();
+		await asks.getByText("You have a template My hello").waitFor({ timeout: 8000 });
+		await press("Save as new");
+		await settles(async () => /Added under Text, Templates: My hello 2/.test(await note()), "the first one is not added");
+		await asks.getByText("You have a template My hello").waitFor({ timeout: 8000 });
+		await page.look("template-second");
+		await press("Cancel");
+		await settles(async () => (await tab.locator('#bin [data-key^="template:own:"]').count()) === 2, "not two templates");
+		equal(await tab.evaluate(async () => {
+			const { isTemplateFile } = await import(new URL("templates.js", location.href).href);
+			return ["a.bopcut-template.json", "a.bopcut-template (1).json", "a.bopcut-template.copy.txt", "project.json"].map((name) => isTemplateFile({ name })).join();
+		}), "true,true,false,false", "names of templates");
 		await open(id);
 	});
 	await check("60 frames a second and what the project is for are pressed in the tab of the scenes, and one undo each takes them back", async () => {
@@ -241,6 +274,79 @@ export default async function (first, check, { steps }) {
 		await page.key("Escape");
 	});
 	if (await tab.locator("#export").evaluate((dialog) => dialog.open)) await page.key("Escape");
+	const film = `${id}-4`;
+	const exported = async (fields) => {
+		for (;;) {
+			const answer = await steps.edit(film, [{ do: "export.video", ...fields }]).catch((error) => error.message);
+			if (typeof answer !== "string") return answer.results[0];
+			if (!/still being made/.test(answer)) throw Error(answer);
+		}
+	};
+	await check("an agent exports without a person: a browser nobody sees makes the file, and it is looked through", async () => {
+		await steps.make(film, JSON.stringify(day("Made alone", [HELLO])));
+		steps.fill(film, filesOfDay());
+		const facts = (path) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_type,nb_read_frames", "-count_frames", path]).toString()).streams;
+		const made = await exported({ from: 1, to: 3 });
+		const streams = facts(made.got.file);
+		equal(streams.map((one) => one.codec_type).sort().join(), "audio,video", "what is in the file");
+		equal(streams.find((one) => one.codec_type === "video").nb_read_frames, "60", "pictures in the file");
+		equal(made.got.problems, 0, `problems found in it (${made.text})`);
+		fs.writeFileSync("check/pictures/made-alone.png", Buffer.from(made.image.data, "base64"));
+		// Where there is no such browser, the page that is open makes it.
+		await open(film);
+		steps.filmedBy([]);
+		equal(facts((await exported({ as: "wav" })).got.file).map((one) => one.codec_type).join(), "audio", "what is in the sound");
+		await open(id);
+	});
+	await check("a film waits for graphics that start slowly", async () => {
+		const slow = await first.another({ film: true, project: null });
+		// From the next page on the preview gets no card until it is let. The window itself draws with its own.
+		await slow.tab.addInitScript(() => {
+			const { requestAdapter } = GPU.prototype;
+			const comes = new Promise((done) => (window.cardComes = done));
+			GPU.prototype.requestAdapter = async function (...how) {
+				if (how[0]?.powerPreference) await comes;
+				return requestAdapter.apply(this, how);
+			};
+		});
+		const address = new URL(slow.tab.url());
+		address.search = new URLSearchParams({ shared: film });
+		await slow.tab.goto(address.href);
+		await slow.until(() => window.editor?.seat?.()?.online, "the project", 30000);
+		const takes = slow.tab.waitForRequest((request) => request.method() === "POST" && request.url().includes("/films/"), { timeout: 30000 });
+		const made = exported({ from: 1, to: 2, pace: "gentle" });
+		await Promise.race([takes, made]);
+		await slow.wait(3000);
+		await slow.tab.evaluate(() => window.cardComes());
+		equal((await made).got.problems, 0, "problems found in it");
+		await slow.close();
+	});
+	await check("the page of a film goes when nobody waits for it, and when the server stays away", async () => {
+		const address = new URL(tab.url());
+		address.search = new URLSearchParams({ shared: film, film: "nobody" });
+		const browser = await openHidden([...ownBrowser(), "--no-sandbox", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)], address.href);
+		try {
+			const late = page.wait(40000).then(() => "late");
+			equal((await Promise.race([browser.over.then(() => "over"), late])), "over", "the browser of a film that nobody waits for");
+		} finally {
+			await browser.end();
+		}
+		const alone = await first.another({ film: true, project: null });
+		let closed = false;
+		alone.tab.on("close", () => (closed = true));
+		let heard = 0;
+		await alone.tab.route("**/films/*", (route) => {
+			if (route.request().method() !== "GET") return void ((heard += 1), route.abort());
+			const text = JSON.stringify(day("Made alone", [HELLO]));
+			return route.fulfill({ json: { ok: true, project: film, scene: "s", plan: { as: "mp4", file: "a.mp4", from: 0, to: 6, fps: [30, 1], width: 640, height: 360, bitrate: 1e6, pace: "gentle", sound: {} }, text } });
+		});
+		address.searchParams.set("film", "away");
+		await alone.tab.goto(address.href);
+		await settles(async () => closed || alone.tab.url() === "about:blank", "the page stays", 900);
+		equal(heard > 0, true, "it told how far it is");
+		if (!closed) await alone.close();
+	});
+
 	await check("in Indonesian a project without a name says so, and a 3D model shows itself in the bin", async () => {
 		await open(`${id}-3`, "capcut", "id");
 		await page.press("Ekspor", "#head");

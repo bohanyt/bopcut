@@ -3,12 +3,12 @@
 namespace text
 
 /// The parts of a panel, and the language of their labels.
-priv struct Sheet { rows: Vec<str>, id: bool }
+pub struct Sheet { rows: Vec<str>, id: bool }
 
 /// The label in the language of the page.
-fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
+pub fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
 
-fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
+pub fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
     let v = feature.Values.new()
     v.text("kind", kind)
     v.text("key", key)
@@ -24,24 +24,24 @@ priv fn with_side(side: str) -> feature.Values {
     v
 }
 
-fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
+pub fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
     let label = sheet.say(en, id)
     sheet.put("text", key, label, with_side("title"))
 }
 
-fn Sheet.button(mut sheet: Sheet, key: str, label: str, on: bool) {
+pub fn Sheet.button(mut sheet: Sheet, key: str, label: str, on: bool) {
     let v = feature.Values.new()
     if !on { v.flag("on", false) }
     sheet.put("button", key, label, move v)
 }
 
 /// One of several of which some hold.
-fn Sheet.pick(mut sheet: Sheet, key: str, label: str, holds: bool) { sheet.put("button", key, label, with_side(if holds { "now" } else { "" })) }
+pub fn Sheet.pick(mut sheet: Sheet, key: str, label: str, holds: bool) { sheet.put("button", key, label, with_side(if holds { "now" } else { "" })) }
 
-fn Sheet.toggle(mut sheet: Sheet, key: str, label: str, on: bool) { sheet.put("switch", key, label, with_side(if on { "on" } else { "" })) }
+pub fn Sheet.toggle(mut sheet: Sheet, key: str, label: str, on: bool) { sheet.put("switch", key, label, with_side(if on { "on" } else { "" })) }
 
 /// `none`: it can be switched off, and an empty color is off.
-fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
+pub fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
     let v = feature.Values.new()
     v.text("side", now)
     if none { v.flag("none", true) }
@@ -49,7 +49,7 @@ fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
 }
 
 /// A slider. Without a number the selected texts differ.
-fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider: Slider) {
+pub fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider: Slider) {
     let v = feature.Values.new()
     v.text("side", if now is .Some(x) { num(x) } else { "" })
     v.number("least", slider.least)
@@ -59,7 +59,7 @@ fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider
     sheet.put("number", key, label, move v)
 }
 
-fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Vec<Item>, fonts: bool) {
+pub fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Vec<Item>, fonts: bool) {
     let v = feature.Values.new()
     v.text("side", now)
     if fonts { v.flag("font", true) }
@@ -74,10 +74,10 @@ fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Vec<Ite
     sheet.put("choice", key, label, move v)
 }
 
-priv struct Item { key: str, en: str, id: str }
+pub struct Item { pub key: str, pub en: str, pub id: str }
 
 /// What a slider goes through, and by how much. Typed numbers are held to it.
-priv struct Slider { key: str, least: f64, most: f64, step: f64, unit: str = "", scale: f64 = 1.0, setting: str }
+pub struct Slider { pub key: str, pub least: f64, pub most: f64, pub step: f64, pub unit: str = "", pub scale: f64 = 1.0, pub setting: str }
 
 /// The sliders of a look. `scale` is how many of the panel's units one of the setting is.
 priv const SLIDERS: [Slider; 12] = [
@@ -107,7 +107,10 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let sheet = Sheet { rows: [], id: (field_text(ask, "lang")? ?? "en") == "id" }
     let ids = picked(ask, s)?
-    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p)) } } else { bin_sheet(mut sheet, p, s, wardrobe(ask, p), mine_in(ask), can_be_template(ask, s)?) }
+    if (field_text(ask, "place")? ?? "bin") == "settings" {
+        let templates = picked_templates(ask, p, s)?
+        if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p)) } else if !templates.is_empty() { template_sheet(mut sheet, p, s, templates, ask) }
+    } else { bin_sheet(mut sheet, p, s, wardrobe(ask, p), mine_in(ask), ask.get("templates").is_some(), can_be_template(ask, s)?) }
     let v = feature.Values.new()
     v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
     feature.says(v)
@@ -120,15 +123,14 @@ priv fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop
     in_time(s, { c => is_text(c) && ids.contains(c.id) })
 }
 
-/// Whether clips are selected that a template can be made of. Who sends no list of templates can't keep one either.
+/// Whether clips are selected that a template can be made of.
 priv fn can_be_template(ask: std.json.DocNode, s: project.Scene) -> bool fails { Stop } {
-    if ask.get("templates").is_none() { return false }
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
     let ids = read ?? []
     !in_time(s, { c => ids.contains(c.id) && (goes_in(c) || c.content is .Compound { .. }) }).is_empty()
 }
 
-priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there: Wardrobe, mine: Vec<Mine>, can_save: bool) {
+priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there: Wardrobe, mine: Vec<Mine>, can_save: bool, has_some: bool) {
     let add = sheet.say("Add text", "Tambah teks")
     let title = sheet.say("Add title", "Tambah judul")
     sheet.button("add", add, true)
@@ -165,10 +167,11 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     let more = sheet.say("Templates and more", "Template dan lainnya")
     sheet.put("more", "more", more, feature.Values.new())
     if can_save {
-        let save = sheet.say("Save selection as template", "Simpan pilihan sebagai template")
-        let v = feature.Values.new()
-        v.text("side", "")
-        sheet.put("field", "saveTemplate", save, move v)
+        // The page opens a window for both (web/templates.js).
+        let save = sheet.say("Save selection as template…", "Simpan pilihan sebagai template…")
+        sheet.button("saveTemplate", save, has_some)
+        let add = sheet.say("Add a template file…", "Tambah file template…")
+        sheet.button("addTemplate", add, true)
     }
     for d in DESIGNS { sheet.button("template:${d.id}", sheet.say(titled(d.id.replace("-", " ")), design_label(d.id)), true) }
     if has {

@@ -68,7 +68,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.doesNotMatch(first.text, /Topics:|\nmedia:|\nAlso:/);
 	const topics = guides.get("topics");
 	// The agent's own topics come first; other packages add theirs after them.
-	assert.match(topics.text, /^Topics: new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more \(speed, freeze, groups\)\.\n/);
+	assert.match(topics.text, /^Topics: new, place, split, trim, cut, delete, move, text, volume, transform, undo, view, over, more \(speed, freeze, groups\)\.\n/);
 	// What is needed less often is named by "more", each of them there.
 	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
 	assert.equal(guides.get("angle").topic, "angle");
@@ -76,7 +76,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	// more with every message of one. A new package that does not fit gets the line `also: `.
 	assert.ok(first.text.length < 1500, `the first guide is long: ${first.text.length} characters, 1500 at most`);
 	assert.ok(topics.text.length < 1000, `the list of the topics is long: ${topics.text.length} characters`);
-	assert.match(topics.text, /\nAlso: .*export \(check, GIF, chapters\).*\.\nguide NAME lists what one has\.$/);
+	assert.match(topics.text, /\nAlso: .*export \(video, check, GIF\).*\.\nguide NAME lists what one has\.$/);
 	for (const pack of guides.also.keys()) assert.ok(!topics.text.includes(`\n${pack}: `), `"${pack}" stands in the list of the topics twice`);
 	// The four calls have a guide too, and what is asked for under another name is the list for it.
 	for (const { name } of TOOLS) assert.match(guides.get(name).text, new RegExp(`^${name} is .*call`), name);
@@ -92,7 +92,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(guides.get("color").topic, "text.style");
 	assert.match(guides.get("styles").topic, /^text\.styles$/);
 	assert.match(guides.get("fill").why, /^There is no guide "fill"\. Maybe one of these has it: place\.fill, .*\btransform\b.*\. guide topics names all\.$/);
-	assert.ok(guides.get("changes").why.length < 200);
+	assert.ok(guides.get("marks").why.length < 200);
 	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${guides.listed}`);
 	// Several in one call: each under its name, the unknown ones say so, and one twice is one.
 	const both = guides.get("freeze, text.mark,fly,agent.Freeze,Text.Mark");

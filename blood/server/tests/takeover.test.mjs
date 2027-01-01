@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { run } from "../../app/takeover.js";
 import { named, unpacked } from "../bundle.js";
 import { renameSoon } from "../disk.js";
-import { briefIn, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver, timeOf } from "../takeover.js";
+import { briefIn, calledByFile, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver, timeOf } from "../takeover.js";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
 
@@ -23,6 +23,13 @@ test("two texts of a project are compared by what they mean", () => {
 		{ at: "d", was: "{}", now: "nothing" },
 		{ at: "e", was: "nothing", now: "null" },
 	]);
+});
+
+test("clips are called by their files, as the other editor shows them", () => {
+	const clip = (name, more = {}) => ({ name, mediaId: "m1", startTime: 0, ...more });
+	const project = { scenes: [{ tracks: { main: { elements: [clip("a"), clip("a (slide-left)", { transitionOf: "x" }), clip("Face"), clip("b", { mediaId: "gone" }), { name: "title", startTime: 0 }] } } }] };
+	const { text, count } = calledByFile(new TextEncoder().encode(JSON.stringify(project)), new Map([["m1", "harbour walk"]]));
+	assert.deepEqual([JSON.parse(new TextDecoder().decode(text)).scenes[0].tracks.main.elements.map(({ name }) => name), count], [["harbour walk", "harbour walk (slide-left)", "Face", "b", "title"], 2]);
 });
 
 /** A project as the other editor keeps it, out of the ones that were recorded in it. */
@@ -64,7 +71,7 @@ test("a project comes over with its files, and the original is as it was", TIME,
 	const one = await examine({ data, id, root, makeHost });
 	assert.deepEqual([one.refused, one.here, one.missing, one.unknown, one.changes], [null, null, [], [], []], said(one).join("\n"));
 	assert.deepEqual(one.files.map(({ name, words, fps }) => [name, words, fps]), [["My film_ part 1.mp4", [{ text: "Good evening", start: 0.5, end: 0.9 }], 30]]);
-	assert.match(said(one).join("\n"), /1 file\(s\), 0\.0 MB, 1 with their words\n {2}stays there only: 2 earlier versions\n {2}nothing is lost or changed/);
+	assert.match(said(one).join("\n"), /1 file\(s\), 0\.0 MB, 1 with their words\n {2}1 clip\(s\) are called by their file, as they were shown there\n {2}stays there only: 2 earlier versions\n {2}nothing is lost or changed/);
 	assert.deepEqual(await readdir(root), [], "a look writes nothing");
 	await takeOver(one, { root, facts });
 	assert.deepEqual(await readdir(root), [id]);
@@ -73,7 +80,9 @@ test("a project comes over with its files, and the original is as it was", TIME,
 	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/words/${file}.json`, "utf8")), [{ text: "Good evening", start: 0.5, end: 0.9 }]);
 	assert.deepEqual([film.id, film.copied, film.duration, film.path.startsWith(`${root}/${id}/media/`)], [file, true, 12, true], JSON.stringify(film));
 	assert.equal((await stat(film.path)).ino, (await stat(one.files[0].path)).ino, "one file with two names");
-	assert.equal(await fileText(root, id), await readFile(`${data}/projects/${id}/project.json`, "utf8"));
+	// Its clip is called by its file, as there. Nothing else is another.
+	const [was, now] = [JSON.parse(await readFile(`${data}/projects/${id}/project.json`, "utf8")), JSON.parse(await fileText(root, id))];
+	assert.deepEqual(differences(was, now), [{ at: "scenes[0].tracks.main.elements[0].name", was: '"one"', now: '"My film: part 1"' }]);
 	assert.deepEqual(await everything(data), before);
 	await assert.rejects(takeOver(one, { root, facts }), /is here already/);
 	assert.equal((await examine({ data, id, root, makeHost })).here, "same");
@@ -207,7 +216,8 @@ test("a file that is missing there too comes over with its name, its length and 
 	const { files } = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8"));
 	assert.deepEqual(files, [{ id: file, name: "My film_ part 1.mp4", kind: "video", duration: 12, width: 1280, height: 720, fps: 30, bytes: 4, path: "My film_ part 1.mp4", words: 1 }]);
 	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/words/${file}.json`, "utf8")), [{ text: "Good evening", start: 0.5, end: 0.9 }]);
-	assert.deepEqual(differences(JSON.parse(await readFile(`${data}/projects/${id}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), []);
+	// Its clip is called by that file all the same, and nothing else is another.
+	assert.deepEqual(differences(JSON.parse(await readFile(`${data}/projects/${id}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), [{ at: "scenes[0].tracks.main.elements[0].name", was: '"one"', now: '"My film: part 1"' }]);
 });
 
 test("the person's own fonts come along with the projects that use them", TIME, async (t) => {
@@ -285,7 +295,7 @@ test("the file the other editor saves of a project opens here", TIME, async (t) 
 	assert.equal(await readFile(`${root}/${id}/media/My film_ part 1.mp4`, "utf8"), "film");
 	const [kept] = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8")).files;
 	assert.deepEqual([kept.id, kept.path, kept.words, kept.copied], [file, `${root}/${id}/media/My film_ part 1.mp4`, 1, true]);
-	assert.deepEqual(differences(JSON.parse(await readFile(`${folder}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), []);
+	assert.deepEqual(differences(JSON.parse(await readFile(`${folder}/project.json`, "utf8")), JSON.parse(await fileText(root, id))).map(({ at }) => at), ["scenes[0].tracks.main.elements[0].name"]);
 	// Once more: it opens beside the first.
 	assert.equal((await unpacked(await saved(folder, id), { root, makeHost, facts })).id, `${id}-2`);
 	assert.deepEqual((await readdir(root)).sort(), [id, `${id}-2`].sort());

@@ -10,6 +10,8 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
     match name {
         "check" => check(ask, body, p)?,
         "plan" => make_plan(ask, body, p)?,
+        // The same: the server has a page write what the plan says (server/films.js).
+        "video" => make_plan(ask, body, p)?,
         "presets" => list_presets(ask, p)?,
         "picture" => plan_picture(ask, body, p)?,
         "chapters" => list_chapters(ask, p)?,

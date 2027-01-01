@@ -83,7 +83,7 @@ priv fn any_scene_edit(mut t: std.Tape, s: Scene, who: u64) -> SceneEdit {
         13 => .SetTrack { id: any_track_id(mut t, s), change: .Muted(t.pick(2) == 0) },
         14 => .InsertNote { note: Box.new(Note { time: any_time(mut t), id: .Some(any_new_id(mut t, who)) }), before: .Some(any_note(mut t, s)) },
         15 => .RemoveNote { id: any_note(mut t, s) },
-        16 => .ReplaceNote { id: any_note(mut t, s), note: Box.new(Note { time: any_time(mut t), text: .Some("again") }) },
+        16 => .ReplaceNote { id: any_note(mut t, s), note: Box.new(Note { time: any_time(mut t), text: .Some("again") }), only_place: t.pick(2) == 0 },
         17 => .SetScene { change: .Canvas(if t.pick(2) == 0 { .None } else { .Some(Size { width: 100.0, height: 50.0 }) }) },
         _ => .SetClip { id: any_id(mut t, s), change: any_clip_change(mut t, who) },
     }

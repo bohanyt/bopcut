@@ -77,7 +77,10 @@ pub fn History.parse(text: str) -> History fails { BadStep } {
     while !apart.is_empty() {
         let kept = apart.try_pop() ?? return h
         kept.passed = true
-        h.done.push(move kept)
+        // Before the steps the same writer made after it.
+        let mine = span_of(kept.id)
+        let i = h.done.find_index({ k => is_after(k.id, mine) }) ?? h.done.len()
+        insert_at(mut h.done, i, move kept)
     }
     // And it numbered nothing: their order is their number.
     let last: u64 = 0
@@ -93,6 +96,11 @@ pub fn History.parse(text: str) -> History fails { BadStep } {
     }
     h.count = last
     h
+}
+
+priv fn is_after(id: str, mine: Counts) -> bool {
+    let its = span_of(id)
+    its.writer == mine.writer && its.first > mine.last
 }
 
 priv fn whole_of(n: std.json.DocNode, key: str) -> Option<i64> {

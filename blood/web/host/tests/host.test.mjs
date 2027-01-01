@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toBloodTest } from "../crash.js";
-import { keep, take } from "../keep.js";
+import { keep, newestOf, putBack, take, withoutThose } from "../keep.js";
 import { decode, encodeCall, toText } from "../message.js";
 import { Module } from "../module.js";
 import { makeProject, random, rename } from "./made-up.mjs";
@@ -556,3 +556,44 @@ test(
 		assert.equal(host.message("example.nudge", { clip: "c1", do: "x" }).kind, "call");
 	},
 );
+
+test("what is kept of a history has a limit, and makes room for itself where nothing is lost", () => {
+	const one = (n) => ({ id: `a#${n}`, label: "x", at: n, edits: [{ do: "setName", name: "y".repeat(100) }], back: [] });
+	const many = (from, to) => Array.from({ length: to - from }, (_, i) => one(from + i));
+	const history = JSON.stringify({ v: 1, done: many(0, 200), undone: many(200, 300) });
+	assert.equal(newestOf(history), history);
+	const cut = newestOf(history, 10000);
+	assert.ok(cut.length < 10200, `${cut.length} letters`);
+	const { done, undone } = JSON.parse(cut);
+	assert.ok(done.length > undone.length && undone.length > 5);
+	assert.deepEqual([done.at(-1).id, undone.at(-1).id], ["a#199", "a#299"]);
+	// Steps that others may stand before in the log go, and those they did again.
+	const step = (seq, more) => JSON.stringify({ v: 1, writer: "a", seq, ...more, edits: [], back: [] });
+	const left = JSON.parse(withoutThose(history, [step(7), step(8, { redo: "a#3" }), step(9, { undo: "a#4" }), step(50)], 9));
+	assert.deepEqual([3, 4, 7, 8, 9, 50].filter((n) => !left.done.some(({ id }) => id === `a#${n}`)), [3, 7]);
+
+	// A browser with little room: the project of another time goes, one with steps to send stays.
+	const stored = new Map();
+	const storage = {
+		get length() {
+			return stored.size;
+		},
+		key: (i) => [...stored.keys()][i] ?? null,
+		getItem: (key) => stored.get(key) ?? null,
+		removeItem: (key) => void stored.delete(key),
+		setItem(key, value) {
+			const others = [...stored].reduce((sum, [name, text]) => sum + (name === key ? 0 : text.length), 0);
+			if (others + value.length > 400) throw Error("full");
+			stored.set(key, value);
+		},
+	};
+	const of = (steps) => ({ v: 1, writer: "a", steps, history: "h".repeat(100) });
+	storage.setItem("editor.place.x", "here");
+	assert.equal(putBack(storage, "old", of([])), true);
+	assert.equal(putBack(storage, "owes", of(["step"])), true);
+	assert.equal(putBack(storage, "now", of([])), true);
+	assert.deepEqual([...stored.keys()], ["editor.place.x", "editor.unanswered.owes", "editor.unanswered.now"]);
+	// Where a browser lets a page keep nothing there is no storage at all.
+	assert.equal(putBack(null, "now", of([])), false);
+	assert.equal(take(null, "now"), null);
+});

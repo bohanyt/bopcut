@@ -83,9 +83,9 @@ The designs that can be filled in, with their fields.
 Puts one in. text.templates lists them. "x" and "y": where its title stands, in pixels from the middle.
 {"do":"text.template","template":"margin-name","start":3,"duration":4,"id":"card","fields":{"title":"Dewi Lestari","subtitle":"Baker"}}
 == text.save_template
-Keeps clips as a template for every project: texts, shapes, stickers and effects.
+Keeps clips as a template for every project: texts, pictures, shapes, stickers and effects.
 {"do":"text.save_template","clips":["hook"],"name":"Price"}
-Every text and color is asked for each time. Otherwise: "fields":{"price":{"clip":"hook","set":"content","name":"Price"}}. The person's own are "own:price" in text.templates and text.template; text.forget_template takes one away.
+Every text, picture and color is asked for each time. Otherwise: "fields":{"price":{"clip":"hook","set":"content","name":"Price"}}. The person's own are "own:price" in text.templates and text.template; text.forget_template takes one away.
 == text.fields
 What a template says now.
 {"do":"text.fields","clip":"card"}

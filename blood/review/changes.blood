@@ -1,0 +1,150 @@
+/// The clips an agent changed since an earlier version, one by one: what is different on each, and taking one back.
+namespace review
+
+/// A clip that is another one now than in the earlier version, for a list a person goes through.
+@derive(Eq, Show, std.Json)
+pub struct Changed {
+    pub scene: str
+    pub clip: str
+    /// "new", "gone" or "changed".
+    pub how: str
+    /// What kind of clip it is, and its words or its name.
+    pub kind: str
+    pub name: str
+    /// The part of the scene to look at, in ticks. Of one that is gone, where it would be.
+    pub from: i64
+    pub to: i64
+    pub fields: Vec<Difference>
+    /// "waits" while a note asks the person about it, "kept" when they said yes to one.
+    pub asked: str
+}
+
+/// A setting that is different: its name, and both values in few letters. The same twice: only its insides changed.
+@derive(Eq, Show, std.Json)
+pub struct Difference { pub name: str, pub from: str, pub to: str }
+
+priv fn empty_scene(id: str) -> project.Scene { project.Scene { id: id.clone(), tracks: project.Tracks { main: project.Track { id: "", kind: .Video } } } }
+
+priv fn scene_before(old: project.Project, id: str) -> project.Scene { if old.scene(id) is .Some(was) { was.to_owned() } else { empty_scene(id) } }
+
+priv fn changed_clips(old: project.Project, new: project.Project) -> Vec<Changed> {
+    let out: Vec<Changed> = []
+    let closes = new.settings.ripples_main
+    for s in new.scenes {
+        let before = scene_before(old, s.id)
+        for id in clips_of(s) {
+            let .Some(c) = s.clip(id) else { continue }
+            let how = "new"
+            let fields: Vec<Difference> = []
+            if before.clip(id) is .Some(was) {
+                how = "changed"
+                if home_of(before, id) != home_of(s, id) { fields.push(different("track", track_name(before, id), track_name(s, id))) }
+                let along = went_with(before, s, closes, was.to_owned(), c.to_owned())
+                for x in clip_differences(was.to_owned(), c.to_owned()) { if x.name != "start" || !along { fields.push(x.clone()) } }
+                if fields.is_empty() { continue }
+            }
+            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how, kind: c.content.kind().to_owned(), name: called(c), from: c.start.ticks, to: c.end().ticks, fields: move fields, asked: asked_about(s, id) })
+        }
+        for id in clips_of(before) {
+            if s.clip(id).is_some() { continue }
+            let .Some(c) = before.clip(id) else { continue }
+            let from = timeline.stands_at(before, s, c.start)
+            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how: "gone", kind: c.content.kind().to_owned(), name: called(c), from: from.ticks, to: from.add(c.duration).ticks, fields: [], asked: asked_about(s, id) })
+        }
+    }
+    out
+}
+
+/// The words of a clip, or else its name.
+priv fn called(c: project.Clip) -> str {
+    let words = c.params.text("content") ?? ""
+    short(if words.is_empty() { c.name } else { words }, 80)
+}
+
+/// Whether its new start is only that of the film around it: what came before it got longer, shorter or went.
+priv fn went_with(old: project.Scene, s: project.Scene, closes: bool, was: project.Clip, now: project.Clip) -> bool {
+    if was.start == now.start { return true }
+    let on_main = s.tracks.main.clips.any({ c => c.id == now.id }) && old.tracks.main.clips.any({ c => c.id == was.id })
+    if on_main { return (closes && !timeline.is_reordered(old, s, now.id)) || went_along(old, s, now.id) }
+    now.start == timeline.stands_at(old, s, was.start)
+}
+
+priv fn asked_about(s: project.Scene, clip: str) -> str {
+    let kept = false
+    for n in s.notes {
+        if (is_open(n) || is_turned_down(n)) && held_by(s, n).contains(clip) { return "waits" }
+        if (n.review.clone() ?? "") == "kept" && held_by(s, n).contains(clip) { kept = true }
+    }
+    if kept { "kept" } else { "" }
+}
+
+/// `{"changes":[…]}`, each a [[Changed]], and a line for each.
+priv fn list_changes(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "version")?
+    let old = open_text(std.text.from_utf8_lossy(body))?
+    let list = changed_clips(old, p)
+    let v = feature.Values.new()
+    let rows = [std.json.encode(x) for x in list]
+    v.json("changes", "[${std.text.join(rows, ",")}]")
+    if list.is_empty() { return .Says { values: v.done(), text: "No clip is different." } }
+    let lines: Vec<str> = []
+    for x in list {
+        if lines.len() == 40 {
+            lines.push("And ${list.len() - 40} more.")
+            break
+        }
+        let what = [said(d) for d in x.fields]
+        lines.push("${x.clip} ${x.how}${if what.is_empty() { "" } else { ": ${std.text.join(what, ", ")}" }}")
+    }
+    lines.push("To take one back, send review.back with its \"clip\" and the same \"version\".")
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// Puts one clip back as the earlier version has it. The others stay.
+priv fn put_clip_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip version")?
+    let id = text_in(ask, "clip")? ?? fail stop("\"clip\" is missing: the clip that goes back. review.changes lists those that are different.")
+    let old = open_text(std.text.from_utf8_lossy(body))?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let scene = s.id.clone()
+    let before = scene_before(old, scene)
+    if before.clip(id).is_none() && s.clip(id).is_none() { fail stop("There is no clip \"${id}\" in this scene, now or in that version. review.changes lists those that are different.") }
+    let how = how_of(ask, p)?
+    if how.by == .Agent && !how.over {
+        if s.clip(id) is .Some(c) { if timeline.is_kept(c) { fail stop("A person changed \"${id}\" too. Leave it, or send \"over\":true when they asked for it.") } }
+    }
+    let work = Chain { c: project.Client.alone(p.clone()) }
+    let ids = timeline.Ids.new("back")
+    let first = timeline.put_back(s, how, mut ids, before, id) catch { why => fail stop(why.message()) }
+    chain_on(mut work, first)?
+    if before.clip(id) is .Some(was) {
+        let order = timeline.Ids.new("order")
+        // Where a locked clip is in the way, it stays where it is.
+        let second = timeline.back_in_order(scene_in(work, scene)?, how, mut order, before, id) catch { _why => [] }
+        chain_on(mut work, second)?
+        // The effects and masks, which no action of the timeline changes.
+        let there = scene_in(work, scene)?
+        let now = there.clip(id) ?? fail stop(SAME)
+        let whole = now.to_owned()
+        whole.effects = was.effects.clone()
+        whole.masks = was.masks.clone()
+        if clip_text(whole.clone()) != clip_text(now.to_owned()) { chain_on(mut work, [.In { scene: scene.clone(), edit: .ReplaceClip { id: id.clone(), clip: Box.new(move whole) } }])? }
+    }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    step("Undo one change", work.edits.clone(), v)?
+}
+
+/// Edits one after another, each worked out from what the ones before it leave.
+priv struct Chain { c: project.Client, edits: Vec<project.Edit> = [] }
+
+priv fn chain_on(mut w: Chain, edits: Vec<project.Edit>) fails { Stop } {
+    if edits.is_empty() { return }
+    let _ = w.c.run("Undo one change", edits.clone(), .Strict) catch { why => fail stop("This clip can't go back: ${why.message()}.") }
+    w.edits.append_cloned(edits)
+}
+
+priv fn scene_in(w: Chain, id: str) -> project.Scene fails { Stop } {
+    let s = w.c.project.scene(id) ?? fail stop(NO_SCENE)
+    s.to_owned()
+}

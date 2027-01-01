@@ -54,6 +54,7 @@ export { Links } from "./links.js";
 export { matteHandler } from "./matte-http.js";
 export { mediaHandler } from "./media-http.js";
 export { givenHandler } from "./given-http.js";
+export { templatesHandler } from "./templates-http.js";
 export { modelOf } from "./model-file.js";
 export { modelsHandler } from "./models-http.js";
 export { Versions } from "./versions.js";

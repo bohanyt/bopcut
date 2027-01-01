@@ -81,7 +81,10 @@ async function askKept() {
 	const { fields: more } = await givenBy("cutout.panel");
 	if (more.tools) keepFor("tools", more.tools);
 }
-const askAgain = () => askKept().catch((error) => console.info(`Nothing kept beside the projects: ${error.message}`));
+/** What is kept under this name, as a list. */
+export const keptList = (field) => keeping.get(field) ?? [];
+/** Asks for all of it anew. */
+export const askAgain = () => askKept().catch((error) => console.info(`Nothing kept beside the projects: ${error.message}`));
 onMade(({ ok, name, got }) => {
 	if (!ok || (got?.library === undefined && got?.keep_template === undefined)) return;
 	const there = giveBack(name, got);

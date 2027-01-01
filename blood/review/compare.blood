@@ -162,13 +162,19 @@ priv fn setting_lines(old: project.Project, new: project.Project) -> Vec<str> {
 }
 
 /// What is different in a clip, as "start 1 -> 2".
-priv fn clip_changes(move old: project.Clip, move new: project.Clip) -> Vec<str> {
-    let out: Vec<str> = []
-    if old.start != new.start { out.push("start ${sec(old.start)} -> ${sec(new.start)}") }
-    if old.duration != new.duration { out.push("length ${sec(old.duration)} -> ${sec(new.duration)}") }
+priv fn clip_changes(move old: project.Clip, move new: project.Clip) -> Vec<str> { [said(x) for x in clip_differences(move old, move new)] }
+
+priv fn said(x: Difference) -> str { if x.from == x.to { "${x.name} changed" } else { "${x.name} ${x.from} -> ${x.to}" } }
+
+priv fn different(name: str, from: str, to: str) -> Difference { Difference { name: name.clone(), from: from.clone(), to: to.clone() } }
+
+priv fn clip_differences(move old: project.Clip, move new: project.Clip) -> Vec<Difference> {
+    let out: Vec<Difference> = []
+    if old.start != new.start { out.push(different("start", sec(old.start), sec(new.start))) }
+    if old.duration != new.duration { out.push(different("length", sec(old.duration), sec(new.duration))) }
     let was_from = timeline.file_time(old, old.start)
     let from = timeline.file_time(new, new.start)
-    if was_from != from { out.push("from ${sec(was_from)} -> ${sec(from)}") }
+    if was_from != from { out.push(different("from", sec(was_from), sec(from))) }
     let a = clip_text(move old)
     let b = clip_text(move new)
     if a == b { return out }
@@ -178,10 +184,10 @@ priv fn clip_changes(move old: project.Clip, move new: project.Clip) -> Vec<str>
         let i = was.find_index({ y => y.name == x.name })
         if i is .Some(k) {
             if was[k].json == x.json { continue }
-            out.push(if was[k].say == x.say { "${x.name} changed" } else { "${x.name} ${was[k].say} -> ${x.say}" })
-        } else if !is_usual(x.json) { out.push("${x.name} none -> ${x.say}") }
+            out.push(different(x.name, was[k].say, x.say))
+        } else if !is_usual(x.json) { out.push(different(x.name, "none", x.say)) }
     }
-    for x in was { if !is.any({ y => y.name == x.name }) && !is_usual(x.json) { out.push("${x.name} ${x.say} -> none") } }
+    for x in was { if !is.any({ y => y.name == x.name }) && !is_usual(x.json) { out.push(different(x.name, x.say, "none")) } }
     out
 }
 

@@ -84,7 +84,7 @@ The first page (`app/home.html`) takes files that are dropped or pasted and link
 
 "Let an AI edit too" on that page (`web/connect.js`) shows how a program gets in, with this editor's own address. `/bopcut.mcpb` (`app/extension.js`) is an extension for chat programs that start their servers themselves: a zip with `app/bridge.js`, `app/place.js` and `server/mcp.js`, made when it is asked for. It knows its editor by the mark of the data folder (`/alive`), so it finds it on another port too, and answers while the editor is closed.
 
-Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are. The person's `PREFERENCES.md` (in that folder, in `AGENT_WORKSPACE` and `AGENT_PREFS`, or where `--rules` says) go to `habits.take_over`.
+Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are. Its clips are called by their files, as they were shown there (`calledByFile`). The person's `PREFERENCES.md` (in that folder, in `AGENT_WORKSPACE` and `AGENT_PREFS`, or where `--rules` says) go to `habits.take_over`.
 
 ```sh
 node app/takeover.js --from FOLDER                # a look, writes nothing
@@ -222,7 +222,7 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - `web/recording.js` gives the recorder (`web/voice`) this page. It ends a take when the playhead is not where the clock says, so a new way to move the playhead needs nothing.
 - `post` in `web/projects.js` sends a message of the page as the person's step, with what the server gives for it. It asks again as long as the server answers that it is still fetching. `error.refused`: the same comes the next time.
 - The sound of the preview goes to the meter first (`web/levels.js`) and then through its volume (`Screen.mute`). A bar has the meter where its list has the part `levels`.
-- The export: the scene is the one that is seen (`where().scene`), a cover is offered as a PNG, and `web/export.js` asks the package `export` for the plan and `Screen.export` writes the video, from a window of its own with the project as it was (`frozenFilm` in `web/bridge.js`), so that the person can go on. `web/look-first.js` has short words for each kind of finding of `export.check`: the lines of the package are for an agent. After an export the window says that the file is ready (`showReady` in `web/export.js`): it plays it, looks through all of it, goes back to the settings, or makes an empty cut with `scenes.new`. By itself it only looks for what is not as on the timeline (`Show.look`); asked for, it goes from end to end and tells of meant black and silence too (`whole`). "Keep my computer usable" is `gently` of `Show.export`. The window offers the formats that `web/sources/show.js` lists in `FORMATS`, and only MP4 while there is no list. Below them stand the two other editors: `handover.write` gives the timeline as a file, and the window shows what does not go along.
+- The export: the scene is the one that is seen (`where().scene`), a cover is offered as a PNG, and `web/export.js` asks the package `export` for the plan and `Screen.export` writes the video, from a window of its own with the project as it was (`frozenFilm` in `web/bridge.js`), so that the person can go on. `web/look-first.js` has short words for each kind of finding of `export.check`: the lines of the package are for an agent. After an export the window says that the file is ready (`showReady` in `web/export.js`): it plays it, looks through all of it, goes back to the settings, or makes an empty cut with `scenes.new`. By itself it only looks for what is not as on the timeline (`Show.look`); asked for, it goes from end to end and tells of meant black and silence too (`whole`). "Keep my computer usable" is `gently` of `Show.export`. Without its sound a film is planned with `sound: false`. What is listed in `STAYS` is there again for the next export, also after the page was loaded again; the size, the frame rate, the name and the part belong to one project. While one is written its button in the head says how far it is (`onExport`). The window offers the formats that `web/sources/show.js` lists in `FORMATS`, and only MP4 while there is no list. Below them stand the two other editors: `handover.write` gives the timeline as a file, and the window shows what does not go along.
 - The bin: `web/bin.js` with the files, `web/folders.js` with the opened folders (`/folders`; the key of a file there is `at:PATH`, and it is brought in before it is placed), `web/tile-menu.js` with the menu of a file. All of it goes through `askMedia` in `web/projects.js`, and the list of the server decides afterwards what is there and what it is called.
 - Files that are missing: `web/missing.js` names them on a card at the edge when a project opens, once for each, and the bin has them before the rest. The list is the server's (`missing`) and, for an old project that came without its bin, what `media.lost` says in the page. The page tells the editor which they are (`media` in `web/wants.js`), and `editor/missing.blood` stripes their clips and counts them. A project that is brought over keeps the name, length and words of a file that was missing there too (`server/takeover.js`).
 - Giving them back, and newer versions: `web/again.js`, from that card, from the tile, from the menu of a clip and from the menu of a folder. A file the person chooses is sent with `PUT /media/PROJECT?found=ID`, and a project kept in the browser takes it itself (`gave` in `web/alone/keep.js`). A `media.found` of the page goes through `Agents.foundFor`: a refusal has the files it may be as data (`may`), which a file of another length in bytes is asked about too, a yes has the others of the folder that came back (`also`) or may be it (`left`). `stamp` in the server's list changes when another file is under the same id: the page then takes the file anew, under another address, so that nothing it read of the old one stays.
@@ -239,7 +239,7 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - Recordings of the bin as one multicam clip (`web/recordings.js`): chosen with Ctrl or Shift, or ticked in a window. `News.Cameras` puts them behind everything else, lines them up, makes the clip and brings it to the playhead, all in one step.
 - What a setting does by itself stands beside it in every panel: the field `moves` of a number or a colour (`web/moves.js`, `animation/moves.blood`). Its presses go to `animation`, whichever panel it stands in.
 - Cameras (`editor/angles.blood`, `web/angles.js`): the row under the preview is about the multicam clip at the playhead. The digits are no tools, the row takes them itself while it is shown. A choice within a quarter of a second after the last one while it plays is for the same cut. Making such a clip has one way, from the menu and from the panel of the sounds (`sound.press` with `multicam`): the page hears the recordings first (`makeMulticam` in `web/needs.js`); where that isn't sure they stay as they stand, and a note says so.
-- What takes space: `web/storage.js`, from the gear. It measures when it is opened, and looks for files that are there more than once after the rest is shown (`?repeated=1`). What several projects share is told beside each, and counted once in the total. A project is deleted from there through `web/project-list.js`, with its question.
+- What takes space: `web/storage.js`, from the gear. It measures when it is opened, and looks for files that are there more than once after the rest is shown (`?repeated=1`). What several projects share is told beside each, and counted once in the total. A project is deleted from there through `web/project-list.js`, with its question; its line names exported videos and earlier versions from 1 MB on. What a deletion could not remove then is a row with its own button.
 - The page of projects: `web/project-list.js` with those of the server (`/projects?names=1`), or those this browser keeps when there is no server. The open project of a server has no Delete. `openProjectFile` in `web/projects.js` takes a `.json` and a `.bopcut`; the second goes to the server, or without one to `web/alone`.
 - Without a server: `web/alone` keeps the projects and their files in the browser, `?here=` names the open one ([README](web/alone/README.md)). The page loads it only when the header `Server-Timing: editor` is missing.
 - What a browser can not read goes to the server unread (`FOR_SERVER` in `web/open-file.js`), and the bin shows the name and kind of the answer.
@@ -335,6 +335,7 @@ A person's tab, a second tab and an agent are writers. Each sends steps to one `
 - **Undo** is a new step of the same writer: its edits are the kept `back`, and it says it replaces the kept `edits`. Redo is the other way round. The caller picks the mode; strict is the safe one.
 - **Undo across writers.** When another writer changed the same field since, a strict undo is refused and the step stays in the history. The person can undo by force, or `History.skip()` it: older steps can then be undone, strictly, and the skipped one stays done and in its place, with a mark (`Kept.passed`). When nothing else is left the marks go and it is the next again. Redo has the same (`skip_redo`): a step that can't be done again never stands before the person's own. The editor does both by itself and says why.
 - **When the log refuses an undo** the step goes back to its place among the others, by its number (`Kept.at`), and is passed over: asked again the log would refuse it again. That holds also when a new step came meanwhile, which empties what can be redone (`History.cleared`).
+- **What a page missed while it loaded again** (`Client.missed`, the call `missed`): the seat asks the server for the steps after the last one the page before had, and the history learns of them in the log's order, with what takes each back as the log applied it. An own step that the server refused meanwhile is taken up once more and refused, so that the history has it as it is.
 - **After a gap** (`History.after_gap`, `setHistory` with `"gap":true`): a writer that loaded the whole text again may have missed steps. What its history has is then undone strictly, a person's own steps too, so that nothing it never heard of is written over.
 - **Undo of what an agent did.** A writer that is no agent (`is_agent`) keeps the steps of the agents in its history too, where the log has them: before its own steps that still wait. The first step of a call names nothing, the others say with `turn` which was the first, and those that stand side by side become one (`history_came`; the id is then "agent#5-7"). `Client.begin_turn`, the call `turn` of the host, begins a call (`Agents` does it before each). The undo is a step of the person with `"undo":"agent#5-7"`, strict in every case. The agent, and a second tab of the person, take what it names out of what they can undo (`History.taken`) until somebody does it again. An undo or redo of the agent itself is one more thing that happened. When an undo is refused, the editor says why and passes over the step (`Editor.undo`).
 - **One step out of the middle** (`Client.undo_step`) is the same undo with the same rule: its `back`, strict against what it made. What a later step changed too is refused, and `Client.changed_by` names that step. Clips that would lie on each other afterwards, or a gap, are for the log to refuse, as after any step.
@@ -377,7 +378,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `setTrack` | `scene`, `id`, `set`, `to` |
 | `insertNote` | `scene`, `value`, `key`, `before` |
 | `removeNote` | `scene`, `id` (the note's key) |
-| `replaceNote` | `scene`, `id`, `value`, `key` |
+| `replaceNote` | `scene`, `id`, `value`, `key`, `only`: `"place"` when only the time, the duration and the clips of `value` are taken. A reader from before takes all of it |
 | `setScene` | `scene`, `set`, `to` |
 
 A change of a clip:
@@ -451,6 +452,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | `refused` | `seq`, `why` | | `told` |
 | `takeUp` | | a step this writer made before it was loaded again | |
 | `history` | | | the history as JSON after the first line |
+| `missed` | | a list of steps of the log | |
 | `setHistory` | `gap`: the project has steps which the history knows nothing of | the history | |
 | `propose` | | a step | `answer`: `accepted` (`number`, `overwrote`; the step follows as every writer gets it), `known`, `refused` (`at`, `why`, `by`, `now`), `gap` (`want`), `bad` (`why`) |
 | `since` | `number` | | `first`, `steps`: `[[number, length], …]`, the steps follow |
@@ -474,7 +476,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | `journal.js` | The calls that make the project again |
 | `host.js` | `Host`: open, the calls of a writer and of the log, and what happens after a trap |
 | `crash.js`, `crash-test.mjs` | The crash file, and the test that plays it in the VM |
-| `keep.js` | A writer's history and its unanswered steps in the browser's storage while the page loads again: written when the page goes (`pagehide`), used when the project is still on the same line of steps |
+| `keep.js` | A writer's history and its unanswered steps in the browser's storage while the page loads again: written when the page goes (`pagehide`), used when the project is still on the same line of steps. The newest steps, up to a million letters |
 
 - **The journal** is the calls that opened the project (`open`, and `setHistory` for a writer) and every call since that changed it, as bytes. Played into a new module it gives the project back, with its history and the steps that wait for the log. Of a drag only the last `again` is kept.
 - **It shrinks.** A writer's host cuts it when nothing waits for the log: the text, the counts and the history become the new start (`checkpoint`, by itself after 256 calls). The log's host cuts it by number: `save()` gives the text at step N, and `saved(save)` after the text is stored drops the steps up to N from the journal and from the log.
@@ -534,6 +536,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `hdr.js`, `hdr-worker.js` | A photo with real light (`.hdr`) as the picture a 3D scene reads |
 | `heic.js` | A photo as a phone writes it, as a JPEG |
 | `buildings.js`, `buildings-worker.js`, `blocks/`, `thread.js` | A building saved in Minecraft as a 3D model; `thread.js` runs what takes long beside the server |
+| `made-models.js`, `made-models-worker.js` | Models made from a few words or a picture, with what is in `blocks/`: a skin that is drawn (`skin.js`) or read and the character it is for (`person.js`), six places to stand in (`sets.js`), a face of stickers (`stickers.js`) that is drawn (`drawn-face.js`) or comes from a folder (`face-pack.js`) |
 | `same.js` | Media that several projects have is stored once |
 | `people.js` | What people did since a package learnt from it last: the steps of writers that are no agents, in memory only, the latest 500 or 1 MB of a project. `habits.gather` gets them after its first line, one in a line with what each replaced: before a draft of an agent begins, before `habits.list` and `habits.start`, before a project closes and before the server ends. What `habits.start` answers stands above the first `read` of each conversation |
 | `picture.js` | The small picture of a project for the list, `<project>/picture-<step>.webp`: which step it shows is in its name, so it is no part of the project and nothing has to be drawn to know that it is old. `web/project-picture.js` draws it when the page rests |
@@ -542,6 +545,29 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
 | `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
 | `folders-http.js` | `foldersHandler(agents)`: the folders the person opens, and what lies in them |
+
+### Face stickers of one's own
+
+A folder with PNGs, see-through around the drawing, and a `pack.json`:
+
+```json
+{"stickers":[
+  {"file":"eye.png","slot":"eye","look":"open","size":[0.8,0.6]},
+  {"file":"wink.png","slot":"eye","look":"closed","size":[0.8,0.6],"pupil":false},
+  {"file":"grin.png","slot":"mouth","look":"grin","size":[0.9,0.4]}]}
+```
+
+| Field | What it is |
+| --- | --- |
+| `slot` | `eye`, `pupil`, `brow`, `mouth` or `extra` |
+| `look` | one word, by which `model.face` finds it; `open` eyes, a `neutral` brow and a `smile` are worn at rest |
+| `size` | of the whole picture, wide and high. All lengths are in distances between the two eyes |
+| `side` | `R` or `L`, the character's own; without it for both, mirrored on the left |
+| `shift` | from its place, away from the nose and up |
+| `pupil` | under an eye: `false` for none, or `[away from the nose, up, size]` |
+| `style` | keeps the faces of several characters in one pack; `model.stickers` takes one with `"style"` |
+
+Beside `"stickers"`: `"places"`, where a slot goes on a head without a face, as `{"mouth":[0,-0.6]}`, and `"only":true`, which leaves out what the drawn face would add for the looks a pack does not have.
 
 ### The files of a project, for a page
 
@@ -561,8 +587,8 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `GET /folders?in=PATH` | what lies in an opened folder or below it: `{"ok":true,"path","entries":[{"name","path","kind","bytes"}],"more"}`, folders first. `kind` is `folder`, `video`, `audio`, `image` or `model` (.glb); other files are left out |
 | `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
 
-| `GET /projects` | what takes space, the largest first: `{"ok":true,"projects":[{"id","bytes","media","versions","loose"}],"fetching"}`. `media` are the copies in the project's folder, `loose` those of them the bin does not have any more, `fetching` what lies there of links |
-| `GET /projects?repeated=1` | media of 4 MB and more that projects store more than once, only counted: `{"ok":true,"files","bytes","left"}`. It reads whole files. `POST /projects` with `{"merge":true}` makes one file with several names of them; names in open projects stay (`left`). Only when the person asks, never by itself: it needs an `Origin`. A file with several names is never written into, only replaced |
+| `GET /projects` | what takes space, the largest first: `{"ok":true,"projects":[{"id","bytes","media","versions","films","loose"}],"fetching","left","app"}`. `films` is what was exported into the project's folder, `left` what was deleted and could not be removed then, `app` the editor's own folder where the host names it. `media` are the copies in the project's folder, `loose` those of them the bin does not have any more, `fetching` what lies there of links |
+| `GET /projects?repeated=1` | media of 4 MB and more that projects store more than once, only counted: `{"ok":true,"files","bytes","left"}`. It reads whole files. `POST /projects` with `{"merge":true}` makes one file with several names of them; names in open projects stay (`left`). With `{"left":true}` it takes away what was left of deleted projects. Only when the person asks, never by itself: it needs an `Origin`. A file with several names is never written into, only replaced |
 | `GET /projects?names=1` | the list for a page, the one changed last first: `{"ok":true,"projects":[{"id","name","changed","seconds","width","height"}]}` |
 | `POST /projects/PROJECT` | `{"clear":true}` takes the loose copies away: `{"ok":true,"bytes"}`. One of the last ten minutes stays |
 | `DELETE /projects/PROJECT` | deletes the project and all of its folder, for good; the page asks the person first. Files in opened folders stay. Who has it open hears `gone`. It needs an `Origin`, as opening a folder does. 409 when another server has it open, 503 when a file of it is in use; nothing is gone then |
