@@ -71,7 +71,7 @@ test "the settings show the tools that fit, and a press uses one" {
     assert shown(c, with(r#"{"place":"settings","clips":["take"]}"#, WORDS)) == "|button tool:tighten=|button tool:face=|button tool:clean=|button tool:captions=|"
     assert shown(c, r#"{"place":"settings","clips":[]}"#) == "||"
     assert send(mut c, "press", with(r#"{"place":"settings","clips":["song"],"key":"tool:fade"}"#, WORDS)).starts_with("ok ")
-    assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:tighten"}"#, WORDS)) == r#"{"needs":["pauses"],"clips":["take"],"media":[],"send":{"do":"moments.tighten","scene":"s","clips":["take"],"person":true,"lang":"en"}}"#
+    assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:tighten"}"#, WORDS)) == r#"{"needs":["pauses"],"clips":["take"],"media":["tune"],"parts":{"tune":[[0,20]]},"beside":["tune"],"send":{"do":"moments.tighten","scene":"s","clips":["take"],"person":true,"lang":"en"}}"#
     assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:captions","lang":"en"}"#, WORDS)).starts_with("ok ")
 }
 
@@ -81,8 +81,14 @@ test "a press on a recording nobody has heard yet asks for its words first, or f
     let captions = send(mut c, "press", r#"{"place":"settings","clips":["take"],"key":"tool:captions","lang":"en"}"#)
     assert captions.starts_with("{\"needs\":[\"heard\"],\"hear\":[{\"media\":\"rec\"") && captions.contains("\"send\":{")
     let tighten = send(mut c, "press", r#"{"place":"settings","clips":["take"],"key":"tool:tighten","lang":"en"}"#)
-    // The song beside it is not listened to.
-    assert tighten == r#"{"needs":["pauses"],"clips":["take"],"media":["rec"],"send":{"do":"moments.tighten","scene":"s","clips":["take"],"person":true,"lang":"en","voices":["take"],"words":{},"pad":0.12}}"#
+    // The song beside it may be a second voice.
+    assert tighten == r#"{"needs":["pauses"],"clips":["take"],"media":["rec","tune"],"parts":{"rec":[[0,10]],"tune":[[0,20]]},"beside":["tune"],"send":{"do":"moments.tighten","scene":"s","clips":["take"],"person":true,"lang":"en","voices":["take"],"words":{}}}"#
+    // Its second audio track is another sound than the one the words are of, and only what plays is measured.
+    c.project.scenes[0].tracks.main.clips = [clip_from("take", .Video("rec"), 0.0, 10.0, 30.0), clip_from("more", .Video("rec"), 10.0, 5.0, 42.0), clip_from("far", .Video("rec"), 15.0, 5.0, 90.0)]
+    for i in 0..3 { c.project.scenes[0].tracks.main.clips[i].params.set("sound.track", .Number(1.0)) }
+    c.project.scenes[0].tracks.audio = []
+    assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:tighten","lang":"en"}"#, WORDS)).contains(r#""media":["rec#1"],"parts":{"rec#1":[[30,47],[90,95]]},"beside":[],"#)
+    c = talk()
     let duck = send(mut c, "press", r#"{"place":"settings","clips":["song"],"key":"tool:duck","lang":"id"}"#)
     assert duck.starts_with("{\"needs\":[],\"clips\":[\"song\"],\"send\":{") && duck.contains("\"do\":\"sound.duck\"") && duck.contains("\"lang\":\"id\"")
 }

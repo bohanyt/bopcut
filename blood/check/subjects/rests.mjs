@@ -1,10 +1,10 @@
 // A voice that nobody has a word of: the page hears where it rests. Its pauses are counted and cut on one press, and music
-// makes way for it.
+// makes way for it. Nobody who speaks softly, seldom, on another audio track or into a second microphone is cut off.
 import { equal } from "../lib/checks.mjs";
 import { project, scene, TEXT, track } from "../lib/project.mjs";
 import { wav } from "../lib/sounds.mjs";
 
-export const seconds = 75;
+export const seconds = 150;
 
 const S = 120_000;
 /** When somebody is heard in the voice, in seconds: it rests for 1, for 0.5 and for 1.5. */
@@ -20,15 +20,19 @@ const MADE = project("Rests", [
 
 export default async function (first, check) {
 	const sounds = [["a1", "voice.wav", 9, voice], ["a2", "song.wav", 12, song]].map(([id, name, seconds, hears]) => ({ id, name, what: "sound", seconds, bytes: wav(seconds, hears).toString("base64") }));
-	const open = (page) =>
+	/** Files with `bytes` are WAV, `make` names one that is made in the page. */
+	const open = (page, made = MADE, files = sounds) =>
 		page.tab.evaluate(
 			async ([made, files]) => {
-				const list = madeUpFiles(files.map(({ bytes, ...file }) => file));
-				for (const [i, { bytes }] of files.entries()) list[i].url = URL.createObjectURL(await (await fetch(`data:audio/wav;base64,${bytes}`)).blob());
+				const list = madeUpFiles(files.map(({ bytes, make, ...file }) => file));
+				for (const [i, { bytes, make }] of files.entries()) {
+					if (bytes || make) list[i].url = URL.createObjectURL(make ? await window[make]() : await (await fetch(`data:audio/wav;base64,${bytes}`)).blob());
+				}
 				await editor.openProject(made, list);
 			},
-			[JSON.stringify(MADE), sounds],
+			[JSON.stringify(made), files],
 		);
+	const heard = (id, seconds, hears) => ({ id, name: `${id}.wav`, what: "sound", seconds, bytes: wav(seconds, hears).toString("base64") });
 	const clipsOf = async (page) => {
 		const { overlay, audio } = JSON.parse(await page.tab.evaluate(() => editor.projectText())).scenes[0].tracks;
 		const all = [...overlay, ...audio].flatMap((row) => row.elements);
@@ -98,7 +102,7 @@ export default async function (first, check) {
 		await tool("Song", "duck");
 		await first.until(() => /-duck-/.test(editor.projectText()), "the keys of the volume", 20000);
 		await first.settle();
-		equal(await note(), "Sekarang lebih pelan saat ada yang bicara.", "what it says");
+		equal(await note(), "Sekarang lebih pelan saat ada yang bicara. Dianggap suara orang: Voice", "what it says");
 		const { keys } = (await clipsOf(first)).song[0].animations.volume;
 		const at = (second) => {
 			const [before, after] = [keys.findLast(({ time }) => time <= second * S), keys.find(({ time }) => time >= second * S)];
@@ -118,6 +122,131 @@ export default async function (first, check) {
 		await first.until(() => document.querySelector("#note")?.textContent.startsWith("Tidak ada yang bicara"), "the reason", 20000);
 		equal(await note(), "Tidak ada yang bicara di sini, jadi tidak ada yang berubah.", "what it says");
 	});
+	/** One voice by itself, with `more` beside it. */
+	const alone = (one, more = [], main = []) => project("Alone", [scene("s", "Main scene", [], track("t1", "Video", "video", main), [one, ...more].map((clip, i) => track(`a${i}`, clip.name, "audio", [clip])), { isMain: true })]);
+	const rowOf = async (media) => JSON.parse(await tab.evaluate(() => editor.projectText())).scenes[0].tracks.audio.flatMap((row) => row.elements).filter((one) => one.mediaId === media).sort((a, b) => a.startTime - b.startTime);
+	/** Presses, cuts, and answers what the card said and which seconds of the file are left. */
+	const cut = async (name, media) => {
+		await tool(name, "tighten");
+		await ready(first);
+		const said = await line(first);
+		await tab.locator("#pauses .go").click();
+		await first.until(() => !document.querySelector("#pauses"), "the card to go");
+		await first.settle();
+		return { said, left: (await rowOf(media)).map(({ trimStart, duration }) => [trimStart / S, (trimStart + duration) / S]) };
+	};
+	const keeps = (left, parts) => {
+		for (const [from, to] of parts) if (!left.some(([a, b]) => a <= from + 0.01 && b >= to - 0.01)) throw Error(`what is said from ${from} to ${to} s is cut: ${JSON.stringify(left)} is left`);
+	};
+	/** The noise of a room, and who speaks when and how loud, `[from, to, level]`. */
+	const room = (high, parts) => (t) => {
+		const part = parts.find(([from, to]) => t >= from && t < to);
+		const noise = Math.sin(t * 91234.567) * 43758.5453;
+		return high * 2 * (noise - Math.floor(noise) - 0.5) + (part ? part[2] * Math.sin(t * 300 * 2 * Math.PI) * (0.7 + 0.3 * Math.sin(t * 25)) : 0);
+	};
+	await check("a second person who is 20 dB softer, over the noise of a room, is not cut", async () => {
+		const said = [[0, 2, 0.45], [3, 4.5, 0.045], [5.5, 7, 0.45], [8, 9, 0.045]];
+		await open(first, alone(clip("both", "Both", sound("b1"), 0, 9)), [heard("b1", 9, room(0.017, said))]);
+		const got = await cut("Both", "b1");
+		keeps(got.left, said);
+		equal(got.left.length, 4, "parts");
+		return got.said;
+	});
+	await check("nor is somebody who says two words in half a minute", async () => {
+		const said = [[10, 10.6, 0.06], [20, 21, 0.1]];
+		await open(first, alone(clip("rare", "Rare", sound("r1"), 0, 30)), [heard("r1", 30, room(0.001, said))]);
+		const got = await cut("Rare", "r1");
+		keeps(got.left, said);
+		const long = got.left.reduce((sum, [from, to]) => sum + to - from, 0);
+		if (long > 13) throw Error(`${long} s are left`);
+		return got.said;
+	});
+	await check("a clip that plays the second audio track of its file goes by that one", async () => {
+		await tab.evaluate(
+			([bytes, other]) => {
+				window.twoTracks = async () => {
+					const { AudioBufferSource, BufferTarget, Mp4OutputFormat, Output } = await import("mediabunny");
+					const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
+					const sources = [bytes, other].map(() => new AudioBufferSource({ codec: "pcm-s16" }));
+					for (const source of sources) output.addAudioTrack(source);
+					await output.start();
+					const context = new OfflineAudioContext(1, 1, 16000);
+					for (const [i, one] of [bytes, other].entries()) await sources[i].add(await context.decodeAudioData(await (await fetch(`data:audio/wav;base64,${one}`)).arrayBuffer()));
+					await output.finalize();
+					return new Blob([output.target.buffer], { type: "audio/mp4" });
+				};
+			},
+			[wav(9, song).toString("base64"), sounds[0].bytes],
+		);
+		const made = alone({ ...clip("mic", "Mic", sound("m1"), 0, 9), params: { "sound.track": 1 } }, [clip("song", "Song", sound("a2"), 0, 12)]);
+		const files = [{ id: "m1", name: "stream.mp4", what: "sound", seconds: 9, make: "twoTracks" }, sounds[1]];
+		await open(first, made, files);
+		const got = await cut("Mic", "m1");
+		if (!got.said.startsWith("3 jeda")) throw Error(`it says "${got.said}"`);
+		keeps(got.left, HEARD);
+		await open(first, made, files);
+		await tool("Song", "duck");
+		await first.until(() => /-duck-/.test(editor.projectText()), "the keys of the volume", 20000);
+		return got.said;
+	});
+	await check("a video without a sound holds neither of the two back", async () => {
+		await tab.evaluate(() => {
+			window.silentFilm = async () => {
+				const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 36 });
+				const ink = canvas.getContext("2d");
+				const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: "video/webm;codecs=vp8" });
+				const parts = [];
+				recorder.ondataavailable = ({ data }) => parts.push(data);
+				const stopped = new Promise((done) => (recorder.onstop = done));
+				recorder.start();
+				for (let i = 0; i < 40; i++) {
+					ink.fillStyle = `hsl(${i * 9} 60% 40%)`;
+					ink.fillRect(0, 0, 64, 36);
+					await new Promise((done) => setTimeout(done, 33));
+				}
+				recorder.stop();
+				await stopped;
+				return new Blob(parts, { type: "video/webm" });
+			};
+		});
+		const made = alone(clip("voice", "Voice", sound("a1"), 0, 9), [clip("song", "Song", sound("a2"), 0, 12)], [clip("cam", "Cam", { type: "video", mediaId: "v1" }, 0, 1)]);
+		const files = [...sounds, { id: "v1", name: "cam.webm", what: "video", seconds: 1.2, hue: 90, make: "silentFilm" }];
+		await open(first, made, files);
+		await tool("Song", "duck");
+		await first.until(() => /-duck-/.test(editor.projectText()), "the keys of the volume", 20000);
+		const got = await cut("Voice", "a1");
+		if (!got.said.startsWith("3 jeda")) throw Error(`it says "${got.said}"`);
+		return got.said;
+	});
+	await check("a second microphone is cut along, unless the person says no, and the song plays on", async () => {
+		// The guest speaks in the last rest of the host.
+		const said = [[0.2, 1.8, 0.1], [3.1, 4, 0.1], [6.4, 7.1, 0.1], [7.6, 8.8, 0.1]];
+		const made = alone(clip("voice", "Voice", sound("a1"), 0, 9), [clip("guest", "Guest", sound("g1"), 0, 9), clip("song", "Song", sound("a2"), 0, 12)]);
+		await open(first, made, [...sounds, heard("g1", 9, room(0.0005, said))]);
+		await tool("Voice", "tighten");
+		await ready(first);
+		await first.look("two-microphones");
+		const boxes = () => tab.evaluate(() => [...document.querySelectorAll("#pauses fieldset label")].map((one) => `${one.textContent} ${one.querySelector("input").checked}`).join(", "));
+		equal(await boxes(), "Guest true, Song false", "what is cut too");
+		equal(await tab.textContent("#pauses .uncut"), "1 suara lain tidak ikut dipotong", "what is not");
+		const both = await line(first);
+		await tab.locator("#pauses fieldset label", { hasText: "Guest" }).click();
+		equal(await tab.textContent("#pauses .uncut"), "2 suara lain tidak ikut dipotong", "what is not then");
+		const one = await line(first);
+		if (both === one) throw Error(`with and without the guest it says "${one}"`);
+		await tab.locator("#pauses fieldset label", { hasText: "Guest" }).click();
+		await tab.locator("#pauses .go").click();
+		await first.until(() => !document.querySelector("#pauses"), "the card to go");
+		await first.settle();
+		const [host, guest, tune] = [await rowOf("a1"), await rowOf("g1"), await rowOf("a2")];
+		const places = (row) => row.map(({ startTime, trimStart, duration }) => [startTime, trimStart, duration].join()).join(" ");
+		equal(places(guest), places(host), "where the two are");
+		equal([tune.length, tune[0].duration / S].join(), "1,12", "the song");
+		keeps(guest.map(({ trimStart, duration }) => [trimStart / S, (trimStart + duration) / S]), said);
+		return both;
+	});
+	await open(first);
+	await first.settle();
 	await check("on a phone, in English", async () => {
 		const phone = await first.another({ project: null, hand: [390, 844], sharpness: 2 });
 		try {

@@ -185,8 +185,8 @@ body.fingers {
 .fingers :is(#dialog, #icons, #links) input:not([type="radio"], [type="checkbox"]) { height: 44px; }
 .fingers :is(#projects, #storage) li { min-height: 48px; }
 .fingers :is(#projects, #storage) li:not(.project) a { padding-block: 13px; }
-.fingers :is(#like, #cameras, #again) label { height: 44px; }
-.fingers :is(#like, #cameras, #links, #again) :is([type="checkbox"], [type="radio"]) { width: 22px; height: 22px; }
+.fingers :is(#like, #cameras, #again, #pauses fieldset) label { height: 44px; }
+.fingers :is(#like, #cameras, #links, #again, #pauses) :is([type="checkbox"], [type="radio"]) { width: 22px; height: 22px; }
 .fingers #links .choices label { min-height: 44px; }
 .fingers #links .part > :first-child { min-height: 48px; }
 .fingers :is(#waiting, #changes) .buttons button, .fingers :is(#small, #away) .buttons button, .fingers .coming .again { height: 44px; padding: 0 14px; }

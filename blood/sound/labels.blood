@@ -97,7 +97,7 @@ priv fn words_known() -> Vec<Word> {
         word("This one is no recording.", "Ini bukan rekaman."), word("Separate voice", "Pisahkan suara"), word("Speech", "Omongan"), word("Background", "Latar")
         word("Voice from text", "Suara dari teks"), word("Read aloud", "Bacakan"), word("Beep over it", "Tutup dengan bunyi bip"), word("Select a text first.", "Pilih teksnya dulu.")
         word("The text changed meanwhile, so its voice is only in the media.", "Teksnya sudah berubah, jadi suaranya hanya ada di media.")
-        word("Now it is quieter while somebody speaks.", "Sekarang lebih pelan saat ada yang bicara.")
+        word("Now it is quieter while somebody speaks.", "Sekarang lebih pelan saat ada yang bicara."), word("Taken for a voice", "Dianggap suara orang")
         word("Nobody speaks here, so nothing changes.", "Tidak ada yang bicara di sini, jadi tidak ada yang berubah.")
         word("Nobody speaks while this plays, so nothing changes.", "Tidak ada yang bicara selama klip ini diputar, jadi tidak ada yang berubah.")
         word("Make captions of this recording first: they tell when nobody speaks.", "Buat dulu teks dari rekaman ini: dari situ ketahuan kapan tidak ada yang bicara.")

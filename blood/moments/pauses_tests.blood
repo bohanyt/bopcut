@@ -117,3 +117,82 @@ test "without words a person's own voice is cut where it is quiet, and the count
     assert send(mut c, "tighten", by_ear("song", "tune", "[[0,20]]", ",\"lang\":\"id\"")) == "Tidak ada yang terdengar bicara di sini."
     assert send(mut c, "tighten", by_ear("song", "tune", "[]", ",\"try\":true")).starts_with("{\"cuts\":0,")
 }
+
+/// How loud files of ten seconds were measured, each with its quiet places: `"loud":{…}`.
+priv fn ears(files: Vec<(str, str)>) -> str {
+    let levels: Vec<str> = []
+    for _ in 0..20 { levels.push("-20") }
+    let end = "}"
+    let all: Vec<str> = []
+    for x in files { all.push("\"${x.0}\":{\"step\":0.5,\"levels\":[${std.text.join(levels, ",")}],\"quiet\":${x.1}$end") }
+    "\"loud\":{${std.text.join(all, ",")}$end"
+}
+
+priv fn sound_row(id: str, file: str) -> project.Track { project.Track { id: "$id row", kind: .Audio, clips: [clip_from(id, .Sound(file.clone()), 0.0, 10.0, 0.0)] } }
+
+/// Two microphones and a song, each on its track.
+priv fn two_microphones() -> project.Client {
+    let c = talk()
+    c.project.scenes[0].tracks.main.clips = []
+    c.project.scenes[0].tracks.audio = [sound_row("host", "one"), sound_row("guest", "two"), sound_row("song", "tune")]
+    c
+}
+
+priv const ONE_MICROPHONE: str = r#"{"clips":["host"],"voices":["host"],"person":true,"words":{}}"#
+
+test "a second microphone that would play on is told, and is cut along where nobody speaks in either" {
+    let c = two_microphones()
+    let loud = ears([("one", "[[2,3],[5,6],[8,9]]"), ("two", "[[2,3],[5,5.2],[6.2,7],[8,9]]"), ("tune", "[]")])
+    let tried = send(mut c, "tighten", with(ONE_MICROPHONE, "$loud,\"try\":true"))
+    assert tried.starts_with("{\"cuts\":3,")
+    assert tried.contains(r#""uncut":[{"name":"guest","more":0,"clips":["guest"],"speaks":true,"locked":false},{"name":"song","more":0,"clips":["song"],"speaks":false,"locked":false}]"#)
+    // The guest speaks from 5.2 to 6.2, where the host is quiet.
+    let both = send(mut c, "tighten", with(ONE_MICROPHONE, "$loud,\"along\":[\"guest\"],\"try\":true"))
+    assert both.starts_with("{\"cuts\":2,") && both.contains("\"uncut\":[{\"name\":\"song\"")
+    assert send(mut c, "tighten", with(ONE_MICROPHONE, "$loud,\"along\":[\"guest\"]")).starts_with("ok {\"cuts\":2,")
+    assert spans(c.project, 0, "host row") == spans(c.project, 0, "guest row") && spans(c.project, 0, "song row") == "0-10@0"
+    // A song that goes along holds no cut back, and neither does one that could not be read.
+    let d = two_microphones()
+    let some = ears([("one", "[[2,3],[5,6],[8,9]]"), ("tune", "[]")])
+    assert send(mut d, "tighten", with(ONE_MICROPHONE, "$some,\"along\":[\"song\",\"guest\"]")).starts_with("ok {\"cuts\":3,")
+    assert spans(d.project, 0, "host row") == spans(d.project, 0, "song row") && spans(d.project, 0, "host row") == spans(d.project, 0, "guest row")
+}
+
+test "a clip goes by the audio track it plays" {
+    let c = two_microphones()
+    c.project.scenes[0].tracks.audio[0].clips[0].params.set("sound.track", .Number(1.0))
+    let first = ears([("one", "[[1,2],[4,5]]")])
+    let second = ears([("one", "[[1,2],[4,5]]"), ("one#1", "[[6,7]]")])
+    assert send(mut c, "tighten", with(ONE_MICROPHONE, first)) == "The sound of this clip can't be read."
+    assert send(mut c, "tighten", with(ONE_MICROPHONE, "$second,\"try\":true")).contains("\n6.133-6.867 gap")
+    // The words are those of the first one.
+    let words = "$second,\"words\":{\"one\":[[\"so\",0,6.5],[\"yes\",7.9,10]]}"
+    assert send(mut c, "tighten", with(r#"{"clips":["host"],"voices":["host"],"person":true,"try":true}"#, words)).contains("\n6.133-6.867 gap")
+}
+
+test "a video without a sound is quiet, and holds nothing back" {
+    let c = two_microphones()
+    c.project.scenes[0].tracks.main.clips = [clip_from("cam", .Video("film"), 0.0, 10.0, 0.0)]
+    let loud = ears([("one", "[[2,3],[5,6]]"), ("film", "[[0,10]]")])
+    assert send(mut c, "tighten", with(ONE_MICROPHONE, "$loud,\"try\":true")).starts_with("{\"cuts\":2,")
+    assert send(mut c, "tighten", with(r#"{"clips":["cam"],"voices":["cam"],"person":true,"words":{}}"#, ears([("film", "[[0,10]]")]))) == "Nobody is heard speaking here."
+}
+
+priv fn heard_told(quiet: Vec<Span>) -> str { std.text.join(["${num(x.from)}-${num(x.to)}" for x in heard_of(Span { from: 0.0, to: 10.0 }, quiet)], " ") }
+
+test "a click is nothing, several of them may be somebody" {
+    assert heard_told([Span { from: 2.0, to: 4.0 }, Span { from: 4.05, to: 6.0 }]) == "0-2 6-10"
+    assert heard_told([Span { from: 2.0, to: 4.0 }, Span { from: 4.05, to: 4.3 }, Span { from: 4.38, to: 6.0 }]) == "0-2 4-4.05 4.3-4.38 6-10"
+}
+
+test "what is left after the most cuts of one press is told" {
+    let c = two_microphones()
+    let quiet: Vec<str> = []
+    for i in 0..450 { quiet.push("[${i},${i}.6]") }
+    c.project.scenes[0].tracks.audio = [project.Track { id: "host row", kind: .Audio, clips: [clip_from("host", .Sound("one"), 0.0, 450.0, 0.0)] }]
+    c.project.scenes[0].tracks.audio[0].clips[0].source_duration = .Some(at(450.0))
+    let places = "[${std.text.join(quiet, ",")}]"
+    let loud = ears([("one", places)])
+    let tried = send(mut c, "tighten", with(ONE_MICROPHONE, "$loud,\"try\":true"))
+    assert tried.starts_with("{\"cuts\":400,") && tried.contains("\"left\":50,")
+}
