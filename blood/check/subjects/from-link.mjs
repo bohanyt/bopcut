@@ -15,8 +15,9 @@ export const seconds = 240;
 
 export default async function (first, check, { steps }) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "from-link-")).replaceAll("\\", "/");
-	const env = { FAKE_FILM: process.env.FILM, FAKE_SMALL: `${folder}/small.mp4`, FAKE_GO: `${folder}/go` };
-	execFileSync("ffmpeg", ["-v", "error", "-y", "-i", process.env.FILM, "-vf", "negate,scale=160:90", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", env.FAKE_SMALL]);
+	const env = { FAKE_FILM: `${folder}/full.mp4`, FAKE_SMALL: `${folder}/small.mp4`, FAKE_GO: `${folder}/go` };
+	// Two seconds of it: a browser without a graphics card writes ten seconds of computing for each.
+	for (const [look, to] of [["scale=640:360", env.FAKE_FILM], ["negate,scale=160:90", env.FAKE_SMALL]]) execFileSync("ffmpeg", ["-v", "error", "-y", "-i", process.env.FILM, "-t", "2", "-vf", look, "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", to]);
 	const before = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
 	Object.assign(process.env, env);
 	try {
@@ -102,7 +103,7 @@ async function run(page, check, steps, { FAKE_GO }) {
 		const file = await written(async () => fs.writeFileSync(FAKE_GO, ""));
 		const seen = seenIn(file);
 		equal(seen.color, "red", "the color at 1 s, as in the full one");
-		if (Math.abs(seen.long - 6) > 0.1) throw Error(`${seen.long} s long`);
+		if (Math.abs(seen.long - 2) > 0.1) throw Error(`${seen.long} s long`);
 		await page.until(() => !document.querySelector(".coming"), "the line to go", 10000);
 	});
 
@@ -144,8 +145,8 @@ async function run(page, check, steps, { FAKE_GO }) {
 		await exports();
 		equal(await buttons(), "Export", "the buttons: a part comes as it is");
 		const file = await written(() => tab.locator("#export .go").click());
-		const { long, color } = seenIn(file, 7);
-		if (Math.abs(long - 12) > 0.2) throw Error(`${long} s long`);
-		equal(color, "red", "the color at 7 s, where the second part begins");
+		const { long, color } = seenIn(file, 3);
+		if (Math.abs(long - 4) > 0.2) throw Error(`${long} s long`);
+		equal(color, "red", "the color at 3 s, in the second part");
 	});
 }
