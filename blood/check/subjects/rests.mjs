@@ -189,6 +189,27 @@ export default async function (first, check) {
 		await first.until(() => /-duck-/.test(editor.projectText()), "the keys of the volume", 20000);
 		return got.said;
 	});
+	await check("a sound that can't be read to its end is not taken for silence", async () => {
+		await open(first);
+		await tab.evaluate(async () => {
+			const { AudioSampleSink } = await import("mediabunny");
+			const samples = AudioSampleSink.prototype.samples;
+			window.readAgain = () => (AudioSampleSink.prototype.samples = samples);
+			AudioSampleSink.prototype.samples = async function* () {
+				throw new TypeError("Failed to fetch");
+			};
+		});
+		try {
+			await tool("Voice", "tighten");
+			await first.until(() => document.querySelector("#pauses [role=status]")?.textContent === "Sebagian suara ini tidak terbaca. Coba lagi.", "why nothing is cut", 20000);
+			equal(await tab.locator("#pauses .go").isDisabled(), true, "nothing to press then");
+			await tab.keyboard.press("Escape");
+			await first.until(() => !document.querySelector("#pauses"), "the card to go");
+			equal((await clipsOf(first)).voice.length, 1, "parts of the voice");
+		} finally {
+			await tab.evaluate(() => window.readAgain());
+		}
+	});
 	await check("a video without a sound holds neither of the two back", async () => {
 		await tab.evaluate(() => {
 			window.silentFilm = async () => {

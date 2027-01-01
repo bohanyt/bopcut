@@ -65,7 +65,7 @@ It knows nothing of what is meant. A quiet sentence that turns everything around
 
 The line between quiet and heard lies a little above the room, which is what the quietest places stay under: a second voice that is far softer than the first is heard. Where the two can't be told apart nothing is quiet.
 
-For a person's press the page measures only what the clips play. Then `parts` has those seconds of the file, and another audio track than the first has a name of its own, `"rec#1"` (`picture.wave_file`). A voice is told from music and effects by several rests between its beginning and its end, and from a beat by sounds that are longer and not in step (`sound.rests_as_voice`).
+For a person's press the page measures only what the clips play. Then `parts` has those seconds of the file, and another audio track than the first has a name of its own, `"rec#1"` (`picture.wave_file`). A sound beside them is cut along, and holds a cut back where it is heard, unless it goes on as music, noise or a beat does: somebody may say one thing in an hour (`may_speak`).
 
 Without it finding goes by the words alone, without words by the loudness alone, and the answer has a `note` that says so. Silences are only ever cut where they were measured, never where words are merely missing: somebody may be laughing there.
 

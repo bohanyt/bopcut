@@ -78,8 +78,9 @@ export async function openPauses(got, goOn, listen) {
 		go.disabled = slider.disabled = true;
 		try {
 			if (!goOn()) return card.close();
-			const { cuts, removed, left: more } = await post(name, { ...fields, shortest, along: chosenAlong() });
+			const { cuts, removed, left: more, select } = await post(name, { ...fields, shortest, along: chosenAlong() });
 			card.close();
+			if (select) send({ kind: "pickIn", clips: select, more: false });
 			const rest = more ? say(`. Press again for the other ${more}`, `. Tekan lagi untuk ${more} sisanya`) : "";
 			send({ kind: "note", text: `${say(`${pauses(cuts)} cut, ${seconds(removed)} shorter`, `${pauses(cuts)} dipotong, ${seconds(removed)} lebih pendek`)}${rest}` });
 		} catch (error) {

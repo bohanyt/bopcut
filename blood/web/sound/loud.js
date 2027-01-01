@@ -112,7 +112,7 @@ export class Loudly {
 		const sorted = Float64Array.from(looks).sort();
 		const loudest = sorted[Math.max(0, sorted.length - LOUDEST)];
 		// Also the softest of all that is said here would be too soft to hear.
-		if (loudest < SOFT) return parts.filter(({ from, to }) => to > from).map(({ from, to }) => [hundredths(from), hundredths(to)]);
+		if (loudest < SOFT) return parts.filter(({ from, to }) => to > from).map(({ from, to }) => outwards([from, to]));
 		const deep = loudest - DEEP;
 		const room = roomOf(looks, parts);
 		const line = loudest - room < APART ? deep : Math.max(room + RISE, deep);
@@ -121,7 +121,10 @@ export class Loudly {
 			const second = (at) => hundredths(Math.min(from + (at - look) * LOOK, to));
 			for (const [a, b] of under(looks, look, end, line)) {
 				const runs = line === deep || isEven(looks.slice(a, b)) ? [[a, b]] : under(looks, a, b, deep);
-				for (const run of runs) out.push(run.map(second));
+				for (const [a, b] of runs) {
+					const [first, last] = outwards([from, to]);
+					out.push([a === look ? first : second(a), b === end ? last : second(b)]);
+				}
 			}
 		}
 		return out;
@@ -129,6 +132,8 @@ export class Loudly {
 }
 
 const hundredths = (seconds) => Math.round(seconds * 100) / 100;
+/** A silence up to the edge of a part covers it: a few milliseconds that are left would pass for a sound. */
+const outwards = ([from, to]) => [Math.floor(from * 100 + 1e-6) / 100, Math.ceil(to * 100 - 1e-6) / 100];
 
 /** So many looks are a silence. */
 const SILENT = Math.ceil(SILENCE / LOOK - 1e-9);
@@ -173,7 +178,7 @@ function roomOf(looks, parts) {
 /** What `result()` says of these parts of a file that has no sound. */
 export function soundless(parts) {
 	const step = LOOK * LOOKS;
-	return { step, levels: Array(Math.max(1, Math.ceil((parts.at(-1)?.[1] ?? 0) / step))).fill(LEAST), quiet: parts, parts };
+	return { step, levels: Array(Math.max(1, Math.ceil((parts.at(-1)?.[1] ?? 0) / step))).fill(LEAST), quiet: parts.map(outwards), parts };
 }
 
 /** The same of pieces, as every call of `measure.js` takes them. */

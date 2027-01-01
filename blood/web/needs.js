@@ -458,13 +458,15 @@ async function loudOf(key, parts, { signal, progress }) {
 	let done = 0;
 	for (const [from, to] of played) {
 		let begun = !parts;
-		const hear = async (pieces) => {
+		const hear = async (pieces, { faults }) => {
 			for await (const { left, right, rate } of each(pieces)) {
 				ear ??= new Loudly(rate);
 				if (!begun) ear.begin(from);
 				begun = true;
 				ear.add(left, right);
 			}
+			// What can't be read comes as silence, and speech would be cut there.
+			if (faults().length) throw Error(say("Part of this sound could not be read. Try again.", "Sebagian suara ini tidak terbaca. Coba lagi."));
 			return true;
 		};
 		if ((await soundOfFile("media", id, hear, { signal, progress: (share) => progress?.((done + share * (to - from)) / all) }, settings, [from, to], () => null)) === null) return soundless(played);
@@ -505,7 +507,7 @@ async function soundOfFile(source, name, hear, more, settings = {}, [from, to] =
 		if (!seconds) throw Error(mix.notes[0]?.problem ?? say("It can't be read.", "Filenya tidak bisa dibaca."));
 		whole.duration = seconds * SECOND;
 		whole.points = { count: 2, time: (i) => i * whole.duration, gain: () => 1, media: (i) => i * whole.duration };
-		return await hear(mix.render(Math.min(from, seconds), Math.min(to, seconds), more), { rate: mix.rate });
+		return await hear(mix.render(Math.min(from, seconds), Math.min(to, seconds), more), { rate: mix.rate, faults: () => mix.notes });
 	} finally {
 		mix.close();
 	}

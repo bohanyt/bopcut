@@ -104,6 +104,11 @@ const near = (a, b, by) => a.length === b.length && a.every(([from, to], i) => M
 	ear.add(all.subarray(50 * RATE, 52 * RATE));
 	const some = ear.result();
 	check("parts of a file keep its times", near(some.quiet, [[2.5, 3], [5, 8], [50, 52]], 0.05) && JSON.stringify(some.parts) === "[[2.5,8],[50,52]]" && some.levels.length === 104 && some.levels[20] === -90 && some.levels[7] > -30, JSON.stringify(some));
+	const edges = new Loudly(RATE);
+	edges.begin(2.533);
+	edges.add(all.subarray(Math.round(2.533 * RATE), Math.round(7.337 * RATE)));
+	const covered = edges.result().quiet;
+	check("a silence up to the edge of a part leaves nothing of it", covered.length === 2 && covered[0][0] === 2.53 && covered[1][1] === 7.34, JSON.stringify(covered));
 	const none = soundless([[1, 3]]);
 	check("a file without a sound is silent there", JSON.stringify([none.quiet, none.parts, none.levels.length]) === "[[[1,3]],[[1,3]],6]", JSON.stringify(none));
 }

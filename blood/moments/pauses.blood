@@ -67,8 +67,26 @@ priv fn rests(l: Loud) -> f64 {
     quiet / std.f64.max(all, 0.001)
 }
 
-/// Whether that is somebody who speaks, as far as the pauses tell.
-priv fn is_voice(l: Loud) -> bool { is_measured(l) && sound.rests_as_voice([(x.from, x.to) for x in measured_parts(l)], [(x.from, x.to) for x in l.quiet]) }
+/// Of less than this many seconds nobody can tell whether it goes on as music does, and who speaks rests within the other.
+priv const TELLS: f64 = 8.0
+priv const UNBROKEN: f64 = 30.0
+
+/// Whether that goes on as music, noise or a beat does.
+priv fn is_steady(l: Loud) -> bool {
+    let all = 0.0f64
+    let unbroken = 0.0f64
+    for part in measured_parts(l) {
+        for x in without_spans(part, l.quiet) {
+            all += x.to - x.from
+            if x.to - x.from >= UNBROKEN { unbroken += x.to - x.from }
+        }
+    }
+    if all >= TELLS && (rests(l) < RESTS || unbroken >= 0.9 * all) { return true }
+    sound.keeps_a_beat([(x.from, x.to) for x in measured_parts(l)], [(x.from, x.to) for x in l.quiet])
+}
+
+/// Whether somebody may speak there. Who says one thing in an hour does, so all counts that isn't steady.
+priv fn may_speak(l: Loud) -> bool { is_measured(l) && !is_steady(l) }
 
 /// What is heard of a file between its quiet places, without the clicks.
 priv fn heard_of(whole: Span, quiet: Vec<Span>) -> Vec<Span> {
@@ -124,10 +142,10 @@ priv fn hear(ask: std.json.DocNode, p: project.Project, s: project.Scene, person
             if !is_music && !speaks && !goes && words.is_empty() && person && is_sound(c) && c.params.get_view("voice.takes").is_none() { is_music = true }
             if is_music { out.music.push(c.id.clone()); continue }
             plays_on = false
-            // One that is cut along holds no cut back unless somebody speaks in it.
-            if goes && words.is_empty() && !is_voice(loud) { continue }
+            // One that is cut along holds no cut back where it is steady.
+            if goes && words.is_empty() && !may_speak(loud) { continue }
             // A video that is heard all the time, as a game under a voice, is none. It is cut along with the rest.
-            if person && !speaks && words.is_empty() && is_measured(loud) && rests(loud) < RESTS { continue }
+            if person && !speaks && !goes && words.is_empty() && is_measured(loud) && rests(loud) < RESTS { continue }
             if words.is_empty() && loud.quiet.is_empty() && !(person && is_measured(loud)) {
                 out.unknown.push(Span { from: c.start.to_seconds(), to: c.end().to_seconds() })
                 out.unknown_clips.push(c.id.clone())
@@ -342,13 +360,30 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let gone = gone_from(s, work.scenes[0])
     if !gone.is_empty() { v.json("gone", list_json(gone)) }
     if only_tries { return .Says { values: v.done(), text: std.text.join(lines, "\n") } }
+    // One more press goes on where this one stopped.
+    if person && more > 0 { v.json("select", list_json(pieces_after(s, work.scenes[0], clips, frames[frames.len() - 1].1.sub(removed)))) }
     if person { edits = timeline.claimed(p, move edits) }
     .Does { label: "Tighten pauses", edits, values: v.done() }
 }
 
+/// What is left of these clips after a moment of the new scene. A clip that was cut lives on in pieces under other ids.
+priv fn pieces_after(old: project.Scene, new: project.Scene, clips: Vec<str>, at: tempo.Time) -> Vec<str> {
+    let out: Vec<str> = []
+    for place in old.track_places() {
+        let t = old.track_at(place) ?? continue
+        let files: Vec<str> = [file_of(c) for c in t.clips if clips.contains(c.id)]
+        if files.is_empty() { continue }
+        let now = new.track(t.id) ?? continue
+        for c in now.clips {
+            if c.end() > at && (clips.contains(c.id) || (old.clip(c.id).is_none() && files.contains(file_of(c)))) { out.push(c.id.clone()) }
+        }
+    }
+    out
+}
+
 /// What plays on as it is from the first of these ranges on, a row for each track:
-/// `[{"name":"Mic","more":0,"clips":["mic"],"speaks":true,"locked":false}]`. `speaks`: somebody speaks in it while the
-/// clips of the ranges are heard, so that the two would no longer fit each other.
+/// `[{"name":"Mic","more":0,"clips":["mic"],"speaks":true,"locked":false}]`. `speaks`: somebody may speak in it while
+/// the clips of the ranges are heard, so that the two would no longer fit each other.
 priv fn uncut_json(ask: std.json.DocNode, s: project.Scene, keep: Vec<str>, ranges: Vec<Span>) -> str {
     let rows: Vec<str> = []
     for id in keep {
@@ -364,7 +399,7 @@ priv fn uncut_json(ask: std.json.DocNode, s: project.Scene, keep: Vec<str>, rang
             if c.locked { locked = true }
             if c.content is .LibrarySound(_) || c.params.get_view("sound.beats").is_some() { continue }
             let beside = ranges.any({ x => x.from < c.end().to_seconds() && x.to > c.start.to_seconds() })
-            if beside && is_voice(loud_of(ask, picture.wave_file(c))) { speaks = true }
+            if beside && may_speak(loud_of(ask, picture.wave_file(c))) { speaks = true }
         }
         if clips.is_empty() { continue }
         let row = feature.Values.new()

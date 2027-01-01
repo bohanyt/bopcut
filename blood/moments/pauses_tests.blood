@@ -158,6 +158,38 @@ test "a second microphone that would play on is told, and is cut along where nob
     assert spans(d.project, 0, "host row") == spans(d.project, 0, "song row") && spans(d.project, 0, "host row") == spans(d.project, 0, "guest row")
 }
 
+priv fn long_row(id: str, file: str) -> project.Track { project.Track { id: "$id row", kind: .Audio, clips: [clip_from(id, .Sound(file.clone()), 0.0, 20.0, 0.0)] } }
+
+test "a guest who answers once loses nothing, and no track is out of step" {
+    let levels = std.text.join(["-20" for _ in 0..40], ",")
+    let end = "}"
+    let loud = "\"loud\":{\"one\":{\"step\":0.5,\"levels\":[$levels],\"quiet\":[[8,13]]$end,\"two\":{\"step\":0.5,\"levels\":[$levels],\"quiet\":[[0,9],[12,20]]$end$end"
+    // Without words, and with those of the host.
+    for message in [ONE_MICROPHONE, r#"{"clips":["host"],"person":true,"words":{"one":[["so",0,8],["yes",13,20]]}}"#] {
+        let c = two_microphones()
+        c.project.scenes[0].tracks.audio = [long_row("host", "one"), long_row("guest", "two")]
+        assert send(mut c, "tighten", with(message, "$loud,\"try\":true")).contains(r#""clips":["guest"],"speaks":true"#)
+        assert send(mut c, "tighten", with(message, "$loud,\"along\":[\"guest\"]")).starts_with("ok {\"cuts\":2,")
+        assert spans(c.project, 0, "host row") == spans(c.project, 0, "guest row")
+        let kept = c.project.scenes[0].tracks.audio[1].clips.any({ x => x.trim_start.to_seconds() <= 9.0 && x.trim_start.add(x.duration).to_seconds() >= 12.0 })
+        assert kept
+    }
+}
+
+priv fn may_be_voice(quiet: Vec<Span>, seconds: u64) -> bool {
+    let levels: Vec<f64> = []
+    for _ in 0..seconds * 2 { levels.push(-20.0) }
+    may_speak(Loud { step: 0.5, levels, quiet: quiet.clone() })
+}
+
+test "what may be a voice is not steady" {
+    // One answer, and a piece so short that nobody can tell.
+    assert may_be_voice([Span { from: 0.0, to: 9.0 }, Span { from: 12.0, to: 20.0 }], 20) && may_be_voice([], 4)
+    // A song, one with a silent end, and a beat.
+    assert !may_be_voice([], 10) && !may_be_voice([Span { from: 90.0, to: 100.0 }], 100)
+    assert !may_be_voice([Span { from: i.to_f64() * 0.5 + 0.1, to: i.to_f64() * 0.5 + 0.5 } for i in 0..20], 10)
+}
+
 test "a clip goes by the audio track it plays" {
     let c = two_microphones()
     c.project.scenes[0].tracks.audio[0].clips[0].params.set("sound.track", .Number(1.0))
@@ -195,4 +227,11 @@ test "what is left after the most cuts of one press is told" {
     let loud = ears([("one", places)])
     let tried = send(mut c, "tighten", with(ONE_MICROPHONE, "$loud,\"try\":true"))
     assert tried.starts_with("{\"cuts\":400,") && tried.contains("\"left\":50,")
+    // What is left is selected, so that the same press goes on there.
+    let done = send(mut c, "tighten", with(ONE_MICROPHONE, loud))
+    let row = c.project.scenes[0].tracks.audio[0].clips
+    let last = row[row.len() - 1].id.clone()
+    assert row.len() == 400 && done.contains("\"select\":[\"$last\"]")
+    let again = send(mut c, "tighten", with("{\"clips\":[\"$last\"],\"voices\":[\"$last\"],\"person\":true,\"words\":{}}", loud))
+    assert again.starts_with("ok {\"cuts\":50,") && !again.contains("\"select\"")
 }
