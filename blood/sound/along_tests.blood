@@ -270,3 +270,54 @@ test "volume keys made by hand go with their line" {
     c.project.scenes[0].tracks.audio[0].clips[0].animations.push(project.Animation { path: "volume", channels: .One(project.Channel { keys }) })
     assert said_again(mut c, "w", "5") == ONLY && keys_line(c.project, "song") == "0:0 3:-3 8:-5"
 }
+
+/// How far each picture begins from its line, in ticks, and whether each ends where the next one begins.
+priv fn beside(p: project.Project) -> str {
+    let voice = p.scenes[0].track("voice") ?? return "no lines"
+    let lines: Vec<project.Clip> = [c.clone() for c in voice.clips]
+    let main: Vec<project.Clip> = [c.clone() for c in p.scenes[0].tracks.main.clips]
+    lines.sort_by({ a, b => a.start.cmp(b.start) })
+    main.sort_by({ a, b => a.start.cmp(b.start) })
+    let out: Vec<str> = []
+    for i in 0..main.len() {
+        if i > 0 && main[i - 1].end() != main[i].start { out.push("a hole before ${i + 1}") }
+        out.push("${main[i].start.sub(lines[i].start).ticks}")
+    }
+    std.text.join(out, " ")
+}
+
+test "a cut a frame or two beside the start of a line is the cut at that line" {
+    // Lines follow each other as they are recorded: each begins on the first whole frame after the one before it ends.
+    let long: Vec<f64> = [1.497, 1.301, 1.133, 2.19, 3.441, 1.32]
+    let frame = tempo.Rate.AT_30.grid()
+    let frames: Vec<f64> = [-1.0, 0.0, 1.0, 2.0]
+    for off in frames {
+        let lines: Vec<(f64, f64)> = []
+        let end = tempo.Time.ZERO
+        for x in long {
+            let from = frame.ceil(end)
+            lines.push((from.to_seconds(), from.to_seconds() + x))
+            end = from.add(at(x))
+        }
+        // One film under them, cut at each line.
+        let cuts: Vec<f64> = [0.0]
+        for i in 1..lines.len() { cuts.push(lines[i].0 + off / 30.0) }
+        cuts.push(frame.ceil(end).to_seconds())
+        let pieces: Vec<project.Clip> = []
+        for i in 0..lines.len() {
+            let c = clip_from("s$i", .Video("street"), cuts[i], cuts[i + 1] - cuts[i])
+            c.trim_start = at(cuts[i])
+            c.trim_end = at(60.0 - cuts[i + 1])
+            pieces.push(move c)
+        }
+        let c = talked(lines, move pieces, [])
+        c.project.scenes[0].tracks.overlay.push(project.Track { id: "photos", kind: .Video, clips: [picture_from("photo", cuts[4], 5.0)] })
+        let was = beside(c.project)
+        let before = over_lines(c.project)
+        let lengths: Vec<str> = ["2.8", "1.133", "0.9", "1.133", "30", "1.133"]
+        for i in 0..lengths.len() {
+            assert line_again(mut c, "l3", "w$i", lengths[i]).starts_with("ok ") && beside(c.project) == was
+        }
+        assert over_lines(c.project) == before
+    }
+}

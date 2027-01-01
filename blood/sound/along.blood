@@ -61,6 +61,7 @@ priv fn after_end(grid: tempo.Grid, was: tempo.Time, now: tempo.Time, start: tem
 priv fn talk_of(s: project.Scene, how: timeline.How, line: str, c: project.Clip, from: tempo.Time, was: tempo.Time, moves: Vec<(str, tempo.Time)>) -> Talk {
     let t = Talk { line: line.clone(), from, was, now: c.end(), again: !line.is_empty(), grid: how.fps.grid() }
     let frame = t.grid.frame()
+    let close = t.grid.length(CLOSE)
     for row in s.tracks.audio {
         if row.locked { continue }
         for one in row.clips { if one.id != c.id && is_line(one) && was.sub(one.start) < frame { t.lines.push(Moving { from: one.start, to: one.end(), by: by_of(moves, one.id) }) } }
@@ -71,10 +72,10 @@ priv fn talk_of(s: project.Scene, how: timeline.How, line: str, c: project.Clip,
     for place in s.clips_where({ _ => true }) {
         let one = s.clip_at(place) ?? continue
         if is_line(one) || is_led(s, one) { continue }
-        if one.start.sub(was) > frame.neg() && one.start.sub(was) <= t.grid.length(CLOSE) && !is_only_sound(one) { tail = .Some((tail ?? one.start).min(one.start)) }
+        if one.start.sub(was).abs() <= close && !is_only_sound(one) { tail = .Some((tail ?? one.start).min(one.start)) }
         if inside_of(t, one) is .Some(x) {
             let left = t.now.sub(from).sub(x.from)
-            if x.from > tempo.Time.ZERO && t.now.sub(from) < x.long && left < tempo.Time.seconds(SEEN) { t.squeeze = true }
+            if x.from > close && t.now.sub(from) < x.long && left < tempo.Time.seconds(SEEN) { t.squeeze = true }
         }
     }
     // After the last line the film goes on from what was put to its end.
@@ -95,8 +96,9 @@ priv fn inside_of(t: Talk, c: project.Clip) -> Option<Inside> {
     if !t.again || is_line(c) { return .None }
     if kept_inside(t, c) is .Some(x) { return .Some(x) }
     let end = wished_end(c)
-    let begins = c.start > t.from && t.was.sub(c.start) >= t.grid.frame()
-    let ends = end > t.from && t.was.sub(end) > t.grid.length(CLOSE) && !is_only_sound(c)
+    let close = t.grid.length(CLOSE)
+    let begins = c.start.sub(t.from) > close && t.was.sub(c.start) > close
+    let ends = end.sub(t.from) > close && t.was.sub(end) > close && !is_only_sound(c)
     if begins || ends { .Some(Inside { from: c.start.sub(t.from), to: end.sub(t.from), long: t.was.sub(t.from), kept: false }) } else { .None }
 }
 
@@ -124,12 +126,13 @@ priv fn wished_end(c: project.Clip) -> tempo.Time {
     if all.sub(timeline.media_time(c, c.end())) > tempo.Time.TICK { c.end() } else { c.end().add(tempo.Time.nearest(more)) }
 }
 
-/// How far goes what begins at `at`. In the silence after the line that is said again it goes with the next one.
+/// How far goes what begins at `at`. In the silence after the line that is said again it goes with the next one, and so
+/// does what begins a frame or two before that: the playhead of somebody who cuts stands a hair beside it.
 priv fn start_by(t: Talk, at: tempo.Time) -> tempo.Time {
-    let frame = t.grid.frame()
-    if t.was.sub(at) >= frame { return if at > t.now && t.again { t.grid.nearest(t.now).sub(at) } else { tempo.Time.ZERO } }
+    let close = t.grid.length(CLOSE)
+    if t.was.sub(at) > close { return if at > t.now && t.again { t.grid.nearest(t.now).sub(at) } else { tempo.Time.ZERO } }
     let by = if t.lines.is_empty() { tempo.Time.ZERO } else { t.lines[0].by }
-    for one in t.lines { if one.from.sub(at) < frame { by = one.by } }
+    for one in t.lines { if one.from.sub(at) <= close { by = one.by } }
     by
 }
 
@@ -195,7 +198,7 @@ priv fn spots_on(s: project.Scene, how: timeline.How, row: project.Track, c: pro
                 if inside_of(t, one) is .Some(over) {
                     let now = t.now.sub(t.from)
                     let from = over.from
-                    if from > tempo.Time.ZERO && t.squeeze && now < over.long { from = from.scale(now.to_seconds() / over.long.to_seconds()) }
+                    if from > t.grid.length(CLOSE) && t.squeeze && now < over.long { from = from.scale(now.to_seconds() / over.long.to_seconds()) }
                     x.from = if from == over.from { t.from.add(from) } else { t.grid.nearest(t.from.add(from)) }
                     x.inside = ends_inside(t, over)
                     x.kept = over.kept && x.inside
@@ -449,5 +452,6 @@ priv fn until_at(t: Talk, at: tempo.Time) -> tempo.Time {
         let to = at.add(t.now).sub(t.was)
         return if to > t.from { to } else { t.now }
     }
+    if at.sub(t.was) <= t.grid.frame() { return at }
     at.add(start_by(t, at.sub(t.grid.frame())))
 }
