@@ -127,8 +127,9 @@ test "after any takes of a line, one as long as the first brings all back" {
     let told: u64 = 0
     for film in FIRST..FIRST + FILMS {
         let one = wrong_with(film)
-        if !one.is_empty() && wrong.len() < 6 { wrong.push(one) }
-        told += if one.is_empty() { 0 } else { 1 }
+        if one.is_empty() { continue }
+        told += 1
+        if wrong.len() < 6 { wrong.push(one) }
     }
     assert "$told ${std.text.join(wrong, "\n")}" == "0 "
 }
