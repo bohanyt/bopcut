@@ -91,7 +91,26 @@ test "insert a note" {
 }
 test "remove a note" { check_edit(in_main(.RemoveNote { id: "n1" }))? }
 test "remove a note without an id" { check_edit(in_main(.RemoveNote { id: "~0" }))? }
-test "replace a note" { check_edit(in_main(.ReplaceNote { id: "n1", note: Box.new(Note { time: tempo.Time.ZERO }) }))? }
+test "replace a note" { check_edit(in_main(.ReplaceNote { id: "n1", note: Box.new(Note { time: tempo.Time.ZERO }), only_place: false }))? }
+/// The note "n1" of the sample.
+priv fn first_note(p: Project) -> Note {
+    for s in p.scenes { for n in s.notes { if n.key == "n1" { return n.clone() } } }
+    Note { time: ticks(-1) }
+}
+test "a note goes to another place, and what it says stays" {
+    check_edit(in_main(.ReplaceNote { id: "n1", note: Box.new(Note { time: ticks(7), duration: .Some(ticks(3)), clips: .Some(["c-image"]) }), only_place: true }))?
+    let p = open(samples.EVERYTHING)?
+    let was = first_note(p)
+    let back = p.apply(in_main(.ReplaceNote { id: "n1", note: Box.new(Note { time: ticks(7) }), only_place: true }))?
+    let said = first_note(p)
+    assert said.time == ticks(7) && said.text == was.text && said.replies.len() == was.replies.len()
+    // An answer that came since is still there when the move is taken back.
+    said.text = .Some("another word")
+    let _ = p.apply(in_main(.ReplaceNote { id: "n1", note: Box.new(move said), only_place: false }))?
+    let _ = p.apply(move back)?
+    let now = first_note(p)
+    assert now.time == was.time && now.text == .Some("another word")
+}
 test "remove a scene" { check_edit(.RemoveScene { id: "s-cam" })? }
 test "remove the scene with a note without an id" { check_edit(.RemoveScene { id: "s-main" })? }
 test "change the settings" {

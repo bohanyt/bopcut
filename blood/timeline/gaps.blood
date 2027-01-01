@@ -124,7 +124,7 @@ priv fn cut_notes(s: project.Scene, how: How, start: tempo.Time, end: tempo.Time
             let left = without(old.time.add(length), start, end).sub(without(old.time, start, end))
             new.duration = if left > tempo.Time.ZERO { .Some(left) } else { .None }
         }
-        if new.time != old.time || new.duration != old.duration { emit_note_change(mut e, old.key, move new) }
+        if new.time != old.time || new.duration != old.duration { emit_note_place(mut e, old.key, move new) }
     }
     e.edits
 }

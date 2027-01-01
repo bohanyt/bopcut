@@ -70,3 +70,14 @@ test "the clip a note is put on is the topmost one that is seen" {
     assert about(tied) == "a at 1" && after(tied, tie_note(tied, "~0", [])?)?.notes[0].clips.is_none()
     assert (try tie_note(s, "~0", ["q"])) is .Err(.NoClip(_))
 }
+
+test "an answer on a note stays when the move of its clip is taken back" {
+    let p = project_of(noted_scene("main m: a 0-4, b 4-8", "b", 5.0, 5.0))
+    let back = p.apply_all(trim_end(p.scenes[0], closing(.Main), mut fresh(), ["a"], sec(-1.0))?)?
+    assert about(p.scenes[0]) == "b at 4"
+    let said = p.scenes[0].notes[0].clone()
+    said.replies = [project.Reply { id: "r1", text: "yes", author: "agent", created_at: "" }]
+    let _ = p.apply(.In { scene: "s", edit: .ReplaceNote { id: "note", note: Box.new(move said), only_place: false } })?
+    let _ = p.apply_all(move back)?
+    assert about(p.scenes[0]) == "b at 5" && p.scenes[0].notes[0].replies.len() == 1
+}

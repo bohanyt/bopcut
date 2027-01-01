@@ -367,7 +367,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `setTrack` | `scene`, `id`, `set`, `to` |
 | `insertNote` | `scene`, `value`, `key`, `before` |
 | `removeNote` | `scene`, `id` (the note's key) |
-| `replaceNote` | `scene`, `id`, `value`, `key` |
+| `replaceNote` | `scene`, `id`, `value`, `key`, `only`: `"place"` when only the time, the duration and the clips of `value` are taken. A reader from before takes all of it |
 | `setScene` | `scene`, `set`, `to` |
 
 A change of a clip:

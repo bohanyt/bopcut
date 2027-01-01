@@ -37,7 +37,7 @@ pub fn tie_note(s: project.Scene, note: str, clips: Vec<str>) -> Vec<project.Edi
 /// The edits for the notes whose clips are somewhere else now.
 priv fn notes_along(s: project.Scene, how: How, w: Work) -> Vec<project.Edit> {
     let e = emit_for(s)
-    for old in s.notes { if gone_along(s, how, w, old) is .Some(new) { emit_note_change(mut e, old.key, new.clone()) } }
+    for old in s.notes { if gone_along(s, how, w, old) is .Some(new) { emit_note_place(mut e, old.key, new.clone()) } }
     e.edits
 }
 
