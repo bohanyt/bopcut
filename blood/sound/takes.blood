@@ -134,7 +134,7 @@ priv fn pieces_of(s: project.Scene, c: project.Clip) -> Vec<project.Clip> {
     let t = s.track("${s.track_of(c.id) ?? ""}") ?? return out
     for one in t.clips {
         let all = takes_of(one)
-        if !mine.is_empty() && !all.is_empty() && all[0].media == mine[0].media { out.push(one.to_owned()) }
+        if !mine.is_empty() && !all.is_empty() && all[0].media == mine[0].media { out.push(one.clone()) }
     }
     out.sort_by({ a, b => a.start.cmp(b.start) })
     out
