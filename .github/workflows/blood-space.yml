@@ -5,8 +5,8 @@ name: Blood 3D
 on:
   workflow_dispatch:
   push:
-    branches: [blood-space, blood-space-next, blood-gabung, blood-drawer]
-    paths: ['blood/model/**', 'blood/web/space/**', 'blood/check/space/**', 'blood/web/characters/**', 'blood/web/sources/**', 'blood/web/player/**', 'blood/server/needs*', 'blood/server/tests/needs*', 'blood/server/blocks/**', 'blood/server/tests/made-blocks.mjs', '.github/workflows/blood-space.yml']
+    branches: [blood-space, blood-space-next, blood-gabung, blood-drawer, blood-w2-smooth]
+    paths: ['blood/model/**', 'blood/web/space/**', 'blood/check/space/**', 'blood/web/characters/**', 'blood/web/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/needs*', 'blood/server/tests/needs*', 'blood/server/blocks/**', 'blood/server/tests/made-blocks.mjs', '.github/workflows/blood-space.yml']
 
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [model, film, space, film3d, characters, letters, building, answer, joints, acted, server]
+        part: [model, film, space, film3d, smooth, characters, letters, building, answer, joints, acted, server]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -44,7 +44,7 @@ jobs:
       - name: Install the browser driver, three.js, the file reader, fonts and a software Vulkan
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0 three@0.186.1
-          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" fonts-liberation fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" fonts-liberation fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ${{ matrix.part == 'smooth' && 'ffmpeg' || '' }}
           google-chrome --version || true
 
       # A whole project goes through the module of `reel`, as it will in the page.
