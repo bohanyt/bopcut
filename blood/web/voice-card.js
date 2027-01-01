@@ -31,8 +31,8 @@ export function toldLine(told) {
 		case "busy": return say("Another program uses this microphone. Close it and try again.", "Mikrofonnya dipakai aplikasi lain. Tutup dulu, lalu coba lagi.");
 		case "unplugged": return say("The microphone came loose. What you said is kept.", "Mikrofonnya terlepas. Yang sudah kamu ucapkan tersimpan.");
 		case "away": return say("The project can't be reached. The take is safe here and is kept by itself later.", "Proyeknya belum bisa dihubungi. Rekamannya aman di sini dan nanti tersimpan sendiri.");
-		case "tighten": return say("The project can't be reached, so the pauses are still as they were. Press Done again.", "Proyeknya belum bisa dihubungi, jadi jedanya masih seperti semula. Tekan Selesai lagi.");
-		case "gone": return say("The project can't be reached, so the take is not back on the timeline yet. Press Done again.", "Proyeknya belum bisa dihubungi, jadi take-nya belum kembali ke timeline. Tekan Selesai lagi.");
+		case "tighten": return say("The project can't be reached, so the pauses are still as they were. Press the same button again.", "Proyeknya belum bisa dihubungi, jadi jedanya masih seperti semula. Tekan tombol yang sama lagi.");
+		case "gone": return say("The project can't be reached, so the take is not back on the timeline yet. Press the same button again.", "Proyeknya belum bisa dihubungi, jadi take-nya belum kembali ke timeline. Tekan tombol yang sama lagi.");
 		case "take-loud": return say("This take is too loud in places, so it breaks.", "Take ini terlalu keras di beberapa bagian, jadi suaranya pecah.");
 		case "take-quiet": return say("This take is very soft.", "Suara di take ini pelan sekali.");
 		case "take-gaps": return say("A little of this take is missing. Listen to it before you keep it.", "Ada sedikit bagian yang hilang. Dengarkan dulu sebelum disimpan.");
@@ -161,7 +161,7 @@ export function voiceCard(recorder, script) {
 		recording: [["stop", "Stop recording", "Berhenti merekam", true], ["over", "Start over", "Ulang dari awal"]],
 		review: [["listen", "Listen", "Dengarkan"], ["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
 		filed: [["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi"], ["discard", "Close", "Tutup", true]],
-		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true]],
+		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true], ["anew", "Record again", "Rekam lagi", true]],
 	};
 	/** One button for each take of this clip: the one that is pressed plays. */
 	function drawTakes(many, now) {
@@ -198,7 +198,7 @@ export function voiceCard(recorder, script) {
 		tighten.row.hidden = phase !== "review" || !shorter;
 		tighten.box.checked = !!tightens;
 		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
-		const under = (what === "filed" ? UNDER.filed : (UNDER[phase] ?? [])).filter(([key]) => key !== "retry" || retry);
+		const under = (what === "filed" ? UNDER.filed : (UNDER[phase] ?? [])).filter(([key]) => (key === "retry" ? retry : key !== "anew" || !retry));
 		const wanted = under.map(([, english]) => english).join() + document.documentElement.lang;
 		if (buttons.dataset.has === wanted) return;
 		buttons.dataset.has = wanted;
@@ -208,6 +208,7 @@ export function voiceCard(recorder, script) {
 				one.dataset.key = key;
 				one.textContent = say(english, indonesian);
 				if (key === "stop" && isFirst) one.prepend(make("i"));
+				if (key === "keep") one.dataset.tip = say("Keeps this take and stops here", "Simpan take ini dan berhenti di sini");
 				if (key === "over") {
 					one.prepend(sign("again"));
 					one.append(make("kbd", { textContent: "Backspace" }));

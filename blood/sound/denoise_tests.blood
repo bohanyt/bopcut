@@ -60,5 +60,10 @@ test "a person presses a button, which is gone then, and sets how much" {
     // Its neighbour is of the same recording; the song has a room of its own.
     assert send(mut c, "copy", r#"{"from":"a","clips":["b","song"]}"#).starts_with("ok ")
     assert settings(c.project, "b", "noiseF") == "noiseFloor $ROOM" && settings(c.project, "song", "noise") == ""
+    // And keeps what was done against its own.
+    let own = settings(c.project, "a", "noiseA")
+    assert send(mut c, "effect", r#"{"clip":"song","effect":"gate"}"#).starts_with("ok ") && send(mut c, "copy", r#"{"from":"song","clips":["a"]}"#).starts_with("ok ")
+    assert settings(c.project, "a", "noiseF") == "noiseFloor $ROOM" && settings(c.project, "a", "noiseA") == own && settings(c.project, "a", "audioChain") == "audioChain noise,gate"
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"gate","remove":true}"#).starts_with("ok ")
     assert push(mut c, "a", "out:noise").starts_with("ok ") && settings(c.project, "a", "") == ""
 }

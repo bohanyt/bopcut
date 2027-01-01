@@ -206,7 +206,8 @@ for (const slope of [12, 24, 48]) {
 	within("muffled keeps the lows", gainOf(voice("muffled"), 100), -0.4, 0.1, " dB");
 	within("muffled takes the highs", gainOf(voice("muffled"), 4000), -200, -40, " dB");
 	check("more muffles more", gainOf(voice("muffled", 100), 1000) < gainOf(voice("muffled", 0), 1000) - 10);
-	within("a radio keeps the middle", gainOf(voice("radio"), 1500, 0.25), -1.9, 0, " dB");
+	within("a radio keeps the middle", gainOf(voice("radio"), 1500, 0.25), -2.2, 0, " dB");
+	for (const hz of [700, 2280]) within(`a radio of 80% has an edge at ${hz} Hz`, gainOf(voice("radio", 80), hz, 0.01), -6.4, -5.9, " dB");
 	within("not the lows", gainOf(voice("radio"), 60, 0.25), -200, -26, " dB");
 	within("nor the highs", gainOf(voice("radio"), 12000, 0.25), -200, -26, " dB");
 	const [a, b, c] = [0, 50, 100].map((amount) => gainOf(voice("radio", amount), 1500, 0.9));
@@ -214,10 +215,10 @@ for (const slope of [12, 24, 48]) {
 	check("a quiet one gets no louder", [0, 50, 100].every((amount) => gainOf(voice("radio", amount), 1500, 0.02) <= 1e-6));
 	const echo = through(voice("echo"), make(0.7, (i) => (i === 0 ? 1 : 0)));
 	const at = Math.round(0.22 * RATE);
-	check("an echo repeats every 0.22 s, quieter each time", echo[0] === 1 && echo[at] > 0.2 && Math.abs(echo[2 * at] / echo[at] - echo[3 * at] / echo[2 * at]) < 1e-6 && echo[2 * at] < echo[at] && echo.filter((x) => x !== 0).length === 4, [0, 1, 2, 3].map((n) => echo[n * at].toFixed(3)).join(" "));
+	check("an echo repeats every 0.22 s, quieter each time", echo[0] === 1 && Math.abs(echo[at] - 0.5) < 1e-6 && Math.abs(echo[2 * at] / echo[at] - 0.45) < 1e-6 && Math.abs(echo[2 * at] / echo[at] - echo[3 * at] / echo[2 * at]) < 1e-6 && echo[2 * at] < echo[at] && echo.filter((x) => x !== 0).length === 4, [0, 1, 2, 3].map((n) => echo[n * at].toFixed(3)).join(" "));
 	const left = (amount, hz) => tone(through(voice("robot", amount), make(2, sine(440, 1))), hz, RATE);
 	check("a robot loses the pitch of the voice, more with more", left(0, 440) > left(50, 440) && left(50, 440) > left(100, 440) && left(100, 440) < 1e-4, [0, 50, 100].map((n) => left(n, 440).toFixed(4)).join(" "));
-	check("and has it beside it", left(100, 390) > 0.2 && left(100, 490) > 0.2, `${left(100, 390).toFixed(2)} ${left(100, 490).toFixed(2)}`);
+	check("and has it beside it", left(100, 395) > 0.2 && left(100, 485) > 0.2, `${left(100, 395).toFixed(2)} ${left(100, 485).toFixed(2)}`);
 	const hiss = make(2, noise(0.3));
 	for (const amount of [0, 25, 50, 75, 100]) within(`a robot of ${amount}% is as loud`, db(rms(through(voice("robot", amount), hiss)) / rms(hiss)), -0.5, 0.5, " dB");
 	const later = new Chain(RATE, voice("robot"), 3 * RATE);

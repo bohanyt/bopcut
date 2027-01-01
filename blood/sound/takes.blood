@@ -103,47 +103,73 @@ priv fn bench_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, p
     }
 }
 
-/// By how much the recorded lines after `c` move, when what it says was over at `was` and is over at its end now: in the
-/// order in which they can move, one after the other. The pause before each stays. Where that is a long silence the lines
-/// from there on were not said right after it: they stay, and only make room. None where something else than a line, or one
-/// that is locked, is in the way of a longer one.
-priv fn moves_after(s: project.Scene, how: timeline.How, t: project.Track, c: project.Clip, was: tempo.Time) -> Option<Vec<(str, tempo.Time)>> {
-    if t.kind != .Audio || t.locked { return .None }
+/// By how much the recorded lines after `c` move, on all tracks that are not locked, when what it says was over at `was` and
+/// is over at its end now: in the order in which they can move, one after the other. The pause before each stays. Where
+/// that is a long silence the lines from there on were not said right after it: they stay, and only make room. What was
+/// said at the same time as another line still is. None where a locked line is in the way of a longer one.
+priv fn moves_after(s: project.Scene, how: timeline.How, c: project.Clip, was: tempo.Time) -> Option<Vec<(str, tempo.Time)>> {
     let out: Vec<(str, tempo.Time)> = []
     if c.end() == was { return .Some(out) }
     let is_longer = c.end() > was
     let after: Vec<project.Clip> = []
-    for one in t.clips { if one.id != c.id && one.end() > c.start { after.push(one.clone()) } }
+    for t in s.tracks.audio {
+        if t.locked { continue }
+        for one in t.clips { if one.id != c.id && one.start >= c.start && !takes_of(one).is_empty() { after.push(one.clone()) } }
+    }
     after.sort_by({ a, b => a.start.cmp(b.start) })
     let long = tempo.Time.seconds(LONG_PAUSE)
     let before = was
     let now = c.end()
+    let by = tempo.Time.ZERO
     for one in after {
-        if one.start < c.start { return .None }
+        // On another track, and over what was said so far.
+        if was.sub(one.start) >= how.frame() { continue }
         let pause = one.start.sub(before)
-        // A line begins at the first whole frame after the one before it.
-        if pause < how.frame() { pause = tempo.Time.ZERO }
-        if pause > long.add(how.frame()) && !is_longer { break }
-        let to = how.fps.grid().ceil(now.add(if is_longer { pause.min(long) } else { pause }))
+        let to = one.start.add(by)
+        if before.sub(one.start) < how.frame() {
+            // A line begins at the first whole frame after the one before it.
+            if pause < how.frame() { pause = tempo.Time.ZERO }
+            if pause > long.add(how.frame()) && !is_longer { break }
+            to = how.fps.grid().ceil(now.add(if is_longer { pause.min(long) } else { pause }))
+        }
         if to == one.start || (to < one.start) == is_longer { break }
-        if takes_of(one).is_empty() || is_locked(s, one.id) {
+        if is_locked(s, one.id) {
             if is_longer { return .None }
             break
         }
-        before = one.end()
-        now = to.add(one.duration)
-        out.push((one.id.clone(), to.sub(one.start)))
+        before = before.max(one.end())
+        now = now.max(to.add(one.duration))
+        by = to.sub(one.start)
+        out.push((one.id.clone(), by))
     }
     if is_longer { out.reverse() }
     .Some(out)
 }
 
+/// Moves lines one after the other. Where something else, as a song, is in the way of a later place, the line goes to
+/// another track. Before an earlier one it stops, and so do the lines after it.
 priv fn move_lines(mut b: Bench, moves: Vec<(str, tempo.Time)>) fails { No } {
-    for one in moves { shift_on(mut b, [one.0.clone()], one.1)? }
+    for one in moves {
+        let s = b.p.scenes[0].clone()
+        let c = s.clip(one.0) ?? continue
+        let from = c.start.add(one.1)
+        let to = c.end().add(one.1)
+        let fits = false
+        if s.track("${s.track_of(one.0) ?? ""}") is .Some(t) { fits = has_room(t, from, to, one.0) }
+        if fits {
+            shift_on(mut b, [one.0.clone()], one.1)?
+            continue
+        }
+        if one.1 < tempo.Time.ZERO { return }
+        let place: timeline.Where = .New { at: .First }
+        if seat_for(s, "", from, to) is .Some(track) { place = .On(track) }
+        let edits = timeline.move_clips(s, b.how, mut b.ids, [one.0.clone()], one.1, .Some(place)) catch { why => fail said(why, s) }
+        use_edits(mut b, move edits)?
+    }
 }
 
 /// The clip plays the take `i` of `all` from now on, and `was` is when what it said so far was over. The lines after it
-/// move with its end; where they can't make room, it goes to another track.
+/// move with its end; where there is no room on its track all the same, it goes to another one.
 priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time) fails { No } {
     let s = b.p.scenes[0].clone()
     let old = s.clip(id) ?? fail no_clip(s, id)
@@ -157,25 +183,56 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     c.trim_end = tempo.Time.ZERO
     c.params.set(TAKES, .Json(takes_json(all)))
     let track = "${s.track_of(id) ?? ""}"
-    let fits = false
-    let moves: Option<Vec<(str, tempo.Time)>> = .None
-    if s.track(track) is .Some(t) {
-        fits = has_room(t, c.start, c.end(), id)
-        moves = moves_after(s, b.how, t, c, was)
-    }
+    let moves = moves_after(s, b.how, c, was) ?? []
     let is_longer = c.end() > was
-    if is_longer { if moves is .Some(all_moves) {
-        move_lines(mut b, all_moves)?
-        fits = true
-    } }
+    if is_longer { move_lines(mut b, moves)? }
+    let fits = false
+    if b.p.scenes[0].track(track) is .Some(t) { fits = has_room(t, c.start, c.end(), id) }
     if fits {
         use_edits(mut b, [.In { scene: s.id.clone(), edit: .ReplaceClip { id: id.clone(), clip: Box.new(move c) } }])?
-        if !is_longer { if moves is .Some(all_moves) { move_lines(mut b, all_moves)? } }
-        return
+    } else {
+        let gone = timeline.delete(b.p.scenes[0], b.how, mut b.ids, [id.clone()]) catch { why => fail said(why, b.p.scenes[0]) }
+        use_edits(mut b, move gone)?
+        put_voice(mut b, move c, "")?
     }
-    let gone = timeline.delete(s, b.how, mut b.ids, [id.clone()]) catch { why => fail said(why, s) }
-    use_edits(mut b, move gone)?
-    put_voice(mut b, move c, "")?
+    if !is_longer { move_lines(mut b, moves)? }
+}
+
+/// Takes the captions of these clips away: their words are those of another take. Answers how many there were.
+priv fn drop_captions(mut b: Bench, of: Vec<str>) -> u64 fails { No } {
+    let s = b.p.scenes[0].clone()
+    let out: Vec<str> = []
+    for place in s.clips_where({ c => c.links.caption_of.is_some() && c.content is .Text(_) }) {
+        let c = s.clip_at(place) ?? continue
+        if c.links.caption_of is .Some(id) { if of.contains(id) && !is_locked(s, c.id) { out.push(c.id.clone()) } }
+    }
+    let count = out.len()
+    if count > 0 {
+        let gone = timeline.delete(s, b.how, mut b.ids, out) catch { why => fail said(why, s) }
+        use_edits(mut b, move gone)?
+    }
+    count
+}
+
+/// Whether recorded lines moved but for the clip `id`, and something else that begins from `from` on did not.
+priv fn leaves_behind(old: project.Scene, now: project.Scene, id: str, from: tempo.Time) -> bool {
+    let moved = false
+    let stayed = false
+    for place in old.clips_where({ _ => true }) {
+        let c = old.clip_at(place) ?? continue
+        let one = now.clip(c.id) ?? continue
+        if takes_of(c).is_empty() {
+            if c.start >= from && one.start == c.start && c.links.caption_of.is_none() && c.links.transition_of.is_none() { stayed = true }
+        } else if c.id != id && one.start != c.start { moved = true }
+    }
+    moved && stayed
+}
+
+/// What a person is told after a take: `"captions"` that went, and `"stays":true` when lines moved and pictures or music
+/// after them did not.
+priv fn tell_rest(mut v: feature.Values, b: Bench, old: project.Scene, id: str, from: tempo.Time, captions: u64) {
+    if captions > 0 { v.count("captions", captions) }
+    if leaves_behind(old, b.p.scenes[0], id, from) { v.flag("stays", true) }
 }
 
 /// The track where lines are said around this time: that of the last one before it, or else of the first one after it.
@@ -201,31 +258,76 @@ priv fn lines_around(s: project.Scene, at: tempo.Time) -> Option<str> {
     if before.is_some() { before } else { after }
 }
 
-/// Puts a line between the others, and those after it make room. False where that can't be.
-priv fn put_between(mut b: Bench, c: project.Clip) -> bool fails { No } {
+/// Puts a line between the others, and those after it make room. Without others, or with a song in the way, it goes where
+/// any take goes.
+priv fn put_between(mut b: Bench, c: project.Clip, wanted: str) fails { No } {
     let s = b.p.scenes[0].clone()
-    let track = lines_around(s, c.start) ?? return false
-    let t = s.track(track) ?? return false
-    // The next line goes on right after this one: what is between them now is no pause that somebody made.
+    let new = c.clone()
+    // The next line goes on right after this one: what is between them now is no pause that somebody made. One that stands
+    // beside the frames can begin a moment before this one: then this one begins there.
     let next = tempo.Time.MOST
-    for one in t.clips { if one.start >= c.start { next = next.min(one.start) } }
-    if !has_room(t, c.start, c.end(), "") {
-        let moves = moves_after(s, b.how, t, c, next) ?? return false
-        move_lines(mut b, moves)?
+    for t in s.tracks.audio {
+        if t.locked { continue }
+        for one in t.clips { if !takes_of(one).is_empty() && one.start > c.start.sub(b.how.frame()) { next = next.min(one.start) } }
     }
-    let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, c.clone(), .On(track)) catch { why => fail said(why, b.p.scenes[0]) }
-    use_edits(mut b, move edits)?
-    true
+    if next < new.start { new.start = next }
+    if next < new.end() { move_lines(mut b, moves_after(s, b.how, new, next) ?? [])? }
+    let track = lines_around(s, new.start) ?? wanted.clone()
+    put_voice(mut b, move new, track)?
 }
 
-/// The clips that are left of the voice of `c`, the first one first: those of its track that know the same takes.
+/// When a voice that was cut is over: before the first line of somebody else between its pieces. What comes after that was
+/// moved there.
+priv fn voice_end(s: project.Scene, pieces: Vec<project.Clip>) -> tempo.Time {
+    let end = pieces[0].end()
+    for i in 1..pieces.len() {
+        for t in s.tracks.audio {
+            for one in t.clips {
+                if one.start >= end && one.start < pieces[i].start && !takes_of(one).is_empty() && !pieces.any({ x => x.id == one.id }) { return end }
+            }
+        }
+        end = pieces[i].end()
+    }
+    end
+}
+
+/// The clips that are left of the voice of `c`, the first one first, on any track: what plays in one of them goes on in the
+/// next. A copy that was put somewhere else says the same once more, and is none of them.
 priv fn pieces_of(s: project.Scene, c: project.Clip) -> Vec<project.Clip> {
-    let out: Vec<project.Clip> = []
     let mine = takes_of(c)
-    let t = s.track("${s.track_of(c.id) ?? ""}") ?? return out
-    for one in t.clips {
-        let all = takes_of(one)
-        if !mine.is_empty() && !all.is_empty() && all[0].media == mine[0].media { out.push(one.clone()) }
+    if mine.is_empty() { return [] }
+    let all: Vec<project.Clip> = []
+    for place in s.clips_where({ x => x.params.get_view(TAKES).is_some() }) {
+        let one = s.clip_at(place) ?? continue
+        let known = takes_of(one)
+        if !known.is_empty() && known[0].media == mine[0].media { all.push(one.to_owned()) }
+    }
+    pieces_among(all, c)
+}
+
+/// Two pieces meet when they are this close in the file, in seconds.
+priv const MEETS: f64 = 0.01
+
+/// The same among the clips of one voice.
+priv fn pieces_among(voice: Vec<project.Clip>, c: project.Clip) -> Vec<project.Clip> {
+    let all: Vec<project.Clip> = []
+    for one in voice { if source_of(one) == source_of(c) { all.push(one.clone()) } }
+    all.sort_by({ a, b => a.start.cmp(b.start) })
+    let out: Vec<project.Clip> = [c.clone()]
+    let at = all.find_index({ one => one.id == c.id }) ?? return out
+    let slack = tempo.Time.seconds(MEETS)
+    let until = timeline.media_time(c, c.end())
+    for i in at + 1..all.len() {
+        if all[i].trim_start.add(slack) < until { continue }
+        until = timeline.media_time(all[i], all[i].end())
+        out.push(all[i].clone())
+    }
+    let from = c.trim_start
+    for i in 0..at {
+        let one = all[at - 1 - i].clone()
+        if timeline.media_time(one, one.end()) > from.add(slack) { continue }
+        from = one.trim_start
+        out.push(move one)
     }
     out.sort_by({ a, b => a.start.cmp(b.start) })
     out
@@ -242,7 +344,8 @@ priv fn take_answer(id: str, all: Vec<Take>, i: u64) -> feature.Values {
 /// `sound.take`: puts a recording on the timeline. With `"again"` it is another take of what that clip says, and takes
 /// its place. Where somebody cut, trimmed or moved that clip since, or locked it, it stays, and the take gets a clip of
 /// its own. With `"instead":true` it takes the place of all pieces of a voice that was cut. With `"between":true` a new one
-/// is a line among others, and those after it make room. Sent twice, it is done once.
+/// is a line among others, and those after it make room. The captions of the take that played so far go. Sent twice, it is
+/// done once.
 priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let media = field_text(ask, "media")? ?? fail no("\"media\" is missing: the id of the recording among the project's files.")
@@ -266,21 +369,27 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if is_whole(c) && c.start == start && !is_locked(s, id) {
             all.push(move new)
             let i = all.len() - 1
+            let captions = drop_captions(mut b, [id.clone()])?
             swap_take(mut b, id, all, i, c.end())?
-            return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(id, all, i))?
+            let v = take_answer(id, all, i)
+            tell_rest(mut v, b, s, id, start, captions)
+            return answer(ask, p, "Another take", std.mem.take(mut b.edits), v)?
         }
         let pieces = pieces_of(s, c)
         if field_flag(ask, "instead")? == Option.Some(true) && !pieces.is_empty() && c.retime.is_none() && !timeline.is_backwards(c) && !pieces.any({ one => is_locked(s, one.id) }) {
+            let captions = drop_captions(mut b, [one.id.clone() for one in pieces])?
             let rest: Vec<str> = [pieces[i].id.clone() for i in 1..pieces.len()]
             if !rest.is_empty() {
-                let gone = timeline.delete(s, b.how, mut b.ids, rest) catch { why => fail said(why, s) }
+                let gone = timeline.delete(b.p.scenes[0], b.how, mut b.ids, rest) catch { why => fail said(why, b.p.scenes[0]) }
                 use_edits(mut b, move gone)?
             }
             all.push(move new)
             let i = all.len() - 1
             let first = pieces[0].id.clone()
-            swap_take(mut b, first, all, i, pieces[pieces.len() - 1].end())?
-            return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(first, all, i))?
+            swap_take(mut b, first, all, i, voice_end(s, pieces))?
+            let v = take_answer(first, all, i)
+            tell_rest(mut v, b, s, first, start, captions)
+            return answer(ask, p, "Another take", std.mem.take(mut b.edits), v)?
         }
     } else if at.is_none() { fail no("\"at\" is missing: where the recording starts on the timeline, in seconds, as \"at\":12.5.") }
     let name = new.name.clone()
@@ -289,10 +398,12 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let c = project.Clip { id: "", name, content: .Sound(media.clone()), start, duration: whole, source_duration: .Some(whole) }
     c.params.set(TAKES, .Json(takes_json(all)))
     let is_line = field_flag(ask, "between")? == Option.Some(true) && field_text(ask, "again")?.is_none()
-    let is_there = if is_line { put_between(mut b, c)? } else { false }
-    if !is_there { put_voice(mut b, move c, field_text(ask, "track")? ?? "")? }
+    let wanted = field_text(ask, "track")? ?? ""
+    if is_line { put_between(mut b, c, wanted)? } else { put_voice(mut b, move c, wanted)? }
     let made = timeline.new_clips(b.edits)
-    answer(ask, p, "Record a voice", std.mem.take(mut b.edits), take_answer(if made.is_empty() { "" } else { made[0] }, all, all.len() - 1))?
+    let v = take_answer(if made.is_empty() { "" } else { made[0] }, all, all.len() - 1)
+    tell_rest(mut v, b, s, "", start, 0)
+    answer(ask, p, "Record a voice", std.mem.take(mut b.edits), v)?
 }
 
 /// `sound.choose_take`: another take of a voice, by its number from 1 or by its file.
@@ -310,9 +421,11 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
     if !is_whole(c) { fail no("\"${id}\" was cut, trimmed or turned round since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
     let b = bench_for(ask, p, s, "take")?
+    let captions = drop_captions(mut b, [id.clone()])?
     swap_take(mut b, id, all, i, c.end())?
     let v = take_answer(id, all, i)
     v.number("length", all[i].length)
+    tell_rest(mut v, b, s, id, c.start, captions)
     answer(ask, p, "Choose a take", std.mem.take(mut b.edits), v)?
 }
 
@@ -466,14 +579,13 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     // A take that is just kept: the line after it comes along.
     if whole {
         let now = b.p.scenes[0].clone()
-        if now.clip(parts[parts.len() - 1]) is .Some(last) { if now.track("${now.track_of(last.id) ?? ""}") is .Some(t) {
-            if moves_after(now, b.how, t, last, c.end()) is .Some(moves) { move_lines(mut b, moves)? }
-        } }
+        if now.clip(parts[parts.len() - 1]) is .Some(last) { move_lines(mut b, moves_after(now, b.how, last, c.end()) ?? [])? }
     }
     let v = feature.Values.new()
     v.text("clip", id)
     v.json("parts", list_json(parts))
     v.number("removed", removed.to_seconds())
     v.number("end", end_on(b, parts[parts.len() - 1]).to_seconds())
+    if whole { tell_rest(mut v, b, s, id, c.start, 0) }
     answer(ask, p, "Tighten pauses", std.mem.take(mut b.edits), v)?
 }

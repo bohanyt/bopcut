@@ -33,6 +33,7 @@ const page = {
 	},
 	files: async () => (await answer(await fetch(`/media/${project}`))).files,
 	upload: async (_, name, length, blob) => ({ id: (await answer(await fetch(`/media/${project}?name=${encodeURIComponent(name)}&duration=${length}`, { method: "PUT", body: blob }))).media }),
+	read: async (_, id) => (await fetch(`/media/${project}/${id}`)).blob(),
 	download: async (name, blob) => log.push({ saved: name, size: blob.size }),
 };
 

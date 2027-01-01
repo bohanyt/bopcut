@@ -110,6 +110,89 @@ test "a line that was left out goes between the others" {
     assert recorded(mut c, "v5", "1", "\"at\":8,\"between\":true").starts_with("ok ") && voices(c.project).ends_with("v4 7-8 0, v5 8-9 0")
 }
 
+test "a line that begins beside the frames gives its place to one that goes before it" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "2.005", "\"at\":2")
+    let _ = recorded(mut c, "v3", "1", "\"at\":4.01")
+    assert voices(c.project) == "v1 2-4.005 0, v3 4.01-5.01 0"
+    // The playhead stands on the first whole frame after the line above.
+    assert recorded(mut c, "v2", "1.5", "\"at\":4.033334,\"between\":true").starts_with("ok ")
+    assert voices(c.project) == "v1 2-4.005 0, v2 4.01-5.51 0, v3 5.533-6.533 0"
+}
+
+test "a piece of a line that was moved behind others is not its end" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "6", "\"at\":0")
+    let _ = recorded(mut c, "v2", "2", "\"at\":6")
+    let _ = recorded(mut c, "v3", "2", "\"at\":8")
+    let id = voice_id(c.project, "v1")
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[1,2],[3,4.5]]}").starts_with("ok ")
+    for i in 0..c.project.scenes[0].tracks.audio[0].clips.len() {
+        if sec(c.project.scenes[0].tracks.audio[0].clips[i].start) == "2.5" { c.project.scenes[0].tracks.audio[0].clips[i].start = at(12.0) }
+    }
+    assert voices(c.project) == "v1 0-1.167 0, v1 1.167-2.5 0, v2 6-8 0, v3 8-10 0, v1 12-13.667 0"
+    assert recorded(mut c, "w1", "7", "\"again\":\"$id\",\"at\":0,\"instead\":true").starts_with("ok ")
+    assert voices(c.project) == "w1 0-7 0, v2 7.6-9.6 0, v3 9.6-11.6 0"
+}
+
+test "lines on two tracks make room together, and come back together" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "2", "\"at\":14")
+    let _ = recorded(mut c, "v2", "2", "\"at\":16,\"track\":\"music\"")
+    let _ = recorded(mut c, "v3", "2", "\"at\":18")
+    assert voices(c.project) == "v1 14-16 0, v2 16-18 1, v3 18-20 1"
+    let before = project.save(c.project)
+    let id = voice_id(c.project, "v1")
+    assert recorded(mut c, "w1", "3", "\"again\":\"$id\",\"at\":14").starts_with("ok ")
+    assert voices(c.project) == "w1 14-17 0, v2 17-19 1, v3 19-21 1"
+    assert recorded(mut c, "n", "1", "\"at\":17,\"between\":true").starts_with("ok ")
+    assert voices(c.project) == "w1 14-17 0, n 17-18 0, v2 18-20 1, v3 20-22 1"
+    assert recorded(mut c, "w2", "1", "\"again\":\"$id\",\"at\":14").starts_with("ok ")
+    assert voices(c.project) == "w2 14-15 0, n 15-16 0, v2 16-18 1, v3 18-20 1"
+    for _i in 0..3 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "another take has none of the captions of the one before, and says what did not move with the lines" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "6", "\"at\":0")
+    let _ = recorded(mut c, "v2", "2", "\"at\":6")
+    let id = voice_id(c.project, "v1")
+    let other = voice_id(c.project, "v2")
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[1,2],[3,4.5]]}").starts_with("ok ")
+    let texts: Vec<project.Clip> = []
+    for one in c.project.scenes[0].tracks.audio[0].clips {
+        let word = project.Clip { id: "of-${one.id}", content: .Text(.Some(project.Caption { words: [] })), start: one.start, duration: at(1.0) }
+        word.links.caption_of = .Some(one.id.clone())
+        texts.push(move word)
+    }
+    texts.push(project.Clip { id: "title", content: .Text(.None), start: at(0.5), duration: at(1.0) })
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: move texts })
+    let before = project.save(c.project)
+    let said = recorded(mut c, "w1", "7", "\"again\":\"$id\",\"at\":0,\"instead\":true")
+    assert said == "ok {\"clip\":\"$id\",\"take\":2,\"takes\":2,\"captions\":3,\"stays\":true}"
+    assert voices(c.project) == "w1 0-7 0, v2 7.6-9.6 0"
+    // That of the next line went along with it.
+    let left: Vec<str> = ["${one.id} ${sec(one.start)}" for one in c.project.scenes[0].tracks.overlay[0].clips]
+    left.sort()
+    assert left.len() == 2 && left.contains("of-$other 7.6") && left.contains("title 0.5")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a line goes round a song that is in its way" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "2", "\"at\":16,\"track\":\"music\"")
+    let _ = recorded(mut c, "v2", "2", "\"at\":18,\"track\":\"music\"")
+    let _ = recorded(mut c, "x", "3", "\"at\":20,\"track\":\"music\"")
+    for i in 0..c.project.scenes[0].tracks.audio[0].clips.len() {
+        if source_of(c.project.scenes[0].tracks.audio[0].clips[i]) == "x" { c.project.scenes[0].tracks.audio[0].clips[i].params = project.Params.new() }
+    }
+    let id = voice_id(c.project, "v1")
+    assert recorded(mut c, "w1", "3", "\"again\":\"$id\",\"at\":16").starts_with("ok ")
+    assert voices(c.project) == "v2 19-21 0, w1 16-19 1" && spans(c.project, "music").contains("20-23")
+}
+
 test "a longer take with something else behind it goes to another track, and the clip stays the same one" {
     let c = talk()
     let _ = recorded(mut c, "v1", "2", "\"at\":16,\"track\":\"music\"")
@@ -192,6 +275,31 @@ test "a line said again later goes in place of its pieces, and the page finds ea
     assert project.save(c.project) == cut
     // Otherwise what somebody cut stays.
     assert send(mut c, "take", "{$again$end").starts_with("ok ") && voices(c.project).contains("v1 0-1.167")
+}
+
+test "a copy of a line that was put elsewhere is no piece of it" {
+    let c = talk()
+    let end = "}"
+    let _ = send(mut c, "take", r#"{"media":"v1","length":6,"name":"Voice 1 · A01","at":2}"#)
+    let id = voice_id(c.project, "v1")
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[3,4.5]]$end").starts_with("ok ")
+    assert voices(c.project) == "v1 2-5.167 0, v1 5.167-6.833 0"
+    // All of it once more at the end, and its first words at the beginning of the film.
+    let copies = c.project.scenes[0].tracks.audio[0].clips.clone()
+    for i in 0..copies.len() {
+        copies[i].id = "copy$i"
+        copies[i].start = copies[i].start.add(at(18.0))
+    }
+    let teaser = copies[0].clone()
+    teaser.id = "teaser"
+    teaser.start = at(0.0)
+    teaser.duration = at(1.0)
+    teaser.trim_end = at(5.0)
+    c.project.scenes[0].tracks.audio[0].clips.append_move(copies)
+    c.project.scenes[0].tracks.audio[0].clips.push(move teaser)
+    assert send(mut c, "lines", "{}") == "{\"lines\":[{\"first\":\"A01\",\"last\":\"A01\",\"clip\":\"$id\",\"ticks\":240000,\"end\":820000$end]$end"
+    assert send(mut c, "take", "{\"media\":\"v2\",\"length\":3,\"name\":\"Voice 2 · A01\",\"again\":\"$id\",\"at\":2,\"instead\":true$end").starts_with("ok ")
+    assert voices(c.project).contains("v1 0-1 0, v2 2-5 0, v1 ") && voices(c.project).contains("-24.833 0")
 }
 
 test "what a take needs" {

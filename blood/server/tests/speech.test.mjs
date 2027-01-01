@@ -153,6 +153,40 @@ test("a stop keeps what was heard, ends the worker, and the next one can begin",
 	assert.deepEqual(covered(kept), [[0, 100]]);
 });
 
+test("who asks waits for a run in the background, and is refused only beside one that is seen", TIME, async (t) => {
+	const asked = [];
+	const gates = [];
+	const hear = (sound, { names }) => new Promise((done) => {
+		asked.push(names);
+		gates.push(() => done([{ nobody: 0, sure: -0.2, words: [[names, 1, 1.4]] }]));
+	});
+	const { speech, kept } = await engine(t, { take: recording(5, [[0, 5]]), line: recording(5, [[0, 5]]) }, { service: async () => ({ name: "Made up", hear }) });
+	const until = async (count) => {
+		while (asked.length < count) await new Promise((done) => setTimeout(done, 2));
+	};
+	const ask = (media, names, more) => speech.listen({ hear: [{ media, from: 0, until: 5 }], language: "en", names, model: "service", ...more });
+	const quiet = ask("take", "quiet", { isQuiet: true });
+	await until(1);
+
+	// Stopped while it waits: it ends at once, and the one in the background goes on.
+	const given = ask("line", "given up");
+	given.stop();
+	await assert.rejects(given.done, ({ code }) => code === "stopped");
+	assert.equal(speech.now, quiet);
+
+	const seen = ask("line", "seen");
+	assert.throws(() => ask("line", "third"), /listening already/);
+	await new Promise((done) => setTimeout(done, 20));
+	assert.deepEqual(asked, ["quiet"], "one at a time");
+	gates[0]();
+	assert.equal((await quiet.done).words, 1);
+	assert.equal(speech.now, seen);
+	await until(2);
+	gates[1]();
+	assert.equal((await seen.done).words, 1);
+	assert.deepEqual([asked, kept.map(({ file }) => file), speech.now], [["quiet", "seen"], ["take", "line"], null]);
+});
+
 test("how long it takes is known from the last time", TIME, async (t) => {
 	const kept = new Map();
 	const memory = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };

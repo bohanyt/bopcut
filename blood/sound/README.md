@@ -119,7 +119,9 @@ A press of these parts (`record:start`, `record:keep` and so on), and "Record it
 
 Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost. With `"instead":true`, as the script sends it for a line that is said again, it goes in place of all pieces the voice was cut into.
 
-The recorded lines after a take on that track move with its end, in the same step, when another take is longer or shorter, and when its pauses are closed as it is kept. The pause before each of them stays. From a silence of more than 0.6 seconds on they stay where they are, as long as there is room. With `"between":true` a new take is a line among others: those after it make room. Where a clip that is no recorded line is in the way, or a locked one, the take goes to another track.
+The recorded lines after a take move with its end, in the same step and on all tracks that are not locked, when another take is longer or shorter, and when its pauses are closed as it is kept. The pause before each of them stays. From a silence of more than 0.6 seconds on they stay where they are, as long as there is room. With `"between":true` a new take is a line among others: those after it make room. Where something else, as a song, is in the way, a line goes to another track. Where a locked line is, the take does, and nothing moves.
+
+The captions of a clip go when another take plays in it, for they have the words of the one before: the answer says how many as `"captions"`. `"stays":true` in it means that lines moved and that pictures or music after them did not.
 
 A new take stands on the track of the take before it while that has room, so that what is said line after line stays together. `sound.lines` tells which lines of a script are on the timeline, by the names of the takes that play.
 

@@ -166,8 +166,8 @@ priv fn copy(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let c = s.clip(id) ?? continue
         if is_compound(c) { fail no("\"${id}\" is a compound clip, which has only a volume. Leave it out.") }
         let new = with_effects_of(c.params, source.params)
-        // Another recording has another noise.
-        if heard_file(c) != heard_file(source) { without_effect(mut new, "noise") }
+        // Another recording has another noise, and keeps what was done against it.
+        if heard_file(c) != heard_file(source) { keep_noise(mut new, c.params) }
         edits.append_move(param_edits(s.id, c, new))
     }
     let v = feature.Values.new()

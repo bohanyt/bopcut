@@ -3,7 +3,8 @@
 //   GET {prefix}/{project}    { ok: true, text, before }, with an ETag; 304 when the caller has it. `text` is null without a
 //                             script; "before": true while there is one that an agent replaced
 //   PUT {prefix}/{project}    { "text" } keeps it. With If-Match only while it is the text the caller began from: else 412
-//                             with the text that is there now. { "back": true } changes it with the one from before
+//                             with the text that is there now. { "back": true } changes it with the one from before.
+//                             "codes": true: its lines got codes and nothing else, so it stays the text of who wrote it
 //
 // It is kept beside the project (kept/script.json), so that it goes along with a project that is saved as a file. When it
 // changes, all who listen to the project hear { "e": "script" }.
@@ -65,7 +66,7 @@ export function scriptHandler(agents, { prefix = "/script" } = {}) {
 			} else if (request.method !== "PUT") refuse(response, 405, "call", "Send GET, PUT.", { allow: "GET, PUT" });
 			else if (await agents.rooms.isNewer(project)) refuse(response, 422, "call", "Only the version of the editor that wrote this project changes it.");
 			else {
-				const { text: given, back } = await messageOf(request, response);
+				const { text: given, back, codes } = await messageOf(request, response);
 				const [old, before] = bothOf(agents, project);
 				const now = old?.text ?? null;
 				const text = back === true ? (before?.text ?? now ?? "") : given;
@@ -74,7 +75,7 @@ export function scriptHandler(agents, { prefix = "/script" } = {}) {
 				if (began && began !== markOf(now, before)) return say(response, 412, { ok: false, kind: "changed", why: "The script was changed meanwhile.", text: now, before: before !== null }, { etag: markOf(now, before) }), true;
 				if (back === true && before) keepBoth(agents, project, before, old);
 				// What the person changes in the text of an agent is theirs from then on, and the other one stays.
-				else keepBoth(agents, project, { text, agent: !!old?.agent && old.text === text }, before);
+				else keepBoth(agents, project, { text, agent: !!old?.agent && (codes === true || old.text === text) }, before);
 				const [kept, other] = bothOf(agents, project);
 				say(response, 200, { ok: true, text: kept?.text ?? null, before: other !== null }, { etag: markOf(kept?.text ?? null, other) });
 			}

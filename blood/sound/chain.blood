@@ -158,6 +158,20 @@ priv fn with_effects_of(to: project.Params, from: project.Params) -> project.Par
     out
 }
 
+/// The settings `p` with the noise reduction of `own` in place of theirs.
+priv fn keep_noise(mut p: project.Params, own: project.Params) {
+    without_effect(mut p, "noise")
+    if !has_settings(own, "noise") { return }
+    let chain = chain_of(p)
+    let e = effect_of("noise")
+    let keys: Vec<str> = [k.key.clone() for k in e.knobs]
+    keys.push(switch_of("noise").key.clone())
+    keys.push(FLOOR.clone())
+    for x in own.entries_view() { if keys.contains(x.key) { p.set(x.key, x.value.clone()) } }
+    if chain_of(own).contains("noise") { place_in(mut chain, "noise") }
+    write_chain(mut p, chain)
+}
+
 /// Two effects in an order that seldom sounds right: `first` comes before `then` now. None when all is as usual.
 priv struct Odd { first: str, then: str }
 

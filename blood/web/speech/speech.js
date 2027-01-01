@@ -94,21 +94,32 @@ export class Speech {
 	 * `names` are names and special words that may be said, in one text. `model` is one of the server, or "service".
 	 *
 	 * Answers `{ done, stop }`. `done` is `{ heard, words, failed: [{ media, name, why }] }`, and fails with
-	 * `Unheard`. One thing at a time: a second call while the first one runs is refused.
+	 * `Unheard`. One thing at a time: a second call while the first one runs is refused. After one that runs in the
+	 * background (`isQuiet`), which nobody sees, it waits.
 	 */
-	listen({ hear, language = "", names = "", model = "small", told = () => {} }) {
-		if (this.now) throw new Unheard("broken", "The editor is listening already.", "Editor sedang mendengarkan.");
+	listen({ hear, language = "", names = "", model = "small", told = () => {}, isQuiet = false }) {
+		const before = this.now;
+		if (before && !before.isQuiet) throw new Unheard("broken", "The editor is listening already.", "Editor sedang mendengarkan.");
 		const ending = new AbortController();
 		const run = new Run(this, { hear, language, names, model, told, signal: ending.signal });
 		const stop = () => ending.abort(new Unheard("stopped", "Stopped."));
+		const all = async () => {
+			const { signal } = ending;
+			const stopped = new Promise((_, fail) => signal.addEventListener("abort", () => fail(signal.reason), { once: true }));
+			await Promise.race([before?.done.catch(() => {}), stopped]);
+			return run.all();
+		};
 		const done = this.during(
-			run.all().finally(() => {
+			all().finally(() => {
 				run.close();
-				this.now = null;
+				now.isOver = true;
+				// Stopped while it waited: the one before still runs.
+				if (this.now === now) this.now = before && !before.isOver ? before : null;
 			}),
 		);
-		this.now = { done, stop };
-		return this.now;
+		const now = { done, stop, isQuiet, isOver: false };
+		this.now = now;
+		return now;
 	}
 }
 

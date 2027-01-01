@@ -4,7 +4,7 @@
 import { startWords } from "./brief.js";
 import { onFrame, projectHost, projectText, send, where } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot, sharedSeat } from "./projects.js";
-import { chooseLine, countNow, endedAt, listen, recordAgain, recorderTells, recordingNow, recordLine, startOver } from "./recording.js";
+import { canKeep, chooseLine, countNow, dropTake, endedAt, listen, recordAgain, recorderTells, recordingNow, recordLine, saveTake, startOver, tryAgain } from "./recording.js";
 import { repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
 import { sign } from "./signs.js";
 import { isTrouble, overTip, toldLine } from "./voice-card.js";
@@ -53,8 +53,8 @@ export const scriptLine = () => at;
 export const showLine = (line) => goTo(line);
 export const scriptText = () => script.coded ?? "";
 /**
- * Where the line goes that is shown, in ticks: after the one before it in the script, or before the one after it. Null when
- * it has a take, or none of them has.
+ * Where the line goes that is shown, in ticks: after all that are above it in the script, or before those below it. Null
+ * when it has a take, or none of them has.
  */
 export const placeOfLine = () => (lineInView() ? findPlace() : null);
 /** A take goes by the code of its line: codes that the text only has here are kept with it. */
@@ -106,9 +106,22 @@ export function scriptCard(place, surface) {
 	// One spot for all of it: record, stop, keep and on to the next line.
 	record.addEventListener("click", async () => {
 		if (["starting", "saving"].includes(recordingNow())) return;
+		if (recordingNow() === "recovery") return tryAgain();
+		// A take that was kept a moment ago counts too.
+		if (recordingNow() === "idle") look();
+		const one = said.get(at);
+		const isPartOf = (i) => !!one && said.get(i)?.clip === one.clip;
+		// One take of several lines is said again from its first one on.
+		if (recordingNow() === "idle") {
+			let first = at;
+			while (isPartOf(first - 1)) first--;
+			if (first !== at) go(first);
+		}
 		const [of, line] = [script.of, at];
+		let next = at + 1;
+		while (isPartOf(next)) next++;
 		// Who went to another line while the take was compared is there already.
-		if ((await recordLine(said.get(at))) && script.of === of && at === line && at === endedAt()) go(at + 1);
+		if ((await recordLine(one)) && script.of === of && at === line && at === endedAt()) go(next);
 	});
 	// A key that is held presses a button again and again: the take would end as soon as it began.
 	record.addEventListener("keydown", (event) => event.key === "Enter" && event.repeat && event.preventDefault());
@@ -133,6 +146,11 @@ export function scriptCard(place, surface) {
 	hearIt.addEventListener("click", () => listen(recordingNow() === "review" ? null : said.get(at)));
 	const retake = make("button", { type: "button", className: "edit" });
 	retake.addEventListener("click", () => recordAgain());
+	// For a take that was not kept, where the recorder has no window of its own.
+	const save = make("button", { type: "button", className: "edit" });
+	save.addEventListener("click", saveTake);
+	const drop = make("button", { type: "button", className: "edit" });
+	drop.addEventListener("click", dropTake);
 	const over = make("button", { type: "button", className: "edit" });
 	// The button that ends the take keeps the focus.
 	over.addEventListener("pointerdown", (event) => event.preventDefault());
@@ -173,7 +191,7 @@ export function scriptCard(place, surface) {
 		turnScript();
 		surface.focus({ preventScroll: true });
 	});
-	const tools = make("div", { className: "tools" }, record, over, hearIt, retake, up, down, roll, slower, faster, smaller, larger);
+	const tools = make("div", { className: "tools" }, record, over, save, drop, hearIt, retake, up, down, roll, slower, faster, smaller, larger);
 	// After the mouse the keys go on with the next step: Enter records, ends the take, and keeps it.
 	tools.addEventListener("click", ({ detail }) => detail && takeFocus());
 	/** What is wrong with the microphone or the take, where the recorder has no window of its own. */
@@ -234,11 +252,19 @@ export function scriptCard(place, surface) {
 		const phase = recordingNow();
 		const isOn = phase === "recording" || phase === "count";
 		const isKept = phase === "review";
+		const tells = recorderTells();
+		const isStuck = phase === "recovery" && !!tells;
 		record.classList.toggle("on", isOn);
 		record.classList.toggle("keeps", isKept);
 		record.ariaDisabled = ["starting", "saving"].includes(phase) ? "true" : null;
-		record.disabled = phase === "recovery";
-		record.lastChild.textContent = isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
+		record.disabled = phase === "recovery" && !isStuck;
+		record.lastChild.textContent = isStuck ? say("Try again", "Coba lagi") : isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
+		if (isKept) record.dataset.tip = say("Keeps this take and goes to the next line. Enter records it.", "Simpan take ini, lalu ke baris berikutnya. Enter untuk merekamnya.");
+		else delete record.dataset.tip;
+		drop.hidden = !isStuck;
+		drop.textContent = say("Discard", "Buang");
+		save.hidden = !isStuck || !canKeep();
+		save.textContent = say("Save WAV", "Simpan WAV");
 		over.hidden = phase !== "recording";
 		over.textContent = say("Start over", "Ulang dari awal");
 		over.dataset.tip = overTip();
@@ -247,8 +273,7 @@ export function scriptCard(place, surface) {
 		hearIt.hidden = !isKept && !(phase === "idle" && said.has(at));
 		hearIt.textContent = say("Listen", "Dengarkan");
 		// There is room for what is done with a take.
-		roll.hidden = smaller.hidden = larger.hidden = isKept;
-		const tells = recorderTells();
+		roll.hidden = smaller.hidden = larger.hidden = isKept || isStuck;
 		trouble.textContent = isTrouble(tells) || (tells && phase === "recovery") ? toldLine(tells) : "";
 		trouble.hidden = !trouble.textContent;
 		hint.hidden = !!now;
@@ -314,20 +339,24 @@ export function scriptCard(place, surface) {
 	findPlace = () => {
 		look();
 		if (said.has(at)) return null;
-		for (let i = at - 1; i >= 0; i--) if (said.has(i)) return said.get(i).end;
-		for (let i = at + 1; i < lines.length; i++) if (said.has(i)) return said.get(i).ticks;
-		return null;
+		// Lines can have changed their places in the script since they were recorded.
+		const all = [...said];
+		const above = all.filter(([i]) => i < at).map(([, { end }]) => end);
+		if (above.length) return Math.max(...above);
+		return all.length ? Math.min(...all.map(([, { ticks }]) => ticks)) : null;
 	};
 	saveCodes = async () => {
 		const { of, text, coded, etag } = script;
 		if (coded === text || of !== openId()) return;
 		try {
-			const response = await fetch(serverRoot("script"), { method: "PUT", headers: { "content-type": "application/json", ...(etag && { "if-match": etag }) }, body: JSON.stringify({ text: coded }) });
+			const response = await fetch(serverRoot("script"), { method: "PUT", headers: { "content-type": "application/json", ...(etag && { "if-match": etag }) }, body: JSON.stringify({ text: coded, codes: true }) });
 			const answer = await response.json();
 			if (of !== script.of) return;
 			if (!answer.ok && response.status !== 412) throw Error(answer.why);
 			script.etag = response.headers.get("etag") ?? script.etag;
 			script.before = answer.before;
+			// Who types already began from this text.
+			if (answer.ok && typed.get(of)?.base === etag) typed.get(of).base = script.etag;
 			take(answer.text);
 		} catch (error) {
 			// The next take tries it again.
@@ -413,6 +442,8 @@ export function scriptCard(place, surface) {
 		look();
 		draw();
 		requestAnimationFrame(center);
+		// A take keeps its line by them, also after a reload.
+		void saveCodes();
 	}
 
 	async function read() {

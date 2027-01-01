@@ -71,12 +71,9 @@ export const endedAt = () => endsAt;
  * `after` is the voice that ended there, by its first take: a longer one moves it, and the place with it.
  */
 let detour = null;
-const voiceOf = (one) => one.params["voice.takes"][0].media;
 const placeNow = (at = report().playhead) => {
 	const { scene } = where();
-	const frame = SECOND / (report().fps || 30);
-	const before = voicesIn(scene).find((one) => at >= one.startTime + one.duration && at < one.startTime + one.duration + frame);
-	return { scene, at, after: before && voiceOf(before) };
+	return { scene, at, after: voiceBefore(scene, at) };
 };
 /** The line that was listened to last, in ticks, and where the playhead was before it. */
 let heard = null;
@@ -95,6 +92,11 @@ export function recordAgain() {
 	isQuick = true;
 	void recorder?.do({ do: "again" });
 }
+/** For a take that was not kept: once more with it, or with a new one where it can't be kept at all, as a silent one. */
+export const tryAgain = () => void recorder?.do({ do: canKeep() ? "retry" : "anew" });
+export const canKeep = () => !!recorder?.state.retry;
+export const dropTake = () => void recorder?.do({ do: "discard" });
+export const saveTake = () => void recorder?.do({ do: "file" });
 /** The take begins again where it began: a line was misread. */
 export const startOver = () => void recorder?.do({ do: "over" });
 /** Seconds left before the take begins. */
@@ -117,6 +119,18 @@ const CODES = /^\S+ \d+ · (.+?)(?:–(.+?))?(?:\.wav)?$/;
 const voicesIn = (scene) => {
 	const tracks = JSON.parse(projectText()).scenes.find((one) => one.id === scene)?.tracks.audio ?? [];
 	return tracks.flatMap(({ elements }) => elements.filter(({ params }) => params?.["voice.takes"]?.length));
+};
+const voiceOf = (one) => one.params["voice.takes"][0].media;
+/** The voice that ends right before this moment, by its first take. Null for none. */
+const voiceBefore = (scene, at) => {
+	const frame = SECOND / (report().fps || 30);
+	const one = voicesIn(scene).find(({ startTime, duration }) => at >= startTime + duration && at < startTime + duration + frame);
+	return one ? voiceOf(one) : null;
+};
+/** When that voice is over now, in ticks: it may have moved, and be in pieces. */
+const endOf = (scene, voice) => {
+	const all = voicesIn(scene).filter((one) => voiceOf(one) === voice);
+	return all.length ? Math.max(...all.map(({ startTime, duration }) => startTime + duration)) : null;
 };
 export function hearLine(ask, script) {
 	lineNow = ask;
@@ -178,15 +192,24 @@ export function recordVoices(view) {
 			const one = detour;
 			detour = null;
 			if (one?.scene !== where().scene) return null;
-			// It may be in pieces by now.
-			const after = voicesIn(one.scene).filter((clip) => voiceOf(clip) === one.after);
-			return (after.length ? Math.max(...after.map((clip) => clip.startTime + clip.duration)) : one.at) / SECOND;
+			return (endOf(one.scene, one.after) ?? one.at) / SECOND;
+		},
+		before: (scene, at) => voiceBefore(scene, Math.round(at * SECOND)),
+		endOf(scene, voice) {
+			const end = endOf(scene, voice);
+			return end === null ? null : end / SECOND;
 		},
 		mute: (on) => view.mute(on),
 		async send(project, { do: name, ...fields }) {
 			own(project);
 			try {
-				return await post(name, { ...fields, ...(name === "sound.take_name" && { lang: document.documentElement.lang }) });
+				const got = await post(name, { ...fields, ...(name === "sound.take_name" && { lang: document.documentElement.lang }) });
+				const tells = [
+					got?.captions && say("The captions of this line had its old words, so they are gone.", "Teks otomatis baris ini masih memakai kata-kata lama, jadi dihapus."),
+					got?.stays && say("The lines after it moved. Pictures and music did not.", "Baris sesudahnya ikut bergeser. Gambar dan musik tidak."),
+				].filter(Boolean);
+				if (tells.length) send({ kind: "note", text: tells.join(" ") });
+				return got;
 			} catch (error) {
 				throw error.refused ? new Refused(error.message) : error;
 			}
@@ -217,7 +240,11 @@ export function recordVoices(view) {
 		},
 		download: (name, blob) => saveAs(blob, name),
 		heard: (peak) => card?.level(peak),
-		changed: tell,
+		changed(...all) {
+			// The line from earlier is kept, or nobody said it after all.
+			if (recordingNow() === "idle") detour = null;
+			tell(...all);
+		},
 		say: (text) => void send({ kind: "note", text }),
 		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
 		kept(clip, { project, media: id, name }) {
@@ -238,8 +265,10 @@ export function recordVoices(view) {
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.
 		if (ok && got?.recorder) {
-			if (got.recorder.do === "again" && got.recorder.value && recordingNow() === "idle") detour = placeNow();
-			setTimeout(() => recorder.do(got.recorder));
+			setTimeout(() => {
+				if (got.recorder.do === "again" && got.recorder.value && recordingNow() === "idle") detour = placeNow();
+				void recorder.do(got.recorder);
+			});
 		}
 		if (recorder.state.phase === "review") setTimeout(() => recorder.follow());
 	});
@@ -255,10 +284,17 @@ export function recordVoices(view) {
 			void recorder.close();
 			return true;
 		}
-		// Nothing has the focus, or the film: the key is for the one button all the same.
-		if (key === "Enter" && isPlain && ["count", "recording", "review"].includes(phase) && scriptOf.isOpen() && (target === document.body || target.id === "surface")) {
-			if (!repeat) scriptOf.press();
-			return true;
+		// Nothing has the focus, or the film: the keys are for the script all the same.
+		if (isPlain && scriptOf.isOpen() && (target === document.body || target.id === "surface")) {
+			if (key === "Enter" && ["count", "recording", "review"].includes(phase)) {
+				if (!repeat) scriptOf.press();
+				return true;
+			}
+			const by = { ArrowDown: 1, ArrowUp: -1 }[key];
+			if (by && phase === "recording") {
+				scriptOf.show(scriptOf.line() + by);
+				return true;
+			}
 		}
 		if (key === "Backspace" || key === "Delete") {
 			if (key === "Backspace" && isPlain && phase === "recording" && !repeat) startOver();

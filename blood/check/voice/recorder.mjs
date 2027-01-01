@@ -71,6 +71,11 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		read: async (project, id) => b.bin.find((file) => file.id === id).blob,
 		download: async (name, blob) => log.push(`save ${name} ${blob.size}`),
 		next: () => b.next ?? null,
+		rejoin() {
+			const { was = null } = b;
+			b.was = null;
+			return was;
+		},
 		settled: () => b.server?.() ?? true,
 		holds: (scene, media) => [...b.clips.values()].some(({ takes }) => takes.some((one) => one.media === media)),
 		voice(scene, clip) {
@@ -149,7 +154,7 @@ async function take(b, seconds = 2, level = 0.1) {
 	same("the file is as long", b.bin[0].blob.size, 44 + 2 * Math.round(length * RATE));
 	same("this browser forgot it", (await b.keep.left("p")).length, 0);
 	await b.press("keep");
-	same("nothing more is done when it is the one, and the film stands at its end", [b.is, b.log.slice(-2)], ["idle", ["sound.take", "seek 6.9"]]);
+	same("nothing more is done when it is the one, and the film stands at its end", [b.is, b.log.slice(-2)], ["idle", ["sound.take", "seek 7"]]);
 }
 {
 	const b = bench();
@@ -288,7 +293,7 @@ async function take(b, seconds = 2, level = 0.1) {
 	check("it offers to tighten, and doesn't by itself", b.recorder.state.saves > 1 && b.recorder.state.tighten === false, JSON.stringify(b.recorder.state));
 	await b.press("tighten");
 	await b.press("keep");
-	same("tightened, only as nobody changed it", [b.log.at(-1), b.sent.whole, b.sent.at, b.sent.plays, b.sent.pauses.length > 0], ["sound.tighten", true, 4, "v1", true]);
+	same("tightened, only as nobody changed it, and the film stands at the new end", [b.log.slice(-2), b.sent.whole, b.sent.at, b.sent.plays, b.sent.pauses.length > 0], [["sound.tighten", "seek 5.5"], true, 4, "v1", true]);
 }
 {
 	const b = bench({ fails: { "sound.tighten": 1 } });
@@ -330,6 +335,19 @@ async function take(b, seconds = 2, level = 0.1) {
 	same("only thrown away", [b.is, b.bin.length, (await b.keep.left("p")).length], ["idle", 0, 0]);
 	await take(b, 0.1);
 	same("a press by mistake is nothing", b.is, "idle");
+	await take(b, 2, 0);
+	await b.push("anew");
+	same("or said again at once, in the same place", [b.recorder.state.phase, b.place.at, b.bin.length, (await b.keep.left("p")).length], ["recording", 4, 0, 1]);
+	await b.speak(2);
+	await b.press("stop");
+	await b.press("keep");
+	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
+	await b.speak(2, 0);
+	await b.press("stop");
+	await b.push("anew");
+	await b.speak(2);
+	await b.press("stop");
+	same("also of a line that is there already", [b.is, b.sent.again, b.sent.instead, b.sent.at], ["review", "c-v1", true, 4]);
 }
 {
 	const b = bench({ fails: { upload: 1 } });
@@ -436,6 +454,16 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const b = bench();
 	await take(b);
 	await b.press("keep");
+	// A line from earlier is said again, by the button of the script or by the one in the window of the takes.
+	for (const [what, was] of [["keep", 12], ["onward", 13]]) {
+		await take(b);
+		b.was = was;
+		await b.press(what);
+		same(`${what}: the film goes back to where the person was`, [b.is, b.log.at(-1), b.was], ["idle", `seek ${was}`, null]);
+	}
+	await take(b);
+	await b.press("keep");
+	same("once, and then to the end of the take", b.log.at(-1), "seek 14.9");
 	await b.press("files");
 	check("all takes in one zip", b.log.at(-1).startsWith("save takes.zip "), b.log.at(-1));
 }
@@ -614,6 +642,23 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	answers.shift()(false);
 	await settle();
 	same("one that took the place of all pieces of a line does so again", [b.sent.media, b.sent.again, b.sent.instead], ["v2", "c-v1", true]);
+}
+{
+	// The same, and the line before it got longer meanwhile.
+	const b = bench();
+	const answers = [];
+	let end = 4;
+	b.server = () => new Promise((done) => answers.push(done));
+	Object.assign(b.page, { before: (scene, at) => (at === end ? "line" : null), endOf: (scene, voice) => (voice === "line" ? end : null) });
+	await take(b);
+	await b.press("keep");
+	b.clips.clear();
+	end = 6.5;
+	answers.shift()(false);
+	await settle();
+	same("a take the server took back goes behind the line before it, where that ends now", [b.sent.media, b.sent.at], ["v1", 6.5]);
+	answers.shift()(true);
+	await settle();
 }
 {
 	const b = bench();
