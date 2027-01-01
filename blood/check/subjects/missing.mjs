@@ -160,6 +160,11 @@ export default async function (first, check, { steps }) {
 		const out = await asked.evaluate((window) => [window, ...window.querySelectorAll("button")].map((one) => one.getBoundingClientRect()).filter(({ left, right, top, bottom }) => left < -1 || top < -1 || right > innerWidth + 1 || bottom > innerHeight + 1).length);
 		equal(out, 0, "parts of the window that are off the screen");
 		await choose(phone.tab, () => hand.press("#again .buttons button:nth-child(2)"), "dengung.wav", sound(4));
+		// It is as long, and not the same file.
+		await asked.locator("li").waitFor();
+		equal(`${await asked.locator("h2").textContent()} ${await asked.locator(".differs").textContent()}`, "Apa ini dengung.wav? Sama panjang, tapi bukan file yang persis sama", "what it asks");
+		await phone.look("phone-other");
+		await hand.press("#again li .use");
 		await shown.waitFor({ state: "detached" });
 		await asked.waitFor({ state: "detached" });
 		equal((await phone.clips("hum.wav")).filter((one) => one.includes("missing")).length, 0, "clips that still say it");
@@ -167,6 +172,33 @@ export default async function (first, check, { steps }) {
 		expected(phone);
 		phone.noErrors();
 		await phone.close();
+	});
+
+	await check("files that are where they were again are seen by Relink, and it goes on with the others", async () => {
+		const two = `${id}-there`;
+		const all = [
+			{ id: "wind", name: "wind.wav", kind: "audio", duration: 4 },
+			{ id: "rain", name: "rain.wav", kind: "audio", duration: 3 },
+		];
+		await steps.make(two, old([part("a", "wind.wav", 0, 1, 2.5, 4), part("b", "rain.wav", 2.5, 0, 3, 3)]));
+		steps.fill(two, all);
+		equal(await tab.evaluate((id) => editor.openShared(id), two), true, "opened");
+		await page.settle();
+		await card.waitFor();
+		equal(await says(), "2 files are missing: wind.wav, rain.wav", "the card");
+		steps.fill(two, [{ ...all[0], bytes: sound(4, 220) }, all[1]]);
+		const again = () => tab.evaluate(() => document.querySelector('#bin [data-key="relink"]').click());
+		await again();
+		await window.waitFor();
+		equal(await window.locator("h2").textContent(), "1 file is missing", "the window for the rest");
+		await news("wind.wav is back");
+		await page.key("Escape");
+		steps.fill(two, [all[0], { ...all[1], bytes: sound(3, 330) }]);
+		await again();
+		await news("rain.wav is back");
+		equal(await window.count(), 0, "windows");
+		await card.waitFor({ state: "detached" });
+		expected(page);
 	});
 
 	page.noErrors();

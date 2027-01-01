@@ -377,6 +377,8 @@ const OTHERS = {
 		},
 	},
 };
+/** Those nothing here plays as they are. */
+const ONLY_MADE = [OTHERS.building, OTHERS.hdr, OTHERS.heic, OTHERS.model];
 
 /** Nothing to say of a picture that was made, and which file it was when it was not. */
 async function pictureOf(from, made) {
@@ -795,10 +797,15 @@ export class Agents {
 			if (!used) await this.files.drop(project, path);
 			return result;
 		} catch (error) {
-			await this.files.drop(project, path ?? part);
+			await this.#dropUnused(project, path ?? part);
 			if (error?.name === "Refusal") return no(error.message);
 			throw error;
 		}
+	}
+
+	/** Takes a file that was sent away again, unless the project has it in its bin by now. */
+	async #dropUnused(project, path) {
+		if (!(this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path)) await this.files.drop(project, path);
 	}
 
 	/** The id of the file of the project that has this name, or had it when it came, and the same bytes. */
@@ -837,7 +844,11 @@ export class Agents {
 	async receivedFor(project, part, name, known, { media, over }) {
 		let path = null;
 		try {
-			path = await this.#settled(project, part, name, "page");
+			const sent = await this.#settled(project, part, name, "page");
+			path = sent;
+			// A photo of a phone is compared as the JPEG that would be kept of it, and so are the others.
+			path = await this.#asKept(project, sent);
+			if (path !== sent) await this.files.drop(project, sent);
 			const { unread } = await this.files.facts(path);
 			const result = await this.foundFor(project, { ...(unread && known), media, path, ...(over && { over: true }) });
 			if (result.ok) return result;
@@ -845,13 +856,28 @@ export class Agents {
 				const file = this.#lacks(seat, project).find(({ id }) => id === media);
 				return file && this.#mayBe(seat, project, file, [path]);
 			});
-			await this.files.drop(project, path);
+			await this.#dropUnused(project, path);
 			if (!seen) return result;
 			return { ...result, ...seen, may: seen.may.map(({ path: _, folder: _folder, ...one }) => ({ ...one, name })) };
 		} catch (error) {
-			await this.files.drop(project, path ?? part);
+			await this.#dropUnused(project, path ?? part);
 			if (error?.name === "Refusal") return no(error.message);
 			throw error;
+		}
+	}
+
+	/** Makes of a file of the project's folder what `media.add` keeps in its place, and answers where that is: the file itself for most. */
+	async #asKept(project, path) {
+		const other = ONLY_MADE.find(({ ending }) => ending.test(path));
+		for (;;) {
+			if (!other) return path;
+			try {
+				const made = await this.#at(project, "page", ({ seat }) => this.#asOther(seat, project, path, other, {}, Date.now() + this.patience));
+				return made?.path ?? path;
+			} catch (error) {
+				// A large building takes a while.
+				if (!error.fetching) throw error;
+			}
 		}
 	}
 
@@ -2039,7 +2065,7 @@ export class Agents {
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
-			if (name === "media.found" && [OTHERS.building, OTHERS.hdr, OTHERS.heic, OTHERS.model].some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
+			if (name === "media.found" && ONLY_MADE.some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
 			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model, file of colors or font.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
@@ -2773,7 +2799,7 @@ export class Agents {
 			if (file.duration !== undefined && named.length === 1 && whole) return named[0];
 			throw new Refusal("call", `Nothing is kept that tells "${file.name}" from another file of that name. Found: ${some(named, 5)}. Send the right one as "path".`, { may: named });
 		}
-		if (named.length) throw new Refusal("call", `"${file.name}" was not found as it was. It may be: ${some(named, 5)}. Send the right one as "path".`, { may: named });
+		if (named.length) throw new Refusal("call", `"${file.name}" was not found as it was. It may be: ${some(named, 5)}. Send the right one as "path", with "over":true.`, { may: named });
 		const where = this.files.folders.length ? `is not in the opened folders${whole ? "" : ", as far as was looked"}` : "was not looked for: no folder is opened";
 		throw new Refusal("call", `"${file.name}" ${where}. The person can open the folder it is in, in the editor; or send "path".`, { may: [] });
 	}
@@ -2830,7 +2856,8 @@ export class Agents {
 		if (!now || !file || !others.length) return result;
 		const same = [];
 		const left = [];
-		await this.#at(project, "page", async ({ seat }) => {
+		// The file is back, whatever becomes of the look for the others.
+		const looks = this.#at(project, "page", async ({ seat }) => {
 			for (const { file: other, path, bytes } of await this.files.beside(project, file.path ?? "", now, others)) {
 				if (bytes === other.bytes) {
 					same.push({ media: other.id, path, ...(other.duration !== undefined && { duration: other.duration }) });
@@ -2843,6 +2870,7 @@ export class Agents {
 				else if (left.length < MOST_SHOWN) left.push({ media: other.id, name: other.name, was, may });
 			}
 		});
+		await looks.catch((error) => console.error(`The other missing files of ${project} were not looked for: ${error.message}`));
 		const also = [];
 		// One that is refused all the same does not keep the others from coming.
 		for (const op of same) {

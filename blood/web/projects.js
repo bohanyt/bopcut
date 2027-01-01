@@ -377,6 +377,10 @@ export async function giveFor(id, given, over = false) {
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
+	const was = media.gone.find((one) => one.id === id);
+	const kind = opened.what === "sound" ? "audio" : opened.what;
+	// Asked before it is sent: a large one takes its time, and would be sent once more afterwards.
+	if (!over && was?.kind === kind && was.bytes > 0 && was.bytes !== file.size) throw Object.assign(Error(say("This is another file", "Ini file lain")), { was, may: [{ name: file.name, kind, duration, width, height, bytes: file.size, over: true }] });
 	const facts = Object.entries({ name: file.name, duration, width, height, found: id, over: over ? 1 : 0 }).filter(([, value]) => value);
 	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
 	if (!isSame()) return null;
@@ -523,7 +527,7 @@ function leave() {
 }
 
 /** Asks the server again what files and fonts there are, where a server has the project. */
-export const lookAgain = () => void takeFiles();
+export const lookAgain = () => takeFiles();
 
 /** Calls `listener(got)` when an agent asks for what only an open page can do: `got` is the answer with its `needs`. */
 export function onAsked(listener) {

@@ -5,6 +5,7 @@ import { newHost, onFrame, onStartedAgain, projectBytes, projectHost, projectTex
 import { media } from "../media.js";
 import { addFiles, cannotOpen, fileNameOf, keptBy, openProject } from "../projects.js";
 import { saveAs } from "../save-as.js";
+import { isUnlike } from "../unlike.js";
 import { say, titleOf } from "../words.js";
 import { ask, askToKeep, newId, trouble } from "./ask.js";
 import { hideCard, showCard, workLine } from "./cards.js";
@@ -208,7 +209,7 @@ function gave(opened, file, id, over) {
 	const fits = !was.kind || now.kind === was.kind || (was.kind === "image" && now.kind === "model") || (was.kind === "audio" && now.kind === "video");
 	const no = (more) => Object.assign(Error(say("This file does not fit", "File ini tidak cocok")), { was, ...more });
 	if (!fits) throw no({ may: [], unfit: true });
-	if (!over && was.duration > 0 && !(Math.abs(now.duration - was.duration) <= 0.1)) throw no({ may: [{ ...now, over: true }] });
+	if (!over && (isUnlike(was, now) || (was.duration > 0 && !(Math.abs(now.duration - was.duration) <= 0.1)))) throw no({ may: [{ ...now, over: true }] });
 	return took(opened, file, id);
 }
 

@@ -1,11 +1,14 @@
 // Without a server the browser keeps the person's work (web/alone): after a reload, after the browser was closed, after
 // it was killed in the middle of a save, and with a full disk. FILM is a video of 6 seconds (run.mjs).
 import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { equal, sameColor } from "../lib/checks.mjs";
 import { lastingBrowser, website } from "../lib/lasting.mjs";
 import { big } from "../lib/project.mjs";
 
-export const seconds = 420;
+export const seconds = 450;
 
 export default async function (_, check) {
 	const site = await website();
@@ -83,6 +86,34 @@ export default async function (_, check) {
 		await back(3);
 		await shows("closed");
 		await exports();
+	});
+	await check("a file the browser lost is asked for, and one that is as long but another file is asked about first", async () => {
+		await page.tab.evaluate(async () => {
+			const id = new URLSearchParams(location.search).get("here");
+			const folder = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("projects")).getDirectoryHandle(id);
+			const files = await folder.getDirectoryHandle("files");
+			for (const name of await Array.fromAsync(files.keys())) await files.removeEntry(name);
+		});
+		await page.tab.reload();
+		await back(3);
+		const card = page.tab.locator('.kept[data-key="gone"]');
+		await card.locator(".buttons button").first().click();
+		const window = page.tab.locator("#again");
+		await window.waitFor();
+		const folder = fs.mkdtempSync(path.join(os.tmpdir(), "other-"));
+		const other = path.join(folder, "other.mp4");
+		execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", process.env.FILM, "-c", "copy", "-metadata", "comment=written again", other]);
+		const chooser = page.tab.waitForEvent("filechooser");
+		await window.locator("button", { hasText: "Choose file" }).click();
+		await (await chooser).setFiles(other);
+		await window.locator("li").waitFor();
+		equal(`${await window.locator("h2").textContent()} ${await window.locator(".differs").textContent()}`, "Is this colors.mp4? As long, but not the very same file", "what it asks");
+		await page.look("another");
+		await window.locator("li .use").click();
+		await card.waitFor({ state: "detached" });
+		await shows("another");
+		await settled();
+		fs.rmSync(folder, { recursive: true });
 	});
 	await check("two tabs do not write one project: the second says where it is open, and begins an empty one", async () => {
 		const one = page;

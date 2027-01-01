@@ -175,7 +175,7 @@ const stampOf = ({ path = "", bytes = 0 }) => createHash("sha256").update(`${byt
 /** What the page may know of a file of the bin. */
 function shown(file, gone, small) {
 	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, for: role } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, stamp: stampOf(file), ...(role && { for: role }), ...(gone.has(id) && { missing: true }), ...(small.has(id) && { small: true }) };
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, stamp: stampOf(file), ...(role && { for: role }), ...(gone.has(id) && { missing: true, bytes: file.bytes }), ...(small.has(id) && { small: true }) };
 }
 
 /** The files with a small copy, by id. For the large ones without, one is made, and the page hears of it. */

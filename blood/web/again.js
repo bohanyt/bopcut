@@ -7,7 +7,7 @@
 import { send, wake } from "./bridge.js";
 import { canOpenFolders, openFolderHere } from "./folders.js";
 import { howMany, missingFiles } from "./missing.js";
-import { askMedia, giveFor, isShared, openId } from "./projects.js";
+import { askMedia, giveFor, isShared, lookAgain, openId } from "./projects.js";
 import { say } from "./words.js";
 
 const KINDS = { video: ["a video", "video"], audio: ["a sound", "suara"], image: ["a picture", "gambar"], model: ["a 3D model", "model 3D"], lut: ["a file of colors", "file warna"], font: ["a font", "font"] };
@@ -135,23 +135,29 @@ function folderButton(then, className = "") {
 	return button;
 }
 
+const isMissing = ({ id }) => missingFiles().some((one) => one.id === id);
+
 /** Looks for all that is missing in the opened folders, and asks about the rest. */
 export async function relink() {
 	const files = missingFiles();
 	if (files.length < 2) return findAgain(files[0]);
 	if (!isShared()) return askAll();
 	const project = openId();
-	const isMissing = ({ id }) => missingFiles().some((one) => one.id === id);
 	const left = [];
 	note(say("Looking for the missing files", "Mencari file yang hilang"));
+	// Some may be where they were again, as when a disk was plugged in.
+	await lookAgain();
+	if (openId() !== project) return;
 	for (const file of files) {
 		// One that was found brings the others of its folder.
 		if (!isMissing(file)) continue;
 		try {
 			await askMedia({ do: "found", media: file.id });
 		} catch ({ may, was, message }) {
-			if (!may) return note(message);
-			if (may.length) left.push({ media: file.id, name: file.name, was, may });
+			if (!may) {
+				await lookAgain();
+				if (isMissing(file)) return note(message);
+			} else if (may.length) left.push({ media: file.id, name: file.name, was, may });
 		}
 		if (openId() !== project) return;
 	}
@@ -213,6 +219,10 @@ export async function findAgain(file) {
 	// Without a server there are no folders to look in.
 	if (!isShared()) return askFolder(file);
 	note(say(`Looking for ${file.name}`, `Mencari ${file.name}`));
+	const project = openId();
+	await lookAgain();
+	if (openId() !== project) return;
+	if (!isMissing(file)) return tellFound(file, {});
 	try {
 		tellFound(file, await askMedia({ do: "found", media: file.id }));
 	} catch (error) {

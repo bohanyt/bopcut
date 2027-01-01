@@ -268,6 +268,12 @@ test "a file found again has to be the same recording" {
     // Where nobody could read how long the file is, the caller says it, or takes the file as it is.
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4""#)) == r#"The length of the file there is not known, and "Take 1.mp4" was 62.5 s. Send "duration" in seconds, or "over":true to take it as it is."#
     assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","over":true"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.5,"#)
+    // As long, and another file all the same: by its bytes, and where those are not known by its picture.
+    let long = r#""media":"take-1","path":"E:/moved/Take 1.mp4","duration":62.5"#
+    assert send("found", with_two("${long},\"bytes\":999")) == r#"The file there has 999 bytes, and "Take 1.mp4" had 1000: not the same file. Send "over":true to take it anyway."#
+    assert send("found", with_two("${long},\"bytes\":999,\"over\":true")).contains(r#""bytes":999,"words":120}"#)
+    assert send("found", with_two("${long},\"bytes\":1000,\"width\":1080,\"height\":1920")).starts_with(r#"{"media":"take-1""#)
+    assert send("found", with_two("${long},\"width\":1080,\"height\":1920")) == r#"The picture there is 1080x1920, and "Take 1.mp4" was 1920x1080. Send "over":true to take it anyway."#
     // Nothing was kept to compare with: a clip that goes on after its end says it is another one.
     let p = one_clip()
     p.scenes[0].tracks.main.clips[0].trim_start = tempo.Time.seconds(20.0)
