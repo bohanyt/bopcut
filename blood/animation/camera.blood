@@ -153,7 +153,10 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
                 let i = found ?? new.effects.len()
                 if found.is_none() { new.effects.push(project.Effect { id: new_effect_id(old, "zoom"), kind: "zoom" }) }
                 new.effects[i].enabled = true
-                if found.is_none() { picture.each_setting(.Effect, "zoom") { x => new.effects[i].params.set(x.key, x.rest.clone()) } }
+                if found.is_none() {
+                    picture.each_setting(.Effect, "zoom") { x => new.effects[i].params.set(x.key, x.rest.clone()) }
+                    for x in own_point(p, s, old) { new.effects[i].params.set(x.0, .Number(x.1)) }
+                }
                 for x in sent { new.effects[i].params.set(x.0, .Number(x.1)) }
             }
         }
@@ -162,6 +165,17 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     put_clips(mut v, ids)
     step(ask, p, "Zoom", move edits, v)?
 }
+
+/// Where a zoom on this clip goes when nobody says it: to where the clip stands, or one in a half of the frame would go out
+/// of it. In a scene with depth the frame is around the clip.
+priv fn own_point(p: project.Project, s: project.Scene, c: project.Clip) -> Vec<(str, f64)> {
+    let frame = s.canvas ?? p.settings.canvas
+    if s.is_3d() || !(frame.width >= 1.0 && frame.height >= 1.0) { return [] }
+    [("centerX", percent_of(c.params.number("transform.positionX") ?? 0.0, frame.width)), ("centerY", percent_of(c.params.number("transform.positionY") ?? 0.0, frame.height))]
+}
+
+/// How far across or down a place from the middle of the frame is, in percent.
+priv fn percent_of(from_middle: f64, whole: f64) -> f64 { std.f64.clamp(std.f64.round((0.5 + from_middle / whole) * 1000.0) / 10.0, 0.0, 100.0) }
 
 /// A zoom, but not the one that jumps on the beats of a song (`sound.pulse`): that one lies beside it.
 priv fn is_zoom(e: project.Effect) -> bool { e.kind == "zoom" && e.params.flag("pulse") != Option.Some(true) }
@@ -220,6 +234,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         if !off {
             let e = project.Effect { id: new_effect_id(new, "zoom"), kind: "zoom" }
             picture.each_setting(.Effect, "zoom") { x => e.params.set(x.key, x.rest.clone()) }
+            for x in own_point(p, s, old) { e.params.set(x.0, .Number(x.1)) }
             // One that gets slow keeps where it goes and how close.
             if (flag_in(ask, "slow")? ?? false) && old.effects.find_index({ e => is_zoom(e) }) is .Some(was) {
                 for key in ["amount", "centerX", "centerY"] { if old.effects[was].params.number(key) is .Some(x) { e.params.set(key, .Number(x)) } }

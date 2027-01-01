@@ -153,7 +153,9 @@ priv fn moment_for(s: project.Scene, c: project.Clip, on: str) -> tempo.Time {
     let most = -1.0
     for i in 0..9 {
         let time = tempo.Time.nearest(from.ticks.to_f64() + to.sub(from).ticks.to_f64() * i.to_f64() / 8.0)
-        let there = picture.placed(timeline.seen_at(s, holder, time), picture.inside_at(holder, time.sub(holder.start).ticks.to_f64(), project.Size { width: 1.0, height: 1.0 }))
+        // How large it is does not depend on the frame.
+        let stands = timeline.seen_at(s, holder, time)
+        let there = picture.placed(stands, picture.inside_at(holder, time.sub(holder.start).ticks.to_f64(), picture.Held { width: 1.0, height: 1.0, frame: project.Size { width: 1.0, height: 1.0 } }, stands, s.is_3d()))
         let size = std.f64.abs(there.scale_x * there.scale_y)
         if size > most + 0.000001 {
             most = size
