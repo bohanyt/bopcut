@@ -40,7 +40,7 @@ const reasonOf = (error) => (error.refused || error.name !== "TypeError" ? error
 
 const toSetup = () => make("a", { href: "../?tab=setup", target: "_blank", rel: "noopener", textContent: say("Open Setup", "Buka Persiapan") });
 /** Some sites want to know who asks: Setup lets the server use the sign-in of a browser. */
-const helpFor = (error) => (/cookie|sign in|log ?in|not a bot/i.test(error.english ?? error.message) ? [toSetup()] : []);
+const helpFor = (error) => (/cookie|sign in|log ?in|not a bot/i.test(error.english ?? error.message) ? [" ", toSetup()] : []);
 
 /** For `at`: where the playhead is when it is asked. */
 export const AT_PLAYHEAD = [-1, -1];
@@ -232,7 +232,7 @@ function linksWindow() {
 			if (url) offer(url, got);
 			else list(got.finding?.results ?? []);
 		} catch (error) {
-			if (goesOn()) line.replaceChildren(reasonOf(error), " ", ...helpFor(error));
+			if (goesOn()) line.replaceChildren(reasonOf(error), ...helpFor(error));
 		}
 	}
 
