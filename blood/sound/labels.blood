@@ -137,6 +137,8 @@ priv fn words_known() -> Vec<Word> {
         word("The browser may not use the microphone. Allow it beside the address.", "Browser belum boleh memakai mikrofon. Izinkan di samping alamat.")
         word("There is no microphone.", "Tidak ada mikrofon."), word("Another program uses this microphone.", "Mikrofon ini sedang dipakai program lain.")
         word("The microphone was unplugged. What you said is kept.", "Mikrofonnya tercabut. Yang sudah kamu ucapkan tetap ada.")
+        word("The computer slept, so the recording ended there. What you said before is kept.", "Komputernya tidur, jadi rekamannya berhenti di situ. Yang kamu ucapkan sebelumnya tersimpan.")
+        word("The disk is full. The take is safe in this browser and goes into the project once there is room.", "Disk penuh. Rekamannya aman di browser ini dan masuk ke proyek begitu ada tempat.")
         word("The server is away. The take is safe in this browser and goes there by itself.", "Server sedang tidak bisa dihubungi. Rekamannya aman di browser ini dan terkirim sendiri nanti.")
         word("This take is silent.", "Rekaman ini hening."), word("This take could not be saved.", "Rekaman ini gagal disimpan.")
         word("A take from before was not saved yet.", "Ada rekaman sebelumnya yang belum tersimpan.")

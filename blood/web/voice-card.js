@@ -30,6 +30,8 @@ export function toldLine(told) {
 		case "none": return say("No microphone found. Connect one and try again.", "Mikrofon tidak ditemukan. Hubungkan dulu, lalu coba lagi.");
 		case "busy": return say("Another program uses this microphone. Close it and try again.", "Mikrofonnya dipakai aplikasi lain. Tutup dulu, lalu coba lagi.");
 		case "unplugged": return say("The microphone came loose. What you said is kept.", "Mikrofonnya terlepas. Yang sudah kamu ucapkan tersimpan.");
+		case "slept": return say("The computer slept, so the recording ended there. What you said before is kept.", "Komputernya tidur, jadi rekamannya berhenti di situ. Yang kamu ucapkan sebelumnya tersimpan.");
+		case "full": return say("The disk is full. The take is safe here and is kept by itself once there is room.", "Disk penuh. Rekamannya aman di sini dan tersimpan sendiri begitu ada tempat.");
 		case "away": return say("The project can't be reached. The take is safe here and is kept by itself later.", "Proyeknya belum bisa dihubungi. Rekamannya aman di sini dan nanti tersimpan sendiri.");
 		case "tighten": return say("The project can't be reached, so the pauses are still as they were. Press the same button again.", "Proyeknya belum bisa dihubungi, jadi jedanya masih seperti semula. Tekan tombol yang sama lagi.");
 		case "gone": return say("The project can't be reached, so the take is not back on the timeline yet. Press the same button again.", "Proyeknya belum bisa dihubungi, jadi take-nya belum kembali ke timeline. Tekan tombol yang sama lagi.");
@@ -44,7 +46,7 @@ export function toldLine(told) {
 }
 /** What the button does that begins a take anew. */
 export const overTip = () => say("Misread? The take begins again where it began, and what was said so far is dropped.", "Salah baca? Rekamannya mulai lagi dari titik awal, dan yang tadi diucapkan dibuang.");
-export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "away", "failed", "tighten", "gone", "take-loud", "take-gaps", "take-silent"].includes(told);
+export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "slept", "full", "away", "failed", "tighten", "gone", "take-loud", "take-gaps", "take-silent"].includes(told);
 
 /** `recorder` is the recorder, and `script` `{ isOpen(), turn(), focus() }` its neighbour, the card of the script. */
 export function voiceCard(recorder, script) {
