@@ -115,8 +115,8 @@ async function separate(got) {
 /** The pauses of a clip are counted on a card, and cut from there. */
 async function closePauses(got) {
 	const goOn = here();
-	const [{ openPauses }, { loud }] = await Promise.all([import("./pauses.js"), import("./sound/loud.js")]);
-	if (goOn()) await openPauses(got, goOn, (file, more) => soundOfFile("media", file, loud, more));
+	const { openPauses } = await import("./pauses.js");
+	if (goOn()) await openPauses(got, goOn, loudOf);
 }
 
 /** So does reading aloud. The card for it opens with a press of its own. */
@@ -221,9 +221,8 @@ async function fill(got) {
 		const { wave } = await import("./sound/loud.js");
 		for (const clip of clips) {
 			fields.wave[clip] = await stoppable(goOn, say("Listening", "Mendengarkan"), async (more) => {
-				// "talk#2" is the second audio track of the file "talk".
-				const [, id, nth] = got.plays[clip].match(/^(.*?)(?:#(\d+))?$/s);
-				return soundOfFile("media", id, wave, more, nth ? { "sound.track": Number(nth) } : {});
+				const [id, settings] = trackOf(got.plays[clip]);
+				return soundOfFile("media", id, wave, more, settings);
 			});
 			if (fields.wave[clip] === null) return;
 		}
@@ -253,12 +252,17 @@ async function fill(got) {
 	}
 	if (needs.includes("loud")) {
 		fields.loud = {};
-		const { loud } = await import("./sound/loud.js");
-		for (const id of [file].flat()) {
+		let failed = null;
+		for (const key of [file].flat()) {
+			const [id] = trackOf(key);
 			const name = media.get(id)?.info.name ?? id;
-			fields.loud[id] = await stoppable(goOn, `${say("Listening to", "Mendengarkan")} ${name}`, (more) => soundOfFile("media", id, loud, more));
-			if (!fields.loud[id]) return;
+			const found = await stoppable(goOn, `${say("Listening to", "Mendengarkan")} ${name}`, (more) => loudOf(key, got.parts?.[key], more)).catch((error) => ({ failed: error }));
+			if (!found) return;
+			// Another one may speak.
+			if (found.failed) failed = found.failed;
+			else fields.loud[key] = found;
 		}
+		if (failed && !Object.keys(fields.loud).length) throw failed;
 	}
 	if (needs.includes("typing")) {
 		const { typing } = await import("./sound/typing.js");
@@ -435,6 +439,42 @@ async function wholeFile(clip, hear, more = {}) {
 	return soundOfFile(file.source, file.name, hear, more, file.settings);
 }
 
+/** The file and the settings of "talk#1", which is the second audio track of the file "talk". */
+function trackOf(key) {
+	const [, id, nth] = key.match(/^(.*?)(?:#(\d+))?$/s);
+	return [id, nth ? { "sound.track": Number(nth) } : {}];
+}
+
+/** How loud a file is (sound/loud.js), and only `parts` of it when they are given, `[from, to]` in seconds. */
+async function loudOf(key, parts, { signal, progress }) {
+	const [{ Loudly, soundless }, { each }] = await Promise.all([import("./sound/loud.js"), import("./sound/measure.js")]);
+	const [id, settings] = trackOf(key);
+	const file = media.get(id);
+	const played = parts ?? [[0, (file?.info.len ?? 0) / SECOND]];
+	// A video without an audio track is as quiet as can be.
+	if (file?.silent) return soundless(played);
+	const all = played.reduce((sum, [from, to]) => sum + to - from, 0) || 1;
+	let ear = null;
+	let done = 0;
+	for (const [from, to] of played) {
+		let begun = !parts;
+		const hear = async (pieces, { faults }) => {
+			for await (const { left, right, rate } of each(pieces)) {
+				ear ??= new Loudly(rate);
+				if (!begun) ear.begin(from);
+				begun = true;
+				ear.add(left, right);
+			}
+			// What can't be read comes as silence, and speech would be cut there.
+			if (faults().length) throw Error(say("Part of this sound could not be read. Try again.", "Sebagian suara ini tidak terbaca. Coba lagi."));
+			return true;
+		};
+		if ((await soundOfFile("media", id, hear, { signal, progress: (share) => progress?.((done + share * (to - from)) / all) }, settings, [from, to], () => null)) === null) return soundless(played);
+		done += to - from;
+	}
+	return ear?.result() ?? soundless(played);
+}
+
 /** The steady noise of each of these files, `{ file, media, number, parts }`, or null where nobody hears one. */
 async function floorsOf(rooms, { signal, progress }) {
 	const [{ Listener }, { each }] = await Promise.all([import("./sound/noise.js"), import("./sound/measure.js")]);
@@ -456,17 +496,18 @@ async function floorsOf(rooms, { signal, progress }) {
 	return out;
 }
 
-/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. `settings`: which of its audio tracks. Of a `part` only those seconds. */
-async function soundOfFile(source, name, hear, more, settings = {}, [from, to] = [0, Infinity]) {
+/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. `settings`: which of its audio tracks. Of a `part` only those seconds. `silent` answers for a file that has no sound: without it that is a fault. */
+async function soundOfFile(source, name, hear, more, settings = {}, [from, to] = [0, Infinity], silent = null) {
 	const [{ Mix }] = await ears();
 	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => settings }, within: [], buses: [] };
 	const mix = new Mix({ address: addressOf, sounds: () => [whole] });
 	try {
 		const seconds = (await mix.describe(source === "library" ? "sound" : "media", name))?.seconds;
+		if (!seconds && silent && !mix.notes.length) return silent();
 		if (!seconds) throw Error(mix.notes[0]?.problem ?? say("It can't be read.", "Filenya tidak bisa dibaca."));
 		whole.duration = seconds * SECOND;
 		whole.points = { count: 2, time: (i) => i * whole.duration, gain: () => 1, media: (i) => i * whole.duration };
-		return await hear(mix.render(Math.min(from, seconds), Math.min(to, seconds), more), { rate: mix.rate });
+		return await hear(mix.render(Math.min(from, seconds), Math.min(to, seconds), more), { rate: mix.rate, faults: () => mix.notes });
 	} finally {
 		mix.close();
 	}

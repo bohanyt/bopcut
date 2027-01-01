@@ -198,12 +198,10 @@ priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
 }
 
-/// How much stays beside a voice whose pauses were found by how loud it is: its first and last sounds are soft.
-priv const PAD_HEARD: f64 = 0.12
-
 /// For a person who presses "tighten": the message that counts the pauses and cuts them, which the page shows first
-/// (web/pauses.js). Where not all words of these clips are known it goes by how loud they are, and `"media"` has the files
-/// the page listens to for that: theirs, and those of whatever else may be a voice.
+/// (web/pauses.js). Whose words are not known goes by how loud it is, and `"media"` has the files the page listens to for
+/// that, `"parts"` what of them plays: these clips, and whatever else may be a voice. Those of `"beside"` are only sounds
+/// that play at the same time; one that can't be read holds nothing up.
 priv fn pauses_asked(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> feature.Reply fails { No } {
     let send = feature.Values.new()
     send.text("do", "moments.tighten")
@@ -211,38 +209,51 @@ priv fn pauses_asked(ask: std.json.DocNode, p: project.Project, s: project.Scene
     send.json("clips", list_json(ids))
     send.flag("person", true)
     send.text("lang", if in_indonesian(ask)? { "id" } else { "en" })
-    let files: Vec<str> = []
-    if !knows_words(ask, p, s, ids) {
-        let voices = ids.clone()
-        for place in s.track_places() {
-            let t = s.track_at(place) ?? continue
-            if t.muted || t.hidden { continue }
-            for c in t.clips {
-                if !is_heard(c) { continue }
-                if !voices.contains(c.id) {
-                    let speaks = heard_as(ask, s, c) == .Speech
-                    if speaks { voices.push(c.id.clone()) } else if is_sound(c) { continue }
-                }
-                let file = file_of(c)
-                if !file.is_empty() && !files.contains(file) { files.push(file) }
+    let known = knows_words(ask, p, s, ids)
+    let voices: Vec<str> = if known { [] } else { ids.clone() }
+    let others: Vec<str> = []
+    let beside: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.muted || t.hidden { continue }
+        for c in t.clips {
+            if !is_heard(c) || ids.contains(c.id) { continue }
+            if known && !words_of(ask, file_of(c)).is_empty() && !sound.plays_other_track(c) { continue }
+            match heard_as(ask, s, c) {
+                .Speech => voices.push(c.id.clone()),
+                .Unread => if !is_sound(c) { others.push(c.id.clone()) } else if plays_beside(s, c, ids) { beside.push(c.id.clone()) },
+                _ => {}
             }
         }
-        send.json("voices", list_json(voices))
-        // Words of a part of it would make a pause of all the rest.
-        send.json("words", "{}")
-        send.number("pad", PAD_HEARD)
     }
+    if !voices.is_empty() { send.json("voices", list_json(voices)) }
+    // Words of a part of it would make a pause of all the rest.
+    if !known { send.json("words", "{}") }
+    let listen = voices.clone()
+    listen.append_move(others)
+    let (needed, _) = sound.parts_played(s, listen)
+    listen.append_move(beside)
+    let (files, parts) = sound.parts_played(s, listen)
     let v = feature.Values.new()
     v.json("needs", "[\"pauses\"]")
     v.json("clips", list_json(ids))
     v.json("media", list_json(files))
+    v.json("parts", parts)
+    files.retain({ x => !needed.contains(x) })
+    v.json("beside", list_json(files))
     v.json("send", send.done())
     feature.says(v)
 }
 
+/// Whether a clip is heard at some time while one of these is.
+priv fn plays_beside(s: project.Scene, c: project.Clip, ids: Vec<str>) -> bool {
+    for id in ids { if s.clip(id) is .Some(x) { if x.start < c.end() && c.start < x.end() { return true } } }
+    false
+}
+
 /// Whether all that is said in these clips is known.
 priv fn knows_words(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
-    for id in ids { if s.clip(id) is .Some(c) { if words_of(ask, file_of(c)).is_empty() { return false } } }
+    for id in ids { if s.clip(id) is .Some(c) { if words_of(ask, file_of(c)).is_empty() || sound.plays_other_track(c) { return false } } }
     let v = feature.Values.new()
     v.text("scene", s.id)
     v.json("clips", list_json(ids))

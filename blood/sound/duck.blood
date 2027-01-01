@@ -101,14 +101,15 @@ priv fn word_times(ask: std.json.DocNode, file: str) -> Vec<(f64, f64)> {
 }
 
 /// When somebody speaks, from the words of the recordings: `"words"`, which the server fills in (`wants.txt`), by the id
-/// of the file and in its seconds. Of the clips that are heard, but not of `music`.
-priv fn said_in(ask: std.json.DocNode, s: project.Scene, music: Vec<str>) -> Vec<Span> {
+/// of the file and in its seconds. Of the clips that are heard, but not of `music`. For a `person` not of one that plays
+/// another audio track than the words are of: that one is listened to.
+priv fn said_in(ask: std.json.DocNode, s: project.Scene, music: Vec<str>, person: bool) -> Vec<Span> {
     let out: Vec<Span> = []
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         if t.muted || t.hidden { continue }
         for c in t.clips {
-            if c.hidden || !is_heard(c) || music.contains(c.id) || c.params.flag("muted") == Option.Some(true) { continue }
+            if c.hidden || !is_heard(c) || music.contains(c.id) || c.params.flag("muted") == Option.Some(true) || (person && plays_other_track(c)) { continue }
             for word in word_times(ask, source_of(c)) {
                 let first = timeline.shown_time(c, tempo.Time.seconds(word.0))
                 let last = timeline.shown_time(c, tempo.Time.seconds(word.1))
@@ -188,16 +189,17 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         attack: number_from(ask, "attack", 0.0, 10.0, " seconds")? ?? 0.15
         release: number_from(ask, "release", 0.0, 10.0, " seconds")? ?? 0.5
     }
-    let speech = if feature.has(ask, "speech") { speech_in(ask)? } else { spoken(s, picked.ids) }
-    if speech.is_empty() && !feature.has(ask, "speech") { speech = said_in(ask, s, picked.ids) }
     let person = is_person(ask)?
     let is_id = person && in_indonesian(ask)?
+    let speech = if feature.has(ask, "speech") { speech_in(ask)? } else { spoken(s, picked.ids) }
+    if speech.is_empty() && !feature.has(ask, "speech") { speech = said_in(ask, s, picked.ids, person) }
+    let taken: Vec<str> = []
     if person && !feature.has(ask, "speech") {
         // Who speaks without a word that anybody wrote down is found by how loud it is, which the page measures.
         let voices = unread_voices(ask, s, picked.ids, !speech.is_empty())
-        let files = files_played(s, voices)
-        if !files.is_empty() && !feature.has(ask, "loud") { return loud_first(s, picked.ids, files, is_id) }
-        speech.append_move(heard_in(ask, s, voices))
+        let (files, parts) = parts_played(s, voices)
+        if !files.is_empty() && !feature.has(ask, "loud") { return loud_first(s, picked.ids, files, parts, is_id) }
+        speech.append_move(heard_in(ask, s, voices, mut taken))
     }
     if person && speech.is_empty() { fail no(in_words("Nobody speaks here, so nothing changes.", is_id)) }
     if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}, or the words of the recording once with media.words. Nobody talks in it? sound.set with \"volume\" makes a song quieter.") }
@@ -225,7 +227,11 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if !heard && person { fail no(in_words("Nobody speaks while this plays, so nothing changes.", is_id)) }
     if !heard { fail no("Nobody speaks while this plays, from ${std.text.join(plays, ", ")}. \"speech\" counts in seconds of the timeline, not of the clip.") }
     v.text("down", "${num(0.0 - d.amount)} dB, ${places} ${if places == 1 { "time" } else { "times" }}")
-    if person { v.text("told", in_words("Now it is quieter while somebody speaks.", is_id)) }
+    if person {
+        let told = in_words("Now it is quieter while somebody speaks.", is_id)
+        // Who was only found by how it sounds may be no person: the name lets somebody see that.
+        v.text("told", if taken.is_empty() { told } else { "$told ${in_words("Taken for a voice", is_id)}: ${named_few(taken, is_id)}" })
+    }
     say_gone(mut v, gone)
     answer(ask, p, "Duck", move edits, v)?
 }

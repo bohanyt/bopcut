@@ -20,7 +20,7 @@ Every message that changes something is one step. Seconds are those of the file,
 | `moments.footage` | `goal`, `start`, `items` (`media`, `title`, `why`, `from`, `to`, `same`); `label`, `duration`, `track`, `replaces` | Files for one place on the timeline, for the person to pick one of: 6 at most |
 | `moments.cards` | `goal` | The footage that was proposed, and what the person made of it |
 | `moments.pick` | `card` | Puts a card on the timeline, or in the place of the one picked before. `left` in the answer: clips that still show that one |
-| `moments.tighten` | `clip`, `clips`, `from`, `to`; `shortest`, `pad`, `fillers`, `lead`, `tail`, `music`, `try` | Pauses and every "eh" out of the timeline. What comes after moves up, on all tracks. A person first sees the count (`web/pauses.js`), and without words the clips in `"voices"` are cut where `"loud"` says that they are quiet |
+| `moments.tighten` | `clip`, `clips`, `from`, `to`; `shortest`, `pad`, `fillers`, `lead`, `tail`, `music`, `try` | Pauses and every "eh" out of the timeline. What comes after moves up, on all tracks. A person first sees the count (`web/pauses.js`), and without words the clips in `"voices"` are cut where `"loud"` says that they are quiet. `"along"` names sounds that are cut too, which would play on uncut otherwise (`uncut` in the answer to a person's `"try"`) |
 | `moments.tools` | `clip`, `clips` | The quick tools that fit |
 | `moments.quick` | `tool`; `clip`, `clips` | One of them: `tighten`, `clean`, `captions`, `duck`, `beats`, `fade`. `face` is only for a person, who clicks the nose; `place.face` is the message |
 
@@ -62,6 +62,10 @@ It knows nothing of what is meant. A quiet sentence that turns everything around
 ```json
 {"loud":{"rec":{"step":0.5,"levels":[-41,-38,-12],"quiet":[[12.3,14.1]]}}}
 ```
+
+The line between quiet and heard lies a little above the room, which is what the quietest places stay under: a second voice that is far softer than the first is heard. Where the two can't be told apart nothing is quiet.
+
+For a person's press the page measures only what the clips play. Then `parts` has those seconds of the file, and another audio track than the first has a name of its own, `"rec#1"` (`picture.wave_file`). A sound beside them is cut along, and holds a cut back where it is heard, unless it goes on as music, noise or a beat does: somebody may say one thing in an hour (`may_speak`).
 
 Without it finding goes by the words alone, without words by the loudness alone, and the answer has a `note` that says so. Silences are only ever cut where they were measured, never where words are merely missing: somebody may be laughing there.
 
@@ -141,7 +145,7 @@ Nobody's yet but this package's; a person should judge them. Each is a line at t
 | Searching with other spellings; sounds without words | `find_tests` |
 | Proposing, judging, not again, other ends, forgetting, undo | `kept_tests` |
 | A scene from a moment; at the end of the scene; several at once | `take_tests` |
-| Pauses, fillers, music, unknown sounds, voices without words, `try` | `pauses_tests` |
+| Pauses, fillers, music, unknown sounds, voices without words, a second microphone, audio tracks, videos without sound, `try` | `pauses_tests` |
 | Footage: checked, turned down for good, placed, swapped, a kept place, locks, the tab | `footage_tests` |
 | Which tools fit, and each as one step | `quick_tests` |
 | The tabs and their presses | `panel_tests` |

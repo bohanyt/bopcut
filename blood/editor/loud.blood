@@ -106,12 +106,12 @@ fn draw_heard(s: Editor, t: project.Track, c: project.Clip, at: Span, wave: Wave
 fn Editor.on_loud(s: Editor, c: project.Clip, x: f32, y: f32, w: f32, h: f32, left: f32) -> bool {
     if s.fingers {
         let (knob, _) = s.loud_knob() ?? return false
-        return s.picked.contains(c.id) && (left + x - s.tracks_x() - knob).abs() <= LOUD_REACH / 2.0
+        if !s.picked.contains(c.id) || (left + x - s.tracks_x() - knob).abs() > LOUD_REACH / 2.0 { return false }
     }
     let place = s.scene().find_clip(c.id) ?? return false
     let t = s.scene().track_at(place.track) ?? return false
     let line = s.loud_at(t, c, w, h) ?? return false
-    (y - line - 0.5).abs() <= LOUD_NEAR
+    (y - line - 0.5).abs() <= (if s.fingers { LOUD_REACH / 2.0 } else { LOUD_NEAR })
 }
 
 /// Where the knob of the selected clip is, from the top left of the tracks: its middle, a quarter into what is seen of

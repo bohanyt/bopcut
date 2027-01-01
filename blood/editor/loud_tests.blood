@@ -137,6 +137,27 @@ test "in every style a press finds the line where it is drawn" {
     }
 }
 
+test "two taps set the volume back at the knob, and not above or below it" {
+    let p = in_hand(390.0, 844.0)
+    p.tell(SOUNDS)
+    p.press(clip(2, 8))
+    for _ in 0..2 { p.tell("{\"kind\":\"pinch\",\"closer\":true}") }
+    let _ = try p.app.make("\"do\":\"sound.set\",\"scene\":\"s\",\"clip\":\"c8\",\"volume\":-30,\"mode\":\"forced\"", "")
+    p.redraw()
+    let .Some(knob) = p.win.surface(editor.LOUD_SLOT) else { assert false; return }
+    let r = p.rect(clip(2, 8))
+    let x = knob.rect.x + knob.rect.w / 2.0
+    assert knob.rect.y > r.y + 3.0
+    for y in [r.y + 2.0, knob.rect.y + knob.rect.h / 2.0] {
+        p.now += 1000000000
+        for _ in 0..2 {
+            p.at(ui.engine.EV_DOWN, x, y)
+            p.at(ui.engine.EV_UP, x, y)
+        }
+        assert volume_of(p, 8) == (if y < knob.rect.y { -30.0 } else { 0.0 })
+    }
+}
+
 test "a finger pulls the knob of the selected clip" {
     let p = in_hand(390.0, 844.0)
     p.tell(SOUNDS)

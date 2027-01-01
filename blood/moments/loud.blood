@@ -3,8 +3,9 @@
 namespace moments
 
 /// `levels` has the loudness of each `step` seconds in decibels, `quiet` the stretches in which nothing stands out from
-/// the room. In a recording that is never quiet there are none.
-priv struct Loud { step: f64 = 0.0, levels: Vec<f64> = [], quiet: Vec<Span> = [] }
+/// the room. In a recording that is never quiet there are none. `parts` are those of the file that were measured, where it
+/// was not all of it.
+priv struct Loud { step: f64 = 0.0, levels: Vec<f64> = [], quiet: Vec<Span> = [], parts: Vec<Span> = [] }
 
 priv fn is_measured(l: Loud) -> bool { !l.levels.is_empty() }
 
@@ -28,18 +29,29 @@ priv fn loud_of(ask: std.json.DocNode, media: str) -> Loud {
         if out.levels.len() >= MOST_LEVELS { break }
         out.levels.push(std.f64.clamp(n.as_f64() ?? -90.0, -90.0, 20.0))
     }
-    let quiet = one.get("quiet") ?? return out
-    if !quiet.is_array() { return out }
-    let spans = quiet.elems()
-    while spans.next(quiet) is .Some(n) {
+    out.quiet = stretches_in(one, "quiet")
+    out.parts = stretches_in(one, "parts")
+    out
+}
+
+/// The stretches `[from, to]` under `key`, in the order of time.
+priv fn stretches_in(one: std.json.DocNode, key: str) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let list = one.get(key) ?? return out
+    if !list.is_array() { return out }
+    let spans = list.elems()
+    while spans.next(list) is .Some(n) {
         if !n.is_array() { continue }
         let from = if n.at(0) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
         let to = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
-        if from >= 0.0 && to > from && to < 1000000.0 { out.quiet.push(Span { from, to }) }
+        if from >= 0.0 && to > from && to < 1000000.0 { out.push(Span { from, to }) }
     }
-    out.quiet.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
     out
 }
+
+/// What of the file was measured.
+priv fn measured_parts(l: Loud) -> Vec<Span> { if l.parts.is_empty() { [Span { from: 0.0, to: l.levels.len().to_f64() * l.step }] } else { l.parts.clone() } }
 
 /// The level that a share of the numbers stays under. None when there are none.
 priv fn share_of(numbers: Vec<f64>, share: f64) -> Option<f64> {

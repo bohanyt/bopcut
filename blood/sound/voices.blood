@@ -2,8 +2,22 @@
 /// "How loud a recording is"). The page measures that when a person wants music to make way (web/needs.js).
 namespace sound
 
-/// A voice pauses for this share of a recording. Music hardly does.
+/// A voice pauses for this share of a recording, and so often at least. Music hardly does, and an effect is over once
+/// it is quiet.
 priv const VOICE_RESTS: f64 = 0.08
+priv const VOICE_PAUSES: u64 = 2
+/// What a person says between two rests takes so long, in seconds. A beat or a click is shorter.
+priv const WORD: f64 = 0.2
+/// So many steps in a row, as long as each other but for this, are a beat.
+priv const IN_A_ROW: u64 = 6
+priv const IN_STEP: f64 = 0.05
+/// Stretches of a file so close, in seconds, are measured as one: a pause that was cut out between them says that
+/// somebody speaks.
+priv const NEXT_TO: f64 = 3.0
+/// The start and the end of a stretch are a little off.
+priv const AT_EDGE: f64 = 0.05
+/// So many clips are named.
+priv const NAMED: u64 = 3
 /// Something heard for less than this is a click.
 priv const VOICE_LEAST: f64 = 0.12
 
@@ -20,7 +34,7 @@ priv fn unread_voices(ask: std.json.DocNode, s: project.Scene, music: Vec<str>, 
         for c in t.clips {
             if !(c.content is .Video(_) | .Sound(_)) || c.hidden || !is_heard(c) || music.contains(c.id) || c.params.flag("muted") == Option.Some(true) { continue }
             let file = source_of(c)
-            if !word_times(ask, file).is_empty() || has_captions(s, c.id) { continue }
+            if (!word_times(ask, file).is_empty() && !plays_other_track(c)) || has_captions(s, c.id) { continue }
             if c.params.get_view(TAKES).is_some() { takes.push(c.id.clone()); continue }
             if c.params.get_view("sound.beats").is_none() && !tunes.contains(file) { others.push(c.id.clone()) }
         }
@@ -36,37 +50,119 @@ priv fn has_captions(s: project.Scene, id: str) -> bool {
     false
 }
 
-priv fn files_played(s: project.Scene, ids: Vec<str>) -> Vec<str> {
-    let out: Vec<str> = []
+/// Whether a clip plays another audio track of its file than the first, which is the one that words are written down of.
+pub fn plays_other_track(c: project.Clip) -> bool { (c.params.number("sound.track") ?? 0.0) >= 1.0 }
+
+/// What the page has to measure to hear these clips: their files, each audio track by itself (`picture.wave_file`), and
+/// of each the seconds that are played, `{"talk#1":[[0,9.5]]}`.
+pub fn parts_played(s: project.Scene, ids: Vec<str>) -> (Vec<str>, str) {
+    let files: Vec<str> = []
+    let played: Vec<(u64, Span)> = []
     for id in ids {
-        let file = source_of(s.clip(id) ?? continue)
-        if !file.is_empty() && !out.contains(file) { out.push(file) }
+        let c = s.clip(id) ?? continue
+        let file = picture.wave_file(c)
+        if file.is_empty() { continue }
+        if !files.contains(file) { files.push(file.clone()) }
+        let part = timeline.file_part(c)
+        played.push((files.find_index({ x => x == file }) ?? 0, Span { from: std.f64.max(part.0.to_seconds(), 0.0), to: part.1.to_seconds() }))
     }
-    out
+    played.sort_by({ a, b => tempo.Time.seconds(a.1.from).cmp(tempo.Time.seconds(b.1.from)) })
+    let lists: Vec<str> = []
+    for k in 0..files.len() {
+        let joined: Vec<Span> = []
+        for one in played {
+            if one.0 != k { continue }
+            let n = joined.len()
+            if n > 0 && one.1.from <= joined[n - 1].to + NEXT_TO { joined[n - 1].to = std.f64.max(joined[n - 1].to, one.1.to) } else { joined.push(one.1) }
+        }
+        lists.push("${feature.quoted(files[k])}:[${std.text.join(["[${num(x.from)},${num(x.to)}]" for x in joined], ",")}]")
+    }
+    (files, "{${std.text.join(lists, ",")}}")
+}
+
+/// Whether what was measured in `parts` of a file is somebody who speaks: it rests several times while it goes on, and
+/// what is between the rests is mostly longer than a beat and doesn't come in step. The silence before it begins and
+/// after its end says nothing.
+priv fn rests_as_voice(parts: Vec<(f64, f64)>, quiet: Vec<(f64, f64)>) -> bool {
+    let count: u64 = 0
+    let rests = 0.0f64
+    let length = 0.0f64
+    let heard: u64 = 0
+    let words: u64 = 0
+    for part in parts {
+        let (from, to) = without_ends(part, quiet)
+        if to <= from { continue }
+        length += to - from
+        let at = from
+        for q in quiet {
+            if q.0 < from || q.1 > to { continue }
+            count += 1
+            rests += q.1 - q.0
+            heard += 1
+            if q.0 - at >= WORD { words += 1 }
+            at = q.1
+        }
+        heard += 1
+        if to - at >= WORD { words += 1 }
+    }
+    count >= VOICE_PAUSES && rests >= VOICE_RESTS * length && words * 2 > heard && !keeps_a_beat(parts, quiet)
+}
+
+/// A part of a file without the silence it begins and ends with.
+priv fn without_ends(part: (f64, f64), quiet: Vec<(f64, f64)>) -> (f64, f64) {
+    let from = part.0
+    let to = part.1
+    for q in quiet {
+        if q.0 <= part.0 + AT_EDGE && q.1 > from { from = std.f64.min(q.1, part.1) }
+        if q.1 >= part.1 - AT_EDGE && q.0 < to { to = std.f64.max(q.0, part.0) }
+    }
+    (from, to)
+}
+
+/// Whether what is heard in these parts comes in step, as a beat does.
+pub fn keeps_a_beat(parts: Vec<(f64, f64)>, quiet: Vec<(f64, f64)>) -> bool {
+    let steps: Vec<f64> = []
+    for part in parts {
+        let (from, to) = without_ends(part, quiet)
+        let at = from
+        for q in quiet {
+            if q.0 < from || q.1 > to { continue }
+            if at > from { steps.push(q.1 - at) }
+            at = q.1
+        }
+    }
+    if steps.len() < IN_A_ROW { return false }
+    let least = steps[0]
+    let most = steps[0]
+    for x in steps { least = std.f64.min(least, x); most = std.f64.max(most, x) }
+    most - least <= IN_STEP
 }
 
 /// What the page has to measure, and the message for after that.
-priv fn loud_first(s: project.Scene, ids: Vec<str>, files: Vec<str>, is_id: bool) -> feature.Reply {
+priv fn loud_first(s: project.Scene, ids: Vec<str>, files: Vec<str>, parts: str, is_id: bool) -> feature.Reply {
     let send = order_for("duck", s, ids)
     send.text("lang", if is_id { "id" } else { "en" })
     let v = feature.Values.new()
     v.json("needs", "[\"loud\"]")
     v.json("clips", list_json(ids))
     v.json("media", list_json(files))
+    v.json("parts", parts)
     v.json("send", send.done())
     feature.says(v)
 }
 
-/// When somebody is heard in these clips, in seconds of the timeline.
-priv fn heard_in(ask: std.json.DocNode, s: project.Scene, ids: Vec<str>) -> Vec<Span> {
+/// When somebody is heard in these clips, in seconds of the timeline. `taken` gets the names of those that were taken for
+/// a voice by that alone.
+priv fn heard_in(ask: std.json.DocNode, s: project.Scene, ids: Vec<str>, mut taken: Vec<str>) -> Vec<Span> {
     let out: Vec<Span> = []
     for id in ids {
         let c = s.clip(id) ?? continue
-        let (length, quiet) = quiet_of(ask, source_of(c)) ?? continue
-        let rests = 0.0f64
-        for x in quiet { rests += x.to - x.from }
+        let (length, quiet, parts) = quiet_of(ask, picture.wave_file(c)) ?? continue
         // One that was recorded as a voice is one, also without a pause.
-        if c.params.get_view(TAKES).is_none() && rests < VOICE_RESTS * length { continue }
+        if c.params.get_view(TAKES).is_none() {
+            if !rests_as_voice(parts, [(x.from, x.to) for x in quiet]) { continue }
+            if !taken.contains(c.name) { taken.push(c.name.clone()) }
+        }
         let at = 0.0f64
         for i in 0..quiet.len() + 1 {
             let to = if i < quiet.len() { quiet[i].from } else { length }
@@ -84,8 +180,19 @@ priv fn heard_in(ask: std.json.DocNode, s: project.Scene, ids: Vec<str>) -> Vec<
     out
 }
 
-/// How long a file is that was measured, and where nothing is heard in it: `"loud":{"talk":{"step":0.5,"levels":[…],"quiet":[[1,2]]}}`.
-priv fn quiet_of(ask: std.json.DocNode, file: str) -> Option<(f64, Vec<Span>)> {
+/// "Cam, Guest and 2 more".
+priv fn named_few(names: Vec<str>, is_id: bool) -> str {
+    let first = names.clone()
+    first.truncate(NAMED)
+    let all = std.text.join(first, ", ")
+    if names.len() <= NAMED { return all }
+    if is_id { "$all, dan ${names.len() - NAMED} lagi" } else { "$all and ${names.len() - NAMED} more" }
+}
+
+/// How long a file is that was measured, where nothing is heard in it, and which parts of it were heard:
+/// `"loud":{"talk":{"step":0.5,"levels":[…],"quiet":[[1,2]],"parts":[[0,9.5]]}}`. Without `parts` it is all of it.
+priv fn quiet_of(ask: std.json.DocNode, file: str) -> Option<(f64, Vec<Span>, Vec<(f64, f64)>)> {
+    if file.is_empty() { return .None }
     let all = ask.get("loud")?
     if !all.is_object() { return .None }
     let one = all.get(file)?
@@ -97,14 +204,22 @@ priv fn quiet_of(ask: std.json.DocNode, file: str) -> Option<(f64, Vec<Span>)> {
     let items = levels.elems()
     while items.next(levels) is .Some(_) { count += 1 }
     if count == 0 { return .None }
-    let out: Vec<Span> = []
-    let list = one.get("quiet")?
+    let out = spans_under(one, "quiet")?
+    let length = count.to_f64() * step
+    let parts = spans_under(one, "parts") ?? [Span { from: 0.0, to: length }]
+    .Some((length, out, [(x.from, x.to) for x in parts]))
+}
+
+/// The stretches under `key`, in the order of time.
+priv fn spans_under(one: std.json.DocNode, key: str) -> Option<Vec<Span>> {
+    let list = one.get(key)?
     if !list.is_array() { return .None }
+    let out: Vec<Span> = []
     let spans = list.elems()
     while spans.next(list) is .Some(item) {
         let pair = numbers_of(item) ?? continue
         if pair.len() == 2 && pair[0] >= 0.0 && pair[1] > pair[0] { out.push(Span { from: pair[0], to: pair[1] }) }
     }
     out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
-    .Some((count.to_f64() * step, out))
+    .Some(out)
 }

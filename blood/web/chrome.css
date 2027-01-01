@@ -605,6 +605,13 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #pauses { width: 300px; }
 #pauses h2 { font-weight: 600; }
 #pauses label { display: flex; justify-content: space-between; gap: var(--gap); }
+#pauses fieldset { display: flex; flex-direction: column; max-height: 30vh; margin: 0; padding: 0; border: 0; overflow-y: auto; }
+#pauses fieldset[hidden] { display: none; }
+#pauses legend { margin-bottom: 2px; padding: 0; color: var(--quiet); }
+#pauses fieldset label { flex: none; justify-content: flex-start; align-items: center; height: 26px; }
+#pauses fieldset label:has(:disabled) { opacity: var(--off); }
+#pauses fieldset span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pauses [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
 #pauses [type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 #pauses output { flex: none; }
 #pauses p { min-height: 1.3em; margin: 0; }

@@ -1,7 +1,7 @@
 // How loud a recording is as it goes on: made-up speech with pauses, a shout, a hum, a bumped table, and an hour of it.
 //   node blood/check/sound/loud.mjs
 
-import { Loudly, loud, wave } from "../../web/sound/loud.js";
+import { Loudly, loud, soundless, wave } from "../../web/sound/loud.js";
 import { check, finish, make, noise, RATE } from "./lib.mjs";
 
 /** Noise as loud as a voice from one time to another, over the noise of a room. */
@@ -55,6 +55,62 @@ const near = (a, b, by) => a.length === b.length && a.every(([from, to], i) => M
 	check("an hour keeps its times", got.levels.length === 7200 && got.quiet.length === 361 && got.quiet[180][0] === 1799, JSON.stringify(got.quiet[180]));
 	check("and takes seconds", took < 20, `${took.toFixed(1)} s`);
 	check("its answer is short", JSON.stringify(got).length < 60000, `${JSON.stringify(got).length}`);
+}
+{
+	// Decibels as somebody reads them: a sound of 1 that is noise from end to end is -4.8.
+	const db = (level) => 10 ** ((level + 4.8) / 20);
+	/** Syllables of 80 to 250 ms, each as loud as the last give or take 6 dB, with soft ends and hardly a gap between them. */
+	const speech = (parts, seconds, room) => {
+		const random = (seed) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+		const [next, voice, hiss] = [random(11), noise(1, 3), noise(1, 9)];
+		const syllables = [];
+		for (const [from, to, level] of parts)
+			for (let at = from; at < to; ) {
+				const long = Math.min(0.08 + next() * 0.17, to - at);
+				syllables.push([at, at + long, db(level - 6 + next() * 12)]);
+				at += long + next() * 0.03;
+			}
+		let k = 0;
+		return make(seconds, (i) => {
+			const at = i / RATE;
+			while (k < syllables.length && syllables[k][1] <= at) k++;
+			const [from, to, high] = syllables[k] ?? [Infinity, Infinity, 0];
+			return hiss() * db(room) + (at >= from ? voice() * high * Math.sin((Math.PI * (at - from)) / (to - from)) ** 0.5 : 0);
+		});
+	};
+	/** For how many seconds of these parts it would be cut. */
+	const lost = (quiet, parts) => parts.reduce((sum, [from, to]) => sum + quiet.reduce((all, [a, b]) => all + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0), 0);
+
+	const two = [[1, 6, -10], [7, 11, -30], [12, 16, -10], [17, 19, -30]];
+	const both = await loud([[speech(two, 20, -40)]]);
+	check("a second person 20 dB softer, over the noise of a room, is no silence", lost(both.quiet, two) < 0.15, JSON.stringify(both.quiet));
+	check("and the pauses between the two are", both.quiet.length >= 5 && Math.abs(lost(both.quiet, [[0, 1], [6, 7], [11, 12], [16, 17], [19, 20]]) - 5) < 0.4, JSON.stringify(both.quiet));
+
+	const answers = [[20, 21, -25], [70, 70.6, -30], [110, 111, -25]];
+	const rare = await loud([[speech(answers, 120, -62)]]);
+	check("somebody who says three words in two minutes is heard", lost(rare.quiet, answers) < 0.1 && lost(rare.quiet, [[0, 120]]) > 115, JSON.stringify(rare.quiet));
+
+	const on = await loud([[speech([[0, 9, -12], [9, 10, -34], [10, 20, -12]], 20, -60)]]);
+	check("who goes on without a pause and whispers once loses nothing", lost(on.quiet, [[0, 20]]) < 0.1, JSON.stringify(on.quiet));
+	const air = await loud([[speech([[0, 9, -12]], 12, -10)]]);
+	check("where the room is as loud as the voice nothing is silent", air.quiet.length === 0, JSON.stringify(air.quiet));
+
+	// Only the part that plays counts: what is loud elsewhere in the file says nothing here.
+	const all = speech([[1, 2, -12], [3, 5, -12], [30, 40, -12]], 60, -50);
+	const ear = new Loudly(RATE);
+	ear.begin(2.5);
+	ear.add(all.subarray(2.5 * RATE, 8 * RATE));
+	ear.begin(50);
+	ear.add(all.subarray(50 * RATE, 52 * RATE));
+	const some = ear.result();
+	check("parts of a file keep its times", near(some.quiet, [[2.5, 3], [5, 8], [50, 52]], 0.05) && JSON.stringify(some.parts) === "[[2.5,8],[50,52]]" && some.levels.length === 104 && some.levels[20] === -90 && some.levels[7] > -30, JSON.stringify(some));
+	const edges = new Loudly(RATE);
+	edges.begin(2.533);
+	edges.add(all.subarray(Math.round(2.533 * RATE), Math.round(7.337 * RATE)));
+	const covered = edges.result().quiet;
+	check("a silence up to the edge of a part leaves nothing of it", covered.length === 2 && covered[0][0] === 2.53 && covered[1][1] === 7.34, JSON.stringify(covered));
+	const none = soundless([[1, 3]]);
+	check("a file without a sound is silent there", JSON.stringify([none.quiet, none.parts, none.levels.length]) === "[[[1,3]],[[1,3]],6]", JSON.stringify(none));
 }
 {
 	// What `shapes.wave` keeps: 25 levels a second, each a character.
