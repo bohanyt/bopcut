@@ -1,10 +1,12 @@
 // What an AI changed in the open project, clip by clip: a list under the button of the header that counts them. A press
 // on one shows it, and each is kept or undone there. What is different from before the first of those changes the
 // package review says (`review.changes`), and it takes one clip back (`review.back`); which clips an AI had its hands on,
-// the steps of the AI say. Edits that ask the person by a note are in the other list (waiting.js) until they are answered.
-import { onMade, projectBytes, send, wake } from "./bridge.js";
+// and what the person did to them, the steps say (change-list.js). Edits that ask the person by a note are in the other
+// list (waiting.js) until they are answered. The list stays when the page loads again.
+import { onFrame, onMade, projectBytes, send, wake } from "./bridge.js";
+import { ChangeList, keyOfRow } from "./change-list.js";
 import { held } from "./hands.js";
-import { onStep, sharedSeat } from "./projects.js";
+import { onStep, openId, sharedSeat } from "./projects.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -93,71 +95,90 @@ const heard = new Set();
 /** Calls `listener()` when there are more of them, or fewer. */
 export const onChanges = (listener) => void heard.add(listener);
 
-/** The project before the first change that nobody answered, its seat, and the steps of an AI since the last look. */
-let base = null;
+/** The list of the open project, with its seat and its id. */
+let open = { seat: null, id: "", list: new ChangeList() };
 let rows = [];
-/** What the person kept, by clip: as it was then. Another change of the same clip is one to look at again. */
-const kept = new Map();
 let timer = 0;
 
-const keyOf = ({ scene, clip }) => `${scene}\n${clip}`;
-const insides = ({ how, fields }) => JSON.stringify([how, fields]);
+/** Where the browser keeps the list of a project while the page loads again. */
+const keptAt = (id) => `editor.ai-changes.${id}`;
+function keepList() {
+	if (!open.id) return;
+	try {
+		sessionStorage.removeItem(keptAt(open.id));
+		if (open.list.size) sessionStorage.setItem(keptAt(open.id), open.list.written());
+	} catch {
+		// No storage, or too little: the next page begins without a list.
+	}
+}
+function listOf(id) {
+	try {
+		return ChangeList.read(sessionStorage.getItem(keptAt(id)));
+	} catch {
+		return new ChangeList();
+	}
+}
 
-function forget() {
-	base = null;
-	kept.clear();
-	rows = [];
+/** The list of the project that is open now. */
+function listNow() {
+	const seat = sharedSeat();
+	if (seat !== open.seat) {
+		keepList();
+		const id = seat ? openId() : "";
+		open = { seat, id, list: id ? listOf(id) : new ChangeList() };
+		rows = [];
+		lookSoon();
+	}
+	return open.list;
+}
+onFrame(listNow);
+window.addEventListener("pagehide", keepList);
+
+function changesOf(text) {
+	const answer = open.seat.message("review.changes", {}, text);
+	if (answer.ok) return answer.got.changes;
+	console.info(`What the AI changed is not known: ${answer.why}`);
+	return null;
 }
 
 function look() {
 	clearTimeout(timer);
 	timer = 0;
 	const had = rows.length;
-	if (base && base.seat !== sharedSeat()) forget();
-	if (base) {
-		const answer = base.seat.message("review.changes", {}, base.text);
-		if (answer.ok) {
-			const all = answer.got.changes;
-			for (const row of all) if (base.all || base.steps.some((text) => text.includes(`"${row.clip}"`))) base.theirs.add(keyOf(row));
-			base.all = false;
-			base.steps = [];
-			const theirs = all.filter((row) => base.theirs.has(keyOf(row)));
-			rows = theirs.filter((row) => !row.asked && kept.get(keyOf(row)) !== insides(row));
-			// Nothing is left to answer: the next change begins from here.
-			if (!rows.length && !theirs.some(({ asked }) => asked === "waits")) forget();
-		} else {
-			console.info(`What the AI changed is not known: ${answer.why}`);
-			forget();
-		}
-	}
+	const list = listNow();
+	rows = list.size ? list.rows(changesOf) : [];
 	if (rows.length || had) for (const listener of heard) listener();
 }
-const lookSoon = () => {
-	if (!base) return;
+function lookSoon() {
+	if (!open.list.size && !rows.length) return;
 	clearTimeout(timer);
 	timer = setTimeout(look, QUIET);
-};
+}
 
-const begin = (text, all) => (base = { seat: sharedSeat(), text, steps: [], theirs: base?.seat === sharedSeat() ? base.theirs : new Set(), all });
+const stepIn = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
 onStep(({ writer, body }) => {
-	if (!writer?.startsWith("agent")) return lookSoon();
-	if (base?.seat !== sharedSeat()) forget();
-	if (!base) begin(projectBytes(), false);
-	base.steps.push(new TextDecoder().decode(body));
+	const list = listNow();
+	if (writer?.startsWith("agent")) list.agent(stepIn(body), projectBytes);
+	else if (list.size) list.person(stepIn(body));
 	lookSoon();
 });
-onMade(lookSoon);
+// What the person does here is known before the server has it.
+onMade(({ send: steps }) => {
+	const list = listNow();
+	if (list.size) for (const step of steps ?? []) list.person(stepIn(step));
+	lookSoon();
+});
 
 /** What an AI did since the version with this text is one to go through, too. Answers how many clips. */
 export function changedSince(text) {
-	begin(new TextEncoder().encode(text), true);
+	listNow().since(new TextEncoder().encode(text), changesOf);
 	look();
 	return rows.length;
 }
 
 /** The button of the header, when there is something to look at. */
 export function changesSign() {
-	const count = base?.seat === sharedSeat() ? rows.length : 0;
+	const count = open.seat === sharedSeat() ? rows.length : 0;
 	if (!count) return [];
 	const label = say(count === 1 ? "1 AI change" : `${count} AI changes`, `${count} perubahan AI`);
 	return [{ kind: "button", key: "changes", ...(held().phone ? { label: `AI ${count}`, says: label } : { label }), side: "", on: true }];
@@ -172,6 +193,8 @@ export function changesCard(surface) {
 	const card = make("section", { id: "changes", hidden: true }, title, close, list, make("div", { className: "buttons" }, all));
 	document.body.append(card);
 	let shown = "";
+	/** The clip whose Undo asks first, by its key. */
+	let asks = "";
 
 	const shut = () => {
 		if (card.hidden) return;
@@ -181,14 +204,23 @@ export function changesCard(surface) {
 	};
 
 	function keep(some) {
-		for (const row of some) kept.set(keyOf(row), insides(row));
+		open.list.answered(some.map(keyOfRow));
 		look();
 	}
-	function undo({ scene, clip }) {
-		const answer = base.seat.message("review.back", { scene, clip, person: true }, base.text);
+	function undo(row) {
+		const { scene, clip } = row;
+		const answer = open.seat.message("review.back", { scene, clip, person: true }, open.list.before(row));
 		wake();
 		if (!answer.ok) return note(/locked/i.test(answer.why) ? say("Unlock this clip or its track first", "Buka dulu kunci klip atau treknya") : say("This clip can't go back now", "Klip ini belum bisa dikembalikan"));
+		open.list.answered([keyOfRow(row)]);
 		look();
+	}
+	/** Asks in the row of this clip, or in none. The keys go along. */
+	function ask(row) {
+		const key = keyOfRow(row);
+		asks = asks === key ? "" : key;
+		draw();
+		for (const one of list.children) if (one.dataset.clip === row.clip) one.querySelector(".buttons button")?.focus({ preventScroll: true });
 	}
 
 	function line(row) {
@@ -208,13 +240,19 @@ export function changesCard(surface) {
 		const what = linesOf(fields);
 		const words = how === "new" ? [say("New", "Baru")] : how === "gone" ? [say("Deleted", "Dihapus")] : what.slice(0, LINES);
 		if (what.length > LINES) words.push(say(`and ${what.length - LINES} more`, `dan ${what.length - LINES} lagi`));
-		const made = make("li", {}, see, ...words.map((textContent) => make("p", { textContent })), make("div", { className: "buttons" }, answer(say("Undo", "Batalkan"), () => undo(row)), answer(say("Keep", "Pakai"), () => keep([row]), true)));
+		const buttons =
+			asks === keyOfRow(row)
+				? [answer(say("Leave it", "Biarkan"), () => ask(row)), answer(say("Undo both", "Batalkan semua"), () => undo(row), true)]
+				: [answer(say("Undo", "Batalkan"), () => (row.mine ? ask(row) : undo(row))), answer(say("Keep", "Pakai"), () => keep([row]), true)];
+		if (asks === keyOfRow(row)) words.push(say("You changed it too. Your change goes as well.", "Kamu juga mengubahnya. Perubahanmu ikut hilang."));
+		const made = make("li", {}, see, ...words.map((textContent) => make("p", { textContent })), make("div", { className: "buttons" }, ...buttons));
 		made.dataset.clip = clip;
 		return made;
 	}
 
 	function draw() {
-		const now = JSON.stringify([document.documentElement.lang, rows]);
+		if (!rows.some((row) => row.mine && keyOfRow(row) === asks)) asks = "";
+		const now = JSON.stringify([document.documentElement.lang, rows, asks]);
 		if (now === shown) return;
 		shown = now;
 		title.textContent = say("What the AI changed", "Yang diubah AI");
@@ -260,6 +298,7 @@ export function changesCard(surface) {
 			if (!card.hidden) return shut();
 			if (timer) look();
 			if (!rows.length) return;
+			asks = "";
 			draw();
 			card.hidden = false;
 			stand();

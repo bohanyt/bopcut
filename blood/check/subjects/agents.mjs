@@ -280,6 +280,54 @@ export default async function (page, check, { steps }) {
 		equal((await clipNow("c7")).params.content, "LOOK", "the words after two undos");
 	});
 
+	await check("a clip that the person changed too asks before it goes back, a kept one stays kept, and the list outlives a reload", async () => {
+		const title = async () => (await clipNow("c5")).params.content;
+		const writes = async (text) => {
+			await page.click(...(await middle("Title")));
+			await page.press("Text", "#title");
+			await tab.locator("#settings textarea").first().fill(text);
+			await page.click(1000, 650);
+			await until(() => steps.stored(id).includes(text), "the words at the server");
+		};
+		await steps.edit(id, [{ do: "text", clip: "c5", text: "FROM THE AI" }, { do: "text", clip: "fresh", text: "NEWER" }]);
+		await counts("2 AI changes");
+		await writes("Mine");
+		await page.press("2 AI changes", "#head");
+		await row("c5").getByText("Undo", { exact: true }).click();
+		equal(await row("c5").locator("p").last().textContent(), "You changed it too. Your change goes as well.", "the question");
+		equal(await title(), "Mine", "the words before the answer");
+		await page.look("changed-too");
+		await row("c5").getByText("Leave it", { exact: true }).click();
+		await row("c5").getByText("Undo", { exact: true }).click();
+		await row("c5").getByText("Undo both", { exact: true }).click();
+		await counts("1 AI change");
+		equal(await title(), undefined, `the words of before (${await note()})`);
+		await page.click(1000, 650);
+
+		// What is kept is not asked about again when the person goes on with it.
+		await steps.edit(id, [{ do: "text", clip: "c5", text: "ONCE MORE" }]);
+		await counts("2 AI changes");
+		await page.press("2 AI changes", "#head");
+		await row("c5").getByText("Keep", { exact: true }).click();
+		await counts("1 AI change");
+		await page.key("Escape");
+		await writes("Mine again");
+		await page.wait(800);
+		await counts("1 AI change");
+
+		await tab.reload();
+		await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
+		await page.prepare();
+		await open();
+		await page.readZoom();
+		await counts("1 AI change");
+		await page.press("1 AI change", "#head");
+		await row("fresh").getByText("Undo", { exact: true }).click();
+		await counts("");
+		equal((await clipNow("fresh")).params.content, "BRAND NEW", "the words of the other one");
+		equal(await title(), "Mine again", "the words of the kept one");
+	});
+
 	await check("the list of changes in both languages and sizes", async () => {
 		await steps.edit(id, [{ do: "text", clip: "c7", text: "A longer line of text that says what happens next" }, { do: "move", clip: "c7", start: 13.5 }]);
 		await counts("1 AI change");

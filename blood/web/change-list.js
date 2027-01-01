@@ -1,0 +1,135 @@
+// Which clips an AI changed that the person has not answered yet, and the project each of them goes back to: the one
+// before the AI's first change of that clip, with everything the person did until then. It knows nothing of the page
+// (ai-changes.js shows it) and can be written down for a page that loads again.
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+const FORMAT = 1;
+
+const keyOf = (scene, clip) => `${scene}\n${clip}`;
+export const keyOfRow = ({ scene, clip }) => keyOf(scene, clip);
+
+/** The ids of the clips inside a track or a scene, as the project file writes them. */
+function clipsIn(value) {
+	if (!value || typeof value !== "object") return [];
+	return Object.entries(value).flatMap(([name, inside]) => (name === "elements" && Array.isArray(inside) ? inside.map(({ id }) => id) : clipsIn(inside)));
+}
+
+/** Who may still change a clip and what it is called for an AI are nothing to go through. */
+const NOT_SEEN = ["humanFields", "agentId"];
+
+/**
+ * What a step (the JSON that goes to the server) does to clips, by their key: "gone", "place" when it is only put
+ * somewhere else, which happens to those behind a longer clip too, or "more".
+ */
+export function touchedBy(step) {
+	const all = new Map();
+	const add = (scene, clip, what) => {
+		const key = keyOf(scene, clip);
+		if (what !== "place" || !all.has(key)) all.set(key, what);
+	};
+	for (const edit of step.edits ?? []) {
+		const { do: does, scene, id, value } = edit;
+		if (does === "removeClip") add(scene, id, "gone");
+		else if (does === "moveClip" || (does === "setClip" && edit.set === "start")) add(scene, id, "place");
+		else if (does === "setClip") NOT_SEEN.includes(edit.set) || add(scene, id, "more");
+		else if (does === "insertClip" || does === "replaceClip") add(scene, value.id, "more");
+		else if (/^(insert|replace)(Track|Scene)$/.test(does)) for (const clip of clipsIn(value)) add(scene ?? value.id ?? id, clip, "more");
+	}
+	return all;
+}
+
+export class ChangeList {
+	/** Projects to go back to, `{ text, mine, since }`: its bytes, and what the person did after it, by clip. The last one
+	 * serves the next clip too, as long as nobody but an AI changed that one. */
+	#bases = [];
+	/** The clips to answer, by key: `{ base, mine }`, with what the person did to it after the AI, or "". */
+	#open = new Map();
+
+	get size() {
+		return this.#open.size;
+	}
+
+	/** A step of an AI that is not done yet. `now()` gives the bytes of the project as it is. */
+	agent(step, now) {
+		for (const key of touchedBy(step).keys()) {
+			if (this.#open.has(key)) continue;
+			const last = this.#bases.at(-1);
+			if (!last || last.since || last.mine.has(key)) this.#bases.push({ text: now(), mine: new Set(), since: false });
+			this.#open.set(key, { base: this.#bases.at(-1), mine: "" });
+		}
+	}
+
+	/** A step of the person, or of somebody else who is no AI. */
+	person(step) {
+		if (!this.#open.size) return;
+		for (const [key, what] of touchedBy(step)) {
+			this.#bases.at(-1).mine.add(key);
+			const one = this.#open.get(key);
+			if (one && (what !== "place" || !one.mine)) one.mine = what;
+		}
+	}
+
+	/** Every clip that is another one than in this project, which is older than what is known here. */
+	since(text, changesOf) {
+		const base = { text, mine: new Set(), since: true };
+		this.#bases.unshift(base);
+		for (const row of changesOf(text) ?? []) if (!this.#open.has(keyOfRow(row))) this.#open.set(keyOfRow(row), { base, mine: "" });
+	}
+
+	/**
+	 * What there is to answer, as `changesOf(bytes)` lists what is different from a project (null when it can't), each
+	 * with `mine`: the person changed it since, too. A clip with nothing different is no longer one to answer.
+	 */
+	rows(changesOf) {
+		const rows = [];
+		const there = new Set();
+		for (const base of new Set([...this.#open.values()].map((one) => one.base))) {
+			for (const row of changesOf(base.text) ?? []) {
+				const key = keyOfRow(row);
+				const one = this.#open.get(key);
+				if (one?.base !== base) continue;
+				// The person took it away, or said yes to the AI's note about it.
+				if ((row.how === "gone" && one.mine === "gone") || row.asked === "kept") continue;
+				there.add(key);
+				if (!row.asked) rows.push({ ...row, mine: one.mine === "place" ? row.fields.some(({ name }) => name === "start" || name === "track") : !!one.mine });
+			}
+		}
+		this.answered([...this.#open.keys()].filter((key) => !there.has(key)));
+		return rows;
+	}
+
+	/** The project this clip goes back to. */
+	before = (row) => this.#open.get(keyOfRow(row))?.base.text;
+
+	/** These are kept, or back: what an AI does to them from now on begins with them as they are. */
+	answered(keys) {
+		for (const key of keys) {
+			this.#open.delete(key);
+			this.#bases.at(-1)?.mine.add(key);
+		}
+		const used = new Set([...this.#open.values()].map((one) => one.base));
+		this.#bases = this.#open.size ? this.#bases.filter((base, i, all) => used.has(base) || i === all.length - 1) : [];
+	}
+
+	/** All of it as text, and the list again from there. */
+	written() {
+		return JSON.stringify({
+			v: FORMAT,
+			bases: this.#bases.map(({ text, mine, since }) => ({ text: decoder.decode(text), mine: [...mine], since })),
+			open: [...this.#open].map(([key, { base, mine }]) => [key, this.#bases.indexOf(base), mine]),
+		});
+	}
+	static read(text) {
+		const list = new ChangeList();
+		try {
+			const { v, bases, open } = JSON.parse(text);
+			if (v !== FORMAT) return list;
+			list.#bases = bases.map(({ text, mine, since }) => ({ text: encoder.encode(text), mine: new Set(mine), since }));
+			for (const [key, at, mine] of open) if (list.#bases[at]) list.#open.set(key, { base: list.#bases[at], mine });
+			return list;
+		} catch {
+			return new ChangeList();
+		}
+	}
+}
