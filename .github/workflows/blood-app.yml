@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: only these jobs, such as "setup newcomer" (linux, windows, window, setup, newcomer, takeover), or nothing for all
+        description: only these jobs, such as "setup newcomer" (linux, windows, window, safe, setup, newcomer, takeover), or nothing for all
         default: ''
   push:
     branches: ['blood-host', 'blood-host-*', 'blood-gabung', 'blood-w1-window']
@@ -267,6 +267,43 @@ jobs:
           path: ${{ runner.temp }}/pictures
           retention-days: 3
           if-no-files-found: ignore
+
+  # Whatever goes wrong with the computer, no project is lost. Each part on a machine of its own.
+  safe:
+    name: nothing is lost (${{ matrix.part }})
+    needs: pack
+    if: ${{ !inputs.part || contains(inputs.part, 'safe') }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [kill, broken, full, together, sleep, away, update]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      - name: Lose nothing
+        shell: powershell
+        run: |
+          npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
+          $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
+          $home_ = "$env:RUNNER_TEMP\packed\bopcut-next"
+          if ("${{ matrix.part }}" -eq "update") {
+            node blood\check\app\update-make.mjs --packed $home_ --out "$env:RUNNER_TEMP\versions"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $home_ = "$env:RUNNER_TEMP\versions\first\bopcut-next"
+          }
+          node blood\check\app\safe.mjs ${{ matrix.part }} $home_ "$env:RUNNER_TEMP\safe" "$env:RUNNER_TEMP\versions\releases"
+          exit $LASTEXITCODE
 
   # The editor as a program that Windows installs. A trial: nobody signed it, so it is made, tried and deleted in one job
   # and is no artifact.
