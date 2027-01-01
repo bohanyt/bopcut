@@ -72,16 +72,18 @@ export class Seat {
 
 	/**
 	 * `mode`: "forced" for a person, "strict" for an agent. `onTell({ kind, why, label })` gets what
-	 * the person or the agent has to hear. `retry`: the waits in milliseconds before listening again.
+	 * the person or the agent has to hear. `onStep({ writer, body })` gets each step of the log before it is done here.
+	 * `retry`: the waits in milliseconds before listening again.
 	 * `line` and a host that is open already: the seat goes on from there instead of loading.
 	 * `kept`: what `take` of keep.js gave, when it is of this writer.
 	 */
-	constructor({ host, link, writer, mode = "forced", onTell, retry = [200, 500, 1000, 2000, 5000], line = "", kept = null }) {
+	constructor({ host, link, writer, mode = "forced", onTell, onStep, retry = [200, 500, 1000, 2000, 5000], line = "", kept = null }) {
 		this.host = host;
 		this.link = link;
 		this.writer = writer;
 		this.mode = mode;
 		this.onTell = onTell;
+		this.onStep = onStep;
 		this.retry = retry;
 		this.line = line;
 		this.#needLoad = !(line && host.role === "writer");
@@ -256,6 +258,7 @@ export class Seat {
 	#on(head, body) {
 		switch (head.e) {
 			case "step": {
+				this.onStep?.({ writer: whoOf(body)?.writer, body });
 				const got = this.host.receive(head.number, body);
 				if (!got.ok) this.#loadAgain();
 				else for (const told of got.told ?? []) this.#tell(told);

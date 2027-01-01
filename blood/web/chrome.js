@@ -7,6 +7,7 @@
 import { anglesRow } from "./angles.js";
 import { selectedNow } from "./aside.js";
 import { binDid, binParts, chooseCaptions, chooseFiles } from "./bin.js";
+import { changesCard, changesSign, onChanges } from "./ai-changes.js";
 import { aiSign } from "./ai-sign.js";
 import { binHead, isList } from "./bin-head.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
@@ -103,8 +104,14 @@ export function showSample(given) {
 /** The head with the sign for a newer version of the editor, before the button for the export. */
 function withUpdate(parts) {
 	const at = parts.findIndex(({ key }) => key === "export");
-	return parts.toSpliced(at < 0 ? parts.length : at, 0, ...updateSign());
+	const all = parts.toSpliced(at < 0 ? parts.length : at, 0, ...updateSign());
+	// What an AI changed stands where its edits that wait do: after the name of the project.
+	const space = all.findIndex(({ kind }) => kind === "space");
+	return all.toSpliced(space < 0 ? 0 : space + 1, 0, ...changesSign());
 }
+
+/** Opens the list of what an AI changed. */
+let openChanges = () => {};
 
 /** `player` is what `addPreview` answered, `recordKey` what the key for recording does. */
 export function showPageChrome(surface, player, recordKey) {
@@ -182,7 +189,9 @@ export function showPageChrome(surface, player, recordKey) {
 	const hands = sceneHands(surface, player, boxOf("space"));
 	const versions = versionsDialog(surface);
 	const waits = waitingCard(surface);
-	awayCard(surface, versions);
+	const changes = changesCard(surface);
+	openChanges = changes.open;
+	awayCard(surface, versions, changes.open);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
 	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
 
@@ -193,6 +202,8 @@ export function showPageChrome(surface, player, recordKey) {
 	const showDialog = modal(dialog);
 	let showHead = () => {};
 	onUpdate(() => showHead());
+	onChanges(() => showHead());
+	let staged = "";
 	let seen = -1;
 	let asked = null;
 	/** What lies over the timeline of a phone: "bin", "settings" or nothing. */
@@ -251,6 +262,10 @@ export function showPageChrome(surface, player, recordKey) {
 		showMenu(laid);
 		showDialog(laid);
 		waits.show(laid.staged);
+		// One the person answered there is none to look at here.
+		const waiting = JSON.stringify(laid.staged);
+		if (waiting !== staged) changes.look();
+		staged = waiting;
 		showOver(laid);
 		// A command asked for a field, for example Rename.
 		if (asked !== null && laid.asked !== asked) {
@@ -395,7 +410,7 @@ export function showPageChrome(surface, player, recordKey) {
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(.room, #bar, #path, #menu, #dialog, #like, #keys, #projects, #export, #rules, #storage, #links, #small, #away, #waiting) :is(.label, .text, .side, .mark, .name, h2), #note",
+		":is(.room, #bar, #path, #menu, #dialog, #like, #keys, #projects, #export, #rules, #storage, #links, #small, #away, #waiting, #changes) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
 		.filter((element) => element.textContent && element.getClientRects().length)
@@ -684,6 +699,7 @@ function strip(box, part, surface) {
 		if (!button || isOff(button)) return;
 		// The interface knows nothing of the program it is in.
 		if (part === "header" && button.dataset.key === "update") return showUpdate();
+		if (part === "header" && button.dataset.key === "changes") return openChanges();
 		pressed = button;
 		if (part === "player" && button.dataset.key === "whole-screen") return wholeScreen();
 		// The tab of a panel begins at its top, that of a part goes to the part.

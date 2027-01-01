@@ -1,0 +1,58 @@
+/// One clip as it was before, with the rest as it is now.
+namespace timeline
+
+priv fn back_again(s: project.Scene, how: How, old: project.Scene, clip: str) -> project.Scene needs { std.test.Asserts } fails { Refusal, project.Refused } {
+    let one = after(s, put_back(s, how, mut fresh(), old, clip)?)?
+    let ids = Ids.new("o")
+    after(one, back_in_order(one, how, mut ids, old, clip)?)?
+}
+
+test "a deleted clip comes back to its place, and its track with it" {
+    let old = scene_of("text t: w 1-2, v 4-5\nmain m: a 0-2, b 2-5")
+    let one = after(old, delete(old, steady(), mut fresh(), ["v"])?)?
+    assert look(back_again(one, steady(), old, "v")?) == look(old)
+    // The second one goes on the track that came again with the first.
+    let none = after(old, delete(old, steady(), mut fresh(), ["v", "w"])?)?
+    let first = back_again(none, steady(), old, "v")?
+    assert look(first) == "text t: v 4-5\nmain m: a 0-2, b 2-5" && look(back_again(first, steady(), old, "w")?) == look(old)
+}
+
+test "on a main track that closes its gaps the others make way for what comes back" {
+    let old = scene_of("main m: a 0-2, b 2-5, c 5-6")
+    let gone = after(old, delete(old, closing(.Main), mut fresh(), ["b"])?)?
+    assert look(gone) == "main m: a 0-2, c 2-3" && look(back_again(gone, closing(.Main), old, "b")?) == look(old)
+    let first = after(old, delete(old, closing(.Main), mut fresh(), ["a"])?)?
+    assert look(back_again(first, closing(.Main), old, "a")?) == look(old)
+}
+
+test "a trimmed clip has its length again" {
+    let old = scene_of("main m: a 0-2, b 2-5, c 5-6")
+    let short = after(old, trim_end(old, closing(.Main), mut fresh(), ["a"], sec(-1.0))?)?
+    assert look(short) == "main m: a 0-1, b 1-4, c 4-5" && look(back_again(short, closing(.Main), old, "a")?) == look(old)
+    let late = after(old, trim_start(old, steady(), mut fresh(), ["b"], sec(1.0))?)?
+    assert look(late) == "main m: a 0-2, b 3-5 +1, c 5-6" && look(back_again(late, steady(), old, "b")?) == look(old)
+}
+
+test "a clip goes back between those it was between" {
+    let old = scene_of("main m: a 0-2, b 2-5, c 5-6")
+    let moved = after(old, insert_on_main(old, closing(.Main), mut fresh(), ["c"], sec(0.0))?.edits)?
+    assert look(moved) == "main m: c 0-1, a 1-3, b 3-6" && is_reordered(old, moved, "c")
+    assert look(back_again(moved, closing(.Main), old, "c")?) == look(old)
+}
+
+test "a new clip goes, and a moved one goes back where it has room" {
+    let old = scene_of("text t: w 1-2\nmain m: a 0-9")
+    let now = scene_of("text t: x 1-2, w 5-6\nmain m: a 0-9")
+    assert look(back_again(now, steady(), old, "x")?) == "text t: w 5-6\nmain m: a 0-9"
+    assert look(back_again(now, steady(), old, "w")?) == "text n1: w 1-2\ntext t: x 1-2\nmain m: a 0-9"
+}
+
+test "what was put back stays over the same moment of the film" {
+    let old = scene_of("text t: w 6-7\nmain m: a 0-4, b 4-8")
+    let now = after(old, cut_range(old, closing(.Main), mut fresh(), sec(1.0), sec(3.0))?)?
+    assert look(now) == "text t: w 4-5\nmain m: a 0-1, n1 1-2 +3, b 2-6"
+    assert show(stands_at(old, now, sec(6.0))) == "4" && show(stands_at(old, now, sec(3.5))) == "1.5"
+    now.tracks.overlay[0].clips[0].params.set("content", .Text("Other"))
+    let back = back_again(now, closing(.Main), old, "w")?
+    assert look(back) == look(now) && back.tracks.overlay[0].clips[0].params.text("content").is_none()
+}

@@ -227,3 +227,8 @@ text List view
 text Select all
 text English
 text Transparent
+
+# What is said of a clip in the list of what an AI changed: that it is new, what kind it is, when it starts.
+text New
+text Graphic
+text Start

@@ -115,6 +115,9 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		kept,
 		mode: "forced",
 		onTell: (told) => hear(joining, told),
+		onStep: (step) => {
+			if (joining === seat) for (const listener of stepListeners) listener(step);
+		},
 	});
 	try {
 		await joining.join();
@@ -553,6 +556,10 @@ const briefListeners = new Set();
 /** The same for what a program with an AI does here. */
 export const onAi = (listener) => void aiListeners.add(listener);
 const aiListeners = new Set();
+
+/** Calls `listener({ writer, body })` with each step of the server's log, before it is done in this page. */
+export const onStep = (listener) => void stepListeners.add(listener);
+const stepListeners = new Set();
 
 /** Why the server does not take what is changed, or null. */
 export const troubleNow = () => trouble;

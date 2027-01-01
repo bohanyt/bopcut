@@ -234,6 +234,62 @@ export default async function (page, check, { steps }) {
 		id = first;
 	});
 
+	const list = tab.locator("#changes");
+	const row = (clip) => list.locator(`li[data-clip="${clip}"]`);
+	const counts = (text) => page.until((text) => (document.querySelector('#head [data-key="changes"]')?.textContent ?? "") === text, `the header to say "${text}"`, 8000, text);
+	const clipNow = (id) => tab.evaluate((id) => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements).find((one) => one.id === id) ?? null, id);
+
+	await check("what an AI changes in the open project is counted in the header, and told clip by clip", async () => {
+		await leave();
+		id = `agents-clips-${Date.now().toString(36)}`;
+		await steps.make(id, JSON.stringify(SAMPLE));
+		await open();
+		await page.readZoom();
+		// What the person does is none of it.
+		const boom = await page.clip("Boom");
+		await page.click(boom.x + boom.width / 2, boom.y + boom.height / 2);
+		await page.key("Delete");
+		await page.settled();
+		await steps.edit(id, [{ do: "text", clip: "c7", text: "LOOK" }, { do: "text.add", text: "BRAND NEW", id: "fresh", start: 20 }, { do: "delete", clip: "c8" }]);
+		await counts("3 AI changes");
+		await page.press("3 AI changes", "#head");
+		await list.waitFor();
+		equal((await list.locator("li").evaluateAll((all) => all.map((one) => one.dataset.clip))).sort().join(), "c7,c8,fresh", "the clips in the list");
+		equal(await row("c7").locator("p").allTextContents().then(String), 'Text: – → "LOOK"', "what is different on the text");
+		equal(await row("fresh").locator("p").textContent(), "New", "the new one");
+		equal(await row("c8").locator("p").textContent(), "Deleted", "the one that went");
+		await page.look("clip-by-clip");
+	});
+
+	await check("one clip goes back and the others stay, one is kept, and undo has the AI's again", async () => {
+		await row("c7").getByText("Undo", { exact: true }).click();
+		await counts("2 AI changes");
+		equal((await clipNow("c7")).params.content, undefined, `the words of before (${await note()})`);
+		if (!(await clipNow("fresh"))) throw Error("the new text went too");
+		await row("fresh").getByText("Keep", { exact: true }).click();
+		await counts("1 AI change");
+		// By the keyboard: the keys stay in the list, and Enter on Undo brings the deleted one back.
+		await row("c8").getByText("Undo", { exact: true }).focus();
+		await tab.keyboard.press("Enter");
+		await counts("");
+		equal(await list.isVisible(), false, "the list, when nothing is left");
+		await until(() => steps.stored(id).includes('"c8"'), "the clip at the server");
+		await page.click(1000, 650);
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal((await clipNow("c7")).params.content, "LOOK", "the words after two undos");
+	});
+
+	await check("the list of changes in both languages and sizes", async () => {
+		await steps.edit(id, [{ do: "text", clip: "c7", text: "A longer line of text that says what happens next" }, { do: "move", clip: "c7", start: 13.5 }]);
+		await counts("1 AI change");
+		await page.pictures("changes", "#changes", () => tab.locator('#head [data-key="changes"]').click());
+		await page.press("1 AI change", "#head");
+		await page.press("Keep all", "#changes");
+		await counts("");
+		id = first;
+	});
+
 	await check("what an AI did while the person was away is one line", async () => {
 		await leave();
 		equal(await away.isVisible(), false, "the line in a project that is edited alone");
@@ -275,6 +331,12 @@ export default async function (page, check, { steps }) {
 			await tab.locator("#away .buttons button").first().focus();
 		};
 		await page.pictures("away", "#away", comes);
+		await comes();
+		await page.press("Clip by clip", "#away");
+		await list.waitFor();
+		equal(await list.locator("li").count() > 0, true, "clips in the list");
+		await page.look("away-clips");
+		await page.key("Escape");
 		await comes();
 		await page.press("Earlier versions", "#away");
 		await tab.locator("#versions li button").first().waitFor();

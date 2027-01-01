@@ -5,13 +5,13 @@
 
 :root { --letters: system-ui, sans-serif; } /* Others in most styles: letters/letters.js. */
 
-.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming {
+.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming {
 	color: var(--ink);
 	font: 500 var(--text) var(--letters);
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -463,28 +463,30 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #small .buttons .go { background: var(--accent); font-weight: 600; }
 #small .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
-/* The edits of an AI that wait for the person (waiting.js), under the button that counts them. */
-#waiting { position: fixed; z-index: 2; display: grid; grid-template-columns: 1fr auto; box-sizing: border-box; width: 340px; max-width: calc(100vw - 24px); max-height: min(420px, 100dvh - 96px); background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--menu-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
-#waiting { grid-template-rows: auto minmax(0, 1fr); }
-#waiting[hidden] { display: none; }
-#waiting h2 { align-self: center; margin: 0; padding: 0 var(--edge); font: 600 var(--quiet-text) var(--letters); }
-#waiting button.signed { width: 24px; height: 24px; margin: 4px; background: none; }
-#waiting ul { grid-column: 1 / -1; margin: 0; padding: 0 var(--gap) var(--gap); overflow-y: auto; list-style: none; scrollbar-color: var(--menu-line) transparent; }
-#waiting li { padding: var(--gap); border-radius: var(--radius); }
-#waiting li + li { margin-top: 2px; }
-#waiting li:is(:hover, :focus-within) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
-#waiting .part { display: flex; align-items: flex-start; gap: var(--gap); width: 100%; padding: 0; background: none; text-align: start; }
-#waiting .part .sign { flex: none; width: 14px; height: 14px; margin-top: 2px; }
-#waiting .part .label { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; font: 400 var(--quiet-text) / 1.45 var(--letters); }
-#waiting .part .side { flex: none; color: var(--quiet); font: 400 var(--quiet-text) / 1.45 var(--letters); font-variant-numeric: tabular-nums; }
-#waiting li p { margin: 4px 0 0 calc(14px + var(--gap)); color: var(--quiet); font: 400 var(--quiet-text) / 1.45 var(--letters); }
-#waiting li p b { color: var(--ink); font-weight: 600; }
-#waiting .buttons { display: flex; justify-content: flex-end; gap: var(--gap); margin-top: var(--gap); }
-#waiting .buttons button { height: 24px; padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); font-size: var(--quiet-text); }
-#waiting .buttons button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
-#waiting .buttons .go { background: var(--accent); font-weight: 600; }
-#waiting .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
-#head [data-key="waiting"], #head [data-key="update"] { flex: none; }
+/* The edits of an AI that wait for the person (waiting.js), under the button that counts them, and what it changed (ai-changes.js). */
+:is(#waiting, #changes) { position: fixed; z-index: 2; display: grid; grid-template-columns: 1fr auto; box-sizing: border-box; width: 340px; max-width: calc(100vw - 24px); max-height: min(420px, 100dvh - 96px); background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--menu-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
+:is(#waiting, #changes) { grid-template-rows: auto minmax(0, 1fr); }
+#changes { grid-template-rows: auto minmax(0, 1fr) auto; }
+:is(#waiting, #changes)[hidden] { display: none; }
+:is(#waiting, #changes) h2 { align-self: center; margin: 0; padding: 0 var(--edge); font: 600 var(--quiet-text) var(--letters); }
+:is(#waiting, #changes) button.signed { width: 24px; height: 24px; margin: 4px; background: none; }
+:is(#waiting, #changes) ul { grid-column: 1 / -1; margin: 0; padding: 0 var(--gap) var(--gap); overflow-y: auto; list-style: none; scrollbar-color: var(--menu-line) transparent; }
+:is(#waiting, #changes) li { padding: var(--gap); border-radius: var(--radius); }
+:is(#waiting, #changes) li + li { margin-top: 2px; }
+:is(#waiting, #changes) li:is(:hover, :focus-within) { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+:is(#waiting, #changes) .part { display: flex; align-items: flex-start; gap: var(--gap); width: 100%; padding: 0; background: none; text-align: start; }
+:is(#waiting, #changes) .part .sign { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+:is(#waiting, #changes) .part .label { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; font: 400 var(--quiet-text) / 1.45 var(--letters); }
+:is(#waiting, #changes) .part .side { flex: none; color: var(--quiet); font: 400 var(--quiet-text) / 1.45 var(--letters); font-variant-numeric: tabular-nums; }
+:is(#waiting, #changes) li p { margin: 4px 0 0 calc(14px + var(--gap)); color: var(--quiet); font: 400 var(--quiet-text) / 1.45 var(--letters); }
+:is(#waiting, #changes) li p b { color: var(--ink); font-weight: 600; }
+:is(#waiting, #changes) .buttons { display: flex; justify-content: flex-end; gap: var(--gap); margin-top: var(--gap); }
+#changes > .buttons { grid-column: 1 / -1; margin: 0; padding: var(--gap) var(--edge); border-top: 1px solid var(--line); }
+:is(#waiting, #changes) .buttons button { height: 24px; padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); font-size: var(--quiet-text); }
+:is(#waiting, #changes) .buttons button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+:is(#waiting, #changes) .buttons .go { background: var(--accent); font-weight: 600; }
+:is(#waiting, #changes) .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+#head :is([data-key="waiting"], [data-key="changes"]), #head [data-key="update"] { flex: none; }
 
 /* A video that is on its way from a link (links.js). */
 .coming { position: relative; display: flex; align-items: center; gap: var(--gap); box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: 3px 4px 3px var(--edge); overflow: hidden; background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); font: 400 var(--quiet-text) var(--letters); }
