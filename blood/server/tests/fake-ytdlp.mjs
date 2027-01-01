@@ -27,6 +27,7 @@ if (/^ytsearch\d+:$/.test(url.protocol)) {
 	console.log(JSON.stringify({ _type: "playlist", entries }));
 	process.exit(0);
 }
+if (what === "members") fail("Sign in to confirm who you are. Use --cookies-from-browser");
 if (what === "gone") fail("Video unavailable. See  https://example.com/help for more");
 
 if (args.includes("-J")) {

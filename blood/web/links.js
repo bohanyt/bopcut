@@ -38,6 +38,10 @@ const momentIn = (link) => secondsIn(/[?&#](?:t|start)=([^&#]+)/.exec(link)?.[1]
 /** What failed, for the person: the server's reason, or that nobody answered. */
 const reasonOf = (error) => (error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
 
+const toSetup = () => make("a", { href: "../?tab=setup", target: "_blank", rel: "noopener", textContent: say("Open Setup", "Buka Persiapan") });
+/** Some sites want to know who asks: Setup lets the server use the sign-in of a browser. */
+const helpFor = (error) => (/cookie|sign in|log ?in|not a bot/i.test(error.english ?? error.message) ? [toSetup()] : []);
+
 /** For `at`: where the playhead is when it is asked. */
 export const AT_PLAYHEAD = [-1, -1];
 
@@ -101,7 +105,7 @@ async function fetchLink(fields, title, at, instead = null, isWhole = false) {
 		if (!isSame()) return row.gone();
 		const why = reasonOf(error);
 		missed(why);
-		row.failed(why, () => isSame() && fetchLink(fields, title, at, instead, isWhole));
+		row.failed(why, () => isSame() && fetchLink(fields, title, at, instead, isWhole), helpFor(error));
 	}
 }
 
@@ -126,6 +130,7 @@ async function fetchParts(parts, title, isPlaced) {
 	const count = (i) => (parts.length > 1 ? `${i + 1}/${parts.length}` : "");
 	let i = 0;
 	let failed = null;
+	let help = [];
 	for (; i < parts.length && !stopped && !failed; i += 1) {
 		try {
 			row.far(count(i), i / parts.length);
@@ -135,13 +140,13 @@ async function fetchParts(parts, title, isPlaced) {
 			if (isPlaced) send({ kind: "opened", ticket: tickets[i], what: file.what, media: file.info });
 		} catch (error) {
 			if (stopped && isSame()) await stopFetching(parts[i]);
-			if (!stopped) failed = reasonOf(error);
+			if (!stopped) [failed, help] = [reasonOf(error), helpFor(error)];
 			break;
 		}
 	}
 	if (!isSame()) return row.gone();
 	if (isPlaced) for (const ticket of tickets.slice(i)) send({ kind: "failed", ticket, why: "" });
-	if (failed) return row.failed(i ? say(`${i} of ${parts.length} came. ${failed}`, `${i} dari ${parts.length} sudah masuk. ${failed}`) : failed, () => isSame() && fetchParts(parts.slice(i), title, isPlaced));
+	if (failed) return row.failed(i ? say(`${i} of ${parts.length} came. ${failed}`, `${i} dari ${parts.length} sudah masuk. ${failed}`) : failed, () => isSame() && fetchParts(parts.slice(i), title, isPlaced), help);
 	row.gone();
 	if (!isPlaced && i) note(i > 1 ? say(`${i} parts are in the media bin`, `${i} bagian sudah di media`) : say("In the media bin", "Sudah di media"));
 }
@@ -227,7 +232,7 @@ function linksWindow() {
 			if (url) offer(url, got);
 			else list(got.finding?.results ?? []);
 		} catch (error) {
-			if (goesOn()) line.textContent = reasonOf(error);
+			if (goesOn()) line.replaceChildren(reasonOf(error), " ", ...helpFor(error));
 		}
 	}
 
@@ -303,7 +308,7 @@ function linksWindow() {
 		if (!live && !whole) line.textContent = say("30 minutes at most", "Paling lama 30 menit");
 		if (captions) ways.append(way(say("Read what is said", "Baca yang diucapkan"), { do: "said", url, person: true }, ({ said }) => saidList(said, takePart)));
 		else if (hears && isTimed) listens();
-		else if (isTimed) ways.append(quiet(`${live ? "" : say("No captions. ", "Tidak ada caption. ")}${say("To read what is said, add a key for captions.", "Untuk membaca yang diucapkan, tambah kunci untuk caption.")}`), make("a", { href: "../?tab=setup", target: "_blank", rel: "noopener", textContent: say("Open Setup", "Buka Persiapan") }));
+		else if (isTimed) ways.append(quiet(`${live ? "" : say("No captions. ", "Tidak ada caption. ")}${say("To read what is said, add a key for captions.", "Untuk membaca yang diucapkan, tambah kunci untuk caption.")}`), toSetup());
 		if (chat) ways.append(way(say("Busiest chat moments", "Momen chat teramai"), { do: "chat", url, person: true }, ({ busy }) => chatList(busy, takePart)));
 		go.hidden = !isTimed;
 		(live ? choices.querySelector("button") : go).focus();

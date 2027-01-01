@@ -293,6 +293,13 @@ async function run(page, check, { steps }) {
 		await copied(`${SITE}/gone`);
 		await page.key("Control+v");
 		await page.until(() => document.querySelector(".coming.failed .side")?.textContent === "This link can't be fetched: Video unavailable.", "the reason", 15000);
+		equal(await tab.locator(".coming a").count(), 0, "ways to Setup");
+		await page.press("Close: videos.test", ".coming");
+		// A site that wants to know who asks.
+		await copied(`${SITE}/members`);
+		await page.key("Control+v");
+		await page.until(() => document.querySelector(".coming.failed .side")?.textContent === "This link can't be fetched: Sign in to confirm who you are.", "the reason", 15000);
+		equal(await tab.locator(".coming a").getAttribute("href"), "../?tab=setup", "where the sign-in goes");
 		await page.press("Close: videos.test", ".coming");
 	});
 

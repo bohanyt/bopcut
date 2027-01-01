@@ -12,8 +12,8 @@ const make = (tag, properties = {}, ...inside) => {
 
 /**
  * Shows a line for `title`. `stopped()` hears once that the person wants no more of it. `far(text, share)` says how far it
- * is, `named(title)` gives it another name, `failed(why, again)` leaves it with the reason and, where that makes sense, a
- * button that does it again, and `gone()` takes it away.
+ * is, `named(title)` gives it another name, `failed(why, again, more)` leaves it with the reason and, where that makes
+ * sense, a button that does it again and `more` beside it, and `gone()` takes it away.
  */
 export function coming(title, stopped) {
 	const label = make("span", { className: "label" });
@@ -42,7 +42,7 @@ export function coming(title, stopped) {
 			far.textContent = text;
 			bar.style.width = `${Math.round(share * 100)}%`;
 		},
-		failed(why, again = null) {
+		failed(why, again = null, more = []) {
 			isOver = true;
 			named(title);
 			row.classList.add("failed");
@@ -55,7 +55,7 @@ export function coming(title, stopped) {
 				row.remove();
 				again();
 			});
-			row.append(button);
+			row.append(button, ...more);
 		},
 		gone() {
 			isOver = true;
