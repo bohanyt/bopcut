@@ -155,6 +155,7 @@ export default async function (first, check, { steps }) {
 		const all = await lie(8);
 		equal(order(all), "A01 A02 A03 A03B A04 A05 A06 A07", "the lines on the timeline");
 		inOneRow(all, 0.05);
+		await page.until(() => document.querySelectorAll("#script li.said").length === 8, "the eight ticks", 4000);
 		equal((await ticks()).join(" "), "A01 A02 A03 A03B A04 A06 A05 A07", "the lines with a tick");
 	});
 
@@ -169,12 +170,19 @@ export default async function (first, check, { steps }) {
 		await enter();
 		await is("review");
 		await done();
-		equal(order(await lie(9)).split(" ").at(-1), "A08–A09", "the lines of the take");
+		const both = (await lie(9)).at(-1);
+		equal(both.name.split(" · ")[1], "A08–A09", "the lines of the take");
+		if (both.duration < 1.7 * 120_000) throw Error(`the take is ${both.duration / 120_000} s long: the arrow ended it`);
 		await pick("A09");
 		await enter();
 		await is("recording");
 		await due("A08");
-		await page.wait(1500);
+		await page.wait(800);
+		// The same keys when nothing in the card has the focus.
+		await tab.evaluate(() => document.activeElement.blur());
+		await tab.keyboard.press("ArrowDown");
+		await due("A09");
+		await page.wait(900);
 		await enter();
 		await is("review");
 		await done();

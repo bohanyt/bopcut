@@ -190,6 +190,8 @@ export function passKeys() {
 			if (plain && target.matches?.("input, select")) return;
 			if (plain && target.closest?.(LISTS)) return;
 			if (plain && (name === "left" || name === "right") && target.closest?.(ROWS) && !target.closest(".panel")) return;
+			// In the script they go from line to line. A jump of the film would end the take that is read.
+			if (plain && /^(up|down|pageup|pagedown)$/.test(name) && target.closest?.("#script")) return;
 			// Space on a button presses the button.
 			if (key === "space" && target.closest?.("button, a, [role=button]")) return;
 			// The host passes this one on by itself.

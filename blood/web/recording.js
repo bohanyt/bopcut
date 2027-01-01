@@ -284,10 +284,17 @@ export function recordVoices(view) {
 			void recorder.close();
 			return true;
 		}
-		// Nothing has the focus, or the film: the key is for the one button all the same.
-		if (key === "Enter" && isPlain && ["count", "recording", "review"].includes(phase) && scriptOf.isOpen() && (target === document.body || target.id === "surface")) {
-			if (!repeat) scriptOf.press();
-			return true;
+		// Nothing has the focus, or the film: the keys are for the script all the same.
+		if (isPlain && scriptOf.isOpen() && (target === document.body || target.id === "surface")) {
+			if (key === "Enter" && ["count", "recording", "review"].includes(phase)) {
+				if (!repeat) scriptOf.press();
+				return true;
+			}
+			const by = { ArrowDown: 1, ArrowUp: -1 }[key];
+			if (by && phase === "recording") {
+				scriptOf.show(scriptOf.line() + by);
+				return true;
+			}
 		}
 		if (key === "Backspace" || key === "Delete") {
 			if (key === "Backspace" && isPlain && phase === "recording" && !repeat) startOver();
