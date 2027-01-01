@@ -151,14 +151,17 @@ sealed class Closing
 	async Task<string> Going(bool isEnding)
 	{
 		string what = await GoingInPage(isEnding);
-		return what != "" ? what : saving.Failed.Count > 0 ? Lost : saving.IsGoing ? "download" : "";
+		bool isSaving = saving.IsGoing;
+		return what != "" ? what : saving.Failed.Count > 0 ? Lost : isSaving ? "download" : "";
 	}
 
 	async Task<string> GoingInPage(bool isEnding)
 	{
 		WebView2 view = page();
 		if (view?.CoreWebView2 == null) return "";
-		Task<string> asked = view.ExecuteScriptAsync($"`${{document.documentElement.lang}} ${{window.beforeClose?.({(isEnding ? "true" : "false")}) ?? \"\"}}`");
+		// An editor from before this window, which runs with the same projects, says it only as it does to a browser.
+		const string Older = "dispatchEvent(new Event('beforeunload', { cancelable: true })) ? '' : 'busy'";
+		Task<string> asked = view.ExecuteScriptAsync($"document.documentElement.lang + ' ' + (window.beforeClose ? window.beforeClose({(isEnding ? "true" : "false")}) : {Older})");
 		if (await Task.WhenAny(asked, Task.Delay(3000)) != asked) return "silent";
 		try
 		{

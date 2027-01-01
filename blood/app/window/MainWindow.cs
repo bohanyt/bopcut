@@ -16,8 +16,12 @@ sealed class MainWindow : Form
 	/// <summary>The ground of the first page (web/home.css).</summary>
 	public static readonly Color Ground = Color.FromArgb(0x0d, 0x0d, 0x0d);
 
-	/// <summary>A page that is not in front works on: an export, a recording, what another program does in the project.</summary>
-	const string Unslowed = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+	/// <summary>
+	/// A page that is not in front works on: an export, a recording, what another program does in the project. With the third
+	/// alone the page stays empty when a window comes back that was down for a while, so the fourth goes with it: nobody works
+	/// out whether the window is covered.
+	/// </summary>
+	const string Unslowed = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion";
 	/// <summary>What the page may without a question, and no other page at all.</summary>
 	static readonly HashSet<CoreWebView2PermissionKind> Allowed = new HashSet<CoreWebView2PermissionKind>
 	{
@@ -38,7 +42,7 @@ sealed class MainWindow : Form
 	CoreWebView2Environment environment;
 	/// <summary>Where the editor is, as "http://127.0.0.1:4870".</summary>
 	string at;
-	bool isShown, isAskedToEnd;
+	bool isShown, isAskedToEnd, wasDown;
 	/// <summary>When the editor was started again by itself, so that one that always falls over is not started for ever.</summary>
 	readonly Queue<DateTime> starts = new Queue<DateTime>();
 
@@ -60,7 +64,7 @@ sealed class MainWindow : Form
 			Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 		}
 		waiting.Dock = DockStyle.Fill;
-		waiting.Again += Begin;
+		waiting.Again += Again;
 		Controls.Add(waiting);
 		place.Restore(this);
 		saving = new Saving(this, IsOurs);
@@ -80,11 +84,16 @@ sealed class MainWindow : Form
 		Native.DarkTitle(Handle, Ground);
 	}
 
-	protected override async void OnShown(EventArgs e)
+	protected override void OnShown(EventArgs e)
 	{
 		base.OnShown(e);
 		Update();
 		Begin();
+		StartWeb();
+	}
+
+	async void StartWeb()
+	{
 		try
 		{
 			await OpenWeb();
@@ -94,6 +103,22 @@ sealed class MainWindow : Form
 			Program.Log($"WebView2: {error}");
 			waiting.Trouble(Program.Say("The window can't show the editor.", "Jendela ini tidak bisa menampilkan editornya."), error.Message);
 		}
+	}
+
+	/// <summary>The person tries again what did not start: the editor, the view, or both.</summary>
+	void Again()
+	{
+		waiting.Wait();
+		if (!editor.IsAlive) Begin();
+		if (web?.CoreWebView2 != null) return;
+		if (web != null)
+		{
+			Controls.Remove(web);
+			web.Dispose();
+			web = null;
+		}
+		environment = null;
+		StartWeb();
 	}
 
 	void Begin()
@@ -147,7 +172,7 @@ sealed class MainWindow : Form
 		{
 			string more = Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
 			// An older WebView2 than that of the day this was built will do.
-			var options = new CoreWebView2EnvironmentOptions($"{Unslowed} {more}".Trim(), null, "110.0.1587.40");
+			var options = new CoreWebView2EnvironmentOptions($"{Unslowed} {more}".Trim(), null, Program.OldestWebView);
 			environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Program.Data, "window"), options);
 			environment.ProcessInfosChanged += (_, __) => KeepAwake();
 		}
@@ -178,6 +203,34 @@ sealed class MainWindow : Form
 		core.ProcessFailed += Fell;
 		KeepAwake();
 		if (at != null) Show(at);
+	}
+
+	/// <summary>
+	/// The page can stay empty when its window was down for a while, though it goes on: another size has the view draw all of
+	/// it. That helps only a moment after the window is back. To hide and show the view would end what plays.
+	/// </summary>
+	async void ShowAgain()
+	{
+		foreach (int wait in new[] { 300, 600 })
+		{
+			await Task.Delay(wait);
+			if (web == null || IsDisposed || WindowState == FormWindowState.Minimized) return;
+			web.Dock = DockStyle.None;
+			web.Height -= 1;
+			await Task.Delay(60);
+			if (web == null || IsDisposed) return;
+			web.Dock = DockStyle.Fill;
+		}
+		if (ActiveForm == this) FocusPage();
+	}
+
+	/// <summary>The keys are for the page. The view takes them only when it did not have them, as far as Windows Forms knows: so they go to the window first.</summary>
+	void FocusPage()
+	{
+		if (!isShown || web == null || IsDisposed) return;
+		ActiveControl = null;
+		Native.SetFocus(Handle);
+		web.Focus();
 	}
 
 	void KeepAwake()
@@ -299,6 +352,7 @@ sealed class MainWindow : Form
 			if (WindowState == FormWindowState.Minimized) Native.ShowWindow(Handle, Native.Restore);
 			Activate();
 			Native.SetForegroundWindow(Handle);
+			BeginInvoke((Action)FocusPage);
 			return;
 		}
 		// WM_QUERYENDSESSION. Windows Forms goes on calling every later close an end of Windows, so it is kept here.
@@ -325,5 +379,7 @@ sealed class MainWindow : Form
 	{
 		base.OnSizeChanged(e);
 		if (WindowState != FormWindowState.Minimized) closing?.Back();
+		if (wasDown && WindowState != FormWindowState.Minimized) ShowAgain();
+		wasDown = WindowState == FormWindowState.Minimized;
 	}
 }

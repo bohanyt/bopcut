@@ -24,7 +24,15 @@ sealed class Saving
 
 	/// <summary>Those that did not come, in words for the person, since they were asked for last.</summary>
 	public readonly List<string> Failed = new List<string>();
-	public bool IsGoing => going.Count > 0;
+	/// <summary>Whether one is on its way. Each is looked at: the word that one is done does not always come.</summary>
+	public bool IsGoing
+	{
+		get
+		{
+			foreach (CoreWebView2DownloadOperation one in going.ToArray()) Changed(one);
+			return going.Count > 0;
+		}
+	}
 
 	static string LastFolder => Path.Combine(Program.Data, "window-saved-in.txt");
 
@@ -47,6 +55,7 @@ sealed class Saving
 	{
 		CoreWebView2DownloadOperation one = e.DownloadOperation;
 		going.Add(one);
+		Program.Log($"Download to {one.ResultFilePath} begins, {one.TotalBytesToReceive} bytes");
 		one.StateChanged += (_, __) => Changed(one);
 		Changed(one);
 		// The page held the window until now.

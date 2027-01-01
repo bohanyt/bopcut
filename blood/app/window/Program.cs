@@ -2,10 +2,12 @@
 // page with the WebView2 that Windows has, and ends the editor when it is closed. README.md says how it is built.
 //
 //   bopcut.exe [--data FOLDER]     opens the window, or brings the one that is there to the front
+//   bopcut.exe --browser           as on a computer without WebView2: the editor opens in the browser
 using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
@@ -43,8 +45,9 @@ static class Program
 		Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 		Application.ThreadException += (_, e) => Log($"The window: {e.Exception}");
 
+		// A backslash before the quote at the end of a folder takes the quote along, and what follows it.
 		int at = Array.IndexOf(args, "--data");
-		Named = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1]) : null;
+		Named = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1].Split('"')[0].Trim()) : null;
 		string own = Named ?? Environment.GetEnvironmentVariable("BOPCUT_NEXT_DATA");
 		Data = string.IsNullOrEmpty(own) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "bopcut-next") : Path.GetFullPath(own);
 
@@ -71,7 +74,7 @@ static class Program
 			if (!TakeOrShow(one, seen, front)) return 0;
 			try
 			{
-				if (!HasWebView())
+				if (args.Contains("--browser") || !HasWebView())
 				{
 					InBrowser();
 					return 0;
@@ -113,11 +116,18 @@ static class Program
 		return false;
 	}
 
+	/// <summary>An older one can't show the editor.</summary>
+	public const string OldestWebView = "110.0.1587.40";
+
+	/// <summary>A folder as it is given to another program: a backslash at the end would take the quote along.</summary>
+	public static string Quoted(string folder) => $"\"{folder}{new string('\\', folder.Length - folder.TrimEnd('\\').Length)}\"";
+
 	static bool HasWebView()
 	{
 		try
 		{
-			return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString());
+			string version = CoreWebView2Environment.GetAvailableBrowserVersionString();
+			return !string.IsNullOrEmpty(version) && CoreWebView2Environment.CompareBrowserVersions(version, OldestWebView) >= 0;
 		}
 		catch (WebView2RuntimeNotFoundException)
 		{
@@ -128,8 +138,8 @@ static class Program
 	/// <summary>As "Open the editor.cmd" does it.</summary>
 	static void InBrowser()
 	{
-		Tell(Say("This computer has no WebView2, so the editor opens in your browser.", "Komputer ini tidak punya WebView2, jadi editornya dibuka di browser."));
-		Process.Start(new ProcessStartInfo(Node, $"\"{Starter}\"{(Named == null ? "" : $" --data \"{Named}\"")}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Data });
+		Tell(Say("This computer has no WebView2 that is new enough, so the editor opens in your browser.", "Komputer ini tidak punya WebView2 yang cukup baru, jadi editornya dibuka di browser."));
+		Process.Start(new ProcessStartInfo(Node, $"\"{Starter}\"{(Named == null ? "" : $" --data {Quoted(Named)}")}") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Data });
 	}
 
 	public static void Tell(string text) => MessageBox.Show(text, "bopcut", MessageBoxButtons.OK, MessageBoxIcon.Information);

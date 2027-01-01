@@ -27,13 +27,16 @@ sealed class Editor : IDisposable
 	Process child;
 	bool isOther, wasUp, isEnding;
 
+	/// <summary>Whether it runs, as far as anybody knows.</summary>
+	public bool IsAlive => child != null && (isOther || !child.HasExited);
+
 	public void Start()
 	{
 		last.Clear();
 		isOther = wasUp = false;
 		job?.Dispose();
 		job = new Job();
-		string data = Program.Named == null ? "" : $" --data \"{Program.Named}\"";
+		string data = Program.Named == null ? "" : $" --data {Program.Quoted(Program.Named)}";
 		var how = new ProcessStartInfo(Program.Node, $"\"{Program.Starter}\" --here{data}")
 		{
 			UseShellExecute = false,
