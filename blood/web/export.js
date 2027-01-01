@@ -2,6 +2,7 @@
 // `export.plan`) and what is worth a look before (`export.check`), and the drawer of the preview writes it
 // (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
 import { frozenFilm, projectHost, projectText, report, send, wake, where } from "./bridge.js";
+import { isComing, onFull } from "./full.js";
 import { findingRows, firstOf } from "./look-first.js";
 import { keepVersion } from "./versions.js";
 import { media, SECOND } from "./media.js";
@@ -76,8 +77,10 @@ export function exportDialog(surface, view) {
 	/** After an export: what goes with the file where it is posted. */
 	const texts = make("div", { className: "texts" });
 	const bar = make("progress", { max: 1, value: 0, hidden: true });
+	/** Beside it while a film would be made of small copies: waits for the full versions, or waits no longer. */
+	const later = make("button", { type: "button", className: "later", hidden: true });
 	const go = make("button", { type: "button", className: "go" }, make("span", { className: "label" }));
-	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), make("div", { className: "inside" }, ready, form, looks, texts), make("footer", {}, line, bar, go));
+	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), make("div", { className: "inside" }, ready, form, looks, texts), make("footer", {}, line, bar, later, go));
 	dialog.setAttribute("aria-labelledby", title.id);
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
@@ -87,6 +90,10 @@ export function exportDialog(surface, view) {
 	let plan = null;
 	/** While a film is written: what stops it, and how far it is. */
 	let writing = null;
+	/** While a full version is waited for: `{ opened, scene, file, letGo }`, the project, the scene, and the file that was chosen. */
+	let waiting = null;
+	/** Whether a clip of the scene has only a small copy of its file yet. */
+	let isLight = false;
 	/** Resolves when the plan is that of the last choice. */
 	let planning = null;
 	/** Which state of the project the plan was made for: an agent goes on while the window is open. */
@@ -202,12 +209,15 @@ export function exportDialog(surface, view) {
 	function draw() {
 		title.textContent = say("Export", "Ekspor");
 		close.ariaLabel = say("Close", "Tutup");
-		go.firstChild.textContent = writing ? say("Stop", "Hentikan") : say("Export", "Ekspor");
-		go.classList.toggle("stops", !!writing);
-		go.disabled = !writing && !plan;
+		const canWait = !writing && !!plan && !(plan.as in PLANLESS) && isLight && isComing();
+		go.firstChild.textContent = writing ? say("Stop", "Hentikan") : waiting ? say("Cancel", "Batal") : canWait ? say("Export anyway", "Ekspor saja") : say("Export", "Ekspor");
+		go.classList.toggle("stops", !!writing || !!waiting);
+		go.disabled = !writing && !waiting && !plan;
 		go.hidden = isReady();
+		later.textContent = waiting ? say("Export now", "Ekspor sekarang") : say("Export when full quality is in", "Ekspor setelah kualitas penuh masuk");
+		later.hidden = isReady() || !(waiting || canWait);
 		form.hidden = isReady();
-		form.inert = !!writing;
+		form.inert = !!writing || !!waiting;
 		bar.hidden = !writing;
 		bar.ariaLabel = say("Export", "Ekspor");
 		if (!presets) return;
@@ -280,7 +290,8 @@ export function exportDialog(surface, view) {
 		];
 		for (const [there, key, label] of extras) if (there) parts.push({ kind: "button", key, label });
 		panel.show("export", parts);
-		if (!writing && plan?.bytes) line.textContent = say(`About ${sizeOf(plan.bytes)}`, `Sekitar ${sizeOf(plan.bytes)}`);
+		if (waiting) line.textContent = say("The export starts once full quality is in", "Ekspor mulai begitu kualitas penuh masuk");
+		else if (!writing && plan?.bytes) line.textContent = say(`About ${sizeOf(plan.bytes)}`, `Sekitar ${sizeOf(plan.bytes)}`);
 	}
 
 	/** What goes along to another editor, what does not, and what to do there. */
@@ -408,7 +419,67 @@ export function exportDialog(surface, view) {
 		});
 		if (mine !== looked) return;
 		looks.replaceChildren(...findingRows(found.list ?? [], goIn(where().scene)));
+		const was = isLight;
+		isLight = (found.list ?? []).some(({ kind }) => kind === "light");
+		if (was !== isLight && !writing && !isReady()) draw();
 	}
+
+	/** Waits for the full versions, and exports then. The file is chosen now: a browser lets a page ask for it only at a press. */
+	async function wait() {
+		await planning;
+		if (!plan) return;
+		const { scene } = where();
+		const { opened } = report();
+		const file = await chooseFile(plan);
+		if (file === undefined || waiting || writing) return;
+		waiting = { opened, scene, file, letGo: holdUpdate("export") };
+		draw();
+		go.focus();
+		goOnWhenFull();
+	}
+
+	/** No longer waits. Answers what was waited with, or null. `why` is told when nothing comes of it, and the file that was chosen goes when it is new. */
+	async function waitNoMore(why = null) {
+		const was = waiting;
+		if (!was) return null;
+		waiting = null;
+		was.letGo();
+		draw();
+		if (why === null) return was;
+		if (why) {
+			line.textContent = why;
+			if (!dialog.open) note(why);
+		}
+		try {
+			if ((await was.file?.getFile())?.size === 0) await was.file.remove?.();
+		} catch {
+			// It stays empty where the person chose it.
+		}
+		return was;
+	}
+
+	async function goOnWhenFull() {
+		const mine = waiting;
+		if (!mine) return;
+		if (report().opened !== mine.opened) return waitNoMore(say("Another project was opened, so nothing was exported", "Proyek lain dibuka, jadi tidak ada yang diekspor"));
+		const { list = [] } = await ask("export.check", { ...ownFiles(), scene: mine.scene, ...partOf(), list: true }).catch(() => ({ list: [{ kind: "light" }] }));
+		if (waiting !== mine) return;
+		if (list.some(({ kind }) => kind === "light")) {
+			if (!isComing()) await waitNoMore(say("Full quality did not come, so nothing was exported", "Kualitas penuh tidak masuk, jadi tidak ada yang diekspor"));
+			return;
+		}
+		isLight = false;
+		if (where().scene !== mine.scene) return waitNoMore(say("Full quality is in: you can export now", "Kualitas penuh sudah masuk: bisa diekspor sekarang"));
+		await waitNoMore();
+		write(mine);
+	}
+	onFull(() => {
+		if (waiting) goOnWhenFull();
+		else if (dialog.open && !writing && !isReady()) {
+			look();
+			draw();
+		}
+	});
 
 	/** The scene that is seen, which the project need not have open, and the files: the server knows its own itself. */
 	const ownFiles = () => ({ scene: where().scene, ...(!sharedSeat() && { media: fileList() }) });
@@ -452,15 +523,16 @@ export function exportDialog(surface, view) {
 		}
 		if (dialog.open) return;
 		// It was not seen yet, or the person went from it to a place of the film.
-		if (!writing && last?.comesBack && last.opened === report().opened) {
+		if (!writing && !waiting && last?.comesBack && last.opened === report().opened) {
 			last.comesBack = false;
 			dialog.showModal();
 			ready.querySelector("button:not([hidden])").focus();
 			return;
 		}
-		if (!writing) {
+		if (!writing && !waiting) {
 			forget();
 			plan = null;
+			isLight = false;
 			line.textContent = "";
 			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
 			if (beforeOther) [choice.as, beforeOther] = [beforeOther, ""];
@@ -474,7 +546,7 @@ export function exportDialog(surface, view) {
 		}
 		draw();
 		dialog.showModal();
-		if (writing) return;
+		if (writing || waiting) return;
 		try {
 			presets = await ask("export.presets", { scene: where().scene });
 			look();
@@ -492,7 +564,19 @@ export function exportDialog(surface, view) {
 		if (last && !last.comesBack && !checking) forget();
 	}
 
-	async function write() {
+	/** The file the person chooses for the film, null where the browser puts it among the downloads, and undefined when they chose none. */
+	async function chooseFile({ as, file }) {
+		if (!window.showSaveFilePicker) return null;
+		try {
+			return await showSaveFilePicker({ suggestedName: file, types: [{ description: as.toUpperCase(), accept: { [TYPES[as]]: [`.${as}`] } }] });
+		} catch {
+			// The person closed the window.
+			return undefined;
+		}
+	}
+
+	/** Writes the film. `chosen` has the file when it was chosen before. */
+	async function write(chosen = null) {
 		// The name may just have been typed.
 		await planning;
 		if (plan && !(plan.as in PLANLESS) && plannedAt !== report().revision) await (planning = plans());
@@ -506,15 +590,8 @@ export function exportDialog(surface, view) {
 			await view.saveFrame();
 			return shut();
 		}
-		let file = null;
-		if (window.showSaveFilePicker) {
-			try {
-				file = await showSaveFilePicker({ suggestedName: mine.file, types: [{ description: mine.as.toUpperCase(), accept: { [TYPES[mine.as]]: [`.${mine.as}`] } }] });
-			} catch {
-				// The person closed the window.
-				return;
-			}
-		}
+		const file = chosen ? chosen.file : await chooseFile(mine);
+		if (file === undefined) return;
 		await forget();
 		writing = new AbortController();
 		const letGo = holdUpdate("export");
@@ -581,7 +658,8 @@ export function exportDialog(surface, view) {
 	}
 
 	close.addEventListener("click", shut);
-	go.addEventListener("click", () => (writing ? writing.abort() : write()));
+	go.addEventListener("click", () => (writing ? writing.abort() : waiting ? waitNoMore("").then(() => plans()) : write()));
+	later.addEventListener("click", async () => (waiting ? write(await waitNoMore()) : wait()));
 	// Escape. What is being written goes on.
 	dialog.addEventListener("cancel", (event) => {
 		event.preventDefault();
@@ -594,7 +672,7 @@ export function exportDialog(surface, view) {
 		if (clientX < left || clientX > right || clientY < top || clientY > bottom) shut();
 	});
 	window.addEventListener("beforeunload", (event) => {
-		if (writing) event.preventDefault();
+		if (writing || waiting) event.preventDefault();
 	});
 	return open;
 }

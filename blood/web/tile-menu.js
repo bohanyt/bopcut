@@ -7,6 +7,7 @@ import { media } from "./media.js";
 import { canHear, hearFile } from "./needs.js";
 import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
+import { fullOf, getFull } from "./full.js";
 import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
@@ -118,6 +119,7 @@ function itemsOf(tile, key) {
 	return [
 		...picks,
 		...(there ? [] : [[say("Find", "Cari"), () => findAgain(file)]]),
+		...(["stopped", "failed"].includes(fullOf(key)) ? [[say("Get full quality", "Ambil kualitas penuh"), () => getFull(key)]] : []),
 		[say("Rename", "Ganti nama"), () => rename(tile, file)],
 		[say("Remove", "Keluarkan"), () => remove(file)],
 	];

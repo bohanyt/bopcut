@@ -2114,10 +2114,8 @@ export class Agents {
 			const stops = stop === true || stop === "true";
 			if (first.got.media) {
 				const { media, light, small } = first.got;
-				if (small && stops) {
-					this.#jobs.get(`full ${project} ${media}`)?.end.abort();
-					await this.#at(project, "links", ({ seat: at }) => this.#send(at, project, { do: "media.full", media, stopped: true }, false));
-				} else if (small) {
+				if (small && stops) await this.#noFull(project, media);
+				else if (small) {
 					// The light copy will do, and the full one goes on by itself; or that is what is waited for.
 					const full = this.#full(project, media, light ? 0 : until);
 					if (light) full.catch(() => {});
@@ -2355,6 +2353,34 @@ export class Agents {
 	/** The full version that is fetched now: one after the other. */
 	#turn = Promise.resolve();
 
+	/**
+	 * For a page: waits a moment for the full version of a light copy, and says how far it is as an operation does. One that
+	 * failed or was stopped is begun again; with `stop` the project keeps the light copy.
+	 */
+	async fullFor(project, { media, stop }) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (!file) return { ok: false, why: `There is no file "${media}" in this project.` };
+		if (!file.light) return { ok: true, got: { media } };
+		const stopped = { ok: true, got: { media, stopped: true } };
+		try {
+			if (stop === true) {
+				await this.#noFull(project, media);
+				return stopped;
+			}
+			await this.#full(project, media, Date.now() + Math.min(this.patience, FOR_PAGE));
+			return { ok: true, got: { media } };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return error.stopped ? stopped : { ok: false, why: error.message, ...(error.fetching && { fetching: error.fetching }) };
+		}
+	}
+
+	/** Stops fetching the full version, and leaves it at the light copy. */
+	async #noFull(project, media) {
+		this.#jobs.get(`full ${project} ${media}`)?.end.abort();
+		await this.#at(project, "links", ({ seat }) => this.#send(seat, project, { do: "media.full", media, stopped: true }, false));
+	}
+
 	/** Fetches the full version of a light copy, and waits for it until the moment `until`. */
 	#full(project, id, until = 0) {
 		return this.#inTime(`full ${project} ${id}`, until, async (how) => {
@@ -2381,6 +2407,8 @@ export class Agents {
 		try {
 			const { unread, kind, ...known } = await this.files.facts(made.path);
 			if (!unread && kind !== "video") throw new Refusal("call", "The site sent no video.");
+			// The site may have another video under this link by now, and the clips are cut for this one.
+			if (known.duration > 0 && file.duration > 0 && Math.abs(known.duration - file.duration) > 1) throw new Refusal("call", `The full version is ${Math.round(known.duration)} s long and the small copy ${Math.round(file.duration)} s: the clips would not fit. The small copy stays.`);
 			return await this.#at(project, "links", async ({ seat }) => {
 				// It may be gone from the project meanwhile.
 				const now = small();

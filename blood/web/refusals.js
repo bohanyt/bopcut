@@ -80,6 +80,7 @@ const LINES = {
 	"The site sent no video.": "Situsnya tidak mengirim video.",
 	"The site sent no {1}.": "Yang dikirim situsnya jenis file lain.",
 	"This part is larger than {1} MB. Send a shorter one.": "Bagian ini lebih besar dari {1} MB. Ambil yang lebih pendek.",
+	"The full version is {1} s long and the small copy {2} s: the clips would not fit. The small copy stays.": "Versi penuhnya {1} detik dan salinan kecilnya {2} detik: klipnya tidak akan pas. Salinan kecilnya tetap dipakai.",
 	"This link can't be fetched: the server stops.": "Link ini tidak jadi diambil: editornya ditutup.",
 	"Pick a browser first.": "Pilih browser dulu.",
 	"The logins of one of these can be used: {1}.": "Login yang bisa dipakai cuma dari: {1}.",

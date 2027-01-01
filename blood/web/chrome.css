@@ -784,8 +784,8 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #export .texts li::first-letter { text-transform: uppercase; }
 #export .texts pre { max-height: 120px; margin: 0; padding: var(--gap) var(--edge); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 400 var(--quiet-text) var(--letters); background: var(--button); border-radius: var(--radius); }
 #export .panel[inert] { opacity: var(--off); }
-#export footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
-#export footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }
+#export footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
+#export footer .line { flex: 1; min-width: min(160px, 100%); color: var(--quiet); overflow-wrap: anywhere; }
 #export progress { flex: 2; height: 4px; appearance: none; border: 0; border-radius: 2px; background: var(--button-pressed); overflow: hidden; }
 #export progress::-webkit-progress-bar { background: none; }
 #export progress::-webkit-progress-value { background: var(--accent); }

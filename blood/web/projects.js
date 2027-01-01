@@ -165,6 +165,10 @@ function comeBack(id) {
 onUpdate(() => {}, { leave: leaveForUpdate, line: (line) => setTrouble(line), note: (text) => send({ kind: "note", text }) });
 lookForUpdate();
 
+/** Who wants to hear what the server's list of the files says: `listener(files, project)`. */
+const hearers = [];
+export const onFiles = (listener) => void hearers.push(listener);
+
 /** What the server's list said of each file, for the open project (`of`): `{ stamp, isLight, version }` by id. */
 const stamped = { of: null, files: new Map() };
 
@@ -218,6 +222,7 @@ async function takeFiles() {
 				if (there.get(info.id).name !== info.name) renamed.push(media.rename(info.id, there.get(info.id).name));
 			}
 		if (renamed.length) send({ kind: "media", list: renamed });
+		for (const one of hearers) one(files, from);
 	}
 	if (String(gone.map((file) => file.id)) !== String(media.gone.map((file) => file.id))) {
 		media.gone = gone;

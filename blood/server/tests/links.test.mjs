@@ -295,6 +295,45 @@ test("the full version is stopped and asked for again", TIME, async (t) => {
 	assert.equal(bin()[0].light, undefined);
 });
 
+test("a page follows the full version, stops it and begins it again; one of another length does not take its place", TIME, async (t) => {
+	const { root, agents, rooms, ask, bin } = await start(t);
+	await ask({ do: "new", name: "Film" });
+	await ask({ do: "media.fetch", url: `${SITE}/big`, light: true });
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const once = async (more = {}) => {
+		const answer = await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "full", media: "trip", ...more }) });
+		return [answer.status, await answer.json()];
+	};
+	/** As a page does: again and again while it is on its way. */
+	const full = async (more) => {
+		for (;;) {
+			const got = await once(more);
+			if (got[0] !== 202) return got;
+		}
+	};
+	assert.deepEqual(await once(), [202, { ok: true, fetching: {} }]);
+	const waits = full();
+	assert.deepEqual(await once({ stop: true }), [200, { ok: true, media: "trip", stopped: true }]);
+	assert.deepEqual(await waits, [200, { ok: true, media: "trip", stopped: true }], "who waited hears of it");
+	assert.deepEqual(bin()[0].light, { height: 1080, stopped: true });
+	// Begun again, and the site has another video there by now.
+	const facts = agents.files.facts.bind(agents.files);
+	agents.files.facts = async (path) => ({ ...(await facts(path)), duration: 50 });
+	await writeFile(`${root}/go`, "");
+	const [status, { why }] = await full();
+	assert.deepEqual([status, why], [422, "The full version is 50 s long and the small copy 20 s: the clips would not fit. The small copy stays."]);
+	assert.deepEqual([bin()[0].light.height, !bin()[0].light.stopped, bin()[0].duration], [1080, true, 20]);
+	assert.deepEqual(await readdir(`${root}/film/media`), ["Trip light.mp4"]);
+	agents.files.facts = facts;
+	assert.deepEqual(await full(), [200, { ok: true, media: "trip" }]);
+	assert.equal(bin()[0].light, undefined);
+	assert.deepEqual(await full(), [200, { ok: true, media: "trip" }], "it is there already");
+	assert.match((await full({ media: "other" }))[1].why, /There is no file "other"/);
+	// An agent has media.fetch for that.
+	assert.match(await ask({ do: "media.full", media: "trip" }), /Only the server does that/);
+});
+
 test("the full version goes on after the server was started again", TIME, async (t) => {
 	const { root, agents, rooms, ask, bin } = await start(t);
 	await ask({ do: "new", name: "Film" });
