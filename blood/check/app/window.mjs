@@ -74,7 +74,74 @@ async function inWindow() {
 	}
 }
 
+/** Sends operations to a project, as an AI does. */
+async function sends(page, ops, project) {
+	const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "do", arguments: { project, ops } } };
+	const said = await (await fetch(`${new URL(page.url()).origin}/agent/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(call) })).json();
+	assert.ok(said.result && !said.result.isError, JSON.stringify(said).slice(0, 2000));
+	return said.result;
+}
+const going = (on) => ({ hold: "export", page: "another", on });
+
 const DOES = {
+	// An export that takes minutes.
+	async long(page) {
+		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
+		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report().clips > 0, null, { timeout: 60000 });
+		const isThere = () => window.editor.projectText().includes("A long film");
+		if (!(await page.evaluate(isThere))) await sends(page, [{ do: "text.title", text: "A long film", start: 4, duration: 900 }], "untitled");
+		await page.waitForFunction(isThere, null, { timeout: 10000 });
+		await prepares(page, "mp4");
+		// As somebody has it whose Windows speaks another language.
+		await page.evaluate(() => (document.documentElement.lang = "id"));
+		await page.click("#export .go");
+	},
+	async goes(page) {
+		await page.waitForFunction(() => document.querySelector("#export progress")?.value > 0, null, { timeout: 60000 });
+	},
+	async stopped(page) {
+		await page.click("#export .go");
+		await page.waitForFunction(() => /^(Stopped|Dihentikan)/.test(document.querySelector("#export footer .line").textContent), null, { timeout: 15000 });
+		await sleep(500);
+	},
+	// Another page of the same editor exports.
+	async "other-on"(page) {
+		assert.equal(await page.evaluate(async (said) => (await fetch("/going", { method: "POST", body: JSON.stringify(said) })).status, going(true)), 200);
+		assert.equal(await page.evaluate(() => window.beforeClose()), "export");
+	},
+	async "other-off"(page) {
+		await page.evaluate((said) => fetch("/going", { method: "POST", body: JSON.stringify(said) }), going(false));
+		assert.equal(await page.evaluate(() => window.beforeClose()), "");
+	},
+	// An AI has a film made. It ends when the film is there.
+	async assistant(page) {
+		const said = await sends(page, [{ do: "export.video" }], "untitled");
+		console.log(`the AI hears: ${JSON.stringify(said.content?.filter(({ type }) => type === "text")).slice(0, 600)}`);
+	},
+	async "assistant-goes"(page) {
+		const { origin } = new URL(page.url());
+		for (const end = Date.now() + 30000; !(await (await fetch(`${origin}/going`)).json()).going.includes("export"); await sleep(50)) assert.ok(Date.now() < end, "the AI's export does not begin");
+		assert.equal(await page.evaluate(() => window.beforeClose()), "export");
+	},
+	// Where the button for the full screen is, and from now on what it is answered.
+	async whole(page) {
+		await page.evaluate(() => {
+			const ask = Element.prototype.requestFullscreen;
+			window.fullSaid = [];
+			Element.prototype.requestFullscreen = function (...how) {
+				const asked = ask.apply(this, how);
+				asked.then(() => window.fullSaid.push("granted"), (error) => window.fullSaid.push(`${error.name}: ${error.message}`));
+				return asked;
+			};
+			addEventListener("keydown", ({ key }) => window.fullSaid.push(`key ${key}`), true);
+			addEventListener("pointerdown", ({ isTrusted, target }) => window.fullSaid.push(`press ${isTrusted} on ${target.closest("button")?.dataset.key}`), true);
+		});
+		const { x, y, width, height } = await page.locator('button[data-key="whole-screen"]').first().boundingBox();
+		console.log(`at ${Math.round(x + width / 2)} ${Math.round(y + height / 2)}`);
+	},
+	async "whole-says"(page) {
+		console.log(JSON.stringify(await page.evaluate(() => ({ said: window.fullSaid.splice(0), full: !!document.fullscreenElement, seen: document.visibilityState, focus: document.hasFocus(), size: [innerWidth, innerHeight] }))));
+	},
 	async open(page) {
 		await page.waitForSelector("#new", { timeout: 30000 });
 		const said = await page.evaluate(() => ({ title: document.title, lang: document.documentElement.lang, width: innerWidth, height: innerHeight, scale: devicePixelRatio, isolated: crossOriginIsolated, gpu: !!navigator.gpu, agent: navigator.userAgent }));

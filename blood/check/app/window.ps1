@@ -18,6 +18,8 @@ public static class Win {
 	[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 	[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool paint);
 	[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+	[StructLayout(LayoutKind.Sequential)] public struct Spot { public int X, Y; }
+	[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr window, ref Spot spot);
 	[DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr more);
 	[DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr a, IntPtr b, uint how, uint time, out IntPtr answer);
 	/// And when it does not end after all.
@@ -253,6 +255,40 @@ Step "files, full screen, links and speed" {
 	Test-Seen "after a while down"
 }
 
+Step "the full screen by a real press and a real Escape, after the window was down" {
+	Open-Window
+	Show-Front
+	[void][Win]::MoveWindow($handle, 30, 20, 960, 700, $true)
+	Start-Sleep 1
+	$script:place = Get-Place $handle
+	$said = @(node "$PSScriptRoot\window.mjs" whole $port $Out) -join " "
+	if ($said -notmatch "at (\d+) (\d+)") { throw "FAILED there is no button for the full screen: $said" }
+	$at = [int]$Matches[1], [int]$Matches[2]
+	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+	$wrong = @()
+	foreach ($time in "before it was down", "after it was down", "after it was down again") {
+		if ($time -ne "before it was down") {
+			[void][Win]::ShowWindow($handle, 6)
+			Start-Sleep 3
+			[void][Win]::ShowWindow($handle, 9)
+			Start-Sleep 2
+		}
+		$spot = New-Object Win+Spot
+		[void][Win]::ClientToScreen($handle, [ref]$spot)
+		[void][Win]::SetCursorPos($spot.X + $at[0], $spot.Y + $at[1]); Start-Sleep -Milliseconds 300
+		[Win]::Down(); Start-Sleep -Milliseconds 60; [Win]::Up()
+		$isFull = Wait-For 5 { (Get-Place $handle) -eq "0 0 $($screen.Width) $($screen.Height)" }
+		Start-Sleep 1
+		Save-Screen "window-whole-$($time -replace "\W+", "-")"
+		[Windows.Forms.SendKeys]::SendWait("{ESC}")
+		$isBack = Wait-For 5 { (Get-Place $handle) -eq $place }
+		"${time}: full $isFull, back $isBack, at $(Get-Place $handle), in front $([Win]::GetForegroundWindow() -eq $handle)"
+		Use-Page whole-says
+		if (-not $isFull -or -not $isBack) { $wrong += $time; if ((Get-Place $handle) -ne $place) { Use-Page small } }
+	}
+	Test-That "a press has the whole screen, and Escape gives it back, each time: $($wrong -join ', ')" ($wrong.Count -eq 0)
+}
+
 Step "an export is saved" {
 	Open-Window
 	# An export asks Windows where to. Cancelled, chosen, and over the same file again.
@@ -312,6 +348,14 @@ Step "closing asks" {
 	Start-Sleep 1
 	Test-That "Windows is told to wait for an export" ([Win]::AskToEnd($handle) -eq 0)
 	[Win]::StaysAfterAll($handle)
+	# Another page of the editor exports: the end of this window would end that too.
+	Use-Page busy-
+	Use-Page other-on
+	[void]$first.CloseMainWindow()
+	Push-Button "Keep it open"
+	Start-Sleep 1
+	Test-That "another page's export is asked about" (-not $first.HasExited)
+	Use-Page other-off
 	Use-Page busy-steps
 	$clock.Restart()
 	[void]$first.CloseMainWindow()
@@ -403,6 +447,72 @@ Step "a download is not lost" {
 	[void]$first.CloseMainWindow()
 	Test-That "the window waits for a download and closes" ($first.WaitForExit(120000))
 	Test-Download "a large file is there, whole" "^large.*\.zip$" 250000000
+}
+
+Step "an AI's export is not cut off" {
+	$script:first = $null
+	Open-Window
+	$ai = Start-Process node -ArgumentList "`"$PSScriptRoot\window.mjs`" assistant $port `"$Out`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Out\ai.txt" -RedirectStandardError "$Out\ai-errors.txt"
+	$null = $ai.Handle
+	Use-Page assistant-goes
+	[void]$first.CloseMainWindow()
+	if (-not (Wait-For 10 { Get-Box "Close when it is done" })) { throw "FAILED nobody asks: $(Get-Content "$Out\ai.txt", "$Out\ai-errors.txt")" }
+	$null = Save-Window $handle "window-asks-for-an-ai"
+	Push-Button "Close when it is done"
+	Test-That "the window closes when the AI's film is done" ($first.WaitForExit(240000))
+	$null = $ai.WaitForExit(20000)
+	Get-Content "$Out\ai.txt", "$Out\ai-errors.txt"
+	Test-That "the AI has its film" ($ai.ExitCode -eq 0)
+}
+
+# Answers the window to save in, for an export that takes minutes, and waits until that goes on.
+function Start-Long($to, $isThere) {
+	Use-Page long
+	Wait-Save "Simpan hasil ekspor"
+	[Windows.Forms.SendKeys]::SendWait("^a")
+	[Windows.Forms.SendKeys]::SendWait($to)
+	Start-Sleep -Milliseconds 500
+	[Windows.Forms.SendKeys]::SendWait("{ENTER}")
+	if ($isThere) { Wait-Save "Confirm Save As"; [Windows.Forms.SendKeys]::SendWait("%y") }
+	Use-Page goes
+	"while it goes on: $(Get-Films)"
+}
+function Get-Films { (Get-ChildItem $films | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ", " }
+Step "an export that is cut off leaves no empty file" {
+	$script:films = Join-Path $env:RUNNER_TEMP "cut off"
+	New-Item -ItemType Directory -Force $films | Out-Null
+	Set-Content "$films\old.mp4" "the film of last year"
+	New-Item -ItemType File "$films\empty.mp4" | Out-Null
+	$right = Get-Films
+	$script:first = $null
+	Open-Window
+	Show-Front
+	Start-Long "$films\new.mp4"
+	Use-Page stopped
+	Test-That "stopped in the window: $(Get-Films)" ((Get-Films) -eq $right)
+	foreach ($one in "new", "old", "empty") {
+		Open-Window
+		Show-Front
+		Start-Long "$films\$one.mp4" ($one -ne "new")
+		[void]$first.CloseMainWindow()
+		Push-Button "Tutup sekarang"
+		Test-That "it closes" ($first.WaitForExit(30000))
+		Test-That "closed over $one.mp4: $(Get-Films)" ((Get-Films) -eq $right -and (Get-Content "$films\old.mp4") -eq "the film of last year")
+	}
+	# The window falls over in the middle of it: the next start takes the rest away.
+	foreach ($one in "new", "old") {
+		Open-Window
+		Show-Front
+		Start-Long "$films\$one.mp4" ($one -ne "new")
+		Stop-Process -Id $first.Id -Force
+		$null = Wait-For 10 { @(Get-Views).Count -eq 0 }
+		"after the fall: $(Get-Films)"
+		$null = $first.WaitForExit(5000)
+		Open-Window
+		Test-That "after the next start, over $one.mp4: $(Get-Films)" ((Get-Films) -eq $right -and (Get-Content "$films\old.mp4") -eq "the film of last year")
+	}
+	[void]$first.CloseMainWindow()
+	$null = $first.WaitForExit(30000)
 }
 
 Step "the window is ended hard" {
