@@ -124,7 +124,10 @@ priv fn kept_share(s: project.Scene, media: str) -> Option<i64> {
     for id in parts_of_film(s, media) {
         let face = twin_of(s, id) ?? continue
         let words = std.text.split_whitespace(face.params.text(HALF_BOX) ?? "")
-        if words.len() == 6 { return .Some(std.text.parse_u64(words[5])?.to_i64()) }
+        if words.len() == 6 {
+            let percent = std.num.parse_f64(words[5]) catch { std.Malformed { .. } => return .None }
+            return .Some(std.f64.round(percent).to_i64())
+        }
         if words.len() == 5 { return .Some(50) }
     }
     .None

@@ -34,8 +34,9 @@ priv fn share_named(name: str) -> Option<Part> {
     if !name.ends_with("%") { return .None }
     let words = std.text.split_whitespace(name[0..name.len() - 1])
     if words.len() != 2 { return .None }
-    let percent = std.text.parse_u64(words[1])?
-    if percent == 0 || percent >= 100 { return .None }
+    let share = std.num.parse_f64(words[1]) catch { std.Malformed { .. } => return .None }
+    if !(share >= 1.0 && share <= 99.0) { return .None }
+    let percent = std.f64.round(share).to_u64()
     match words[0] { "top" => .Some(.Upper { percent }), "bottom" => .Some(.Lower { percent }), _ => .None }
 }
 
