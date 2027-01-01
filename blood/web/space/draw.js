@@ -195,9 +195,11 @@ export class Painter {
 		return sendTexture(this.#gl, models, sent);
 	}
 
-	/** Draws something unseen as it is, for what is only made by that. */
-	glance(draw, isIdle) {
-		return this.#unseen(isIdle, () => glance(this.#gl, draw));
+	/** Draws something unseen as it is, `size` in pixels, for what is only made by that. Answers the canvas. */
+	glance(draw, size, isIdle) {
+		if (isIdle) this.#sized(...size);
+		this.#unseen(false, () => glance(this.#gl, draw));
+		return this.#gl.domElement;
 	}
 
 	#unseen(isIdle, work) {

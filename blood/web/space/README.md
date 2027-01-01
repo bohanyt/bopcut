@@ -16,7 +16,7 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `photo.js` | a photo once around the scene as light |
 | `lens.js`, `average.js` | dark corners, glow, blur, tone; the mean of several pictures |
 | `stand.js` | where a thing of a space stands |
-| `unseen.js` | gets a drawing ready without showing it: its programs compiled beside the page, its textures one at a time, the rest through a window of one point |
+| `unseen.js` | gets a drawing ready without showing it: its programs compiled beside the page, its textures one at a time, the rest by drawing it small |
 | `letters/` | text in 3D. `place.js` says what the letters are and where, `shapes.js` and `trace.js` find their outlines in what the browser draws, `solid.js` gives them a thickness, `model.js` makes a model of them |
 | `sight.js` | how large a thing is, what hides a place from a camera, what a way of the camera goes through |
 | `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |

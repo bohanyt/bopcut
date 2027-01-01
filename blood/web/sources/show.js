@@ -391,7 +391,7 @@ export class Show {
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
 		this.#lookAnew();
-		this.#sources.standsIn = true;
+		this.#sources.standsIn = this.#sources.videos.tidiesLater = true;
 		this.#pace("play");
 		this.#quality.begin();
 		this.#draw(this.#fit());
@@ -450,6 +450,7 @@ export class Show {
 		if (this.#playing) this.#justStopped = true;
 		if (this.#playing) this.#pace("still");
 		this.#playing = 0;
+		this.#sources.videos.tidiesLater = false;
 		this.#slowest?.ends();
 		clearTimeout(this.#works);
 		this.#works = 0;
@@ -692,7 +693,10 @@ export class Show {
 	#rest() {
 		this.#rests = setTimeout(() => {
 			if (this.playing) return;
+			// What was opened for later is not needed now.
+			this.#ahead.anew();
 			this.#ahead.letGo();
+			this.#sources.cool();
 			if (this.#sources.rest()) this.#rest();
 		}, REST);
 	}
@@ -700,6 +704,7 @@ export class Show {
 	/** Opens the files of the clips that come next. */
 	#look(now) {
 		this.#looked = now;
+		this.#sources.videos.tidy();
 		this.#ahead.look(now, this.#speed);
 	}
 

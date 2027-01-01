@@ -1,5 +1,10 @@
 // Gets what a drawing of three.js needs ready without showing it: its programs, compiled beside the page; its textures, one
-// at a time; and then the drawing itself through a window of one point, which makes what is left.
+// at a time; and then the drawing itself, as a small picture, which makes what is left.
+
+import { Vector4 } from "three";
+
+/** The small picture is so many times smaller to each side: all of it is there, and costs next to nothing. */
+const SMALLER = 16;
 
 /** How each renderer draws, while `compiled` has it do something else. */
 const real = new WeakMap();
@@ -64,13 +69,13 @@ export function sendTexture(gl, models, sent) {
 	return true;
 }
 
-/** Draws as it is, but of what the canvas shows only one point. */
+/** Draws as it is, but small, in a corner of the canvas. */
 export function glance(gl, draw) {
-	gl.setScissor(0, 0, 1, 1);
-	gl.setScissorTest(true);
+	const { x, y, z, w } = gl.getViewport(new Vector4());
+	gl.setViewport(x, y, Math.ceil(z / SMALLER), Math.ceil(w / SMALLER));
 	try {
 		return draw();
 	} finally {
-		gl.setScissorTest(false);
+		gl.setViewport(x, y, z, w);
 	}
 }

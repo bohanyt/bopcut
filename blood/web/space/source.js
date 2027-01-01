@@ -229,7 +229,7 @@ export class Space3d {
 			this.#start().catch((e) => this.#note("3D", `3D scenes cannot be shown: ${e?.message ?? e}.`));
 			return null;
 		}
-		const stood = this.#stands(frame, layer, scale, (...picture) => this.#flats.picture(...picture));
+		const stood = this.#stands(frame, layer, scale, (name, shown, within, sharp, key, hasVideo) => this.#flats.picture(name, shown, within, sharp, key, hasVideo));
 		const { space, width, height, said, pictures, isWhole, within } = stood;
 		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
 		// Until all of it is there an export waits. What cannot come at all is left out.
@@ -387,10 +387,14 @@ export class Space3d {
 				if (!work.isReady()) return "waits";
 				if (painter.send(models, work.sent)) return "more";
 				work.step = "done";
-				painter.glance(draw, isIdle);
+				const canvas = painter.glance(draw, size, isIdle);
 				// One of this name that shows now has its texture.
 				const entry = this.#shelf.take(name, "soon", newEntry, EARLY);
-				if (!entry.answer.texture) this.#sized(entry, ...size);
+				if (!entry.answer.texture) {
+					this.#sized(entry, ...size);
+					// The way from there to this texture is made with the first picture that goes it.
+					if (isIdle) this.#device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.answer.texture, premultipliedAlpha: true }, size);
+				}
 				return "more";
 			}
 			return "done";

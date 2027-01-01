@@ -115,6 +115,9 @@ export class Videos {
 		this.#small = exact ? null : small;
 	}
 
+	/** Somebody calls `tidy` between two pictures, now and then: none has to wait for it. */
+	tidiesLater = false;
+
 	/** A frame of the timeline begins: a clip that is asked for twice in it gets two decoders. */
 	begin() {
 		this.#counts.clear();
@@ -122,6 +125,11 @@ export class Videos {
 		this.late = 0;
 		if (this.#follows.size > 200) this.#follows.clear();
 		this.#pass++;
+		if (!this.tidiesLater) this.tidy();
+	}
+
+	/** Lets go of decoders and files that the last pictures did not need. */
+	tidy() {
 		this.#thin(2);
 		if (this.#files.size > FILES) this.#closeFiles();
 	}
