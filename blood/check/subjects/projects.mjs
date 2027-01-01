@@ -175,6 +175,7 @@ export default async function (page, check, { steps }) {
 	await check("the whole line opens a project, its buttons are reached with the keys, and the question keeps its height", async () => {
 		const line = mine(LONG);
 		const remove = ["Delete", LONG].join(": ");
+		await line.scrollIntoViewIfNeeded();
 		equal(await line.evaluate((one) => {
 			const { left, right, top } = one.querySelector(".picture").getBoundingClientRect();
 			return document.elementFromPoint((left + right) / 2, top + 20).localName;

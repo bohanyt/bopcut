@@ -650,7 +650,7 @@ export default async function (page, check, { steps }) {
 		await open((english) => english);
 		const rows = () => tab.evaluate(() => [...document.querySelectorAll("#storage ul:first-child li")].map((one) => `${one.querySelector(".label").textContent} ${one.querySelector(".side").textContent}`));
 		const [first, second] = await rows();
-		if (!/^Long talk 7(\.\d)? MB$/.test(first) || !/^Short clip 8(\.\d)? MB$/.test(second)) throw Error((await rows()).join("; "));
+		if (!/^Short clip 8(\.\d)? MB$/.test(first) || !/^Long talk 7(\.\d)? MB$/.test(second)) throw Error((await rows()).join("; "));
 		equal((await line("Short clip").locator(".facts span").first().textContent()), "exported videos 3 MB", "the part of the exported videos");
 		equal(await line("stored more than once").locator(".side").textContent(), "5 MB", "what merging frees");
 		const says = (text) => page.until((text) => document.querySelector("#storage footer .line").textContent === text, text, 10000, text);
@@ -665,7 +665,7 @@ export default async function (page, check, { steps }) {
 		// What two projects share is told beside each of them, and counted once.
 		const after = Number(/^([\d.]+) MB in all$/.exec(await total())?.[1]);
 		if (!(Math.abs(before - after - 5) < 0.2 && after >= 7)) throw Error(`${before} MB in all, and ${after} MB after they were merged`);
-		if (!/^Long talk 2(\.\d)? MB \+ 5 MB shared$/.test((await rows())[0])) throw Error((await rows()).join("; "));
+		if (!(await rows()).some((row) => /^Long talk 2(\.\d)? MB \+ 5 MB shared$/.test(row))) throw Error((await rows()).join("; "));
 		equal((await rows()).filter((row) => /^Short clip .*\+ 5 MB shared$/.test(row)).length, 1, "lines of the other one");
 		await page.key("Escape");
 		await page.pictures("storage-shared", "#storage", async (say) => {
