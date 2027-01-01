@@ -199,9 +199,10 @@ test "after a gap a person's own step is taken back exactly or not at all" {
     assert start_of(r.log.project, "c-video") == 70 && name_of(r.log.project, "c-image") == "Photo" && agree(r)
 }
 
+priv fn old_kept(id: u64, label: str) -> str { "{\"id\":\"w0#$id\",\"label\":\"$label\",\"edits\":[],\"back\":[]}" }
+
 test "a history of an earlier version keeps its order" {
-    let one = { id, label => "{\"id\":\"w0#$id\",\"label\":\"$label\",\"edits\":[],\"back\":[]}" }
-    let h = History.parse("{\"v\":1,\"done\":[${one(1, "a")}],\"undone\":[${one(5, "e")},${one(4, "d")}],\"skipped\":[${one(3, "c")},${one(2, "b")}]}")?
+    let h = History.parse("{\"v\":1,\"done\":[${old_kept(1, "a")}],\"undone\":[${old_kept(5, "e")},${old_kept(4, "d")}],\"skipped\":[${old_kept(3, "c")},${old_kept(2, "b")}]}")?
     assert std.text.join([p.label.clone() for p in past_list(h.done, 9)], "") == "cba" && h.undo_label() == .Some("a") && h.skipped_count() == 2
     assert h.redo_label() == .Some("d") && History.parse(h.json())?.json() == h.json()
 }
