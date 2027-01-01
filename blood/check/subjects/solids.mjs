@@ -151,7 +151,8 @@ export default async function (page, check, { steps }) {
 	for (const style of ["plain", "bopcut"])
 		await check(`the free view keeps the arrows and says little, in the style ${style}`, async () => {
 			await page.setStyle(style, "en");
-			await select((await clips()).find(({ name }) => name.startsWith("figure")));
+			// It stays selected in the second one.
+			if (style === "plain") await select((await clips()).find(({ name }) => name.startsWith("figure")));
 			for (let i = 0; i < 50 && !(await arrows()); i++) await page.wait(200);
 			const before = await arrows();
 			if (!before) throw Error(`no arrows: ${await grabs()}`);
@@ -177,7 +178,7 @@ export default async function (page, check, { steps }) {
 		const [picture, room, bar] = [await boxOf("#preview"), await boxOf("#scene-hands"), await boxOf(".scene-bar")];
 		if (!(room.left < picture.left - 40)) throw Error(`no room beside the picture: ${JSON.stringify([picture, room])}`);
 		if (room.bottom > bar.top + 1) throw Error("it lies over its own bar");
-		const cameras = (await clips()).filter(({ params }) => Object.keys(params ?? {}).some((key) => key.startsWith("camera"))).map(({ id }) => `icon:${id}`);
+		const cameras = (await clips()).filter(({ type, id }) => type === "graphic" && id.endsWith("-camera")).map(({ id }) => `icon:${id}`);
 		const sign = () =>
 			tab.evaluate((cameras) => {
 				const one = [...document.querySelectorAll("#scene-hands .mark[data-grab]")].find(({ dataset }) => cameras.includes(dataset.grab));
