@@ -256,7 +256,11 @@ export default async function (first, check, { steps }) {
 			await is("review");
 			const close = tab.locator("#voice-during input[type=checkbox]");
 			if (!(await close.isChecked())) await close.click();
-			if (line === 1) await page.look("silent-end");
+			if (line === 1) {
+				const over = await tab.locator("#voice-during .buttons").evaluate((row) => [row.scrollWidth - row.clientWidth, ...[...row.children].map((one) => one.scrollHeight - one.clientHeight)]);
+				if (over.some((one) => one > 0)) throw Error(`the words of the buttons need ${over.join(", ")} points more`);
+				await page.look("silent-end");
+			}
 			await enter();
 			await idle();
 			await due(`A0${line + 1}`);

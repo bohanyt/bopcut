@@ -372,7 +372,7 @@
 #voice-during .takes [aria-pressed="true"], #voice-during .takes [aria-pressed="true"]:hover:not(:disabled) { border-color: transparent; background: var(--ink); color: var(--panel); }
 #voice-during .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 #voice-during .buttons:empty { display: none; }
-#voice-during .buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+#voice-during .buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 8px; white-space: nowrap; }
 #voice-during .buttons svg { width: 14px; height: 14px; }
 #voice-during .buttons .first { border-color: transparent; background: var(--ink); color: var(--panel); }
 #voice-during .buttons .first:hover { opacity: 0.85; background: var(--ink); }
