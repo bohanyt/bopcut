@@ -497,5 +497,9 @@ test "a take of another line in between changes nothing about what comes back" {
     let before = whole_film(c.project)
     let said: Vec<(str, str)> = [("l4", "1"), ("l5", "0.75"), ("l2", "6"), ("l4", "3"), ("l2", "3"), ("l5", "3")]
     for i in 0..said.len() { assert line_again(mut c, said[i].0, "w$i", said[i].1).starts_with("ok ") }
-    assert whole_film(c.project) == before && !project.save(c.project).contains("voice.was") && !project.save(c.project).contains("voice.notes")
+    assert whole_film(c.project) == before
+    // What is kept for a line that could not be read while another one was short is gone with the next take of that line.
+    assert line_again(mut c, "l4", "again", "2").starts_with("ok ") && line_again(mut c, "l4", "last", "3").starts_with("ok ")
+    assert whole_film(c.project) == before
+    assert !project.save(c.project).contains("voice.was") && !project.save(c.project).contains("voice.notes")
 }
