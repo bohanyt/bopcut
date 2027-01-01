@@ -171,3 +171,11 @@ test "after any takes of a line, one as long as the first brings all back" {
     }
     assert "$told ${std.text.join(wrong, "\n")}" == "0 "
 }
+
+test "after takes of several lines, one of each as long as the first brings nearly all back" {
+    // What is left is mostly a picture over several lines that ends in the middle of one: which line that end belongs to
+    // can look different after a take of another one.
+    let told: u64 = 0
+    for film in FIRST..FIRST + FILMS { if !wrong_among(film).is_empty() { told += 1 } }
+    assert told * 33 <= FILMS
+}

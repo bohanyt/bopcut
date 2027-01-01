@@ -486,3 +486,16 @@ test "an effect near the start of a short line stays with that one" {
     assert said_again(mut c, "w", "3") == ONLY && spans(c.project, "music") == "effect 2.2-3.2" && spans(c.project, "voice") == "l1 0-2, l2 2-5, l3 5-7.4"
     assert said_again(mut c, "x", "0.6").starts_with("ok ") && spans(c.project, "music") == "effect 2.2-3.2"
 }
+
+test "a take of another line in between changes nothing about what comes back" {
+    let c = five([], [])
+    let song = clip_from("song", .Sound("tune"), 0.0, 13.0)
+    volume_of(mut song, [(0.0, 0.0), (8.0, -3.0), (9.5, -1.0), (11.0, -5.0)])
+    c.project.scenes[0].tracks.audio[0].clips.push(move song)
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: [text_from("t4", 7.5, 1.5), text_from("t5", 11.5, 1.0)] })
+    c.project.scenes[0].notes = [project.Note { time: at(9.0), id: .Some("n1"), key: "n1" }, project.Note { time: at(12.0), duration: .Some(at(0.5)), id: .Some("n2"), key: "n2" }]
+    let before = whole_film(c.project)
+    let said: Vec<(str, str)> = [("l4", "1"), ("l5", "0.75"), ("l2", "6"), ("l4", "3"), ("l2", "3"), ("l5", "3")]
+    for i in 0..said.len() { assert line_again(mut c, said[i].0, "w$i", said[i].1).starts_with("ok ") }
+    assert whole_film(c.project) == before && !project.save(c.project).contains("voice.was") && !project.save(c.project).contains("voice.notes")
+}

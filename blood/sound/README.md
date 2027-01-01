@@ -66,7 +66,7 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | `audioChain` | The effects in their order: `noise`, `gate`, `eq`, `comp`, `sat`, `deess`, `fx`, `rev`, `limit`, with commas |
 | `noise…`, `gate…`, `eq…`, `comp…`, `sat…`, `deess…`, `audioEffect…`, `rev…`, `limit…` | Their settings: `kinds.blood` has every key |
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
-| `voice.was` | On a clip that a take moved so that what it belongs to can't be read from its place any more: what it was tied to, and how much its file is too short. It counts only while the clip is as the take left it: another id, start, length, trim or speed, and it is ignored, and gone with the next take |
+| `voice.was` | On a clip that a take moved so that what it belongs to can't be read from its place any more: for each such line what it was tied to, its volume keys too, and how much its file is too short. It counts only while the clip is as the take left it: another id, start, length, trim or speed, and it is ignored, and gone with the next take |
 | `voice.notes` | The same for free notes over a line, on the clip of the line |
 | `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them |
 | `sound.typing` | The text whose typing this sound is, by its id |
