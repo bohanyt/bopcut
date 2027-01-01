@@ -179,5 +179,5 @@ export const FIELDS = {
 	"text.press": "add at clips do fonts heard key lang language library media over packs person scene template_file templates without words",
 	"text.speech": "asks doubts from length levels over person scene spent step until",
 	"text.styles": "fonts library over packs person scene",
-	"text.typed": "clips fonts key lang over packs person place scene",
+	"text.typed": "clips fonts key lang library over packs person place scene template_file templates",
 };

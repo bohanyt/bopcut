@@ -216,7 +216,8 @@ test("a file that is missing there too comes over with its name, its length and 
 	const { files } = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8"));
 	assert.deepEqual(files, [{ id: file, name: "My film_ part 1.mp4", kind: "video", duration: 12, width: 1280, height: 720, fps: 30, bytes: 4, path: "My film_ part 1.mp4", words: 1 }]);
 	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/words/${file}.json`, "utf8")), [{ text: "Good evening", start: 0.5, end: 0.9 }]);
-	assert.deepEqual(differences(JSON.parse(await readFile(`${data}/projects/${id}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), []);
+	// Its clip is called by that file all the same, and nothing else is another.
+	assert.deepEqual(differences(JSON.parse(await readFile(`${data}/projects/${id}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), [{ at: "scenes[0].tracks.main.elements[0].name", was: '"one"', now: '"My film: part 1"' }]);
 });
 
 test("the person's own fonts come along with the projects that use them", TIME, async (t) => {

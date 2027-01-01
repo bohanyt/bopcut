@@ -299,10 +299,10 @@ priv fn touches(kept: Kept, thing: str, part: str) -> bool {
     false
 }
 
-/// The same after it was redone. When the log refused to undo it the step was never away, and doing it again changes
-/// nothing: what takes it back is as before.
+/// The same after it was redone. When the log refused to undo it, or will, the step was never away, and doing it again
+/// changes nothing: what takes it back is as before.
 priv fn history_redone(mut h: History, id: str, move back: str) {
-    if h.done.any({ k => k.id == id && k.un == 0 && is_idle(k.edits, back) }) { return }
+    if h.done.any({ k => k.id == id && is_idle(k.edits, back) }) { return }
     history_set_back(mut h, id, move back)
 }
 
