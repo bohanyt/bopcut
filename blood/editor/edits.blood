@@ -378,10 +378,11 @@ fn Editor.undo(mut s: Editor) {
     s.fine_seen = .None
     s.renaming = .None
     let was = s.work.project.current_scene.clone()
+    let step = s.takes("undo")
     s.undo_step() catch {
-        why => {
+        _why => {
             // The step stays done, and the next undo takes the one before it. It comes again after those.
-            s.note = s.fill_two("{1}. {2}", why.message(), s.t("This stays. Undo again for the step before it."))
+            s.note = s.fill("Can't undo {1}: it was changed since. Undo again for the step before it", step)
             let _ = try s.pass_step()
             return
         }
@@ -396,9 +397,10 @@ fn Editor.redo(mut s: Editor) {
     s.fine_seen = .None
     s.renaming = .None
     let was = s.work.project.current_scene.clone()
+    let step = s.takes("redo")
     s.redo_step() catch {
-        why => {
-            s.note = s.fill_two("{1}. {2}", why.message(), s.t("This stays undone. Redo again for the step after it."))
+        _why => {
+            s.note = s.fill("Can't redo {1}: it was changed since. Redo again for the step after it", step)
             let _ = try s.pass_redo()
             return
         }

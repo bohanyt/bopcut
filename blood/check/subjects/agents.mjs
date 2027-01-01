@@ -299,7 +299,7 @@ export default async function (page, check, { steps }) {
 		await does(id, [{ do: "text", clip: "c7", text: "FOUR" }]);
 		await becomes("FOUR - boom", "other words of the AI");
 		await page.key("Control+Shift+z");
-		await page.until(() => /stays undone/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say why", 8000);
+		await page.until(() => /^Can't redo .+, by Helper app: it was changed since/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say why", 8000);
 		equal(await stand(), "FOUR - boom", "after a redo that can't be");
 		await page.look("redo-passed-over");
 		await page.key("Control+Shift+z");
