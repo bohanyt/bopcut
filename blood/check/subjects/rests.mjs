@@ -1,9 +1,10 @@
-// The pauses of a voice that nobody has a word of: the page hears where it rests, says how much goes, and cuts on one press.
+// A voice that nobody has a word of: the page hears where it rests. Its pauses are counted and cut on one press, and music
+// makes way for it.
 import { equal } from "../lib/checks.mjs";
 import { project, scene, TEXT, track } from "../lib/project.mjs";
 import { wav } from "../lib/sounds.mjs";
 
-export const seconds = 60;
+export const seconds = 75;
 
 const S = 120_000;
 /** When somebody is heard in the voice, in seconds: it rests for 1, for 0.5 and for 1.5. */
@@ -92,6 +93,30 @@ export default async function (first, check) {
 		await tab.keyboard.press("Escape");
 		await first.until(() => !document.querySelector("#pauses"), "the card to go");
 		equal((await clipsOf(first)).voice.length, 1, "parts of the voice");
+	});
+	await check("a song gets quieter while the voice is heard, and it says so", async () => {
+		await tool("Song", "duck");
+		await first.until(() => /-duck-/.test(editor.projectText()), "the keys of the volume", 20000);
+		await first.settle();
+		equal(await note(), "Sekarang lebih pelan saat ada yang bicara.", "what it says");
+		const { keys } = (await clipsOf(first)).song[0].animations.volume;
+		const at = (second) => {
+			const [before, after] = [keys.findLast(({ time }) => time <= second * S), keys.find(({ time }) => time >= second * S)];
+			return before && after && Math.abs(before.value - after.value) < 0.01 ? before.value : NaN;
+		};
+		// Half a second between two words is too short to come back.
+		equal([1, 3.5, 5, 8].map(at).join(), "-12,-12,-12,-12", "dB while the voice is heard");
+		equal(keys.at(-1).value, 0, "dB after it");
+		if (!keys.some(({ time, value }) => value === 0 && time > 6 * S && time < 7.5 * S)) throw Error(`it stays down in the long rest: ${JSON.stringify(keys.map(({ time, value }) => [time / S, value]))}`);
+		await first.look("quieter");
+		await first.key("Control+z");
+		equal((await clipsOf(first)).song[0].animations?.volume, undefined, "the keys after undo");
+		return `${keys.length} keys`;
+	});
+	await check("where nobody speaks it says that in the language of the page", async () => {
+		await tool("Voice", "duck");
+		await first.until(() => document.querySelector("#note")?.textContent.startsWith("Tidak ada yang bicara"), "the reason", 20000);
+		equal(await note(), "Tidak ada yang bicara di sini, jadi tidak ada yang berubah.", "what it says");
 	});
 	await check("on a phone, in English", async () => {
 		const phone = await first.another({ project: null, hand: [390, 844], sharpness: 2 });
