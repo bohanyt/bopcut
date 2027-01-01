@@ -293,8 +293,12 @@ priv fn pauses_in(ask: std.json.DocNode, c: project.Clip) -> Vec<(f64, f64)> fai
     out
 }
 
-/// The stretches of the timeline to take out of a clip, on whole frames, in the order of time.
-priv fn cuts_for(how: timeline.How, c: project.Clip, pauses: Vec<(f64, f64)>, longest: f64, leave: f64) -> Vec<(tempo.Time, tempo.Time)> {
+/// Levels are measured for a fiftieth of a second: a silence at the end can seem to be over this much before it, in seconds.
+priv const AT_THE_END: f64 = 0.05
+
+/// The stretches of the timeline to take out of a clip, on whole frames, in the order of time. With `last` the silence after
+/// the last word goes too, but for what is left beside a word.
+priv fn cuts_for(how: timeline.How, c: project.Clip, pauses: Vec<(f64, f64)>, longest: f64, leave: f64, last: bool) -> Vec<(tempo.Time, tempo.Time)> {
     let grid = how.fps.grid()
     let out: Vec<(tempo.Time, tempo.Time)> = []
     for x in pauses {
@@ -307,7 +311,11 @@ priv fn cuts_for(how: timeline.How, c: project.Clip, pauses: Vec<(f64, f64)>, lo
         // Silence at the ends of a clip stays: a trim takes it, and what was said keeps its place.
         let begins = timeline.shown_time(c, tempo.Time.seconds(x.0))
         let ends = timeline.shown_time(c, tempo.Time.seconds(x.1))
-        if begins.min(ends) <= c.start || begins.max(ends) >= c.end() { continue }
+        if begins.min(ends) <= c.start { continue }
+        if begins.max(ends) >= c.end().sub(tempo.Time.seconds(AT_THE_END)) {
+            if last && from > c.start && from < c.end() { out.push((from, c.end())) }
+            continue
+        }
         if from <= c.start || to >= c.end() || to.sub(from) < how.frame() { continue }
         out.push((from, to))
     }
@@ -325,7 +333,8 @@ priv fn cut_at(mut b: Bench, id: str, at: tempo.Time) -> str fails { No } {
     fail no("The clip can't be cut at ${sec(at)} s.")
 }
 
-/// `sound.tighten`: makes the long silences of a recording short. The parts after them move up; other clips stay.
+/// `sound.tighten`: makes the long silences of a recording short. The parts after them move up; other clips stay. Of a take
+/// that is kept as it was made (`"whole"`) the silence after the last word goes as well.
 priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let id = field_text(ask, "clip")? ?? fail no("\"clip\" is missing. Send the id of the recording's clip. Clips with sound: ${some_of(heard_clips(s))}.")
@@ -334,7 +343,8 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if is_compound(c) { fail no("\"${id}\" is a compound clip. Open it, and send a clip inside it.") }
     if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
     let at = field_number(ask, "at")?
-    if field_flag(ask, "whole")? == Option.Some(true) {
+    let whole = field_flag(ask, "whole")? == Option.Some(true)
+    if whole {
         let moved = if at is .Some(x) { c.start != tempo.Time.seconds(x) } else { false }
         let other = if field_text(ask, "plays")? is .Some(media) { source_of(c) != media } else { false }
         if moved || other || !is_whole(c) { fail no("Somebody changed \"${id}\" since it was recorded. It stays as it is.") }
@@ -342,7 +352,7 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let longest = number_from(ask, "longest", 0.2, 10.0, " seconds")? ?? LONG_PAUSE
     let leave = number_from(ask, "leave", 0.0, 5.0, " seconds")? ?? LEFT_OF_IT
     let b = bench_for(ask, p, s, "part")?
-    let cuts = cuts_for(b.how, c, pauses_in(ask, c)?, longest, leave)
+    let cuts = cuts_for(b.how, c, pauses_in(ask, c)?, longest, leave, whole)
     if cuts.is_empty() { fail no("No silence inside \"${id}\" is as long as ${num(longest)} s. Nothing changes.") }
     let parts: Vec<str> = []
     let removed = tempo.Time.ZERO
@@ -350,7 +360,7 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     for i in 0..cuts.len() {
         let from = cuts[cuts.len() - 1 - i].0
         let to = cuts[cuts.len() - 1 - i].1
-        parts.push(cut_at(mut b, id, to)?)
+        if to < c.end() { parts.push(cut_at(mut b, id, to)?) }
         let middle = cut_at(mut b, id, from)?
         let gone = timeline.delete(b.p.scenes[0], b.how, mut b.ids, [middle]) catch { why => fail said(why, s) }
         use_edits(mut b, move gone)?

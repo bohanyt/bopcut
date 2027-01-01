@@ -34,7 +34,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
 | `sound.takes` | `clip` | The voices that were recorded here, each with its takes. A voice cut into pieces is one voice: "in 3 clips" |
 | `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file. Answers how long it is |
-| `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at`, `plays` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`, and `plays`, the file: only when nobody changed the clip since, nor plays another take |
+| `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at`, `plays` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`, and `plays`, the file: only when nobody changed the clip since, nor plays another take. Then the silence after the last word goes too |
 | `sound.line_up` | `clips`; `places`, `move` | Recordings of one moment in place by what they heard. `"move":false` only says how far each is off |
 | `sound.find` | `query`; `kind`, `sources` | Sounds (`effect`) or songs (`music`) by name, the best first, with what to send for each |
 | `sound.use` | `source`, `ref`, `at`; `kind`, `volume`, `seconds`, `track` | One of them on the timeline |

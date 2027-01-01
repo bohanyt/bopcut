@@ -143,14 +143,14 @@ test "what a take needs" {
     assert voices(c.project) == "v1 0-2 0"
 }
 
-test "long silences get short in one step, and the ends of the clip stay" {
+test "long silences get short in one step, and so does the one after the last word of a take" {
     let c = talk()
     let _ = recorded(mut c, "v1", "6", "\"at\":0")
     let id = voice_id(c.project, "v1")
     let whole = project.save(c.project)
     let said = send(mut c, "tighten", "{\"clip\":\"$id\",\"person\":true,\"whole\":true,\"at\":0,\"pauses\":[[0,0.9],[1,2],[2.2,2.6],[3,4.5],[5,6]]}")
-    assert said.starts_with("ok ") && said.ends_with(r#""removed":1.833,"end":4.167}"#)
-    assert voices(c.project) == "v1 0-1.167 0, v1 1.167-2.5 0, v1 2.5-4.167 0"
+    assert said.starts_with("ok ") && said.ends_with(r#""removed":2.667,"end":3.333}"#)
+    assert voices(c.project) == "v1 0-1.167 0, v1 1.167-2.5 0, v1 2.5-3.333 0"
     let parts = c.project.scenes[0].tracks.audio[0].clips.clone()
     parts.sort_by({ a, b => a.start.cmp(b.start) })
     assert sec(parts[1].trim_start) == "1.833" && sec(parts[2].trim_start) == "4.333"
@@ -158,6 +158,12 @@ test "long silences get short in one step, and the ends of the clip stay" {
     assert send(mut c, "tighten", "{\"clip\":\"$id\",\"whole\":true,\"pauses\":[[0.2,1.1]]}").starts_with("Somebody changed ")
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == whole
+    // The levels know it only to a fiftieth of a second: no scrap of silence is left behind it.
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"whole\":true,\"at\":0,\"pauses\":[[3,4.5],[5,5.98]]}").ends_with(r#""end":4}"#)
+    assert voices(c.project) == "v1 0-3.167 0, v1 3.167-4 0"
+    let _ = try c.undo(.Strict)
+    // A clip that is no take any more keeps its end: a trim takes it.
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[5,5.98]]}").starts_with("No silence inside ")
     // Another take plays than the one these pauses are of.
     let meant = "\"clip\":\"$id\",\"whole\":true,\"at\":0,\"pauses\":[[1,2]]"
     assert send(mut c, "tighten", "{$meant,\"plays\":\"v2\"}").starts_with("Somebody changed ")
@@ -181,7 +187,7 @@ test "a voice in pieces is one voice, and one file" {
     let other = voice_id(c.project, "v3")
     let pauses = "\"pauses\":[[0,0.9],[1,2],[2.2,2.6],[3,4.5],[5,6]]"
     assert send(mut c, "tighten", "{\"clip\":\"$id\",\"person\":true,\"whole\":true,\"at\":0,$pauses}").starts_with("ok ")
-    assert voices(c.project).starts_with("v2 0-1.167 0, v2 1.167-2.5 0, v2 2.5-4.167 0")
+    assert voices(c.project).starts_with("v2 0-1.167 0, v2 1.167-2.5 0, v2 2.5-3.333 0")
     let said = send(mut c, "takes", "{}")
     assert said.starts_with("{\"voices\":2}\n") && said.contains("$id at 0, in 3 clips: 1 \"Take v1\" 3s, 2 \"Take v2\" 6s (plays)")
     assert said.contains("$other at 20: 1 \"Take v3\" 2s (plays)")
