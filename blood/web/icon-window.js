@@ -1,5 +1,6 @@
 // Icons for the film: a window with a field to look for one in the free library Lucide (lucide.dev, ISC), which
-// api.iconify.design answers for. Only the word that is typed goes there. A press puts the icon at the playhead, with
+// api.iconify.design answers for. It gets the words that are typed and the names of the icons whose pictures are in view or
+// that is picked, and nothing of the project. A press puts the icon at the playhead, with
 // its drawing in the clip (shapes/icon.blood).
 import { report, send, wake } from "./bridge.js";
 import { SECOND } from "./media.js";
@@ -19,13 +20,15 @@ const make = (tag, properties = {}, ...inside) => {
 };
 const note = (text) => send({ kind: "note", text });
 
+const away = () => say("The icons can't be reached now. Try again in a minute.", "Ikonnya sedang tidak bisa dimuat. Coba lagi sebentar.");
+
 /** Asks the library. It fails the same when it is busy as when there is no network. */
 async function ask(path, signal) {
 	const answer = await fetch(`${AT}/${path}`, { signal }).catch((error) => {
 		if (signal?.aborted) throw error;
 		return null;
 	});
-	if (!answer?.ok) throw Error(say("The icons can't be reached now. Try again in a minute.", "Ikonnya sedang tidak bisa dimuat. Coba lagi sebentar."));
+	if (!answer?.ok) throw Error(away());
 	return answer;
 }
 
@@ -44,7 +47,7 @@ export function openIcons() {
 	const close = make("button", { type: "button", textContent: say("Close", "Tutup") });
 	const list = make("div", { className: "list" });
 	const line = make("p", { role: "status" });
-	dialog = make("dialog", { id: "icons" }, make("form", { method: "dialog" }, title, field, list, line, make("div", { className: "buttons" }, close)));
+	dialog = make("dialog", { id: "icons" }, make("form", { method: "dialog" }, title, field, list, line, make("div", { className: "buttons" }, make("span", { className: "from", textContent: say("Searches on iconify.design", "Mencari di iconify.design") }), close)));
 	dialog.setAttribute("aria-labelledby", title.id);
 	let asked = null;
 	let timer = 0;
@@ -63,6 +66,11 @@ export function openIcons() {
 					const picture = make("img", { src: `${AT}/lucide/${name}.svg?color=white`, alt: "", loading: "lazy", width: 28, height: 28 });
 					const button = make("button", { type: "button", ariaLabel: name.replaceAll("-", " "), title: name.replaceAll("-", " ") }, picture);
 					button.dataset.icon = name;
+					// Without a network there is nothing to choose from, and the reason stands below.
+					picture.addEventListener("error", () => {
+						button.hidden = true;
+						if (mine === asked) line.textContent = away();
+					});
 					button.addEventListener("click", () => add(name));
 					return button;
 				}),

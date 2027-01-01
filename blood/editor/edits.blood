@@ -358,6 +358,7 @@ fn Editor.select_beside(mut s: Editor, track: str, after: bool) {
 }
 
 fn Editor.select_all(mut s: Editor, move ids: Vec<str>) {
+    s.unpick_marks()
     s.picked = set_of(move ids)
     s.noted = .None
     s.renaming = .None

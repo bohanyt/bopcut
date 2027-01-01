@@ -235,8 +235,9 @@ pub struct Editor {
     held_note: Option<HeldNote> = .None
     /// The keyframes on the timeline, see `lanes.blood`.
     pub lanes: Lanes = Lanes.none()
-    /// The step of an arrow that may be held, and whether the next press of it is a repeat, see `nudge.blood`.
+    /// The step of an arrow that is held, whether the next press is of a key that is, and whether that is a repeat: `nudge.blood`.
     nudging: Option<Nudging> = .None
+    holds: bool = false
     repeats: bool = false
     /// The text that is being typed.
     renaming: Option<Typed> = .None
@@ -487,7 +488,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Zoom { steps, x } => s.zoom_at(steps, x)
         .Finger { does, x, y } => s.finger(does, x, y)
         .Pause => { if s.playing { s.play() } }
-        .Repeated => s.repeats = true
+        .KeyHeld { again } => { s.holds = true; s.repeats = again }
         // `on` has ended what it did.
         .Released => {}
         .Like { what } => s.paste_settings(what)
@@ -503,6 +504,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
 
 /// Selects a clip, or takes it out when it is selected and `more` is asked for.
 fn Editor.pick(mut s: Editor, id: str, more: bool) {
+    s.unpick_marks()
     let had = s.picked.contains(id)
     if !more { s.picked.clear() }
     // The rest of its group comes along.
@@ -514,7 +516,7 @@ fn Editor.pick(mut s: Editor, id: str, more: bool) {
 }
 
 /// Selects a clip that a press or the menu is about, but keeps the others when it was one of them.
-fn Editor.pick_for_action(mut s: Editor, id: str) { if !s.picked.contains(id) { s.pick(id, false) } }
+fn Editor.pick_for_action(mut s: Editor, id: str) { s.unpick_marks(); if !s.picked.contains(id) { s.pick(id, false) } }
 
 /// A menu that the page puts beside the button that was pressed.
 priv fn beside_button(move about: About) -> Option<Menu> { .Some(Menu { about, x: -1.0, y: -1.0 }) }
@@ -535,9 +537,9 @@ impl ui.App<Msg> for Editor {
     fn draw(s: Self, mut v: ui.View<Msg>) { draw_window(s, mut v) }
 
     fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        if (s.holds || s.nudging.is_some()) && !keeps_nudge(msg) { s.holds = false; s.end_nudge() }
         // An open dialog has all of the keyboard: nothing behind it is done meanwhile.
         if (s.dialog.is_some() || s.shortcuts || s.projects) && !for_dialog(msg) { return }
-        if s.nudging.is_some() && !keeps_nudge(msg) { s.end_nudge() }
         match msg {
             .Split => s.split(false)
             .Delete => { if !s.lanes.marks.is_empty() { s.delete_marks() } else if s.noted.is_some() { s.delete_note() } else { s.delete() } }
@@ -549,7 +551,7 @@ impl ui.App<Msg> for Editor {
             .Deselect => { s.note = ""; s.picked.clear(); s.unpick_marks(); s.noted = .None; s.renaming = .None }
             .Save => s.save()
             // A press has selected it already; this comes from the keyboard and screen readers.
-            .Select { id, more } => { if more || !s.picked.contains(id) { s.pick(id, more) } }
+            .Select { id, more } => { s.unpick_marks(); if more || !s.picked.contains(id) { s.pick(id, more) } }
             .Grab { id, grip, x, y, more } => {
                 s.note = ""
                 s.unpick_marks()
@@ -602,10 +604,10 @@ impl ui.App<Msg> for Editor {
             .CloseMenu => s.menu = .None
             .Choose(command) => s.choose(command)
             .TurnLanes(id) => s.turn_lanes([id.clone()])
-            .GrabMark { clip, lane, name, from, to, x, more, range } => s.grab_mark(clip, lane, name, from, to, x, more, range)
+            .GrabMark { clip, lane, name, from, to, x, more, range } => s.grab_mark(clip, lane, name, from, to, x, more || s.gathers, range)
             .PickMark { clip, lane, from, to } => s.pick_mark(clip, lane, from, to)
             .OpenMarks { clip, lane, from, to, x, y } => s.open_marks(clip, lane, from, to, x, y)
-            .FrameMarks { clip, x, y, more } => s.begin_frame(clip, x, y, more)
+            .FrameMarks { clip, x, y, more } => s.begin_frame(clip, x, y, more || s.gathers)
             .MarksTo { x, y } => s.marks_to(x, y)
             .DropMarks => s.drop_marks()
             .LeaveMarks => s.leave_marks()

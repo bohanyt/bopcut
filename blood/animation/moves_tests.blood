@@ -11,7 +11,9 @@ priv fn beside(c: project.Client, clips: str, name: str) -> str {
         if word_in(n, "key") != name { continue }
         let m = n.get("moves") ?? return "nothing"
         let out = word_in(m, "now")
-        if m.get("inside") is .Some(inside) { for k in 0..inside.len() { if inside.at(k) is .Some(one) { out.push(" ${(word_in(one, "key")).replace("moves $name ", "")}=${word_in(one, "side")}") } } }
+        if m.get("inside") is .Some(inside) { for k in 0..inside.len() { if inside.at(k) is .Some(one) { let words: Vec<str> = std.text.split(word_in(one, "key"), " ")
+            out.push(" ${words[2]}=${word_in(one, "side")}")
+         } } }
         if !word_in(m, "curve").is_empty() { out.push(" ~") }
         return out
     }
@@ -24,15 +26,17 @@ test "a movement is chosen beside a setting, its numbers are set, and None ends 
     assert beside(c, take, "x") == "none" && beside(c, take, "opacity") == "none"
     assert pressed(mut c, take, 120000, "moves x sway").starts_with("ok")
     // Two hundredths of a frame of 1920.
-    assert beside(c, take, "x") == "sway amount=38 seconds=3 bake= ~" && beside(c, take, "y") == "none"
+    assert beside(c, take, "x") == "sway amount=38 seconds=3 same= bake= ~" && beside(c, take, "y") == "none"
     assert wrote(mut c, take, 120000, "moves x amount", "50").starts_with("ok") && wrote(mut c, take, 120000, "moves x seconds", "2").starts_with("ok")
-    assert beside(c, take, "x") == "sway amount=50 seconds=2 bake= ~" && near(at(c, "take", "x", 0.5), 50.0)
+    assert beside(c, take, "x") == "sway amount=50 seconds=2 same= bake= ~" && near(at(c, "take", "x", 0.5), 50.0)
     // How far it goes stays with another movement, and a tremble goes both ways.
     assert pressed(mut c, take, 120000, "moves x wiggle").starts_with("ok")
-    assert beside(c, take, "x") == "wiggle amount=50 perSecond=2 again= bake= ~" && beside(c, take, "y").starts_with("wiggle amount=50")
+    assert beside(c, take, "x") == "wiggle amount=50 perSecond=2 again= same=on bake= ~" && beside(c, take, "y").starts_with("wiggle amount=50")
     let was = at(c, "take", "x", 1.3)
     assert pressed(mut c, take, 120000, "moves x again").starts_with("ok") && at(c, "take", "x", 1.3) != was
     assert pressed(mut c, take, 120000, "moves x none").starts_with("ok") && beside(c, take, "x") == "none" && at(c, "take", "x", 1.3) == 0.0
+    // The other direction trembled along, so it rests along.
+    assert beside(c, take, "y") == "none"
 }
 
 test "a loop and a spring need two keyframes, and a loop that would jump goes back and forth" {
@@ -71,4 +75,31 @@ test "other numbers leave the rest of a movement as it is" {
     let k = c.project.scenes[0].clip("take") ?? { assert false; return }
     let rule = movement_of(c.project.scenes[0], k, "turn").rule
     assert rule.number("amount") == .Some(9.0) && rule.number("seconds") == .Some(4.0) && rule.number("shift") == .Some(7.0) && rule.number("past").is_none()
+}
+
+test "how far is in the numbers of the slider that was shown, also where a name alone means another one" {
+    let c = project.Client.alone(film())
+    let take = "\"take\""
+    let percent = slider_word(Slider { least: 0.0, most: 400.0, step: 1.0, unit: "%", scale: 100.0 })
+    assert percent == "0/400/1/100/%" && slider_in(percent) is .Some(back) && back.scale == 100.0 && back.most == 400.0 && back.unit == "%"
+    assert slider_in("0/400/1/0/%").is_none() && slider_in("0/400").is_none() && slider_in("//1/1/") is .Some(open) && !open.most.is_finite()
+    // By its name alone a width of a scale would go by whole sizes.
+    assert pressed(mut c, take, 120000, "moves scaleX sway $percent").starts_with("ok")
+    let k = c.project.scenes[0].clip("take") ?? { assert false; return }
+    assert movement_of(c.project.scenes[0], k, "scaleX").rule.number("amount") == .Some(0.04)
+    assert wrote(mut c, take, 120000, "moves scaleX amount $percent", "10").starts_with("ok")
+    let then = c.project.scenes[0].clip("take") ?? { assert false; return }
+    assert movement_of(c.project.scenes[0], then, "scaleX").rule.number("amount") == .Some(0.1)
+}
+
+test "the other direction does the same while its switch is on" {
+    let c = project.Client.alone(film())
+    let take = "\"take\""
+    assert pressed(mut c, take, 120000, "moves x sway").starts_with("ok") && beside(c, take, "y") == "none"
+    assert pressed(mut c, take, 120000, "moves x same").starts_with("ok") && beside(c, take, "y") == "sway amount=38 seconds=3 same=on bake= ~"
+    assert wrote(mut c, take, 120000, "moves y seconds", "5").starts_with("ok") && beside(c, take, "x").contains("seconds=5")
+    // Off: only this one goes on.
+    assert pressed(mut c, take, 120000, "moves x same").starts_with("ok") && beside(c, take, "y") == "none" && beside(c, take, "x").contains("same= ")
+    assert pressed(mut c, take, 120000, "moves x wiggle").starts_with("ok") && beside(c, take, "y").starts_with("wiggle")
+    assert pressed(mut c, take, 120000, "moves x sway").starts_with("ok") && beside(c, take, "y").starts_with("sway")
 }

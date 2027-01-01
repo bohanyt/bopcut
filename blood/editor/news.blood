@@ -53,8 +53,8 @@ pub enum News {
     Pull { dx: f32, dy: f32 }
     /// The export window turned the background of pictures on or off.
     Ground { clear: bool }
-    /// The next press of a key that moves something is a repeat of one that is held, and it was lifted: see `nudge.blood`.
-    Repeated
+    /// The next press is of a key that moves something and is held, the first time or `again`, and it was lifted: see `nudge.blood`.
+    KeyHeld { again: bool }
     Released
     /// The key that was pressed for the tool that waits for one, as `shell` writes keys.
     Key { key: str }

@@ -224,6 +224,17 @@ export default async function (page, check) {
 		await page.key("Control+z");
 		equal((await shapes()).length, had, "shapes after undo");
 		await tab.unroute("https://api.iconify.design/**");
+		// Without a network there are no empty squares, but a reason.
+		await tab.route("https://api.iconify.design/**", (route) => route.abort());
+		await button.click();
+		await page.until(() => !!document.querySelector("#icons p")?.textContent, "the reason");
+		equal(await box.locator("p").textContent(), "The icons can't be reached now. Try again in a minute.", "the reason");
+		await page.wait(300);
+		await page.look("icons-away");
+		await box.locator("button", { hasText: "Close" }).click();
+		await tab.unroute("https://api.iconify.design/**");
+		// The browser tells of each address that did not answer: that was meant.
+		page.errors = page.errors.filter((one) => !one.includes("iconify"));
 	});
 
 	await check("no errors in the page", () => page.noErrors());

@@ -19,6 +19,9 @@ fn Page.sets(mut p: Page, set: str, keys: str) {
 fn marks_of(row: u64) -> ui.Id { area().child("keys").child("in").child("rows").child("row").index(row) }
 fn key_mark(lane: u64, id: str) -> ui.Id { marks_of(1).child("lane $lane").child("c2 key c2:$id") }
 
+/// What the page says before a key that moves something.
+fn Page.holds(mut p: Page, again: bool) { p.tell("{\"kind\":\"keyHeld\",\"again\":$again}") }
+
 /// The ticks of the keyframes of a setting of the clip, in milliseconds.
 fn Page.keys_at(p: Page, path: str) -> Vec<i64> {
     let c = p.app.scene().clip("c2") ?? return []
@@ -169,7 +172,7 @@ test "an arrow that is held is one step, and the next press another" {
     let p = open()
     p.press(clip(1, 4))
     for i in 0..5 {
-        if i > 0 { p.tell("{\"kind\":\"repeated\"}") }
+        p.holds(i > 0)
         p.key(63235, ALT)
     }
     p.tell("{\"kind\":\"released\"}")
@@ -182,8 +185,9 @@ test "an arrow that is held is one step, and the next press another" {
     p.letter('z', CTRL)
     assert p.spot(4).0 == 11000 && p.app.work.undo_label().is_none()
     // Undo while the key is still held takes all of it back.
+    p.holds(false)
     p.key(63235, ALT)
-    p.tell("{\"kind\":\"repeated\"}")
+    p.holds(true)
     p.key(63235, ALT)
     p.letter('z', CTRL)
     assert p.spot(4).0 == 11000 && p.app.work.undo_label().is_none()
@@ -194,11 +198,11 @@ test "a held arrow rolls the cut as one step and comes back from where the foota
     p.press(clip(1, 1))
     p.app.hand = .Roll
     for i in 0..13 {
-        if i > 0 { p.tell("{\"kind\":\"repeated\"}") }
+        p.holds(i > 0)
         p.key(63235, ALT_SHIFT)
     }
     assert p.spot(1) == (0, 5000) && p.app.note == "The footage ends here"
-    p.tell("{\"kind\":\"repeated\"}")
+    p.holds(true)
     p.key(63234, ALT)
     assert p.spot(1) == (0, 4966)
     p.tell("{\"kind\":\"released\"}")
@@ -212,11 +216,95 @@ test "a held arrow moves picked keyframes as one step" {
     p.letter('u', 0)
     p.press(key_mark(1, "opacity:120000"))
     for i in 0..3 {
-        if i > 0 { p.tell("{\"kind\":\"repeated\"}") }
+        p.holds(i > 0)
         p.key(63235, ALT_SHIFT)
     }
     p.tell("{\"kind\":\"released\"}")
     assert p.keys_at("opacity") == [0i64, 1500, 2000] && p.spot(2).0 == 3000 && p.app.lanes.marks[0].at == 180000
     p.letter('z', CTRL)
     assert p.keys_at("opacity") == [0i64, 1000, 2000]
+}
+
+test "a nudge that no held key makes is a step at once, which everybody hears of" {
+    let p = open()
+    p.press(clip(1, 4))
+    // A plain sign of a style, or a line of the menu: the page says nothing of a key that is held.
+    p.key(63235, ALT)
+    assert p.spot(4).0 == 11033 && !p.app.work.is_open()
+    p.right_click(clip(1, 4))
+    p.app.fingers = true
+    p.command("nudge-on")
+    p.app.fingers = false
+    assert p.spot(4).0 == 11066 && !p.app.work.is_open()
+    p.holds(false)
+    p.key(63235, ALT)
+    assert p.app.work.is_open()
+    p.tell("{\"kind\":\"released\"}")
+    assert p.spot(4).0 == 11100 && !p.app.work.is_open()
+    for want in [11066i64, 11033, 11000] {
+        p.letter('z', CTRL)
+        assert p.spot(4).0 == want
+    }
+}
+
+test "choosing clips by any way lets go of the keyframes" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    // All clips, also when Delete comes next.
+    p.press(key_mark(1, "opacity:0"))
+    p.letter('a', CTRL)
+    assert p.app.lanes.marks.is_empty() && p.app.picked.len() == 10
+    p.key(27, 0)
+    // The same clip in the picture.
+    p.press(key_mark(1, "opacity:0"))
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c2\"],\"more\":false}")
+    assert p.app.lanes.marks.is_empty() && p.picked() == "c2"
+    // Its menu on the timeline, and a line there.
+    p.press(key_mark(1, "opacity:0"))
+    p.right_click(clip(1, 2))
+    assert p.app.lanes.marks.is_empty()
+    p.key(27, 0)
+    // A clip that is taken out of the selection or gone.
+    p.press(key_mark(1, "opacity:0"))
+    p.app.picked = editor.set_of(["c2", "c3"])
+    p.letter('m', 0)
+    assert p.app.lanes.marks.is_empty()
+}
+
+test "with Select more a press picks one more keyframe" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    p.press(key_mark(1, "opacity:0"))
+    p.app.choose(.Gather)
+    p.press(key_mark(1, "opacity:120000"))
+    assert p.app.lanes.marks.len() == 2
+    p.press(key_mark(1, "opacity:120000"))
+    assert p.app.lanes.marks.len() == 1
+}
+
+test "a finger that lay still on a keyframe leaves the film where it is" {
+    let p = open_moving()
+    p.press(clip(1, 2))
+    p.letter('u', 0)
+    let r = p.rect(key_mark(1, "opacity:120000"))
+    let was = p.app.playhead
+    p.tell("{\"kind\":\"finger\",\"does\":\"take\",\"x\":${r.x + 7.0},\"y\":${r.y + 10.0}}")
+    assert p.app.lanes.held.is_some()
+    p.tell("{\"kind\":\"finger\",\"does\":\"rest\",\"x\":${r.x + 7.0},\"y\":${r.y + 10.0}}")
+    assert p.app.playhead == was && p.app.lanes.held.is_none() && p.app.lanes.marks.len() == 1
+}
+
+test "the last keyframe of a clip and the first of the next both have a mark" {
+    let p = open()
+    let _ = try p.app.make("\"do\":\"animation.keys\",\"scene\":\"s\",\"clip\":\"c1\",\"set\":\"opacity\",\"keys\":[[0,0],[3,1]],\"mode\":\"forced\"", "")
+    p.sets("opacity", "[[0,0],[1,1]]")
+    p.app.turn_lanes(["c1", "c2"])
+    p.app.lay()
+    p.redraw()
+    // Both are at 3.0 s.
+    let last = p.rect(marks_of(1).child("lane 0").child("c1 key c1:opacity:360000"))
+    let first = p.rect(marks_of(1).child("lane 0").child("c2 key c2:opacity:0"))
+    assert last.w >= 6.0 && first.w >= 6.0 && last.x + last.w == first.x && first.x == SIDE + 120.0
 }

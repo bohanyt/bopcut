@@ -61,7 +61,7 @@ export function withMoves(first, made, makeOf, { press }, feature) {
 		const svg = draw("svg", { viewBox: "0 0 40 24", "aria-hidden": "true" });
 		svg.append(draw("path", { d }));
 		const one = make("button", { type: "button" }, svg, make("span", { textContent: say(en, id) }));
-		one.addEventListener("click", () => isOff || one.ariaPressed === "true" || press(`moves ${key} ${kind}`));
+		one.addEventListener("click", () => isOff || one.ariaPressed === "true" || press(`moves ${key} ${kind} ${first.moves.slider}`));
 		chips.append(one);
 		return [kind, one];
 	});

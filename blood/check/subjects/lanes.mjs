@@ -116,6 +116,28 @@ export default async function (page, check) {
 		equal((await one("c4")).animations?.["transform.positionY"], undefined, "after None");
 	});
 
+	await check("how far a width of the scale goes is in percent, as its slider", async () => {
+		await select("Reaction");
+		await page.press("Transform", "#title");
+		await page.press("Crop, width and height", "#settings");
+		const row = tab.locator('#settings [data-key="scaleX"]');
+		await row.locator("button.wave").click();
+		const moves = tab.locator("#settings .moves:not([hidden])");
+		await moves.locator("button", { hasText: "Sway" }).click();
+		await page.wait();
+		const far = async () => (await one("c4")).animations["transform.scaleX"].rule.amount;
+		equal(await far(), 0.04, "at first");
+		const field = moves.locator('input[type="text"][aria-label="How far"]');
+		equal(await field.inputValue(), "4", "what is shown");
+		await field.click();
+		await tab.keyboard.type("10");
+		await tab.keyboard.press("Enter");
+		await page.wait();
+		equal(await far(), 0.1, "after 10");
+		await page.look("percent");
+		for (let i = 0; i < 2; i++) await page.key("Control+z");
+	});
+
 	await check("the lanes and the movements in CapCut's style, in both languages", async () => {
 		try {
 			for (const lang of ["en", "id"]) {
@@ -156,6 +178,13 @@ export default async function (page, check) {
 			equal(first, 0.5, "the other keyframe");
 			if (!(second > 1.55)) throw Error(`the held one is at ${second} s`);
 			await phone.look("phone-dragged");
+			// One that lies still gets the menu of that keyframe, and the film stays under the finger.
+			const { playhead } = await phone.report();
+			await hand.hold(...middle(await phone.button("Opacity: keyframe at 0:00.5", "#access")));
+			await phone.wait(300);
+			equal(await phone.tab.evaluate(() => !!document.querySelector('#menu:not([hidden]) [data-key="ease linear"]')), true, "the menu of the keyframe");
+			equal((await phone.report()).playhead, playhead, "the time");
+			await phone.look("phone-menu");
 			await phone.noErrors();
 		} finally {
 			await phone.close();

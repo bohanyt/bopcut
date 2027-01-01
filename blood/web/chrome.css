@@ -572,6 +572,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #icons input { height: var(--control); min-width: 0; padding: 0 var(--gap); border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: inherit; }
 #icons .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); align-content: start; gap: 4px; height: 300px; max-height: 50vh; overflow-y: auto; }
 #icons .list button { display: grid; place-items: center; height: 52px; padding: 0; border-radius: var(--radius); background: #33363c; }
+#icons .list button[hidden] { display: none; }
+#icons .from { flex: 1; align-self: center; color: var(--quiet); }
 #icons p { min-height: 1.3em; margin: 0; color: var(--quiet); }
 #cameras .groups { max-height: 50vh; overflow-y: auto; }
 #cameras label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

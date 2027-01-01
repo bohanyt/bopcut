@@ -192,8 +192,11 @@ export function passKeys() {
 			// The host passes this one on by itself.
 			const signs = [...name].length === 1 || name === "space";
 			const same = name === "space" || event.key.toLowerCase() === name;
-			if (plain && signs && same && (!event.shiftKey || /^[a-z]$/.test(name)))
-				return;
+			if (plain && signs && same && (!event.shiftKey || /^[a-z]$/.test(name))) {
+				if (!ONE_STEP.has(tool)) return;
+				// But not that it is held, nor the repeats.
+				event.stopImmediatePropagation();
+			}
 			// Only the browser knows whether a link was copied, and says so when the key stays its own (links.js).
 			const mayPaste = tool === "paste" && key === "ctrl+v" && !event.repeat;
 			if (!mayPaste) event.preventDefault();
@@ -205,7 +208,7 @@ export function passKeys() {
 			const f = /^f(\d+)$/.exec(name);
 			const code = f ? F1 + Number(f[1]) - 1 : (CODES[name] ?? name.codePointAt(0));
 			if (ONE_STEP.has(tool)) {
-				if (event.repeat && isMoving) send({ kind: "repeated" });
+				send({ kind: "keyHeld", again: event.repeat && isMoving });
 				isMoving = true;
 			}
 			const give = () => inject(EV.key, mods, code, 0);

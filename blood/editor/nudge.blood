@@ -1,9 +1,19 @@
 /// Arrows that move a clip, a cut or keyframes by frames. However long one is held, all it did is one step of the history:
-/// the step stays open until the key is lifted, and each repeat is worked out anew from where it began, as a drag is.
+/// the step stays open until the key is lifted, and each repeat is worked out anew from where it began, as a drag is. But only
+/// where the page said that a key is held (`News.KeyHeld`) and so will say when it is lifted: an open step is not sent, so
+/// nobody else knows of it. What comes from a menu is a step at once.
 namespace editor
 
 /// The step of an arrow. `of` is what it moves, `frames` how far that went, and `marks` the keyframes as they were.
 pub struct Nudging { of: str, frames: i64, done: Vec<project.Edit>, marks: Vec<animation.Mark> }
+
+/// Moves what is picked by so many frames. `clip` is there from the menu of a clip: then that is meant, and no keyframes.
+fn Editor.nudge_by(mut s: Editor, clip: str, frames: i64) {
+    let held = std.mem.replace(mut s.holds, false)
+    if !clip.is_empty() { s.unpick_marks() }
+    s.nudge(frames)
+    if !held { s.end_nudge() }
+}
 
 /// How far the arrow goes in all. Where the key is held, the project is as it was before its step; else a new one begins.
 fn Editor.held_frames(mut s: Editor, of: str, frames: i64) -> i64 {
@@ -63,10 +73,10 @@ fn Editor.end_nudge(mut s: Editor) {
 }
 
 /// Whether a message leaves the step of a held arrow open: the next repeat, and news that come by themselves.
-priv fn keeps_nudge(msg: Msg) -> bool {
+fn keeps_nudge(msg: Msg) -> bool {
     match msg {
         .Choose(c) => c == .NudgeBack || c == .NudgeOn || c == .NudgeFarBack || c == .NudgeFarOn
-        .News(n) => n is .Repeated | .Widths { .. } | .Media { .. } | .Known { .. } | .PlayedTo { .. } | .Shape { .. }
+        .News(n) => n is .KeyHeld { .. } | .Widths { .. } | .Media { .. } | .Known { .. } | .PlayedTo { .. } | .Shape { .. }
         _ => false
     }
 }

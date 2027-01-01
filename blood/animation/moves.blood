@@ -1,7 +1,8 @@
 /// "Moves by itself" beside each setting that can have keyframes, in every panel: a sway, a loop, a wiggle, a spring, or
 /// going along with the same setting of another clip, with its numbers and a picture of how it goes. The keys of these
-/// parts begin with "moves", then the name of the setting and what is pressed or typed: "moves x sway". The editor gives
-/// them to this package, whichever panel the setting stands in.
+/// parts begin with "moves", then the name of the setting and what is pressed or typed: "moves x sway". After that
+/// comes what the slider of the setting goes through (`slider_word`): each panel has its own, and "how far" is in its numbers.
+/// The editor gives these keys to this package, whichever panel the setting stands in.
 namespace animation
 
 priv const FAR_ROUND: Slider = Slider { least: 0.2, most: 12.0, step: 0.1, unit: "s" }
@@ -28,8 +29,7 @@ priv fn movement_of(s: project.Scene, c: project.Clip, name: str) -> Movement {
 }
 
 /// How far a sway or a wiggle goes at first: enough to be seen, and little enough to keep.
-priv fn first_amount(p: project.Project, s: project.Scene, name: str, f: Found) -> f64 {
-    let slider = slider_of(name, f.limits, f.path.starts_with("masks."))
+priv fn first_amount(p: project.Project, s: project.Scene, name: str, f: Found, slider: Slider) -> f64 {
     let step = slider.step / slider.scale
     let words: Vec<str> = std.text.split(name, ".")
     let last = if words.len() > 1 { ".${words[words.len() - 1]}" } else { "" }
@@ -51,6 +51,8 @@ fn Sheet.moves_of(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<s
     let now = same_of(s, ids) { c => movement_of(s, c, name).kind }
     let v = feature.Values.new()
     v.text("now", now)
+    let shown = slider_word(slider)
+    v.text("slider", shown)
     if is_color { v.flag("color", true) }
     if now.is_empty() || now == "none" { return v.done() }
     let own = Sheet { rows: [], id: sheet.id }
@@ -58,8 +60,8 @@ fn Sheet.moves_of(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<s
     match now {
         "sway" | "wiggle" => {
             let most = slider.most
-            if s.clip(ids[0]) is .Some(c) { if find_first(s, c, name) is .Some(f) { most = std.f64.min(first_amount(p, s, name, f) * 10.0 * slider.scale, slider.most - slider.least) } }
-            own.number("$pre amount", "How far", "Seberapa jauh", rule_number(s, ids, name, "amount"), Slider { least: 0.0, most: std.f64.max(most, slider.step), step: slider.step, unit: slider.unit.clone(), scale: slider.scale })
+            if s.clip(ids[0]) is .Some(c) { if find_first(s, c, name) is .Some(f) { most = std.f64.min(first_amount(p, s, name, f, slider) * 10.0 * slider.scale, slider.most - slider.least) } }
+            own.number("$pre amount $shown", "How far", "Seberapa jauh", rule_number(s, ids, name, "amount"), Slider { least: 0.0, most: std.f64.max(most, slider.step), step: slider.step, unit: slider.unit.clone(), scale: slider.scale })
             if now == "sway" { own.number("$pre seconds", "One round", "Satu putaran", rule_number(s, ids, name, "seconds"), FAR_ROUND) } else {
                 own.number("$pre perSecond", "Times a second", "Kali per detik", rule_number(s, ids, name, "perSecond"), OFTEN)
                 own.button("$pre again", "Another movement", "Gerakan lain", true)
@@ -75,6 +77,16 @@ fn Sheet.moves_of(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<s
             own.number("$pre delay", "Delay", "Jeda", same_number(s, ids) { c => if movement_of(s, c, name).follow is .Some(link) { link.delay } else { 0.0 } }, LATER)
         }
         _ => {}
+    }
+    // The other direction can do the same, and then all of this is for both.
+    if s.clip(ids[0]) is .Some(c) && now != "follow" && !is_color {
+        if other_way(s, c, name) is .Some(other) {
+            let both = same_of(s, ids) { k => if is_together(s, k, name, other) { "on" } else { "off" } } == "on"
+            if both || can_do(s, c, other, now) {
+                let (en, id) = label_for(bare_name(other))
+                own.toggle("$pre same", "Same for $en", "Sama untuk $id", both)
+            }
+        }
     }
     own.button("$pre bake", "Turn into keyframes", "Jadikan keyframe", true)
     v.json("inside", "[${std.text.join(own.rows, ",")}]")
@@ -95,15 +107,74 @@ priv fn find_first(s: project.Scene, c: project.Clip, name: str) -> Option<Found
     if found.is_empty() { .None } else { .Some(found[0].clone()) }
 }
 
-/// "moves x sway" as the setting and what is meant of it.
-priv fn moves_key(key: str) -> Option<(str, str)> {
+/// What a slider goes through as one word, "0/400/1/100/%": both ends, a step, how many of its numbers are one of the
+/// setting, and the unit. An end that is not there is empty.
+priv fn slider_word(slider: Slider) -> str {
+    let out: Vec<str> = [if x.is_finite() { exact(x) } else { "" } for x in [slider.least, slider.most, slider.step, slider.scale]]
+    out.push(slider.unit.replace(" ", ""))
+    std.text.join(out, "/")
+}
+
+priv fn slider_in(word: str) -> Option<Slider> {
+    let parts: Vec<str> = std.text.split(word, "/")
+    if parts.len() < 5 { return .None }
+    let numbers: Vec<Option<f64>> = []
+    for i in 0..4u64 {
+        let one: Option<f64> = .None
+        if !parts[i].is_empty() { one = .Some(std.num.parse_f64(parts[i]) catch { std.Malformed { .. } => return .None }) }
+        numbers.push(one)
+    }
+    let step = numbers[2] ?? return .None
+    let scale = numbers[3] ?? return .None
+    if !(step > 0.0 && scale > 0.0 && step.is_finite() && scale.is_finite()) { return .None }
+    .Some(Slider { least: numbers[0] ?? picture.Limits.NONE.min, most: numbers[1] ?? picture.Limits.NONE.max, step, scale, unit: parts[4].clone() })
+}
+
+/// "moves x sway 0/400/1/100/%": the setting, what is meant of it, and its slider where the panel said that.
+priv struct Meant { name: str, what: str, slider: Option<Slider> }
+
+priv fn moves_key(key: str) -> Option<Meant> {
     let rest = after_word(key, "moves ")?
     let words: Vec<str> = std.text.split(rest, " ")
-    if words.len() == 2 { .Some((words[0].clone(), words[1].clone())) } else { .None }
+    if words.len() < 2 || words.len() > 3 { return .None }
+    .Some(Meant { name: words[0].clone(), what: words[1].clone(), slider: if words.len() == 3 { slider_in(words[2]) } else { .None } })
+}
+
+/// The last word of a name: "centerX" of "masks.rectangle.centerX".
+priv fn bare_name(name: str) -> str {
+    let words: Vec<str> = std.text.split(name, ".")
+    words[words.len() - 1].clone()
+}
+
+/// The same setting of the other direction, "y" for "x" and "scaleY" for "scaleX", when the clip has it.
+priv fn other_way(s: project.Scene, c: project.Clip, name: str) -> Option<str> {
+    let end = name.len() - 1
+    let other = if name == "x" { "y" } else if name == "y" { "x" } else if name.ends_with("X") { "${name[0..end]}Y" } else if name.ends_with("Y") { "${name[0..end]}X" } else { return .None }
+    let f = find_first(s, c, other)?
+    if f.is_color || f.is_choice { .None } else { .Some(other.clone()) }
+}
+
+/// Whether both directions do the same. Each trembles its own way, and a clip that was cut goes on where it was.
+priv fn is_together(s: project.Scene, c: project.Clip, name: str, other: str) -> bool {
+    let a = movement_of(s, c, name)
+    let b = movement_of(s, c, other)
+    if a.kind != b.kind || a.kind == "none" || a.kind == "follow" { return false }
+    if (a.rule.text("mode") ?? "repeat") != (b.rule.text("mode") ?? "repeat") { return false }
+    for key in ["amount", "seconds", "perSecond", "past", "settle"] { if a.rule.number(key) != b.rule.number(key) { return false } }
+    true
+}
+
+/// Whether a setting has what this movement needs: two keyframes for a loop and a spring, and no clip it goes along with.
+priv fn can_do(s: project.Scene, c: project.Clip, name: str, kind: str) -> bool {
+    let f = find_first(s, c, name) ?? return false
+    let channel = lanes_of(c, f)[0].channel.clone()
+    channel.follow.is_none() && (!(kind == "loop" || kind == "spring") || channel.keys.len() > 1)
 }
 
 /// What a press or a typed value does there. A loop and a spring are refused while there are no two keyframes.
-priv fn move_itself(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, what: str, value: str, at: tempo.Time) -> feature.Reply fails { Stop } {
+priv fn move_itself(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, meant: Meant, value: str, at: tempo.Time) -> feature.Reply fails { Stop } {
+    let name = meant.name
+    let what = meant.what
     if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
     let t = turn_of(p)
@@ -112,6 +183,11 @@ priv fn move_itself(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec
         let found = settings_of(s, c, name)?
         let was = movement_of(s, c, name)
         let paths: Vec<str> = [f.path.clone() for f in found]
+        let slider = meant.slider.clone() ?? slider_of(name, found[0].limits, found[0].path.starts_with("masks."))
+        // What both directions do is set and ended for both.
+        let other = other_way(s, c, name) ?? ""
+        let both = !other.is_empty() && is_together(s, c, name, other)
+        if both && (what == "none" || what == "bake" || what == "mirror" || what == "amount" || what == "seconds" || what == "perSecond" || what == "past" || what == "settle") { paths.push(other.clone()) }
         let v = for_clips(s, [id.clone()])
         v.json("set", names_json(paths))
         match what {
@@ -120,12 +196,24 @@ priv fn move_itself(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec
                 if was.kind == what { continue }
                 if was.kind == "follow" { t.send("stop", v.clone())? }
                 // Between a sway and a wiggle how far it goes stays.
-                if what == "sway" || what == "wiggle" { v.json("amount", exact(was.rule.number("amount") ?? first_amount(p, s, name, found[0]))) }
+                if what == "sway" || what == "wiggle" { v.json("amount", exact(was.rule.number("amount") ?? first_amount(p, s, name, found[0], slider))) }
                 if what == "loop" && ends_elsewhere(c, paths[0]) { v.flag("mirror", true) }
-                // A place that trembles one way only looks broken.
-                let other = match name { "x" => "y", "y" => "x", _ => "" }
-                if what == "wiggle" && !other.is_empty() && movement_of(s, c, other).kind == "none" { paths.push(other.clone()); v.json("set", names_json(paths)) }
+                // What did the same goes along. And what trembles one way only looks broken, so the other way does too.
+                let along = both || (what == "wiggle" && !other.is_empty() && movement_of(s, c, other).kind == "none")
+                if along && can_do(s, c, other, what) { paths.push(other.clone()); v.json("set", names_json(paths)) } else if both {
+                    let one = for_clips(s, [id.clone()])
+                    one.text("set", other)
+                    t.send("stop", one)?
+                }
                 t.send(what, v)?
+            }
+            "same" => {
+                if other.is_empty() || was.kind == "none" || was.kind == "follow" { continue }
+                v.text("set", other)
+                if both { t.send("stop", v)?; continue }
+                for key in ["amount", "seconds", "perSecond", "past", "settle"] { if was.rule.number(key) is .Some(x) { v.json(key, exact(x)) } }
+                if was.rule.text("mode") == .Some("mirror") { v.flag("mirror", true) }
+                t.send(was.kind, v)?
             }
             "bake" => if was.kind != "none" { t.send("bake", v)? },
             "follow" | "to" => {
@@ -169,7 +257,7 @@ priv fn move_itself(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec
                 t.send("tune", v)?
             }
             "amount" | "seconds" | "perSecond" | "past" | "settle" => {
-                let scale = match what { "amount" => slider_of(name, found[0].limits, found[0].path.starts_with("masks.")).scale, "past" => PAST.scale, _ => 1.0 }
+                let scale = match what { "amount" => slider.scale, "past" => PAST.scale, _ => 1.0 }
                 let (least, most): (f64, f64) = match what { "seconds" => (0.1, 600.0), "perSecond" => (0.1, 30.0), "past" => (0.0, 2.0), "settle" => (0.05, 10.0), _ => (0.0, 100000.0) }
                 v.json(what, exact(std.f64.clamp(sheet.typed_number(value, scale)?, least, most)))
                 t.send("tune", v)?

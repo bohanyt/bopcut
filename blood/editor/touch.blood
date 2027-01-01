@@ -64,6 +64,11 @@ fn Editor.finger(mut s: Editor, does: str, x: f32, y: f32) {
             }
         }
         "move" => { if s.lanes.held.is_some() { s.marks_to(x, down) } else if s.held_note.is_some() { s.note_to(along) } else if s.drag.is_some() { s.drag_to(x, down, false) } }
+        // It lay still, and its menu comes now: a press of its own it is not, which would pull the film away under the finger.
+        "rest" => {
+            s.end_slide(true)
+            if s.lanes.held.is_some() { s.leave_marks() } else if s.held_note.is_some() { s.drop_note() } else { s.drop_drag() }
+        }
         "drop" => {
             s.end_slide(true)
             if s.lanes.held.is_some() { s.drop_marks() } else if s.held_note.is_some() { s.drop_note() } else { s.drop_drag() }

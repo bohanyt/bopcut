@@ -67,7 +67,7 @@ export function feelTimeline(surface) {
 	};
 
 	/** Ends what is going on. `stays`: as it is now, else as it was. */
-	function end(stays) {
+	function end(stays, lets = "drop") {
 		const was = does;
 		// Where it was let go, if that was not told yet.
 		const to = stays && (was === "hold" || was === "end") && told;
@@ -75,7 +75,7 @@ export function feelTimeline(surface) {
 		if (to) finger("move", (last = to));
 		does = "over";
 		if (was === "along") send({ kind: "slid", stays });
-		else if (was === "hold" || was === "end") finger(stays ? "drop" : "leave", last);
+		else if (was === "hold" || was === "end") finger(stays ? lets : "leave", last);
 		else if (was === "down") wake();
 	}
 
@@ -258,8 +258,8 @@ export function feelTimeline(surface) {
 				runOn();
 				return;
 			} else if (does === "hold" && !hasMoved) {
-				end(true);
 				// It lay still: what can be done with it.
+				end(true, "rest");
 				click(from, RIGHT_BUTTON);
 			} else if (does !== "over" && does !== "zoom") end(true);
 			does = "";
