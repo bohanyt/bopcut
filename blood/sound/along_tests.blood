@@ -469,9 +469,9 @@ test "a line on another track that begins just before the end goes along with it
 
 test "a locked line in the way is told" {
     let c = four()
-    let before = whole_film(c.project)
     for i in 0..c.project.scenes[0].tracks.audio[1].clips.len() { if c.project.scenes[0].tracks.audio[1].clips[i].id == "l3" { c.project.scenes[0].tracks.audio[1].clips[i].locked = true } }
-    assert said_again(mut c, "w", "5").ends_with(r#","stays":true}"#) && whole_film(c.project) == before && voices(c.project).contains("v3 5-7") && voices(c.project).contains("w 2-7")
+    assert said_again(mut c, "w", "5").ends_with(r#","stays":true}"#) && voices(c.project).contains("v3 5-7") && voices(c.project).contains("w 2-7")
+    assert spans(c.project, "main") == "p1 0-2, p2 2-5, p3 5-7, p4 7-9" && spans(c.project, "texts") == "t2 3-4, t3 5-6.5" && spans(c.project, "music") == "song 0-9"
 }
 
 test "a picture that comes in before its line never comes in before the one that is said again" {

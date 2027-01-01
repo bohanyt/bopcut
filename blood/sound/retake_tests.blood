@@ -1,0 +1,105 @@
+/// Random films that are cut to recorded lines. One line is said again and again, longer and shorter, and at last as long as
+/// it was: then every clip, key and note is where it was.
+namespace sound
+
+priv fn frames(n: u64) -> f64 { n.to_f64() / 30.0 }
+
+/// Lines one after another, some with a pause between them, and over them pictures cut near their starts and in the middle
+/// of some, titles anywhere, a song with keys, notes. Answers the lines too, in seconds.
+priv fn any_film(mut t: std.Tape) -> (project.Client, Vec<(f64, f64)>) {
+    let grid = tempo.Rate.AT_30.grid()
+    let lines: Vec<(f64, f64)> = []
+    let at_frame: Vec<u64> = []
+    let end = tempo.Time.ZERO
+    for _ in 0..3 + t.pick(3) {
+        let from = grid.ceil(end)
+        if t.pick(3) == 0 { from = from.add(at(frames(t.pick(40)))) }
+        // Eighths of a second are off the frames.
+        let long = (3 + t.pick(28)).to_f64() / 8.0
+        lines.push((from.to_seconds(), from.to_seconds() + long))
+        at_frame.push(grid.frame_at(from).to_u64())
+        end = from.add(at(long))
+    }
+    let over = grid.frame_at(grid.ceil(end)).to_u64()
+    let cuts: Vec<u64> = [0]
+    let beside: [u64; 7] = [0, 7, 8, 8, 8, 9, 10]
+    for i in 0..lines.len() {
+        if i > 0 { cuts.push(at_frame[i] + beside[t.pick(7)] - 8) }
+        let long = (if i + 1 < lines.len() { at_frame[i + 1] } else { over }) - at_frame[i]
+        if long > 30 && t.pick(3) == 0 { cuts.push(at_frame[i] + 10 + t.pick(long - 20)) }
+    }
+    let held: [u64; 4] = [0, 0, 15, 45]
+    cuts.push(over + held[t.pick(4)])
+    if t.pick(2) == 0 { cuts.push(cuts[cuts.len() - 1] + 60) }
+    cuts.sort()
+    let main: Vec<project.Clip> = []
+    let last: u64 = 0
+    for x in cuts {
+        if x < last + 5 { continue }
+        let id = "p${main.len()}"
+        let long = frames(x - last)
+        main.push(if t.pick(5) == 0 { video_from(id, frames(last), long, long + t.pick(4).to_f64()) } else { picture_from(id, frames(last), long) })
+        last = x
+    }
+    let film = frames(last)
+    let song = clip_from("song", .Sound("tune"), 0.0, film)
+    let file = at(film + t.pick(30).to_f64())
+    song.source_duration = .Some(file)
+    song.trim_end = file.sub(at(film))
+    let points: Vec<(f64, f64)> = [(0.0, 0.0)]
+    let key: u64 = 0
+    for _ in 0..t.pick(6) {
+        key += 1 + t.pick(last / 3 + 1)
+        if key < last { points.push((frames(key), 0.0 - t.pick(20).to_f64())) }
+    }
+    volume_of(mut song, points)
+    let c = talked(lines, move main, [song])
+    let texts: Vec<project.Clip> = []
+    let free: u64 = 0
+    for _ in 0..t.pick(5) {
+        let from = free + t.pick(70)
+        let long = 8 + t.pick(50)
+        if from + long > last { break }
+        texts.push(text_from("t${texts.len()}", frames(from), frames(long)))
+        free = from + long
+    }
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: move texts })
+    for i in 0..t.pick(4) {
+        let note = project.Note { time: at(frames(t.pick(last))), id: .Some("n$i"), key: "n$i" }
+        if t.pick(2) == 0 { note.duration = .Some(at(frames(1 + t.pick(40)))) }
+        c.project.scenes[0].notes.push(move note)
+    }
+    (move c, move lines)
+}
+
+/// Where a picture of the main track does not begin where the one before it ends.
+priv fn hole_in(p: project.Project) -> str {
+    let row = p.scenes[0].tracks.main.clips.clone()
+    row.sort_by({ a, b => a.start.cmp(b.start) })
+    for i in 1..row.len() { if row[i - 1].end() != row[i].start { return "before ${row[i].id}" } }
+    ""
+}
+
+test "after any takes, one as long as the first brings all back" (seed: u64, mut t: std.Tape) {
+    for _ in 0..6 {
+        let (c, lines) = any_film(mut t)
+        let before = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+        let k = t.pick(lines.len())
+        let line = "l${k + 1}"
+        let said = before.clone()
+        let told = false
+        for i in 0..1 + t.pick(4) {
+            let length = num((1 + t.pick(70)).to_f64() / 8.0)
+            let got = line_again(mut c, line, "w$i", length)
+            said = "$said\n$line $length s: $got\n${whole_film(c.project)} ${spans(c.project, "voice")}"
+            // What can't go along is told, and then it is for the person to see to.
+            if got.contains("stays") { told = true }
+            if !got.starts_with("ok ") { fail no("refused:\n$said") }
+            if !told && !got.contains("gap") && !hole_in(c.project).is_empty() { fail no("a hole ${hole_in(c.project)}:\n$said") }
+        }
+        let length = num(lines[k].1 - lines[k].0)
+        let got = line_again(mut c, line, "last", length)
+        let after = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+        if !told && !got.contains("stays") && after != before { fail no("not as before:\n$said\n$line $length s: $got\n$after") }
+    }
+}
