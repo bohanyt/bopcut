@@ -191,13 +191,14 @@ try {
 	Show-Front
 	Use-Page sound
 	Use-Page export
-	Wait-Save "Save As"
+	Wait-Save "Save the export"
 	Save-Screen "window-save-as"
+	Test-That "no window warns of this site" (-not ([Seen]::Now() -match "this site"))
 	[Windows.Forms.SendKeys]::SendWait("{ESC}")
 	Use-Page cancelled
 	foreach ($time in 1, 2) {
 		Use-Page export
-		Wait-Save "Save As"
+		Wait-Save "Save the export"
 		[Windows.Forms.SendKeys]::SendWait("^a")
 		[Windows.Forms.SendKeys]::SendWait($film)
 		Start-Sleep -Milliseconds 500
@@ -285,7 +286,7 @@ try {
 	$film = Join-Path $env:RUNNER_TEMP "my films\whole.mp4"
 	Show-Front
 	Use-Page film
-	Wait-Save "Save As"
+	Wait-Save "Save the export"
 	[Windows.Forms.SendKeys]::SendWait("^a")
 	[Windows.Forms.SendKeys]::SendWait($film)
 	Start-Sleep -Milliseconds 500

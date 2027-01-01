@@ -33,6 +33,7 @@ sealed class MainWindow : Form
 	readonly Waiting waiting = new Waiting();
 	readonly Place place = new Place();
 	readonly Closing closing;
+	readonly Saving saving;
 	WebView2 web;
 	CoreWebView2Environment environment;
 	/// <summary>Where the editor is, as "http://127.0.0.1:4870".</summary>
@@ -62,7 +63,8 @@ sealed class MainWindow : Form
 		waiting.Again += Begin;
 		Controls.Add(waiting);
 		place.Restore(this);
-		closing = new Closing(this, () => isShown ? web : null);
+		saving = new Saving(this, IsOurs);
+		closing = new Closing(this, () => isShown ? web : null, saving);
 		editor.Up += (address) => Later(() => IsUp(address));
 		editor.Down += (why, wasUp) => Later(() => IsDown(why, wasUp));
 	}
@@ -172,17 +174,10 @@ sealed class MainWindow : Form
 		core.NavigationCompleted += Came;
 		core.DocumentTitleChanged += (_, __) => Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "bopcut" : core.DocumentTitle;
 		core.ContainsFullScreenElementChanged += (_, __) => place.Full(this, core.ContainsFullScreenElement);
-		core.DownloadStarting += Loads;
+		await saving.Serve(core, environment);
 		core.ProcessFailed += Fell;
 		KeepAwake();
 		if (at != null) Show(at);
-	}
-
-	/// <summary>A download goes where the browser puts it, with its own small window. What becomes of it is in the log.</summary>
-	static void Loads(object _, CoreWebView2DownloadStartingEventArgs e)
-	{
-		CoreWebView2DownloadOperation one = e.DownloadOperation;
-		one.StateChanged += (__, ___) => Program.Log($"Download to {one.ResultFilePath}: {one.State}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
 	}
 
 	void KeepAwake()

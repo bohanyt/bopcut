@@ -113,13 +113,16 @@ const DOES = {
 		await page.waitForFunction((media) => window.editor.projectText().includes(`"${media}"`), sent.media, { timeout: 10000 });
 	},
 	async export(page) {
-		assert.equal(await page.evaluate(() => typeof window.showSaveFilePicker), "function");
+		assert.deepEqual(await page.evaluate(() => [typeof window.showSaveFilePicker, window.bopcutWindow]), ["function", { saves: true }]);
 		await exports(page);
 	},
 	async filmed(page) {
 		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
 		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report().clips > 0, null, { timeout: 60000 });
-		await page.evaluate(() => (window.showSaveFilePicker = undefined));
+		await page.evaluate(() => {
+			window.bopcutWindow.saves = false;
+			window.showSaveFilePicker = undefined;
+		});
 		await prepares(page, "mp4");
 	},
 	async film(page) {
@@ -139,6 +142,7 @@ const DOES = {
 	},
 	async without(page) {
 		await page.evaluate(() => {
+			window.bopcutWindow.saves = false;
 			window.picker ??= window.showSaveFilePicker;
 			window.showSaveFilePicker = undefined;
 		});
@@ -151,7 +155,10 @@ const DOES = {
 	},
 	async downloaded(page) {
 		assert.match(await exported(page), /in your downloads/);
-		await page.evaluate(() => (window.showSaveFilePicker = window.picker));
+		await page.evaluate(() => {
+			window.bopcutWindow.saves = true;
+			window.showSaveFilePicker = window.picker;
+		});
 		await page.keyboard.press("Escape");
 	},
 	async full(page) {

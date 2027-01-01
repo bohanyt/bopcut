@@ -149,7 +149,7 @@ export class Recorder {
 			retry: () => this.#phase === "recovery" && this.#put(),
 			anew: () => this.#anew(),
 			file: () => this.#asFile(),
-			files: () => this.#allFiles(),
+			files: () => (this.#page.giving ?? ((work) => work))(this.#allFiles()),
 			discard: () => this.#discard(),
 			device: () => this.#choose({ device: value ?? "" }),
 			countIn: () => this.#choose({ countIn: COUNTS.includes(Number(value)) ? Number(value) : 0 }),

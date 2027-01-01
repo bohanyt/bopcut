@@ -21,22 +21,26 @@ sealed class Closing
 	{
 		["export"] = ("An export is still going on.", "Ekspornya belum selesai."),
 		["recording"] = ("The recording is not kept yet.", "Rekamannya belum tersimpan."),
+		["download"] = ("A file is still being saved.", "File-nya masih disimpan."),
 		["file"] = ("A file is still on its way.", "Masih ada file yang sedang masuk."),
 		["typed"] = ("What you typed is not saved yet.", "Tulisanmu belum tersimpan."),
 		["steps"] = ("Your last steps are not saved yet.", "Langkah terakhirmu belum tersimpan."),
+		["busy"] = ("Something is still going on.", "Masih ada yang berjalan."),
 		["silent"] = ("The editor doesn't answer.", "Editornya tidak menjawab."),
 	};
 	/// <summary>These end by themselves, so the window can wait for them out of sight.</summary>
-	static readonly string[] EndsAlone = { "export", "file" };
+	static readonly string[] EndsAlone = { "export", "download", "file", "busy" };
 
 	readonly Form window;
 	readonly Func<WebView2> page;
+	readonly Saving saving;
 	bool isAsking, isWaiting, isShuttingDown, mayGo;
 
 	/// <summary>`page` is the view while it shows the editor, else null.</summary>
-	public Closing(Form window, Func<WebView2> page)
+	public Closing(Form window, Func<WebView2> page, Saving saving)
 	{
 		this.window = window;
+		this.saving = saving;
 		this.page = page;
 	}
 
@@ -59,11 +63,12 @@ sealed class Closing
 		isAsking = true;
 		try
 		{
+			saving.Failed.Clear();
 			string what = await Going(true);
-			for (var clock = Stopwatch.StartNew(); what != "" && what != "export" && clock.ElapsedMilliseconds < Moment; what = await Going(false)) await Task.Delay(100);
-			if (what == "")
+			for (var clock = Stopwatch.StartNew(); what != "" && what != "export" && what != Lost && clock.ElapsedMilliseconds < Moment; what = await Going(false)) await Task.Delay(100);
+			if (what == "" || what == Lost)
 			{
-				Go();
+				GoUnlessLost();
 				return;
 			}
 			Choice choice;
@@ -73,7 +78,7 @@ sealed class Closing
 				var look = new Timer { Interval = 500 };
 				look.Tick += async (_, __) =>
 				{
-					if (await Going(false) != "" || !box.Visible) return;
+					if (!await IsOver() || !box.Visible) return;
 					look.Stop();
 					box.Choice = Choice.Now;
 					box.Close();
@@ -85,7 +90,7 @@ sealed class Closing
 			}
 			if (choice == Choice.Keep) return;
 			if (choice == Choice.WhenDone && !await WaitOutOfSight()) return;
-			Go();
+			GoUnlessLost();
 		}
 		finally
 		{
@@ -100,10 +105,37 @@ sealed class Closing
 		isWaiting = true;
 		while (isWaiting)
 		{
-			if (await Going(false) == "") return true;
+			if (await IsOver()) return true;
 			await Task.Delay(500);
 		}
 		return false;
+	}
+
+	/// <summary>Whether nothing goes on any more. Asked twice: between the end of one thing and the next there may be a moment.</summary>
+	async Task<bool> IsOver()
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			string what = await Going(false);
+			if (what == Lost) return true;
+			if (what != "") return false;
+			await Task.Delay(300);
+		}
+		return true;
+	}
+
+	/// <summary>A file that did not get to the disk keeps the window open, and is told of.</summary>
+	void GoUnlessLost()
+	{
+		if (saving.Failed.Count == 0)
+		{
+			Go();
+			return;
+		}
+		if (window.WindowState == FormWindowState.Minimized) Native.ShowWindow(window.Handle, Native.Restore);
+		string lost = string.Join("\n", saving.Failed);
+		saving.Failed.Clear();
+		MessageBox.Show(window, lost, "bopcut", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 	}
 
 	void Go()
@@ -112,8 +144,17 @@ sealed class Closing
 		if (!window.IsDisposed) window.Close();
 	}
 
-	/// <summary>What goes on in the page, or "". "silent" when it does not answer. A take is ended and kept when it `isEnding`.</summary>
+	/// <summary>What `Going` answers when a download failed.</summary>
+	const string Lost = "lost";
+
+	/// <summary>What goes on in the page and with the files that leave it, or "". "silent" when it does not answer. A take is ended and kept when it `isEnding`.</summary>
 	async Task<string> Going(bool isEnding)
+	{
+		string what = await GoingInPage(isEnding);
+		return what != "" ? what : saving.Failed.Count > 0 ? Lost : saving.IsGoing ? "download" : "";
+	}
+
+	async Task<string> GoingInPage(bool isEnding)
 	{
 		WebView2 view = page();
 		if (view?.CoreWebView2 == null) return "";
@@ -124,7 +165,8 @@ sealed class Closing
 			string[] said = (await asked).Trim('"').Split(' ');
 			if (said.Length < 2) return "";
 			Program.Indonesian = said[0] == "id";
-			return Words.ContainsKey(said[1]) ? said[1] : "";
+			// A newer page may know of more than this window.
+			return said[1] == "" || Words.ContainsKey(said[1]) ? said[1] : "busy";
 		}
 		catch (Exception error) when (error is InvalidOperationException || error is COMException)
 		{
@@ -146,7 +188,7 @@ sealed class Closing
 		async void Look()
 		{
 			string now = await Going(true);
-			while (now != "" && now != "export" && now != "silent")
+			while (now != "" && now != "export" && now != "silent" && now != Lost)
 			{
 				what = null;
 				await Task.Delay(100);
@@ -156,7 +198,7 @@ sealed class Closing
 		}
 		Look();
 		for (var clock = Stopwatch.StartNew(); what == null && clock.ElapsedMilliseconds < Short; System.Threading.Thread.Sleep(10)) Application.DoEvents();
-		if (what == "" || what == "silent") return true;
+		if (what == "" || what == "silent" || what == Lost) return true;
 		ShutdownBlockReasonCreate(window.Handle, Program.Say(Words[what ?? "file"].Item1, Words[what ?? "file"].Item2));
 		WaitThenGo();
 		return false;
@@ -166,10 +208,11 @@ sealed class Closing
 	{
 		if (isShuttingDown) return;
 		isShuttingDown = true;
-		while (isShuttingDown && await Going(false) != "") await Task.Delay(300);
+		while (isShuttingDown && !await IsOver()) await Task.Delay(300);
 		ShutdownBlockReasonDestroy(window.Handle);
 		if (!isShuttingDown) return;
-		Go();
+		isShuttingDown = false;
+		GoUnlessLost();
 	}
 
 	/// <summary>The person told Windows to stay.</summary>

@@ -9,11 +9,12 @@ import { keepVersion } from "./versions.js";
 import { media, SECOND } from "./media.js";
 import { panelIn } from "./panel.js";
 import { givenBy, post, sharedSeat } from "./projects.js";
-import { saveAs } from "./save-as.js";
+import { giving, saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
 import { fileList } from "./wants.js";
 import { pauseCopies } from "./small.js";
 import { clearGround, turnGround } from "./still.js";
+import { asksWhere, chooseInWindow } from "./in-window.js";
 import { holdUpdate } from "./updates.js";
 import { say, sizeOf } from "./words.js";
 
@@ -629,6 +630,10 @@ export function exportDialog(surface, view) {
 
 	/** The file the person chooses for the film, null where the browser puts it among the downloads, and undefined when they chose none. */
 	async function chooseFile({ as, file }) {
+		if (asksWhere()) {
+			const chosen = await chooseInWindow({ name: file, ending: as });
+			if (chosen !== null) return chosen;
+		}
 		if (!window.showSaveFilePicker) return null;
 		const asked = performance.now();
 		try {
@@ -656,7 +661,7 @@ export function exportDialog(surface, view) {
 		// The film is the edit at the press, however long the person takes to choose a file.
 		const { scene } = where();
 		const text = projectText();
-		if (mine.as in EDITORS) return handOver(mine.as);
+		if (mine.as in EDITORS) return giving(handOver(mine.as));
 		if (mine.as in PICTURE) {
 			await view.saveFrame();
 			return shut();

@@ -6,6 +6,7 @@ import { keepQuality, onFrame, plays, report, send, wake } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
+import { giving } from "./save-as.js";
 import { clearGround, copyPicture, savePicture } from "./still.js";
 import { cutPreview, cutsOf } from "./stand.js";
 import { say } from "./words.js";
@@ -101,7 +102,7 @@ export function addPreview(surface) {
 		},
 		async saveFrame() {
 			try {
-				note(savePicture(await png()));
+				note(savePicture(await giving(png())));
 			} catch (error) {
 				note(error.message);
 			}

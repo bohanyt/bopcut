@@ -8,6 +8,7 @@ import { askAway, askName, showAbout, showMenu } from "./home-asks.js";
 import { lengthOf } from "./project-facts.js";
 import { inWords } from "./refusals.js";
 import { hasServer } from "./server-there.js";
+import { download } from "./save-as.js";
 import { showSetup } from "./setup.js";
 import { sign } from "./signs.js";
 import { aboutOf, bringTools, namesOf, sayOf, toolsNow } from "./tools.js";
@@ -187,7 +188,7 @@ function actionsOf(project) {
 	const remove = { label: say("Delete", "Hapus"), sign: "delete", bad: true, does: () => removeAll(one) };
 	const about = { label: say("Details", "Rincian"), sign: "info", does: () => showAbout(project, dayOf) };
 	if (alone) return [about, null, remove];
-	const save = { label: say("Save as one file", "Simpan jadi satu file"), sign: "save-file", does: () => make("a", { href: `${addressOf(project)}/file`, download: "" }).click() };
+	const save = { label: say("Save as one file", "Simpan jadi satu file"), sign: "save-file", does: () => download(`${addressOf(project)}/file`) };
 	const away = { label: project.archived ? say("Restore", "Kembalikan") : say("Archive", "Arsipkan"), sign: project.archived ? "restore" : "archive", does: () => putAway(one) };
 	// A newer version of the editor wrote it: this one leaves it as it is.
 	if (project.newer) return [away, about, null, remove];

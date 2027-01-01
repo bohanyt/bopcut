@@ -25,7 +25,7 @@ net=$work/net48/build/.NETFramework/v4.8
 view=$work/webview/lib/net462
 dotnet "$compiler" /nologo /noconfig /nostdlib+ /target:winexe /platform:x64 /optimize+ /deterministic+ /langversion:latest \
 	"/pathmap:$here=." "/out:$out/bopcut.exe" "/win32icon:$here/../bopcut.ico" "/win32manifest:$here/app.manifest" \
-	"/r:$net/mscorlib.dll" "/r:$net/System.dll" "/r:$net/System.Core.dll" "/r:$net/System.Drawing.dll" "/r:$net/System.Windows.Forms.dll" \
+	"/r:$net/mscorlib.dll" "/r:$net/System.dll" "/r:$net/System.Core.dll" "/r:$net/System.Drawing.dll" "/r:$net/System.Windows.Forms.dll" "/r:$net/System.Runtime.Serialization.dll" "/r:$net/System.Xml.dll" \
 	"/r:$view/Microsoft.Web.WebView2.Core.dll" "/r:$view/Microsoft.Web.WebView2.WinForms.dll" "$here"/*.cs
 
 cp "$here/bopcut.exe.config" "$view/Microsoft.Web.WebView2.Core.dll" "$view/Microsoft.Web.WebView2.WinForms.dll" "$work/webview/build/native/x64/WebView2Loader.dll" "$out"

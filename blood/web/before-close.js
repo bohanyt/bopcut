@@ -2,10 +2,10 @@
 // (app/window/Closing.cs); a browser asks by itself, for what has a "beforeunload".
 
 /** By its name what says whether it goes on, and what ends it so that nothing is lost. */
-const all = { recording: [], export: [], file: [], typed: [], steps: [] };
+const all = { recording: [], export: [], download: [], file: [], typed: [], steps: [] };
 
 /**
- * `what`: "recording", "export", "file" (one on its way into the project), "typed" (words nobody saved yet) or "steps" that are
+ * `what`: "recording", "export", "download" (a file for the person), "file" (one on its way into the project), "typed" (words nobody saved yet) or "steps" that are
  * not stored yet. `end()` brings it to an end, for what does not end by itself.
  */
 export const holdClose = (what, isOn, end = () => {}) => void all[what].push({ isOn, end });
