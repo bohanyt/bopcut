@@ -278,7 +278,10 @@ export class SpaceDrawing {
 			}
 			undo.push(lightWithFiles(lamps));
 			const within = (meshes) => meshes.map(ballsOf).filter((balls) => balls.length);
-			const isShadowed = this.#lamps.light(scene, lights, { casters: within(casting), takers: within(taking), floor: floor ? -ground.at.y * unit : null, unit });
+			const casters = within(casting);
+			// Of a space to come only a part may be here: what takes a shadow is compiled as with all of it.
+			if (!casters.length && space.hasCaster) casters.push([{ center: new THREE.Vector3(), radius: 1 }]);
+			const isShadowed = this.#lamps.light(scene, lights, { casters, takers: within(taking), floor: floor ? -ground.at.y * unit : null, unit });
 			if (isShadowed) {
 				for (const mesh of casting) mesh.layers.enable(CASTER);
 				this.#lamps.drawShadows(gl, scene, CASTER);

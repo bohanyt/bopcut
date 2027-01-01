@@ -390,6 +390,7 @@ export class Space3d {
 			work.round = { words: lacking.map(({ words }) => words), names: new Set(thingsFor(lacking, space.things).map(({ name }) => name)), state: {} };
 		}
 		const { round } = work;
+		space.hasCaster = space.things.some(({ casts, blend, model, picture }) => casts && blend === "normal" && (model || picture));
 		space.things = space.things.filter(({ name }) => round.names.has(name));
 		const finished = space.things.filter(({ hasFinish, model }) => hasFinish && model);
 		if (!round.hasEffects) {

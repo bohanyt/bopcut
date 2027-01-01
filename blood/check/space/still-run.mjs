@@ -61,7 +61,7 @@ try {
 			const after = until(Infinity) - until(1.5);
 			const late = pictures.filter(({ firsts }) => firsts.length);
 			console.log(`       ${tree}: ${pictures.length} pictures of the film, ${count} of the screen; the longest waits ${gaps.map(([gap, seconds]) => `${ms(gap)} at ${seconds.toFixed(2)}`).join(", ")}; ${ms(over)} in waits above 50 ms; steps of getting 3D ready: ${until(1.5)} up to the end of the first text, ${after} after it${late.length ? `; made in a picture: ${late.slice(0, 6).map(({ seconds, firsts }) => `${seconds.toFixed(2)} s ${firsts.join(", ")}`).join("; ")}` : ""}`);
-			if (tree === "now") t.check(after === 0 && until(1.5) < 20 && notes.length === 0, "texts that come into a still 3D scene, a picture and a video: what was made for it is not made again", `${until(1.5)} steps for the first text, ${after} for all others`);
+			if (tree === "now") t.check(after === 0 && until(1.5) < 20 && late.length === 0 && notes.length === 0, "texts that come into a still 3D scene, a picture and a video: what was made for it is not made again, and nothing in the middle of a picture", `${until(1.5)} steps for the first text, ${after} for all others, ${late.length} pictures that had to make something`);
 		}
 	});
 
