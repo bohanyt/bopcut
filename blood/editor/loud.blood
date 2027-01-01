@@ -91,7 +91,12 @@ fn draw_heard(s: Editor, t: project.Track, c: project.Clip, at: Span, wave: Wave
         if s.has_loud(t, c, at.b - at.a, wave.high) {
             v.col("loud", ui.Box { h: px(wave.high) }) { mut v =>
                 v.spacer("over", .Fill, px(loud_down(c, wave.high)))
-                v.rect("line", ui.Box { w: px(at.b - at.a), h: px(1.0), style: v.style(ui.Style { bg: .Some(rgb(0xffffff)) }) })
+                // A box over pictures would put all that comes after it on another level, and a page without a graphics
+                // card would draw all of the window again after each cut. A line does not.
+                let w = at.b - at.a
+                v.canvas_static("line", ui.Size { w, h: 1.0 }) { mut g =>
+                    g.line(ui.canvas.Pt.new(0.0, 0.5), ui.canvas.Pt.new(w, 0.5), ui.canvas.StrokeStyle { ink: rgb(0xffffff), width: 1.0 })
+                }
             }
         }
     }
