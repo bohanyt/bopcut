@@ -203,11 +203,11 @@ const FITTED: ReadonlySet<string> = new Set(["fontSize", "textAlign", "caption.m
 /**
  * The text in `preset` instead of the style it has: what a preset does not name (the starter ones name only
  * their own settings) becomes as a new text has it, so no box or outline of the style before stays behind.
+ * Something the person animated keeps its keyframes and its value, unless the preset names it.
  */
 export function replaceTextPreset<T extends CreateTextElement>(element: T, preset: TextStylePreset): T {
-	const own = new Set([...Object.keys(element.params), ...Object.keys(element.animations ?? {})]);
 	const fresh: ParamValues = { ...textParamDefaults(false), ...DEFAULTS.text.element.params };
-	const left = TEXT_STYLE_KEYS.filter((key) => own.has(key) && !(key in preset.style) && !FITTED.has(key) && fresh[key] !== undefined);
+	const left = TEXT_STYLE_KEYS.filter((key) => key in element.params && !element.animations?.[key] && !(key in preset.style) && !FITTED.has(key) && fresh[key] !== undefined);
 	return applyTextPreset(element, { ...preset, style: { ...Object.fromEntries(left.map((key) => [key, fresh[key]])), ...preset.style } });
 }
 
