@@ -663,7 +663,7 @@ test "what an earlier version kept of a clip is read" {
     let text = r#"{"lines":[{"line":"l1","begins":240000,"from":[1,360000,1200000],"to":[1,840000,1200000],"joined":1}],"clip":"B","start":384000,"length":192000,"trim":0,"shows":192000}"#
     for by in [0.0f64, 3.0] {
         let b = picture_from("B", 3.2 + by, 1.6)
-        b.params.set(WAS, .Json(text))
+        b.params.set(WAS, .Json(text.clone()))
         let k = recall(b) ?? { assert false; return }
         assert k.lines[0].begins == at(2.0 + by) && k.lines[0].tied.to.at == at(7.0)
     }

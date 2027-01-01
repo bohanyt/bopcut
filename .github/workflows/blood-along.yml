@@ -26,14 +26,20 @@ jobs:
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
       - name: Its tests
-        run: for f in along takes retake cost; do blood test sound/${f}_tests.blood --slowest 9 || fails=1; done; [ -z "$fails" ]
+        run: for f in along takes retake cost; do blood test sound/${f}_tests.blood || fails=1; done; [ -z "$fails" ]
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
-      - name: The version before
+      - name: What takes cost, and in the version before
         if: always()
         run: |
+          clock() {
+            for i in 1 2 3; do s=$(date +%s%N); blood test sound/cost_tests.blood -k "takes in a long film" > out.txt 2>&1 || tail -5 out.txt; echo "$1: $((($(date +%s%N) - s) / 1000000)) ms"; done
+            blood test sound/cost_tests.blood -k "$2" > out.txt 2>&1; s=$(date +%s%N); blood test sound/cost_tests.blood -k "$2" > out.txt 2>&1; echo "$1, nothing to do: $((($(date +%s%N) - s) / 1000000)) ms"
+          }
+          clock now "no such test"
           git fetch --quiet --depth 1 origin dd922f950e642bd4f5e008208b1b2ee636999fbe
-          git checkout --quiet FETCH_HEAD -- sound/along.blood sound/along_tests.blood sound/retake_tests.blood
-          blood test sound/cost_tests.blood --slowest 9
+          git checkout --quiet FETCH_HEAD -- sound/along.blood sound/along_tests.blood sound/retake_tests.blood sound/takes.blood sound/takes_tests.blood
+          clock before "no such test"
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
+          BLOOD_NO_VERDICT_CACHE: 1

@@ -172,7 +172,7 @@ priv fn wrong_among(film: u64, is_moved: bool) -> str {
 }
 
 /// How many films are not as before, and the first few of them.
-priv fn told_of(wrong: Vec<str>) -> str { "${wrong.len()} ${std.text.join([wrong[i] for i in 0..std.num.min(wrong.len(), 4)], "\n")}" }
+priv fn told_of(wrong: Vec<str>) -> str { "${wrong.len()} ${std.text.join([wrong[i].clone() for i in 0..std.num.min(wrong.len(), 4)], "\n")}" }
 
 test "after any takes of a line, one as long as the first brings all back, also when the film was moved" {
     for is_moved in [false, true] {

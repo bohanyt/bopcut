@@ -14,10 +14,18 @@ priv fn long_film() -> project.Client {
     c
 }
 
-test "takes in a film of 300 clips" {
+test "a long film comes back" {
     let c = long_film()
     let before = whole_film(c.project)
     let said: Vec<(str, str)> = [("l5", "3"), ("l40", "1"), ("l12", "6"), ("l40", "2"), ("l5", "2"), ("l12", "2")]
     for i in 0..said.len() { assert line_again(mut c, said[i].0, "w$i", said[i].1).starts_with("ok ") }
     assert whole_film(c.project) == before
+}
+
+/// So often, for a clock beside it.
+priv const TIMES: u64 = 20
+
+test "takes in a long film" {
+    let c = long_film()
+    for n in 0..TIMES { for i in 1..7 { assert line_again(mut c, "l${i * 9}", "w$n-$i", if n % 2 == 0 { "3" } else { "1" }).starts_with("ok ") } }
 }
