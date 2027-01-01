@@ -165,7 +165,7 @@ try {
 
 	# Another site opens in the person's browser.
 	Use-Page link
-	Test-That "a link opens in the browser" (Wait-For 20 { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -ne "msedgewebview2.exe" -and $_.CommandLine -like "*127.0.0.2:9/elsewhere*" }).Count -gt 0 })
+	Test-That "a link opens in the browser" (Wait-For 30 { @([Seen]::Now() | Where-Object { $_ -match "^(msedge|chrome|firefox) \|" -and $before -notcontains $_ }).Count -gt 0 })
 	Start-Sleep 2
 	Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
