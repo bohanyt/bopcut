@@ -278,7 +278,7 @@ async function run(page, check, { steps }) {
 		await page.press("The last 2 min", "#links");
 		await tab.locator(".coming.failed").waitFor();
 		// The seconds are those of the press, so that one more press and one more try mean the same ones.
-		equal([asked.url, asked.end - asked.start, Math.abs(asked.end - 7200) < 60, asked.last].join(), [`${SITE}/live`, 120, true, undefined].join(), "what the server was asked");
+		equal([asked.url, asked.end - asked.start, Math.abs(asked.end - 7200) < 60, asked.last, asked.near].join(), [`${SITE}/live`, 120, true, undefined, true].join(), "what the server was asked");
 		const first = asked;
 		// It says why, and stays until it was read.
 		equal(await tab.locator(".coming .side").textContent(), "This stream can't be fetched: the site gives no list of its pieces.", "why");
@@ -367,6 +367,24 @@ async function run(page, check, { steps }) {
 		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
 		equal(await note(), "The stream is over, and this is its video", "what it says");
 		await page.key("Escape");
+
+		// Somebody who types in the window again by then keeps what they typed, and the line at the edge says it.
+		about = { title: "Now", live: true, long: 7200 };
+		await looks(`${SITE}/live`, "live now");
+		about = { title: "Now", duration: 300 };
+		isSlow = true;
+		letGo = null;
+		await page.press("The last 30 s", "#links");
+		await isAsked();
+		isSlow = false;
+		await tab.evaluate(() => document.querySelector('#bin-head [data-key="link"]').click());
+		await window.waitFor();
+		await field.fill("a cat that");
+		letGo();
+		await tab.locator(".coming.failed").waitFor();
+		equal(await field.inputValue(), "a cat that", "what was typed");
+		await page.key("Escape");
+		await closes();
 
 		// The same while the window is open, which asks each minute. What was filled in stays.
 		await tab.evaluate(() => {

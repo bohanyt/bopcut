@@ -57,7 +57,8 @@ export function bringPicture(url, at = null, instead = null) {
 async function offersVideo({ url, last }, at) {
 	if (last === undefined) return false;
 	const about = await askMedia({ do: "link", url, person: true }, { tell() {} }).catch(() => null);
-	if (!about || about.live) return false;
+	// Somebody may have opened the window for another link meanwhile.
+	if (!about || about.live || document.getElementById("links")?.open) return false;
 	openLinks(url, at);
 	note(isOverNow());
 	return true;
@@ -376,10 +377,10 @@ function linksWindow() {
 			const button = make("button", { type: "button", textContent: named(seconds), ariaLabel: say(`The last ${named(seconds)}`, `${named(seconds)} terakhir`) });
 			button.addEventListener("click", () => {
 				const { url, from, to } = link;
-				// The seconds before the press, also when it is tried again later. A stream that does not say when it began has none
+				// The seconds before the press, also when it is tried again later, as far as the site still has them (`near`). A stream that does not say when it began has none
 				// that can be named: there each press is told apart.
 				const end = Math.floor(now());
-				fetchAll([to === undefined ? { url, last: seconds, press: Date.now() } : { url, start: Math.max(from, end - seconds), end }]);
+				fetchAll([to === undefined ? { url, last: seconds, press: Date.now() } : { url, start: Math.max(from, end - seconds), end, near: true }]);
 			});
 			return button;
 		});

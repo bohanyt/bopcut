@@ -83,7 +83,7 @@ export function wantedOf(list, { start, end, last, near }, began) {
 	const [from, to] = near ? [Math.max(start, window.start), Math.min(end, window.end)] : [start, end];
 	if (to <= from || from < window.start - 0.05 || to > window.end + 0.05)
 		throw cant(`The stream can give ${Math.ceil(window.start)} to ${Math.floor(window.end)} s now, not ${round(start)} to ${round(end)}. Send seconds in that range, or "last" for its last seconds.`);
-	return { from: Math.max(0, from - window.start), long: to - from, start: from, end: to };
+	return { from: Math.max(0, from - window.start), long: to - from, start: near ? round(from) : from, end: near ? round(to) : to };
 }
 
 /**

@@ -133,6 +133,7 @@ test("the list of a stream: its pieces, and which seconds it can give", () => {
 	assert.throws(() => wantedOf(list, { start: 90, end: 105 }, began), /can give 100 to 110 s now, not 90 to 105/);
 	// Near enough: as much of it as is still there, and nothing when all of it is gone.
 	assert.deepEqual(wantedOf(list, { start: 90, end: 105, near: true }, began), { from: 0, long: 5, start: 100, end: 105 });
+	assert.deepEqual(wantedOf(list, { start: 90, end: 112, near: true }, began - 0.25), { from: 0, long: 10, start: 100.3, end: 110.3 });
 	assert.throws(() => wantedOf(list, { start: 90, end: 95, near: true }, began), /can give 100 to 110 s now, not 90 to 95/);
 	assert.throws(() => wantedOf(list, { start: 1, end: 2 }, null), /does not say when it began\. Send "last" for its last seconds, 10 at most/);
 	assert.throws(() => readList('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:4,\na.ts', "https://a.test/"), /encrypted/);
@@ -334,11 +335,17 @@ test("a page follows the full version, stops it and begins it again; one of anot
 	assert.deepEqual(await full(), says({ trip: { is: "failed", why } }));
 	assert.equal(calls().length, count);
 	agents.files.facts = facts;
-	await once({ media: "trip" });
+	// What was told of the last try is not told of this one.
+	assert.deepEqual(await once({ media: "trip" }), [200, { ok: true, media: "trip" }]);
 	assert.deepEqual(await full(), says({}));
 	assert.equal(bin()[0].light, undefined);
 	assert.deepEqual(await once({ media: "trip" }), [200, { ok: true, media: "trip" }], "it is there already");
 	assert.match((await once({ media: "other" }))[1].why, /There is no file "other"/);
+	// Taken out and brought in again, it comes again: what was known of the one before is forgotten.
+	await ask({ do: "media.remove", media: "trip" });
+	await ask({ do: "media.fetch", url: `${SITE}/big`, light: true });
+	assert.deepEqual(await full(), says({}));
+	assert.equal(bin()[0].light, undefined);
 	// An agent has media.fetch for that.
 	assert.match(await ask({ do: "media.full", media: "trip" }), /Only the server does that/);
 });
@@ -588,6 +595,19 @@ test("the end of a stream that is not listed yet is waited for, and one that is 
 	const got = await links.fetch({ url: `${SITE}/live`, live: true, start: 105, end: 108 });
 	assert.deepEqual([got.start, got.end, asked.filter((one) => one.endsWith(".m3u8")).length], [105, 108, 3]);
 	await got.drop();
+	// A site that keeps less than the part: the end is waited for, and what is still there of the rest comes.
+	await runningStream(t, root, { late: 2 });
+	const rest = await links.fetch({ url: `${SITE}/live`, live: true, start: 90, end: 108, near: true });
+	assert.deepEqual([rest.start, rest.end], [100, 108]);
+	await rest.drop();
+	// The beginning of a stream that keeps all of it stays where it is.
+	await runningStream(t, root, { release_timestamp: Date.parse("2026-01-01T00:01:40Z") / 1000 });
+	await links.useCookies("");
+	assert.deepEqual([(await links.info(`${SITE}/live`)).from, (await links.info(`${SITE}/live`)).to], [0, 8]);
+	t.mock.method(Date, "now", () => now() + 10000);
+	const all = await links.info(`${SITE}/live`, { isNow: true });
+	assert.ok(all.from === 0 && all.to >= 18, `${all.from} to ${all.to}`);
+	t.mock.restoreAll();
 	await writeFile(process.env.FAKE_LIVE, JSON.stringify({ is_live: false, duration: 60 }));
 	await assert.rejects(links.fetch({ url: `${SITE}/live`, live: true, last: 3 }), /This stream is over by now/);
 	assert.deepEqual(await readdir(`${root}/.fetch`), []);
@@ -595,12 +615,19 @@ test("the end of a stream that is not listed yet is waited for, and one that is 
 
 test("each press for the last seconds is a file of its own, where a stream does not say when it began", { ...FFMPEG, skip: FFMPEG.skip || TIME.skip }, async (t) => {
 	// Nobody waits for the file, so the next ask comes while it is still fetched.
-	const { root, ask, bin } = await start(t, { anywhere: true, patience: 1 });
+	const { root, agents, ask, bin } = await start(t, { anywhere: true, patience: 1 });
 	await runningStream(t, root, { release_timestamp: undefined });
 	await ask({ do: "new", name: "Film" });
 	for (const press of [1, 2, 2, 1]) assert.match(await ask({ do: "media.fetch", url: `${SITE}/live`, last: 3, press }), /It is still being fetched/);
 	await until(async () => bin().length >= 2 && !(await readdir(`${root}/.fetch`)).length, "both files");
 	assert.equal(bin().length, 2, "a file for each press, however often it is asked for");
+	// A press that names its seconds, of which the first ones are gone: the file says which it has.
+	await runningStream(t, root);
+	await agents.links.useCookies("");
+	const press = { do: "media.fetch", url: `${SITE}/live`, start: 95, end: 103, near: true };
+	await until(async () => !/still being fetched/.test(await ask(press)), "the rest of the part");
+	const { name, linkFrom, linkTo } = bin().at(-1);
+	assert.deepEqual([name, linkFrom, linkTo], ["Now 100-103.mp4", 100, 103]);
 });
 
 test("the page gets no picture from an address that is not public", async (t) => {

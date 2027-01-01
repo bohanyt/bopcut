@@ -25,7 +25,7 @@ const FOLDER = ".fetch";
 const KNOWN = { video: 600000, live: 20000 };
 /** So many seconds may be missing at the end of a part of a stream that runs: they are waited for. */
 const SOON = 30;
-const isSoon = ({ end, near }, window) => !near && end > window.end + 0.05 && end - window.end <= SOON;
+const isSoon = ({ end, isNow }, window) => !isNow && end > window.end + 0.05 && end - window.end <= SOON;
 /** What has to be free on the disk before anything is fetched. */
 const SPARE = 1024 * 1048576;
 /** The browsers whose logins yt-dlp can use. */
@@ -203,7 +203,8 @@ export class Links {
 		if (age < (old?.live ? KNOWN.live : KNOWN.video)) {
 			if (!isNow || old.info.to === undefined) return old.info;
 			const later = Math.floor(age / 1000);
-			return { ...old.info, from: old.info.from + later, to: old.info.to + later };
+			// One that keeps its beginning still has it.
+			return { ...old.info, from: old.info.from && old.info.from + later, to: old.info.to + later };
 		}
 		for (const [key, { at }] of this.#known) if (Date.now() - at > KNOWN.video) this.#known.delete(key);
 		return this.#noted(url, await this.#ask(url));
@@ -282,8 +283,8 @@ export class Links {
 	/**
 	 * Fetches what `plan` says to a file of its own and answers `{ path, start, end, drop() }`: `start` and
 	 * `end` of a part, in seconds of the video. `plan` is `{ url, start, end, last, height, audio }`; without
-	 * times it is the whole video. Of a stream that runs, `near` takes as much of the part as the site still has, and `small`
-	 * its smallest version. `told({ part, left, bytes })` hears how far it is: a share, seconds.
+	 * times it is the whole video. Of a stream that runs, `near` takes as much of the part as the site still has, `isNow` does
+	 * not wait for an end that is not listed yet, and `small` takes its smallest version. `told({ part, left, bytes })` hears how far it is: a share, seconds.
 	 * `drop()` takes away what is left of it.
 	 */
 	async fetch(plan, { signal, told = () => {} } = {}) {
@@ -324,7 +325,7 @@ export class Links {
 
 	/** The sound of a part, for who writes down what is said in it: `{ sound, start, end }`, `sound` a WAV file of 16 kHz. */
 	async sound(plan, { signal, told } = {}) {
-		const made = await this.fetch({ ...plan, audio: true, small: true, near: true }, { signal, told });
+		const made = await this.fetch({ ...plan, audio: true, small: true, near: true, isNow: true }, { signal, told });
 		try {
 			const path = `${made.path}.wav`;
 			await this.#program([this.ffmpeg], ["-v", "error", "-nostdin", "-y", "-i", made.path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", path], { signal, missing: "The sound can't be read: FFmpeg is not installed." });

@@ -2187,7 +2187,7 @@ export class Agents {
 		try {
 			if (typeof fields.url !== "string" || !fields.url.trim()) return { ...fields, do: name };
 			const kept = this.outside.kept(project, "media") ?? {};
-			const { do: _d, stop, press, ...wish } = fields;
+			const { do: _d, stop, press, near, ...wish } = fields;
 			let first = seat.message("media.plan", { url: wish.url });
 			if (!first.ok) throw new Refusal("call", first.why);
 			const { url } = first.got;
@@ -2215,13 +2215,14 @@ export class Agents {
 			// The part as it was understood, with the moment the link itself said.
 			const { url: _u, name: _n, ...part } = first.got;
 			const { start: _s, end: _e, duration: _l, ...rest } = wish;
-			// The last seconds are others at each press of a button, which `press` tells apart.
-			const key = `fetch ${project} ${url} ${JSON.stringify(part)}${press === undefined ? "" : ` ${press}`}`;
+			// The last seconds are others at each press of a button, which `press` tells apart. With `near` as much of the part is
+			// taken as the site still has.
+			const key = `fetch ${project} ${url} ${JSON.stringify(part)}${press === undefined ? "" : ` ${press}`}${near ? " near" : ""}`;
 			if (stops) {
 				this.#jobs.get(key)?.end.abort();
 				throw new Refusal("call", this.#jobs.has(key) ? "It is not fetched any further." : "This is not being fetched.");
 			}
-			return { do: name, media: await this.#inTime(key, until, (how) => this.#fetched(project, { ...rest, url, ...part }, how)) };
+			return { do: name, media: await this.#inTime(key, until, (how) => this.#fetched(project, { ...rest, url, ...part }, how, near === true)) };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
@@ -2404,7 +2405,7 @@ export class Agents {
 	}
 
 	/** Fetches what a link leads to into the bin, and answers the id it has there. */
-	async #fetched(project, wish, how) {
+	async #fetched(project, wish, how, near = false) {
 		const link = await this.links.info(wish.url);
 		const at = (work) => this.#at(project, "links", ({ seat }) => work(seat));
 		const plan = await at((seat) => seat.message("media.plan", { ...wish, link, kept: this.outside.kept(project, "media") ?? {} }));
@@ -2413,7 +2414,7 @@ export class Agents {
 		// A small copy first, when the full one is larger and its size is known: clips are laid out for that size.
 		const large = plan.got.light ? await this.links.size(plan.got.url, plan.got.height) : null;
 		const light = large && Math.min(large.width, large.height) > LIGHT;
-		const made = await this.links.fetch(light ? { ...plan.got, height: LIGHT } : plan.got, how);
+		const made = await this.links.fetch(light ? { ...plan.got, height: LIGHT } : { ...plan.got, ...(near && { near }) }, how);
 		try {
 			const { unread, ...known } = await this.files.facts(made.path);
 			const kind = plan.got.audio ? "audio" : "video";
@@ -2421,7 +2422,8 @@ export class Agents {
 			const long = made.end !== undefined ? made.end - made.start : (plan.got.last ?? link.duration);
 			const id = await at(async (seat) => {
 				const ending = extname(made.path);
-				const wanted = made.start !== undefined && plan.got.last ? plan.got.name.replace(/\.\w+$/, ` ${made.start}-${made.end}`) : plan.got.name.replace(/\.\w+$/, "");
+				const plain = plan.got.name.replace(/\.\w+$/, "");
+				const wanted = made.start === undefined ? plain : plan.got.last ? `${plain} ${made.start}-${made.end}` : plain.replace(` ${plan.got.start}-${plan.got.end}`, ` ${made.start}-${made.end}`);
 				const named = seat.message("media.name", { name: `${wanted}${light ? " light" : ""}${ending}`, taken: await this.files.copies(project) });
 				if (!named.ok) throw new Refusal("call", named.why);
 				const path = await this.files.settle(project, made.path, named.got.name);
@@ -2460,7 +2462,7 @@ export class Agents {
 	#goOn(project) {
 		for (const { id, light, link } of this.#smallOf(project)) {
 			const key = `full ${project} ${id}`;
-			if (link && !light.stopped && !this.#jobs.has(key) && !this.#missed.has(key)) this.#full(project, id).catch(() => {});
+			if (link && !light.stopped && !this.#filling(project, id) && !this.#missed.has(key)) this.#full(project, id).catch(() => {});
 		}
 	}
 
@@ -2475,10 +2477,14 @@ export class Agents {
 			const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
 			if (!file) return { ok: false, why: `There is no file "${media}" in this project.` };
 			if (file.light && stop === true) await this.#noFull(project, media);
-			else if (file.light)
+			else if (file.light) {
+				// Why the last one did not come was told already.
+				const key = `full ${project} ${media}`;
+				if (this.#jobs.get(key)?.over) this.#jobs.delete(key);
 				await this.#begun(project, media).catch((error) => {
 					if (!error.fetching) throw error;
 				});
+			}
 			return { ok: true, got: { media } };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
@@ -2503,6 +2509,14 @@ export class Agents {
 		return isComing ? { ok: false, fetching: { full } } : { ok: true, got: { full } };
 	}
 
+	/** Lets go of the full version of a file that was taken out. */
+	#notFull(project, media) {
+		const key = `full ${project} ${media}`;
+		this.#jobs.get(key)?.end.abort();
+		this.#jobs.delete(key);
+		this.#missed.delete(key);
+	}
+
 	/** Stops fetching the full version, and leaves it at the light copy. That is written first: who looks meanwhile does not go on with it. */
 	async #noFull(project, media) {
 		try {
@@ -2514,7 +2528,11 @@ export class Agents {
 
 	/** Begins with the full version because somebody asked for it, also when it was stopped or has failed, and waits for it until the moment `until`. */
 	async #begun(project, media, until = 0) {
-		this.#missed.delete(`full ${project} ${media}`);
+		const key = `full ${project} ${media}`;
+		// One that failed while nobody asked is told of first.
+		const job = this.#jobs.get(key);
+		if (job?.over?.error && !job.end.signal.aborted) return this.#full(project, media, until);
+		this.#missed.delete(key);
 		if (this.#smallOf(project).some(({ id, light }) => id === media && light.stopped))
 			await this.#at(project, "links", ({ seat }) => this.#send(seat, project, { do: "media.full", media, stopped: false }, false));
 		return this.#full(project, media, until);
@@ -2523,6 +2541,9 @@ export class Agents {
 	/** Fetches the full version of a light copy, and waits for it until the moment `until`. */
 	#full(project, id, until = 0) {
 		const key = `full ${project} ${id}`;
+		// One that came was for a file that went, and is here again as a small copy.
+		const over = this.#jobs.get(key)?.over;
+		if (over && !over.error) this.#jobs.delete(key);
 		return this.#inTime(key, until, async (how) => {
 			const before = this.#turn;
 			let done;
@@ -3141,11 +3162,13 @@ export class Agents {
 			for (const id of out) step?.worded?.delete(id);
 			const go = () => {
 				// In one step another file may have come under the same name since, with its own words, or the same one again.
+				const bin = this.outside.kept(project, "media")?.files ?? [];
 				for (const id of out) {
+					if (!bin.some((file) => file.id === id)) this.#notFull(project, id);
 					if (!step?.worded?.has(id)) this.outside.setWords(project, id, null);
 					this.outside.setLoud(project, id, null);
 				}
-				const played = (this.outside.kept(project, "media")?.files ?? []).map((file) => file.path);
+				const played = bin.map((file) => file.path);
 				for (const path of copies) if (!played.includes(path)) this.files.drop(project, path).catch(() => {});
 			};
 			if (step) step.gone.push(go);
