@@ -5,13 +5,13 @@
 
 :root { --letters: system-ui, sans-serif; } /* Others in most styles: letters/letters.js. */
 
-.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming {
+.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming {
 	color: var(--ink);
 	font: 500 var(--text) var(--letters);
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -41,16 +41,16 @@
 }
 
 #bar { gap: var(--gap); padding: 0 var(--edge); background: var(--toolbar); }
-:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) button {
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) button {
 	flex: none;
 	height: var(--control);
 	padding: 0 var(--edge);
 	border-radius: var(--radius);
 	background: var(--button);
 }
-:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) button:hover { background: var(--button-hover); }
-:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) button:active { background: var(--button-pressed); }
-:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) button:hover { background: var(--button-hover); }
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) button:active { background: var(--button-pressed); }
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
 #bar .space { flex: 1; }
 
 /* A button that shows a drawing (signs.js) in place of its words. */
@@ -64,10 +64,10 @@ button.signed {
 	border-radius: var(--radius);
 	background: none;
 }
-:is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) button.signed { padding: 0; background: none; }
+:is(#bar, #details, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) button.signed { padding: 0; background: none; }
 button.signed:hover { background: var(--button-hover); }
 button.signed:active { background: var(--button-pressed); }
-button.signed[aria-disabled="true"], :is(#bar, #details, #dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
+button.signed[aria-disabled="true"], :is(#bar, #details, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
 svg.sign { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 svg.sign .fill { fill: currentColor; stroke: none; }
 svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
@@ -572,7 +572,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #menu [aria-current="true"] .side { color: var(--ink); }
 
 /* A dialog, in the middle of the window. */
-#dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again {
+#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again {
 	box-sizing: border-box;
 	width: var(--dialog-wide);
 	max-width: calc(100vw - 2 * var(--edge));
@@ -582,11 +582,11 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 	border-radius: var(--menu-radius);
 	box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
 }
-#dialog::backdrop, #like::backdrop, #cameras::backdrop, #icons::backdrop, #swap::backdrop, #save-it::backdrop, #template::backdrop, #again::backdrop { background: rgb(0 0 0 / var(--dim)); }
-:is(#dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
-:is(#dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#dialog::backdrop, #like::backdrop, #cameras::backdrop, #icons::backdrop, #pauses::backdrop, #swap::backdrop, #save-it::backdrop, #template::backdrop, #again::backdrop { background: rgb(0 0 0 / var(--dim)); }
+:is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
+:is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #dialog input { width: 100%; }
-:is(#dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
+:is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
 
 /* Which settings of the copied clip are pasted (like.js). */
 :is(#like, #cameras) { width: 240px; }
@@ -601,13 +601,22 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #icons .list button[hidden] { display: none; }
 #icons .from { flex: 1; align-self: center; color: var(--quiet); }
 #icons p { min-height: 1.3em; margin: 0; color: var(--quiet); }
+/* How many pauses go (pauses.js). */
+#pauses { width: 300px; }
+#pauses h2 { font-weight: 600; }
+#pauses label { display: flex; justify-content: space-between; gap: var(--gap); }
+#pauses [type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+#pauses output { flex: none; }
+#pauses p { min-height: 1.3em; margin: 0; }
+#pauses p.also { min-height: 0; color: var(--quiet); }
+#pauses p.also:empty { display: none; }
 #cameras .groups { max-height: 50vh; overflow-y: auto; }
 #cameras label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(#like, #cameras) label:hover { background: var(--menu-hover); }
 :is(#like, #cameras) label:has(:disabled) { opacity: var(--off); background: none; }
 :is(#like, #cameras) [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-:is(#like, #cameras, #icons, #save-it, #template, #again) button.go { background: var(--accent); font-weight: 600; }
-:is(#like, #cameras, #icons, #save-it, #template, #again) button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+:is(#like, #cameras, #icons, #pauses, #save-it, #template, #again) button.go { background: var(--accent); font-weight: 600; }
+:is(#like, #cameras, #icons, #pauses, #save-it, #template, #again) button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
 /* A template of the selected clips, and its name (templates.js). */
 #template { width: 380px; }

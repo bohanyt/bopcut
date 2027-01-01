@@ -51,6 +51,10 @@ export function fillNeeds() {
 			setTimeout(() => separate(got).catch((error) => note(error.message)));
 			return;
 		}
+		if (got?.needs?.includes("pauses")) {
+			setTimeout(() => closePauses(got).catch((error) => note(error.message)));
+			return;
+		}
 		if (got?.needs?.includes("icon")) {
 			setTimeout(() => import("./icon-window.js").then(({ openIcons }) => openIcons()).catch((error) => note(error.message)));
 			return;
@@ -106,6 +110,13 @@ async function cutOut(got) {
 async function separate(got) {
 	const { separateFor } = await import("./separate.js");
 	await separateFor(got);
+}
+
+/** The pauses of a clip are counted on a card, and cut from there. */
+async function closePauses(got) {
+	const goOn = here();
+	const [{ openPauses }, { loud }] = await Promise.all([import("./pauses.js"), import("./sound/loud.js")]);
+	if (goOn()) await openPauses(got, goOn, (file, more) => soundOfFile("media", file, loud, more));
 }
 
 /** So does reading aloud. The card for it opens with a press of its own. */
@@ -273,6 +284,8 @@ async function fill(got) {
 	if (!needs.includes("measured")) {
 		if (!goOn()) return left;
 		const made = await post(name, fields);
+		// Whose voice has no words was only known with the words of the others.
+		if (made?.needs?.includes("loud") && !fields.loud) return fill(made);
 		if (made?.select) send({ kind: "pickIn", clips: made.select, more: false });
 		// The project has it open: so does the window of who asked for it.
 		if (name === "scenes.cover" && made?.scene) {
