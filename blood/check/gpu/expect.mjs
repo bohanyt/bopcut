@@ -617,7 +617,7 @@ define({}, (p, masks, unit, lies) => {
 					const wide = (s.strokeWidth ?? 0) * LINE * unit;
 					if (wide > 0) {
 						const along = LINE_FAR[m.kind] ? LINE_FAR[m.kind](lx, ly, hw, hh) : d;
-						const stroke = clamp01(wide / 2 + 0.5 - Math.abs(along - ((ALIGN[s.strokeAlign] ?? 0) * wide) / 2));
+						const stroke = there * clamp01(wide / 2 + 0.5 - Math.abs(along - ((ALIGN[s.strokeAlign] ?? 0) * wide) / 2));
 						const c = [1, 3, 5].map((i) => parseInt(s.strokeColor.slice(i, i + 2), 16) / 255);
 						for (let k = 0; k < 3; k++) line[k] = c[k] * stroke + line[k] * (1 - stroke);
 						line[3] = stroke + line[3] * (1 - stroke);

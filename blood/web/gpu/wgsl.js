@@ -505,7 +505,7 @@ fn bars_distance(p: vec2f, half: vec2f, middle: vec2f, turn: vec2f, layer: vec2f
 		else { keep = keep * cover; }
 		if (m2.z > 0) {
 			let middle = line_distance(i32(m1.w), p, m0.zw, d) - m2.w * m2.z * 0.5;
-			let stroke = clamp(m2.z * 0.5 + 0.5 - abs(middle), 0.0, 1.0);
+			let stroke = clamp(m2.z * 0.5 + 0.5 - abs(middle), 0.0, 1.0) * within;
 			lines = m3 * stroke + lines * (1 - m3.a * stroke);
 		}
 	}

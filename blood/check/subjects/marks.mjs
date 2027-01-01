@@ -1,12 +1,13 @@
 // What a clip on the timeline shows of itself: what is in a compound clip, the look of a shape, a sign for its effects,
 // a button for its keyframes, and stripes on the part of a transition.
 import { equal } from "../lib/checks.mjs";
-import { clip, compound, FILES, project, scene, track, video } from "../lib/project.mjs";
+import { clip, compound, project, scene, track, video } from "../lib/project.mjs";
 
-export const seconds = 90;
+export const seconds = 150;
 
 const TICKS = 120_000;
-const shape = (kind, fill) => ({ type: "graphic", definitionId: kind, params: { fill, "transform.scaleX": 0.4, "transform.scaleY": 0.4 } });
+const shape = (kind) => ({ type: "graphic", definitionId: kind });
+const look = (fill, scale = 0.4) => ({ params: { fill, stroke: fill, "transform.scaleX": scale, "transform.scaleY": scale } });
 const blur = { id: "e1", type: "blur", params: { intensity: 20 }, enabled: true };
 const fades = { opacity: { keys: [{ id: "k1", time: 0, value: 0, segmentToNext: "linear", tangentMode: "flat" }, { id: "k2", time: TICKS, value: 1, segmentToNext: "linear", tangentMode: "flat" }] } };
 const SHOW = project("Marks", [
@@ -14,7 +15,7 @@ const SHOW = project("Marks", [
 		"s",
 		"Main scene",
 		[
-			track("g", "Shapes", "graphic", [clip("g1", "Star", shape("star", "#ffe000"), 0, 2500), clip("g2", "Flash", shape("rectangle", "#ffffff"), 3800, 400, { transitionOf: "b" }), clip("g3", "Arrow", shape("arrow", "#00ff40"), 5000, 2500)]),
+			track("g", "Shapes", "graphic", [clip("g1", "Star", shape("star"), 0, 2500, look("#ffe000")), clip("g2", "Flash", shape("rectangle"), 3800, 400, { ...look("#ffffff"), transitionOf: "b" }), clip("g3", "Arrow", shape("arrow"), 5000, 2500, look("#00ff40"))]),
 		],
 		track("m", "Main track", "video", [clip("a", "Opening", video("m1"), 0, 4000, { effects: [blur], animations: fades }), clip("b", "Intro card", compound("inner"), 4000, 6000)]),
 		[],
@@ -23,14 +24,15 @@ const SHOW = project("Marks", [
 	scene(
 		"inner",
 		"Intro card",
-		[track("t2", "", "graphic", [clip("c", "Square", { type: "graphic", definitionId: "rectangle", params: { fill: "#ff0000", "transform.scaleX": 3, "transform.scaleY": 3 } }, 0, 5000)])],
+		[track("t2", "", "graphic", [clip("c", "Square", shape("rectangle"), 0, 5000, look("#ff0000", 3))])],
 		track("t1", "", "video", [clip("d", "Film", video("m2"), 0, 10000, { trimStart: 0, trimEnd: 0 })]),
 		[],
 		{ kind: "compound" },
 	),
 ]);
 
-export default async function (page, check) {
+export default async function (first, check) {
+	const page = await first.another({ film: true, project: null });
 	const { tab } = page;
 	/** How many points of a clip have a color between these two. */
 	const colored = async (name, { x, y, width, height }, low, high) => {
@@ -47,8 +49,6 @@ export default async function (page, check) {
 
 	await check("a compound clip shows what is in it once the page rests", async () => {
 		await page.openProject(SHOW);
-		await tab.evaluate((files) => editor.addFiles(madeUpFiles(files)), FILES.slice(0, 2));
-		await page.settle();
 		await ready();
 		await page.wait(200);
 		await page.look("plain");
@@ -80,7 +80,25 @@ export default async function (page, check) {
 		equal(await red("changed"), 0, "red points, without what was red in it");
 	});
 
+	await check("who goes into a compound clip and comes back finds its pictures", async () => {
+		const box = await page.clip("Intro card");
+		await tab.mouse.dblclick(box.x + 120, box.y + box.height / 2);
+		await page.wait(300);
+		equal((await page.report()).path, 2, "scenes on the way");
+		await page.press("Back to Main scene");
+		await page.wait(200);
+		equal(await tab.evaluate(() => editor.insidesReady()), true, "nothing has to be drawn again");
+	});
+
 	await check("a style with the name on the pictures has them all too", async () => {
+		await page.setStyle("bopcut", "en");
+		await ready();
+		await page.wait(300);
+		await page.look("own");
+		const { x, y } = await page.clip("Opening");
+		await page.click(x + 200, y + 40);
+		await page.click(x + 14, y + 11);
+		await tab.locator("#settings", { hasText: "Blur" }).waitFor({ timeout: 5000 });
 		await page.setStyle("capcut", "en");
 		await ready();
 		await page.wait(300);

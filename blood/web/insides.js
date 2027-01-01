@@ -2,7 +2,7 @@
 // says which there are and gives them numbers (editor/insides.blood). A picture of a scene is drawn from a copy of the
 // project, only for clips that are on the screen, one after the other while nobody touches the page and nothing plays.
 // Until then the closest one stands in, and after a change the old ones do.
-import { beforeDraw, frozenFilm, insides, onFrame, report, wake } from "./bridge.js";
+import { beforeDraw, frozenFilm, insides, onFrame, openFilm, report, send, wake } from "./bridge.js";
 import { pictures } from "./draw/pictures.js";
 import { media } from "./media.js";
 import { copiesRest } from "./small.js";
@@ -35,9 +35,15 @@ let touched = 0;
 let isHeld = false;
 let still = null;
 let of = -1;
-let gone = 0;
+/** The looks of shapes that have a picture, and what the files of the project were when those of scenes were drawn. */
+let looks = new Set();
+let files = new Map();
+let changes = -1;
+/** The window of the editor that knows whether anything can be drawn here, and what it knows. */
+let knows = null;
+let isBlind = false;
 
-/** `view` is the preview: its `still` draws a film, and `draws` is missing where the browser can't. */
+/** `view` is the preview: its `still` draws a film, `draws` is missing until it can, and `blind` where it never will. */
 export const insidesWith = (view) => (still = view);
 
 /** Whether every picture that was asked for is here. */
@@ -52,17 +58,26 @@ const isBusy = () => isAway() || now() - touched < REST;
 beforeDraw(() => {
 	const text = insides();
 	if (text) learn(JSON.parse(text));
-	if (gone !== media.gone.length) {
-		// What a file that is found again shows is missing in the pictures, or the other way round.
-		gone = media.gone.length;
-		for (const one of scenes.values()) renew(one);
+	if (changes !== media.changes) {
+		changes = media.changes;
+		if (isOther()) for (const one of scenes.values()) renew(one);
 	}
 	if (shapes.length) shapes = shapes.filter((shape) => !paint(shape));
 });
 
+/** Whether a file shows something else than before: another one took its place, it is gone, or it is found again. */
+function isOther() {
+	const now = new Map(media.all().map(({ info, film }) => [info.id, film.first]));
+	for (const { id } of media.gone) now.set(id, 0);
+	const before = files;
+	files = now;
+	return [...now].some(([id, first]) => before.has(id) && before.get(id) !== first);
+}
+
 function learn(list) {
 	const opened = report()?.opened;
-	const next = new Map();
+	// Those of a scene that no clip shows now stay: who is in a compound clip comes back.
+	const next = new Map(of === opened ? scenes : []);
 	for (const one of list.scenes) {
 		const place = placeOf(one.first);
 		const had = scenes.get(place);
@@ -76,7 +91,10 @@ function learn(list) {
 	for (const [place, had] of scenes) if (!next.has(place)) forget(had);
 	scenes = next;
 	of = opened;
-	shapes = list.shapes.filter(({ at }) => !pictures.has(at));
+	const wanted = new Set(list.shapes.map(({ at }) => at));
+	for (const at of looks) if (!wanted.has(at)) pictures.remove(at);
+	looks = new Set([...looks].filter((at) => wanted.has(at)));
+	shapes = list.shapes.filter(({ at }) => !looks.has(at));
 }
 
 /** Its pictures are asked for again when they are seen, and stand in until the new ones are there. */
@@ -97,6 +115,7 @@ function paint({ at, kind, settings }) {
 	try {
 		if (!paintShape(canvas, { kind, width: 200, height: 200, settings, seconds: 0.5, duration: 1 })) return false;
 		pictures.set(at, canvas);
+		looks.add(at);
 	} catch (error) {
 		console.info(`No picture of a shape: ${error.message}`);
 	}
@@ -142,7 +161,7 @@ const quiet = () => new Promise((done) => requestIdleCallback(done, { timeout: 3
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const stateNow = () => {
 	const { opened, revision } = report() ?? {};
-	return `${opened} ${revision} ${media.gone.length}`;
+	return `${opened} ${revision} ${media.changes}`;
 };
 
 async function work() {
@@ -229,4 +248,13 @@ const hand = (event) => {
 for (const name of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) addEventListener(name, hand, { capture: true, passive: true });
 for (const name of ["keydown", "wheel"]) addEventListener(name, hand, { capture: true, passive: true });
 document.addEventListener("visibilitychange", soon);
-onFrame(soon);
+onFrame(() => {
+	// Without pictures of what is in them compound clips stay low, as clips without a film.
+	const film = openFilm();
+	if (film !== knows) [knows, isBlind] = [film, false];
+	if (film && still && still.blind !== isBlind) {
+		isBlind = still.blind;
+		setTimeout(() => send({ kind: "draws", on: !isBlind }));
+	}
+	soon();
+});

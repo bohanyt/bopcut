@@ -178,6 +178,8 @@ priv fn move_itself(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec
     if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
     let t = turn_of(p)
+    // A switch is for all the clips, as it was shown: off when it is on for every one of them, else on.
+    let is_on = ids.all({ id => if s.clip(id) is .Some(c) { if what == "mirror" { movement_of(s, c, name).rule.text("mode") == .Some("mirror") } else if other_way(s, c, name) is .Some(other) { is_together(s, c, name, other) } else { false } } else { true } })
     for id in ids {
         let c = s.clip(id) ?? continue
         let found = settings_of(s, c, name)?
@@ -210,7 +212,8 @@ priv fn move_itself(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec
             "same" => {
                 if other.is_empty() || was.kind == "none" || was.kind == "follow" { continue }
                 v.text("set", other)
-                if both { t.send("stop", v)?; continue }
+                if is_on { t.send("stop", v)?; continue }
+                if both { continue }
                 for key in ["amount", "seconds", "perSecond", "past", "settle"] { if was.rule.number(key) is .Some(x) { v.json(key, exact(x)) } }
                 if was.rule.text("mode") == .Some("mirror") { v.flag("mirror", true) }
                 t.send(was.kind, v)?
@@ -253,7 +256,7 @@ priv fn move_itself(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec
                 t.send("tune", v)?
             }
             "mirror" => {
-                v.flag("mirror", was.rule.text("mode") != .Some("mirror"))
+                v.flag("mirror", !is_on)
                 t.send("tune", v)?
             }
             "amount" | "seconds" | "perSecond" | "past" | "settle" => {

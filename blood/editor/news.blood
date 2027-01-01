@@ -30,6 +30,8 @@ pub enum News {
     /// Where the person was, for an editor that started again: `Editor.way_back` made it. In and Out are on
     /// the scene `marked`, and -1 when not set.
     Back { scene: str, playhead: i64, scroll: i64, down: f32, zoom: u64, picked: Vec<str>, marked: str, from: i64, to: i64 }
+    /// Whether the page can draw pictures of the film, see `insides.blood`.
+    Draws { on: bool }
     /// Something random for the ids of new clips.
     Ids { start: str }
     /// What the window before this one counted for the page, see `Editor.report`: this one counts on from there.

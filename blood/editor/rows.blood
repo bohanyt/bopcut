@@ -24,7 +24,7 @@ pub fn Row.end(r: Row) -> i64 { if r.until.is_empty() { 0 } else { r.until[r.unt
 /// Which of `order` is the first that has not ended at `at`.
 fn Row.first_after(r: Row, at: i64) -> u64 { std.slice.partition_point(r.until, { until => until <= at }) }
 
-priv fn look_at(p: project.Project, t: project.Track, place: project.TrackPlace, files: Map<str, Media>, th: Theme, open: Set<str>) -> Row {
+priv fn look_at(p: project.Project, t: project.Track, place: project.TrackPlace, files: Map<str, Media>, th: Theme, open: Set<str>, draws: bool) -> Row {
     let order: Vec<u64> = [i for i in 0..t.clips.len()]
     order.sort_by({ (a: u64, b: u64) -> Ordering => t.clips[a].start.ticks.cmp(t.clips[b].start.ticks) })
     let until: Vec<i64> = []
@@ -36,7 +36,7 @@ priv fn look_at(p: project.Project, t: project.Track, place: project.TrackPlace,
     for i in order {
         last = std.num.max(last, t.clips[i].end().ticks)
         until.push(last)
-        if has_strip(p, files, t.clips[i]) { films = true }
+        if has_strip(p, files, t.clips[i], draws) { films = true }
         if is_sounding(files, t.clips[i]) { sounds = true }
         if !open.is_empty() && open.contains(t.clips[i].id) {
             let own = animation.lanes_in(t.clips[i]).len()
@@ -48,15 +48,15 @@ priv fn look_at(p: project.Project, t: project.Track, place: project.TrackPlace,
 }
 
 /// Brings the rows in line with the open scene. Only tracks that changed are looked at, or all when `all`.
-fn look_again(p: project.Project, here: u64, files: Map<str, Media>, th: Theme, open: Set<str>, all: bool, mut rows: Vec<Row>) {
+fn look_again(p: project.Project, here: u64, files: Map<str, Media>, th: Theme, open: Set<str>, draws: bool, all: bool, mut rows: Vec<Row>) {
     let top: f32 = 0.0
     let k: u64 = 0
     for place in p.scenes[here].track_places() {
         let t = p.scenes[here].track_at(place) ?? continue
         if k == rows.len() {
-            rows.push(look_at(p, t, place, files, th, open))
+            rows.push(look_at(p, t, place, files, th, open, draws))
         } else if all || rows[k].id != t.id || rows[k].seen != t.changed {
-            rows[k] = look_at(p, t, place, files, th, open)
+            rows[k] = look_at(p, t, place, files, th, open, draws)
         }
         rows[k].place = place
         rows[k].top = top

@@ -67,16 +67,81 @@ test "shapes that look the same have one picture, and another look another one" 
     assert p.shows(clip(0, 5).child("title").child("shape"))
     p.sets_number("s", "c6", "cornerRadius", 40.0)
     assert p.app.insides.shapes.lookup("c5") == .Some(red) && p.app.insides.shapes.lookup("c6") != .Some(red)
+    // While a hand drags its setting the picture stays, and then it is that of the last one.
+    let before = p.app.insides.shapes.lookup("c6")
+    p.app.sliding = true
+    p.sets_number("s", "c6", "cornerRadius", 10.0)
+    assert p.app.insides.shapes.lookup("c6") == before
+    p.app.sliding = false
+    p.app.lay()
+    assert p.app.insides.shapes.lookup("c6") != before
+}
+
+fn effects_sign(id: u64) -> ui.Id { clip(0, id).child("title").child("effects sign") }
+
+/// Two clips with effects, the second on the heels of the first.
+fn open_blurred(length: i64) -> Page {
+    let main = track_json("m", "", "video", [clip_json(1, "Beach", "${video("m1")},\"params\":{}$BLUR", 0, length), clip_json(2, "Waves", "${video("m2")},\"params\":{}$BLUR", length, 4000), clip_json(3, "Hills", video("m2"), length + 4000, 4000)])
+    open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], main, [])]))
+}
+
+test "the sign of effects is only one for a plain press that does not move" {
+    let p = open_blurred(4000)
+    let sign = p.rect(effects_sign(1))
+    let (x, y) = (sign.x + 5.0, sign.y + 5.0)
+    // One more to those that are chosen.
+    p.press(clip(0, 3))
+    p.send(ui.engine.EV_DOWN, 1, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    p.send(ui.engine.EV_UP, 1, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    assert p.picked() == "c1 c3"
+    // A drag that begins there takes the clips, and they stay chosen.
+    p.at(ui.engine.EV_DOWN, x, y)
+    p.at(ui.engine.EV_MOVE, x + 40.0, y)
+    assert p.app.drag is .Some(d) && d.open
+    p.at(ui.engine.EV_UP, x + 40.0, y)
+    assert p.picked() == "c1 c3"
+    assert p.app.lay_out().open_settings != "looks"
+    // A hand that trembles drags nothing.
+    let was = p.app.work.project.revision
+    p.drag(x, y, 2.0)
+    assert p.app.work.project.revision == was && p.picked() == "c1"
+    assert p.app.lay_out().open_settings == "looks"
+    // With another tool in hand it is as everywhere else on the clip.
+    p.app.hand = editor.Hand.Slip
+    p.at(ui.engine.EV_DOWN, x, y)
+    assert p.app.drag is .Some(d) && d.fine.is_some()
+    p.at(ui.engine.EV_UP, x, y)
+}
+
+test "where the name lies on the pictures a short clip has the sign that it can be pressed at" {
+    let p = open_blurred(400)
+    p.tell("{\"kind\":\"media\",\"list\":[{\"id\":\"m1\",\"name\":\"a.webm\",\"len\":984000,\"first\":40,\"count\":8}]}")
+    p.tell(kept("bopcut", "en"))
+    let row = root().child("cards").child("at timeline").child("card").child("tl").child("area").child("rows").child("lanes").child("track").index(0).child("clips")
+    let c = p.rect(row.child("clip c1"))
+    assert c.w >= 28.0 && c.w < 42.0
+    let at = row.child("clip c1").child("over").child("title").child("ground").child("effects sign")
+    let sign = p.rect(at)
+    assert sign.x >= c.x + 8.0 && sign.x + sign.w <= c.x + c.w
+    p.press(row.child("clip c3"))
+    p.press(at)
+    assert p.picked() == "c1" && p.app.lay_out().open_settings == "looks"
+}
+
+test "without a card that draws them a compound clip stays low, and is high again with one" {
+    let p = open_with(nested("s"))
+    p.tell("{\"kind\":\"draws\",\"on\":false}")
+    assert p.app.rows[0].base == p.app.theme.row_h && !p.shows(film(0, 2))
+    p.tell("{\"kind\":\"draws\",\"on\":true}")
+    assert p.app.rows[0].base == p.app.theme.film_row_h && p.shows(film(0, 2))
 }
 
 test "the sign on a clip with effects chooses it and opens them, the name beside it only chooses" {
     let main = track_json("m", "", "video", [clip_json(1, "Beach", "${video("m1")},\"params\":{}$BLUR", 0, 4000), clip_json(2, "Waves", video("m2"), 4000, 4000)])
     let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], main, [])]))
-    assert p.shows(clip(0, 1).child("title").child("effects sign")) && !p.shows(clip(0, 2).child("title").child("effects sign"))
+    assert p.shows(effects_sign(1)) && !p.shows(effects_sign(2))
     p.press(clip(0, 2))
-    let sign = p.rect(clip(0, 1).child("title").child("effects sign"))
-    p.at(ui.engine.EV_DOWN, sign.x + 5.0, sign.y + 5.0)
-    p.at(ui.engine.EV_UP, sign.x + 5.0, sign.y + 5.0)
+    p.press(effects_sign(1))
     assert p.picked() == "c1" && p.app.lay_out().open_settings.contains("looks") && p.app.drag.is_none()
     let name = p.rect(clip(0, 1).child("title").child("name"))
     p.at(ui.engine.EV_DOWN, name.x + 10.0, name.y + 5.0)

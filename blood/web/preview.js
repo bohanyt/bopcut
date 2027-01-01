@@ -74,6 +74,10 @@ export function addPreview(surface) {
 		get export() {
 			return !view.gone && view.export && ((how) => view.export(how));
 		},
+		/** Nothing of the film can be drawn here, and that stays so. */
+		get blind() {
+			return !!(view.gone || missing || plain);
+		},
 		/** Why there is no `export` yet. */
 		get missing() {
 			return view.gone || say(...(missing ?? ["The preview is still starting.", "Pratinjau masih disiapkan."]));

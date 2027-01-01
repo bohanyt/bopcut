@@ -104,8 +104,8 @@ pub enum Msg {
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
     OpenSettings(str)
-    /// The effects of a clip, by the sign on it.
-    EffectsOf(str)
+    /// A clip is held at the sign of its effects.
+    GrabSign { id: str, x: f32, y: f32 }
     /// The sheet of a phone: open at a part of a tab, and shut. And the menu of a track, or of the ground without one.
     OpenPart { place: Drawer, feature: str, part: str }
     CloseDrawer
@@ -189,6 +189,10 @@ pub struct Editor {
     waves_told: u64 = 0
     /// What the compound clips and shapes of the open scene show, see `insides.blood`.
     pub insides: Insides = Insides.none()
+    /// Whether the page can draw pictures of them. Without WebGPU it can't.
+    draws: bool = true
+    /// The held clip was taken at the sign of its effects.
+    on_sign: bool = false
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     settings_tabs_opened: Map<str, str> = Map.new()
@@ -453,6 +457,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.come_back(scene, playhead, scroll, down, zoom, picked)
             s.marks = timeline.Marks { scene: marked.clone(), from: if from < 0 { .None } else { .Some(time(from)) }, to: if to < 0 { .None } else { .Some(time(to)) } }
         }
+        .Draws { on } => if on != s.draws { s.draws = on; s.stale = true }
         .Ids { start } => s.ids = timeline.Ids.new("$FIRST_IDS$start-")
         .Counts { saves, laid } => {
             s.saves = std.num.max(s.saves, saves)
@@ -561,10 +566,17 @@ impl ui.App<Msg> for Editor {
                 s.unpick_marks()
                 if more || s.gathers { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y) }
             }
+            .GrabSign { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab(id, .Body, x, y); s.on_sign = s.drag.is_some() }
             .GrabFine { id, fine, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_fine(id, fine, x, y) }
-            .DragTo { x, y, free } => s.drag_to(x, y, free)
-            .Drop => s.drop_drag()
-            .CancelDrag => s.cancel_drag()
+            .DragTo { x, y, free } => { if !s.rests_on_sign(x, y) { s.drag_to(x, y, free) } }
+            .Drop => {
+                // Nothing moved: the press was meant for the sign.
+                let sign = if s.on_sign && s.drag is .Some(d) { d.id.clone() } else { "" }
+                s.on_sign = false
+                s.drop_drag()
+                if !sign.is_empty() { s.show_effects(sign) }
+            }
+            .CancelDrag => { s.on_sign = false; s.cancel_drag() }
             .Scrub { x, start } => {
                 if start { s.scrubbing = true }
                 if s.fingers { s.scrub_at = if start { .Some(s.scroll + s.ticks(x)) } else { .None } } else { s.seek(s.scroll + s.ticks(x)) }
@@ -661,7 +673,6 @@ impl ui.App<Msg> for Editor {
                 s.jumped = ""
                 s.open_drawer(.Settings)
             }
-            .EffectsOf(id) => { s.note = ""; s.pick(id, false); s.open_part(.Settings, "looks", "") }
             .OpenPart { place, feature, part } => s.open_part(place, feature, part)
             .CloseDrawer => s.drawer = .Shut
             .OpenTrack(id) => { s.note = ""; s.menu = .Some(Menu { about: .Track { id: id.clone(), at: -1 }, x: 0.0, y: 0.0 }) }

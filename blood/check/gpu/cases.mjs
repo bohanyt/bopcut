@@ -256,6 +256,12 @@ onFrame("split-text", [effect("rgb-split", { distance: 60 })], { scaleX: 0.5, sc
 onFrame("blur-mask", [effect("blur", { intensity: 40 })], { ...SMALL, scaleX: -0.8, scaleY: 0.8, masks: [mask("heart", { centerX: 0.1, rotation: 20, feather: 10 })] });
 onFrame("blur-mask-inverted", [effect("blur", { intensity: 40 })], { ...SMALL, scaleX: 0.8, scaleY: 0.8, masks: [mask("ellipse", { inverted: true, feather: 10 })] });
 onFrame("vignette-mask-split", [effect("vignette", { intensity: 100 })], { x: 30, masks: [mask("split", { rotation: 30, feather: 20 })] });
+onFrame("blur-mask-line", [effect("blur", { intensity: 40 })], { ...SMALL, masks: [mask("rectangle", { width: 1, height: 1, strokeWidth: 30, strokeColor: "#ff4000", strokeAlign: "outside" })] });
+// A little less high than the canvas, as a video whose own shape is not quite that of the frame: still the canvas, or not
+// any more, and the same at half the size. The picture has no fine lines: to shrink it by so little softens those.
+onFrame("near-vignette", [effect("vignette", { intensity: 100 })], {}, { size: [WIDTH, HEIGHT - 0.4] }, "under");
+onFrame("near-blur", [effect("blur", { intensity: 60 })], {}, { size: [WIDTH, HEIGHT - 0.4] }, "under");
+onFrame("nearly-blur", [effect("blur", { intensity: 60 })], {}, { size: [WIDTH, HEIGHT - 0.8] }, "under");
 const drift = [-60, 0, 60].map((x) => look({ x, scaleX: 0.5, scaleY: 0.5, effects: [effect("vignette", { intensity: 100 })] }));
 add("own-frame-motion", "own", [{ layer: layer("under") }, { layer: { ...layer("card"), looks: [drift[1], ...drift] } }], { own: true });
 

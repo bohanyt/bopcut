@@ -49,7 +49,7 @@ pub fn table() -> Vec<Word> {
         word("Play", "Putar"), word("Pause", "Jeda"), word("Zoom out", "Perkecil"), word("Zoom in", "Perbesar")
         word("Snapping", "Snap otomatis"), word("Clips stick to edges, notes and words\nHold Shift to move freely", "Klip menempel ke tepi, catatan, dan kata\nTahan Shift untuk geser bebas")
         word("Easing of this keyframe", "Easing keyframe ini"), word("Easing of this keyframe\nPut the playhead on a keyframe that has another one after it", "Easing keyframe ini\nTaruh playhead di keyframe yang masih ada keyframe sesudahnya")
-        word("Keyframes", "Keyframe"), word("Show or hide keyframes", "Tampilkan atau sembunyikan keyframe"), word("Show keyframes", "Tampilkan keyframe"), word("Hide keyframes", "Sembunyikan keyframe")
+        word("Keyframes", "Keyframe"), word("Show or hide keyframes", "Tampilkan atau sembunyikan keyframe"), word("Show keyframes", "Tampilkan keyframe"), word("with effects", "pakai efek"), word("Hide keyframes", "Sembunyikan keyframe")
         word("No keyframes on this clip yet", "Klip ini belum punya keyframe"), word("1 keyframe", "1 keyframe"), word("{1} keyframes", "{1} keyframe")
         word("{1} keyframes at {2}", "{1} keyframe di {2}"), word("Keyframe at {1}", "Keyframe di {1}"), word("{1}: keyframe at {2}", "{1}: keyframe di {2}")
         word("Delete keyframe", "Hapus keyframe"), word("Delete keyframes", "Hapus keyframe"), word("Curve…", "Kurva…"), word("Paste curve", "Tempel kurva")

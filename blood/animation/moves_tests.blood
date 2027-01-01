@@ -103,3 +103,14 @@ test "the other direction does the same while its switch is on" {
     assert pressed(mut c, take, 120000, "moves x wiggle").starts_with("ok") && beside(c, take, "y").starts_with("wiggle")
     assert pressed(mut c, take, 120000, "moves x sway").starts_with("ok") && beside(c, take, "y").starts_with("sway")
 }
+
+test "a switch for clips that differ sets them all, and only the next press takes it from all" {
+    let c = project.Client.alone(film())
+    let both = "\"take\",\"box\""
+    assert pressed(mut c, both, 120000, "moves x sway").starts_with("ok") && pressed(mut c, "\"box\"", 120000, "moves x same").starts_with("ok")
+    assert beside(c, both, "x").contains("same= ") && beside(c, "\"box\"", "x").contains("same=on")
+    assert pressed(mut c, both, 120000, "moves x same").starts_with("ok")
+    assert beside(c, "\"take\"", "x").contains("same=on") && beside(c, "\"box\"", "x").contains("same=on") && beside(c, both, "x").contains("same=on")
+    assert pressed(mut c, both, 120000, "moves x same").starts_with("ok")
+    assert beside(c, "\"take\"", "y") == "none" && beside(c, "\"box\"", "y") == "none"
+}

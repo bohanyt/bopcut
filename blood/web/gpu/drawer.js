@@ -20,8 +20,12 @@ const SAME = 0.01;
 /** Whether a `steady` moves the picture at all. */
 const isMoved = (s) => (s.scale ?? 1) > 0 && !!(s.x || s.y || s.turn || (s.scale ?? 1) !== 1);
 const ADDED = -1;
-/** A layer whose middle and sides are this near to those of the canvas is the canvas. */
-const NEAR = 0.25;
+/**
+ * A layer whose middle and sides are this near to those of the canvas is the canvas: half a pixel where its short side
+ * has 1,080. It is a share, so that a preview of any size decides as the export does. A video of 854 by 480 in a frame
+ * of 1,920 by 1,080 is 0.42 of a pixel short at two sides.
+ */
+const NEAR = 0.5 / 1080;
 /** The effects that go by the picture of the file, of which the layer shows a part. */
 const OF_FILE = ["erase", "cutout", "steady"];
 
@@ -504,7 +508,7 @@ export class Drawer {
 		const fh = grow > 1 ? Math.min(MOST, Math.round(h * grow)) : h;
 		const [atX, atY, hx, hy] = caught ? [fw / 2, fh / 2, lw / 2, lh / 2] : [cx, cy, fullW / 2, fullH / 2];
 		const [turn, sx, sy] = caught ? [0, 1, 1] : [look.turn, mx, my];
-		const isFrame = turn % 360 === 0 && sx > 0 && sy > 0 && Math.max(Math.abs(atX - fw / 2), Math.abs(atY - fh / 2), Math.abs(hx - fw / 2), Math.abs(hy - fh / 2)) < NEAR;
+		const isFrame = turn % 360 === 0 && sx > 0 && sy > 0 && Math.max(Math.abs(atX - fw / 2), Math.abs(atY - fh / 2), Math.abs(hx - fw / 2), Math.abs(hy - fh / 2)) < NEAR * Math.min(fw, fh);
 		// From this effect on the frame is worked on, with the layer in its place on it.
 		const framed = isFrame || !effects ? null : firstOfFrame(effects, env);
 		/** Nothing is done to the layer before. */

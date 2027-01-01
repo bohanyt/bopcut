@@ -21,13 +21,17 @@ pub struct Insides {
     pub scenes: Map<str, Inside>
     /// By the clip the number of its look, as a shape is in the middle of its clip. The same look has the same number.
     pub shapes: Map<str, u32>
+    /// What was worked out for each of them, and when it last changed.
+    looks: Map<str, ShapeLook>
     /// The list as the page gets it, which state of the project it is of, and what the page knows.
     text: str = ""
     seen: str = ""
     told: bool = true
 }
 
-fn Insides.none() -> Insides { Insides { scenes: Map.new(), shapes: Map.new() } }
+priv struct ShapeLook { changed: u64, at: u32, text: str }
+
+fn Insides.none() -> Insides { Insides { scenes: Map.new(), shapes: Map.new(), looks: Map.new() } }
 
 /// The scene of a compound clip that has something to be seen. That of a multicam clip shows its recordings themselves.
 priv fn seen_in(p: project.Project, c: project.Clip) -> Option<view project.Scene> {
@@ -49,12 +53,12 @@ priv fn recording_in(p: project.Project, c: project.Clip) -> Option<view project
     inner.track(timeline.shown_angle(inner, angle))
 }
 
-/// Whether a clip has a row of small pictures on it.
-fn has_strip(p: project.Project, files: Map<str, Media>, c: project.Clip) -> bool {
+/// Whether a clip has a row of small pictures on it. `draws`: the page can draw what is in a compound clip.
+fn has_strip(p: project.Project, files: Map<str, Media>, c: project.Clip, draws: bool) -> bool {
     if film_in(files, c).is_some() { return true }
     if !(c.content is .Compound { .. }) { return false }
     if recording_in(p, c) is .Some(t) { return t.clips.any({ x => !x.hidden && film_in(files, x).is_some() }) }
-    seen_in(p, c).is_some()
+    draws && seen_in(p, c).is_some()
 }
 
 /// The number of the picture a clip shows at the time `at` of its file or its scene, or 0.
@@ -121,8 +125,10 @@ priv fn number_of(text: str) -> u64 {
     (sum ^ (sum >> 17)) & 0x3ff_ffff
 }
 
-/// Looks at the compound clips and shapes of the open scene again when the project is another one.
+/// Looks at the compound clips and shapes of the open scene again when the project is another one. Not while a hand
+/// drags something: each of its steps would be another look, and the page makes a picture of every one.
 fn Editor.follow_insides(mut s: Editor) {
+    if s.sliding || s.drag.is_some() { return }
     let here = "${s.opened} ${s.scene().id} ${s.work.project.revision}"
     if here == s.insides.seen { return }
     let next = s.look_inside()
@@ -142,10 +148,17 @@ priv fn Editor.look_inside(s: Editor) -> Insides {
         let t = s.scene().track_at(place) ?? continue
         for c in t.clips {
             if c.content is .Graphic(kind) {
-                let look = picture.shape_look(c) ?? continue
-                let text = look_text(kind, look)
-                let at = (FIRST_LOOK + number_of(text)).to_u32()
+                let had = s.insides.looks.get_view(c.id)
+                let is_same = if had is .Some(one) { one.changed == c.changed } else { false }
+                let one = if is_same && had is .Some(old) { old.to_owned() } else {
+                    let look = picture.shape_look(c) ?? continue
+                    let text = look_text(kind, look)
+                    ShapeLook { changed: c.changed, at: (FIRST_LOOK + number_of(text)).to_u32(), text }
+                }
+                let at = one.at
+                let text = one.text.clone()
                 out.shapes.insert(c.id.clone(), at)
+                out.looks.insert(c.id.clone(), move one)
                 if !known.contains(text) { shapes.push("{\"at\":$at,$text}") }
                 let _ = known.insert(move text)
                 continue
