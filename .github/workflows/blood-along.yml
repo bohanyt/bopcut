@@ -1,0 +1,39 @@
+name: Blood along
+# What a take costs beside the version before it.
+on:
+  push:
+    branches: [blood-w3-along2]
+permissions:
+  contents: read
+concurrency:
+  group: blood-along-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+      - name: Check the package
+        run: blood check sound
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+      - name: Its tests
+        run: for f in along takes retake cost; do blood test sound/${f}_tests.blood --slowest 9 || fails=1; done; [ -z "$fails" ]
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+      - name: The version before
+        if: always()
+        run: |
+          git fetch --quiet --depth 1 origin dd922f950e642bd4f5e008208b1b2ee636999fbe
+          git checkout --quiet FETCH_HEAD -- sound/along.blood sound/along_tests.blood sound/retake_tests.blood
+          blood test sound/cost_tests.blood --slowest 9
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
