@@ -33,6 +33,7 @@ add("line-dashes", "line", { stroke: WHITE, strokeWidth: 10, dash: 20, lineCap: 
 add("arrow", "arrow", { stroke: WHITE, strokeWidth: 8 }, { height: 60, at: [[150, 30, WHITE], [300 - 48 * Math.cos((28 * Math.PI) / 180) + 4, 30 - 48 * Math.sin((28 * Math.PI) / 180) + 2, WHITE]] });
 // One that nobody gave a width, as older projects have them: it grows with its box.
 add("arrow-of-box", "arrow", { stroke: WHITE, strokeWidth: 4, ofBox: true }, { width: 1024, height: 1024, at: [[512, 512, WHITE], [512, 515, WHITE], [512, 518, NONE], [12, 512, NONE], [30, 512, WHITE]] });
+add("line-of-box-dashes", "line", { stroke: WHITE, strokeWidth: 4, dash: 20, lineCap: "butt", ofBox: true }, { width: 1024, height: 1024, at: [[40, 512, WHITE], [80, 512, NONE], [120, 512, WHITE]] });
 add("arrow-filled", "arrow", { stroke: WHITE, strokeWidth: 8, headStyle: "filled", headSize: 30 }, { height: 60, at: [[270, 30, WHITE], [280, 24, WHITE]] });
 add("arrow-half", "arrow", { stroke: WHITE, strokeWidth: 8, drawProgress: 0.5 }, { height: 60, at: [[140, 30, WHITE], [225, 30, NONE]] });
 add("path-box", "path", { stroke: WHITE, strokeWidth: 8, d: "M 0 0 L 100 0 L 100 100", viewBox: "0 0 100 100" }, { width: 200, at: [[100, 0, WHITE], [200, 100, WHITE], [4, 100, NONE]] });

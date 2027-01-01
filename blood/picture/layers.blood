@@ -233,6 +233,9 @@ pub fn shape_look(c: project.Clip) -> Option<project.Params> {
     .Some(settled(.Graphic, kind, own, c.animations, "params.", c.duration.ticks.to_f64() / 2.0))
 }
 
+/// What the editor before this one stored with every line.
+priv const LINE_SETTINGS: [str; 5] = ["strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress"]
+
 /// The settings of its kind. What the rest of the layer says already is not among them.
 priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params {
     let own = project.Params.new()
@@ -250,8 +253,12 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
         }
         .Graphic(kind) => {
             let out = settled(.Graphic, kind, own, c.animations, "params.", local)
-            // A line that nobody gave a width is as thick as its box says, as it always was.
-            if (kind == "line" || kind == "arrow" || kind == "path") && own.index_of("strokeWidth").is_none() && !c.animations.any({ a => a.path == "params.strokeWidth" }) { out.set("ofBox", .Flag(true)) }
+            // A line that nobody gave a width is as thick as its box says, as it always was. So is one of the editor before
+            // this one: that stores all settings of a line with it, which nothing does here.
+            if kind == "line" || kind == "arrow" || kind == "path" {
+                let bare = own.index_of("strokeWidth").is_none() && !c.animations.any({ a => a.path == "params.strokeWidth" })
+                if bare || !LINE_SETTINGS.any({ key => own.index_of(key).is_none() }) { out.set("ofBox", .Flag(true)) }
+            }
             // The camera of a 3D scene turns where it stands, which its look cannot say.
             if kind == "camera3d" && c.params.get_view("held.like") is .Some(_) {
                 let hand = hand_at(c.params, local / TICKS)

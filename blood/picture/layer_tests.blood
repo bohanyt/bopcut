@@ -275,7 +275,9 @@ test "a whip blurs over the look it wears, and a part without a clip before it h
 }
 
 test "a line without a width of its own is as thick as its box says" {
-    for (params, wanted) in [("", true), ("\"strokeWidth\":6", false)] {
+    // All settings are stored with a line of the editor before this one, whatever its width was made.
+    let old = "\"strokeWidth\":6,\"lineCap\":\"round\",\"lineJoin\":\"round\",\"dash\":0,\"drawProgress\":1"
+    for (params, wanted) in [("", true), ("\"strokeWidth\":6", false), ("\"strokeWidth\":6,\"dash\":10", false), (old, true)] {
         let p = project_of(scene_of("s", "", track_of("t", clip_of("a", "graphic", 0, 1000, ",\"definitionId\":\"arrow\",\"params\":{$params}"), false), ""))?
         let .Some(frame) = frame_at(p, "s", tempo.Time.ZERO, sample_media()) else { return assert false }
         let .Layer(layer) = frame.items[0] else { return assert false }
