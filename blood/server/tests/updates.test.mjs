@@ -119,7 +119,7 @@ test("a newer version is fetched, and only what is another; it waits for the per
 test("the window of the version that runs takes the place of another one, forwards and back", TIME, async (t) => {
 	const { home, shelf, updates, log } = await makeProgram(t, null);
 	const windowOf = (name) => ({ "window/bopcut.exe": `exe of ${name}`, "window/Some.Part.dll": "the same dll", "window/bopcut.exe.config": `config of ${name}`, "window/else.js": "not a part of it" });
-	const now = () => Object.fromEntries(readdirSync(home).filter((name) => name !== "app" && name !== "versions").sort().map((name) => [name, readFileSync(join(home, name), "utf8")]));
+	const now = () => Object.fromEntries(readdirSync(home).filter((name) => name !== "app" && name !== "versions").filter((name) => !name.includes(".old")).sort().map((name) => [name, readFileSync(join(home, name), "utf8")]));
 	const has = (name) => ({ "Some.Part.dll": "the same dll", "bopcut.exe": `exe of ${name}`, "bopcut.exe.config": `config of ${name}` });
 	// A version without one changes nothing.
 	writeFileSync(join(home, "bopcut.exe"), "exe of A");
@@ -129,12 +129,15 @@ test("the window of the version that runs takes the place of another one, forwar
 	makeVersion(home, C, { more: windowOf("C") });
 	assert.equal(putWindow(shelf, B), true);
 	assert.deepEqual(now(), has("B"));
+	assert.equal(readFileSync(join(home, "bopcut.exe.old"), "utf8"), "exe of A", "the one before stays until the next start");
 	assert.equal(putWindow(shelf, B), false, "it is there already");
+	assert.ok(!existsSync(join(home, "bopcut.exe.old")));
 	assert.equal(putWindow(shelf, C), true);
 	assert.deepEqual(now(), has("C"));
 	assert.equal(putWindow(shelf, B), true);
 	// One that is still in use, as a folder here, which can't be deleted as a file: nothing is half done.
 	const held = [".old", ".old2", ".old3"].map((end) => join(home, `bopcut.exe${end}`));
+	putWindow(shelf, B);
 	for (const one of held) mkdirSync(one);
 	assert.equal(putWindow(shelf, C), false);
 	for (const one of held.slice(1)) rmdirSync(one);

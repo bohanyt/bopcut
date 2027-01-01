@@ -3,10 +3,11 @@
 // window takes the place of the one that is there: after an update, and after the way back too.
 //
 // Windows lets nobody write over a program that runs, but gives it another name: the window that is open goes on with its
-// old files until it is closed (window/README.md). They go at a later start.
+// old files until it is closed (window/README.md). They stay until the next
+// start that came up.
 
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { madeIn } from "./shelf.js";
 
@@ -38,6 +39,13 @@ export function putWindow(shelf, id) {
 	try {
 		for (const { from, to, sum } of other) {
 			copyFileSync(from, `${to}.new`);
+			// It is on the disk before it gets its name, also when the power fails.
+			const file = openSync(`${to}.new`, "r+");
+			try {
+				fsyncSync(file);
+			} finally {
+				closeSync(file);
+			}
 			if (sumOf(`${to}.new`) !== sum) throw Error(`${to}.new is not the one of the list`);
 		}
 		for (const { to } of other) {
@@ -55,6 +63,5 @@ export function putWindow(shelf, id) {
 		for (const { to } of other) gone(`${to}.new`);
 		throw error;
 	}
-	for (const { to } of other) gone(aside.get(to));
 	return true;
 }
