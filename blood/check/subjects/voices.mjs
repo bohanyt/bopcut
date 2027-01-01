@@ -116,6 +116,20 @@ export default async function (first, check, { steps }) {
 		return `${before} → 3`;
 	});
 
+	await check("one press makes a voice a squirrel's or a monster's, and a second press the recorded one", async () => {
+		await select("Take");
+		const pitch = async () => (await params("Take")).pitch ?? 0;
+		for (const [key, wanted] of [["squirrel", 9], ["monster", -8], ["monster", 0]]) {
+			await part(`voice:${key}`).click();
+			await becomes(async () => (await pitch()) === wanted, `${key}: the pitch is ${await pitch()}, not ${wanted}`);
+		}
+		await undo();
+		equal(await pitch(), -8, "pitch after one undo");
+		await undo();
+		await undo();
+		equal(await pitch(), 0, "pitch after three");
+	});
+
 	await check("robot and radio change how the voice sounds", async () => {
 		await select("Take");
 		await addEffect("robot");
