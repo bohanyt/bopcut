@@ -455,7 +455,8 @@
 .script .record.on:hover { background: #c10007; }
 .records #bar [data-key="record"] { color: #fb2c36; }
 .script .record.on i { width: 12px; height: 12px; border-radius: 2px; background: currentColor; }
-.script .record.keeps { border-radius: 8px; background: var(--ink); color: var(--panel); }
+.script .record.keeps, .script .record.keeps:hover { border-radius: 8px; background: var(--ink); color: var(--panel); }
+.script .record.keeps:hover { opacity: 0.88; }
 .script .record.keeps i, .script .record[aria-disabled="true"] i { display: none; }
 .script .record[aria-disabled="true"] { opacity: 0.6; }
 .script ol { flex: 1; min-height: 0; margin: 0; padding: 0 12px; overflow-y: auto; list-style: none; font-size: var(--letters); line-height: 1.35; scrollbar-width: thin; scrollbar-color: var(--button-pressed) transparent; }
