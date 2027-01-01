@@ -162,7 +162,7 @@ export const FIELDS = {
 	"sound.snap": "at by clip over person reach ripple scene to",
 	"sound.speak": "anew at by clip clips lang over person ripple scene speed stop style text track voice voiced",
 	"sound.split_tracks": "by clip count media over person ripple scene",
-	"sound.take": "again at by instead length media name over person ripple scene take track",
+	"sound.take": "again at between by instead length media name over person ripple scene take track",
 	"sound.take_files": "media over person scene script",
 	"sound.take_name": "first lang last media over person scene",
 	"sound.takes": "clip over person scene",
