@@ -179,11 +179,11 @@ export class Painter {
 	}
 
 	/**
-	 * Has `draw`, which draws something unseen, only compile what it needs, beside the page. Answers what `isReady` takes.
-	 * `isIdle`: nothing else is drawn with this painter now, so its canvas may get another size.
+	 * Has `draw`, which draws something unseen, only compile what some of its objects need, beside the page: see `compiled`.
+	 * `isIdle`: nothing else is drawn with this painter now, so its canvas may get another size. Answers how many there are.
 	 */
-	compile(draw, isIdle) {
-		return this.#unseen(isIdle, () => compiled(this.#gl, draw));
+	compile(draw, which, isIdle) {
+		return this.#unseen(isIdle, () => compiled(this.#gl, draw, which));
 	}
 
 	isReady(materials) {
@@ -195,10 +195,13 @@ export class Painter {
 		return sendTexture(this.#gl, models, sent);
 	}
 
-	/** Draws something unseen as it is, `size` in pixels, for what is only made by that. Answers the canvas. */
-	glance(draw, size, isIdle) {
+	/** Draws some objects of something unseen as they are, `size` in pixels, for what is only made by that. Answers how many there are. */
+	glance(draw, which, size, isIdle) {
 		if (isIdle) this.#sized(...size);
-		this.#unseen(false, () => glance(this.#gl, draw));
+		return this.#unseen(false, () => glance(this.#gl, draw, which));
+	}
+
+	get canvas() {
 		return this.#gl.domElement;
 	}
 

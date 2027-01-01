@@ -31,6 +31,8 @@ export class Ahead {
 	/** There are frames to meet before the next pause. */
 	#isBehind = false;
 	#plans = [];
+	/** The step that took longest, in milliseconds, and what it was. */
+	longest = { ms: 0, what: "" };
 
 	constructor({ film, sources, player }) {
 		[this.#film, this.#sources, this.#player] = [film, sources, player];
@@ -66,9 +68,13 @@ export class Ahead {
 		while (this.#plans.length && this.#plans[0].seconds <= now) this.#plans.shift();
 		do {
 			const plan = this.#plans.find((each) => this.#canGoOn(each, now));
-			if (plan) this.#go(plan, now);
+			const began = performance.now();
+			let what = "looking ahead";
+			if (plan) what = this.#go(plan, now);
 			else if (this.#isBehind) this.#isBehind = this.#meet(now, FAR * Math.max(1, speed), until);
 			else return;
+			const ms = performance.now() - began;
+			if (ms > this.longest.ms) this.longest = { ms, what };
 		} while (performance.now() < until);
 	}
 
@@ -156,43 +162,61 @@ export class Ahead {
 	#go(plan, now) {
 		if (!plan.isNear && plan.seconds - now <= NEAR) this.#open(plan);
 		plan.waits = null;
-		if (++plan.steps > MOST_STEPS) return void (plan.isDone = true);
+		if (++plan.steps > MOST_STEPS) plan.isDone = true;
 		try {
-			this.#step(plan);
+			return plan.isDone ? "" : this.#step(plan);
 		} catch (error) {
 			// The film goes on: what is not ready is made when it shows, and says then what is wrong with it.
 			plan.isDone = true;
 			console.info(`A moment could not be made ready: ${error?.message ?? error}`);
+			return "";
 		}
 	}
 
-	/** Does one thing for a plan, or says what it waits for, or that it is done. */
+	/** Does one thing for a plan and answers what, or has it wait, or done. */
 	#step(plan) {
 		const [sources, player] = [this.#sources, this.#player];
 		const { soon } = sources;
 		const { drawer } = player;
 		const frame = this.#frame(plan.nth);
-		if (!frame) return void (plan.isDone = true);
+		if (!frame) {
+			plan.isDone = true;
+			return "";
+		}
 		this.#warm(plan, frame);
 		soon.look(castOf(frame), plan, this.#early);
 		const joined = player.soon(frame, soon);
 		// Painted, or a step of 3D: that was this one's turn.
-		if (soon.did) return;
+		if (soon.did) return soon.what;
 		const lacks = drawer.lacks(joined);
-		if (!lacks) return void (plan.isDone = true);
+		if (!lacks) {
+			plan.isDone = true;
+			return "";
+		}
 		drawer.ready(lacks.pipelines);
 		if (plan.isNear) {
-			if (lacks.gradients.length) return drawer.readyGradient(...lacks.gradients[0]);
-			if (lacks.shapes.length && !lacks.pipelines.size) return drawer.readyShape(lacks.shapes[0]);
-			if (lacks.pictures.length && !plan.isFull) return void (plan.isFull = drawer.send(lacks.pictures[0]) === "full");
+			if (lacks.gradients.length) {
+				drawer.readyGradient(...lacks.gradients[0]);
+				return "gradient";
+			}
+			if (lacks.shapes.length && !lacks.pipelines.size) {
+				drawer.readyShape(lacks.shapes[0]);
+				return "shape of a mask";
+			}
+			if (lacks.pictures.length && !plan.isFull) {
+				plan.isFull = drawer.send(lacks.pictures[0]) === "full";
+				return "picture";
+			}
 			if (lacks.rooms.length && !lacks.pipelines.size && !soon.isComing && !plan.hasRooms) {
 				plan.hasRooms = true;
-				return drawer.readyRooms(lacks.rooms);
+				drawer.readyRooms(lacks.rooms);
+				return "rooms";
 			}
 		}
 		if (lacks.pipelines.size || soon.isComing) plan.waits = { news: this.#news, ready: soon.waits, isOver: false };
 		else if (plan.isNear) plan.isDone = true;
 		// Until its files may be opened.
 		else plan.waits = { news: "", ready: [], isOver: true };
+		return "a look";
 	}
 }

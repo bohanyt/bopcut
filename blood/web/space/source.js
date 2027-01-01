@@ -26,6 +26,9 @@ const PARTS = 8;
 const TRIES = 3;
 /** What was made ready for a picture to come stays for so many frames more than other things do. */
 const EARLY = 240;
+/** So many objects are got ready at once, or more where that would take more turns than this. */
+const FEW = 3;
+const MOST_TURNS = 20;
 
 export const space3d = (given) => new Space3d(given);
 
@@ -323,7 +326,7 @@ export class Space3d {
 		const turns = this.#blurOf(layer, model, settings).parts?.[0] ?? null;
 		const part = (work.solids ??= {});
 		const said = this.#getReady(part, `model ${layer.clip}`, [width, height], [model], () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: null, turns }));
-		work.isReady = part.isReady;
+		[work.isReady, work.said] = [part.isReady, part.said];
 		return said;
 	}
 
@@ -361,41 +364,63 @@ export class Space3d {
 		const part = (work[isAll ? "all" : "solids"] ??= {});
 		const light = () => this.#painter.light(space);
 		const said = this.#getReady(part, `space ${within}`, [width, height], solids.flatMap(({ model }) => model ?? []), () => this.#painter.space(space, size, true), light);
-		work.isReady = part.isReady;
+		[work.isReady, work.said] = [part.isReady, part.said];
 		return said;
 	}
 
-	/** One step of getting something ready that `draw` draws unseen: its programs, its textures, then the rest. */
+	/**
+	 * One step of getting something ready that `draw` draws unseen: the programs of its light and that light, its own programs,
+	 * its textures, then the rest. `work.said` names the step.
+	 */
 	#getReady(work, name, size, models, draw, light = null) {
 		const painter = this.#painter;
-		if (work.painter !== painter) Object.assign(work, { painter, step: light ? "light" : "compile", sent: new Set(), isReady: null });
+		const goesOn = (step) => Object.assign(work, { step, from: 0, count: FEW, materials: new Set() });
+		if (work.painter !== painter) {
+			Object.assign(work, { painter, sent: new Set() });
+			work.isReady = () => painter.isReady(work.materials);
+			goesOn(light ? "light programs" : "programs");
+		}
 		const isIdle = this.#frames - this.#shown > 1;
+		/** The next few objects: true when those were the last. */
+		const some = (make) => {
+			const all = make({ from: work.from, count: work.count, materials: work.materials });
+			work.from += work.count;
+			work.count = Math.max(FEW, Math.ceil(all / MOST_TURNS));
+			return work.from >= all;
+		};
+		work.said = work.step;
 		this.#longer = EARLY;
 		try {
-			if (work.step === "light") {
-				light();
-				work.step = "compile";
-				return "more";
-			}
-			if (work.step === "compile") {
-				const materials = painter.compile(draw, isIdle);
-				work.isReady = () => painter.isReady(materials);
-				work.step = "send";
-				return "more";
-			}
-			if (work.step === "send") {
-				if (!work.isReady()) return "waits";
-				if (painter.send(models, work.sent)) return "more";
-				work.step = "done";
-				const canvas = painter.glance(draw, size, isIdle);
-				// One of this name that shows now has its texture.
-				const entry = this.#shelf.take(name, "soon", newEntry, EARLY);
-				if (!entry.answer.texture) {
+			switch (work.step) {
+				case "light programs":
+					painter.compile(light, { materials: work.materials }, false);
+					work.step = "light";
+					return "more";
+				case "light":
+					if (!work.isReady()) return "waits";
+					light();
+					goesOn("programs");
+					return "more";
+				case "programs":
+					if (some((which) => painter.compile(draw, which, isIdle))) work.step = "textures";
+					return "more";
+				case "textures":
+					if (!work.isReady()) return "waits";
+					if (painter.send(models, work.sent)) return "more";
+					goesOn("shapes");
+				// falls through
+				case "shapes": {
+					work.said = work.step;
+					if (!some((which) => painter.glance(draw, which, size, isIdle))) return "more";
+					work.step = "done";
+					// One of this name that shows now has its texture.
+					const entry = this.#shelf.take(name, "soon", newEntry, EARLY);
+					if (entry.answer.texture) return "more";
 					this.#sized(entry, ...size);
 					// The way from there to this texture is made with the first picture that goes it.
-					if (isIdle) this.#device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.answer.texture, premultipliedAlpha: true }, size);
+					if (isIdle) this.#device.queue.copyExternalImageToTexture({ source: painter.canvas }, { texture: entry.answer.texture, premultipliedAlpha: true }, size);
+					return "more";
 				}
-				return "more";
 			}
 			return "done";
 		} catch (error) {

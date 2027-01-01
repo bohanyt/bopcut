@@ -88,10 +88,11 @@ export class SpaceDrawing {
 		return isWhole;
 	}
 
-	/** Works out the light from all around that a space has, which is kept. */
+	/** Works out the light from all around that a space has, which is kept; or, while the renderer only compiles, what that needs. */
 	light({ lights: { around } }) {
 		if (!(around?.strength > 0)) return;
-		this.#around.light(this.#gl, this.#scene, around);
+		if (isCompiling(this.#gl)) this.#around.compile(this.#gl, this.#scene, around);
+		else this.#around.light(this.#gl, this.#scene, around);
 		this.#scene.environment = null;
 		this.#scene.environmentRotation.set(0, 0, 0);
 	}

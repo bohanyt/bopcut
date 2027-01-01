@@ -263,8 +263,9 @@ export class Cards {
 		for (const { material } of [solid, soft, caster]) material.dispose();
 	}
 
-	/** Lets go of the cards that no drawing showed lately. */
+	/** Lets go of the cards that no drawing showed lately. After an unseen one each card asks for its picture again: not all of them were drawn with it. */
 	end() {
+		if (this.#longer) for (const card of this.#all.values()) if (card.used === this.#drawings + this.#longer) card.version = null;
 		for (const [key, card] of this.#all)
 			if (this.#drawings - card.used >= KEEP) {
 				this.#release(card);

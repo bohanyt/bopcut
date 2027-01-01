@@ -126,6 +126,22 @@ void main() {
 		return ball;
 	}
 
+	/** Goes through working out a light that is not there yet, for its programs alone: what came out is thrown away. */
+	compile(gl, scene, around) {
+		const { photo, room, color, ground } = around;
+		const key = `${room}|${color}|${ground}`;
+		if (photo ? this.#photo(photo.picture).light : this.#kept.has(key)) return;
+		this.light(gl, scene, around);
+		if (photo) {
+			const kept = this.#photo(photo.picture);
+			kept.light.dispose();
+			kept.light = null;
+		} else {
+			this.#kept.get(key).dispose();
+			this.#kept.delete(key);
+		}
+	}
+
 	/** Lights `scene` with what is around it; `scene.environment` and its turn have to be taken away again. */
 	light(gl, scene, { color, ground, room, strength, photo }) {
 		if (photo) {

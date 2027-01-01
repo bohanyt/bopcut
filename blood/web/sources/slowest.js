@@ -10,8 +10,8 @@ export class Slowest {
 	/** Pictures so far, and how many of them drew a frame of the film. */
 	count = 0;
 	drawn = 0;
-	/** The longest piece of work between two pictures, in milliseconds. */
-	longestAhead = 0;
+	/** The longest step of getting ready between two pictures, in milliseconds, and what it was. */
+	longestStep = { ms: 0, what: "" };
 	#most;
 	#all = [];
 	#now = null;
@@ -39,8 +39,8 @@ export class Slowest {
 		this.#now.firsts.push(...firsts);
 	}
 
-	worked(ms) {
-		this.longestAhead = Math.max(this.longestAhead, ms);
+	worked(ms, step) {
+		if (step.ms > this.longestStep.ms) this.longestStep = step;
 		if (this.#now) this.#now.ahead += ms;
 	}
 

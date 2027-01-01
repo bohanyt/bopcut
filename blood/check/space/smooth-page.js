@@ -48,7 +48,7 @@ report.play = async ({ from, to, speed = 1 }) => {
 	while (show.playing && show.time < to) await pause(20);
 	show.stop();
 	const played = pictures.filter(({ isPlaying }) => isPlaying);
-	return { pictures: played, slowest: measured.list, count: measured.count, longestAhead: measured.longestAhead, notes: show.notes };
+	return { pictures: played, slowest: measured.list, count: measured.count, longest: measured.longestStep, notes: show.notes };
 };
 
 /** A film that stands still: what it does and holds after a while, and after it was stopped short before something new. */

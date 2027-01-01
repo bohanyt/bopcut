@@ -9,6 +9,8 @@ const STAND = standIn(16, 16);
 export class Soon {
 	/** Something was made in this look: the rest has to wait for the next one. */
 	did = false;
+	/** What that was, in words. */
+	what = "";
 	/** Something is on its way, and the frame has to be looked at again when it has come. */
 	isComing = false;
 	/** What says by itself when to look again: functions that answer true. */
@@ -58,7 +60,7 @@ export class Soon {
 	#painted(painter, source, read) {
 		const before = painter.painted;
 		const made = source(!this.did);
-		if (painter.painted !== before) this.did = true;
+		if (painter.painted !== before) [this.did, this.what] = [true, read.source];
 		return this.#orStand(made, read);
 	}
 
@@ -70,7 +72,7 @@ export class Soon {
 		if (!works.has(name)) works.set(name, {});
 		const work = works.get(name);
 		const said = make(work);
-		if (said === "more") this.did = true;
+		if (said === "more") [this.did, this.what] = [true, `3D ${work.said ?? ""}`];
 		if (said !== "waits") return;
 		this.isComing = true;
 		if (work.isReady) this.waits.push(work.isReady);
@@ -151,7 +153,7 @@ export class Soon {
 			return null;
 		}
 		if (lacks.pictures.length && drawer.send(lacks.pictures[0]) !== "full") {
-			this.did = true;
+			[this.did, this.what] = [true, "picture of a space"];
 			return null;
 		}
 		return drawer.flat(layer, frame.width, frame.height, scale, keep) ?? undefined;

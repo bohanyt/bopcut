@@ -80,8 +80,8 @@ const ms = (x) => `${Math.round(x)} ms`;
 function changes(pictures, moments) {
 	return moments.map((moment) => pictures.find(({ seconds }) => seconds >= moment - 1e-3)).map((picture, i) => ({ moment: moments[i], firsts: picture?.firsts ?? ["nothing was drawn"], missing: picture?.missing ?? 1 }));
 }
-const tell = (what, { slowest, count, longestAhead }) => {
-	console.log(`       ${what}: ${count} pictures of the screen, the longest piece of work between two ${ms(longestAhead)}; the slowest:`);
+const tell = (what, { slowest, count, longest }) => {
+	console.log(`       ${what}: ${count} pictures of the screen, the longest step between two ${ms(longest.ms)}${longest.what ? ` (${longest.what})` : ""}; the slowest:`);
 	for (const { seconds, gap, drawing, ahead, firsts } of slowest) console.log(`         ${seconds.toFixed(2)} s: ${ms(gap)}, drawing ${ms(drawing)}, getting ready ${ms(ahead)}${firsts.length ? `; made in it: ${firsts.join(", ")}` : ""}`);
 };
 const judge = (what, pictures, moments) => {

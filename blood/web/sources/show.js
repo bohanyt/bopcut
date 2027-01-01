@@ -308,6 +308,7 @@ export class Show {
 	/** Writes down the `most` slowest pictures while it plays, and what was made for each, in `measured`: see slowest.js. 0 ends it. */
 	measure(most = 20) {
 		this.#slowest = most > 0 ? new Slowest(most) : null;
+		this.#ahead.longest = { ms: 0, what: "" };
 	}
 
 	get measured() {
@@ -439,7 +440,7 @@ export class Show {
 			if (!this.#playing || this.#isClosed || this.#player.lost) return;
 			const began = performance.now();
 			this.#ahead.work(this.#seconds, began + ms, this.#speed);
-			this.#slowest?.worked(performance.now() - began);
+			this.#slowest?.worked(performance.now() - began, this.#ahead.longest);
 			if (goesOn?.()) this.#work(ms, goesOn);
 		}, 0);
 	}
