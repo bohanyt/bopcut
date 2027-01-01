@@ -109,11 +109,16 @@ function forget({ first, have }) {
 	made = made.filter((id) => id < first || id >= first + ROOM);
 }
 
+/** A line is as good as gone when it is made that small, so there it is this thick, and the head of an arrow this large. */
+const BOLD = 20;
+const HEAD = 40;
+
 /** One shape on its own small canvas. False while what paints it is on its way. */
 function paint({ at, kind, settings }) {
 	const canvas = Object.assign(document.createElement("canvas"), { width: SHAPE, height: SHAPE });
+	const look = ["line", "arrow", "path"].includes(kind) ? { ...settings, strokeWidth: Math.max(settings.strokeWidth ?? 0, BOLD), headSize: Math.max(settings.headSize ?? 0, HEAD), ofBox: false } : settings;
 	try {
-		if (!paintShape(canvas, { kind, width: 200, height: 200, settings, seconds: 0.5, duration: 1 })) return false;
+		if (!paintShape(canvas, { kind, width: 200, height: 200, settings: look, seconds: 0.5, duration: 1 })) return false;
 		pictures.set(at, canvas);
 		looks.add(at);
 	} catch (error) {
