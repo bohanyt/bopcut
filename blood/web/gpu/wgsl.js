@@ -477,8 +477,8 @@ fn bars_distance(p: vec2f, half: vec2f, middle: vec2f, turn: vec2f, layer: vec2f
 ///   v4 + 4k  a mask: middle, half size | cosine, sine, soft edge, kind | mode, inverted, line, line's side | line's colour
 @fragment fn mask(in: Corner) -> @location(0) vec4f {
 	let size = P.v[0].xy;
-	let from = in.uv * size - P.v[3].xy;
-	let at = vec2f(from.x * P.v[2].x + from.y * P.v[2].y, from.y * P.v[2].x - from.x * P.v[2].y) * P.v[2].zw;
+	let lay = in.uv * size - P.v[3].xy;
+	let at = vec2f(lay.x * P.v[2].x + lay.y * P.v[2].y, lay.y * P.v[2].x - lay.x * P.v[2].y) * P.v[2].zw;
 	// A shape ends with the layer, also where an effect went on past it.
 	let past = abs(at) - P.v[1].xy * 0.5;
 	let within = select(1.0, clamp(0.5 - max(past.x, past.y), 0.0, 1.0), P.v[3].z > 0);
