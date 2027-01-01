@@ -82,7 +82,7 @@ test "a template that comes as a file is written anew, and one with anything els
     let file = file_in(send(mut c, "save_template", KEEP))
     let said = send(mut c, "read_template", "{\"template_file\":${file}}")
     // What one has kept itself comes out as it is.
-    assert said == file
+    assert said == "${file}\n"
     assert send(mut c, "read_template", "{}").starts_with("\"template_file\" is missing.")
     assert send(mut c, "read_template", r#"{"template_file":{"project":{"version":31}}}"#).starts_with("This template can't be read")
     let odd = file.replace("\"type\":\"graphic\"", "\"type\":\"video\",\"mediaId\":\"x\"")

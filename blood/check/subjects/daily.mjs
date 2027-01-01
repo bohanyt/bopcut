@@ -88,9 +88,9 @@ async function notes(page, check) {
 		const pressed = () => tab.getByRole("button", { name: "With clip" }).first().getAttribute("aria-pressed");
 		let box = await meme();
 		await page.click(box.x + box.width / 2, box.y + box.height / 2);
-		await page.seek(6000);
+		await page.seek(6500); // beside the end of the other note, which has a handle
 		await page.key("m");
-		equal(`${await at()} ${await pressed()}`, "3 6 true", "the notes, and the switch of the new one");
+		equal(`${await at()} ${await pressed()}`, "3 6.5 true", "the notes, and the switch of the new one");
 		await page.look("note-on-clip");
 		const move = async () => {
 			box = await meme();
@@ -98,15 +98,15 @@ async function notes(page, check) {
 			await page.drag(middle, [middle[0] + page.x(2500) - page.x(0), middle[1]]);
 		};
 		await move();
-		equal(await at(), "3 8.5", "the notes after the clip moved");
+		equal(await at(), "3 9", "the notes after the clip moved");
 		await page.look("note-moved-along");
 		await page.key("Control+z");
-		equal(await at(), "3 6", "the notes after Undo");
-		await page.click(page.x(6000) + 4, MARKS);
+		equal(await at(), "3 6.5", "the notes after Undo");
+		await page.click(page.x(6500) + 4, MARKS);
 		await page.press("With clip", "#details");
 		equal(await pressed(), "false", "the switch");
 		await move();
-		equal(await at(), "3 6", "the notes after the clip moved without them");
+		equal(await at(), "3 6.5", "the notes after the clip moved without them");
 		await page.key("Control+z");
 		await page.key("Control+z");
 		await page.key("Control+z");

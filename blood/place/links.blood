@@ -171,9 +171,12 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let lost = wait_where_lost(mut way)
     let kept = few_steps(way, 1.0)
     let paths: Vec<str> = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate"]
+    // What was lost up to here waits up to here, and is listed as before.
+    let last = (from ?? old.start).sub(old.start).sub(grid.frame())
+    let waited = goes_on && timeline.waits_of(old).any({ x => last > x.from && last < x.to })
     for n in 0..5u64 {
         if (n == 4 && !turns) || ((n == 2 || n == 3) && !grows) { continue }
-        put_way(mut c, paths[n], n, way, kept, from, grid.frame())
+        put_way(mut c, paths[n], n, way, kept, from, grid.frame(), waited)
     }
     if !goes_on {
         let at_size: Option<f64> = if grows { .Some(tidied(own_size.0)) } else { .None }
@@ -432,8 +435,9 @@ priv fn few_steps(way: Vec<Step>, slack: f64) -> Vec<u64> {
     [i for i in 0..way.len() if marks[i]]
 }
 
-/// The keys of one setting. Those before `from` stay, and the clip goes its old way up to the frame before.
-priv fn put_way(mut c: project.Clip, path: str, n: u64, way: Vec<Step>, kept: Vec<u64>, from: Option<tempo.Time>, frame: tempo.Time) {
+/// The keys of one setting. Those before `from` stay, and the clip goes its old way up to the frame before: there it
+/// jumps when it `waited`.
+priv fn put_way(mut c: project.Clip, path: str, n: u64, way: Vec<Step>, kept: Vec<u64>, from: Option<tempo.Time>, frame: tempo.Time, waited: bool) {
     let keys: Vec<project.Keyframe> = []
     if from is .Some(t) {
         for a in c.animations {
@@ -442,7 +446,7 @@ priv fn put_way(mut c: project.Clip, path: str, n: u64, way: Vec<Step>, kept: Ve
             if a.channels is .One(channel) { for k in channel.keys { if k.time < last { keys.push(k.clone()) } } }
             if last < tempo.Time.ZERO { continue }
             let was = picture.number_of(c.animations, path, last.ticks.to_f64(), c.params.number(path) ?? 0.0)
-            keys.push(project.Keyframe { id: "${c.id}:${path}:${last.ticks}", time: last, value: .Number(tidied(was)), segment: .Some("linear"), tangent: .Some("flat") })
+            keys.push(project.Keyframe { id: "${c.id}:${path}:${last.ticks}", time: last, value: .Number(tidied(was)), segment: .Some(if waited { "step" } else { "linear" }), tangent: .Some("flat") })
         }
     }
     for i in kept {
