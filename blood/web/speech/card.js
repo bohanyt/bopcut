@@ -50,6 +50,8 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 	card.setAttribute("aria-labelledby", title.id);
 	/** What closing the card stops. */
 	let ends = () => {};
+	/** Answers the question that is on the card with no, when something else comes in its place. */
+	let gives = () => {};
 
 	// A key that is pressed here is not one for the timeline.
 	card.addEventListener("keydown", (event) => event.stopPropagation());
@@ -57,6 +59,8 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 	close.addEventListener("click", () => shut());
 
 	function open(heading, onEnd = () => {}) {
+		gives();
+		gives = () => {};
 		ends = onEnd;
 		title.textContent = heading;
 		small.ariaLabel = say("Make it small", "Kecilkan");
@@ -106,6 +110,7 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 		if (!can.length) throw Error(say("There is no speech model to fetch yet.", "Model ucapan belum bisa diunduh."));
 		return new Promise((done) => {
 			open(say("Captions from speech", "Caption dari ucapan"), () => done(null));
+			gives = () => done(null);
 			const group = make("div", { className: "models" });
 			group.setAttribute("role", "radiogroup");
 			group.setAttribute("aria-label", say("Speech model", "Model ucapan"));
@@ -198,6 +203,7 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 	const asksAgain = (error) =>
 		new Promise((done) => {
 			open(say("Captions from speech", "Caption dari ucapan"), () => done(false));
+			gives = () => done(false);
 			const why = make("p", { textContent: say(error.message, error.indonesian ?? error.message) });
 			why.setAttribute("role", "alert");
 			body.append(why);

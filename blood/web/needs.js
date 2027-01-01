@@ -134,7 +134,8 @@ function hearForAgent(got) {
 /** Gets the words of a file, whether a clip plays it or not. They stay with the file. */
 export async function hearFile(id) {
 	const file = media.get(id);
-	if (hearing || !file) return;
+	if (!file) return;
+	if (hearing) return note(say("It listens already. This one can go after it.", "Masih mendengarkan yang lain. Yang ini sesudahnya."));
 	hearing = true;
 	try {
 		const { fields, after } = await givenBy("text.hear", { file: id, from: 0, to: file.info.len / SECOND });

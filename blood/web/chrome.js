@@ -5,6 +5,7 @@
 // writing, the order of Tab, names and states for a screen reader, typing with an input method, and
 // a dialog that keeps the rest of the page out of reach.
 import { anglesRow } from "./angles.js";
+import { cutView } from "./cut-view.js";
 import { selectedNow } from "./aside.js";
 import { binDid, binParts, chooseCaptions, chooseFiles } from "./bin.js";
 import { aiSign } from "./ai-sign.js";
@@ -175,6 +176,7 @@ export function showPageChrome(surface, player, recordKey) {
 	});
 	tileMenus(inBin);
 	const showNews = newsIn(news);
+	const showCut = cutView(surface);
 	const handles = showHandles(surface, player);
 	const hands = sceneHands(surface, player, boxOf("space"));
 	const versions = versionsDialog(surface);
@@ -230,7 +232,7 @@ export function showPageChrome(surface, player, recordKey) {
 		handles.show(laid.placed, laid.in_scene !== "");
 		hands.show(laid.in_scene);
 		showNoteBox(laid.boxed);
-		showNews(laid.note);
+		showNews(showCut(laid.cut_views[0], laid.note));
 		// Which project is in which tab of the browser.
 		const called = laid.rooms.find(({ key }) => key === "header")?.parts.find(({ kind }) => kind === "field")?.side;
 		if (called && document.title !== called) document.title = called;

@@ -588,6 +588,7 @@ fn Editor.on_frame(s: Editor, at: i64) -> i64 { s.work.project.settings.fps.grid
 fn Editor.drop_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
+    s.fine_seen = .None
     if !d.open { return }
     if s.once { s.hand = .Select; s.once = false }
     s.close_step() catch { why => { s.note = why.message(); return } }
@@ -597,6 +598,7 @@ fn Editor.drop_drag(mut s: Editor) {
 fn Editor.cancel_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
+    s.fine_seen = .None
     if d.open { s.drop_step() }
 }
 

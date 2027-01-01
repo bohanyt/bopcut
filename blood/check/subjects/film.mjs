@@ -1184,6 +1184,51 @@ export default async function (first, check, { steps }) {
 		return `${rests} ms of breaks; ${found}`;
 	});
 
+	await check("the pictures that meet at a cut are beside its row while it rolls", async () => {
+		const meets = "meets";
+		const piece = (id, name, startTime, trimStart) => ({ id, name, type: "video", mediaId: "v1", startTime, duration: 1.5 * S, sourceDuration: 6 * S, trimStart, trimEnd: 4.5 * S - trimStart, params: {} });
+		await steps.make(meets, JSON.stringify(project("Meets", [scene("s", "Main scene", [], track("t2", "Video", "video", [piece("c1", "Red", 0, 0), piece("c2", "Blue", 1.5 * S, 4.4 * S)]), [], { isMain: true })])));
+		steps.fill(meets, [{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) }]);
+		equal(await tab.evaluate((id) => editor.openShared(id), meets), true, "opened");
+		await page.settle();
+		await page.readZoom();
+		const box = await page.clip("Red");
+		const [x, y] = [box.x + box.width - 3, box.y + box.height / 2];
+		await tab.keyboard.down("Alt");
+		await tab.mouse.move(x, y);
+		await tab.mouse.down();
+		await tab.mouse.move(x + 6, y, { steps: 3 });
+		const colors = () =>
+			tab.evaluate(() =>
+				[...document.querySelectorAll("#cut-view canvas")]
+					.map((canvas) => canvas.getContext("2d").getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data)
+					.map(([r, g, b]) => (r > 180 && g + b < 120 ? "red" : b > 180 && r + g < 120 ? "blue" : g > 180 && r + b < 120 ? "green" : `${r} ${g} ${b}`))
+					.join(),
+			);
+		let now = "";
+		for (let i = 0; i < 40 && now !== "red,blue"; i++) {
+			await page.wait(200);
+			now = await colors();
+		}
+		equal(now, "red,blue", "the pictures");
+		equal((await tab.locator("#cut-view figure span").allInnerTexts()).join("|"), "Clip before|Clip after", "what they are");
+		const at = await tab.locator("#cut-view").boundingBox();
+		if (at.y + at.height > box.y + 1 && at.y < box.y + box.height) throw Error(`it lies over the row: ${JSON.stringify(at)}`);
+		await page.look("cut-view");
+		// The blue one has only so much to give: then it stops, and the red one goes on into green on the way.
+		await tab.mouse.move(x + box.width * 3, y, { steps: 6 });
+		for (let i = 0; i < 40 && now !== "green,blue"; i++) {
+			await page.wait(200);
+			now = await colors();
+		}
+		equal(now, "green,blue", "the pictures as far as it goes");
+		equal(await tab.locator("#cut-view p").innerText(), "One frame is left of the clip after", "what stops it");
+		await page.look("cut-view-end");
+		await tab.mouse.up();
+		await tab.keyboard.up("Alt");
+		equal(await tab.locator("#cut-view").isVisible(), false, "it is gone with the drag");
+	});
+
 	await page.noErrors();
 	await page.close();
 }

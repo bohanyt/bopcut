@@ -27,6 +27,8 @@ const NEAR = 7;
 const NEAR_FINGER = 24;
 /** How long the page waits after typing before it asks the server for other spellings. */
 const SEARCH_WAIT = 300;
+/** And before it asks for the words once more, when they did not come. */
+const ASK_AGAIN = 3000;
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -240,22 +242,30 @@ const projectName = () => JSON.parse(projectText()).metadata?.name;
 function drawReading() {
 	const { words, search, none, why, getHere, lines, get, ask } = made;
 	const there = media.get(now.id);
-	if (there.words && !now.isAsked) {
-		now.isAsked = true;
-		askWords(now).catch((error) => console.info(`No words: ${error.message}`));
+	// They come stretch by stretch while somebody listens.
+	if (there.words && now.asked !== there.words) {
+		const mine = now;
+		mine.asked = there.words;
+		askWords(mine).catch((error) => {
+			console.info(`No words: ${error.message}`);
+			setTimeout(() => {
+				mine.asked = 0;
+				wake();
+			}, ASK_AGAIN);
+		});
 	}
 	const has = now.words.length > 0;
-	const can = !there.words && !there.silent && canHear();
-	get.hidden = !can || now.reads;
+	const can = there.unheard !== false && !there.silent && canHear();
+	get.hidden = !can || (now.reads && !has);
 	words.hidden = !has && !now.reads;
 	if (words.hidden) return;
 	search.hidden = lines.hidden = !has;
 	none.hidden = has;
-	getHere.hidden = !can;
-	why.textContent = can
-		? say("Get the words first, to read and search what is said.", "Ambil dulu kata-katanya, supaya bisa dibaca dan dicari.")
-		: there.words
-			? say("Loading the words", "Memuat kata-katanya")
+	getHere.hidden = !can || there.words > 0;
+	why.textContent = there.words
+		? say("Loading the words", "Memuat kata-katanya")
+		: can
+			? say("Get the words first, to read and search what is said.", "Ambil dulu kata-katanya, supaya bisa dibaca dan dicari.")
 			: say("Nothing is said in this file.", "Tidak ada yang bicara di file ini.");
 	ask.hidden = !canHear();
 }
@@ -310,12 +320,17 @@ export async function openTrimmer(key, { reads = false } = {}) {
 async function askWords(mine) {
 	const { fields } = await givenBy("text.press");
 	const said = fields.words?.[mine.id];
-	if (now !== mine || !said?.length) return;
+	if (now !== mine) return;
+	if (!said?.length) throw Error("the server has none of them yet");
+	const { lines, search } = made;
+	const rolled = lines.scrollTop;
 	fillLines(mine, said);
+	if (search.value) applySearch();
+	lines.scrollTop = rolled;
 	drawReading();
 	stand();
 	draw();
-	await askKept(mine);
+	await askKept(mine).catch((error) => console.info(`No marks: ${error.message}`));
 }
 
 function silenceBetween(words, i) {
@@ -352,7 +367,7 @@ function fillLines(mine, said) {
 		prevEnd = said[i][2];
 	});
 	made.lines.replaceChildren(...rows);
-	Object.assign(mine, { words: said, spans, marked: "", said: -1, painted: [] });
+	Object.assign(mine, { words: said, spans, marked: "", said: -1, painted: [], lastWord: null });
 }
 
 /** Marks what is kept of this file for later in its words, with the name it has. */
