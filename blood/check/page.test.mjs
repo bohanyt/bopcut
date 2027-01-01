@@ -200,6 +200,9 @@ test("a clip that an AI changed goes back to what the person had, and asks when 
 	list = ChangeList.read(list.written());
 	assert.equal(says(), "a too,b");
 	assert.equal(before("b"), "mine");
+	// Undo of what the AI did is no change of theirs.
+	list.person({ ...step("b"), undo: "agent-x#3-4" });
+	assert.equal(says(), "a too,b");
 	// Kept is kept, whatever the person does to it, until the AI changes it again.
 	list.answered(["s\na"]);
 	person("a", "only mine");

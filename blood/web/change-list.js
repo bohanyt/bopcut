@@ -62,7 +62,8 @@ export class ChangeList {
 
 	/** A step of the person, or of somebody else who is no AI. */
 	person(step) {
-		if (!this.#open.size) return;
+		// The key for undo takes back what the AI did, or does it again: that is no change of the person's own.
+		if (!this.#open.size || /^agent[-#]/.test(step.undo ?? step.redo ?? "")) return;
 		for (const [key, what] of touchedBy(step)) {
 			this.#bases.at(-1).mine.add(key);
 			const one = this.#open.get(key);
