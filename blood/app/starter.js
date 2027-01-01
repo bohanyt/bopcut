@@ -75,9 +75,9 @@ async function lookAfter(child, id, data) {
 /** Starts it in this window. */
 async function here(args) {
 	let child;
-	// Ctrl+C goes to both, and the editor ends by itself.
-	process.on("SIGINT", () => {});
-	process.on("SIGTERM", () => child?.kill());
+	// Ctrl+C goes to both, and the editor ends by itself. One that ends in its first moment did not fall.
+	process.on("SIGINT", told);
+	process.on("SIGTERM", () => (told(), child?.kill()));
 	// The pages are open already when it starts again.
 	for (let again = false; ; again = true) {
 		const { id, watch } = chosen();
@@ -107,9 +107,17 @@ function run(name, args) {
 	return spawnSync(shelf.nodeOf(id), [fileOf(id, name), ...args], { stdio: "inherit", windowsHide: true }).status ?? 1;
 }
 
-function stop() {
+/** Writes down that it was told to end, for who looks after a version that starts for the first time. */
+function told() {
 	const now = shelf.current();
-	if (now && !now.good) shelf.say({ ...now, stopping: true });
+	if (!now || now.good) return;
+	try {
+		shelf.say({ ...now, stopping: true });
+	} catch {}
+}
+
+function stop() {
+	told();
 	return run("start.js", ["--stop"]);
 }
 
