@@ -3,10 +3,13 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 sealed class Editor : IDisposable
 {
@@ -70,6 +73,34 @@ sealed class Editor : IDisposable
 		isOther = found.Groups[1].Value == "It runs already";
 		wasUp = true;
 		Up?.Invoke(found.Groups[2].Value);
+		if (isOther) Watch(from, found.Groups[2].Value);
+	}
+
+	/// <summary>Nobody tells when the one that ran already ends: it is asked, and then one of the window's own takes its place.</summary>
+	async void Watch(Process from, string address)
+	{
+		for (int missed = 0; missed < 2;)
+		{
+			await Task.Delay(3000).ConfigureAwait(false);
+			if (from != child || isEnding) return;
+			missed = await Task.Run(() => Answers(address)).ConfigureAwait(false) ? 0 : missed + 1;
+		}
+		Down?.Invoke("", true);
+	}
+
+	static bool Answers(string address)
+	{
+		try
+		{
+			var ask = WebRequest.CreateHttp($"{address}/alive");
+			ask.Timeout = ask.ReadWriteTimeout = 2000;
+			ask.Proxy = null;
+			using (ask.GetResponse()) return true;
+		}
+		catch (Exception error) when (error is WebException || error is IOException)
+		{
+			return false;
+		}
 	}
 
 	void Ended(Process from)

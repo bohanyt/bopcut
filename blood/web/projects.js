@@ -15,6 +15,7 @@ import {
 	wake,
 	where,
 } from "./bridge.js";
+import { holdClose } from "./before-close.js";
 import { take } from "./host/keep.js";
 import { media } from "./media.js";
 import { asKnown, isForServer, openFile } from "./open-file.js";
@@ -43,6 +44,7 @@ let takenBack = 0;
 /** This tab's place at the project of a server (server/seat.js), and where that is. */
 let seat = null;
 let shared = null;
+holdClose("steps", () => !!seat?.host.pending.size);
 /** What keeps the open project in the browser on a page without a server (alone/keep.js), or null. */
 let keeper = null;
 export const keptBy = (one) => void (keeper = one);

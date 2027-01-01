@@ -1,6 +1,7 @@
 // Exports the open scene. The package `export` says how large and how good the file gets (`export.presets`,
 // `export.plan`) and what is worth a look before (`export.check`), and the drawer of the preview writes it
 // (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
+import { holdClose } from "./before-close.js";
 import { frozenFilm, projectHost, projectText, report, send, wake, where } from "./bridge.js";
 import { fullOf, onFull } from "./full.js";
 import { findingRows, firstOf } from "./look-first.js";
@@ -629,11 +630,14 @@ export function exportDialog(surface, view) {
 	/** The file the person chooses for the film, null where the browser puts it among the downloads, and undefined when they chose none. */
 	async function chooseFile({ as, file }) {
 		if (!window.showSaveFilePicker) return null;
+		const asked = performance.now();
 		try {
 			return await showSaveFilePicker({ suggestedName: file, types: [{ description: as.toUpperCase(), accept: { [TYPES[as]]: [`.${as}`] } }] });
-		} catch {
-			// The person closed the window.
-			return undefined;
+		} catch (error) {
+			// The person closed the window of the system. Where it did not come at all, the film goes to the downloads: nobody closes one this fast.
+			if (error.name === "AbortError" && performance.now() - asked > 150) return undefined;
+			console.info(`No window to save in: ${error.message}`);
+			return null;
 		}
 	}
 
@@ -741,6 +745,7 @@ export function exportDialog(surface, view) {
 		const { left, right, top, bottom } = dialog.getBoundingClientRect();
 		if (clientX < left || clientX > right || clientY < top || clientY > bottom) shut();
 	});
+	holdClose("export", () => !!writing || !!waiting);
 	window.addEventListener("beforeunload", (event) => {
 		if (writing || waiting) event.preventDefault();
 	});

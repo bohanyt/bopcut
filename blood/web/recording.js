@@ -1,5 +1,6 @@
 // The recorder of a voice (voice/README.md) with this page: the preview, the project and its files. Its parts are in the
 // panel of the sounds, which is told what it does as "recorder".
+import { holdClose } from "./before-close.js";
 import { onFrame, onMade, projectText, report, send, where } from "./bridge.js";
 import { play as playPart } from "./captions.js";
 import { keysFirst, toolOf } from "./keys.js";
@@ -305,6 +306,7 @@ export function recordVoices(view) {
 		if (!repeat) send({ kind: "note", text: say("A take is being made. Finish it first.", "Masih merekam. Selesaikan dulu.") });
 		return true;
 	});
+	holdClose("recording", () => recorder.busy || recorder.isLoose, () => void recorder.close());
 	window.addEventListener("beforeunload", (event) => {
 		if (recorder.busy || recorder.isLoose) event.preventDefault();
 	});

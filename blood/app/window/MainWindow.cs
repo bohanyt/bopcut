@@ -32,6 +32,7 @@ sealed class MainWindow : Form
 	readonly EventWaitHandle seen;
 	readonly Waiting waiting = new Waiting();
 	readonly Place place = new Place();
+	readonly Closing closing;
 	WebView2 web;
 	CoreWebView2Environment environment;
 	/// <summary>Where the editor is, as "http://127.0.0.1:4870".</summary>
@@ -61,6 +62,7 @@ sealed class MainWindow : Form
 		waiting.Again += Begin;
 		Controls.Add(waiting);
 		place.Restore(this);
+		closing = new Closing(this, () => isShown ? web : null);
 		editor.Up += (address) => Later(() => IsUp(address));
 		editor.Down += (why, wasUp) => Later(() => IsDown(why, wasUp));
 	}
@@ -302,6 +304,13 @@ sealed class MainWindow : Form
 	protected override void OnFormClosing(FormClosingEventArgs e)
 	{
 		base.OnFormClosing(e);
+		if (!e.Cancel && !closing.MayClose(e.CloseReason)) e.Cancel = true;
 		if (!e.Cancel) place.Keep(this);
+	}
+
+	protected override void OnSizeChanged(EventArgs e)
+	{
+		base.OnSizeChanged(e);
+		if (WindowState != FormWindowState.Minimized) closing?.Back();
 	}
 }

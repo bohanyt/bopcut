@@ -15,7 +15,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
 | `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
-| `app/` | The editor as a person starts it: one file to open, the server with the pages, an icon near the clock, a data folder of its own; `pack.mjs` makes the folder, `pack-web.mjs` the one without a server for a website |
+| `app/` | The editor as a person starts it: one file to open, the server with the pages, a window of its own on Windows (`window/README.md`) or an icon near the clock, a data folder of its own; `pack.mjs` makes the folder, `pack-web.mjs` the one without a server for a website |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -112,7 +112,7 @@ A program that is packed with an address and a public key (`pack.mjs --updates U
 
 A release: pack with `--number` higher than ever before, with the same address and key; `release.mjs --key` with the private key, which never comes near the repository; put the archives there first and `newest.json` last.
 
-The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
+The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`), and `check/app/window.ps1` uses its window as a person does: closing it, saving an export, a file dragged in. What goes on in the page and must not be cut off says so with `holdClose` (`web/before-close.js`).
 
 The editor without its server, for a website, is a folder of its own:
 

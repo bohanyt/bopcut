@@ -7,6 +7,7 @@
 | `Program.cs` | One window for each folder of projects: a second start brings the first to the front. Without WebView2 the editor opens in the browser |
 | `Editor.cs` | Starts and ends the editor. One that runs already with the same projects is shown and not ended |
 | `MainWindow.cs` | The window: what the page may do, where links go, what the browser's own keys and menus do not |
+| `Closing.cs` | Closing loses nothing: what goes on in the page is waited for, or the person is asked |
 | `Waiting.cs` | What is seen until the page is there, and when it does not come |
 | `Place.cs` | Where the window was, and full screen |
 | `Native.cs` | What Windows has and .NET does not say |

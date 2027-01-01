@@ -14,7 +14,7 @@ sealed class Waiting : Panel
 	readonly Font large = new Font("Segoe UI Semibold", 12f), plain = new Font("Segoe UI", 9.75f);
 	readonly Button again, log;
 	readonly Bitmap sign;
-	string title = "", why = "";
+	string title = Program.Say("Opening", "Membuka"), why = "";
 
 	public Waiting()
 	{

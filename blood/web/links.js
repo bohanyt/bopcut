@@ -3,6 +3,7 @@
 // stands at the edge (coming.js), and goes on when the window is closed.
 import { report, send, wake } from "./bridge.js";
 import { newDrop, takeTicket } from "./bin.js";
+import { holdClose } from "./before-close.js";
 import { coming } from "./coming.js";
 import { draggedIn, linkIn } from "./drop-parse.js";
 import { chatList, clock, LONGEST, partRows, saidList, secondsIn } from "./link-parts.js";
@@ -64,6 +65,14 @@ async function offersVideo({ url, last }, at) {
 	return true;
 }
 
+/** How many are fetched now: the server that does it ends with the window. */
+let fetching = 0;
+holdClose("file", () => fetching > 0);
+const whileFetching = (work) => {
+	fetching += 1;
+	return work.finally(() => (fetching -= 1));
+};
+
 /** What came while something was fetched, for the line at the edge. */
 const farOf = ({ part, bytes }) => (part > 0 ? `${Math.floor(part * 100)}%` : bytes > 0 ? sizeOf(bytes) : "");
 
@@ -99,7 +108,7 @@ async function fetchLink(fields, title, at, instead = null, isWhole = false) {
 			}
 			row.far("");
 		}
-		const got = await askMedia({ do: "fetch", ...fields }, { goesOn: () => !stopped, tell: (far) => row.far(farOf(far), far.part) }).catch(async (error) => {
+		const got = await whileFetching(askMedia({ do: "fetch", ...fields }, { goesOn: () => !stopped, tell: (far) => row.far(farOf(far), far.part) })).catch(async (error) => {
 			const taken = instead && !stopped && isSame() ? await takeIn(instead) : null;
 			if (!taken) throw error;
 			return { media: taken.info.id };
@@ -151,7 +160,7 @@ async function fetchParts(parts, title, isPlaced) {
 	for (; i < parts.length && !stopped && !failed; i += 1) {
 		try {
 			row.far(count(i), i / parts.length);
-			const got = await askMedia({ do: "fetch", ...parts[i] }, { goesOn: () => !stopped, tell: (far) => row.far([count(i), farOf(far)].filter(Boolean).join(" · "), (i + (far.part ?? 0)) / parts.length) });
+			const got = await whileFetching(askMedia({ do: "fetch", ...parts[i] }, { goesOn: () => !stopped, tell: (far) => row.far([count(i), farOf(far)].filter(Boolean).join(" · "), (i + (far.part ?? 0)) / parts.length) }));
 			const file = got && isSame() ? media.get(got.media) : null;
 			if (!file) break;
 			if (isPlaced) send({ kind: "opened", ticket: tickets[i], what: file.what, media: file.info });
