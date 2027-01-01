@@ -246,6 +246,18 @@ test "a game and a face by hand: the box and the side are kept, and another box 
     assert c.project.scenes[0].clips_where({ x => face_of(x).is_some() }).len() == 2
     let _ = try c.undo(.Strict)
     assert half_at(c, "clip") == .Top && number(c, "clip-face", "transform.positionX") == was
+    // The game can have more of the height than the face, and both keep it after another change.
+    assert wrote(mut c, r#""clip""#, "halves", "0.75 0.6 0.25 0.4 bottom 60") == "ok Game and face"
+    assert half_at(c, "clip") == Part.Upper { percent: 60 } && half_at(c, "clip-face") == Part.Lower { percent: 40 } && face_box(c.project.scenes[0], clip(c, "clip")) == "0.75 0.6 0.25 0.4 bottom 60"
+    // Sent again without a share, they keep the one they have.
+    let _ = send(mut c, "halves", r#"{"media":"film","face":[0.75,0.6,0.25,0.4]}"#)
+    assert half_at(c, "clip") == Part.Upper { percent: 60 } && half_at(c, "next-face") == Part.Lower { percent: 40 }
+    // One with another share keeps that one too.
+    let _ = send(mut c, "halves", r#"{"clips":["next"],"media":"film","face":[0.75,0.6,0.25,0.4],"share":0.7}"#)
+    let _ = send(mut c, "halves", r#"{"media":"film","face":[0.75,0.5,0.25,0.5]}"#)
+    assert half_at(c, "clip") == Part.Upper { percent: 60 } && half_at(c, "next") == Part.Upper { percent: 70 } && half_at(c, "next-face") == Part.Lower { percent: 30 }
+    assert send(mut c, "halves", r#"{"media":"film","face":[0.75,0.6,0.25,0.4],"share":0.9}"#).starts_with("\"share\" is how much of the height the game gets")
+    assert wrote(mut c, r#""clip""#, "halves", "0 0.6 0.25 0.4 top") == "ok Game and face" && half_at(c, "clip") == .Bottom
     assert wrote(mut c, r#""clip""#, "halves", "0 0.6 bottom") == "Draw a box around the face." && wrote(mut c, r#""head""#, "halves", "0 0.6 0.25 0.4 top") == "Select a clip first."
 }
 

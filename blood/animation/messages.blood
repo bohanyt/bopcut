@@ -47,7 +47,7 @@ priv const LINES: [str; 21] = [
     r#"copy {"clip":"a1","to":["b1","b2"]}: the same keyframes on other clips"#,
     r#"delete {"clip":"a1","at":0.5}: single keyframes; clear {"clip":"a1"}: all of them"#,
     r#"ease {"clip":"a1","ease":"ease-out"}: the curve between keyframes"#,
-    r#"animate {"clip":"a1","in":"pop","out":"fade"}: how a clip comes and goes; "inSeconds" and "outSeconds" say how long"#,
+    r#"animate {"clip":"a1","in":"pop","out":"fade"}: how a clip comes and goes; "inSeconds" and "outSeconds" say how long; "cursor":true for a typewriter"#,
     r#"sway {"clip":"a1","how":"float"}: moves by itself all the time: float, rock or pulse; or "set", "amount", "seconds" for one round"#,
     r#"wiggle {"clip":"a1","set":"turn","amount":2}: drifts at random; "perSecond" says how often"#,
     r#"loop {"clip":"a1","set":"y"}: plays its keyframes again and again; "mirror":true goes back and forth"#,

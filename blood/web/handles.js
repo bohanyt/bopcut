@@ -14,9 +14,14 @@ const SVG = "http://www.w3.org/2000/svg";
 const SLACK = 3;
 const PULL = 7;
 const PULL_TURN = 4;
+/** Two presses on a text within so many milliseconds and points open its words. */
+const TWICE = 500;
+const BESIDE = 6;
 /** Turning in 3D: degrees for each point the pointer goes, and the points up or down that do nothing yet, so that a turn to the side stays one. */
 const SPIN = 0.5;
 const LEVEL = 12;
+/** Half as wide as the handle for turning. */
+const KNOB = 9;
 /** So far around the preview a handle can still be seen and held. */
 const MARGIN = 7;
 const CORNERS = { "top-left": [-1, -1], "top-right": [1, -1], "bottom-right": [1, 1], "bottom-left": [-1, 1] };
@@ -59,6 +64,10 @@ export function showHandles(surface, player) {
 	let press = null;
 	let next = 0;
 	let last = "";
+	/** The handle for turning is under the box. */
+	let isUnder = false;
+	/** The last press without a drag: `{ x, y, at }`. */
+	let before = null;
 
 	const frameSize = () => {
 		const { width, height } = report();
@@ -120,13 +129,22 @@ export function showHandles(surface, player) {
 			put(side, spot(right * halfWide, down * halfHigh), ` rotate(${(shown.turn + (right ? 90 : 0)).toFixed(2)}) translate(-7 -2.5)`);
 			side.style.cursor = cursorOf(right, down, shown.turn);
 		});
-		const edge = spot(0, -halfHigh);
-		const handle = held(spot(0, -halfHigh - ABOVE), [width, height], press?.touch);
+		const hasSpinner = list.length === 1 && isDeep(list[0].clip);
+		// Over the box, or under it where that would put the handle on what it turns. A drag that is on its way keeps its side.
+		const under = halfHigh + ABOVE * (hasSpinner ? 2 : 1);
+		const isFree = (reach) => {
+			const [x, y] = held(spot(0, reach), [width, height]);
+			return x >= 0 && y >= 0 && x <= width && y <= height && !coversBox([x, y], middle, halfWide, halfHigh, shown.turn);
+		};
+		if (!press?.isDrag) isUnder = !isFree(-halfHigh - ABOVE) && isFree(under);
+		const reach = isUnder ? under : -halfHigh - ABOVE;
+		const edge = spot(0, isUnder ? halfHigh : -halfHigh);
+		const handle = held(spot(0, reach), [width, height], press?.touch);
 		put(turner, handle);
 		turner.style.display = press?.isDrag && press.handle !== "turn" ? "none" : "";
 		stem.style.display = turner.style.display;
 		// Under it, for what stands in 3D.
-		spinner.style.display = list.length === 1 && isDeep(list[0].clip) && (!press?.isDrag || press.handle === "spin") ? "" : "none";
+		spinner.style.display = hasSpinner && (!press?.isDrag || press.handle === "spin") ? "" : "none";
 		spins.textContent = say("Turn in 3D", "Putar 3D");
 		put(spinner, held(spot(0, halfHigh + ABOVE), [width, height], press?.touch));
 		for (const [name, value] of Object.entries({ x1: edge[0], y1: edge[1], x2: handle[0], y2: handle[1] })) stem.setAttribute(name, value.toFixed(1));
@@ -208,6 +226,13 @@ export function showHandles(surface, player) {
 		// A press without a drag goes to what lies on top.
 		if (!was.isDrag && was.isOwn) send({ kind: "pickIn", clips: was.ids, more: false });
 		lay();
+		// Twice on a text: its words, beside the preview. They are counted here, as the browser makes no double press of two
+		// when the box that was pressed is drawn anew in between.
+		const isSecond = before && event.timeStamp - before.at < TWICE && Math.hypot(event.clientX - before.x, event.clientY - before.y) < BESIDE;
+		const counts = !was.isDrag && !was.handle && !was.more;
+		// A third one soon after opens them again: its press took the keys back to the timeline.
+		before = counts ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
+		if (counts && isSecond && kindOf(was.ids[0]) === "text") openWords();
 	});
 	function giveUp() {
 		if (!press) return;
@@ -228,11 +253,6 @@ export function showHandles(surface, player) {
 		},
 		true,
 	);
-	// Twice on a text: its words, beside the preview.
-	layer.addEventListener("dblclick", (event) => {
-		const [id] = clipsAt(at(event), player.textSizes);
-		if (kindOf(id) === "text") openWords();
-	});
 	// The menu of what is selected there, else of what lies on top.
 	layer.addEventListener("contextmenu", (event) => {
 		event.preventDefault();
@@ -267,11 +287,21 @@ export function showHandles(surface, player) {
 /** The words of the selected text, to write in. */
 export function openWords() {
 	send({ kind: "press", part: "title", key: "text" });
-	requestAnimationFrame(() => {
+	// The panel of a text that was selected only now comes with one of the next frames.
+	let left = 20;
+	const look = () => {
 		const field = document.querySelector("#settings textarea");
+		if (!field && left-- > 0) return requestAnimationFrame(look);
 		field?.focus();
 		field?.select();
-	});
+	};
+	requestAnimationFrame(look);
+}
+
+/** Whether a handle at this place lies on the box, or so near that a press on one is a press on the other. */
+function coversBox([x, y], [midX, midY], halfWide, halfHigh, turn) {
+	const [dx, dy] = turned([x - midX, y - midY], -turn);
+	return Math.abs(dx) < halfWide + KNOB && Math.abs(dy) < halfHigh + KNOB;
 }
 
 /** The box around several clips, or null. */

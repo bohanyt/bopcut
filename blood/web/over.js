@@ -4,7 +4,7 @@ import { inBox, LEAST, pulled } from "./box.js";
 import { withFrame } from "./frames.js";
 import { media, SECOND } from "./media.js";
 import { placeOf } from "./placed.js";
-import { send } from "./bridge.js";
+import { send, wake } from "./bridge.js";
 import { cutLikePreview } from "./stand.js";
 import { say } from "./words.js";
 
@@ -94,6 +94,8 @@ export function pick(given) {
 	stopPicking();
 	picking = given;
 	drawOver();
+	// What lies there gives way with the next frame.
+	wake();
 }
 
 export function stopPicking() {
@@ -101,6 +103,7 @@ export function stopPicking() {
 	picking = null;
 	was?.ends();
 	drawOver();
+	if (was) wake();
 }
 
 /** Called when something came over the preview or went. */

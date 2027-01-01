@@ -36,7 +36,8 @@ import { characterFile } from "./characters.js";
 import { colorsOf } from "./colors.js";
 import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
-import { beatsOf, clicksOf, clipsLoud, coveredIn, loudOf, waveOf } from "./hear.js";
+import { listenTo, soundOf } from "./listen.js";
+import { beatsOf, clicksOf, clipsLoud, coveredIn, floorOf, loudOf, waveOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
@@ -89,6 +90,8 @@ const COPIED = Symbol("copied");
 const OUTSIDE = Symbol("outside");
 /** What still goes on after an answer: the files of a template are being kept. */
 const KEEPING = Symbol("keeping");
+/** Seats of the editor itself: what they do, the person did with a button. */
+const WORKERS = new Set(["page", "sounds"]);
 /** The picture an operation answers with. */
 const SHEET = Symbol("sheet");
 /** What was said of the fields that were worked out for an operation. */
@@ -330,7 +333,7 @@ const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delet
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
 const LASTS = new Set(["place", "text.title", "text.add", "text.ticker", "text.template", "shapes.add", "shapes.emoji"]);
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
-const HEARS = new Set(["typing", "covered", "beats", "wave", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", "character", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "beats", "wave", "floor", "loud", "picture", "plate", "colors", "measured", "parts", "voiced", "character", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -541,6 +544,9 @@ function playsOf(text, scene, clip) {
 	return { media: null, track: 0 };
 }
 
+/** What an agent tells a person whose recordings nobody can write down. */
+const HEARS_ALONE = ' To have it done with no editor open, the person makes a key once, at https://console.groq.com/keys or https://aistudio.google.com/apikey, and pastes it under "Setup" on the editor\'s first page. Never ask for the key itself.';
+
 export class Agents {
 	/** How often an operation was made again because the log had refused its step. */
 	again = 0;
@@ -579,6 +585,8 @@ export class Agents {
 		reel,
 		loud = loudOf,
 		wave = waveOf,
+		floor = floorOf,
+		listen = listenTo,
 		measure = rowsOf,
 		behind = behindOf,
 		covered = coveredIn,
@@ -590,6 +598,8 @@ export class Agents {
 		tools = { cutout: ownCutout().length > 0, separate: ownSeparate().length > 0 },
 	}) {
 		this.rooms = rooms;
+		/** What the program of an agent is called, or "": who hears their names says so (agent-http.js). */
+		this.nameOf = () => "";
 		this.makeHost = makeHost;
 		this.guides = guides;
 		this.idleAfter = idleAfter;
@@ -630,6 +640,8 @@ export class Agents {
 		this.reel = reel;
 		this.loud = loud;
 		this.wave = wave;
+		this.floor = floor;
+		this.listen = listen;
 		// Measuring pictures (measure.js): the way of a point, the shake, scene changes.
 		this.measure = measure;
 		this.behind = behind;
@@ -994,6 +1006,8 @@ export class Agents {
 			}
 			// The steps of the others that are on their way are here after this.
 			await tick();
+			// What this call does is one thing to take back for the person.
+			place.host.turn(WORKERS.has(who) ? "" : this.nameOf(who) || "AI");
 			return work(place);
 		});
 		place.queue = turn.catch(() => {});
@@ -1483,10 +1497,12 @@ export class Agents {
 			throw new Refusal("call", `Not done yet: a person looks at one picture of "${got.clip}" in the open editor and presses "Cut out". Ask them to, and go on with the rest. Sent again later, this says "Nothing changes" when it is done.`);
 		}
 		if (lacks.includes("heard")) {
+			const { by } = await this.speaker.wordsState();
+			if (by) return this.#listened(project, name, got, until);
 			// The page has what listens, with a model that a person agrees to fetch.
 			this.rooms.tell?.(project, { e: "asks", got });
 			const file = [got.hear].flat()[0]?.media ?? "";
-			throw new Refusal("call", `Not done: nobody can listen here but the open editor. If the person has this project open, a card there listens now, or asks them to begin: send this again when it is done. Or send the words yourself: {"do":"media.words","media":"${file}","words":[["so",0.5,0.8]]}, with the seconds in the file.`);
+			throw new Refusal("call", `Not done: nobody can listen here but the open editor. If the person has this project open, a card there listens now, or asks them to begin: send this again when it is done. Or send the words yourself: {"do":"media.words","media":"${file}","words":[["so",0.5,0.8]]}, with the seconds in the file.${HEARS_ALONE}`);
 		}
 		if (!this.needs) throw new Refusal("call", `This needs ${[got.needs].flat().join(" and ")}, which can't be worked out here.`);
 		if (round > 3) throw new Refusal("call", "This asks for more each time it is worked out.");
@@ -1496,6 +1512,41 @@ export class Agents {
 		const work = (how) => this.needs(got, { text, message: asked, files }, how);
 		const { fields = {}, notes = [] } = await this.#inTime(`needs ${project} ${key}`, until, work, { holds: 600000, says: "being worked out" });
 		return { fields, notes };
+	}
+
+	/** Has the service of the person's key write down what is said, with no page open. The words stay with their files. */
+	async #listened(project, name, got, until) {
+		const { hear, language, names } = got;
+		const at = (work) => this.#at(project, "words", ({ seat }) => work(seat));
+		const right = (answer) => {
+			if (!answer.ok) throw new Refusal("call", answer.why);
+			return answer.got;
+		};
+		const work = (how) =>
+			this.listen({ hear, language, names }, {
+				...how,
+				speaker: this.speaker,
+				sound: async (media, from, to, signal) => {
+					const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+					if (!file) throw new Refusal("call", "This file is gone.");
+					return soundOf(await this.files.find(project, file.path), from, to, { signal });
+				},
+				rules: (rule, fields) => at((seat) => right(seat.message(`text.${rule}`, fields))),
+				keep: (media, words, heard) => at((seat) => right(this.#send(seat, project, { do: "media.words", media, words, heard }, false))),
+			});
+		// One at a time in a project: what is left to hear gets less while it runs, and is not begun a second time.
+		const { name: by, words, ...told } = await this.#inTime(`hear ${project}`, until, work, { says: "being written down" }).catch((error) => {
+			if (error?.name !== "Refusal" || !/does not take this key/.test(error.message)) throw error;
+			// The card in the open editor offers to listen without the service.
+			this.rooms.tell?.(project, { e: "asks", got });
+			throw new Refusal("call", `${error.message} The person puts another one in under "Setup" on the editor's first page. Never ask for the key itself.`);
+		});
+		const files = new Set(hear.map(({ media }) => media));
+		const failed = told.failed.filter(({ media }) => files.has(media));
+		const why = failed.map((one) => `"${one.name}": ${one.why}`).join(" ");
+		// Only these two go on without a file.
+		if (failed.length && (failed.length >= files.size || !["text.hear", "text.caption"].includes(name))) throw new Refusal("call", `Not heard: ${why}`);
+		return { fields: failed.length ? { without: failed.map(({ media }) => media) } : {}, notes: [`${by} wrote down ${words} word${words === 1 ? "" : "s"}.${failed.length ? ` Not heard: ${why}` : ""}`] };
 	}
 
 	/** What a message needs that is in a file: the clicks of a text, what is lost under others, how loud it is, a picture, its colors, how it moves. */
@@ -1510,6 +1561,10 @@ export class Agents {
 		if (lacks.includes("wave")) {
 			fields.wave = {};
 			for (const clip of got.clips) fields.wave[clip] = await this.#waveIn(project, clip, fields.scene, text, until);
+		}
+		if (lacks.includes("floor")) {
+			fields.floor = {};
+			for (const room of got.rooms) fields.floor[room.file] = await this.#floorIn(project, room, until);
 		}
 		if (lacks.includes("character")) fields.character_file = await this.#character(project, got.of);
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
@@ -1597,6 +1652,16 @@ export class Agents {
 		const path = await this.files.find(project, file.path);
 		const { size, mtimeMs } = await stat(path);
 		return this.#inTime(`wave ${project} ${media} ${track} ${size} ${Math.round(mtimeMs)}`, until, (how) => this.wave(path, { track, ...how }), { holds: 60000, says: "being listened to" });
+	}
+
+	/** The steady noise of a file, for `sound.denoise`: heard in the parts that it names. */
+	async #floorIn(project, { media, number, parts }, until) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (!file) throw new Refusal("call", `The file "${media}" is not here, so it can't be heard.`);
+		if (file.audio === 0) throw new Refusal("call", `"${file.name}" has no sound.`);
+		const path = await this.files.find(project, file.path);
+		const { size, mtimeMs } = await stat(path);
+		return this.#inTime(`floor ${project} ${media} ${number} ${JSON.stringify(parts)} ${size} ${Math.round(mtimeMs)}`, until, (how) => this.floor(path, { track: number, parts, ...how }), { holds: 60000, says: "being listened to" });
 	}
 
 	/** One picture of a file, very small, with its colors (colors.js). */
@@ -2802,7 +2867,7 @@ export class Agents {
 		}
 		const lacks = things.has("words") && sent.words === undefined && sent.lines === undefined;
 		const noWords = (id, more = "") =>
-			`The file "${id}"${more} has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}${this.wants.of("text.hear").size ? ", or send text.hear and the open editor hears it" : ""}, then send this again.`;
+			`The file "${id}"${more} has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}${this.wants.of("text.hear").size ? ", or send text.hear and it is written down" : ""}, then send this again.`;
 		if (things.has("facts") || things.has("file") || lacks) {
 			const id = this.#fileOf(seat, sent);
 			const file = (bin.files ?? []).find((one) => one.id === id);
@@ -2836,7 +2901,7 @@ export class Agents {
 				if (said.length) {
 					filled.words = Object.fromEntries(said);
 					// Half of the captions look like all of them, unless it is said.
-					const way = this.wants.of("text.hear").size ? `Send {"do":"text.hear","clips":["${sent.clip}"]} while the project is open in the editor` : 'Send them with "media.words"';
+					const way = this.wants.of("text.hear").size ? `Send {"do":"text.hear","clips":["${sent.clip}"]}` : 'Send them with "media.words"';
 					if (unheard.length) notes.push(`Without captions: ${some(unheard, 5)}, which ${unheard.length > 1 ? "have" : "has"} no words yet. ${way}, then this again with "replace":true.`);
 				} else if (inside.length) {
 					const [by] = unheard;

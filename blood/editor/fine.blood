@@ -86,9 +86,10 @@ fn Editor.drag_fine(mut s: Editor, move held: Drag, fine: timeline.Fine, x: f32,
         .Ok(out) => {
             if out.frames != frames { s.snap = .None }
             s.note = s.fine_note(out)
+            s.see_fine(d.id, fine, out, false)
             d.done = s.put_again(scene, out.edits.clone()) catch { why => { s.note = why.message(); [] } }
         }
-        .Err(why) => s.note = s.fine_why(why)
+        .Err(why) => { s.note = s.fine_why(why); s.fine_seen = .None }
     }
     s.drag = .Some(move d)
 }
@@ -103,9 +104,9 @@ fn Editor.fine_by(mut s: Editor, hand: Hand, frames: i64) {
     match try s.fine_edits(id, fine, by) {
         .Ok(out) => {
             let note = s.fine_note(out)
-            if s.nudged(fine_label(fine), out.edits.clone(), if hand == .Slip { -out.frames } else { out.frames }) || out.frames == 0 { s.note = note }
+            if s.nudged(fine_label(fine), out.edits.clone(), if hand == .Slip { -out.frames } else { out.frames }) || out.frames == 0 { s.note = note; s.see_fine(id, fine, out, true) }
         }
-        .Err(why) => { s.not_nudged(); s.note = s.fine_why(why) }
+        .Err(why) => { s.not_nudged(); s.note = s.fine_why(why); s.fine_seen = .None }
     }
 }
 

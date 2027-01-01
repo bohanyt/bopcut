@@ -31,6 +31,8 @@ try {
 		};
 		if (out.box[2] < 0 && !(c.typed === 0)) wrong("nothing was painted");
 		if (out.edge > 0) wrong(`${out.edge} pixels at the picture's edge: something is cut off`);
+		// The picture has a little room around its letters.
+		if (c.inside && (out.size[0] > c.frame.width + 40 || out.size[1] > c.frame.height + 40)) wrong("it is larger than the frame");
 		if (out.painted !== 1) wrong(`painted ${out.painted} times for 61 frames that show the same`);
 		if (!out.same) wrong("a second painter paints other bytes");
 		if (c.plain) {
@@ -46,6 +48,16 @@ try {
 		const isSame = half.psnr >= LEAST.half && Math.abs(half.ink - 1) <= 0.06 && half.moved <= MOVES && half.apart <= 4;
 		t.check(isSame, `${name} for half the size against the whole one made as small`, `${half.psnr.toFixed(1)} dB, ${(half.ink * 100).toFixed(1)} % of the ink, its weight ${half.moved.toFixed(2)} pixels away, sizes in the frame ${half.apart.toFixed(2)} apart`);
 	}
+	const paint = (name, more = {}) => {
+		const one = CASES.find((c) => c.name === name);
+		return tab.evaluate((x) => window.check.paint(x), { ...one, ...more, settings: { ...one.settings, ...more.settings } });
+	};
+	const [byHand, free] = [await paint("fit-by-hand"), await paint("fit-by-hand", { settings: { "fit.lines": 0 } })];
+	t.check(byHand.size[1] === free.size[1], "lines broken by hand keep their size", `${Math.round(byHand.size[1])} and ${Math.round(free.size[1])} high`);
+	const leaving = CASES.find((c) => c.name === "letters-leave").letters;
+	const [early, late] = [await paint("letters-leave", { letters: { ...leaving, share: 0.97 } }), await paint("letters-leave", { letters: { ...leaving, share: 0.3 } })];
+	const wide = early.box[2] - early.box[0];
+	t.check(wide > early.width * 0.7 && late.box[0] > early.box[0] + wide * 0.3 && Math.abs(late.box[2] - early.box[2]) < wide * 0.05, "letters that leave go from the first on", `from ${early.box[0]} to ${early.box[2]}, late from ${late.box[0]} to ${late.box[2]}`);
 	const line = { frame: { width: 1920, height: 1080 }, settings: { content: "The price of fish doubles", fontSize: 3.5, fontWeight: "bold" }, words: [], typed: 1, letters: null, scale: 1, look: 1 };
 	const runs = await tab.evaluate(([x, ways]) => window.check.runs(x, ways), [line, [-250, 0, 137.5, 1000, 4321, 98765.4]]);
 	t.check(runs.every(({ width, empty }) => width >= 1920 && width < 2100 && empty < 160), "a line that runs fills the frame from side to side, however far it has run", runs.map(({ width, empty }) => `${Math.round(width)} wide, ${Math.round(empty)} empty`).join("; "));

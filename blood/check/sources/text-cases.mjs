@@ -56,6 +56,12 @@ add("gradient", { content: "Sunset", fontSize: 14, fontWeight: "bold", color: "l
 add("fit", { content: "How a small team built a video editor in one year", fontSize: 8, "fit.width": 840, "fit.lines": 2, ...BOX }, { frame: WIDE });
 add("fit-one-word", { content: "Incomprehensibilities", fontSize: 12, "fit.width": 600, "fit.lines": 1 }, { frame: WIDE });
 add("fit-rest", { content: "One and some more words than fit", fontSize: 8, "fit.width": 300, "fit.lines": 1, "background.enabled": true, "background.color": "#2060ff" }, { frame: WIDE });
+// More words than its lines hold: more lines, no word outside of the frame.
+const LONG = "Ternyata yang mengambil tiketnya selama ini adalah tukang roti di ujung jalan itu sendiri";
+for (const fontSize of [8, 12.6, 20]) add(`fit-long-${fontSize}`, { content: LONG, fontSize, "fit.width": 810, "fit.lines": 3 }, { inside: true });
+add("fit-long-word", { content: "Pertanggungjawabannya dipertanyakan", fontSize: 30, "fit.width": 810, "fit.lines": 3 }, { inside: true });
+add("fit-by-hand", { content: "satu\ndua\ntiga\nempat\nlima", fontSize: 8, "fit.width": 810, "fit.lines": 3 }, { inside: true });
+add("caption-too-large", { ...CAPTION, content: "mempertanggungjawabkannya sekarang", fontSize: 14 }, { words: words("mempertanggungjawabkannya sekarang"), inside: true });
 add("fit-up", { content: "one two three four five six seven", fontSize: 8, "fit.width": 500, "fit.grow": "up" }, { frame: WIDE });
 add("unknown-font", { content: "No such font", fontSize: 6, fontFamily: "Surely Not Installed" }, { frame: WIDE });
 

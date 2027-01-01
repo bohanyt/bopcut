@@ -35,6 +35,10 @@ const ABOUT_STEP = {
 	openLost: ["could not go on", "tidak bisa dilanjutkan"],
 };
 
+/** What a seat tells when a step of the person is not in the project any more, and how often it did. */
+const TAKEN_BACK = new Set(["refused", "setAside", "dropped"]);
+let takenBack = 0;
+
 /** This tab's place at the project of a server (server/seat.js), and where that is. */
 let seat = null;
 let shared = null;
@@ -107,9 +111,11 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		mode: "forced",
 		onTell: (told) => hear(joining, told),
 	});
+	coming = kept && { seat: joining, id };
 	try {
 		await joining.join();
 	} catch (error) {
+		coming = null;
 		// They are there for the next try.
 		if (kept) joining.keep(sessionStorage, id);
 		shut(host.module?.window);
@@ -118,6 +124,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		failed?.(error.message);
 		return false;
 	}
+	coming = null;
 	leave();
 	seat = joining;
 	shared = { id, base };
@@ -130,6 +137,17 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	media.coming = null;
 	return true;
 }
+
+/** A seat that is given what the page before this one kept, until its project is there. */
+let coming = null;
+// A page that is loaded again, or comes back to the project in this tab, goes on with its history and with what the
+// server has not heard of yet. Nothing of it is written while the person works.
+addEventListener("pagehide", () => {
+	if (seat && shared) seat.keep(sessionStorage, shared.id);
+	if (coming) coming.seat.keep(sessionStorage, coming.id);
+});
+// The browser had this very page waiting: it has all of it itself.
+addEventListener("pageshow", ({ persisted }) => persisted && shared && take(sessionStorage, shared.id));
 
 const placeOf = (id) => `editor.place.${id}`;
 
@@ -226,8 +244,8 @@ async function takeFiles() {
 	addFiles(
 		files
 			.filter((file) => !file.missing && (others.has(file.id) || !media.get(file.id)))
-			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
-			.map(({ id, name, kind, duration, width, height, audio, credit, words, small, family, weight, italic, for: role }) => ({
+			.map((file) => ({ ...file, ...saysIn(file) }))
+			.map(({ id, name, kind, duration, width, height, audio, credit, words, unheard, small, family, weight, italic, for: role }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
@@ -238,6 +256,7 @@ async function takeFiles() {
 				sounds: audio,
 				credit,
 				words,
+				unheard,
 				light: !!small,
 				role,
 				font: kind === "font" ? { family, weight, italic } : undefined,
@@ -245,8 +264,15 @@ async function takeFiles() {
 			})),
 	);
 }
-/** Whether the words of a file are known, for one that can have some. */
-const saysIn = ({ kind, words }) => (kind === "video" || kind === "audio" ? words !== undefined && words !== null && words !== false : undefined);
+/**
+ * Of a file that can have words: how many are known, and whether some of it was not listened to yet. The stretches in `heard`
+ * are in order; words without any are somebody's who wrote down all of it.
+ */
+function saysIn({ kind, words, heard, duration }) {
+	if (kind !== "video" && kind !== "audio") return { words: undefined, unheard: undefined };
+	const isWhole = heard?.length ? heard[0][0] <= 0.5 && !(heard[0][1] < duration - 0.5) : words > 0;
+	return { words: Number(words) || 0, unheard: !isWhole };
+}
 
 /** The id of the open project: the server's, or that in its file. */
 export const openId = () => shared?.id ?? keeper?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
@@ -495,6 +521,7 @@ function hear(from, { kind, why: english, label, got }) {
 	// It is away because it changes, and `changing` says so.
 	if (isUpdating() && ["offline", "build", "loaded"].includes(kind)) return;
 	if (kind === "build") lookForUpdate();
+	if (TAKEN_BACK.has(kind)) takenBack += 1;
 	const why = inWords(english);
 	if (kind === "offline" || kind === "trouble") {
 		setTrouble(why);
@@ -550,6 +577,14 @@ export const troubleNow = () => trouble;
 
 /** For the checks: the seat at the server's project, when there is one. */
 export const sharedSeat = () => seat;
+
+/** Waits until the server has every step made so far. False when it took one back, or another project was opened. */
+export async function stepsTaken() {
+	if (!seat) return true;
+	const [from, before] = [seat, takenBack];
+	await from.settled();
+	return from === seat && takenBack === before;
+}
 
 // What the editor changed by itself goes to the server like the host's own answers.
 onMade((answer) => seat?.sent(answer));

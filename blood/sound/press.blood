@@ -34,6 +34,7 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "clear" => clear(doc.root(), p)?,
         "copy" => copy(doc.root(), p)?,
         "beats" => beats(doc.root(), p)?,
+        "denoise" => denoise(doc.root(), p)?,
         "duck" => duck(doc.root(), p)?,
         "choose_take" => choose_take(doc.root(), p)?,
         "typing" => typing(doc.root(), p)?,
@@ -287,6 +288,7 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             for one in clips { new.json(one.id, params_json(cleaned(one.params))) }
             needs(["measured"], ids, new.done(), order_for("clean", s, ids))
         }
+        "denoise" => denoise_pressed(ask, p, s, ids)?,
         // The recording above the music under it, when several are selected.
         "separate" => {
             let one = clips.find_index({ x => can_separate(x) }) ?? return .Unknown
@@ -489,6 +491,7 @@ priv fn written(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
         v.text(key, value)
         return again(p, "set", v)?
     }
+    if key == "add" { if effect_named(value) is .Some(e) { if e.name == "noise" { return denoise_pressed(ask, p, s, ids)? } } }
     effect_written(p, s, key, value, Whom { ids, track: "" })?
 }
 

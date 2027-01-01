@@ -22,6 +22,9 @@ pub struct Client {
     priv open: Option<Open> = .None
     /// There is no log: every step counts as taken.
     priv alone: bool = false
+    /// The count of the first step of the call that goes on, 0 for none, and what the program is called that calls.
+    priv turn: u64 = 0
+    priv by: str = ""
 }
 
 priv struct Waiting {
@@ -32,6 +35,8 @@ priv struct Waiting {
     base: u64
     /// The count of the oldest step that waited when it was made, 0 for none.
     after: u64
+    turn: u64
+    by: str
     /// Its edits, and what it says it replaces, as JSON lists. They are sent as they are.
     edits: str
     wire_back: str
@@ -84,6 +89,13 @@ pub fn Client.alone(move project: Project) -> Client { Client { project, writer:
 pub fn Client.writer(c: Client) -> view str { c.writer }
 pub fn Client.seen(c: Client) -> u64 { c.seen }
 
+/// A call of a program begins, which is called `by`: the steps from here on are one thing to take back for the person
+/// it works for (`receive`), until the next call.
+pub fn Client.begin_turn(mut c: Client, by: str) {
+    c.turn = c.next
+    c.by = by.clone()
+}
+
 /// How many steps the log has not answered.
 pub fn Client.waiting(c: Client) -> u64 { c.waiting.len() }
 
@@ -102,11 +114,19 @@ pub fn Client.run(mut c: Client, label: str, move edits: Vec<Edit>, mode: Mode) 
 priv fn Client.keep(mut c: Client, label: str, mode: Mode, move origin: Origin, move edits: str, move wire_back: str, move was: Vec<str>, move back: Vec<Edit>) -> u64 {
     let seq = c.next
     c.next += 1
-    if origin is .Fresh { history_did(mut c.history, Kept { id: step_id(c.writer, seq), label: label.clone(), edits: edits.clone(), back: wire_back.clone() }) }
+    if origin is .Fresh { c.did(Kept { id: step_id(c.writer, seq), label: label.clone(), edits: edits.clone(), back: wire_back.clone() }) }
     if c.alone { return seq }
     let after: u64 = if c.waiting.is_empty() { 0 } else { c.waiting[0].seq }
-    c.waiting.push(Waiting { seq, label: label.clone(), mode, origin, base: c.seen, after, edits, wire_back, was, back, applied: true })
+    let turn: u64 = if c.turn > 0 && c.turn < seq { c.turn } else { 0 }
+    c.waiting.push(Waiting { seq, label: label.clone(), mode, origin, base: c.seen, after, turn, by: c.by.clone(), edits, wire_back, was, back, applied: true })
     seq
+}
+
+/// A new step of this writer is in its history.
+priv fn Client.did(mut c: Client, move kept: Kept) {
+    let undoing: Vec<str> = []
+    for w in c.waiting { if w.origin is .Undo(of) { undoing.push(of.clone()) } }
+    history_did(mut c.history, move kept, undoing)
 }
 
 /// The steps the log has not answered, as JSON, oldest first: to send, and to keep outside this memory so
@@ -122,16 +142,18 @@ pub fn Client.unanswered_from(c: Client, seq: u64) -> Vec<Sent> {
 }
 
 priv fn waiting_text(writer: str, w: Waiting) -> str {
-    step_text(Step { writer: writer.clone(), seq: w.seq, base: w.base, after: w.after, label: w.label.clone(), mode: w.mode, origin: w.origin.clone() }, w.edits, w.wire_back)
+    step_text(Step { writer: writer.clone(), seq: w.seq, base: w.base, after: w.after, turn: w.turn, by: w.by.clone(), label: w.label.clone(), mode: w.mode, origin: w.origin.clone() }, w.edits, w.wire_back)
 }
 
-/// Takes the writer's last step back, as a new step. Nothing when there is none. When what the step made
-/// was changed by another writer since, a strict undo is refused and the step stays: undo it forced, or
-/// `history.skip()` it. A forced undo writes over the other writer's change.
+/// Takes back what was done last, as a new step: the writer's own last step, or for a person what an agent did in one
+/// call, whichever came later. Nothing when there is none. When what the step made was changed by another writer since,
+/// a strict undo is refused and the step stays: undo it forced, or `history.skip()` it. A forced undo writes over the
+/// other writer's change. An agent's step is always taken back strictly, and so is one below a step that was passed over:
+/// the later one is still there.
 pub fn Client.undo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused } {
     c.end_quietly()
-    if c.history.done.is_empty() { return .None }
-    c.undo_at(c.history.done.len() - 1, mode)?
+    let i = take_turn(mut c.history.done) ?? return .None
+    c.undo_at(i, if i + 1 < c.history.done.len() { .Strict } else { mode })?
 }
 
 /// Takes one step back that others followed, by its count. The later ones stay. Refused when one of them, or
@@ -144,8 +166,8 @@ pub fn Client.undo_step(mut c: Client, step: u64, mode: Mode) -> Option<u64> fai
 }
 
 /// The steps that can be taken back, the newest first, and those that can be done again, the next one first.
-pub fn Client.past(c: Client, most: u64) -> Vec<Past> { past_list(c.history.done, c.writer, most) }
-pub fn Client.undone(c: Client, most: u64) -> Vec<Past> { past_list(c.history.undone, c.writer, most) }
+pub fn Client.past(c: Client, most: u64) -> Vec<Past> { past_list(c.history.done, most) }
+pub fn Client.undone(c: Client, most: u64) -> Vec<Past> { past_list(c.history.undone, most) }
 
 /// The newest step after `step` that changed what the edit `at` of taking that one back is about.
 pub fn Client.changed_by(c: Client, step: u64, at: u64) -> Option<Past> {
@@ -158,15 +180,16 @@ pub fn Client.changed_by(c: Client, step: u64, at: u64) -> Option<Past> {
     let j = c.history.done.len()
     while j > i + 1 {
         j -= 1
-        if touches(c.history.done[j], thing, part) { return .Some(past_of(c.history.done[j], c.writer)) }
+        if touches(c.history.done[j], thing, part) { return .Some(past_of(c.history.done[j])) }
     }
     .None
 }
 
 priv fn Client.undo_at(mut c: Client, i: u64, mode: Mode) -> Option<u64> fails { StepRefused } {
     let kept = c.history.done.try_remove(i) ?? return .None
+    let how = c.mode_for(kept, mode)
     // The undo replaces what the step made: its edits. It does what took the step back.
-    let done = try c.again_as(kept.back, kept.edits, mode)
+    let done = try c.again_as(kept.back, kept.edits, how)
     match move done {
         .Ok(back) => {
             let id = kept.id.clone()
@@ -174,8 +197,8 @@ priv fn Client.undo_at(mut c: Client, i: u64, mode: Mode) -> Option<u64> fails {
             let edits = kept.back.clone()
             let wire_back = kept.edits.clone()
             let was = match try read_edits_text(wire_back) { .Ok(forth) => was_of(forth), .Err(_) => [] }
-            c.history.undone.push(move kept)
-            .Some(c.keep(label, mode, .Undo(id), move edits, move wire_back, move was, move back))
+            history_undid(mut c.history, move kept)
+            .Some(c.keep(label, how, .Undo(id), move edits, move wire_back, move was, move back))
         }
         .Err(why) => {
             insert_at(mut c.history.done, i, move kept)
@@ -184,11 +207,19 @@ priv fn Client.undo_at(mut c: Client, i: u64, mode: Mode) -> Option<u64> fails {
     }
 }
 
-/// Does the step again that was undone last, as a new step.
+/// What an agent did is taken back exactly or not at all: what is in its way is somebody else's. So is a step after which
+/// some came that are not known here.
+priv fn Client.mode_for(c: Client, kept: Kept, mode: Mode) -> Mode { if span_of(kept.id).writer == c.writer && !kept.exact { mode } else { .Strict } }
+
+/// Does the step again that was undone last, as a new step. One that is refused stays, for `history.skip_redo()`.
 pub fn Client.redo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused } {
     c.end_quietly()
-    let kept = c.history.undone.try_pop() ?? return .None
-    let done = try c.again_as(kept.edits, kept.back, mode)
+    let i = take_turn(mut c.history.undone) ?? return .None
+    // Below one that was passed over it is done on something else than it was: exactly, or not at all.
+    let asked: Mode = if i + 1 < c.history.undone.len() { .Strict } else { mode }
+    let kept = c.history.undone.try_remove(i) ?? return .None
+    let how = c.mode_for(kept, asked)
+    let done = try c.again_as(kept.edits, kept.back, how)
     match move done {
         .Ok(back) => {
             let id = kept.id.clone()
@@ -196,11 +227,11 @@ pub fn Client.redo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused
             let edits = kept.edits.clone()
             let wire_back = std.mem.replace(mut kept.back, edits_text(back))
             let was = match try read_edits_text(wire_back) { .Ok(old) => was_of(old), .Err(_) => [] }
-            c.history.done.push(move kept)
-            .Some(c.keep(label, mode, .Redo(id), move edits, move wire_back, move was, move back))
+            history_last(mut c.history, move kept)
+            .Some(c.keep(label, how, .Redo(id), move edits, move wire_back, move was, move back))
         }
         .Err(why) => {
-            c.history.undone.push(move kept)
+            insert_at(mut c.history.undone, i, move kept)
             fail why
         }
     }
@@ -224,6 +255,16 @@ pub fn Client.begin(mut c: Client, label: str, mode: Mode) {
 pub fn Client.undo_label(c: Client) -> Option<view str> {
     if c.open is .Some(o) && !o.back.is_empty() { return .Some(o.label) }
     c.history.undo_label()
+}
+
+/// What the program is called whose step undo or redo would take, empty for the person's own.
+pub fn Client.undo_by(c: Client) -> str {
+    if c.open is .Some(o) && !o.back.is_empty() { return "" }
+    c.history.undo_by()
+}
+pub fn Client.redo_by(c: Client) -> str {
+    if c.open is .Some(o) && !o.back.is_empty() { return "" }
+    c.history.redo_by()
 }
 
 /// What redo would do now. While an open step has changed something there is nothing to redo.
@@ -329,6 +370,7 @@ pub fn Client.receive(mut c: Client, number: u64, text: str) -> Outcome fails { 
         if c.waiting[0].seq == step.seq && c.waiting[0].applied {
             // The usual case: nothing came in between, so it is applied here as the log applied it.
             c.seen = number
+            if c.waiting[0].origin is .Undo(of) { history_is_undone(mut c.history, of) }
             c.waiting.drop_front(1)
             return Outcome {}
         }
@@ -336,9 +378,11 @@ pub fn Client.receive(mut c: Client, number: u64, text: str) -> Outcome fails { 
     c.rewind(0)
     let held: Option<u64> = if mine { c.waiting.find_index({ w => w.seq == step.seq }) } else { .None }
     if held is .Some(i) { let _ = c.waiting.try_remove(i) }
-    let Step { seq, label, origin, edits, .. } = move step
+    let Step { writer, seq, turn, by, label, origin, edits, .. } = move step
+    // A person goes back and forth in what the agents did, too.
+    let follows = !mine && is_agent(writer) && !is_agent(c.writer)
     let id = step_id(c.writer, seq)
-    let fresh_text = if mine && origin is .Fresh && !history_has(c.history, id) { edits_text(edits) } else { "" }
+    let fresh_text = if follows || (mine && origin is .Fresh && !history_has(c.history, id)) { edits_text(edits) } else { "" }
     let back = apply_all_read(mut c.project, move edits) catch { why => fail Lost { why: "step $number doesn't fit here: ${why.message()}" } }
     c.seen = number
     if mine {
@@ -346,13 +390,28 @@ pub fn Client.receive(mut c: Client, number: u64, text: str) -> Outcome fails { 
         if seq >= c.next { c.next = seq + 1 }
         match origin {
             .Fresh => if fresh_text.is_empty() { history_set_back(mut c.history, id, edits_text(back)) } else {
-                history_did(mut c.history, Kept { id, label, edits: move fresh_text, back: edits_text(back) })
+                c.did(Kept { id, label, edits: move fresh_text, back: edits_text(back) })
             },
             .Redo(of) => history_set_back(mut c.history, of, edits_text(back)),
-            .Undo(_) => {}
+            .Undo(of) => history_is_undone(mut c.history, of),
+        }
+    } else if follows {
+        let said = match origin { .Fresh => label.clone(), .Undo(_) => "Undo $label", .Redo(_) => "Redo $label" }
+        let at = c.history.done.find_index({ k => c.waits(k.id) }) ?? c.history.done.len()
+        history_came(mut c.history, at, turn, Kept { id: step_id(writer, seq), label: said, by, edits: move fresh_text, back: edits_text(back) })
+    } else {
+        match origin {
+            .Fresh => {}
+            .Undo(of) => history_taken(mut c.history, of),
+            .Redo(of) => history_given(mut c.history, of),
         }
     }
     c.replay(0)
+}
+
+/// Whether the step of the history with this id waits for the log's answer.
+priv fn Client.waits(c: Client, id: str) -> bool {
+    c.waiting.any({ w => match w.origin { .Fresh => step_id(c.writer, w.seq) == id, .Redo(of) => of == id, .Undo(_) => false } })
 }
 
 /// The log's word that it refused the waiting step with this count: it is taken back, and the steps
@@ -387,12 +446,12 @@ pub fn Client.take_up(mut c: Client, text: str) -> Outcome fails { BadStep } {
     let wire_back = if opt_at(n, "back").is_some() { raw_json(n.get("back") ?? n) } else { "[]" }
     let id = step_id(c.writer, s.seq)
     if s.origin is .Fresh && !history_has(c.history, id) {
-        history_did(mut c.history, Kept { id, label: s.label.clone(), edits: edits.clone(), back: wire_back.clone() })
+        c.did(Kept { id, label: s.label.clone(), edits: edits.clone(), back: wire_back.clone() })
     }
     if s.seq >= c.next { c.next = s.seq + 1 }
     let at = c.waiting.len()
     c.waiting.push(Waiting {
-        seq: s.seq, label: s.label.clone(), mode: s.mode, origin: s.origin.clone(), base: s.base, after: s.after
+        seq: s.seq, label: s.label.clone(), mode: s.mode, origin: s.origin.clone(), base: s.base, after: s.after, turn: s.turn, by: s.by.clone()
         edits, wire_back, was: was_of(s.back), back: [], applied: false
     })
     c.replay(at)

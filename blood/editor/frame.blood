@@ -66,7 +66,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
     }
     if s.rows_under(s.picture_h()) > s.angles_h(s.picture_h()) { out.push(Room { slot: OFFER_SLOT, key: "offer", name: s.t("This clip is wider than the frame"), parts: s.offer_parts() }) }
     if s.space_h() > 0.0 { out.push(Room { slot: SPACE_SLOT, key: "space", name: s.t("3D scene"), parts: [] }) }
-    if s.docked() && s.settings.script { out.push(Room { slot: SCRIPT_SLOT, key: "script", name: s.t("Script"), parts: [] }) }
+    if s.docked() && s.settings.script || s.drawer == .Script { out.push(Room { slot: SCRIPT_SLOT, key: "script", name: s.t("Script"), parts: [] }) }
     if s.stage_name_h() > 0.0 {
         out.push(Room { slot: STAGE_SLOT, key: "stage", name: s.t("Preview"), parts: s.stage_parts() })
     }
@@ -206,7 +206,22 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
     }
     let name = if tool == "play" && s.playing { "Pause" } else { shell.tool_name(tool) }
     let sign = if !s.style.stands.signs { "" } else if tool == "play" && s.playing { "pause" } else { tool.clone() }
-    Part { kind: "button", key: tool.clone(), label: s.t(name), side: if sign.is_empty() { "" } else { s.key_of(tool) }, on, sign, held }
+    Part { kind: "button", key: tool.clone(), label: s.t(name), side: if sign.is_empty() { "" } else { s.key_of(tool) }, on, sign, held, hint: s.takes(tool) }
+}
+
+/// What undo or redo would take, and which program did it. Nothing for another tool.
+fn Editor.takes(s: Editor, tool: str) -> str {
+    let label = ""
+    let by = ""
+    if tool == "undo" {
+        if s.work.undo_label() is .Some(step) { label = s.t(step.to_owned()) }
+        by = s.work.undo_by()
+    }
+    if tool == "redo" {
+        if s.work.redo_label() is .Some(step) { label = s.t(step.to_owned()) }
+        by = s.work.redo_by()
+    }
+    if by.is_empty() { label } else { s.fill_two("{1}, by {2}", label, by) }
 }
 
 /// What a press in a room of the frame sends.

@@ -5,6 +5,7 @@
 // writing, the order of Tab, names and states for a screen reader, typing with an input method, and
 // a dialog that keeps the rest of the page out of reach.
 import { anglesRow } from "./angles.js";
+import { cutView } from "./cut-view.js";
 import { selectedNow } from "./aside.js";
 import { binDid, binParts, chooseCaptions, chooseFiles } from "./bin.js";
 import { aiSign } from "./ai-sign.js";
@@ -32,7 +33,7 @@ import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { saved } from "./saved.js";
 import { hearLine } from "./recording.js";
-import { isScriptOpen, lineInView, scriptLine, showLine, scriptCard, turnScript } from "./script.js";
+import { focusRecord, isScriptOpen, keepCodes, lineInView, placeOfLine, pressRecord, scriptLine, scriptText, showLine, scriptCard, turnScript } from "./script.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
@@ -138,7 +139,7 @@ export function showPageChrome(surface, player, recordKey) {
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
 	scriptCard(boxOf("script"), surface);
-	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine });
+	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine, text: scriptText, focus: focusRecord, press: pressRecord, place: placeOfLine, keep: keepCodes });
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
@@ -175,6 +176,7 @@ export function showPageChrome(surface, player, recordKey) {
 	});
 	tileMenus(inBin);
 	const showNews = newsIn(news);
+	const showCut = cutView(surface);
 	const handles = showHandles(surface, player);
 	const hands = sceneHands(surface, player, boxOf("space"));
 	const versions = versionsDialog(surface);
@@ -230,7 +232,7 @@ export function showPageChrome(surface, player, recordKey) {
 		handles.show(laid.placed, laid.in_scene !== "");
 		hands.show(laid.in_scene);
 		showNoteBox(laid.boxed);
-		showNews(laid.note);
+		showNews(showCut(laid.cut_views[0], laid.note));
 		// Which project is in which tab of the browser.
 		const called = laid.rooms.find(({ key }) => key === "header")?.parts.find(({ kind }) => kind === "field")?.side;
 		if (called && document.title !== called) document.title = called;
@@ -686,10 +688,10 @@ function strip(box, part, surface) {
 		// The tab of a panel begins at its top, that of a part goes to the part.
 		if (part === "title" && !button.dataset.key.includes(":")) document.querySelector("#settings > .panel")?.scrollTo(0, 0);
 		press(part, button.dataset.key);
-		// A press with the pointer leaves the keys with the timeline.
-		if (event.detail > 0) surface.focus({ preventScroll: true });
+		// A press with the pointer leaves the keys with the timeline. In the script they stay with its one button (script.js).
+		if (event.detail > 0 && part !== "script") surface.focus({ preventScroll: true });
 	});
-	box.addEventListener("input", ({ target }) => {
+	box.addEventListener("input",({ target }) => {
 		if (target.type === "range") {
 			target.style.setProperty("--at", `${target.value}%`);
 			return press(part, `${target.dataset.key} ${target.value}`);

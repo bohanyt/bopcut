@@ -102,3 +102,36 @@ test "from the menu of a clip a fine trim is for one drag" {
     p.choose(clip(1, 1), "fine")
     assert !p.app.lay_out().menu[2].on && p.app.lay_out().menu[0].on
 }
+
+test "while a cut rolls the page gets the pictures that meet there, and for a moment after a key" {
+    let p = open_touching()
+    assert p.app.lay_out().cut_views.is_empty()
+    let r = p.rect(clip(1, 1))
+    let y = r.y + 8.0
+    p.send(ui.engine.EV_DOWN, ALT, ((r.x + 118.0) * 16.0).to_i32(), (y * 16.0).to_i32())
+    p.at(ui.engine.EV_MOVE, r.x + 142.0, y)
+    let rolls = p.app.lay_out().cut_views
+    assert rolls.len() == 1 && rolls[0].name == "Roll the cut" && rolls[0].place == "Cut at 3.6 s" && rolls[0].moved == "18 frames later" && rolls[0].stops == "" && rolls[0].turn == 0
+    // The last picture of one is that before the cut, the first of the other that after it, each in its own file.
+    assert rolls[0].shots.len() == 2 && rolls[0].shots[0].label == "Clip before" && rolls[0].shots[0].media == "m1" && rolls[0].shots[0].at > 5.56 && rolls[0].shots[0].at < 5.6
+    assert rolls[0].shots[1].label == "Clip after" && rolls[0].shots[1].media == "m2" && rolls[0].shots[1].at > 2.6 && rolls[0].shots[1].at < 2.64
+    assert rolls[0].top < rolls[0].bottom && std.f32.abs(rolls[0].x - (r.x + 144.0)) < 2.0
+    p.at(ui.engine.EV_MOVE, r.x + 400.0, y)
+    assert p.app.lay_out().cut_views[0].stops == "No more recording in the clip before" && p.app.lay_out().cut_views[0].moved == "60 frames later (2 s)"
+    assert p.app.lay_out().cut_views[0].said == p.app.note && p.app.note == "The footage ends here"
+    p.at(ui.engine.EV_UP, r.x + 400.0, y)
+    assert p.app.lay_out().cut_views.is_empty()
+    p.tool("undo")
+    p.press(clip(1, 2))
+    p.tell(kept("premiere-pro", "id"))
+    p.letter('u', 0)
+    p.key(RIGHT, ALT)
+    let slides = p.app.lay_out().cut_views
+    assert slides.len() == 1 && slides[0].shots.len() == 4 && slides[0].moved == "1 frame lebih akhir" && slides[0].place == "Mulai di 3,03 dtk" && slides[0].turn == 1
+    p.letter('y', 0)
+    p.key(RIGHT, ALT)
+    assert p.app.lay_out().cut_views[0].moved == "1 frame lebih awal di rekaman" && p.app.lay_out().cut_views[0].turn == 2
+    // After an undo it says nothing any more of what is gone.
+    p.letter('z', CTRL)
+    assert p.app.lay_out().cut_views.is_empty()
+}

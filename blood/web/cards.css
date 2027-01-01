@@ -371,10 +371,10 @@
 #voice-during:is([data-phase="count"], [data-phase="starting"]) :is(.mic, [role="status"]) { grid-column: 1 / -1; }
 #voice-during .takes { display: flex; flex-wrap: wrap; gap: 4px; max-height: 100px; overflow: auto; }
 #voice-during .takes button { height: 28px; padding: 0 10px; }
-#voice-during .takes [aria-pressed="true"] { border-color: transparent; background: var(--ink); color: var(--panel); }
+#voice-during .takes [aria-pressed="true"], #voice-during .takes [aria-pressed="true"]:hover:not(:disabled) { border-color: transparent; background: var(--ink); color: var(--panel); }
 #voice-during .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 #voice-during .buttons:empty { display: none; }
-#voice-during .buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+#voice-during .buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 8px; white-space: nowrap; }
 #voice-during .buttons svg { width: 14px; height: 14px; }
 #voice-during .buttons .first { border-color: transparent; background: var(--ink); color: var(--panel); }
 #voice-during .buttons .first:hover { opacity: 0.85; background: var(--ink); }
@@ -420,6 +420,15 @@
 .cards #bin .panel button.sample { height: 74px; border-radius: 6px; background: var(--button); }
 .cards #bin .panel button.sample:hover { background: var(--button-pressed); }
 .cards #bin .panel .sample .word { font-size: 17px; }
+.cards #bin .form .samples { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
+.cards #bin .form .samples button.sample { height: 48px; }
+.cards #bin .form .samples .word { font-size: 13px; }
+/* Else the names of the styles are cut off. */
+@container (width < 360px) { .cards #bin .form .samples { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } }
+@container (width < 290px) {
+	.cards #bin .form .samples button.sample { padding: 2px; }
+	.cards #bin .form .samples .word { font-size: 11px; }
+}
 
 /* The way back out of a scene. */
 .cards #path { background: none; border-bottom: 1px solid var(--line); }
@@ -440,7 +449,7 @@
 .script .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 2px; }
 .script button { border: 0; background: none; }
 .script button.signed { width: 28px; height: 28px; font: 500 12.6px var(--letters); }
-.script :is(button.signed, .edit, .record:not(.on)):hover { opacity: 0.75; background: none; }
+.script :is(button.signed, .edit, .record:not(.on, .keeps)):hover { opacity: 0.75; background: none; }
 .script :is(.edit, .record):not(.signed) { height: 28px; padding: 0 8px; font-weight: 500; }
 .script .record { display: inline-flex; align-items: center; gap: 8px; }
 .script .record i { width: 16px; height: 16px; border-radius: 50%; background: #fb2c36; }
@@ -448,7 +457,8 @@
 .script .record.on:hover { background: #c10007; }
 .records #bar [data-key="record"] { color: #fb2c36; }
 .script .record.on i { width: 12px; height: 12px; border-radius: 2px; background: currentColor; }
-.script .record.keeps { border-radius: 8px; background: var(--ink); color: var(--panel); }
+.script .record.keeps, .script .record.keeps:hover { border-radius: 8px; background: var(--ink); color: var(--panel); }
+.script .record.keeps:hover { opacity: 0.88; }
 .script .record.keeps i, .script .record[aria-disabled="true"] i { display: none; }
 .script .record[aria-disabled="true"] { opacity: 0.6; }
 .script ol { flex: 1; min-height: 0; margin: 0; padding: 0 12px; overflow-y: auto; list-style: none; font-size: var(--letters); line-height: 1.35; scrollbar-width: thin; scrollbar-color: var(--button-pressed) transparent; }
@@ -465,6 +475,12 @@
 .script .buttons button:not(.signed) { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
 .script .buttons .go { border: 0; background: var(--ink); color: var(--panel); font-weight: 500; }
 .script .buttons .go:disabled { opacity: 0.5; }
+
+/* A line that is recorded already. */
+.script .said small::after { content: " ✓"; color: #42c768; }
+.script .ask:not(.signed) { align-self: flex-start; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
+.script .ask:hover { background: var(--button); }
+.script header .told { padding: 4px 8px 2px; }
 
 /* Nothing is selected: what to do, and what the film is like. */
 .cards #details:has([data-key="nothing"]) { flex: 1; flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: 10px; padding: 16px; border: 0; }

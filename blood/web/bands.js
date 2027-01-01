@@ -1,5 +1,7 @@
 // The part "bands" of a panel: an equalizer as a graph. Across is the pitch, up is how much louder. Each band is a point
 // that is dragged; one that only cuts goes to the sides. The line is what the filters of the sound do (sound/voice.js).
+// While the film plays, what is heard of the clip or the track stands behind it (sound/ear.js).
+import { watchTones } from "./sound/ear.js";
 import { shapesOf } from "./sound/voice.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -11,6 +13,10 @@ const OCTAVES = Math.log2(TOP / LOW);
 const RATE = 48000;
 /** A press this near a point takes it, in points of the screen. */
 const NEAR = 24;
+/** What is heard is drawn from the one to the other, in decibels. */
+const [QUIET, LOUD] = [-96, -12];
+/** Most sounds have less of each octave than of the one below it: so much is given back, in decibels an octave from 1 kHz. */
+const LEVELS = 3;
 /** One press of an arrow key: a sixth of an octave, half a decibel. */
 const STEP = [1 / 6, 0.5];
 
@@ -34,8 +40,27 @@ export function louder(shapes, hz) {
 	return 10 * Math.log10(Math.max(all, 1e-12));
 }
 
+/** The strengths of an analyser, in decibels, as an area `wide` and `high`. Each place has the strongest tone around it. Empty when all is quiet. */
+export function tonesPath(strengths, perStrength, wide = WIDE, high = HIGH) {
+	const placeOf = (x) => hzAt((x / wide) * WIDE) / perStrength;
+	let path = "";
+	let top = 0;
+	for (let x = 0; x <= wide; x += 2) {
+		const from = Math.min(strengths.length - 1, Math.max(1, Math.floor(placeOf(x - 1))));
+		const to = Math.min(strengths.length - 1, Math.max(from, Math.ceil(placeOf(x + 1))));
+		let most = -Infinity;
+		for (let i = from; i <= to; i++) most = Math.max(most, strengths[i]);
+		const share = cut((most + LEVELS * Math.log2(hzAt((x / wide) * WIDE) / 1000) - QUIET) / (LOUD - QUIET), 0, 1);
+		top = Math.max(top, share);
+		path += `L${x} ${(high * (1 - share)).toFixed(1)}`;
+	}
+	return top ? `M0 ${high}${path}V${high}Z` : "";
+}
+
 export function bandsPart(_, { hold, settle }) {
 	const graph = draw("svg", { viewBox: `0 0 ${WIDE} ${HIGH}`, class: "graph wide" });
+	const tones = draw("path", { class: "tones" });
+	graph.append(tones);
 	for (const [hz, name] of [[100, "100"], [1000, "1k"], [10000, "10k"]]) {
 		graph.append(draw("path", { class: "grid", d: `M${xOf(hz)} 0V${HIGH}` }));
 		graph.append(Object.assign(draw("text", { class: "end", x: xOf(hz) + 3, y: HIGH - 4 }), { textContent: name }));
@@ -49,6 +74,22 @@ export function bandsPart(_, { hold, settle }) {
 	element.append(graph);
 
 	let part = null;
+	let strengths = new Float32Array(0);
+	let isDrawn = false;
+	watchTones({
+		element,
+		of: () => (part?.clip ? ["clip", part.clip] : ["track", part?.track]),
+		draw(node) {
+			// A folded one waits until it is seen.
+			const shows = !!node && graph.checkVisibility();
+			if (!shows && !isDrawn) return;
+			isDrawn = shows;
+			if (!shows) return tones.setAttribute("d", "");
+			if (strengths.length !== node.frequencyBinCount) strengths = new Float32Array(node.frequencyBinCount);
+			node.getFloatFrequencyData(strengths);
+			tones.setAttribute("d", tonesPath(strengths, node.context.sampleRate / node.fftSize));
+		},
+	});
 	let values = {};
 	/** The band that is dragged: its place in the list, where the pointer took it, and where it was. */
 	let drag = null;

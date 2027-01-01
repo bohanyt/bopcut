@@ -350,7 +350,7 @@ priv fn has_sound_effect(p: project.Params) -> bool {
     if (p.number("pitch") ?? 0.0) != 0.0 { return true }
     let voice = p.text("audioEffect") ?? "none"
     if voice != "none" && !voice.is_empty() && p.flag("audioEffectOff") != .Some(true) { return true }
-    for key in ["gateOn", "compOn", "satOn", "deessOn", "revOn", "limitOn"] { if p.flag(key) == .Some(true) { return true } }
+    for key in ["noiseOn", "gateOn", "compOn", "satOn", "deessOn", "revOn", "limitOn"] { if p.flag(key) == .Some(true) { return true } }
     p.flag("eqBypass") != .Some(true) && p.entries_view().any({ e => e.key.starts_with("eq") && (e.value.number() ?? 0.0) != 0.0 })
 }
 

@@ -9,7 +9,7 @@ Several recordings in a compound clip: "words":{"rec":[["so",0.5,0.8]],"guest":[
 Two people in one file: once each, with "color" and "said":[[201,204],[212,213]], when they speak.
 With "style" (text.styles), "size", "color", "y".
 == text.hear
-Has the open editor listen to what has no words yet: a card there asks the person to begin. Then send text.caption. Nobody has it open? media.words.
+Has what has no words yet written down, by the service of the person's key. Without a key the open editor listens: a card there asks the person to begin. Then send text.caption. Neither? media.words.
 {"do":"text.hear"}
 "language":"id" is what is spoken; left out, it is found. "clips" for some of them, or "file" with "from" and "to".
 Names as they are to be written in every caption that comes:
@@ -69,6 +69,7 @@ Keeps the look of a text under a name. "default":true makes it the look of new o
 {"do":"text.save","clip":"hook","name":"Mine"}
 == text.forget
 {"do":"text.forget","name":"Mine"}
+Also one of those there always are. The last one that went, again: text.bring_back.
 == text.subtitles
 The captions as a file, after the first line of the answer. "as": srt or vtt. "from" and "to" for a part.
 {"do":"text.subtitles","as":"srt"}

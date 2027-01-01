@@ -378,9 +378,17 @@ fn Editor.undo(mut s: Editor) {
     s.leave_marks()
     s.leave_note()
     s.note = ""
+    s.fine_seen = .None
     s.renaming = .None
     let was = s.work.project.current_scene.clone()
-    s.undo_step() catch { why => { s.note = why.message(); return } }
+    s.undo_step() catch {
+        why => {
+            // The step stays done, and the next undo takes the one before it. It comes again after those.
+            s.note = s.fill_two("{1}. {2}", why.message(), s.t("This stays. Undo again for the step before it."))
+            let _ = try s.pass_step()
+            return
+        }
+    }
     s.follow_cut(was)
 }
 
@@ -389,9 +397,16 @@ fn Editor.redo(mut s: Editor) {
     s.leave_marks()
     s.leave_note()
     s.note = ""
+    s.fine_seen = .None
     s.renaming = .None
     let was = s.work.project.current_scene.clone()
-    s.redo_step() catch { why => { s.note = why.message(); return } }
+    s.redo_step() catch {
+        why => {
+            s.note = s.fill_two("{1}. {2}", why.message(), s.t("This stays undone. Redo again for the step after it."))
+            let _ = try s.pass_redo()
+            return
+        }
+    }
     s.follow_cut(was)
 }
 
@@ -595,6 +610,7 @@ fn Editor.on_frame(s: Editor, at: i64) -> i64 { s.work.project.settings.fps.grid
 fn Editor.drop_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
+    s.fine_seen = .None
     if !d.open { return }
     if s.once { s.hand = .Select; s.once = false }
     s.close_step() catch { why => { s.note = why.message(); return } }
@@ -604,6 +620,7 @@ fn Editor.drop_drag(mut s: Editor) {
 fn Editor.cancel_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
+    s.fine_seen = .None
     if d.open { s.drop_step() }
 }
 

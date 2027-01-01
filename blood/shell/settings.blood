@@ -65,7 +65,7 @@ pub struct Settings {
 pub fn Settings.dock(s: Settings, kind: Kind, st: Stands) -> Dock {
     let own = usual_dock(st)
     for one in s.docks { if one.style == kind.key() && read_dock(one.dock) is .Some(kept) { own = kept.clone() } }
-    if s.script { own.with_script() } else { own.without_script() }
+    if s.script { own.with_script(st.script_above) } else { own.without_script() }
 }
 
 /// Keeps an arrangement for a style, or lets it go: then the style's own one counts.

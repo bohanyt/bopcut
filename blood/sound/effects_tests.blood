@@ -126,7 +126,7 @@ test "copying gives the other clips of the track the effects in place of their o
 test "the kinds are listed a line each, and one with its settings" {
     let c = talk()
     let all = send(mut c, "kinds", "{}")
-    assert std.text.split(all, "\n").len() == 10 && all.contains("\nreverb: the room around the sound. Styles: small room, bathroom, vocal plate, concert hall, cathedral\n")
+    assert std.text.split(all, "\n").len() == 11 && all.contains("\nreverb: the room around the sound. Styles: small room, bathroom, vocal plate, concert hall, cathedral\n")
     let one = send(mut c, "kinds", r#"{"effect":"limit"}"#)
     assert one == "{\"effect\":\"limiter\"}\nlimiter: nothing gets louder than the ceiling\nceiling: a number from -24 to 0, -1 when not sent. dB, the loudest it gets\nrelease: a number from 1 to 1000, 50 when not sent. ms until it lets go"
     // Every style names settings its effect has.
@@ -138,8 +138,8 @@ test "the kinds are listed a line each, and one with its settings" {
 
 test "a refusal is one line that says what to send instead" {
     let c = talk()
-    assert send(mut c, "effect", r#"{"clip":"a"}"#).starts_with("\"effect\" is missing. Send one of: gate, equalizer, compressor, saturation, de-esser, voice, reverb, limiter.")
-    assert send(mut c, "effect", r#"{"clip":"a","effect":"flanger"}"#) == "There is no effect \"flanger\". Send one of: gate, equalizer, compressor, saturation, de-esser, voice, reverb, limiter."
+    assert send(mut c, "effect", r#"{"clip":"a"}"#).starts_with("\"effect\" is missing. Send one of: noise reduction, gate, equalizer, compressor, saturation, de-esser, voice, reverb, limiter.")
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"flanger"}"#) == "There is no effect \"flanger\". Send one of: noise reduction, gate, equalizer, compressor, saturation, de-esser, voice, reverb, limiter."
     assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","wet":3}"#) == "The reverb has no setting \"wet\". It has: kind, mix, decay, size, tone, preDelay."
     assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","mix":130}"#) == "\"mix\" is a number from 0 to 100."
     assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","kind":"cave"}"#) == "\"kind\" is one of room, hall, plate."

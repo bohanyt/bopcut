@@ -31,6 +31,22 @@ test "the copied clip's settings go to the selected one, and one Undo takes them
     assert p.number(2, "opacity") == -1.0 && p.number(2, "volume") == -6.0 && p.spot(2) == (3000, 4000)
 }
 
+test "what was done against the noise of a recording goes to clips of the same one only" {
+    for media in ["m1", "m2"] {
+        let params = "\"params\":{\"noiseOn\":true,\"noiseAmount\":12,\"compThreshold\":-30}"
+        let videos: Vec<str> = [clip_json(1, "One", "${video("m1")},$params", 0, 3000), clip_json(2, "Two", video(media), 3000, 4000)]
+        let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], track_json("m", "", "video", videos), [])]))
+        p.press(clip(0, 1))
+        p.letter('c', CTRL)
+        p.press(clip(0, 2))
+        p.letter('v', CTRL_SHIFT)
+        assert p.app.lay_out().act == "like sound Paste settings"
+        p.gives("\"sound\"")
+        let wanted = if media == "m1" { 12.0 } else { -1.0 }
+        assert p.number(2, "compThreshold") == -30.0 && p.number(2, "noiseAmount") == wanted
+    }
+}
+
 test "a text takes the place and how solid it is, and no sound" {
     let p = open_settings()
     p.press(clip(1, 1))

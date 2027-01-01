@@ -5,7 +5,7 @@ import { FILM } from "../lib/page.mjs";
 import { TEXT, clip, simple, track, video } from "../lib/project.mjs";
 import { WINDOWS } from "../lib/windows.mjs";
 
-export const seconds = 150;
+export const seconds = 170;
 
 const caption = (id, start, words) =>
 	clip(id, words.join(" "), TEXT, start, 1500, {
@@ -139,7 +139,60 @@ export default async function (page, check) {
 		equal((await one("x1")).params.color === "#ff8800", false, "a plain text has it too");
 	});
 
+	await check("a style is saved, is there in another project, and goes and comes back from its tile", async () => {
+		await select("Hello");
+		const tile = (key) => tab.locator(`#settings .sample[data-key="${key}"]`);
+		await tile("style:Box").click();
+		await page.wait();
+		const name = tab.locator('#settings [data-key="save"] input');
+		await name.fill("Mine");
+		await name.press("Enter");
+		await tile("style:Mine").waitFor({ timeout: 5000 });
+		await page.openProject(TALK);
+		await select("Hello");
+		equal((await one("x1")).params["background.enabled"] ?? false, false, "the other project begins without it");
+		await tile("style:Mine").click();
+		await page.wait();
+		equal((await one("x1")).params["background.enabled"], true, `the look of the saved style (${await note()})`);
+		await tile("style:Mine").hover();
+		await page.look("own-style");
+		await tile("style:Mine").locator(".away").click();
+		await tile("style:Mine").waitFor({ state: "detached", timeout: 5000 });
+		equal((await one("x1")).params["background.enabled"], true, "the text keeps its look");
+		await page.press("Bring back Mine", "#settings");
+		await tile("style:Mine").waitFor({ timeout: 5000 });
+		// One there always is, by key. The next tile has the keys then.
+		await tile("style:Pop").focus();
+		await tab.keyboard.press("Delete");
+		await tile("style:Pop").waitFor({ state: "detached", timeout: 5000 });
+		await page.until(() => document.activeElement?.dataset.key === "style:Title", "the next tile to have the keys", 5000);
+		await page.press("Bring back Pop", "#settings");
+		await tile("style:Pop").waitFor({ timeout: 5000 });
+		await tile("style:Mine").hover();
+		await tile("style:Mine").locator(".away").click();
+		await tile("style:Mine").waitFor({ state: "detached", timeout: 5000 });
+	});
+
+	await check("the captions have their style where they are made", async () => {
+		await page.openProject(TALK);
+		await settle("bopcut");
+		await page.press("Text", "#tabs");
+		await page.press("Captions", "#bin-places");
+		const tile = tab.locator('#bin .sample[data-key="wear:Box"]');
+		await tile.scrollIntoViewIfNeeded();
+		await tile.click();
+		await page.wait();
+		equal(`${(await one("k1")).params["background.enabled"]} ${(await one("k2")).params["background.enabled"]}`, "true true", `both captions (${await note()})`);
+		equal((await one("x1")).params["background.enabled"] ?? false, false, "a plain text");
+		equal(await tile.getAttribute("aria-current"), "true", "the tile of their style");
+		await page.look("caption-style-tiles");
+		await page.key("Control+z");
+		equal((await one("k1")).params["background.enabled"] ?? false, false, "after one undo");
+		await settle("plain");
+	});
+
 	await check("the folded settings unfold, and stay so for the next text", async () => {
+		await select("Nobody saw that.");
 		await page.press("More settings", "#settings");
 		equal(await tab.locator('#settings [role="switch"]').first().isVisible(), true, "a switch is in view");
 		await select("Hello");

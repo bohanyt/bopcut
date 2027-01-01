@@ -12,9 +12,9 @@ const SHEET_LEAST: f32 = 240.0
 
 /// What stands over the timeline.
 @derive(Copy, Eq, Show)
-pub enum Drawer { Shut, Bin, Settings }
+pub enum Drawer { Shut, Bin, Settings, Script }
 
-fn Drawer.key(d: Drawer) -> str { match d { .Shut => "", .Bin => "bin", .Settings => "settings" } }
+fn Drawer.key(d: Drawer) -> str { match d { .Shut => "", .Bin => "bin", .Settings => "settings", .Script => "script" } }
 
 /// Before the key of a button that opens a tab of the bin, and of one beside the preview.
 const OPENS: str = "open "
@@ -53,7 +53,7 @@ fn Editor.picked_ids(s: Editor) -> Vec<str> {
 /// text shows its settings at once, as its words are still to be typed, and so does a new note.
 fn Editor.mind_drawer(mut s: Editor) {
     match s.drawer {
-        .Shut => {}
+        .Shut | .Script => {}
         .Settings => { if s.picked.is_empty() && s.noted.is_none() { s.drawer = .Shut } }
         .Bin => {
             if s.noted.is_some() { s.drawer = .Settings; return }
@@ -78,17 +78,27 @@ fn draw_drawer(s: Editor, mut v: ui.View<Msg>) {
     let h = s.height - y
     let tabs = s.theme.tabs_h
     let bin = s.drawer == .Bin
+    let script = s.drawer == .Script
     v.col("over", ui.Box { h: .Fill }) { mut v =>
         v.spacer("above", .Fill, px(y))
         v.row("sheet", ui.Box { h: px(h) }) { mut v =>
             v.spacer("left", px(x), .Fill)
             v.stack("room", ui.Box { w: px(w), h: px(h) }) { mut v =>
-                v.surface("grip", SHEET_SLOT, .Fill, px(SHEET_GRIP + tabs))
-                v.col("in", ui.Box { h: px(h) }) { mut v =>
-                    v.spacer("grip", .Fill, px(SHEET_GRIP))
-                    // The button that shuts it stands right of the tabs.
-                    v.surface("tabs", if bin { TABS_SLOT } else { TITLE_SLOT }, px(w - shell.FINGER), px(tabs))
-                    v.surface("body", if bin { BIN_SLOT } else { SETTINGS_SLOT }, .Fill, px(std.num.max(h - SHEET_GRIP - tabs, 1.0)))
+                // The card of the script has a head of its own, with the button that shuts it.
+                if script {
+                    v.surface("grip", SHEET_SLOT, .Fill, px(SHEET_GRIP))
+                    v.col("in", ui.Box { h: px(h) }) { mut v =>
+                        v.spacer("grip", .Fill, px(SHEET_GRIP))
+                        v.surface("script", SCRIPT_SLOT, .Fill, px(std.num.max(h - SHEET_GRIP, 1.0)))
+                    }
+                } else {
+                    v.surface("grip", SHEET_SLOT, .Fill, px(SHEET_GRIP + tabs))
+                    v.col("in", ui.Box { h: px(h) }) { mut v =>
+                        v.spacer("grip", .Fill, px(SHEET_GRIP))
+                        // The button that shuts it stands right of the tabs.
+                        v.surface("tabs", if bin { TABS_SLOT } else { TITLE_SLOT }, px(w - shell.FINGER), px(tabs))
+                        v.surface("body", if bin { BIN_SLOT } else { SETTINGS_SLOT }, .Fill, px(std.num.max(h - SHEET_GRIP - tabs, 1.0)))
+                    }
                 }
             }
         }
@@ -96,6 +106,7 @@ fn draw_drawer(s: Editor, mut v: ui.View<Msg>) {
 }
 
 fn Editor.drawer_room(s: Editor) -> Room {
+    if s.drawer == .Script { return Room { slot: SHEET_SLOT, key: "sheet", name: s.t("Script"), parts: [] } }
     Room { slot: SHEET_SLOT, key: "sheet", name: s.t("Close"), parts: [Part { kind: "button", key: "close", label: s.t("Close"), side: "", on: true, sign: "close" }] }
 }
 
@@ -148,6 +159,7 @@ priv fn Editor.foot_to_add(s: Editor) -> Vec<Part> {
         if feature == "model" { out.push(s.large("captions", "Subtitles", "captions", true)) }
     }
     out.push(s.large("record", "Record a voice", "record", true))
+    out.push(s.large("script", "Script", "script", true))
     out.push(s.large_tool("note"))
     if s.copied.is_some() { out.push(s.large("paste", "Paste", "paste", true)) }
     out.push(s.large_tool("snap"))

@@ -56,6 +56,7 @@ function send(response, status, value, headers) {
 export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = {}) {
 	const base = prefix.replace(/\/+$/, "");
 	const present = new Present((project) => (project === undefined ? agents.rooms.tellAll?.({ e: "ai" }) : agents.rooms.tell?.(project, { e: "ai" })));
+	agents.nameOf = (who) => present.name(who);
 	/** A call of a program: the pages that show its project see that it works there. */
 	const call = async (what, args, who) => {
 		const asked = typeof args?.project === "string" && agents.rooms.isOpen?.(args.project) ? args.project : null;

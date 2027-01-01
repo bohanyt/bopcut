@@ -1,5 +1,5 @@
-// A writer's unanswered steps, kept in the browser's storage while the page loads again: after an
-// update of the editor, or when the page was closed with steps still on their way.
+// A writer's history and its unanswered steps, kept in the browser's storage while the page loads again: after an
+// update of the editor, or when the person loads it again or comes back in the same tab.
 //
 //   keep(sessionStorage, projectId, host)      before the page goes
 //   const kept = take(sessionStorage, projectId)   in the new page, after `host.open` with `kept`
@@ -15,14 +15,16 @@ const KEEP_FORMAT = 1;
 const key = (project) => `editor.unanswered.${project}`;
 
 /**
- * Stores what `host.leave()` gives; without the history when the storage has too little room for both. False when it
+ * Stores what `host.leave()` gives, with the line of steps it follows (`line`); without the history when the storage has too little room for both. False when it
  * refused the steps too (it is full, or switched off).
  */
-export function keep(storage, project, host) {
+export function keep(storage, project, host, line = "") {
 	const left = host.leave();
 	const value = {
 		v: KEEP_FORMAT,
 		writer: left.writer,
+		line,
+		seen: left.seen,
 		next: left.next,
 		history: left.history,
 		steps: left.steps.map(toText),

@@ -75,6 +75,8 @@ fn Editor.start_project(mut s: Editor) {
     s.menu = .None
     s.dialog = .None
     s.projects = false
+    // Its frame tells where the script stands.
+    s.stand_cards()
     s.arrive(playhead)
 }
 

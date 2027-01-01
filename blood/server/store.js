@@ -333,7 +333,7 @@ export class Store {
 /**
  * Makes a folder that this server keeps, with `text` as its project. `from` says where the text
  * came from: for a copy of a project of the editor before this one, its name there and the hash of
- * its file then, so that a later look can tell whether the original changed since. A text from elsewhere has no
+ * its file then (`sum`, where the text is another one now), so that a later look can tell whether the original changed since. A text from elsewhere has no
  * `format`: nobody knows which version wrote it.
  */
 export async function makeProject(folder, text, { disk = realDisk, from = null, format = FORMAT } = {}) {
@@ -344,7 +344,7 @@ export async function makeProject(folder, text, { disk = realDisk, from = null, 
 	await disk.remove(`${at}/${LOG}${NEW}`);
 	await disk.write(`${at}/${PROJECT}${NEW}`, text);
 	await disk.rename(`${at}/${PROJECT}${NEW}`, `${at}/${PROJECT}`);
-	const owner = { v: 1, ...(!from && { format }), owner: "steps", from: from && { ...from, sum: hashOf(text) } };
+	const owner = { v: 1, ...(!from && { format }), owner: "steps", from: from && { sum: hashOf(text), ...from } };
 	// The folder is this server's only when this file is whole: it comes last, and by a rename.
 	await disk.write(`${at}/${OWNER}${NEW}`, encoder.encode(`${JSON.stringify(owner)}\n`));
 	await disk.rename(`${at}/${OWNER}${NEW}`, `${at}/${OWNER}`);

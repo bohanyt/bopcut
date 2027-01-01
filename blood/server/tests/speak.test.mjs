@@ -2,6 +2,7 @@
 //   CORE_WASM=core-check.wasm node --test blood/server/tests/speak.test.mjs
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
@@ -16,9 +17,19 @@ import { fileText, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 const TIME = { timeout: 60000 };
 const WIRED = { timeout: 60000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
+const HEARD = { ...WIRED, skip: WIRED.skip || (hasFFmpeg() ? false : "needs FFmpeg") };
 const FAKE = fileURLToPath(new URL("./fake-tts.mjs", import.meta.url));
 const own = (...how) => [process.execPath, FAKE, ...how];
 const NOWHERE = { command: [], voiceModel: "", wordsModel: "", groqFile: "", ffmpeg: "no-ffmpeg", pause: 1 };
+
+function hasFFmpeg() {
+	try {
+		execFileSync("ffmpeg", ["-version"], { stdio: "ignore", windowsHide: true });
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 /** A speaker whose services are a server on this computer. */
 async function speakerAt(t, root, how = {}) {
@@ -184,6 +195,43 @@ test("a page asks who speaks, and keeps, tries and removes the key", TIME, async
 	assert.deepEqual((await ask({ key: "" }))[1].by, null);
 	assert.equal((await ask({ test: true }))[1].why, "There is no key yet.");
 	assert.equal((await fetch(`${at}/more`)).status, 404);
+});
+
+test("an agent has captions made while nobody has the editor open, once there is a key", HEARD, async (t) => {
+	const root = await tempRoot(t);
+	const service = fakeVoices();
+	const speaker = new Speaker({ root, ...NOWHERE, fetch: service.fetch, services: servicesAt("http://127.0.0.1:9") });
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, outside, files: new Files({ root, outside, folders: [root] }), speaker });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	writeFileSync(`${root}/take.wav`, saidIn("one two three four five"));
+	await ask({ do: "new", name: "Film", shape: "tall" }, { do: "media.add", path: `${root}/take.wav`, id: "take" }, { do: "place", media: "take", start: 0, id: "voice" });
+	const [{ id: take }] = outside.kept("film", "media").files;
+	const hear = { do: "text.hear" };
+	const none = await ask(hear);
+	assert.match(none, /nobody can listen here but the open editor.*media\.words.*"Setup".*Never ask for the key itself/);
+	// A key that is taken back: it says so, and who can change it.
+	await speaker.setWordsKey("gsk_made-up-other");
+	assert.match(await ask(hear), /Groq does not take this key.*The person puts another one in under "Setup"/);
+	assert.equal(outside.words("film", take), null);
+	await speaker.setWordsKey(GROQ_KEY);
+	const made = await ask(hear);
+	assert.match(made, /text\.hear: ok/, made);
+	assert.match(made, /Groq wrote down \d words/);
+	assert.match(await ask({ do: "text.caption", clip: "voice" }), /text\.caption: ok captions=/);
+	assert.deepEqual(outside.words("film", take).map(({ text }) => text).slice(0, 3), ["w1", "w2", "w3"]);
+	// What was heard is not heard again.
+	const asked = service.calls.filter(({ body }) => body).length;
+	await ask(hear);
+	assert.equal(service.calls.filter(({ body }) => body).length, asked);
 });
 
 test("an agent has words spoken and a text read aloud, whose words then have their times", WIRED, async (t) => {

@@ -81,7 +81,7 @@ same("silent", [judged([[3, null]]).problem, judged([[3, -75]]).problem], ["take
 same("with holes", [judged([[3, -20]], 0.05 * RATE).problem, judged([[3, -20]], 0.3 * RATE).problem], ["", "take-gaps"]);
 const talk = judged([[0.8, -65], [1, -20], [1.5, -65], [1, -22], [0.4, -65], [1, -20], [0.9, -65]]);
 same("its pauses", talk.pauses.map((pair) => pair.map((x) => Math.round(x * 20) / 20)), [[0, 0.8], [1.8, 3.3], [4.3, 4.7], [5.7, 6.6]]);
-within("what they would save: only long ones inside it", talk.saves, 1.1, 1.3, " s");
+within("what they would save: the long ones inside it, and the one after the last word", talk.saves, 1.85, 2.05, " s");
 same("in a loud room nobody can tell", judged([[1, -30], [1, -22], [1, -30], [1, -22]]).pauses, []);
 
 // ---- a zip

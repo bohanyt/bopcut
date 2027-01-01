@@ -17,7 +17,7 @@ const TRIES = 4;
 const RATE = 48000;
 
 /** What is worked out here. For anything else the server is asked. */
-const HERE = ["picture", "beats", "places", "path", "plate", "loud", "wave", "typing", "covered", "shake", "colors", "measured", "character", "grip"];
+const HERE = ["picture", "beats", "places", "path", "plate", "loud", "wave", "floor", "typing", "covered", "shake", "colors", "measured", "character", "grip"];
 
 /** What a page without a server can't do, and what it is called. */
 const APART = [
@@ -138,7 +138,8 @@ function hearForAgent(got) {
 /** Gets the words of a file, whether a clip plays it or not. They stay with the file. */
 export async function hearFile(id) {
 	const file = media.get(id);
-	if (hearing || !file) return;
+	if (!file) return;
+	if (hearing) return note(say("It listens already. This one can go after it.", "Masih mendengarkan yang lain. Yang ini sesudahnya."));
 	hearing = true;
 	try {
 		const { fields, after } = await givenBy("text.hear", { file: id, from: 0, to: file.info.len / SECOND });
@@ -214,6 +215,10 @@ async function fill(got) {
 			});
 			if (fields.wave[clip] === null) return;
 		}
+	}
+	if (needs.includes("floor")) {
+		fields.floor = await stoppable(goOn, say("Listening to the noise", "Mendengarkan deraunya"), (more) => floorsOf(got.rooms, more));
+		if (!fields.floor) return;
 	}
 	if (needs.includes("places")) {
 		note(say("Listening", "Mendengarkan"));
@@ -416,8 +421,29 @@ async function wholeFile(clip, hear, more = {}) {
 	return soundOfFile(file.source, file.name, hear, more, file.settings);
 }
 
-/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. `settings`: which of its audio tracks. */
-async function soundOfFile(source, name, hear, more, settings = {}) {
+/** The steady noise of each of these files, `{ file, media, number, parts }`, or null where nobody hears one. */
+async function floorsOf(rooms, { signal, progress }) {
+	const [{ Listener }, { each }] = await Promise.all([import("./sound/noise.js"), import("./sound/measure.js")]);
+	const out = {};
+	const all = rooms.reduce((sum, { parts }) => sum + parts.length, 0);
+	let done = 0;
+	for (const { file, media: id, number, parts } of rooms) {
+		let ear = null;
+		for (const part of parts) {
+			const hear = async (pieces) => {
+				for await (const { left, right, rate } of each(pieces)) (ear ??= new Listener(rate)).add(left, right);
+			};
+			const more = { signal, progress: (share) => progress((done + share) / all) };
+			await soundOfFile("media", id, hear, more, number ? { "sound.track": number } : {}, part);
+			done++;
+		}
+		out[file] = ear?.result()?.noise ?? null;
+	}
+	return out;
+}
+
+/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. `settings`: which of its audio tracks. Of a `part` only those seconds. */
+async function soundOfFile(source, name, hear, more, settings = {}, [from, to] = [0, Infinity]) {
 	const [{ Mix }] = await ears();
 	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => settings }, within: [], buses: [] };
 	const mix = new Mix({ address: addressOf, sounds: () => [whole] });
@@ -426,7 +452,7 @@ async function soundOfFile(source, name, hear, more, settings = {}) {
 		if (!seconds) throw Error(mix.notes[0]?.problem ?? say("It can't be read.", "Filenya tidak bisa dibaca."));
 		whole.duration = seconds * SECOND;
 		whole.points = { count: 2, time: (i) => i * whole.duration, gain: () => 1, media: (i) => i * whole.duration };
-		return await hear(mix.render(0, seconds, more), { rate: mix.rate });
+		return await hear(mix.render(Math.min(from, seconds), Math.min(to, seconds), more), { rate: mix.rate });
 	} finally {
 		mix.close();
 	}

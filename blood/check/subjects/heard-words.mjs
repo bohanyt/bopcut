@@ -164,8 +164,12 @@ export default async function (first, check, { steps }) {
 	});
 
 	await check("Shift+Enter keeps the part too, and the window stays", async () => {
-		await word("so").click();
-		await word("mungkin").click({ modifiers: ["Shift"] });
+		// Another part than the two that are kept: one that is nearly the same takes the place of it.
+		const [from, to] = [await word("nggak").boundingBox(), await word("alpha").boundingBox()];
+		await tab.mouse.move(from.x + 4, from.y + from.height / 2);
+		await tab.mouse.down();
+		await tab.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 4 });
+		await tab.mouse.up();
 		const kept = () => tab.evaluate(() => Object.keys(JSON.parse(editor.projectText()).packageData ?? {}).filter((key) => key.startsWith("moments.kept.")).length);
 		const before = await kept();
 		await tab.keyboard.press("Shift+Enter");
@@ -195,6 +199,17 @@ export default async function (first, check, { steps }) {
 		await tab.locator("#speech").waitFor({ timeout: 8000 });
 		await page.look("get-words");
 		await page.press("Close", "#speech");
+	});
+
+	await check("words come into the open window as they are heard, and the rest can be asked for until all is heard", async () => {
+		const get = tab.locator('#trimmer header button[data-does="words"]');
+		await steps.edit(id, [{ do: "media.words", media: "v2", words: [["first", 1, 1.4]], heard: [[0, 5]] }]);
+		await word("first").waitFor({ timeout: 8000 });
+		equal(await get.isVisible(), true, "the button for the words with half of it heard");
+		await steps.edit(id, [{ do: "media.words", media: "v2", words: [["second", 6, 6.4]], heard: [[5, 10]] }]);
+		await word("second").waitFor({ timeout: 8000 });
+		equal(await tab.locator("#trimmer-words span[data-at]").allInnerTexts().then((all) => all.join(" ")), "first second", "the words then");
+		equal(await get.isVisible(), false, "the button once all of it is heard");
 		await page.press("Back", "#trimmer");
 	});
 

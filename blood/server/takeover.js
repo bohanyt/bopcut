@@ -3,7 +3,7 @@
 // or are copied, or used where they are.
 //
 // A project is made beside its place and renamed into it, so the editor may run meanwhile and nobody sees half of one.
-// One that is here already stays as it is.
+// One that is here already stays as it is: when its original changed since, it can come as a second one beside it.
 
 import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, readdir, readFile, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
@@ -16,7 +16,7 @@ import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { keepPicture, LARGEST_PICTURE, pictureOf } from "./picture.js";
 import { cleaned } from "./brief.js";
 import { LONGEST_SCRIPT } from "./script-http.js";
-import { originalChanged, makeProject } from "./store.js";
+import { hashOf, makeProject } from "./store.js";
 import { emptyProject } from "./agents.js";
 import { Refusal } from "./refusal.js";
 
@@ -154,6 +154,23 @@ export function differences(was, now, at = "", out = []) {
 	return out;
 }
 
+/**
+ * Whether a project is here: "same" when what it is now was copied before, "changed" when it is here as it was before,
+ * else null. A second one that came later lies beside the first, and says whose it is.
+ */
+async function hereIs(root, id, text) {
+	const now = hashOf(text);
+	let sum = null;
+	for (const one of await readdir(root).catch(() => [])) {
+		// Not what is left of a copy that was cut off.
+		if (!ID.test(one)) continue;
+		const { from } = await readFile(`${root}/${one}/owner.json`, "utf8").then(JSON.parse).catch(() => ({}));
+		if (from?.what === "copy" && from.of === id && from.sum === now) return "same";
+		if (one === id) sum = from?.sum ?? now;
+	}
+	return !(await there(`${root}/${id}`)) ? null : sum === null || sum === now ? "same" : "changed";
+}
+
 /** The names under each heading of `looks.kinds`, as the editor knows them. */
 function kindsOf(host) {
 	const answer = host.message("looks.kinds", {});
@@ -261,7 +278,7 @@ export async function examine({ data, id, root, makeHost, fonts = [], script = n
 	const folder = `${slashes(data)}/projects/${id}`;
 	const text = await readFile(`${folder}/project.json`);
 	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
-	if (await there(`${slashes(root)}/${id}`)) out.here = (await originalChanged(`${slashes(root)}/${id}`, `${folder}/project.json`)) ? "changed" : "same";
+	out.here = await hereIs(slashes(root), id, text);
 	let project;
 	try {
 		project = JSON.parse(decoder.decode(text));
@@ -321,16 +338,36 @@ export async function examine({ data, id, root, makeHost, fonts = [], script = n
 	return out;
 }
 
+/** A moment as the person's own clock had it: "2027-01-01 05:00". */
+export function timeOf(moment) {
+	const at = new Date(moment);
+	return new Date(at - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace("T", " ");
+}
+
 /**
  * Makes the project here out of what `examine` answered. `how` is what becomes of its files: "link" gives them a
  * second name, which takes no room and needs the same drive; "copy" copies them; "use" leaves them where they are,
- * in the other editor's folder. A font is small and lies elsewhere, so it is always copied. `facts(path)` says what a file is. Answers `{ id, how }`.
+ * in the other editor's folder. A font is small and lies elsewhere, so it is always copied. `facts(path)` says what a file is.
+ * With `again` one whose original changed comes as a second project, which has the time of that change in its name; the
+ * first stays as it is. Answers `{ id, name, how }`.
  */
-export async function takeOver(one, { root: asked, how = "link", facts }) {
+export async function takeOver(one, { root: asked, how = "link", again = false, facts }) {
 	const root = slashes(resolve(asked));
-	const to = `${root}/${one.id}`;
 	if (one.refused) throw new Refusal("call", `"${one.name}" can't come over: ${one.refused}`);
+	const isSecond = again && one.here === "changed";
+	let id = one.id;
+	for (let n = 1; isSecond && (await there(`${root}/${id}`)); n += 1) id = `${one.id.slice(0, 70)}-again${n > 1 ? `-${n}` : ""}`;
+	const to = `${root}/${id}`;
 	if (await there(to)) throw new Refusal("taken", `"${one.name}" is here already.`);
+	let { name: called, text } = one;
+	const from = { what: "copy", of: one.id };
+	if (isSecond) {
+		const project = JSON.parse(decoder.decode(text));
+		called = `${one.name.slice(0, 180)} (${timeOf(one.changed)})`;
+		project.metadata = { ...project.metadata, name: called };
+		from.sum = hashOf(text);
+		text = Buffer.from(JSON.stringify(project));
+	}
 	const beside = `${root}/.opened-${randomUUID()}`;
 	const bytes = one.files.reduce((sum, file) => sum + file.bytes, 0);
 	await mkdir(`${beside}/media`, { recursive: true });
@@ -373,7 +410,7 @@ export async function takeOver(one, { root: asked, how = "link", facts }) {
 			await mkdir(`${beside}/kept`, { recursive: true });
 			await writeFile(`${beside}/kept/${name}.json`, JSON.stringify(value));
 		}
-		await makeProject(beside, one.text, { from: { what: "copy", of: one.id } });
+		await makeProject(beside, text, { from });
 		// It shows the project before its first step here.
 		if (one.picture) await keepPicture(beside, one.picture, 0);
 		// The list says when the project was changed last, and not when it was copied.
@@ -384,7 +421,7 @@ export async function takeOver(one, { root: asked, how = "link", facts }) {
 	} finally {
 		await rm(beside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 	}
-	return { id: one.id, how };
+	return { id, name: called, how };
 }
 
 /** What `examine` answered, as lines for a person. */
@@ -392,7 +429,7 @@ export function said(one) {
 	const lines = [`${one.name}  (${one.id}, changed ${one.changed.slice(0, 16).replace("T", " ")} UTC)`];
 	const mb = (bytes) => `${(bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0)} MB`;
 	if (one.refused) return [...lines, `  CAN'T COME OVER: ${one.refused}`];
-	if (one.here) lines.push(one.here === "same" ? "  is here already, and the original did not change since" : "  is here already; the original changed since it was copied");
+	if (one.here) lines.push(one.here === "same" ? "  is here already, and the original did not change since" : "  is here already, as it was before: the original changed since it was copied");
 	const worded = one.files.filter((file) => file.words.length).length;
 	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}${one.script ? ", its script" : ""}${one.brief ? ", its brief" : ""}`);
 	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);

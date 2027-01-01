@@ -14,7 +14,7 @@ How things move. Each message works on one `"clip"` or on a list of `"clips"`, a
 | `animation.tune` | Other numbers for what moves settings already: `amount`, `seconds`, `perSecond`, `seed`, `past`, `settle`, `mirror`; `set` |
 | `animation.marks` | For the interface: keyframes picked on the timeline, by setting and tick. `does`: `move` (`by` ticks), `delete`, `ease` (`ease`) with `marks` as `[path, ticks]`; `paste` with `at` and `list` |
 | `animation.ease` | `ease`: a name or `[x1,y1,x2,y2]`; `set`, `at` |
-| `animation.animate` | `in`, `out` (a name, or `{"type","seconds"}`), `inSeconds`, `outSeconds`; `"none"` takes one off |
+| `animation.animate` | `in`, `out` (a name, or `{"type","seconds"}`), `inSeconds`, `outSeconds`; `"none"` takes one off. `cursor`: a bar after the last letter of a text while it is typed |
 | `animation.sway` | `how` (`float`, `rock`, `pulse`), or `set` and `amount`; `seconds` for a round |
 | `animation.wiggle` | `set`, `amount`, `perSecond`, `seed` |
 | `animation.loop`, `animation.spring` | `set`; `mirror`; `past`, `settle` |
@@ -40,6 +40,7 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Part | What it does | Test |
 |---|---|---|
 | In, Out, Combo, and their length | `animate`; a combo sets both | in, out and both at once |
+| Typing cursor, where a text types itself and its letters are not in 3D | `animate` with `cursor` | a text that types itself offers a cursor and its sound |
 | Loop, a round, how far | `sway` with `how` | a loop, how long and how far |
 | Scale, position, rotation, opacity, and behind "more" the clip's own settings | `set`, or a keyframe at the playhead when it has some; the mark adds or takes one | keyframes at the playhead; a size keeps its proportion |
 | The wave beside each setting, also in the panels of other packages (`moves.blood`) | `sway`, `loop`, `wiggle`, `spring`, `follow`, `stop`, `bake`, and `tune` for its numbers | the tests of `moves_tests.blood` |

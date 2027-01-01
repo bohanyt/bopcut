@@ -126,6 +126,10 @@ export class Shapes {
 		if (!found) {
 			found = this.make(draw, s, layerWidth, layerHeight, unit);
 			this.kept.set(key, found);
+			// Each place of a corner that is dragged is a shape of its own: those of a moment ago go when they are many.
+			let whole = 0;
+			for (const one of this.kept.values()) whole += one ? one.width * one.height : 0;
+			if (whole > MOST_KEPT) this.trim(2);
 		}
 		if (found) found.stamp = this.stage.frame;
 		return found;
@@ -168,6 +172,9 @@ export const TEXT_STEPS = 90;
 
 /** No drawn shape gets a larger picture: a graphics card has to take it. */
 const WIDEST = 8192;
+
+/** So many pixels of drawn shapes stay from frame to frame: about eight of a large picture. */
+const MOST_KEPT = 2 ** 24;
 
 /** Room around a drawn shape, so that its distance is known past its own edge. */
 const ROOM = 4;

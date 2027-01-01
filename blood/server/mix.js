@@ -5,6 +5,7 @@
 import { spawn } from "node:child_process";
 import { Reader, Room } from "../web/frame/read.js";
 import { Chain } from "../web/sound/chain.js";
+import { delay } from "../web/sound/settings.js";
 import { spans, Stretch } from "../web/sound/stretch.js";
 
 /** A second, in the ticks of the timeline. */
@@ -42,12 +43,15 @@ export function soundsOf(film) {
 	};
 }
 
-/** Seconds `from` to `to` of an audio track of a file, as two channels, and the sample they begin with. Null when it has none. */
-export function decoded(ffmpeg, path, from, to, { rate = RATE, track = 0 } = {}) {
+/** FFmpeg puts one channel on two sides 3 dB softer. A page does not: this keeps it as loud as there. */
+const AS_IN_A_PAGE = "pan=stereo|FL=FL+FC+0.707*BL+0.707*SL|FR=FR+FC+0.707*BR+0.707*SR";
+
+/** Seconds `from` to `to` of an audio track of a file, as two channels, and the sample they begin with. Null when it has none. `exact`: as loud as a page hears it. */
+export function decoded(ffmpeg, path, from, to, { rate = RATE, track = 0, exact = false } = {}) {
 	const first = Math.max(0, Math.floor(from * rate));
 	const long = Math.max(0.01, to - first / rate);
 	return new Promise((done, fail) => {
-		const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-ss", (first / rate).toFixed(6), "-t", long.toFixed(6), "-i", path, "-map", `0:a:${track}`, "-ac", "2", "-ar", String(rate), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+		const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-ss", (first / rate).toFixed(6), "-t", long.toFixed(6), "-i", path, "-map", `0:a:${track}`, ...(exact ? ["-af", AS_IN_A_PAGE] : []), "-ac", "2", "-ar", String(rate), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 		const parts = [];
 		child.stdout.on("data", (part) => parts.push(part));
 		child.once("error", fail);
@@ -96,8 +100,19 @@ async function alone(sound, whole, seconds, frames, read) {
 			}
 		}
 	}
-	new Chain(RATE, sound.settings).run(left, right);
-	return { left, right, buses: sound.buses };
+	return { ...worked(sound.settings, left, right), buses: sound.buses };
+}
+
+/** A sound through effects, without what they hold it back. */
+function worked(settings, left, right) {
+	const late = delay(settings);
+	const [l, r] = [left, right].map((side) => {
+		const all = new Float32Array(side.length + late);
+		all.set(side);
+		return all;
+	});
+	new Chain(RATE, settings).run(l, r);
+	return { left: l.subarray(late), right: r.subarray(late) };
 }
 
 /** Several sounds as they come out of their tracks together. What goes into one track is one sound for its effects. */
@@ -126,8 +141,7 @@ function together(parts, frames) {
 			}
 		}
 		for (const track of tracks.values()) {
-			new Chain(RATE, track.settings).run(track.left, track.right);
-			next.push(track);
+			next.push({ ...track, ...worked(track.settings, track.left, track.right) });
 		}
 		open = next;
 	}
