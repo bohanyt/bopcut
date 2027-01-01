@@ -3,6 +3,10 @@
 ;
 ;   ISCC.exe /DPacked=<folder with bopcut-next> /DOut=<folder> setup.iss
 ;
+; When that folder has bopcut.exe, the window of the editor, the shortcuts and the last button open it. The setup asks one
+; thing of it: `bopcut.exe --close` ends the one that runs, with its editor, and comes back when both are gone. Without it
+; they start the editor itself, which opens in the browser.
+;
 ; Versions of the editor lie in {app}\versions, and the starter in {app}\app chooses one (starter.js). A setup brings one,
 ; and an update another beside it. An older copy has the editor itself in {app}\app\blood: that goes.
 ;
@@ -12,7 +16,8 @@
 ; FFmpeg and yt-dlp are not in it and it does not fetch them. It writes down what the person said about them in
 ; tools-wanted.json beside the projects, and the editor goes by that.
 ;
-;   /projects     for the uninstaller without questions (/VERYSILENT): deletes the projects too
+;   /projects     for the uninstaller: deletes the projects too. It never asks about them: without this word they stay, and
+;                 it says where they are
 
 #ifndef Packed
 	#error /DPacked is missing: the folder with bopcut-next
@@ -23,6 +28,7 @@
 ; Another name than the present editor's, whose shortcut would be written over.
 #define Name "bopcut-next"
 #define Node "{app}\app\node.exe"
+#define HasWindow FileExists(Packed + "\bopcut-next\bopcut.exe")
 ; What is said about the space, in MB: the program, FFmpeg with ffprobe, and yt-dlp. check/app/setup.ps1 measures them.
 #define ProgramSize 140
 #define FfmpegSize 220
@@ -67,7 +73,8 @@ en.StatusExtractFiles=Copying files
 en.FinishedHeadingLabel=bopcut is ready
 en.FinishedLabel=From now on, open it from the icon on your desktop or in the Start menu.
 en.ClickFinish=
-en.ConfirmUninstall=Remove bopcut from this computer?
+en.ConfirmUninstall=Remove bopcut from this computer? Your projects stay.
+en.UninstalledAll=bopcut is gone from this computer.
 
 [CustomMessages]
 en.What=A video editor that runs on your own computer
@@ -86,7 +93,11 @@ en.Change=Change
 en.PickFolder=Where should bopcut go? It gets a folder of its own there.
 en.Icon=Shortcut on the desktop
 en.Open=Open bopcut
-en.Projects=Delete your projects too? There are %1, in%n%2%n%nYes: they are gone for good, with the files in them.%nNo: they stay there.
+en.Runs=bopcut is open
+en.RunsNote=It has to close first. What you did is saved. An export that still runs stops.
+en.CloseIt=Close it and go on
+en.StillRuns=bopcut did not close. Close its window yourself, then try again.
+en.Projects=Your projects stay on this computer: %1, in%n%2%n%nInstall bopcut again and they are all there.
 id.What=Editor video yang jalan di laptop kamu sendiri
 id.Stay=Video kamu tetap di sini.
 id.Tools=Alat dari pembuat lain. Diunduh setelah editornya terbuka:
@@ -103,7 +114,11 @@ id.Change=Ganti
 id.PickFolder=bopcut mau ditaruh di mana? Nanti dapat folder sendiri di situ.
 id.Icon=Pintasan di desktop
 id.Open=Buka bopcut
-id.Projects=Hapus proyek kamu juga? Ada %1, di%n%2%n%nYa: hilang selamanya, dengan file di dalamnya.%nTidak: tetap ada di situ.
+id.Runs=bopcut lagi terbuka
+id.RunsNote=Harus ditutup dulu. Yang sudah kamu kerjakan tersimpan. Ekspor yang masih jalan berhenti.
+id.CloseIt=Tutup dan lanjut
+id.StillRuns=bopcut belum tertutup. Tutup sendiri jendelanya, lalu coba lagi.
+id.Projects=Proyek kamu tetap ada di komputer ini: %1, di%n%2%n%nPasang bopcut lagi, semuanya ada di situ.
 
 [InstallDelete]
 ; The editor of an older copy, where the versions had no folders of their own. Its shortcut leads there: one that is
@@ -118,12 +133,27 @@ Source: "{#Packed}\bopcut-next\versions\*"; Excludes: "\current.json"; DestDir: 
 ; What starts is named when all of it is there.
 Source: "{#Packed}\bopcut-next\versions\current.json"; DestDir: "{app}\versions"; Flags: ignoreversion
 
+#if HasWindow
+Source: "{#Packed}\bopcut-next\bopcut.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Packed}\bopcut-next\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#Packed}\bopcut-next\bopcut.exe.config"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
+
 [Icons]
+#if HasWindow
+Name: "{autoprograms}\{#Name}"; Filename: "{app}\bopcut.exe"; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"
+Name: "{autodesktop}\{#Name}"; Filename: "{app}\bopcut.exe"; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; Check: WantsIcon
+#else
 Name: "{autoprograms}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; Flags: runminimized
 Name: "{autodesktop}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; Flags: runminimized; Check: WantsIcon
+#endif
 
 [Run]
+#if HasWindow
+Filename: "{app}\bopcut.exe"; WorkingDir: "{app}"; Description: "{cm:Open}"; Flags: postinstall nowait skipifsilent
+#else
 Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; Description: "{cm:Open}"; Flags: postinstall nowait skipifsilent runhidden
+#endif
 
 [Code]
 const
@@ -182,17 +212,43 @@ begin
 	Result := Icon.Checked;
 end;
 
+{ Whether the editor in a folder runs, its window or what is behind it. Windows is asked and not the editor: an older
+  one would take the question for a start. }
+function RunsIn(Folder: String): Boolean;
+var
+	Locator, Windows, Found, One, Path: Variant;
+	I: Integer;
+begin
+	Result := False;
+	try
+		Locator := CreateOleObject('WbemScripting.SWbemLocator');
+		Windows := Locator.ConnectServer('.', 'root\CIMV2');
+		Found := Windows.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name = "node.exe" OR Name = "bopcut.exe"');
+		for I := 0 to Found.Count - 1 do begin
+			One := Found.ItemIndex(I);
+			Path := One.ExecutablePath;
+			if not VarIsNull(Path) and (CompareText(Copy(Path, 1, Length(Folder) + 1), Folder + '\') = 0) then Result := True;
+		end;
+	except
+		{ Then nobody is asked, and it is ended all the same. }
+	end;
+end;
+
 { Ends the editor that runs, and waits until it is gone. }
 procedure StopEditor;
 var
-	Answer: Integer;
+	Answer, I: Integer;
 	Starter: String;
 begin
+	if FileExists(ExpandConstant('{app}\bopcut.exe')) then
+		Exec(ExpandConstant('{app}\bopcut.exe'), '--close', '', SW_HIDE, ewWaitUntilTerminated, Answer);
 	Starter := ExpandConstant('{app}\app\start.js');
 	{ An older copy. }
 	if not FileExists(Starter) then Starter := ExpandConstant('{app}\app\blood\app\start.js');
 	if FileExists(Starter) then
 		Exec(ExpandConstant('{#Node}'), '"' + Starter + '" --stop', '', SW_HIDE, ewWaitUntilTerminated, Answer);
+	{ A file of a program that is still ending can't be written over. }
+	for I := 1 to 20 do if RunsIn(ExpandConstant('{app}')) then Sleep(500);
 end;
 
 function HasTool(Name: String): Boolean;
@@ -298,6 +354,8 @@ begin
 	Change.Caption := CustomMessage('Change');
 	Change.OnClick := @PressChange;
 	Icon := AddCheck(CustomMessage('Icon'), Where.Top + ScaleY(38));
+	{ Who threw the shortcut away does not get it back with a newer version. }
+	if FileExists(AddBackslash(WizardDirValue) + 'app\node.exe') then Icon.Checked := FileExists(ExpandConstant('{autodesktop}\{#Name}.lnk'));
 	ShowMore(False);
 	{ The path of each file says nothing to a person. }
 	WizardForm.FilenameLabel.Visible := False;
@@ -318,10 +376,19 @@ begin
 	end;
 end;
 
+{ While the editor is open nobody ends it without a word. }
+function NextButtonClick(Page: Integer): Boolean;
+begin
+	Result := True;
+	if (Page <> First.ID) or WizardSilent or not RunsIn(RemoveBackslash(WizardDirValue)) then Exit;
+	Result := TaskDialogMsgBox(CustomMessage('Runs'), CustomMessage('RunsNote'), mbConfirmation, MB_OKCANCEL, [CustomMessage('CloseIt'), SetupMessage(msgButtonCancel)], 0) = IDOK;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
 	StopEditor;
 	Result := '';
+	if RunsIn(ExpandConstant('{app}')) then Result := CustomMessage('StillRuns');
 end;
 
 function YesOrNo(Box: TNewCheckBox): String;
@@ -367,11 +434,18 @@ begin
 	for I := 1 to ParamCount do if CompareText(ParamStr(I), Asked) = 0 then Result := True;
 end;
 
+{ What the window keeps for itself: a browser's folder, and nothing of the person's. }
+procedure RemoveWindow(Folder: String);
+begin
+	if not IsLink(Folder) and (DirExists(Folder + '\EBWebView') or FileExists(Folder + '\Local State')) then DelTree(Folder, True, True, True);
+end;
+
 procedure RemoveData;
 var
 	Data, Projects: String;
 begin
 	Data := DataFolder;
+	RemoveWindow(Data + '\window');
 	Projects := Data + '\projects';
 	{ By name: who picked the folder of the data may have a folder "tools" of their own there. }
 	DelTree(Data + '\tools\.ffmpeg', True, True, True);
@@ -384,11 +458,15 @@ begin
 	DeleteFile(Data + '\log.txt.old');
 	DeleteFile(Data + '\port');
 	DeleteFile(Data + '\tools-wanted.json');
+	DeleteFile(Data + '\updates.json');
 	if Everything then
 		DelTree(Projects, True, True, True)
 	else if not IsLink(Projects) then begin
 		DelTree(Projects + '\.models', True, True, True);
 		DelTree(Projects + '\.fetch', True, True, True);
+		{ Small copies of videos, which are made again, and what is left of projects that were deleted. }
+		DelTree(Projects + '\.small', True, True, True);
+		DelTree(Projects + '\.deleted-*', True, True, True);
 		RemoveDir(Projects);
 	end;
 	{ Only when nothing is left in it. }
@@ -396,16 +474,16 @@ begin
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
-var
-	Count: Integer;
 begin
 	if Step = usUninstall then begin
 		Everything := IsAsked('/projects');
-		Count := CountProjects;
-		if not UninstallSilent and (Count > 0) then
-			Everything := MsgBox(FmtMessage(CustomMessage('Projects'), [IntToStr(Count), DataFolder + '\projects']), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 		StopEditor;
 		RemoveVersions;
+		RemoveWindow(ExpandConstant('{app}\bopcut.exe.WebView2'));
 	end;
-	if Step = usPostUninstall then RemoveData;
+	if Step = usPostUninstall then begin
+		RemoveData;
+		if not UninstallSilent and (CountProjects > 0) then
+			MsgBox(FmtMessage(CustomMessage('Projects'), [IntToStr(CountProjects), DataFolder + '\projects']), mbInformation, MB_OK);
+	end;
 end;

@@ -112,7 +112,16 @@ A program that is packed with an address and a public key (`pack.mjs --updates U
 
 A release: pack with `--number` higher than ever before, with the same address and key; `release.mjs --key` with the private key, which never comes near the repository; put the archives there first and `newest.json` last.
 
-The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
+The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`). Started by hand it takes one job alone: `gh workflow run blood-app.yml --ref BRANCH -f part=newcomer`.
+
+#### The installer
+
+`app/setup.iss` makes one file for Windows out of the packed folder, for one person and without special rights: a page with what it needs, a bar, a button that opens the editor. Nothing signs it, so it stays in the jobs of that workflow.
+
+- **The window.** With `bopcut.exe` in the packed folder the shortcuts and the last button open that; without it the editor opens in the browser. The setup needs one thing of that program: `bopcut.exe --close` ends the one that runs, with its editor, and comes back when both are gone. Until the folder has one, `check/app/stand-in.cs` stands in for it in the checks.
+- **One that runs.** The setup sees it by its programs, asks once, and closes it. When it does not close, nothing is installed over it.
+- **Removing it.** Projects are never asked about and never deleted: at the end it says how many there are and where, and a new installation has them again. What goes: the program with all versions, the shortcuts, the tools, the log, what the window kept (`window` in the data folder), small copies and models. Only who writes `/projects` behind the uninstaller deletes the projects too.
+- **A newcomer.** `check/app/newcomer.ps1` and `newcomer.mjs` are one evening on a clean Windows: installed with the mouse, opened by the shortcut, a video dropped in, links pasted, a line recorded, an export, closed in the middle of one and while somebody types, opened again, a newer version and back, removed, installed anew. It goes through the debugging port of the window. Each step has a picture, and one that fails does not stop the others.
 
 The editor without its server, for a website, is a folder of its own:
 

@@ -34,13 +34,13 @@ done
 # Only what the editor made: another file somebody put here stays, and so does its folder. The versions go by their own
 # lists.
 "$here/app/node" "$here/app/start.js" --remove
-rm -rf "$data/tools" "$data/log.txt" "$data/log.txt.old" "$data/port"
+rm -rf "$data/tools" "$data/log.txt" "$data/log.txt.old" "$data/port" "$data/updates.json"
 linked=
 if [ -n "$everything" ]; then
 	linked=$(find "$projects" -type l -exec test -d {} \; -print 2>/dev/null | head -n 1)
 	rm -rf "$projects"
 elif [ ! -L "$projects" ]; then
-	rm -rf "$projects/.models" "$projects/.fetch"
+	rm -rf "$projects/.models" "$projects/.fetch" "$projects/.small" "$projects"/.deleted-*
 fi
 for one in node start.js choose.js shelf.js place.js package.json bopcut.ico; do rm -f "$here/app/$one"; done
 rm -f "$here/README.txt" "$here/open-the-editor.sh" "$here/remove-the-editor.sh"

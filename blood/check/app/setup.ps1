@@ -30,6 +30,14 @@ function Press-Named($name) {
 	$null = [Presses]::PostMessage([IntPtr]$one.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
 	Start-Sleep -Milliseconds 700
 }
+# A question in front of the installer, and its buttons.
+function Get-Question { $wizard = Get-Wizard; $ui::RootElement.FindAll($under, (New-Object Windows.Automation.PropertyCondition $ui::ClassNameProperty, "#32770")) | Where-Object { -not $wizard -or $_.Current.ProcessId -eq $wizard.Current.ProcessId } | Select-Object -First 1 }
+function Press-Asked($name) {
+	$one = Wait-For 20 { $asked = Get-Question; if ($asked) { $asked.FindAll($under, [Windows.Automation.Condition]::TrueCondition) | Where-Object { ($_.Current.Name -replace "&", "") -eq $name -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Select-Object -First 1 } }
+	if (-not $one) { Save-Picture "trouble"; throw "FAILED nobody asks `"$name`"" }
+	$one.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+	Start-Sleep -Milliseconds 700
+}
 function Show-Page { $wizard = Get-Wizard; if ($wizard) { $wizard.FindAll($under, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen } | ForEach-Object { "  $($_.Current.ClassName): $($_.Current.Name)" } } }
 function Save-Picture($name) {
 	$wizard = Get-Wizard
@@ -59,8 +67,8 @@ Clear-Content "$data\log.txt" -ErrorAction SilentlyContinue
 
 "== the first time, by hand"
 $words = @{
-	en = @{ more = "More options"; go = "Install"; open = "Open bopcut" }
-	id = @{ more = "Pilihan lain"; go = "Pasang"; open = "Buka bopcut" }
+	en = @{ more = "More options"; go = "Install"; open = "Open bopcut"; close = "Close it and go on"; stay = "Cancel" }
+	id = @{ more = "Pilihan lain"; go = "Pasang"; open = "Buka bopcut"; close = "Tutup dan lanjut"; stay = "Batal" }
 }
 foreach ($language in "en", "id") {
 	$say = $words[$language]
@@ -73,7 +81,13 @@ foreach ($language in "en", "id") {
 	"page 1, more:"; Show-Page
 	Save-Picture "$language-1-more"
 	$before = @([Seen]::Now())
+	# One runs: it is not ended without a word.
 	Press-Named $say.go
+	Save-Picture "$language-asks"
+	Press-Asked $say.stay
+	Test-That "not now: the first page is there, and the editor runs on" ((Get-Named $say.go) -and @(Get-Nodes).Count -eq 1)
+	Press-Named $say.go
+	Press-Asked $say.close
 	Save-Picture "$language-2"
 	if (-not (Wait-For 120 { Get-Named $say.open })) { Save-Picture "trouble"; Show-Page; throw "FAILED the last page did not come" }
 	"page 3, $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s after the double click:"; Show-Page
@@ -97,9 +111,11 @@ foreach ($language in "en", "id") {
 }
 
 "== the shortcuts"
+# They open the window, where the packed folder has one.
+$opens = if (Test-Path "$place\bopcut.exe") { @("$place\bopcut.exe", "", 1) } else { @("$place\app\node.exe", "`"$place\app\start.js`"", 7) }
 foreach ($one in $desktop, $menu) {
 	$link = (New-Object -ComObject WScript.Shell).CreateShortcut($one)
-	Test-That "$one opens it, minimized" ((Test-Path $one) -and $link.TargetPath -eq "$place\app\node.exe" -and $link.Arguments -eq "`"$place\app\start.js`"" -and $link.WindowStyle -eq 7)
+	Test-That "$one opens $($link.TargetPath)" ((Test-Path $one) -and $link.TargetPath -eq $opens[0] -and $link.Arguments -eq $opens[1] -and $link.WindowStyle -eq $opens[2])
 }
 $before = @([Seen]::Now())
 $seen = @{}
@@ -124,6 +140,8 @@ foreach ($one in @("Program", "$place\*"), @("Ffmpeg", "$data\tools\ff*.exe"), @
 New-Item -ItemType Directory -Force "$data\projects\holiday" | Out-Null
 Set-Content "$data\projects\holiday\project.json" "dear"
 Set-Content "$place\mine.txt" "mine"
+# What comes together in some weeks.
+foreach ($one in "$data\window\EBWebView\Default\Cookies", "$data\updates.json", "$data\projects\.small\a.mp4", "$data\projects\.deleted-1\project.json", "$place\bopcut.exe.WebView2\EBWebView\Local State") { New-Item -ItemType Directory -Force (Split-Path $one) | Out-Null; Set-Content $one "left" }
 function Remove-It($word) {
 	$run = Start-Process $app.UninstallString.Trim('"') -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", $word -PassThru -Wait
 	# It goes on in a copy of itself.
@@ -137,6 +155,10 @@ $left = (Get-ChildItem -Force $place | ForEach-Object Name) -join ", "
 Test-That "of its folder there is left: $left" ($left -eq "mine.txt")
 $left = (Get-ChildItem -Force $data | ForEach-Object Name) -join ", "
 Test-That "of its data there is left: $left" ($left -eq "projects" -and (Test-Path "$data\projects\holiday\project.json"))
+$left = (Get-ChildItem -Force "$data\projects" | ForEach-Object Name) -join ", "
+Test-That "and beside the projects: $left" ($left -notmatch "small|deleted|models|fetch")
+$left = @(foreach ($one in "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce") { (Get-ItemProperty $one -ErrorAction SilentlyContinue).PSObject.Properties | Where-Object { "$($_.Name) $($_.Value)" -match "bopcut" } | ForEach-Object Name }) + @(Get-ChildItem HKCU:\Software | Where-Object { $_.PSChildName -match "bopcut" } | ForEach-Object Name)
+Test-That "nothing in the registry or at the start of Windows: $($left -join ', ')" ($left.Count -eq 0)
 
 function New-Text($path) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null; Set-Content -Encoding ascii $path "dear" }
 "== projects that somebody keeps inside of the program's folder stay"
