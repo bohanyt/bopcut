@@ -174,7 +174,8 @@ priv fn Editor.foot_for_clips(s: Editor) -> Vec<Part> {
     if s.has_beside("text") { out.push(s.large("${BESIDE}text", "Text", "text", true)) }
     if s.has_beside("shapes") { out.push(s.large("${BESIDE}shapes", "Shape", "shapes", true)) }
     if s.has_beside("model") { out.push(s.large("${BESIDE}model", "3D", "model", true)) }
-    out.push(s.large_tool("split"))
+    // Only what is selected: what it cuts on another track is easily missed on so small a screen.
+    out.push(s.large("split-picked", "Split", "split", s.under_playhead().any({ id => s.picked.contains(id) })))
     out.push(s.large_tool("delete"))
     if s.has_beside("place") && s.picks_pace() { out.push(s.large("speed", "Speed", "speed", true)) }
     if s.has_beside("sound") { out.push(s.large("${BESIDE}sound", "Volume", "sound", true)) }

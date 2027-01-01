@@ -80,7 +80,8 @@ export const BLEND_MODES = [
 	"plus-lighter",
 ];
 
-/// The one blend function: the modes of the W3C's "Compositing and Blending Level 1", and "plus-lighter" of its level 2.
+/// The one blend function: the modes of the W3C's "Compositing and Blending Level 1", and "plus-lighter", which adds two
+/// colours up to white and is mixed in by its opacity as the others are.
 export const BLEND = /* wgsl */ `
 /// The four modes that trade hue, saturation and light (W3C Compositing and Blending 1, non-separable modes).
 /// The light of a colour, with that standard's weights.
@@ -129,12 +130,12 @@ fn blend_colors(mode: i32, b: vec3f, s: vec3f) -> vec3f {
 		case 13 { return lit(spread_to(b, spread_of(s)), dot(b, LIGHT)); }
 		case 14 { return lit(s, dot(b, LIGHT)); }
 		case 15 { return lit(b, dot(s, LIGHT)); }
+		case 16 { return min(b + s, vec3f(1)); }
 		default { return s; }
 	}
 }
 /// \`over\` on \`under\`, both multiplied by their opacity.
 fn blended(mode: i32, under: vec4f, over: vec4f) -> vec4f {
-	if (mode == 16) { return min(under + over, vec4f(1)); }
 	let both = blend_colors(mode, straight(under), straight(over));
 	let rgb = over.rgb * (1 - under.a) + under.rgb * (1 - over.a) + under.a * over.a * clamp(both, vec3f(0), vec3f(1));
 	return vec4f(rgb, over.a + under.a - over.a * under.a);

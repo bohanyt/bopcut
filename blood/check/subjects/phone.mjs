@@ -143,7 +143,7 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		});
 		await hand.tap(...box);
 		if (!(await page.report()).playhead) throw Error("the time did not move");
-		await press("bar", "split");
+		await press("bar", "split-picked");
 		equal(await clips(), 2, "clips");
 		await press("bar", "delete");
 		equal(await clips(), 1, "clips");

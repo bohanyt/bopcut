@@ -23,6 +23,8 @@ priv fn starter(name: str) -> Option<project.Params> {
     match name.lower() {
         "bold" => {
             p.set("fontFamily", .Text("Montserrat"))
+            p.set("color", .Text("#ffffff"))
+            p.set("stroke.inner.color", .Text("#000000"))
             p.set("stroke.inner.width", .Number(0.12))
             p.set("caption.activeEnabled", .Flag(true))
             p.set("caption.activeColor", .Text("#ffd60a"))
@@ -31,34 +33,52 @@ priv fn starter(name: str) -> Option<project.Params> {
             p.set("textCase", .Text("upper"))
         }
         "outline" => {
-            p.set("stroke.inner.width", .Number(0.2))
+            // White, a black ring and a white one around that: it reads on any picture.
+            p.set("fontFamily", .Text("Anton"))
+            p.set("fontWeight", .Text("normal"))
+            p.set("textCase", .Text("upper"))
+            p.set("color", .Text("#ffffff"))
+            p.set("stroke.inner.color", .Text("#000000"))
+            p.set("stroke.inner.width", .Number(0.1))
+            p.set("stroke.outer.color", .Text("#ffffff"))
+            p.set("stroke.outer.width", .Number(0.18))
         }
         "box" => {
+            p.set("fontFamily", .Text("Poppins"))
             p.set("color", .Text("#111111"))
             p.set("background.enabled", .Flag(true))
             p.set("background.shape", .Text("line"))
             p.set("background.color", .Text("#ffffff"))
-            p.set("background.paddingX", .Number(18.0))
-            p.set("background.paddingY", .Number(10.0))
-            p.set("background.cornerRadius", .Number(16.0))
+            p.set("background.paddingX", .Number(30.0))
+            p.set("background.paddingY", .Number(18.0))
+            p.set("background.cornerRadius", .Number(24.0))
         }
         "keyword" => {
             p.set("fontFamily", .Text("Montserrat"))
+            p.set("color", .Text("#ffffff"))
+            p.set("stroke.inner.color", .Text("#000000"))
             p.set("stroke.inner.width", .Number(0.1))
             p.set("caption.highlightColor", .Text("#4ade80"))
         }
         "pop" => {
-            p.set("stroke.inner.width", .Number(0.1))
+            p.set("fontFamily", .Text("Luckiest Guy"))
+            p.set("fontWeight", .Text("normal"))
+            p.set("textCase", .Text("upper"))
+            p.set("color", .Text("#ffe14d"))
+            p.set("stroke.inner.color", .Text("#000000"))
+            p.set("stroke.inner.width", .Number(0.14))
             p.set("caption.reveal", .Flag(true))
-            p.set("caption.revealFade", .Number(0.08))
-            p.set("caption.revealPop", .Number(0.6))
+            p.set("caption.revealPop", .Number(1.3))
         }
         "title" => {
+            p.set("fontFamily", .Text("Bebas Neue"))
+            p.set("fontWeight", .Text("normal"))
             p.set("textCase", .Text("upper"))
-            p.set("lineHeight", .Number(1.05))
+            p.set("color", .Text("#ffffff"))
+            p.set("shadow.color", .Text("#000000"))
             p.set("shadow.offsetY", .Number(6.0))
-            p.set("shadow.blur", .Number(14.0))
-            p.set("shadow.opacity", .Number(0.65))
+            p.set("shadow.blur", .Number(12.0))
+            p.set("shadow.opacity", .Number(0.6))
         }
         _ => return .None,
     }

@@ -18,6 +18,9 @@ const LEAST = 0.002;
 const POINTS = 256;
 /** Each side of an arrow's head stands this far off its line, in degrees. */
 const HEAD_ANGLE = 28;
+/** A line that is as thick as its box says has a width counted in a box of so many, and begins and ends this far inside it. */
+const BOX = 512;
+const INSET = 0.02;
 /** A sharp corner of a line reaches at most this many half widths out; a sharper one is cut flat. */
 const SHARPEST = 4;
 
@@ -29,13 +32,13 @@ const SETTINGS = {
 	ellipse: ["fill", "stroke", "strokeWidth", "strokeAlign", "morphTo", "morph"],
 	polygon: ["fill", "stroke", "strokeWidth", "strokeAlign", "sides", "cornerRadius", "morphTo", "morph"],
 	star: ["fill", "stroke", "strokeWidth", "strokeAlign", "points", "depth", "morphTo", "morph"],
-	line: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress"],
-	arrow: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "headSize", "headStyle"],
-	path: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "d", "viewBox"],
+	line: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "ofBox"],
+	arrow: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "headSize", "headStyle", "ofBox"],
+	path: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "d", "viewBox", "ofBox"],
 	icon: ["color", "iconName", "svg"],
 };
 for (const kind in MOVING) SETTINGS[kind] = Object.keys(MOVING[kind].rest);
-const REST = { fill: "#ffffff", stroke: "#000000", strokeWidth: 0, strokeAlign: "center", cornerRadius: 0, morphTo: "none", morph: 1, sides: 5, points: 5, depth: 45, lineCap: "round", lineJoin: "round", dash: 0, drawProgress: 1, headSize: 16, headStyle: "open", d: "M 2 50 L 98 50", viewBox: "", color: "#ffffff", iconName: "", svg: "" };
+const REST = { fill: "#ffffff", stroke: "#000000", strokeWidth: 0, strokeAlign: "center", cornerRadius: 0, morphTo: "none", morph: 1, sides: 5, points: 5, depth: 45, lineCap: "round", lineJoin: "round", dash: 0, drawProgress: 1, headSize: 16, headStyle: "open", d: "M 2 50 L 98 50", viewBox: "", color: "#ffffff", iconName: "", svg: "", ofBox: false };
 const LINE_REST = { stroke: "#ffffff", strokeWidth: 4 };
 
 /** The settings of a layer, each what it is without one. */
@@ -349,7 +352,7 @@ export class Graphics {
 
 	#paint(entry, kind, s, w, h, sharp, layer, sx, sy) {
 		const moving = MOVING[kind];
-		const wide = Math.max(0, Number(s.strokeWidth) || 0);
+		const wide = Math.max(0, Number(s.strokeWidth) || 0) * (s.ofBox === true ? Math.min(w, h) / BOX : 1);
 		const head = kind === "arrow" ? (clamp(s.headSize, 1, 48) / 100) * w : 0;
 		// How far a line can reach out of the box: its width, a sharp corner, the head of an arrow.
 		const reach = moving ? moving.reach(s, w, h) : kind === "icon" ? 0 : Math.ceil((CLOSED[kind] ? (s.strokeAlign === "inside" ? 0 : s.strokeAlign === "outside" ? wide * SHARPEST : (wide / 2) * SHARPEST) : wide * (s.lineJoin === "miter" ? SHARPEST : 1) + head * Math.sin((HEAD_ANGLE * Math.PI) / 180)) + 2);
@@ -450,7 +453,10 @@ export class Graphics {
 			const scale = Number.isFinite(k) ? k : 1;
 			const [dx, dy] = [(bw - box[2] * scale) / 2 - box[0] * scale, (bh - box[3] * scale) / 2 - box[1] * scale];
 			strokes = strokes.map((stroke) => stroke.map(([x, y]) => [(x * scale + dx) * sx, (y * scale + dy) * sy]));
-		} else strokes = [[[0, h / 2], [w, h / 2]]];
+		} else {
+			const inset = s.ofBox === true ? w * INSET : 0;
+			strokes = [[[inset, h / 2], [w - inset, h / 2]]];
+		}
 
 		let whole = 0;
 		for (const stroke of strokes) for (let i = 1; i < stroke.length; i++) whole += Math.hypot(stroke[i][0] - stroke[i - 1][0], stroke[i][1] - stroke[i - 1][1]);

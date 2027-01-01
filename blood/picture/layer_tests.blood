@@ -273,3 +273,12 @@ test "a whip blurs over the look it wears, and a part without a clip before it h
     let _ = lone.apply(project.Edit.remove_clip("s", "one"))?
     assert kinds_worn(look_then(lone, "part", 150000)) == "blur"
 }
+
+test "a line without a width of its own is as thick as its box says" {
+    for (params, wanted) in [("", true), ("\"strokeWidth\":6", false)] {
+        let p = project_of(scene_of("s", "", track_of("t", clip_of("a", "graphic", 0, 1000, ",\"definitionId\":\"arrow\",\"params\":{$params}"), false), ""))?
+        let .Some(frame) = frame_at(p, "s", tempo.Time.ZERO, sample_media()) else { return assert false }
+        let .Layer(layer) = frame.items[0] else { return assert false }
+        assert (layer.settings.flag("ofBox") == .Some(true)) == wanted
+    }
+}

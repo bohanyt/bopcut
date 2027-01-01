@@ -307,3 +307,10 @@ test "a size in pixels becomes one of here, and the answer says so" {
     assert setting(c.project, "a", "fontSize") == "40"
     assert send(mut c, "style", r#"{"clip":"a","style":{"size":48}}"#).contains("that is 2.3 here") && setting(c.project, "a", "fontSize") == "2.3"
 }
+
+test "every ready style names its letters and its color, so none is left over from the one before" {
+    for (name, font, color) in [("bold", "Montserrat", "#ffffff"), ("outline", "Anton", "#ffffff"), ("box", "Poppins", "#111111"), ("keyword", "Montserrat", "#ffffff"), ("pop", "Luckiest Guy", "#ffe14d"), ("title", "Bebas Neue", "#ffffff")] {
+        let look = starter(name) ?? { assert false; return }
+        assert look.text("fontFamily") == .Some(font.clone()) && look.text("color") == .Some(color.clone()) && look.text("fontWeight").is_some()
+    }
+}

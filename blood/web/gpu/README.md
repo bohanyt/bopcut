@@ -149,7 +149,7 @@ Three kinds of source. **Standard**: a published definition, named. **Definition
 | --- | --- | --- |
 | Colours | sRGB values as they are, multiplied by opacity; no step through linear light | Definition; the old pictures agree (plain layers 43–99 dB) |
 | Opacity, layers | "source over" on multiplied colours | Standard: Porter and Duff; W3C *Compositing and Blending Level 1* |
-| Blend modes | the sixteen separable and non-separable modes, `plus-lighter` | Standard: W3C *Compositing and Blending Level 1*, `plus-lighter` from *Compositing Level 2* |
+| Blend modes | the sixteen separable and non-separable modes; `plus-lighter` is min(1, under + over), mixed in by the opacity as the others are | Standard: W3C *Compositing and Blending Level 1*. `plus-lighter`: the look of the editor before this one |
 | Luma, colour differences | Rec. 709 weights 0.2126, 0.7152, 0.0722 | Standard: ITU-R BT.709 |
 | Background gradient | the gradient line through the middle | Standard: W3C *CSS Images Level 3* |
 | Motion blur | the mean of the layer at each of its moments | Definition |
@@ -170,7 +170,8 @@ Three kinds of source. **Standard**: a published definition, named. **Definition
 | `rgb-split` | red read `distance` px against the angle, blue with it; past the edge the last pixel | Measured (the answer equals the old picture) |
 | `green-screen` | see "The key" below | Measured |
 | `outline` | a line `width` px of the layer's short side at 1,080 around where the layer is a quarter opaque, under the layer; `softness` is the share of the width that fades, along smoothstep | Width, the quarter, the fade: measured. Distance: exact Euclidean (definition) |
-| `grain`, `old-film` | noise from whole-number hashing, a new pattern 24 (18) times a second; flicker, a scratch, dust | Own design. The old looks are random and were not copied |
+| `grain` | smooth noise from whole-number hashing between −1 and 1, a new pattern 24 times a second, × intensity / 4 × (1 − 0.7 (2 luma − 1)²): most between black and white | The strength and size of the editor before this one; the noise is our own |
+| `old-film`, its wear | 18 pictures a second: each up to 1 px aside and 2.5 down, a flicker of 8%, grains of 1.5 px; up to three scratches about a px wide, each there three times out of four, for 7 pictures, dark or light, coming and going along its way; in 9 of 100 squares of 150 px a speck of 1.5 to 6.5 px, all by `wear` | The look of the editor before this one; the noise is our own |
 | `old-film`, its colours | 85% of the way to (0.95, 0.83, 0.64) × luma + (0.07, 0.055, 0.035), then × (1 − 0.35 × smoothstep(0.6, 1.5, distance from the middle of the canvas, 1 at the middle of each side)), both by intensity | The look of the editor before this one |
 | What goes by the frame, and "px" of a layer | see "How a layer is drawn" | The behaviour of the editor before this one: saved projects look as they did |
 | Masks | shapes by their exact distance; a soft edge 2 px × feather wide, half on each side, along smoothstep (a split: a straight ramp); a line 2 px × width, with pointed corners | Distances: definition (geometry); an ellipse's by the multiplier of its nearest point, halved and finished with Newton's steps. Pointed corners of a line (a miter join: the star's line ends 40 px past a point that is 14.5° wide): measured. The numbers 2 and 2, the star's dent 0.45, the heart's outline (20 points), `scale` ignored for shapes that have width and height: measured. `cinematic-bars` are a box as wide as the layer whose end is an edge only where it lies inside the layer: measured (turned bars end at the layer's width with the same soft edge; bars straight across stay whole up to the layer's sides however soft they are) |
@@ -180,8 +181,10 @@ Three kinds of source. **Standard**: a published definition, named. **Definition
 | `pixelize` | blocks of number × 0.2 × short side × d, d = the share's distance from the nearer end rounded up to fiftieths; each block shows the colour at its middle; a plain mix by the share | Measured (59–63 dB) |
 | `ripple` | the picture that goes is read at p × (1 + (sin(share × (69.4 r − 50)) + 0.5) × number / 7.5) from the middle, r in short sides, mirrored past the edges; the one that comes fades in by smoothstep(0.2, 1, share), still | Measured (37–50 dB) |
 | `warp` | the wipe's edge t; the picture that goes is drawn t times its size around the middle, the one that comes (1 − t) times | Measured (62–72 dB) |
-| `cube` | a box with a square base in true perspective, the eye 2.55 widths from its axis, turned by 90° × smoothstep(share), drawn (1 − 0.93 s(1 − s)) times its size; each side × (0.5 + 0.5 cos of its angle to the eye); a floor shows the box from 0.03 heights below it at 0.36, fading | Perspective: definition (geometry). Eye, size, shade, floor: measured (28–31 dB: the size law is not exact, see below) |
-| `burn`, `glitch`, `film-burn` | patches of smooth noise with a hot edge; strips that jump and colours that part; warm light over an unsharp mix | Own design, after the look of the old pictures. Not comparable pixel by pixel |
+| `cube` | a box with a square base in true perspective, the eye 0.8 / 0.7 of the longer side before its front, turned by 90° × smoothstep(share), drawn 1 / (1 + 0.3 sin(π share)) times its size; each side × (0.5 + 0.5 cos of its angle to the eye); a floor shows the box from 0.03 heights below it at 0.4 × (1 − how far down)² | Perspective: definition (geometry). Eye, size, shade, floor: the numbers of the editor before this one |
+| `burn` | four sizes of smooth noise from a quarter of the short side on, each half as strong; where it is under 1.05 share − 0.05 the picture is gone, with an edge of 0.05 that glows 5 k (1 − k) times the colour | The look of the editor before this one; the noise is our own |
+| `glitch` | the whole picture jumps by up to 0.15 (1 − share) of itself, red 0.2, green 0.3 and blue 0.5 of the way, to one of 64 places across (1,200 steps) and down (3,500 steps); a plain mix by the share | The look of the editor before this one |
+| `film-burn` | thirteen broad waves of light and as many bright spots that wander, warm, × sin(π share); under them the pictures out of focus by 0.03, changing fast in the middle | The look of the editor before this one; the numbers by chance are our own |
 
 ### The key
 
@@ -214,7 +217,6 @@ Against the old pictures the shapes before a screen come to 51–58 dB (their ma
 | What | The old one | This one | Right |
 | --- | --- | --- | --- |
 | `blur` on a layer that does not fill the canvas | sigma across = 0.2 × intensity × layer width / canvas **height**, down = layer height / canvas **width**: wider one way than the other on any canvas that is not square | round, the mean of both | This one: a blur has no direction |
-| `plus-lighter` | each colour min(1, under + over), mixed by opacity | the W3C operator: the sum of the multiplied colours | This one, by the standard |
 | `color-dodge` where under is 0 and over is 1 | 1 | 0 | This one, by the standard |
 | The edge of a layer that ends inside a pixel | all or nothing, by the pixel's middle | the share of the pixel it covers | This one: a layer that moves slowly would jump from pixel to pixel |
 | Hard mask edges | four samples a pixel | exact share of the pixel | This one |

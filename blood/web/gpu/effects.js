@@ -62,7 +62,7 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	return multiplied(straight(a) + (straight(a) - straight(vec4f(b.rgb, max(b.a, 1e-4)))) * P.v[0].x, alpha);
 }
 /// v0: strength; the size of a grain in pixels; 1 when each colour has its own; the number of the picture.
-/// v1.x: how many places in a pixel are read, each way.
+/// v1.x: how many places in a pixel are read, each way. The grains melt into each other, and show most between black and white.
 @fragment fn grain(in: Corner) -> @location(0) vec4f {
 	let src = textureSampleLevel(A, soft, in.uv, 0);
 	let t = u32(P.v[0].w);
@@ -73,13 +73,15 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	for (var j = 0; j < per; j++) {
 		for (var i = 0; i < per; i++) {
 			let cell = (floor(in.at.xy) + (vec2f(f32(i), f32(j)) + 0.5) / f32(per)) / P.v[0].y;
-			var one = vec3f(mixed2(cell, t));
-			if (P.v[0].z > 0) { one = vec3f(one.x, mixed2(cell, t + 7919u), mixed2(cell, t + 104729u)); }
+			var one = vec3f(cloud(cell, t));
+			if (P.v[0].z > 0) { one = vec3f(one.x, cloud(cell, t + 7919u), cloud(cell, t + 104729u)); }
 			n += one;
 		}
 	}
-	n /= f32(per * per);
-	return multiplied(straight(src) + (n - 0.5) * P.v[0].x, src.a);
+	n = n / f32(per * per) * 2 - 1;
+	let c = straight(src);
+	let away = 2 * luma(c) - 1;
+	return multiplied(c + n * P.v[0].x * 0.25 * (1 - 0.7 * away * away), src.a);
 }
 /// What of A is brighter than v0.x: nothing at that brightness, all of it at white.
 @fragment fn bright(in: Corner) -> @location(0) vec4f {
@@ -100,27 +102,50 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	let dark = smoothstep(P.v[0].y, P.v[0].z, far) * P.v[0].x;
 	return vec4f(src.rgb * (1 - dark), src.a);
 }
-/// v0: how much the colours fade; how worn; the number of the picture; pixels a "px".
+/// How often a scratch or a speck is there when the film is worn through, and how many pictures a scratch stays.
+const SCRATCHED = 0.75;
+const SPECKED = 0.09;
+const SCRATCH_STAYS = 7u;
+/// The side of a square that has one speck at most, in "px".
+const SPECK_ROOM = 150.0;
+/// v0: how much the colours fade; how worn; the number of the picture; pixels a "px". v1.xy: the frame in "px".
 @fragment fn film(in: Corner) -> @location(0) vec4f {
 	let t = u32(P.v[0].z);
 	let wear = P.v[0].y;
-	// An unsteady picture: it jumps a little up or down.
-	let jump = (mixed(t, 11u, 0u) - 0.5) * 0.004 * wear;
-	let uv = in.uv + vec2f(0, jump);
-	let src = textureSampleLevel(A, soft, uv, 0);
+	let frame = P.v[1].xy;
+	// The film never lies quite still: each picture is a little off.
+	let sway = (vec2f(mixed(t, 11u, 0u), mixed(t, 12u, 0u)) - 0.5) * vec2f(2, 5) * wear / frame;
+	let src = textureSampleLevel(A, soft, in.uv + sway, 0);
 	var c = straight(src);
 	let y = luma(c);
 	let warm = vec3f(y * 0.95 + 0.07, y * 0.83 + 0.055, y * 0.64 + 0.035);
 	c = mix(c, warm, 0.85 * P.v[0].x);
-	// The lamp lights the edges less. Then flicker, a scratch and dust.
+	// The lamp lights the edges less, and flickers.
 	c *= 1 - 0.35 * P.v[0].x * smoothstep(0.6, 1.5, length(in.uv * 2 - 1));
 	c *= 1 + (mixed(t, 3u, 0u) - 0.5) * 0.16 * wear;
 	let px = in.at.xy / P.v[0].w;
-	let line_at = mixed(t, 5u, 0u) * P.v[1].x;
-	let scratch = (1 - smoothstep(0.0, 1.5, abs(px.x - line_at))) * step(0.5, mixed(t, 7u, 0u));
-	c += vec3f(scratch * 0.35 * wear);
-	let dust = step(1 - 0.0025 * wear, mixed2(px / 6, t + 31u));
-	c = mix(c, vec3f(0.08), dust * 0.8);
+	c += (mixed2(px / 1.5, t + 101u) - 0.5) * 0.14 * wear;
+	// Up to three scratches, dark or light: each leans and comes and goes along its way, and stays for some pictures.
+	for (var i = 0u; i < 3u; i++) {
+		let one = (t + i * 3u) / SCRATCH_STAYS * 4u + i;
+		if (mixed(one, 21u, 0u) >= SCRATCHED * wear) { continue; }
+		let bend = (cloud(vec2f(px.y / 260, 0.5), one) - 0.5) * 6 + (mixed(t, 23u, i) - 0.5) * 3;
+		let far = abs(px.x - (0.05 + 0.9 * mixed(one, 22u, 0u)) * frame.x - bend);
+		let shown = smoothstep(0.35, 0.6, cloud(vec2f(px.y / 190, 7.5), one));
+		c += select(-0.3, 0.38, mixed(one, 24u, 0u) > 0.4) * (1 - smoothstep(0.4, 1.6, far)) * shown;
+	}
+	// Specks of dust: small ones more often than large ones, long and not round, turned any way, dark or light.
+	let room = floor(px / SPECK_ROOM);
+	if (mixed2(room, t * 8u + 31u) < SPECKED * wear) {
+		let size = mixed2(room, t * 8u + 32u);
+		let spot = vec2f(mixed2(room, t * 8u + 33u), mixed2(room, t * 8u + 34u));
+		let turn = mixed2(room, t * 8u + 35u) * 3.1416;
+		let d = px - (room + 0.1 + 0.8 * spot) * SPECK_ROOM;
+		let along = vec2f(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn));
+		let edge = (1.5 + 5 * size * size * size) * (1 + 0.35 * sin(3 * atan2(along.y, along.x + 1e-4) + 5 * turn));
+		let cover = 1 - smoothstep(0.7, 1.15, length(along * vec2f(0.55, 1)) / edge);
+		c = mix(c, vec3f(select(0.06, 0.92, mixed2(room, t * 8u + 36u) > 0.55)), 0.8 * cover);
+	}
 	return multiplied(c, src.a);
 }
 /// v0.xy: how far red moves, as a share of the picture. Blue goes the other way. Past its edges the picture
@@ -464,7 +489,7 @@ export const EFFECTS = {
 		rest: (s) => !(s.intensity > 0) && !(s.wear > 0),
 		run(stage, input, s, env) {
 			stage.set(0, s.intensity / 100, s.wear / 100, Math.floor((env.seconds ?? 0) * 18), env.px);
-			stage.set(1, env.width / env.px);
+			stage.set(1, env.width / env.px, env.height / env.px);
 			return stage.to(E.film, env.width, env.height, input);
 		},
 	},
