@@ -637,9 +637,9 @@ owner.json     says that this folder is written by this server, and where the pr
 - The first record names the text the log goes on from, by its hash, and where the log stood then: the number of its last step and each writer's count. `line` names this line of steps; it changes only when the text was replaced from outside.
 - A `step` record holds what was proposed, taken or refused alike: a refusal moves the writer's count too. Played again in their order the records give the same log, because the module gives the same answers to the same calls. A `pass` record is a step that made the module fail and was left out.
 - **A step:** the module takes it in memory, its record is added to the log and waited for (`fdatasync`), then the answer and the step go out. Steps that come fast are written together.
-- **A save:** `project.json.new` and `steps.log.new` (a start record for the new text) are written and waited for, then the first is renamed into place, then the second. From the first rename on the new text counts.
+- **A save:** `project.json.new` and `steps.log.new` (a start record for the new text) are written and waited for, then the first is renamed into place, then the second. From the first rename on the new text counts. The old pair stays as `project.before.json` and `steps.before.log`: played, it gives the new text again.
 - **After a stop at any place** the folder has a text and a log that names it: the old pair, or the new text with `steps.log.new`, which `open` puts in place. A record at the end that is not whole was never answered and is cut off.
-- **A text that is no JSON**, as half a file after a power cut, is kept beside it as `project.damaged-….json`, and the project goes on from the latest version that opens, under a new `line`. The pages are told (`recovered`). A file of a newer format, or one with a wrong value in it, is refused with its reason and never replaced.
+- **A text that is no JSON**, as half a file after a power cut, is kept beside it as `project.damaged-….json`. The project is made again from the pair before it and the steps since, so nothing is missing; without such a pair it goes on from the latest version that opens. Either way under a new `line`. The same when the file is gone, or `owner.json` can't be read. The pages are told (`recovered`). A file of a newer format, or one with a wrong value in it, is refused with its reason and never replaced.
 - **A text no log names** was written by another program. It is taken as it is under a new `line`, the old log is kept beside it as `steps.aside-….log`, and the writers are told and load the text.
 - The text is stored `saveAfter` milliseconds after the last step (1.5 s), at the latest after `saveEvery` steps (512), when a project closes, and when `flush` or `POST …/save` asks.
 
@@ -689,6 +689,7 @@ Code in the server that changes a project (an agent's operations) takes a seat w
 - A new server while tabs are open; a file changed from outside; a step that makes the module fail in the server.
 - Two tabs cut one clip at different times before they hear of each other (real module only): the second cut is refused with the reason, no clip lies on another, and the second tab then cuts the rest.
 - A folder of the editor before this one; a damaged and a too new file.
+- Every file of a project that can't be read: half of it, zeros, nothing, gone.
 - An open project that nobody changes: no timer, no file call; it closes when the last one leaves.
 
 ### What went wrong on the way
