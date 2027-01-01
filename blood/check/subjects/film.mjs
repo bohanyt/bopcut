@@ -482,8 +482,14 @@ export default async function (first, check, { steps }) {
 		await tab.locator("#export .go").click();
 		await page.until(() => document.querySelector("#export progress").value > 0, "the first frames", 60000);
 		await page.look("exporting");
+		// With the window shut its button says how far it is.
+		await page.key("Escape");
+		await page.until(() => /^Export \d+%$/.test(document.querySelector('#head [data-key="export"]')?.textContent.trim()), "how far it is, on the button", 5000);
+		await page.look("exporting-shut");
+		await tab.locator('#head [data-key="export"]').click();
 		await tab.locator("#export .go").click();
 		await page.until(() => document.querySelector("#export footer .line").textContent === "Stopped", "the end of it", 20000);
+		equal(await tab.locator('#head [data-key="export"]').innerText(), "Export", "the button when it is over");
 		const began = Date.now();
 		const download = tab.waitForEvent("download", { timeout: 150000 });
 		await tab.locator("#export .go").click();
@@ -566,6 +572,54 @@ export default async function (first, check, { steps }) {
 		await page.seek(2000);
 		await page.key("m");
 		return `${gif.width} pixels wide, ${gif.nb_read_packets} pictures`;
+	});
+
+	await check("a film is written without its sound, and what was chosen is there again after a reload", async () => {
+		const planned = () => page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent) && !document.querySelector("#export .go").disabled, "the plan", 20000);
+		const choice = (label) => tab.locator(`#export select[aria-label="${label}"]`);
+		await page.press("Export", "#head");
+		await planned();
+		await choice("Quality").selectOption("low");
+		await choice("Loudness").selectOption("-14");
+		await page.press("With sound", "#export");
+		equal(await choice("Loudness").count(), 0, "lists for the loudness of no sound");
+		await page.wait(300);
+		await planned();
+		await page.look("export-mute");
+		const download = tab.waitForEvent("download", { timeout: 150000 });
+		await tab.locator("#export .go").click();
+		const file = await download.catch(async () => {
+			throw Error(`no file. The dialog says "${await tab.textContent("#export footer .line")}"`);
+		});
+		const said = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_type", await file.path()]));
+		equal(said.streams.map((one) => one.codec_type).join(), "video", "what is in the file");
+		await lookedThrough();
+		await page.key("Escape");
+		// A second tab of this browser has what the browser keeps, as a page that is loaded again.
+		const next = new page.constructor(await tab.context().newPage(), page.eye, page.picture);
+		try {
+			await next.open(tab.url(), null);
+			equal(await next.tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+			await next.settle();
+			await next.press("Export", "#head");
+			await next.until(() => document.querySelector('#export select[aria-label="Quality"]'), "the window", 20000);
+			equal(await next.tab.locator('#export select[aria-label="Quality"]').inputValue(), "low", "the quality");
+			equal(await next.tab.locator('#export select[aria-label="Loudness"]').count(), 0, "lists for the loudness");
+			await next.press("With sound", "#export");
+			equal(await next.tab.locator('#export select[aria-label="Loudness"]').inputValue(), "-14", "the loudness");
+			await next.tab.locator('#export select[aria-label="Loudness"]').selectOption("");
+			await next.tab.locator('#export select[aria-label="Quality"]').selectOption("very_high");
+		} finally {
+			await next.tab.close();
+			await tab.bringToFront();
+		}
+		// This page has it from before: as it was, for the next one.
+		await page.press("Export", "#head");
+		await planned();
+		await page.press("With sound", "#export");
+		await choice("Loudness").selectOption("");
+		await choice("Quality").selectOption("very_high");
+		await page.key("Escape");
 	});
 
 	await check("the timeline goes to another editor as a file, and what stays behind is told", async () => {

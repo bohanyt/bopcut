@@ -11,7 +11,7 @@ import { changesCard, changesSign, onChanges } from "./ai-changes.js";
 import { aiSign } from "./ai-sign.js";
 import { binHead, isList } from "./bin-head.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
-import { exportDialog } from "./export.js";
+import { exportDialog, exported, onExport } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
 import { levels } from "./levels.js";
 import { awayCard } from "./away.js";
@@ -101,8 +101,10 @@ export function showSample(given) {
 	drawOver();
 }
 
-/** The head with the sign for a newer version of the editor, before the button for the export. */
-function withUpdate(parts) {
+/** The head with the sign for a newer version of the editor, before the button for the export, which says how far one is. */
+function withUpdate(given) {
+	const done = exported();
+	const parts = done === null ? given : given.map((part) => (part.key === "export" ? { ...part, label: `${part.label} ${done}%` } : part));
 	const at = parts.findIndex(({ key }) => key === "export");
 	const all = parts.toSpliced(at < 0 ? parts.length : at, 0, ...updateSign());
 	// What an AI changed stands where its edits that wait do: after the name of the project.
@@ -202,6 +204,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const showDialog = modal(dialog);
 	let showHead = () => {};
 	onUpdate(() => showHead());
+	onExport(() => showHead());
 	onChanges(() => showHead());
 	let staged = "";
 	let seen = -1;
