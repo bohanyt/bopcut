@@ -21,10 +21,12 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
         } else {
             out.push(Part { kind: "button", key: "range", label: s.t("Range"), side: "", on: true, held: if s.note_spans() { "on" } else { "off" } })
             out.push(Part { kind: "button", key: "box", label: s.t("Box"), side: "", on: true, held: if s.note_points_at() { "on" } else { "off" } })
+            out.push(Part { kind: "button", key: "tie", label: s.t("With clip"), side: "", on: !s.note_clip().is_empty() || !s.clip_for_note().is_empty(), held: if s.note_clip().is_empty() { "off" } else { "on" } })
             out.push(press_part("done", s.t(if n.resolved { "Open again" } else { "Done" }), true))
         }
         let at = clock_text(n.time.ticks)
         out.push(text_part("at", if n.duration is .Some(long) { s.fill_two("{1} to {2}", at, clock_text(n.time.ticks + long.ticks)) } else { at }, "quiet"))
+        if s.scene().clip(s.note_clip()) is .Some(c) { out.push(text_part("with", s.fill("Goes with {1}", s.clip_name(c)), "quiet")) }
         return out
     }
     let c = s.only_picked() ?? {
@@ -74,6 +76,7 @@ fn details_msg(s: Editor, key: str) -> Option<Msg> {
     if key == "frame" { return .Some(Msg.OpenFrame) }
     if key == "range" { return .Some(Msg.SpanNote) }
     if key == "box" { return .Some(Msg.BoxNote) }
+    if key == "tie" { return .Some(Msg.TieNote) }
     if key == "keep" || key == "reject" { return .Some(Msg.Choose(Command.Answer { keep: key == "keep" })) }
     let c = s.only_picked() ?? return .None
     if key == "open" { .Some(Msg.Enter(c.id.clone())) } else { .None }

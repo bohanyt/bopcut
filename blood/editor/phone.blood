@@ -132,7 +132,7 @@ priv fn Editor.large_tool(s: Editor, tool: str) -> Part {
 /// The row at the bottom. More than fit are reached by scrolling it.
 fn Editor.foot_parts(s: Editor) -> Vec<Part> {
     if s.noted.is_some() {
-        return [s.large("leave", "Back", "back", true), s.large("note text", "Note text", "note", true), s.held_large("range", "Range", "range", s.note_spans()), s.held_large("box", "Box", "shapes", s.note_points_at()), s.large_tool("delete")]
+        return [s.large("leave", "Back", "back", true), s.large("note text", "Note text", "note", true), s.held_large("range", "Range", "range", s.note_spans()), s.held_large("box", "Box", "shapes", s.note_points_at()), s.held_large("tie", "With clip", "link", !s.note_clip().is_empty()), s.large_tool("delete")]
     }
     if s.picked.is_empty() { s.foot_to_add() } else { s.foot_for_clips() }
 }
@@ -213,6 +213,7 @@ fn Editor.foot_msg(s: Editor, key: str) -> Option<Msg> {
         "note text" => .Some(Msg.OpenPart { place: .Settings, feature: "", part: "" })
         "range" => .Some(Msg.SpanNote)
         "box" => .Some(Msg.BoxNote)
+        "tie" => .Some(Msg.TieNote)
         "captions" => .Some(Msg.OpenPart { place: .Bin, feature: "text", part: "captions" })
         "speed" => .Some(Msg.OpenPart { place: .Settings, feature: "place", part: "pace" })
         "gather" => .Some(Msg.Choose(Command.Gather))

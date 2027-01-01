@@ -56,6 +56,7 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     let new = put_new(mut w, move c, row)
     // It is where its clips were, also when that is after the start of the main track.
     w.pieces[new].placed = false
+    for i in picked { w.pieces[i].into = .Some(new) }
     let edits = [new_scene_edit(move inside)]
     edits.append_move(finish(s, how, mut ids, move w)?)
     edits

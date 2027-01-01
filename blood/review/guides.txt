@@ -1,7 +1,7 @@
 Notes with the person, and files or moments they choose from.
 also: notes, choices, versions
 == review.note
-Leaves the person a note at "start", or about the time up to "end" or a "clip".
+Leaves the person a note at "start", or about the time up to "end" or a "clip", and then moves with that clip.
 {"do":"review.note","text":"Is this pause meant?","start":2.5,"end":3}
 For an edit you are not sure of, add "review":true and the clip. The person keeps or rejects it; until then leave the clip as it is.
 {"do":"review.note","text":"I zoomed in here. Too much?","clip":"take","review":true}
