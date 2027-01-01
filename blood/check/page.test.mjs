@@ -74,6 +74,12 @@ test("the tops of a sound are the same however it is cut into pieces", () => {
 	const late = new Tops();
 	late.add([new Float32Array(441).fill(0.1), new Float32Array(441).fill(0.5)], 0.02, rate);
 	assert.deepEqual([...late.take(true)], [0, 0, 0, 0, 128, 128]);
+	// A beep of 0.07 s is as loud as it is, and not lost in the silence around it.
+	const beep = new Tops();
+	beep.add([Float32Array.from({ length: rate }, (_, i) => (i >= rate / 2 && i < 0.57 * rate ? 0.3 * Math.sin((2 * Math.PI * 880 * i) / rate) : 0))], 0, rate);
+	const around = [...beep.take(true)];
+	assert.deepEqual([around[TOPS * 0.45], around[TOPS * 0.6]], [0, 0]);
+	assert.ok(Math.abs(around[TOPS * 0.53] - 0.3 * 255) <= 1, `${around[TOPS * 0.53]}`);
 });
 
 test("the turn handle stays in view", () => {
