@@ -216,6 +216,12 @@ priv fn follows(a: Animation, id: str) -> bool {
 
 priv fn channel_follows(c: Channel, id: str) -> bool { if c.follow is .Some(f) { f.to.contains(id) } else { false } }
 
+/// Tells each scene the frame it has.
+priv fn remember_frames(mut p: Project) {
+    let usual = p.settings.canvas
+    for s in mut p.scenes { s.frame = .Some(s.canvas ?? usual) }
+}
+
 priv fn remember_spots(mut s: Scene) {
     let places = s.clips_where({ _ => true })
     let by_id: Map<str, Spot> = Map.with_capacity(places.len())

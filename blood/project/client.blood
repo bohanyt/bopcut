@@ -80,11 +80,17 @@ pub struct Lost { pub why: str }
 /// A writer on a project that is at step `seen` of the log. `next` is the count of its next step: 1, or one
 /// more than its last when it comes back after a reload.
 pub fn Client.new(move project: Project, writer: str, seen: u64, next: u64) -> Client {
-    Client { project, writer: writer.clone(), seen, next: std.num.max(next, 1) }
+    let c = Client { project, writer: writer.clone(), seen, next: std.num.max(next, 1) }
+    remember_frames(mut c.project)
+    c
 }
 
 /// A writer without a log: a tool, a test.
-pub fn Client.alone(move project: Project) -> Client { Client { project, writer: "alone", alone: true } }
+pub fn Client.alone(move project: Project) -> Client {
+    let c = Client { project, writer: "alone", alone: true }
+    remember_frames(mut c.project)
+    c
+}
 
 pub fn Client.writer(c: Client) -> view str { c.writer }
 pub fn Client.seen(c: Client) -> u64 { c.seen }

@@ -33,12 +33,13 @@ pub fn lying(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: st
     let box = picture.Held { width: body.width, height: body.height, frame: w.canvas }
     let local = time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64()
     let stands = timeline.seen_at(w.s, c, time)
-    let at = picture.placed(stands, picture.inside_at(c, local, box, stands, w.s.is_3d()))
+    let inside = picture.inside_at(c, local, box, stands, w.s.is_3d())
+    let at = picture.placed(stands, inside)
     let b = body.shows
     let (wide, high) = (std.f64.max(body.whole_width, 0.001), std.f64.max(body.whole_height, 0.001))
     // The box stays where it is while the picture in it is kept steady: its corners, as they lie on the picture then. A
-    // zoom takes the box along.
-    let inner = picture.steadied_at(c, local, box)
+    // zoom takes the box along, but not what a crop leaves of it: that stays where it is, as the drawer cuts last.
+    let inner = if crop_of(c).is_some() { inside } else { picture.steadied_at(c, local, box) }
     let first = picture.within(inner, picture.Place { x: b.left, y: b.top })
     let (left, top, right, bottom) = (first.x, first.y, first.x, first.y)
     for corner in [(b.right, b.top), (b.right, b.bottom), (b.left, b.bottom)] {

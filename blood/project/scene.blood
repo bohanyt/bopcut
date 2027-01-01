@@ -12,6 +12,9 @@ pub struct Scene {
     pub space: Option<str> = .None
     /// The frame of a Mix. Without one it has that of the project.
     pub canvas: Option<Size> = .None
+    /// The frame it has, its own or that of the project, for what is asked of a scene alone. Not in the file: the project
+    /// writes it here (`remember_frames`). None in a scene that is in no project yet.
+    pub frame: Option<Size> = .None
     pub origin: Option<CompoundOrigin> = .None
     /// The tracks that are the angles of a multicam clip, in their order.
     pub angles: Option<Angles> = .None
