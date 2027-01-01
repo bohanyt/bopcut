@@ -131,7 +131,7 @@ export class Recorder {
 			over: () => this.#startOver(),
 			keep: () => this.#done(""),
 			next: () => this.#done("next"),
-			onward: () => this.#done("onward"),
+			onward: () => this.#done("onward", ticks === undefined ? null : ticks / SECOND),
 			swap: () => (this.#swaps = this.#swap(Number(value))),
 			now: () => this.#rightNow(),
 			redo: () => this.#rightNow(value, ticks / SECOND),
@@ -492,8 +492,8 @@ export class Recorder {
 		if (turn === this.#turn) this.#rest();
 	}
 
-	/** The take that plays is the one. `then` says what comes: "next" or "again" for another take, "onward" for its end. */
-	async #done(then) {
+	/** The take that plays is the one. `then` says what comes: "next" or "again" for another take, "onward" for its end, or `to`. */
+	async #done(then, to = null) {
 		await this.#swaps;
 		const kept = this.#review;
 		if (this.#phase !== "review" || !kept) return false;
@@ -527,8 +527,13 @@ export class Recorder {
 			await this.#next();
 			return true;
 		}
+		// It is there before the next take can begin.
+		if (then === "onward") {
+			this.#show("saving");
+			await this.#page.seek?.(to ?? end, scene);
+		}
+		if (turn !== this.#turn) return true;
 		this.#rest();
-		if (then === "onward") await this.#page.seek?.(end, scene);
 		await this.look();
 		return true;
 	}

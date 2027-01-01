@@ -358,6 +358,8 @@ export default async function (first, check, { steps }) {
 		await field.press("Enter");
 		const wrong = card.getByRole("alert").filter({ hasText: "does not take this key" });
 		await wrong.waitFor({ timeout: 10000 });
+		// The browser writes that answer down as an error of its own.
+		page.errors = page.errors.filter((text) => !text.includes("/speak/words"));
 		await field.fill(GROQ_KEY);
 		await field.press("Enter");
 		for (let i = 0; i < 100 && (await texts()).length === before; i++) await page.wait(100);

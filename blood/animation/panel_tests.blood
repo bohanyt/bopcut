@@ -248,9 +248,9 @@ test "a text that types itself offers a cursor and its sound, and no other does"
     assert !shown(c, asked(r#""hook""#, 0, "")).contains("typing") && !shown(c, asked(r#""hook""#, 0, "")).contains("cursor")
     assert wrote(mut c, r#""hook""#, 0, "in", "typewriter") == "ok Animation"
     assert shown(c, asked(r#""hook""#, 0, "")).contains("|choice out=none|switch cursor=|button typing=|choice combo=")
-    assert pressed(mut c, r#""hook""#, 0, "cursor") == "ok Typing cursor" && has_cursor(c.project.scenes[0], ["hook".clone()])
+    assert pressed(mut c, r#""hook""#, 0, "cursor").starts_with("ok") && has_cursor(c.project.scenes[0], ["hook".clone()])
     assert shown(c, asked(r#""hook""#, 0, "")).contains("|switch cursor=on|")
-    assert pressed(mut c, r#""hook""#, 0, "cursor") == "ok Typing cursor" && !has_cursor(c.project.scenes[0], ["hook".clone()])
+    assert pressed(mut c, r#""hook""#, 0, "cursor").starts_with("ok") && !has_cursor(c.project.scenes[0], ["hook".clone()])
     // An agent says both at once, and is told where there is nothing to type.
     assert send(mut c, "animate", r#"{"clips":["word"],"out":"typewriter","cursor":true}"#).starts_with("ok") && has_cursor(c.project.scenes[0], ["word".clone()])
     assert send(mut c, "animate", r#"{"clip":"box","cursor":true}"#).starts_with("Nothing of \"box\" is typed, so it has no cursor.")

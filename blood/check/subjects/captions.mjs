@@ -105,7 +105,8 @@ export default async function (page, check, { steps }) {
 		equal((await textClip("x1")).params["animation.out"], "fade", "out");
 		// A bar after the last letter while it is typed.
 		await page.seek(3500);
-		const cursor = tab.locator('#settings [data-key="cursor"][role="switch"], #settings [data-key="cursor"] [role="switch"]').first();
+		await page.press("Animation", "#title");
+		const cursor = tab.getByRole("switch", { name: "Typing cursor" });
 		await cursor.click();
 		await page.wait();
 		equal((await textClip("x1")).params.typewriterCaret, true, `the typing cursor (${await note()})`);

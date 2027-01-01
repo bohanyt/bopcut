@@ -400,6 +400,19 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("it ends the take", b.is, "review");
 	await b.press("onward");
 	same("onward keeps it, and waits at its end with the microphone off", [b.is, b.place.at, b.log.at(-1)], ["idle", 5.9, "seek 5.9"]);
+	{
+		await b.push("now");
+		await b.speak(1);
+		await b.press("now");
+		// The next take can only begin where the playhead was told to go.
+		const phases = [];
+		b.page.changed = () => phases.push(b.recorder.state.phase);
+		const seek = b.page.seek;
+		b.page.seek = async (...to) => (phases.push("seek"), seek(...to));
+		await b.recorder.do({ do: "onward", ticks: 2 * 120_000 });
+		Object.assign(b.page, { seek });
+		same("the playhead is there before the button records again", [phases.join(" "), b.place.at], ["saving seek idle", 2]);
+	}
 	await b.press("open");
 	await b.press("muted");
 	same("the film may be heard", b.recorder.state.muted, false);

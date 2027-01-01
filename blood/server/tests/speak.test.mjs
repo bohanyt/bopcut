@@ -213,23 +213,24 @@ test("an agent has captions made while nobody has the editor open, once there is
 		return got.text ?? got.why;
 	};
 	writeFileSync(`${root}/take.wav`, saidIn("one two three four five"));
-	await ask({ do: "new", name: "Film", shape: "tall" }, { do: "media.add", path: `${root}/take.wav`, id: "take" }, { do: "place", media: "take", at: 0 });
+	await ask({ do: "new", name: "Film", shape: "tall" }, { do: "media.add", path: `${root}/take.wav`, id: "take" }, { do: "place", media: "take", start: 0, id: "voice" });
 	const [{ id: take }] = outside.kept("film", "media").files;
-	const caption = { do: "text.caption" };
-	const none = await ask(caption);
+	const hear = { do: "text.hear" };
+	const none = await ask(hear);
 	assert.match(none, /nobody can listen here but the open editor.*media\.words.*"Setup".*Never ask for the key itself/);
 	// A key that is taken back: it says so, and who can change it.
 	await speaker.setWordsKey("gsk_made-up-other");
-	assert.match(await ask(caption), /Groq does not take this key.*The person puts another one in under "Setup"/);
+	assert.match(await ask(hear), /Groq does not take this key.*The person puts another one in under "Setup"/);
 	assert.equal(outside.words("film", take), null);
 	await speaker.setWordsKey(GROQ_KEY);
-	const made = await ask(caption);
-	assert.match(made, /text\.caption: ok/, made);
+	const made = await ask(hear);
+	assert.match(made, /text\.hear: ok/, made);
 	assert.match(made, /Groq wrote down \d words/);
+	assert.match(await ask({ do: "text.caption", clip: "voice" }), /text\.caption: ok captions=/);
 	assert.deepEqual(outside.words("film", take).map(({ text }) => text).slice(0, 3), ["w1", "w2", "w3"]);
 	// What was heard is not heard again.
 	const asked = service.calls.filter(({ body }) => body).length;
-	await ask({ ...caption, replace: true });
+	await ask(hear);
 	assert.equal(service.calls.filter(({ body }) => body).length, asked);
 });
 

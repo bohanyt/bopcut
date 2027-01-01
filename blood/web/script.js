@@ -53,7 +53,8 @@ export const scriptText = () => script.text ?? "";
 export const focusRecord = () => takeFocus();
 let goTo = () => {};
 let takeFocus = () => {};
-export const turnScript = () => send({ kind: "press", part: "bar", key: "script" });
+/** On a phone it is a sheet, and the bar has no button for it while a clip is selected. */
+export const turnScript = () => send(isOpen && document.body.classList.contains("phone") ? { kind: "press", part: "sheet", key: "close" } : { kind: "press", part: "bar", key: "script" });
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);

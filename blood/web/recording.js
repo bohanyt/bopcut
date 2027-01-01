@@ -46,8 +46,7 @@ export async function recordLine(said = null) {
 	const { phase } = recorder.state;
 	if (phase === "review") {
 		const goesBack = detour?.scene === where().scene ? detour.at : null;
-		const isKept = await recorder.do({ do: "onward" });
-		if (isKept && goesBack !== null) send({ kind: "go", scene: where().scene, at: goesBack });
+		const isKept = await recorder.do({ do: "onward", ...(goesBack !== null && { ticks: goesBack }) });
 		if (isKept) detour = null;
 		return isKept;
 	}
