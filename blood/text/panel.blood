@@ -3,12 +3,12 @@
 namespace text
 
 /// The parts of a panel, and the language of their labels.
-priv struct Sheet { rows: Vec<str>, id: bool }
+pub struct Sheet { rows: Vec<str>, id: bool }
 
 /// The label in the language of the page.
-priv fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
+pub fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
 
-priv fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
+pub fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
     let v = feature.Values.new()
     v.text("kind", kind)
     v.text("key", key)
@@ -24,24 +24,24 @@ priv fn with_side(side: str) -> feature.Values {
     v
 }
 
-priv fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
+pub fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
     let label = sheet.say(en, id)
     sheet.put("text", key, label, with_side("title"))
 }
 
-priv fn Sheet.button(mut sheet: Sheet, key: str, label: str, on: bool) {
+pub fn Sheet.button(mut sheet: Sheet, key: str, label: str, on: bool) {
     let v = feature.Values.new()
     if !on { v.flag("on", false) }
     sheet.put("button", key, label, move v)
 }
 
 /// One of several of which some hold.
-priv fn Sheet.pick(mut sheet: Sheet, key: str, label: str, holds: bool) { sheet.put("button", key, label, with_side(if holds { "now" } else { "" })) }
+pub fn Sheet.pick(mut sheet: Sheet, key: str, label: str, holds: bool) { sheet.put("button", key, label, with_side(if holds { "now" } else { "" })) }
 
-priv fn Sheet.toggle(mut sheet: Sheet, key: str, label: str, on: bool) { sheet.put("switch", key, label, with_side(if on { "on" } else { "" })) }
+pub fn Sheet.toggle(mut sheet: Sheet, key: str, label: str, on: bool) { sheet.put("switch", key, label, with_side(if on { "on" } else { "" })) }
 
 /// `none`: it can be switched off, and an empty color is off.
-priv fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
+pub fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
     let v = feature.Values.new()
     v.text("side", now)
     if none { v.flag("none", true) }
@@ -49,7 +49,7 @@ priv fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool
 }
 
 /// A slider. Without a number the selected texts differ.
-priv fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider: Slider) {
+pub fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider: Slider) {
     let v = feature.Values.new()
     v.text("side", if now is .Some(x) { num(x) } else { "" })
     v.number("least", slider.least)
@@ -59,7 +59,7 @@ priv fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, s
     sheet.put("number", key, label, move v)
 }
 
-priv fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Vec<Item>, fonts: bool) {
+pub fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Vec<Item>, fonts: bool) {
     let v = feature.Values.new()
     v.text("side", now)
     if fonts { v.flag("font", true) }
@@ -74,10 +74,10 @@ priv fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Ve
     sheet.put("choice", key, label, move v)
 }
 
-priv struct Item { key: str, en: str, id: str }
+pub struct Item { pub key: str, pub en: str, pub id: str }
 
 /// What a slider goes through, and by how much. Typed numbers are held to it.
-priv struct Slider { key: str, least: f64, most: f64, step: f64, unit: str = "", scale: f64 = 1.0, setting: str }
+pub struct Slider { pub key: str, pub least: f64, pub most: f64, pub step: f64, pub unit: str = "", pub scale: f64 = 1.0, pub setting: str }
 
 /// The sliders of a look. `scale` is how many of the panel's units one of the setting is.
 priv const SLIDERS: [Slider; 12] = [

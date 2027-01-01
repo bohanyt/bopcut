@@ -6,8 +6,8 @@ namespace text
 priv fn rest_after(key: str, first: str) -> Option<str> { if key.starts_with(first) && key.len() > first.len() { .Some(key[first.len()..].clone()) } else { .None } }
 
 /// The language of the page.
-priv struct Talk { id: bool }
-priv fn Talk.say(t: Talk, en: str, id: str) -> str { if t.id { id.clone() } else { en.clone() } }
+pub struct Talk { id: bool }
+pub fn Talk.say(t: Talk, en: str, id: str) -> str { if t.id { id.clone() } else { en.clone() } }
 
 /// A press on a button, a tile or a switch.
 priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
