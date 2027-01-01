@@ -208,6 +208,7 @@ export function recordVoices(view) {
 					got?.captions && say("The captions of this line had its old words, so they are gone.", "Teks otomatis baris ini masih memakai kata-kata lama, jadi dihapus."),
 					got?.stays && say("Something over the lines after it could not move with them and stays where it was.", "Ada yang tidak bisa ikut bergeser dengan baris sesudahnya, jadi tetap di tempatnya."),
 					got?.gap && say("A video is too short for its line now, so there is a gap.", "Ada video yang kurang panjang untuk barisnya, jadi ada celah."),
+					got?.apart && say("A transition does not show, because its two clips no longer touch.", "Ada transisi yang tidak tampil karena kedua klipnya tidak lagi bersentuhan."),
 				].filter(Boolean);
 				if (tells.length) send({ kind: "note", text: tells.join(" ") });
 				return got;
