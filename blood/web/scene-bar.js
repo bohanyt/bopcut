@@ -12,6 +12,8 @@ const make = (tag, given = {}, ...inside) => {
 	return made;
 };
 
+const howTo = () => (inHand().fingers ? say("One finger looks around, two fingers move and zoom", "Satu jari melihat sekeliling, dua jari menggeser dan zoom") : say("Drag to look around, Shift+drag to move, scroll to come closer", "Seret untuk melihat sekeliling, Shift+seret untuk menggeser, scroll untuk mendekat"));
+
 /** `did(what)` is told "move", "turn", "scale", "frame", "give" or "free". */
 export function sceneBar(did) {
 	const words = new Map();
@@ -38,6 +40,8 @@ export function sceneBar(did) {
 	};
 	return {
 		element: bar,
+		/** How to look around, where the bar has no room to say it. */
+		untold: () => (how.getClientRects().length ? "" : howTo()),
 		/** `why`: said in place of the tools where there is nothing to move, turn or size. */
 		show({ tool, onlyMoves, isFree, why, floating }) {
 			tools.ariaLabel = say("Handles in the preview", "Pegangan di preview");
@@ -48,7 +52,7 @@ export function sceneBar(did) {
 			name("scale", say("Scale", "Skala"));
 			name("frame", say("Look at the selected clips", "Lihat klip terpilih"));
 			name("give", say("Use for camera", "Pakai untuk kamera"), say("Put the camera where you look from now", "Taruh kamera di tempat kamu melihat sekarang"));
-			const moves = inHand().fingers ? say("One finger looks around, two fingers move and zoom", "Satu jari melihat sekeliling, dua jari menggeser dan zoom") : say("Drag to look around, Shift+drag to move, scroll to come closer", "Seret untuk melihat sekeliling, Shift+seret untuk menggeser, scroll untuk mendekat");
+			const moves = howTo();
 			if (isFree) name("free", say("Back to camera", "Kembali ke kamera"), `${say("Leave the free view", "Keluar dari tampilan bebas")}. ${moves}`);
 			else name("free", say("Free view", "Tampilan bebas"), say("Look around without changing the camera", "Lihat sekeliling tanpa mengubah kamera"));
 			for (const key of ["move", "turn", "scale"]) {

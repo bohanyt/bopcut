@@ -141,11 +141,12 @@ function mark({ x, y }, name, { grab, moves = true, isPicked, color, hit }) {
 
 /**
  * All that lies over the picture: `{ parts, readout, isOutside }`. `view` as in space/hands/shapes.js, `room` the size of the
- * preview, `picked` and `free` the ids of the clips that are selected and of those a hand can take.
+ * preview, `reach` how far beyond it is drawn as well (above, right, below, left), `picked` and `free` the ids of the clips that are selected and of those a hand can take.
  */
-export function marksOf({ scene, view, room, sizes, tool, aiming, picked, free, drag, isFree, isPosing }) {
+export function marksOf({ scene, view, room, reach, sizes, tool, aiming, picked, free, drag, isFree, isPosing }) {
 	const { things, sight, camera } = scene;
 	const { canvas } = sight;
+	const [above, right, below, left] = reach;
 	const isPicked = ({ clip }) => picked.includes(clip);
 	const filming = things.findLast(({ kind }) => kind === "camera");
 	const spotFor = (thing) => heldAt(thing, canvas, null);
@@ -186,7 +187,7 @@ export function marksOf({ scene, view, room, sizes, tool, aiming, picked, free, 
 			for (const { x, y } of cornersOf(outline(only), middle, room, sizes.hit * 2 + 4))
 				parts.push(draw("g", { "data-grab": "size", class: "take corner", style: `cursor:${cursorAlong(x - middle.x, y - middle.y)}` }, draw("circle", { cx: x, cy: y, r: sizes.hit }), draw("rect", { x: x - 5.5, y: y - 5.5, width: 11, height: 11, rx: 2 })));
 	}
-	return { parts, readout: drag?.readout ? { text: drag.readout, ...readoutAt() } : null, isOutside: !!only && !isHeld && !(middle && middle.x >= 0 && middle.y >= 0 && middle.x <= room.width && middle.y <= room.height) };
+	return { parts, readout: drag?.readout ? { text: drag.readout, ...readoutAt() } : null, isOutside: !!only && !isHeld && !(middle && middle.x >= -left && middle.y >= -above && middle.x <= room.width + right && middle.y <= room.height + below) };
 
 	/** Beside the handle whose number it is, within the preview. */
 	function readoutAt() {

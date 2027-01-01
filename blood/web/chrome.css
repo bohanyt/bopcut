@@ -359,8 +359,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #scene-hands .mark.picks { cursor: pointer; }
 #scene-hands .readout { position: absolute; transform: translateX(-50%); padding: 2px 6px; border-radius: 4px; background: rgb(0 0 0 / 0.75); color: #fff; font: 500 12px var(--letters); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 #scene-hands .told { position: absolute; top: 0; left: 50%; max-width: 100%; transform: translateX(-50%); padding: 2px 10px; border-radius: 0 0 6px 6px; background: #f59e0b; color: #000; font: 500 12px/1.35 var(--letters); text-align: center; width: max-content; pointer-events: none; box-sizing: border-box; }
-#scene-hands .told :is(b, span) { display: block; font-weight: inherit; }
-#scene-hands .told span { opacity: 0.75; }
+#scene-hands .told span { display: block; }
+#scene-hands .told span + span { opacity: 0.75; }
 #scene-hands .outside { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); height: 32px; padding: 0 12px; border: 1px solid rgb(255 255 255 / 0.8); border-radius: 16px; background: rgb(0 0 0 / 0.75); color: #fff; font: 500 12px var(--letters); white-space: nowrap; }
 #scene-hands.free:has(.floating) .outside { bottom: 52px; }
 #scene-hands :is(.readout, .told, .outside)[hidden] { display: none; }
