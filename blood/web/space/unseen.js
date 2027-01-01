@@ -11,7 +11,7 @@ const real = new WeakMap();
 
 /** Runs `draw` while `gl` compiles what it is asked to draw, and draws nothing. Answers the materials. */
 export function compiled(gl, draw) {
-	const { render } = gl;
+	const { render, copyFramebufferToTexture } = gl;
 	const materials = new Set();
 	real.set(gl, render);
 	gl.render = (scene, camera) => {
@@ -19,10 +19,11 @@ export function compiled(gl, draw) {
 		if (gl.shadowMap.needsUpdate) gl.shadowMap.needsUpdate = false;
 		else for (const material of gl.compile(scene, camera)) materials.add(material);
 	};
+	gl.copyFramebufferToTexture = () => {};
 	try {
 		draw();
 	} finally {
-		gl.render = render;
+		Object.assign(gl, { render, copyFramebufferToTexture });
 		real.delete(gl);
 	}
 	return materials;
@@ -72,10 +73,17 @@ export function sendTexture(gl, models, sent) {
 /** Draws as it is, but small, in a corner of the canvas. */
 export function glance(gl, draw) {
 	const { x, y, z, w } = gl.getViewport(new Vector4());
+	const { copyFramebufferToTexture } = gl;
+	// three.js copies into the place for textures that was used last, which need not be that of this texture.
+	gl.copyFramebufferToTexture = (...given) => {
+		gl.state.activeTexture(gl.getContext().TEXTURE0);
+		copyFramebufferToTexture.apply(gl, given);
+	};
 	gl.setViewport(x, y, Math.ceil(z / SMALLER), Math.ceil(w / SMALLER));
 	try {
 		return draw();
 	} finally {
 		gl.setViewport(x, y, z, w);
+		gl.copyFramebufferToTexture = copyFramebufferToTexture;
 	}
 }
