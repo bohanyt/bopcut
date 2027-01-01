@@ -833,7 +833,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links .about img { flex: none; width: 112px; aspect-ratio: 16 / 9; border-radius: var(--radius); background: var(--button); object-fit: cover; }
 #links .about p { flex: 1; min-width: 0; }
 #links .about strong { display: block; color: var(--ink); font: 600 var(--text) / 1.45 var(--letters); }
-#links .rest { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
+#links .rest { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scroll-padding-bottom: 64px; scrollbar-color: var(--menu-line) transparent; }
 #links .rest > * { flex: none; }
 /* The ways to look for a part (link-parts.js): what is said, line by line. */
 #links .ways { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); padding: 0 var(--dialog-pad) var(--edge); font-size: var(--quiet-text); font-weight: 400; }
@@ -842,7 +842,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links .ways button[aria-expanded="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
 #links:has(.parts > *) { width: 560px; }
 #links .parts input { display: block; width: calc(100% - 2 * var(--dialog-pad)); margin: 0 var(--dialog-pad) var(--gap); }
-#links .parts ul { height: clamp(120px, 100dvh - 460px, 300px); max-height: none; margin-bottom: var(--edge); border-block: 1px solid var(--line); padding-top: var(--gap); user-select: none; }
+#links .parts ul { height: clamp(120px, 100dvh - 510px, 200px); max-height: none; margin-bottom: var(--edge); border-block: 1px solid var(--line); padding-top: var(--gap); user-select: none; }
 #links .parts li { content-visibility: auto; contain-intrinsic-size: auto 30px; }
 #links .parts li button:not(.signed, .key) { align-items: baseline; height: auto; min-height: calc(var(--control) - 2px); padding-block: 5px; line-height: 1.35; }
 /* Each line is drawn by itself, so nothing shows outside of it. */
@@ -866,7 +866,8 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links .choices > .lasts { flex-wrap: wrap; padding-bottom: var(--gap); }
 #links .lasts .quiet { margin-inline-end: auto; }
 #links .choices > .boxes { flex-wrap: wrap; column-gap: calc(2 * var(--edge)); }
-#links footer { display: flex; align-items: center; gap: var(--edge); min-height: var(--control); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
+/* Always in view, however long what stands over it gets. */
+#links footer { position: sticky; bottom: 0; background: var(--toolbar); display: flex; align-items: center; gap: var(--edge); min-height: var(--control); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
 #links footer:not(:has(.line:not(:empty), .go:not([hidden]))) { display: none; }
 #links footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }
 #links button.go:not(.signed, .key) { flex: none; padding: 0 var(--dialog-pad); background: var(--accent); font-weight: 600; }
