@@ -50,6 +50,7 @@ export const FIELDS = {
 	"animation.spring": "clip clips over past person scene set settle",
 	"animation.stop": "clip clips over person scene set",
 	"animation.sway": "amount clip clips how over person scene seconds set",
+	"animation.tune": "amount clip clips kind loop mirror mode over past perSecond person repeat scene seconds seed set settle",
 	"animation.wiggle": "amount clip clips over perSecond person scene seed set",
 	"animation.zoom": "amount clip clips ease from off over person scene seconds slow x y",
 	"cutout.kinds": "over person scene",

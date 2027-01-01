@@ -198,8 +198,8 @@ priv fn Editor.mean_clip(mut s: Editor, clip: str) {
     s.note = ""
     s.noted = .None
     s.renaming = .None
-    let marks = if s.lanes.clip == clip { s.lanes.marks.clone() } else { [] }
-    let anchor = if s.lanes.clip == clip { s.lanes.anchor.clone() } else { .None }
+    let marks: Vec<animation.Mark> = if s.lanes.clip == clip { s.lanes.marks.clone() } else { [] }
+    let anchor: Option<animation.Mark> = if s.lanes.clip == clip { s.lanes.anchor.clone() } else { .None }
     s.pick_for_action(clip)
     s.lanes.clip = clip.clone()
     s.lanes.marks = move marks
@@ -321,7 +321,9 @@ priv fn Editor.stretch_frame(mut s: Editor, at: i64, y: f32) {
                 if middle + MARK / 2.0 < std.num.min(f.y0, f.y1) || middle - MARK / 2.0 > std.num.max(f.y0, f.y1) { continue }
                 let from = std.num.min(f.x0, f.x1) - near - c.start.ticks
                 let to = std.num.max(f.x0, f.x1) + near - c.start.ticks
-                for m in marks_from(c, c.animations[list[n]].path, from, std.num.min(to, c.duration.ticks)) { if !found.contains(m) { found.push(m.clone()) } }
+                let path = c.animations[list[n]].path.clone()
+                let inside = marks_from(c, path, from, std.num.min(to, c.duration.ticks))
+                for m in inside { if !found.contains(m) { found.push(m.clone()) } }
             }
         }
     }

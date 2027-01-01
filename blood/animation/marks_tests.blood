@@ -16,7 +16,7 @@ test "a clip has a lane for each setting that moves, place before opacity" {
     let c = moving()
     let _ = send(mut c, "sway", r#"{"clip":"take","set":"turn","amount":5}"#)
     let k = c.project.scenes[0].clip("take") ?? { assert false; return }
-    let names: Vec<str> = [lane_name(k.animations[i].path).0 for i in lanes_in(k)]
+    let names: Vec<str> = [lane_name(k.animations[i].path).0.clone() for i in lanes_in(k)]
     assert names == ["Position X", "Rotation", "Opacity"]
     assert lane_name("masks.m1.params.width") == ("Mask · Width", "Mask · Lebar") && lane_name("effects.e1.params.intensity").0 == "Strength" && lane_name("params.fill").0 == "Fill color"
     assert lane_name("transform.scaleX").0 == "Scale X"

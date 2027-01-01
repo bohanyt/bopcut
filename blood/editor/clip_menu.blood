@@ -22,7 +22,7 @@ const STANDS: [Stand; 35] = [
     Stand { key: "hide", sign: "eye-off", part: 3 }
     Stand { key: "lock", sign: "lock", part: 3 }
     Stand { key: "transition", sign: "transitions", part: 4 }
-    Stand { key: "lanes", sign: "keyframe", part: 4 }
+    Stand { key: "lanes", sign: "key", part: 4 }
     Stand { key: "attach", sign: "link", part: 4 }
     Stand { key: "with none", sign: "detach", part: 4 }
     Stand { key: "angles", sign: "camera", part: 4 }

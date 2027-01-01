@@ -10,6 +10,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let sheet = sheet_of(ask)?
     let key = field_text(ask, "key")? ?? ""
+    if moves_key(key) is .Some(of) { return move_itself(sheet, p, s, picked(ask, s)?, of.0, of.1, "", playhead(ask)?)? }
     let ids = movable(s, picked(ask, s)?)
     if ids.is_empty() { fail sheet.nothing_picked() }
     let at = playhead(ask)?
@@ -121,6 +122,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let key = field_text(ask, "key")? ?? ""
     let given = std.text.from_utf8_lossy(body)
     let value = given.trim().clone()
+    if moves_key(key) is .Some(of) { return move_itself(sheet, p, s, picked(ask, s)?, of.0, of.1, value, playhead(ask)?)? }
     let ids = movable(s, picked(ask, s)?)
     if ids.is_empty() { fail sheet.nothing_picked() }
     let at = playhead(ask)?

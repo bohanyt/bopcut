@@ -206,6 +206,11 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
         s.panel_did(Did { place: d.place.clone(), feature: "sound", does: d.does.clone(), key: d.key.clone(), text: "", held: false })
         return
     }
+    // What a setting does by itself is of one package, whichever panel the setting is in.
+    if d.key.starts_with("moves ") && d.feature != "animation" {
+        s.panel_did(Did { place: d.place.clone(), feature: "animation", does: d.does.clone(), key: d.key.clone(), text: d.text.clone(), held: d.held })
+        return
+    }
     // The recorder stands in the tab of the sounds.
     if d.feature == "sound" && d.does == "press" && d.key == "takeAgain" {
         s.tab = "sound"

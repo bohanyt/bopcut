@@ -12,6 +12,7 @@ import { toEditor, typesIn } from "./keys.js";
 import { openHalves } from "./halves.js";
 import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
+import { withMoves } from "./moves.js";
 import { pictures } from "./draw/pictures.js";
 import { modelPicture } from "./model-picture.js";
 import { pick, setChanging, showArea, stopPicking } from "./over.js";
@@ -284,7 +285,8 @@ export function panelIn(box, surface, act) {
 		let into = top;
 		let together = null;
 		for (const part of parts) {
-			const made = KINDS[part.kind]?.(part, hands, of) ?? {};
+			const makeOf = (one) => KINDS[one.kind]?.(one, hands, of) ?? {};
+			const made = withMoves(part, makeOf(part), makeOf, hands, of);
 			shown.push(made);
 			if (part.kind === "end" || part.kind === "more") into = top;
 			if (!made.element) {
@@ -300,6 +302,7 @@ export function panelIn(box, surface, act) {
 				together = null;
 				into.append(made.element);
 			}
+			if (made.below) into.append(made.below);
 			if (made.inside) into.append((into = made.inside));
 		}
 		box.replaceChildren(top);
@@ -337,6 +340,7 @@ const shapeOf = (part) => [
 	part.least !== undefined && part.most !== undefined,
 	!!part.unit,
 	!!part.keyed,
+	part.moves ? [!!part.moves.color, (part.moves.inside ?? []).map(shapeOf)] : 0,
 	!!part.none,
 	part.kind === "tile" ? (part.media ?? part.draws) : 0,
 	part.kind === "text" ? part.side : 0,

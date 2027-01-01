@@ -11,6 +11,7 @@ How things move. Each message works on one `"clip"` or on a list of `"clips"`, a
 | `animation.move` | `at` and `to`, or `by`; `set`, `from`, `until` pick keys |
 | `animation.copy` | `to` (clips), `at`, `set`, `from`, `until` |
 | `animation.delete`, `animation.clear` | `at` (a time or a list) or `from` and `until`; `set` |
+| `animation.tune` | Other numbers for what moves settings already: `amount`, `seconds`, `perSecond`, `seed`, `past`, `settle`, `mirror`; `set` |
 | `animation.marks` | For the interface: keyframes picked on the timeline, by setting and tick. `does`: `move` (`by` ticks), `delete`, `ease` (`ease`) with `marks` as `[path, ticks]`; `paste` with `at` and `list` |
 | `animation.ease` | `ease`: a name or `[x1,y1,x2,y2]`; `set`, `at` |
 | `animation.animate` | `in`, `out` (a name, or `{"type","seconds"}`), `inSeconds`, `outSeconds`; `"none"` takes one off |
@@ -41,6 +42,7 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | In, Out, Combo, and their length | `animate`; a combo sets both | in, out and both at once |
 | Loop, a round, how far | `sway` with `how` | a loop, how long and how far |
 | Scale, position, rotation, opacity, and behind "more" the clip's own settings | `set`, or a keyframe at the playhead when it has some; the mark adds or takes one | keyframes at the playhead; a size keeps its proportion |
+| The wave beside each setting, also in the panels of other packages (`moves.blood`) | `sway`, `loop`, `wiggle`, `spring`, `follow`, `stop`, `bake`, and `tune` for its numbers | the tests of `moves_tests.blood` |
 | Previous and next keyframe | Answers `"at"` in ticks: the page puts the playhead there | keyframes at the playhead |
 | Easing: the way from the keyframe at the playhead to the next one, as a graph with two handles (`web/easing.js`) and the ready ones under it | `ease`, with a name or the four numbers of the handles | keyframes at the playhead |
 | Repeat, remove all keyframes | `loop`, `clear` | keyframes at the playhead |

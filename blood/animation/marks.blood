@@ -265,7 +265,7 @@ priv fn paste_marks(ask: std.json.DocNode, p: project.Project, s: project.Scene,
         if !names.contains(name) { names.push(name.clone()) }
         each.push((name, Pasted { at, off: wanted.sub(at).abs(), value: value_in(one.get("value") ?? fail stop(wrong))?, ease: ease_of(one)? }))
     }
-    let new = old.to_owned()
+    let new = old.clone()
     let done: Vec<Mark> = []
     for name in names {
         let found = settings_of(s, old, name) catch { _none => continue }

@@ -366,10 +366,9 @@ pub fn setting_now(p: project.Project, s: project.Scene, ids: Vec<str>, name: st
     .Some(out)
 }
 
-/// A slider or a color for the setting `name` of the clips, with its mark for a keyframe. The key is `name` itself.
+/// A slider or a color for the setting `name` of the clips, with its mark for a keyframe and what it does by itself (`moves.blood`). The key is `name` itself.
 pub fn Sheet.setting(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, en: str, id: str, slider: Slider, at: tempo.Time) {
     let now = setting_now(p, s, ids, name, at) ?? return
-    if now.follows { return }
     let label = sheet.say(en, id)
     let is_text = if now.value is .Some(x) { x.text().is_some() } else { is_color_name(name) }
     let v = if is_text {
@@ -378,6 +377,9 @@ pub fn Sheet.setting(mut sheet: Sheet, p: project.Project, s: project.Scene, ids
         color
     } else { numbered(if now.value is .Some(x) { x.number() } else { .None }, slider) }
     if !now.mark.is_empty() { v.text("keyed", now.mark) }
+    // One that goes as another clip does is changed there.
+    if now.follows { v.flag("on", false) }
+    v.json("moves", sheet.moves_of(p, s, ids, name, slider, is_text))
     sheet.put(if is_text { "color" } else { "number" }, name, label, v)
 }
 

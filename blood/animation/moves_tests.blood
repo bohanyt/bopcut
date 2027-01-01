@@ -1,0 +1,74 @@
+/// What a setting does by itself, chosen beside it.
+namespace animation
+
+/// What the panel has beside a setting: its movement, and the keys of the parts in it.
+priv fn beside(c: project.Client, clips: str, name: str) -> str {
+    let said = match message(c.project, "panel", asked(clips, 120000, "")) { .Says { values, .. } => values.clone(), _ => return "no panel" }
+    let doc = std.json.Doc.parse(said) catch { _bad => return "no JSON" }
+    let list = doc.root().get("parts") ?? return "no parts"
+    for i in 0..list.len() {
+        let n = list.at(i) ?? continue
+        if word_in(n, "key") != name { continue }
+        let m = n.get("moves") ?? return "nothing"
+        let out = word_in(m, "now")
+        if m.get("inside") is .Some(inside) { for k in 0..inside.len() { if inside.at(k) is .Some(one) { out.push(" ${(word_in(one, "key")).replace("moves $name ", "")}=${word_in(one, "side")}") } } }
+        if !word_in(m, "curve").is_empty() { out.push(" ~") }
+        return out
+    }
+    "not there"
+}
+
+test "a movement is chosen beside a setting, its numbers are set, and None ends it" {
+    let c = project.Client.alone(film())
+    let take = "\"take\""
+    assert beside(c, take, "x") == "none" && beside(c, take, "opacity") == "none"
+    assert pressed(mut c, take, 120000, "moves x sway").starts_with("ok")
+    // Two hundredths of a frame of 1920.
+    assert beside(c, take, "x") == "sway amount=38 seconds=3 bake= ~" && beside(c, take, "y") == "none"
+    assert wrote(mut c, take, 120000, "moves x amount", "50").starts_with("ok") && wrote(mut c, take, 120000, "moves x seconds", "2").starts_with("ok")
+    assert beside(c, take, "x") == "sway amount=50 seconds=2 bake= ~" && near(at(c, "take", "x", 0.5), 50.0)
+    // How far it goes stays with another movement, and a tremble goes both ways.
+    assert pressed(mut c, take, 120000, "moves x wiggle").starts_with("ok")
+    assert beside(c, take, "x") == "wiggle amount=50 perSecond=2 again= bake= ~" && beside(c, take, "y").starts_with("wiggle amount=50")
+    let was = at(c, "take", "x", 1.3)
+    assert pressed(mut c, take, 120000, "moves x again").starts_with("ok") && at(c, "take", "x", 1.3) != was
+    assert pressed(mut c, take, 120000, "moves x none").starts_with("ok") && beside(c, take, "x") == "none" && at(c, "take", "x", 1.3) == 0.0
+}
+
+test "a loop and a spring need two keyframes, and a loop that would jump goes back and forth" {
+    let c = project.Client.alone(film())
+    let box = "\"box\""
+    assert pressed(mut c, box, 120000, "moves opacity spring") == "Add two keyframes first."
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"scale","keys":[[0,1],[1,2]]}"#)
+    assert pressed(mut c, box, 120000, "moves scale loop").starts_with("ok") && beside(c, box, "scale") == "loop mirror=on bake= ~"
+    assert near(at(c, "box", "scaleX", 1.5), 1.5) && near(at(c, "box", "scaleY", 2.0), 1.0)
+    assert pressed(mut c, box, 120000, "moves scale mirror").starts_with("ok") && beside(c, box, "scale").starts_with("loop mirror= ")
+    assert pressed(mut c, box, 120000, "moves scale spring").starts_with("ok") && beside(c, box, "scale") == "spring past=40 settle=0.45 bake= ~"
+    assert wrote(mut c, box, 120000, "moves scale past", "80").starts_with("ok") && beside(c, box, "scale").starts_with("spring past=80 ")
+}
+
+test "a setting goes along with that of another clip, and keeps its place when it lets go" {
+    let c = project.Client.alone(film())
+    let dot = "\"dot\""
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[4,400]]}"#)
+    assert wrote(mut c, dot, 120000, "moves x to", "box").starts_with("ok")
+    assert beside(c, dot, "x").starts_with("follow to=box delay=0 bake=")
+    assert wrote(mut c, dot, 120000, "moves x delay", "0.5").starts_with("ok") && beside(c, dot, "x").starts_with("follow to=box delay=0.5")
+    assert pressed(mut c, dot, 120000, "moves x none").starts_with("ok") && beside(c, dot, "x") == "none"
+    // Without a name it is the first clip that shows meanwhile.
+    assert pressed(mut c, dot, 120000, "moves y follow").starts_with("ok") && beside(c, dot, "y").starts_with("follow to=")
+}
+
+test "other numbers leave the rest of a movement as it is" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "tune", r#"{"clip":"take","amount":5}"#).starts_with("Nothing moves by itself here.")
+    let _ = send(mut c, "sway", r#"{"clip":"take","set":"turn","amount":5,"seconds":4}"#)
+    c.project.scenes[0].tracks.main.clips[0].animations[0].channels = match c.project.scenes[0].tracks.main.clips[0].animations[0].channels {
+        .One(channel) => { let own = channel.clone(); if own.rule is .Some(rule) { let more = rule.clone(); more.set("shift", .Number(7.0)); own.rule = .Some(more) }; .One(own) }
+        _ => .One(project.Channel {})
+    }
+    assert send(mut c, "tune", r#"{"clip":"take","set":"turn","amount":9,"past":1}"#).starts_with("ok")
+    let k = c.project.scenes[0].clip("take") ?? { assert false; return }
+    let rule = movement_of(c.project.scenes[0], k, "turn").rule
+    assert rule.number("amount") == .Some(9.0) && rule.number("seconds") == .Some(4.0) && rule.number("shift") == .Some(7.0) && rule.number("past").is_none()
+}

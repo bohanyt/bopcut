@@ -31,6 +31,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "blur" => blur(ask, p)?,
         "zoom" => zoom(ask, p)?,
         "marks" => marks(ask, p)?,
+        "tune" => tune(ask, p)?,
         "panel" => panel(ask, p)?,
         "press" => press(ask, p)?,
         "attach" | "detach" => is_elsewhere(name, ask)?,
