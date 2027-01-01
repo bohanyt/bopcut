@@ -70,6 +70,8 @@ fn Editor.cut_views(s: Editor) -> Vec<CutView> {
     let bottom = std.num.min(std.num.max(first + s.rows[row].top + s.rows[row].height - s.down, first), last)
     let one = if before is .Some(i) { t.clips[i].id.clone() } else { "" }
     let other = if after is .Some(i) { t.clips[i].id.clone() } else { "" }
+    // The clip whose edge is held is itself before the cut, or after it.
+    if seen.fine is .Roll { side } { if side == .End { one = seen.id.clone() } else { other = seen.id.clone() } }
     [CutView { name: s.t(shell.tool_name(tool)), place, moved: s.went(seen.fine, seen.frames), stops: s.what_stops(seen, one, other), shots, x, top, bottom, turn: if seen.keyed { s.fine_turn } else { 0 } }]
 }
 

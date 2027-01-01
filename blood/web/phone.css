@@ -210,6 +210,9 @@ body.fingers {
 .phone :is(#small, #away, .coming) { width: calc(100vw - 16px); max-width: none; }
 .phone .aside { border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; }
 /* The card of a file has its time beside its name: under the strip are its buttons. */
+.fingers #halves .tall input { height: 44px; }
+.phone #halves .tall { flex: 1 0 100%; order: -1; }
+.phone #halves .tall input { flex: 1; }
 .phone :is(#trimmer, #halves, #model-view) footer { flex-wrap: wrap; padding: 6px 12px; }
 .phone #trimmer h2 { padding-right: 140px; }
 .phone #trimmer footer .time:not(.time ~ .time) { position: absolute; top: 0; right: 56px; line-height: 46px; }

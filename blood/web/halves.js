@@ -17,6 +17,8 @@ const CURSORS = ["ns-resize", "ew-resize", "ns-resize", "ew-resize", "nwse-resiz
 const DRAWN = 5;
 /** The picture is drawn no larger than this. */
 const MOST = 1280;
+/** Of a hundred parts of the height, those of the game: the least, the most, and what a new one begins with. */
+const GAME = [30, 80, 60];
 /** The box of who has no pointer. */
 const FIRST = [0.35, 0.35, 0.3, 0.3];
 
@@ -32,7 +34,7 @@ const draw = (tag, given = {}) => {
 };
 const share = (value) => Math.min(1, Math.max(0, value));
 
-/** What is open: `{ given, file, project, rect, side }`; `rect` is null until a box is drawn. */
+/** What is open: `{ given, file, project, rect, side, game }`; `rect` is null until a box is drawn. */
 let now = null;
 let made = null;
 
@@ -66,8 +68,14 @@ function build() {
 		}),
 	);
 	const done = button("done", finish, "go");
+	const tall = make("input", { type: "range", min: GAME[0], max: GAME[1], step: 1 });
+	tall.addEventListener("input", () => {
+		now.game = Number(tall.value);
+		show();
+	});
+	const told = make("span");
 	const choice = make("div", { className: "sides", role: "group" }, ...sides);
-	const card = make("section", { id: "halves", tabIndex: -1, hidden: true }, make("header", {}, title, ask, close), picture, make("footer", {}, choice, make("span", { className: "space" }), done));
+	const card = make("section", { id: "halves", tabIndex: -1, hidden: true }, make("header", {}, title, ask, close), picture, make("footer", {}, choice, make("label", { className: "tall" }, told, tall), make("span", { className: "space" }), done));
 	document.body.append(card);
 
 	/** While it is pressed: where that began, the box then, and the sides that are pulled. */
@@ -96,7 +104,7 @@ function build() {
 		show();
 	});
 	layer.addEventListener("lostpointercapture", () => (drag = null));
-	return { card, title, close, canvas, ask, layer, shade, box, handles, whole, picture, sides, done, choice };
+	return { card, title, close, canvas, ask, layer, shade, box, handles, whole, picture, sides, done, choice, tall, told };
 }
 
 /** The box between two corners, never too small to take hold of. */
@@ -107,7 +115,8 @@ function between(a, b) {
 
 /**
  * Opens it for a part: `{ element, label, media, second, side, done(text) }`. `side` is what `done` gets: the box in
- * shares of the picture and where the face goes, "0.75 0.6 0.25 0.4 bottom"; empty without one.
+ * shares of the picture, where the face goes, and how much of the height the game has where that is not a half, "0.75 0.6
+ * 0.25 0.4 bottom 60"; empty without one.
  */
 export function openHalves(given) {
 	const file = media.get(given.media);
@@ -119,7 +128,8 @@ export function openHalves(given) {
 	made ??= build();
 	const words = (given.side ?? "").split(" ");
 	const rect = words.slice(0, 4).map(Number);
-	now = { given, file, picked: String(where().picked), project: report()?.opened, rect: words.length === 5 && rect.every(Number.isFinite) ? rect : null, side: words[4] === "top" ? "top" : "bottom" };
+	const isDrawn = words.length >= 5 && rect.every(Number.isFinite);
+	now = { given, file, picked: String(where().picked), project: report()?.opened, rect: isDrawn ? rect : null, side: words[4] === "top" ? "top" : "bottom", game: isDrawn ? Number(words[5] ?? 50) : GAME[2] };
 	const { card, title, close, ask, canvas, picture, sides, done, choice, box } = made;
 	title.textContent = given.label;
 	card.ariaLabel = given.label;
@@ -171,20 +181,22 @@ export function shutHalves() {
 
 function finish() {
 	if (!now?.rect) return;
-	const { given, rect, side } = now;
+	const { given, rect, side, game } = now;
 	shutHalves();
-	given.done([...rect.map((one) => Number(one.toFixed(4))), side].join(" "));
+	given.done([...rect.map((one) => Number(one.toFixed(4))), side, ...(game === 50 ? [] : [game])].join(" "));
 }
 
 /** Lays the picture into the card, as large as goes, and the box on it. */
 function show() {
 	if (!now) return;
-	const { card, canvas, picture, whole, layer, shade, box, handles, ask, sides, done } = made;
+	const { card, canvas, picture, whole, layer, shade, box, handles, ask, sides, done, tall, told } = made;
 	standOver(card);
 	const times = Math.min(picture.clientWidth / canvas.width, picture.clientHeight / canvas.height);
 	const [wide, high] = [Math.floor(canvas.width * times), Math.floor(canvas.height * times)];
 	Object.assign(whole.style, { width: `${wide}px`, height: `${high}px` });
-	const { rect, side } = now;
+	const { rect, side, game } = now;
+	tall.value = game;
+	told.textContent = say(`Game height: ${game}%`, `Tinggi game: ${game}%`);
 	layer.classList.toggle("empty", !rect);
 	ask.hidden = !!rect;
 	sides.forEach((one) => (one.ariaPressed = String(one.dataset.does === side)));
@@ -210,6 +222,7 @@ window.addEventListener(
 		if (key === "Escape" && (isMine || !target.matches?.("input, textarea, select"))) shutHalves();
 		else if (!isMine || event.ctrlKey || event.metaKey || event.altKey || key === "Tab") return;
 		else if ((key === "Enter" || key === " ") && target.localName === "button") return event.stopImmediatePropagation();
+		else if (target === made.tall && /^(Arrow|Home$|End$|Page)/.test(key)) return event.stopImmediatePropagation();
 		else if (key === "Enter") finish();
 		else {
 			const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];

@@ -249,6 +249,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #halves .ask[hidden] { display: block; visibility: hidden; }
 #halves .sides { display: flex; gap: 2px; }
 #halves .sides button[aria-pressed="true"] { background: var(--button-hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
+#halves .tall { display: flex; align-items: center; gap: var(--gap); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#halves .tall input { width: 120px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 #halves button:disabled { opacity: var(--off); }
 /* A 3D model of the bin, seen before it is placed (model-view.js). */
 #model-view .picture { background: radial-gradient(#4a4d52, #202225); }

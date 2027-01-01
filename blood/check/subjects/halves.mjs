@@ -66,6 +66,13 @@ export default async function (page, check) {
 		await draw([0.85, 0.95], [0.95, 0.95]);
 		equal(await box(), "0.65 0.65 0.3 0.3", "the box after its corner was pulled");
 		await page.look("drawn");
+		const tall = tab.locator('#halves .tall input');
+		equal(await tall.inputValue(), "60", "what the game has of the height at first");
+		await tall.focus();
+		await page.key("ArrowRight");
+		equal(await tab.locator("#halves .tall span").textContent(), "Game height: 61%", "the height after an arrow key");
+		equal(await box(), "0.65 0.65 0.3 0.3", "the box after an arrow key on the slider");
+		await tall.fill("70");
 		await page.press("Done", "#halves");
 		equal(await card.isVisible(), false, "the card");
 		equal(await faces(), await clips(), "the faces");
@@ -82,6 +89,7 @@ export default async function (page, check) {
 		const before = await tab.evaluate(() => editor.projectText());
 		await open();
 		equal(await box(), "0.65 0.65 0.3 0.3", "the box");
+		equal(await tab.locator("#halves .tall input").inputValue(), "70", "what the game has of the height");
 		equal(await tab.locator('#halves [data-does="bottom"]').getAttribute("aria-pressed"), "true", "below");
 		await draw([0.8, 0.8], [0.2, 0.2]);
 		await page.key("Escape");
@@ -90,7 +98,7 @@ export default async function (page, check) {
 		await open();
 		await page.press("Face above", "#halves");
 		await page.key("Enter");
-		const side = async () => (await shown()).overlay.flatMap(({ elements }) => elements).find(({ params }) => params["half.of"] === "c2").params["half.box"].split(" ").pop();
+		const side = async () => (await shown()).overlay.flatMap(({ elements }) => elements).find(({ params }) => params["half.of"] === "c2").params["half.box"].split(" ")[4];
 		equal(await side(), "top", "the side");
 		await page.key("Control+z");
 		equal(await side(), "bottom", "the side after undo");

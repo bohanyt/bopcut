@@ -3,7 +3,7 @@
 namespace place
 
 @derive(Copy, Eq, Show)
-pub enum Part { Whole, Top, Bottom, Left, Right, TopLeft, TopRight, BottomLeft, BottomRight, TopThird, MiddleThird, BottomThird, LeftThird, CenterThird, RightThird }
+pub enum Part { Whole, Top, Bottom, Left, Right, TopLeft, TopRight, BottomLeft, BottomRight, TopThird, MiddleThird, BottomThird, LeftThird, CenterThird, RightThird, Upper { percent: u64 }, Lower { percent: u64 } }
 
 /// The names of the parts for an agent, in the order they are told.
 pub const PART_NAMES: [str; 15] = ["whole", "top", "bottom", "left", "right", "top left", "top right", "bottom left", "bottom right", "top third", "middle third", "bottom third", "left third", "center third", "right third"]
@@ -25,8 +25,18 @@ pub fn part_named(name: str) -> Option<Part> {
         "left third" => .Some(.LeftThird),
         "center third" => .Some(.CenterThird),
         "right third" => .Some(.RightThird),
-        _ => .None,
+        _ => share_named(name),
     }
+}
+
+/// "top 60%" and "bottom 40%", for two that share the frame otherwise than half and half.
+priv fn share_named(name: str) -> Option<Part> {
+    if !name.ends_with("%") { return .None }
+    let words = std.text.split_whitespace(name[0..name.len() - 1])
+    if words.len() != 2 { return .None }
+    let percent = std.num.parse_u64(words[1]) catch { std.Malformed { .. } => return .None }
+    if percent == 0 || percent >= 100 { return .None }
+    match words[0] { "top" => .Some(.Upper { percent }), "bottom" => .Some(.Lower { percent }), _ => .None }
 }
 
 pub fn name_of_part(part: Part) -> str {
@@ -35,6 +45,7 @@ pub fn name_of_part(part: Part) -> str {
         .TopLeft => "top left", .TopRight => "top right", .BottomLeft => "bottom left", .BottomRight => "bottom right"
         .TopThird => "top third", .MiddleThird => "middle third", .BottomThird => "bottom third"
         .LeftThird => "left third", .CenterThird => "center third", .RightThird => "right third"
+        .Upper { percent } => "top ${percent}%", .Lower { percent } => "bottom ${percent}%"
     }
 }
 
@@ -79,6 +90,8 @@ pub fn span_of_part(part: Part) -> (f64, f64, f64, f64) {
         .LeftThird => (0.0, 0.0, third, 1.0),
         .CenterThird => (third, 0.0, third, 1.0),
         .RightThird => (2.0 * third, 0.0, third, 1.0),
+        .Upper { percent } => (0.0, 0.0, 1.0, percent.to_f64() / 100.0),
+        .Lower { percent } => (0.0, 1.0 - percent.to_f64() / 100.0, 1.0, percent.to_f64() / 100.0),
     }
 }
 
@@ -276,10 +289,20 @@ pub fn window_of(c: project.Clip) -> Option<Part> {
     part_like(b, one, 0.001)
 }
 
+/// What a game or a face gets of the height at least, in hundredths.
+priv const LEAST_SHARE: i64 = 20
+
 priv fn part_like(b: Box4, canvas: project.Size, slack: f64) -> Option<Part> {
     for name in PART_NAMES {
         let part = part_named(name) ?? continue
         if part == .Whole { continue }
+        let h = box_of_part(part, canvas)
+        if abs(b.left - h.left) < slack && abs(b.right - h.right) < slack && abs(b.top - h.top) < slack && abs(b.bottom - h.bottom) < slack { return .Some(part) }
+    }
+    // A share of the height, in whole hundredths: what the game and the face get.
+    let percent = std.f64.round((b.bottom - b.top) / canvas.height * 100.0).to_i64()
+    if percent < LEAST_SHARE || percent > 100 - LEAST_SHARE { return .None }
+    for part in [Part.Upper { percent: percent.to_u64() }, Part.Lower { percent: percent.to_u64() }] {
         let h = box_of_part(part, canvas)
         if abs(b.left - h.left) < slack && abs(b.right - h.right) < slack && abs(b.top - h.top) < slack && abs(b.bottom - h.bottom) < slack { return .Some(part) }
     }
