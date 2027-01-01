@@ -14,6 +14,7 @@ import { softened } from "./soft-edge.js";
 import { SpaceDrawing } from "./space.js";
 import { Stage, standingBox } from "./stage.js";
 import { sampleTextures } from "./textures.js";
+import { areReady, compiled, glance, sendTexture } from "./unseen.js";
 
 /** Texts whose letters are kept. */
 const TEXTS = 48;
@@ -30,6 +31,8 @@ export class Painter {
 	#texts = new Map();
 	#room = null;
 	#onLost;
+	/** What is drawn now is not shown: the canvas may stay as large as it is. */
+	#keepsSize = false;
 
 	/** `onLost()` is called when the graphics card was lost; nothing of this painter can be used after that. */
 	constructor({ onLost } = {}) {
@@ -86,6 +89,7 @@ export class Painter {
 
 	/** An empty canvas of this size. To set its size, also to the same one, makes it anew: that took longer than what is drawn on it. */
 	#sized(width, height) {
+		if (this.#keepsSize) return;
 		const gl = this.#gl;
 		const { domElement: canvas } = gl;
 		if (canvas.width !== Math.floor(width) || canvas.height !== Math.floor(height)) return gl.setSize(width, height, false);
@@ -96,7 +100,7 @@ export class Painter {
 	/**
 	 * Draws `model` as `settings` (see settings.js) say it is when its clip has run to `clock`, into `canvas`, which
 	 * gets this many pixels. `sharp`: pixels for one of the frame. `turns`: the `settings` and the `clock` of several
-	 * moments, for the mean of them. False when the graphics card is gone.
+	 * moments, for the mean of them. False when the graphics card is gone. Without a `canvas` it is drawn unseen.
 	 */
 	draw(model, settings, clock, { width, height, sharp, canvas, turns = null }) {
 		const gl = this.#gl;
@@ -104,6 +108,7 @@ export class Painter {
 		this.#sized(width, height);
 		if (turns) (this.#average ??= new Average()).draw(gl, width, height, turns.length, (nth) => this.#render(model, turns[nth].settings, turns[nth].clock, width, height, sharp));
 		else this.#render(model, settings, clock, width, height, sharp);
+		if (!canvas) return !gl.getContext().isContextLost();
 		if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
 		const ink = canvas.getContext("2d");
 		ink.clearRect(0, 0, width, height);
@@ -156,13 +161,63 @@ export class Painter {
 	 * Draws a space (see space.js) and answers the canvas it is on, which holds it until the end of the task. `{ canvas,
 	 * isWhole }`, or null when the graphics card is gone.
 	 */
-	space(scene, size) {
+	space(scene, size, isSoon = false) {
 		const gl = this.#gl;
 		if (gl.getContext().isContextLost()) return null;
 		this.#sized(size.width, size.height);
-		this.#space ??= new SpaceDrawing(gl, { cameraOf, outline: this.#outline });
-		const isWhole = this.#space.draw(scene, size);
+		const isWhole = this.#spaces.draw(scene, size, isSoon);
 		return gl.getContext().isContextLost() ? null : { canvas: gl.domElement, isWhole };
+	}
+
+	get #spaces() {
+		return (this.#space ??= new SpaceDrawing(this.#gl, { cameraOf, outline: this.#outline }));
+	}
+
+	/** Works out the light from all around that a space to come has. */
+	light(scene) {
+		this.#spaces.light(scene);
+	}
+
+	/**
+	 * Has `draw`, which draws something unseen, only compile what it needs, beside the page. Answers what `isReady` takes.
+	 * `isIdle`: nothing else is drawn with this painter now, so its canvas may get another size.
+	 */
+	compile(draw, isIdle) {
+		return this.#unseen(isIdle, () => compiled(this.#gl, draw));
+	}
+
+	isReady(materials) {
+		return areReady(this.#gl, materials);
+	}
+
+	/** Sends the next texture of these models to the card: false when all are there. `sent`: a set of the caller, those it was tried with. */
+	send(models, sent) {
+		return sendTexture(this.#gl, models, sent);
+	}
+
+	/** Draws something unseen as it is, for what is only made by that. */
+	glance(draw, isIdle) {
+		return this.#unseen(isIdle, () => glance(this.#gl, draw));
+	}
+
+	#unseen(isIdle, work) {
+		this.#keepsSize = !isIdle;
+		try {
+			return work();
+		} finally {
+			this.#keepsSize = false;
+		}
+	}
+
+	/** Lets go of what only a space to come has used. */
+	letGoSoon() {
+		this.#space?.letGoSoon();
+	}
+
+	/** How many programs, textures and shapes lie on the card. */
+	get held() {
+		const { programs, memory } = this.#gl.info;
+		return { programs: programs?.length ?? 0, textures: memory.textures, shapes: memory.geometries };
 	}
 
 	/** Whether what `device` drew on a canvas arrives here when it is taken from there: with some cards it does not. */

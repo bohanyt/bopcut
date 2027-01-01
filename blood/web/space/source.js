@@ -24,6 +24,8 @@ const MOMENTS = 32;
 const PARTS = 8;
 /** A graphics card that is lost this often is not asked again. */
 const TRIES = 3;
+/** What was made ready for a picture to come stays for so many frames more than other things do. */
+const EARLY = 240;
 
 export const space3d = (given) => new Space3d(given);
 
@@ -34,6 +36,8 @@ const newLook = () => ({ x: 0, y: 0, z: 0, turn: 0, turnX: 0, turnY: 0, scaleX: 
 export class Space3d {
 	/** What could not be shown and why, in plain words: `{ name, problem }`. */
 	notes = [];
+	/** What had to be made in the middle of drawing, in words, since somebody emptied the list. */
+	firsts = [];
 	/** How many pictures were drawn: of models alone, and of spaces. */
 	drawn = { models: 0, spaces: 0 };
 	/** The camera somebody looks around with in the open scene, in place of its own (`cameraOf` of scene.js); or null. */
@@ -48,6 +52,10 @@ export class Space3d {
 	#files = new Map();
 	/** Goes up with each frame. */
 	#frames = 0;
+	/** The frame that had something in 3D last. */
+	#shown = -1;
+	/** Frames that what is taken now stays longer: for a picture to come. */
+	#longer = 0;
 	#pointed = new Map();
 	#nth = 0;
 	#waits = new Set();
@@ -62,7 +70,7 @@ export class Space3d {
 
 	/** `given`: see web/sources/README.md. */
 	constructor(given) {
-		this.#given = { address: () => null, changed: () => {}, exact: false, flat: () => null, standing: () => null, arrived: () => 0, ...given };
+		this.#given = { address: () => null, changed: () => {}, exact: false, flat: () => null, standing: () => null, soon: null, arrived: () => 0, ...given };
 		this.#flats = new Flats(this.#given);
 	}
 
@@ -82,22 +90,27 @@ export class Space3d {
 
 	/** `make(entry)` writes the canvas of an entry; an entry that has `key` already is answered as it is. */
 	#answer(name, key, make) {
-		const entry = this.#shelf.take(name, key, () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } }));
+		const entry = this.#shelf.take(name, key, newEntry, this.#longer);
 		if (entry.key === key && entry.answer.texture) return entry.answer;
 		entry.key = null;
 		const made = make(entry);
 		if (!made) return null;
 		const { canvas, size, isWhole = true } = made;
 		const { width, height } = canvas;
-		const before = entry.answer.texture;
-		if (before?.width !== width || before.height !== height) {
-			before?.destroy();
-			entry.answer.texture = this.#device.createTexture({ size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
-		}
+		this.#sized(entry, width, height);
 		this.#device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.answer.texture, premultipliedAlpha: true }, [width, height]);
 		entry.answer.size = size;
 		if (isWhole) entry.key = key;
 		return entry.answer;
+	}
+
+	/** Gives the texture of an entry its size. */
+	#sized({ answer }, width, height) {
+		const before = answer.texture;
+		if (before?.width === width && before.height === height) return;
+		before?.destroy();
+		answer.texture = this.#device.createTexture({ size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+		this.firsts.push(`3D picture ${width}x${height}`);
 	}
 
 	/**
@@ -107,14 +120,9 @@ export class Space3d {
 	 */
 	layer(layer, frame, scale = 1) {
 		if (this.#pictures.has(layer)) return this.#pictures.get(layer);
-		const { model, nth, settings, name } = isModel(layer) ? this.#modelIn(layer) : this.#textIn(layer, frame, layer.clip);
-		if (!model || !this.#painter || !this.#device) return null;
-		const size = sizeOf(settings.placement, frame);
-		const { look } = layer;
-		const seen = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
-		const sharp = Math.min(LADDER ** Math.ceil(Math.log(seen) / Math.log(LADDER) - 1e-9), MOST / Math.max(...size));
-		const [width, height] = size.map((side) => Math.max(1, Math.round(side * sharp)));
-		const clock = animationClock(settings, layer.seconds ?? 0);
+		const alone = this.#alone(layer, frame, scale);
+		if (!alone) return null;
+		const { model, nth, settings, name, size, sharp, width, height, clock } = alone;
 		const picture = (turns = null) => {
 			const key = JSON.stringify([nth, width, height, sharp, turns ? turns.map(({ key }) => key) : momentsOf(model, settings, clock), settings]);
 			return this.#answer(`model ${layer.clip}`, key, (entry) => {
@@ -132,6 +140,19 @@ export class Space3d {
 		}
 		const blur = parts.map(picture);
 		return blur.every(Boolean) ? { ...blur[0], blur } : null;
+	}
+
+	/** What a layer that stands alone shows, and how large its picture is. Nothing while its file is on its way. */
+	#alone(layer, frame, scale) {
+		const found = isModel(layer) ? this.#modelIn(layer) : this.#textIn(layer, frame, layer.clip);
+		if (!found.model || !this.#painter || !this.#device) return null;
+		const { settings } = found;
+		const size = sizeOf(settings.placement, frame);
+		const { look } = layer;
+		const seen = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
+		const sharp = Math.min(LADDER ** Math.ceil(Math.log(seen) / Math.log(LADDER) - 1e-9), MOST / Math.max(...size));
+		const [width, height] = size.map((side) => Math.max(1, Math.round(side * sharp)));
+		return { ...found, size, sharp, width, height, clock: animationClock(settings, layer.seconds ?? 0) };
 	}
 
 	/**
@@ -183,12 +204,16 @@ export class Space3d {
 	/** Has something drawn, and answers what it did; null when it cannot be, or the card is gone. */
 	#drawn(name, what, draw) {
 		let done = null;
+		this.#shown = this.#frames;
+		const before = this.#painter.held;
 		try {
 			done = draw();
 		} catch (e) {
 			this.#note(name, `${what} cannot be drawn: ${e?.message ?? e}.`);
 			return null;
 		}
+		const now = done && this.#painter?.held;
+		for (const what in now) if (now[what] > before[what]) this.firsts.push(`${now[what] - before[what]} 3D ${what}`);
 		// The files are asked for again at once, so that an export waits for them.
 		if (!done) {
 			const names = [...this.#files.keys()];
@@ -204,6 +229,28 @@ export class Space3d {
 			this.#start().catch((e) => this.#note("3D", `3D scenes cannot be shown: ${e?.message ?? e}.`));
 			return null;
 		}
+		const stood = this.#stands(frame, layer, scale, (...picture) => this.#flats.picture(...picture));
+		const { space, width, height, said, pictures, isWhole, within } = stood;
+		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
+		// Until all of it is there an export waits. What cannot come at all is left out.
+		if (!isWhole && this.#given.exact && this.waiting) return null;
+		const key = JSON.stringify([width, height, frame.width, frame.height, space.cameras, space.lights, space.ground, space.things.map(({ blend, casts, receives, places, drawnAt }) => [blend, casts, receives, places, drawnAt]), said]);
+		const answer = this.#answer(`space ${within}`, key, () => {
+			for (const thing of space.things) if (thing.hasFinish) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, key);
+			const done = this.#drawn("3D", "This 3D scene", () => this.#painter.space(space, { width, height, canvas: { width: frame.width, height: frame.height } }));
+			if (!done || (!done.isWhole && this.#given.exact)) return null;
+			this.drawn.spaces++;
+			return done;
+		});
+		if (answer) for (const picture of pictures) picture.used();
+		return answer;
+	}
+
+	/**
+	 * What stands in a space, with its models and the pictures of its flat clips. `pictureOf` is asked for these as `picture`
+	 * of flats.js, and gets the thing it is for last.
+	 */
+	#stands(frame, layer, scale, pictureOf) {
 		const [width, height] = [frame.width, frame.height].map((side) => Math.max(1, Math.min(MOST_FLAT, Math.round(side * scale))));
 		const space = sceneOf(frame, isSolid);
 		if (!layer && this.view) space.cameras = [this.view];
@@ -250,7 +297,7 @@ export class Space3d {
 			const most = Math.max(1, Math.floor(MOST_FLAT / (Math.max(read.width ?? frame.width, read.height ?? frame.height) * Math.max(Math.abs(read.look.scaleX), Math.abs(read.look.scaleY), 1) * scale)));
 			const { key, hasVideo } = contentOf(shown);
 			const sharp = scale * Math.min(near, most);
-			const picture = this.#flats.picture(thing.name, shown, frame, sharp, `${sharp} ${key}`, hasVideo);
+			const picture = pictureOf(thing.name, shown, frame, sharp, `${sharp} ${key}`, hasVideo, thing);
 			if (!picture) {
 				isWhole = false;
 				continue;
@@ -260,19 +307,108 @@ export class Space3d {
 			pictures.push(picture);
 			said.push([order, picture.version]);
 		}
+		return { space, width, height, said, pictures, isWhole, within };
+	}
+
+	/**
+	 * Gets a layer ready that stands alone and shows soon, one step for each call. `work` is an empty object at first, kept by
+	 * who calls. Answers "more" when a step was done, "waits" when it waits for something (`work.isReady()` says when it is
+	 * there, or `changed` is called), or "done".
+	 */
+	soonLayer(layer, frame, scale, work) {
+		work.isReady = null;
+		const alone = this.#alone(layer, frame, scale);
+		if (!alone) return this.waiting ? "waits" : "done";
+		const { model, settings, clock, width, height, sharp } = alone;
+		const turns = this.#blurOf(layer, model, settings).parts?.[0] ?? null;
+		const part = (work.solids ??= {});
+		const said = this.#getReady(part, `model ${layer.clip}`, [width, height], [model], () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: null, turns }));
+		work.isReady = part.isReady;
+		return said;
+	}
+
+	/**
+	 * The same for a space, which `frame` and `layer` are as for `space`: first its models and its light, and the whole of it
+	 * once `isNear` says that its flat clips may be asked for.
+	 */
+	soonSpace(frame, layer, scale, work, isNear) {
+		const { soon } = this.#given;
+		work.isReady = null;
+		if (!this.#painter || !this.#device) this.#start().catch(() => {});
+		if (!soon || !this.#painter || !this.#device) return this.waiting ? "waits" : "done";
+		let hasFlats = false;
+		let isComing = false;
+		const flat = (...asked) => {
+			const made = soon.flat(...asked);
+			if (made === null) isComing = true;
+			return made;
+		};
+		const pictureOf = (name, shown, within, sharp, key, hasVideo, thing) => {
+			hasFlats = true;
+			// Two clips at a cut are put together when they show; what was there before is there.
+			if (!isNear || thing.cut || !soon.isNew(thing.layer)) return null;
+			return this.#flats.picture(name, shown, within, sharp, key, hasVideo, flat, EARLY);
+		};
+		const { space, width, height, isWhole, within } = this.#stands(frame, layer, scale, pictureOf);
+		const solids = space.things.filter((thing) => isSolid(thing.layer));
+		const photo = [space.lights.around?.photo?.name, space.ground?.wet?.mask].some((name) => name && this.#pointed.get(name)?.isComing);
+		if (isComing || (!isWhole && (photo || this.#flats.waiting || solids.some(({ model }) => !model)) && this.waiting)) return "waits";
+		const isAll = isNear && hasFlats;
+		if (!isAll && !solids.length && !isNear) return "done";
 		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
-		// Until all of it is there an export waits. What cannot come at all is left out.
-		if (!isWhole && this.#given.exact && this.waiting) return null;
-		const key = JSON.stringify([width, height, frame.width, frame.height, space.cameras, space.lights, space.ground, space.things.map(({ blend, casts, receives, places, drawnAt }) => [blend, casts, receives, places, drawnAt]), said]);
-		const answer = this.#answer(`space ${within}`, key, () => {
-			for (const thing of space.things) if (thing.hasFinish) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, key);
-			const done = this.#drawn("3D", "This 3D scene", () => this.#painter.space(space, { width, height, canvas: { width: frame.width, height: frame.height } }));
-			if (!done || (!done.isWhole && this.#given.exact)) return null;
-			this.drawn.spaces++;
-			return done;
-		});
-		if (answer) for (const picture of pictures) picture.used();
-		return answer;
+		for (const thing of space.things) if (thing.hasFinish) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, "soon");
+		const size = { width, height, canvas: { width: frame.width, height: frame.height } };
+		const part = (work[isAll ? "all" : "solids"] ??= {});
+		const light = () => this.#painter.light(space);
+		const said = this.#getReady(part, `space ${within}`, [width, height], solids.flatMap(({ model }) => model ?? []), () => this.#painter.space(space, size, true), light);
+		work.isReady = part.isReady;
+		return said;
+	}
+
+	/** One step of getting something ready that `draw` draws unseen: its programs, its textures, then the rest. */
+	#getReady(work, name, size, models, draw, light = null) {
+		const painter = this.#painter;
+		if (work.painter !== painter) Object.assign(work, { painter, step: light ? "light" : "compile", sent: new Set(), isReady: null });
+		const isIdle = this.#frames - this.#shown > 1;
+		this.#longer = EARLY;
+		try {
+			if (work.step === "light") {
+				light();
+				work.step = "compile";
+				return "more";
+			}
+			if (work.step === "compile") {
+				const materials = painter.compile(draw, isIdle);
+				work.isReady = () => painter.isReady(materials);
+				work.step = "send";
+				return "more";
+			}
+			if (work.step === "send") {
+				if (!work.isReady()) return "waits";
+				if (painter.send(models, work.sent)) return "more";
+				work.step = "done";
+				painter.glance(draw, isIdle);
+				// One of this name that shows now has its texture.
+				const entry = this.#shelf.take(name, "soon", newEntry, EARLY);
+				if (!entry.answer.texture) this.#sized(entry, ...size);
+				return "more";
+			}
+			return "done";
+		} catch (error) {
+			// What is wrong with it is said when it shows.
+			work.step = "done";
+			throw error;
+		} finally {
+			this.#longer = 0;
+		}
+	}
+
+	/** Lets go of what was made ready and never shown. */
+	letGoSoon(time) {
+		if (time !== Infinity) return;
+		this.#shelf.letGoSoon();
+		this.#flats.letGoSoon();
+		this.#painter?.letGoSoon();
 	}
 
 	/** What a model stands as at one moment of a motion blur, where that is not as the whole frame has it. */
@@ -304,7 +440,7 @@ export class Space3d {
 		const { effects, masks } = layer.look;
 		const read = this.#standIn(own, { ...layer, width: frame.width, height: frame.height, look: this.#standIn(`${own} look`, { ...newLook(), effects, masks }), motion: [] });
 		this.#pictures.set(read, { texture: answer.texture, size: [frame.width, frame.height] });
-		const picture = this.#flats.picture(own, read, frame, scale, key, false);
+		const picture = this.#flats.picture(own, read, frame, scale, key, false, this.#given.flat, this.#longer);
 		if (!picture) return null;
 		// A glow reaches out of the frame.
 		const [w, h] = [frame.width / picture.size[0], frame.height / picture.size[1]];
@@ -457,6 +593,8 @@ export class Space3d {
 		if (!this.notes.some((n) => n.name === name && n.problem === problem)) this.notes.push({ name, problem });
 	}
 }
+
+const newEntry = () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } });
 
 /** Settings of a stand-in, which has none. */
 const NONE = { has: () => false, get: (_, otherwise) => otherwise, all: () => ({}), number: (_, otherwise = 0) => otherwise, color: (_, otherwise = 0) => otherwise };

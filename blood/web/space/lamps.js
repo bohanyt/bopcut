@@ -130,6 +130,8 @@ AWAY.lookAt(0, 2e6, 1);
 AWAY.updateMatrixWorld();
 
 export class Lamps {
+	/** What a drawing uses stays for so many drawings longer: for one of a space that shows soon. */
+	longer = 0;
 	#kept = new Map();
 	#drawings = 0;
 
@@ -142,7 +144,7 @@ export class Lamps {
 			kept.lamp.shadow.mapSize.set(size, size);
 			this.#kept.set(key, kept);
 		}
-		kept.used = this.#drawings;
+		kept.used = this.#drawings + this.longer;
 		return kept.lamp;
 	}
 
@@ -218,6 +220,15 @@ export class Lamps {
 		AWAY.layers.set(layer);
 		gl.shadowMap.needsUpdate = true;
 		gl.render(scene, AWAY);
+	}
+
+	/** Lets go of the lamps that only a space to come has used. */
+	letGoSoon() {
+		for (const [key, { lamp, used }] of this.#kept)
+			if (used > this.#drawings) {
+				lamp.dispose();
+				this.#kept.delete(key);
+			}
 	}
 
 	close() {

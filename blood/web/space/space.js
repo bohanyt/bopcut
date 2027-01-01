@@ -16,6 +16,7 @@ import { softened } from "./soft-edge.js";
 import { casts } from "./stage.js";
 import { stand, standModel } from "./stand.js";
 import { sampleTextures } from "./textures.js";
+import { forReal, isCompiling } from "./unseen.js";
 import { Wet, wetUniforms } from "./wet.js";
 
 // What a thing is drawn with: three.js skips an object that shares no layer with the camera.
@@ -28,6 +29,8 @@ const CASTER = 4;
 /** Nothing nearer to the camera than this share of its distance is drawn: depth is finest when it begins far out. */
 const NEAR = 0.02;
 const FAR = 5000;
+/** What was made for a space that shows soon stays for so many drawings of others. */
+const EARLY = 600;
 /** How large a puddle on a part of a model is, in heights of the canvas. */
 const PUDDLE_ON_MODEL = 0.2;
 const TONES = { none: THREE.LinearToneMapping, natural: THREE.NeutralToneMapping, film: THREE.ACESFilmicToneMapping };
@@ -65,19 +68,37 @@ export class SpaceDrawing {
 	 * Draws into the renderer's own canvas, `width` by `height`. `scene` is that of `sceneOf`; each of its things is
 	 * drawn with `what`, which the caller adds: a `model` with its `settings` and `clock` (`turns` has both for each moment of a motion blur), or a `picture` for a card with
 	 * the `size` it has on the canvas at a scale of 1. `finish(thing, moment, canvas)` answers the picture of a model
-	 * with its effects and masks, or null while it is on its way. False when one was.
+	 * with its effects and masks, or null while it is on its way. False when one was. `isSoon`: it is drawn unseen, and of a
+	 * motion blur one moment is enough.
 	 */
-	draw(scene, { width, height, canvas }) {
+	draw(scene, { width, height, canvas }, isSoon = false) {
 		let isWhole = true;
-		this.#cards.begin();
+		this.#cards.begin(isSoon ? EARLY : 0, !isCompiling(this.#gl));
+		this.#lamps.longer = isSoon ? EARLY : 0;
+		let isFirst = true;
 		try {
 			this.#average.draw(this.#gl, width, height, scene.moments, (moment) => {
+				if (isSoon && !isFirst) return;
+				isFirst = false;
 				if (!this.#draw(scene, moment, width, height, canvas)) isWhole = false;
 			});
 		} finally {
 			this.#cards.end();
 		}
 		return isWhole;
+	}
+
+	/** Works out the light from all around that a space has, which is kept. */
+	light({ lights: { around } }) {
+		if (!(around?.strength > 0)) return;
+		this.#around.light(this.#gl, this.#scene, around);
+		this.#scene.environment = null;
+		this.#scene.environmentRotation.set(0, 0, 0);
+	}
+
+	letGoSoon() {
+		this.#cards.letGoSoon();
+		this.#lamps.letGoSoon();
 	}
 
 	#draw(space, moment, width, height, canvas) {
@@ -128,7 +149,7 @@ export class SpaceDrawing {
 		gl.shadowMap.autoUpdate = false;
 		let behind = null;
 		if (lights.around?.strength > 0) {
-			this.#around.light(gl, scene, lights.around);
+			forReal(gl, () => this.#around.light(gl, scene, lights.around));
 			if (lights.around.photo?.isShown) {
 				behind = this.#around.behind(lights.around, camera);
 				behind.layers.set(SOLID);

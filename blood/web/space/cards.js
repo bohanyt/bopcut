@@ -154,6 +154,8 @@ export class Cards {
 	#all = new Map();
 	#plane = new THREE.PlaneGeometry(1, 1);
 	#drawings = 0;
+	#longer = 0;
+	#takes = true;
 	/** 1 while they are drawn into a picture that holds light, not colours: what a wet floor mirrors. */
 	#asLight = { value: 0 };
 
@@ -161,8 +163,14 @@ export class Cards {
 		this.#asLight.value = is ? 1 : 0;
 	}
 
-	begin() {
+	/**
+	 * A drawing begins. What it uses stays for so many drawings `longer`: one of a space that shows soon.
+	 * Without `takes` nothing is drawn: then a card gets no new picture, which has to go to the card in the same moment.
+	 */
+	begin(longer = 0, takes = true) {
 		this.#drawings++;
+		this.#longer = longer;
+		this.#takes = takes;
 	}
 
 	#material(uniforms, defines) {
@@ -209,9 +217,9 @@ export class Cards {
 			card = { holder: new THREE.Group().add(solid, soft, caster), solid, soft, caster, uniforms, version: null, shape: "", depth: null, used: 0 };
 			this.#all.set(key, card);
 		}
-		card.used = this.#drawings;
+		card.used = this.#drawings + this.#longer;
 		const { uniforms } = card;
-		if (card.version !== version) {
+		if (card.version !== version && this.#takes) {
 			const image = take();
 			const before = uniforms.picture.value;
 			const shape = `${image.width} ${image.height} ${Boolean(image.data)}`;
@@ -259,6 +267,15 @@ export class Cards {
 	end() {
 		for (const [key, card] of this.#all)
 			if (this.#drawings - card.used >= KEEP) {
+				this.#release(card);
+				this.#all.delete(key);
+			}
+	}
+
+	/** Lets go of the cards that only a space to come has used. */
+	letGoSoon() {
+		for (const [key, card] of this.#all)
+			if (card.used > this.#drawings) {
 				this.#release(card);
 				this.#all.delete(key);
 			}
