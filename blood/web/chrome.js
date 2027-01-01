@@ -33,7 +33,7 @@ import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { saved } from "./saved.js";
 import { hearLine } from "./recording.js";
-import { focusRecord, isScriptOpen, lineInView, pressRecord, scriptLine, scriptText, showLine, scriptCard, turnScript } from "./script.js";
+import { focusRecord, isScriptOpen, keepCodes, lineInView, placeOfLine, pressRecord, scriptLine, scriptText, showLine, scriptCard, turnScript } from "./script.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
@@ -139,7 +139,7 @@ export function showPageChrome(surface, player, recordKey) {
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
 	scriptCard(boxOf("script"), surface);
-	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine, text: scriptText, focus: focusRecord, press: pressRecord });
+	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine, text: scriptText, focus: focusRecord, press: pressRecord, place: placeOfLine, keep: keepCodes });
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
@@ -688,10 +688,10 @@ function strip(box, part, surface) {
 		// The tab of a panel begins at its top, that of a part goes to the part.
 		if (part === "title" && !button.dataset.key.includes(":")) document.querySelector("#settings > .panel")?.scrollTo(0, 0);
 		press(part, button.dataset.key);
-		// A press with the pointer leaves the keys with the timeline.
-		if (event.detail > 0) surface.focus({ preventScroll: true });
+		// A press with the pointer leaves the keys with the timeline. In the script they stay with its one button (script.js).
+		if (event.detail > 0 && part !== "script") surface.focus({ preventScroll: true });
 	});
-	box.addEventListener("input", ({ target }) => {
+	box.addEventListener("input",({ target }) => {
 		if (target.type === "range") {
 			target.style.setProperty("--at", `${target.value}%`);
 			return press(part, `${target.dataset.key} ${target.value}`);

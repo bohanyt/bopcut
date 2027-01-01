@@ -1,119 +1,22 @@
 // A script read from beginning to end by Enter alone, with all that goes wrong meanwhile: keys that were meant for
 // something else, another take chosen with the mouse, an undo, a count-in that is ended, a take that is longer than the one
-// before, somebody else in the project.
-// No take is lost and the keys go on after each of them. What was recorded is read back from the server.
+// before, somebody else in the project. No take is lost and the keys go on after each of them. What was recorded is read
+// back from the server.
 import { equal } from "../lib/checks.mjs";
 import { readable } from "../lib/ink.mjs";
-import { project, scene, track } from "../lib/project.mjs";
+import { inOneRow, reader } from "../lib/reader.mjs";
 import { allTheSame } from "../lib/same.mjs";
-import { tone, wav } from "../lib/sounds.mjs";
 
 export const seconds = 240;
 
 const S = 120_000;
 const SAYS = ["The first line.", "Keys are pressed by mistake.", "Said twice.", "Undone.", "Counted in.", "Chosen late.", "While another one plays.", "Two at once.", "Never read."];
 const SCRIPT = SAYS.map((text, i) => `A0${i + 1}. ${text}`).join("\n\n");
-const bed = { id: "c1", name: "Tone", type: "audio", sourceType: "upload", mediaId: "a1", startTime: 0, duration: 90 * S, sourceDuration: 90 * S, trimStart: 0, trimEnd: 0, params: {} };
-const FILM = () => JSON.stringify(project("Retakes", [scene("s", "Main scene", [], track("t1", "Main", "video", []), [track("t2", "Tone", "audio", [bed])], { isMain: true })]));
-
-/** Runs in the page before anything else: a microphone in which somebody speaks until `speaks(false)`. */
-function speaker() {
-	let level = 0.3;
-	/** How long the microphone needs to open, in milliseconds. */
-	window.opensAfter = 0;
-	const all = [];
-	window.speaks = (on) => {
-		level = on ? 0.3 : 0;
-		for (const one of all) one.gain.value = level;
-	};
-	const open = async () => {
-		await new Promise((done) => setTimeout(done, window.opensAfter));
-		const context = new AudioContext();
-		await context.resume();
-		const voice = new OscillatorNode(context, { frequency: 220 });
-		const gain = new GainNode(context, { gain: level });
-		all.push(gain);
-		const out = context.createMediaStreamDestination();
-		voice.connect(gain).connect(out);
-		voice.start();
-		return out.stream;
-	};
-	Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: open });
-}
 
 export default async function (first, check, { steps }) {
-	/** A project of its own, with its script saved and the cursor nowhere near the button. */
-	const start = async (lang, text) => {
-		const id = `retakes-${lang}-${Date.now().toString(36)}`;
-		await steps.make(id, FILM());
-		steps.fill(id, [{ id: "a1", name: "tone.wav", kind: "audio", duration: 90, bytes: wav(90, tone(0.05), 8000) }]);
-		const page = await first.another({ project: null, prepare: speaker, lang });
-		const { tab } = page;
-		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
-		await page.settle();
-		await tab.setViewportSize({ width: 1440, height: 900 });
-		await tab.evaluate((text) => editor.send({ kind: "settings", text }), JSON.stringify({ style: "bopcut", lang: lang.slice(0, 2), upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
-		await page.wait(400);
-		const record = tab.locator("#script .record");
-		const all = {
-			id, page, tab, record,
-			spoken: () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.audio.flatMap((row) => row.elements.map((one) => ({ ...one, track: row.id }))).filter(({ params }) => params?.["voice.takes"]).sort((a, b) => a.startTime - b.startTime)),
-			/** What the recorder does, by the window of the takes. */
-			async is(phase) {
-				await tab.locator(`#voice-during[data-phase="${phase}"]:not([hidden])`).waitFor({ timeout: 9000 }).catch(async () => {
-					await page.look(`not-${phase}`);
-					throw Error(`not "${phase}". The button says "${await record.textContent()}", and ${await tab.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))} has the focus`);
-				});
-			},
-			async idle() {
-				await page.until(() => document.querySelector("#voice-during").hidden, "the take to be kept", 9000);
-			},
-			enter: () => tab.keyboard.press("Enter"),
-			async due(code) {
-				await page.until((code) => document.querySelector("#script li[aria-current] small")?.textContent === code, `the line ${code}`, 6000, code);
-			},
-			/** From the window that opens with Shift+R: how many seconds are counted in. */
-			async countIn(seconds) {
-				await page.key("Shift+R");
-				await tab.locator("#voice-before").waitFor({ timeout: 5000 });
-				await tab.locator("#voice-before select").last().selectOption(String(seconds));
-				await tab.keyboard.press("Escape");
-				await tab.locator("#voice-before").waitFor({ state: "hidden", timeout: 3000 });
-			},
-		};
-		all.say = async (long = 1300) => {
-			await all.enter();
-			await all.is("recording");
-			await page.wait(long);
-			await all.enter();
-			await all.is("review");
-		};
-		await page.press(lang.startsWith("id") ? "Naskah" : "Script", "#bar");
-		const typed = tab.locator("#script textarea");
-		if (!(await typed.isVisible())) await tab.locator("#script .edit").first().click();
-		await typed.fill(text);
-		await tab.locator("#script .go").click();
-		await record.waitFor({ timeout: 5000 });
-		return all;
-	};
-
-	const reader = await start("en-US", SCRIPT);
-	const { page, tab, record, spoken, is, idle, enter, due, say, countIn } = reader;
-	const button = (where, name) => tab.locator(where).getByRole("button", { name, exact: true });
-	/** Waits for so many clips with a voice. */
-	const lie = async (count) => {
-		for (let i = 0; i < 50 && (await spoken()).length !== count; i++) await page.wait(100);
-		const all = await spoken();
-		equal(all.length, count, "clips with a voice");
-		return all;
-	};
-	const keep = async (next) => {
-		await enter();
-		await idle();
-		await due(next);
-	};
-
-	const pick = (code) => tab.locator("#script li button").filter({ hasText: code }).click();
+	const start = (lang, text) => reader(first, steps, "retakes", lang, text);
+	const somebody = await start("en-US", SCRIPT);
+	const { page, tab, record, spoken, is, idle, enter, due, say, countIn, button, lie, keep, pick } = somebody;
 
 	await check("in a fresh page one press on the button begins, counted in, and Enter does the rest", async () => {
 		await due("A01");
@@ -279,7 +182,7 @@ export default async function (first, check, { steps }) {
 		await enter();
 		await is("recording");
 		await page.wait(500);
-		await steps.edit(reader.id, [{ do: "place", media: "a1", start: (last.startTime + last.duration) / S + 0.1, duration: 0.5, track: last.track, id: "theirs" }]);
+		await steps.edit(somebody.id, [{ do: "place", media: "a1", start: (last.startTime + last.duration) / S + 0.1, duration: 0.5, track: last.track, id: "theirs" }]);
 		await page.until(() => editor.projectText().includes('"theirs"'), "the other clip", 8000);
 		await page.wait(300);
 		await enter();
@@ -291,17 +194,13 @@ export default async function (first, check, { steps }) {
 
 	await check("the server has each line, one after another on one track", async () => {
 		await page.settled();
-		await allTheSame(page, steps, reader.id);
+		await allTheSame(page, steps, somebody.id);
 		const all = await spoken();
 		equal(all.map(({ name }) => name.split(" · ")[1]).join(" "), "A01 A02 A03 A04 A05 A06 A07 A08", "the lines");
 		// The last had to make room for the clip of somebody else.
-		equal(new Set(all.slice(0, 7).map((one) => one.track)).size, 1, "how many tracks they are on");
+		inOneRow(all.slice(0, 7));
 		// They end between two frames, as anybody does who stops to speak.
 		if (all.every(({ duration }) => duration % (S / 30) === 0)) throw Error("every take is a whole number of frames long: this proves nothing");
-		for (let i = 1; i < 7; i++) {
-			const gap = (all[i].startTime - all[i - 1].startTime - all[i - 1].duration) / S;
-			if (gap < 0 || gap > 0.1) throw Error(`${gap.toFixed(3)} s before ${all[i].name}`);
-		}
 		await page.look("read");
 	});
 

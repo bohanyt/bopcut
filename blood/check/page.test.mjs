@@ -8,7 +8,24 @@ import { cornersOf, pathOf, withCorner, written } from "../web/corner-path.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
+import { scriptLines, withCodes } from "../web/script-lines.js";
 import { TOPS, Tops } from "../web/tops.js";
+
+test("lines of a script that are only written down get codes, and keep them", () => {
+	const first = withCodes("One.\n\n2) Two.\n# a note\nThree.");
+	assert.equal(first, "A01. One.\n\nA02. Two.\n# a note\nA03. Three.");
+	// The same words again without codes, one of them changed, or one more.
+	assert.equal(withCodes("One.\nToo.\nThree.", first), "A01. One.\nA02. Too.\nA03. Three.");
+	assert.equal(withCodes("One.\nNew.\nTwo.\nThree.", first), "A01. One.\nA01b. New.\nA02. Two.\nA03. Three.");
+	assert.equal(withCodes("Before.\nA01. One.\nA02. Two.\nMore.\nAnd more.", "A01. One.\nA02. Two."), "A03. Before.\nA01. One.\nA02. Two.\nA02b. More.\nA02c. And more.");
+	// A take of a line that is gone has its code still.
+	assert.equal(withCodes("A01. One.\nNew.", "A01. One.", ["A01B"]), "A01. One.\nA01c. New.");
+	assert.equal(withCodes("Another script.", "", ["A01", "B02"]), "C01. Another script.");
+	for (const same of ["Notes\nA01. One.\nmore notes", "A01. One.\nA02. Two.", ""]) assert.equal(withCodes(same), same);
+	assert.equal(withCodes("Notes\nA01. One.\nmore", "Notes\nA01. One."), "Notes\nA01. One.\nmore");
+	const long = scriptLines(withCodes(Array.from({ length: 100 }, (_, i) => `Line ${i}`).join("\n")));
+	assert.equal(`${long[0].code} ${long[99].code}`, "A001 A100");
+});
 
 test("the settings have the names of the style, and keep their keys", () => {
 	const parts = [{ kind: "number", key: "opacity", label: "How solid" }, { kind: "text", key: "scale", label: "Size" }, { kind: "number", key: "speed", label: "Speed" }];

@@ -27,6 +27,10 @@ const page = {
 		if (message.do === "sound.take_name") return { name: "Voice 1" };
 		return { clip: "c" };
 	},
+	voice: () => {
+		const { at, length, media, name } = log.findLast((one) => one.do === "sound.take");
+		return { at, end: at + length, media, takes: [{ media, length, name }], lines: null };
+	},
 	files: async () => (await answer(await fetch(`/media/${project}`))).files,
 	upload: async (_, name, length, blob) => ({ id: (await answer(await fetch(`/media/${project}?name=${encodeURIComponent(name)}&duration=${length}`, { method: "PUT", body: blob }))).media }),
 	download: async (name, blob) => log.push({ saved: name, size: blob.size }),

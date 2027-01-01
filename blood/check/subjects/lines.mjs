@@ -120,7 +120,7 @@ export default async function (first, check, { steps }) {
 		equal(new Set(all.map(({ track }) => track)).size, 1, "how many tracks they are on");
 		for (let i = 1; i < all.length; i++) {
 			const gap = (all[i].startTime - all[i - 1].startTime - all[i - 1].duration) / S;
-			if (Math.abs(gap) > 0.1) throw Error(`${gap.toFixed(2)} s before ${all[i].name}`);
+			if (gap < 0 || gap > 0.1) throw Error(`${gap.toFixed(2)} s before ${all[i].name}`);
 		}
 		// Backspace was for the take alone, and not for the clip that is selected, the line before.
 		if (all[2].duration > 1.5 * S) throw Error(`the line that began again is ${all[2].duration / S} s long: what was misread is in it`);
@@ -140,8 +140,10 @@ export default async function (first, check, { steps }) {
 		await say(600);
 		await record.click();
 		await isDue("A03");
-		await page.until((was) => Math.abs(editor.report().playhead - was) < 4000, "the playhead to come back after the take", 4000, playhead);
 		const after = await spoken();
+		// It was at the end of the last line, and that one moved along with the end of this one.
+		const last = after.at(-1);
+		await page.until((end) => Math.abs(editor.report().playhead - end) <= 4000, "the playhead to come back after the take", 4000, last.startTime + last.duration);
 		equal(after.length, LINES, "clips with a voice");
 		const [was, is] = [before, after].map((all) => all.find(({ name }) => name.endsWith("A02")));
 		equal(`${is.id} ${is.startTime}`, `${was.id} ${was.startTime}`, "the clip and its place");
