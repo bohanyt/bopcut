@@ -66,11 +66,23 @@ priv fn has_room(t: project.Track, from: tempo.Time, to: tempo.Time, without: st
     t.kind == .Audio && !t.locked && !t.clips.any({ c => c.id != without && c.start < to && from < c.end() })
 }
 
-/// The audio track for a new take: the one asked for, or the first that has room and is heard.
+/// The audio track for a new take: the one asked for, or that of the take before it, so that what is said line after line
+/// stays together, or the first that has room and is heard.
 priv fn seat_for(s: project.Scene, wanted: str, from: tempo.Time, to: tempo.Time) -> Option<str> {
     if s.track(wanted) is .Some(t) { if !t.muted && has_room(t, from, to, "") { return .Some(t.id.clone()) } }
-    for t in s.tracks.audio { if !t.muted && has_room(t, from, to, "") { return .Some(t.id.clone()) } }
-    .None
+    let first: Option<str> = .None
+    let nearest: Option<str> = .None
+    let said = tempo.Time.ZERO
+    for t in s.tracks.audio {
+        if t.muted || !has_room(t, from, to, "") { continue }
+        if first.is_none() { first = .Some(t.id.clone()) }
+        for c in t.clips {
+            if c.start >= from || c.end() <= said || c.params.get_view(TAKES).is_none() { continue }
+            said = c.end()
+            nearest = .Some(t.id.clone())
+        }
+    }
+    if nearest.is_some() { nearest } else { first }
 }
 
 /// Puts a new clip on such a track, or on one of its own.
@@ -101,6 +113,8 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64) fails { No } {
     c.name = all[i].name.clone()
     c.duration = whole
     c.source_duration = .Some(whole)
+    c.trim_start = tempo.Time.ZERO
+    c.trim_end = tempo.Time.ZERO
     c.params.set(TAKES, .Json(takes_json(all)))
     let track = "${s.track_of(id) ?? ""}"
     let fits = if s.track(track) is .Some(t) { has_room(t, c.start, c.end(), id) } else { false }
@@ -113,6 +127,19 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64) fails { No } {
     put_voice(mut b, move c, "")?
 }
 
+/// The clips that are left of the voice of `c`, the first one first: those of its track that know the same takes.
+priv fn pieces_of(s: project.Scene, c: project.Clip) -> Vec<project.Clip> {
+    let out: Vec<project.Clip> = []
+    let mine = takes_of(c)
+    let t = s.track("${s.track_of(c.id) ?? ""}") ?? return out
+    for one in t.clips {
+        let all = takes_of(one)
+        if !mine.is_empty() && !all.is_empty() && all[0].media == mine[0].media { out.push(one.to_owned()) }
+    }
+    out.sort_by({ a, b => a.start.cmp(b.start) })
+    out
+}
+
 priv fn take_answer(id: str, all: Vec<Take>, i: u64) -> feature.Values {
     let v = feature.Values.new()
     v.text("clip", id)
@@ -123,7 +150,7 @@ priv fn take_answer(id: str, all: Vec<Take>, i: u64) -> feature.Values {
 
 /// `sound.take`: puts a recording on the timeline. With `"again"` it is another take of what that clip says, and takes
 /// its place. Where somebody cut, trimmed or moved that clip since, or locked it, it stays, and the take gets a clip of
-/// its own. Sent twice, it is done once.
+/// its own. With `"instead":true` it takes the place of all pieces of a voice that was cut. Sent twice, it is done once.
 priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let media = field_text(ask, "media")? ?? fail no("\"media\" is missing: the id of the recording among the project's files.")
@@ -149,6 +176,19 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let i = all.len() - 1
             swap_take(mut b, id, all, i)?
             return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(id, all, i))?
+        }
+        let pieces = pieces_of(s, c)
+        if field_flag(ask, "instead")? == Option.Some(true) && !pieces.is_empty() && c.retime.is_none() && !timeline.is_backwards(c) && !pieces.any({ one => is_locked(s, one.id) }) {
+            let rest: Vec<str> = [pieces[i].id.clone() for i in 1..pieces.len()]
+            if !rest.is_empty() {
+                let gone = timeline.delete(s, b.how, mut b.ids, rest) catch { why => fail said(why, s) }
+                use_edits(mut b, move gone)?
+            }
+            all.push(move new)
+            let i = all.len() - 1
+            let first = pieces[0].id.clone()
+            swap_take(mut b, first, all, i)?
+            return answer(ask, p, "Another take", std.mem.take(mut b.edits), take_answer(first, all, i))?
         }
     } else if at.is_none() { fail no("\"at\" is missing: where the recording starts on the timeline, in seconds, as \"at\":12.5.") }
     let name = new.name.clone()

@@ -33,6 +33,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		},
 		stop: async () => log.push("stop"),
 		mute: async (on) => log.push(on ? "mute" : "heard"),
+		listen: async (from, to) => log.push(`listen ${from}-${Math.round(to * 10) / 10}`),
 		seek: async (at) => {
 			b.place = { ...b.place, at };
 			log.push(`seek ${at}`);
@@ -137,6 +138,47 @@ async function take(b, seconds = 2, level = 0.1) {
 	same("this browser forgot it", (await b.keep.left("p")).length, 0);
 	await b.press("keep");
 	same("nothing more is done when it is the one", [b.is, b.log.at(-1)], ["idle", "sound.take"]);
+}
+{
+	const b = bench();
+	b.place.plays = true;
+	await b.push("open");
+	await b.press("countIn", "1");
+	await b.push("start");
+	same("a film that plays stops for the countdown, which can be a single second", [b.log.at(-1), b.is, b.recorder.state.count], ["stop", "count", 1]);
+	b.place.plays = false;
+	await b.speak(2);
+	await b.press("stop");
+	await b.press("listen");
+	check("a take can be heard, from where it lies to its end", /^listen 4-4\.[89]$/.test(b.log.at(-1)) && b.is === "review", b.log.at(-1));
+}
+{
+	const b = bench();
+	await take(b);
+	await b.press("keep");
+	b.place.at = 30;
+	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
+	await settle();
+	same("a line from earlier is said again at once, where it is", [b.recorder.state.phase, b.place.at], ["recording", 4]);
+	await b.speak(1);
+	await b.press("over");
+	await b.speak(2);
+	await b.press("now");
+	same("and goes in place of all that is left of it", [b.is, b.sent.again, b.sent.instead, b.sent.at], ["review", "c-v1", true, 4]);
+	await b.press("onward");
+	await b.push("now");
+	await b.speak(1);
+	await b.press("now");
+	same("the next one is a take of its own", ["again" in b.sent, "instead" in b.sent], [false, false]);
+}
+{
+	const b = bench({ told: "denied" });
+	await b.push("now");
+	same("a microphone that may not be used is asked for", b.is, "setup denied");
+	b.told = "";
+	await b.press("countIn", "0");
+	await b.push("now");
+	same("and the same button tries again, and records", b.recorder.state.phase, "recording");
 }
 {
 	const b = bench({ latency: 0.3 });

@@ -464,6 +464,12 @@
 .script .buttons .go { border: 0; background: var(--ink); color: var(--panel); font-weight: 500; }
 .script .buttons .go:disabled { opacity: 0.5; }
 
+/* A line that is recorded already. */
+.script .said small::after { content: " ✓"; color: #42c768; }
+.script .ask:not(.signed) { align-self: flex-start; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
+.script .ask:hover { background: var(--button); }
+.script header .told { padding: 4px 8px 2px; }
+
 /* Nothing is selected: what to do, and what the film is like. */
 .cards #details:has([data-key="nothing"]) { flex: 1; flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: 10px; padding: 16px; border: 0; }
 .cards #details:has([data-key="nothing"]) .empty { opacity: 1; font-size: 12.6px; line-height: 1.4; }

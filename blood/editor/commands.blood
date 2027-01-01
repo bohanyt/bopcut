@@ -499,6 +499,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .ShowAll => s.show_all()
         .ResetLayout => s.keep_cards(.None)
         .TurnScript => {
+            if s.phone { s.drawer = if s.drawer == .Script { Drawer.Shut } else { Drawer.Script }; return }
             if !s.docked() { return }
             s.settings.script = !s.settings.script
             s.stand_cards()

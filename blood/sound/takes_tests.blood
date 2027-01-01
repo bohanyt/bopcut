@@ -102,6 +102,36 @@ test "a new take is put where it is heard, and one said again stays on its track
     assert spans(c.project, track) == "$id 20-22"
 }
 
+test "what is said line after line stays on one track" {
+    let c = talk()
+    let _ = recorded(mut c, "v1", "2", "\"at\":2")
+    let _ = recorded(mut c, "v2", "2", "\"at\":16,\"track\":\"music\"")
+    let _ = recorded(mut c, "v3", "2", "\"at\":18")
+    let _ = recorded(mut c, "v4", "2", "\"at\":6")
+    assert voices(c.project) == "v1 2-4 0, v4 6-8 0, v2 16-18 1, v3 18-20 1"
+}
+
+test "a line said again later goes in place of its pieces, and the page finds each line by its take" {
+    let c = talk()
+    let end = "}"
+    let _ = send(mut c, "take", r#"{"media":"v1","length":6,"name":"Voice 1 · A01","at":0}"#)
+    let _ = send(mut c, "take", r#"{"media":"v2","length":2,"name":"Voice 2 · A02–A03","at":6}"#)
+    let _ = send(mut c, "take", r#"{"media":"v3","length":2,"name":"Hello","at":8}"#)
+    let id = voice_id(c.project, "v1")
+    let other = voice_id(c.project, "v2")
+    assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[1,2],[3,4.5]]$end").starts_with("ok ")
+    assert voices(c.project) == "v1 0-1.167 0, v1 1.167-2.5 0, v1 2.5-4.167 0, v2 6-8 0, v3 8-10 0"
+    let cut = project.save(c.project)
+    assert send(mut c, "lines", "{}") == "{\"lines\":[{\"first\":\"A01\",\"last\":\"A01\",\"clip\":\"$id\",\"ticks\":0,\"end\":500000$end,{\"first\":\"A02\",\"last\":\"A03\",\"clip\":\"$other\",\"ticks\":720000,\"end\":960000$end]$end"
+    let again = "\"media\":\"v4\",\"length\":3,\"name\":\"Voice 4 · A01\",\"again\":\"$id\",\"at\":0"
+    assert send(mut c, "take", "{$again,\"instead\":true$end").ends_with(r#","take":2,"takes":2}"#)
+    assert voices(c.project) == "v4 0-3 0, v2 6-8 0, v3 8-10 0"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == cut
+    // Otherwise what somebody cut stays.
+    assert send(mut c, "take", "{$again$end").starts_with("ok ") && voices(c.project).contains("v1 0-1.167")
+}
+
 test "what a take needs" {
     let c = talk()
     assert send(mut c, "take", r#"{"length":2,"at":0}"#).starts_with("\"media\" is missing")
@@ -205,6 +235,7 @@ priv fn files_of(names: Vec<(str, str)>, clips: Vec<str>, more: str) -> str {
 test "which recordings are saved for the lines of a script" {
     // One file for each line, in the order of the script; other sounds never.
     assert files_of([("b", "Voice 2 · A02"), ("a", "Voice 1 · A01"), ("m", "Night drive")], ["b", "a", "m"], SCRIPT) == "A01.wav=a, A02.wav=b; A03 A04"
+    assert files_of([("a", "Voice 1 · A01")], ["a"], r#""script":"a01) One.\nB12a: Two.\nNo. 3\nABCDE1. No","#) == "A01.wav=a; B12A"
     // Of two takes the one that plays; none does: the last; both do: both.
     let twice: Vec<(str, str)> = [("old", "Rekaman 1 · A01"), ("new", "Voice 2 · A01")]
     assert files_of(twice, ["old"], SCRIPT) == "A01.wav=old; A02 A03 A04"
@@ -226,10 +257,10 @@ test "the tab shows what the recorder does, and a press tells it what to do" {
     let c = talk()
     assert shown(c, at_recorder(r#"{"phase":"idle"}"#)).starts_with("|text voice=title|button record:open=|button record:files=|button speak=|field find:effect=|field find:music=|space found=|tile file:tune=")
     let ready = shown(c, at_recorder(r#"{"phase":"setup","ready":true,"told":"good","countIn":3,"device":"usb","devices":[{"id":"usb","name":"USB"}]}"#))
-    assert ready.starts_with("|text voice=title|choice record:device=usb|choice record:countIn=3|switch record:quieter=|text record:told=quiet|button record:start=|button record:close=|")
+    assert ready.starts_with("|text voice=title|choice record:device=usb|choice record:countIn=3|switch record:muted=|switch record:quieter=|text record:told=quiet|button record:start=|button record:close=|")
     assert shown(c, at_recorder(r#"{"phase":"recording","seconds":61,"mic":"USB"}"#)).contains("|text record:mic=quiet|button record:stop=1:01|button record:over=Backspace|")
-    assert shown(c, at_recorder(r#"{"phase":"review","saves":0.8,"tighten":true}"#)).contains("|switch record:tighten=on|button record:keep=|button record:next=|button record:again=|")
-    assert shown(c, at_recorder(r#"{"phase":"review","take":2,"takes":3}"#)).contains("|choice record:swap=2|button record:keep=|")
+    assert shown(c, at_recorder(r#"{"phase":"review","saves":0.8,"tighten":true}"#)).contains("|switch record:tighten=on|button record:listen=|button record:keep=|button record:next=|button record:again=|")
+    assert shown(c, at_recorder(r#"{"phase":"review","take":2,"takes":3}"#)).contains("|choice record:swap=2|button record:listen=|button record:keep=|")
     assert shown(c, at_recorder(r#"{"phase":"recovery","told":"away","retry":true}"#)).contains("|button record:retry=|button record:file=|button record:discard=|")
     assert !shown(c, r#"{"place":"bin","clips":[],"at":0}"#).contains("record")
     assert push(mut c, "a", "record:start") == r#"{"recorder":{"do":"start"}}"# && wrote(mut c, "a", "record:device", "usb") == r#"same{"recorder":{"do":"device","value":"usb"}}"#

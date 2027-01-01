@@ -1,9 +1,11 @@
 // The recorder of a voice (voice/README.md) with this page: the preview, the project and its files. Its parts are in the
 // panel of the sounds, which is told what it does as "recorder".
 import { onFrame, onMade, report, send, where } from "./bridge.js";
+import { play as playPart } from "./captions.js";
 import { media, SECOND } from "./media.js";
 import { filesThere, openId, post, takeIn } from "./projects.js";
 import { saveAs } from "./save-as.js";
+import { wordsOfTake } from "./take-words.js";
 import { hasCard, voiceCard } from "./voice-card.js";
 import { Recorder, Refused } from "./voice/recorder.js";
 import { Going } from "./voice/still-there.js";
@@ -32,13 +34,40 @@ export function recordKey() {
 	if (phase === "review") return recorder.do({ do: "keep" });
 	return recorder.key();
 }
-/** The one button in the card of the script: it records, ends the take, and keeps it. Answers whether the next line is due: once the take is kept. */
-export async function recordLine() {
+/**
+ * The one button in the card of the script: it records, ends the take, and keeps it. `said` is the take of this line that is
+ * on the timeline, `{ clip, ticks }`: then this is another one of it, in its place. Answers whether the next line is due:
+ * once the take is kept.
+ */
+export async function recordLine(said = null) {
 	if (!recorder) return false;
 	isQuick = true;
-	if (recorder.state.phase === "review") return recorder.do({ do: "onward" });
-	void recorder.do({ do: "now" });
+	const { phase } = recorder.state;
+	if (phase === "review") {
+		const goesBack = detour?.scene === where().scene ? detour.at : null;
+		const isKept = await recorder.do({ do: "onward" });
+		if (isKept && goesBack !== null) send({ kind: "go", scene: where().scene, at: goesBack });
+		if (isKept) detour = null;
+		return isKept;
+	}
+	if (["idle", "setup"].includes(phase)) detour = said && { scene: where().scene, at: heard && isIn(heard) ? heard.was : report().playhead };
+	void recorder.do(said ? { do: "redo", value: said.clip, ticks: said.ticks } : { do: "now" });
 	return false;
+}
+
+/** Where the playhead was before a line from earlier was said again: once that is kept, the person goes on from there. */
+let detour = null;
+/** The line that was listened to last, in ticks, and where the playhead was before it. */
+let heard = null;
+const isIn = ({ from, to }) => report().playhead >= from && report().playhead <= to;
+
+/** Plays the take that was just made, or that of a line: `{ ticks, end }`. After a line the playhead goes back. */
+export function listen(said = null) {
+	if (!said) return void recorder?.do({ do: "listen" });
+	const { scene } = where();
+	const was = heard && isIn(heard) ? heard.was : report().playhead;
+	heard = { from: said.ticks, to: said.end, was };
+	playPart(said.ticks / SECOND, said.end / SECOND, () => where().scene === scene && send({ kind: "go", scene, at: was }));
 }
 /** Says the line of the script again: the take that was made is kept as another one of the same clip. */
 export function recordAgain() {
@@ -49,13 +78,15 @@ export function recordAgain() {
 export const startOver = () => void recorder?.do({ do: "over" });
 /** Seconds left before the take begins. */
 export const countNow = () => recorder?.state.count ?? 0;
+/** What the recorder has to say, where its window does not. */
+export const recorderTells = () => (recorder && !hasCard() ? recorder.state.told : "");
 /** What the recorder does now: "idle", "setup", "count", "recording" and so on. */
 export const recordingNow = () => recorder?.state.phase ?? "idle";
 
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
-/** And its card: `{ isOpen(), turn(), line(), show(line) }`. */
-let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {} };
+/** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus() }`. */
+let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {} };
 /** The place in the script where the take began. */
 let begunAt = 0;
 export function hearLine(ask, script) {
@@ -76,7 +107,7 @@ export function recordVoices(view) {
 	const file = (id) => fetch(media.get(id)?.url).then((response) => response.blob());
 
 	recorder = new Recorder({
-		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, ...linesNow() }),
+		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, plays: report().playing, script: scriptOf.text(), ...linesNow() }),
 		async play() {
 			const { playing, playhead, length } = report();
 			if (playhead >= length) throw Error("Nothing plays here");
@@ -98,6 +129,10 @@ export function recordVoices(view) {
 			send({ kind: "go", scene, at: Math.round(at * SECOND) });
 			// It is there with the next frame.
 			for (let i = 0; i < 50 && Math.abs(report().playhead / SECOND - at) > 0.001; i++) await later(10);
+		},
+		async listen(from, to, scene) {
+			if (scene !== where().scene) await this.seek(from, scene);
+			playPart(from, to);
 		},
 		mute: (on) => view.mute(on),
 		async send(project, { do: name, ...fields }) {
@@ -127,13 +162,16 @@ export function recordVoices(view) {
 		changed: tell,
 		say: (text) => void send({ kind: "note", text }),
 		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
-		kept: (clip) => void send({ kind: "pickIn", clips: [clip], more: false }),
+		kept(clip, { project, media: id, name }) {
+			send({ kind: "pickIn", clips: [clip], more: false });
+			if (project === openId()) wordsOfTake(id, name);
+		},
 		waits: () => void send({ kind: "note", text: say("What you just recorded waits here. It comes back when you open its project.", "Rekaman barusan disimpan di sini, dan muncul lagi waktu proyeknya kamu buka.") }),
 		began: () => void (begunAt = scriptOf.line()),
 		over: () => scriptOf.show(begunAt),
 	});
 
-	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn() });
+	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus() });
 
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.

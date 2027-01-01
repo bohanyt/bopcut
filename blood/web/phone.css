@@ -139,7 +139,7 @@ body.fingers {
 .phone #sheet::before { content: ""; position: absolute; top: 7px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--quiet); opacity: 0.6; }
 .phone #sheet button.signed { width: 44px; height: 44px; }
 .phone #sheet svg.sign { width: 18px; height: 18px; }
-.phone :is(#sheet, #tabs, #title, #bin, #settings) { transform: translateY(var(--pulled, 0)); }
+.phone :is(#sheet, #tabs, #title, #bin, #settings, #script) { transform: translateY(var(--pulled, 0)); }
 .phone #title:not([role]) { padding: 0 12px; }
 /* What is selected and its panel scroll as one, the panel first: it is what the sheet was opened for. */
 .phone #settings:not([hidden]) { display: block; overflow: hidden auto; }
@@ -147,7 +147,7 @@ body.fingers {
 .phone #details:has(+ .panel:not(:empty)) { border-bottom: 0; }
 .phone #details { padding: 12px 12px 0; }
 @media (prefers-reduced-motion: no-preference) {
-	.phone :is(#sheet, #tabs, #title, #bin, #settings) { animation: rise 0.16s ease-out; }
+	.phone :is(#sheet, #tabs, #title, #bin, #settings, #script) { animation: rise 0.16s ease-out; }
 	@keyframes rise { from { transform: translateY(60px); opacity: 0; } }
 	.phone :is(#menu, #tile-menu) { animation: rise 0.14s ease-out; }
 }

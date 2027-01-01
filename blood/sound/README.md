@@ -105,7 +105,7 @@ The recorder is in the page, `web/voice`: microphone, countdown, file, upload. H
 | Field | What |
 |---|---|
 | `phase` | `idle`, `setup`, `count`, `starting`, `recording`, `saving`, `review`, `recovery`. Without `recorder` the tab has no part for it |
-| `told` | What it has to say, as a word: `opening`, `listening`, `quiet`, `good`, `silent`, `loud`, `denied`, `none`, `busy`, `unplugged`, `away`, `take-loud`, `take-quiet`, `take-gaps`, `take-silent`, `before`, `failed`. The sentences are in `recorder.blood` |
+| `told` | What it has to say, as a word: `opening`, `listening`, `quiet`, `good`, `silent`, `loud`, `denied`, `none`, `busy`, `unplugged`, `away`, `take-loud`, `take-quiet`, `take-gaps`, `take-silent`, `before`, `failed`, `filed`. The sentences are in `recorder.blood` |
 | `devices`, `device` | `[{"id":"a","name":"Desk"}]`, and the chosen one |
 | `countIn`, `quieter`, `ready` | Seconds to count down, less noise, whether "Record" can be pressed |
 | `count`, `seconds` | What the countdown shows, how long it records already |
@@ -115,7 +115,9 @@ The recorder is in the page, `web/voice`: microphone, countdown, file, upload. H
 
 A press of these parts (`record:start`, `record:keep` and so on), and "Record it again" at a clip with takes, changes nothing in the project. It answers what the recorder is to do: `{"recorder":{"do":"start"}}`, with `value` for a choice, and with `ticks`, where the clip begins, for another take of it. The recorder then sends `sound.take`, `sound.tighten` and `sound.take_name` itself.
 
-Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost.
+Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost. With `"instead":true`, as the script sends it for a line that is said again, it goes in place of all pieces the voice was cut into.
+
+A new take stands on the track of the take before it while that has room, so that what is said line after line stays together. `sound.lines` tells which lines of a script are on the timeline, by the names of the takes that play.
 
 ## Lining up by sound
 

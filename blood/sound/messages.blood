@@ -38,6 +38,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "takes" => list_takes(ask, p)?,
         "tighten" => tighten(ask, p)?,
         "take_name" => take_name(ask)?,
+        "lines" => recorded_lines(ask, p)?,
         "take_files" => take_files(ask, p)?,
         "find" => find(ask)?,
         "use" => use_found(ask, p)?,
