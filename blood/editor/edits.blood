@@ -5,7 +5,9 @@ namespace editor
 /// A dropped file that is still being opened, and where its clip goes. The track can be gone by then.
 /// `drop` is the same for the files that were dropped together, and 0 for one alone. `clip` is there when
 /// the file is open and waits for the others of its drop. `part` is what of the file is wanted, when not all.
-pub struct Waiting { ticket: u64, name: str, track: str, at: i64, drop: u64 = 0, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None, seen: Option<ModelSide> = .None }
+/// A file that is still being opened, and where its clip goes: the scene and the playhead are those of the moment it was
+/// asked for, since a part of a video from a link may take minutes.
+pub struct Waiting { ticket: u64, name: str, scene: str, track: str, at: i64, playhead: i64, drop: u64 = 0, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None, seen: Option<ModelSide> = .None }
 
 /// The side a 3D model was seen from before it was placed, and its animation, see `News.Seen`.
 pub struct ModelSide { x: f64, y: f64, animation: str, still: f64 }
@@ -606,7 +608,7 @@ fn Editor.cancel_drag(mut s: Editor) {
 fn Editor.wait_for(mut s: Editor, ticket: u64, move name: str, x: f32, y: f32, drop: u64) {
     s.note = s.fill("Opening {1}", name)
     let (at, track) = if x < 0.0 { (s.on_frame(s.playhead), "") } else { s.spot_at(x, y) }
-    s.waiting.push(Waiting { ticket, name, track, at, drop })
+    s.waiting.push(Waiting { ticket, name, scene: s.scene().id.clone(), track, at, playhead: s.playhead, drop })
 }
 
 /// The time and the track at this point of the window, for what is let go there. No track below the last, and none above
@@ -664,17 +666,39 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
         return
     }
     let w = s.arrived(ticket) ?? return
-    let edits = match try s.put_on(how, clip.clone(), w.track, w.at) {
+    let to = s.scene_for(w) ?? return
+    let edits = match try s.put_on(to, how, clip.clone(), w.track, w.at) {
         .Ok(edits) => edits
-        .Err(_) => timeline.add(s.work.project.scenes[s.here], how, mut s.ids, move clip, .Auto) catch { why => { s.note = why.message(); return } }
+        .Err(_) => timeline.add(s.work.project.scenes[to], how, mut s.ids, move clip, .Auto) catch { why => { s.note = why.message(); return } }
     }
     let new = timeline.new_clips(edits)
     edits.append_move(timeline.name_after_file(s.work.project, w.name))
+    s.put_there(to, "Add ${w.name}", move edits, move new, s.fill("Added {1}", w.name))
+}
+
+/// The scene a waiting file goes into. Says so when it is gone: the file stays among the media.
+priv fn Editor.scene_for(mut s: Editor, w: Waiting) -> Option<u64> {
+    let i = s.work.project.scene_index(w.scene)
+    if i.is_none() { s.note = s.fill("The scene is gone. In Media: {1}", w.name) }
+    i
+}
+
+/// Puts new clips into the scene they were meant for. In the open one they are seen and selected, and of another one the
+/// person, who went on there, only hears: `note` with its name.
+priv fn Editor.put_there(mut s: Editor, to: u64, label: str, move edits: Vec<project.Edit>, move new: Vec<str>, move note: str) {
+    if to != s.here {
+        let id = s.work.project.scenes[to].id.clone()
+        let name = s.work.project.scenes[to].name.clone()
+        s.step(id, label, move edits) catch { why => { s.note = why.message(); return } }
+        s.look()
+        s.note = if name.is_empty() { note } else { "$note · $name" }
+        return
+    }
     let first = s.length == 0
-    if s.run("Add ${w.name}", move edits) {
+    if s.run(label, move edits) {
         s.show_new(first, new)
         s.picked = set_of(move new)
-        s.note = s.fill("Added {1}", w.name)
+        s.note = note
     }
 }
 
@@ -693,11 +717,11 @@ priv fn turn_as_seen(mut c: project.Clip, seen: ModelSide) {
 
 /// Puts a new clip on this track. Where the main track closes gaps it goes in between two clips, as one that is
 /// dragged there does.
-priv fn Editor.put_on(mut s: Editor, how: timeline.How, move clip: project.Clip, track: str, at: i64) -> Vec<project.Edit> fails { timeline.Refusal } {
-    if how.ripple == .Main && track == s.scene().tracks.main.id && clip.content is .Video(_) | .Image(_) {
-        return timeline.insert_new(s.work.project.scenes[s.here], how, mut s.ids, move clip, time(at))?.edits.clone()
+priv fn Editor.put_on(mut s: Editor, to: u64, how: timeline.How, move clip: project.Clip, track: str, at: i64) -> Vec<project.Edit> fails { timeline.Refusal } {
+    if how.ripple == .Main && track == s.work.project.scenes[to].tracks.main.id && clip.content is .Video(_) | .Image(_) {
+        return timeline.insert_new(s.work.project.scenes[to], how, mut s.ids, move clip, time(at))?.edits.clone()
     }
-    timeline.add(s.work.project.scenes[s.here], how, mut s.ids, move clip, .On { track: track.clone() })?
+    timeline.add(s.work.project.scenes[to], how, mut s.ids, move clip, .On { track: track.clone() })?
 }
 
 /// Brings what was just put in into view. The first clips of a timeline are all in view, however long they are.
@@ -714,24 +738,23 @@ priv fn Editor.show_new(mut s: Editor, first: bool, clips: Vec<str>) {
 }
 
 /// Puts in the files of one drop, once none of them is still being opened: one after another in the order
-/// they were dropped, pictures after the end of the main track and sound from the playhead on.
+/// they were dropped, pictures after the end of the main track and sound from where the playhead was then.
 priv fn Editor.place_drop(mut s: Editor, drop: u64) {
     if s.waiting.any({ w => w.drop == drop && w.clip.is_none() }) { return }
     let clips: Vec<project.Clip> = []
     let rest: Vec<Waiting> = []
+    let one: Option<Waiting> = .None
     for w in s.waiting {
-        if w.drop != drop { rest.push(w.clone()) } else if w.clip is .Some(c) { clips.push(c.clone()) }
+        if w.drop != drop { rest.push(w.clone()); continue }
+        if w.clip is .Some(c) { clips.push(c.clone()); one = .Some(w.clone()) }
     }
     s.waiting = move rest
-    if clips.is_empty() { return }
-    let edits = timeline.add_all(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, clips, time(s.playhead)) catch { why => { s.note = why.message(); return } }
+    let w = one ?? return
+    let to = s.scene_for(w) ?? return
+    let edits = timeline.add_all(s.work.project.scenes[to], timeline.How.of(s.work.project), mut s.ids, clips, time(w.playhead)) catch { why => { s.note = why.message(); return } }
     let new = timeline.new_clips(edits)
     edits.append_move(timeline.name_after_file(s.work.project, clips[0].name))
     let label = if clips.len() == 1 { "Add ${clips[0].name}" } else { "Add ${clips.len()} files" }
-    let first = s.length == 0
-    if s.run(label, move edits) {
-        s.show_new(first, new)
-        s.picked = set_of(move new)
-        s.note = if clips.len() == 1 { s.fill("Added {1}", clips[0].name) } else { s.fill("Added {1} files", "${clips.len()}") }
-    }
+    let note = if clips.len() == 1 { s.fill("Added {1}", clips[0].name) } else { s.fill("Added {1} files", "${clips.len()}") }
+    s.put_there(to, label, move edits, move new, move note)
 }

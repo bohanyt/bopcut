@@ -116,7 +116,7 @@ pub fn table() -> Vec<Word> {
         word("The scene of this clip is missing", "Scene klip ini tidak ada")
         word("{1} clips on other tracks stayed in place", "{1} klip di trek lain tetap di tempatnya")
         word("1 clip on another track stayed in place", "1 klip di trek lain tetap di tempatnya")
-        word("Opening {1}", "Membuka {1}"), word("Opened {1}", "{1} dibuka"), word("Added {1}", "{1} ditambahkan")
+        word("Opening {1}", "Membuka {1}"), word("Opened {1}", "{1} dibuka"), word("Added {1}", "{1} ditambahkan"), word("The scene is gone. In Media: {1}", "Scene-nya sudah tidak ada. Di Media: {1}")
         word("Added {1} files", "{1} file ditambahkan"), word("Can't open {1}: {2}", "{1} tidak bisa dibuka: {2}")
         word("Can't open the project. {1}", "Proyek tidak bisa dibuka. {1}")
         word("Automatic", "Otomatis"), word("Full quality", "Kualitas penuh"), word("Half", "Setengah"), word("Quarter", "Seperempat"), word("Save frame", "Simpan frame"), word("Make a cover", "Buat sampul"), word("Copy picture", "Salin gambar"), word("Transparent background", "Latar transparan"), word("Small copies", "Salinan kecil"), word("Rules for the AI", "Aturan untuk AI"), word("Storage", "Penyimpanan"), word("Earlier versions", "Versi sebelumnya")
