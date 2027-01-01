@@ -64,7 +64,7 @@ function Use-Page($what) {
 	node "$PSScriptRoot\window.mjs" $what $port $Out
 	if ($LASTEXITCODE) { throw "FAILED in the page: $what" }
 }
-# Presses a button of a box of the window by its name, as somebody who can't see does.
+# Presses a button of a box of the window, which is found by its name.
 function Get-Box($button) {
 	$is = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $button
 	$all = [Windows.Automation.AutomationElement]::FromHandle($handle).FindFirst([Windows.Automation.TreeScope]::Descendants, $is)
@@ -73,7 +73,11 @@ function Get-Box($button) {
 }
 function Push-Button($button) {
 	if (-not (Wait-For 15 { Get-Box $button })) { throw "FAILED no button `"$button`"" }
-	(Get-Box $button).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+	Start-Sleep -Milliseconds 300
+	$box = (Get-Box $button).Current.BoundingRectangle
+	[void][Win]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2))
+	Start-Sleep -Milliseconds 100
+	[Win]::Down(); [Win]::Up()
 }
 # A second start of the program brings the window to the front, for the keys that are pressed then.
 function Show-Front {
@@ -297,6 +301,35 @@ try {
 	$text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($film))
 	"the film: $($text.Length) bytes"
 	Test-That "the film is whole" ($text.Length -gt 10000 -and $text.Contains("moov") -and $text.Contains("avc1"))
+
+	# The same as a download, and the window is closed in the middle of it: the file is there, whole.
+	function Test-Download($what, $is, $bytes) {
+		$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
+		"in the downloads: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
+		Test-That $what ($got.Count -eq 1 -and $got[0].Name -match $is -and $got[0].Length -ge $bytes)
+	}
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page filmed
+	$handle = Get-Window $first
+	$old = @(Get-ChildItem $downloads)
+	Use-Page press-now
+	[void]$first.CloseMainWindow()
+	$null = Wait-For 10 { $first.HasExited -or (Get-Box "Close when it is done") }
+	if ($first.HasExited) { "the film was done before anybody could ask" } else { Push-Button "Close when it is done" }
+	Test-That "the window closes by itself after a download" ($first.WaitForExit(240000))
+	Test-Download "a film that is downloaded is not lost by closing" "\.mp4$" 10000
+
+	$first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page open
+	Use-Page project
+	$handle = Get-Window $first
+	$old = @(Get-ChildItem $downloads)
+	Use-Page large
+	[void]$first.CloseMainWindow()
+	Test-That "the window waits for a download and closes" ($first.WaitForExit(60000))
+	Test-Download "a large file is there, whole" "^large.*\.bin$" 600000000
 
 	$first = Start-Process $exe -PassThru
 	$null = $first.Handle

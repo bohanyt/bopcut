@@ -3,6 +3,8 @@
 //   open      the first page is there            may       what the page may do without a question
 //   project   a new project is opened            listen    hears the keys that are pressed from now on
 //   sound     a sound is on the timeline        export    its sound is exported, up to the window to save in
+//   filmed    the film is ready to be downloaded, and press-now presses it and looks away
+//   large     a large file is downloaded
 //   film      the whole film is, in the project from before
 //   picked    what the window says then          without   it is ready where the page has no such window, and press presses it
 //   refusing  or has one that refuses           downloaded  what the window says then
@@ -34,15 +36,15 @@ async function exports(page, as) {
 	await prepares(page, as);
 	await page.click("#export .go");
 }
-/** Presses it while no program that drives the page is there: one that is keeps downloads for itself. */
-async function pressAlone() {
+/** Does something in the page while no program that drives it is there: one that is keeps downloads for itself. */
+async function doAlone(expression, wait) {
 	const [{ webSocketDebuggerUrl }] = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter(({ type, url }) => type === "page" && /^http:\/\/127\.0\.0\.1:\d+\//.test(url));
 	const line = new WebSocket(webSocketDebuggerUrl);
 	await new Promise((done, fail) => Object.assign(line, { onopen: done, onerror: fail }));
-	line.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: 'document.querySelector("#export .go").click()', userGesture: true } }));
-	await new Promise((done) => (line.onmessage = done));
-	// The film is written and handed over meanwhile.
-	await sleep(4000);
+	line.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, userGesture: true, awaitPromise: true } }));
+	const { data } = await new Promise((done) => (line.onmessage = done));
+	assert.ok(!JSON.parse(data).result?.exceptionDetails, data);
+	await sleep(wait);
 	line.close();
 }
 const exported = async (page) => {
@@ -113,6 +115,12 @@ const DOES = {
 	async export(page) {
 		assert.equal(await page.evaluate(() => typeof window.showSaveFilePicker), "function");
 		await exports(page);
+	},
+	async filmed(page) {
+		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
+		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report().clips > 0, null, { timeout: 60000 });
+		await page.evaluate(() => (window.showSaveFilePicker = undefined));
+		await prepares(page, "mp4");
 	},
 	async film(page) {
 		await page.goto(`${new URL(page.url()).origin}/web/?shared=untitled`);
@@ -205,8 +213,16 @@ const DOES = {
 	},
 };
 
-if (what === "press") {
-	await pressAlone();
+/** What is done alone, and how long is looked on: a film is written and handed over meanwhile, or is not done yet. */
+const PRESS = 'document.querySelector("#export .go").click()';
+const ALONE = {
+	press: [PRESS, 4000],
+	"press-now": [PRESS, 300],
+	// A large file of the page, as it gives all of them to the person: it takes its time to be on the disk.
+	large: ['import("./save-as.js").then(({ saveAs }) => saveAs(new Blob(Array.from({ length: 12 }, () => new Uint8Array(5e7))), "large.bin"))', 0],
+};
+if (ALONE[what]) {
+	await doAlone(...ALONE[what]);
 	process.exit(0);
 }
 const { browser, page } = await inWindow();
