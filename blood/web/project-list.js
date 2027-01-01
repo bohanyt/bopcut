@@ -3,6 +3,7 @@
 import { lengthOf, shapeOf } from "./project-facts.js";
 import { keptHere, openId, projectsAddress, sharedSeat } from "./projects.js";
 import { refusedFor } from "./refusals.js";
+import { download } from "./save-as.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
 
@@ -72,7 +73,7 @@ export function projectLine(project, { side, more = [], gone, opened = () => {},
 		if (own) return own.saveFile(id);
 		// The file has what the server has.
 		if (isOpen) await sharedSeat().settled();
-		make("a", { href: `${address}/file`, download: "" }).click();
+		download(`${address}/file`);
 	});
 	const tools = make("span", { className: "tools" }, ...(side ? [] : [save]));
 	const facts = make("span", { className: "facts" }, ...more.map((text) => make("span", { textContent: text })));

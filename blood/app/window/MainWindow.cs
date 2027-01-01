@@ -33,11 +33,12 @@ sealed class MainWindow : Form
 	readonly Waiting waiting = new Waiting();
 	readonly Place place = new Place();
 	readonly Closing closing;
+	readonly Saving saving;
 	WebView2 web;
 	CoreWebView2Environment environment;
 	/// <summary>Where the editor is, as "http://127.0.0.1:4870".</summary>
 	string at;
-	bool isShown;
+	bool isShown, isAskedToEnd;
 	/// <summary>When the editor was started again by itself, so that one that always falls over is not started for ever.</summary>
 	readonly Queue<DateTime> starts = new Queue<DateTime>();
 
@@ -62,7 +63,8 @@ sealed class MainWindow : Form
 		waiting.Again += Begin;
 		Controls.Add(waiting);
 		place.Restore(this);
-		closing = new Closing(this, () => isShown ? web : null);
+		saving = new Saving(this, IsOurs);
+		closing = new Closing(this, () => isShown ? web : null, saving);
 		editor.Up += (address) => Later(() => IsUp(address));
 		editor.Down += (why, wasUp) => Later(() => IsDown(why, wasUp));
 	}
@@ -172,17 +174,10 @@ sealed class MainWindow : Form
 		core.NavigationCompleted += Came;
 		core.DocumentTitleChanged += (_, __) => Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "bopcut" : core.DocumentTitle;
 		core.ContainsFullScreenElementChanged += (_, __) => place.Full(this, core.ContainsFullScreenElement);
-		core.DownloadStarting += Loads;
+		await saving.Serve(core, environment);
 		core.ProcessFailed += Fell;
 		KeepAwake();
 		if (at != null) Show(at);
-	}
-
-	/// <summary>A download goes where the browser puts it, with its own small window. What becomes of it is in the log.</summary>
-	static void Loads(object _, CoreWebView2DownloadStartingEventArgs e)
-	{
-		CoreWebView2DownloadOperation one = e.DownloadOperation;
-		one.StateChanged += (__, ___) => Program.Log($"Download to {one.ResultFilePath}: {one.State}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
 	}
 
 	void KeepAwake()
@@ -306,6 +301,14 @@ sealed class MainWindow : Form
 			Native.SetForegroundWindow(Handle);
 			return;
 		}
+		// WM_QUERYENDSESSION. Windows Forms goes on calling every later close an end of Windows, so it is kept here.
+		if (message.Msg == 0x11)
+		{
+			isAskedToEnd = true;
+			base.WndProc(ref message);
+			isAskedToEnd = false;
+			return;
+		}
 		// WM_ENDSESSION without an end.
 		if (message.Msg == 0x16 && message.WParam == IntPtr.Zero) closing.Stays();
 		base.WndProc(ref message);
@@ -314,7 +317,7 @@ sealed class MainWindow : Form
 	protected override void OnFormClosing(FormClosingEventArgs e)
 	{
 		base.OnFormClosing(e);
-		if (!e.Cancel && !closing.MayClose(e.CloseReason)) e.Cancel = true;
+		if (!e.Cancel && !closing.MayClose(isAskedToEnd)) e.Cancel = true;
 		if (!e.Cancel) place.Keep(this);
 	}
 

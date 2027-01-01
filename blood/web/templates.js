@@ -3,7 +3,7 @@
 import { send, wake, where } from "./bridge.js";
 import { media } from "./media.js";
 import { isShared, post, serverOnly, templatesAddress } from "./projects.js";
-import { saveAs } from "./save-as.js";
+import { giving, saveAs } from "./save-as.js";
 import { askAgain, keptList } from "./wants.js";
 import { say } from "./words.js";
 
@@ -143,7 +143,7 @@ export function templateItems(key) {
 	if (!one) return [];
 	return [
 		// Who gives the file to somebody gives these too.
-		[one.plays ? say("Download with its files", "Unduh beserta filenya") : say("Download", "Unduh"), () => give(one)],
+		[one.plays ? say("Download with its files", "Unduh beserta filenya") : say("Download", "Unduh"), () => giving(give(one))],
 		[say("Rename", "Ganti nama"), () => rename(one)],
 		[say("Delete", "Hapus"), () => remove(one)],
 	];

@@ -6,7 +6,7 @@ import { play as playPart } from "./captions.js";
 import { keysFirst, toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
 import { filesThere, openId, post, serverAddress, stepsTaken, takeIn } from "./projects.js";
-import { saveAs } from "./save-as.js";
+import { giving, saveAs } from "./save-as.js";
 import { wordsOfTake } from "./take-words.js";
 import { hasCard, voiceCard } from "./voice-card.js";
 import { Recorder, Refused } from "./voice/recorder.js";
@@ -240,6 +240,7 @@ export function recordVoices(view) {
 			return file(id);
 		},
 		download: (name, blob) => saveAs(blob, name),
+		giving,
 		heard: (peak) => card?.level(peak),
 		changed(...all) {
 			// The line from earlier is kept, or nobody said it after all.
