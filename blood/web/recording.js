@@ -198,7 +198,13 @@ export function recordVoices(view) {
 		async send(project, { do: name, ...fields }) {
 			own(project);
 			try {
-				return await post(name, { ...fields, ...(name === "sound.take_name" && { lang: document.documentElement.lang }) });
+				const got = await post(name, { ...fields, ...(name === "sound.take_name" && { lang: document.documentElement.lang }) });
+				const tells = [
+					got?.captions && say("The captions of this line had its old words, so they are gone.", "Teks otomatis baris ini masih memakai kata-kata lama, jadi dihapus."),
+					got?.stays && say("The lines after it moved. Pictures and music did not.", "Baris sesudahnya ikut bergeser. Gambar dan musik tidak."),
+				].filter(Boolean);
+				if (tells.length) send({ kind: "note", text: tells.join(" ") });
+				return got;
 			} catch (error) {
 				throw error.refused ? new Refused(error.message) : error;
 			}

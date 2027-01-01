@@ -106,9 +106,19 @@ export function scriptCard(place, surface) {
 	// One spot for all of it: record, stop, keep and on to the next line.
 	record.addEventListener("click", async () => {
 		if (["starting", "saving"].includes(recordingNow())) return;
+		const one = said.get(at);
+		const isPartOf = (i) => !!one && said.get(i)?.clip === one.clip;
+		// One take of several lines is said again from its first one on.
+		if (recordingNow() === "idle") {
+			let first = at;
+			while (isPartOf(first - 1)) first--;
+			if (first !== at) go(first);
+		}
 		const [of, line] = [script.of, at];
+		let next = at + 1;
+		while (isPartOf(next)) next++;
 		// Who went to another line while the take was compared is there already.
-		if ((await recordLine(said.get(at))) && script.of === of && at === line && at === endedAt()) go(at + 1);
+		if ((await recordLine(one)) && script.of === of && at === line && at === endedAt()) go(next);
 	});
 	// A key that is held presses a button again and again: the take would end as soon as it began.
 	record.addEventListener("keydown", (event) => event.key === "Enter" && event.repeat && event.preventDefault());
@@ -239,6 +249,8 @@ export function scriptCard(place, surface) {
 		record.ariaDisabled = ["starting", "saving"].includes(phase) ? "true" : null;
 		record.disabled = phase === "recovery";
 		record.lastChild.textContent = isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
+		if (isKept) record.dataset.tip = say("Keeps this take and goes to the next line. Enter records it.", "Simpan take ini, lalu ke baris berikutnya. Enter untuk merekamnya.");
+		else delete record.dataset.tip;
 		over.hidden = phase !== "recording";
 		over.textContent = say("Start over", "Ulang dari awal");
 		over.dataset.tip = overTip();

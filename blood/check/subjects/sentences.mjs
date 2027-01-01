@@ -6,7 +6,7 @@ import { equal } from "../lib/checks.mjs";
 import { inOneRow, reader } from "../lib/reader.mjs";
 import { allTheSame } from "../lib/same.mjs";
 
-export const seconds = 240;
+export const seconds = 270;
 
 const SAYS = ["Good morning.", "This is the second one, and a little longer.", "Here somebody stumbles.", "1984 was a year.", "The fifth.", "After the reload.", "The last."];
 
@@ -158,12 +158,36 @@ export default async function (first, check, { steps }) {
 		equal((await ticks()).join(" "), "A01 A02 A03 A03B A04 A06 A05 A07", "the lines with a tick");
 	});
 
+	await check("one take of two lines is said again from the first of them on", async () => {
+		await write((text) => `${text}\n\nA08. Two in one.\n\nA09. And on.`);
+		await pick("A08");
+		await enter();
+		await is("recording");
+		await page.wait(1000);
+		await tab.keyboard.press("ArrowDown");
+		await page.wait(900);
+		await enter();
+		await is("review");
+		await done();
+		equal(order(await lie(9)).split(" ").at(-1), "A08–A09", "the lines of the take");
+		await pick("A09");
+		await enter();
+		await is("recording");
+		await due("A08");
+		await page.wait(1500);
+		await enter();
+		await is("review");
+		await done();
+		const last = (await lie(9)).at(-1);
+		equal(`${last.name.split(" · ")[1]} ${last.params["voice.takes"].length}`, "A08–A09 2", "the lines of the take, and how many takes it has");
+	});
+
 	await check("the server has all of it, and the script with its codes", async () => {
 		await page.settled();
 		await allTheSame(page, steps, id);
 		const kept = await scriptKept();
 		if (!kept.startsWith("A01. Good morning.\n\nA02. ") || !kept.includes("A03b. One more.")) throw Error(`the script: ${kept}`);
-		equal(order(await spoken()), "A01 A02 A03 A03B A04 A05 A06 A07", "the lines");
+		equal(order(await spoken()), "A01 A02 A03 A03B A04 A05 A06 A07 A08–A09", "the lines");
 	});
 	await check("no errors in the page of the sentences", () => page.noErrors());
 	await page.close();
