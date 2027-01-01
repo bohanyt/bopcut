@@ -271,30 +271,42 @@ export default async function (page, check, { steps }) {
 			await page.key("Control+Shift+z");
 			await becomes("ONE TWO -", "after two");
 			await until(() => steps.stored(id).includes("TWO") && !steps.stored(id).includes('"c9"'), "the server to have it");
-			// What can't be done again is passed over: the person's own step behind it is not lost.
-			await page.key("Control+z");
-			await page.key("Control+z");
-			await becomes("- - boom", "after two undos");
-			await does(id, [{ do: "text", clip: "c7", text: "THREE" }]);
-			await becomes("THREE - boom", "the next words of the AI");
-			await page.key("Control+Shift+z");
-			await page.until(() => /stays undone/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say why", 8000);
-			equal(await stand(), "THREE - boom", "after a redo that can't be");
-			await page.key("Control+Shift+z");
-			await becomes("THREE - -", "after the next redo");
-			await page.settled();
-			await tab.reload();
-			await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
-			await page.prepare();
-			await open();
-			await tip("undo", "Delete");
-			await page.key("Control+z");
-			await becomes("THREE - boom", "after a reload and one undo");
-			await page.key("Control+z");
-			await becomes("- - boom", "after a reload and two");
 		} finally {
 			await page.setStyle("plain", "en");
 		}
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await becomes("- - boom", "after two undos");
+
+		// What can't be done again is passed over: the person's own step behind it is not lost.
+		await does(id, [{ do: "text", clip: "c7", text: "THREE" }]);
+		await becomes("THREE - boom", "the next words of the AI");
+		const again = await page.clip("Boom");
+		await page.click(again.x + again.width / 2, again.y + again.height / 2);
+		await page.key("Delete");
+		await becomes("THREE - -", "after the person's delete");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		await becomes("- - boom", "after two undos more");
+		await does(id, [{ do: "text", clip: "c7", text: "FOUR" }]);
+		await becomes("FOUR - boom", "other words of the AI");
+		await page.key("Control+Shift+z");
+		await page.until(() => /stays undone/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say why", 8000);
+		equal(await stand(), "FOUR - boom", "after a redo that can't be");
+		await page.look("redo-passed-over");
+		await page.key("Control+Shift+z");
+		await becomes("FOUR - -", "after the next redo");
+
+		await page.settled();
+		await tab.reload();
+		await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
+		await page.prepare();
+		await open();
+		await page.key("Control+z");
+		await becomes("FOUR - boom", "after a reload and one undo");
+		await page.key("Control+z");
+		await becomes("- - boom", "after a reload and two");
+		await page.readZoom();
 		id = first;
 	});
 
