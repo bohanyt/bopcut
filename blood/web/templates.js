@@ -8,7 +8,8 @@ import { askAgain, keptList } from "./wants.js";
 import { say } from "./words.js";
 
 const ENDING = ".bopcut-template.json";
-export const isTemplateFile = (file) => file.name.toLowerCase().endsWith(ENDING);
+/** Also "Name.bopcut-template (1).json", as browsers call the second one. */
+export const isTemplateFile = (file) => /\.bopcut-template[^.]*\.json$/i.test(file.name);
 
 const note = (text) => send({ kind: "note", text });
 const make = (tag, properties = {}, ...inside) => {
@@ -19,8 +20,9 @@ const make = (tag, properties = {}, ...inside) => {
 /** Those that are not of a pack. */
 const own = () => keptList("templates").filter(({ pack }) => !pack);
 
-/** A window in the middle, `#template`, with what to do in `buttons`. It is taken out of the page when it shuts. */
-function windowOf(surface, title, inside, buttons) {
+/** A window in the middle, `#template`, with what to do in `buttons`. It is taken out of the page when it shuts; then
+ * `after()` is called. */
+function windowOf(surface, title, inside, buttons, after = () => {}) {
 	const head = make("h2", { id: "template-title", textContent: title });
 	const form = make("form", { method: "dialog" }, head, ...inside, make("div", { className: "buttons" }, ...buttons));
 	const dialog = make("dialog", { id: "template" }, form);
@@ -30,6 +32,7 @@ function windowOf(surface, title, inside, buttons) {
 		dialog.remove();
 		surface.focus({ preventScroll: true });
 		setTimeout(wake);
+		after();
 	};
 	dialog.addEventListener("cancel", (event) => {
 		event.preventDefault();
@@ -197,36 +200,39 @@ function remove({ id, name }) {
 /** Opens the browser's window to choose files of templates. */
 export function chooseTemplates() {
 	const input = make("input", { type: "file", multiple: true, accept: ".json" });
-	input.addEventListener("change", async () => {
-		for (const file of input.files) await takeTemplate(file);
+	input.addEventListener("change", () => {
+		for (const file of input.files) takeTemplate(file);
 	});
 	input.click();
 }
 
+/** One file after another: each may ask. */
+let line = Promise.resolve();
 /** Takes a file in. When another template has its name, the person says what becomes of that one. */
-export async function takeTemplate(file) {
+export const takeTemplate = (file) => (line = line.then(() => take(file)).catch((error) => note(error.message)));
+
+async function take(file) {
 	if (!isShared()) return note(serverOnly());
 	const sent = (how) => ask(`${templatesAddress()}${how ? `?as=${how}` : ""}`, file);
-	try {
-		const answer = await sent();
-		if (!answer.taken) return await told(answer);
-		if (isOpen()) return;
-		const decide = (how) => async () => {
+	const answer = await sent();
+	if (!answer.taken) return told(answer);
+	// Another window of templates may be open: this one waits for it.
+	while (isOpen()) await new Promise((done) => setTimeout(done, 200));
+	const how = await new Promise((done) => {
+		let chosen = "";
+		const choose = (one) => () => {
+			chosen = one;
 			shut();
-			try {
-				await told(await sent(how));
-			} catch (error) {
-				note(error.message);
-			}
 		};
-		const { shut } = windowOf(surface, say(`You have a template ${answer.taken}`, `Sudah ada template ${answer.taken}`), [], [
-			buttonOf(say("Cancel", "Batal"), () => shut()),
-			buttonOf(say("Save as new", "Simpan baru"), decide("new")),
-			buttonOf(say("Replace", "Timpa"), decide("replace")),
-		]);
-	} catch (error) {
-		note(error.message);
-	}
+		const { shut } = windowOf(
+			surface,
+			say(`You have a template ${answer.taken}`, `Sudah ada template ${answer.taken}`),
+			[],
+			[buttonOf(say("Cancel", "Batal"), choose("")), buttonOf(say("Save as new", "Simpan baru"), choose("new")), buttonOf(say("Replace", "Timpa"), choose("replace"))],
+			() => done(chosen),
+		);
+	});
+	if (how) await told(await sent(how));
 }
 
 async function told({ name, known }) {
