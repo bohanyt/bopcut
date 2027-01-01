@@ -8,11 +8,12 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, readdir, readFile, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
-import { PLAIN, USUAL } from "../web/fonts/fonts.js";
+import { FETCHED, PLAIN, USUAL } from "../web/fonts/fonts.js";
 import { SHIPPED } from "../web/fonts/list.js";
 import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { fontOf, LARGEST_FONT } from "./font-file.js";
+import { familiesIn } from "./fonts.js";
 import { keepPicture, LARGEST_PICTURE, pictureOf } from "./picture.js";
 import { cleaned } from "./brief.js";
 import { LONGEST_SCRIPT } from "./script-http.js";
@@ -60,8 +61,8 @@ export async function preferencesIn(data, more = []) {
 	return out;
 }
 
-/** Families that need no file: those of this editor, those most computers have, and the plain ones of CSS. */
-const NEEDS_NO_FILE = new Set([PLAIN, ...USUAL, ...SHIPPED.map(([family]) => family), "sans-serif", "serif", "monospace", "cursive", "system-ui"].map((family) => family.toLowerCase()));
+/** Families that need no file: those of this editor, those most computers have and nobody can fetch, and the plain ones of CSS. */
+const NEEDS_NO_FILE = new Set([PLAIN, ...USUAL.filter((family) => !FETCHED.includes(family)), ...SHIPPED.map(([family]) => family), "sans-serif", "serif", "monospace", "cursive", "system-ui"].map((family) => family.toLowerCase()));
 
 /**
  * The person's own fonts, which the other editor keeps for all projects: in "fonts" of its data folder, of the folder
@@ -111,14 +112,6 @@ export async function scriptIn(data, id, more = []) {
 		}
 	}
 	return null;
-}
-
-/** The fonts the texts of a project are set in, each once. */
-function familiesIn(value, out = new Map()) {
-	if (value === null || typeof value !== "object") return out;
-	if (typeof value.fontFamily === "string" && value.fontFamily.trim()) out.set(value.fontFamily.trim().toLowerCase(), value.fontFamily.trim());
-	for (const one of Object.values(value)) familiesIn(one, out);
-	return out;
 }
 
 /** Gives such texts to the package that keeps the person's rules. Answers what it says of each. */
@@ -310,7 +303,8 @@ export function withTakes(text, voices) {
 }
 
 /**
- * Looks at one project and writes nothing. `fonts` is what `fontsIn` answered. Answers
+ * Looks at one project and writes nothing. `fonts` is what `fontsIn` answered, `has(family, faces)` whether a font is
+ * here for every project (fonts.js). Answers
  *   id, name, changed      which one, and when its file was written last
  *   refused                why it can't come over at all, or null
  *   here                   "same" when it was copied before, "changed" when the original changed since, else null
@@ -321,6 +315,7 @@ export function withTakes(text, voices) {
  *   changes                `[{ at, was, now }]`: where the project's text comes out another
  *   unknown                what is in it that this editor can't draw
  *   unfound                fonts of its texts that no file was found for
+ *   wanted                 those, and the ones that are here without a weight it uses: `[{ family, faces }]`, for `OwnFonts.getAll`
  *   left                   what stays in the other editor only
  *   picture                the small picture of its list, or null
  *   script                 the text of its script (`scriptIn`), or null
@@ -329,10 +324,10 @@ export function withTakes(text, voices) {
  *   named                  the same with its clips called by their files (`calledByFile`) and its recordings known as such
  *                          (`withTakes`), which is what comes here
  */
-export async function examine({ data, id, root, makeHost, fonts = [], script = null, brief = null }) {
+export async function examine({ data, id, root, makeHost, fonts = [], has = () => false, script = null, brief = null }) {
 	const folder = `${slashes(data)}/projects/${id}`;
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], gone: [], changes: [], unknown: [], unfound: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
+	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], gone: [], changes: [], unknown: [], unfound: [], wanted: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
 	out.here = await hereIs(slashes(root), id, text);
 	let project;
 	try {
@@ -393,9 +388,12 @@ export async function examine({ data, id, root, makeHost, fonts = [], script = n
 		out.named = calledByFile(text, shown);
 		out.named.text = withTakes(out.named.text, voices);
 		// Its fonts lie outside of it there, and in the project here: all files of a family, the bold ones too.
-		for (const [key, family] of familiesIn(project.scenes)) {
+		for (const [key, { family, faces: used }] of familiesIn(project.scenes)) {
 			const faces = fonts.filter((one) => one.family.toLowerCase() === key);
-			if (!faces.length && !NEEDS_NO_FILE.has(key)) out.unfound.push(family);
+			if (!faces.length && !NEEDS_NO_FILE.has(key) && !has(family, used)) {
+				out.wanted.push({ family, faces: used });
+				if (!has(family, [])) out.unfound.push(family);
+			}
 			for (const { path, bytes } of faces) {
 				const named = host.message("media.name", { name: basename(path), taken: names });
 				const own = named.ok ? named.got.name : basename(path);
@@ -515,7 +513,7 @@ export function said(one) {
 	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);
 	if (one.missing.length) lines.push(`  MISSING there too: ${one.missing.map((name) => `"${name}"`).join(", ")}`);
 	if (one.unknown.length) lines.push(`  NOT DRAWN here, but kept in the file: ${one.unknown.join(", ")}`);
-	if (one.unfound.length) lines.push(`  FONT NOT FOUND: ${one.unfound.map((family) => `"${family}"`).join(", ")}. Its texts are drawn in another one until you add the file. --rules FOLDER names a folder that has "fonts" in it`);
+	if (one.unfound.length) lines.push(`  FONT NOT FOUND: ${one.unfound.map((family) => `"${family}"`).join(", ")}. Its texts are drawn in another one until you add the file. Copying the project asks Google Fonts for it, by this name alone. --rules FOLDER names a folder that has "fonts" in it`);
 	for (const { at, was, now } of one.changes.slice(0, MOST)) lines.push(`  CHANGED ${at}: ${was} becomes ${now}`);
 	if (one.changes.length > MOST) lines.push(`  … and ${one.changes.length - MOST} more`);
 	if (!one.missing.length && !one.unknown.length && !one.unfound.length && !one.changes.length) lines.push("  nothing is lost or changed");

@@ -81,13 +81,13 @@ export function linkOf(text, anywhere = false) {
 
 /**
  * Fetches a link, following redirects, each checked. Answers `{ url, bytes }`: where it led to and what
- * came. `most`: the largest answer that is taken; `heard(bytes)` is told of each part of it. `mayAsk(host)`: only these
+ * came. `most`: the largest answer that is taken; `heard(bytes)` is told of each part of it. `mayAsk(host, url)`: only these
  * hosts are asked. What a site refuses with has the number of its answer as `status`.
  */
 export async function fetchPublic(address, { lookup, anywhere = false, most = 256 << 20, signal, headers = {}, heard = () => {}, timeout = 30000, mayAsk = () => true } = {}) {
 	let url = linkOf(address, anywhere);
 	for (let turn = 0; turn < 6; turn += 1) {
-		if (!mayAsk(url.hostname)) throw new Refusal("call", `This leads to "${url.hostname}", where nothing is fetched from.`);
+		if (!mayAsk(url.hostname, url)) throw new Refusal("call", `This leads to "${url.hostname}", where nothing is fetched from.`);
 		const answer = await new Promise((done, fail) => {
 			const asked = (url.protocol === "https:" ? https : http).get(url, { signal, timeout, headers, ...(!anywhere && { lookup: publicLookup(lookup) }) }, done);
 			asked.on("error", fail);

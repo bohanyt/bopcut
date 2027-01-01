@@ -32,7 +32,7 @@
 //   opened   what lies in the folders the person opened and is not in the project yet, as
 //            [{"folder","files":["take 1.mp4"],"more"}]: only for a project without files, or when the
 //            message has "folders":true
-//   fonts    the families of the project's font files, then of those in the packs, each once: ["Brush Pen"]
+//   fonts    the families of the project's font files, then of those in the packs and the fetched ones, each once: ["Brush Pen"]
 //   files    the project's files with a picture, as [{"id","width","height"}]; a 3D model as {"id","frame":true}
 //   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent","audio"}],
 //            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound,

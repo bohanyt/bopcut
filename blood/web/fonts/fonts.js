@@ -1,5 +1,5 @@
 // The fonts of the texts: those that come with the editor, a person's own of this project, and what the computer
-// has. A font is fetched when a text or a list needs its letters, never before, and never from the internet.
+// has. A font is fetched when a text or a list needs its letters, never before, and from the editor's own server alone.
 //
 //   const wait = fonts.wait(`16px "Anton"`, "HELLO");   // null: the letters are here, or can't come
 //   fonts.own([{ id, family, weight, italic, url }]);    // the project's own files, again whenever there are others
@@ -14,6 +14,8 @@ export const PLAIN = "Arial";
 const LONGEST = 30_000;
 /** Fonts that come with Windows, macOS, Android or Linux: those a computer has are offered on it. */
 export const USUAL = ["Arial Black", "Avenir Next", "Bahnschrift", "Calibri", "Cambria", "Comic Sans MS", "Consolas", "Courier New", "DejaVu Sans", "Futura", "Georgia", "Helvetica Neue", "Impact", "Noto Sans", "Roboto", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
+/** Those of them that Google Fonts has too: a computer without them can have them fetched (server/fonts.js). */
+export const FETCHED = ["Noto Sans", "Roboto"];
 /** Letters whose widths differ in any two fonts. */
 const PROBE = "mmMWQ@il1.,agRS";
 

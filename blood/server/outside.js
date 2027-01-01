@@ -9,6 +9,7 @@
 //   <project>/chat/<file id>.json    how much was written beside it, for one of a stream (chat.js)
 //   <project>/versions/              the earlier versions (versions.js)
 //   .library/<package>.json          what a package keeps for the person, for every project
+//   .library/fonts/<family>/         fonts that were fetched, each family with its licence (fonts.js)
 //   .library/templates/<id>.json     the person's own templates, a file each. One that somebody copies there counts too
 //
 // A file is written whole beside its place and renamed into it, so a reader never sees half of

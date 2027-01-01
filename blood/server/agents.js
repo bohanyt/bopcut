@@ -46,6 +46,7 @@ import { ownCutout } from "./matte-http.js";
 import { needsOf } from "./needs.js";
 import { Outside } from "./outside.js";
 import { Packs } from "./packs.js";
+import { familiesIn, OwnFonts, shelfOf } from "./fonts.js";
 import { People } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
@@ -605,6 +606,7 @@ export class Agents {
 		draftLasts = 600000,
 		links = new Links({ root: rooms.root }),
 		packs = new Packs({ root: rooms.root }),
+		fonts = new OwnFonts({ root: rooms.root }),
 		sounds = new Sounds({ root: rooms.root, links, packs }),
 		pictures,
 		small = new Small({ folder: `${rooms.root}/.small` }),
@@ -646,6 +648,8 @@ export class Agents {
 		this.templates = new Templates({ root: rooms.root, outside, files });
 		// Skills, styles, templates, fonts and sounds that others made (packs.js).
 		this.packs = packs;
+		// Fonts that were fetched for texts, for every project (fonts.js).
+		this.fonts = fonts;
 		// The earlier versions (versions.js). Before an agent's first change the project is kept as it
 		// was; so much later, or with a "label", its next change begins another draft.
 		this.versions = versions;
@@ -791,6 +795,27 @@ export class Agents {
 			if (error?.name === "Refusal" || error?.name === "LinkError" || error?.kind) return no(error.message);
 			return no(`The editor failed: ${error?.message ?? error}`);
 		}
+	}
+
+	/** Whether a font is here for every project, from a pack or fetched. */
+	hasFont(family, faces) {
+		return this.packs.fonts().some((one) => one.family.toLowerCase() === family.toLowerCase()) || this.fonts.has(family, faces);
+	}
+
+	/** Fetches fonts, `[{ family, faces }]`, as `OwnFonts.getAll`. Every open page looks for them then: another project may have waited for one too. */
+	async fetchFonts(wanted) {
+		const done = await this.fonts.getAll(wanted);
+		if (done.some(({ ok }) => ok)) this.rooms.tellAll?.({ e: "files" });
+		return done;
+	}
+
+	/** The same for the family of a text of this project, which a person asked for. No other name is asked for. */
+	async fontFor(project, family) {
+		const text = await this.#at(project, "page", ({ seat }) => seat.host.save().text);
+		const wanted = familiesIn(JSON.parse(decoder.decode(text)).scenes).get(String(family).trim().toLowerCase());
+		if (!wanted) return no("No text of this project has this font any more.");
+		const [{ ok, why }] = await this.fetchFonts([wanted]);
+		return ok ? { ok, got: { family: wanted.family } } : no(why);
 	}
 
 	/**
@@ -967,6 +992,7 @@ export class Agents {
 		for (const { end } of running) end.abort();
 		this.links.close();
 		this.sounds.close();
+		this.fonts.close();
 		const ends = [this.small.close(), this.templates.idle(), ...running.map(({ done }) => done)];
 		for (const [key, place] of [...this.#places]) {
 			if (place.busy) ends.push(place.queue);
@@ -3159,7 +3185,7 @@ export class Agents {
 		if (things.has("heard")) filled.heard = Object.fromEntries((bin.files ?? []).filter((one) => one.heard).map((one) => [one.id, one.heard]));
 		if (things.has("fonts")) {
 			const families = new Map();
-			for (const { family } of [...(bin.files ?? []).filter(({ kind }) => kind === "font"), ...this.packs.fonts()]) if (family && !families.has(family.toLowerCase())) families.set(family.toLowerCase(), family);
+			for (const { family } of [...(bin.files ?? []).filter(({ kind }) => kind === "font"), ...shelfOf(this)]) if (family && !families.has(family.toLowerCase())) families.set(family.toLowerCase(), family);
 			filled.fonts = [...families.values()];
 		}
 		if (things.has("models")) {
