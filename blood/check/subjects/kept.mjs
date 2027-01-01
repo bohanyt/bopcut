@@ -47,11 +47,18 @@ export default async function (_, check) {
 		await page.wait(1000);
 		await page.key("Escape");
 	};
-	const bring = async () => {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "others-"));
+	/** The same film, as another file. */
+	const other = (name) => {
+		const at = path.join(folder, name);
+		execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", process.env.FILM, "-c", "copy", "-metadata", `comment=${name}`, at]);
+		return at;
+	};
+	const bring = async (file = process.env.FILM) => {
 		await page.press("Media", "#tabs");
 		const chooser = page.tab.waitForEvent("filechooser");
 		await page.press("Import", "#bin");
-		await (await chooser).setFiles(process.env.FILM);
+		await (await chooser).setFiles(file);
 	};
 
 	await check("a video comes in and is cut, and the address names the project", async () => {
@@ -100,12 +107,9 @@ export default async function (_, check) {
 		await card.locator(".buttons button").first().click();
 		const window = page.tab.locator("#again");
 		await window.waitFor();
-		const folder = fs.mkdtempSync(path.join(os.tmpdir(), "other-"));
-		const other = path.join(folder, "other.mp4");
-		execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", process.env.FILM, "-c", "copy", "-metadata", "comment=written again", other]);
 		const chooser = page.tab.waitForEvent("filechooser");
 		await window.locator("button", { hasText: "Choose file" }).click();
-		await (await chooser).setFiles(other);
+		await (await chooser).setFiles(other("other.mp4"));
 		await window.locator("li").waitFor();
 		equal(`${await window.locator("h2").textContent()} ${await window.locator(".differs").textContent()}`, "Is this colors.mp4? As long, but not the very same file", "what it asks");
 		await page.look("another");
@@ -113,7 +117,6 @@ export default async function (_, check) {
 		await card.waitFor({ state: "detached" });
 		await shows("another");
 		await settled();
-		fs.rmSync(folder, { recursive: true });
 	});
 	await check("two tabs do not write one project: the second says where it is open, and begins an empty one", async () => {
 		const one = page;
@@ -166,7 +169,7 @@ export default async function (_, check) {
 		await settled();
 		equal(await cards(), "", "what it complains of with room");
 		await quota.send("Storage.overrideQuotaForOrigin", { origin, quotaSize: 1000 });
-		await bring();
+		await bring(other("third.mp4"));
 		await page.until(() => document.querySelector('.kept:not([data-key="where"])'), "what it says of a file", 10000);
 		await settled();
 		await quota.send("Storage.overrideQuotaForOrigin", { origin });
@@ -294,5 +297,6 @@ export default async function (_, check) {
 	});
 
 	await browser.end();
+	fs.rmSync(folder, { recursive: true, force: true });
 	site.close();
 }

@@ -7,6 +7,7 @@ import path from "node:path";
 import { equal } from "../lib/checks.mjs";
 import { FILM, MENUS, SIDE } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
+import { tone as sine, wav } from "../lib/sounds.mjs";
 import { madeHeic } from "../../server/tests/made-heic.mjs";
 
 export const seconds = 130;
@@ -47,8 +48,6 @@ ffmpeg([
 	SHAKE,
 ]);
 
-const TONE = path.join(tmp, "tone.wav");
-ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=1", TONE]);
 const STILL = path.join(tmp, "still.png");
 ffmpeg(["-f", "lavfi", "-i", "color=c=orange:size=320x180", "-frames:v", "1", STILL]);
 
@@ -269,7 +268,7 @@ export default async function (first, check, { steps }) {
 		await dropAll(page0, x, FILM, [
 			["second.mp4", "video/mp4", shake],
 			["half.mp4", "video/mp4", shake.subarray(0, Math.floor(shake.length / 2))],
-			["tone.wav", "audio/wav", fs.readFileSync(TONE)],
+			["tone.wav", "audio/wav", wav(1, sine(0.3, 440), 11050)],
 			["still.png", "image/png", fs.readFileSync(STILL)],
 		]);
 		await settles(async () => (await count()) === 4, "the three that open");
