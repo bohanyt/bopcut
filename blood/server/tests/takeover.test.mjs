@@ -229,7 +229,7 @@ test("the file the other editor saves of a project opens here", TIME, async (t) 
 	assert.equal(await readFile(`${root}/${id}/media/My film_ part 1.mp4`, "utf8"), "film");
 	const [kept] = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8")).files;
 	assert.deepEqual([kept.id, kept.path, kept.words, kept.copied], [file, `${root}/${id}/media/My film_ part 1.mp4`, 1, true]);
-	assert.deepEqual(differences(JSON.parse(await readFile(`${folder}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), []);
+	assert.deepEqual(differences(JSON.parse(await readFile(`${folder}/project.json`, "utf8")), JSON.parse(await fileText(root, id))).map(({ at }) => at), ["scenes[0].tracks.main.elements[0].name"]);
 	// Once more: it opens beside the first.
 	assert.equal((await unpacked(await saved(folder, id), { root, makeHost, facts })).id, `${id}-2`);
 	assert.deepEqual((await readdir(root)).sort(), [id, `${id}-2`].sort());

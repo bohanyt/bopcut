@@ -390,8 +390,9 @@ test("a template of a pack brings its files, or is refused with the reason", TIM
 	assert.match(await run("two", place), /ok clip=template-1/);
 	assert.deepEqual(bin("two"), ["Wide Pen", "logo.png"]);
 	const there = outside.kept("two", "media").files.find(({ name }) => name === "logo.png").id;
-	// Its clip goes before the file can.
-	await run("two", { do: "delete", clip: "template-1" });
+	// What plays it goes before the file can.
+	assert.match(await run("two", { do: "media.remove", media: there }), /is played by/);
+	assert.match(await run("two", { do: "undo" }), /ok/);
 	assert.match(await run("two", { do: "media.remove", media: there }), /ok/);
 	assert.deepEqual(bin("two"), ["Wide Pen"]);
 	// For a press of the page: it hears what came along, and takes it out again. The file says what it is, not the pack.
