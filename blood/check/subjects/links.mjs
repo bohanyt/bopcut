@@ -119,24 +119,30 @@ async function run(page, check, { steps }) {
 		// The lines have their places in the next frame.
 		await page.wait();
 		await page.press("id-orig", "#links");
-		equal(await times(), "0:09-0:10", "the part of one line");
+		equal(await times(), "0:08-0:11", "the part of one line, with some room");
 		equal(await window.locator('[name="what"]:checked').inputValue(), "part", "what is chosen");
 		await window.locator(".parts li button").first().click({ modifiers: ["Shift"] });
-		equal(await times(), "0:01-0:10", "the part up to another line");
+		equal(await times(), "0:00-0:11", "the part up to another line");
+		// The same without Shift, for fingers.
+		await page.press("The big goal", "#links");
+		equal(await times(), "0:00-0:04", "the part of the first line");
+		await page.press("Up to a line", "#links");
+		await page.press("id-orig", "#links");
+		equal(await times(), "0:00-0:11", "the part up to another line, by the button");
 		equal(await window.locator('.parts [aria-pressed="true"]').count(), 2, "lines that are marked");
 		await page.look("said");
 		// The same with the keys: Enter in the search goes to the lines and fetches nothing.
 		await window.locator(".parts input").focus();
 		await page.key("Enter");
 		await page.key("Enter");
-		equal(await times(), "0:01-0:03", "the first line, by Enter");
+		equal(await times(), "0:00-0:04", "the first line, by Enter");
 		await page.key("Shift+ArrowDown");
-		equal(await times(), "0:01-0:10", "with the next one, by Shift and an arrow");
+		equal(await times(), "0:00-0:11", "with the next one, by Shift and an arrow");
 		await page.key("Tab");
 		equal(await tab.evaluate(() => document.activeElement.name), "what", "where Tab goes from the lines");
 		await page.press("Fetch", "#links");
-		await arrived("Big_ day_ 1-10");
-		equal((await files("Big_ day_ 1-10")).length, 1, "files of this part");
+		await arrived("Big_ day_ 0-11");
+		equal((await files("Big_ day_ 0-11")).length, 1, "files of this part");
 	});
 
 	await check("a part is picked where most people wrote in the chat, from 25 seconds before", async () => {
@@ -160,7 +166,7 @@ async function run(page, check, { steps }) {
 
 	await check("a video without captions says so", async () => {
 		await looks(`${SITE}/clip`, "Clip");
-		equal(await window.locator(".ways").textContent(), "This video has no captions to read", "what it says");
+		equal(await window.locator(".ways").textContent(), "No captions. To read what is said, add a key for captions.Open Setup", "what it says");
 		equal(await window.locator(".ways button").count(), 0, "ways to look for a part");
 		await page.key("Escape");
 	});

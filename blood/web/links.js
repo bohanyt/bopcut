@@ -303,9 +303,8 @@ function linksWindow() {
 		if (!live && !whole) line.textContent = say("30 minutes at most", "Paling lama 30 menit");
 		if (captions) ways.append(way(say("Read what is said", "Baca yang diucapkan"), { do: "said", url, person: true }, ({ said }) => saidList(said, takePart)));
 		else if (hears && isTimed) listens();
-		else if (live && isTimed) ways.append(quiet(say("To read what is said, add a key for captions.", "Untuk membaca yang diucapkan, tambah kunci untuk caption.")), make("a", { href: "../?tab=setup", target: "_blank", rel: "noopener", textContent: say("Open Setup", "Buka Persiapan") }));
-		else if (!live) ways.append(quiet(say("This video has no captions to read", "Video ini tidak punya caption untuk dibaca")));
-		if (chat) ways.append(way(say("Busiest chat moments", "Momen chat teramai"), { do: "chat", url, person: true }, ({ busy }) => chatList(busy, (from, to) => takePart(Math.max(0, from), to))));
+		else if (isTimed) ways.append(quiet(`${live ? "" : say("No captions. ", "Tidak ada caption. ")}${say("To read what is said, add a key for captions.", "Untuk membaca yang diucapkan, tambah kunci untuk caption.")}`), make("a", { href: "../?tab=setup", target: "_blank", rel: "noopener", textContent: say("Open Setup", "Buka Persiapan") }));
+		if (chat) ways.append(way(say("Busiest chat moments", "Momen chat teramai"), { do: "chat", url, person: true }, ({ busy }) => chatList(busy, takePart)));
 		go.hidden = !isTimed;
 		(live ? choices.querySelector("button") : go).focus();
 	}
@@ -426,9 +425,10 @@ function linksWindow() {
 	/** Whether parts are meant, and not all of it. */
 	const isPart = () => link.live || rest.querySelector('[name="what"]:checked')?.value === "part";
 
-	/** Fills in a part from one second to another. */
+	/** Fills in a part from one second to another, as far as there is something. */
 	function takePart(from, to) {
-		line.textContent = rows.take(from, Math.min(to, link.duration || Infinity)) ?? "";
+		const [begin, end] = link.live ? [link.from, now()] : [0, link.duration || Infinity];
+		line.textContent = rows.take(Math.max(begin, from), Math.min(end, to)) ?? "";
 	}
 
 	/** What is asked of `media.fetch` for what was chosen, a message for each part, or an Error that says what is wrong. */

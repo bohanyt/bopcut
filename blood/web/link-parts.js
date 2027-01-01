@@ -113,6 +113,9 @@ function rowOf(seconds, text, more = []) {
 	return { button, item: make("li", {}, button) };
 }
 
+/** So many lines further with the keys for a page. */
+const PAGE = 6;
+
 /**
  * The arrow keys go through the lines that are shown, and Tab goes past them: a long video has thousands. `reached`
  * hears where one came to and whether Shift was held. Answers what makes a line the one that Tab comes to.
@@ -127,26 +130,33 @@ function walk(list, reached = () => {}) {
 	rest(list.querySelector("button"));
 	list.addEventListener("focusin", ({ target }) => rest(target));
 	list.addEventListener("keydown", (event) => {
-		const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+		const by = { ArrowDown: 1, ArrowUp: -1, PageDown: PAGE, PageUp: -PAGE }[event.key];
 		if (!by) return;
 		event.preventDefault();
 		const shown = [...list.querySelectorAll("li:not([hidden]) button")];
-		const next = shown[shown.indexOf(document.activeElement) + by];
-		if (!next) return;
+		const now = shown.indexOf(document.activeElement);
+		const next = shown[Math.max(0, Math.min(shown.length - 1, now + by))];
+		if (!next || next === shown[now]) return;
 		next.focus();
 		reached(next, event.shiftKey);
 	});
 	return rest;
 }
 
+/** Kept around the lines that are picked, in seconds, so that no word is cut: captions are not exact. */
+const ROOM = 0.5;
+
 /**
- * What is said in a video, as `[[from, to, "text"]]`, with a search. A press picks a line, and one with Shift all from
- * the line picked before; `take(from, to)` gets their seconds. `shows`: the list opens at the line of that second.
+ * What is said in a video, as `[[from, to, "text"]]`, with a search. A press picks a line, and one with Shift, or after
+ * the button "Up to a line", all from the line picked before; `take(from, to)` gets their seconds. `shows`: the list opens at the line of that second.
  */
 export function saidList(lines, take, shows = null) {
 	if (!lines.length) return [make("p", { textContent: say("Nobody says anything in it", "Tidak ada yang bicara di sini") })];
 	const seek = make("input", { type: "search", autocomplete: "off", spellcheck: false, placeholder: say("Words that are said", "Kata yang diucapkan") });
 	seek.ariaLabel = seek.placeholder;
+	/** What Shift is under fingers: the next press goes on to that line. */
+	const upTo = make("button", { type: "button", hidden: true, ariaPressed: "false", textContent: say("Up to a line", "Sampai baris") });
+	upTo.addEventListener("click", () => (upTo.ariaPressed = String(upTo.ariaPressed !== "true")));
 	const none = make("p", { hidden: true, textContent: say("Nobody says that", "Tidak ada yang bilang itu") });
 	const rows = lines.map(([from, to, text]) => ({ from, to, text: text.toLowerCase(), ...rowOf(from, text) }));
 	const list = make("ul", { ariaLabel: say("What is said", "Yang diucapkan") }, ...rows.map(({ item }) => item));
@@ -160,11 +170,13 @@ export function saidList(lines, take, shows = null) {
 			const isIn = String(i >= from && i <= to);
 			if (button.ariaPressed !== isIn) button.ariaPressed = isIn;
 		}
-		take(rows[from].from, rows[to].to);
+		upTo.hidden = rows.length < 2;
+		upTo.ariaPressed = "false";
+		take(rows[from].from - ROOM, rows[to].to + ROOM);
 	};
 	list.addEventListener("click", (event) => {
 		const button = event.target.closest("button");
-		if (button) pick(placeOf.get(button), event.shiftKey);
+		if (button) pick(placeOf.get(button), event.shiftKey || upTo.ariaPressed === "true");
 	});
 	const rest = walk(list, (button, more) => more && pick(placeOf.get(button), true));
 	seek.addEventListener("input", () => {
@@ -189,7 +201,7 @@ export function saidList(lines, take, shows = null) {
 		// When it is in the page.
 		requestAnimationFrame(() => row.button.scrollIntoView({ block: "nearest" }));
 	}
-	return [seek, none, list];
+	return [make("div", { className: "seek" }, seek, upTo), none, list];
 }
 
 /** So many seconds before a flood of messages the part begins: people write after they saw it. */
