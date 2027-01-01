@@ -567,6 +567,20 @@ priv struct Rest {
     done: bool = true
 }
 
+/// Whether two pictures of the main track touched and don't any more, whatever the reason is: nobody is to find black there
+/// without a word.
+priv fn has_opened(was: project.Scene, now: project.Scene, frame: tempo.Time) -> bool {
+    for a in was.tracks.main.clips {
+        for b in was.tracks.main.clips {
+            if a.id == b.id || b.start.sub(a.end()).abs() >= frame { continue }
+            let first = now.clip(a.id) ?? continue
+            let second = now.clip(b.id) ?? continue
+            if second.start.sub(first.end()) >= frame { return true }
+        }
+    }
+    false
+}
+
 /// The edit that gives a setting this value, when it has another one.
 priv fn push_kept(mut out: Vec<project.Edit>, s: project.Scene, c: project.Clip, key: str, value: Option<project.Value>) {
     let same = if c.params.get_view(key) is .Some(old) { value is .Some(new) && new == old } else { value.is_none() }
@@ -621,6 +635,7 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
         if new.time != old.time || new.duration != old.duration { more.push(.In { scene: s.id.clone(), edit: .ReplaceNote { id: x.key.clone(), note: Box.new(move new), only_place: true } }) }
     }
     use_edits(mut b, move more)?
+    if has_opened(go.scene, b.p.scenes[0], go.talk.grid.frame()) { out.gap = true }
     out
 }
 
