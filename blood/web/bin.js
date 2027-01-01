@@ -11,7 +11,7 @@ import { cannotOpen, isProjectFile, isShared, openProjectFile, takeIn } from "./
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
 import { findAgain } from "./again.js";
 import { arranged, hasHead, isFiltered } from "./bin-head.js";
-import { openTrimmer } from "./trimmer.js";
+import { isLong, openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
 const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".glb", ...OTHER_MODELS, ".ttf", ".otf", ".woff", ".woff2", ".lottie", ".json", ".bopcut"];
@@ -109,8 +109,13 @@ export async function binDid({ does, key, text }) {
 	else if (media.get(key)?.what === "lut") onSelected("looks", "press", `lut:${key}`);
 	// A font goes on the selected texts.
 	else if (media.get(key)?.what === "font") onSelected("text", "typed", "font", media.get(key).font.family);
-	// Pictures go after the end of the main track, sound to the playhead.
-	else placeFile(key, 0, 0, newDrop());
+	else add(key).catch((error) => note(error.message));
+}
+
+/** Puts a file on the timeline: a picture after the end of the main track, sound at the playhead. Of a long recording a part is picked first. */
+async function add(key) {
+	const id = isInFolder(key) ? await bringFromFolder(key) : key;
+	return isLong(id) ? openTrimmer(id) : placeFile(id, 0, 0, newDrop());
 }
 
 /** Opens a file before it is placed. What one of a folder is, is known once it is in the project. */

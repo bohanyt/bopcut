@@ -19,6 +19,8 @@ import { say, titleOf } from "./words.js";
 const [LONGEST, PAUSE] = [14, 0.7];
 /** A quiet between lines of words, if it lasts this long, is a line of its own. */
 const SILENCE = 3;
+/** A recording this long, in seconds, is opened before it is placed: a part of it is what is wanted most often. */
+const LONG = 300;
 /** The strip shows this many seconds at least. */
 const CLOSEST = 4;
 /** This near to an end of the part, in points, the pointer takes hold of it. */
@@ -77,6 +79,7 @@ function build() {
 	const [markIn, markOut] = [button("in", () => mark("from")), button("out", () => mark("to"))];
 	const keep = button("keep", keepPart);
 	const get = button("words", () => hearFile(now.id));
+	const addAll = button("all", () => place(true));
 	const add = button("add", place, "go");
 	const picture = make("div", { className: "picture" }, video);
 	const strip = make("canvas");
@@ -90,7 +93,7 @@ function build() {
 		make("header", {}, title, get, keep, close),
 		picture,
 		bar,
-		make("footer", {}, play, time, make("span", { className: "space" }), markIn, markOut, length, add),
+		make("footer", {}, play, time, make("span", { className: "space" }), markIn, markOut, length, addAll, add),
 	);
 	const search = make("input", { type: "search", dir: "auto", autocomplete: "off", spellcheck: false });
 	const lines = make("div", { className: "lines" });
@@ -204,7 +207,7 @@ function build() {
 		if (now) picture.dataset.why = say("The browser can't play this file.", "Browser tidak bisa memutar file ini.");
 	});
 	screen = video;
-	return { box, title, close, play, time, length, markIn, markOut, keep, add, picture, strip, before, after, part, head, bar, words, search, lines, get, none, why, getHere, ask };
+	return { box, title, close, play, time, length, markIn, markOut, keep, addAll, add, picture, strip, before, after, part, head, bar, words, search, lines, get, none, why, getHere, ask };
 }
 
 const frame = () => {
@@ -260,6 +263,12 @@ function drawReading() {
 	ask.hidden = !canHear();
 }
 
+/** Whether the "+" of this file opens it here. */
+export const isLong = (id) => {
+	const file = media.get(id);
+	return !!file?.url && ["video", "sound"].includes(file.what) && file.info.len / SECOND >= LONG;
+};
+
 /** Opens a file of the bin, or one of an opened folder, which comes into the project first. `reads`: to find moments in it. */
 export async function openTrimmer(key, { reads = false } = {}) {
 	const id = isInFolder(key) ? await bringFromFolder(key) : key;
@@ -278,7 +287,7 @@ export async function openTrimmer(key, { reads = false } = {}) {
 	const length = file.info.len / SECOND;
 	const [from, to] = kept.get(id) ?? [0, length];
 	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened, lastWord: null, reads };
-	const { box, title, close, markIn, markOut, keep, add, bar, picture, search, lines, words, get, getHere, ask } = made;
+	const { box, title, close, markIn, markOut, keep, bar, picture, search, lines, words, get, getHere, ask } = made;
 	title.textContent = file.info.name;
 	close.ariaLabel = say("Back", "Kembali");
 	markIn.textContent = say("In", "Awal");
@@ -287,7 +296,6 @@ export async function openTrimmer(key, { reads = false } = {}) {
 	keep.title = "Shift+Enter";
 	get.textContent = getHere.textContent = say("Get words", "Ambil kata");
 	ask.textContent = say("Copy request for AI", "Salin permintaan buat AI");
-	add.textContent = say("Add", "Tambah");
 	bar.ariaLabel = say("Time", "Waktu");
 	box.ariaLabel = `${say("Pick a part", "Ambil sebagian")}: ${file.info.name}`;
 	search.placeholder = search.ariaLabel = say("Find words", "Cari kata");
@@ -489,11 +497,14 @@ function shut() {
 	wake();
 }
 
-function place() {
-	const { id, from, to, length } = now;
-	const isWhole = from <= 0 && to >= length;
+/** Whether all of the file is between the marks. */
+const isWhole = () => now.from <= 0 && now.to >= now.length;
+
+/** Puts the part on the timeline, or `all` of the file. */
+function place(all = false) {
+	const { id, from, to } = now;
 	screen.pause();
-	placeFile(id, 0, 0, newDrop(), isWhole ? null : [from, to]);
+	placeFile(id, 0, 0, newDrop(), all || isWhole() ? null : [from, to]);
 }
 
 function playOrPause() {
@@ -568,6 +579,10 @@ function draw() {
 	time.textContent = `${clock(at)} / ${clock(now.length)}`;
 	length.textContent = clock(now.to - now.from);
 	length.ariaLabel = say("Length", "Panjang");
+	const all = say("Add all", "Tambah semua");
+	made.addAll.textContent = all;
+	made.addAll.hidden = isWhole();
+	made.add.textContent = isWhole() ? all : say("Add part", "Tambah bagian");
 	bar.ariaValueMin = "0";
 	bar.ariaValueMax = String(now.length);
 	bar.ariaValueNow = at.toFixed(2);

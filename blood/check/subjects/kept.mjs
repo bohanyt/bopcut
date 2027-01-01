@@ -55,7 +55,7 @@ export default async function (_, check) {
 		await bring();
 		await page.tab.locator("#bin .tile", { hasText: "colors.mp4" }).first().dblclick();
 		await page.tab.locator("#trimmer").waitFor({ timeout: 20000 });
-		await page.press("Add", "#trimmer");
+		await page.press("Add all", "#trimmer");
 		await page.until(() => editor.report().clips === 1, "the clip", 10000);
 		await page.press("Text", "#tabs");
 		await page.seek(2000);

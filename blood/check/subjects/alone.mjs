@@ -31,7 +31,7 @@ export default async function (first, check) {
 		await (await chooser).setFiles(process.env.FILM);
 		await tab.locator("#bin .tile", { hasText: "colors.mp4" }).first().dblclick();
 		await tab.locator("#trimmer").waitFor({ timeout: 20000 });
-		await page.press("Add", "#trimmer");
+		await page.press("Add all", "#trimmer");
 		await page.until(() => editor.report().clips === 1, "the clip", 10000);
 		await page.press("Text", "#tabs");
 		equal(await tab.locator("#trimmer").isVisible(), false, "the window of the file, once the person goes on");

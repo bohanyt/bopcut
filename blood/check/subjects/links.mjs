@@ -2,6 +2,7 @@
 import { equal } from "../lib/checks.mjs";
 import { FILM, TITLES } from "../lib/page.mjs";
 import { SAMPLE, project, scene, track } from "../lib/project.mjs";
+import { tone, wav } from "../lib/sounds.mjs";
 
 const SITE = "https://videos.test";
 
@@ -367,5 +368,41 @@ async function run(page, check, { steps }) {
 		const { scenes } = await tab.evaluate(() => JSON.parse(editor.projectText()));
 		const all = scenes.flatMap(({ tracks: { main, overlay } }) => [main, ...overlay].flatMap((row) => row.elements.map(({ type, startTime }) => `${type} ${startTime}`)));
 		equal(all.filter((one) => one === "image 120000").length, 1, `a picture at the playhead, of ${all.join(", ")}`);
+	});
+
+	await check("the plus of a recording of five minutes opens it to pick a part, and a shorter one goes in at once", async () => {
+		const name = `${id}-parts`;
+		await steps.make(name, JSON.stringify(project("Parts", [scene("main", "Main", [], track("main", "Main", "video", [], { isMain: true }), [])])));
+		steps.fill(name, [
+			{ id: "evening", name: "evening.wav", kind: "audio", duration: 300, audio: 1, bytes: wav(300, tone(0.2), 8000) },
+			{ id: "word", name: "word.wav", kind: "audio", duration: 299, audio: 1, bytes: wav(299, tone(0.2), 8000) },
+		]);
+		equal(await tab.evaluate((id) => editor.openShared(id), name), true, "opened");
+		await page.settle();
+		await page.press("Media", "#tabs");
+		const plus = (name) => tab.locator(`#bin .tile[aria-label^="${name}"] .add`).click();
+		const buttons = async () => (await tab.locator('#trimmer footer button:visible:not(.signed)').allTextContents()).join();
+		const lengths = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.audio.flatMap((row) => row.elements.map(({ duration }) => Math.round(duration / 120000))).sort((a, b) => a - b).join());
+		await plus("evening.wav");
+		await tab.locator("#trimmer").waitFor({ timeout: 15000 });
+		equal((await page.report()).clips, 0, "clips before a part is picked");
+		equal(await buttons(), "In,Out,Add all", "the buttons");
+		const strip = await tab.locator("#trimmer .strip").boundingBox();
+		await page.click(strip.x + strip.width / 2, strip.y + strip.height / 2);
+		await page.key("o");
+		await page.until(() => document.querySelector('#trimmer [data-does="all"]:not([hidden])'), "the button that adds all", 5000);
+		equal(await buttons(), "In,Out,Add all,Add part", "the buttons with a part");
+		await page.look("part-of-long");
+		await page.press("Add part", "#trimmer");
+		await page.until(() => editor.report().clips === 1, "the part", 10000);
+		equal(Math.abs(Number(await lengths()) - 150) < 4, true, `its length (${await lengths()})`);
+		await page.press("Add all", "#trimmer");
+		await page.until(() => editor.report().clips === 2, "all of it", 10000);
+		equal((await lengths()).endsWith(",300"), true, `the lengths (${await lengths()})`);
+		await page.key("Escape");
+		equal(await tab.locator("#trimmer").isVisible(), false, "the window after Escape");
+		await plus("word.wav");
+		await page.until(() => editor.report().clips === 3, "the shorter one", 10000);
+		equal(await tab.locator("#trimmer").isVisible(), false, "the window for the shorter one");
 	});
 }

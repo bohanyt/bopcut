@@ -79,7 +79,7 @@ export default async function (_, check) {
 		const there = Date.now() - began;
 		await tab.locator("#bin .tile").first().dblclick();
 		await tab.locator("#trimmer").waitFor({ timeout: 20000 });
-		await page.press("Add", "#trimmer");
+		await page.press("Add all", "#trimmer");
 		await inEditor();
 		const used = Date.now() - began;
 		await tab.evaluate(() => editor.here.settled());
