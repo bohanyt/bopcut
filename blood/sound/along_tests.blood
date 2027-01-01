@@ -96,10 +96,10 @@ test "pauses that are closed take along what comes after them" {
     assert spans(c.project, "voice") == "l1 0-2, l2 2-4.167, l3 4.167-6.167, l4 6.167-8.167" && spans(c.project, "main") == "p1 0-2, p2 2-4.167, p3 4.167-6.167, p4 6.167-8.167"
 }
 
-test "a line that was left out takes along what comes after it, and has nothing over it yet" {
+test "a line that was left out takes along what comes after it, and that it has nothing over it is told" {
     let c = four()
     let before = project.save(c.project)
-    assert recorded(mut c, "n", "1.5", "\"at\":5,\"between\":true").ends_with(r#","take":1,"takes":1}"#)
+    assert recorded(mut c, "n", "1.5", "\"at\":5,\"between\":true").ends_with(r#","take":1,"takes":1,"gap":true}"#)
     assert spans(c.project, "main") == "p1 0-2, p2 2-5, p3 6.5-8.5, p4 8.5-10.5" && spans(c.project, "texts") == "t2 3-4, t3 6.5-8" && spans(c.project, "music") == "song 0-10.5"
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
@@ -592,4 +592,22 @@ test "a song that stays fades out at its end, and a film stays whole when the la
     assert said_again(mut c, "w", "4") == ONLY && whole_film(c.project) == before
     assert line_again(mut c, "l3", "x", "8").ends_with(r#","gap":true}"#) && whole_film(c.project) == before
     assert line_again(mut c, "l3", "y", "1").starts_with("ok ") && whole_film(c.project) == before
+}
+
+test "a video of two lines goes with the second one, and a film stays when a line begins after its end" {
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [video_from("two", 0.0, 5.0, 30.0), picture_from("p3", 5.0, 2.0)], [])
+    let before = whole_film(c.project)
+    assert said_again(mut c, "w", "4") == ONLY && spans(c.project, "main") == "two 0-6, p3 6-8"
+    assert said_again(mut c, "x", "3").starts_with("ok ") && whole_film(c.project) == before
+    let d = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [video_from("film", 0.0, 10.0, 30.0)], [])
+    let whole = whole_film(d.project)
+    assert said_again(mut d, "w", "9").ends_with(r#","gap":true}"#) && whole_film(d.project) == whole
+    assert said_again(mut d, "x", "3").starts_with("ok ") && whole_film(d.project) == whole
+}
+
+test "a picture that comes in before its line stays behind the one before it in a very short take" {
+    let c = talked([(0.0, 2.0), (2.0, 3.2), (3.2, 5.0)], [picture_from("p2", 2.067, 0.7), picture_from("p3", 2.767, 2.233)], [])
+    let before = whole_film(c.project)
+    assert said_again(mut c, "w", "0.4").starts_with("ok ") && spans(c.project, "main") == "p2 2.067-2.1, p3 2.1-4.2"
+    assert said_again(mut c, "x", "1.2").starts_with("ok ") && whole_film(c.project) == before
 }

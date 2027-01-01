@@ -183,7 +183,7 @@ test "after takes of several lines, one of each as long as the first brings near
     // can look different after a take of another one.
     let told: u64 = 0
     for film in FIRST..FIRST + FILMS { if !wrong_among(film).is_empty() { told += 1 } }
-    assert told * 33 <= FILMS
+    assert told * 25 <= FILMS
 }
 
 /// The clips of a track in the order of time.

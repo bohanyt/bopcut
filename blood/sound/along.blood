@@ -48,9 +48,9 @@ priv struct Talk {
     squeeze: bool = false
     /// How long the line was for the clip that knows the longest: all are squeezed by the same share, or they would change places.
     longest: tempo.Time = tempo.Time.ZERO
-    /// When the first recorded line begins, and whether there are others.
+    /// When the first recorded line begins, and the second one if there is any.
     first: tempo.Time = tempo.Time.ZERO
-    alone: bool = true
+    second: tempo.Time = tempo.Time.MOST
     /// Clips whose kept ties don't fit what is beside them now: theirs are read.
     fresh: Vec<str> = []
 }
@@ -141,13 +141,11 @@ priv fn is_joined(s: project.Scene, c: project.Clip, end: tempo.Time, frame: tem
     t.clips.any({ x => x.id != c.id && x.start.sub(end).abs() < frame && !is_line(x) && !is_led(s, x) })
 }
 
-/// A film under all lines: that is no picture of the last one, whenever it ends. That one can go on after it.
-priv fn is_under_all(t: Talk, c: project.Clip, end: tempo.Time) -> bool {
+/// A film under the lines from the first one on: that is no picture of one of them, whenever it ends. They can go on after it.
+priv fn is_film(t: Talk, c: project.Clip, end: tempo.Time) -> bool {
     if !(c.content is .Video(_) | .Compound { .. }) { return false }
-    if t.alone { return t.first.sub(c.start) > t.close() && t.was.sub(end) <= t.close() }
-    let last = t.from
-    for one in t.lines { last = last.max(one.from) }
-    c.start.sub(t.first) <= t.close() && end.sub(last) > t.close()
+    if t.second == tempo.Time.MOST { return t.first.sub(c.start) > t.close() && t.was.sub(end) <= t.close() }
+    c.start.sub(t.first) <= t.close() && end.sub(t.second) > t.close()
 }
 
 /// Where the last line is over, now or from now on.
@@ -166,8 +164,11 @@ priv fn read_ties(s: project.Scene, t: Talk, c: project.Clip, end: tempo.Time) -
     if !t.again && after <= t.close() { return Tied { from, to: stays_at(end) } }
     let joined = is_joined(s, c, end, t.grid.frame())
     let to = stays_at(end)
-    if from.side == .End { to = t.at_end(end) } else if is_under_all(t, c, end) {
-        if end.sub(last_end(t, false)).abs() <= t.close() { to = t.at_end(end) }
+    if from.side == .End { to = t.at_end(end) } else if is_film(t, c, end) {
+        // Two lines can have one video: that ends with the second one.
+        let last = last_end(t, false)
+        let is_cut = end.sub(last).abs() <= t.close() || (last.sub(end) > t.close() && (end.sub(t.end_was).abs() <= t.close() || t.lines.any({ one => end.sub(one.from).abs() <= t.close() || end.sub(one.to).abs() <= t.close() })))
+        if is_cut && end.sub(t.stop) <= t.close() { to = t.at_end(end) }
     } else if end.sub(t.from) <= t.close() { to = stays_at(end) } else if after.neg() > t.close() {
         // A song that is over in the line, or fades out there, has nothing to do with it.
         if !sound || from.side == .In { to = t.in_it(end) }
@@ -192,8 +193,10 @@ priv fn talk_of(s: project.Scene, how: timeline.How, line: str, mine: str, from:
         if row.locked { continue }
         for one in row.clips {
             if is_line(one) && one.id != mine && one.id != line {
-                t.first = t.first.min(one.start)
-                t.alone = false
+                if one.start < t.first {
+                    t.second = t.first
+                    t.first = one.start
+                } else { t.second = t.second.min(one.start) }
             }
             // Another track can have one over what was said so far: that one stays.
             if one.id != mine && is_line(one) && ties_of(s, t, one).from.side == .End { t.lines.push(Later { id: one.id.clone(), from: one.start, to: one.end() }) }
@@ -363,6 +366,8 @@ priv struct Spot {
     from: tempo.Time
     to: tempo.Time
     joined: bool = false
+    /// It comes in before its line.
+    early: bool = false
     line: bool = false
     /// Its end has to do with the line that is said again only, so it can be over earlier.
     inside: bool = false
@@ -397,6 +402,7 @@ priv fn spots_on(s: project.Scene, how: timeline.How, row: project.Track, t: Tal
             let tied = ties_of(s, t, one)
             let (from, to) = new_times(t, tied, is_only_sound(one))
             x.joined = tied.joined
+            x.early = t.again && tied.from.side == .End && tied.from.at < tempo.Time.ZERO
             x.inside = tied.to.side == .In
             let kept = !how.over && (timeline.is_persons(one, "start") || timeline.is_persons(one, "duration"))
             x.fixed = row.locked || one.locked || kept || stuck.contains(one.id)
@@ -409,6 +415,12 @@ priv fn spots_on(s: project.Scene, how: timeline.How, row: project.Track, t: Tal
     }
     out.sort_by({ a, b => a.was_from.cmp(b.was_from) })
     let frame = t.grid.frame()
+    for i in 1..out.len() {
+        // In a short take it comes in right after the one before it has.
+        if !out[i].early || out[i].fixed || out[i - 1].line || out[i - 1].mine || out[i].from > out[i - 1].from { continue }
+        out[i].from = out[i - 1].from.add(frame)
+        out[i].to = out[i].to.max(out[i].from.add(frame))
+    }
     for i in 0..out.len() {
         let x = out[i].clone()
         if !x.joined || x.line || x.mine || x.fixed || i + 1 >= out.len() { continue }
@@ -613,7 +625,7 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
             if go.places[i].end.sub(end) >= go.talk.grid.frame() { out.gap = true }
         }
         // A film under all lines stays as long as it is. The last line can go on after it now.
-        if is_under_all(go.talk, old, old.end()) && end == old.end() && last_end(go.talk, true).sub(end) >= go.talk.grid.frame() { out.gap = true }
+        if is_film(go.talk, old, old.end()) && end == old.end() && last_end(go.talk, false).sub(end) <= go.talk.close() && last_end(go.talk, true).sub(end) >= go.talk.grid.frame() { out.gap = true }
         if old.links.transition_of.is_some() {
             if b.p.scenes[0].clip(old.id) is .Some(now) { if now.hidden && !old.hidden { out.apart = true } } else { out.apart = true }
         }
