@@ -5,7 +5,7 @@ name: Blood 3D
 on:
   workflow_dispatch:
   push:
-    branches: [blood-space, blood-space-next, blood-gabung, blood-drawer]
+    branches: [blood-space, blood-space-next, blood-gabung, blood-drawer, blood-w2-smooth]
     paths: ['blood/model/**', 'blood/web/space/**', 'blood/check/space/**', 'blood/web/characters/**', 'blood/web/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/needs*', 'blood/server/tests/needs*', 'blood/server/blocks/**', 'blood/server/tests/made-blocks.mjs', '.github/workflows/blood-space.yml']
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [model, film, space, film3d, smooth, characters, letters, building, answer, joints, acted, server]
+        part: [model, film, space, film3d, smooth, still, characters, letters, building, answer, joints, acted, server]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -44,7 +44,7 @@ jobs:
       - name: Install the browser driver, three.js, the file reader, fonts and a software Vulkan
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0 three@0.186.1
-          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" fonts-liberation fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ${{ matrix.part == 'smooth' && 'ffmpeg' || '' }}
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" fonts-liberation fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ${{ contains(fromJSON('["smooth","still"]'), matrix.part) && 'ffmpeg' || '' }}
           google-chrome --version || true
 
       # A whole project goes through the module of `reel`, as it will in the page.
@@ -72,6 +72,16 @@ jobs:
           CORE_WASM="$SCRATCH/core-check.wasm" REEL_WASM="$SCRATCH/core.wasm" THREE=1 node --test server/tests/needs.test.mjs server/tests/other-models.test.mjs 2>&1 | tee "$SCRATCH/server.txt"
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      # What a check compares with: the line before films were got ready, and that work before its first repairs.
+      - name: Take two earlier trees
+        if: matrix.part == 'still'
+        run: |
+          for one in before=dd922f950e642bd4f5e008208b1b2ee636999fbe first=f0f473d463b0dc7e014339345dd70ac3d729f80f; do
+            mkdir -p "$SCRATCH/${one%%=*}"
+            git -C "$GITHUB_WORKSPACE" fetch --quiet --depth 1 https://github.com/${{ github.repository }} "${one#*=}"
+            git -C "$GITHUB_WORKSPACE" archive FETCH_HEAD blood/web | tar -x -C "$SCRATCH/${one%%=*}"
+          done
 
       - name: Check
         if: matrix.part != 'server'
