@@ -122,9 +122,12 @@ export function levelsOf(wave) {
 	return loud;
 }
 
-/** The stretches of `from` to `to` in which nothing is heard, as `[[from, to], …]`. */
+/** The clips that are heard. One without `media` is a compound clip or a sound of the library: nobody knows how loud. */
+const heardOf = (lanes) => lanes.filter(({ muted }) => !muted).flatMap(({ kind, clips }) => clips.filter((clip) => !clip.silent && (clip.media !== undefined || clip.kind === "compound" || kind === "audio")));
+
+/** The stretches of `from` to `to` in which nothing is heard, as `[[from, to], …]`. Under a clip that is not measured is none. */
 export function silentIn(lanes, levels, from, to) {
-	const heard = lanes.filter((lane) => !lane.muted).flatMap(({ clips }) => clips.filter((clip) => clip.media !== undefined && !clip.silent && levels.get(soundOf(clip))));
+	const heard = heardOf(lanes).filter((clip) => clip.media === undefined || levels.get(soundOf(clip)));
 	const out = [];
 	const step = 0.05;
 	let since = null;
@@ -134,7 +137,7 @@ export function silentIn(lanes, levels, from, to) {
 	};
 	for (let n = 0; from + n * step < to - 1e-6; n += 1) {
 		const at = from + n * step;
-		const isHeard = heard.some((clip) => clip.from <= at && at < clip.to && levels.get(soundOf(clip)).isHeard(inFile(clip, at)));
+		const isHeard = heard.some((clip) => clip.from <= at && at < clip.to && (clip.media === undefined || levels.get(soundOf(clip)).isHeard(inFile(clip, at))));
 		if (isHeard) over(at);
 		else since ??= at;
 	}
@@ -142,6 +145,16 @@ export function silentIn(lanes, levels, from, to) {
 	return out;
 }
 export const soundOf = ({ media, sound = 0 }) => `${media}/${sound}`;
+
+/** The lanes there is room for: those of the sounds are the last, and a third of the room is theirs. */
+function lanesIn(all) {
+	const sounds = all.filter(({ kind }) => kind === "audio");
+	const others = all.filter(({ kind }) => kind !== "audio");
+	const room = Math.max(MOST_LANES - others.length, Math.min(sounds.length, Math.floor(MOST_LANES / 3)));
+	const main = others.filter(({ kind }) => kind === "main");
+	const seen = new Set([...main, ...others.filter(({ kind }) => kind !== "main").slice(0, MOST_LANES - main.length - Math.min(room, sounds.length)), ...sounds.slice(0, room)]);
+	return all.filter((lane) => seen.has(lane));
+}
 
 /** The pictures out of the videos that there is room for, as `{ clip, at, left }` of a row. */
 function stillsIn(clips, xOf, [from, to]) {
@@ -164,7 +177,7 @@ function stillsIn(clips, xOf, [from, to]) {
  */
 export async function drawn({ from, to, lanes: all }, { pathOf, waveOf, ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg", patience = 12000 } = {}) {
 	const until = Date.now() + patience;
-	const lanes = all.slice(0, MOST_LANES);
+	const lanes = lanesIn(all);
 	const highOf = ({ kind }) => HIGH[kind] ?? HIGH.other;
 	const rows = rowsOf(from, to);
 	const deep = RULER + lanes.reduce((sum, lane) => sum + highOf(lane) + BETWEEN, 0) + 10;
@@ -173,7 +186,10 @@ export async function drawn({ from, to, lanes: all }, { pathOf, waveOf, ffmpeg =
 	const levels = new Map();
 	const unheard = new Set();
 	const missing = new Set();
-	const sounding = lanes.filter(({ muted }) => !muted).flatMap(({ clips }) => clips.filter(({ media, silent }) => media !== undefined && !silent));
+	// Of all lanes, also of those without room in the picture.
+	const heard = heardOf(all);
+	const sounding = heard.filter(({ media }) => media !== undefined);
+	const unmeasured = heard.filter(({ media }) => media === undefined);
 	await Promise.all(
 		[...new Map(sounding.map((clip) => [soundOf(clip), clip])).values()].map(async (clip) => {
 			const wave = await waveOf(clip.media, clip.sound ?? 0).catch(() => null);
@@ -263,15 +279,16 @@ export async function drawn({ from, to, lanes: all }, { pathOf, waveOf, ffmpeg =
 		canvas.write(text, left, top, { size, wide, color });
 	}
 
-	const silent = sounding.length && !unheard.size && !missing.size ? silentIn(lanes, levels, from, to) : [];
+	const silent = heard.length && !unheard.size && !missing.size ? silentIn(all, levels, from, to) : [];
 	return {
 		image: { type: "image/png", data: Buffer.from(encodePng(canvas)).toString("base64") },
 		lines: [
-			...(!sounding.length ? ["No clip has a sound."] : []),
+			...(!heard.length ? ["No clip has a sound."] : []),
 			...(silent.length ? [`No sound: ${silent.slice(0, 12).map(([a, b]) => `${short(a)}-${short(b)}`).join(", ")}${silent.length > 12 ? ` and ${silent.length - 12} more` : ""}.`] : []),
+			...(unmeasured.length ? [`These have sound, and how loud is not drawn: ${unmeasured.slice(0, 6).map(({ id }) => id).join(", ")}${unmeasured.length > 6 ? ` and ${unmeasured.length - 6} more` : ""}.`] : []),
 			...(unheard.size ? [`How loud it is was not read yet: ${[...unheard].slice(0, 4).join(", ")}. Send view again in a moment.`] : []),
 			...(missing.size ? [`These files are missing, so nothing of them is drawn: ${[...missing].slice(0, 4).join(", ")}. check says what to send.`] : []),
-			...(all.length > lanes.length ? [`${all.length - lanes.length} tracks are not in the picture.`] : []),
+			...(all.length > lanes.length ? [`${all.length - lanes.length} tracks are not in the picture: there are too many.`] : []),
 			...(to - from > ROWS * ROW_SECONDS * 3 ? ['This is a long part. For a closer look send a shorter one, as {"do":"view","from":0,"to":30}.'] : []),
 			LEGEND,
 		],

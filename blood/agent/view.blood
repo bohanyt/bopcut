@@ -18,7 +18,7 @@ priv fn view_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         let clips: Vec<str> = []
-        for c in t.clips { if c.start < to && c.end() > from && c.links.transition_of.is_none() { clips.push(block(c)) } }
+        for c in t.clips { if c.start < to && c.end() > from && c.links.transition_of.is_none() { clips.push(block(p, c)) } }
         if clips.is_empty() && place != .Main { continue }
         let v = feature.Values.new()
         v.text("track", t.id)
@@ -36,7 +36,7 @@ priv fn view_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     .Says { values: v.done(), text: std.text.join(seen_in(s, from, to), "\n") }
 }
 
-priv fn block(c: project.Clip) -> str {
+priv fn block(p: project.Project, c: project.Clip) -> str {
     let v = feature.Values.new()
     v.text("id", c.id)
     let is_said = if c.content is .Text(.Some(_)) { true } else { false }
@@ -52,12 +52,19 @@ priv fn block(c: project.Clip) -> str {
         v.number("until", timeline.file_time(c, c.end()).to_seconds())
         if c.params.number("sound.track") is .Some(n) { v.number("sound", n) }
     }
-    if (c.params.flag("muted") ?? false) || !heard_of(c) { v.flag("silent", true) }
+    if !heard_of(p, c) { v.flag("silent", true) }
     v.done()
 }
 
-/// Whether a clip has a sound of its own that is not turned off.
-priv fn heard_of(c: project.Clip) -> bool { if c.content is .Video(_) { c.source_audio } else { is_sound(c) } }
+/// Whether something of a clip is heard: its own sound, or one in the scene of a compound clip.
+priv fn heard_of(p: project.Project, c: project.Clip) -> bool {
+    if c.hidden || (c.params.flag("muted") ?? false) { return false }
+    match c.content {
+        .Video(_) => c.source_audio,
+        .Compound { scene, .. } => !picture.sounds_in(p, scene, c.trim_start, c.trim_start.add(c.duration), picture.Media {}).is_empty(),
+        _ => is_sound(c),
+    }
+}
 
 /// The cuts, the holes and where no words stand, in lines.
 priv fn seen_in(s: project.Scene, from: tempo.Time, to: tempo.Time) -> Vec<str> {

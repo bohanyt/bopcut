@@ -63,7 +63,19 @@ test("what is not there is told, and what is not known yet is no silence", async
 	assert.deepEqual(await lines(null), ["How loud it is was not read yet: song. Send view again in a moment.", LEGEND]);
 	assert.deepEqual(await lines(false), ["These files are missing, so nothing of them is drawn: song. check says what to send.", LEGEND]);
 	const many = Array.from({ length: 15 }, (_, i) => ({ track: `t${i}`, kind: "text", clips: [{ id: `x${i}`, kind: "text", from: 0, to: 2, says: "x" }] }));
-	assert.deepEqual((await drawn({ from: 0, to: 2, lanes: many }, { pathOf: nowhere, waveOf: nowhere })).lines, ["No clip has a sound.", "3 tracks are not in the picture.", LEGEND]);
+	assert.deepEqual((await drawn({ from: 0, to: 2, lanes: many }, { pathOf: nowhere, waveOf: nowhere })).lines, ["No clip has a sound.", "3 tracks are not in the picture: there are too many.", LEGEND]);
+	// The sounds lie under all others: they are drawn, and heard also where there is no room for them.
+	const loud = [...many, LANES[1], ...Array.from({ length: 6 }, (_, i) => ({ ...LANES[2], track: `s${i}` }))];
+	const { image, lines: told } = await drawn({ from: 0, to: 10, lanes: loud }, { pathOf: nowhere, waveOf: async () => WAVE });
+	assert.deepEqual(told, ["No sound: 3-4.", "10 tracks are not in the picture: there are too many.", LEGEND]);
+	assert.equal(head(image)[1], 24 + 7 * 34 + 64 + 4 * 44 + 16);
+});
+
+test("a compound clip and a sound of the library are heard, though nobody knows how loud", async () => {
+	const lanes = [{ track: "main", kind: "main", clips: [{ id: "intro", kind: "compound", from: 0, to: 4 }, { id: "quiet", kind: "compound", from: 4, to: 6, silent: true }] }, { track: "music", kind: "audio", clips: [{ id: "boom", kind: "audio", from: 7, to: 10 }] }];
+	const lines = async (all) => (await drawn({ from: 0, to: 10, lanes: all }, { pathOf: nowhere, waveOf: nowhere })).lines;
+	assert.deepEqual(await lines(lanes), ["No sound: 4-7.", "These have sound, and how loud is not drawn: intro, boom.", LEGEND]);
+	assert.deepEqual(await lines([{ ...lanes[0], clips: [lanes[0].clips[1]] }, { ...lanes[1], muted: true }]), ["No clip has a sound.", LEGEND]);
 });
 
 test("an agent's view comes with a picture, over the protocol as well", { ...FFMPEG, skip: FFMPEG.skip || (REAL ? false : "needs the real module: set CORE_WASM") }, async (t) => {

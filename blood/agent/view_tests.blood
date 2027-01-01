@@ -35,6 +35,16 @@ test "a clip that is turned off or silent says so in a view" {
     assert send(mut c, "view", "{}").contains("\"hidden\":true,\"media\":\"rec\",\"at\":30,\"until\":40,\"silent\":true}")
 }
 
+test "a compound clip is silent in a view only when nothing in it is heard" {
+    let c = three_parts()
+    let _ = send(mut c, "compound", r#"{"clips":["take","a1"],"name":"Intro","now":"2026-01-02T03:04:05.000Z"}"#)
+    let whole = "\"id\":\"${last_compound(c.project)}\",\"kind\":\"compound\",\"from\":0,\"to\":7"
+    let heard = send(mut c, "view", "{}")
+    assert heard.contains("$whole}") && !heard.contains("$whole,\"silent\"")
+    for s in mut c.project.scenes { for t in mut s.tracks.main.clips { t.source_audio = false } }
+    assert send(mut c, "view", "{}").contains("$whole,\"silent\":true}")
+}
+
 test "a view that can't be says what to send" {
     let c = project.Client.alone(empty())
     assert send(mut c, "view", "{}") == "There is nothing to see: the timeline has no clips. Send place first."
