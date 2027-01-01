@@ -5,7 +5,7 @@ name: Blood fonts
 on:
   workflow_dispatch:
   push:
-    branches: [blood-model]
+    branches: [blood-model, blood-w1-fonts]
     paths: ['blood/web/fonts/**', 'blood/web/sources/**', 'blood/check/fonts/**', 'blood/server/font-file.js', 'blood/text/fonts.blood', 'blood/export/places.blood', '.github/workflows/blood-fonts.yml']
 
 permissions:
