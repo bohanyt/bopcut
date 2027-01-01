@@ -19,6 +19,8 @@ export class Player {
 	#reader = new Reader();
 	#join;
 	#frame = null;
+	/** The joining of frames that show soon: nothing of it is drawn. */
+	#soon = null;
 	#luts = new Set();
 	#lutOf;
 
@@ -58,6 +60,7 @@ export class Player {
 	 * canvas's current one, or without one onto the card, for `bytes`. False when the device is lost.
 	 */
 	show(memory, at = 0, target) {
+		this.drawer.firsts.length = 0;
 		this.#frame = this.#join.frame(this.#reader.read(memory, at));
 		return this.drawer.draw(this.#frame, target);
 	}
@@ -67,14 +70,30 @@ export class Player {
 	 * until all of them are there, and draws with `again`. Answers what nobody could give, as `left`.
 	 */
 	prepare(memory, at = 0) {
+		this.drawer.firsts.length = 0;
 		this.#frame = this.#join.frame(this.#reader.read(memory, at));
 		return this.left;
+	}
+
+	/**
+	 * A frame of another reader, which shows soon, as the drawer would get it, for its `lacks`. `sources` are those of
+	 * web/sources/soon.js. The frame that shows now is not touched.
+	 */
+	soon(read, sources) {
+		this.#soon ??= new Join({ ...sources, lut: (id) => this.#lut(id) });
+		return this.#soon.frame(read);
+	}
+
+	/** One layer of such a frame, which stands in `within`. */
+	soonOne(read, within) {
+		return this.#soon?.one(read, within) ?? null;
 	}
 
 	/** What fills the room is another one than before, such as a project opened anew: its texts are read afresh. */
 	fresh() {
 		this.#reader = new Reader();
 		this.#frame = null;
+		this.#soon = null;
 	}
 
 	/**

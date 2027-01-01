@@ -21,6 +21,9 @@ Plain modules, no build step. A page needs `show.js` only.
 | `breaks.js` | Breaks in long work, so that the computer stays usable |
 | `look.js` | `lookThrough`: a finished file beside its timeline |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
+| `ahead.js`, `cast.js`, `soon.js`, `early.js` | gets ready what shows soon: when, what is new in a frame, its sources, what was painted early |
+| `rooms.js` | the rooms in the module's memory that frames and sounds are written into |
+| `slowest.js` | the slowest pictures while a film plays, and what had to be made in each |
 
 ## Use
 
@@ -68,6 +71,14 @@ show.close();
 `show.quality = "full"`, `"half"`, `"quarter"` or `"automatic"`; `QUALITIES` is the list. It is a setting of the page and stands in no project. `half` draws half the width and half the height. **Give the canvas its size on the page with CSS** and tell `resize` the pixels there is room for, as always: `show` sets `canvas.width` and `canvas.height` to its share of them, and the browser stretches the picture. Texts, boxes and `textSizes` stay where they are. `still`, `save` and `export` are full whatever is set. With `weak` given to `open`, for a phone, `automatic` begins at half while it plays, and takes more when that went well for a while.
 
 `automatic` is full while it stands still. While it plays it goes a step down when more than one picture in eight is missing over 0.7 seconds, and a step up again after 4 smooth seconds; when that was too much, it waits twice as long before the next try, up to a minute. A step down that did not bring the pictures at least 15 % sooner is taken back, and none is tried for 5 seconds, then 10, up to a minute; and no step leaves less than 50,000 points, which are never what is slow. The next play begins with the step the last one ended with. `show.share` is what is drawn now: 1, 0.5 or 0.25.
+
+### What is got ready
+
+While a film plays, `ahead.js` looks at the frames to come. Where something shows that did not show in the one before (a clip, an effect that begins to change something, a transition, a 3D scene), that frame is a plan, and what it needs is made one thing at a time in the time that is left between two pictures of the screen: 2 seconds ahead (as many times more as it plays faster) models are loaded, and the programs of both graphics libraries compiled beside the page; 0.8 seconds ahead files are opened, texts and shapes painted, pictures sent to the card, large ones in parts, and 3D drawn once through a window of one point. The frame is joined and drawn for that as any other, with a stage that only writes down what it lacks (`web/gpu/dry.js`), so nothing has to be listed by hand.
+
+After a jump and after an edit it looks afresh. What was ready and did not show is let go of after 4 seconds, and a second after the film stops. A film that stands still does nothing, and a still, a saved frame and an export have none of this: they wait for what they need as ever.
+
+`show.measure(20)` writes down the slowest pictures of the screen while it plays, and `show.measured.list` answers them: `{ seconds, gap, drawing, ahead, firsts }`, where `gap` is the milliseconds until the next picture and `firsts` names what had to be made in the middle of drawing. In the editor: `editor.measure()`, play, `editor.slowest()`. `show.stats.firsts` has those of the last picture.
 
 ### The export
 
@@ -183,6 +194,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 - `address(kind, name)`, as above, and `changed()`: call it when something arrived and the same moment looks different now.
 - `exact`: true for a still or an export. Then answer nothing until everything of the moment is there.
 - `arrived()`: a number that is another one when a picture, a font or a file has come: a flat clip whose settings are the same can look different then.
+- `soon`: what `soonLayer` and `soonSpace` ask for the flat clips of a space that shows soon: see `soon.js`.
 - `standing(layer, frame)`: where the letters of a text stand, for one with a thickness: see `Texts.standing` in `text.js`.
 - `flat(layer, frame, scale, keep)`: the picture of a flat clip in the space (video, text, sticker, compound clip) with its effects and masks: `{ texture, width, height }`, or nothing yet. `width` and `height` are how large it stands, in pixels of the frame, with its `scale x` and `scale y` in it and the room a glow takes. Place, turns, opacity and mirroring (a scale below 0) are yours. `scale` is how many pixels you want for one of the frame. Hand the last answer in as `keep`, one for each layer and frame: its texture is used again, or destroyed and replaced. Destroy it when the clip is gone.
 
@@ -194,6 +206,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 | `layer(layer, frame, scale)` | a 3D model, or a text with `text3d.enabled`, that stands alone on a flat canvas. In a space it comes with the `items` |
 | `waiting`, `settled()` | something of the last moment is still on its way; resolves when it is there or cannot come |
 | `notes`, `forget(name)`, `warm(layer, early)` | `{ name, problem }` in plain words; a file has other bytes; this comes in less than a second (the last two may be missing) |
+| `soonLayer(layer, frame, scale, work)`, `soonSpace(frame, layer, scale, work, isNear)`, `letGoSoon(time)` | one step of getting it ready, called until the answer is `"done"`; let go of what never showed (these may be missing) |
 | `close()` | let go of every texture, buffer and file |
 
 - **The answer** of `space` and `layer` is `{ texture }`, or null: then the clip is left out. The texture is `rgba8unorm`, of that device, usable as `TEXTURE_BINDING`, with colours multiplied by their opacity, and stays yours. **Submit your work before you answer**: the frame is drawn right after. Write into the same texture again, and keep it as it is until the next `begin()`.

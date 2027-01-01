@@ -3,6 +3,7 @@
 // kept until then, as texts are. README.md says what each setting does and what is taken for granted.
 
 import { gradientFor } from "../gpu/gradient.js";
+import { Early } from "./early.js";
 import { MOVING } from "./moving.js";
 import { makeCanvas, Signature } from "./text.js";
 
@@ -262,12 +263,21 @@ function arc(into, x0, y0, rx, ry, turn, large, sweep, x1, y1) {
 	}
 }
 
+function newEntry() {
+	const entry = { a: -1, b: -1, canvas: null, clip: null, values: {}, source: { image: null, slot: null, version: 0, size: [1, 1] } };
+	entry.source.slot = entry;
+	return entry;
+}
+
 export class Graphics {
 	/** How many graphics were painted so far. */
 	painted = 0;
+	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
+	firsts = [];
 	/** What could not be drawn and why, in plain words: `{ name, problem }`. Each kind is named once. */
 	notes = [];
 	#of = new WeakMap();
+	#early = new Early();
 	#sign = new Signature();
 	#icons = new Map();
 	#seen = 0;
@@ -302,6 +312,23 @@ export class Graphics {
 	 * Nothing for a kind that is not painted here.
 	 */
 	source(layer, frame, scale = 1) {
+		return this.#source(layer, frame, scale, false, true);
+	}
+
+	/**
+	 * The same for one that shows soon: painted once, it waits until `source` is asked for it. Where it would have to be
+	 * painted and `may` is false the answer is undefined.
+	 */
+	early(layer, frame, scale, may) {
+		return this.#source(layer, frame, scale, true, may);
+	}
+
+	/** Lets go of what was painted early before `time`, by the clock of the page, and never shown. */
+	letGoSoon(time) {
+		this.#early.letGo(time);
+	}
+
+	#source(layer, frame, scale, isEarly, may) {
 		const kind = layer.name;
 		const names = SETTINGS[kind];
 		if (!names) {
@@ -311,12 +338,8 @@ export class Graphics {
 			}
 			return null;
 		}
-		let entry = this.#of.get(layer);
-		if (!entry) {
-			entry = { a: -1, b: -1, canvas: null, values: {}, source: { image: null, slot: null, version: 0, size: [1, 1] } };
-			entry.source.slot = entry;
-			this.#of.set(layer, entry);
-		}
+		let entry = isEarly ? newEntry() : this.#of.get(layer);
+		if (!entry) this.#of.set(layer, (entry = newEntry()));
 		const look = layer.look;
 		// A shape is painted in the box it is seen in: a wide one has lines as thick at its sides as above, and round
 		// corners. An icon is a picture, and is stretched as one.
@@ -343,6 +366,23 @@ export class Graphics {
 			sign.number(moving.step(s, layer.seconds, layer.duration));
 		}
 		if (sign.a === entry.a && sign.b === entry.b && entry.canvas) return entry.source;
+		const key = `${sign.a} ${sign.b}`;
+		if (isEarly) {
+			const found = this.#early.find(key);
+			if (found) return found.source;
+			if (!may) return undefined;
+			const spare = this.#early.spare();
+			if (spare) entry = spare;
+			this.#early.put(key, entry);
+		} else {
+			const ready = this.#early.take(key, entry);
+			if (ready) {
+				this.#of.set(layer, ready);
+				return ready.source;
+			}
+			if (entry.clip !== layer.clip) this.firsts.push(`graphic ${layer.clip}`);
+		}
+		entry.clip = layer.clip;
 		entry.a = sign.a;
 		entry.b = sign.b;
 		if (!moving) read(layer, kind, names, s);

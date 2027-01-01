@@ -129,6 +129,9 @@ window.editor = {
 	picture: () => player.picture,
 	still: (how) => player.still(how),
 	sounds: () => player.sounds,
+	// Where a film stops for a moment: `measure()`, play it, then `slowest()`.
+	measure: (most) => player.measure(most),
+	slowest: () => player.measured,
 };
 wake();
 

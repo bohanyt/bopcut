@@ -79,6 +79,8 @@ const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Da
 export class Videos {
 	/** What could not be shown and why, in plain words: `{ name, problem }`. */
 	notes = [];
+	/** Decoders that were opened for a picture that needed them at once, in words, since somebody emptied the list. */
+	firsts = [];
 	/** For the checks: frames decoded, look-ups in a file, decoders open now. */
 	stats = { decoded: 0, lookups: 0, open: 0 };
 	#address;
@@ -329,6 +331,7 @@ export class Videos {
 			reader = newReader(file);
 			this.#readers.set(key, reader);
 			this.stats.open++;
+			this.firsts.push(`decoder ${file.name}`);
 		}
 		if (reader.last !== null) {
 			if (t < reader.last - EPS) reader.back = true;
@@ -389,6 +392,21 @@ export class Videos {
 		reader.pass = this.#pass;
 		if (reader.file.state === "open") this.#serve(reader);
 		else if (reader.file.state === "plain") this.#servePlain(reader);
+	}
+
+	/**
+	 * The picture a clip that comes soon shows first, at `ticks` of its file, opened as `warm` does: null while it is on its
+	 * way, and undefined when there is nothing to wait for.
+	 */
+	early(clip, media, ticks) {
+		this.warm(clip, media, ticks);
+		const file = this.#files.get(media);
+		const light = this.#files.get(lightOf(media));
+		if (file?.state === "opening" || light?.state === "opening") return null;
+		const key = `${clip}|${media}|0`;
+		const reader = this.#readers.get(lightOf(key)) ?? this.#readers.get(key);
+		if (!reader || reader.file.state === "broken" || reader.badUntil !== null) return undefined;
+		return reader.source.image && !reader.seeking ? reader.source : null;
 	}
 
 	/** Clips were moved: a decoder that was opened for one that comes soon may have to go elsewhere. */
