@@ -351,7 +351,7 @@ for (const [kind, name, params, numbers] of mixes) {
 			`mix-${name}-${i + 1}`,
 			"transition",
 			[{ transition: { kind, numbers, share: frames / 29, from: layer("scene"), to: layer("scene-2") } }],
-			{ mix: { kind, params, frames }, noisy: kind === "glitch" || kind === "film-burn" || kind === "burn" },
+			{ mix: { kind, params, frames }, noisy: kind === "film-burn" || kind === "burn" },
 		);
 	});
 }
@@ -443,7 +443,6 @@ const OWN_LIMITS = [
 	["mix-warp", 45, 30, "squeezes the picture many times over at its edge and reads one point of it"],
 	["mix-cross-zoom-full", 35, 34, "the taps of the smear begin at another place in each pixel: fine noise in place of stripes"],
 	["mix-burn", null, 30, "its patches come from noise"],
-	["mix-glitch", null, 34, "strips jump by a made-up number"],
 	["mix-film-burn", null, 34, "its light is a look, not a formula"],
 ];
 for (const c of cases) {

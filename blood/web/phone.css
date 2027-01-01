@@ -180,7 +180,7 @@ body.fingers {
 .phone.over-preview #asides { visibility: hidden; }
 
 /* The windows over the editor (overlays.js, export.js, links.js) and the cards. */
-.fingers :is(#dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .panel *) { min-height: 44px; }
+.fingers :is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .panel *) { min-height: 44px; }
 .fingers :is(#projects, #export, #versions, #rules, #storage, #links, #waiting, #changes, #small, #away, .aside, .coming) button.signed { width: 44px; height: 44px; }
 .fingers :is(#dialog, #icons, #links) input:not([type="radio"], [type="checkbox"]) { height: 44px; }
 .fingers :is(#projects, #storage) li { min-height: 48px; }
@@ -199,7 +199,7 @@ body.fingers {
 .fingers .aside-small { min-height: 44px; }
 .fingers #tile-name { height: 44px; }
 
-.phone :is(#dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again, #projects, #export, #versions, #rules, #storage, #links) {
+.phone :is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again, #projects, #export, #versions, #rules, #storage, #links) {
 	width: 100%;
 	max-width: none;
 	max-height: calc(var(--seen, 100dvh) - var(--above) - 12px);
@@ -209,8 +209,8 @@ body.fingers {
 	border-radius: 14px 14px 0 0;
 }
 .phone :is(#projects, #export, #versions, #rules, #storage, #links) { padding: 0 var(--end) var(--below) var(--start); }
-.phone :is(#dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) { padding: 16px 16px calc(16px + var(--below)); }
-.phone :is(#dialog, #like, #cameras, #icons, #swap, #save-it, #template, #again) .buttons button { flex: 1; }
+.phone :is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) { padding: 16px 16px calc(16px + var(--below)); }
+.phone :is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again) .buttons button { flex: 1; }
 .phone :is(#projects, #storage) ul { flex: 1; min-height: 0; overscroll-behavior: contain; }
 .phone #versions ul, .phone #links ul { max-height: none; }
 .phone #export .panel .row:not(.switch) { grid-template-columns: minmax(84px, 28%) minmax(0, 1fr) auto auto; }

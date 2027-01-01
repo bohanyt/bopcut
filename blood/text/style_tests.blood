@@ -94,7 +94,8 @@ test "what a person set on a text stays, unless the message says over" {
     assert persons(mut c, "cap-1", "params.color")
     assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ff0000"}"##) == "A person set params.color on the clip \"cap-1\". Send the same with \"over\":true to change it anyway."
     assert send(mut c, "style", r##"{"color":"#ff0000"}"##) == r#"ok {"texts":3,"left":["cap-1 params.color"]}"#
-    assert setting(c.project, "cap-1", "color") == "null" && setting(c.project, "cap-2", "color") == "\"#ff0000\""
+    // It stays white, as its style has it.
+    assert setting(c.project, "cap-1", "color") == "\"#ffffff\"" && setting(c.project, "cap-2", "color") == "\"#ff0000\""
     assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ff0000","over":true}"##) == r#"ok {"texts":1}"#
     assert setting(c.project, "cap-1", "color") == "\"#ff0000\""
 }
@@ -306,4 +307,11 @@ test "a size in pixels becomes one of here, and the answer says so" {
     let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","size":40}"#)
     assert setting(c.project, "a", "fontSize") == "40"
     assert send(mut c, "style", r#"{"clip":"a","style":{"size":48}}"#).contains("that is 2.3 here") && setting(c.project, "a", "fontSize") == "2.3"
+}
+
+test "every ready style names its letters and its color, so none is left over from the one before" {
+    for (name, font, color) in [("bold", "Montserrat", "#ffffff"), ("outline", "Anton", "#ffffff"), ("box", "Poppins", "#111111"), ("keyword", "Montserrat", "#ffffff"), ("pop", "Luckiest Guy", "#ffe14d"), ("title", "Bebas Neue", "#ffffff")] {
+        let look = starter(name) ?? { assert false; return }
+        assert look.text("fontFamily") == .Some(font.clone()) && look.text("color") == .Some(color.clone()) && look.text("fontWeight").is_some()
+    }
 }

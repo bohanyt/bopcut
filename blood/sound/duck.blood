@@ -190,6 +190,16 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     let speech = if feature.has(ask, "speech") { speech_in(ask)? } else { spoken(s, picked.ids) }
     if speech.is_empty() && !feature.has(ask, "speech") { speech = said_in(ask, s, picked.ids) }
+    let person = is_person(ask)?
+    let is_id = person && in_indonesian(ask)?
+    if person && !feature.has(ask, "speech") {
+        // Who speaks without a word that anybody wrote down is found by how loud it is, which the page measures.
+        let voices = unread_voices(ask, s, picked.ids, !speech.is_empty())
+        let files = files_played(s, voices)
+        if !files.is_empty() && !feature.has(ask, "loud") { return loud_first(s, picked.ids, files, is_id) }
+        speech.append_move(heard_in(ask, s, voices))
+    }
+    if person && speech.is_empty() { fail no(in_words("Nobody speaks here, so nothing changes.", is_id)) }
     if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}, or the words of the recording once with media.words. Nobody talks in it? sound.set with \"volume\" makes a song quieter.") }
     let places: u64 = 0
     let heard = false
@@ -212,8 +222,10 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
         edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) })))
     }
+    if !heard && person { fail no(in_words("Nobody speaks while this plays, so nothing changes.", is_id)) }
     if !heard { fail no("Nobody speaks while this plays, from ${std.text.join(plays, ", ")}. \"speech\" counts in seconds of the timeline, not of the clip.") }
     v.text("down", "${num(0.0 - d.amount)} dB, ${places} ${if places == 1 { "time" } else { "times" }}")
+    if person { v.text("told", in_words("Now it is quieter while somebody speaks.", is_id)) }
     say_gone(mut v, gone)
     answer(ask, p, "Duck", move edits, v)?
 }

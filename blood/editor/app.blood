@@ -106,6 +106,8 @@ pub enum Msg {
     OpenSettings(str)
     /// A clip is held at the sign of its effects.
     GrabSign { id: str, x: f32, y: f32 }
+    GrabLoud { id: str, x: f32, y: f32 }
+    RestLoud(str)
     /// The sheet of a phone: open at a part of a tab, and shut. And the menu of a track, or of the ground without one.
     OpenPart { place: Drawer, feature: str, part: str }
     CloseDrawer
@@ -120,7 +122,7 @@ pub struct Menu { pub about: About, pub x: f32, pub y: f32 }
 /// A clip or an edge of it that the pointer holds. Every move is worked out from how the project was
 /// at the start: the open step of the `Client`, which each move does anew.
 /// `row` is where the press was: the pointer stays with the element of that row, see `draw_grip`.
-pub struct Drag { pub id: str, pub grip: Grip, x: f32, y: f32, ids: Vec<str>, row: u64, fine: Option<timeline.Fine> = .None, open: bool = false, done: Vec<project.Edit> = [] }
+pub struct Drag { pub id: str, pub grip: Grip, x: f32, y: f32, ids: Vec<str>, row: u64, fine: Option<timeline.Fine> = .None, pull: Option<Pull> = .None, open: bool = false, done: Vec<project.Edit> = [] }
 
 /// The name of a clip or the text of a note as it was typed, which can end in a space or be empty while what
 /// is kept can't. `step` tells that it is already a step of the history: one step covers the whole text.
@@ -573,6 +575,8 @@ impl ui.App<Msg> for Editor {
             }
             .GrabSign { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab(id, .Body, x, y); s.on_sign = s.drag.is_some() }
             .GrabFine { id, fine, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_fine(id, fine, x, y) }
+            .GrabLoud { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_loud(id, x, y, false) }
+            .RestLoud(id) => { s.note = ""; s.rest_loud(id) }
             .DragTo { x, y, free } => { if !s.rests_on_sign(x, y) { s.drag_to(x, y, free) } }
             .Drop => {
                 // Nothing moved: the press was meant for the sign.

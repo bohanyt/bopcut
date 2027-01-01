@@ -14,13 +14,12 @@ export const MEASURED = {
 	rippleRings: 69.4,
 	rippleSpeed: 50.0,
 	ripplePush: 1 / 7.5,
-	/** The turning box: how far the eye is, in widths; how much smaller it is drawn half-way (times four). */
-	cubeEye: 2.55,
-	cubeBack: 0.93,
-	/** Its floor: how far under the box its picture begins, in heights; how bright; how fast that fades. */
+	/** The turning box: how far the eye is from its front, in the longer sides of the picture; how much further it goes half-way. */
+	cubeFar: 0.8 / 0.7,
+	cubeBack: 0.3,
+	/** Its floor: how far under the box its picture begins, in heights, and how bright that is at the top. */
 	cubeFloor: 0.03,
-	cubeGlint: 0.36,
-	cubeFade: 1.5,
+	cubeGlint: 0.4,
 };
 
 export const TRANSITION_WGSL = /* wgsl */ `
@@ -29,11 +28,10 @@ const ZOOM_TAPS = ${MEASURED.zoomTaps};
 const RIPPLE_RINGS = ${MEASURED.rippleRings};
 const RIPPLE_SPEED = ${MEASURED.rippleSpeed};
 const RIPPLE_PUSH = ${MEASURED.ripplePush};
-const CUBE_EYE = ${MEASURED.cubeEye};
+const CUBE_FAR = ${MEASURED.cubeFar};
 const CUBE_BACK = ${MEASURED.cubeBack};
 const CUBE_FLOOR = ${MEASURED.cubeFloor};
 const CUBE_GLINT = ${MEASURED.cubeGlint};
-const CUBE_FADE = ${MEASURED.cubeFade};
 fn going(uv: vec2f) -> vec4f { return textureSampleLevel(A, soft, uv, 0); }
 fn coming(uv: vec2f) -> vec4f { return textureSampleLevel(B, soft, uv, 0); }
 
@@ -110,53 +108,60 @@ fn mirrored(uv: vec2f) -> vec2f { return 1 - abs(1 - (abs(uv) - 2 * floor(abs(uv
 	return mix(going(mirrored(in.uv + p * push)), coming(in.uv), smoothstep(0.2, 1.0, share));
 }
 
-/// The picture that goes burns away in patches, with a glowing edge in the colour v0.yzw.
+/// The picture that goes burns away in many small patches, each with a thin glowing edge in the colour v0.yzw.
 @fragment fn mix_burn(in: Corner) -> @location(0) vec4f {
-	let share = P.v[0].x;
 	let size = P.v[1].xy;
-	let at = in.uv * size / min(size.x, size.y);
-	let n = (cloud(at * 3, 1u) * 4 + cloud(at * 6, 2u) * 2 + cloud(at * 12, 3u)) / 7;
-	// More than nothing where the fire has been.
-	let burnt = share - n;
-	let c = mix(going(in.uv), coming(in.uv), smoothstep(-0.002, 0.002, burnt));
-	let heat = smoothstep(-0.004, 0.0, burnt) * (1 - smoothstep(0.0, 0.03, burnt));
-	let ends = smoothstep(0.0, 0.08, share) * (1 - smoothstep(0.92, 1.0, share));
-	let fire = (P.v[0].yzw * 2 * heat + vec3f(heat * heat * heat)) * ends;
-	return vec4f(min(c.rgb + fire * c.a, vec3f(c.a)), c.a);
+	let at = in.uv * size / min(size.x, size.y) * 4;
+	// Four sizes of noise, each half as strong as the one before, spread over the whole time.
+	let n = (cloud(at, 1u) * 8 + cloud(at * 2, 2u) * 4 + cloud(at * 4, 3u) * 2 + cloud(at * 8, 4u)) / 16;
+	let begins = P.v[0].x * 1.05 - 0.05;
+	let stays = smoothstep(begins, begins + 0.05, clamp((n - 0.1) / 0.7, 0.0, 1.0));
+	let c = mix(coming(in.uv), going(in.uv), stays);
+	return vec4f(min(c.rgb + P.v[0].yzw * 5 * stays * (1 - stays) * c.a, vec3f(c.a)), c.a);
 }
 
-/// Strips of the picture jump sideways and its colours part, most in the middle of the transition.
+/// The picture jumps as a whole while one fades into the other, each colour another way, most at the start.
 @fragment fn mix_glitch(in: Corner) -> @location(0) vec4f {
 	let share = P.v[0].x;
-	let strength = sin(share * PI);
-	let beat = u32(share * 15);
-	let strip = u32(in.uv.y * (8 + 24 * mixed(beat, 1u, 0u)));
-	let jump = (mixed(strip, beat, 5u) - 0.5) * 0.08 * strength * step(0.7, mixed(strip, beat, 9u));
-	let apart = vec2f(0.006 * strength, 0);
-	let uv = in.uv + vec2f(jump, 0);
-	let r = mix(going(uv - apart), coming(uv - apart), share);
-	let g = mix(going(uv), coming(uv), share);
-	let b = mix(going(uv + apart), coming(uv + apart), share);
-	return vec4f(r.r, g.g, b.b, max(g.a, max(r.a, b.a)));
+	// Where it jumps to runs through 64 steps across and down, each at its own pace.
+	let beat = fract(floor(share * vec2f(1200, 3500)) / 64) - 0.5;
+	let jump = beat * 0.3 * (1 - share) * smoothstep(0.0, 0.05, share);
+	let r = mix(going(in.uv + jump * 0.2), coming(in.uv + jump * 0.2), share).r;
+	let c = mix(going(in.uv + jump * 0.3), coming(in.uv + jump * 0.3), share);
+	let b = mix(going(in.uv + jump * 0.5), coming(in.uv + jump * 0.5), share).b;
+	return vec4f(min(vec3f(r, c.g, b), vec3f(c.a)), c.a);
 }
 
-/// Warm light floods the picture from the left while one fades into the other, out of focus.
+/// A number from 0 to 1 that wanders from one whole time to the next.
+fn wanders(which: u32, time: f32) -> f32 {
+	return cloud(vec2f(time, 0), which + 61u);
+}
+/// Warm light washes over the picture, in broad waves and a few bright spots, while one turns into the other, out of focus.
 @fragment fn mix_leak(in: Corner) -> @location(0) vec4f {
 	let share = P.v[0].x;
 	let size = P.v[1].xy;
-	let short = min(size.x, size.y);
-	let swing = sin(share * PI);
-	var sum = vec4f(0);
-	for (var i = 0; i < 12; i++) {
-		let turn = f32(i) * 2.39996;
-		let far = sqrt((f32(i) + 0.5) / 12) * 0.02 * swing * short;
-		let uv = in.uv + vec2f(cos(turn), sin(turn)) * far / size;
-		sum += mix(going(uv), coming(uv), share);
+	let round = size / min(size.x, size.y);
+	let swell = sin(share * PI);
+	var light = 4.0;
+	for (var i = 0u; i < 13u; i++) {
+		let many = vec2f(mixed(i, 2u, 0u), mixed(i, 2u, 1u));
+		let late = vec2f(mixed(i, 2u, 2u), mixed(i, 2u, 3u));
+		light += sin(in.uv.x * 6 * many.x + 8 * share + late.x) * sin(in.uv.y * 6 * many.y + 6 * share + late.y);
+		let spot = vec2f(wanders(2 * i, 1.3 * share), wanders(2 * i + 1, 0.5 * share + 0.25));
+		light += 1 - clamp(length((in.uv - spot) * round) * mix(20.0, 70.0, many.x), 0.0, 1.0);
 	}
-	let c = sum / 12;
-	let at = (in.uv - vec2f(0.5 * share - 0.1, 0.3)) * size / short;
-	let light = (vec3f(1.0, 0.8, 0.45) * exp(-2.2 * dot(at, at)) * 1.6 + vec3f(0.25, 0.11, 0.05)) * swing;
-	return vec4f(min(c.rgb + light * c.a, vec3f(c.a)), c.a);
+	let glow = pow(abs(light / 11 * vec3f(1, 0.7, 0.6)), vec3f(1, 2 - swell, 1.3)) * swell;
+	// The change itself is fast, in the middle.
+	let k = select(1 - 0.5 * pow(2 - 2 * share, 10.0), 0.5 * pow(2 * share, 10.0), share < 0.5);
+	let near = 0.5 + (in.uv - 0.5) * (1 + 0.05 * swell * wanders(40u, 5 * share));
+	var sum = vec4f(0);
+	for (var i = 0; i < 24; i++) {
+		let turn = f32(i) * 2.39996;
+		let uv = near + vec2f(cos(turn), sin(turn)) * (f32(i) + mixed2(in.at.xy, u32(i) + 64u)) / 24 * 0.03 * swell;
+		sum += mix(going(uv), coming(uv), k);
+	}
+	let c = sum / 24;
+	return vec4f(min(c.rgb + glow * c.a, vec3f(c.a)), c.a);
 }
 
 /// A wipe that pulls both pictures towards the middle at its edge: the one that goes is drawn as much smaller
@@ -171,21 +176,24 @@ fn mirrored(uv: vec2f) -> vec2f { return 1 - abs(1 - (abs(uv) - 2 * floor(abs(uv
 }
 
 /// One point of the turning box. Seen from above, as x and depth in widths of the picture, the box is a square
-/// around the middle; the eye looks at it from CUBE_EYE widths. The side that goes turns away to the right and
+/// around the middle; the eye looks at it from CUBE_FAR times the longer side before its front. The side that goes turns away to the right and
 /// the one that comes turns in from the left, each darker the further it faces away. Below the box lies a
 /// floor that shows it faintly.
 fn box_at(uv: vec2f, share: f32, tall: f32) -> vec4f {
 	let turn = smoothstep(0.0, 1.0, share) * PI / 2;
-	let zoom = (CUBE_EYE - 0.5) * (1 - CUBE_BACK * share * (1 - share));
+	let front = CUBE_FAR * max(1.0, tall);
+	let eye = front + 0.5;
+	let swing = sin(share * PI);
+	let zoom = front / (1 + CUBE_BACK * swing);
 	let sx = (uv.x - 0.5) / zoom;
 	let sy = (uv.y - 0.5) * tall / zoom;
 	for (var side = 0; side < 2; side++) {
 		let a0 = turn - PI / 4 + (f32(side) - 1) * PI / 2;
 		let corner = sqrt(0.5) * vec2f(sin(a0), -cos(a0));
 		let run = sqrt(0.5) * vec2f(cos(a0), sin(a0)) - corner;
-		let a = (sx * (CUBE_EYE + corner.y) - corner.x) / (run.x - sx * run.y);
+		let a = (sx * (eye + corner.y) - corner.x) / (run.x - sx * run.y);
 		if (!(a >= 0 && a <= 1)) { continue; }
-		let v = sy * (CUBE_EYE + corner.y + a * run.y) / tall + 0.5;
+		let v = sy * (eye + corner.y + a * run.y) / tall + 0.5;
 		if (v < 0) { continue; }
 		var at = vec2f(a, v);
 		var glint = 1.0;
@@ -193,7 +201,8 @@ fn box_at(uv: vec2f, share: f32, tall: f32) -> vec4f {
 			let under = v - 1 - CUBE_FLOOR;
 			if (under < 0) { continue; }
 			at.y = 1 - under;
-			glint = CUBE_GLINT * max(0.0, 1 - CUBE_FADE * under);
+			if (under > 1) { continue; }
+			glint = CUBE_GLINT * (1 - under) * (1 - under) * min(6 * swing, 1.0);
 		}
 		if (side == 0) {
 			let c = coming(at);

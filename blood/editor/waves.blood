@@ -160,7 +160,7 @@ pub fn Editor.wave_sounds(s: Editor, files: picture.Media) -> Vec<picture.Sound>
 pub fn Editor.waves_heard(mut s: Editor) { s.waves_told = s.wave_serial }
 
 /// Only the pictures in view are declared, laid out from the right like those of a film.
-priv fn draw_wave(at: Span, wave: Wave, mut v: ui.View<Msg>) {
+fn draw_wave(at: Span, wave: Wave, mut v: ui.View<Msg>) {
     let k = std.f32.floor((at.a - at.from) / WAVE_W)
     let end = std.f32.ceil((at.b - at.from) / WAVE_W)
     v.col("wave", ui.Box { h: px(wave.high), align: .End }) { mut v =>
@@ -177,7 +177,7 @@ priv fn draw_wave(at: Span, wave: Wave, mut v: ui.View<Msg>) {
 priv fn draw_sounding(s: Editor, t: project.Track, c: project.Clip, at: Span, wave: Wave, h: f32, mut v: ui.View<Msg>) {
     let heard = s.heard_of(c.id)
     v.stack("sounding", ui.Box { h: px(h) }) { mut v =>
-        v.col("foot", ui.Box { h: px(h - s.theme.clip_border), justify: .End }) { mut v => draw_wave(at, wave, mut v) }
+        v.col("foot", ui.Box { h: px(h - s.theme.clip_border), justify: .End }) { mut v => draw_heard(s, t, c, at, wave, mut v) }
         if heard is .Some(x) { if !x.beats.is_empty() { draw_beats(s, c, x, at, mut v) } }
         draw_title(s, t, c, at.b - at.a, s.theme.clip_title_h, if heard is .Some(x) { x.plays.clone() } else { "" }, mut v)
     }

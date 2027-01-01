@@ -22,11 +22,11 @@ const TALK = simple(
 
 const STYLES = [
 	["Bold", (p) => p["caption.activeEnabled"] === true || p.fontWeight === "bold"],
-	["Outline", (p) => (p["stroke.inner.width"] ?? 0) > 0.15],
-	["Box", (p) => p["background.enabled"] === true],
+	["Outline", (p) => p.fontFamily === "Anton" && p["stroke.inner.width"] > 0 && p["stroke.outer.width"] > p["stroke.inner.width"]],
+	["Box", (p) => p.fontFamily === "Poppins" && p["background.enabled"] === true],
 	["Keyword", (p) => typeof p["caption.highlightColor"] === "string"],
-	["Pop", (p) => p["caption.reveal"] === true],
-	["Title", (p) => p.textCase === "upper"],
+	["Pop", (p) => p.fontFamily === "Luckiest Guy" && p["caption.reveal"] === true],
+	["Title", (p) => p.fontFamily === "Bebas Neue" && p.textCase === "upper"],
 ];
 
 export default async function (page, check, { steps }) {

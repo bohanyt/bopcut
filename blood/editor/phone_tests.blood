@@ -72,7 +72,7 @@ test "with nothing selected the row adds, and its buttons open the bin in a shee
 test "with a clip selected the row changes it, and its sheet goes with the selection" {
     let p = in_hand(390.0, 844.0)
     p.press(clip(1, 2))
-    let keys: [str; 8] = ["leave", "split", "delete", "speed", "beside sound", "beside place", "copy", "more"]
+    let keys: [str; 8] = ["leave", "split-picked", "delete", "speed", "beside sound", "beside place", "copy", "more"]
     for key in keys { assert laid(p).bar.any({ one => one.key == key }) }
     assert !foot(p, "open media")
     p.says("bar", "speed")
@@ -134,4 +134,18 @@ test "a screen for fingers that is no phone keeps the frame, with larger buttons
     assert head.rect.h == 48.0 && p.win.surface(editor.BIN_SLOT).is_some() && !laid(p).phone && laid(p).drawer == ""
     p.says("tabs", "2")
     assert laid(p).drawer == ""
+}
+
+test "Split on a phone cuts the selected clip and leaves what is over it whole" {
+    let p = in_hand(390.0, 844.0)
+    p.app.seek(1500 * 120)
+    let all = p.app.clips
+    p.press(clip(1, 1))
+    assert foot(p, "split-picked")
+    p.says("bar", "split-picked")
+    // The title from 1 to 2.8 s is under the playhead, too.
+    assert p.app.clips == all + 1 && p.spot(5) == (1000, 1800) && p.spot(1).1 == 1500
+    // Away from the clip there is nothing to cut.
+    p.app.seek(11000 * 120)
+    assert !foot(p, "split-picked")
 }

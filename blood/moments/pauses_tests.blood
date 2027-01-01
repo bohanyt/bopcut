@@ -89,3 +89,31 @@ test "cameras without sound beside the microphones hold no cut back" {
     c.project.scenes[1].tracks.main.clips[0].params.set("muted", .Flag(true))
     assert send(mut c, "tighten", with(r#"{"try":true}"#, WORDS)).starts_with("{\"cuts\":3,")
 }
+
+/// What the page sends for a person, with what it measured of a file.
+priv fn by_ear(clip: str, file: str, quiet: str, more: str) -> str {
+    let levels: Vec<str> = []
+    for _ in 0..40 { levels.push("-20") }
+    let end = "}"
+    "{\"clips\":[\"$clip\"],\"voices\":[\"$clip\"],\"person\":true,\"words\":{},\"loud\":{\"$file\":{\"step\":0.5,\"levels\":[${std.text.join(levels, ",")}],\"quiet\":$quiet$end$end$more$end"
+}
+
+test "without words a person's own voice is cut where it is quiet, and the count comes first" {
+    // The song is the voice this time: a sound that nobody knows a word of.
+    let c = talk()
+    c.project.scenes[0].tracks.main.clips = []
+    let quiet = "[[2,3],[5,5.3],[8,10]]"
+    let before = project.save(c.project)
+    let tried = send(mut c, "tighten", by_ear("song", "tune", quiet, ",\"try\":true"))
+    assert tried.starts_with("{\"cuts\":2,\"removed\":") && project.save(c.project) == before
+    // A pause of 0.3 seconds counts when that is asked for.
+    assert send(mut c, "tighten", by_ear("song", "tune", quiet, ",\"shortest\":0.3,\"try\":true")).starts_with("{\"cuts\":3,")
+    assert send(mut c, "tighten", by_ear("song", "tune", quiet, ",\"shortest\":4,\"try\":true")).starts_with("{\"cuts\":0,")
+    assert send(mut c, "tighten", by_ear("song", "tune", quiet, ",\"shortest\":4,\"lang\":\"id\"")) == "Tidak ada jeda sepanjang itu."
+    assert send(mut c, "tighten", by_ear("song", "tune", quiet, "")).starts_with("ok {\"cuts\":2,")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // Where nothing is heard at all, and where it never stops.
+    assert send(mut c, "tighten", by_ear("song", "tune", "[[0,20]]", ",\"lang\":\"id\"")) == "Tidak ada yang terdengar bicara di sini."
+    assert send(mut c, "tighten", by_ear("song", "tune", "[]", ",\"try\":true")).starts_with("{\"cuts\":0,")
+}

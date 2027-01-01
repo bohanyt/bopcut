@@ -20,7 +20,7 @@ Every message that changes something is one step. Seconds are those of the file,
 | `moments.footage` | `goal`, `start`, `items` (`media`, `title`, `why`, `from`, `to`, `same`); `label`, `duration`, `track`, `replaces` | Files for one place on the timeline, for the person to pick one of: 6 at most |
 | `moments.cards` | `goal` | The footage that was proposed, and what the person made of it |
 | `moments.pick` | `card` | Puts a card on the timeline, or in the place of the one picked before. `left` in the answer: clips that still show that one |
-| `moments.tighten` | `clip`, `clips`, `from`, `to`; `shortest`, `pad`, `fillers`, `lead`, `tail`, `music`, `try` | Pauses and every "eh" out of the timeline. What comes after moves up, on all tracks |
+| `moments.tighten` | `clip`, `clips`, `from`, `to`; `shortest`, `pad`, `fillers`, `lead`, `tail`, `music`, `try` | Pauses and every "eh" out of the timeline. What comes after moves up, on all tracks. A person first sees the count (`web/pauses.js`), and without words the clips in `"voices"` are cut where `"loud"` says that they are quiet |
 | `moments.tools` | `clip`, `clips` | The quick tools that fit |
 | `moments.quick` | `tool`; `clip`, `clips` | One of them: `tighten`, `clean`, `captions`, `duck`, `beats`, `fade`. `face` is only for a person, who clicks the nose; `place.face` is the message |
 

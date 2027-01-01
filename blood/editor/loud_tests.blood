@@ -1,0 +1,162 @@
+/// The line over the sound of a clip: pulled with the pointer and by a finger, and where there is none.
+namespace editor.window_tests
+
+fn loud_line(row: u64, id: u64) -> ui.Id { clip(row, id).child("sounding").child("foot").child("heard").child("loud").child("line") }
+fn loud_chip() -> ui.Id { area().child("loud now") }
+
+/// The sample, with sounds that are drawn.
+fn open_heard() -> Page {
+    let p = open()
+    p.tell(SOUNDS)
+    p.redraw()
+    p
+}
+
+fn volume_of(p: Page, id: u64) -> f64 { if p.app.scene().clip("c$id") is .Some(c) { c.params.number("volume") ?? 0.0 } else { -99.0 } }
+
+/// Presses the line of the music and goes `by` points up or down.
+fn Page.pull_loud(mut p: Page, by: f32) -> (f32, f32) {
+    // Long after the press before, so that the two are not a double one.
+    p.now += 1000000000
+    let r = p.rect(loud_line(2, 8))
+    let (x, y) = (r.x + 120.0, r.y + 0.5)
+    p.at(ui.engine.EV_DOWN, x, y)
+    p.at(ui.engine.EV_MOVE, x, y + by / 2.0)
+    p.at(ui.engine.EV_MOVE, x + 1.0, y + by)
+    (x + 1.0, y + by)
+}
+
+test "the line over a sound is pulled for the volume of all of it, as one step" {
+    let p = open_heard()
+    let line = p.rect(loud_line(2, 8))
+    assert line.w > 200.0 && line.h == 1.0
+    let (x, y) = p.pull_loud(35.0)
+    // 0 dB holds it for three points, and half of the way down is half as high: -12 dB.
+    assert volume_of(p, 8) == -12.0 && p.shows(loud_chip()) && p.app.drag.is_some()
+    p.at(ui.engine.EV_UP, x, y)
+    assert p.picked() == "c8" && p.spot(8) == (0, 7000) && !p.app.work.is_open() && !p.shows(loud_chip())
+    assert p.app.work.undo_label() == .Some("Volume") && p.rect(loud_line(2, 8)).y > line.y
+    // From there it goes on, past 0 dB.
+    let up = p.pull_loud(-70.0)
+    assert volume_of(p, 8) > 9.0 && volume_of(p, 8) < 11.0
+    p.at(ui.engine.EV_UP, up.0, up.1)
+    p.tool("undo")
+    assert volume_of(p, 8) == -12.0
+    p.tool("undo")
+    assert volume_of(p, 8) == 0.0 && p.app.work.undo_label().is_none() && p.rect(loud_line(2, 8)).y == line.y
+}
+
+test "0 dB is felt, the ends stop it, and a double press sets it back" {
+    let p = open_heard()
+    let (x, y) = p.pull_loud(3.0)
+    assert volume_of(p, 8) == 0.0
+    p.at(ui.engine.EV_MOVE, x, y - 300.0)
+    assert volume_of(p, 8) == 20.0
+    p.at(ui.engine.EV_MOVE, x, y + 300.0)
+    assert volume_of(p, 8) == -60.0
+    p.at(ui.engine.EV_MOVE, x, y)
+    p.at(ui.engine.EV_UP, x, y)
+    // Nothing came of it, so it is no step.
+    assert volume_of(p, 8) == 0.0 && p.app.work.undo_label().is_none()
+    let down = p.pull_loud(20.0)
+    p.at(ui.engine.EV_UP, down.0, down.1)
+    let was = volume_of(p, 8)
+    assert was < -5.0 && was > -7.0
+    let r = p.rect(loud_line(2, 8))
+    p.now += 1000000000
+    for _ in 0..2 {
+        p.at(ui.engine.EV_DOWN, r.x + 200.0, r.y)
+        p.at(ui.engine.EV_UP, r.x + 200.0, r.y)
+    }
+    assert volume_of(p, 8) == 0.0
+    p.tool("undo")
+    assert volume_of(p, 8) == was
+}
+
+test "with Shift it goes slower, from where it is" {
+    let p = open_heard()
+    let (x, y) = p.pull_loud(35.0)
+    p.send(ui.engine.EV_MOVE, SHIFT, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    assert volume_of(p, 8) == -12.0
+    p.send(ui.engine.EV_MOVE, SHIFT, (x * 16.0).to_i32(), ((y - 10.0) * 16.0).to_i32())
+    assert volume_of(p, 8) > -11.5 && volume_of(p, 8) < -10.0
+    // Escape puts it back.
+    p.key(27, 0)
+    assert volume_of(p, 8) == 0.0 && p.app.drag.is_none() && p.app.work.undo_label().is_none()
+}
+
+test "sideways from the line the clip goes along, and its ends are still trimmed" {
+    let p = open_heard()
+    let r = p.rect(clip(2, 8))
+    let y = p.rect(loud_line(2, 8)).y
+    p.drag(r.x + 120.0, y, 20.0)
+    assert p.spot(8).0 > 0 && volume_of(p, 8) == 0.0 && p.app.work.undo_label() == .Some("Move")
+    p.tool("undo")
+    p.drag(r.right() - 3.0, y, -40.0)
+    assert p.spot(8).1 < 7000 && volume_of(p, 8) == 0.0 && p.app.work.undo_label() == .Some("Trim")
+}
+
+test "a clip whose volume has keys, and one without a sound to see, have no line" {
+    let p = open_heard()
+    assert p.shows(loud_line(2, 8)) && !p.shows(loud_line(2, 10))
+    let _ = try p.app.make("\"do\":\"animation.keys\",\"scene\":\"s\",\"clip\":\"c8\",\"set\":\"volume\",\"keys\":[[0,-6],[3,0]],\"mode\":\"forced\"", "")
+    p.redraw()
+    assert p.app.scene().clip("c8") is .Some(c) && c.animations.len() == 1
+    assert !p.shows(loud_line(2, 8)) && p.shows(clip(2, 8).child("sounding").child("foot").child("heard").child("wave"))
+}
+
+/// How far the line that is drawn on a clip is from where a press takes it, or -1 when none is drawn.
+fn loud_apart(p: Page, row: u64, id: u64) -> f32 {
+    let place = if p.app.docked() { root().child("cards").child("at timeline").child("card") } else { root() }
+    let at = place.child("tl").child("area").child("rows").child("lanes").child("track").index(row).child("clips").child("clip c$id")
+    let heard = if p.app.style.stands.name_over { at.child("over").child("foot").child("sound") } else if row == 1 { at } else { at.child("sounding").child("foot") }
+    let line = p.win.rect_of(heard.child("heard").child("loud").child("line")) ?? return -1.0
+    let found = p.app.scene().find_clip("c$id") ?? return -2.0
+    let t = p.app.scene().track_at(found.track) ?? return -3.0
+    let c = p.app.scene().clip_at(found) ?? return -4.0
+    let r = p.rect(at)
+    let to = p.app.loud_at(t, c, r.w, r.h) ?? return -5.0
+    (line.y - r.y - to).abs()
+}
+
+test "in every style a press finds the line where it is drawn" {
+    for kind in [shell.Kind.Plain, .CapCut, .Premiere, .Resolve, .AfterEffects, .Filmora, .Own] {
+        let p = open()
+        p.app.settle_in(shell.Settings { kind })
+        p.app.lay()
+        p.tell(SOUNDS)
+        p.tell(r#"{"kind":"media","list":[{"id":"m2","name":"b.webm","len":984000,"first":11,"count":8,"sound":true}]}"#)
+        p.redraw()
+        let (video, music) = (loud_apart(p, 1, 2), loud_apart(p, 2, 8))
+        assert music >= 0.0
+        // There the sound of a video is too low for a line.
+        if kind == .AfterEffects { assert video == -1.0 && music < 0.5; continue }
+        assert video >= 0.0
+        assert video < 0.5
+        assert music < 0.5
+    }
+}
+
+test "a finger pulls the knob of the selected clip" {
+    let p = in_hand(390.0, 844.0)
+    p.tell(SOUNDS)
+    p.redraw()
+    assert p.win.surface(editor.LOUD_SLOT) is .None
+    p.press(clip(2, 8))
+    // All of the film is in view, and the clip too narrow for a knob between its handles.
+    assert p.win.surface(editor.LOUD_SLOT) is .None
+    for _ in 0..2 { p.tell("{\"kind\":\"pinch\",\"closer\":true}") }
+    let .Some(knob) = p.win.surface(editor.LOUD_SLOT) else { assert false; return }
+    let r = p.rect(clip(2, 8))
+    let (x, y) = (knob.rect.x + knob.rect.w / 2.0, knob.rect.y + knob.rect.h / 2.0)
+    assert knob.rect.w >= 30.0 && knob.rect.h >= 30.0 && x > r.x && x < r.right() && y > r.y && y < r.bottom()
+    p.finger("loud", x, y)
+    p.finger("move", x + 20.0, y + 35.0)
+    assert volume_of(p, 8) == -12.0 && p.shows(loud_chip())
+    p.finger("leave", x + 20.0, y + 35.0)
+    assert volume_of(p, 8) == 0.0 && p.app.work.undo_label().is_none()
+    p.finger("loud", x, y)
+    p.finger("move", x, y + 35.0)
+    p.finger("drop", x, y + 35.0)
+    assert volume_of(p, 8) == -12.0 && p.app.work.undo_label() == .Some("Volume") && p.spot(8) == (0, 7000)
+}

@@ -306,6 +306,7 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
                 v.flag("off", true)
                 return again(p, "duck", v)?
             }
+            v.text("lang", if in_indonesian(ask)? { "id" } else { "en" })
             needs([], ids, "", v)
         }
         "lineUp" => {

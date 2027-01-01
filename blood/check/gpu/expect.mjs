@@ -110,6 +110,8 @@ const MIX = {
 	"color-dodge": each((b, s) => (b === 0 ? 0 : s === 1 ? 1 : Math.min(1, b / (1 - s)))),
 	"color-burn": each((b, s) => (b === 1 ? 1 : s === 0 ? 0 : 1 - Math.min(1, (1 - b) / s))),
 	"hard-light": each(hardLight),
+	// Two colours added up to white, mixed in by the opacity as with the others.
+	"plus-lighter": each((b, s) => Math.min(1, b + s)),
 	"soft-light": each((b, s) => {
 		if (s <= 0.5) return b - (1 - 2 * s) * b * (1 - b);
 		const d = b <= 0.25 ? ((16 * b - 12) * b + 4) * b : Math.sqrt(b);
@@ -127,7 +129,8 @@ const MIX = {
 function composite(d, i, s, mode) {
 	const ab = d[i + 3];
 	const as = s[3];
-	if (mode === "plus-lighter") {
+	// Only for adding up the moments of a motion blur.
+	if (mode === "sum") {
 		for (let c = 0; c < 4; c++) d[i + c] = Math.min(1, d[i + c] + s[c]);
 		return;
 	}
@@ -308,7 +311,7 @@ function drawn(frame) {
 				// Motion blur: the layer alone at each moment, added up in equal shares, then put on as one picture.
 				const sum = blank(canvas.width, canvas.height);
 				const n = l.looks.length - 1;
-				for (const k of l.looks.slice(1)) if (!putOn(sum, l, { ...k, opacity: k.opacity / n }, "plus-lighter")) return null;
+				for (const k of l.looks.slice(1)) if (!putOn(sum, l, { ...k, opacity: k.opacity / n }, "sum")) return null;
 				const s = [0, 0, 0, 0];
 				for (let i = 0; i < canvas.d.length; i += 4) {
 					for (let c = 0; c < 4; c++) s[c] = sum.d[i + c];
@@ -930,7 +933,9 @@ const B4 = [0, 0, 0, 0];
 function boxAt(a, b, u, v, share, o) {
 	const tall = a.height / a.width;
 	const turn = smoothstep(0, 1, share) * (Math.PI / 2);
-	const zoom = (MEASURED.cubeEye - 0.5) * (1 - MEASURED.cubeBack * share * (1 - share));
+	const front = MEASURED.cubeFar * Math.max(1, tall);
+	const swing = Math.sin(share * Math.PI);
+	const zoom = front / (1 + MEASURED.cubeBack * swing);
 	const sx = (u - 0.5) / zoom;
 	const sy = ((v - 0.5) * tall) / zoom;
 	o[0] = o[1] = o[2] = o[3] = 0;
@@ -940,16 +945,17 @@ function boxAt(a, b, u, v, share, o) {
 		const cz = -Math.SQRT1_2 * Math.cos(a0);
 		const rx = Math.SQRT1_2 * Math.cos(a0) - cx;
 		const rz = Math.SQRT1_2 * Math.sin(a0) - cz;
-		const along = (sx * (MEASURED.cubeEye + cz) - cx) / (rx - sx * rz);
+		const along = (sx * (front + 0.5 + cz) - cx) / (rx - sx * rz);
 		if (!(along >= 0 && along <= 1)) continue;
-		let up = (sy * (MEASURED.cubeEye + cz + along * rz)) / tall + 0.5;
+		let up = (sy * (front + 0.5 + cz + along * rz)) / tall + 0.5;
 		if (up < 0) continue;
 		let glint = 1;
 		if (up > 1) {
 			const under = up - 1 - MEASURED.cubeFloor;
 			if (under < 0) continue;
 			up = 1 - under;
-			glint = MEASURED.cubeGlint * Math.max(0, 1 - MEASURED.cubeFade * under);
+			if (under > 1) continue;
+			glint = MEASURED.cubeGlint * (1 - under) ** 2 * Math.min(6 * swing, 1);
 		}
 		at(side ? a : b, along, up, o);
 		const shade = 0.5 + 0.5 * (side ? Math.cos(turn) : Math.sin(turn));
@@ -1002,6 +1008,18 @@ define({}, null, {
 				weight += w;
 			}
 			for (let c = 0; c < 4; c++) o[c] /= weight;
+		});
+	},
+	// The whole picture jumps, each colour its own share of the way, less and less.
+	glitch: (a, b, share) => {
+		const [across, down] = [1200, 3500].map((pace) => ((Math.floor(share * pace) / 64) % 1) - 0.5).map((beat) => beat * 0.3 * (1 - share) * smoothstep(0, 0.05, share));
+		const part = [0, 0, 0, 0];
+		return mixOf(a, (u, v, o) => {
+			[0.2, 0.3, 0.5].forEach((way, k) => {
+				lerp(at(a, u + across * way, v + down * way, A4), at(b, u + across * way, v + down * way, B4), share, part);
+				o[k] = part[k];
+				if (k === 1) o[3] = part[3];
+			});
 		});
 	},
 	// Blocks from the middle, largest half-way, in fifty steps of size.

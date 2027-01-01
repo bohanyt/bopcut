@@ -175,6 +175,28 @@ test "without captions ducking takes the words of the recordings, where they are
     assert send(mut c, "duck", r#"{"clip":"song","words":{}}"#).contains("or the words of the recording once with media.words.")
 }
 
+/// How loud `rec` was measured, and where nothing is heard in it.
+priv fn measured(quiet: str) -> str {
+    let levels: Vec<str> = []
+    for _ in 0..40 { levels.push("-20") }
+    let end = "}}"
+    "{\"clips\":[\"song\"],\"person\":true,\"lang\":\"id\",\"loud\":{\"rec\":{\"step\":0.5,\"levels\":[${std.text.join(levels, ",")}],\"quiet\":$quiet$end}"
+}
+
+test "for a person music makes way for a voice without words, which is found by how loud it is" {
+    let c = talk()
+    let first = send(mut c, "duck", r#"{"clips":["song"],"person":true,"lang":"id"}"#)
+    assert first.starts_with(r#"{"needs":["loud"],"clips":["song"],"media":["rec"],"send":{"do":"sound.duck","#) && keys_line(c.project, "song") == "no keys"
+    // Heard from 2 to 3 of the file, which two clips play.
+    assert send(mut c, "duck", measured("[[0,2],[3,20]]")).contains("Sekarang lebih pelan saat ada yang bicara.")
+    assert keys_line(c.project, "song") == "0:0 1.85:0 2:-12 3:-12 3.5:0 11.85:0 12:-12 13:-12 13.5:0"
+    // What never rests is no voice, unless it was recorded as one.
+    let d = talk()
+    assert send(mut d, "duck", measured("[]")) == "Tidak ada yang bicara di sini, jadi tidak ada yang berubah."
+    let _ = d.project.scenes[0].tracks.main.clips[0].params.set(TAKES, .Text("one"))
+    assert send(mut d, "duck", measured("[]")).starts_with("ok ") && keys_line(d.project, "song").starts_with("0:-12 10:-12 10.5:0")
+}
+
 test "ducking listens to the captions, or to the times it is sent, and can be taken away" {
     let c = talk()
     assert send(mut c, "duck", r#"{"clip":"song"}"#).starts_with("Nobody speaks here that this scene knows of. Send \"speech\"")

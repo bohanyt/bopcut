@@ -46,16 +46,38 @@ priv fn drawn_size(ask: std.json.DocNode, p: project.Project, frame: project.Siz
 /// The mask that a crop is. `place` makes it, and it says so itself.
 priv const CROP: str = "placeCrop"
 
-/// The middle of what shows of the clip at `time`, from the middle of the frame: of its box, without what a crop takes away
-/// and what lies outside of the frame. A file nobody said the size of counts as all of the frame, as a large one that is
-/// moved fills it too; a text is where it stands.
-priv fn middle_shown(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, time: tempo.Time) -> (f64, f64) {
+/// The middle of what shows of the clip from `from` to `to`, at the moment at which most of it does: a clip that slides in
+/// is not there yet when it begins. Where as much shows at several moments, the one nearest to the middle counts: a clip is
+/// on its way at its ends. From the middle of the frame.
+priv fn middle_shown(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, from: tempo.Time, to: tempo.Time) -> (f64, f64) {
     let frame = s.canvas ?? p.settings.canvas
-    let at = timeline.seen_at(s, c, time)
-    let .Some(size) = drawn_size(ask, p, frame, c) else {
-        if c.media().is_some() { return (0.0, 0.0) }
-        return (at.x, at.y)
+    let sized: Option<project.Size> = drawn_size(ask, p, frame, c)
+    // A file nobody said the size of counts as large as the frame.
+    if sized.is_none() && c.media().is_some() { sized = .Some(frame) }
+    let long = to.sub(from).ticks.to_f64()
+    let .Some(size) = sized else {
+        let stands = timeline.seen_at(s, c, tempo.Time.nearest(from.ticks.to_f64() + long / 2.0))
+        return (stands.x, stands.y)
     }
+    // One that is never seen is gone to the middle of the frame, and not to an edge of it.
+    let best = (0.0f64, 0.0f64)
+    let most = 0.0
+    for i in [4u64, 3, 5, 2, 6, 1, 7, 0, 8] {
+        let time = tempo.Time.nearest(from.ticks.to_f64() + std.f64.max(long - 1.0, 0.0) * i.to_f64() / 8.0)
+        if shown_part(c, size, frame, timeline.seen_at(s, c, time)) is .Some(part) {
+            let area = (part.2 - part.0) * (part.3 - part.1)
+            if area > most * 1.000001 {
+                most = area
+                best = ((part.0 + part.2) / 2.0, (part.1 + part.3) / 2.0)
+            }
+        }
+    }
+    best
+}
+
+/// What shows of a clip that stands at `at`, as its left, upper, right and lower edge from the middle of the frame: its box,
+/// without what a crop takes away and what lies outside of the frame. None when nothing does.
+priv fn shown_part(c: project.Clip, size: project.Size, frame: project.Size, at: picture.Place) -> Option<(f64, f64, f64, f64)> {
     // Shares from the middle: what is left of the clip, and of the frame.
     let (own, room) = ((-0.5f64, -0.5f64, 0.5f64, 0.5f64), (-0.5f64, -0.5f64, 0.5f64, 0.5f64))
     for m in c.masks {
@@ -81,7 +103,5 @@ priv fn middle_shown(ask: std.json.DocNode, p: project.Project, s: project.Scene
     top = std.f64.max(top, room.1 * frame.height)
     right = std.f64.min(right, room.2 * frame.width)
     bottom = std.f64.min(bottom, room.3 * frame.height)
-    // Nothing of it shows then.
-    if right <= left || bottom <= top { return (at.x, at.y) }
-    ((left + right) / 2.0, (top + bottom) / 2.0)
+    if right <= left || bottom <= top { .None } else { .Some((left, top, right, bottom)) }
 }
