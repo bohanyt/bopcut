@@ -10,7 +10,8 @@ import { knocks, talk, wav } from "../lib/sounds.mjs";
 export const seconds = 90;
 
 const S = 120_000;
-const BEAT = [0xff, 0xd1, 0x66];
+/** `BEAT_INK` and `BAR_INK` in editor/heard.blood. */
+const BEATS = [[0xff, 0xe4, 0x9a], [0xff, 0xae, 0x1a]];
 const WORDS = [
 	["so", 0.5, 1],
 	["this", 1.2, 2],
@@ -281,16 +282,20 @@ export default async function (first, check, { steps }) {
 		await page.key("Escape");
 		const { x, y, width, height } = await page.clip("Song");
 		const at = await page.look("upright-beats");
-		const isLineAt = async (px, py) => (await at(px, py)).every((c, k) => Math.abs(c - BEAT[k]) < 28);
-		let lines = 0;
+		const isDotAt = async (px, py) => {
+			const seen = await at(px, py);
+			return BEATS.some((ink) => seen.every((c, k) => Math.abs(c - ink[k]) < 28));
+		};
+		let dots = 0;
 		let was = false;
-		for (let i = 40; i < width - 4; i++) {
-			const isLine = await isLineAt(x + i, y + height - 3);
-			if (isLine && !was) lines++;
-			was = isLine;
+		for (let i = 0; i < width - 4; i++) {
+			let isDot = false;
+			for (let up = 4; up < 10 && !isDot; up++) isDot = await isDotAt(x + i, y + height - up);
+			if (isDot && !was) dots++;
+			was = isDot;
 		}
-		if (lines < 6) throw Error(`${lines} beat lines for ${beatTimes.length} beats`);
-		return `${lines} beat lines`;
+		if (dots < 6) throw Error(`${dots} dots for ${beatTimes.length} beats`);
+		return `${dots} dots`;
 	});
 
 	await page.noErrors();

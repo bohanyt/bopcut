@@ -215,6 +215,7 @@ async function fill(got) {
 		const found = await beatsOf(clips[0]);
 		if (!found) throw Error(say("There is no steady beat in it.", "Tidak ada ketukan yang tetap."));
 		Object.assign(fields, { at: found.at, bar: found.bar });
+		if (name === "sound.beats") left = say(`${found.at.length} beats found and marked. Clips you drag now snap to them.`, `${found.at.length} ketukan ditemukan dan ditandai. Klip yang digeser sekarang menempel ke ketukan.`);
 	}
 	if (needs.includes("wave")) {
 		fields.wave = {};

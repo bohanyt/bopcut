@@ -14,11 +14,17 @@ pub fn Heard.none() -> Heard { Heard { clips: [], tracks: [] } }
 
 /// So many beats make a bar.
 const BAR: i64 = 4
-/// Beats nearer to each other than this many points are left out, and then the bars too.
-const BEAT_PT: f64 = 6.0
+/// Beats nearer to each other than this many points are left out, and then every second bar.
+const BEAT_PT: f64 = 12.0
 /// A drag sticks to beats only with as much room around each, so that it still goes in between.
 const STICKY_PT: f64 = 20.0
+/// Dots in colours of their own: those of a style are also the frame of a selected clip. `BEATS_UP` keeps them off it.
 const BEATS_H: f32 = 7.0
+const BEATS_UP: f32 = 3.0
+const BEAT_DOT: f32 = 4.0
+const BAR_DOT: f32 = 6.0
+const BEAT_INK: u32 = 0xffe49a
+const BAR_INK: u32 = 0xffae1a
 
 priv fn read_heard(answer: str) -> Heard {
     let out = Heard.none()
@@ -62,11 +68,17 @@ fn Editor.heard_of(s: Editor, clip: str) -> Option<HeardClip> {
     .None
 }
 
-/// Every how many beats there is room for: 1, 4 for the bars alone, or 0 for none.
+/// Every how many beats there is room for: 1, 4 for the bars alone, then 8, 16 and so on, or 0 for none.
 priv fn Editor.beat_step(s: Editor, beats: Vec<i64>, room: f64) -> i64 {
     if beats.len() < 2 { return 1 }
     let apart = (beats[beats.len() - 1] - beats[0]).to_f64() / (beats.len() - 1).to_f64() * s.pps().to_f64() / SECOND.to_f64()
-    if apart >= room { 1 } else if apart * BAR.to_f64() >= room { BAR } else { 0 }
+    if apart >= room { return 1 }
+    let step = BAR
+    while step < beats.len().to_i64() {
+        if apart * step.to_f64() >= room { return step }
+        step *= 2
+    }
+    0
 }
 
 /// Whether beat `i` begins a bar.
@@ -79,32 +91,36 @@ fn Editor.beat_times(s: Editor, moving: Vec<str>) -> Vec<tempo.Time> {
         if one.beats.is_empty() || moving.contains(one.clip) { continue }
         let c = s.scene().clip(one.clip) ?? continue
         let step = s.beat_step(one.beats, STICKY_PT)
-        if step == 0 { continue }
+        if step == 0 || step > BAR { continue }
         for i in 0..one.beats.len() { if step == 1 || begins_bar(i, one.bar) { out.push(time(c.start.ticks + one.beats[i])) } }
     }
     out
 }
 
-/// A short line for each beat that is in view and a longer one for each bar, at the foot of the clip's title.
+/// A dot for each beat that is in view and a larger one where a bar begins, along the lower edge.
 fn draw_beats(s: Editor, c: project.Clip, heard: HeardClip, at: Span, mut v: ui.View<Msg>) {
     let step = s.beat_step(heard.beats, BEAT_PT)
     if step == 0 { return }
     let w = at.b - at.a
-    let line = v.style(ui.Style { bg: .Some(rgb(s.theme.snap)) })
+    let edge = ui.Color.from_rgb(0x000000, 0.6)
+    let beat = v.style(ui.Style { bg: .Some(rgb(BEAT_INK)), radius: BEAT_DOT / 2.0, border: .Some(edge), border_w: 0.5 })
+    let bar = v.style(ui.Style { bg: .Some(rgb(BAR_INK)), radius: BAR_DOT / 2.0, border: .Some(edge), border_w: 0.5 })
     v.col("beats", ui.Box { h: .Fill, justify: .End }) { mut v =>
-        v.row("row", ui.Box { h: px(BEATS_H), align: .End }) { mut v =>
+        v.row("row", ui.Box { h: px(BEATS_H), align: .Center }) { mut v =>
             let x: f32 = 0.0
             for i in 0..heard.beats.len() {
                 let first = begins_bar(i, heard.bar)
-                if step != 1 && !first { continue }
-                let to = s.x_of(c.start.ticks + heard.beats[i]) - at.a
+                if (i.to_i64() - heard.bar) % step != 0 { continue }
+                let size = if first { BAR_DOT } else { BEAT_DOT }
+                let to = s.x_of(c.start.ticks + heard.beats[i]) - at.a - size / 2.0
                 if to < x { continue }
-                if to + 1.0 >= w { break }
+                if to + size >= w { break }
                 if to > x { v.spacer("to $i", px(to - x), .Fill) }
-                v.rect("beat $i", ui.Box { w: px(1.0), h: px(if first { BEATS_H } else { BEATS_H * 0.55 }), style: line })
-                x = to + 1.0
+                v.rect("beat $i", ui.Box { w: px(size), h: px(size), style: if first { bar } else { beat } })
+                x = to + size
             }
         }
+        v.spacer("under", .Fill, px(BEATS_UP))
     }
 }
 
