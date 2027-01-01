@@ -162,6 +162,8 @@ async function hereIs(root, id, text) {
 	const now = hashOf(text);
 	let sum = null;
 	for (const one of await readdir(root).catch(() => [])) {
+		// Not what is left of a copy that was cut off.
+		if (!ID.test(one)) continue;
 		const { from } = await readFile(`${root}/${one}/owner.json`, "utf8").then(JSON.parse).catch(() => ({}));
 		if (from?.what === "copy" && from.of === id && from.sum === now) return "same";
 		if (one === id) sum = from?.sum ?? now;
@@ -336,11 +338,17 @@ export async function examine({ data, id, root, makeHost, fonts = [], script = n
 	return out;
 }
 
+/** A moment as the person's own clock had it: "2027-01-01 05:00". */
+export function timeOf(moment) {
+	const at = new Date(moment);
+	return new Date(at - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace("T", " ");
+}
+
 /**
  * Makes the project here out of what `examine` answered. `how` is what becomes of its files: "link" gives them a
  * second name, which takes no room and needs the same drive; "copy" copies them; "use" leaves them where they are,
  * in the other editor's folder. A font is small and lies elsewhere, so it is always copied. `facts(path)` says what a file is.
- * With `again` one whose original changed comes as a second project, which has the day of that change in its name; the
+ * With `again` one whose original changed comes as a second project, which has the time of that change in its name; the
  * first stays as it is. Answers `{ id, name, how }`.
  */
 export async function takeOver(one, { root: asked, how = "link", again = false, facts }) {
@@ -355,7 +363,7 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 	const from = { what: "copy", of: one.id };
 	if (isSecond) {
 		const project = JSON.parse(decoder.decode(text));
-		called = `${one.name.slice(0, 180)} (${one.changed.slice(0, 10)})`;
+		called = `${one.name.slice(0, 180)} (${timeOf(one.changed)})`;
 		project.metadata = { ...project.metadata, name: called };
 		from.sum = hashOf(text);
 		text = Buffer.from(JSON.stringify(project));

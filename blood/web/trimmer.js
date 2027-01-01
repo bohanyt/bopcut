@@ -323,16 +323,14 @@ async function askWords(mine) {
 	if (now !== mine) return;
 	if (!said?.length) throw Error("the server has none of them yet");
 	const { lines, search } = made;
-	// Words can come in before those that are read: the line at the top stays there, and what was found last stays found.
-	const top = [...lines.children].find((line) => !line.hidden && line.dataset.first && line.offsetTop + line.offsetHeight > lines.scrollTop);
-	const from = top && lines.scrollTop - top.offsetTop;
-	const [read, picked] = [top, mine.searchPick].map((line) => line && mine.words[Number(line.dataset.first)]?.[1]);
-	fillLines(mine, said);
-	const lineAt = (second) => (second === undefined ? null : mine.spans[firstAfter(mine.words, second)]?.parentElement);
-	if (search.value) applySearch();
-	mine.searchPick = lineAt(picked ?? undefined);
-	const again = top && lineAt(read);
-	if (again && !again.hidden) lines.scrollTop = again.offsetTop + from;
+	// What was found stays found, and there until it is looked for again.
+	const second = (line) => mine.words[Number(line.dataset.first)][1];
+	const [picked, shown] = [mine.searchPick && second(mine.searchPick), new Set([...lines.children].filter((line) => line.dataset.first && !line.hidden).map(second))];
+	keepPlace(mine, () => {
+		fillLines(mine, said);
+		if (search.value) applySearch(shown);
+		mine.searchPick = picked === null || picked === undefined ? null : lineAt(mine, picked);
+	});
 	drawReading();
 	stand();
 	draw();
@@ -398,6 +396,19 @@ async function askKept(mine) {
 	}
 }
 
+/** The line with the word that is said at this second. */
+const lineAt = (mine, second) => mine.spans[firstAfter(mine.words, second)]?.parentElement ?? null;
+
+/** Words can come in before those that are read: the line at the top stays there, whatever `change` does to the others. */
+function keepPlace(mine, change) {
+	const { lines } = made;
+	const top = [...lines.children].find((line) => !line.hidden && line.dataset.first && line.offsetTop + line.offsetHeight > lines.scrollTop);
+	const [second, from] = top ? [mine.words[Number(top.dataset.first)][1], lines.scrollTop - top.offsetTop] : [];
+	change();
+	const again = top && lineAt(mine, second);
+	if (again && !again.hidden) lines.scrollTop = again.offsetTop + from;
+}
+
 /** The first word that is still said after this second. */
 function firstAfter(words, second) {
 	let [least, most] = [0, words.length];
@@ -446,7 +457,8 @@ async function keepPart() {
 	}
 }
 
-function applySearch() {
+/** `shown`: the seconds of the lines that were found before, which stay until there is an answer. */
+function applySearch(shown = null) {
 	const mine = now;
 	const wanted = made.search.value.trim().toLowerCase();
 	const ask = ++searchAsk;
@@ -459,10 +471,17 @@ function applySearch() {
 		any ||= !line.hidden;
 	}
 	if (!wanted || any || !mine.words.length) return;
+	const rows = () => [...made.lines.children].filter((line) => line.dataset.first);
+	if (shown) for (const line of rows()) line.hidden = !shown.has(mine.words[Number(line.dataset.first)][1]);
 	searchWait = setTimeout(async () => {
 		const found = await sayMoments("moments.search", { media: mine.id, query: wanted }).catch(() => null);
 		// Another text was typed since, or another file is open.
 		if (ask !== searchAsk || now !== mine) return;
+		keepPlace(mine, () => showClose(found));
+	}, SEARCH_WAIT);
+
+	function showClose(found) {
+		for (const line of rows()) line.hidden = true;
 		const long = wanted.split(/\s+/).length;
 		let isWritten = false;
 		for (const row of found?.text.split("\n") ?? []) {
@@ -476,7 +495,7 @@ function applySearch() {
 		// Words that go on in the next line are written like this all the same.
 		if (isWritten) return;
 		made.lines.prepend(make("p", { className: "hint" }, any ? say("Nothing is written like this. Close to it:", "Tidak ada yang ditulis begini. Yang mirip:") : say("Nobody says this.", "Tidak ada yang bilang ini.")));
-	}, SEARCH_WAIT);
+	}
 }
 
 /** From one line that is found to the next, and it is heard. */

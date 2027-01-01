@@ -37,7 +37,7 @@ export default async function (first, check, { steps }) {
 	const page = await first.another({ prepare: watchMemory });
 	const { tab } = page;
 	const id = `long-${Date.now().toString(36)}`;
-	steps.make(id, JSON.stringify(big(150)));
+	await steps.make(id, JSON.stringify(big(150)));
 	await page.openShared(id);
 	const inside = await tab.context().newCDPSession(tab);
 	await inside.send("Performance.enable");

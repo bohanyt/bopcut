@@ -1234,7 +1234,7 @@ export default async function (first, check, { steps }) {
 			const { cutView } = await import("./cut-view.js");
 			const show = cutView(document.body);
 			const box = document.body.lastElementChild;
-			const view = { name: "Roll the cut", place: "", moved: "1 frame later", stops: "", shots: [], x: 200, top: 300, bottom: 340, turn: 1 };
+			const view = { name: "Roll the cut", place: "", moved: "1 frame later", stops: "", shots: [], x: 200, top: 300, bottom: 340, turn: 1, said: "It stops there" };
 			const out = [show(view, "It stops there"), show(view, "Another thing"), show(view, "Another thing"), box.hidden];
 			await new Promise((done) => setTimeout(done, 1700));
 			out.push(box.hidden, show(view, "Another thing"), show(view, ""), show(view, "It stops there"));

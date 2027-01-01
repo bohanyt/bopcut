@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { run } from "../../app/takeover.js";
 import { named, unpacked } from "../bundle.js";
 import { renameSoon } from "../disk.js";
-import { briefIn, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver } from "../takeover.js";
+import { briefIn, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver, timeOf } from "../takeover.js";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
 
@@ -84,7 +84,7 @@ test("a project comes over with its files, and the original is as it was", TIME,
 	const first = await everything(`${root}/${id}`);
 	await assert.rejects(takeOver(changed, { root, facts }), /is here already/);
 	const second = await takeOver(changed, { root, facts, again: true });
-	assert.deepEqual([second.id, second.name], [`${id}-again`, `Another day: "one" (${changed.changed.slice(0, 10)})`]);
+	assert.deepEqual([second.id, second.name], [`${id}-again`, `Another day: "one" (${timeOf(changed.changed)})`]);
 	assert.equal(JSON.parse(await fileText(root, second.id)).metadata.name, second.name);
 	assert.deepEqual(await everything(`${root}/${id}`), first);
 	const all = await examine({ data, id, root, makeHost });
@@ -116,8 +116,17 @@ test("of many projects those that are here already are told apart from those tha
 		assert.match(said, /CHANGED THERE since it was copied, and here as it was before: film-3 longer \(film-3\)\. --again/);
 		assert.doesNotMatch(said, /Nothing is lost or changed in .*film-3/);
 	}
-	const [again] = await asked({ ids: [], all: true, again: true, write: true });
-	assert.equal(again.done, 1);
+	// One that can't come, and what is left of a copy that was cut off, are not taken for one that is here.
+	const broken = `${data}/projects/film-4/project.json`;
+	const whole = await readFile(broken, "utf8");
+	await writeFile(broken, "{ half");
+	await mkdir(`${own}/projects/.opened-x`);
+	await writeFile(`${own}/projects/.opened-x/owner.json`, JSON.stringify({ from: { what: "copy", of: "film-3", sum: createHash("sha256").update(await readFile(`${data}/projects/film-3/project.json`)).digest("hex") } }));
+	const [again, told] = await asked({ ids: [], all: true, again: true, write: true });
+	assert.equal(again.done, 1, told);
+	assert.match(told, /CAN'T COME OVER: its file is damaged/);
+	assert.doesNotMatch(told, /CHANGED THERE/);
+	await writeFile(broken, whole);
 	const [last, said] = await asked({ write: false });
 	assert.deepEqual([last.here, last.failed], [6, 0], said);
 	assert.doesNotMatch(said, /CHANGED THERE/);

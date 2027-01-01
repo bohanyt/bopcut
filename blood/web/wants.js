@@ -21,7 +21,7 @@ export const fileList = () => [
 		...(width > 0 && height > 0 && { width, height }),
 		...(silent && { silent }),
 		...(sounds > 1 && { audio: sounds }),
-		...(words !== undefined && { words }),
+		...(words !== undefined && { words: words > 0 }),
 		...(credit && { credit }),
 	})),
 	...media.gone.map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),

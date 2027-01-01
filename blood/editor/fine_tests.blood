@@ -118,6 +118,7 @@ test "while a cut rolls the page gets the pictures that meet there, and for a mo
     assert rolls[0].top < rolls[0].bottom && std.f32.abs(rolls[0].x - (r.x + 144.0)) < 2.0
     p.at(ui.engine.EV_MOVE, r.x + 400.0, y)
     assert p.app.lay_out().cut_views[0].stops == "No more recording in the clip before" && p.app.lay_out().cut_views[0].moved == "60 frames later (2 s)"
+    assert p.app.lay_out().cut_views[0].said == p.app.note && p.app.note == "The footage ends here"
     p.at(ui.engine.EV_UP, r.x + 400.0, y)
     assert p.app.lay_out().cut_views.is_empty()
     p.tool("undo")

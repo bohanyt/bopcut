@@ -5,7 +5,7 @@
 //                                                         along and what would be lost or changed
 //   node app/takeover.js --from FOLDER --do ID ID …       copies these; --do all copies each that is not here yet
 //   node app/takeover.js --from FOLDER --again ID ID …    the same, and one that was copied before and changed there since
-//                                                         comes as a second project, with the day in its name; the one
+//                                                         comes as a second project, with the time in its name; the one
 //                                                         here stays as it is. --again all does it for all of them
 //   --data FOLDER    the data folder of this editor, as app.js takes it
 //   --copy           copies the files of the projects; without it they get a second name, which takes no room
@@ -62,11 +62,11 @@ export async function run({ from, data, rules = [], ids = [], all = false, again
 		await copy(id, one, lines);
 		const stays = one.here && count.done === done;
 		if (stays) count.here += 1;
-		if (stays && one.here === "changed") changed.push(`${one.name} (${id})`);
+		if (stays && one.here === "changed" && !one.refused) changed.push(`${one.name} (${id})`);
 		if (!many) lines.forEach((line) => say(line));
-		else if (stays && failed === count.failed) {
-			if (one.here === "same") same.push(`${one.name} (${id})`);
-		} else if (isClean && failed === count.failed) clean.push(`${one.name} (${id})`);
+		else if (stays && one.here === "same" && failed === count.failed) same.push(`${one.name} (${id})`);
+		else if (stays && isClean && failed === count.failed) continue;
+		else if (isClean && failed === count.failed) clean.push(`${one.name} (${id})`);
 		else others.push(...lines);
 	}
 	const sum = `${count.looked} project(s) looked at, ${count.clean} without a loss or a change${write ? `, ${count.done} copied, ${count.failed} not` : ""}${count.here ? `, ${count.here} here already` : ""}${write ? "" : "; nothing was written"}`;

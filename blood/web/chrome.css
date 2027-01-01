@@ -377,6 +377,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 .scene-bar .bare span { display: none; }
 .scene-bar p { min-width: 0; margin: 0; color: var(--quiet); font: 400 12px/1.25 var(--letters); white-space: normal; }
 @container (max-width: 520px) { .scene-bar .tools button span { display: none; } }
+/* In a narrow bar the buttons need the room, and the tip of the button says it. */
+@container (max-width: 640px) { .scene-bar:not(.floating) .how { display: none; } }
 .scene-bar.floating { position: absolute; inset: 0; pointer-events: none; }
 .scene-bar.floating :is(.tools, .views) { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); flex-direction: column; margin: 0; padding: 2px; border-radius: 8px; background: rgb(0 0 0 / 0.6); pointer-events: auto; }
 .scene-bar.floating .views { left: auto; right: 4px; }

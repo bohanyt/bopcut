@@ -1,5 +1,6 @@
 // The buttons of an open 3D scene: what the handles over its preview do, and looking around without changing its camera.
 // Under the picture where the style has a room for them (`Editor.space_h`), else over the picture at its sides.
+import { held as inHand } from "./hands.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -24,9 +25,10 @@ export function sceneBar(did) {
 	};
 	const tools = make("div", { className: "tools" }, button("move", "all-ways"), button("turn", "spin"), button("scale", "resize"));
 	const hint = make("p", { role: "status" });
+	const how = make("p", { className: "how" });
 	const views = make("div", { className: "views" }, button("frame", "aim", "bare"), button("give", "camera3d"), button("free", "orbit", "toggle"));
 	tools.role = views.role = "group";
-	const bar = make("div", { className: "scene-bar" }, tools, hint, views);
+	const bar = make("div", { className: "scene-bar" }, tools, hint, how, views);
 	bar.addEventListener("pointerdown", (event) => event.stopPropagation());
 	const name = (key, label, tip = label) => {
 		const { made, label: text } = words.get(key);
@@ -46,7 +48,8 @@ export function sceneBar(did) {
 			name("scale", say("Scale", "Skala"));
 			name("frame", say("Look at the selected clips", "Lihat klip terpilih"));
 			name("give", say("Use for camera", "Pakai untuk kamera"), say("Put the camera where you look from now", "Taruh kamera di tempat kamu melihat sekarang"));
-			if (isFree) name("free", say("Back to camera", "Kembali ke kamera"), say("Leave the free view", "Keluar dari tampilan bebas"));
+			const moves = inHand().fingers ? say("One finger looks around, two fingers move and zoom", "Satu jari melihat sekeliling, dua jari menggeser dan zoom") : say("Drag to look around, Shift+drag to move, scroll to come closer", "Seret untuk melihat sekeliling, Shift+seret untuk menggeser, scroll untuk mendekat");
+			if (isFree) name("free", say("Back to camera", "Kembali ke kamera"), `${say("Leave the free view", "Keluar dari tampilan bebas")}. ${moves}`);
 			else name("free", say("Free view", "Tampilan bebas"), say("Look around without changing the camera", "Lihat sekeliling tanpa mengubah kamera"));
 			for (const key of ["move", "turn", "scale"]) {
 				const { made } = words.get(key);
@@ -56,6 +59,8 @@ export function sceneBar(did) {
 			tools.hidden = !!why;
 			hint.hidden = !why;
 			if (hint.textContent !== why) hint.textContent = why;
+			how.hidden = !isFree || !!why;
+			if (how.textContent !== moves) how.textContent = moves;
 			words.get("give").made.hidden = !isFree;
 			words.get("free").made.classList.toggle("on", isFree);
 		},

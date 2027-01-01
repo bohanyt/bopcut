@@ -115,11 +115,12 @@ export function cutView(surface) {
 	let stills = [];
 	let turn = 0;
 	let timer = 0;
-	/** What the line with news says of the same, which is not said twice. */
-	let covered = null;
+	/** What the line with news says of the same, which is not said twice, and what it says now. */
+	let covered = "";
 	let last = "";
 	/** So that the same news can come again later, as the line itself does it (chrome.js). */
 	const forget = () => covered && last === covered && send({ kind: "note", text: "" });
+	const left = (news) => (news === covered ? "" : news);
 
 	function hide() {
 		clearTimeout(timer);
@@ -136,15 +137,12 @@ export function cutView(surface) {
 		if (!view || isOld) {
 			if (!box.hidden) {
 				hide();
-				if (news === covered) setTimeout(forget);
+				setTimeout(forget);
 			}
-			if (news && news === covered) return "";
-			covered = null;
-			return news;
+			if (!news) covered = "";
+			return left(news);
 		}
-		// What is said while the card of a key still stands is about something else.
-		const isOther = view.turn > 0 && view.turn === turn && news !== covered;
-		if (!isOther) covered = news;
+		covered = view.said;
 		if (view.turn > 0 && view.turn !== turn) {
 			clearTimeout(timer);
 			timer = setTimeout(() => (hide(), forget()), STAYS);
@@ -171,6 +169,6 @@ export function cutView(surface) {
 		box.style.left = `${Math.max(GAP, Math.min(innerWidth - wide - GAP, left + view.x - wide / 2))}px`;
 		// Over the row, or under it where there is no room over it.
 		box.style.top = `${above >= 0 || top + view.bottom + GAP + tall > innerHeight ? Math.max(0, above) : top + view.bottom + GAP}px`;
-		return isOther ? news : "";
+		return left(news);
 	};
 }
