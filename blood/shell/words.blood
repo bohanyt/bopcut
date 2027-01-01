@@ -100,7 +100,7 @@ pub fn table() -> Vec<Word> {
         word("Transform", "Posisi"), word("3D", "3D"), word("Animation", "Animasi"), word("Import", "Impor"), word("Add", "Tambah")
         word("No sound", "Tanpa suara"), word("Missing", "Tidak ada")
         // What is selected, and the dialog.
-        word("Note text", "Teks catatan"), word("AI: {1}", "AI: {1}"), word("You: {1}", "Kamu: {1}"), word("Your answer", "Jawabanmu"), word("Range", "Rentang"), word("Box", "Kotak"), word("Open again", "Buka lagi"), word("Done", "Selesai"), word("Clip name", "Nama klip")
+        word("Note text", "Teks catatan"), word("AI: {1}", "AI: {1}"), word("{1}, by {2}", "{1}, oleh {2}"), word("This stays. Undo again for the step before it.", "Ini tetap. Urungkan lagi untuk langkah sebelumnya."), word("Move", "Geser"), word("Set transition", "Atur transisi"), word("Add note", "Tambah catatan"), word("You: {1}", "Kamu: {1}"), word("Your answer", "Jawabanmu"), word("Range", "Rentang"), word("Box", "Kotak"), word("Open again", "Buka lagi"), word("Done", "Selesai"), word("Clip name", "Nama klip")
         word("Face", "Muka"), word("Has a face", "Ada mukanya"), word("Goes with {1}", "Ikut {1}")
         word("Keep", "Pakai"), word("Reject", "Tolak"), word("1 edit to check", "1 editan perlu dicek"), word("{1} edits to check", "{1} editan perlu dicek")
         word("1 rejected edit left", "1 editan ditolak masih ada"), word("{1} rejected edits left", "{1} editan ditolak masih ada")

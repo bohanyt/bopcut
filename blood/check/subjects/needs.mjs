@@ -298,7 +298,10 @@ export default async function (first, check, { steps }) {
 		await page.key("Control+z");
 		await spoken(1, "undo leaves the voice");
 		equal((await texts()).find(({ id }) => id === "title").caption?.words?.length ?? 0, 0, "the times after undo");
-		// The step of the agent stays: undo takes back what the person did.
+		// One after the other, as it happened: the text of the agent came after the first voice.
+		await page.key("Control+z");
+		equal((await texts()).some(({ id }) => id === "title"), false, "the text of the agent after undo");
+		await spoken(1, "the first voice went with the text");
 		await page.key("Control+z");
 		await spoken(0, "undo leaves the first voice");
 	});

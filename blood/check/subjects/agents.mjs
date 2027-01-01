@@ -234,6 +234,49 @@ export default async function (page, check, { steps }) {
 		id = first;
 	});
 
+	await check("Ctrl+Z takes back what the AI did last, all of its call, then the person's own step, and redo has both again", async () => {
+		await leave();
+		id = `agents-undo-${Date.now().toString(36)}`;
+		await steps.make(id, JSON.stringify(SAMPLE));
+		await open();
+		await page.readZoom();
+		const boom = await page.clip("Boom");
+		await page.click(boom.x + boom.width / 2, boom.y + boom.height / 2);
+		await page.key("Delete");
+		await page.settled();
+		const does = await steps.program("Helper app");
+		await does(id, [{ do: "text", clip: "c7", text: "ONE" }, { do: "text", clip: "c5", text: "TWO" }]);
+		const stand = () => tab.evaluate(() => {
+			const { overlay, audio } = JSON.parse(editor.projectText()).scenes[0].tracks;
+			const all = [...overlay, ...audio].flatMap(({ elements }) => elements);
+			return [...["c7", "c5"].map((id) => all.find((one) => one.id === id).params.content ?? "-"), all.some(({ id }) => id === "c9") ? "boom" : "-"].join(" ");
+		});
+		const becomes = async (want, what) => {
+			for (const end = Date.now() + 8000; (await stand()) !== want; await page.wait(50)) if (Date.now() > end) throw Error(`${what}: "${await stand()}", expected "${want}" (${await note()})`);
+		};
+		const tip = (key, want) => page.until(([key, want]) => (document.querySelector(`[data-key="${key}"][data-tip]`)?.dataset.tip ?? "").split("\n").at(-1).includes(want), `the tip of ${key} to say "${want}"`, 8000, [key, want]);
+		await becomes("ONE TWO -", "the words of the AI");
+		try {
+			await page.setStyle("capcut", "en");
+			await tip("undo", ", by Helper app");
+			await page.look("undo-of-the-ai");
+			await page.key("Control+z");
+			await becomes("- - -", "after one undo");
+			await tip("undo", "Delete");
+			await tip("redo", ", by Helper app");
+			await page.key("Control+z");
+			await becomes("- - boom", "after two");
+			await page.key("Control+Shift+z");
+			await becomes("- - -", "after one redo");
+			await page.key("Control+Shift+z");
+			await becomes("ONE TWO -", "after two");
+			await until(() => steps.stored(id).includes("TWO") && !steps.stored(id).includes('"c9"'), "the server to have it");
+		} finally {
+			await page.setStyle("plain", "en");
+		}
+		id = first;
+	});
+
 	await check("what an AI did while the person was away is one line", async () => {
 		await leave();
 		equal(await away.isVisible(), false, "the line in a project that is edited alone");
