@@ -134,6 +134,14 @@ test("without a network one try is enough, and a page that wants a login counts 
 	await assert.rejects(fonts.get("Pen", []), { kind: "offline" });
 });
 
+test("a name in small letters is found too", async (t) => {
+	const { google, fonts } = await start(t, { "Market Pen": single("Market Pen", "MarketPen") });
+	await fonts.get("market pen", []);
+	assert.ok(fonts.has("Market Pen"));
+	await assert.rejects(fonts.get("lost pen", []), { kind: "none", message: 'Google Fonts has no "lost pen".' });
+	assert.deepEqual(google.asked.filter((one) => one.startsWith("/download")), ["market pen", "Market Pen", "lost pen", "Lost Pen"].map((family) => `/download/list?family=${family}`));
+});
+
 const text = (id, fontFamily, more = {}) => clip(id, id, TEXT, 0, 1000, { trimStart: 0, trimEnd: 0, params: { content: id, fontFamily, ...more } });
 /** A project whose texts are these, each on its own track. */
 const film = (id, ...texts) => {

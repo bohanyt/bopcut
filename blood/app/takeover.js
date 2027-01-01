@@ -110,7 +110,8 @@ export async function run({ from, data, rules = [], ids = [], all = false, again
 			count.done += 1;
 			for (const { family, faces } of one.wanted) {
 				const key = family.toLowerCase();
-				wanted.set(key, { family, faces: [...(wanted.get(key)?.faces ?? []), ...faces] });
+				const were = wanted.get(key);
+				wanted.set(key, { family: were?.family ?? family, faces: [...(were?.faces ?? []), ...faces] });
 			}
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;

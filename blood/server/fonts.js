@@ -171,7 +171,7 @@ export class OwnFonts {
 		const were = this.#about(folder) ?? { faces: [], asked: [] };
 		// The ordinary one always: a text that is bold now may not stay so.
 		const asked = [...new Set([...were.asked, "400", ...faces.map(faceKey)])];
-		const { files, licence } = await this.#list(family);
+		const { files, licence } = await this.#find(family);
 		const kept = [...were.faces];
 		const fresh = [];
 		let left = LARGEST_FAMILY;
@@ -197,6 +197,19 @@ export class OwnFonts {
 			put(`${this.folder}/${folder}/about.json`, JSON.stringify({ family, asked, faces: kept }));
 		} catch (error) {
 			throw new Refusal("call", `"${family}" can't be kept on the disk (${error.code ?? "unknown"}).`, { status: 422 });
+		}
+	}
+
+	/** The list of a family. A text may have its name in small letters, which a page takes and the service does not. */
+	async #find(family) {
+		const called = family.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+		try {
+			return await this.#list(family);
+		} catch (error) {
+			if (error.kind !== "none" || called === family) throw error;
+			return await this.#list(called).catch((other) => {
+				throw other.kind === "none" ? error : other;
+			});
 		}
 	}
 
