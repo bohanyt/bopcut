@@ -92,7 +92,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         if are_recordings(s, picked) { add_button(mut sheet, "multicam", "Make a multicam clip", "", true) }
         if can_cut(p, s, picked) {
             add_title(mut sheet, "cut", "Cut to the beats")
-            for every in ["1", "2", "4"] { add_button(mut sheet, "cut:$every", cut_label(every), "", true) }
+            for every in ["1", "2", "4", "8"] { add_button(mut sheet, "cut:$every", cut_label(every), "", true) }
         }
         let has_song = can_pulse(p, s, picked)
         let has_pulse = !pulsed(s, picked).is_empty()
@@ -267,7 +267,7 @@ priv fn can_pulse(p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
     all.any({ c => marks.any({ m => m.time >= c.start && m.time < c.end() }) })
 }
 
-priv fn cut_label(every: str) -> str { match every { "1" => "On every beat", "2" => "On every second beat", _ => "On every bar" } }
+priv fn cut_label(every: str) -> str { match every { "1" => "On every beat", "2" => "On every second beat", "8" => "On every second bar", _ => "On every bar" } }
 
 /// What the page plays without its effects, `"dry":{"clips":["a"],"tracks":["music"]}`. It is no part of the project.
 priv fn dry_ones(ask: std.json.DocNode, kind: str) -> Vec<str> {

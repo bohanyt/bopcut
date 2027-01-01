@@ -85,7 +85,7 @@ test "clips that follow each other are cut to the beats with a press, once a son
     let times: Vec<str> = []
     for i in 1..30 { times.push(num(i.to_f64() * 0.7)) }
     assert send(mut c, "beats", "{\"clip\":\"song\",\"at\":[${std.text.join(times, ",")}],\"bar\":0}").starts_with("ok ")
-    assert shown(c, there(both, "", 0.0)).ends_with("|text cut=title|button cut:1=|button cut:2=|button cut:4=|text pulse=title|button pulse:1=|button pulse:2=|button pulse:4=|text velocity=title|button velocity:on=|")
+    assert shown(c, there(both, "", 0.0)).ends_with("|text cut=title|button cut:1=|button cut:2=|button cut:4=|button cut:8=|text pulse=title|button pulse:1=|button pulse:2=|button pulse:4=|text velocity=title|button velocity:on=|")
     assert !shown(c, there("\"a\"", "", 0.0)).contains("cut:") && !shown(c, there("\"a\",\"song\"", "", 0.0)).contains("cut:")
     assert pushed(mut c, both, "cut:1", "").starts_with("ok ") && spans(c.project, "main") == "a 0-0.7, b 0.7-1.4"
     assert pushed(mut c, both, "pulse:1", "").starts_with("ok ") && shown(c, there(both, "", 0.0)).ends_with("|button pulse:4=|button pulse:off=|text velocity=title|button velocity:on=|")
