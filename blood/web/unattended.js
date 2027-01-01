@@ -7,10 +7,11 @@ import { pauseCopies } from "./small.js";
 import { heldWhile } from "./updates.js";
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-/** The preview draws the film, and is loaded after the page. */
-const STARTS = 60000;
-/** The server hears so often that the page goes on. */
+/** The preview draws the film, and is loaded after the page. A hot computer, or one without a card, takes long for it. */
+const STARTS = 120000;
+/** The server hears so often that the page goes on. Away so many times one after another, it ended: nobody waits. */
 const BEAT = 2000;
+const MISSES = 15;
 /** A film up to so many seconds is looked through picture by picture. */
 const WHOLE = 180;
 /** The parts of the work: to write it, to look through it, to send it. */
@@ -46,12 +47,24 @@ async function made(id, player) {
 	}
 	const stop = new AbortController();
 	let part = 0;
-	const beats = setInterval(() => say(id, { part }).catch(({ status }) => status === 410 && stop.abort(Error("Nobody waits for it any more."))), BEAT);
+	let missed = 0;
+	const beats = setInterval(async () => {
+		try {
+			await say(id, { part });
+			missed = 0;
+		} catch ({ status }) {
+			missed = status ? 0 : missed + 1;
+			if (status === 410 || missed >= MISSES) stop.abort(Error("Nobody waits for it any more."));
+		}
+	}, BEAT);
 	const goOn = pauseCopies();
 	let film = null;
 	let room = null;
 	try {
-		for (const until = Date.now() + STARTS; !player.export; await wait(100)) if (Date.now() > until) throw Error(player.missing);
+		for (const until = Date.now() + STARTS; !(player.export && player.draws); await wait(100)) {
+			stop.signal.throwIfAborted();
+			if (Date.now() > until) throw Error(player.missing);
+		}
 		await media.coming;
 		const { plan, scene, text } = asked;
 		const [top, under] = plan.fps ?? [30, 1];
@@ -69,6 +82,7 @@ async function made(id, player) {
 			sound: !!plan.sound,
 			loudness: plan.sound?.loudness,
 			ceiling: plan.sound?.ceiling,
+			gently: plan.pace === "gentle",
 			signal: stop.signal,
 		};
 		const written = await player.export({ ...how, ...(room.file && { file: room.file }), progress: (share) => (part = WRITTEN * share) });

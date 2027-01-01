@@ -36,6 +36,7 @@ import { briefHandler } from "../server/brief-http.js";
 import { scriptHandler } from "../server/script-http.js";
 import { versionsHandler } from "../server/versions-http.js";
 import { filmsHandler } from "../server/films.js";
+import { clearHidden } from "../server/hidden.js";
 import { matteHandler } from "../server/matte-http.js";
 import { setupHandler } from "../server/setup-http.js";
 import { speakHandler } from "../server/speak-http.js";
@@ -161,6 +162,8 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 			writeFileSync(join(data, "port"), String(web.port));
 			tools.at = web.at;
 			agents.films.at = web.at;
+			// What an export left that was going on when the editor ended hard.
+			clearHidden().catch((error) => console.log(`Old browsers of exports stay: ${error.message}`));
 			// What the person agreed to before; without a word of theirs nothing is fetched.
 			tools.start().catch((error) => console.log(`The tools could not be fetched: ${error.message}`));
 			updates?.start();

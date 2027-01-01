@@ -2,11 +2,14 @@
 // real browser make one.
 //   CORE_WASM=core-check.wasm node --test blood/server/tests/films.test.mjs
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { Agents } from "../agents.js";
 import { Films, filmsHandler, ownBrowser, shownFilm } from "../films.js";
+import { clearHidden, openHidden } from "../hidden.js";
 import { makeHost, makeRooms, REAL, soon, tempRoot } from "./setup.mjs";
 
 const PLAN = { as: "mp4", file: "Trip.mp4", scene: "s", from: 0, to: 4, fps: [30, 1], width: 1080, height: 1920, sound: {} };
@@ -15,6 +18,7 @@ const ASKED = { project: "p", scene: "s", plan: PLAN, text: Buffer.from('{"a":"Ã
 /** A server for films. `page(ask, address)` is what a browser does that opens the address. */
 async function site(t, page, options = {}) {
 	const root = await tempRoot(t);
+	mkdirSync(`${root}/p`);
 	const ended = [];
 	const films = new Films({
 		root,
@@ -113,6 +117,79 @@ test("without a browser an open page makes it, and one that is stopped hears so"
 	await soon(new Promise((done) => setTimeout(function look() { gone === 410 ? done() : setTimeout(look, 10); }, 10)), "the page to hear it", 5000);
 	// The next one is made all the same.
 	assert.equal(existsSync(`${other.root}/p/exports`), false);
+});
+
+test("the subtitles lie beside the file under its name", async (t) => {
+	const { films, root } = await site(t, makes("bytes"));
+	const words = { as: "srt", text: "1\n00:00:00,000 --> 00:00:01,000\nhÃ©\n" };
+	assert.equal((await films.make({ ...ASKED, words })).beside, `${root}/p/exports/Trip.srt`);
+	const second = await films.make({ ...ASKED, words });
+	assert.deepEqual([second.path, second.beside], [`${root}/p/exports/Trip 2.mp4`, `${root}/p/exports/Trip 2.srt`]);
+	assert.equal(readFileSync(second.beside, "utf8"), words.text);
+	assert.equal(readdirSync(`${root}/p/exports`).length, 4);
+	const told = async (film, more) => (await shownFilm({ path: "/x/Trip.mp4", bytes: 1, found: [], notes: [], ...film }, { plan: PLAN, text: "", ...more }, { probe: async () => null, look: async () => null })).answer;
+	const with_ = await told({ beside: "/x/Trip.srt" }, { words });
+	assert.equal(with_.subtitles, "/x/Trip.srt");
+	assert.match(with_.text, /\nIts subtitles are at \/x\/Trip\.srt\.\n/);
+	assert.match((await told({}, { words: { why: "No subtitles: the timeline has no captions." } })).text, /\nNo subtitles: the timeline has no captions\.\n/);
+});
+
+test("a project that is deleted while its film is made leaves nothing", async (t) => {
+	const { films, root } = await site(t, async (ask) => {
+		await ask();
+		rmSync(`${root}/p`, { recursive: true });
+		const answer = await ask({ method: "PUT", body: "bytes" });
+		await ask(post({ failed: (await answer.json()).why }));
+	});
+	await assert.rejects(films.make(ASKED), /The project was deleted while its film was made\./);
+	assert.equal(existsSync(`${root}/p`), false);
+});
+
+test("the browser of a server that ended hard is ended by the next one, and nothing that is somebody else's", { timeout: 60000 }, async (t) => {
+	const places = await tempRoot(t);
+	const isAlive = (pid) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const holds = async (is, what) => {
+		for (const end = Date.now() + 10000; !is(); await new Promise((done) => setTimeout(done, 50))) if (Date.now() > end) assert.fail(`waited for ${what}`);
+	};
+	// It stays until it is ended, as a browser does, and is called with the same words.
+	const stays = [process.execPath, "-e", "setInterval(() => {}, 1000)", "--"];
+	const code = `import { openHidden } from ${JSON.stringify(new URL("../hidden.js", import.meta.url).href)};
+		await openHidden(${JSON.stringify(stays)}, "http://127.0.0.1:9/", { places: ${JSON.stringify(places)} });
+		console.log("open");
+		setInterval(() => {}, 1000);`;
+	const server = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"], cwd: fileURLToPath(new URL(".", import.meta.url)) });
+	await new Promise((done) => server.stdout.once("data", done));
+	const [left] = readdirSync(places);
+	const { browser, server: by } = JSON.parse(readFileSync(`${places}/${left}/made-by.json`, "utf8"));
+	t.after(() => isAlive(browser) && process.kill(browser));
+	assert.equal(by, server.pid);
+	// Its server goes on: it is not touched.
+	assert.equal(await clearHidden({ places }), 0);
+	assert.equal(isAlive(browser), true);
+	const over = new Promise((done) => server.once("exit", done));
+	server.kill("SIGKILL");
+	await over;
+	// One that says nothing of itself, one of this server, and one whose number is another program's by now.
+	mkdirSync(`${places}/film-strange`);
+	const now = await openHidden(stays, "http://127.0.0.1:9/", { places });
+	t.after(() => now.end());
+	mkdirSync(`${places}/film-old`);
+	writeFileSync(`${places}/film-old/made-by.json`, JSON.stringify({ by: "export.video", server: server.pid, browser: process.pid }));
+	// Windows ends it with its server, and only the folder is left.
+	if (process.platform !== "win32") assert.equal(isAlive(browser), true);
+	assert.equal(await clearHidden({ places }), 2);
+	await holds(() => !isAlive(browser), "the browser to end");
+	const there = readdirSync(places);
+	assert.deepEqual([there.length, there.includes("film-strange"), there.includes(left)], [2, true, false]);
+	await now.end();
+	assert.deepEqual(readdirSync(places), ["film-strange"]);
 });
 
 test("an agent reads where the file is, what it is, and what is in it that is not on the timeline", async () => {

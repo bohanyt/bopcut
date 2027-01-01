@@ -7,21 +7,20 @@
 //                        and `text` the project as it was when the agent asked. The first page that asks gets it
 //   POST {prefix}/JOB    { "part": 0.35 } every few seconds, { "done": { found, notes } } after the file, or
 //                        { "failed": "…" }. 410 when nobody waits for it any more: the page stops
-//   PUT  {prefix}/JOB    the bytes of the file. They go into the project's folder `exports`
+//   PUT  {prefix}/JOB    the bytes of the file. They go into the project's folder `exports`, and the subtitles that the
+//                        agent wanted beside them
 //
 // The setting BLOOD_BROWSER names another browser, a path or a command line with quoted parts; BOPENCUT_BROWSER, the
 // name the editor before this one gave it, counts too.
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { link, mkdir, mkdtemp, rename, rm, stat, statfs } from "node:fs/promises";
-import { constants, setPriority, tmpdir } from "node:os";
+import { link, mkdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
 import { ffprobe } from "./files.js";
+import { openHidden } from "./hidden.js";
 import { foreign } from "./http.js";
-import { stop } from "./links.js";
 import { lookAt } from "./look.js";
 import { commandOf } from "./matte-http.js";
 import { messageOf, refuse, say, store } from "./media-http.js";
@@ -54,37 +53,6 @@ export function ownBrowser(env = process.env, { platform = process.platform, isT
 	return found ? [found] : [];
 }
 
-/**
- * Opens `address` in a browser without a window, with a folder of its own that goes with it: the person's own browser,
- * its pages and its sign-ins are not touched. Answers `{ over, end() }`; `over` resolves with why it ended by itself.
- */
-async function openHidden([program, ...words], address) {
-	const folder = await mkdtemp(join(tmpdir(), "film-"));
-	const quiet = ["--headless=new", "--mute-audio", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-component-update"];
-	// Nobody looks at the page, and it has to go on all the same.
-	const awake = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"];
-	const draws = ["--enable-unsafe-webgpu", "--enable-unsafe-swiftshader", "--force_high_performance_gpu"];
-	const child = spawn(program, [...words, ...quiet, ...awake, ...draws, "--window-size=1100,720", `--user-data-dir=${folder}`, address], { windowsHide: true, detached: process.platform !== "win32", stdio: "ignore" });
-	try {
-		// The person's own work comes first.
-		if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
-	} catch {
-		// Then it runs as any other program.
-	}
-	const gone = new Promise((done) => {
-		child.once("error", (error) => done(error.code ?? error.message));
-		child.once("exit", (code, signal) => done(code ?? signal));
-	});
-	return {
-		over: gone,
-		async end() {
-			stop(child);
-			await Promise.race([gone, new Promise((late) => setTimeout(late, 5000))]);
-			await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
-		},
-	};
-}
-
 export class Films {
 	#jobs = new Map();
 	/** One film at a time: each takes all of the graphics card. */
@@ -103,11 +71,12 @@ export class Films {
 
 	/**
 	 * Makes the file `plan` tells of, from the project `text`. Answers `{ path, bytes, found, notes }`; `found` is what is
-	 * in the file and not as on the timeline (web/sources/look.js). `signal` stops it, `told({ part, left })` is how far it is.
+	 * in the file and not as on the timeline (web/sources/look.js). `words` is the file of its subtitles, `{ as, text }`:
+	 * then there is `beside` too, where that is. `signal` stops it, `told({ part, left })` is how far it is.
 	 */
-	make({ project, scene, plan, text }, { signal = null, told = () => {} } = {}) {
+	make({ project, scene, plan, text, words = null }, { signal = null, told = () => {} } = {}) {
 		if (!this.at) throw new Refusal("call", "No page can be opened from here, and a page makes the film. Start the editor itself, or ask the person to press Export, at the top.");
-		const turn = this.#line.then(() => this.#made({ project, scene, plan, text, signal, told }));
+		const turn = this.#line.then(() => this.#made({ project, scene, plan, text, words, signal, told }));
 		this.#line = turn.catch(() => {});
 		return turn;
 	}
@@ -148,15 +117,29 @@ export class Films {
 	/** Takes the bytes of a film to a file of its own. One of the same name stays, and this one gets a number. */
 	async #take(request, job) {
 		const folder = `${this.root}/${job.project}/exports`;
-		await mkdir(folder, { recursive: true });
+		// A project that was deleted meanwhile does not come again as a folder with a film.
+		await mkdir(folder).catch((error) => {
+			if (error.code === "ENOENT") throw new Refusal("gone", "The project was deleted while its film was made.");
+			if (error.code !== "EEXIST") throw error;
+		});
 		const { bavail, bsize } = await statfs(folder);
 		if (Number(request.headers["content-length"] ?? 0) > bavail * bsize - SPARE) throw new Refusal("call", "There is not enough room on the disk for this file.");
 		job.part = `${folder}/.film-${job.id}.part`;
 		await store(request, job.part);
-		const name = job.plan.file;
-		const at = name.lastIndexOf(".");
+		const path = await this.#name(job, `${folder}/${job.plan.file}`);
+		if (job.words) {
+			job.part = `${folder}/.film-${job.id}.part`;
+			await writeFile(job.part, job.words.text);
+			job.beside = await this.#name(job, `${path.slice(0, path.lastIndexOf("."))}.${job.words.as}`);
+		}
+		return path;
+	}
+
+	/** Gives the finished part this path, or the next one with a number that is free. Answers which. */
+	async #name(job, wanted) {
+		const at = wanted.lastIndexOf(".");
 		for (let count = 1; ; count += 1) {
-			const path = `${folder}/${name.slice(0, at)}${count > 1 ? ` ${count}` : ""}${name.slice(at)}`;
+			const path = `${wanted.slice(0, at)}${count > 1 ? ` ${count}` : ""}${wanted.slice(at)}`;
 			try {
 				// A second name fails where there is one already, which a change of the name doesn't.
 				await link(job.part, path);
@@ -194,7 +177,7 @@ export class Films {
 		}
 		const { part, failed, done } = await messageOf(request, response);
 		if (typeof failed === "string") job.fail(new Refusal("call", `The film could not be made: ${failed.trim().replace(/\.$/, "")}.`));
-		else if (done && job.file) job.done({ path: job.file, bytes: (await stat(job.file)).size, found: Array.isArray(done.found) ? done.found : [], notes: Array.isArray(done.notes) ? done.notes : [] });
+		else if (done && job.file) job.done({ path: job.file, bytes: (await stat(job.file)).size, ...(job.beside && { beside: job.beside }), found: Array.isArray(done.found) ? done.found : [], notes: Array.isArray(done.notes) ? done.notes : [] });
 		else if (part >= 0 && part <= 1) {
 			const gone = (Date.now() - job.began) / 1000;
 			job.told({ part, ...(part > 0.05 && { left: (gone * (1 - part)) / part }) });
@@ -212,7 +195,7 @@ const MOST_LINES = 12;
  * What an agent is told of a film that was made: `{ of, answer }`, `of` the project it is of. `answer` has where the
  * file is, its facts as the file itself has them, a picture of six moments of it, and the lines in `text`.
  */
-export async function shownFilm({ path, bytes, found, notes }, { plan, text: of }, { probe = ffprobe, look = lookAt } = {}) {
+export async function shownFilm({ path, bytes, found, notes, beside = "" }, { plan, text: of, words = null }, { probe = ffprobe, look = lookAt } = {}) {
 	const real = await probe(path).catch(() => null);
 	const { duration: seconds = plan.to - plan.from, width, height, fps, audio } = real ?? {};
 	const facts = [width && height && `${width} x ${height}`, width && fps && `${plain(fps)} pictures a second`, `${plain(seconds)} s`, `${plain(bytes / 1048576)} MB`, real && plan.as !== "gif" && !audio && "without sound"].filter(Boolean);
@@ -223,13 +206,15 @@ export async function shownFilm({ path, bytes, found, notes }, { plan, text: of 
 	const listed = (list) => [...list.slice(0, MOST_LINES).map(({ text }) => text), ...(list.length > MOST_LINES ? [`and ${list.length - MOST_LINES} more.`] : [])];
 	const text = [
 		`The file is at ${path}. Tell the person where.`,
+		...(beside ? [`Its subtitles are at ${beside}.`] : []),
+		...(words?.why ? [words.why] : []),
 		`${facts.join(", ")}.`,
 		...(wrong.length ? ["In the finished file, and not so on the timeline:", ...listed(wrong), "Send export.video again. What is there again comes from the clips at that time: read names them."] : ["Looked through from start to end: nothing in it is black, frozen or silent that is not so on the timeline."]),
 		...(meant.length ? ["So on the timeline too. Was it meant?", ...listed(meant)] : []),
 		...notes.slice(0, MOST_LINES).map(String),
 		...(seen?.image ? [`The picture shows second ${seen.shown.map(({ name }) => name).join(", ")} of it.`] : []),
 	].join("\n");
-	return { of, answer: { file: path, seconds: Math.round(seconds * 100) / 100, bytes, problems: wrong.length, ...(seen?.image && { image: seen.image }), text } };
+	return { of, answer: { file: path, seconds: Math.round(seconds * 100) / 100, bytes, problems: wrong.length, ...(beside && { subtitles: beside }), ...(seen?.image && { image: seen.image }), text } };
 }
 
 /** Answers a function `(request, response)` that answers true when the request was of a page that makes a film. */

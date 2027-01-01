@@ -2609,7 +2609,7 @@ export class Agents {
 		if (!film) return result;
 		const asked = JSON.stringify(film.asked);
 		try {
-			const made = await this.#inTime(`film ${project} ${asked}`, until, (how) => this.films.make({ project, scene: film.plan.scene, plan: film.plan, text: film.text }, how).then((one) => shownFilm(one, film)), { says: "being made" });
+			const made = await this.#inTime(`film ${project} ${asked}`, until, (how) => this.films.make({ project, scene: film.plan.scene, plan: film.plan, text: film.text, words: film.words?.text ? film.words : null }, how).then((one) => shownFilm(one, film)), { says: "being made" });
 			const { image, text, ...got } = made.answer;
 			return { ...plain, got, ...(image && { image }), text: made.of.equals(film.text) ? text : `${text}\nThe timeline has changed since this file was begun. Send it again for one with the changes.` };
 		} catch (error) {
@@ -3130,6 +3130,14 @@ export class Agents {
 		return { ok: true, do: name, seq: null, got: { ...got, file }, ...(beside.length && { text: beside.join("\n") }) };
 	}
 
+	/** The subtitles that an export wants beside its file, `{ as, text }`; `{ why }` when there are none, null when nobody asked. */
+	#wordsOf(seat, { subtitles, subtitlesNote }) {
+		if (!subtitles) return subtitlesNote ? { why: subtitlesNote } : null;
+		const { do: writes, ...of } = subtitles;
+		const answer = seat.message(writes, of);
+		return answer.ok && answer.text ? { as: of.as, text: decoder.decode(answer.text) } : { why: `The subtitles were not written: ${answer.why ?? "there was nothing to write."}` };
+	}
+
 	/** The clips that `place` made of several parts under one name: "bg-1", "bg-2" and so on for "bg", in that order. */
 	#partsNamed(seat, scene, name) {
 		const { scenes = [], currentSceneId } = JSON.parse(decoder.decode(seat.host.save().text));
@@ -3227,7 +3235,7 @@ export class Agents {
 			}
 			if (full === "export.video") {
 				const { do: _, ...asked } = op;
-				return { ok: true, do: name, seq: null, got: {}, [FILM]: { asked, plan: got, text: Buffer.from(seat.host.save().text) } };
+				return { ok: true, do: name, seq: null, got: {}, [FILM]: { asked, plan: got, words: this.#wordsOf(seat, got), text: Buffer.from(seat.host.save().text) } };
 			}
 			if (full === "agent.view") {
 				const { lanes, ...rest } = got;
