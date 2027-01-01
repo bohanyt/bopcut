@@ -561,6 +561,9 @@ priv fn is_same_tie(a: Tie, b: Tie, frame: tempo.Time) -> bool {
     a.side == b.side && (a.side == .Stay || (if a.side == .In { a.at == b.at } else { a.at.sub(b.at).abs() < frame }))
 }
 
+/// So little of it was seen from the beginning: only the length the line had then tells that it was meant so.
+priv fn is_late(was: Tie, now: Tie) -> bool { was.side == .In && was.long != now.long && was.long.sub(was.at) < tempo.Time.seconds(SEEN) }
+
 priv fn is_same_tied(a: Tied, b: Tied, frame: tempo.Time) -> bool { is_same_tie(a.from, b.from, frame) && a.joined == b.joined && (a.joined || is_same_tie(a.to, b.to, frame)) }
 
 /// Keeps the ties of what lies so now that they can't be read any more, and lets go of what is of no use. Called when the
@@ -587,8 +590,8 @@ priv fn remember(mut b: Bench, go: Along, rest: Rest) fails { No } {
         if short > tempo.Time.ZERO { v.whole("short", short.ticks) }
         let base = ties_of(go.scene, t, old)
         let read = read_ties(s, next, c, c.end().add(short))
-        let keys = kept_keys(go, next, old, c, read)
-        let is_lost = if is_line(c) { !is_same_tie(base.from, read.from, frame) } else { !is_same_tied(base, read, frame) }
+        let keys = kept_keys(go, next, old, c, c.end().add(short), read)
+        let is_lost = if is_line(c) { !is_same_tie(base.from, read.from, frame) } else { !is_same_tied(base, read, frame) || is_late(base.from, read.from) }
         if t.again && (is_lost || !keys.is_empty()) {
             put_ties(mut v, t.line, base)
             if !keys.is_empty() { v.json("keys", "[${std.text.join(keys, ",")}]") }
@@ -660,17 +663,18 @@ priv fn step_of(keys: Vec<project.Keyframe>, i: u64) -> DuckStep {
 /// Keys of a beep stay with the sound they hide, and some follow another clip.
 priv fn can_go(channel: project.Channel) -> bool { channel.follow.is_none() && !channel.keys.any({ k => is_of_beep(k) || k.id.contains("-kept-") }) }
 
-/// The first key of the way down at the end of a clip: that goes with the end. As many as there are keys without one.
-priv fn fade_from(c: project.Clip, keys: Vec<project.Keyframe>) -> u64 {
-    if keys.len() < 2 || c.duration.sub(keys[keys.len() - 1].time).abs() > tempo.Time.seconds(LEAD) { return keys.len() }
+/// The first key of the way down at the end of a clip that is so `long`, or would be if its file were: that goes with the
+/// end. As many as there are keys without one.
+priv fn fade_from(long: tempo.Time, keys: Vec<project.Keyframe>) -> u64 {
+    if keys.len() < 2 || long.sub(keys[keys.len() - 1].time).abs() > tempo.Time.seconds(LEAD) { return keys.len() }
     let i = keys.len() - 1
     while i > 0 && (keys[i - 1].value.number() ?? 0.0) > (keys[i].value.number() ?? 0.0) { i -= 1 }
     if i == keys.len() - 1 { keys.len() } else { i }
 }
 
 /// What the keys of a clip are tied to, when somebody made them by hand.
-priv fn read_keys(t: Talk, c: project.Clip, tied: Tied, keys: Vec<project.Keyframe>) -> Vec<Tie> {
-    let fade = if tied.to.side == .End { fade_from(c, keys) } else { keys.len() }
+priv fn read_keys(t: Talk, c: project.Clip, end: tempo.Time, tied: Tied, keys: Vec<project.Keyframe>) -> Vec<Tie> {
+    let fade = if tied.to.side == .End { fade_from(end.sub(c.start), keys) } else { keys.len() }
     let out: Vec<Tie> = []
     for i in 0..keys.len() {
         let at = c.start.add(keys[i].time)
@@ -679,7 +683,7 @@ priv fn read_keys(t: Talk, c: project.Clip, tied: Tied, keys: Vec<project.Keyfra
     out
 }
 
-priv fn ties_of_keys(t: Talk, c: project.Clip, tied: Tied, keys: Vec<project.Keyframe>) -> Vec<Tie> {
+priv fn ties_of_keys(t: Talk, c: project.Clip, end: tempo.Time, tied: Tied, keys: Vec<project.Keyframe>) -> Vec<Tie> {
     if recall(c) is .Some(k) {
         if t.again && k.line == t.line && k.keys.len() == keys.len() && !keys.is_empty() {
             let same = true
@@ -687,17 +691,17 @@ priv fn ties_of_keys(t: Talk, c: project.Clip, tied: Tied, keys: Vec<project.Key
             if same { return [x.0 for x in k.keys] }
         }
     }
-    read_keys(t, c, tied, keys)
+    read_keys(t, c, end, tied, keys)
 }
 
 /// What to keep of the keys of a clip, as JSON. Empty when their ties can be read.
-priv fn kept_keys(go: Along, next: Talk, old: project.Clip, c: project.Clip, now_tied: Tied) -> Vec<str> {
+priv fn kept_keys(go: Along, next: Talk, old: project.Clip, c: project.Clip, end: tempo.Time, now_tied: Tied) -> Vec<str> {
     let was = volume_channel(old) ?? return []
     let now = volume_channel(c) ?? return []
     let tied = ties_of(go.scene, go.talk, old)
     if !go.talk.again || tied.from.side == .End || !can_go(was) || was.keys.len() != now.keys.len() || was.keys.any({ k => k.id.contains("-duck-") }) { return [] }
-    let base = ties_of_keys(go.talk, old, tied, was.keys)
-    let read = read_keys(next, c, now_tied, now.keys)
+    let base = ties_of_keys(go.talk, old, wished_end(go.scene, old), tied, was.keys)
+    let read = read_keys(next, c, end, now_tied, now.keys)
     let same = true
     for i in 0..base.len() { if now.keys[i].time != tempo.Time.ZERO && !is_same_tie(base[i], read[i], next.grid.frame()) { same = false } }
     if same { return [] }
@@ -713,7 +717,7 @@ priv fn keys_along(go: Along, c: project.Clip, start: tempo.Time, channel: proje
     if !can_go(channel) || tied.from.side == .End || go.stuck.contains(c.id) { return channel.clone() }
     let steps: Vec<DuckStep> = [step_of(keys, i) for i in 0..keys.len()]
     let at: Vec<tempo.Time> = [c.start.add(k.time) for k in keys]
-    let ties = ties_of_keys(t, old, tied, keys)
+    let ties = ties_of_keys(t, old, wished_end(go.scene, old), tied, keys)
     let scale = t.squeeze && tied.from.side == .In
     for i in 0..keys.len() { if steps[i] == .Other && ties[i].side == .In && ties[i].at > t.length() { scale = true } }
     let out: Vec<project.Keyframe> = []

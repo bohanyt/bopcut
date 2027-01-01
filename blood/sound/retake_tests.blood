@@ -107,6 +107,7 @@ priv fn wrong_with(film: u64) -> str {
     let k = t.pick(lines.len())
     let line = "l${k + 1}"
     let said = "film $film\n$before"
+    let hole = ""
     for i in 0..2 + t.pick(4) {
         let length = num((1 + t.pick(70)).to_f64() / 8.0)
         let got = line_again(mut c, line, "w$i", length)
@@ -114,7 +115,10 @@ priv fn wrong_with(film: u64) -> str {
         if !got.starts_with("ok ") { return "refused: $said\n" }
         // What can't go along is told, and then it is for the person to see to.
         if got.contains("stays") { return "" }
-        if !got.contains("gap") && !hole_in(c.project).is_empty() { return "a hole ${hole_in(c.project)}: $said\n" }
+        // One that was told before is there still after a take of the same length.
+        let now = hole_in(c.project)
+        if !got.contains("gap") && !now.is_empty() && now != hole { return "a hole $now: $said\n" }
+        hole = now
     }
     let length = num(lines[k].1 - lines[k].0)
     let got = line_again(mut c, line, "last", length)
