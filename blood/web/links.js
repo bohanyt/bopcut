@@ -19,6 +19,8 @@ const LASTS = [30, 60, 120, 300, 600];
 /** So much is listened to at a time, in seconds, and so much at most (LONGEST in server/link-words.js). */
 const HEARS = 600;
 const MOST_HEARD = 3600;
+/** What a stream that is over is instead. */
+const isOverNow = () => say("The stream is over, and this is its video", "Live-nya sudah selesai, dan ini videonya");
 /** What a stream can give changes: it is asked again after so many milliseconds. */
 const AGAIN = 60000;
 
@@ -49,6 +51,16 @@ export const AT_PLAYHEAD = [-1, -1];
 export function bringPicture(url, at = null, instead = null) {
 	if (!isShared()) return note(noLinks());
 	fetchLink({ do: "add", url }, new URL(url).hostname, at, instead);
+}
+
+/** Opens the window with the finished video, when `fields` asked for the last seconds of a stream that is over by now. Answers whether it did. */
+async function offersVideo({ url, last }, at) {
+	if (last === undefined) return false;
+	const about = await askMedia({ do: "link", url, person: true }, { tell() {} }).catch(() => null);
+	if (!about || about.live) return false;
+	openLinks(url, at);
+	note(isOverNow());
+	return true;
 }
 
 /** What came while something was fetched, for the line at the edge. */
@@ -103,6 +115,10 @@ async function fetchLink(fields, title, at, instead = null, isWhole = false) {
 			return;
 		}
 		if (!isSame()) return row.gone();
+		if (await offersVideo(fields, at)) {
+			missed("");
+			return row.gone();
+		}
 		const why = reasonOf(error);
 		missed(why);
 		row.failed(why, () => isSame() && fetchLink(fields, title, at, instead, isWhole), helpFor(error));
@@ -140,7 +156,7 @@ async function fetchParts(parts, title, isPlaced) {
 			if (isPlaced) send({ kind: "opened", ticket: tickets[i], what: file.what, media: file.info });
 		} catch (error) {
 			if (stopped && isSame()) await stopFetching(parts[i]);
-			if (!stopped) [failed, help] = [reasonOf(error), helpFor(error)];
+			if (!stopped && isSame() && !(await offersVideo(parts[i], null))) [failed, help] = [reasonOf(error), helpFor(error)];
 			break;
 		}
 	}
@@ -196,6 +212,8 @@ function linksWindow() {
 	/** The rows of the parts, and what asks again what a stream can give. */
 	let rows = null;
 	let again = null;
+	/** The text that is looked at now, until the answer is there. */
+	let looked = null;
 
 	const shut = () => {
 		turn++;
@@ -217,24 +235,37 @@ function linksWindow() {
 		line.textContent = "";
 	};
 
-	async function look() {
+	/** `moves`: whether the focus goes to what it finds. */
+	async function look(moves = true) {
 		const text = field.value.trim();
 		const url = linkIn(text);
 		clear();
 		if (!text) return;
 		const mine = ++turn;
 		const goesOn = () => mine === turn;
+		looked = text;
 		line.textContent = say("Looking", "Sedang dicari");
 		try {
 			const got = await askMedia(url ? { do: "link", url, person: true } : { do: "search", query: text, person: true }, { goesOn, tell() {} });
 			if (!goesOn() || !got) return;
+			looked = null;
 			line.textContent = "";
-			if (url) offer(url, got);
+			if (url) offer(url, got, moves);
 			else list(got.finding?.results ?? []);
 		} catch (error) {
-			if (goesOn()) line.replaceChildren(reasonOf(error), ...helpFor(error));
+			if (!goesOn()) return;
+			looked = null;
+			line.replaceChildren(reasonOf(error), ...helpFor(error));
 		}
 	}
+
+	// Who writes on means something else, and the focus must not go from under their keys to a button.
+	field.addEventListener("input", () => {
+		if (looked === null || field.value.trim() === looked) return;
+		turn++;
+		looked = null;
+		line.textContent = "";
+	});
 
 	function list(videos) {
 		if (!videos.length) line.textContent = say("Nothing found", "Tidak ketemu");
@@ -264,7 +295,7 @@ function linksWindow() {
 	const canGive = () => say(`${clock(link.from)} to ${clock(now())} can be fetched now`, `Yang bisa diambil sekarang ${clock(link.from)} sampai ${clock(now())}`);
 
 	/** What can be fetched of it. */
-	function offer(url, got) {
+	function offer(url, got, moves) {
 		const { title, by, picture, duration = 0, live, from, to, long = 0, captions, chat, hears } = got;
 		link = { url, title: title || url, live, duration, from, to, seen: Date.now() };
 		if (!live && url === running) running = "";
@@ -299,7 +330,9 @@ function linksWindow() {
 			again = setInterval(async () => {
 				const mine = turn;
 				const next = await askMedia({ do: "link", url, person: true }, { goesOn: () => mine === turn, tell() {} }).catch(() => null);
-				if (mine !== turn || !(next?.to > 0)) return;
+				if (mine !== turn || !next) return;
+				if (!next.live) return isOver(url, next);
+				if (!(next.to > 0)) return;
 				Object.assign(link, { from: next.from, to: next.to, seen: Date.now() });
 				gives.textContent = canGive();
 			}, AGAIN);
@@ -311,7 +344,28 @@ function linksWindow() {
 		else if (isTimed) ways.append(quiet(`${live ? "" : say("No captions. ", "Tidak ada caption. ")}${say("To read what is said, add a key for captions.", "Untuk membaca yang diucapkan, tambah kunci untuk caption.")}`), toSetup());
 		if (chat) ways.append(way(say("Busiest chat moments", "Momen chat teramai"), { do: "chat", url, person: true }, ({ busy }) => chatList(busy, takePart)));
 		go.hidden = !isTimed;
-		(live ? choices.querySelector("button") : go).focus();
+		if (moves) (live ? choices.querySelector("button") : go).focus();
+	}
+
+	/** The stream ended while the window is open: its video is offered, with the parts that were filled in. */
+	function isOver(url, got) {
+		const moves = rest.contains(document.activeElement);
+		const ticked = ["sound", "placed"].filter(isTicked);
+		let had = [];
+		try {
+			had = rows.all();
+		} catch {
+			// None is filled in, or not rightly.
+		}
+		turn++;
+		clear();
+		offer(url, got, moves);
+		for (const name of ["sound", "placed"]) rest.querySelector(`[name="${name}"]`).checked = ticked.includes(name);
+		for (const [i, [from, to]] of had.entries()) {
+			if (i) rows.add(from, to);
+			else takePart(from, to);
+		}
+		line.textContent = [isOverNow(), line.textContent].filter(Boolean).join(". ");
 	}
 
 	/** The end of a stream that runs, fetched with one press. */
@@ -320,7 +374,13 @@ function linksWindow() {
 		const all = LASTS.filter((seconds) => seconds <= long);
 		const buttons = (all.length ? all : [Math.max(1, Math.floor(long))]).map((seconds) => {
 			const button = make("button", { type: "button", textContent: named(seconds), ariaLabel: say(`The last ${named(seconds)}`, `${named(seconds)} terakhir`) });
-			button.addEventListener("click", () => fetchAll([{ url: link.url, last: seconds }]));
+			button.addEventListener("click", () => {
+				const { url, from, to } = link;
+				// The seconds before the press, also when it is tried again later. A stream that does not say when it began has none
+				// that can be named: there each press is told apart.
+				const end = Math.floor(now());
+				fetchAll([to === undefined ? { url, last: seconds, press: Date.now() } : { url, start: Math.max(from, end - seconds), end }]);
+			});
 			return button;
 		});
 		return make("div", { className: "lasts" }, quiet(say("The last", "Terakhir")), ...buttons);
@@ -467,7 +527,8 @@ function linksWindow() {
 	field.addEventListener("paste", () => setTimeout(() => linkIn(field.value) && look()));
 	rest.addEventListener("submit", (event) => {
 		event.preventDefault();
-		if (!link) return;
+		// Enter in a field presses the button, also one that is not there: a stream that names no seconds has no parts.
+		if (!link || go.hidden) return;
 		try {
 			fetchAll(chosen());
 		} catch (error) {
@@ -489,12 +550,14 @@ function linksWindow() {
 		seek.ariaLabel = say("Look", "Cari");
 		go.textContent = say("Fetch", "Ambil");
 		clear();
+		const isMeant = !!text;
 		if (!text) text = running;
 		field.value = text;
 		if (!dialog.open) dialog.showModal();
 		field.focus();
 		field.select();
-		if (text) look();
+		// The stream from last is only an offer: who opens the window to write goes on writing.
+		if (text) look(isMeant);
 	};
 }
 

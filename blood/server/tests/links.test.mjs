@@ -296,42 +296,80 @@ test("the full version is stopped and asked for again", TIME, async (t) => {
 });
 
 test("a page follows the full version, stops it and begins it again; one of another length does not take its place", TIME, async (t) => {
-	const { root, agents, rooms, ask, bin } = await start(t);
+	const { root, agents, rooms, ask, bin, calls } = await start(t);
 	await ask({ do: "new", name: "Film" });
 	await ask({ do: "media.fetch", url: `${SITE}/big`, light: true });
 	const web = await serve(rooms, { also: [mediaHandler(agents)] });
 	t.after(() => web.close());
 	const once = async (more = {}) => {
-		const answer = await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "full", media: "trip", ...more }) });
+		const answer = await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "full", ...more }) });
 		return [answer.status, await answer.json()];
 	};
+	const says = (full) => [200, { ok: true, full }];
 	/** As a page does: again and again while it is on its way. */
-	const full = async (more) => {
+	const full = async () => {
 		for (;;) {
-			const got = await once(more);
+			const got = await once();
 			if (got[0] !== 202) return got;
 		}
 	};
-	assert.deepEqual(await once(), [202, { ok: true, fetching: {} }]);
+	assert.deepEqual(await once(), [202, { ok: true, fetching: { full: { trip: { is: "coming" } } } }]);
 	const waits = full();
-	assert.deepEqual(await once({ stop: true }), [200, { ok: true, media: "trip", stopped: true }]);
-	assert.deepEqual(await waits, [200, { ok: true, media: "trip", stopped: true }], "who waited hears of it");
+	assert.deepEqual(await once({ media: "trip", stop: true }), [200, { ok: true, media: "trip" }]);
+	assert.deepEqual(await waits, says({ trip: { is: "stopped" } }), "who waited hears of it");
 	assert.deepEqual(bin()[0].light, { height: 1080, stopped: true });
 	// Begun again, and the site has another video there by now.
 	const facts = agents.files.facts.bind(agents.files);
 	agents.files.facts = async (path) => ({ ...(await facts(path)), duration: 50 });
 	await writeFile(`${root}/go`, "");
-	const [status, { why }] = await full();
-	assert.deepEqual([status, why], [422, "The full version is 50 s long and the small copy 20 s: the clips would not fit. The small copy stays."]);
-	assert.deepEqual([bin()[0].light.height, !bin()[0].light.stopped, bin()[0].duration], [1080, true, 20]);
+	assert.deepEqual(await once({ media: "trip" }), [200, { ok: true, media: "trip" }]);
+	const why = "The full version is 50 s long and the small copy 20 s: the clips would not fit. The small copy stays.";
+	assert.deepEqual(await full(), says({ trip: { is: "failed", why } }));
+	assert.deepEqual([bin()[0].light, bin()[0].duration], [{ height: 1080, stopped: true, why }, 20]);
 	assert.deepEqual(await readdir(`${root}/film/media`), ["Trip light.mp4"]);
+	assert.match(await ask({ do: "media.list" }), / LIGHT COPY \(The full version is 50 s long .* stays\.\)$/);
+	// It would be the same again: neither who follows nor who opens the project begins with it.
+	const count = calls().length;
+	await agents.tool("read", { project: "film" });
+	assert.deepEqual(await full(), says({ trip: { is: "failed", why } }));
+	assert.equal(calls().length, count);
 	agents.files.facts = facts;
-	assert.deepEqual(await full(), [200, { ok: true, media: "trip" }]);
+	await once({ media: "trip" });
+	assert.deepEqual(await full(), says({}));
 	assert.equal(bin()[0].light, undefined);
-	assert.deepEqual(await full(), [200, { ok: true, media: "trip" }], "it is there already");
-	assert.match((await full({ media: "other" }))[1].why, /There is no file "other"/);
+	assert.deepEqual(await once({ media: "trip" }), [200, { ok: true, media: "trip" }], "it is there already");
+	assert.match((await once({ media: "other" }))[1].why, /There is no file "other"/);
 	// An agent has media.fetch for that.
 	assert.match(await ask({ do: "media.full", media: "trip" }), /Only the server does that/);
+});
+
+test("of several full versions one is stopped, and who only follows does not begin it again", TIME, async (t) => {
+	const { root, agents, ask, bin, calls } = await start(t);
+	await ask({ do: "new", name: "Film" });
+	await ask({ do: "media.fetch", url: `${SITE}/big`, light: true, id: "one" });
+	await ask({ do: "media.fetch", url: `${SITE}/big?v=2`, light: true, id: "two" });
+	const follows = async () => {
+		const got = await agents.fullFor("film", {});
+		return Object.fromEntries(Object.entries((got.fetching ?? got.got).full).map(([id, { is }]) => [id, is]));
+	};
+	assert.deepEqual(await follows(), { one: "coming", two: "coming" });
+	// Two pages look on, one of them in the middle of its ask, while the second one still waits for its turn.
+	const late = [follows(), follows()];
+	assert.equal((await agents.fullFor("film", { media: "two", stop: true })).ok, true);
+	for (const answer of [...(await Promise.all(late)), await follows(), await follows()]) assert.deepEqual(answer, { one: "coming", two: "stopped" });
+	// The same link again, as a small copy, is no wish for the full one either.
+	assert.match(await ask({ do: "media.fetch", url: `${SITE}/big?v=2`, light: true }), /ok media=two .* light=true$/);
+	assert.deepEqual(await follows(), { one: "coming", two: "stopped" });
+	assert.deepEqual(bin().map(({ light }) => light), [{ height: 1080 }, { height: 1080, stopped: true }]);
+	const asked = calls().length;
+	// A press begins it, and everybody hears of it before its turn has come.
+	assert.equal((await agents.fullFor("film", { media: "two" })).ok, true);
+	assert.deepEqual(bin()[1].light, { height: 1080 });
+	assert.deepEqual(await follows(), { one: "coming", two: "coming" });
+	assert.equal(calls().length, asked, "one after the other");
+	await writeFile(`${root}/go`, "");
+	await until(() => bin().every(({ light }) => !light), "both full versions");
+	assert.deepEqual(await follows(), {});
 });
 
 test("the full version goes on after the server was started again", TIME, async (t) => {
@@ -497,7 +535,8 @@ test("what can't be fetched says why, and can be tried again", TIME, async (t) =
 });
 
 /** A stream that runs, of 8 seconds from 1:40 on, with its pieces on this computer. `asked` is what was fetched of it. */
-async function runningStream(t, root, more = {}) {
+/** `late`: so many times the list comes without its last piece. */
+async function runningStream(t, root, { late = 0, ...more } = {}) {
 	make(`${root}/whole.mp4`, { rate: "30", seconds: 8, more: ["-g", "60", "-keyint_min", "60", "-sc_threshold", "0"] });
 	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", `${root}/whole.mp4`, "-c", "copy", "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", "-hls_segment_filename", `${root}/p%d.ts`, `${root}/live.m3u8`], { windowsHide: true });
 	// As a site writes it while the stream runs: no end, and the time of day of the first piece.
@@ -505,7 +544,8 @@ async function runningStream(t, root, more = {}) {
 	const asked = [];
 	const site = http.createServer(async (request, response) => {
 		asked.push(request.url);
-		response.end(request.url.endsWith(".m3u8") ? list : await readFile(`${root}${request.url}`));
+		const isShort = request.url.endsWith(".m3u8") && late-- > 0;
+		response.end(isShort ? list.replace(/#EXTINF[^\n]*\r?\np3\.ts/, "") : request.url.endsWith(".m3u8") ? list : await readFile(`${root}${request.url}`));
 	});
 	await new Promise((done) => site.listen(0, "127.0.0.1", done));
 	t.after(() => site.close());
@@ -535,6 +575,45 @@ test("the last seconds of a stream that still runs, cut to the picture", FFMPEG,
 	assert.deepEqual(await readdir(`${root}/.fetch`), []);
 });
 
+test("the end of a stream that is not listed yet is waited for, and one that is over brings nothing else", FFMPEG, async (t) => {
+	const { root, links } = await start(t, { anywhere: true, soon: 20 });
+	const { asked } = await runningStream(t, root, { late: 2 });
+	assert.deepEqual(await links.info(`${SITE}/live`), { title: "Now", live: true, long: 6, from: 100, to: 106 });
+	// Ten seconds later, as far as anybody knows.
+	const now = Date.now;
+	t.mock.method(Date, "now", () => now() + 10000);
+	const { from, to } = await links.info(`${SITE}/live`, { isNow: true });
+	assert.ok(from >= 110 && from < 115 && to - from === 6, `${from} to ${to}`);
+	t.mock.restoreAll();
+	const got = await links.fetch({ url: `${SITE}/live`, live: true, start: 105, end: 108 });
+	assert.deepEqual([got.start, got.end, asked.filter((one) => one.endsWith(".m3u8")).length], [105, 108, 3]);
+	await got.drop();
+	await writeFile(process.env.FAKE_LIVE, JSON.stringify({ is_live: false, duration: 60 }));
+	await assert.rejects(links.fetch({ url: `${SITE}/live`, live: true, last: 3 }), /This stream is over by now/);
+	assert.deepEqual(await readdir(`${root}/.fetch`), []);
+});
+
+test("each press for the last seconds is a file of its own, where a stream does not say when it began", { ...FFMPEG, skip: FFMPEG.skip || TIME.skip }, async (t) => {
+	const { root, ask, bin } = await start(t, { anywhere: true });
+	await runningStream(t, root, { release_timestamp: undefined });
+	await ask({ do: "new", name: "Film" });
+	const last = (press) => ask({ do: "media.fetch", url: `${SITE}/live`, last: 3, press });
+	await Promise.all([last(1), last(2)]);
+	assert.equal(bin().length, 2);
+	await Promise.all([last(3), last(3)]);
+	assert.equal(bin().length, 3, "one press that is asked for twice");
+});
+
+test("the page gets no picture from an address that is not public", async (t) => {
+	const { links } = await start(t);
+	const shown = async (thumbnail, name) => {
+		await writeFile(process.env.FAKE_LIVE, JSON.stringify({ is_live: false, thumbnail }));
+		return (await links.info(`${SITE}/live?${name}`)).picture;
+	};
+	assert.equal(await shown("https://pictures.test/a.jpg", "a"), "https://pictures.test/a.jpg");
+	for (const [name, bad] of Object.entries({ b: "https://192.168.1.1/a.jpg", c: "https://2130706433/a.jpg", d: "https://[::1]/a.jpg", e: "http://pictures.test/a.jpg", f: "https://me:secret@pictures.test/a.jpg" })) assert.equal(await shown(bad, name), undefined, bad);
+});
+
 test("what is said in a stream that still runs is heard, when the person gave a key for it", { ...FFMPEG, skip: FFMPEG.skip || TIME.skip }, async (t) => {
 	let by = null;
 	const heard = [];
@@ -552,7 +631,7 @@ test("what is said in a stream that still runs is heard, when the person gave a 
 	const url = `${SITE}/live`;
 	assert.match(await ask({ do: "media.said", url }), /^1 media\.said: A stream that still runs has no captions yet\..* pastes a key for captions under Setup/);
 	assert.doesNotMatch(await ask({ do: "media.link", url }), /heard/);
-	by = "groq";
+	by = "somebody";
 	assert.match(await ask({ do: "media.link", url }), /has its last 10 minutes heard/);
 	// What is heard begins two seconds before, or where the stream does; a word outside of the part is not given.
 	assert.equal(await ask({ do: "media.said", url, from: 101, to: 104, language: "id" }), "1 media.said: ok lines=1\n102-102.4 two");

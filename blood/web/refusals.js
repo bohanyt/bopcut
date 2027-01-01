@@ -91,6 +91,7 @@ const LINES = {
 	"{1} can't be started: {2}": "{1} tidak bisa dijalankan: {2}",
 	"the site refused it": "situsnya menolak",
 	"It is not fetched any further.": "Pengambilannya dihentikan.",
+	"This stream is over by now. Look at the link again for its video.": "Siaran ini sudah selesai. Buka lagi link-nya untuk mengambil videonya.",
 	"This is not being fetched.": "Ini tidak sedang diambil.",
 	"The stream does not answer with a list of its pieces.": "Siarannya tidak memberi daftar potongannya.",
 	"This stream is encrypted, and can't be fetched.": "Siaran ini terkunci, jadi tidak bisa diambil.",

@@ -9,7 +9,7 @@ const SITE = "https://videos.test";
 /** The picture of a video, as the site sends it. */
 const PICTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="336" height="188"><rect width="336" height="188" fill="#2a6"/><circle cx="168" cy="94" r="50" fill="#fd4"/></svg>`;
 
-export const seconds = 300;
+export const seconds = 330;
 
 export default async function (page, check, given) {
 	// What the program below brings is no video: nothing may look into it.
@@ -277,16 +277,117 @@ async function run(page, check, { steps }) {
 		await page.look("live");
 		await page.press("The last 2 min", "#links");
 		await tab.locator(".coming.failed").waitFor();
-		equal(JSON.stringify([asked.url, asked.last]), JSON.stringify([`${SITE}/live`, 120]), "what the server was asked");
+		// The seconds are those of the press, so that one more press and one more try mean the same ones.
+		equal([asked.url, asked.end - asked.start, Math.abs(asked.end - 7200) < 60, asked.last].join(), [`${SITE}/live`, 120, true, undefined].join(), "what the server was asked");
+		const first = asked;
 		// It says why, and stays until it was read.
 		equal(await tab.locator(".coming .side").textContent(), "This stream can't be fetched: the site gives no list of its pieces.", "why");
 		await page.look("failed");
 		asked = null;
 		await page.press("Try again", ".coming");
 		await tab.locator(".coming.failed").waitFor();
-		equal(asked?.last, 120, "what is asked again");
+		equal(JSON.stringify(asked), JSON.stringify(first), "what is asked again");
 		await page.press("Close: Now", ".coming");
 		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
+		await tab.unroute("**/media/**");
+	});
+
+	await check("who writes on while a link is looked at keeps the focus, and nothing is fetched by it", async () => {
+		const fetched = [];
+		let letGo = null;
+		/** What the site says of the stream, and whether it takes its time. */
+		let about = { title: "Now", live: true, from: 0, to: 7200, long: 7200 };
+		let isSlow = false;
+		await tab.route("**/media/**", async (route) => {
+			const sent = JSON.parse(/^\{/.test(route.request().postData() ?? "") ? route.request().postData() : "{}");
+			if (sent.do === "link") {
+				if (isSlow) await new Promise((done) => (letGo = done));
+				return route.fulfill({ json: { ok: true, ...about } }).catch(() => {});
+			}
+			if (sent.do !== "fetch") return route.fallback();
+			fetched.push(sent);
+			return route.fulfill({ status: 422, json: { ok: false, kind: "call", why: '"last" is for a stream that still runs, and this one is over. Send "start" and "end".' } });
+		});
+		const focused = () => tab.evaluate(() => document.activeElement.id);
+		const isAsked = async () => {
+			for (let i = 0; i < 100 && !letGo; i++) await page.wait(50);
+		};
+		const field = tab.locator("#links-field");
+		const closes = async () => {
+			while (await tab.locator(".coming.failed").count()) await tab.locator(".coming.failed .signed").first().click();
+		};
+
+		await looks(`${SITE}/live`, "live now");
+		await page.press("The last 30 s", "#links");
+		await tab.locator(".coming.failed").waitFor();
+		await closes();
+		// It opens with that stream again, and the focus stays where a person writes.
+		equal(await tab.evaluate(() => !!document.querySelector('#bin-head [data-key="link"]')?.click() || document.querySelector("#links").open), true, "the window without a link");
+		await asks("live now");
+		equal(await field.inputValue(), `${SITE}/live`, "the link from last");
+		equal(await focused(), "links-field", "what has the focus when it was not asked for");
+		await page.key("Escape");
+		isSlow = true;
+		await looks(`${SITE}/live`, "");
+		await isAsked();
+		await field.fill("rain and");
+		letGo();
+		letGo = null;
+		await page.wait(500);
+		equal(await window.locator(".about").textContent(), "", "what is shown of the link that is not there any more");
+		equal(await focused(), "links-field", "what has the focus");
+		await tab.keyboard.type(" wind");
+		equal(await field.inputValue(), "rain and wind", "what was written");
+		equal(fetched.length, 1, "what was fetched");
+		await page.key("Escape");
+
+		// A stream that does not say when it began: each press is one of its own, and Enter fetches no part of it.
+		isSlow = false;
+		about = { title: "Now", live: true, long: 7200 };
+		await looks(`${SITE}/live`, "live now");
+		equal(await window.locator("footer .go").isVisible(), false, "the button for a part");
+		await window.getByLabel("Sound only").focus();
+		await page.key("Enter");
+		equal(await line(), "", "what it says to Enter");
+		equal(fetched.length, 1, "what was fetched by it");
+		for (const _ of [1, 2]) {
+			if (!(await window.isVisible())) await looks(`${SITE}/live`, "live now");
+			await page.press("The last 30 s", "#links");
+			await tab.locator(".coming.failed").waitFor();
+			await closes();
+		}
+		const [, one, two] = fetched;
+		equal([one.last, two.last, one.press > 0, one.press !== two.press].join(), "30,30,true,true", "what the server was asked");
+
+		// It is over when the button is pressed: its video is there to choose from.
+		await looks(`${SITE}/live`, "live now");
+		about = { title: "Now", duration: 300 };
+		await page.press("The last 30 s", "#links");
+		await window.locator('[name="what"][value="all"]').waitFor({ timeout: 10000 });
+		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
+		equal(await note(), "The stream is over, and this is its video", "what it says");
+		await page.key("Escape");
+
+		// The same while the window is open, which asks each minute. What was filled in stays.
+		await tab.evaluate(() => {
+			const was = window.setInterval;
+			window.setInterval = (does, wait, ...more) => was(does, wait === 60000 ? 1500 : wait, ...more);
+			window.minutes = was;
+		});
+		about = { title: "Now", live: true, from: 0, to: 7200, long: 7200 };
+		await looks(`${SITE}/live`, "live now");
+		await window.locator('[name="from"]').fill("1:00");
+		await window.locator('[name="to"]').fill("1:20");
+		await window.getByLabel("Sound only").check();
+		about = { title: "Now", duration: 300 };
+		await page.until(() => /The stream is over/.test(document.querySelector("#links footer .line").textContent), "the end of the stream", 10000);
+		equal(await window.locator(".lasts").count(), 0, "buttons for its last seconds");
+		equal(await tab.evaluate(() => [...document.querySelectorAll("#links .rows input")].map(({ value }) => value).join("-")), "1:00-1:20", "the part");
+		equal(await window.locator('[name="what"]:checked').inputValue(), "part", "what is chosen");
+		equal(await window.getByLabel("Sound only").isChecked(), true, "sound only");
+		await page.look("over");
+		await tab.evaluate(() => (window.setInterval = window.minutes));
+		await page.key("Escape");
 		await tab.unroute("**/media/**");
 	});
 

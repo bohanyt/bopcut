@@ -13,6 +13,7 @@ import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as pause } from "node:timers/promises";
 import { chatOf } from "./chat.js";
 import { readList, takePieces, wantedOf, windowOf } from "./live.js";
 import { fetchPublic, Gate, linkOf } from "./public.js";
@@ -22,6 +23,9 @@ const cant = (why) => new Refusal("call", why);
 const FOLDER = ".fetch";
 /** What is known of a link holds this long, in milliseconds. A stream that runs is asked again sooner. */
 const KNOWN = { video: 600000, live: 20000 };
+/** So many seconds may be missing at the end of a part of a stream that runs: they are waited for. */
+const SOON = 30;
+const isSoon = ({ end, near }, window) => !near && end > window.end + 0.05 && end - window.end <= SOON;
 /** What has to be free on the disk before anything is fetched. */
 const SPARE = 1024 * 1048576;
 /** The browsers whose logins yt-dlp can use. */
@@ -93,7 +97,16 @@ function shared(line, long) {
 function pictureOf({ thumbnails, thumbnail }) {
 	const there = (Array.isArray(thumbnails) ? thumbnails : []).filter((one) => one?.width >= 320 && one.url).sort((a, b) => a.width - b.width);
 	const picture = there[0]?.url ?? thumbnail;
-	return /^https:\/\/\S{1,2000}$/.test(picture) ? { picture } : {};
+	return isToShow(picture) ? { picture } : {};
+}
+
+/** Whether the page may show the picture at this address: a site must not send the browser into this network. */
+function isToShow(address) {
+	try {
+		return /^https:\/\/\S{1,2000}$/.test(address) && !!linkOf(address);
+	} catch {
+		return false;
+	}
 }
 
 /** The address of the smallest version of a stream that has sound: to hear what is said, a small one does. */
@@ -120,11 +133,12 @@ export class Links {
 		cookies = process.env.BLOOD_YTDLP_COOKIES_FROM_BROWSER || "",
 		most = 4096 * 1048576,
 		time = 3600000,
+		soon = 2000,
 		lookup,
 		anywhere = false,
 	}) {
 		this.folder = `${root.replace(/[\\/]+$/, "")}/${FOLDER}`;
-		Object.assign(this, { command, ffmpeg, ffprobe, cookies, most, time, lookup, anywhere });
+		Object.assign(this, { command, ffmpeg, ffprobe, cookies, most, time, soon, lookup, anywhere });
 	}
 
 	#isClosed = false;
@@ -180,12 +194,17 @@ export class Links {
 	 * For a stream that runs `from` and `to` are what can be fetched now, counted from its start, or
 	 * only `long` when it does not say when it began. `captions`: the languages, those made by a machine
 	 * with `auto` before. `chat`: the site kept what was written beside a stream that is over. `picture`: the address of a
-	 * small one that stands for the video.
+	 * small one that stands for the video. `isNow`: what a stream can give has moved on since it was asked, and is told so.
 	 */
-	async info(address) {
+	async info(address, { isNow = false } = {}) {
 		const url = linkOf(address, this.anywhere).href;
 		const old = this.#known.get(url);
-		if (old && Date.now() - old.at < (old.live ? KNOWN.live : KNOWN.video)) return old.info;
+		const age = old ? Date.now() - old.at : Infinity;
+		if (age < (old?.live ? KNOWN.live : KNOWN.video)) {
+			if (!isNow || old.info.to === undefined) return old.info;
+			const later = Math.floor(age / 1000);
+			return { ...old.info, from: old.info.from + later, to: old.info.to + later };
+		}
 		for (const [key, { at }] of this.#known) if (Date.now() - at > KNOWN.video) this.#known.delete(key);
 		return this.#noted(url, await this.#ask(url));
 	}
@@ -274,7 +293,18 @@ export class Links {
 		await this.#room();
 		await mkdir(folder, { recursive: true });
 		try {
-			const live = plan.live ? await this.#ask(url, signal, plan) : null;
+			let live = plan.live ? await this.#ask(url, signal, plan) : null;
+			// The last seconds of a button end at the press, and the site lists them a few seconds later.
+			for (let i = 0; i < 10 && live?.list && isSoon(plan, windowOf(live.list, this.#began(live.raw))); i++) {
+				await pause(this.soon, undefined, { signal }).catch(() => {
+					throw cant("It is not fetched any further.");
+				});
+				live = await this.#ask(url, signal, plan);
+			}
+			if (plan.last !== undefined && !live?.list) {
+				this.#known.delete(url);
+				throw cant("This stream is over by now. Look at the link again for its video.");
+			}
 			if (live?.list) return { ...(await this.#live(live, plan, folder, signal, told)), drop };
 			const { start, end, height = 1080, audio } = plan;
 			const args = ["-o", `${folder.replaceAll("%", "%%")}/file.%(ext)s`, "--no-part", "--no-mtime", "--newline", "--progress", "--progress-template", `download:${PROGRESS}`];
@@ -372,7 +402,7 @@ export class Links {
 			page: one.url,
 			...(one.view_count >= 0 && one.view_count !== null && { views: Number(one.view_count) }),
 			...(["was_live", "post_live"].includes(one.live_status) && { over: true }),
-			...(/^https:/.test(one.thumbnails?.[0]?.url) && { preview: one.thumbnails[0].url }),
+			...(isToShow(one.thumbnails?.[0]?.url) && { preview: one.thumbnails[0].url }),
 		}));
 		return { results, running: videos.length - there.length };
 	}
