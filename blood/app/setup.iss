@@ -216,18 +216,22 @@ end;
   one would take the question for a start. }
 function RunsIn(Folder: String): Boolean;
 var
-	Locator, Windows, Found, One, Path: Variant;
+	Locator, Service, Found, One: Variant;
+	Path: String;
 	I: Integer;
 begin
 	Result := False;
 	try
 		Locator := CreateOleObject('WbemScripting.SWbemLocator');
-		Windows := Locator.ConnectServer('.', 'root\CIMV2');
-		Found := Windows.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name = "node.exe" OR Name = "bopcut.exe"');
+		Service := Locator.ConnectServer('.', 'root\CIMV2');
+		Found := Service.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name = "node.exe" OR Name = "bopcut.exe"');
 		for I := 0 to Found.Count - 1 do begin
 			One := Found.ItemIndex(I);
-			Path := One.ExecutablePath;
-			if not VarIsNull(Path) and (CompareText(Copy(Path, 1, Length(Folder) + 1), Folder + '\') = 0) then Result := True;
+			{ Of somebody else's program Windows does not say where it is. }
+			if not VarIsNull(One.ExecutablePath) then begin
+				Path := One.ExecutablePath;
+				if CompareText(Copy(Path, 1, Length(Folder) + 1), Folder + '\') = 0 then Result := True;
+			end;
 		end;
 	except
 		{ Then nobody is asked, and it is ended all the same. }

@@ -80,6 +80,7 @@ function Get-Ours { @(Get-CimInstance Win32_Process | Where-Object { "$($_.Execu
 # The program that has the window: ours, or Edge in its place.
 function Get-Window {
 	$of = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='bopcut.exe'" | Where-Object { "$($_.ExecutablePath)" -like "$place\*" -or ($_.CommandLine -like "*--app=*" -and $_.CommandLine -notlike "*--type=*") } | ForEach-Object ProcessId)
+	if (-not $of.Count) { return }
 	Get-Process -Id $of -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object -First 1
 }
 function Open-It {
@@ -127,16 +128,20 @@ Do-Step "its last button opens the editor" {
 	Save-Screen "opened-by-the-installer"
 }
 Do-Step "what the person agreed to is fetched" {
+	Assert (Test-Path $entry) "there is no program to fetch it"
 	Assert (Wait-For 300 { (Test-Path "$data\tools\ffprobe.exe") -or (Get-Command ffprobe -ErrorAction SilentlyContinue) }) "no FFmpeg after five minutes"
 	$null = Wait-For 120 { (Test-Path "$data\tools\yt-dlp.exe") -or (Get-Command yt-dlp -ErrorAction SilentlyContinue) }
 	(Get-ChildItem "$data\tools" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ", "
 }
+# Without the program there is no evening.
+if (-not (Test-Path $entry)) { "it is not installed"; exit 1 }
 Do-Step "the window is closed, and nothing of it goes on" { Close-It "closed" }
 
 $tools = "$data\tools;$env:PATH"
 $ffmpeg = ($tools -split ";" | ForEach-Object { "$_\ffmpeg.exe" } | Where-Object { Test-Path $_ -ErrorAction SilentlyContinue } | Select-Object -First 1)
 $env:FFPROBE = ($tools -split ";" | ForEach-Object { "$_\ffprobe.exe" } | Where-Object { Test-Path $_ -ErrorAction SilentlyContinue } | Select-Object -First 1)
 # What somebody has from their phone.
+if (-not $ffmpeg) { "there is no FFmpeg, so there is no film"; exit 1 }
 & $ffmpeg -v error -nostdin -y -f lavfi -i testsrc2=s=1280x720:r=30:d=6 -f lavfi -i sine=440:d=6 -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -movflags +faststart "$downloads\film.mp4"
 # The stand-in is a window of Edge, which asks for the microphone itself.
 if (-not (Test-Path "$place\*WebView2*")) { $env:STAND_IN = "1" }
