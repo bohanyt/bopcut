@@ -63,7 +63,7 @@ function strength(sound, rate, hertz) {
 
 export default async function ({ page, at, media, pictures, t, tongue, isOwn, step, press, key, until, becomes, dropFiles, tile, inView, onClip, drag, goTo, secondAt, whole, still, allClips, mainClips, report, span, openTab, exportFilm, split }) {
 	let id = "";
-	// One script is numbered by the person, and the other one only sentences.
+	// One script is numbered by the person, and the other one is only sentences: its lines get these numbers by themselves.
 	const isNumbered = tongue === "en";
 	const script = LINES.map(([text], line) => (isNumbered ? `${code(line)}. ${text}` : text)).join("\n\n");
 	const lines = "#script li:not([aria-hidden])";
@@ -88,7 +88,7 @@ export default async function ({ page, at, media, pictures, t, tongue, isOwn, st
 		const names = all.map(({ name }) => name.split(" · ")[1]);
 		if (all.length !== count) throw Error(`${all.length} lines on the timeline, not ${count}: ${all.map(({ name }) => name).join(", ")}`);
 		const wanted = LINES.slice(0, count).map((_, line) => code(line));
-		if (isNumbered && names.join() !== wanted.join()) throw Error(`the lines on the timeline: ${names.join(" ")}`);
+		if (names.join() !== wanted.join()) throw Error(`the lines on the timeline: ${names.join(" ")}`);
 		const tracks = new Set(all.map(({ track }) => track));
 		if (tracks.size !== 1) throw Error(`they are on ${tracks.size} tracks: ${all.map(({ name, track }) => `${name} ${track}`).join(", ")}`);
 		for (let i = 1; i < all.length; i++) {
