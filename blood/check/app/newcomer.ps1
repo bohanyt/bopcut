@@ -10,8 +10,27 @@ if (-not $env:GITHUB_ACTIONS) { throw "This installs and removes the editor. It 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 Add-Type @"
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public static class Presses { [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second); }
+public static class Presses {
+	delegate bool Each(IntPtr window, IntPtr more);
+	[DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
+	[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+	[DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint how);
+	[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+	[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr first, IntPtr second);
+	// What a program shows in front of its window.
+	public static IntPtr[] Questions(int program) {
+		List<IntPtr> all = new List<IntPtr>();
+		EnumWindows(delegate(IntPtr window, IntPtr more) {
+			uint process;
+			GetWindowThreadProcessId(window, out process);
+			if (process == program && IsWindowVisible(window) && GetWindow(window, 4) != IntPtr.Zero) all.Add(window);
+			return true;
+		}, IntPtr.Zero);
+		return all.ToArray();
+	}
+}
 "@
 $ui = [Windows.Automation.AutomationElement]
 $all = [Windows.Automation.Condition]::TrueCondition
@@ -76,10 +95,19 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$env:PORT 
 
 function Get-Ours { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)" -like "$place\*" }) }
 function Get-Window { Get-Process -Name bopcut -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$place\*" -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object -First 1 }
-# A button of a question the window asks.
-function Push($words, $seconds = 20) {
-	$one = Wait-For $seconds { Find-Button $words @("bopcut") }
+# A button of a question the window asks. Only that is looked through: all of the page takes longer than an export.
+function Find-Asked($words) {
+	foreach ($program in Get-Process -Name bopcut -ErrorAction SilentlyContinue) {
+		foreach ($box in [Presses]::Questions($program.Id)) {
+			$one = $ui::FromHandle($box).FindFirst($under, (New-Object Windows.Automation.PropertyCondition $ui::NameProperty, $words))
+			if ($one) { return $one }
+		}
+	}
+}
+function Push($words, $picture) {
+	$one = Wait-For 20 { Find-Asked $words }
 	Assert $one "the window does not ask `"$words`""
+	Save-Screen $picture
 	$press = $null
 	if ($one.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$press)) { $press.Invoke() }
 	else { $null = [Presses]::PostMessage([IntPtr]$one.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) }
@@ -97,11 +125,7 @@ function Close-It($name, $answer) {
 	Assert $window "there is no window to close"
 	$null = $window.CloseMainWindow()
 	try {
-		if ($answer) {
-			Assert (Wait-For 20 { Find-Button $answer @("bopcut") }) "the window does not ask"
-			Save-Screen $name
-			Push $answer
-		}
+		if ($answer) { Push $answer $name }
 		Assert (Wait-For 40 { -not (Get-Window) -and -not (Get-Ours) }) "it goes on: $((Get-Ours | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', ')"
 	} catch {
 		# The steps after this one begin anew.
@@ -194,9 +218,7 @@ Do-Step "Windows' list has it, and removes it" {
 	Assert (Wait-For 30 { Find-Button "Yes" $removers }) "nobody asks"
 	Save-Screen "remove-1"
 	Press "Yes" $removers
-	Assert (Wait-For 20 { Find-Button "Close now" @("bopcut") }) "the window goes without a word about the export"
-	Save-Screen "remove-asks"
-	Push "Close now"
+	Push "Close now" "remove-asks"
 	Assert (Wait-For 120 { Find-Button "OK" $removers }) "it does not end"
 	Save-Screen "remove-2"
 	Press "OK" $removers

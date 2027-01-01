@@ -103,12 +103,12 @@ async function paste(link) {
 	await key("Control+v");
 }
 
-/** Opens the window of the export and chooses the smallest size. */
-async function askExport() {
+/** Opens the window of the export and chooses a size. */
+async function askExport(size) {
 	await page.evaluate(noDialog);
 	await page.locator('#head [data-key="export"]').click();
 	await until(() => /^(About|Sekitar)/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 60000);
-	await page.locator('#export select[aria-label="Size"]').selectOption("540").catch(() => {});
+	await page.locator('#export select[aria-label="Size"]').selectOption(size);
 	await sleep(800);
 }
 
@@ -185,7 +185,7 @@ const PARTS = {
 		await step("an export, and its file", async () => {
 			const seconds = (await report()).length / S;
 			const before = new Set(readdirSync(files));
-			await askExport();
+			await askExport("540");
 			await page.locator("#export .go").click();
 			let name;
 			for (const end = Date.now() + 600000; !name; await sleep(500)) {
@@ -209,7 +209,8 @@ const PARTS = {
 				await page.locator(`a[href*="${told.project}"]`).first().click();
 				await isOpen();
 			}
-			await askExport();
+			// A large one: it still goes on when somebody closes the window.
+			await askExport("1080");
 			const again = page.locator("#export").getByRole("button", { name: "Export again", exact: true });
 			if (await again.isVisible()) await again.click();
 			await page.locator("#export .go").click();
