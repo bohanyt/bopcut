@@ -74,6 +74,12 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             }
             t.done("Shake")
         }
+        "cursor" => {
+            let v = for_clips(s, ids)
+            v.flag("cursor", !has_cursor(s, ids))
+            t.send("animate", v)?
+            t.done("Typing cursor")
+        }
         "blur" => {
             let on = !ids.any({ id => if s.clip(id) is .Some(c) { !(c.params.flag("motionBlur") ?? false) } else { false } })
             let v = for_clips(s, ids)

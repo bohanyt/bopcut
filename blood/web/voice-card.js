@@ -4,6 +4,7 @@
 import { projectText } from "./bridge.js";
 import { held } from "./hands.js";
 import { sign } from "./signs.js";
+import { COUNTS } from "./voice/recorder.js";
 import { say } from "./words.js";
 
 const make = (tag, properties = {}, ...inside) => {
@@ -15,7 +16,6 @@ const make = (tag, properties = {}, ...inside) => {
 /** Whether the window of this file shows the recorder. */
 export const hasCard = () => document.body.classList.contains("cards") && !held().phone;
 
-const COUNTS = [0, 3, 5];
 
 /** What the recorder tells, as a person reads it. */
 export function toldLine(told) {
@@ -36,15 +36,16 @@ export function toldLine(told) {
 		case "take-quiet": return say("This take is very soft.", "Suara di take ini pelan sekali.");
 		case "take-gaps": return say("A little of this take is missing. Listen to it before you keep it.", "Ada sedikit bagian yang hilang. Dengarkan dulu sebelum disimpan.");
 		case "take-silent": return say("This take is silent.", "Take ini tidak ada suaranya.");
+		case "filed": return say("The file is in your downloads. Here the take stays until you close this.", "Filenya ada di unduhanmu. Di sini rekamannya tetap ada sampai ini ditutup.");
 		case "before": return say("A take from before was not kept yet.", "Ada rekaman sebelumnya yang belum tersimpan.");
 		default: return told ? say("This take could not be kept.", "Take ini tidak bisa disimpan.") : "";
 	}
 }
 /** What the button does that begins a take anew. */
 export const overTip = () => say("Misread? The take begins again where it began, and what was said so far is dropped.", "Salah baca? Rekamannya mulai lagi dari titik awal, dan yang tadi diucapkan dibuang.");
-const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "away", "failed", "tighten", "take-loud", "take-gaps", "take-silent"].includes(told);
+export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "away", "failed", "tighten", "take-loud", "take-gaps", "take-silent"].includes(told);
 
-/** `recorder` is the recorder, and `script` `{ isOpen(), turn() }` its neighbour, the card of the script. */
+/** `recorder` is the recorder, and `script` `{ isOpen(), turn(), focus() }` its neighbour, the card of the script. */
 export function voiceCard(recorder, script) {
 	const does = (what, value) => () => void recorder.do({ do: what, ...(value !== undefined && { value }) });
 	const button = (does, className = "") => {
@@ -78,7 +79,7 @@ export function voiceCard(recorder, script) {
 	const countName = make("span");
 	const count = choice("countIn");
 	const start = button(does("start"), "go-record");
-	const before = make("section", { id: "voice-before", role: "dialog", hidden: true }, make("label", { className: "over" }, deviceName, device), setupBar, told, turnScript, files, muted.row, make("label", { className: "tick" }, countName, count), quieter.row, start);
+	const before = make("section", { id: "voice-before", role: "dialog", tabIndex: -1, hidden: true }, make("label", { className: "over" }, deviceName, device), setupBar, told, turnScript, files, muted.row, make("label", { className: "tick" }, countName, count), quieter.row, start);
 
 	// While and after.
 	const title = make("b");
@@ -102,7 +103,16 @@ export function voiceCard(recorder, script) {
 		event.stopPropagation();
 		// As Done.
 		if (event.key === "Escape" && recorder.state.phase === "review") void recorder.do({ do: "keep" });
+		// A key that is held presses a button again and again: what follows would be over before it is seen.
+		if (event.key === "Enter" && event.repeat) event.preventDefault();
 	});
+	/** The button for the next step gets the focus: that of the script, or the first one here. */
+	const goOn = () => {
+		if (script.isOpen() && recorder.state.phase !== "recovery") script.focus();
+		else if (!during.hidden) buttons.querySelector(".first")?.focus({ preventScroll: true });
+	};
+	// After the mouse, and after a take was chosen, the keys go on with that step.
+	during.addEventListener("click", ({ detail, target }) => (detail || takes.contains(target)) && setTimeout(goOn));
 	addEventListener("pointerdown", (event) => {
 		if (before.hidden || event.target.closest?.('#voice-before, #script, #bar [data-key="script"], #bar [data-key="record"]')) return;
 		shut();
@@ -148,7 +158,8 @@ export function voiceCard(recorder, script) {
 		count: [["stop", "Stop recording", "Berhenti merekam"]],
 		starting: [["stop", "Stop recording", "Berhenti merekam"]],
 		recording: [["stop", "Stop recording", "Berhenti merekam", true], ["over", "Start over", "Ulang dari awal"]],
-		review: [["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
+		review: [["listen", "Listen", "Dengarkan"], ["again", "Retake", "Rekam ulang"], ["keep", "Done", "Selesai", true]],
+		filed: [["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi"], ["discard", "Close", "Tutup", true]],
 		recovery: [["discard", "Discard", "Buang"], ["file", "Save WAV", "Simpan WAV"], ["retry", "Try again", "Coba lagi", true]],
 	};
 	/** One button for each take of this clip: the one that is pressed plays. */
@@ -186,7 +197,7 @@ export function voiceCard(recorder, script) {
 		tighten.row.hidden = phase !== "review" || !shorter;
 		tighten.box.checked = !!tightens;
 		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
-		const under = (UNDER[phase] ?? []).filter(([key]) => key !== "retry" || retry);
+		const under = (what === "filed" ? UNDER.filed : (UNDER[phase] ?? [])).filter(([key]) => key !== "retry" || retry);
 		const wanted = under.map(([, english]) => english).join() + document.documentElement.lang;
 		if (buttons.dataset.has === wanted) return;
 		buttons.dataset.has = wanted;
@@ -235,13 +246,17 @@ export function voiceCard(recorder, script) {
 			const wasHidden = before.hidden;
 			// Only where something was recorded already.
 			if (isBefore && wasHidden) files.hidden = !/"(voice\.)?takes"/.test(projectText());
+			// What is hidden loses the focus, and the keys would go nowhere.
+			const isLeft = (one, stays) => !stays && one.contains(document.activeElement);
+			if (isLeft(before, isBefore) || isLeft(during, isDuring)) document.getElementById("surface")?.focus({ preventScroll: true });
 			before.hidden = !isBefore;
 			during.hidden = !isDuring;
 			if (isBefore) stand();
-			if (isBefore && wasHidden) start.focus({ preventScroll: true });
-			// The button that was pressed is gone: the next one gets the focus, unless the script has one of its own.
+			// Until there is something to press, its keys go to the window itself: Escape shuts it.
+			if (isBefore && (wasHidden || document.activeElement === before)) (start.disabled ? before : start).focus({ preventScroll: true });
+			// The button that was pressed is gone: the one for the next step gets the focus, also once the take is kept.
 			const now = isDuring ? state.phase : "";
-			if (now !== shown && !script.isOpen() && ["recording", "review"].includes(now)) buttons.querySelector(".first")?.focus({ preventScroll: true });
+			if (!isBefore && (now !== shown || !wasHidden)) goOn();
 			shown = now;
 			if (isBefore) setupBar.append(meter);
 			else if (isDuring) takeBar.append(meter);

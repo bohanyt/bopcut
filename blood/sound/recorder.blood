@@ -42,6 +42,7 @@ priv fn told_line(told: str) -> str {
         "take-gaps" => "A little of this take is missing.",
         "take-silent" => "This take is silent.",
         "before" => "A take from before was not saved yet.",
+        "filed" => "The file is in your downloads. Here the take stays until you throw it away.",
         _ => "This take could not be saved.",
     }
 }
@@ -56,7 +57,8 @@ priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
         "setup" => {
             device_choice(mut sheet, now)
             let count = word_in(now, "countIn")
-            add_choice(mut sheet, "record:countIn", "Count down", if count == "0" { "none" } else { count }, ["none", "3", "5"])
+            add_choice(mut sheet, "record:countIn", "Count down", if count == "0" { "none" } else { count }, ["none", "1", "3", "5"])
+            add_toggle(mut sheet, "record:muted", "Mute the video", flag_in(now, "muted"))
             add_toggle(mut sheet, "record:quieter", "Less noise", flag_in(now, "quieter"))
             add_hint(mut sheet, "record:told", told_line(told))
             add_button(mut sheet, "record:start", "Record", "", flag_in(now, "ready"))
@@ -84,6 +86,7 @@ priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
                 add_choice(mut sheet, "record:swap", "Take", word_in(now, "take"), keys)
             }
             if number_in(now, "saves") > 0.0 { add_toggle(mut sheet, "record:tighten", "Tighten its pauses when I keep it", flag_in(now, "tighten")) }
+            add_button(mut sheet, "record:listen", "Listen", "", true)
             add_button(mut sheet, "record:keep", "Keep", "", true)
             add_button(mut sheet, "record:next", "Keep, and record the next", "", true)
             add_button(mut sheet, "record:again", "Record it again", "", true)

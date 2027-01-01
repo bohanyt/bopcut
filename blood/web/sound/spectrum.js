@@ -1,7 +1,7 @@
 // Sound as tones: what the beats and the sounds nobody hears are found with.
 
-/** The strength of each tone in `size` samples, a power of two. `strengths` answers `size / 2` of them. */
-export class Spectrum {
+/** Turns `size` samples, a power of two, into as many tones: put sample i into `re[order[i]]` and `im[order[i]]`, then `turn`. */
+export class Fourier {
 	constructor(size) {
 		this.size = size;
 		this.re = new Float64Array(size);
@@ -14,15 +14,10 @@ export class Spectrum {
 			for (let b = 0; b < bits; b++) if (i & (1 << b)) turned |= 1 << (bits - 1 - b);
 			return turned;
 		});
-		this.out = new Float64Array(size / 2);
 	}
 
-	/** `data` from `at` on, under a raised cosine `length` samples long; the rest of `size` is silence. */
-	strengths(data, at, length = this.size) {
-		const { size, re, im, order, out } = this;
-		im.fill(0);
-		re.fill(0);
-		for (let i = 0; i < length; i++) re[order[i]] = (data[at + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / length));
+	turn() {
+		const { size, re, im } = this;
 		// Cooley and Tukey, 1965: halves of halves, each pair of them turned and added.
 		for (let half = 1; half < size; half *= 2) {
 			const stride = size / (2 * half);
@@ -40,6 +35,23 @@ export class Spectrum {
 					im[low] += y;
 				}
 		}
+	}
+}
+
+/** The strength of each tone in `size` samples, a power of two. `strengths` answers `size / 2` of them. */
+export class Spectrum extends Fourier {
+	constructor(size) {
+		super(size);
+		this.out = new Float64Array(size / 2);
+	}
+
+	/** `data` from `at` on, under a raised cosine `length` samples long; the rest of `size` is silence. */
+	strengths(data, at, length = this.size) {
+		const { re, im, order, out } = this;
+		im.fill(0);
+		re.fill(0);
+		for (let i = 0; i < length; i++) re[order[i]] = (data[at + i] ?? 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * (i + 0.5)) / length));
+		this.turn();
 		for (let k = 0; k < out.length; k++) out[k] = re[k] * re[k] + im[k] * im[k];
 		return out;
 	}

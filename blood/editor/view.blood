@@ -178,8 +178,8 @@ priv fn draw_stage(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
         if st.whole_bar { draw_whole(s, w, mut v) }
         if st.player { v.surface("player", PLAYER_SLOT, .Fill, px(th.player_h)) }
     }
-    // Beside a sheet: it goes.
-    if s.phone && s.drawer != .Shut {
+    // Beside a sheet: it goes. That of the script stays, as its lines are read to the film.
+    if s.phone && s.drawer != .Shut && s.drawer != .Script {
         v.decorative()
         v.on_input({ move e => beside_input(move e) })
     }

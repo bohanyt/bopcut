@@ -11,6 +11,17 @@ test "a clip without a name is called after what it shows" {
     assert editor.track_name(s.tracks.main) == "Video" && editor.scene_name(p.app.work.project.scenes[2]) == "Compound"
 }
 
+test "a main track nobody named is called so in the language of the person" {
+    let p = open_with(nested("s"))
+    let track = p.app.work.project.scenes[1].tracks.main.clone()
+    for name in ["Main", "Main Track", "Utama", "Main track"] {
+        track.name = name.clone()
+        assert editor.track_name(track) == "Main track"
+    }
+    track.name = "Gameplay"
+    assert editor.track_name(track) == "Gameplay"
+}
+
 test "the kinds of clips have names in plain words" {
     assert editor.kind_name(.Graphic("camera3d")) == "Camera" && editor.kind_name(.Graphic("rounded-rectangle")) == "Rounded rectangle"
     assert editor.kind_name(.Other("hologram")) == "Hologram" && editor.kind_name(.Other("")) == "Something"

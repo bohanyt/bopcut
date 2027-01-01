@@ -613,11 +613,30 @@ const KINDS = {
 	},
 	sample({ key }, { press }) {
 		const word = make("span", { className: "word" });
-		const element = make("button", { type: "button", className: "sample" }, word);
-		element.addEventListener("click", () => element.ariaDisabled === "true" || press(key));
+		const cross = make("span", { className: "away", hidden: true }, sign("close"));
+		const element = make("button", { type: "button", className: "sample" }, word, cross);
+		/** What its cross presses: the same as the Delete key. */
+		let gone = "";
+		element.addEventListener("click", ({ target }) => {
+			if (gone && cross.contains(target)) press(gone);
+			else if (element.ariaDisabled !== "true") press(key);
+		});
+		element.addEventListener("keydown", (event) => {
+			if (!gone || (event.key !== "Delete" && event.key !== "Backspace")) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const next = element.nextElementSibling ?? element.previousElementSibling;
+			keysTo(element, next?.dataset.key);
+			press(gone);
+		});
 		return {
 			element,
-			set({ label, shows, look = {}, side, on }) {
+			set({ label, shows, look = {}, side, on, away = "", awayLabel = "" }) {
+				gone = away;
+				cross.hidden = !away;
+				cross.title = awayLabel;
+				if (away) element.setAttribute("aria-keyshortcuts", "Delete");
+				else element.removeAttribute("aria-keyshortcuts");
 				element.ariaLabel = label;
 				element.ariaCurrent = side === "now" ? "true" : null;
 				setOff(element, on);
@@ -982,6 +1001,17 @@ function number(first, hands) {
 			draw(kept);
 		},
 	};
+}
+
+/** Gives the keys to the part `key` of the same panel, once `element` is gone from it. */
+function keysTo(element, key) {
+	const box = element.closest("#bin, #settings") ?? element.parentElement;
+	const until = performance.now() + 2000;
+	const look = () => {
+		if (element.isConnected) return void (performance.now() < until && requestAnimationFrame(look));
+		box.querySelector(`[data-key="${CSS.escape(key ?? "")}"]`)?.focus();
+	};
+	requestAnimationFrame(look);
 }
 
 /** The label of a sample in its text style. Widths are shares of the size of the letters. */

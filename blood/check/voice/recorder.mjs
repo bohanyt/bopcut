@@ -18,7 +18,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 	const log = [];
 	const sleepers = [];
 	const hiss = noise(1, 5);
-	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, takes: {}, latency: 0, ...more };
+	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, takes: {}, gone: new Set(), latency: 0, ...more };
 	const failing = (what) => {
 		if (!b.fails[what]) return;
 		b.fails[what]--;
@@ -33,6 +33,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		},
 		stop: async () => log.push("stop"),
 		mute: async (on) => log.push(on ? "mute" : "heard"),
+		listen: async (from, to) => log.push(`listen ${from}-${Math.round(to * 10) / 10}`),
 		seek: async (at) => {
 			b.place = { ...b.place, at };
 			log.push(`seek ${at}`);
@@ -65,6 +66,9 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		},
 		read: async (project, id) => b.bin.find((file) => file.id === id).blob,
 		download: async (name, blob) => log.push(`save ${name} ${blob.size}`),
+		settled: () => b.server?.() ?? true,
+		holds: (scene, media) => !b.gone.has(media) && Object.values(b.takes).some((all) => all.includes(media)),
+		back: () => log.push("back"),
 	};
 	const open = async (asked) => {
 		if (b.told) throw Object.assign(new Error(), { told: b.told });
@@ -137,6 +141,47 @@ async function take(b, seconds = 2, level = 0.1) {
 	same("this browser forgot it", (await b.keep.left("p")).length, 0);
 	await b.press("keep");
 	same("nothing more is done when it is the one", [b.is, b.log.at(-1)], ["idle", "sound.take"]);
+}
+{
+	const b = bench();
+	b.place.plays = true;
+	await b.push("open");
+	await b.press("countIn", "1");
+	await b.push("start");
+	same("a film that plays stops for the countdown, which can be a single second", [b.log.at(-1), b.is, b.recorder.state.count], ["stop", "count", 1]);
+	b.place.plays = false;
+	await b.speak(2);
+	await b.press("stop");
+	await b.press("listen");
+	check("a take can be heard, from where it lies to its end", /^listen 4-4\.[89]$/.test(b.log.at(-1)) && b.is === "review", b.log.at(-1));
+}
+{
+	const b = bench();
+	await take(b);
+	await b.press("keep");
+	b.place.at = 30;
+	void b.recorder.do({ do: "redo", value: "c-v1", ticks: 4 * 120_000 });
+	await settle();
+	same("a line from earlier is said again at once, where it is", [b.recorder.state.phase, b.place.at], ["recording", 4]);
+	await b.speak(1);
+	await b.press("over");
+	await b.speak(2);
+	await b.press("now");
+	same("and goes in place of all that is left of it", [b.is, b.sent.again, b.sent.instead, b.sent.at], ["review", "c-v1", true, 4]);
+	await b.press("onward");
+	await b.push("now");
+	await b.speak(1);
+	await b.press("now");
+	same("the next one is a take of its own", ["again" in b.sent, "instead" in b.sent], [false, false]);
+}
+{
+	const b = bench({ told: "denied" });
+	await b.push("now");
+	same("a microphone that may not be used is asked for", b.is, "setup denied");
+	b.told = "";
+	await b.press("countIn", "0");
+	await b.push("now");
+	same("and the same button tries again, and records", b.recorder.state.phase, "recording");
 }
 {
 	const b = bench({ latency: 0.3 });
@@ -358,6 +403,19 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("it ends the take", b.is, "review");
 	await b.press("onward");
 	same("onward keeps it, and waits at its end with the microphone off", [b.is, b.place.at, b.log.at(-1)], ["idle", 5.9, "seek 5.9"]);
+	{
+		await b.push("now");
+		await b.speak(1);
+		await b.press("now");
+		// The next take can only begin where the playhead was told to go.
+		const phases = [];
+		b.page.changed = () => phases.push(b.recorder.state.phase);
+		const seek = b.page.seek;
+		b.page.seek = async (...to) => (phases.push("seek"), seek(...to));
+		await b.recorder.do({ do: "onward", ticks: 2 * 120_000 });
+		Object.assign(b.page, { seek });
+		same("the playhead is there before the button records again", [phases.join(" "), b.place.at], ["saving seek idle", 2]);
+	}
 	await b.press("open");
 	await b.press("muted");
 	same("the film may be heard", b.recorder.state.muted, false);
@@ -410,6 +468,61 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	back();
 	await settle();
 	same("ended on the way back there is no take, and the microphone is off", [b.is, b.log, b.recorder.busy, await b.keep.left("p")], ["idle", ["mic off", "heard"], false, []]);
+}
+{
+	// The server takes the step back once, as when another window put something in that place at the same moment.
+	const b = bench();
+	const answers = [];
+	b.server = () => new Promise((done) => answers.push(done));
+	await take(b);
+	same("until the server has a take, its copy stays in the browser", [b.is, (await b.keep.left("p")).length], ["review", 1]);
+	await b.press("keep");
+	same("and nobody is asked about it meanwhile", [b.is, (await b.keep.left("p")).length], ["idle", 1]);
+	b.gone.add("v1");
+	b.log.length = 0;
+	answers.shift()(false);
+	await settle();
+	same("a take the server took back is put there again", [b.log, b.sent.media, b.sent.at, (await b.keep.left("p")).length], [["sound.take"], "v1", 4, 1]);
+	b.gone.clear();
+	answers.shift()(true);
+	await settle();
+	same("then the browser forgets it", (await b.keep.left("p")).length, 0);
+}
+{
+	const b = bench();
+	await take(b);
+	b.gone.add("v1");
+	b.log.length = 0;
+	const isKept = await b.press("onward");
+	same("a take that an undo took away is back when it is kept", [isKept, b.log.slice(0, 2), b.sent.media, b.is], [true, ["sound.take", "back"], "v1", "idle"]);
+	b.gone.clear();
+	await take(b);
+	b.gone.add("v2");
+	b.fails["sound.take"] = 1;
+	same("without the server it is not called kept", [await b.press("onward"), b.recorder.state.phase], [false, "review"]);
+	same("and a second try puts it back", [await b.press("onward"), b.sent.media, b.is], [true, "v2", "idle"]);
+}
+{
+	// Two windows name their takes at the same moment, and the answer of this one's upload gets lost.
+	const b = bench();
+	await take(b);
+	await b.press("keep");
+	const [theirs] = b.bin;
+	theirs.name = "Voice 2.wav";
+	b.fails.upload = 1;
+	await take(b, 3);
+	same("the upload did not arrive", b.is, "recovery away");
+	await b.press("retry");
+	same("a file of another window with the same name is not taken for it", [b.is, b.bin.length, b.sent.media], ["review", 2, "v2"]);
+}
+{
+	// The page was left before the server answered, though it had the take.
+	const b = bench();
+	b.server = () => new Promise(() => {});
+	await take(b);
+	const next = bench({ keep: b.keep, takes: b.takes, bin: b.bin });
+	await next.recorder.look();
+	same("a take that is in the project is not offered again", [next.is, (await b.keep.left("p")).length], ["idle", 0]);
 }
 {
 	const b = bench();

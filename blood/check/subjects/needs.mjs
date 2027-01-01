@@ -3,7 +3,7 @@
 import { equal } from "../lib/checks.mjs";
 import { MENUS } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
-import { GOOGLE_KEY } from "../../server/tests/fake-voices.mjs";
+import { GOOGLE_KEY, GROQ_KEY } from "../../server/tests/fake-voices.mjs";
 import { knocks, talk, tone, wav } from "../lib/sounds.mjs";
 
 export const seconds = 180;
@@ -18,7 +18,7 @@ const SONG = project("Song", [
 		"Main scene",
 		[],
 		track("t1", "Video", "video", []),
-		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4), sound("c5", "Speech", "a6", 6, 5)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
+		[track("t2", "Tone", "audio", [sound("c1", "Tone", "a1", 4), sound("c5", "Speech", "a6", 6, 5), sound("c6", "Hissing", "a7", 6, 20)]), track("t3", "Knocks", "audio", [sound("c2", "Knocks", "a2", 12)]), track("t4", "Camera", "audio", [sound("c3", "Camera", "a3", 6, 13)]), track("t5", "Microphone", "audio", [sound("c4", "Microphone", "a4", 5, 13)])],
 		{ isMain: true },
 	),
 ]);
@@ -39,6 +39,7 @@ export default async function (first, check, { steps }) {
 		// It was started this much later than the camera.
 		{ id: "a4", name: "microphone.wav", kind: "audio", duration: 5, bytes: wav(5, talk(0.75)) },
 		{ id: "a6", name: "speech.wav", kind: "audio", duration: 6, bytes: wav(6, talk(2)), words: [{ text: "so", start: 0.5, end: 0.8 }] },
+		{ id: "a7", name: "hissing.wav", kind: "audio", duration: 6, bytes: wav(6, (t) => (t % 1 < 0.5 ? 0.3 * Math.sin(1885 * t) : 0) + 0.02 * (Math.random() - 0.5)) },
 		// Somebody shouts after 20 seconds.
 		{ id: "a5", name: "long.wav", kind: "audio", duration: 40, bytes: wav(40, (t) => tone(t > 20 && t < 23 ? 0.6 : 0.02)(t)) },
 	]);
@@ -80,6 +81,24 @@ export default async function (first, check, { steps }) {
 		const { params } = await becomes("c1", (one) => one.params.audioChain, "nothing was cleaned");
 		await page.look("clean");
 		return params.audioChain;
+	});
+
+	await check("the noise of a recording is listened to and goes, as much as is chosen", async () => {
+		await select("Hissing");
+		await page.press("Reduce noise", "#settings");
+		const { params } = await becomes("c6", (one) => one.params.noiseOn === true, "the noise stays");
+		equal([params.noiseAmount, params.noiseFloor.split(" ").length, params.audioChain].join(), "12,66,noise", "what the clip has now");
+		await tab.locator('#settings [data-key="denoise"]').waitFor({ state: "detached" });
+		await tab.locator("#settings").getByText(/^noise reduction$/i).first().scrollIntoViewIfNeeded({ timeout: 5000 });
+		await page.look("denoise");
+		await page.key("Control+z");
+		equal((await clip("c6")).params.noiseFloor, undefined, "the noise after undo");
+		// From the menu of the clip too, and nothing to take away says so.
+		const box = await page.clip("Tone");
+		await page.openMenu(box.x + box.width / 2, box.y + box.height / 2);
+		await page.press("Reduce noise", MENUS);
+		for (let i = 0; i < 50 && !(await note()).startsWith("No steady noise"); i++) await page.wait(100);
+		equal(await note(), "No steady noise is heard under it, so nothing changes.", "a clean tone");
 	});
 
 	await check("the beats of a song are found", async () => {
@@ -173,7 +192,7 @@ export default async function (first, check, { steps }) {
 			all = (await read()).scenes[0].tracks.audio.flatMap((row) => row.elements);
 		}
 		equal(all.length, before + 1, `clips with sound (${await note()})`);
-		const take = all.find((one) => !["c1", "c2", "c3", "c4", "c5"].includes(one.id));
+		const take = all.find((one) => !["c1", "c2", "c3", "c4", "c5", "c6"].includes(one.id));
 		const [at, long] = [take.startTime / S, take.duration / S];
 		if (Math.abs(at - 2) > 0.1 || long < 1.5 || long > 4) throw Error(`the take is at ${at} s and ${long} s long`);
 		equal((await page.report()).playing, false, "playing after the take");
@@ -314,6 +333,47 @@ export default async function (first, check, { steps }) {
 		await tab.locator('#settings [data-key="moments tool:fade"]').click();
 		const { params } = await becomes("c2", (one) => /fade/i.test(JSON.stringify(one)), "no fade");
 		return JSON.stringify(params);
+	});
+
+	await check("captions ask for a model or a key, and a key that works writes them down", async () => {
+		// The models are not fetched here: the page only hears what there would be.
+		const MODELS = "**/models/speech";
+		await tab.route(MODELS, (route) => route.fulfill({ json: { ok: true, models: [{ id: "small", bytes: 249e6, here: 0, ready: false, offered: true, site: "models.example" }] } }));
+		const texts = async () => (await read()).scenes[0].tracks.overlay.flatMap((row) => row.elements);
+		const before = (await texts()).length;
+		await select("Camera");
+		await page.press("Text", "#tabs");
+		await tab.locator('#bin button[data-key="caption"]').click();
+		const card = tab.locator("#speech");
+		const field = card.locator("#speech-key");
+		await field.waitFor({ timeout: 10000 }).catch(async () => {
+			throw Error(`no field for a key. The page says "${await note()}"`);
+		});
+		await page.look("speech-key");
+		const { width, height } = tab.viewportSize();
+		await tab.setViewportSize({ width: 390, height: 780 });
+		await page.wait(300);
+		await page.look("speech-key-phone");
+		await tab.setViewportSize({ width, height });
+		await field.fill("gsk_made-up-other");
+		await field.press("Enter");
+		const wrong = card.getByRole("alert").filter({ hasText: "does not take this key" });
+		await wrong.waitFor({ timeout: 10000 });
+		await field.fill(GROQ_KEY);
+		await field.press("Enter");
+		for (let i = 0; i < 100 && (await texts()).length === before; i++) await page.wait(100);
+		const made = (await texts()).slice(before).map(({ params }) => params.content).join(" ");
+		if (!/\bw\d/i.test(made)) throw Error(`captions "${made}". The card says "${(await card.innerText().catch(() => "")).replace(/\s+/g, " ")}", the page "${await note()}"`);
+		equal((await tab.content()).includes(GROQ_KEY), false, "the key is seen again");
+		await page.look("speech-by-key");
+		// The browser writes some answers down as errors of its own: that of the wrong key, and that the server of this
+		// page cuts no sound out of files, so that the page does it.
+		page.errors = page.errors.filter((text) => !/\/speak\/words|404 .*\/voice\//.test(text));
+		await card.locator(".close").click();
+		await page.key("Control+z");
+		equal((await texts()).length, before, "captions after undo");
+		await tab.unroute(MODELS);
+		return made;
 	});
 
 	await check("a file that is brought in goes to the server, and to everybody", async () => {

@@ -32,7 +32,7 @@ priv fn band_label(name: str) -> str {
 priv fn knob_label(effect: str, knob: str) -> str {
     match "$effect.$knob" {
         "gate.threshold" => "Quiet is below",
-        "gate.reduction" | "deess.amount" => "Turned down by",
+        "gate.reduction" | "deess.amount" | "noise.amount" => "Turned down by",
         "gate.attack" => "Opens in",
         "gate.hold" => "Stays open for",
         "gate.release" => "Closes in",
@@ -93,7 +93,8 @@ priv fn words_known() -> Vec<Word> {
         word("No sounds yet. Drop a file here.", "Belum ada suara. Taruh file di sini."), word("off", "mati")
         word("Volume", "Volume"), word("No sound", "Tanpa suara"), word("Fade in", "Masuk pelan"), word("Fade out", "Keluar pelan")
         word("Pitch", "Tinggi nada"), word("Line up by sound", "Paskan menurut suara"), word("Loudness", "Keras suara"), word("Clean voice", "Jernihkan suara")
-        word("Separate voice", "Pisahkan suara"), word("Speech", "Omongan"), word("Background", "Latar")
+        word("Reduce noise", "Kurangi derau"), word("No steady noise is heard under it, so nothing changes.", "Tidak terdengar derau di bawah suaranya, jadi tidak ada yang berubah.")
+        word("This one is no recording.", "Ini bukan rekaman."), word("Separate voice", "Pisahkan suara"), word("Speech", "Omongan"), word("Background", "Latar")
         word("Voice from text", "Suara dari teks"), word("Read aloud", "Bacakan"), word("Beep over it", "Tutup dengan bunyi bip"), word("Select a text first.", "Pilih teksnya dulu.")
         word("The text changed meanwhile, so its voice is only in the media.", "Teksnya sudah berubah, jadi suaranya hanya ada di media.")
         word("Make captions of this recording first: they tell when nobody speaks.", "Buat dulu teks dari rekaman ini: dari situ ketahuan kapan tidak ada yang bicara.")
@@ -127,7 +128,8 @@ priv fn words_known() -> Vec<Word> {
         word("A little of this take is missing.", "Sedikit dari take ini hilang.")
         word("Tighten its pauses when I keep it", "Rapatkan jedanya saat aku simpan"), word("Keep", "Simpan"), word("Keep, and record the next", "Simpan, lalu rekam berikutnya")
         word("Record it again", "Rekam ulang"), word("Start over", "Ulang dari awal"), word("Try again", "Coba lagi"), word("Save as a file", "Simpan sebagai file"), word("Throw away", "Buang rekaman")
-        word("Takes", "Take"), word("Take", "Take"), word("Save all takes as files", "Simpan semua take sebagai file")
+        word("Takes", "Take"), word("Take", "Take"), word("Listen", "Dengarkan"), word("Mute the video", "Bisukan videonya")
+        word("The file is in your downloads. Here the take stays until you throw it away.", "Filenya ada di unduhanmu. Di sini rekamannya tetap ada sampai kamu buang."), word("Save all takes as files", "Simpan semua take sebagai file")
         word("The browser may not use the microphone. Allow it beside the address.", "Browser belum boleh memakai mikrofon. Izinkan di samping alamat.")
         word("There is no microphone.", "Tidak ada mikrofon."), word("Another program uses this microphone.", "Mikrofon ini sedang dipakai program lain.")
         word("The microphone was unplugged. What you said is kept.", "Mikrofonnya tercabut. Yang sudah kamu ucapkan tetap ada.")
@@ -144,7 +146,7 @@ priv fn words_known() -> Vec<Word> {
         word("This file is gone.", "File ini tidak ada."), word("It is not known how long this file is.", "Panjang file ini belum diketahui.")
         word("This is no number.", "Ini bukan angka.")
         // Effects, as `kinds.blood` has them.
-        word("gate", "Gate"), word("equalizer", "Equalizer"), word("compressor", "Kompresor"), word("saturation", "Saturasi")
+        word("noise reduction", "Peredam derau"), word("gate", "Gate"), word("equalizer", "Equalizer"), word("compressor", "Kompresor"), word("saturation", "Saturasi")
         word("de-esser", "De-esser"), word("reverb", "Reverb"), word("limiter", "Limiter")
         word("muffled", "Teredam"), word("echo", "Gema"), word("radio", "Radio"), word("robot", "Robot")
         // Styles.
@@ -153,7 +155,7 @@ priv fn words_known() -> Vec<Word> {
         word("telephone", "Telepon"), word("old radio", "Radio lama"), word("podcast voice", "Suara podcast")
         word("smooth voice-over", "Voice-over halus"), word("catch sudden shouts", "Tahan teriakan mendadak"), word("only peaks", "Hanya puncaknya")
         word("warm voice", "Suara hangat"), word("tape glue", "Rekat seperti pita"), word("crunchy", "Garing"), word("lo-fi", "Lo-fi")
-        word("gentle", "Lembut"), word("strong", "Kuat"), word("small room", "Ruangan kecil"), word("bathroom", "Kamar mandi")
+        word("light", "Ringan"), word("medium", "Sedang"), word("gentle", "Lembut"), word("strong", "Kuat"), word("small room", "Ruangan kecil"), word("bathroom", "Kamar mandi")
         word("vocal plate", "Plate vokal"), word("concert hall", "Gedung konser"), word("cathedral", "Katedral")
         // Kinds.
         word("clean", "Bersih"), word("punchy", "Cepat"), word("smooth", "Halus"), word("tape", "Pita"), word("tube", "Tabung"), word("hard", "Keras")

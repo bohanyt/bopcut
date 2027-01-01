@@ -3,6 +3,23 @@
 import { wavOf } from "../wav.js";
 import { RATE } from "./model.js";
 
+/** Keeps a key and has the service try it. One that it does not take is forgotten again, and the reason is the error. */
+export const keepKey =
+	(address, { fetch = globalThis.fetch.bind(globalThis), refused = Error } = {}) =>
+	async (key) => {
+		const ask = async (message) => {
+			const said = await fetch(`${address}/words`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(message) })
+				.then((answer) => answer.json())
+				.catch(() => ({}));
+			if (!said.ok) throw refused(said.why ?? "The editor's server does not answer.");
+		};
+		await ask({ key });
+		await ask({ test: true }).catch(async (error) => {
+			await ask({ key: "" }).catch(() => {});
+			throw error;
+		});
+	};
+
 /**
  * What `Speech` takes as `service`. `address` is where the server has it, `/speak`; `refused(why)` makes the error of a
  * refusal in the language of the page.

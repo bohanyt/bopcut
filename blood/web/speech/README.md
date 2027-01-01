@@ -1,7 +1,7 @@
 # Speech to words
 
 Hears what `text.hear` says is still to be heard and gives the words, with their seconds, to the project.
-Everything runs on the person's computer: the sound goes nowhere, unless the person gave a key of a service that writes down what is said (`service.js`, "Setup" of the first page). Then the sound goes there, and the card says so. The rules (what counts as speech, where a
+Everything runs on the person's computer: the sound goes nowhere, unless the person gave a key of a service that writes down what is said (`service.js`, "Setup" of the first page). Then the sound goes there, and the card says so. Where there is no model yet the card takes such a key too (`key.js`), and an agent is heard with no page open (`../../server/listen.js`). The rules (what counts as speech, where a
 sentence is cut, which words were made up) are messages of the package `text`; nothing here decides them.
 
 ```js
@@ -55,6 +55,7 @@ const card = speechCard({
 	post: async (name, fields) => …,                  // a step of the person
 	say: (english, indonesian) => …, note: (text) => …,
 	play: (from, to) => …,                            // seconds of the timeline
+	keys: (done) => keyForm({ say, save, done }),     // the form for a key, or null without a server that keeps one
 });
 if (got.needs.includes("heard")) card.hear(got, goOn);     // sends got.send itself, then shows the words
 if (got.needs.includes("review")) card.review(got);
@@ -71,6 +72,7 @@ Don't wait for `hear` where nothing else may go on meanwhile: it ends when the p
 | `loudness.js` | loudness over time, for the rules |
 | `worker.js`, `model.js` | the model in a worker of its own |
 | `card.js`, `card.css` | the card |
+| `service.js`, `key.js` | a service in place of the model, and the form for its key |
 | `stand-in.js` | a worker with the same messages and no model, for tests |
 | `get.mjs` | fetches the library into `lib/`: `node blood/web/speech/get.mjs`. For a release and the checks |
 

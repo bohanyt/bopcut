@@ -190,6 +190,7 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
             heard.buses = move buses
             heard.begins = begins
             heard.levels = move levels
+            tell_volume(mut heard)
             out.push(move heard)
         }
     }
@@ -197,7 +198,7 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
 
 /// The sound of a clip by itself, as if nothing were around it: also of one that is off, or on a track that is.
 pub fn sound_alone(c: project.Clip, media: Media) -> Option<Sound> {
-    .Some(Sound {
+    let one = Sound {
         clip: c.id.clone(),
         within: [],
         source: sound_source(media, c)?,
@@ -213,7 +214,9 @@ pub fn sound_alone(c: project.Clip, media: Media) -> Option<Sound> {
         fade_in: std.f64.max(0.0, c.params.number("fadeIn") ?? 0.0),
         fade_out: std.f64.max(0.0, c.params.number("fadeOut") ?? 0.0),
         silences: silences_of(c),
-    })
+    }
+    tell_volume(mut one)
+    .Some(move one)
 }
 
 /// How much louder a compound clip makes what is in it, `local` ticks after its start.
@@ -286,6 +289,22 @@ priv fn is_off_with_clip(s: project.Scene, c: project.Clip) -> bool {
         return clip.hidden || hides_sound(s, t) || t.muted || is_muted(clip) || !clip.source_audio
     }
     false
+}
+
+/// The noise under a voice was heard at the volume of the file: what takes it away has to know how loud the clip plays it.
+/// Where the volume has keys, that of the loudest one counts.
+priv fn tell_volume(mut s: Sound) {
+    if s.settings.flag("noiseOn") != .Some(true) { return }
+    let volume = 0.0
+    for level in s.levels {
+        let most = level.rest
+        if level.channel is .Some(channel) {
+            most = QUIETEST
+            for k in channel.keys { most = std.f64.max(most, level_at(level, level.begins.to_f64() + time_of(k))) }
+        }
+        volume += most
+    }
+    s.settings.set("noiseVolume", .Number(between(volume, QUIETEST, LOUDEST)))
 }
 
 /// What a clip plays, or nothing for one without sound.

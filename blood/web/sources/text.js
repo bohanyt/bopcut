@@ -909,14 +909,17 @@ export class Texts {
 		const last = pieces[pieces.length - 1];
 		let line = made.lines[0];
 		let x = line ? (line.isRight ? line.left + line.width : line.left) : 0;
-		let alpha = 1;
 		if (last) {
 			line = last.word.line;
 			x = last.isRight ? last.left - px * CARET * 1.5 : last.left + last.width + px * CARET * 0.5;
-			alpha = last.alpha;
 		}
-		if (!line || !(alpha > 0)) return null;
-		return [x, line.base - made.ascent * 0.92 * line.grow, px * CARET, (made.ascent * 0.92 + made.descent * 0.6) * line.grow, alpha];
+		if (!line || (last && !(last.alpha > 0))) return null;
+		const top = line.base - made.ascent * 0.92 * line.grow;
+		const tall = (made.ascent * 0.92 + made.descent * 0.6) * line.grow;
+		if (!last) return [x, top, px * CARET, tall, 1];
+		// It grows with a word that is being said.
+		const { cx, cy, grow } = last;
+		return [cx + (x - cx) * grow, cy + (top - cy) * grow, px * CARET * grow, tall * grow, last.alpha];
 	}
 
 	/** The boxes behind a text: one around all of it, one for each line, or one for each word. Where they overlap the colour is laid on once. */

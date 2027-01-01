@@ -1,6 +1,7 @@
 // "Setup" of the first page: what this computer has for the editor, whose logins fetch a video that needs one, and the
 // key of a service that writes down what is said. A key goes to this server and is never seen here again but for its end.
 import { inWords } from "./refusals.js";
+import { whereKeys } from "./speech/key.js";
 import { sign } from "./signs.js";
 import { aboutOf, bringTools, toolsNow, withTool } from "./tools.js";
 import { say } from "./words.js";
@@ -18,8 +19,6 @@ const button = (textContent, does, properties = {}) => {
 const NAMES = { firefox: "Firefox", chrome: "Chrome", edge: "Edge", brave: "Brave", chromium: "Chromium", opera: "Opera", vivaldi: "Vivaldi", whale: "Whale", safari: "Safari" };
 /** A setting can name a profile too: "firefox:work". */
 const nameOf = (browser) => NAMES[browser] ?? browser;
-/** Where one gets a key for words. */
-const KEYS = [["Groq", "https://console.groq.com/keys"], ["Google", "https://aistudio.google.com/apikey"], ["OpenRouter", "https://openrouter.ai/settings/keys"]];
 
 /** Asks this server, or tells it something. Fails with the reason, in the words of the page. */
 async function ask(path, message) {
@@ -149,7 +148,7 @@ function wordsCard(state, again) {
 		say("This computer listens by itself. With a key of one of these it is quicker, and the sound of a recording goes there.", "Komputer ini mendengarkan sendiri. Dengan kunci dari salah satu layanan ini lebih cepat, dan suara rekamannya dikirim ke sana."),
 		form,
 		line,
-		make("p", {}, say("Get a key: ", "Ambil kunci: "), ...KEYS.flatMap(([name, href], i) => [...(i ? [", "] : []), make("a", { href, target: "_blank", rel: "noreferrer", textContent: name })])),
+		whereKeys(say),
 	);
 }
 

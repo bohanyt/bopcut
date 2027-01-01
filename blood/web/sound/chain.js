@@ -3,11 +3,12 @@
 import { atWork, tail } from "./settings.js";
 import { Compressor, Deesser, Gate, Limiter } from "./dynamics.js";
 import { Equalizer, Voice } from "./voice.js";
+import { Quieter } from "./noise.js";
 import { Reverb } from "./reverb.js";
 import { Saturation } from "./saturation.js";
 import { Glide } from "./tools.js";
 
-const EFFECTS = { gate: Gate, eq: Equalizer, comp: Compressor, sat: Saturation, deess: Deesser, fx: Voice, rev: Reverb, limit: Limiter };
+const EFFECTS = { noise: Quieter, gate: Gate, eq: Equalizer, comp: Compressor, sat: Saturation, deess: Deesser, fx: Voice, rev: Reverb, limit: Limiter };
 /** So many samples at a time go through all of them. */
 const STEP = 64;
 /** Seconds in which what comes before a reverb goes silent when the clip ends. */

@@ -44,8 +44,10 @@ priv fn only_said(one: Spoken, said: Vec<(f64, f64)>) -> Spoken {
     Spoken { file: one.file.clone(), words: [w.clone() for w in one.words if said.any({ x => (w.start + w.end) / 2.0 >= x.0 && (w.start + w.end) / 2.0 <= x.1 })] }
 }
 
-/// The style captions get when nobody names one.
-priv fn usual_style(ask: std.json.DocNode, p: project.Project, frame: project.Size) -> str { chosen_of(wardrobe(ask, p)) ?? (if is_tall(frame) { "bold" } else { "keyword" }) }
+/// The style captions get when nobody names one: the one chosen for captions, or for all that comes.
+priv fn usual_style(ask: std.json.DocNode, p: project.Project, frame: project.Size) -> str { caption_choice(wardrobe(ask, p)) ?? (if is_tall(frame) { "bold" } else { "keyword" }) }
+
+priv fn caption_choice(there: Wardrobe) -> Option<str> { if spoken_of(there) is .Some(own) { .Some(own) } else { chosen_of(there) } }
 
 /// The lines of a message, as in another language than the one that is spoken: each is one caption, however long.
 priv fn lines_asked(ask: std.json.DocNode) -> Vec<Spoken> fails { Stop } {
@@ -203,7 +205,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     }
     let frame = frame_of(p, s)
     // Lines are read, not heard along: letters as they are written, and none lit.
-    let usual = if whole { chosen_of(wardrobe(ask, p)) ?? "keyword" } else { usual_style(ask, p, frame) }
+    let usual = if whole { caption_choice(wardrobe(ask, p)) ?? "keyword" } else { usual_style(ask, p, frame) }
     let asked = asked_look(ask, p, usual)?
     if !gone.is_empty() {
         // New captions look as those did whose place they take, unless the message names a style.

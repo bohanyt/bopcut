@@ -9,7 +9,7 @@ import { equal } from "../lib/checks.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
 
-export const seconds = 150;
+export const seconds = 165;
 
 const S = 120_000;
 const LONG = 20;
@@ -102,6 +102,31 @@ export default async function (first, check, { steps }) {
 		await part("meter:comp").scrollIntoViewIfNeeded();
 		await page.look("compressor");
 		return `${down} dB, "${await part("meter:comp").innerText()}"`;
+	});
+
+	await check("the sound stands behind the curve of the equalizer while it plays, at its pitch", async () => {
+		await select("Song");
+		await part("add").locator("select").selectOption("equalizer");
+		const graph = part("bands:eq");
+		if (!(await graph.isVisible())) await part("fx:eq").click();
+		await graph.scrollIntoViewIfNeeded();
+		if ((await page.report()).playing) await page.key("Space");
+		const area = () => graph.locator(".tones").getAttribute("d");
+		await page.until(() => !document.querySelector("#settings .bands .tones").getAttribute("d"), "nothing behind it while the film stands", 5000);
+		await play();
+		/** Where the area is highest, as a pitch: the song is one tone of 440 Hz. */
+		let pitch = 0;
+		for (let i = 0; i < 80 && !(pitch > 400 && pitch < 490); i++) {
+			await page.wait(100);
+			const places = [...((await area()) ?? "").matchAll(/L(\S+) (\S+?)(?=[LV])/g)].map(([, x, y]) => [Number(x), Number(y)]);
+			if (places.length) pitch = 20 * 1000 ** (places.reduce((best, one) => (one[1] < best[1] ? one : best))[0] / 240);
+		}
+		if (!(pitch > 400 && pitch < 490)) throw Error(`the highest is at ${Math.round(pitch)} Hz`);
+		await page.look("equalizer-sound");
+		await page.key("Space");
+		await page.until(() => !document.querySelector("#settings .bands .tones").getAttribute("d"), "nothing behind it once the film stands", 5000);
+		await page.key("Control+z");
+		return `${Math.round(pitch)} Hz`;
 	});
 
 	await check("a clip is heard without its effects, and with them again", async () => {

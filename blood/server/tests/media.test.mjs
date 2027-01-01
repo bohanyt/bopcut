@@ -389,7 +389,7 @@ test("captions of a compound clip need only its id: the words of the files insid
 	assert.equal((await agents.tool("check")).text.split("Only sound plays").length, 2);
 	await agents.tool("do", { ops: [{ do: "compound", clips: [clip, "talk"], name: "Shore and talk" }] });
 	const [, outer] = /(\S+) compound /.exec(await one(agents, { do: "read" }));
-	assert.match(await one(agents, { do: "text.caption", clip: outer }), /^1 text\.caption: ok .*\n(.*\n)*Without captions: voice, which has no words yet\. Send \{"do":"text\.hear","clips":\[".+"\]\} while the project is open in the editor, then this again with "replace":true\./);
+	assert.match(await one(agents, { do: "text.caption", clip: outer }), /^1 text\.caption: ok .*\n(.*\n)*Without captions: voice, which has no words yet\. Send \{"do":"text\.hear","clips":\[".+"\]\}, then this again with "replace":true\./);
 	assert.match((await agents.givenTo("box", "text.caption", { clip: outer })).notes[0], /^Without captions: voice,/);
 });
 

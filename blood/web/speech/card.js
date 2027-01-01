@@ -35,12 +35,13 @@ const megabytes = (bytes) => `${Math.max(1, Math.round(bytes / 1e6))} MB`;
  *   or null when nothing runs.
  * - `speech`: a `Speech` (speech.js). `memory`: a storage as `localStorage`.
  * - `ask(name, fields)`: a message that only reads. `post(name, fields)`: a step of the person. Both answer its values.
+ * - `keys(done)`: a form for the key of a service (key.js), or nothing where no server could keep one.
  * - `say(english, indonesian)`, `note(text)`: a line of the page.
  * - `play(from, to)`: that part of the timeline, in seconds.
  *
  * `hear(got, goOn)` carries out an answer with `"needs":["heard"]`, `review(got)` one with `"needs":["review"]`.
  */
-export function speechCard({ room, speech, memory = null, ask, post, say, note, play }) {
+export function speechCard({ room, speech, memory = null, ask, post, say, note, play, keys = null }) {
 	const title = make("h2", { id: "speech-title" });
 	const small = make("button", { type: "button", className: "signed small", textContent: "–" });
 	const close = make("button", { type: "button", className: "signed close", textContent: "×" });
@@ -122,6 +123,13 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 			}
 			body.append(make("p", { textContent: say("The speech model is fetched once. After that everything runs on this computer.", "Model ucapan diunduh sekali. Setelah itu semuanya jalan di komputer ini.") }), group);
 			const picked = () => group.querySelector("input:checked").value;
+			if (keys)
+				body.append(
+					keys(() => {
+						ends = () => {};
+						done("service");
+					}),
+				);
 			// Nothing is fetched before this press, and it says how much comes and from where.
 			const go = button("", () => {
 				const id = picked();

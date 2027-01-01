@@ -1,9 +1,12 @@
 // The recorder of a voice (voice/README.md) with this page: the preview, the project and its files. Its parts are in the
 // panel of the sounds, which is told what it does as "recorder".
-import { onFrame, onMade, report, send, where } from "./bridge.js";
+import { onFrame, onMade, projectText, report, send, where } from "./bridge.js";
+import { play as playPart } from "./captions.js";
+import { keysFirst, toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
-import { filesThere, openId, post, takeIn } from "./projects.js";
+import { filesThere, openId, post, serverAddress, stepsTaken, takeIn } from "./projects.js";
 import { saveAs } from "./save-as.js";
+import { wordsOfTake } from "./take-words.js";
 import { hasCard, voiceCard } from "./voice-card.js";
 import { Recorder, Refused } from "./voice/recorder.js";
 import { Going } from "./voice/still-there.js";
@@ -15,6 +18,10 @@ const later = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Where Backspace deletes a letter. */
 const isField = (target) => target.isContentEditable || target.matches?.("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button])");
+/** From the countdown until a take is in the project. */
+const MAKES = new Set(["count", "starting", "recording", "saving"]);
+/** The tools that change nothing in the film. */
+const LOOKS = /^(play|save$|record$|script$|copy$|snap$|zoom|show-all|to-|frame-|second|next-|previous-|select|deselect)/;
 
 let recorder = null;
 
@@ -32,13 +39,39 @@ export function recordKey() {
 	if (phase === "review") return recorder.do({ do: "keep" });
 	return recorder.key();
 }
-/** The one button in the card of the script: it records, ends the take, and keeps it. Answers whether the next line is due: once the take is kept. */
-export async function recordLine() {
+/**
+ * The one button in the card of the script: it records, ends the take, and keeps it. `said` is the take of this line that is
+ * on the timeline, `{ clip, ticks }`: then this is another one of it, in its place. Answers whether the next line is due:
+ * once the take is kept.
+ */
+export async function recordLine(said = null) {
 	if (!recorder) return false;
 	isQuick = true;
-	if (recorder.state.phase === "review") return recorder.do({ do: "onward" });
-	void recorder.do({ do: "now" });
+	const { phase } = recorder.state;
+	if (phase === "review") {
+		const goesBack = detour?.scene === where().scene ? detour.at : null;
+		const isKept = await recorder.do({ do: "onward", ...(goesBack !== null && { ticks: goesBack }) });
+		if (isKept) detour = null;
+		return isKept;
+	}
+	if (["idle", "setup"].includes(phase)) detour = said && { scene: where().scene, at: heard && isIn(heard) ? heard.was : report().playhead };
+	void recorder.do(said ? { do: "redo", value: said.clip, ticks: said.ticks } : { do: "now" });
 	return false;
+}
+
+/** Where the playhead was before a line from earlier was said again: once that is kept, the person goes on from there. */
+let detour = null;
+/** The line that was listened to last, in ticks, and where the playhead was before it. */
+let heard = null;
+const isIn = ({ from, to }) => report().playhead >= from && report().playhead <= to;
+
+/** Plays the take that was just made, or that of a line: `{ ticks, end }`. After a line the playhead goes back. */
+export function listen(said = null) {
+	if (!said) return void recorder?.do({ do: "listen" });
+	const { scene } = where();
+	const was = heard && isIn(heard) ? heard.was : report().playhead;
+	heard = { from: said.ticks, to: said.end, was };
+	playPart(said.ticks / SECOND, said.end / SECOND, () => where().scene === scene && send({ kind: "go", scene, at: was }));
 }
 /** Says the line of the script again: the take that was made is kept as another one of the same clip. */
 export function recordAgain() {
@@ -49,13 +82,15 @@ export function recordAgain() {
 export const startOver = () => void recorder?.do({ do: "over" });
 /** Seconds left before the take begins. */
 export const countNow = () => recorder?.state.count ?? 0;
+/** What the recorder has to say, where its window does not. */
+export const recorderTells = () => (recorder && !hasCard() ? recorder.state.told : "");
 /** What the recorder does now: "idle", "setup", "count", "recording" and so on. */
 export const recordingNow = () => recorder?.state.phase ?? "idle";
 
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
-/** And its card: `{ isOpen(), turn(), line(), show(line) }`. */
-let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {} };
+/** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus(), press() }`. */
+let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {}, press() {} };
 /** The place in the script where the take began. */
 let begunAt = 0;
 export function hearLine(ask, script) {
@@ -73,10 +108,10 @@ export function recordVoices(view) {
 	const own = (project) => {
 		if (project !== openId()) throw Error("Another project is open");
 	};
-	const file = (id) => fetch(media.get(id)?.url).then((response) => response.blob());
+	const file = (id) => fetch(media.get(id)?.url ?? serverAddress("media", encodeURIComponent(id))).then((response) => response.blob());
 
 	recorder = new Recorder({
-		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, ...linesNow() }),
+		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, plays: report().playing, script: scriptOf.text(), ...linesNow() }),
 		async play() {
 			const { playing, playhead, length } = report();
 			if (playhead >= length) throw Error("Nothing plays here");
@@ -94,20 +129,33 @@ export function recordVoices(view) {
 			send({ kind: "pause" });
 			for (let i = 0; i < 50 && report().playing; i++) await later(10);
 		},
-		async seek(at, scene = where().scene) {
-			send({ kind: "go", scene, at: Math.round(at * SECOND) });
+		async seek(at, scene = where().scene, isPast = false) {
+			// The playhead stands on a frame, the nearest one. Right before the end of a take there is no room for the next.
+			const frame = SECOND / (report().fps || 30);
+			const to = Math.round(isPast ? Math.ceil((at * SECOND) / frame - 0.001) * frame : at * SECOND);
+			send({ kind: "go", scene, at: to });
 			// It is there with the next frame.
-			for (let i = 0; i < 50 && Math.abs(report().playhead / SECOND - at) > 0.001; i++) await later(10);
+			for (let i = 0; i < 50 && Math.abs(report().playhead - to) > 0.51 * frame; i++) await later(10);
+		},
+		async listen(from, to, scene) {
+			if (scene !== where().scene) await this.seek(from, scene);
+			playPart(from, to);
 		},
 		mute: (on) => view.mute(on),
 		async send(project, { do: name, ...fields }) {
 			own(project);
 			try {
-				return await post(name, fields);
+				return await post(name, { ...fields, ...(name === "sound.take_name" && { lang: document.documentElement.lang }) });
 			} catch (error) {
 				throw error.refused ? new Refused(error.message) : error;
 			}
 		},
+		settled: stepsTaken,
+		holds(scene, id) {
+			const tracks = JSON.parse(projectText()).scenes.find((one) => one.id === scene)?.tracks.audio ?? [];
+			return tracks.some(({ elements }) => elements.some(({ params }) => params?.["voice.takes"]?.some((take) => take.media === id)));
+		},
+		back: () => void send({ kind: "note", text: say("That take was gone from the timeline. It is back.", "Take itu sudah hilang dari timeline. Sekarang ada lagi.") }),
 		files: async (project) => {
 			own(project);
 			return filesThere();
@@ -127,26 +175,46 @@ export function recordVoices(view) {
 		changed: tell,
 		say: (text) => void send({ kind: "note", text }),
 		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
-		kept: (clip) => void send({ kind: "pickIn", clips: [clip], more: false }),
+		kept(clip, { project, media: id, name }) {
+			send({ kind: "pickIn", clips: [clip], more: false });
+			if (project === openId()) wordsOfTake(id, name);
+		},
 		waits: () => void send({ kind: "note", text: say("What you just recorded waits here. It comes back when you open its project.", "Rekaman barusan disimpan di sini, dan muncul lagi waktu proyeknya kamu buka.") }),
 		began: () => void (begunAt = scriptOf.line()),
 		over: () => scriptOf.show(begunAt),
 	});
 
-	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn() });
+	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus() });
 
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.
 		if (ok && got?.recorder) setTimeout(() => recorder.do(got.recorder));
 	});
-	// While somebody speaks it is for a line that was misread: the hands stay on the keys, and no clip is deleted.
-	window.addEventListener("keydown", (event) => {
+	// The hands stay on the keys from line to line, and the clip that is selected meanwhile is the line before. So no key
+	// changes the film while a take is made, and none deletes a clip from the script or the window of the takes.
+	keysFirst((event) => {
 		const { key, target, repeat, ctrlKey, metaKey, altKey, shiftKey } = event;
-		if (key !== "Backspace" || recorder.state.phase !== "recording" || ctrlKey || metaKey || altKey || shiftKey || isField(target)) return;
-		event.preventDefault();
-		event.stopImmediatePropagation();
-		if (!repeat) startOver();
-	}, true);
+		if (isField(target)) return false;
+		const { phase } = recorder.state;
+		const isPlain = !ctrlKey && !metaKey && !altKey && !shiftKey;
+		if (key === "Escape" && isPlain && phase === "count") {
+			void recorder.do({ do: "stop" });
+			return true;
+		}
+		// Nothing has the focus, or the film: the key is for the one button all the same.
+		if (key === "Enter" && isPlain && ["count", "recording", "review"].includes(phase) && scriptOf.isOpen() && (target === document.body || target.id === "surface")) {
+			if (!repeat) scriptOf.press();
+			return true;
+		}
+		if (key === "Backspace" || key === "Delete") {
+			if (key === "Backspace" && isPlain && phase === "recording" && !repeat) startOver();
+			return MAKES.has(phase) || !!target.closest?.("#script, #voice-before, #voice-during");
+		}
+		const tool = MAKES.has(phase) ? toolOf(event) : null;
+		if (!tool || LOOKS.test(tool)) return false;
+		if (!repeat) send({ kind: "note", text: say("A take is being made. Finish it first.", "Masih merekam. Selesaikan dulu.") });
+		return true;
+	});
 	window.addEventListener("beforeunload", (event) => {
 		if (recorder.busy || recorder.isLoose) event.preventDefault();
 	});

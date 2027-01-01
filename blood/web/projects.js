@@ -35,6 +35,10 @@ const ABOUT_STEP = {
 	openLost: ["could not go on", "tidak bisa dilanjutkan"],
 };
 
+/** What a seat tells when a step of the person is not in the project any more, and how often it did. */
+const TAKEN_BACK = new Set(["refused", "setAside", "dropped"]);
+let takenBack = 0;
+
 /** This tab's place at the project of a server (server/seat.js), and where that is. */
 let seat = null;
 let shared = null;
@@ -503,6 +507,7 @@ function hear(from, { kind, why: english, label, got }) {
 	// It is away because it changes, and `changing` says so.
 	if (isUpdating() && ["offline", "build", "loaded"].includes(kind)) return;
 	if (kind === "build") lookForUpdate();
+	if (TAKEN_BACK.has(kind)) takenBack += 1;
 	const why = inWords(english);
 	if (kind === "offline" || kind === "trouble") {
 		setTrouble(why);
@@ -558,6 +563,14 @@ export const troubleNow = () => trouble;
 
 /** For the checks: the seat at the server's project, when there is one. */
 export const sharedSeat = () => seat;
+
+/** Waits until the server has every step made so far. False when it took one back, or another project was opened. */
+export async function stepsTaken() {
+	if (!seat) return true;
+	const [from, before] = [seat, takenBack];
+	await from.settled();
+	return from === seat && takenBack === before;
+}
 
 // What the editor changed by itself goes to the server like the host's own answers.
 onMade((answer) => seat?.sent(answer));

@@ -175,6 +175,13 @@
 .panel button.sample[aria-current="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .panel .sample .word { max-width: 100%; padding: 0.08em 0.2em; font-size: 14px; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: break-word; paint-order: stroke fill; }
 .panel .sample .word span { paint-order: stroke fill; }
+/* Takes the style away. It shows on the tile under the pointer, or that has the keys. */
+.panel button.sample { position: relative; }
+.panel .sample .away { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(0 0 0 / 0.7); color: #fff; opacity: 0; }
+.panel .sample .away[hidden] { display: none; }
+.panel .sample .away svg { width: 9px; height: 9px; }
+.panel .sample .away:hover { background: #d92d20; }
+.panel .sample:is(:hover, :focus-visible) .away { opacity: 1; }
 
 /* A curve that is drawn by hand, with a dot for each of its channels. */
 .panel .curve .row { grid-template-columns: minmax(0, 1fr) auto; }
