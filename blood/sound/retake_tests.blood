@@ -2,11 +2,26 @@
 /// it was: then every clip, key and note is where it was.
 namespace sound
 
+/// Numbers that look random and are the same in every run: film number so and so is always the same one.
+priv struct Dice { at: u64 }
+
+priv fn Dice.of(film: u64) -> Dice {
+    let t = Dice { at: (film * 7919 + 104729) % 2147483646 + 1 }
+    for _ in 0..4 { let _ = t.pick(2) }
+    t
+}
+
+/// A number below `most`.
+priv fn Dice.pick(mut t: Dice, most: u64) -> u64 {
+    t.at = (t.at * 48271) % 2147483647
+    if most == 0 { 0 } else { (t.at / 7) % most }
+}
+
 priv fn frames(n: u64) -> f64 { n.to_f64() / 30.0 }
 
 /// Lines one after another, some with a pause between them, and over them pictures cut near their starts and in the middle
 /// of some, titles anywhere, a song with keys, notes. Answers the lines too, in seconds.
-priv fn any_film(mut t: std.Tape) -> (project.Client, Vec<(f64, f64)>) {
+priv fn any_film(mut t: Dice) -> (project.Client, Vec<(f64, f64)>) {
     let grid = tempo.Rate.AT_30.grid()
     let lines: Vec<(f64, f64)> = []
     let at_frame: Vec<u64> = []
@@ -80,26 +95,40 @@ priv fn hole_in(p: project.Project) -> str {
     ""
 }
 
-test "after any takes, one as long as the first brings all back" (seed: u64, mut t: std.Tape) {
-    for _ in 0..6 {
-        let (c, lines) = any_film(mut t)
-        let before = "${whole_film(c.project)} ${spans(c.project, "voice")}"
-        let k = t.pick(lines.len())
-        let line = "l${k + 1}"
-        let said = before.clone()
-        let told = false
-        for i in 0..1 + t.pick(4) {
-            let length = num((1 + t.pick(70)).to_f64() / 8.0)
-            let got = line_again(mut c, line, "w$i", length)
-            said = "$said\n$line $length s: $got\n${whole_film(c.project)} ${spans(c.project, "voice")}"
-            // What can't go along is told, and then it is for the person to see to.
-            if got.contains("stays") { told = true }
-            if !got.starts_with("ok ") { assert "refused:\n$said" == "" }
-            if !told && !got.contains("gap") && !hole_in(c.project).is_empty() { assert "a hole ${hole_in(c.project)}:\n$said" == "" }
-        }
-        let length = num(lines[k].1 - lines[k].0)
-        let got = line_again(mut c, line, "last", length)
-        let after = "${whole_film(c.project)} ${spans(c.project, "voice")}"
-        if !told && !got.contains("stays") && after != before { assert "not as before:\n$said\n$line $length s: $got\n$after" == "" }
+/// The films that are tried, from this number on.
+priv const FIRST: u64 = 0
+priv const FILMS: u64 = 300
+
+/// What is wrong with a film after any takes of one of its lines and one as long as the first. Empty when all is right.
+priv fn wrong_with(film: u64) -> str {
+    let t = Dice.of(film)
+    let (c, lines) = any_film(mut t)
+    let before = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+    let k = t.pick(lines.len())
+    let line = "l${k + 1}"
+    let said = "film $film\n$before"
+    for i in 0..2 + t.pick(4) {
+        let length = num((1 + t.pick(70)).to_f64() / 8.0)
+        let got = line_again(mut c, line, "w$i", length)
+        said = "$said\n$line $length s: $got\n${whole_film(c.project)} ${spans(c.project, "voice")}"
+        if !got.starts_with("ok ") { return "refused: $said\n" }
+        // What can't go along is told, and then it is for the person to see to.
+        if got.contains("stays") { return "" }
+        if !got.contains("gap") && !hole_in(c.project).is_empty() { return "a hole ${hole_in(c.project)}: $said\n" }
     }
+    let length = num(lines[k].1 - lines[k].0)
+    let got = line_again(mut c, line, "last", length)
+    let after = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+    if got.contains("stays") || after == before { "" } else { "not as before: $said\n$line $length s: $got\n$after\n" }
+}
+
+test "after any takes of a line, one as long as the first brings all back" {
+    let wrong: Vec<str> = []
+    let told: u64 = 0
+    for film in FIRST..FIRST + FILMS {
+        let one = wrong_with(film)
+        if !one.is_empty() && wrong.len() < 6 { wrong.push(one) }
+        told += if one.is_empty() { 0 } else { 1 }
+    }
+    assert "$told ${std.text.join(wrong, "\n")}" == "0 "
 }
