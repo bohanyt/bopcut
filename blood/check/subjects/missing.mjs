@@ -11,12 +11,12 @@ export const seconds = 150;
 const S = 120_000;
 /** A part of a sound of `whole` seconds, from `into` on. */
 const part = (id, media, at, into, long, whole) => ({ id, name: media, type: "audio", sourceType: "upload", mediaId: media.replace(".wav", ""), startTime: at * S, duration: long * S, sourceDuration: whole * S, trimStart: into * S, trimEnd: (whole - into - long) * S, params: {} });
-/** As an old project comes: of `street` only its clip knows. */
-const CLIPS = [part("a", "hum.wav", 0, 1, 2.5, 4), part("b", "beep.wav", 2.5, 0, 3, 3), part("c", "hum.wav", 5.5, 0, 2, 4), part("d", "street.wav", 7.5, 1, 3, 5)];
+/** As an old project comes: of `streets` only its clip knows. */
+const CLIPS = [part("a", "humming.wav", 0, 1, 2.5, 4), part("b", "beeping.wav", 2.5, 0, 3, 3), part("c", "humming.wav", 5.5, 0, 2, 4), part("d", "streets.wav", 7.5, 1, 3, 5)];
 const old = (clips) => JSON.stringify(project("Old", [scene("s", "Main scene", [], track("t1", "Video", "video", []), [track("t2", "Sound", "audio", clips)], { isMain: true, bookmarks: [{ time: 3 * S, note: "Here" }] })]));
-/** At a rate of its own: a sound of another subject that is as large would be taken for one that got another name. */
+/** At a rate of its own: a sound of another subject that is as large would be taken for one that got another name. So are their names. */
 const sound = (long, hertz = 440) => wav(long, tone(0.3, hertz), 11050);
-const HUM = { id: "hum", name: "hum.wav", kind: "audio", duration: 4, words: [{ text: "Hello", start: 1.5, end: 2 }] };
+const HUM = { id: "humming", name: "humming.wav", kind: "audio", duration: 4, words: [{ text: "Hello", start: 1.5, end: 2 }] };
 
 export default async function (first, check, { steps }) {
 	if (!steps) {
@@ -48,29 +48,29 @@ export default async function (first, check, { steps }) {
 	await check("an old project says which of its files are missing as it opens, and its clips and the bin show it", async () => {
 		await steps.make(id, old(CLIPS));
 		steps.fill(id, [
-			{ ...HUM, kept: { path: "hum.wav", bytes: sound(4).length } },
-			{ id: "beep", name: "beep.wav", kind: "audio", duration: 3, kept: { path: "beep.wav" } },
+			{ ...HUM, kept: { path: "humming.wav", bytes: sound(4).length } },
+			{ id: "beeping", name: "beeping.wav", kind: "audio", duration: 3, kept: { path: "beeping.wav" } },
 		]);
 		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
 		await page.settle();
 		await card.waitFor();
-		equal(await says(), "3 files are missing: hum.wav, beep.wav, street.wav", "the card");
-		equal(await bin(), "hum.wav, Missing; beep.wav, Missing; street.wav, Missing", "the bin");
-		const hums = await page.clips("hum.wav");
+		equal(await says(), "3 files are missing: humming.wav, beeping.wav, streets.wav", "the card");
+		equal(await bin(), "humming.wav, Missing; beeping.wav, Missing; streets.wav, Missing", "the bin");
+		const hums = await page.clips("humming.wav");
 		if (hums.length !== 2 || !hums.every((one) => one.includes(", missing"))) throw Error(`the clips say ${hums.join("; ")}`);
-		const { x, y, width, height } = await page.clip("street.wav");
+		const { x, y, width, height } = await page.clip("streets.wav");
 		const color = await page.look("marked");
 		const [red, green, blue] = await color(x + width - 6, y + height - 5);
 		if (red < 90 || red < green + 40 || red < blue + 40) throw Error(`the clip is ${[red, green, blue]}`);
 		if (!(await page.texts()).some((one) => one.startsWith("Missing: "))) throw Error("no clip has it in its name");
 		// Nothing of the page is a code or half a sentence of the player.
 		const note = await tab.evaluate(() => document.querySelector("#note")?.textContent ?? "");
-		if (/address|hum:/.test(note)) throw Error(`the news is "${note}"`);
+		if (/address|humming:/.test(note)) throw Error(`the news is "${note}"`);
 	});
 
 	await check("the same in the other language and in the style with cards", async () => {
 		await page.setStyle("capcut", "id");
-		equal(await says(), "3 file hilang: hum.wav, beep.wav, street.wav", "the card");
+		equal(await says(), "3 file hilang: humming.wav, beeping.wav, streets.wav", "the card");
 		if (!(await page.texts()).some((one) => one.startsWith("Hilang: "))) throw Error("no clip has it in its name");
 		await page.look("marked-id");
 		await page.setStyle("capcut", "en");
@@ -81,37 +81,37 @@ export default async function (first, check, { steps }) {
 	});
 
 	await check("one file by hand: what differs is asked first, and the clips have their trims, the words and the undo", async () => {
-		const voice = await page.clip("beep.wav");
+		const voice = await page.clip("beeping.wav");
 		await page.click(voice.x + voice.width / 2, voice.y + voice.height / 2);
 		await page.key("Delete");
 		equal((await page.report()).clips, 3, "clips");
 		before = await text();
 		const ask = async () => {
-			const { x, y, width, height } = await page.clip("hum.wav");
+			const { x, y, width, height } = await page.clip("humming.wav");
 			await page.openMenu(x + width / 2, y + height / 2);
 			await page.press("Relink…", "#menu");
 			await window.waitFor();
-			equal(await window.locator("h2").textContent(), "Where is hum.wav?", "the window");
+			equal(await window.locator("h2").textContent(), "Where is humming.wav?", "the window");
 		};
 		await ask();
 		await page.look("one");
 		const button = window.locator("button", { hasText: "Choose file" });
 		await choose(tab, () => button.click(), "take 2.wav", sound(9));
 		await window.locator("li").waitFor();
-		equal(`${await window.locator("h2").textContent()} ${await rows()}`, "Is this hum.wav? take 2.wav, 9 s, 5 s longer", "what differs");
+		equal(`${await window.locator("h2").textContent()} ${await rows()}`, "Is this humming.wav? take 2.wav, 9 s, 5 s longer", "what differs");
 		await page.look("differs");
 		await page.key("Escape");
-		equal(await bin(), "hum.wav, Missing; beep.wav, Missing; street.wav, Missing", "the bin after Escape");
+		equal(await bin(), "humming.wav, Missing; beeping.wav, Missing; streets.wav, Missing", "the bin after Escape");
 		await ask();
 		await choose(tab, () => button.click(), "renamed.wav", sound(4));
-		await news("hum.wav is back");
+		await news("humming.wav is back");
 		// The others wait for theirs.
 		await window.waitFor();
-		equal(`${await window.locator("h2").textContent()}: ${await rows()}`, "2 files are missing: beep.wav, In no clip; street.wav, 1 clip", "the window for the rest");
+		equal(`${await window.locator("h2").textContent()}: ${await rows()}`, "2 files are missing: beeping.wav, In no clip; streets.wav, 1 clip", "the window for the rest");
 		await page.key("Escape");
-		equal(await bin(), "beep.wav, Missing; street.wav, Missing; hum.wav, 0:04", "the bin");
+		equal(await bin(), "beeping.wav, Missing; streets.wav, Missing; humming.wav, 0:04", "the bin");
 		equal(await text(), before, "the project");
-		const words = await tab.evaluate(async (id) => (await (await fetch(`../media/${id}`)).json()).files.find((one) => one.id === "hum").words, id);
+		const words = await tab.evaluate(async (id) => (await (await fetch(`../media/${id}`)).json()).files.find((one) => one.id === "humming").words, id);
 		equal(words, 1, "its words");
 	});
 
@@ -122,13 +122,13 @@ export default async function (first, check, { steps }) {
 		};
 		await page.pictures("rest", "#again", ask);
 		await ask();
-		steps.away("Back", { "beep.wav": sound(3, 300), "day 2/street.wav": sound(5, 200) });
+		steps.away("Back", { "beeping.wav": sound(3, 300), "day 2/streets.wav": sound(5, 200) });
 		await window.locator("button", { hasText: "Open folder" }).click();
 		await news("2 files are back");
 		await window.waitFor({ state: "detached" });
-		equal((await bin()).split("; ").sort().join("; "), "beep.wav, 0:03; hum.wav, 0:04; street.wav, 0:05", "the bin");
+		equal((await bin()).split("; ").sort().join("; "), "beeping.wav, 0:03; humming.wav, 0:04; streets.wav, 0:05", "the bin");
 		equal(await card.count(), 0, "cards");
-		const still = (await Promise.all(["hum.wav", "street.wav"].map((name) => page.clips(name)))).flat().filter((one) => one.includes("missing"));
+		const still = (await Promise.all(["humming.wav", "streets.wav"].map((name) => page.clips(name)))).flat().filter((one) => one.includes("missing"));
 		equal(still.join("; "), "", "clips that still say it");
 		equal(await text(), before, "the project");
 		await tab.evaluate(() => document.getElementById("surface").focus());
@@ -167,7 +167,7 @@ export default async function (first, check, { steps }) {
 		await hand.press("#again li .use");
 		await shown.waitFor({ state: "detached" });
 		await asked.waitFor({ state: "detached" });
-		equal((await phone.clips("hum.wav")).filter((one) => one.includes("missing")).length, 0, "clips that still say it");
+		equal((await phone.clips("humming.wav")).filter((one) => one.includes("missing")).length, 0, "clips that still say it");
 		await phone.look("phone-back");
 		expected(phone);
 		phone.noErrors();
