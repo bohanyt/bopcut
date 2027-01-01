@@ -147,8 +147,8 @@ test "what is dropped or dragged onto the lanes belongs to their track, and they
     p.at(ui.engine.EV_MOVE, r.x + 100.0, r.y + 55.0)
     p.at(ui.engine.EV_UP, r.x + 100.0, r.y + 55.0)
     assert p.app.scene().find_clip("c4") is .Some(now) && now.track == .Main && p.spot(4).0 == 12000
-    p.app.resize(1000.0, 460.0)
-    p.send(ui.engine.EV_RESIZE, 0, 1000 * 16, 460 * 16)
+    p.app.resize(1000.0, 300.0)
+    p.send(ui.engine.EV_RESIZE, 0, 1000 * 16, 300 * 16)
     p.app.scroll_down(50.0)
     p.redraw()
     // Of the clip and its lanes only the last lane and a part of the first are left.
@@ -192,7 +192,7 @@ test "an arrow that is held is one step, and the next press another" {
 test "a held arrow rolls the cut as one step and comes back from where the footage ends at once" {
     let p = open_touching()
     p.press(clip(1, 1))
-    p.tool("roll")
+    p.app.hand = .Roll
     for i in 0..13 {
         if i > 0 { p.tell("{\"kind\":\"repeated\"}") }
         p.key(63235, ALT_SHIFT)
