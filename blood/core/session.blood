@@ -283,6 +283,7 @@ priv fn Session.act(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
         "receive" => s.at_writer(ask, body),
         "refused" => s.at_writer(ask, body),
         "takeUp" => s.at_writer(ask, body),
+        "missed" => s.at_writer(ask, body),
         "history" => s.history(ask, body),
         "setHistory" => s.history(ask, body),
         "" => s.put(failed("call", "\"do\" is missing")),
@@ -328,6 +329,7 @@ priv fn Session.act_with(mut s: Session, mut c: project.Client, ask: Ask, line: 
         "receive" => s.writer_does(mut c, ask, body),
         "refused" => s.writer_does(mut c, ask, body),
         "takeUp" => s.writer_does(mut c, ask, body),
+        "missed" => s.writer_does(mut c, ask, body),
         "history" => s.history_of(mut c, ask, body),
         "setHistory" => s.history_of(mut c, ask, body),
         "" => s.put(failed("call", "\"do\" is missing")),
@@ -748,6 +750,10 @@ priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
             }
         },
         "redo" => match try c.redo(ask.mode) { .Ok(seq) => done(seq), .Err(why) => step_refused(why) },
+        "missed" => {
+            let text = body_text(body) catch { wrong => return failed("call", wrong.why) }
+            match try c.missed(text) { .Ok(_) => head(true), .Err(bad) => failed("refused", bad.why) }
+        }
         "turn" => {
             c.begin_turn(ask.label)
             head(true)

@@ -206,3 +206,56 @@ test "a history of an earlier version keeps its order" {
     assert std.text.join([p.label.clone() for p in past_list(h.done, 9)], "") == "cba" && h.undo_label() == .Some("a") && h.skipped_count() == 2
     assert h.redo_label() == .Some("d") && History.parse(h.json())?.json() == h.json()
 }
+
+test "two undos one right after the other: the second writes over nothing that came meanwhile" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Move", [start("c-video", 10)], .Forced) && act(mut r.sides[0], "Rename", [rename("c-image", "mine")], .Forced)
+    settle(mut r)
+    assert act(mut r.sides[1], "Theirs", [start("c-video", 99)], .Forced)
+    let _ = serve(mut r, 1)
+    assert undo(mut r.sides[0], .Forced) && undo(mut r.sides[0], .Forced)
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 99 && name_of(r.log.project, "c-image") == "Photo" && agree(r)
+    assert r.sides[0].c.undo_label() == .Some("Move") && r.sides[0].c.history.skipped_count() == 1
+}
+
+test "an undo that the log refuses, and its redo before the answer: the step can still be taken back" {
+    let r = room(samples.EVERYTHING, 2)?
+    r.log.keep_apart = true
+    assert act(mut r.sides[0], "Move away", [start("c-video", 90000000)], .Forced)
+    settle(mut r)
+    assert act(mut r.sides[1], "Put there", [start("c-image", 0)], .Forced)
+    settle(mut r)
+    assert undo(mut r.sides[0], .Forced) && redo(mut r.sides[0], .Forced)
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 90000000 && agree(r)
+    assert act(mut r.sides[1], "And back", [start("c-image", 120000)], .Forced)
+    settle(mut r)
+    assert undo(mut r.sides[0], .Forced)
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 0 && agree(r)
+}
+
+test "what came while a page loaded again is in its history, where the log has it" {
+    let r = shared()?
+    assert does(mut r, 0, "Rename", rename("c-image", "mine"))
+    let kept = r.sides[0].c.history.json()
+    let seen = r.log.last()
+    // On its way when the page went, and the agent was first.
+    let own = Client.new(open(save(r.log.project))?, "w0", seen, r.sides[0].c.next())
+    let _ = own.run("Move", [start("c-video", 7)], .Forced)?
+    let sent = own.unanswered()[0].clone()
+    let after = History.parse(own.history.json())?
+    assert does(mut r, 1, "Move", start("c-video", 50))
+    let _ = r.log.propose(sent)
+    let steps: Vec<str> = [s.text.clone() for s in r.log.since(seen)]
+    let page = Client.new(open(save(r.log.project))?, "w0", r.log.last(), own.next())
+    page.history = History.parse(kept)?
+    page.history.done.append_cloned(after.done)
+    page.missed("[${std.text.join(steps, ",")}]")?
+    assert std.text.join([p.label.clone() for p in page.past(9)], ",") == "Move,Move,Rename" && page.undo_by() == ""
+    let _ = page.undo(.Forced)?
+    assert start_of(page.project, "c-video") == 50 && page.undo_by() == "Helper"
+    let _ = page.undo(.Forced)?
+    assert start_of(page.project, "c-video") == 0 && page.undo_label() == .Some("Rename")
+}

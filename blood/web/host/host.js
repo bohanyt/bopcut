@@ -20,6 +20,7 @@
 
 import { makeCrash } from "./crash.js";
 import { Journal } from "./journal.js";
+import { withoutThose } from "./keep.js";
 import { decode, encodeCall, failure, pieces, toBytes, toText } from "./message.js";
 import { compile, Module, OPEN_FACTOR, Trap } from "./module.js";
 
@@ -421,16 +422,25 @@ export class Host {
 	 */
 	reload(text, seen, answered = 0) {
 		const left = this.leave();
+		const gap = seen !== left.seen;
 		const opened = this.open(text, {
 			as: "writer",
 			writer: left.writer,
 			seen,
 			next: left.next,
-			history: left.history,
-			gap: seen !== left.seen,
+			history: gap ? withoutThose(left.history, left.steps, answered) : left.history,
+			gap,
 		});
 		if (!opened.ok) return opened;
 		return this.takeUp(left.steps, answered);
+	}
+
+	/**
+	 * The steps of the log that came between the history this project was opened with and its text: the history learns of
+	 * them. After `takeUp`.
+	 */
+	missed(steps) {
+		return this.#change("missed", {}, `[${steps.map(toText).join(",")}]`);
 	}
 
 	/**

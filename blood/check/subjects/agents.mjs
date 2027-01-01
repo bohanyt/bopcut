@@ -314,6 +314,17 @@ export default async function (page, check, { steps }) {
 		await becomes("FOUR - boom", "after a reload and one undo");
 		await page.key("Control+z");
 		await becomes("- - boom", "after a reload and two");
+
+		// Letters that are being typed when the page loads again are not lost.
+		await page.readZoom();
+		await page.click(...(await middle("Title")));
+		await page.press("Text", "#title");
+		await tab.locator("#settings textarea").first().fill("Half a word");
+		await tab.reload();
+		await page.until(() => window.editor?.stats.drawn > 0 && editor.report(), "the first frame", 20000);
+		await page.prepare();
+		await open();
+		await becomes("- Half a word boom", "what was typed");
 		await page.readZoom();
 		id = first;
 	});

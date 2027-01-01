@@ -32,8 +32,8 @@
 // This file runs in a page and in the server: it uses nothing of the server but the link it is given.
 
 import { whoOf } from "./host.js";
-import { keep, putBack } from "./keep.js";
-import { toBytes } from "./message.js";
+import { keep, putBack, withoutThose } from "./keep.js";
+import { toBytes, toText } from "./message.js";
 
 const AWAY = "The server refused this step while this window could not hear it.";
 const BACK = "The server is heard again. Nothing is lost.";
@@ -67,7 +67,7 @@ export class Seat {
 	#away = false;
 	/** What a page before this one kept, until the project is loaded. */
 	#kept = null;
-	/** The counts of kept steps the server answered while no page was there. */
+	/** The kept steps the server answered while no page was there, as `{ seq, step, isOut }`: with `isOut` the history has none of its own. */
 	#answeredAway = [];
 
 	/**
@@ -217,8 +217,13 @@ export class Seat {
 		const how = { as: "writer", writer: this.writer, seen: head.last, next: Math.max(mine + 1, kept?.next ?? 0) };
 		// The history of another state of the project, as one that was changed outside or put back, is of no use.
 		const isOther = !!kept?.line && (kept.line !== head.line || kept.seen > head.last);
-		const history = isOther ? undefined : (kept?.history ?? undefined);
-		let opened = this.host.role === "writer" ? this.host.reload(text, head.last, mine) : this.host.open(text, { ...how, history, gap: kept?.seen !== head.last });
+		let history = isOther ? undefined : (kept?.history ?? undefined);
+		// What came while no page was there belongs into that history, as far as the server still has it.
+		const missed = history && kept.line && kept.seen < head.last ? await this.#between(kept, head.last) : null;
+		const gap = (kept ? kept.seen : this.host.seen) !== head.last && !missed;
+		if (history && gap) history = withoutThose(history, kept.steps, mine);
+		const steps = (kept ? kept.steps.map(toBytes) : [...this.host.pending.values()]).map((step) => ({ seq: whoOf(step)?.seq, step, isOut: gap }));
+		let opened = this.host.role === "writer" ? this.host.reload(text, head.last, mine) : this.host.open(text, { ...how, history, gap });
 		// Another version of the editor may have kept a history that this one can't read. The project counts more.
 		if (!opened.ok && history) opened = this.host.open(text, how);
 		if (!opened.ok) {
@@ -229,13 +234,36 @@ export class Seat {
 		if (kept) {
 			// The steps the page before this one had not heard of: they wait again, in their order.
 			this.#kept = null;
-			this.#answeredAway = kept.steps.map((step) => whoOf(toBytes(step))?.seq).filter((seq) => seq <= mine);
 			const taken = this.host.takeUp(kept.steps, mine);
 			for (const why of taken.dropped ?? []) this.#tell({ kind: "dropped", why: `A change made before this page loaded again can't be done any more: ${why}` });
+			if (missed) this.host.missed(missed);
 		}
+		this.#answeredAway = [...this.#answeredAway, ...steps.filter(({ seq }) => seq <= mine)];
 		this.line = head.line;
 		this.#needLoad = false;
 		this.loads += 1;
+	}
+
+	/** The steps of the log after those a page before this one had, up to the number `last`; null when the server let go of some. */
+	#between({ line, seen }, last) {
+		return new Promise((resolve) => {
+			const steps = [];
+			let listening = null;
+			let isOver = false;
+			const end = (all) => {
+				if (isOver) return;
+				isOver = true;
+				resolve(all);
+				listening?.close();
+			};
+			listening = this.link.listen({ writer: this.writer, after: seen, line }, (head, body) => {
+				if (isOver) return;
+				if (head.e !== "step") return end(head.e === "ready" && seen + steps.length === last ? steps : null);
+				steps.push(body.slice());
+				if (head.number === last) end(steps);
+			});
+			if (isOver) listening.close();
+		});
 	}
 
 	/** Listens until no more comes. Answers why: "load", "again", "closed" or "failed". */
@@ -278,9 +306,17 @@ export class Seat {
 					this.#refused(seq, kept?.why ?? AWAY);
 				}
 				// And what it refused while no page was there to hear it.
-				for (const seq of this.#answeredAway) {
+				for (const { seq, step, isOut } of this.#answeredAway) {
 					const kept = head.refused?.find((told) => told.seq === seq);
-					if (kept) this.#tell({ kind: "refused", seq, why: kept.why ?? AWAY });
+					if (!kept || this.host.pending.has(seq)) continue;
+					const { label, undo, redo } = JSON.parse(toText(step));
+					if (isOut && !undo && !redo) {
+						this.#tell({ kind: "refused", seq, label, why: kept.why ?? AWAY });
+						continue;
+					}
+					// The history has it as done, or undone. Taken up once more and refused, as it would have been, it is right.
+					this.host.takeUp([step]);
+					this.#refused(seq, kept.why ?? AWAY);
 				}
 				this.#answeredAway = [];
 				this.#queue = [...this.host.pending.entries()].sort((a, b) => a[0] - b[0]).map(([, step]) => step);

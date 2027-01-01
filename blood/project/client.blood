@@ -148,12 +148,13 @@ priv fn waiting_text(writer: str, w: Waiting) -> str {
 /// Takes back what was done last, as a new step: the writer's own last step, or for a person what an agent did in one
 /// call, whichever came later. Nothing when there is none. When what the step made was changed by another writer since,
 /// a strict undo is refused and the step stays: undo it forced, or `history.skip()` it. A forced undo writes over the
-/// other writer's change. An agent's step is always taken back strictly, and so is one below a step that was passed over:
-/// the later one is still there.
+/// other writer's change. An agent's step is always taken back strictly, and so is one below a step that was passed over,
+/// and one below a step whose undo the log has not answered: the later one is there still, or may be again.
 pub fn Client.undo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused } {
     c.end_quietly()
     let i = take_turn(mut c.history.done) ?? return .None
-    c.undo_at(i, if i + 1 < c.history.done.len() { .Strict } else { mode })?
+    let is_below = i + 1 < c.history.done.len() || c.waiting.any({ w => w.origin is .Undo(_) })
+    c.undo_at(i, if is_below { .Strict } else { mode })?
 }
 
 /// Takes one step back that others followed, by its count. The later ones stay. Refused when one of them, or
@@ -392,7 +393,7 @@ pub fn Client.receive(mut c: Client, number: u64, text: str) -> Outcome fails { 
             .Fresh => if fresh_text.is_empty() { history_set_back(mut c.history, id, edits_text(back)) } else {
                 c.did(Kept { id, label, edits: move fresh_text, back: edits_text(back) })
             },
-            .Redo(of) => history_set_back(mut c.history, of, edits_text(back)),
+            .Redo(of) => history_redone(mut c.history, of, edits_text(back)),
             .Undo(of) => history_is_undone(mut c.history, of),
         }
     } else if follows {
@@ -408,6 +409,50 @@ pub fn Client.receive(mut c: Client, number: u64, text: str) -> Outcome fails { 
     }
     c.replay(0)
 }
+
+/// The steps of the log, as a JSON list, that came between the history of this writer and the text it was opened with: a
+/// page that loaded again. The project has them, and the history learns of them here. Call it after `take_up`.
+pub fn Client.missed(mut c: Client, text: str) fails { BadStep } {
+    let doc = std.json.Doc.parse(text) catch { bad => fail BadStep { why: "this is not JSON (byte ${bad.at})" } }
+    let n = doc.root()
+    if !n.is_array() { fail BadStep { why: "a list of steps is needed" } }
+    let steps: Vec<Step> = []
+    let items = n.elems()
+    while items.next(n) is .Some(at) { steps.push(Step.parse(raw_json(at))?) }
+    // The writer's own steps that are further on in the list: what comes before them was done before.
+    let later: Vec<str> = []
+    for s in steps { if s.writer == c.writer { if own_of(s) is .Some(id) { later.push(id.clone()) } } }
+    for s in steps {
+        let back = edits_text(s.back)
+        if s.writer == c.writer {
+            if own_of(s) is .Some(id) { if later.find_index({ x => x == id }) is .Some(i) { let _ = later.try_remove(i) } }
+            match s.origin {
+                .Fresh => if history_has(c.history, s.id()) { history_set_back(mut c.history, s.id(), move back) } else {
+                    c.did(Kept { id: s.id(), label: s.label.clone(), edits: edits_text(s.edits), back })
+                },
+                .Redo(of) => history_redone(mut c.history, of, move back),
+                .Undo(of) => history_is_undone(mut c.history, of),
+            }
+            continue
+        }
+        if is_agent(s.writer) && !is_agent(c.writer) {
+            let at = c.history.done.find_index({ k => later.contains(k.id) || c.waits(k.id) }) ?? c.history.done.len()
+            history_came(mut c.history, at, s.turn, Kept { id: s.id(), label: said_of(s), by: s.by.clone(), edits: edits_text(s.edits), back })
+            continue
+        }
+        match s.origin {
+            .Fresh => {}
+            .Undo(of) => history_taken(mut c.history, of),
+            .Redo(of) => history_given(mut c.history, of),
+        }
+    }
+}
+
+/// The step that is done with this one: itself, or the one it does again.
+priv fn own_of(s: Step) -> Option<str> { match s.origin { .Fresh => .Some(s.id()), .Redo(of) => .Some(of.clone()), .Undo(_) => .None } }
+
+/// What a person reads of an agent's step.
+priv fn said_of(s: Step) -> str { match s.origin { .Fresh => s.label.clone(), .Undo(_) => "Undo ${s.label}", .Redo(_) => "Redo ${s.label}" } }
 
 /// Whether the step of the history with this id waits for the log's answer.
 priv fn Client.waits(c: Client, id: str) -> bool {
@@ -489,7 +534,7 @@ priv fn Client.replay(mut c: Client, from: u64) -> Outcome {
                 // The history holds what takes the step back as it is applied now.
                 match c.waiting[i].origin {
                     .Fresh => history_set_back(mut c.history, step_id(c.writer, c.waiting[i].seq), edits_text(back)),
-                    .Redo(of) => history_set_back(mut c.history, of, edits_text(back)),
+                    .Redo(of) => history_redone(mut c.history, of, edits_text(back)),
                     .Undo(_) => {}
                 }
                 c.waiting[i].back = move back

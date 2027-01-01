@@ -92,6 +92,15 @@ export async function openProjectFile(file) {
 	}
 }
 
+/** What this tab remembers, or null where the browser lets a page keep nothing: even asking for it fails there. */
+const storage = (() => {
+	try {
+		return sessionStorage;
+	} catch {
+		return null;
+	}
+})();
+
 /** Where this page's server has all of its projects. */
 export const projectsAddress = () => new URL("../projects", location.href).href;
 
@@ -111,7 +120,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	]);
 	const host = await newHost();
 	// What the page before this one had not sent yet, when the editor changed to another version.
-	const kept = take(sessionStorage, id);
+	const kept = take(storage, id);
 	const joining = new Seat({
 		host,
 		link: httpLink(base, id),
@@ -129,7 +138,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	} catch (error) {
 		coming = null;
 		// They are there for the next try.
-		if (kept) joining.keep(sessionStorage, id);
+		if (kept) joining.keep(storage, id);
 		shut(host.module?.window);
 		setTrouble(null);
 		send({ kind: "note", text: `${say("Can't open the project.", "Proyek ini tidak bisa dibuka.")} ${error.message}` });
@@ -155,11 +164,13 @@ let coming = null;
 // A page that is loaded again, or comes back to the project in this tab, goes on with its history and with what the
 // server has not heard of yet. Nothing of it is written while the person works.
 addEventListener("pagehide", () => {
-	if (seat && shared) seat.keep(sessionStorage, shared.id);
-	if (coming) coming.seat.keep(sessionStorage, coming.id);
+	// What is being typed is done now.
+	document.activeElement?.blur();
+	if (seat && shared) seat.keep(storage, shared.id);
+	if (coming) coming.seat.keep(storage, coming.id);
 });
 // The browser had this very page waiting: it has all of it itself.
-addEventListener("pageshow", ({ persisted }) => persisted && shared && take(sessionStorage, shared.id));
+addEventListener("pageshow", ({ persisted }) => persisted && shared && take(storage, shared.id));
 
 const placeOf = (id) => `editor.place.${id}`;
 
@@ -170,7 +181,7 @@ function leaveForUpdate() {
 	if (seat && shared) {
 		const place = JSON.stringify(where());
 		const owes = seat.host.pending.size > 0;
-		if (!seat.keep(sessionStorage, shared.id) && owes) return false;
+		if (!seat.keep(storage, shared.id) && owes) return false;
 		try {
 			sessionStorage.setItem(placeOf(shared.id), place);
 		} catch {
