@@ -59,7 +59,7 @@ try {
 			const one = { ...(await tab.evaluate(() => window.check.now())), ...(await memoryOf(tab)) };
 			if (one.share > 0 && one.share < 1) samples.push(one);
 			if (samples.length % 8 === 7) console.log(`       open for long at ${one.share.toFixed(2)}: ${JSON.stringify(await tab.evaluate(() => window.check.old()))}`);
-			await new Promise((done) => setTimeout(done, 3000));
+			await new Promise((done) => setTimeout(done, 1000));
 		}
 	})();
 	const { made, ms, left } = await tab.evaluate((x) => window.check.write(x), { text: film, files, name: "long.mp4" }).finally(() => (isOver = true));
@@ -80,7 +80,9 @@ try {
 	// for 4 seconds after it. So how many there are goes up and down with the cuts, and a look falls anywhere in that.
 	// What counts is that the queue has an end. A frame nobody closes is still there after the export: the next check.
 	const mostOf = (name) => Math.max(...samples.map((one) => one[name]));
-	t.check(mostOf("decoders") <= 6 && samples.every((one) => one.frames <= 16 * one.decoders + 2 * 40 + 8), "the frames that wait to be drawn are never more than the queues of the open decoders", `at most ${mostOf("frames")} frames and ${mostOf("decoders")} decoders; at the least ${Math.min(...samples.map((one) => one.frames))}`);
+	// A fast export comes past more cuts in those seconds.
+	const passed = Math.ceil((4 * count) / (ms / 1000));
+	t.check(mostOf("decoders") <= 6 + passed && samples.every((one) => one.frames <= 16 * one.decoders + 2 * 40 + 8), "the frames that wait to be drawn are never more than the queues of the open decoders", `at most ${mostOf("frames")} frames and ${mostOf("decoders")} decoders; at the least ${Math.min(...samples.map((one) => one.frames))}`);
 	t.check(Object.values({ ...left, textureMB: 0 }).every((n) => n === 0), "and nothing is left of it after", told(left));
 
 	// Every frame, in stretches side by side.

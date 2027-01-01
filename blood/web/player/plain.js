@@ -6,6 +6,7 @@
 //   if (plain.can(frame)) plain.draw(frame); // the frame `Drawer.draw` takes; `plain.canvas` has the picture
 
 import { colorInto } from "../gpu/color.js";
+import { isMoved } from "../gpu/drawer.js";
 import { EFFECTS } from "../gpu/effects.js";
 import { gradientCanvas } from "../gpu/gradient.js";
 
@@ -63,7 +64,10 @@ export class Plain {
 		return true;
 	}
 
-	#rests({ kind, settings, seconds }, width, height) {
+	/** Whether an effect changes nothing now, by the rules of the drawer. */
+	#rests({ kind, settings, seconds, source }, width, height) {
+		if (kind === "cutout") return !source;
+		if (kind === "steady") return !isMoved(settings);
 		const env = this.#env;
 		[env.width, env.height, env.short, env.unit, env.seconds] = [width, height, Math.min(width, height), Math.min(width, height) / 1080, seconds];
 		const effect = EFFECTS[kind];

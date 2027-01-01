@@ -333,6 +333,10 @@ async function exportFilm(size, part = "") {
 	let file = "";
 	await step(`exported in ${size}`, async () => {
 		await press(t("Export", "Ekspor"), "#head");
+		// The one before it is shown once more when the window was shut early.
+		const again = page.locator("#export").getByRole("button", { name: t("Export again", "Ekspor lagi"), exact: true });
+		await page.waitForTimeout(300);
+		if (await again.isVisible()) await again.click();
 		await until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
 		const sizes = page.locator('#export [data-key="size"] select, #export select[data-key="size"]').first();
 		const index = (await sizes.locator("option").allTextContents()).findIndex((text) => text.startsWith(size));
