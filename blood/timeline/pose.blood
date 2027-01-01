@@ -94,7 +94,7 @@ priv fn held_at(p: Poses, a: project.Attachment, h: project.Clip, time: f64, dep
     let at = holder_place(p, h, time, depth)
     let .Some(box) = picture.box_held(a) else { return at }
     let start = h.start.ticks.to_f64()
-    picture.placed(at, picture.inside_at(h, time.clamp(start, h.end().ticks.to_f64()) - start, box))
+    picture.placed(at, picture.inside_at(h, time.clamp(start, h.end().ticks.to_f64()) - start, box, at, p.deep))
 }
 
 /// Where the clip that is followed was when the other one was attached.

@@ -1,31 +1,51 @@
 /// What the effects of a clip do to where its picture lies, for what is put on a thing in that picture: a zoom comes
-/// closer inside of the clip's box, and what keeps a video steady moves the picture there.
+/// closer to a point of the frame, as the drawer does it (web/gpu/README.md), and what keeps a video steady moves the
+/// picture inside of the clip's box. All that asks where a point of a clip is seen goes through `inside_at`.
 namespace picture
 
-/// Where the picture of `c` lies in its own box `local` ticks after its start. `size` is that box at scale 1. What is
-/// seen from this place, and that from the place of the clip, is where a thing in the picture shows.
-pub fn inside_at(c: project.Clip, local: f64, size: project.Size) -> Place {
-    let at = Place {}
-    if still_at(c, c, local) is .Some(s) { at = Place { x: s.x * size.width, y: s.y * size.height, turn: s.turn, scale_x: s.scale, scale_y: s.scale } }
+/// The box of a clip at scale 1, and the frame it stands in.
+@derive(Copy, Eq, Show)
+pub struct Held { pub width: f64, pub height: f64, pub frame: project.Size }
+
+/// Where the picture of `c` lies in its own box `local` ticks after its start, by what keeps it steady.
+pub fn steadied_at(c: project.Clip, local: f64, box: Held) -> Place {
+    let .Some(s) = still_at(c, c, local) else { return Place {} }
+    Place { x: s.x * box.width, y: s.y * box.height, turn: s.turn, scale_x: s.scale, scale_y: s.scale }
+}
+
+/// The same with its zooms. `at` is the place of the clip then, and what is seen from the answer, and that from `at`, is
+/// where a thing in the picture shows. A zoom keeps a point of the frame where it is, so what it does in the box depends on
+/// where that lies. In a scene with depth (`deep`) the frame stands upright around the clip, and is as large as it has to be.
+pub fn inside_at(c: project.Clip, local: f64, box: Held, at: Place, deep: bool) -> Place {
+    let kept = steadied_at(c, local, box)
+    if !c.effects.any({ e => e.enabled && e.kind == "zoom" }) { return kept }
+    let (from, frame) = (at, box.frame)
+    if deep {
+        from = Place { scale_x: abs(at.scale_x), scale_y: abs(at.scale_y) }
+        let grow = std.f64.max(1.0, std.f64.max(box.width * from.scale_x / std.f64.max(frame.width, 1.0), box.height * from.scale_y / std.f64.max(frame.height, 1.0)))
+        frame = project.Size { width: frame.width * grow, height: frame.height * grow }
+    }
+    let seen = placed(from, kept)
     for e in c.effects {
         if !e.enabled || e.kind != "zoom" { continue }
-        at = placed(closer(settled(.Effect, e.kind, e.params, c.animations, "effects.${e.id}.params.", local), local / TICKS, size), at)
+        seen = placed(closer(settled(.Effect, e.kind, e.params, c.animations, "effects.${e.id}.params.", local), local / TICKS, frame), seen)
     }
-    at
+    within(from, seen)
 }
 
 /// Whether anything can move the picture of the clip inside of its box.
 pub fn moves_inside(c: project.Clip) -> bool { c.params.text("steady.like").is_some() || c.effects.any({ e => e.enabled && e.kind == "zoom" }) }
 
 /// The box at scale 1 of the clip that is followed, for one that goes with a thing in its picture and not with the box
-/// alone. It is kept with where that clip was, as `width` and `height`.
-pub fn box_held(a: project.Attachment) -> Option<project.Size> {
+/// alone. It is kept with where that clip was, as `width` and `height`, and the frame it stood in as `frameWidth` and
+/// `frameHeight`. Without those, as older ones are, the box counts as the frame.
+pub fn box_held(a: project.Attachment) -> Option<Held> {
     let width = a.rest.number("width")?
     let height = a.rest.number("height")?
-    .Some(project.Size { width, height })
+    .Some(Held { width, height, frame: project.Size { width: a.rest.number("frameWidth") ?? width, height: a.rest.number("frameHeight") ?? height } })
 }
 
-/// What a zoom makes of a picture as large as `size`, `seconds` after it began: the point it goes to stays where it is.
+/// What a zoom makes of a frame as large as `size`, `seconds` after it began: the point it goes to stays where it is.
 priv fn closer(s: project.Params, seconds: f64, size: project.Size) -> Place {
     let most = std.f64.max(s.number("amount") ?? 100.0, 100.0) / 100.0
     let ease = s.number("ease") ?? 0.0

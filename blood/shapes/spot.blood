@@ -29,7 +29,7 @@ priv struct Spot {
     /// The message says where: with "area" or "point".
     is_told: bool
     /// The box of the clip it is on, at scale 1.
-    holder: Option<project.Size> = .None
+    holder: Option<picture.Held> = .None
 }
 
 priv const PLACE_FIELDS: [str; 11] = ["on", "area", "point", "from", "x", "y", "width", "height", "turn", "files", "sizes"]
@@ -153,7 +153,7 @@ priv struct Laid {
     /// It goes from one point to another, so its turn says which side is which.
     points: bool = false
     /// The box of the clip it is on, at scale 1.
-    box: Option<project.Size> = .None
+    box: Option<picture.Held> = .None
 }
 
 /// Puts the shape on its spot. `flat`: the scene has no depth, so the frame's own sides count.
