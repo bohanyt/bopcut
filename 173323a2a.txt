@@ -17,33 +17,6 @@ green native rules 96s
 green subject daily-film 76s
 green host modules 171s
 green subject motion 58s
-red subject cameras 75s
-    ! FAIL  files of Media are chosen with Shift, with a box, and by keys  (after Ctrl+A: "knocks.wav", expected "host.mp4,guest.mp4,wide.mp4,knocks.wav")  at cameras.mjs:380
-    ! FAIL  chosen files are dragged to the timeline together, one after another, as one step  (how many the picture says: "", expected "4")  at cameras.mjs:437
-    ! FAIL  the menu of several files adds them all, and removes those that no clip uses  (no "Add 4 to the timeline" in Pick a part, Find moments, Get words, Multicam clip with…, Rename, Remove)  at cameras.mjs:464
-    ! FAIL  files of an opened folder go on the timeline together too  (clips after the drop (Added 2 files): 3, expected 2)  at cameras.mjs:366
-    ---- log
-    | 
-    | cameras
-    |   ok    the speed is a curve: a point is added, dragged and taken away, and the clip gets shorter  (2.40 s long)
-    |   ok    a ready-made curve is the start of one, in CapCut's style too  (6 points)
-    |   warning: Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read
-    |   ok    a file that is opened shows its sound, and that of a video under its pictures  (429 and 15)
-    |   ok    a dragged end stops one picture before the other, where I and O push it away
-    |   ok    three recordings become one clip, lined up by their sound  ({"Host":0,"Guest":0.7333333333333333,"Wide":0.3})
-    |   ok    a number and a press switch the camera from the playhead on, one step each
-    |   ok    it switches while it plays, and goes on  (cuts at 0.00, 2.00, 3.27 s)
-    |   ok    the row in CapCut's style, closed and opened again
-    |   ok    recordings chosen in Media become one clip, without a clip of them before
-    |   FAIL  files of Media are chosen with Shift, with a box, and by keys  (after Ctrl+A: "knocks.wav", expected "host.mp4,guest.mp4,wide.mp4,knocks.wav")  at cameras.mjs:380
-    |   FAIL  chosen files are dragged to the timeline together, one after another, as one step  (how many the picture says: "", expected "4")  at cameras.mjs:437
-    |   FAIL  the menu of several files adds them all, and removes those that no clip uses  (no "Add 4 to the timeline" in Pick a part, Find moments, Get words, Multicam clip with…, Rename, Remove)  at cameras.mjs:464
-    |   FAIL  files of an opened folder go on the timeline together too  (clips after the drop (Added 2 files): 3, expected 2)  at cameras.mjs:366
-    |   ok    no errors in the tab
-    |   ok    no errors in the page
-    |   cameras took 73.9 s
-    | 
-    | 15 checks, 4 failed, 75 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 red subject phone-windows 25s
     ! FAIL  after a long press each tap chooses one more file, and they go on the timeline as one step  (#tile-menu is not there)  at phone-windows.mjs:29
     ! FAIL  a note is put, written and taken away  (page.evaluate: Error: #bar [data-key="note"] is under span)  at phone-windows.mjs:208
@@ -82,3 +55,30 @@ green host 19s  (red at first with others beside it, green alone)
     ! not ok 24 - a 16 MB file opens in under 0.5 s
     ! error: 'the best of 6 was 510 ms'
     ! --- FAILED: the host on the module of the checks
+red subject cameras 65s  (red twice, the second time alone)
+    ! FAIL  files of Media are chosen with Shift, with a box, and by keys  (after Ctrl+A: "knocks.wav", expected "host.mp4,guest.mp4,wide.mp4,knocks.wav")  at cameras.mjs:380
+    ! FAIL  chosen files are dragged to the timeline together, one after another, as one step  (how many the picture says: "", expected "4")  at cameras.mjs:437
+    ! FAIL  the menu of several files adds them all, and removes those that no clip uses  (no "Add 4 to the timeline" in Pick a part, Find moments, Get words, Multicam clip with…, Rename, Remove)  at cameras.mjs:464
+    ! FAIL  files of an opened folder go on the timeline together too  (clips after the drop (Added 2 files): 3, expected 2)  at cameras.mjs:366
+    ---- log
+    | 
+    | cameras
+    |   ok    the speed is a curve: a point is added, dragged and taken away, and the clip gets shorter  (2.40 s long)
+    |   ok    a ready-made curve is the start of one, in CapCut's style too  (6 points)
+    |   warning: Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read
+    |   ok    a file that is opened shows its sound, and that of a video under its pictures  (429 and 15)
+    |   ok    a dragged end stops one picture before the other, where I and O push it away
+    |   ok    three recordings become one clip, lined up by their sound  ({"Host":0,"Guest":0.7333333333333333,"Wide":0.3})
+    |   ok    a number and a press switch the camera from the playhead on, one step each
+    |   ok    it switches while it plays, and goes on  (cuts at 0.00, 2.00, 3.20 s)
+    |   ok    the row in CapCut's style, closed and opened again
+    |   ok    recordings chosen in Media become one clip, without a clip of them before
+    |   FAIL  files of Media are chosen with Shift, with a box, and by keys  (after Ctrl+A: "knocks.wav", expected "host.mp4,guest.mp4,wide.mp4,knocks.wav")  at cameras.mjs:380
+    |   FAIL  chosen files are dragged to the timeline together, one after another, as one step  (how many the picture says: "", expected "4")  at cameras.mjs:437
+    |   FAIL  the menu of several files adds them all, and removes those that no clip uses  (no "Add 4 to the timeline" in Pick a part, Find moments, Get words, Multicam clip with…, Rename, Remove)  at cameras.mjs:464
+    |   FAIL  files of an opened folder go on the timeline together too  (clips after the drop (Added 2 files): 3, expected 2)  at cameras.mjs:366
+    |   ok    no errors in the tab
+    |   ok    no errors in the page
+    |   cameras took 64.2 s
+    | 
+    | 15 checks, 4 failed, 65 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
