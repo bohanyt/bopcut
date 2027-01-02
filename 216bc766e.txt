@@ -67,3 +67,6 @@ green subject scenes 18s
 green subject text 6s
 green subject sounds 19s
 green subject voices 23s
+green subject texts 31s
+green subject words 26s
+green sound, as nodes 10s
