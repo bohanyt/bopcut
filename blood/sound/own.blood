@@ -40,7 +40,7 @@ priv fn volume_in(written: str) -> Option<project.Channel> {
 priv fn caption_in(written: str) -> Option<CaptionOf> {
     let edit = project.Edit.parse(written) catch { _bad => return .None }
     let .In { scene: _, edit: .InsertClip { track, clip, .. } } = edit else { return .None }
-    .Some(CaptionOf { track: track.clone(), clip: clip.view().clone() })
+    .Some(CaptionOf { track: track.clone(), clip: clip.view().to_owned() })
 }
 
 priv fn owns_value(all: Vec<Own>) -> Option<project.Value> {
