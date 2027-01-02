@@ -90,3 +90,23 @@ test "one change costs the same after tracks came, went and moved" {
     change_one(mut p, Edit.set_clip("s", "c1500", .Name("x")))?
     change_one_read(mut p, Edit.set_clip("s", "c7", .Name("x")))?
 }
+
+/// A track that closes up after a cut: a new time for each clip, in a project with 40 compound clips besides. The times are
+/// not written down and read for it, and no other scene is looked at: as JSON alone it is more than five times as much.
+@budget(max_steps: 1_500_000)
+priv fn close_up(mut p: Project, move edits: Vec<Edit>) -> Vec<Edit> fails { Refused } { p.apply_all(move edits)? }
+
+@timeout(ms: 90000)
+test "a thousand clips get another start" {
+    let p = large()
+    for i in 0..40 { p.scenes.push(Scene { id: "in$i", tracks: Tracks { main: Track { id: "t", kind: .Video } } }) }
+    let edits: Vec<Edit> = [Edit.set_clip("s", "c$i", .Start(tempo.Time { ticks: i.to_i64() * 100 + 50 })) for i in 0..1000]
+    let back = close_up(mut p, move edits)?
+    assert back.len() == 1000 && p.scenes[0].tracks.main.clips[999].start.ticks == 99_950
+    // A time no file can hold is refused as before, and nothing is done.
+    let far: Vec<Edit> = [Edit.set_clip("s", "c0", .Start(tempo.Time { ticks: 7 })), Edit.set_clip("s", "c1", .Start(tempo.Time { ticks: 9_007_199_254_740_993 }))]
+    let done = try p.apply_all(move far)
+    let why = done.err()
+    assert why is .Some(.Unwritable(_))
+    assert p.scenes[0].tracks.main.clips[0].start.ticks == 50
+}
