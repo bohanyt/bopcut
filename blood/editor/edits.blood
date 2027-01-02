@@ -524,6 +524,12 @@ fn Editor.edge_lost(s: Editor) -> bool {
     part_of(c) != was
 }
 
+/// Whether a clip that is held is not there any more: somebody else deleted it.
+fn Editor.held_gone(s: Editor) -> bool {
+    let .Some(d) = s.drag else { return false }
+    d.open && !d.lost && d.ids.any({ id => s.scene().clip(id).is_none() })
+}
+
 /// Takes the held clips to where the pointer is, worked out from where they were at the start. When a
 /// rule refuses that place, they stay where the last move brought them.
 fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {

@@ -461,7 +461,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | --- | --- | --- | --- |
 | `open` | `as`: `writer` (`writer`, `seen`, `next`), `alone` (`next`) or `log` (`last`, `answered`) | the file's text | where the project stands |
 | `close`, `state` | | | |
-| `save` | `length` | | the file's text after the first line; with `"length":true` the length of the project is worked out in it, as the one who stores the file wants it: no edit keeps that length, so a writer's plain text says the one it was opened with |
+| `save` | `length`, `settled` | | the file's text after the first line; with `"length":true` the length of the project is worked out in it, as the one who stores the file wants it: no edit keeps that length, so a writer's plain text says the one it was opened with; with `"settled":true` it is the project without the step that is open, as a drag that is not let go of |
 | `run` | `label`, `mode` | a list of edits | `seq` |
 | `undo`, `redo` | `mode`; for `undo` `step`: the count of one step to take back, and the later ones stay | | `seq` when there was a step. In a refusal of one with `step`, `later` is the step of this writer that changed the same since |
 | `past` | | | `done` and `undone`: the last 30 steps of the history, the next one to undo or redo first, each `{"step","label","about"}`, and `"by"` for what a program did, with the ids of the clips it changed |
