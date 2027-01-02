@@ -236,6 +236,7 @@ const LINES = {
 	"its file is damaged there, and there is no earlier version of it": "filenya rusak di sana, dan tidak ada versi sebelumnya",
 	"\"{1}\" can't come over: {2}": "\"{1}\" tidak bisa dibawa ke sini: {2}",
 	"its file is damaged": "filenya rusak",
+	"This is gone for good.": "Ini sudah hilang selamanya.",
 	"There is no project in this folder.": "Tidak ada proyek di folder ini.",
 	"This project can't be opened.": "Proyek ini tidak bisa dibuka.",
 	"There is a project in this folder already.": "Di folder ini sudah ada proyek.",

@@ -255,6 +255,12 @@ export default async function (page, check) {
 		await own.hover();
 		await own.locator(".away").click();
 		await count(0, "after the press on its cross");
+		equal(await tab.locator("#gone-line span").textContent(), "Curve deleted. Kept for 30 days.", "the line that offers it back");
+		await page.key("Control+z");
+		await count(1, "after Ctrl+Z");
+		await own.hover();
+		await own.locator(".away").click();
+		await count(0, "after the cross once more");
 	});
 
 	await check("a filter and an effect are put on from the bin", async () => {

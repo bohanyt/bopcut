@@ -443,6 +443,8 @@ export default async function (_, check) {
 			await inEditor(4);
 			await page.wait(800);
 			await page.look("low");
+			const [play, sharp] = [await tab.locator('#player [data-key="play"]').boundingBox(), await tab.locator('#player [data-key="sharp"]').boundingBox()];
+			equal(play.x + play.width <= sharp.x, true, "play stands free of the quality beside it");
 			await tab.locator('#head [data-key="export"]').click();
 			await page.until(() => /^Sekitar/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
 			await page.look("low-export");

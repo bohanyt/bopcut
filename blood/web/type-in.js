@@ -9,6 +9,7 @@ import { goes, marksOf, nearest, rowAt, spotOf, wordAt } from "./caret.js";
 import { hasKeyboard } from "./hands.js";
 import { cover } from "./over.js";
 import { forgetPlaces, placeOf } from "./placed.js";
+import { goBack } from "./sheet.js";
 import { cutLikePreview } from "./stand.js";
 import { panelDid } from "./wants.js";
 import { say } from "./words.js";
@@ -17,6 +18,8 @@ const SVG = "http://www.w3.org/2000/svg";
 /** Two presses within so many milliseconds and points take a word, three the whole text: as in handles.js. */
 const TWICE = 500;
 const BESIDE = 6;
+/** The same for a finger. */
+const NEAR = 24;
 /** So many pictures of the screen it waits for the text and its panel, and for a text that is out of the picture to come back. */
 const WAITS = 40;
 /** So many times what is drawn may say something else than the panel: it is keyframes that change the words then. */
@@ -46,6 +49,8 @@ const edge = draw("path", "caret edge");
 const caret = draw("path", "caret");
 layer.append(ground, reach, box, marks, unfinished, edge, caret);
 
+/** The phone's way back ends it, once the keyboard is down. */
+const wayBack = goBack(() => endTyping());
 /** The text that is typed in: see `typeIn`. */
 let now = null;
 let next = 0;
@@ -73,6 +78,7 @@ export function typeIn(clip, { player, surface, words, second = null, elsewhere,
 	field.focus({ preventScroll: true });
 	const mine = { clip, player, surface, words, elsewhere, then, field, isOpen: false, isStale: false, underButton: false, kept: "", told: "", isHeld: false, isLow: false, composing: null, goal: null, moved: 0, gone: 0, seen: "" };
 	now = mine;
+	wayBack(true);
 	press = null;
 	last = second && { ...second, count: 2 };
 	hearField(mine);
@@ -122,6 +128,7 @@ export function endTyping() {
 	const mine = now;
 	if (!mine) return;
 	now = press = null;
+	wayBack(false);
 	cancelAnimationFrame(next);
 	const { clip, player, surface, words, field, isOpen, kept, isHeld } = mine;
 	// Ended before one could type: letters may wait for the field all the same.
@@ -359,7 +366,7 @@ layer.addEventListener("pointerdown", (event) => {
 		endTyping();
 		return elsewhere(event);
 	}
-	const isNext = last && event.timeStamp - last.at < TWICE && Math.hypot(event.clientX - last.x, event.clientY - last.y) < BESIDE;
+	const isNext = last && event.timeStamp - last.at < TWICE && Math.hypot(event.clientX - last.x, event.clientY - last.y) < (event.pointerType === "touch" ? NEAR : BESIDE);
 	const count = isNext ? Math.min(3, last.count + 1) : 1;
 	last = { x: event.clientX, y: event.clientY, at: event.timeStamp, count };
 	const here = under(event, count);

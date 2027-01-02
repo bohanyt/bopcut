@@ -187,10 +187,10 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     let given = feature.text(ask, "id")?
     if given is .Some(own) {
         if !is_plain(own) { return feature.refuses("\"id\" is letters, digits and dashes, 40 at most, as \"id\":\"take-1\". Leave it out for one made of the name.") }
-        if place_of(b, own).is_some() { return feature.refuses("There is a file \"${own}\" already. Send another \"id\", or leave it out.") }
+        if is_taken(b, own, path) { return feature.refuses("There is a file \"${own}\" already. Send another \"id\", or leave it out.") }
         id = own.clone()
     } else {
-        id = free_id(b, name)
+        id = free_id(b, name, path)
     }
     let role = feature.text(ask, "for")? ?? ""
     if !role.is_empty() && role != "mask" && role != "plate" { return feature.refuses("\"for\" is only \"mask\", for the mask of a cutout, or \"plate\", for the background behind a box. Leave it out for every other file.") }

@@ -167,7 +167,7 @@ test("what a page put aside in its last moment is saved, unless something newer 
 	await store.take("a");
 	assert.equal(await store.rescue("a", late(1, "mine")), true);
 	assert.equal(await other.take("a"), false, "who has it keeps it");
-	await store.remove("a");
+	await store.end("a");
 	await store.take("a");
 	await store.putFile("a", "film", new Blob(["film"]));
 	await store.letGo("a");
@@ -252,6 +252,16 @@ test("a project is read while another page has it, and deleted only when none ha
 	assert.equal(await two.remove("a"), false);
 	await one.letGo("a");
 	assert.equal(await two.remove("a"), true);
+	// It lies aside with all it has, and no page opens it until it is put back.
+	assert.deepEqual([(await two.list()).length, (await two.removed()).map(({ id, name }) => [id, name])], [0, [["a", "Trip"]]]);
+	await one.take("a");
+	assert.equal(await one.open("a"), null);
+	assert.equal(await two.end("a"), false);
+	assert.equal(await one.back("a"), true);
+	assert.deepEqual([(await two.list()).length, (await two.removed()).length], [1, 0]);
+	assert.equal((await one.take("a")) && read(await one.open("a")).more, "2");
+	await one.letGo("a");
+	assert.ok((await two.end("a")) > 4);
 	assert.deepEqual(readdirSync(at.in()), []);
 	assert.equal(await one.take("a"), true, "nobody holds it any more");
 	await assert.rejects(one.read("b"), kind("gone"));
@@ -264,10 +274,24 @@ test("a delete that is cut off never brings an older save back", async (t) => {
 		await store.take("a");
 		for (const more of ["1", "2"]) await store.save("a", { text: project("Trip", more), files: [] });
 		disk.left = stop;
-		await assert.rejects(store.remove("a"));
+		await assert.rejects(store.end("a"));
 		const { store: next } = at.later();
 		if ((await next.list()).length) assert.equal(read(await next.read("a")).more, "2");
 	}
+});
+
+test("a project that was thrown away goes for good after 30 days, and a full disk lets it be thrown away", async (t) => {
+	const at = place(t);
+	const { store, disk } = at.page();
+	await store.take("a");
+	await store.save("a", { text: project("Trip"), files: [] });
+	disk.room = 0;
+	assert.equal(await store.remove("a"), true);
+	disk.room = Infinity;
+	assert.equal((await store.removed()).length, 1);
+	// For the next page a year went by.
+	const { store: next } = at.later();
+	assert.deepEqual([await next.list(), await next.removed(), readdirSync(at.in())], [[], [], []]);
 });
 
 test("without a place to keep things it says so", async () => {

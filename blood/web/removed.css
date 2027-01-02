@@ -1,0 +1,39 @@
+/* What was thrown away (removed.js), in the editor and on the first page: both have these colors, each its own. */
+#gone-line { position: fixed; z-index: 9; bottom: 30px; left: 50%; display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: min(560px, 100vw - 24px); padding: 6px 6px 6px 16px; transform: translateX(-50%); border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu, var(--toolbar)); color: var(--ink); box-shadow: 0 6px 18px rgb(0 0 0 / 0.45); font: 400 13px/1.45 var(--letters); }
+#gone-line span { min-width: 0; overflow-wrap: anywhere; }
+#gone-line button { flex: none; height: 32px; padding: 0 14px; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--ink) 12%, transparent); color: inherit; font: 600 13px var(--letters); cursor: pointer; }
+#gone-line button:hover { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.phone #gone-line { bottom: calc(76px + var(--below)); }
+@media (pointer: coarse) { #gone-line button { height: 44px; } }
+
+.removed[hidden] { display: none; }
+.removed > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.removed h3 { flex: 1; }
+.removed ul { margin: 0; padding: 0; list-style: none; }
+.removed li .what { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.removed li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.removed li .facts { color: var(--quiet); font-variant-numeric: tabular-nums; }
+
+/* In the window of the editor. */
+#storage .removed > header { padding: var(--gap) var(--dialog-pad) 2px 0; border: 0; }
+#storage .removed h3 { padding-block: 0; }
+#storage .removed li:hover .facts { color: inherit; opacity: 0.8; }
+#storage .removed ul { padding: 0 var(--gap); }
+#storage .removed li { min-height: 44px; }
+#storage .removed li .what { padding: 4px calc(var(--dialog-pad) - var(--gap)); }
+#storage .removed li .facts { font-size: var(--quiet-text); }
+#storage .removed li button { min-width: 88px; margin-inline-end: calc(var(--dialog-pad) - var(--gap)); }
+#storage .removed > header button { height: 24px; min-width: 88px; font-size: var(--quiet-text); }
+#storage .removed > header button.bad { background: #b3362f; color: #fff; }
+
+/* On the first page. */
+#removed { margin-top: 24px; }
+.asks .removed > header { margin-bottom: 8px; }
+.asks .removed h3 { margin: 0; color: var(--quiet); font: 400 14px/1.5 var(--letters); }
+.asks .removed ul { max-height: 50vh; margin-bottom: 16px; overflow-y: auto; }
+.asks .removed li { display: flex; align-items: center; gap: 12px; min-height: 52px; }
+.asks .removed li .facts { font-size: 12.6px; }
+.asks .removed button { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: none; font-weight: 500; }
+.asks .removed button:hover { background: var(--soft); }
+.asks .removed .bad { color: var(--bad); }
+@media (pointer: coarse) { .asks .removed button { min-height: 44px; } }
