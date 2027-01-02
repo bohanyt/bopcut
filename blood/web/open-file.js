@@ -63,9 +63,16 @@ export async function isCutOff(file) {
 	return file.size > 0;
 }
 
+/** What a file is by its ending, where the computer knows no kind for it, as many do for recordings of a phone or a camera. */
+const ENDINGS = { video: /\.(mp4|m4v|mov|qt|webm|mkv|avi|3gp|3g2|mts|m2ts|ts|mpe?g|wmv|flv)$/i, audio: /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|aiff?)$/i, image: /\.(jpe?g|jfif|png|webp|gif|avif|bmp|svg)$/i };
+function kindOf({ type, name }) {
+	const [kind] = type.split("/");
+	return ENDINGS[kind] ? kind : Object.keys(ENDINGS).find((one) => ENDINGS[one].test(name));
+}
+
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
-	const kind = file.type.split("/")[0];
+	const kind = kindOf(file);
 	if (isTable(file)) {
 		if (!/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await file.text())) throw Error(say("it has no table of colors", "tidak ada tabel warna di dalamnya"));
 		return { id: crypto.randomUUID(), name: file.name, what: "lut", url: URL.createObjectURL(file) };
@@ -77,7 +84,7 @@ export async function openFile(file) {
 		if (!facts) throw Error(say("it is no Lottie animation that can be read", "ini bukan animasi Lottie yang bisa dibaca"));
 		return { id: crypto.randomUUID(), name: file.name, what: "image", seconds: PICTURE, url: URL.createObjectURL(file), width: facts.width, height: facts.height };
 	}
-	if (!["image", "video", "audio"].includes(kind))
+	if (!kind)
 		throw Error(say("this kind of file is not supported", "jenis file ini tidak didukung"));
 	const url = URL.createObjectURL(file);
 	const id = crypto.randomUUID();

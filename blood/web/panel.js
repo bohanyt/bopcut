@@ -418,8 +418,8 @@ function field(input, { hold, settle, drop, back }, key, enter, isLive = false) 
 	input.addEventListener("keydown", (event) => {
 		if (event.isComposing) return;
 		if (event.key === "Escape") {
-			input.value = kept;
-			if (isLive) drop();
+			// Words that are seen already stay, as after a press beside the field. Undo takes them back.
+			if (!isLive) input.value = kept;
 		} else if (event.key !== "Enter" || !enter(event)) return;
 		event.preventDefault();
 		event.stopPropagation();

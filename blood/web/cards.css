@@ -305,6 +305,12 @@
 .settings-list .quick .panel .buttons button { display: flex; align-items: center; gap: 7px; }
 .settings-list .quick .panel .buttons svg { flex: none; width: 15px; height: 15px; }
 .settings-list .quick .panel { padding: 10px 12px; }
+/* On the screen of a small laptop they would stand over most of the settings. */
+@media (max-height: 800px) {
+	.settings-list > .quick { position: static; }
+	.settings-list .quick .panel { padding: 8px; }
+	.settings-list .quick .panel .buttons button { gap: 5px; height: 28px; padding: 0 8px; }
+}
 .settings-list .quick .panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-list .quick .panel .buttons button { flex: none; height: 33px; padding: 0 12px; }
 .settings-list .quick .panel .text { display: none; }
