@@ -6,6 +6,7 @@ import { equal } from "../lib/checks.mjs";
 import { RULER } from "../lib/page.mjs";
 import { clip, simple, video } from "../lib/project.mjs";
 import { person } from "../space/made-up.mjs";
+import { camera, ground, scene } from "../space/scenes.mjs";
 import { MADE_GAME, madeJar, madeLitematic } from "../../server/tests/made-blocks.mjs";
 
 export const seconds = 380;
@@ -323,6 +324,31 @@ export default async function (page, check, { steps }) {
 		await page.key("Control+z");
 		await page.key("Control+z");
 		equal((await clips()).length, before.length, "clips after two undos");
+	});
+
+	await check("on a phone that lies on its side no button of the free view covers what is said there", async () => {
+		const phone = await page.another({ hand: [844, 390], project: JSON.parse(scene([ground({ y: 110 }), camera({})], { size: [360, 640] })) });
+		try {
+			for (const lang of ["en", "id"]) {
+				await phone.setStyle("capcut", lang);
+				await phone.tab.locator('.scene-bar [data-key="free"]').tap();
+				await phone.wait(400);
+				await phone.look(`scene-bar-side-${lang}`);
+				const over = await phone.tab.evaluate(() => {
+					const box = (one) => one.getBoundingClientRect();
+					const meet = (one, other) => one.left < other.right - 1 && other.left < one.right - 1 && one.top < other.bottom - 1 && other.top < one.bottom - 1;
+					const said = ["#scene-hands .told", ".scene-bar .how"].map((one) => document.querySelector(one)).filter((one) => one.checkVisibility({ visibilityProperty: true }));
+					const buttons = [...document.querySelectorAll(".scene-bar button")].filter((one) => one.checkVisibility());
+					return { buttons: buttons.length, covered: buttons.filter((one) => said.some((text) => meet(box(one), box(text)))).map((one) => one.ariaLabel) };
+				});
+				equal(over.buttons, 7, "buttons of the free view");
+				equal(over.covered.join(), "", `buttons over what is said, ${lang}`);
+				await phone.tab.locator('.scene-bar [data-key="free"]').tap();
+				await phone.wait(300);
+			}
+		} finally {
+			await phone.close();
+		}
 	});
 
 	await check("a title gets letters in 3D with a depth, and is flat again", async () => {
