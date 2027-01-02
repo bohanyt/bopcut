@@ -1,7 +1,8 @@
 import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
+import { FILES, SAMPLE } from "../lib/project.mjs";
 
-export const seconds = 120;
+export const seconds = 150;
 
 const key = (row, name) => `#${row} [data-key="${name}"]`;
 
@@ -128,6 +129,45 @@ export default async function (page, check) {
 			equal(await tab.evaluate(() => backs.size), 0, "ways back after its button");
 		});
 
+		await check(`${as}: the way back shuts a menu first, and the sheet under it after that`, async () => {
+			const isOpen = () => tab.evaluate(() => ["menu", "sheet"].map((id) => !!document.getElementById(id).getClientRects().length).join());
+			const back = async () => {
+				await tab.evaluate(() => {
+					const one = [...backs].at(-1);
+					backs.delete(one);
+					one.onclose();
+				});
+				await phone.wait(250);
+			};
+			await open("open media");
+			await hand.press(key("head", "gear"));
+			await phone.wait(250);
+			equal(await isOpen(), "true,true", "the menu and the sheet");
+			await back();
+			equal(await isOpen(), "false,true", "the menu and the sheet after one way back");
+			await back();
+			equal(await isOpen(), "false,false", "the menu and the sheet after two");
+			equal(await tab.evaluate(() => backs.size), 0, "ways back left");
+		});
+
+		await check(`${as}: what the editor says stands over a sheet`, async () => {
+			await open("open media");
+			await tab.evaluate(() => editor.send({ kind: "note", text: "Something to know" }));
+			await phone.wait(250);
+			const over = await tab.evaluate(() => {
+				const note = document.getElementById("note");
+				note.style.pointerEvents = "auto";
+				const { left, top, width, height } = note.getBoundingClientRect();
+				const there = document.elementFromPoint(left + width / 2, top + height / 2);
+				note.style.pointerEvents = "";
+				return there === note ? "" : there?.id || there?.className || there?.localName;
+			});
+			await phone.look(`note-over-sheet-${as}`);
+			await tab.evaluate(() => editor.send({ kind: "note", text: "" }));
+			equal(over, "", "what lies over the news");
+			await shut();
+		});
+
 		await check(`${as}: the buttons of the script are large enough, and its card can be shut`, async () => {
 			await open("script");
 			const small = await tab.evaluate(() =>
@@ -150,6 +190,71 @@ export default async function (page, check) {
 			await hand.tap((x + Math.min(x + wide, width)) / 2, y + high / 3);
 		}
 	}
+
+	// An upright film has less than half of the width of a phone.
+	const upright = structuredClone(SAMPLE);
+	upright.settings.canvasSize = { width: 1080, height: 1920 };
+	const phone = await page.another({ project: upright, hand: [390, 844], sharpness: 2 });
+	const { tab } = phone;
+	// Without the size of its file a clip has no box.
+	await tab.evaluate((files) => editor.addFiles(madeUpFiles(files)), FILES.map((file) => (file.what === "video" ? { ...file, width: 1920, height: 1080 } : file)));
+	await phone.settle();
+	const hand = new Hand(phone);
+	const box = () =>
+		tab.evaluate(() => {
+			const points = document.querySelector("#handles polygon")?.getAttribute("points").split(" ").map((point) => point.split(",").map(Number));
+			return points && { wide: Math.hypot(points[1][0] - points[0][0], points[1][1] - points[0][1]), x: (points[0][0] + points[2][0]) / 2, y: (points[0][1] + points[2][1]) / 2 };
+		});
+	const picture = () =>
+		tab.evaluate(() => {
+			const { left, top, right, bottom } = document.getElementById("preview").getBoundingClientRect();
+			return { left, right, x: (left + right) / 2, y: (top + bottom) / 2 };
+		});
+	const canUndo = () => tab.evaluate(() => document.querySelector('#player [data-key="undo"]').ariaDisabled !== "true");
+
+	await check("upright: a finger that shakes, and two that only lie there, change nothing", async () => {
+		const { x, y } = await picture();
+		await hand.drag([x, y], [x + 5, y + 3]);
+		await phone.until(() => document.querySelector("#handles polygon"), "the box around what was pressed");
+		const before = await box();
+		await hand.pinch([[x - 30, y], [x + 30, y]], [[x - 31, y], [x + 31, y]]);
+		equal(JSON.stringify(await box()), JSON.stringify(before), "the box");
+		equal(await canUndo(), false, "a step to undo");
+	});
+
+	await check("upright: two fingers size the clip with one of them beside the picture, in one step", async () => {
+		const { left, x, y } = await picture();
+		if (left < 60) throw Error(`the picture begins at ${left}, so this shows nothing`);
+		const before = await box();
+		await hand.pinch([[x, y], [left - 40, y]], [[x, y], [x - (x - left + 40) / 2, y]]);
+		await phone.wait(200);
+		const after = await box();
+		if (Math.abs(after.wide / before.wide - 0.5) > 0.03) throw Error(`${before.wide} wide before, ${after.wide} after half as far apart`);
+		if (Math.hypot(after.x - before.x, after.y - before.y) > 2) throw Error(`its middle went from ${before.x}, ${before.y} to ${after.x}, ${after.y}`);
+		await hand.press(key("player", "undo"));
+		equal(Math.round((await box()).wide), Math.round(before.wide), "width after one undo");
+		equal(await canUndo(), false, "one more step to undo");
+	});
+
+	await check("upright: two fingers that come down at once size a clip that was not selected", async () => {
+		const before = await box();
+		await hand.press(key("bar", "leave"));
+		equal((await phone.report()).selected, 0, "selected clips");
+		const { x, y } = await picture();
+		await hand.touch("touchStart", [[x - 60, y], [x + 60, y]]);
+		await hand.touch("touchMove", [[x - 45, y], [x + 45, y]]);
+		await phone.wait(50);
+		await hand.touch("touchMove", [[x - 30, y], [x + 30, y]]);
+		await phone.wait(50);
+		await hand.touch("touchEnd", []);
+		await phone.wait(200);
+		const after = await box();
+		if (Math.abs(after.wide / before.wide - 0.5) > 0.03) throw Error(`${before.wide} wide before, ${after.wide} after half as far apart`);
+		await hand.press(key("player", "undo"));
+		equal(Math.round((await box()).wide), Math.round(before.wide), "width after one undo");
+	});
+	await check("upright: no errors in the page", () => phone.noErrors());
+	await phone.close();
 
 	await check("on a tablet nothing lies over play, in any style and width", async () => {
 		const tablet = await page.another({ hand: [1180, 820], sharpness: 1 });

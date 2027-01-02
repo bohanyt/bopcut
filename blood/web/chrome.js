@@ -250,16 +250,24 @@ export function showPageChrome(surface, player, recordKey) {
 	let staged = "";
 	let seen = -1;
 	let asked = null;
-	/** What lies over the timeline of a phone: "bin", "settings" or nothing. */
+	/** What lies over the timeline of a phone: "bin", "settings", "script" or nothing. */
 	let drawer = "";
 	const shutSheet = () => press("sheet", "close");
 	pullSheet(["sheet", "tabs", "title"].map(boxOf), () => drawer !== "", shutSheet);
 	const wayBack = goBack(shutSheet);
+	/** Whether the rows stand before the sheet on the page, as on a phone. */
+	let isUnder = false;
 	/** What the settings of a phone are about. */
 	let about = "";
 	function show(laid) {
 		drawer = laid.drawer;
 		wayBack(drawer !== "");
+		// The sheet lies over them, and the cards, the news and the menus over the sheet: what comes later on the page lies on top.
+		if (laid.phone !== isUnder) {
+			isUnder = laid.phone;
+			if (isUnder) boxOf("header").after(bar, path);
+			else surface.before(bar, path);
+		}
 		setLook(laid.look);
 		if (document.documentElement.lang !== laid.lang) {
 			document.documentElement.lang = laid.lang;
@@ -836,6 +844,7 @@ function popup(menu, shade, surface) {
 	let open = "";
 	let back = null;
 	const close = () => press("menu", "close");
+	const wayBack = goBack(close);
 	const beside = besideMenu(menu);
 	const items = () => beside.lines();
 
@@ -868,6 +877,7 @@ function popup(menu, shade, surface) {
 		if (wanted === open) return;
 		const wasOpen = open !== "";
 		open = wanted;
+		wayBack(open !== "");
 		if (!parts.length) {
 			const inside = menu.contains(document.activeElement);
 			menu.hidden = true;
