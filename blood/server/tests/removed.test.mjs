@@ -145,16 +145,16 @@ test("styles, curves and templates lie aside too, and a template comes back with
 	from.outside.setLibrary("text", { styles: {}, gone: [{ name: "Mine", look: { fontSize: 9 } }, { name: "Bold" }] });
 	// What is written of something else since keeps them.
 	from.outside.setLibrary("animation", { curves: ["0.3 0 0.7 1", "0 0 1 1"] });
-	await from.agents.templates.keep(from.id, "intro", { about: { name: "Intro" }, clips: [{ mediaId: "take-1" }] });
+	await from.agents.templates.keep(from.id, "intro", { about: { name: "Opening sign" }, clips: [{ mediaId: "take-1" }] });
 	const files = readdirSync(from.agents.templates.folder);
 	await from.agents.templates.keep(from.id, "intro", null);
 	assert.deepEqual([from.outside.templates(), readdirSync(from.agents.templates.folder)], [[], files]);
 	const all = await from.removed();
-	assert.deepEqual(all.map(({ what, name }) => `${what} ${name}`).sort(), ["curve 0.1 0 0.9 1", "style Bold", "style Mine", "template Intro"]);
+	assert.deepEqual(all.map(({ what, name }) => `${what} ${name}`).sort(), ["curve 0.1 0 0.9 1", "style Bold", "style Mine", "template Opening sign"]);
 	for (const { key } of all) assert.equal((await from.send("/projects", "POST", { back: key })).status, 200, key);
 	assert.deepEqual(from.outside.library("animation"), { curves: ["0.3 0 0.7 1", "0 0 1 1", "0.1 0 0.9 1"] });
 	assert.deepEqual(from.outside.library("text"), { styles: { Mine: { fontSize: 9 } }, default: "Mine", gone: [] });
-	assert.deepEqual(from.outside.templates().map(({ id, name, plays }) => [id, name, plays]), [["intro", "Intro", 1]]);
+	assert.deepEqual(from.outside.templates().map(({ id, name, plays }) => [id, name, plays]), [["intro", "Opening sign", 1]]);
 	// For good: then its files go as well.
 	await from.agents.templates.keep(from.id, "intro", null);
 	await from.agents.removed.end(() => true);

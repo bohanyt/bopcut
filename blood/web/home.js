@@ -190,7 +190,7 @@ const removeAll = (some) =>
 			const key = alone ? await alone.remove(one.id).catch((error) => tell(`${one.name}: ${error.message}`)) : (await ask(one, "DELETE"))?.key;
 			if (key) gone.push([key, one.name]);
 		});
-		if (gone.length) offerBack(goneLine(gone.length === 1 ? gone[0][1] : say(`${gone.length} projects`, `${gone.length} proyek`)), gone.map(([key]) => key), { after: show });
+		if (gone.length) offerBack(goneLine(gone.length === 1 ? gone[0][1] : say(`${gone.length} of your projects`, `${gone.length} proyekmu`)), gone.map(([key]) => key), { after: show });
 	});
 
 /** What can still come back: a button under the list, when there is something. */

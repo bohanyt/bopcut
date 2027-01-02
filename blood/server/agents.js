@@ -3374,6 +3374,12 @@ export class Agents {
 		}
 		// What the server itself takes out again, as what came for a step that was refused, nobody threw away.
 		const isOwn = name === "media.remove" && this.#isOwn;
+		if (name === "media.add" && this.outside.away(project).includes(got.media)) {
+			// The same file as one that was thrown away comes in as a new one.
+			const words = this.outside.words(project, got.media);
+			if (step) step.back.push(() => this.outside.setWords(project, got.media, words));
+			this.outside.forgetFile(project, got.media);
+		}
 		if (got.kept !== undefined && things.has("kept")) {
 			this.outside.setKept(project, pack, got.kept, isOwn ? { isFinal: (id) => out.includes(id) } : {});
 			// The pages show the bin: they ask for it again.

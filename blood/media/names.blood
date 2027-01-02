@@ -95,7 +95,7 @@ priv fn is_plain(id: str) -> bool {
 
 /// An id for a file from its name: its letters and digits in small letters, a dash for what is between them.
 /// "Take 1.mp4" gives "take-1", and when the bin has that one, "take-1-2".
-priv fn free_id(b: Bin, name: str) -> str {
+priv fn free_id(b: Bin, name: str, path: str) -> str {
     let out = ""
     let gap = false
     let count: u64 = 0
@@ -111,11 +111,11 @@ priv fn free_id(b: Bin, name: str) -> str {
         }
     }
     if out.is_empty() { out = "file" }
-    if !is_taken(b, out) { return out }
+    if !is_taken(b, out, path) { return out }
     let i: u64 = 2
     loop {
         let id = "${out}-${i}"
-        if !is_taken(b, id) { return id }
+        if !is_taken(b, id, path) { return id }
         i += 1
     }
 }

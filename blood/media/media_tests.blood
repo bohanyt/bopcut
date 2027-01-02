@@ -54,6 +54,8 @@ test "a file that was thrown away keeps its id, for when it comes back" {
     let away = r#""kept":{"files":[],"removed":[{"at":1,"list":"files","name":"take-1","item":{"id":"take-1","name":"Take 1.mp4","path":"D:/in/Take 1.mp4","kind":"video"}}]}"#
     assert send("add", "{\"path\":\"D:/other/Take 1.mp4\",\"duration\":9,${away}}").starts_with(r#"{"media":"take-1-2","name":"Take 1.mp4","#)
     assert send("add", "{\"path\":\"D:/other/x.mp4\",\"duration\":9,\"id\":\"take-1\",${away}}").starts_with(r#"There is a file "take-1" already."#)
+    // The same one again has its own id.
+    assert send("add", "{\"path\":\"D:/in/Take 1.mp4\",\"duration\":9,${away}}").starts_with(r#"{"media":"take-1","#)
 }
 
 test "the same file is not put in twice, and two files with one name are told apart" {

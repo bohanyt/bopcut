@@ -173,7 +173,8 @@ export class Store {
 			if (folder.kind !== "directory") continue;
 			const at = await removedAt(folder);
 			if (at && at + LASTS <= Date.parse(this.#now())) {
-				await this.#sweep(id);
+				// The next look tries again what did not go.
+				await this.end(id).catch(() => {});
 				continue;
 			}
 			const [save] = (await this.#savesIn(folder)).filter(({ head }) => head);

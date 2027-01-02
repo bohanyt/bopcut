@@ -426,7 +426,8 @@ test("a copy with the project, a file that is missing and found again, and one t
 	assert.equal(await one(agents, { do: "media.rename", media: "take-1-2", name: "B: roll?" }), "1 media.rename: ok media=take-1-2 name=B_ roll_");
 	assert.equal(await one(agents, { do: "media.remove", media: "take-1" }), '1 media.remove: The file "take-1" is played by take. Delete those clips first, or leave the file.');
 	assert.equal(await one(agents, { do: "media.remove", media: "take-1-2" }), "1 media.remove: ok media=take-1-2");
-	for (let i = 0; i < 100 && existsSync(copy); i += 1) await new Promise((done) => setTimeout(done, 20));
+	assert.equal(existsSync(copy), true, "the copy can come back");
+	await agents.removed.end(() => true);
 	assert.equal(existsSync(copy), false, "the copy goes with the file");
 	assert.equal(existsSync(`${at.more}/take 1.mp4`), true, "the file it was copied from stays");
 

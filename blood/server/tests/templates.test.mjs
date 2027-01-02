@@ -145,6 +145,8 @@ test("a template is only kept with all of its files, and what no template needs 
 	assert.equal((await library()).length, 1);
 	// A page's answer waits for the files as an agent's does.
 	await agents.keepGiven("one", "cards.save", { keep_template: { id: "sale", file: { about: { name: "no picture" }, clips: [] } } });
+	assert.equal((await library()).length, 1, "what was thrown away can come back");
+	await agents.removed.end(() => true);
 	assert.deepEqual(await library(), []);
 	// A file that is gone from the library is told, and a template from elsewhere names no other place.
 	await run("one", { do: "cards.save", id: "price", file: card("logo") });
@@ -192,6 +194,7 @@ test("a template is given as one file and taken in again, here or where another 
 	assert.deepEqual(await add(text), { ok: true, id: "our-sign", name: "Our sign", known: true });
 	// Gone here, as on another computer.
 	await run("one", { do: "text.forget_template", template: "own:our-sign" });
+	await agents.removed.end(() => true);
 	assert.deepEqual([names(), await library()], [[], []]);
 	assert.deepEqual(await add(text), { ok: true, id: "our-sign", name: "Our sign" });
 	assert.equal((await library()).length, 1);
