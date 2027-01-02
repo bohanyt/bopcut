@@ -372,17 +372,21 @@ export default async function (_, check) {
 		});
 
 		await check("two presses on a text of the timeline open its words, and so does Enter", async () => {
-			const words = async () => (await film()).texts[0][0];
+			/** The words as soon as they are these: on a slow machine the last letters come a moment later. */
+			const words = async (wanted) => {
+				for (let i = 0; i < 50 && (await film()).texts[0][0] !== wanted; i++) await page.wait(100);
+				return (await film()).texts[0][0];
+			};
 			const { x, y, width, height } = await clip("Look");
 			await twice([x + width / 2, y + height / 2]);
 			await page.wait(300);
 			await type("See you");
-			equal(await words(), "See you", "the words after two presses");
+			equal(await words("See you"), "See you", "the words after two presses");
 			await key("Escape");
 			await key("Enter");
 			await page.wait(300);
 			await type("So long");
-			equal(await words(), "So long", "the words after Enter");
+			equal(await words("So long"), "So long", "the words after Enter");
 			await key("Escape");
 			return counted();
 		});
