@@ -117,9 +117,9 @@ pub enum Command {
 
 /// What the handles in a 3D scene do, and its free view, by the names `web/scene-bar.js` has for them.
 @derive(Copy, Eq, Show)
-pub enum SpaceTool { Move, Turn, Scale, Frame, Free }
+pub enum SpaceTool { Move, Turn, Scale, Key, Frame, Free }
 
-fn SpaceTool.key(t: SpaceTool) -> str { match t { .Move => "move", .Turn => "turn", .Scale => "scale", .Frame => "frame", .Free => "free" } }
+fn SpaceTool.key(t: SpaceTool) -> str { match t { .Move => "move", .Turn => "turn", .Scale => "scale", .Key => "key", .Frame => "frame", .Free => "free" } }
 
 /// How much of the preview's pixels are drawn. Automatic goes down only while the film plays too slowly. A setting of
 /// the page, never of the project.

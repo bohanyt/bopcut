@@ -208,7 +208,7 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
         }
         if !on_picture {
             let _ = draw_clip_signs(s, c, w, inside, mut v)
-            if c.content is .Graphic(kind) && (kind == "camera3d" || kind == "light3d" || kind == "ground3d") && room > 40.0 {
+            if space_sign(c) is .Some(kind) && room > 40.0 {
                 draw_space_sign(mut v, kind, 13.0, rgb(look.ink))
                 v.spacer("after sign", px(5.0), .Fill)
                 room -= 18.0
@@ -328,6 +328,12 @@ priv fn draw_top(s: Editor, t: project.Track, c: project.Clip, at: Span, h: f32,
     }
 }
 
+/// Which of a 3D scene's own things a clip is: a camera, a light or the ground.
+priv fn space_sign(c: project.Clip) -> Option<str> {
+    let .Graphic(kind) = c.content else { return .None }
+    if kind == "camera3d" || kind == "light3d" || kind == "ground3d" { .Some(kind.clone()) } else { .None }
+}
+
 /// `plays` is which audio track of its file the clip plays, as "1/2", or nothing.
 fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, plays: str, mut v: ui.View<Msg>) {
     let th = s.theme
@@ -338,6 +344,12 @@ fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, play
         v.spacer("edge", px(2.0), .Fill)
         if c.content is .Compound { .. } { draw_compound_name(s, c, name, w - 33.0, w, 2.0, mut v); return }
         let free = w - draw_clip_signs(s, c, w, 2.0, mut v)
+        if space_sign(c) is .Some(kind) && free > 52.0 {
+            v.spacer("before sign", px(2.0), .Fill)
+            draw_space_sign(mut v, kind, 13.0, rgb(th.clip_text.ink))
+            v.spacer("after sign", px(5.0), .Fill)
+            free -= 20.0
+        }
         if c.content is .Text(_) && free - 12.0 < SHORT_NAME * th.clip_text.size && s.wide(name, th.clip_text) > free - 12.0 { name = begins(s, name, th.clip_text, free - 12.0) }
         // A letter or two of a name say nothing.
         if s.wide(name, th.clip_text) > free - 12.0 && free - 12.0 < LEAST_NAME * th.clip_text.size { return }

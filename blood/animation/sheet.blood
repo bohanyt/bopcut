@@ -391,6 +391,13 @@ pub fn Sheet.setting(mut sheet: Sheet, p: project.Project, s: project.Scene, ids
         color.text("side", if now.value is .Some(x) { x.text() ?? "" } else { "" })
         color
     } else { numbered(if now.value is .Some(x) { x.number() } else { .None }, slider) }
+    if !is_text {
+        // The slider goes as far as is usual. What is typed may go as far as the setting can.
+        let lowest = kept_in(name, now.limits, std.f64.NEG_INFINITY) * slider.scale
+        let highest = kept_in(name, now.limits, std.f64.INFINITY) * slider.scale
+        if lowest < slider.least { v.number("lowest", lowest) }
+        if highest > slider.most { v.number("highest", highest) }
+    }
     if !now.mark.is_empty() { v.text("keyed", now.mark) }
     // One that goes as another clip does is changed there.
     if now.follows { v.flag("on", false) }
@@ -434,6 +441,72 @@ priv fn key_json(f: Found, time: tempo.Time, x: project.Value) -> str {
 }
 
 priv fn value_json(x: project.Value) -> str { if x is .Number(n) { exact(n) } else { said_as_json(x) } }
+
+/// After a new keyframe at `at` on a clip that was `was`: the way it is in the middle of goes on as it did. With the value
+/// that was there both halves together are the curve from before; with another one each of them gets that curve.
+pub fn Turn.keep_curve(mut t: Turn, scene: str, was: project.Clip, name: str, at: tempo.Time) fails { Stop } {
+    let p = t.now.clone()
+    let s = p.scene(scene) ?? return
+    let c = s.clip(was.id) ?? return
+    let time = here(was, at) ?? return
+    for f in settings_of(s, was, name)? {
+        if f.is_choice || f.is_color { continue }
+        let keys = lanes_of(was, f)[0].channel.keys.clone()
+        if keys.any({ k => k.time.sub(time).abs() <= nearly(p) }) { continue }
+        let i = keys.find_index({ k => k.time > time }) ?? continue
+        if i == 0 { continue }
+        let (a, b) = (keys[i - 1].clone(), keys[i].clone())
+        let whole = ease_from_keys(keys, i - 1)
+        let first = a.value.number() ?? continue
+        let last = b.value.number() ?? continue
+        let between = plain_value(was, f, time).number() ?? continue
+        let now = plain_value(c, f, time).number() ?? continue
+        let halves: [(tempo.Time, Option<Ease>); 2] = match whole {
+            .Line | .Bounce => continue
+            .Hold => [(a.time, .Some(Ease.Hold)), (time, .Some(Ease.Hold))]
+            .Curve { x1, y1, x2, y2 } => if std.f64.abs(now - between) < 0.0005 {
+                let share = time.sub(a.time).ticks.to_f64() / b.time.sub(a.time).ticks.to_f64()
+                let (one, other) = cut_curve(x1, y1, x2, y2, share)
+                [(a.time, one), (time, other)]
+            } else { [(a.time, .Some(whole)), (time, .Some(whole))] }
+        }
+        // On the keys themselves: a clip that was trimmed has some before its start and after its end.
+        let held = t.now.scene(scene) ?? return
+        let old = held.clip(was.id) ?? return
+        let new = old.to_owned()
+        let lanes = take_lanes(mut new, f)
+        for (from, ease) in halves { if ease is .Some(shape) { ease_from(mut lanes, was.id, f, from, shape)? } }
+        put_lanes(mut new, f, move lanes)
+        let edits: Vec<project.Edit> = []
+        add_changes(mut edits, scene, old, new)
+        if !edits.is_empty() { t.take(.Does { label: "", edits: move edits, values: "" })? }
+    }
+}
+
+/// The two parts of a curve that is cut where `share` of its time is over, each as a curve of its own. None for a part
+/// that goes nowhere.
+priv fn cut_curve(x1: f64, y1: f64, x2: f64, y2: f64, share: f64) -> (Option<Ease>, Option<Ease>) {
+    let low: f64 = 0.0
+    let high: f64 = 1.0
+    for _ in 0..50 {
+        let u = (low + high) / 2.0
+        let x = 3.0 * (1.0 - u) * (1.0 - u) * u * x1 + 3.0 * (1.0 - u) * u * u * x2 + u * u * u
+        if x < share { low = u } else { high = u }
+    }
+    let u = (low + high) / 2.0
+    let (ax, ay) = (x1 * u, y1 * u)
+    let (bx, by) = (on_the_way(x1, x2, u), on_the_way(y1, y2, u))
+    let (cx, cy) = (on_the_way(x2, 1.0, u), on_the_way(y2, 1.0, u))
+    let (dx, dy) = (on_the_way(ax, bx, u), on_the_way(ay, by, u))
+    let (ex, ey) = (on_the_way(bx, cx, u), on_the_way(by, cy, u))
+    let (x, y) = (on_the_way(dx, ex, u), on_the_way(dy, ey, u))
+    if x < 0.000001 || x > 0.999999 { return (.None, .None) }
+    let one: Option<Ease> = if std.f64.abs(y) < 0.000001 { .None } else { .Some(Ease.Curve { x1: ax / x, y1: ay / y, x2: dx / x, y2: dy / y }) }
+    let other: Option<Ease> = if std.f64.abs(1.0 - y) < 0.000001 { .None } else { .Some(Ease.Curve { x1: (ex - x) / (1.0 - x), y1: (ey - y) / (1.0 - y), x2: (cx - x) / (1.0 - x), y2: (cy - y) / (1.0 - y) }) }
+    (one, other)
+}
+
+priv fn on_the_way(a: f64, b: f64, share: f64) -> f64 { a + (b - a) * share }
 
 /// Sets a setting of the clips. One with keyframes gets one at the playhead, so the playhead has to be over the clip.
 /// A number is held to what the setting can have. The two sides of a size keep their proportion, and a mirrored one
