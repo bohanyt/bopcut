@@ -43,3 +43,4 @@ red subject pace 90s
     |   pace took 55.8 s
     | 
     | 20 checks, 1 failed, 57 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green subject weak 49s
