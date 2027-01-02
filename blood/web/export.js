@@ -615,6 +615,8 @@ export function exportDialog(surface, view) {
 		}
 		draw();
 		dialog.showModal();
+		// Enter exports. The first button of the window is the one that shuts it.
+		if (!writing) go.focus({ preventScroll: true });
 		if (writing || waiting) return;
 		try {
 			presets = await ask("export.presets", { scene: where().scene });
