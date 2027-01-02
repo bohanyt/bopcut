@@ -1,5 +1,6 @@
 // The sheet of a phone: the bin or the settings over the timeline (editor/phone.blood keeps the room for it). Here it is
-// pulled down and away by its top, and the phone's own way back shuts it. Its close button is a part like any other, and a press beside it is the interface's.
+// pulled down and away by its top. Its close button is a part like any other, and a press beside it is the interface's.
+import { held } from "./hands.js";
 
 /** Points: less is a press, and from so many on, or as fast as this in a millisecond, the sheet goes. */
 const SLACK = 8;
@@ -46,11 +47,14 @@ export function pullSheet(tops, isOpen, close) {
 	}
 }
 
-/** The phone's way back (a button or a swipe) shuts the sheet in place of leaving the page, where the browser can tell. */
+/**
+ * The way back of a phone or a tablet (a button or a swipe) shuts what was opened last in place of leaving the page, where
+ * the browser can tell. Answers what hears whether it is open. Under a mouse nothing is asked of the browser.
+ */
 export function goBack(close) {
 	let watcher = null;
 	return (isOpen) => {
-		if (!window.CloseWatcher || isOpen === !!watcher) return;
+		if (!window.CloseWatcher || isOpen === !!watcher || (isOpen && !held().fingers)) return;
 		if (!isOpen) {
 			const was = watcher;
 			watcher = null;

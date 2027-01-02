@@ -18,11 +18,13 @@ let height = 0;
 /** `{ fingers, phone, sideways, typing }`, as the interface hears it. */
 export const held = () => now;
 
-/** Whether the keyboard of a phone takes a part of its screen. */
-export function hasKeyboard() {
+/** Whether a keyboard takes a part of the screen. A page that is seen larger shows less of itself for no keyboard. */
+function isCovered() {
 	const seen = window.visualViewport;
-	return now.phone && height - Math.min(innerHeight, seen?.scale === 1 ? seen.height : innerHeight) > KEYBOARD;
+	return height - Math.min(innerHeight, seen?.scale === 1 ? seen.height : innerHeight) > KEYBOARD;
 }
+/** Whether the keyboard of a phone does. */
+export const hasKeyboard = () => now.phone && isCovered();
 
 /** Calls `listener(held)` when it is held another way. */
 export const onHeld = (listener) => listeners.add(listener);
@@ -35,7 +37,7 @@ function look() {
 	const phone = fingers && (width < WIDE || height < HIGH);
 	const sideways = phone && width > height;
 	// Lying down there is no room for the rows beside a keyboard. The name of the project stands in one of them.
-	const typing = sideways && height - (window.visualViewport?.height ?? innerHeight) > KEYBOARD && !!document.activeElement?.matches("input, textarea") && !document.activeElement.closest("#head");
+	const typing = sideways && isCovered() && !!document.activeElement?.matches("input, textarea") && !document.activeElement.closest("#head");
 	const next = { fingers, phone, sideways, typing };
 	if (Object.keys(now).every((name) => next[name] === now[name])) return;
 	now = next;
