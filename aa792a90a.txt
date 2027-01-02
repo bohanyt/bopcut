@@ -1,5 +1,12 @@
 try-wgates aa792a90a056080ee96416b2b3dc51cffd5a0ce1 running 2027-01-02T12:59:08Z -
+not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 2s
 green packages beside the page 0s
 green native shell editor 70s
 green build page module 136s
+green build server modules 6s
+green media of sources 10s
+green pack for a website 1s
+green exports 0s
+green wants 0s
+green layout 0s
