@@ -10,7 +10,7 @@ pub fn let_go(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip,
     let to: Where = .Auto
     if home(clip.content) != .Some(.Video) {
         let row = w.rows.find_index({ r => r.id == over })
-        if row is .Some(k) && .Some(w.rows[k].kind.clone()) == home(clip.content) && has_room(s, w, k, clip) { to = .On { track: over.clone() } }
+        if row is .Some(k) && home(clip.content) == .Some(w.rows[k].kind.clone()) && has_room(s, w, k, clip) { to = .On { track: over.clone() } }
     } else if w.order.any({ row => w.rows[row].kind == .Video && has_clips(w, row) }) {
         // Without one, the first picture of a scene starts its main track.
         clip.start = clip.start.max(tempo.Time.ZERO)

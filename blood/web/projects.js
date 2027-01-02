@@ -18,7 +18,7 @@ import {
 import { holdClose } from "./before-close.js";
 import { take } from "./host/keep.js";
 import { media } from "./media.js";
-import { asKnown, isForServer, openFile } from "./open-file.js";
+import { asKnown, isForServer, openFile, openOrRemake, remaking } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
 import { download, saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
@@ -377,7 +377,7 @@ export async function takeIn(given, role, once = false) {
 	const file = await asKnown(given);
 	const there = once && !shared ? media.get(await keeper?.same(file)) : null;
 	if (there) return { ...there, isSame: true };
-	const opened = shared && isForServer(file) ? {} : await openFile(file);
+	const opened = shared && isForServer(file) ? {} : await (shared ? openOrRemake : openFile)(file);
 	const isSame = () => report()?.opened === project;
 	if (!shared) {
 		let took = opened;
@@ -388,8 +388,8 @@ export async function takeIn(given, role, once = false) {
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
-	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0 }).filter(([, value]) => value);
-	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
+	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0, remake: opened.remake ? 1 : 0 }).filter(([, value]) => value);
+	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file, opened.remake && remaking(file));
 	if (!isSame()) return null;
 	await takeFiles();
 	const taken = media.get(made.media) ?? null;
@@ -448,10 +448,11 @@ export async function keepMask(file, { name, seconds, width, height }) {
 }
 
 /** Sends a file to the server. A large one says how far it is. */
-async function sendFile(address, file) {
+async function sendFile(address, file, after = "") {
 	let told = Date.now();
 	let said = false;
 	const far = (part) => {
+		if (part >= 1 && after) return send({ kind: "note", text: after });
 		if (Date.now() - told < 1000) return;
 		told = Date.now();
 		said = true;

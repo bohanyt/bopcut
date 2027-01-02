@@ -63,6 +63,7 @@ const LINES = {
 	"It is larger than {1} MB.": "Lebih besar dari {1} MB.",
 	"It is damaged, or packed in a way that can't be read here.": "Filenya rusak, atau jenisnya tidak bisa dibaca di sini.",
 	"It is packed in a way that can't be read here. Save it as JPEG or PNG and bring that in.": "Jenisnya tidak bisa dibaca di sini. Simpan sebagai JPEG atau PNG dulu, lalu masukkan lagi.",
+	"The server can't read this kind of video: FFmpeg is not installed.": "Video jenis ini butuh FFmpeg, dan FFmpeg belum ada.",
 	"The server can't read photos of this kind: FFmpeg is not installed.": "Foto jenis ini butuh FFmpeg, dan FFmpeg belum ada.",
 
 	// Links and streams
