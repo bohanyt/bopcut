@@ -204,7 +204,7 @@ export class Space3d {
 	#textIn(layer, frame, own) {
 		const name = "3D text";
 		if (!this.#painter) {
-			this.#start().catch((e) => this.#note(name, `Text in 3D cannot be shown: ${e?.message ?? e}.`));
+			this.#start().catch((e) => this.#note(name, `${NO_LETTERS}: ${e?.message ?? e}.`));
 			return { model: null };
 		}
 		const standing = this.#given.standing(layer, frame);
@@ -703,7 +703,7 @@ export class Space3d {
 			if (this.#isClosed) throw Error("the film was closed");
 			this.#painter = new Painter({ onLost: () => this.#again() });
 			// It could not be loaded before, while the server was away.
-			this.notes = this.notes.filter(({ problem }) => !problem.startsWith(NOT_SHOWN));
+			this.notes = this.notes.filter(({ problem }) => ![NOT_SHOWN, NO_LETTERS].some((why) => problem.startsWith(why)));
 			if (this.#device) this.#flats.use(this.#device, !this.#painter.takes(this.#device));
 			return this.#painter;
 		})();
@@ -738,6 +738,7 @@ export class Space3d {
 }
 
 const NOT_SHOWN = "3D scenes cannot be shown";
+const NO_LETTERS = "Text in 3D cannot be shown";
 
 /** The words of a layer that stands alone. */
 const aloneOf = ({ nth, settings, width, height }, turns) => `alone ${width}x${height} ${wordsOf(nth, settings)} ${settings.shadow.mode} ${settings.background.mode} ${turns ? "moving" : ""}`;
