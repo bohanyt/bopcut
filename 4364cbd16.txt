@@ -39,3 +39,4 @@ red native agent core place review scenes sound story timeline 114s
     | timeline.whatever it followed, a clip keeps its way without it (depth 0, Direct) vm
     |   pass cases=8
     | listed=0 picked=870 executed=830 passed=868 failed=2 skipped=0 refused=0 cached=40
+green subject agents 62s
