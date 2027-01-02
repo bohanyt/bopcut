@@ -10,12 +10,12 @@ const KEYBOARD = 120;
 
 const coarse = matchMedia("(pointer: coarse)");
 const listeners = new Set();
-let now = { fingers: false, phone: false, sideways: false };
+let now = { fingers: false, phone: false, sideways: false, typing: false };
 /** The width of the window, and the most height it had with it: a keyboard makes a window lower, and turns it not. */
 let width = 0;
 let height = 0;
 
-/** `{ fingers, phone, sideways }`, as the interface hears it. */
+/** `{ fingers, phone, sideways, typing }`, as the interface hears it. */
 export const held = () => now;
 
 /** Calls `listener(held)` when it is held another way. */
@@ -27,7 +27,10 @@ function look() {
 	height = Math.max(height, innerHeight);
 	const fingers = coarse.matches;
 	const phone = fingers && (width < WIDE || height < HIGH);
-	const next = { fingers, phone, sideways: phone && width > height };
+	const sideways = phone && width > height;
+	// Lying down there is no room for the rows beside a keyboard. The name of the project stands in one of them.
+	const typing = sideways && height - (window.visualViewport?.height ?? innerHeight) > KEYBOARD && !!document.activeElement?.matches("input, textarea") && !document.activeElement.closest("#head");
+	const next = { fingers, phone, sideways, typing };
 	if (Object.keys(now).every((name) => next[name] === now[name])) return;
 	now = next;
 	for (const [name, on] of Object.entries(now)) document.body.classList.toggle(name, on);
@@ -68,6 +71,9 @@ window.addEventListener("resize", () => {
 	look();
 	keepInView();
 });
-window.visualViewport?.addEventListener("resize", keepInView);
+window.visualViewport?.addEventListener("resize", () => {
+	look();
+	keepInView();
+});
 window.addEventListener("pointerdown", (event) => event.isPrimary && (down = event.target), true);
 window.addEventListener("click", onlyWhereItBegan, true);

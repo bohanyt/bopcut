@@ -20,7 +20,7 @@ pub const SPACE_SLOT: u32 = 20
 /// Takes on a person's settings: the style with its theme, the words and the keys.
 pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
     let look = shell.style_in(set.kind, set.shade.is_light(s.outside_light))
-    s.style = if s.phone { shell.on_phone(look, s.sideways) } else if s.fingers { shell.for_fingers(look) } else { look }
+    s.style = if s.phone { shell.on_phone(look, s.sideways, s.typing) } else if s.fingers { shell.for_fingers(look) } else { look }
     s.theme = Theme.of(s.style)
     s.words = shell.words_of(set.tongue, set.kind)
     s.binds = shell.keys_of(set.kind, set.changes)

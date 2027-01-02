@@ -29,7 +29,7 @@ import { panelIn } from "./panel.js";
 import { turnSoundPlace } from "./finding.js";
 import { showHandles } from "./handles.js";
 import { sceneHands } from "./scene-hands.js";
-import { pullSheet } from "./sheet.js";
+import { goBack, pullSheet } from "./sheet.js";
 import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { saved } from "./saved.js";
@@ -238,9 +238,14 @@ export function showPageChrome(surface, player, recordKey) {
 	let asked = null;
 	/** What lies over the timeline of a phone: "bin", "settings" or nothing. */
 	let drawer = "";
-	pullSheet(["sheet", "tabs", "title"].map(boxOf), () => drawer !== "", () => press("sheet", "close"));
+	const shutSheet = () => press("sheet", "close");
+	pullSheet(["sheet", "tabs", "title"].map(boxOf), () => drawer !== "", shutSheet);
+	const wayBack = goBack(shutSheet);
+	/** What the settings of a phone are about. */
+	let about = "";
 	function show(laid) {
 		drawer = laid.drawer;
+		wayBack(drawer !== "");
 		setLook(laid.look);
 		if (document.documentElement.lang !== laid.lang) {
 			document.documentElement.lang = laid.lang;
@@ -298,6 +303,10 @@ export function showPageChrome(surface, player, recordKey) {
 		if (waiting !== staged) changes.look();
 		staged = waiting;
 		showOver(laid);
+		// On a phone the settings roll as one: those of another clip or another tab begin at their top. A part that is asked for comes after it.
+		const now = drawer === "settings" ? `${laid.open_settings} ${laid.details.find(({ kind }) => kind === "field")?.key}` : "";
+		if (now && now !== about) requestAnimationFrame(() => (boxOf("settings").scrollTop = 0));
+		about = now;
 		// A command asked for a field, for example Rename.
 		if (asked !== null && laid.asked !== asked) {
 			const field = [...details.querySelectorAll("input")].find(
