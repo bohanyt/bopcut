@@ -17,12 +17,12 @@ const FAST = 24;
 
 /**
  * Whether a press brought the keys to the files. Then those that play and cut are still the timeline's. The browser's
- * `:focus-visible` can't tell: it holds from the next key on.
+ * `:focus-visible` tells it only at the moment the keys come: it can hold from the next key on.
  */
 let byPress = false;
 
 /** Under fingers: a row below the files with how many are chosen, and what to do with them. */
-function rowBelow({ add, goes, menu }) {
+function rowBelow({ add, goes, menu, offers }) {
 	const count = Object.assign(document.createElement("span"), { role: "status" });
 	const button = (name, drawn, does) => {
 		const made = Object.assign(document.createElement("button"), { type: "button", className: drawn ? "signed" : "go" });
@@ -49,6 +49,7 @@ function rowBelow({ add, goes, menu }) {
 			count.textContent = say(`${all.length} chosen`, `${all.length} dipilih`);
 			go.textContent = say("Add", "Tambah");
 			go.hidden = !all.some(goes);
+			more.hidden = !offers(all);
 			close.ariaLabel = say("Choose none", "Batal pilih");
 			more.ariaLabel = say("Menu of the chosen files", "Menu file yang dipilih");
 			row.ariaLabel = say("Chosen files", "File yang dipilih");
@@ -58,7 +59,7 @@ function rowBelow({ add, goes, menu }) {
 
 /**
  * Lets several files be chosen in `panel`. `acts`: what is done with the keys of some, `{ add, remove, menu(keys, beside),
- * goes(key) }`; `goes` says whether a file has a place on the timeline.
+ * goes(key), offers(keys) }`; `goes` says whether a file has a place on the timeline, `offers` whether the menu has a line for them.
  */
 export function choosesIn(panel, acts) {
 	const bar = rowBelow(acts);
@@ -67,7 +68,7 @@ export function choosesIn(panel, acts) {
 	// A press beside the files leaves the keys with them.
 	panel.tabIndex = -1;
 	panel.addEventListener("pointerdown", () => (byPress = true), true);
-	window.addEventListener("keydown", ({ key }) => key === "Tab" && (byPress = false), true);
+	panel.addEventListener("focusin", ({ target }) => (byPress = !target.matches(":focus-visible")));
 	// Another tab of the bin has no files, and other files come and go.
 	new MutationObserver(bar.show).observe(panel, { childList: true });
 	let opened = -1;
@@ -231,8 +232,8 @@ function takesKey(event, bin, { remove }) {
 		if (!to) return true;
 		if (shiftKey) stretch(keyOf(to), false);
 		else choose([keyOf(to)]);
-		byPress = false;
 		to.focus();
+		byPress = false;
 		return true;
 	}
 	if (shiftKey) return false;

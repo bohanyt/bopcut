@@ -112,7 +112,7 @@ export function tileMenus(bin) {
 		event.preventDefault();
 		all.at(to % all.length).focus();
 	});
-	choosesIn(bin, { add: addAll, remove: (keys) => removeFiles(filesOf(keys)), goes: goesOnTimeline, menu: (keys, button) => keys.length && show(keys.length > 1 ? itemsOfMany(keys) : itemsOf(tileOf(bin, keys[0]), keys[0]), button) });
+	choosesIn(bin, { add: addAll, remove: (keys) => removeFiles(filesOf(keys)), goes: goesOnTimeline, offers: (keys) => keys.length < 2 || itemsOfMany(keys).length > 0, menu: (keys, button) => keys.length && show(keys.length > 1 ? itemsOfMany(keys) : itemsOf(tileOf(bin, keys[0]), keys[0]), button) });
 }
 
 const tileOf = (bin, key) => bin.querySelector(`[data-key="${CSS.escape(key)}"]`);
