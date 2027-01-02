@@ -10,4 +10,5 @@ green layout 0s
 green page test 2s
 green frames without a page 2s
 green native interface 11s
+green scripts 20s
 note not run here, though their files changed: blood-beside, blood-fonts
