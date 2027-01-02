@@ -19,6 +19,10 @@ async function button(t, { waits = B, before = null } = {}) {
 		turn: async (on) => void (it.on = on),
 		offer: () => waits && { id: waits, news: { en: ["Better"], id: ["Lebih baik"] } },
 		back: () => before && { id: before, newer: false },
+		change: (id) => {
+			if (it.trouble) throw it.trouble;
+			it.written = id;
+		},
 		look: async ({ asked }) => (assert.equal(asked, true), it.why),
 	};
 	const handle = updatesHandler({ updates, rooms: { tellAll: ({ e }) => it.told.push(e) }, busy: () => [...it.busy, ...requests.now()], rest: () => it.rests++, change: (id) => it.changed.push(id), look: 20 });
@@ -75,6 +79,25 @@ test("it waits for what is under way, says for what, and goes on by itself", TIM
 	await ask({ hold: "export", page: "tab-2", on: false });
 	await until(() => it.changed.length, "the change");
 	assert.deepEqual([it.told, it.changed], [["update"], [B]]);
+});
+
+test("when the change can't be written down nobody is told of one, and it says why", TIME, async (t) => {
+	const { it, ask, updates } = await button(t);
+	it.trouble = Object.assign(Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+	await ask({ hold: "export", page: "tab", on: true });
+	assert.deepEqual((await ask({ take: B })).taking, { id: B, waits: ["export"] });
+	assert.equal(updates.taking, B, "it stays while it is waited for");
+	await ask({ hold: "export", page: "tab", on: false });
+	await until(async () => (await ask()).why, "the reason");
+	const after = await ask();
+	assert.deepEqual([after.why, after.taking, after.waits.id, updates.taking], ["The disk is full.", null, B, null]);
+	assert.equal((await ask({ take: B })).why, "The disk is full.", "at once, too");
+	await sleep(60);
+	assert.deepEqual([it.told, it.changed, it.written], [[], [], undefined]);
+	it.trouble = null;
+	assert.equal((await ask({ take: B })).why, undefined);
+	await until(() => it.changed.length, "the change");
+	assert.deepEqual([it.told, it.changed, it.written], [["update"], [B], B]);
 });
 
 test("while it waits it can be called off", TIME, async (t) => {

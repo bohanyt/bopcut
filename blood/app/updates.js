@@ -40,6 +40,19 @@ const PLACES = ["runs-1", "runs-2", "runs-3", "runs-4"];
 const SPARE = 500e6;
 /** A list is much smaller. */
 const LARGEST_LIST = 4 << 20;
+/** A place that sends nothing for so long is not waited for any more, in milliseconds. */
+const QUIET = 30 * 1000;
+
+/** An error for the log, with what a person reads of it: short, and with its line in web/refusals.js. */
+const fail = (why, said) => Object.assign(Error(why), { said });
+const AWAY = "The place with the newer versions does not answer now. Try again later.";
+const WRONG = "What came is no whole version of this editor. It was thrown away, and nothing changed.";
+/** What a person reads when something went wrong here. */
+export function saidOf(error) {
+	if (error.code === "ENOSPC") return "The disk is full.";
+	if (["EACCES", "EPERM", "EROFS"].includes(error.code)) return "The folder of the editor can't be written to.";
+	return error.said ?? (/^E[A-Z]+$/.test(error.code) ? `This did not work: ${error.code}` : WRONG);
+}
 export const SYSTEM = `${process.platform}-${process.arch}`;
 
 async function sumOf(path) {
@@ -63,7 +76,7 @@ export function readNewest(bytes, signature, { key, system = SYSTEM, starter = 1
 	if (said.system !== system) throw Error(`it is for ${said.system}, and this is ${system}`);
 	if (!isId(said.id)) throw Error("it has no name that a version may have");
 	if (!Number.isSafeInteger(said.format) || said.format < 1) throw Error("it does not say its format of projects");
-	if (!Number.isSafeInteger(said.starter) || said.starter > starter) throw Error("it needs a newer setup");
+	if (!Number.isSafeInteger(said.starter) || said.starter > starter) throw fail("it needs a newer setup", "There is a newer version, but it does not come by itself. Get its installer and open it.");
 	const archives = Array.isArray(said.archives) ? said.archives : [];
 	const all = archives.flatMap((one) => (Array.isArray(one?.files) ? one.files : [null]));
 	const files = Object.fromEntries(all.filter(Array.isArray).map(([path, size, sum]) => [path, [size, sum]]));
@@ -80,6 +93,10 @@ export class Updates {
 	#done = null;
 	#ends = new AbortController();
 	#tidying = null;
+	/** The version that is being fetched: `{ id, bytes, of }`, or null. */
+	comes = null;
+	/** The version the person pressed for, while it waits for what is under way: it stays. */
+	taking = null;
 	/** What this editor does last in `versions`: one thing after the other. */
 	#work = Promise.resolve();
 	/** The names of the system that say that this version runs. */
@@ -87,10 +104,11 @@ export class Updates {
 
 	/**
 	 * `id` is the version that runs, `source` what `updates.json` of the program says or null, `data` the folder of the
-	 * person's data. `spare`: how much stays free on the disk.
+	 * person's data. `spare`: how much stays free on the disk. `quiet`: how long the place with the
+	 * newer versions may send nothing.
 	 */
-	constructor({ shelf, id, source, data, say = console.log, system = SYSTEM, spare = SPARE }) {
-		Object.assign(this, { shelf, id, source, data, say, system, spare });
+	constructor({ shelf, id, source, data, say = console.log, system = SYSTEM, spare = SPARE, quiet = QUIET }) {
+		Object.assign(this, { shelf, id, source, data, say, system, spare, quiet });
 	}
 
 	/** Those of the version this file is in, or null when it is in none: started from its sources. */
@@ -195,16 +213,16 @@ export class Updates {
 	}
 
 	/**
-	 * Looks now. Resolves when what there is lies there, or with why not, which the log has too. One look at a time.
+	 * Looks now. Resolves when what there is lies there, or with why not, for a person: the log has it more closely. One
+	 * look at a time.
 	 * `asked`: the person wants it, also when looking is switched off.
 	 */
 	look({ asked = false } = {}) {
 		this.#looking ??= this.#isIt(asked)
-			.then(() => null)
+			.then((why) => why ?? null)
 			.catch((error) => {
-				const why = error.code === "ENOSPC" ? "the disk is full" : (error.cause?.code ?? error.message);
-				this.say(`No update: ${why}.`);
-				return why;
+				this.say(`No update: ${error.code === "ENOSPC" ? "the disk is full" : (error.cause?.code ?? error.message)}.`);
+				return saidOf(error);
 			})
 			.finally(() => (this.#looking = null));
 		return this.#looking;
@@ -214,16 +232,30 @@ export class Updates {
 		if (!this.source || !(asked || (await this.isOn()))) return;
 		const list = new URL(this.source.url);
 		const signature = (await this.#get(new URL(`${list.pathname}.sig`, list), 1000)).toString("latin1").trim();
-		if (signature === this.#done?.signature && !this.#lacks(this.#done.id)) return;
+		if (signature === this.#done?.signature && !this.#lacks(this.#done.id)) return this.#leftOut(this.#done.id);
 		const newest = readNewest(await this.#get(list, LARGEST_LIST), signature, { key: this.source.key, system: this.system, starter: this.#starter() });
 		const current = this.shelf.current();
 		if (!current) throw Error("there is no word on which version runs");
-		if (numberOf(newest.id) < numberOf(current.now)) throw Error(`${newest.id} is older than ${current.now}`);
+		// For a person the one that runs is the newest then.
+		if (numberOf(newest.id) < numberOf(current.now)) return void this.say(`No update: ${newest.id} is older than ${current.now}.`);
 		if (this.#lacks(newest.id)) {
-			await this.#alone(() => this.#bring(newest, list));
+			await this.#alone(async () => {
+				await this.#bring(newest, list);
+				// An editor that is open for weeks would gather every version that came meanwhile.
+				await this.#sweep().catch((error) => this.say(`Old versions could not be looked at: ${error.message}.`));
+			});
 			this.here();
 		}
 		this.#done = { signature, id: newest.id };
+		return this.#leftOut(newest.id);
+	}
+
+	/** Why the newest version is not offered, for a person, when it is another one than that which runs or waits. */
+	#leftOut(id) {
+		const current = this.shelf.current();
+		if (!current || numberOf(id) <= numberOf(current.now) || isWanted(id, current)) return null;
+		if (numberOf(id) <= (current.left ?? 0)) return "There is nothing newer than the version you went back from.";
+		return "The newest version did not start on this computer. The next one is offered again.";
 	}
 
 	/** Whether a version is wanted and not here, also when it was and somebody took its folder away. */
@@ -245,7 +277,7 @@ export class Updates {
 	#alone(work) {
 		const done = this.#work.then(async () => {
 			const guard = await alone(this.shelf.folder);
-			if (!guard) throw Error("another editor is at it");
+			if (!guard) throw fail("another editor is at it", "Another editor on this computer is fetching it. Try again in a while.");
 			try {
 				return await work();
 			} finally {
@@ -256,17 +288,31 @@ export class Updates {
 		return done;
 	}
 
-	async #ask(url) {
-		const answer = await fetch(url, { cache: "no-store", signal: AbortSignal.any([this.#ends.signal, AbortSignal.timeout(60 * 60 * 1000)]) });
-		if (!answer.ok) throw Error(`${url.host} answered ${answer.status}`);
-		return answer.body;
+	/** What lies at an address, part by part, as long as something comes. `limit`: how long all of it may take. */
+	async *#ask(url, limit) {
+		const silence = new AbortController();
+		const wait = () => setTimeout(() => silence.abort(Error(`${url.host} sends nothing`)), this.quiet);
+		let timer = wait();
+		try {
+			const answer = await fetch(url, { cache: "no-store", signal: AbortSignal.any([this.#ends.signal, silence.signal, AbortSignal.timeout(limit)]) });
+			if (!answer.ok) throw Error(`${url.host} answered ${answer.status}`);
+			for await (const part of answer.body) {
+				clearTimeout(timer);
+				yield part;
+				timer = wait();
+			}
+		} catch (error) {
+			throw fail(error.cause?.code ?? error.message, AWAY);
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	/** A small file as bytes. */
 	async #get(url, largest) {
 		const parts = [];
 		let size = 0;
-		for await (const part of await this.#ask(url)) {
+		for await (const part of this.#ask(url, 10 * this.quiet)) {
 			if ((size += part.length) > largest) throw Error(`${url.host} sent too much`);
 			parts.push(part);
 		}
@@ -295,8 +341,12 @@ export class Updates {
 		for (const archive of archives) ((await this.#has(archive)) ? here : missing).push(archive);
 		const needed = missing.reduce((sum, { bytes, files: some }) => sum + bytes + some.reduce((all, [, size]) => all + size, 0), 0);
 		const { bavail, bsize } = await statfs(shelf.folder);
-		if (bavail * bsize < needed + this.spare) throw Error(`the disk has too little room: ${Math.ceil((needed + this.spare) / 1e6)} MB are needed`);
-		this.say(`Fetching version ${id}, ${(missing.reduce((sum, { bytes }) => sum + bytes, 0) / 1e6).toFixed(1)} MB.`);
+		if (bavail * bsize < needed + this.spare) {
+			const room = Math.ceil((needed + this.spare) / 1e6);
+			throw fail(`the disk has too little room: ${room} MB are needed`, `The newer version needs ${room} MB of free room on the disk.`);
+		}
+		this.comes = { id, bytes: 0, of: missing.reduce((sum, { bytes }) => sum + bytes, 0) };
+		this.say(`Fetching version ${id}, ${(this.comes.of / 1e6).toFixed(1)} MB.`);
 		try {
 			for (const archive of missing) await this.#fetch(archive, list);
 			fault("fetched");
@@ -318,6 +368,7 @@ export class Updates {
 			fault("named");
 			this.say(`Version ${id} is here.`);
 		} finally {
+			this.comes = null;
 			this.#clean();
 		}
 	}
@@ -338,10 +389,11 @@ export class Updates {
 		try {
 			const hash = createHash("sha256");
 			let size = 0;
-			for await (const part of await this.#ask(new URL(`${archive.sha256}.br`, list))) {
+			for await (const part of this.#ask(new URL(`${archive.sha256}.br`, list), EVERY)) {
 				if ((size += part.length) > archive.bytes) throw Error("an archive is larger than the list says");
 				hash.update(part);
 				await file.writeFile(part);
+				this.comes.bytes += part.length;
 				fault("fetch-half");
 			}
 			if (size !== archive.bytes || hash.digest("hex") !== archive.sha256) throw Error("an archive is not the one of the list");
@@ -436,8 +488,13 @@ export class Updates {
 				} catch (error) {
 					this.say(`The window of this version could not be put in its place: ${error.message}.`);
 				}
-			const old = mayGo(this.shelf.current(), this.shelf.whole(), { offers: !!this.source, running: [this.id] });
-			for (const id of old) if (!(await this.#isRunning(id))) this.shelf.clear([id], this.say);
+			await this.#sweep();
 		});
+	}
+
+	/** Deletes the versions nobody needs any more. Only who is alone in the folder may. */
+	async #sweep() {
+		const old = mayGo(this.shelf.current(), this.shelf.whole(), { offers: !!this.source, running: [this.id, this.taking] });
+		for (const id of old) if (!(await this.#isRunning(id))) this.shelf.clear([id], this.say);
 	}
 }
