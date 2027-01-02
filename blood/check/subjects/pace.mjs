@@ -26,7 +26,8 @@ function counting() {
 	watch(Document.prototype, "createElementNS", () => work.made++);
 	watch(CanvasRenderingContext2D.prototype, "drawImage", () => work.drawn++);
 	watch(JSON, "parse", (text) => (work.read += size(text)));
-	watch(window, "fetch", (_, how) => (work.sent += size(how?.body)));
+	// Where the person is goes half a second after it changed (pointed.js), so what it is counted with is chance. It names at most fifty clips.
+	watch(window, "fetch", (to, how) => (work.sent += String(to?.url ?? to).endsWith("/agent/at") ? 0 : size(how?.body)));
 	watch(WebSocket.prototype, "send", (data) => (work.sent += size(data)));
 }
 
@@ -58,8 +59,13 @@ export default async function (first, check, { steps }) {
 		await page.settle();
 		await page.go(60);
 		for (let i = 0; i < 14; i++) await page.press("Zoom out").catch(() => {});
-		for (let i = 0; i < 6; i++) await page.press("Zoom in");
-		await page.settle();
+		// How far out it goes depends on the length of the film. Both are looked at just as near: a shot of 18 seconds is at least 340 points wide.
+		const near = () => page.clip("Shot 4").then(({ width }) => width >= 340, () => false);
+		for (let i = 0; i < 20 && !(await near()); i++) {
+			await page.press("Zoom in");
+			await page.settle();
+		}
+		if (!(await near())) throw Error(`the film of ${clips} clips can't be looked at from near`);
 
 		const counts = (counted[clips] ??= {});
 		const count = async (what, run) => {
