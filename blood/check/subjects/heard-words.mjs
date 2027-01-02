@@ -208,7 +208,7 @@ export default async function (first, check, { steps }) {
 		equal(await get.isVisible(), true, "the button for the words with half of it heard");
 		await steps.edit(id, [{ do: "media.words", media: "v2", words: [["second", 6, 6.4]], heard: [[5, 10]] }]);
 		await word("second").waitFor({ timeout: 8000 });
-		equal(await tab.locator("#trimmer-words span[data-at]").allInnerTexts().then((all) => all.join(" ")), "first second", "the words then");
+		equal(await tab.locator("#trimmer-words span[data-at]").allTextContents().then((all) => all.join(" ")), "first second", "the words then");
 		equal(await get.isVisible(), false, "the button once all of it is heard");
 		await page.press("Back", "#trimmer");
 	});
