@@ -205,7 +205,7 @@ export function changesCard(surface) {
 	};
 
 	function keep(some) {
-		open.list.answered(some.map(keyOfRow));
+		open.list.answered(some.map(keyOfRow), true);
 		look();
 	}
 	function undo(row) {
@@ -216,22 +216,15 @@ export function changesCard(surface) {
 		open.list.answered([keyOfRow(row)]);
 		look();
 	}
-	/** All that the AI did goes back, as one step to undo. What the person changed too stays in the list, and is asked about there. */
+	/** The film without what the AI did, in one step. What the person changed too stays as it is, and is asked about here. */
 	function undoAll() {
-		const { seat } = open;
-		// A new clip makes room for those that come back.
-		const order = ["new", "changed", "gone"];
-		const some = rows.filter((row) => !row.mine).sort((a, b) => order.indexOf(a.how) - order.indexOf(b.how));
-		const back = [];
-		seat.begin("Undo the AI's changes");
-		for (const row of some) if (seat.message("review.back", { scene: row.scene, clip: row.clip, person: true }, open.list.before(row)).ok) back.push(row);
-		const answer = seat.end();
+		const back = rows.filter((row) => !row.mine);
+		const [fields, text] = open.list.all(rows.filter((row) => row.mine));
+		const answer = open.seat.message("review.back_all", { ...fields, person: true }, text);
 		wake();
-		if (!answer.ok) return note(say("They can't go back now", "Belum bisa dikembalikan"));
-		const left = some.length - back.length;
+		if (!answer.ok) return note(say("They can't go back all at once. Undo them one by one", "Belum bisa dikembalikan sekaligus. Batalkan satu per satu"));
 		open.list.answered(back.map(keyOfRow));
 		look();
-		if (left) note(say(`${left === 1 ? "1 clip is" : `${left} clips are`} still as the AI left ${left === 1 ? "it" : "them"}`, `${left} klip masih seperti buatan AI`));
 	}
 	/** Asks in the row of this clip, or in none. The keys go along. */
 	function ask(row) {

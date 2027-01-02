@@ -4,7 +4,7 @@
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
-const FORMAT = 1;
+const FORMAT = 2;
 
 const keyOf = (scene, clip) => `${scene}\n${clip}`;
 export const keyOfRow = ({ scene, clip }) => keyOf(scene, clip);
@@ -49,9 +49,13 @@ function marksIn(bytes) {
 }
 
 export class ChangeList {
-	/** Projects to go back to, `{ text, mine, since }`: its bytes, and what the person did after it, by clip. The last one
-	 * serves the next clip too, as long as nobody but an AI changed that one. */
+	/** Projects to go back to, `{ text, mine, since, edits }`: its bytes, and what the person did after it, by clip and as
+	 * edits in their order. The last one serves the next clip too, as long as nobody but an AI changed that one. */
 	#bases = [];
+	/** The clips that the person kept as the AI made them, by key. */
+	#kept = new Set();
+	/** Those an edit that waits for the person's answer is about. */
+	#waits = [];
 	/** The clips to answer, by key: `{ base, mine }`, with what the person did to it after the AI, or "". */
 	#open = new Map();
 
@@ -64,8 +68,9 @@ export class ChangeList {
 		for (const key of touchedBy(step).keys()) {
 			if (this.#open.has(key)) continue;
 			const last = this.#bases.at(-1);
-			if (!last || last.since || last.mine.has(key)) this.#bases.push({ text: now(), mine: new Set(), since: false });
+			if (!last || last.since || last.mine.has(key)) this.#bases.push({ text: now(), mine: new Set(), since: false, edits: [] });
 			this.#open.set(key, { base: this.#bases.at(-1), mine: "" });
+			this.#kept.delete(key);
 		}
 	}
 
@@ -73,6 +78,7 @@ export class ChangeList {
 	person(step) {
 		// The key for undo takes back what the AI did, or does it again: that is no change of the person's own.
 		if (!this.#open.size || /^agent[-#]/.test(step.undo ?? step.redo ?? "")) return;
+		this.#bases.at(-1).edits.push(...(step.edits ?? []));
 		for (const [key, what] of touchedBy(step)) {
 			this.#bases.at(-1).mine.add(key);
 			const one = this.#open.get(key);
@@ -85,7 +91,7 @@ export class ChangeList {
 	 * is: what a person set on a clip since, here or elsewhere, is marked on it.
 	 */
 	since(text, changesOf, now = null) {
-		const base = { text, mine: new Set(), since: true };
+		const base = { text, mine: new Set(), since: true, edits: [] };
 		this.#bases.unshift(base);
 		const [were, are] = now ? [marksIn(text), marksIn(now)] : [new Map(), new Map()];
 		const isTheirs = (key) => (are.get(key) ?? []).some((mark) => !were.get(key)?.includes(mark));
@@ -99,48 +105,79 @@ export class ChangeList {
 	rows(changesOf) {
 		const rows = [];
 		const there = new Set();
+		this.#waits = [];
 		for (const base of new Set([...this.#open.values()].map((one) => one.base))) {
 			for (const row of changesOf(base.text) ?? []) {
 				const key = keyOfRow(row);
 				const one = this.#open.get(key);
 				if (one?.base !== base) continue;
 				// The person took it away, or said yes to the AI's note about it.
+				if (row.asked === "kept") this.#kept.add(key);
 				if ((row.how === "gone" && one.mine === "gone") || row.asked === "kept") continue;
 				there.add(key);
-				if (!row.asked) rows.push({ ...row, mine: one.mine === "place" ? row.fields.some(({ name }) => name === "start" || name === "track") : !!one.mine });
+				if (row.asked) this.#waits.push(key);
+				else rows.push({ ...row, mine: one.mine === "place" ? row.fields.some(({ name }) => name === "start" || name === "track") : !!one.mine });
 			}
 		}
-		this.answered([...this.#open.keys()].filter((key) => !there.has(key)));
+		this.#drop([...this.#open.keys()].filter((key) => !there.has(key)));
 		return rows;
+	}
+
+	/**
+	 * What `review.back_all` needs to take back all but `stay`, rows that stay as they are: `[fields, text]`. The project is
+	 * the one from before the first change that is still open, with the person's edits since.
+	 */
+	all(stay) {
+		const keep = new Set([...stay.map(keyOfRow), ...this.#waits, ...this.#kept]);
+		const fields = { keep: [...keep].map((key) => key.split("\n")).map(([scene, clip]) => ({ scene, clip })) };
+		return [fields, `{"from":${decoder.decode(this.#bases[0].text)},"edits":${JSON.stringify(this.#bases.flatMap(({ edits }) => edits))}}`];
 	}
 
 	/** The project this clip goes back to. */
 	before = (row) => this.#open.get(keyOfRow(row))?.base.text;
 
-	/** These are kept, or back: what an AI does to them from now on begins with them as they are. */
-	answered(keys) {
+	/** These are back, or `kept` as they are: what an AI does to them from now on begins with them as they are. */
+	answered(keys, kept = false) {
+		if (kept) for (const key of keys) this.#kept.add(key);
+		this.#drop(keys);
+	}
+
+	#drop(keys) {
 		for (const key of keys) {
 			this.#open.delete(key);
 			this.#bases.at(-1)?.mine.add(key);
 		}
+		if (!this.#open.size) {
+			this.#bases = [];
+			this.#kept.clear();
+			return;
+		}
 		const used = new Set([...this.#open.values()].map((one) => one.base));
-		this.#bases = this.#open.size ? this.#bases.filter((base, i, all) => used.has(base) || i === all.length - 1) : [];
+		const left = [];
+		for (const [i, base] of this.#bases.entries()) {
+			if (used.has(base) || i === this.#bases.length - 1) left.push(base);
+			// What the person did after one that goes is still done on those before it.
+			else left.at(-1)?.edits.push(...base.edits);
+		}
+		this.#bases = left;
 	}
 
 	/** All of it as text, and the list again from there. */
 	written() {
 		return JSON.stringify({
 			v: FORMAT,
-			bases: this.#bases.map(({ text, mine, since }) => ({ text: decoder.decode(text), mine: [...mine], since })),
+			bases: this.#bases.map(({ text, mine, since, edits }) => ({ text: decoder.decode(text), mine: [...mine], since, edits })),
+			kept: [...this.#kept],
 			open: [...this.#open].map(([key, { base, mine }]) => [key, this.#bases.indexOf(base), mine]),
 		});
 	}
 	static read(text) {
 		const list = new ChangeList();
 		try {
-			const { v, bases, open } = JSON.parse(text);
+			const { v, bases, open, kept } = JSON.parse(text);
 			if (v !== FORMAT) return list;
-			list.#bases = bases.map(({ text, mine, since }) => ({ text: encoder.encode(text), mine: new Set(mine), since }));
+			list.#bases = bases.map(({ text, mine, since, edits }) => ({ text: encoder.encode(text), mine: new Set(mine), since, edits }));
+			list.#kept = new Set(kept);
 			for (const [key, at, mine] of open) if (list.#bases[at]) list.#open.set(key, { base: list.#bases[at], mine });
 			return list;
 		} catch {
