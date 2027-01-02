@@ -687,6 +687,12 @@ async function putOver(beside, to) {
 		lying.set(name.toLowerCase(), there ? lying.get(name.toLowerCase()) : name);
 		files.push({ ...file, name, ...(path && { path: `${to}/media/${lying.get(name.toLowerCase())}` }) });
 	}
+	/** What is kept has a copy beside it (outside.js): that of the former one would say the old thing when this one is spoilt once. */
+	const putIn = async (from, place) => {
+		await rm(`${place}.copy`, { force: true });
+		await renameSoon(from, place);
+		if (place.startsWith(`${to}/kept/`)) await copyFile(place, `${place}.copy`).catch(() => {});
+	};
 	await writeFile(`${beside}/kept-media.json`, JSON.stringify({ ...had, ...bin, files: [...files, ...stay] }));
 	// All that took time is done, and nothing is written there yet.
 	if (await isEdited(to, (await jsonOf(`${to}/owner.json`)).from)) return null;
@@ -696,10 +702,10 @@ async function putOver(beside, to) {
 	for (const folder of ["words", "kept"]) {
 		const names = await readdir(`${beside}/${folder}`).catch(() => []);
 		if (names.length) await mkdir(`${to}/${folder}`, { recursive: true });
-		for (const name of names) await renameSoon(`${beside}/${folder}/${name}`, `${to}/${folder}/${name}`);
+		for (const name of names) await putIn(`${beside}/${folder}/${name}`, `${to}/${folder}/${name}`);
 	}
 	await mkdir(`${to}/kept`, { recursive: true });
-	await renameSoon(`${beside}/kept-media.json`, `${to}/kept/media.json`);
+	await putIn(`${beside}/kept-media.json`, `${to}/kept/media.json`);
 	for (const name of await readdir(to)) if (/^picture-/.test(name)) await rm(`${to}/${name}`, { force: true });
 	for (const name of await readdir(beside)) if (/^picture-/.test(name)) await renameSoon(`${beside}/${name}`, `${to}/${name}`);
 	// It has no step, and would name another text.

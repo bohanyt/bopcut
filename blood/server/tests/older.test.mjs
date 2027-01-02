@@ -700,6 +700,30 @@ test("its script, its brief and its words count too", TIME, async (t) => {
 	assert.deepEqual(await newer(), []);
 });
 
+test("what the bin says of its project stays when a file comes, and after the newer one came its copy is no old one", TIME, async (t) => {
+	const data = await tempRoot();
+	const { id } = await presentIn(data);
+	const { older, agents, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	const { outside } = agents;
+	await older.take(id);
+	// As it has it when its texts use weights that do not come with the editor.
+	outside.setKept(id, "media", { ...outside.kept(id, "media"), weights: true });
+	const there = `${data}/projects/${id}`;
+	await writeFile(`${there}/media/more.mp4`, "one more");
+	await save(`${there}/project.json`, (await readFile(`${there}/project.json`, "utf8")).replace("A day", "Day two"));
+	assert.equal((await older.take(id, { newer: true })).made, "over");
+	assert.equal(outside.kept(id, "media").files.length, 2);
+	await writeFile(`${root}/${id}/kept/media.json`, '{"files":[');
+	assert.equal(outside.kept(id, "media")?.files.length, 2, "what is known when the file is spoilt then");
+
+	outside.setKept(id, "media", { ...outside.kept(id, "media"), weights: true });
+	const footage = await agents.files.open(await tempRoot());
+	await writeFile(`${footage}/mine.mp4`, "mine");
+	const added = await say(agents, [{ do: "media.add", path: `${footage}/mine.mp4` }], { project: id });
+	assert.ok(added.ok, added.text ?? added.why);
+	assert.deepEqual([outside.kept(id, "media").files.length, outside.kept(id, "media").weights], [3, true], "its texts are drawn as before");
+});
+
 test("an id that leads into another folder writes nothing there", TIME, async (t) => {
 	const data = await tempRoot();
 	const bad = "../../victim/project";

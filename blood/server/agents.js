@@ -3470,7 +3470,8 @@ export class Agents {
 			step.back.push(() => this.#inBinAgain(project, were));
 		}
 		if (got.kept !== undefined && things.has("kept")) {
-			this.outside.setKept(project, pack, got.kept);
+			// The package knows the files alone. What else the bin says stays (`weights` of takeover.js).
+			this.outside.setKept(project, pack, pack === "media" && got.kept ? { ...this.outside.kept(project, pack), ...got.kept } : got.kept);
 			// The pages show the bin: they ask for it again.
 			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
 		}
