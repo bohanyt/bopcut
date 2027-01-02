@@ -180,5 +180,6 @@ green subject keys 21s
 green subject large 41s
 green subject moments 6s
 green subject lines 46s
+green subject notes 6s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
