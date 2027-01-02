@@ -36,8 +36,8 @@
 		lang ||= navigator.languages.some((one) => one.startsWith("id")) || /^Asia\/(Jakarta|Pontianak|Makassar|Ujung_Pandang|Jayapura)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone) ? "id" : "en";
 		const say = (english, indonesian) => (line.textContent = lang === "id" ? indonesian : english);
 		say("Starting the editor…", "Menyiapkan editor…");
-		setTimeout(say, 15000, "Still starting. The first time takes longest.", "Masih disiapkan. Pertama kali memang paling lama.");
-		window.startingFailed = () => say("The editor could not be loaded. Reload the page.", "Editornya tidak bisa dimuat. Muat ulang halamannya.");
+		const patience = setTimeout(say, 15000, "Still starting. The first time takes longest.", "Masih disiapkan. Pertama kali memang paling lama.");
+		window.startingFailed = () => clearTimeout(patience) || say("The editor could not be loaded. Reload the page.", "Editornya tidak bisa dimuat. Muat ulang halamannya.");
 	}
 </script>
 <script type="module" src="main.js" onerror="startingFailed()"></script>

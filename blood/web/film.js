@@ -131,8 +131,10 @@ function wish(film, index) {
 /** How long the last picture took from a file that was open. */
 let took = 0;
 
-/** Waits for a moment in which a picture is in nobody's way. A strip without any gets its first one all the same. */
-const goodMoment = (film) => waitWhile(() => !film.closed && ((film.have.size > 0 && (plays() || !isOpen())) || (took > SLOW && restsFor() < HAND)));
+/** Whether the preview has all of the computer now. Only a strip without any picture gets its first one all the same. */
+const isLate = () => plays() || !isOpen();
+/** Waits for a moment in which a picture is in nobody's way. */
+const goodMoment = (film) => waitWhile(() => !film.closed && ((film.have.size > 0 && isLate() && !wishes.some((one) => !one.film.have.size)) || (took > SLOW && restsFor() < HAND)));
 
 /** So often a picture may fail before a film counts as one that can't be opened. */
 const TRIES = 3;
@@ -142,19 +144,19 @@ async function work() {
 	let open = null;
 	while (wishes.length) {
 		// Opening a file takes longest, so first all of the one that is open.
-		const next = Math.max(wishes.findIndex(({ film }) => film === open), 0);
-		await goodMoment(wishes[next].film);
+		const nextOne = () => Math.max(wishes.findIndex(({ film }) => (isLate() ? !film.have.size : film === open)), 0);
+		await goodMoment(wishes[nextOne()].film);
 		// Others may be wanted by now.
-		if (!wishes[next]) continue;
-		const [{ film, index }] = wishes.splice(next, 1);
+		if (!wishes.length) break;
+		const [{ film, index }] = wishes.splice(nextOne(), 1);
 		if (film.closed || film.broken || film.have.has(index)) continue;
-		const isOpen = film === open;
+		const wasOpen = film === open;
 		open = film;
 		try {
 			const began = performance.now();
 			const seconds = ((index + 0.5) * film.file.seconds) / film.count;
 			const picture = await pictured(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)], [SMALL_W, SMALL_H]);
-			if (isOpen) took = performance.now() - began;
+			if (wasOpen) took = performance.now() - began;
 			// The picture of a 3D model waits for a quiet moment, and no other film waits for it.
 			if (!picture && !film.closed) film.waits = setTimeout(() => {
 				film.waits = 0;
