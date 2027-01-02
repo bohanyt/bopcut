@@ -329,6 +329,22 @@ fn Editor.show_time(mut s: Editor, at: i64) {
     if x < 0.0 || x >= tracks_w(s) { s.scroll_to(s.playhead - s.ticks(tracks_w(s) / 4.0)) }
 }
 
+/// Two presses on a clip at this point of the window: the moment under it shows, and a text has its words open.
+fn Editor.look_in(mut s: Editor, id: str, x: f32) {
+    let c = s.scene().clip(id) ?? return
+    let is_text = c.content is .Text(_)
+    let (from, last) = (c.start.ticks, c.end().ticks - s.work.project.settings.fps.grid().length(1).ticks)
+    s.pick(id, false)
+    s.seek(std.num.clamp(s.scroll + s.ticks(x - s.tracks_x()), from, std.num.max(last, from)))
+    if is_text { s.open_words() }
+}
+
+fn Editor.open_words(mut s: Editor) {
+    s.playing = false
+    s.open_drawer(.Settings)
+    s.ask_focus("words")
+}
+
 /// Moves the playhead by whole frames.
 fn Editor.go_frames(mut s: Editor, frames: i64) {
     let grid = timeline.How.of(s.work.project).fps.grid()
@@ -741,11 +757,12 @@ priv fn Editor.begun_with(s: Editor, to: u64, clips: Vec<project.Clip>) -> Vec<p
 }
 
 /// Where a new clip begins that was asked for at `at`. A song that is longer than all of the film belongs under it, also when
-/// the film was just played to its end.
+/// the film was just played to its end, or cut a moment before it.
 fn Editor.begins_at(s: Editor, to: u64, c: project.Clip, at: i64) -> i64 {
-    let scene = s.work.project.scenes[to]
-    let end = scene.duration().ticks
-    if c.content is .Sound(_) && !scene.tracks.main.clips.is_empty() && at >= end && c.duration.ticks > end { 0 } else { at }
+    if !(c.content is .Sound(_)) { return at }
+    let end: i64 = 0
+    for one in s.work.project.scenes[to].tracks.main.clips { end = std.num.max(end, one.end().ticks) }
+    if end > 0 && at > end - SECOND && c.duration.ticks > end { 0 } else { at }
 }
 
 /// The scene a waiting file goes into. Says so when it is gone: the file stays among the media.
@@ -835,7 +852,7 @@ fn Editor.put_on(mut s: Editor, to: u64, how: timeline.How, move clip: project.C
 fn Editor.show_new(mut s: Editor, first: bool, clips: Vec<str>) {
     if first {
         // Under fingers it begins in the middle, and more than half of it in view would be small.
-        if s.x_of(s.length) > tracks_w(s) { if s.fingers { s.zoom = s.zoom_that_fits(0.95) } else { s.show_all() } }
+        if s.x_of(s.length) > tracks_w(s) { if s.fingers { s.zoom = s.zoom_that_fits(s.length, 0.95) } else { s.show_all() } }
         return
     }
     if clips.is_empty() { return }

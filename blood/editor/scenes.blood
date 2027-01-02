@@ -110,7 +110,8 @@ priv fn Editor.arrive(mut s: Editor, playhead: i64) {
     s.stale = true
     s.look()
     s.playhead = std.num.clamp(playhead, 0, s.length)
-    s.zoom = s.zoom_that_fits(0.95)
+    // A song that goes on after the film would make the film small.
+    s.zoom = s.zoom_that_fits(s.film_end(), 0.95)
     s.scroll = 0
     s.down = 0.0
 }

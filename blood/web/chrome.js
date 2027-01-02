@@ -27,7 +27,7 @@ import { showOverlays } from "./overlays.js";
 import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { turnSoundPlace } from "./finding.js";
-import { showHandles } from "./handles.js";
+import { openWords, showHandles } from "./handles.js";
 import { sceneHands } from "./scene-hands.js";
 import { pullSheet } from "./sheet.js";
 import { drawPose } from "./posing.js";
@@ -312,6 +312,7 @@ export function showPageChrome(surface, player, recordKey) {
 			field?.setSelectionRange(field.value.length, field.value.length);
 			// Or for a part of a panel. Its room is there after this frame.
 			const part = /^part (.*)$/s.exec(laid.focus)?.[1];
+			if (laid.focus === "words") openWords();
 			if (part) places.turnTo(laid.open, inOpen, part);
 			if (part) requestAnimationFrame(() => (drawer !== "settings" && binPanel.reveal(part)) || (drawer !== "bin" && (settingsPanel.reveal(part) || list.reveal(part))));
 		}

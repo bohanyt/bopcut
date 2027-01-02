@@ -1,0 +1,49 @@
+/// What somebody does who never edited: presses everything twice, and Enter on what is selected.
+namespace editor.window_tests
+
+/// A film of ten seconds with a text on it, and a song of a hundred that begins at `from` milliseconds.
+fn with_song(from: i64) -> str {
+    project_json("s", [scene_json("s", "Main scene", "\"isMain\":true,", [track_json("t1", "Titles", "text", [clip_json(5, "Title", TEXT, 4000, 2000)])], track_json("t2", "Video", "video", [clip_json(1, "Trip", video("m1"), 0, 10000)]), [track_json("t3", "Audio", "audio", [clip_json(8, "Song", sound("s1"), from, 100000)])])])
+}
+
+test "a project opens as near as its pictures allow, however long the song under it is" {
+    let p = open_with(with_song(0))
+    assert p.app.length == 100000 * 120
+    let end = p.app.x_of(10000 * 120)
+    assert end > 300.0 && end <= 1000.0 - SIDE
+}
+
+test "two presses on a clip show the moment under the pointer, and those on a text open its words" {
+    let p = open_with(with_song(0))
+    p.press(clip(1, 1))
+    assert p.app.playhead == 0 && p.app.lay_out().focus.is_empty()
+    p.press(clip(1, 1))
+    assert p.picked() == "c1" && (p.app.playhead - 5000 * 120).abs() < 6000
+    assert p.app.lay_out().focus.is_empty() && !p.app.work.is_open()
+    p.now += 1000000000
+    for _ in 0..2 { p.press(clip(0, 5)) }
+    let laid = p.app.lay_out()
+    assert p.picked() == "c5" && laid.focus == "words" && laid.asked == 1
+    // Nothing of it is a step of the project.
+    assert p.app.work.undo_label() is .None && p.spot(5) == (4000, 2000)
+}
+
+test "Enter opens the words of the selected text, and does nothing for a video" {
+    let p = open_with(with_song(0))
+    p.press(clip(1, 1))
+    p.key(13, 0)
+    assert p.app.lay_out().asked == 0
+    p.press(clip(0, 5))
+    p.key(13, 0)
+    assert p.app.lay_out().focus == "words" && p.app.lay_out().asked == 1
+}
+
+test "a song that comes in the last second of the film lies under all of it, and before that where the playhead is" {
+    for (at, from) in [(9500i64, 0i64), (5000i64, 5000i64)] {
+        let p = open_with(project_json("s", [scene_json("s", "Main scene", "\"isMain\":true,", [], track_json("t2", "Video", "video", [clip_json(1, "Trip", video("m1"), 0, 10000)]), [])]))
+        p.seek(at)
+        p.drop_file(7, "song.wav", -1.0, -1.0)
+        p.opened(7, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":10800000,\"first\":0,\"count\":0}")
+        assert p.new_one() == ("song.wav", from)
+    }
+}

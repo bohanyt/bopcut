@@ -112,6 +112,10 @@ pub enum Msg {
     GrabSign { id: str, x: f32, y: f32 }
     GrabLoud { id: str, x: f32, y: f32 }
     RestLoud(str)
+    /// A clip was pressed twice, at this point of the window: that moment shows, and the words of a text can be typed.
+    LookIn { id: str, x: f32 }
+    /// The words of the selected text can be typed.
+    Words
     /// The sheet of a phone: open at a part of a tab, and shut. And the menu of a track, or of the ground without one.
     OpenPart { place: Drawer, feature: str, part: str }
     CloseDrawer
@@ -356,19 +360,26 @@ pub fn Editor.report(s: Editor) -> [f64; 19] {
     ]
 }
 
-/// The largest step at which the scene takes no more than this share of the view.
-fn Editor.zoom_that_fits(s: Editor, share: f32) -> u64 {
-    if s.length == 0 { return FIRST_ZOOM }
+/// Where the last picture or text ends, or the last sound where there is nothing else. An export ends there too.
+fn Editor.film_end(s: Editor) -> i64 {
+    let end: i64 = 0
+    for r in s.rows { if !(r.place is .Audio(_)) { end = std.num.max(end, r.end()) } }
+    if end > 0 { end } else { s.length }
+}
+
+/// The largest step at which so much of the scene takes no more than this share of the view.
+fn Editor.zoom_that_fits(s: Editor, length: i64, share: f32) -> u64 {
+    if length == 0 { return FIRST_ZOOM }
     let best: u64 = 0
     let room = tracks_w(s) * share
-    for i in 0..ZOOM.len() { if i % ZOOM_JUMP == 0 && ZOOM[i] <= ZOOM[FIRST_ZOOM + 2 * ZOOM_JUMP] && s.length.to_f64() / SECOND.to_f64() * ZOOM[i].to_f64() <= room.to_f64() { best = i } }
+    for i in 0..ZOOM.len() { if i % ZOOM_JUMP == 0 && ZOOM[i] <= ZOOM[FIRST_ZOOM + 2 * ZOOM_JUMP] && length.to_f64() / SECOND.to_f64() * ZOOM[i].to_f64() <= room.to_f64() { best = i } }
     best
 }
 
 /// All of the scene in view, from its start.
 fn Editor.show_all(mut s: Editor) {
     // Under fingers its start is in the middle.
-    s.zoom = s.zoom_that_fits(if s.fingers { 0.48 } else { 0.95 })
+    s.zoom = s.zoom_that_fits(s.length, if s.fingers { 0.48 } else { 0.95 })
     s.scroll_to(0)
 }
 
@@ -595,6 +606,8 @@ impl ui.App<Msg> for Editor {
             .GrabFine { id, fine, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_fine(id, fine, x, y) }
             .GrabLoud { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_loud(id, x, y, false) }
             .RestLoud(id) => { s.note = ""; s.rest_loud(id) }
+            .Words => s.open_words()
+            .LookIn { id, x } => { s.note = ""; s.look_in(id, x) }
             .DragTo { x, y, free } => { if !s.rests_on_sign(x, y) { s.drag_to(x, y, free) } }
             .Drop => {
                 // Nothing moved: the press was meant for the sign.

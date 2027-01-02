@@ -32,7 +32,7 @@ fn Editor.take_in_hands(mut s: Editor, fingers: bool, phone: bool, sideways: boo
     let same = s.settings.clone()
     s.settle_in(move same)
     // A window opens its project before it hears of hands: how much fits was reckoned without them.
-    if first { s.zoom = s.zoom_that_fits(0.95) }
+    if first { s.zoom = s.zoom_that_fits(s.film_end(), 0.95) }
 }
 
 // The sheet ---------------------------------------------------------------------------------------

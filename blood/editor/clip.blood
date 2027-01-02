@@ -379,6 +379,7 @@ priv fn clip_input(s: Editor, c: project.Clip, left: bool, right: bool, move e: 
             if is_plain && (clicks == 2 || !s.fingers) && grip_at(e.x, e.rect.w, left, right) == .Body && s.on_loud(c, e.x, e.y, e.rect.w, e.rect.h, e.rect.x) {
                 return .Send(if clicks == 2 { Msg.RestLoud(c.id.clone()) } else { Msg.GrabLoud { id: c.id.clone(), x, y } })
             }
+            if is_plain && clicks == 2 && grip_at(e.x, e.rect.w, left, right) == .Body { return .Send(.LookIn { id: c.id.clone(), x }) }
             .Send(.Grab { id: c.id.clone(), grip: grip_at(e.x, e.rect.w, left, right), x, y, more: e.mods.cmd || e.mods.shift })
         }
         .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id: c.id.clone(), x, y: e.rect.y + e.y })
