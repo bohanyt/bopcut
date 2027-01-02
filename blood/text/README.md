@@ -19,7 +19,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.ticker` | `text`, `start`, `duration`, `id`, `track`, `speed` (1), `y`, a look | One line of words that runs from right to left near the bottom, as below the news, at about 11 letters a second, with words from the first frame on: they come again and again across the whole frame, without a gap, and the text has them once (`ticker.at` is how far they have run). As long as the main track when nobody says how long |
 | `text.style` | `clip` or `track`, `style`, a look | A look for one text, a track, or all captions. A style with a name replaces the old look; size and place stay unless they are named |
 | `text.styles` | | The names there are, the one chosen for what comes, the one for `captions`, what was taken away (`gone`), and the `fonts` that are here |
-| `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name, for every project. `default` chooses it for new texts and captions |
+| `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name, for every project. `default` chooses it for new texts and captions. One that was made larger by its corners is kept in the size it is seen in, and saved in the tab it is worn at once |
 | `text.forget` | `name` | Takes a style away: a saved one, or one of the six there always are |
 | `text.bring_back` | `name` | Brings one back that was taken away, without a name the last one |
 | `text.caption` | `words`, or a list for each file; `clip`, `media` or `timeline`; `count` (3), `said`, `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording. `said` is `[[from, to], …]`: only the words in these times, for one of several people in a file |

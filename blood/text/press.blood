@@ -171,7 +171,17 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             v.text("name", value)
             // Without it only this project would have the style.
             hand_on(ask, mut v)
-            return again(p, "save", v)?
+            // The text has that style from now on, and with a caption all those of its track.
+            let worn = timeline.claimed(p, wearing(s, others_of(s, ["${first}"]), "${value}"))
+            return match again(p, "save", v)? {
+                .Does { label, edits, values } => {
+                    let all = edits.clone()
+                    all.append_move(worn)
+                    .Does { label: label.clone(), edits: all, values: values.clone() }
+                },
+                .Says { values, text } => if worn.is_empty() { .Says { values: values.clone(), text: text.clone() } } else { .Does { label: "Save style", edits: worn, values: values.clone() } },
+                other => other.clone(),
+            }
         }
         "font" | "otherFont" => {
             if value.is_empty() { return feature.says(feature.Values.new()) }

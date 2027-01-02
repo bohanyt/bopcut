@@ -93,7 +93,21 @@ test "a style, its place and its words are a press each" {
     assert pressed(mut c, "cap-1", "bold").starts_with("ok") && setting(c.project, "cap-1", "fontWeight") == "\"normal\""
     assert wrote(mut c, "cap-1", "save", "Mine").starts_with("ok")
     assert shown(c, r#"{"clips":[],"at":0}"#).contains("|sample style:Mine=|")
+    // They wear it now.
+    assert shown(c, r#"{"clips":["cap-3"],"at":0,"place":"settings"}"#).contains("|sample style:Mine=now|")
     assert send(mut c, "press", r#"{"key":"forget:Mine","clips":[],"at":0}"#).starts_with("ok") && !shown(c, r#"{"clips":[],"at":0}"#).contains("Mine")
+}
+
+test "a style saved from a caption that was made larger by its corner has that size" {
+    let c = captioned()
+    let size = setting(c.project, "cap-1", "fontSize")
+    let wide = setting(c.project, "cap-1", "caption.maxWidth")
+    let _ = try c.run("larger", [project.Edit.set_param("s", "cap-1", key, .Some(.Number(2.0))) for key in ["transform.scaleX", "transform.scaleY"]], .Strict)
+    assert wrote(mut c, "cap-1", "save", "Large").starts_with("ok")
+    assert setting(c.project, "cap-1", "transform.scaleX") == "1" && setting(c.project, "cap-1", "fontSize") != size && setting(c.project, "cap-1", "caption.maxWidth") != wide
+    let large = setting(c.project, "cap-1", "fontSize")
+    assert pressed(mut c, "cap-3", "style:Bold").starts_with("ok") && pressed(mut c, "cap-3", "style:Large").starts_with("ok")
+    assert setting(c.project, "cap-1", "fontSize") == large
 }
 
 test "numbers are held to their slider, and the words are shared out again" {
