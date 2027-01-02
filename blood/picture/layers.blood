@@ -440,27 +440,38 @@ priv fn background_of(work: Work, s: project.Scene, time: tempo.Time, canvas: pr
     let set = work.p.settings.background
     if set.text("type") != .Some("blur") { return .Some(.Color(set.text("color") ?? "#000000")) }
     let pictures: Vec<Source> = []
-    put_behind(work, s, time, [s.id.clone()], mut pictures)
+    put_behind(work, s, .None, time, [s.id.clone()], mut pictures)
     .Some(.Blur { pictures, intensity: set.number("blurIntensity") ?? USUAL_BLUR })
 }
 
-/// The pictures of the main track, and of a compound clip on it those of its own main track. `above` are the scenes it is in.
-priv fn put_behind(work: Work, s: project.Scene, time: tempo.Time, above: Vec<str>, mut pictures: Vec<Source>) {
+/// The pictures of the main track, and of a compound clip on it those of its own main track, or of the angle that it shows
+/// in place of that. `above` are the scenes it is in.
+priv fn put_behind(work: Work, s: project.Scene, angle: Option<str>, time: tempo.Time, above: Vec<str>, mut pictures: Vec<Source>) {
     let .Some(index) = index_in(work.pic, s.id) else { return }
-    if s.tracks.main.hidden { return }
-    let main = s.tracks.main.clips.view_of()
-    for i in playing(index.tracks[s.tracks.overlay.len()], main, time) {
+    let track = s.tracks.main
+    let at = s.tracks.overlay.len()
+    let is_angle = false
+    if s.angles is .Some(angles) && angles.tracks.contains(track.id) && shown_angle(s, angle) is .Some(shown) {
+        is_angle = true
+        if s.tracks.overlay.find_index({ t => t.id == shown }) is .Some(i) {
+            track = s.tracks.overlay[i]
+            at = i
+        }
+    }
+    if track.hidden && !is_angle { return }
+    let main = track.clips.view_of()
+    for i in playing(index.tracks[at], main, time) {
         let c = main[i]
         if c.hidden { continue }
         match c.content {
             .Video(media) => pictures.push(.Video { media: media.clone(), time: source_time(c, time) }),
             .Image(media) => pictures.push(.Image(media.clone())),
-            .Compound { scene, .. } => {
+            .Compound { scene, angle } => {
                 if above.any({ id => id == scene }) { continue }
                 let .Some(inner) = work.p.scene(scene) else { continue }
                 let on = above.clone()
                 on.push(scene.clone())
-                put_behind(work, inner, time.sub(c.start).add(c.trim_start), on, mut pictures)
+                put_behind(work, inner, angle.clone(), time.sub(c.start).add(c.trim_start), on, mut pictures)
             }
             _ => {}
         }

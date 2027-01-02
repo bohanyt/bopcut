@@ -93,6 +93,14 @@ test "what lies behind the layers" {
     let q = project_of("${scene_of("s", compound_of("c", "in", ""), "", "")},$inside")?
     q.settings.background.set("type", .Text("blur"))
     assert behind(q) == .Some(.Blur { pictures: [.Image("a")], intensity: 10.0 })
+    // Of one with angles what the chosen one shows, its own first one when none is.
+    let second = image_of("second", 0, 100).replace("\"mediaId\":\"a\"", "\"mediaId\":\"b\"")
+    let cams = scene_of("in", image_of("first", 0, 100), track_of("two", second, true), ",\"multicam\":{\"angles\":[\"in-main\",\"two\"]}")
+    for (angle, wanted) in [("", "a"), (",\"angle\":\"two\"", "b")] {
+        let r = project_of("${scene_of("s", compound_of("c", "in", angle), "", "")},$cams")?
+        r.settings.background.set("type", .Text("blur"))
+        assert behind(r) == .Some(.Blur { pictures: [.Image(wanted.clone())], intensity: 10.0 })
+    }
     assert frame_at(p, "gone", tempo.Time.ZERO, Media {}) == .None
 }
 
