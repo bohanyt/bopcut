@@ -122,6 +122,37 @@ priv fn set_words(mut c: project.Clip, words: Vec<project.Word>) {
     c.content = .Text(.Some(move caption))
 }
 
+/// A caption that was cut in two at `at`: each part says the words it has the middle of. When one part would have
+/// none both keep the whole text, as any other text does.
+priv fn share_said(s: project.Scene, mut w: Work, left: u64, right: u64, at: tempo.Time) {
+    let c = clip_from(s, place_of(w, left))
+    let .Text(.Some(caption)) = c.content else { return }
+    let zero = w.pieces[left].start.sub(w.pieces[left].trim_start)
+    let start = w.pieces[left].start
+    let end = end_of(w.pieces[right])
+    let first: Vec<project.Word> = []
+    let rest: Vec<project.Word> = []
+    for x in caption.words {
+        let from = zero.add(tempo.Time.seconds(x.start))
+        let to = zero.add(tempo.Time.seconds(x.end))
+        let middle = from.add(to.sub(from).div(2))
+        if middle < start || middle >= end { continue }
+        let is_first = middle < at
+        let least = if is_first { start } else { at }
+        let most = if is_first { at } else { end }
+        let word = x.clone()
+        word.start = from.max(least).sub(least).to_seconds()
+        word.end = to.min(most).sub(least).to_seconds()
+        if is_first { first.push(move word) } else { rest.push(move word) }
+    }
+    if first.is_empty() || rest.is_empty() { return }
+    for (i, words) in [(left, first), (right, rest)] {
+        w.pieces[i].trim_start = tempo.Time.ZERO
+        w.pieces[i].trim_end = tempo.Time.ZERO
+        change(s, mut w, i) { mut c => set_words(mut c, words) }
+    }
+}
+
 /// A wave of the sound of a clip (`picture.WAVE`). It goes with it as a caption does, but for its times: at a side
 /// where it is as long as the clip it stays so, also when the clip gets longer.
 priv fn is_wave(c: project.Clip) -> bool { c.content is .Graphic(kind) && kind == picture.WAVE }

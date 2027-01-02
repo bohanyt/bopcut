@@ -318,7 +318,8 @@ pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: temp
         if leader(s, w, i) is .Some(j) && cut.contains(j) && old_clip(s, w, i).links.caption_of.is_some() { continue }
         match keep {
             .Both => {
-                let _ = cut_in_two(s, mut w, mut ids, i, at)
+                let right = cut_in_two(s, mut w, mut ids, i, at)
+                share_said(s, mut w, i, right, at)
             }
             .Left => cut_end(s, how, mut w, i, at.sub(end_of(w.pieces[i]))),
             .Right => cut_start(s, how, mut w, i, at.sub(w.pieces[i].start)),
