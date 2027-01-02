@@ -67,6 +67,23 @@ priv fn rows_of(c: project.Clip, frame: project.Size) -> Vec<f64> {
     rows
 }
 
+/// Where the game above ends and the face below begins while this caption shows, as pixels below the middle of the frame.
+/// A caption lies there, between the two: where captions are put else it would cover the eyes. What `place.halves` says of
+/// its box is "left top width height side share", without a share where both have a half.
+priv fn seam_over_face(s: project.Scene, c: project.Clip, frame: project.Size) -> Option<f64> {
+    for t in s.tracks.overlay {
+        if t.hidden { continue }
+        for face in t.clips {
+            if face.hidden || face.start >= c.end() || c.start >= face.end() { continue }
+            let words = std.text.split_whitespace(face.params.text("half.box") ?? continue)
+            if words.len() < 5 || words[4] != "bottom" { continue }
+            let share = if words.len() > 5 { std.num.parse_f64(words[5]) catch { std.Malformed { .. } => 50.0 } } else { 50.0 }
+            return .Some(std.f64.round((share / 100.0 - 0.5) * frame.height))
+        }
+    }
+    .None
+}
+
 /// The middle of a caption whose lower edge is where captions have it.
 priv fn low_place(c: project.Clip, frame: project.Size) -> f64 {
     let y = std.f64.round(low_edge(frame) - lines_height(c, frame) / 2.0)
