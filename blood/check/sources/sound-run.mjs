@@ -116,6 +116,17 @@ try {
 	const worked = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]], settings: { compOn: true, compThreshold: -30, satOn: true } }, { ...tone([[0, 0.5, 0], [4, 0.5, 6]], { keepsPitch: true }), clip: "c2" }], from: 0, seconds: 1.6 });
 	t.check(worked.worst < 1e-3 && worked.compared > 40000 && worked.late === 0 && worked.notes.length === 0, "played with effects and at another speed, it is the mix of an export too", `at most ${worked.worst.toExponential(1)} apart (at ${worked.worstAt.toFixed(4)} s), ${worked.late} pieces late, ready ${(worked.lead * 1000).toFixed(0)} ms ahead at least ${JSON.stringify(worked.apart)} ${worked.notes.join(" ")}`);
 
+	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
+	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
+	const long = await read("long.wav");
+	t.check(long.lengths.join() === Array(7).fill(480000).join() && long.off < 1e-4 && long.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${long.lengths.join(", ")}, at most ${long.off.toExponential(1)} from the tone it should be`);
+	const part = await read("long.wav", { from: 8.5, to: 21 });
+	t.check(part.lengths.join() === "480000,120000" && part.off < 1e-4, "and so has a part of it", `${part.lengths.join(", ")}, at most ${part.off.toExponential(1)} off`);
+	const own = await read("tone44.wav");
+	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
+	const small = await read("clicks.m4a", { level: 0.4 });
+	t.check([24000, 48000, 72000, 96000].every((want) => small.clicks.some((at) => Math.abs(at - want) <= 48)), "clicks of a compressed file are within a millisecond of their place", small.clicks.join(" "));
+
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));
 } catch (e) {
