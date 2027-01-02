@@ -1,0 +1,46 @@
+try-w7-box 19238b98088b36fd554288dbbe4b0a09ca01ec65 red 2027-01-02T02:49:21Z 2027-01-02T03:01:34Z
+green check 8s
+green fetch packages 2s
+green build server modules 96s
+green build page module 122s
+green pack for a website 0s
+green layout 0s
+green wants 0s
+green exports 0s
+green frames without a page 1s
+green page test 1s
+green scripts 21s
+green subject daily 32s
+green subject menu 11s
+green native interface 101s
+green native rules 124s
+green subject daily-film 80s
+green subject clips 7s
+green subject copies 8s
+green subject lanes 21s
+green subject panels 23s
+green subject scenes 9s
+green subject tracks 10s
+green subject phone 67s
+green host and server 550s
+red subject box 33s  (red twice, the second time alone)
+    ! FAIL  over hundreds of clips it stays fast, and so does what comes after  (525 clips, 120 frames: work 30.5 / 36.5 / 41.0 ms, between frames 33.3 / 50.0 / 50.1 ms (middle / 95% / worst); let go 70 ms (place 8, sound 10, looks 5, animation 4, text 7, shapes 1, model 1, moments 3, cutout 1); a move
+    ---- log
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | box
+    |   ok    a box selects the clips it touches
+    |   ok    what it selected is deleted, moved, copied and joined, each in one step
+    |   ok    Shift and Ctrl add to what is selected, and Escape gives back what was
+    |   ok    a press on empty ground deselects and takes the playhead there, and a clip still moves
+    |   ok    a pen pulls a box as the mouse does
+    |   ok    the settings show what the selected clips have in common, and the preview a box around each  (Transform, Text, Sound, Effects, Animation; 60 boxes, and a move of the playhead with them 13 ms)
+    |   ok    it works in an open compound clip
+    |   ok    the tracks go along at the edges, sideways and down, while the pointer rests there  (6.6 s in 0.7 s)
+    |   525 clips, 120 frames: work 30.5 / 36.5 / 41.0 ms, between frames 33.3 / 50.0 / 50.1 ms (middle / 95% / worst); let go 70 ms (place 8, sound 10, looks 5, animation 4, text 7, shapes 1, model 1, moments 3, cutout 1); a move of the playhead 67 ms; Delete 136 ms; a move of 525 held clips 49 ms
+    |   FAIL  over hundreds of clips it stays fast, and so does what comes after  (525 clips, 120 frames: work 30.5 / 36.5 / 41.0 ms, between frames 33.3 / 50.0 / 50.1 ms (middle / 95% / worst); let go 70 ms (place 8, sound 10, looks 5, animation 4, text 7, shapes 1, model 1, moments 3, cutout 1); a move 
+    |   ok    no errors in the tab
+    |   ok    no errors in the page
+    |   box took 32.4 s
+    | 
+    | 11 checks, 1 failed, 33 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
