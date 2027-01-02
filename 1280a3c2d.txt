@@ -1,4 +1,5 @@
-try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 green 2027-01-02T03:36:02Z 2027-01-02T03:48:06Z
+try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 red 2027-01-02T03:36:02Z 2027-01-02T03:48:06Z
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself; first written as green by mistake)
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 13s
 green packages beside the page 0s

@@ -1,4 +1,5 @@
-try-w10-shots a1dd8e6a50563476e07dbd955d4a774b9339183a green 2027-01-02T03:34:57Z 2027-01-02T03:47:01Z
+try-w10-shots a1dd8e6a50563476e07dbd955d4a774b9339183a red 2027-01-02T03:34:57Z 2027-01-02T03:47:01Z
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself; first written as green by mistake)
 green check 7s
 green packages beside the page 0s
 green build server modules 88s
