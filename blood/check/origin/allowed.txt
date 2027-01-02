@@ -198,6 +198,7 @@ text Auto snapping
 
 # A key of the keyboard.
 text Alt
+text Shift
 
 # What every player and editor calls these.
 text Mute
