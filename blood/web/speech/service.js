@@ -11,7 +11,7 @@ export const keepKey =
 			const said = await fetch(`${address}/words`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(message) })
 				.then((answer) => answer.json())
 				.catch(() => ({}));
-			if (!said.ok) throw refused(said.why ?? "The editor's server does not answer.");
+			if (!said.ok) throw refused(said.why ?? "bopcut doesn't answer. Is it still running?");
 		};
 		await ask({ key });
 		await ask({ test: true }).catch(async (error) => {

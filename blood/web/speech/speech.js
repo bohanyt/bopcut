@@ -53,7 +53,7 @@ export class Speech {
 
 	/** The models the server has: `[{ id, bytes, here, ready, offered, site }]`. */
 	async known() {
-		const gone = () => new Unheard("away", "The editor's server does not answer.", "bopcut tidak menjawab. Masih jalan?");
+		const gone = () => new Unheard("away", "bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?");
 		const answer = await this.fetch(this.models).catch(() => {
 			throw gone();
 		});
@@ -190,7 +190,7 @@ class Run {
 				answer = await speech.fetch(`${speech.models}/${encodeURIComponent(model)}`, { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify(first ? { go: true } : {}) });
 			} catch (error) {
 				signal.throwIfAborted();
-				throw new Unheard("away", `The editor's server does not answer: ${error.message}`, "bopcut tidak menjawab. Masih jalan?");
+				throw new Unheard("away", `bopcut doesn't answer: ${error.message}`, "bopcut tidak menjawab. Masih jalan?");
 			}
 			const said = await answer.json().catch(() => ({}));
 			if (answer.status === 200) return;

@@ -44,7 +44,7 @@ export class Cutouts {
 		if (what === "people") return { lacks: [], bytes: 0, ready: true, site: "" };
 		const answer = await this.fetch(this.models).catch(() => null);
 		const said = await answer?.json().catch(() => ({}));
-		if (!answer?.ok) throw new Uncut("away", said?.why ?? "The editor's server does not answer.");
+		if (!answer?.ok) throw new Uncut("away", said?.why ?? "bopcut doesn't answer. Is it still running?");
 		const names = ["library", "characters", ...(what === "box" ? ["follow"] : [])];
 		const known = names.map((id) => (Array.isArray(said?.models) ? said.models.find((one) => one?.id === id) : null));
 		if (known.includes(undefined) || known.includes(null)) throw new Uncut("model", "The editor's server does not know the models for this. Close the editor and start it again, so that both are of one version.");
@@ -154,7 +154,7 @@ class Run {
 				answer = await cutouts.fetch(`${cutouts.models}/${name}`, { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify(first ? { go: true } : {}) });
 			} catch (error) {
 				signal.throwIfAborted();
-				throw new Uncut("away", `The editor's server does not answer: ${error.message}`);
+				throw new Uncut("away", `bopcut doesn't answer: ${error.message}`);
 			}
 			const said = await answer.json().catch(() => ({}));
 			if (answer.status === 200) return;

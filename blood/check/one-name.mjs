@@ -111,7 +111,7 @@ const TWO_THINGS = {
 };
 
 /** What a pair stands in: a call that says something, or a row of a table. */
-const SAYS = /\b(?:Say|say|title|hint|button|toggle|field|fold|choice|color|number|curve|easing|shared|setting|item|stop|told|tell|line|share|degrees|tint_line|word|sign_tile|one_of|slider_part|made_slider)\([^"`()]*$|\w"?: \[$|^: \[$|= \[\s*$|(?:=> |= |\[\s*|, |\{ |^\s*)\($/;
+const SAYS = /\b(?:Say|say|Unheard|Uncut|title|hint|button|toggle|field|fold|choice|color|number|curve|easing|shared|setting|item|stop|told|tell|line|share|degrees|tint_line|word|sign_tile|one_of|slider_part|made_slider)\([^"`()]*$|\w"?: \[$|^: \[$|= \[\s*$|(?:=> |= |\[\s*|, |\{ |^\s*)\($/;
 /** These have tables of other things. */
 const ELSE = /^(app\/(?!window|setup)|server|feature|core|corecheck|agent|contracts|picture|project|timeline|reel|story)\/|^web\/(space|sources|gpu|host|frame|fonts|player|sound|draw|measure|ui|letters|stickers)\/|^web\/alone\/(store|bundle)\.js|^sound\/(kinds|loudness)\.blood|^editor\/clip_menu\.blood|^shapes\/signs\.blood|^model\/(pose|made|move)\.blood|^app\/tray\.js/;
 
