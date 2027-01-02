@@ -199,3 +199,12 @@ test "what is pasted into a 3D scene begins at the playhead, beside what is ther
     assert look(after(there, paste(there, closing(.Main), mut fresh(), copy(from, ["p"])?, sec(1.0))?)?) == "video n2: n1 1-3\nmain m:"
     assert look(after(there, paste(there, closing(.Main), mut fresh(), copy(from, ["a"])?, sec(1.0))?)?) == "video n2: n1 1-4\nmain m:"
 }
+
+test "what was cut from the main track of a 3D scene comes back at the playhead too" {
+    let s = scene_of("main m: a 0-3")
+    s.space = .Some("3d")
+    let from = copy(s, ["a"])?
+    let there = scene_of("main m:")
+    there.space = .Some("3d")
+    assert look(after(there, paste(there, closing(.Main), mut fresh(), from, sec(1.0))?)?) == "video n2: n1 1-4\nmain m:"
+}

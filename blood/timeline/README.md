@@ -70,7 +70,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Layers keep their order | copied layers keep their order |
 | On another scene | copies go to the main track and the sound tracks of another scene |
 | On the main track | pasting on the main track; pasted clips keep their times when the main track would move the first of them |
-| Into a 3D scene, at the playhead and beside the main track | what is pasted into a 3D scene begins at the playhead, beside what is there |
+| Into a 3D scene, at the playhead and beside the main track | what is pasted into a 3D scene begins at the playhead, beside what is there; what was cut from the main track of a 3D scene comes back at the playhead too |
 | Hidden, muted and otherwise sounding tracks | copies don't go to a track that is switched off or sounds other than theirs |
 | Cutting leaves what is locked | cutting leaves what is locked |
 
