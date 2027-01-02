@@ -86,7 +86,14 @@ export default async function (first, check, { steps }) {
 		await hand.go(1);
 		await hand.go(3);
 		await tab.evaluate(() => editor.send({ kind: "pickIn", clips: ["late"], more: false }));
-		await page.until(() => document.querySelector('#scene-hands [data-grab^="arrow:"]'), "the arrows of the text");
+		const arrows = () => document.querySelectorAll('#scene-hands [data-grab^="arrow:"]').length;
+		await page.until(arrows, "the arrows of the text").catch(async (error) => {
+			throw Error(`${error.message}: ${JSON.stringify(await tab.evaluate(() => ({ where: editor.where(), picture: editor.picture(), hidden: document.querySelector("#scene-hands")?.hidden, grabs: [...document.querySelectorAll("#scene-hands [data-grab]")].map(({ dataset }) => dataset.grab) })))}`);
+		});
+		// The next picture has the same text, which is not painted for it again.
+		await hand.go(3.2);
+		await page.wait(300);
+		if (!(await tab.evaluate(arrows))) throw Error("the arrows are gone with the next picture");
 	});
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();
