@@ -947,8 +947,8 @@ export class Agents {
 			await this.#dropUnused(project, path).catch(() => {});
 			throw error;
 		} finally {
-			await rm(made, { force: true }).catch(() => {});
-			if (isSent) await rm(from, { force: true }).catch(() => {});
+			// Windows lets go of a file a moment after the program that had it.
+			for (const one of [made, ...(isSent ? [from] : [])]) await rm(one, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 		}
 	}
 

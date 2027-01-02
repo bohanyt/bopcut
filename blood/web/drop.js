@@ -152,7 +152,8 @@ async function take(file, x, y, drop, group) {
 		} else if (taken) send({ kind: "opened", ticket, what: taken.what, media: (await infoFor(taken.info.id)) ?? taken.info });
 		return taken?.isSame ? "same" : "";
 	} catch (error) {
-		// Who stopped it knows that.
+		// Who stopped it knows that, and "Opening" is not true any more.
+		if (error.isStop) note("");
 		send({ kind: "failed", ticket, why: error.isStop ? "" : error.message });
 		return error.isStop ? "" : "missed";
 	}

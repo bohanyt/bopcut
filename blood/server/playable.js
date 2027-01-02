@@ -45,12 +45,17 @@ export const needFFmpeg = (ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg") =>
 	});
 
 let busy = Promise.resolve();
-/** Does `work` when all before it is done. One that is stopped while it waits gives its turn away. */
+/** Does `work` when all before it is done. One that is stopped while it waits gives its turn away, and one that began ends by itself. */
 export function inTurn(work, signal) {
-	const mine = busy.then(() => (signal?.aborted ? null : work()));
+	let began = false;
+	const mine = busy.then(() => {
+		if (signal?.aborted) return null;
+		began = true;
+		return work();
+	});
 	busy = mine.catch(() => {});
 	if (!signal) return mine;
-	return Promise.race([mine, new Promise((_, fail) => signal.addEventListener("abort", () => fail(bad("It was stopped.")), { once: true }))]);
+	return Promise.race([mine, new Promise((_, fail) => signal.addEventListener("abort", () => began || fail(bad("It was stopped.")), { once: true }))]);
 }
 
 /** Runs FFmpeg, and answers "" or what it said last. `told` hears how many seconds are done. */
