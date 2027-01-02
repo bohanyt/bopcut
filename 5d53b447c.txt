@@ -32,3 +32,5 @@ green subject newcomer 108s
 green subject spoken 24s
 green subject cameras 58s
 green subject phone-panels 57s
+green subject both 30s
+green subject phone 68s
