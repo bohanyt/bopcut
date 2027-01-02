@@ -52,20 +52,48 @@ const storedOf = (page) =>
 			return `${all.length} pieces, ${loud.filter((one) => one > 100).length} with a voice, ${loud.filter((one) => !one).length} of zeros; jumps: ${jumps.join(", ") || "none"}`;
 		});
 	});
-/** How loud the browser's microphone is for a second, without the editor's recorder. 0 is silence. */
-const plainMicrophone = (page) =>
-	page.evaluate(async () => {
-		const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, autoGainControl: false, noiseSuppression: false } });
-		const context = new AudioContext();
-		const meter = new AnalyserNode(context, { fftSize: 32768 });
-		context.createMediaStreamSource(stream).connect(meter);
-		await new Promise((done) => setTimeout(done, 1200));
-		const heard = new Float32Array(meter.fftSize);
-		meter.getFloatTimeDomainData(heard);
-		for (const track of stream.getTracks()) track.stop();
-		await context.close();
-		return heard.reduce((most, one) => Math.max(most, Math.abs(one)), 0);
-	});
+/**
+ * Opens the browser's microphone so many times, without anything of the editor. Answers what was heard of those that gave
+ * nothing: in the first half second, two seconds later, and from another one that was opened after it.
+ */
+const plainMicrophones = (page, many) =>
+	page.evaluate(async (many) => {
+		const open = async () => {
+			const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, autoGainControl: false, noiseSuppression: false } });
+			const context = new AudioContext();
+			const meter = new AnalyserNode(context, { fftSize: 16384 });
+			context.createMediaStreamSource(stream).connect(meter);
+			const heard = new Float32Array(meter.fftSize);
+			return {
+				async loud(ms) {
+					await new Promise((done) => setTimeout(done, ms));
+					meter.getFloatTimeDomainData(heard);
+					return Math.round(heard.reduce((most, one) => Math.max(most, Math.abs(one)), 0) * 1000) / 1000;
+				},
+				async close() {
+					const [track] = stream.getTracks();
+					const how = `${track.readyState}${track.muted ? ", muted" : ""}, ${context.state}`;
+					track.stop();
+					await context.close();
+					return how;
+				},
+			};
+		};
+		const silent = [];
+		for (let i = 0; i < many; i += 1) {
+			const one = await open();
+			if (await one.loud(450)) {
+				await one.close();
+				continue;
+			}
+			const later = await one.loud(2000);
+			const how = await one.close();
+			const next = await open();
+			silent.push(`number ${i + 1} (${how}): ${later} later, ${await next.loud(450)} from the next one`);
+			await next.close();
+		}
+		return silent;
+	}, many);
 const voiceSays = (page) => page.evaluate(() => [...document.querySelectorAll("#voice-before, #voice-during, #voice-after, #note")].filter((one) => one.checkVisibility()).map((one) => one.textContent).join(" | "));
 
 /** Opens the export of a film for a file in the browser's own folder, and presses it. */
@@ -530,7 +558,6 @@ const PARTS = {
 			});
 			// Once is luck: what hangs after a sleep hangs only sometimes. ROUNDS of the workflow looks more often.
 			const rounds = Number(process.env.ROUNDS) || 4;
-			const silent = [];
 			for (let begin = 0; begin < rounds; begin += 4) await says(`asleep during a recording${rounds > 4 ? `, from round ${begin + 1}` : ""}: what was said until then is kept, and no hour of silence`, async () => {
 				const all = [];
 				for (let round = begin; round < Math.min(rounds, begin + 4); round += 1) {
@@ -549,12 +576,20 @@ const PARTS = {
 					assert.match(said, /computer slept/, said);
 					assert.ok(long > 2 && long < 20, `it is ${long} s long`);
 					all.push(long.toFixed(1));
-					if (rounds > 4) silent.push(!(await plainMicrophone(page)));
 					await page.close();
 				}
 				return `${all.join(", ")} s`;
 			});
-			if (silent.length) console.log(`      the browser's own microphone was silent in ${silent.filter(Boolean).length} of ${silent.length}`);
+			// Whether it is the made-up microphone of this check that gives nothing now and then.
+			for (let some = 0; rounds > 4 && some < 4; some += 1) await says(`the browser's own microphone, opened 100 times (${some + 1})`, async () => {
+				const plain = await chrome.newPage();
+				await plain.goto(`${editor.at}/alive`);
+				// A page that nobody touched makes no sound, and hears none.
+				await plain.mouse.click(5, 5);
+				const silent = await plainMicrophones(plain, 100);
+				await plain.close();
+				return `${silent.length} gave nothing. ${silent.join("; ")}`;
+			});
 			await says("the clock goes back during a recording", async () => {
 				const other = await editor.make("Clock");
 				const page = await openProject(chrome, editor, other);
