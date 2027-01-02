@@ -60,3 +60,5 @@ green subject panels 24s
 green subject new-voice 54s
 green subject phone 71s
 green subject phone-film 60s
+green subject preview 8s
+green subject projects 15s
