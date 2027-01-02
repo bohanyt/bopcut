@@ -246,6 +246,7 @@ export default async function (page, check) {
 			await page.wait(300);
 			const row = await tab.locator("#tabs").evaluate((one) => ({ names: [...one.querySelectorAll("button")].map(({ ariaLabel }) => ariaLabel).join(), over: one.scrollWidth - one.clientWidth }));
 			equal(row.names, wanted, "the tabs");
+			await page.until((word) => document.querySelector("#head .saved")?.textContent === word, "the word beside the name in the same language", 3000, lang === "id" ? "Tersimpan" : "Saved");
 			await page.press(wanted.split(",")[6], "#tabs");
 			await page.look(`capcut-tabs-${lang}`);
 			equal(await tab.locator('#tabs [aria-selected="true"]').getAttribute("aria-label"), wanted.split(",")[6], "the open tab");

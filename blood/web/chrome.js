@@ -175,10 +175,14 @@ export function showPageChrome(surface, player, recordKey) {
 		else panelDid({ place, feature: open[place], ...what });
 	};
 	/** What is typed after a text came in is for that one. */
-	async function addText(what) {
+	function addText(what) {
 		const { clips } = report();
-		await panelDid({ place: "bin", feature: "text", ...what });
-		requestAnimationFrame(() => requestAnimationFrame(() => report().clips === clips + 1 && report().selected === 1 && typeNext()));
+		const comes = async () => {
+			await panelDid({ place: "bin", feature: "text", ...what });
+			for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+			return report().clips === clips + 1 && report().selected === 1;
+		};
+		typeNext(comes());
 	}
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
@@ -244,6 +248,8 @@ export function showPageChrome(surface, player, recordKey) {
 		setLook(laid.look);
 		if (document.documentElement.lang !== laid.lang) {
 			document.documentElement.lang = laid.lang;
+			// Who listens to the frames was told of this one before: their words come with the next.
+			setTimeout(wake);
 			bar.ariaLabel = say("Tools", "Alat");
 			path.ariaLabel = say("Scenes", "Daftar scene");
 		}

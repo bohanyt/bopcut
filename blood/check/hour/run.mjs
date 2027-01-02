@@ -165,12 +165,16 @@ const key = (name) => page.keyboard.press(name);
 const isOwn = process.env.STYLE === "bopcut";
 const [SPLIT, CUT_RIGHT] = isOwn ? ["s", "e"] : ["Control+Shift+b", "w"];
 const PLACES = { Scenes: ["AI", "AI"], Captions: ["Text", "Teks"], Transitions: ["Effects", "Efek"], Shapes: ["Media", "Media"], Text: ["Text", "Teks"], Media: ["Media", "Media"] };
+/** CapCut's style has these as tabs of their own. */
+const AS_CAPCUT = { Captions: ["Captions", "Caption"], Shapes: ["Stickers", "Stiker"] };
 /** Opens a tab of the bin. */
 async function openTab(english, indonesian = english) {
 	// Two styles have the transitions as a tab of their own.
 	if (!isOwn && english === "Transitions") return press(t(english, indonesian), "#tabs");
-	await press(t(...PLACES[english]), "#tabs");
+	await press(t(...((!isOwn && AS_CAPCUT[english]) || PLACES[english])), "#tabs");
 	await page.waitForTimeout(150);
+	// A place with one part has no names over it.
+	if (!isOwn && !(await page.locator("#bin-places").isVisible())) return;
 	await press(t(english, indonesian), "#bin-places");
 }
 

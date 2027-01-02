@@ -10,12 +10,13 @@ import { spawn } from "node:child_process";
 import { notLocal } from "./agent-http.js";
 import { foreign } from "./http.js";
 import { refuse } from "./media-http.js";
+import { ONLY_MEDIA } from "./only-media.js";
 
 const LONGEST = 15 * 60;
 
 /** What FFmpeg is started with for the sound of `path` from one second to another. */
 export const wordsFor = (path, from, until) => [
-	"-v", "error", "-nostdin", "-ss", from.toFixed(3), "-t", (until - from).toFixed(3), "-i", path,
+	"-v", "error", "-nostdin", "-ss", from.toFixed(3), "-t", (until - from).toFixed(3), ...ONLY_MEDIA, "-i", path,
 	"-map", "0:a:0", "-vn", "-ac", "1", "-af", "aresample=16000:async=1:first_pts=0", "-f", "s16le", "-",
 ];
 

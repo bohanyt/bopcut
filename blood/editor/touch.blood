@@ -148,7 +148,7 @@ priv fn Editor.note_at(s: Editor, x: f32) -> Option<(str, bool)> {
 }
 
 /// Two fingers: one step of the zoom in or out, around the time in the middle.
-fn Editor.pinch(mut s: Editor, closer: bool) { if closer { if s.can_zoom_in() { s.zoom += 1 } } else if s.zoom > 0 { s.zoom -= 1 } }
+fn Editor.pinch(mut s: Editor, closer: bool) { if closer { if s.can_zoom_in() { s.zoom += 1 } } else if s.can_zoom_out() { s.zoom -= 1 } }
 
 /// Tells the page where the times and the tracks are.
 fn draw_reach(s: Editor, h: f32, mut v: ui.View<Msg>) {

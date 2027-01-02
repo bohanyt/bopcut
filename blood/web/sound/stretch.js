@@ -55,16 +55,35 @@ export function heard(points) {
 	return out;
 }
 
-/** The same for a window of `frames` samples from `seconds` on: `first` and `count` are samples of the window. */
+/**
+ * The same for a window of `frames` samples from `seconds` on: `first` and `count` are samples of the window, and `low` and
+ * `high` are only what the window plays. Points can be those of a whole file, hours of it.
+ */
 export function spans(points, seconds, frames, rate) {
-	const all = heard(points);
-	// Nothing is left out: the window is read as a whole.
-	if (all.length === 1) return [{ ...all[0], first: 0, count: frames }];
+	const all = heard(points).map((span) => ({ ...span, ...played(points, Math.max(seconds, span.from), Math.min(seconds + frames / rate, span.to)) }));
+	// Nothing is left out: the window is read as a whole. One that the sound only touches plays nothing of it.
+	if (all.length === 1) return all[0].low <= all[0].high ? [{ ...all[0], first: 0, count: frames }] : [];
 	return all.flatMap((span) => {
 		const first = Math.max(0, Math.ceil((span.from - seconds) * rate - 1e-9));
 		const count = Math.min(frames, Math.ceil((span.to - seconds) * rate - 1e-9)) - first;
 		return count > 0 ? [{ ...span, first, count }] : [];
 	});
+}
+
+/** Between which seconds of the file the points are from one second of the timeline to another. */
+function played(points, from, to) {
+	let [low, high] = [Infinity, -Infinity];
+	if (from > to) return { low, high };
+	for (let p = 3; p < points.length; p += 3) {
+		const [a, b] = [points[p - 3], points[p]];
+		if (b < from || a > to) continue;
+		for (const time of [Math.max(a, from), Math.min(b, to)]) {
+			const media = b > a ? points[p - 1] + ((points[p + 2] - points[p - 1]) * (time - a)) / (b - a) : points[p + 2];
+			[low, high] = [Math.min(low, media), Math.max(high, media)];
+		}
+		if (!(b > a)) [low, high] = [Math.min(low, points[p - 1]), Math.max(high, points[p - 1])];
+	}
+	return { low, high };
 }
 
 export class Stretch {

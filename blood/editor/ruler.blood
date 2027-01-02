@@ -2,7 +2,7 @@
 namespace editor
 
 /// What two times on the ruler can be apart, in tenths of a second.
-const TICKS: [i64; 15] = [1, 2, 5, 10, 20, 50, 100, 150, 300, 600, 1200, 3000, 6000, 18000, 36000]
+const TICKS: [i64; 17] = [1, 2, 5, 10, 20, 50, 100, 150, 300, 600, 1200, 3000, 6000, 18000, 36000, 72000, 144000]
 /// The least room for one time, in points.
 const LABEL_W: f32 = 76.0
 
@@ -33,7 +33,7 @@ fn Editor.fine_steps(s: Editor) -> (i64, i64) {
 }
 
 /// The shortest step from `least` on that is so many points wide and goes into `whole`, or that itself. 0 is no whole: then
-/// it is an hour at most.
+/// it is an hour, or two where an hour has no room for a time.
 priv fn Editor.step_of(s: Editor, room: f32, frame: i64, whole: i64, least: i64) -> i64 {
     for unit in [frame, SECOND, MINUTE] {
         for n in APART {
@@ -43,7 +43,8 @@ priv fn Editor.step_of(s: Editor, room: f32, frame: i64, whole: i64, least: i64)
             if step >= least && whole % step == 0 && s.points(step) >= room { return step }
         }
     }
-    if whole == 0 { 60 * MINUTE } else { whole }
+    if whole != 0 { return whole }
+    if s.points(60 * MINUTE) >= LABEL_W { 60 * MINUTE } else { 120 * MINUTE }
 }
 
 priv fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
