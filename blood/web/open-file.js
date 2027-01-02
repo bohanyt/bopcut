@@ -121,6 +121,7 @@ export async function openFile(file) {
 		throw Error(say("this kind of file is not supported", "jenis file ini tidak didukung"));
 	const url = URL.createObjectURL(file);
 	const id = crypto.randomUUID();
+	let opened = null;
 	try {
 		if (kind === "image") {
 			const bitmap = await createImageBitmap(file).catch(() => {
@@ -130,7 +131,7 @@ export async function openFile(file) {
 			bitmap.close();
 			return { id, name: file.name, what: "image", seconds: PICTURE, url, width, height };
 		}
-		const opened = await openVideo(url);
+		opened = await openVideo(url);
 		const seconds = await lengthOf(opened);
 		// A video file can hold only sound.
 		const { videoWidth: width, videoHeight: height } = opened;
@@ -141,5 +142,9 @@ export async function openFile(file) {
 		if (kind !== "image" && (await isCutOff(file)))
 			throw Error(say("the recording was cut off, and its index at the end is missing. Use the finished recording, or a repaired copy", "rekamannya terputus, jadi indeks di akhir file tidak ada. Pakai rekaman yang selesai, atau salinan yang sudah diperbaiki"));
 		throw error;
+	} finally {
+		// It reads on by itself, and the address may be gone in a moment.
+		opened?.removeAttribute("src");
+		opened?.load();
 	}
 }
