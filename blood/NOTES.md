@@ -802,14 +802,13 @@ With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), t
 ## Language traps
 
 - The VM can't read files of the computer, so samples are Blood source in `samples/`.
-- In the VM, `std.json.push_str` and `Bytes.push_i64` copy the whole buffer on each call. `writer.blood` has its own.
+- In the VM, `std.json.push_str` copies the whole buffer on each call. `writer.blood` has its own.
 - `"#ffffff"` ends an `r#"…"#` text. Use `r##"…"##`.
 - A closure type can't name its failures. Write `fails E` on the function that takes it.
 - A closure that owns what it is given needs `move` on the name: `{ t, move change => … }`.
 - `@inline` is refused on a function whose closure is called in more than one place.
 - In a function that returns `Option`, `x?` leaves early. A test isn't one: write `x is .Some(v)`.
 - `.Some(x) != y` needs the full name, `Option.Some(x)`.
-- The VM never frees memory. Run random tests a few seeds at a time.
 - A random test that fails first looks for a smaller case. In the VM that can run out of time or memory and hide the failure: `--shrink-probes 0` shows it.
 - In a function's signature, `from { … }` comes before `fails`.
 - A `view` into the state that reaches what a function returns is refused (`view_escapes`), also through a call that copies it, and `.clone()` on the result does not help. Make the copy first: `let name = "${c.name}"`.
@@ -818,7 +817,11 @@ With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), t
 - A generic function that calls `std.mem.replace` needs `<T: std.Storable>`.
 - A function can't return a part of a `DocNode` it was given. Check with one call, then take the part where it is used.
 - A failing test with a seed is made smaller for minutes and looks like a hang. Pass `--shrink-probes 0`.
-- A compiler cache belongs to one workspace. With the `BLOOD_DB` of another workspace, `blood check` answers "ok" for that other one.
+- A compiler cache belongs to one workspace. With the `BLOOD_DB` of another one `blood` refuses to work.
+- A package names every package it uses in its own `deps`, also one that comes with another.
+- In a closure on a list, no second closure on the same list (`all.all({ c => all.any(…) })`) where both are written into one call: `call_aliases`. Walk the outer one with a `for`.
+- After a trap every export of the module traps again, `blood_free` too. Only `__blood_last_trap_ptr` still answers.
+- The compiler refuses a workspace whose `toolchain` is an older version than the oldest it knows. `BLOOD_TOOLCHAIN=local` tries it all the same.
 - A `for` walks no text. For its bytes: `let raw: [u8] = text`, then `for b in raw`.
 - `[0u8; 64]` is an array, not a `Vec`. A function that takes `mut out: [u8]` takes either.
 - Every `@export` of a package is in the module, whichever entry is built: `blood build core.wasm.root` and a second root in the same package gave the same bytes. What only checks may call goes into a package of its own that uses the first (`corecheck`).
