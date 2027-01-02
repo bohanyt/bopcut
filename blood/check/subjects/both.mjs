@@ -208,7 +208,7 @@ export default async function (page, check, { steps }) {
 		await page.until(() => (document.querySelector('#head [data-key="waiting"]')?.textContent ?? "") === "1 edit to check", "the edit to check");
 		await page.press("1 edit to check", "#head");
 		await tab.locator("#waiting li").getByText("Reject", { exact: true }).click();
-		await page.until(() => /taken out of the film/.test(document.querySelector("#note")?.textContent ?? ""), "the edit to go", 8000);
+		await page.until(() => /taken out of the video/.test(document.querySelector("#note")?.textContent ?? ""), "the edit to go", 8000);
 		await page.settled();
 		const told = await does([{ do: "agent.read" }]);
 		has(told, "note n1: rejected");
