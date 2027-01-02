@@ -188,7 +188,7 @@ test("the guide of a tutorial is one as well: parts, a wait that plays fast, the
 		await rooms.close();
 		await rm(folder, { recursive: true, force: true });
 	});
-	const list = messagesIn(loadGuides().get("screen").text).flatMap((message) => (message.do === "new" ? [message, { do: "media.add", path: "screen.mp4" }] : [message]));
+	const list = messagesIn(loadGuides().get("screen").text).filter(isHeard).flatMap((message) => (message.do === "new" ? [message, { do: "media.add", path: "screen.mp4" }] : [message]));
 	assert.ok(list.length >= 12, `${list.length} operations`);
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
@@ -822,7 +822,7 @@ test("the words of a song are such a list too: loops behind them, a chorus that 
 		await rooms.close();
 		await rm(folder, { recursive: true, force: true });
 	});
-	const list = messagesIn(loadGuides().get("lyrics").text).flatMap((message) => (message.do === "new" ? [message, ...names.map((path) => ({ do: "media.add", path }))] : [message]));
+	const list = messagesIn(loadGuides().get("lyrics").text).filter(isHeard).flatMap((message) => (message.do === "new" ? [message, ...names.map((path) => ({ do: "media.add", path }))] : [message]));
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
 	const { text } = await agents.tool("read");
