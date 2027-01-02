@@ -535,19 +535,25 @@ export function habits(day) {
 			await does("m", "a note");
 			await key("Escape");
 			const now = await text();
-			const press = async (keys) => {
-				let [was, count, same] = [await text(), 0, 0];
-				while (same < 4 && count < 400) {
+			/** As long as the button for it can be pressed: a busy computer does a press a moment later. */
+			const offered = (which) => page.locator(`#bar [data-key="${which}"]`).evaluate((one) => !one.disabled && one.ariaDisabled !== "true");
+			const press = async (keys, which) => {
+				let count = 0;
+				for (let still = 0; still < 20 && count < 600; ) {
+					if (!(await offered(which))) {
+						await wait(100);
+						if (!(await offered(which))) break;
+					}
+					const was = await text();
 					await key(keys);
 					await wait(25);
-					const is = await text();
-					if (is === was) same++;
-					else [was, same] = [is, 0], count++;
+					if ((await text()) === was) still++, await wait(50);
+					else (still = 0), count++;
 				}
 				return count;
 			};
-			const back = await press("Control+z");
-			const on = await press("Control+Shift+z");
+			const back = await press("Control+z", "undo");
+			const on = await press("Control+Shift+z", "redo");
 			day.same(now, await text(), `${back} steps back and ${on} on`);
 			return `${back} steps back and ${on} on`;
 		},
