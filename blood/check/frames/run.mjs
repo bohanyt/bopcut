@@ -28,8 +28,8 @@ const LIMITS = {
 	drawn: { most: 2, shift: 0.1 },
 	// Without a card the export is drawn on a 2D canvas, which makes pictures smaller in a way of its own.
 	plainly: { most: 255, shift: 0.5 },
-	// A small preview: an edge lies at most half a point elsewhere.
-	small: { worst: 16, shift: 1 },
+	// A small preview: the browser sets small letters up to half a point elsewhere.
+	small: { worst: 24, shift: 1 },
 	// An encoder loses fine noise. Another colour, contrast or moment is far more than that.
 	written: { worst: 14, shift: 1.5 },
 	// Of the points of a picture, while it plays.

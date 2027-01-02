@@ -52,6 +52,11 @@ const UNDER = 0.12;
 const PEN = 0.035;
 const PEN_LENGTH = 7.5;
 const PEN_PART = 0.55;
+/**
+ * A ring that is wider than a curve of the letter is round has holes in Chrome, at some sizes and not at others: over the dot
+ * of an i what lies behind the text shows. So it is drawn once more at these shares of its width, inside itself.
+ */
+const WITHIN = [0.85, 0.6, 0.3];
 /** The room between a text and the edge of its box, and the line around the box, are given for a text of this `fontSize` and grow with the size. */
 const BOX_SIZE = 15;
 /** What `scramble` puts in the place of a letter of these scripts until its turn has come. */
@@ -738,10 +743,28 @@ export class Texts {
 					else ink.fillText(p.text, p.x, p.base);
 				} else if (p.pen > PEN_PART) {
 					ink.globalAlpha = p.alpha * filled(p.pen);
+					const whole = 2 * wide * (p.size === 1 ? 1 : p.size);
+					const stroke = (share) => {
+						ink.lineWidth = whole * share;
+						if (p.maxWidth) ink.strokeText(p.text, p.x, p.base, p.maxWidth);
+						else ink.strokeText(p.text, p.x, p.base);
+					};
 					ink.strokeStyle = style[`stroke.${pass}.color`];
-					ink.lineWidth = 2 * wide * (p.size === 1 ? 1 : p.size);
-					if (p.maxWidth) ink.strokeText(p.text, p.x, p.base, p.maxWidth);
-					else ink.strokeText(p.text, p.x, p.base);
+					stroke(1);
+					// A canvas names a colour that is not see-through as #rrggbb. Letters on their way in would show the rings through each other.
+					const isSolid = ink.strokeStyle.startsWith("#");
+					if (ink.globalAlpha >= 1 && (isSolid || pass === "outer"))
+						for (const share of WITHIN) {
+							if (!isSolid) {
+								// What is there is taken away first, so that the ring stays as see-through as it is.
+								ink.globalCompositeOperation = "destination-out";
+								ink.strokeStyle = "#000";
+								stroke(share);
+								ink.globalCompositeOperation = "source-over";
+								ink.strokeStyle = style[`stroke.${pass}.color`];
+							}
+							stroke(share);
+						}
 				}
 				ink.restore();
 			}

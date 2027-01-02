@@ -94,6 +94,41 @@ report.paint = async (c) => {
  * half as large by the browser. Both have the middle of the text in their own middle, so they are laid middle
  * on middle. Also answers how far the sizes they say for the frame are apart.
  */
+/**
+ * Of an outlined text at each of these scales: the points inside the outline through which one sees what lies behind, and the
+ * most and the least opacity of the outline itself.
+ */
+report.holes = async (c, scales) => {
+	await texts.ready([c.settings]);
+	return scales.map((scale) => {
+		const { image } = new Texts().source(layerOf(c), c.frame, scale);
+		const { width, height } = image;
+		const { data } = image.getContext("2d").getImageData(0, 0, width, height);
+		const opacity = (at) => data[at * 4 + 3];
+		// What can be reached from the edge of the picture lies outside.
+		const outside = new Uint8Array(width * height);
+		const next = [0];
+		outside[0] = 1;
+		while (next.length) {
+			const at = next.pop();
+			const x = at % width;
+			for (const to of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width])
+				if (to >= 0 && to < outside.length && !outside[to] && opacity(to) < 64) {
+					outside[to] = 1;
+					next.push(to);
+				}
+		}
+		let holes = 0;
+		let most = 0;
+		for (let at = 0; at < outside.length; at++) {
+			if (!outside[at] && opacity(at) < 64) holes++;
+			// The outline is black, the letters are not.
+			if (data[at * 4] < 8 && data[at * 4 + 1] < 8 && data[at * 4 + 2] < 8) most = Math.max(most, opacity(at));
+		}
+		return { holes, most };
+	});
+};
+
 report.half = (c) => {
 	const whole = new Texts().source(layerOf(c), c.frame, 1);
 	const small = new Texts().source(layerOf(c), c.frame, 0.5);
