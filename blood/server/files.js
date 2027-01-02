@@ -240,7 +240,7 @@ export function kindOf(name) {
 
 export class Files {
 	#folders = [];
-	/** Folders whose files projects play, though the person did not open them here: they are in no list (older.js). */
+	/** Folders whose files projects play, though the person did not open them here: they are in no list (older.js). A project gets those of its own bin only. */
 	#used = [];
 
 	/**
@@ -272,10 +272,18 @@ export class Files {
 		return [...this.#folders];
 	}
 
-	/** Lets the files below `folder` be read where they are. */
+	/** Lets the files below `folder` be read where they are, by the projects that have them in their bin. */
 	use(folder) {
 		const path = slashes(resolve(String(folder)));
 		if (!this.#used.includes(path)) this.#used.push(path);
+	}
+
+	/** Whether there are such folders, and whether a file lies in one. */
+	get hasUsed() {
+		return this.#used.length > 0;
+	}
+	isUsed(path) {
+		return this.#used.some((folder) => below(folder, resolve(path)));
 	}
 
 	/** Opens a folder, for good. Only the person does this: no agent's call leads here. */
@@ -347,6 +355,7 @@ export class Files {
 			for (const folder of places) {
 				const at = await realpath(folder).catch(() => null);
 				if (!at || !(real === at || below(at, real))) continue;
+				if (this.#used.includes(folder) && !this.#plays(project, asked, slashes(real))) continue;
 				const about = await stat(real);
 				if (isFolder ? about.isDirectory() : about.isFile()) return slashes(real);
 				if (isFolder) throw new Refusal("call", `"${asked}" is a file. Send the folder it is in.`);
@@ -367,6 +376,11 @@ export class Files {
 		const names = (near.length ? near : there).map((one) => `"${one.name}"`);
 		const list = names.length ? ` In them: ${names.slice(0, 12).join(", ")}${names.length > 12 ? ` and ${names.length - 12} more` : ""}.` : "";
 		throw new Refusal("call", `There is no file "${asked}". ${opened}${list}`);
+	}
+
+	/** Whether the file `real`, which was asked for as `asked`, is in the bin of this project. */
+	#plays(project, asked, real) {
+		return (this.outside.kept(project, "media")?.files ?? []).some(({ path }) => path === asked || path === real);
 	}
 
 	/**
