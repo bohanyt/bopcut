@@ -1,7 +1,7 @@
 // What a storm goes on in: the editor's server in a process of its own on a small disk, Chrome with the person's
 // profile, the page, a second tab, and a copy in this process that follows the log of the steps and judges each one.
 import { execFileSync, fork } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statfsSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,13 +55,15 @@ export class World {
 	isPhone = false;
 	/** How often the power failed. */
 	cuts = 0;
+	moves = 0;
 
 	/** `modules` has core.wasm, reel.wasm and editor.wasm, `packages` mediabunny and three, `files` what makeFiles made. */
 	constructor({ modules, packages, files, port = 4970, megabytes = 700, pictures, say = () => {} }) {
 		Object.assign(this, { modules, packages, files, port, megabytes, pictures, say });
 		this.home = mkdtempSync(join(tmpdir(), "storm-"));
-		this.data = join(this.home, "disk");
-		mkdirSync(this.data);
+		this.disk = join(this.home, "disk");
+		mkdirSync(this.disk);
+		this.data = join(this.disk, "editor");
 	}
 
 	// The disk ---------------------------------------------------------------------------------------
@@ -72,7 +74,7 @@ export class World {
 			const image = (this.image = join(this.home, "disk.img"));
 			execFileSync("truncate", ["-s", `${this.megabytes}M`, image]);
 			execFileSync("mkfs.ext4", ["-q", "-F", "-m", "0", image], { stdio: "ignore" });
-			execFileSync("mount", ["-o", "loop", image, this.data], { stdio: "ignore" });
+			execFileSync("mount", ["-o", "loop", image, this.disk], { stdio: "ignore" });
 			this.isMounted = true;
 		} catch {
 			this.isMounted = false;
@@ -80,12 +82,23 @@ export class World {
 		return this.isMounted;
 	}
 
+	/** The person moves the folder with everything to another place, or works with a copy of it from here on. The server is not there then. */
+	move(isCopy) {
+		const from = this.data;
+		this.data = join(this.disk, `editor ${(this.moves += 1)}`);
+		if (isCopy) cpSync(from, this.data, { recursive: true, preserveTimestamps: true });
+		else renameSync(from, this.data);
+		// The one before is thrown away the next time.
+		if (this.older) rmSync(this.older, { recursive: true, force: true });
+		this.older = isCopy ? from : null;
+	}
+
 	/** Fills the disk to the last block, or makes room again. */
 	fill(isFull) {
-		const ballast = join(this.data, "ballast");
+		const ballast = join(this.disk, "ballast");
 		rmSync(ballast, { force: true });
 		if (!isFull) return;
-		const { bavail, bsize } = statfsSync(this.data);
+		const { bavail, bsize } = statfsSync(this.disk);
 		try {
 			execFileSync("fallocate", ["-l", String(bavail * bsize - 65536), ballast], { stdio: "ignore" });
 		} catch {
@@ -103,7 +116,7 @@ export class World {
 	async readOnly(is) {
 		for (let tries = 0; tries < 40; tries += 1) {
 			try {
-				execFileSync("mount", ["-o", `remount,${is ? "ro" : "rw"}`, this.data], { stdio: "ignore" });
+				execFileSync("mount", ["-o", `remount,${is ? "ro" : "rw"}`, this.disk], { stdio: "ignore" });
 				return true;
 			} catch {
 				await later(25);
@@ -122,20 +135,20 @@ export class World {
 		if (this.isMounted)
 			try {
 				// EXT4_IOC_SHUTDOWN, without writing down what the journal has in memory.
-				execFileSync("perl", ["-e", 'open(F, "<", $ARGV[0]) or exit 1; my $how = pack("L", 2); ioctl(F, 0x8004587d, $how) or exit 1;', this.data], { stdio: "ignore" });
+				execFileSync("perl", ["-e", 'open(F, "<", $ARGV[0]) or exit 1; my $how = pack("L", 2); ioctl(F, 0x8004587d, $how) or exit 1;', this.disk], { stdio: "ignore" });
 			} catch {
 				await this.killServer();
 				return;
 			}
 		await this.killServer();
 		if (!this.isMounted) return;
-		execFileSync("umount", ["-l", this.data]);
+		execFileSync("umount", ["-l", this.disk]);
 		// The browser may hold on to the one that is dead, and would get it back: a copy of it is the disk from here on.
 		const dead = this.image;
 		this.image = join(this.home, `disk-${(this.cuts += 1)}.img`);
 		execFileSync("cp", ["--sparse=always", dead, this.image]);
 		rmSync(dead);
-		execFileSync("mount", ["-o", "loop", this.image, this.data], { stdio: "ignore" });
+		execFileSync("mount", ["-o", "loop", this.image, this.disk], { stdio: "ignore" });
 	}
 
 	// The server -------------------------------------------------------------------------------------
@@ -518,7 +531,7 @@ export class World {
 		await this.chrome?.close().catch(() => {});
 		this.server?.kill("SIGKILL");
 		await this.server?.gone;
-		if (this.isMounted) execFileSync("umount", ["-l", this.data]);
+		if (this.isMounted) execFileSync("umount", ["-l", this.disk]);
 		rmSync(this.home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 	}
 }

@@ -158,6 +158,14 @@ export const FALLS = {
 		const after = await world.agree();
 		if (isThere && plain(before) !== plain(after)) throw new Fault(`a spoilt ${name} took something along`, apart(plain(before), plain(after)));
 	},
+	/** The folder with all projects lies somewhere else when the server comes again: it was moved, or copied. */
+	async moved(world, random) {
+		if (random.below(2)) await world.stopServer();
+		else await world.killServer();
+		world.move(random.below(2) === 0);
+		await world.startServer();
+		if (random.below(2)) await FALLS.reload(world);
+	},
 	/** A file of the project is moved somewhere else for a while. */
 	async gone(world, random, go) {
 		const folder = `${world.data}/projects/${world.id}/media`;
@@ -374,7 +382,7 @@ export const FALLS = {
 	},
 };
 
-const OFTEN = { reload: 4, away: 2, hurry: 2, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2, power: 4, frozen: 2, deaf: 2, twin: 2, spoilt: 2, gone: 2, trap: 2, middle: 3, version: 2 };
+const OFTEN = { reload: 4, away: 2, hurry: 2, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2, power: 4, frozen: 2, deaf: 2, twin: 2, spoilt: 2, gone: 2, trap: 2, middle: 3, version: 2, moved: 2 };
 /** FALLS=power,twin lets only those fall. */
 const only = process.env.FALLS?.split(",");
 const ALL = Object.entries(OFTEN).filter(([name]) => !only || only.includes(name)).flatMap(([name, often]) => Array(often).fill(name));

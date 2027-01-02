@@ -269,7 +269,8 @@ try {
 			const own = seeded(random.below(2 ** 31));
 			const { kind, text } = anyProject(own);
 			const style = own.pick(["plain", "capcut"]);
-			const plan = planOf(own, 40 + own.below(160));
+			// With more time some are long: the text is stored many times then, and a page lets go of what it did first.
+			const plan = planOf(own, minutes >= 10 && own.below(4) === 0 ? 500 + own.below(400) : 40 + own.below(160));
 			const isPhone = process.env.PHONE ? process.env.PHONE === "1" : own.below(4) === 0;
 			if ((world.style !== style || world.isPhone !== isPhone) && world.chrome) await world.killBrowser().then(() => rmSync(world.profile, { recursive: true, force: true })).then(() => (world.chrome = null));
 			Object.assign(world, { style, isPhone });
