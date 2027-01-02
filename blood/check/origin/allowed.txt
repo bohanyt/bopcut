@@ -238,3 +238,4 @@ text Start
 text Table
 
 # What every browser calls this key.
+text Shift
