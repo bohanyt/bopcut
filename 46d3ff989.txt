@@ -1,4 +1,4 @@
-try-w9-type 46d3ff9891c1bfa200cb256ca6138dd044201a05 running 2027-01-02T09:57:09Z -
+try-w9-type 46d3ff9891c1bfa200cb256ca6138dd044201a05 red 2027-01-02T09:57:09Z 2027-01-02T10:09:13Z
 second pass from 2027-01-02T09:57:09Z for what the first had no time for
 green check 8s
 green packages beside the page 0s
@@ -71,4 +71,31 @@ green sources cutout 194s  (second try; the first: FAILS  playing, 60 a second: 
 green sources keeps 71s
 green sources long 178s  (second try; the first: FAILS  the memory stays flat while it is written: 54 looks, grown by: textures 0, textureMB 0, buffers 0, frames 3.11, sounds 0, bitmaps 0, decoders 0.33, moduleMB 0, heap 0.48, page 292.61, card 507.5; 1 failed)
 green sources hour 151s
-not run (time): space film3d, space space, subject pictures, space model, space still, subject files, space film, subject clips, space joints, subject words, space building, subject captions, space smooth, space acted, subject fonts, subject phone-windows, space characters, subject keys, space letters, space answer
+red sources light 318s (fails on this machine with cloud/next too: not counted)
+    ! FAILS  without light copies: page.evaluate: Error: no answer after 90 s
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! 1 failed
+    ---- log
+    | ok     without light copies: each jump shows its frame: 117.5 ms in the middle, 159.3 at most
+    | ok     without light copies: jumping about leaves few frames: at most 1 decoders and 9 frames of 112 MB; page and card 1788 MB, empty 727, at rest 1735; empty: 0/0, jump 1: 1/9, jump 2: 1/9, jump 3: 1/9, jump 4: 1/9, jump 5: 1/9, jump 6: 1/9, jump 7: 1/9, jump 8: 1/9, jump 9: 1/9, jump 10: 1/9, jump 11: 1/9, jump 12: 1/9, at rest: 1/9
+    |        without light copies, at most: when at rest, textures 27, textureMB 434.7, buffers 1, frames 9, sounds 0, bitmaps 0, decoders 1, clocks 0, frameMB 112, moduleMB 1.5, heap 4.4, bytes 18.1, page 750, own 158, shared 463, card 985
+    | FAILS  without light copies: page.evaluate: Error: no answer after 90 s
+    |     at http://127.0.0.1:5196/check/sources/readers.js:11:115
+    |     at ask (slot1/tree/blood/check/sources/light-run.mjs:46:32)
+    |     at run (slot1/tree/blood/check/sources/light-run.mjs:68:20)
+    |     at async file://slot1/tree/blood/check/sources/light-run.mjs:138:17
+    | Failed to load resource: the server responded with a status of 404 (Not Found)
+    | ok     with light copies: each jump shows its frame: 183.4 ms in the middle, 1473.9 at most
+    | ok     with light copies: jumping about leaves few frames: at most 5 decoders and 48 frames of 259.9 MB; page and card 1642 MB, empty 1247, at rest 1200; empty: 0/0, jump 1: 4/36, jump 2: 3/35, jump 3: 2/22, jump 4: 4/36, jump 5: 3/35, jump 6: 5/48, jump 7: 4/44, jump 8: 2/22, jump 9: 4/43, jump 10: 4/36, jump 11: 4/44, jump 12: 2/22, at rest: 1/9
+    |        with light copies, at most: when jump 2, textures 12, textureMB 79.8, buffers 1, frames 35, sounds 0, bitmaps 0, decoders 3, clocks 0, frameMB 147.9, moduleMB 1.5, heap 4, bytes 9.2, page 879, own 286, shared 463, card 678
+    | ok     with light copies: dragged along the timeline: 116 pictures in 19.2 s, 115 of 120 from a light copy, 0 from the file, 0 frames of it decoded; 129.9 MB of frames in 2 decoders
+    | ok     with light copies: at rest the file itself shows, and the right frame of it: light after 77.9 ms, itself after 379.1; light after 13.2 ms, itself after 369.8; light after 13.1 ms, itself after 395.7; light after 44.3 ms, itself after 361.2; light after 29.7 ms, itself after 309.9; itself after 5.7
+    | ok     a step to the next frame shows the file at once
+    | ok     dragged where one picture takes 0.25 seconds to draw: it is not taken for being at rest: 39 pictures in 10.2 s, 38 of 40 from a light copy, 0 from the file, 0 frames of it decoded; 147.9 MB of frames in 3 decoders
+    | ok     with light copies: played: 4.5 pictures a second, 9 of 9 from a light copy, 146.5 MB of frames in 3 decoders at most
+    | ok     a copy that the server made of a .ts that begins at 5 seconds shows the same frames: [[6,6],[21,21],[36,36],[81,81]]
+    | ok     copies that go away while they play: the files go on: ff, then 444.6, 2416.3, 186.2, 44.5 ms; at rest the file after 271.2
+    | ok     with light copies: nothing is left when it is closed: {"textures":0,"textureMB":0,"buffers":0,"frames":0,"sounds":0,"bitmaps":1,"decoders":0,"clocks":0,"frameMB":0,"moduleMB":1.507328}
+    | ok     with light copies: nothing failed unseen
+    | 1 failed
+not run (time): space film3d, space space, subject pictures, space model, space still, subject files, space film, subject clips, space joints, subject words, space building, subject captions, space smooth, space acted, subject fonts, subject phone-windows, space characters, subject keys, space letters, space answer, sources process (cut off)
