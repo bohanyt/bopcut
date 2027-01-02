@@ -228,5 +228,10 @@ export async function panelDid(what) {
 			return;
 		}
 	}
+	// Another window may have kept a curve since this one asked: the new list is made of the one that holds now.
+	if (message === "animation.typed" && ["keepCurve", "dropCurve"].includes(what.key)) {
+		const given = await givenBy("animation.kinds").catch(() => null);
+		tellLibrary("animation", given?.fields.library);
+	}
 	send({ kind: "panel", ...what });
 }

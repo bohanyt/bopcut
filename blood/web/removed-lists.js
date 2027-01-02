@@ -40,10 +40,11 @@ export function carried(pack, before, after, { at = Date.now(), isFinal = () => 
 			for (const [name, item] of are) if (isStarter(item) && !known.has(name)) had.set(`${list} ${name}`, { at, list, name, item });
 			continue;
 		}
-		for (const [name, item] of were) {
+		for (const [place, [name, item]] of were.entries()) {
 			if (!name || names.has(name) || isFinal(name)) continue;
 			const also = ALSO.filter((key) => pack === "text" && before[key] === name && after[key] === undefined);
-			had.set(`${list} ${name}`, { at, list, name, item, ...(also.length && { also }) });
+			// A file goes back to where it stood among the others.
+			had.set(`${list} ${name}`, { at, list, name, item, ...(pack === "media" && { place }), ...(also.length && { also }) });
 		}
 	}
 	const isThere = ({ list, name }) => entriesOf(after[list]).some(([other, item]) => other === name && (list !== "gone" || isStarter(item))) !== (list === "gone");
@@ -54,14 +55,14 @@ export function carried(pack, before, after, { at = Date.now(), isFinal = () => 
 	return removed.length ? { ...rest, removed } : rest;
 }
 
-/** The same with one of them in its list again, at the end. Null when it is not there. */
+/** The same with one of them in its list again, in its old place or at the end. Null when it is not there. Of several the one that went last comes first: then each place is right. */
 export function putBackIn(kept, list, name) {
 	const one = removedIn(kept).find((other) => other.list === list && other.name === name);
 	if (!one) return null;
 	const { removed, ...rest } = kept;
 	const now = rest[list];
 	if (list === "gone") rest.gone = (now ?? []).filter((item) => !(isStarter(item) && item.name === name));
-	else if (Array.isArray(now) || Array.isArray(one.item) || ["files", "curves", "rules"].includes(list)) rest[list] = [...(now ?? []), one.item];
+	else if (Array.isArray(now) || Array.isArray(one.item) || ["files", "curves", "rules"].includes(list)) rest[list] = (now ?? []).toSpliced(one.place ?? Infinity, 0, one.item);
 	else {
 		rest[list] = { ...now, [name]: one.item };
 		// What `text.bring_back` would bring is there again.

@@ -1,6 +1,6 @@
 // The menus and the questions of the first page (home.js).
 import { lengthOf, shapeOf } from "./project-facts.js";
-import { keptLine, removedList } from "./removed.js";
+import { removedList } from "./removed.js";
 import { DAYS } from "./removed-lists.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
@@ -137,6 +137,8 @@ export async function showRemoved(changed) {
 	why.setAttribute("role", "status");
 	const done = button(say("Done", "Selesai"), "main", () => dialog.close());
 	const { element, show } = removedList({
+		// The window has the name.
+		headed: "",
 		async changed() {
 			why.textContent = "";
 			await changed();
@@ -147,7 +149,6 @@ export async function showRemoved(changed) {
 	});
 	await show();
 	const dialog = ask(say("Recently deleted", "Baru dihapus"), element, why, make("footer", {}, done));
-	element.querySelector("h3").textContent = keptLine();
 	done.focus();
 }
 

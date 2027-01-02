@@ -8,10 +8,12 @@ import { test } from "node:test";
 import { DAYS } from "../../web/removed-lists.js";
 import { Agents } from "../agents.js";
 import { packed } from "../bundle.js";
+import { carry } from "../carry.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
 import { Outside } from "../outside.js";
+import { Removed } from "../removed.js";
 import { projectsHandler } from "../projects-http.js";
 import { makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
@@ -66,8 +68,8 @@ const soon = async (is) => {
 test("a file that was thrown away comes back with the clip that plays it, also after the server started again", TIME, async (t) => {
 	const from = await film(t);
 	await from.edit(from.id, { do: "delete", clip: "take" });
-	const gone = await from.send(`/media/${from.id}`, "POST", { do: "remove", media: "take-1" });
-	assert.equal(gone.key, `file/${from.id}/take-1`);
+	const gone = await from.send(`/media/${from.id}`, "POST", { do: "take", media: ["take-1"] });
+	assert.deepEqual(gone.keys, [`file/${from.id}/take-1`]);
 	assert.deepEqual([from.bin(from.id), existsSync(from.file)], [[], true]);
 	// Another file of the same name is another one, and its clip plays that.
 	await writeFile(`${from.footage}/take 1.mp4`, "another one");
@@ -84,8 +86,9 @@ test("a file that was thrown away comes back with the clip that plays it, also a
 	const [one] = await next.removed();
 	assert.deepEqual([one.what, one.name, one.project, one.until - one.at, one.bytes], ["file", "take 1.mp4", from.id, DAYS * DAY, 9000]);
 	assert.equal((await next.send("/projects", "POST", { back: one.key })).id, "take-1");
-	assert.deepEqual(next.bin(from.id), ["take-1-2", "take-1"]);
-	assert.equal((await next.send("/projects", "POST", { back: one.key })).status, 404);
+	assert.deepEqual(next.bin(from.id), ["take-1", "take-1-2"], "where it stood");
+	assert.equal((await next.send("/projects", "POST", { back: [one.key] })).back[0].name, "take 1.mp4", "it is there by now");
+	assert.equal((await next.send("/projects", "POST", { back: [`file/${from.id}/nothing`] })).status, 404);
 });
 
 test("a file thrown away goes for good when its time is over or the person clears it, and only its own copy", TIME, async (t) => {
@@ -117,6 +120,65 @@ test("a file thrown away goes for good when its time is over or the person clear
 	const [{ key }] = await from.removed();
 	assert.equal((await from.send("/projects", "POST", { end: [key] })).bytes, 9000);
 	assert.deepEqual([existsSync(other), await from.removed()], [false, []]);
+});
+
+test("what is thrown away says how much room it still takes, also when two of it share a file", TIME, async (t) => {
+	const from = await film(t);
+	const { id: copy } = await from.send(`/projects/${from.id}`, "POST", { copy: true });
+	const sum = async () => (await from.removed()).reduce((all, { bytes }) => all + bytes, 0);
+	await from.send(`/projects/${from.id}`, "DELETE");
+	const first = await sum();
+	await from.send(`/projects/${copy}`, "DELETE");
+	const said = await sum();
+	assert.ok(said - first >= 9000, `${first} bytes, then ${said}: the file both had is in it`);
+	assert.equal((await from.send("/projects", "GET")).removed, said);
+	const keys = (await from.removed()).map(({ key }) => key);
+	assert.equal((await from.send("/projects", "POST", { end: keys })).bytes, said);
+});
+
+test("clearing goes on where one project can't be read, and says so; throwing something away ends what is over", TIME, async (t) => {
+	const from = await film(t);
+	const { id: copy } = await from.send(`/projects/${from.id}`, "POST", { copy: true });
+	const other = `${from.root}/${copy}/media/take 1.mp4`;
+	for (const id of [from.id, copy]) await from.edit(id, { do: "delete", clip: "take" }, { do: "media.remove", media: "take-1" });
+	const open = from.rooms.open.bind(from.rooms);
+	from.rooms.open = (id) => (id === from.id ? Promise.reject(Error("another program has it")) : open(id));
+	await assert.rejects(from.agents.removed.end(() => true), /another program/);
+	assert.deepEqual([existsSync(from.file), existsSync(other)], [true, false]);
+	from.rooms.open = open;
+	// Nobody looks at the list of projects, and a month goes by.
+	from.agents.removed.now = () => Date.now() + (DAYS + 1) * DAY;
+	await writeFile(`${from.footage}/more.mp4`, "more");
+	await from.edit(copy, { do: "media.add", path: "more.mp4" }, { do: "media.remove", media: "more" });
+	await soon(() => !existsSync(from.file));
+});
+
+test("a clip has its file however it came back: with no step, as another take of a voice, and pasted in another project", TIME, async (t) => {
+	const from = await film(t);
+	// The server ended between the step and the look after it.
+	from.outside.setKept(from.id, "media", { files: [] });
+	assert.deepEqual(from.bin(from.id), []);
+	assert.deepEqual((await from.send(`/media/${from.id}`, "GET")).files.map(({ id, missing }) => [id, missing]), [["take-1", undefined]]);
+
+	// A voice plays one of its takes. A step that brings it has both, and one that does not leaves the other one away.
+	const text = JSON.stringify({ scenes: [{ tracks: [{ mediaId: "a", params: { "voice.takes": [{ media: "a" }, { media: "b" }] } }] }] });
+	const removed = new Removed({ root: from.root, outside: from.outside, rooms: { open: async () => ({ load: async () => ({ text: Buffer.from(text) }) }) } });
+	const bin = (...ids) => from.outside.setKept("voices", "media", { files: ids.map((id) => ({ id, name: id, path: `/in/${id}.wav` })) });
+	bin("a", "b", "c");
+	bin();
+	assert.deepEqual(await removed.played("voices"), ["a"]);
+	bin();
+	assert.deepEqual((await removed.played("voices", text)).sort(), ["a", "b"]);
+
+	await from.edit(from.id, { do: "delete", clip: "take" }, { do: "media.remove", media: "take-1" });
+	assert.ok((await from.agents.tool("do", { ops: [{ do: "new", name: "Second" }] })).ok);
+	const pasted = await carry(from.agents, "second", { from: from.id, text: JSON.stringify([{ mediaId: "take-1" }]) });
+	assert.equal(pasted.brought, 1);
+	assert.equal(from.outside.words("second", JSON.parse(pasted.text)[0].mediaId)[0].text, "hello");
+	// A file that lies aside under the same id there is another one.
+	await from.edit("second", { do: "media.remove", media: "take-1" });
+	await from.agents.removed.end(({ key }) => key.startsWith(`file/${from.id}/`));
+	await assert.rejects(carry(from.agents, "second", { from: from.id, text: JSON.stringify([{ mediaId: "take-1" }]) }), /not where it was/);
 });
 
 test("a project that was thrown away comes back with its files, beside another one that has its name by now", TIME, async (t) => {

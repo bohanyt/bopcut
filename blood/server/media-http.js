@@ -38,6 +38,9 @@
 //                                        message again waits on, with "stop":true it ends;
 //                                        or {"do":"still","media":ID,"second":6.5}: the picture a
 //                                        video shows then comes into the bin;
+//                                        or {"do":"take","media":[IDs]}: these files leave the bin and can come back:
+//                                        { ok: true, gone: [IDs], stay: [IDs], keys }, `stay` as clips need them, and
+//                                        `keys` those by which the others come back (projects-http.js);
 //                                        or {"do":"full"}: { full: { ID: { is, part, left, bytes, why } } }, what
 //                                        becomes of the full version of each small copy from a link: `is` is
 //                                        "coming", "stopped" or "failed". It waits a moment, and is answered as
@@ -353,7 +356,7 @@ async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
 	if (name === "small") return doSmall(response, agents, project, fields);
-	if (!MESSAGES.includes(name) && !["full", "font", "fonts", "carry"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts", "carry"].join(", ")}.`);
+	if (!MESSAGES.includes(name) && !["full", "font", "fonts", "carry", "take"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts", "carry", "take"].join(", ")}.`);
 	let result;
 	if (name === "found") result = await agents.foundFor(project, fields);
 	else if (name === "full") result = await agents.fullFor(project, fields);
@@ -361,16 +364,13 @@ async function doMessage(request, response, agents, project) {
 	else if (name === "fonts") result = await agents.fetchedFonts(project);
 	else if (name === "carry") result = { ok: true, got: await carry(agents, project, fields) };
 	else if (name === "still") result = await agents.still(project, fields.media, fields.second);
+	else if (name === "take") result = await agents.takeFor(project, fields.media);
 	else {
 		// What the page brought in for a step that came to nothing was never the person's: it goes for good.
 		const { brought, ...sent } = fields;
 		const answer = await agents.tool("do", { project, ops: [{ ...(name === "remove" ? sent : fields), do: `media.${name}` }] }, "page");
 		result = answer.results?.[0] ?? answer;
-		if (result.ok && name === "remove") {
-			const key = `file/${project}/${fields.media}`;
-			if (brought === true) await agents.removed.end((one) => one.key === key);
-			else result.got.key = key;
-		}
+		if (result.ok && name === "remove" && brought === true) await agents.removed.end(({ key }) => key === `file/${project}/${fields.media}`);
 	}
 	answer(response, result);
 }
@@ -409,6 +409,8 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				else await doMessage(request, response, agents, project);
 				return true;
 			}
+			// One that a clip plays again though it was thrown away is back before anybody is told that it is missing.
+			if (id === undefined && outside.away(project).length) await agents.removed.played(project).catch((error) => console.warn(`The files that ${project} plays again were not looked for: ${error.message}`));
 			const bin = outside.kept(project, "media");
 			const all = Array.isArray(bin?.files) ? bin.files : [];
 			if (id === undefined) {

@@ -20,10 +20,11 @@ const ask = async (rest, body) => {
 	if (!answer.ok) throw refusedFor(answer.why);
 	return answer;
 };
-/** Who keeps it: `{ list(), back(key), end(keys) }`. */
+/** Who keeps it: `{ list(), back(key), backAll(keys), end(keys) }`, `backAll` for files of Media. */
 let keeper = {
 	list: async () => (await ask("?removed=1")).removed,
 	back: (key) => ask("", { back: key }),
+	backAll: async (keys) => (await ask("", { back: keys })).back,
 	end: async (keys) => (await ask("", { end: keys })).bytes,
 };
 /** A browser on its own keeps it itself. */
@@ -42,10 +43,11 @@ const listeners = new Set();
 export const onBack = (listener) => void listeners.add(listener);
 
 async function putBack(keys) {
-	for (const key of keys) {
-		const what = await keeperOf(key).back(key);
-		for (const one of listeners) one(what);
-	}
+	const tell = (what) => listeners.forEach((one) => one(what));
+	// Files of Media that went together come back together, each to its place.
+	const files = keys.filter((key) => key.startsWith("file/"));
+	if (files.length) (await keeper.backAll(files)).forEach(tell);
+	for (const key of keys) if (!files.includes(key)) tell(await keeperOf(key).back(key));
 }
 
 /** What is there to be put back, what went last first. */
@@ -151,10 +153,10 @@ const daysLeft = (until) => {
 };
 
 /**
- * All of it as `{ element, show() }`: a heading, a button that clears it, and a row for each. `show()` looks anew and
+ * All of it as `{ element, show() }`: a heading, which begins with `headed` and says how much room it takes, a button that clears it, and a row for each. `show()` looks anew and
  * answers how many there are. `changed(bytes)` is called after something came back (no bytes) or went for good, `fails(error)` when that did not work.
  */
-export function removedList({ changed = () => {}, fails = () => {} } = {}) {
+export function removedList({ headed = say("Recently deleted", "Baru dihapus"), changed = () => {}, fails = () => {} } = {}) {
 	looks();
 	const heading = make("h3", { className: "quiet" });
 	const clear = make("button", { type: "button" });
@@ -175,6 +177,8 @@ export function removedList({ changed = () => {}, fails = () => {} } = {}) {
 			await show();
 			changed(bytes);
 		} catch (error) {
+			// Some of it may have worked.
+			await show().catch(() => {});
 			fails(error);
 		} finally {
 			element.inert = false;
@@ -202,7 +206,9 @@ export function removedList({ changed = () => {}, fails = () => {} } = {}) {
 	async function show() {
 		const all = await removedNow();
 		keys = all.map(({ key }) => key);
-		heading.textContent = `${say("Recently deleted", "Baru dihapus")} · ${say(`kept for ${DAYS} days`, `disimpan ${DAYS} hari`)}`;
+		// So much is still on the disk.
+		const held = all.reduce((sum, { bytes }) => sum + bytes, 0);
+		heading.textContent = [headed, ...(held ? [sizeOf(held)] : []), say(`kept for ${DAYS} days`, `disimpan ${DAYS} hari`)].filter(Boolean).join(" · ");
 		draw();
 		list.replaceChildren(...all.map(row));
 		element.hidden = !all.length;

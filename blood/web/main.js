@@ -65,7 +65,7 @@ keepEar();
 keepProjectPicture(player);
 
 let texts = [];
-stepsFrom(() => report()?.revision);
+stepsFrom(() => `${report()?.opened} ${report()?.revision}`);
 onFrame(({ runs }) => {
 	texts = runs;
 });

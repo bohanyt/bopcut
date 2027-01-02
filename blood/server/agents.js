@@ -1204,6 +1204,7 @@ export class Agents {
 		this.outside.forget(project);
 		this.#origins.delete(project);
 		this.#pointed.delete(project);
+		this.removed.sweepSoon();
 		for (const key of this.#missed.keys()) if (key.startsWith(`full ${project} `)) this.#missed.delete(key);
 		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
 		return `project/${away}`;
@@ -3476,7 +3477,9 @@ export class Agents {
 		if (name === "review.restore" && Array.isArray(got.media)) {
 			// Files the version shows again: those that left the bin meanwhile are to be brought in again.
 			const bin = (this.outside.kept(project, "media")?.files ?? []).map((file) => file.id);
-			const missing = got.media.filter((id) => !bin.includes(id));
+			const back = this.outside.away(project);
+			// Those that were thrown away and can come back do that by themselves (removed.js).
+			const missing = got.media.filter((id) => !bin.includes(id) && !back.includes(id));
 			delete got.media;
 			if (missing.length) got.missing = missing;
 		}
@@ -3497,7 +3500,7 @@ export class Agents {
 		if (got.kept !== undefined && things.has("kept")) {
 			this.outside.setKept(project, pack, got.kept, isOwn ? { isFinal: (id) => out.includes(id) } : {});
 			// The pages show the bin: they ask for it again.
-			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
+			if (pack === "media" && !step?.tellsLater) this.rooms.tell?.(project, { e: "files" });
 		}
 		if (got.library !== undefined && things.has("library")) this.outside.setLibrary(pack, got.library);
 		const template = got.keep_template;
@@ -3523,6 +3526,7 @@ export class Agents {
 			if (step) step.gone.push(go);
 			else go();
 			delete got.copy;
+			this.removed.sweepSoon();
 		} else if (out.length) {
 			// What was heard in a file goes with it, and its copy in the project's folder.
 			const copies = [got.copy, ...(got.drops ?? [])].filter(Boolean);
@@ -3545,6 +3549,33 @@ export class Agents {
 			delete got.drops;
 		}
 		return waits;
+	}
+
+	/**
+	 * Takes files out of the bin for the person, all in one go; they can come back (removed.js). Answers which are `gone`,
+	 * and which `stay`, as clips need them.
+	 */
+	async takeFor(project, ids) {
+		if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string")) return no('"media" is a list of ids, as ["take-1","take-2"].');
+		const work = ({ seat }) => {
+			const [gone, stay] = [[], []];
+			const there = new Set((this.outside.kept(project, "media")?.files ?? []).map((file) => file.id));
+			for (const id of ids) {
+				// Another page was faster.
+				if (!there.has(id)) continue;
+				if (!this.#send(seat, project, { do: "media.remove", media: id }, { back: [], gone: [], tellsLater: true }).ok) stay.push(id);
+				else {
+					this.#notFull(project, id);
+					gone.push(id);
+				}
+			}
+			if (gone.length) this.rooms.tell?.(project, { e: "files" });
+			return { ok: true, got: { gone, stay, keys: gone.map((id) => `file/${project}/${id}`) } };
+		};
+		return this.#at(project, "page", work).catch((error) => {
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
+		});
 	}
 
 	/** Files as they were in the bin before a step that is taken back. What else came into it meanwhile stays. */

@@ -385,6 +385,12 @@ export async function filesIn(folder) {
 	return [...files].map(([key, { size, names, links }]) => ({ key, size, names, others: Math.max(0, links - names.length) }));
 }
 
+/** One file as `filesIn` says it, in a list, or none when it is not there. */
+export async function fileAt(path) {
+	const facts = await stat(path, { bigint: true }).catch(() => null);
+	return facts ? [{ key: facts.ino ? `${facts.dev}:${facts.ino}` : path, size: Number(facts.size), names: [path], others: facts.ino ? Number(facts.nlink) - 1 : 0 }] : [];
+}
+
 const together = (files) => files.reduce((sum, { size }) => sum + size, 0);
 
 /**
@@ -411,8 +417,11 @@ export async function space(root, ids, outside, { app, data } = {}) {
 	}
 	projects.sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
 	const [fetching, library, models] = [await sizeOf(`${root}/.fetch`), await sizeOf(`${root}/.library`), await sizeOf(`${root}/.models`)];
-	let [left, removed] = [0, 0];
-	for (const name of await readdir(root)) if (REMOVED.test(name)) removed += together((await filesIn(`${root}/${name}`)).filter(({ others }) => !others));
+	let left = 0;
+	// What only projects have that were thrown away, each file once: one that is in a project too is counted there.
+	const thrown = new Map();
+	for (const name of await readdir(root)) if (REMOVED.test(name)) for (const { key, size } of await filesIn(`${root}/${name}`)) if (!several.has(key)) thrown.set(key.startsWith("/") ? name + key : key, size);
+	const removed = [...thrown.values()].reduce((sum, size) => sum + size, 0);
 	for (const name of await leftIn(root)) left += await sizeOf(name);
 	return { projects, shared: [...several.values()].reduce((sum, size) => sum + size, 0), fetching, library, models, left, removed, ...(app && { app: await sizeOf(app, data) }) };
 }

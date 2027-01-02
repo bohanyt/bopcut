@@ -39,7 +39,7 @@ export default async function (first, check, { steps }) {
 	await check("a file that is taken out is offered back, by its button and by Ctrl+Z", async () => {
 		await names("bell,door,knock", "three files");
 		await remove("door");
-		equal(await offer.locator("span").textContent(), "door.wav deleted. Kept for 30 days.", "the line");
+		equal(await offer.locator("span").textContent(), "door.wav removed. Kept for 30 days.", "the line");
 		await page.look("offer");
 		await offer.getByRole("button", { name: "Undo" }).click();
 		await names("bell,door,knock", "the file again");
@@ -55,7 +55,7 @@ export default async function (first, check, { steps }) {
 		await tile("door").locator(".face").click({ modifiers: ["Control"] });
 		await page.key("Delete");
 		await names("knock", "one file");
-		equal(await offer.locator("span").textContent(), "2 files deleted. Kept for 30 days.", "the line");
+		equal(await offer.locator("span").textContent(), "2 files removed. Kept for 30 days.", "the line");
 		await offer.getByRole("button", { name: "Undo" }).click();
 		await names("bell,door,knock", "both files again");
 	});
@@ -137,7 +137,7 @@ export default async function (first, check, { steps }) {
 		await hand.tap(out.x + 20, out.y + out.height / 2);
 		const line = phone.tab.locator("#gone-line");
 		await line.waitFor();
-		equal(await line.locator("span").textContent(), "door.wav dihapus. Disimpan 30 hari.", "the line");
+		equal(await line.locator("span").textContent(), "door.wav dikeluarkan. Disimpan 30 hari.", "the line");
 		await phone.look("offer-phone");
 		const box = await line.boundingBox();
 		if (box.x < 0 || box.x + box.width > 360 || box.y + box.height > 740) throw Error(`the line is at ${JSON.stringify(box)}`);

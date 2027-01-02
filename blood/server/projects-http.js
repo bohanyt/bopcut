@@ -17,7 +17,8 @@
 //                               Only when the person asks: it needs the `Origin` a browser sends.
 //                               {"left":true} takes away what was deleted and could not be removed then: { ok: true, bytes }
 //                               {"back":KEY} puts back what was thrown away: { ok: true, what, name, … }, and {"end":[KEY, …]}
-//                               takes these away for good: { ok: true, bytes }
+//                               takes these away for good: { ok: true, bytes }. {"back":[KEY, …]} puts files of Media back
+//                               that went together: { ok: true, back: [{ what, project, id }] }
 //   GET  {prefix}?removed=1     what was thrown away and can come back, the last one first (removed.js):
 //                               { ok: true, days, removed: [{ key, what, name, at, until, bytes, project }] }
 //   GET  {prefix}/{project}/file          the project as one file, to download
@@ -69,13 +70,14 @@ export function projectsHandler(agents, { prefix = "/projects", app, data } = {}
 			else if (foreign(request)) refuse(response, 403, "call", "Only this editor's own pages may ask for this.");
 			else if (!first && method === "GET" && searchParams.has("names")) {
 				say(response, 200, { ok: true, projects: await named(root, await rooms.list(), rooms.format) });
-				agents.removed.sweep().catch((error) => console.warn(`What was thrown away long ago is still there: ${error.message}`));
+				agents.removed.sweepSoon();
 			} else if (!first && method === "GET" && searchParams.has("removed")) say(response, 200, { ok: true, days: DAYS, removed: await agents.removed.list() });
 			else if (!first && ((method === "GET" && searchParams.has("repeated")) || method === "POST")) {
 				const merge = method === "POST";
 				if (merge && !request.headers.origin) return refuse(response, 403, "call", "Only the person does this, in the editor."), true;
 				const asked = merge ? await messageOf(request, response) : {};
 				if (asked.left === true) return say(response, 200, { ok: true, bytes: await clearLeft(root) }), true;
+				if (Array.isArray(asked.back)) return say(response, 200, { ok: true, back: agents.removed.backAll(asked.back) }), true;
 				if (typeof asked.back === "string") return say(response, 200, { ok: true, ...(await agents.removed.back(asked.back)) }), true;
 				if (Array.isArray(asked.end)) {
 					const keys = new Set(asked.end);

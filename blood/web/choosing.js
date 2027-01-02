@@ -1,5 +1,5 @@
 // How a person chooses several files of Media: with Ctrl or Shift and a press, with a box pulled over the empty ground,
-// with Ctrl+A, or with Shift and the arrow keys; under fingers from the menu of a file on, and then each tap chooses one.
+// with Ctrl+A once one is chosen, or with Shift and the arrow keys; under fingers from the menu of a file on, and then each tap chooses one.
 // What is chosen is in chosen.js.
 import { onFrame } from "./bridge.js";
 import { allChosen, choose, choosesFrom, hasTiles, isChosen, keyOf, nowChosen, stretch, tileAt, tiles, toggle } from "./chosen.js";
@@ -14,8 +14,14 @@ const PULL = 4;
 /** So many points a frame the files go by at most, when the box is pulled past their edge. */
 const FAST = 24;
 
+/**
+ * Whether a press brought the keys to the files. Then those that play and cut are still the timeline's. The browser's
+ * `:focus-visible` tells it only at the moment the keys come: it can hold from the next key on.
+ */
+let byPress = false;
+
 /** Under fingers: a row below the files with how many are chosen, and what to do with them. */
-function rowBelow({ add, goes, menu }) {
+function rowBelow({ add, goes, menu, offers }) {
 	const count = Object.assign(document.createElement("span"), { role: "status" });
 	const button = (name, drawn, does) => {
 		const made = Object.assign(document.createElement("button"), { type: "button", className: drawn ? "signed" : "go" });
@@ -42,6 +48,7 @@ function rowBelow({ add, goes, menu }) {
 			count.textContent = say(`${all.length} chosen`, `${all.length} dipilih`);
 			go.textContent = say("Add", "Tambah");
 			go.hidden = !all.some(goes);
+			more.hidden = !offers(all);
 			close.ariaLabel = say("Choose none", "Batal pilih");
 			more.ariaLabel = say("Menu of the chosen files", "Menu file yang dipilih");
 			row.ariaLabel = say("Chosen files", "File yang dipilih");
@@ -51,14 +58,16 @@ function rowBelow({ add, goes, menu }) {
 
 /**
  * Lets several files be chosen in `panel`. `acts`: what is done with the keys of some, `{ add, remove, menu(keys, beside),
- * goes(key) }`; `goes` says whether a file has a place on the timeline.
+ * goes(key), offers(keys) }`; `goes` says whether a file has a place on the timeline, `offers` whether the menu has a line for them.
  */
 export function choosesIn(panel, acts) {
 	const bar = rowBelow(acts);
 	choosesFrom(panel, bar.show);
 	panel.after(bar.row);
-	// A press beside the files leaves the keys with them, so that Ctrl+A is theirs.
+	// A press beside the files leaves the keys with them.
 	panel.tabIndex = -1;
+	panel.addEventListener("pointerdown", () => (byPress = true), true);
+	panel.addEventListener("focusin", ({ target }) => (byPress = !target.matches(":focus-visible")));
 	// Another tab of the bin has no files, and other files come and go.
 	new MutationObserver(bar.show).observe(panel, { childList: true });
 	let opened = -1;
@@ -74,7 +83,6 @@ export function choosesIn(panel, acts) {
 		(event) => {
 			const tile = tileAt(event.target);
 			if (!tile) return;
-			pointed = event.detail ? tile : null;
 			const key = keyOf(tile);
 			const adds = event.ctrlKey || event.metaKey;
 			if (event.shiftKey) stretch(key, adds);
@@ -182,10 +190,6 @@ function beside(tile, key) {
 	return row.sort((a, b) => Math.abs(a.box.left - here.left) - Math.abs(b.box.left - here.left))[0]?.one;
 }
 
-/** The file that was pressed with the pointer last. A browser goes on showing the focus on one that had it by a key before. */
-let pointed = null;
-const hasKeys = (tile) => tile !== pointed && tile.matches(":focus-visible");
-
 /** A key pressed on the files, or on the ground beside them. Answers whether it was for them. */
 function takesKey(event, bin, { remove }) {
 	const { target, key, shiftKey } = event;
@@ -195,14 +199,14 @@ function takesKey(event, bin, { remove }) {
 	const withCtrl = event.ctrlKey || event.metaKey;
 	if (event.altKey) return false;
 	// Whoever pressed one file with the pointer goes on with the timeline: these keys are still the editor's.
-	const isOne = allChosen().length < 2 && !(tile && hasKeys(tile));
+	const isOne = allChosen().length < 2 && (!tile || byPress);
 	if (key === " ") {
 		if (withCtrl && tile) {
 			if (!event.repeat) toggle(keyOf(tile));
 			return true;
 		}
 		// Whoever chose by the pointer plays the film with it, as after any other press.
-		if (withCtrl || shiftKey || (tile && hasKeys(tile))) return false;
+		if (withCtrl || shiftKey || (tile && !byPress)) return false;
 		toEditor(event);
 		return true;
 	}
@@ -212,7 +216,8 @@ function takesKey(event, bin, { remove }) {
 		if (/^(Arrow|Home|End|Delete|Backspace)/.test(key)) return false;
 	}
 	if (withCtrl) {
-		if (shiftKey || key.toLowerCase() !== "a" || !tiles().length) return false;
+		// With none chosen it is the timeline's.
+		if (shiftKey || key.toLowerCase() !== "a" || !allChosen().length) return false;
 		choose(tiles().map(keyOf), nowChosen().from);
 		return true;
 	}
@@ -225,8 +230,8 @@ function takesKey(event, bin, { remove }) {
 		if (!to) return true;
 		if (shiftKey) stretch(keyOf(to), false);
 		else choose([keyOf(to)]);
-		pointed = null;
 		to.focus();
+		byPress = false;
 		return true;
 	}
 	if (shiftKey) return false;

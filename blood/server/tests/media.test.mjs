@@ -580,6 +580,46 @@ test("a page sends a file, brings one in and takes it out, and everybody hears t
 	assert.equal(tab.host.seen, 0, "none of it is a step");
 });
 
+test("files a person takes out of the bin together come back together, each to its place", TIME, async (t) => {
+	const { root, rooms, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const url = `${web.at}/media/my-files`;
+	const send = (method, more, body) => fetch(`${url}${more}`, { method, body }).then(async (got) => [got.status, await got.json()]);
+	const ask = (what) => send("POST", "", JSON.stringify(what)).then(([, got]) => got);
+	const ids = async () => (await (await fetch(url)).json()).files.map(({ id }) => id).join();
+	for (const name of ["one.mp4", "two.mp4", "three.mp4", "four.mp4"]) await send("PUT", `?name=${name}`, name);
+	const words = [{ text: "so", start: 0.5, end: 0.8 }];
+	outside.setWords("my-files", "one", words);
+	assert.equal(await one(agents, { do: "place", media: "two", duration: 4, id: "take" }), "1 place: ok clip=take");
+
+	// One that a clip plays stays. What another window took out already is no reason to stop.
+	const taken = await ask({ do: "take", media: ["three", "two", "one", "nothing"] });
+	assert.deepEqual(taken, { ok: true, gone: ["three", "one"], stay: ["two"], keys: ["file/my-files/three", "file/my-files/one"] });
+	assert.equal(await ids(), "two,four");
+	assert.equal(readFileSync(`${root}/my-files/media/one.mp4`, "utf8"), "one.mp4");
+	assert.deepEqual(agents.removed.backAll(taken.keys).map(({ id }) => id), ["one", "three"]);
+	assert.equal(await ids(), "one,two,three,four");
+	assert.deepEqual(outside.words("my-files", "one"), words);
+	assert.equal(await (await fetch(`${url}/three`)).text(), "three.mp4");
+	// What is there by now, as with its clip, was not in vain.
+	assert.equal(agents.removed.backAll(taken.keys).length, 2);
+
+	// Another file of its name came meanwhile. It does not take the place of the one on the disk, and both are there.
+	const { keys } = await ask({ do: "take", media: ["three"] });
+	assert.equal((await send("PUT", "?name=three.mp4", "another three"))[1].media, "three-2");
+	agents.removed.backAll(keys);
+	assert.equal(await (await fetch(`${url}/three`)).text(), "three.mp4");
+	assert.equal(await (await fetch(`${url}/three-2`)).text(), "another three");
+
+	await ask({ do: "take", media: ["one", "three"] });
+	assert.equal(await agents.removed.end(() => true), "one.mp4".length + "three.mp4".length);
+	assert.throws(() => agents.removed.backAll(taken.keys), /gone for good/);
+	assert.equal(await ids(), "two,four,three-2");
+	assert.equal((await send("POST", "", '{"do":"take","media":"two"}'))[0], 422);
+});
+
 test("a file that the project has already is not kept again when the page asks for that", TIME, async (t) => {
 	const { root, rooms, agents } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
