@@ -162,11 +162,13 @@ const blur = [
 const layer = (effect, effectParams, { from = 0, long = 2, id = effect, ...more } = {}) => add("Looks", "effect", { agent_id: id, name: id, effect, effectParams, start: from, duration: long, ...more });
 const under = () => [clip("tall", { track: "Main", id: "under" })];
 const on = (type, params, more = {}) => clip("photo", { track: "Main", effects: [{ type, params }], ...more });
+/** Measured on a white square: 0.11 and 0.36 pixels for each step across and down there, 0.2 both ways here. */
+const BLURS = "a blur is as wide across as down here; in the older editor an upright picture is blurred three times as far down as across, by as much in the mean";
 const effects = [
-	...[1, 10, 30, 60, 100].map((intensity) => slot(`blur-layer-${intensity}`, 2, [1], [...under(), layer("blur", { intensity })])),
+	...[1, 10, 30, 60, 100].map((intensity) => slot(`blur-layer-${intensity}`, 2, [1], [...under(), layer("blur", { intensity })], { share: 0.006, why: BLURS })),
 	...[5, 50, 100].map((intensity) => slot(`blur-clip-${intensity}`, 2, [1], on("blur", { intensity }, { params: size(0.6) }))),
 	slot("blur-text", 2, [1], text("Soft words", { fontFamily: OWN, fontSize: 14 }, { effects: [{ type: "blur", params: { intensity: 30 } }] })),
-	slot("blur-keyed", 2, [0, 0.5, 1.5], [...under(), layer("blur", { intensity: 0 }, { keyframes: keys("intensity", [0, 80, "ease-out"], [1.5, 0]) })]),
+	slot("blur-keyed", 2, [0, 0.5, 1.5], [...under(), layer("blur", { intensity: 0 }, { keyframes: keys("intensity", [0, 80, "ease-out"], [1.5, 0]) })], { share: 0.006, why: BLURS }),
 	slot("blur-part-time", 2, [0.4, 0.6, 1.6], [...under(), layer("blur", { intensity: 50 }, { from: 0.5, long: 1 })]),
 	slot("blur-half-seen", 2, [1], [...under(), layer("blur", { intensity: 60 }, { params: { opacity: 0.5 } })]),
 	slot("zoom", 2, [0, 0.1, 1], [...under(), layer("zoom", { amount: 180, centerX: 30, centerY: 70, ease: 0.3 })]),
@@ -185,7 +187,7 @@ const effects = [
 // Cuts: a flash and the others, with the curve of their own.
 
 const cut = (type, more = {}, times = [0.7, 0.9, 1, 1 + 1 / 30, 1.1, 1.25, 1.4, 1.45, 1.5]) =>
-	slot(type + (more.name ?? ""), 2, times, [clip("film", { track: "Main", id: "one", long: 1 }), clip("tall", { track: "Main", id: "two", from: 1, long: 1, trimStart: 3 }), { op: "transition", match: { agentId: "two" }, type, duration: 0.5, ...more.op }]);
+	slot(type + (more.name ?? ""), 2, times, [clip("film", { track: "Main", id: "one", long: 1 }), clip("tall", { track: "Main", id: "two", from: 1, long: 1, trimStart: 3 }), { op: "transition", match: { agentId: "two" }, type, duration: 0.5, ...more.op }], /burn/.test(type) && { share: 0.6, why: "its patches and its light come from noise of our own, at the same pace" });
 const cuts = [
 	cut("flash"),
 	cut("flash", { name: "-short", op: { duration: 0.2 } }, [0.87, 0.93, 1 - 1 / 30, 1, 1.03, 1.1]),
@@ -336,7 +338,7 @@ const moved = (i) => {
 		...maybe(0.3, () => ({ animate: { in: oneOf("fade", "pop", "impact", "blur"), out: oneOf("fade", "fall", "dissolve") } })),
 	});
 };
-const random = Array.from({ length: 24 }, (_, i) => slot(`${i + 1}`, 2, [0, 0.3, 1.1, LAST(2)], i % 2 ? [clip("film", { track: "Main", params: { ...size(3.2), opacity: 0.4 } }), moved(1), moved(2)] : spoken(), i % 2 && { share: 0.004, why: "a blur on a clip that is stretched one way is as wide in both directions here, and is stretched along in the older editor" }));
+const random = Array.from({ length: 24 }, (_, i) => slot(`${i + 1}`, 2, [0, 0.3, 1.1, LAST(2)], i % 2 ? [clip("film", { track: "Main", params: { ...size(3.2), opacity: 0.4 } }), moved(1), moved(2)] : spoken(), i % 2 && { share: 0.004, why: BLURS }));
 
 // Sound. Nothing is looked at; `heard` are the stretches whose loudness is compared.
 
