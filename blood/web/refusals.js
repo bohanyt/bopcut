@@ -49,6 +49,7 @@ const LINES = {
 	"Google Fonts has no \"{1}\".": "Google Fonts tidak punya \"{1}\".",
 	"So many fonts are not fetched at once.": "Font sebanyak ini tidak diambil sekaligus.",
 	"The disk is nearly full.": "Disknya hampir penuh.",
+	'A file of "{1}" did not come. Try again later.': 'Satu file dari "{1}" tidak terkirim. Coba lagi nanti.',
 	"Google Fonts can't be reached now. Try again later.": "Google Fonts sedang tidak bisa dihubungi. Coba lagi nanti.",
 	"What came for \"{1}\" can't be read as a font: {2}.": "Yang datang untuk \"{1}\" tidak terbaca sebagai font: {2}.",
 	"\"{1}\" can't be kept on the disk ({2}).": "\"{1}\" tidak bisa disimpan di disk ({2}).",

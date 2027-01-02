@@ -345,7 +345,7 @@ export class Files {
 			}
 			leads = true;
 		}
-		const opened = this.#folders.length ? `The opened folders are: ${this.#folders.join(", ")}.` : "No folder is opened yet: the person opens one in the editor.";
+		const opened = this.#folders.length ? `The opened folders are: ${this.#folders.join(", ")}.` : 'No folder is opened yet. Ask the person to press "Open folder" in the editor, under Media.';
 		if (leads) throw new Refusal("call", `"${asked}" is outside the folders the person opened. ${opened}`);
 		if (isFolder || isAbsolute(asked) || /[\\/]/.test(asked)) throw new Refusal("call", `There is no ${isFolder ? "folder" : "file"} "${asked}". ${opened}`);
 		// People leave the ending out, or write large what is small on the disk.
