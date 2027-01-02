@@ -649,6 +649,38 @@ test("two tabs cut one clip at different times before they hear of each other: n
 	leaveAll([a, b]);
 });
 
+test("two tabs put texts in at once, which get the same ids: each of them stays, can be undone, and nobody is told of a refusal", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const tabs = ["tab-1", "tab-2", "tab-3"].map((name) => makeSeat(rooms, "p", name));
+	await joinAll(tabs);
+	const scene = JSON.parse(textOf(tabs[0].host)).scenes[0].id;
+	const want = [];
+	for (let round = 0; round < 6; round += 1) {
+		for (const [i, tab] of tabs.entries()) {
+			const text = `${tab.writer} ${round}`;
+			assert.ok(tab.message("text.title", { scene, text, start: 10 * i + round, duration: 0.9 }).ok);
+			want.push(text);
+		}
+		// Sometimes several wait, sometimes they hear of each other in between.
+		if (round % 2) await allSettled(room, tabs);
+	}
+	await allSettled(room, tabs);
+	const texts = (host) => JSON.parse(textOf(host)).scenes[0].tracks.overlay.flatMap(({ elements }) => elements).map(({ params }) => params?.content).filter((text) => text?.startsWith("tab-")).sort();
+	assert.deepEqual(texts(room.host), want.toSorted());
+	for (const tab of tabs) {
+		assert.equal(textOf(tab.host), textOf(room.host));
+		assert.deepEqual(tab.tells.filter(({ kind }) => ["refused", "setAside", "dropped"].includes(kind)), []);
+	}
+	assert.ok(tabs[2].undo().ok);
+	await allSettled(room, tabs);
+	assert.deepEqual(texts(room.host), want.filter((text) => text !== "tab-3 5").sort());
+	for (const tab of tabs) tab.leave();
+});
+
 test("two tabs delete different clips of the main track at once, each closing its gap: no gap is left", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const made = JSON.parse(makeProject(4));

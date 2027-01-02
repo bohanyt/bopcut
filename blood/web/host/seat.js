@@ -39,6 +39,21 @@ const AWAY = "The server refused this step while this window could not hear it."
 const LOST = "The connection to the server was lost. Your changes stay in this window.";
 const BACK = "The server is heard again. Nothing is lost.";
 
+/** What the log says when somebody else gave a new clip or track this id first. */
+const TAKEN = /^"([^"]+)" is there already$/;
+/** So often is a step done again under other ids: a clip and its track can both be taken. */
+const AGAIN = 4;
+
+/** The edits of a step with another id for what it put in as `id`, and for what is named after that. */
+function renamed(edits, id, to) {
+	const other = (value) => {
+		if (typeof value === "string") return value === id ? to : value.startsWith(`${id}:`) ? to + value.slice(id.length) : value;
+		if (Array.isArray(value)) return value.map(other);
+		return value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, other(one)])) : value;
+	};
+	return other(edits);
+}
+
 export class Seat {
 	/** Whether the seat hears the server now. */
 	online = false;
@@ -381,9 +396,29 @@ export class Seat {
 	}
 
 	#refused(seq, why) {
+		const step = this.host.pending.get(seq);
 		const got = this.host.refused(seq, why);
 		if (!got.ok) return this.#loadAgain();
-		for (const told of got.told ?? []) this.#tell(told);
+		const isBack = this.mode === "forced" && step && this.#again(JSON.parse(toText(step)), why);
+		for (const told of got.told ?? []) if (!(isBack && told.kind === "refused")) this.#tell(told);
+	}
+
+	/**
+	 * Two people put something in at the same moment, and it got the same id in both windows: the one that came later is
+	 * done again under an id of this writer. Answers whether it was that, and is done.
+	 */
+	#again({ label, edits, undo, redo }, why) {
+		if (undo || redo || !Array.isArray(edits)) return false;
+		let says = why;
+		for (let tries = 0; tries < AGAIN; tries += 1) {
+			const [, id] = TAKEN.exec(says ?? "") ?? [];
+			if (!id) return false;
+			edits = renamed(edits, id, `${id}-${this.writer}`);
+			const done = this.run(label, edits);
+			if (done.ok) return true;
+			says = done.why;
+		}
+		return false;
 	}
 
 	/** This side can't follow the log any more: take the server's text, and keep what waits. */
@@ -442,6 +477,8 @@ export class Seat {
 	// Telling
 
 	#tell(told) {
+		// It waits for the log's word, and is done again then (`#again`).
+		if (told.kind === "setAside" && this.mode === "forced" && TAKEN.test(told.why ?? "")) return;
 		this.onTell?.(told);
 	}
 
