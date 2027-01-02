@@ -554,6 +554,8 @@ export class Rooms {
 	#rooms = new Map();
 	/** The projects that are being deleted right now. */
 	#going = new Set();
+	/** Those that lie closed for a moment, each with the promise of its end (`within`). */
+	#shut = new Map();
 
 	/**
 	 * `makeHost()` answers a new host for one project (web/host/host.js); `build` is the hash of
@@ -601,6 +603,7 @@ export class Rooms {
 		const folder = this.folderOf(id);
 		for (;;) {
 			if (this.#going.has(id)) throw new Refusal("gone", "This project was deleted.");
+			while (this.#shut.has(id)) await this.#shut.get(id);
 			let pending = this.#rooms.get(id);
 			if (!pending) {
 				const forget = () => {
@@ -683,6 +686,29 @@ export class Rooms {
 			await rm(away, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 		} finally {
 			this.#going.delete(id);
+		}
+	}
+
+	/**
+	 * Closes a project, has `work(folder)` change what lies in its folder, and answers what that answers. Who asks for the
+	 * project meanwhile waits, and who listened to it comes again by itself.
+	 */
+	async within(id, work) {
+		const folder = this.folderOf(id);
+		while (this.#shut.has(id)) await this.#shut.get(id);
+		let open;
+		this.#shut.set(id, new Promise((done) => (open = done)));
+		try {
+			await (await this.#rooms.get(id)?.catch(() => null))?.close();
+			const lock = await Lock.take(folder, { disk: this.disk, owner: this.owner });
+			try {
+				return await work(folder);
+			} finally {
+				await lock.free();
+			}
+		} finally {
+			this.#shut.delete(id);
+			open();
 		}
 	}
 

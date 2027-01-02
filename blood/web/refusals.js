@@ -209,6 +209,12 @@ const LINES = {
 	// Projects
 	"There is no such project.": "Proyek ini tidak ada.",
 	"This project was deleted.": "Proyek ini sudah dihapus.",
+	"There are no projects of the older editor in this folder, and no fonts.": "Di folder ini tidak ada proyek editor lama, dan tidak ada font.",
+	"This project is being changed in the older editor right now. Try again in a moment.": "Proyek ini sedang diubah di editor lama. Coba lagi sebentar lagi.",
+	"There is no project \"{1}\" in the older editor.": "Proyek itu sudah tidak ada di editor lama.",
+	"The folder of the older editor is not known. The person chooses it under Setup, on the first page.": "Folder editor lama belum ketemu. Pilih di Persiapan, di halaman pertama.",
+	"\"{1}\" can't come over: {2}": "\"{1}\" tidak bisa dibawa ke sini: {2}",
+	"its file is damaged": "filenya rusak",
 	"There is no project in this folder.": "Tidak ada proyek di folder ini.",
 	"This project can't be opened.": "Proyek ini tidak bisa dibuka.",
 	"There is a project in this folder already.": "Di folder ini sudah ada proyek.",

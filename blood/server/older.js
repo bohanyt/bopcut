@@ -1,0 +1,394 @@
+// The projects of the editor before this one: where they lie, which of them are not here yet, and bringing one in
+// (takeover.js). Nothing in a folder of that editor is ever written.
+//
+//   <projects>/.older.json   { "folders": [what the person chose], "used": [whose files are played where they are],
+//                            "rules": [which texts of rules were taken over] }
+//
+// Its folders are looked at when somebody asks, and at no other time: the names and times of the files, and the small
+// "summary.json" that the other editor keeps beside each project. A project itself is read when it is brought in, or when
+// it was before and its file has another time since.
+
+import { execFile } from "node:child_process";
+import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { put, read } from "./outside.js";
+import { Refusal } from "./refusal.js";
+import { hashOf } from "./store.js";
+import { briefIn, examine, fontsIn, isEdited, preferencesIn, scriptIn, stampOf, takeOver, takePreferences, thumbnailIn } from "./takeover.js";
+
+const KEPT = ".older.json";
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/** The settings files of the other editor in "apps/web", what counts most first. */
+const SETTINGS = [".env.production.local", ".env.local", ".env.production", ".env"];
+/** So much of a project without a summary is read for its name. */
+const HEAD = 16384;
+/** A picture, or a sound with one track, is known well enough by what the other editor kept of it. */
+const KNOWN = /\.(png|jpe?g|webp|mp3|m4a|wav|ogg|opus|flac|aac)$/i;
+const slashes = (path) => path.replaceAll("\\", "/").replace(/(?<=.)\/+$/, "");
+const windows = process.platform === "win32";
+/** The one name of a folder, for telling whether two are the same. */
+const keyOf = async (path) => {
+	const real = slashes(await realpath(path).catch(() => resolve(path)));
+	return windows ? real.toLowerCase() : real;
+};
+const isFolder = (path) => stat(path).then((about) => about.isDirectory(), () => false);
+const isFile = (path) => stat(path).then((about) => about.isFile(), () => false);
+
+/** The folder that the installer of the other editor wrote down in Windows' list of programs, or "". */
+function installed() {
+	if (!windows) return Promise.resolve("");
+	return new Promise((done) => {
+		execFile("reg.exe", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\bopcut", "/v", "InstallLocation"], { windowsHide: true, timeout: 5000 }, (error, out) => done(error ? "" : (/REG_SZ\s+(.+)/.exec(out)?.[1].trim() ?? "")));
+	});
+}
+
+/** The value of `name` in the text of a settings file, as the other editor reads it, or undefined. */
+function settingIn(text, name, env) {
+	const line = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*[=:][ \\t]*(.*)$`, "m").exec(text)?.[1].trim();
+	if (!line) return undefined;
+	const quoted = /^(['"`])(.*?)\1/.exec(line);
+	const value = quoted ? quoted[2] : line.replace(/#.*$/, "").trim();
+	return value.replace(/(?<!\\)\$\{?([A-Za-z_]\w*)\}?/g, (_, key) => env[key] ?? "").replaceAll("\\$", "$") || undefined;
+}
+
+/** What a list says of a project, out of the summary that the other editor keeps, or the beginning of its file. Null for one that is not whole now. */
+async function aboutOf(folder, size) {
+	const file = await open(`${folder}/project.json`);
+	let head;
+	try {
+		const part = async (at, length) => {
+			const { bytesRead, buffer } = await file.read(Buffer.alloc(length), 0, length, at);
+			return buffer.toString("utf8", 0, bytesRead);
+		};
+		// Half a file, as one that is being written or copied.
+		if (!(await part(Math.max(0, size - 16), 16)).trimEnd().endsWith("}")) return null;
+		head = await part(0, HEAD);
+	} finally {
+		await file.close();
+	}
+	if (!head.trimStart().startsWith("{")) return null;
+	const { summary } = (await readFile(`${folder}/summary.json`, "utf8").then(JSON.parse).catch(() => null)) ?? {};
+	const from = head.indexOf('"metadata"');
+	const inHead = (pattern) => (from < 0 ? undefined : pattern.exec(head.slice(from))?.[1]);
+	// The summary is written a moment after the file: what the file itself says counts first.
+	const named = inHead(/"name":\s*("(?:[^"\\]|\\.)*")/);
+	const { name: before, duration: long, has3dScene } = summary?.metadata ?? {};
+	const name = named ? JSON.parse(named) : before;
+	const duration = Number(inHead(/"duration":\s*([\d.]+)/) ?? long);
+	return { name: typeof name === "string" && name.trim() ? name : basename(folder), ...(duration > 0 && { seconds: Math.round(duration / 120) / 1000 }), ...(has3dScene && { deep: true }) };
+}
+
+export class Older {
+	#agents;
+	#env;
+	#home;
+	#installed;
+	#where = null;
+	/** What is known of the file of a project there, by its path: `{ stamp, about, sum }`. */
+	#known = new Map();
+	/** The folders of the projects that the last look found there, by their id. */
+	#folders = new Map();
+	/** One is brought in after the other: two presses on the same one make one project. */
+	#line = Promise.resolve();
+
+	constructor(agents, { env = process.env, home = homedir(), program = installed } = {}) {
+		this.#agents = agents;
+		this.#env = env;
+		this.#home = home;
+		this.#installed = program;
+		for (const folder of this.#kept().used) agents.files?.use?.(folder);
+	}
+
+	get #root() {
+		return this.#agents.rooms.root;
+	}
+
+	#kept() {
+		const { folders, used, rules } = read(`${this.#root}/${KEPT}`) ?? {};
+		const texts = (list) => (Array.isArray(list) ? list.filter((one) => typeof one === "string") : []);
+		return { folders: texts(folders), used: texts(used), rules: texts(rules) };
+	}
+
+	/** Changes one of those lists. */
+	#keep(name, change) {
+		const kept = this.#kept();
+		put(`${this.#root}/${KEPT}`, JSON.stringify({ ...kept, [name]: [...new Set(change(kept[name]))] }));
+	}
+
+	// Where they are
+
+	/** What the folder `program` of the other editor itself says: `{ data, more }`, the folder with "projects" in it, and those with fonts, scripts and rules. */
+	async #settingsOf(program) {
+		const web = `${program}/apps/web`;
+		const texts = await Promise.all(SETTINGS.map((name) => readFile(`${web}/${name}`, "utf8").catch(() => "")));
+		const folder = (name) => {
+			const value = this.#env[name] || texts.map((text) => settingIn(text, name, this.#env)).find(Boolean);
+			return value && slashes(resolve(web, value));
+		};
+		return { data: folder("BOPENCUT_DATA") ?? `${program}/workspace`, more: [folder("AGENT_WORKSPACE") ?? `${program}/workspace`, folder("AGENT_PREFS")].filter(Boolean) };
+	}
+
+	/**
+	 * What a folder that a person chose is: `{ program }`, `{ data }`, or `{ more }` for one that has only fonts, scripts or
+	 * rules. Null for any other. One of the folders inside is meant as well.
+	 */
+	async #meant(path) {
+		const at = slashes(resolve(path));
+		if (await isFolder(`${at}/apps/web`)) return { program: at };
+		const isProject = await isFile(`${at}/project.json`);
+		for (const data of [at, ...(isProject ? [dirname(dirname(at))] : []), ...(basename(at).toLowerCase() === "projects" ? [dirname(at)] : []), `${at}/workspace`]) if (await isFolder(`${data}/projects`)) return { data };
+		for (const name of ["fonts", "packs", "scripts", "PREFERENCES.md"]) if (await stat(`${at}/${name}`).catch(() => null)) return { more: at };
+		return null;
+	}
+
+	/** The data folders of the other editor: `[{ data, more, chosen }]`, `chosen` the folder that the person named for it. And `others`, what they chose for fonts and scripts alone. */
+	async #places() {
+		const [out, seen, others] = [[], new Set([await keyOf(dirname(this.#root))]), []];
+		const add = async ({ data, more = [] }, chosen) => {
+			const key = await keyOf(data);
+			if (seen.has(key) || !(await isFolder(`${data}/projects`))) return;
+			seen.add(key);
+			out.push({ data: slashes(data), more, chosen });
+		};
+		/** A data folder by itself: the program it lies in knows more, and its agents' files often lie beside it. */
+		const beside = async (data) => {
+			for (const program of [dirname(data), dirname(dirname(data))]) if (await isFolder(`${program}/apps/web`)) return { data, more: (await this.#settingsOf(program)).more };
+			return { data, more: [this.#env.AGENT_WORKSPACE, this.#env.AGENT_PREFS, `${dirname(data)}/workspace`].filter((one) => one && isAbsolute(one)) };
+		};
+		for (const chosen of this.#kept().folders) {
+			const meant = await this.#meant(chosen);
+			if (meant?.more) others.push(chosen);
+			else if (meant) await add(meant.program ? await this.#settingsOf(meant.program) : await beside(meant.data), chosen);
+		}
+		if (this.#env.BOPENCUT_DATA && isAbsolute(this.#env.BOPENCUT_DATA)) await add(await beside(slashes(resolve(this.#env.BOPENCUT_DATA))));
+		this.#where ??= this.#installed();
+		for (const program of [this.#env.BOPCUT_DIR, join(this.#home, "bopcut"), await this.#where]) if (program && (await isFolder(`${program}/apps/web`))) await add(await this.#settingsOf(slashes(resolve(program))));
+		for (const place of out) place.more = [...others, ...place.more];
+		return { places: out, others };
+	}
+
+	/** Remembers a folder that the person chose. */
+	async choose(path) {
+		const meant = await this.#meant(path);
+		const own = await keyOf(dirname(this.#root));
+		if (!meant || (meant.data && (await keyOf(meant.data)) === own)) throw new Refusal("call", "There are no projects of the older editor in this folder, and no fonts.");
+		const chosen = meant.program ?? meant.data ?? meant.more;
+		this.#keep("folders", (all) => [...all, slashes(chosen)]);
+	}
+
+	/** Forgets one. What came from it stays here. */
+	forget(path) {
+		this.#keep("folders", (all) => all.filter((one) => one !== path));
+	}
+
+	// Which there are
+
+	/** The projects of this editor that came from there, by their name there: `Map(id → [{ id, from, at }])`, the one that came last first. */
+	async #here() {
+		const out = new Map();
+		const names = (await readdir(this.#root).catch(() => [])).filter((name) => ID.test(name));
+		const owners = await Promise.all(names.map(async (name) => ((await isFile(`${this.#root}/${name}/project.json`)) ? readFile(`${this.#root}/${name}/owner.json`, "utf8").then(JSON.parse).catch(() => null) : null)));
+		for (const [n, id] of names.entries()) {
+			const from = owners[n]?.from;
+			// A second one that was made here of one that came has no time of an original, nor the name of one.
+			if (from?.what !== "copy" || !from.of || (!from.stamp && id !== from.of && !/-again(-\d+)?$/.test(id))) continue;
+			out.set(from.of, [...(out.get(from.of) ?? []), { id, from, at: Number(from.stamp?.split(":")[1] ?? 0) }]);
+		}
+		for (const all of out.values()) all.sort((a, b) => b.at - a.at);
+		return out;
+	}
+
+	/** The one of `here` that is as the project there is now, or null. Its file is read only when its time is another. */
+	async #sameAs(here, path, stamp) {
+		const same = here.find(({ from }) => from.stamp === stamp);
+		if (same) return same;
+		const known = this.#known.get(path) ?? {};
+		if (known.stamp !== stamp || !known.sum) this.#known.set(path, { ...(known.stamp === stamp && known), stamp, sum: hashOf(await readFile(path)) });
+		const { sum } = this.#known.get(path);
+		return here.find(({ from }) => from.sum === sum) ?? null;
+	}
+
+	/** Every project there, the newest under each name: `Map(id → { id, place, folder, stamp, changed, … })`. */
+	async #all(places) {
+		const out = new Map();
+		for (const place of places) {
+			const ids = (await readdir(`${place.data}/projects`, { withFileTypes: true }).catch(() => [])).filter((one) => one.isDirectory() && ID.test(one.name)).map(({ name }) => name);
+			const away = new Set(read(`${place.data}/archived-projects.json`)?.ids ?? []);
+			await Promise.all(
+				ids.map(async (id) => {
+					const folder = `${place.data}/projects/${id}`;
+					const path = `${folder}/project.json`;
+					try {
+						const file = await stat(path);
+						// One that is this editor's own.
+						if (!file.isFile() || (await isFile(`${folder}/owner.json`))) return;
+						const stamp = stampOf(file);
+						let known = this.#known.get(path);
+						if (known?.stamp !== stamp || known.about === undefined) {
+							known = { ...(known?.stamp === stamp && known), stamp, about: await aboutOf(folder, file.size) };
+							this.#known.set(path, known);
+						}
+						if (!known.about || (out.get(id)?.at ?? 0) >= file.mtimeMs) return;
+						out.set(id, { id, place, folder, stamp, at: file.mtimeMs, changed: file.mtime.toISOString(), away: away.has(id), ...known.about });
+					} catch {
+						// It is being written or taken away right now: the next look sees it.
+					}
+				}),
+			);
+		}
+		return out;
+	}
+
+	/**
+	 * What the first page shows: `{ folders, others, projects, newer }`. `projects` are those that are not here,
+	 * `[{ id, name, changed, seconds, deep }]`, the one changed last first. `newer` has those here that changed there since,
+	 * by their id here: `{ of, edited }`, `edited` when somebody changed it here too.
+	 */
+	async look() {
+		const { places, others } = await this.#places();
+		const all = [...(await this.#all(places)).values()];
+		this.#folders = new Map(all.map(({ id, folder }) => [id, folder]));
+		const here = all.length ? await this.#here() : new Map();
+		const [projects, newer] = [[], {}];
+		for (const { id, place: _, folder, stamp, at: _at, away, ...about } of all) {
+			const mine = here.get(id);
+			if (!mine) {
+				if (!away) projects.push({ id, ...about });
+				continue;
+			}
+			const same = await this.#sameAs(mine, `${folder}/project.json`, stamp).catch(() => mine[0]);
+			if (!same) newer[mine[0].id] = { of: id, edited: await isEdited(`${this.#root}/${mine[0].id}`, mine[0].from) };
+		}
+		projects.sort((a, b) => (a.changed < b.changed ? 1 : a.changed > b.changed ? -1 : a.id < b.id ? -1 : 1));
+		return { folders: places.map(({ data, chosen }) => ({ path: data, ...(chosen && { chosen }), projects: all.filter(({ place }) => place.data === data).length })), others, projects, newer };
+	}
+
+	/** The small picture of a project there, as bytes, or null. */
+	async picture(id) {
+		// Where the last look saw it: the page asks for one after the other.
+		const folder = this.#folders.get(id);
+		return folder ? thumbnailIn(folder) : null;
+	}
+
+	// Bringing one in
+
+	/**
+	 * Brings in the project `asked`, its id there or its folder. One that is here already is answered and nothing is made:
+	 * with `newer` the one there takes its place when nobody edited it here, which keeps what it was as an earlier version
+	 * (`label`), and comes in beside it otherwise. Answers `{ id, name, made, newer, missing, fonts, unknown, wanted }`:
+	 * `made` is false, "new", "over" or "beside", `newer` says that there is a newer one there still, and `missing`, `fonts`
+	 * and `unknown` are names of files, fonts and effects that are not here.
+	 */
+	take(asked, how = {}) {
+		const turn = this.#line.then(() => this.#take(asked, how));
+		this.#line = turn.catch(() => {});
+		return turn.catch((error) => {
+			if (error?.code !== "ENOENT") throw error;
+			throw new Refusal("again", "This project is being changed in the older editor right now. Try again in a moment.");
+		});
+	}
+
+	async #take(asked, { newer = false, label = "Before the newer one of the older editor" }) {
+		const { places } = await this.#places();
+		const all = await this.#all(places);
+		let id = String(asked);
+		let found = all.get(id);
+		if (/[\\/]/.test(id)) {
+			const key = await keyOf(asked);
+			found = null;
+			for (const one of all.values()) if ((await keyOf(one.folder)) === key) found = one;
+			id = found?.id ?? basename(slashes(id));
+		}
+		const here = (await this.#here()).get(id) ?? [];
+		if (!found) {
+			if (here.length) return { id: here[0].id, made: false };
+			throw new Refusal("gone", places.length ? `There is no project "${asked}" in the older editor.` : "The folder of the older editor is not known. The person chooses it under Setup, on the first page.");
+		}
+		const { data, more } = found.place;
+		if (here.length) {
+			const same = await this.#sameAs(here, `${found.folder}/project.json`, found.stamp);
+			if (same || !newer) return { id: (same ?? here[0]).id, made: false, ...(!same && { newer: true }) };
+		}
+		const { rooms, files, makeHost } = this.#agents;
+		const root = this.#root;
+		const one = await examine({
+			data, id, root, makeHost,
+			fonts: await fontsIn(data, more),
+			has: (...font) => this.#agents.hasFont(...font),
+			script: await scriptIn(data, id, more),
+			brief: await briefIn(data, id, more),
+		});
+		const facts = async (path, file) => {
+			const isKnown = KNOWN.test(path) && (file.kind === "image" ? file.width && file.height : file.kind === "audio" && file.duration);
+			if (isKnown) return { bytes: file.bytes };
+			// One that can't be read was no better there: it comes with what the other editor knew of it.
+			return files.facts(path).then((said) => ({ ...said, unread: undefined }), (error) => {
+				if (error?.name !== "Refusal") throw error;
+				return { bytes: file.bytes };
+			});
+		};
+		const copy = async (how) => {
+			try {
+				return await takeOver(one, { root, facts, how: "link", ...how });
+			} catch (error) {
+				if (error?.kind !== "drive") throw error;
+				// On another disk they are played where they are.
+				const folder = `${data}/projects`;
+				this.#keep("used", (used) => [...used, folder]);
+				files.use(folder);
+				return takeOver(one, { root, facts, how: "use", ...how });
+			}
+		};
+		let made = null;
+		let as = null;
+		if (!here.length) {
+			as = await copy({ as: await this.#free(id) });
+			made = "new";
+		} else {
+			const [mine] = here;
+			const isMine = async (folder) => !(await isEdited(folder, mine.from));
+			if (await isMine(`${root}/${mine.id}`)) {
+				await this.#agents.keepVersion(mine.id, { label });
+				as = await rooms.within(mine.id, async (folder) => ((await isMine(folder)) ? copy({ as: mine.id, over: true }) : null));
+				if (as) this.#tell(mine.id);
+				made = "over";
+			}
+			if (!as) {
+				as = await copy({ as: await this.#free(`${id.slice(0, 70)}-again`), again: true });
+				made = "beside";
+			}
+		}
+		const rules = await this.#takeRules(data, more);
+		if (one.wanted.length) this.#agents.fetchFonts(as.id, one.wanted);
+		return { id: as.id, name: as.name, made, missing: one.missing, fonts: one.unfound, unknown: one.unknown, wanted: one.wanted.length > 0, ...(rules && { rules }) };
+	}
+
+	/** A name that no project here has. */
+	async #free(wanted) {
+		const all = new Set((await readdir(this.#root)).map((name) => name.toLowerCase()));
+		let id = wanted;
+		for (let n = 2; all.has(id.toLowerCase()); n += 1) id = `${wanted}-${n}`;
+		return id;
+	}
+
+	/** Who has it open loads its text by itself, and then asks for its files again. */
+	#tell(id) {
+		const tell = () => {
+			for (const e of ["files", "versions", "script", "brief"]) this.#agents.rooms.tell(id, { e });
+		};
+		setTimeout(tell, 2000).unref();
+	}
+
+	/** What the person wrote for agents there becomes rules here, each text once. Answers why one did not, or "". */
+	async #takeRules(data, more) {
+		const { wants, makeHost, outside } = this.#agents;
+		if (!wants.of("habits.take_over").size) return "";
+		const before = this.#kept().rules;
+		const texts = (await preferencesIn(data, more)).map((one) => ({ ...one, sum: hashOf(one.text).slice(0, 16) })).filter(({ sum }) => !before.includes(sum));
+		if (!texts.length) return "";
+		const said = await takePreferences(texts, { makeHost, outside });
+		this.#keep("rules", (all) => [...all, ...texts.map(({ sum }) => sum)]);
+		return said.map(({ why }) => why).filter(Boolean).join(" ");
+	}
+}

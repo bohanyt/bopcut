@@ -30,6 +30,7 @@ import { mediaHandler } from "../server/media-http.js";
 import { modelsHandler } from "../server/models-http.js";
 import { Outside } from "../server/outside.js";
 import { projectsHandler } from "../server/projects-http.js";
+import { olderHandler } from "../server/older-http.js";
 import { startRooms } from "../server/server.js";
 import { soundsHandler } from "../server/sounds-http.js";
 import { briefHandler } from "../server/brief-http.js";
@@ -157,7 +158,7 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 		alive,
 		going,
 		...(offers ? [changing] : []),
-		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents, { app: program, data }), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), filmsHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
+		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents, { app: program, data }), olderHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), filmsHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
 	];
 	const letGo = async () => {
 		if (offers) changing.close();
