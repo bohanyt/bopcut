@@ -490,6 +490,9 @@ export default async function (first, check, { steps }) {
 		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
 		await tab.locator('#export input[aria-label="Name"]').fill("My film");
 		await page.look("export");
+		// Six small seconds are written before anybody could stop them: a slower page leaves time for it.
+		const wire = await tab.context().newCDPSession(tab);
+		await wire.send("Emulation.setCPUThrottlingRate", { rate: 10 });
 		await tab.locator("#export .go").click();
 		await page.until(() => document.querySelector("#export progress").value > 0, "the first frames", 60000);
 		await page.look("exporting");
@@ -500,6 +503,7 @@ export default async function (first, check, { steps }) {
 		await tab.locator('#head [data-key="export"]').click();
 		await tab.locator("#export .go").click();
 		await page.until(() => document.querySelector("#export footer .line").textContent === "Stopped", "the end of it", 20000);
+		await wire.detach();
 		equal(await tab.locator('#head [data-key="export"]').innerText(), "Export", "the button when it is over");
 		const began = Date.now();
 		const download = tab.waitForEvent("download", { timeout: 150000 });
