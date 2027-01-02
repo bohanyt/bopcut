@@ -1,7 +1,15 @@
 try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 running 2027-01-02T04:57:48Z -
+not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 7s
 green packages beside the page 0s
 green native shell editor 54s
 green native animation media moments project timeline 107s
 green build server modules 76s
 green build page module 157s
+green pack for a website 1s
+green wants 0s
+green exports 0s
+green layout 0s
+green frames without a page 1s
+green page test 3s
+green subject menu 11s
