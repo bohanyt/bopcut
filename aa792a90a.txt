@@ -22,3 +22,21 @@ green subject older 11s
 green host and server 658s
 green subject finish 18s
 green subject phone-windows 34s
+red subject motion (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject agents (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject both (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject phone-panels (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject removed (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject fonts (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject kept-list (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shared (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject projects (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject arrivals (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject texts (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject phone (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject cameras (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+not run (time): gpu draw, subject phone-film, subject together, subject first, subject words, subject copies, subject editing, subject captions, subject moments, sources keeps, sources light, space space, subject many, space joints, subject text, subject parts, sources show, subject long, subject upright, subject styles, sources look, sources process, subject stored, subject sounds, sound, as nodes, space smooth, sources letgo, subject start, space still, subject box, space film3d, subject cards, subject shapes, subject keys, subject heard-words, subject film, subject files, subject new-voice, subject chrome, sources long, sources server, sources colours, subject marks, subject dropped, subject again, space model, sources video, subject stills, sources shapes, space letters, sources export, space acted, space film, sources pictures, subject away, subject like, subject speed, sources cutout, subject times, space building, subject scenes, subject notes, subject clips, subject tracks, subject rests, sources hour, subject from-link, subject waves, sound, subject preview, subject together-film, subject needs, sources formats, subject pictures, gpu player, subject lines, subject voices, sources sound, space answer, space characters, subject links, subject panels, subject scrub, sources text, subject graphics
