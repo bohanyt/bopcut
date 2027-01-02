@@ -68,3 +68,4 @@ green subject heard-words 28s  (second try; the first: FAIL  words come into the
 green subject keys 20s
 green subject notes 6s
 green subject like 11s
+green subject panels 23s
