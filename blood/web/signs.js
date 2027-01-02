@@ -50,6 +50,7 @@ const SIGNS = {
 	"draw-box": { line: "M2.5 3.8h11v8.4h-11z" },
 	"draw-circle": { line: "M8 2.8a5.2 5.2 0 1 0 0 10.4a5.2 5.2 0 1 0 0-10.4" },
 	"draw-arrow": { line: "M3 13 12.8 3.2M7 3.2h5.8V9" },
+	"draw-blur": { line: "M2.5 3.5h11v9h-11zM5 6.2h.01M8 6.2h.01M11 6.2h.01M5 9.8h.01M8 9.8h.01M11 9.8h.01" },
 	"draw-underline": { line: "M4.5 2.5v4a3.5 3.5 0 0 0 7 0v-4M2.8 13.2h10.4" },
 	key: { line: "M8 3.6 12.4 8 8 12.4 3.6 8z" },
 	search: { line: "M7 2.8a4.2 4.2 0 1 0 0 8.4a4.2 4.2 0 1 0 0-8.4M10.2 10.2 13.4 13.4" },
