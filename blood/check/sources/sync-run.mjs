@@ -85,7 +85,9 @@ if (does === "make") {
 		console.log(`       ${path.basename(path.dirname(file))}: the click at the very start is ${(100 * first.share).toFixed(0)} % as loud as the others, ${first.ms.toFixed(1)} ms in`);
 		t.check(off.every((one) => Math.abs(one) < 10), `${path.basename(path.dirname(file))}: ffmpeg finds the sound where the picture is, to a hundredth of a second`, `off by ${told(off)} ms; ${JSON.stringify(streams)}`);
 	}
-	t.check(Math.min(...firsts) > 0.7 * Math.max(...firsts), "the very start is as loud whichever computer wrote it");
+	// A packed sound comes in over its first packet, 21 ms, as that has none before it to lean on: of a click on the very first
+	// picture nothing is left, on Windows either. What is asked is that a Mac loses no more.
+	t.check(Math.max(...firsts) - Math.min(...firsts) < 0.1, "the very start is the same whichever computer wrote it");
 }
 console.log(t.failed ? `${t.failed} failed` : "all passed");
 process.exit(t.failed ? 1 : 0);
