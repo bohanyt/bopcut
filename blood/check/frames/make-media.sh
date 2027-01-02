@@ -52,6 +52,9 @@ ffmpeg $q -f lavfi -i "color=black:s=640x360:r=30:d=5,format=gray,geq=lum='255*c
 ffmpeg $q -f lavfi -i "color=0x00b140:s=640x360:r=30:d=3,format=gbrp" -f lavfi -i "testsrc2=s=200x200:r=30:d=3,format=gbrp" -filter_complex "[0][1]overlay=x='100+60*t':y=80:format=gbrp,$hd" $x $said "$out/green.mp4"
 # Sound: a voice-like sweep that says where one is, and the same in a film.
 ffmpeg $q -f lavfi -i "aevalsrc='0.3*sin(2*PI*(200*t+60*t*t))*(0.6+0.4*sin(2*PI*3*t))|0.2*sin(2*PI*(330*t+40*t*t))':s=48000:d=6" -c:a pcm_s16le "$out/sweep.wav"
+# At another rate, and on one side alone.
+ffmpeg $q -f lavfi -i "aevalsrc='0.125*sin(2*PI*440*t)':s=44100:d=4" -c:a pcm_s16le "$out/tone44.wav"
+ffmpeg $q -f lavfi -i "aevalsrc='0.25*sin(2*PI*440*t)|0':s=48000:d=2" -c:a pcm_s16le "$out/left.wav"
 ffmpeg $q -i "$out/wide.mp4" -i "$out/sweep.wav" -c:v copy -c:a aac -b:a 192k -shortest "$out/heard.mp4"
 { echo "LUT_3D_SIZE 2"; for b in 0 1; do for g in 0 1; do for r in 0 1; do echo "$g $b $r"; done; done; done; } > "$out/turn.cube"
 # What lies behind a box, an animation that is drawn, and models.
