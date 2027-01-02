@@ -296,6 +296,7 @@ async function takeFiles() {
 				url: urlOf(id),
 			})),
 	);
+	if (isListed) media.inOrder(files.map(({ id }) => id));
 }
 /** The files that clips play and the server's list does not know: an old project came without them. */
 function lostAmong(files) {

@@ -119,6 +119,18 @@ export const media = {
 		files.delete(id);
 		media.changes++;
 	},
+	/** The files stand as in `ids`: one that came back where it was before. Those that are not in it are the last. */
+	inOrder(ids) {
+		const were = [...files.keys()];
+		const order = [...new Set([...ids.filter((id) => files.has(id)), ...were])];
+		if (order.every((id, i) => id === were[i])) return;
+		for (const id of order) {
+			const file = files.get(id);
+			files.delete(id);
+			files.set(id, file);
+		}
+		media.changes++;
+	},
 	/** What the film has to know of every file (`openFilm` in bridge.js). */
 	facts: () => [...files].map(([id, { what, width, height, silent, info }]) => ({ id, width, height, silent, moves: what === "image" && MOVES.test(info.name), model: what === "model" })),
 	/** Forgets all files, before another project opens. */

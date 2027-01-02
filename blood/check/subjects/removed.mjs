@@ -23,7 +23,8 @@ export default async function (first, check, { steps }) {
 	await page.press("Media", "#tabs");
 	const offer = tab.locator("#gone-line");
 	const tile = (name, on = tab) => on.locator(`#bin .tile[data-key="${name}"]`);
-	const names = (wanted, what) => page.until((wanted) => [...document.querySelectorAll("#bin .tile[data-media], #bin .tile[data-many]")].map(({ dataset }) => dataset.key).filter((key) => /^(knock|door|bell)$/.test(key)).sort().join() === wanted, what, 10000, wanted);
+	/** The files in the order they stand in: one that comes back is where it was. */
+	const names = (wanted, what) => page.until((wanted) => [...document.querySelectorAll("#bin .tile[data-media], #bin .tile[data-many]")].map(({ dataset }) => dataset.key).filter((key) => /^(knock|door|bell)$/.test(key)).join() === wanted, what, 10000, wanted);
 	const remove = async (name) => {
 		await tile(name).click({ button: "right" });
 		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
@@ -37,16 +38,16 @@ export default async function (first, check, { steps }) {
 	};
 
 	await check("a file that is taken out is offered back, by its button and by Ctrl+Z", async () => {
-		await names("bell,door,knock", "three files");
+		await names("knock,door,bell", "three files");
 		await remove("door");
 		equal(await offer.locator("span").textContent(), "door.wav removed. Kept for 30 days.", "the line");
 		await page.look("offer");
 		await offer.getByRole("button", { name: "Undo" }).click();
-		await names("bell,door,knock", "the file again");
+		await names("knock,door,bell", "the file again");
 		await offer.waitFor({ state: "detached", timeout: 5000 });
 		await remove("bell");
 		await page.key("Control+z");
-		await names("bell,door,knock", "the file again after Ctrl+Z");
+		await names("knock,door,bell", "the file again after Ctrl+Z");
 		equal((await page.report()).clips, 1, "clips: Ctrl+Z was for the file");
 	});
 
@@ -57,7 +58,7 @@ export default async function (first, check, { steps }) {
 		await names("knock", "one file");
 		equal(await offer.locator("span").textContent(), "2 files removed. Kept for 30 days.", "the line");
 		await offer.getByRole("button", { name: "Undo" }).click();
-		await names("bell,door,knock", "both files again");
+		await names("knock,door,bell", "both files again");
 	});
 
 	await check("a clip that comes back by undo finds its file, also after the page was loaded again", async () => {
@@ -77,7 +78,7 @@ export default async function (first, check, { steps }) {
 		for (let i = 0; i < 4 && !(await page.report()).clips; i++) await page.key("Control+z");
 		equal((await page.report()).clips, 1, "clips after undo");
 		await page.press("Media", "#tabs").catch(() => {});
-		await names("bell,door,knock", "the file of the clip");
+		await names("knock,door,bell", "the file of the clip");
 		equal(away().length, 0, "nothing lies aside");
 		equal(await tab.evaluate(() => document.querySelector('[data-key="gone"]')?.textContent ?? ""), "", "a card that a file is missing");
 	});
@@ -100,7 +101,7 @@ export default async function (first, check, { steps }) {
 		await tab.locator("#storage .removed").waitFor({ state: "hidden" });
 		equal(await offer.count(), 0, "lines that offer what is gone for good");
 		await page.key("Escape");
-		await names("door,knock", "what is left");
+		await names("knock,door", "what is left");
 		equal(away().length, 0, "what lies aside");
 	});
 
