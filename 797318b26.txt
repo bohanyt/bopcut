@@ -115,5 +115,6 @@ red server on the real module 235s
     |   ...
     | # [Parsed_zscale_1 @ 0x55c4f6c0ca80] code 3074: no path between colorspaces
 green subject film 300s
+green host 26s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
