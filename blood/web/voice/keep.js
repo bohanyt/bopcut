@@ -131,9 +131,9 @@ export class Keeper {
 
 	/**
 	 * A line for the thread of the sound, by which each piece is stored without waiting for this page. Undefined where
-	 * there is none: then the page alone stores them.
+	 * there is none: then the page alone stores them. `take`: one that goes on with this microphone.
 	 */
-	line() {
+	line(take = null) {
 		try {
 			if (!this.#beside) {
 				this.#beside = new Worker(new URL("./keep-worker.js", import.meta.url), { type: "module" });
@@ -146,7 +146,7 @@ export class Keeper {
 				};
 			}
 			const { port1, port2 } = new MessageChannel();
-			this.#beside.postMessage({ line: port1 }, [port1]);
+			this.#beside.postMessage({ line: port1, goes: take?.id }, [port1]);
 			return port2;
 		} catch {
 			return undefined;

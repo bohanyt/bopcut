@@ -26,7 +26,6 @@ import { createBrotliDecompress } from "node:zlib";
 import { alone } from "../server/alone.js";
 import { disk, renameSoon } from "../server/disk.js";
 import { changedTo, isId, isWanted, mayGo, numberOf, waiting } from "./choose.js";
-import { putWindow } from "./own-window.js";
 import { fault, isList, madeIn, NODE, Shelf, syncFolder } from "./shelf.js";
 
 /** After a start, and from then on, in milliseconds. */
@@ -482,20 +481,10 @@ export class Updates {
 		}
 	}
 
-	/**
-	 * Deletes what an update that was cut off left, and the versions nobody needs any more. The window of the version that
-	 * runs takes the place of another one.
-	 */
+	/** Deletes what an update that was cut off left, and the versions nobody needs any more. */
 	async tidy() {
 		await this.#alone(async () => {
 			this.#clean();
-			const current = this.shelf.current();
-			if (current?.now === this.id && current.good)
-				try {
-					if (putWindow(this.shelf, this.id)) this.say("The window of this version is in its place, and opens the next time.");
-				} catch (error) {
-					this.say(`The window of this version could not be put in its place: ${error.message}.`);
-				}
 			await this.#sweep();
 		});
 	}

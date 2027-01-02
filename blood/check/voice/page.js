@@ -73,6 +73,12 @@ addEventListener("pagehide", () => {
 /** Nothing more comes from the thread of the microphone, as in a page that draws all the time. */
 let isDeaf = false;
 let heardWired = false;
+/** So many of the next microphones live and give nothing. */
+let numb = 0;
+const maybeNumb = {
+	enumerateDevices: () => navigator.mediaDevices.enumerateDevices(),
+	getUserMedia: async (asked) => (numb-- > 0 ? new AudioContext().createMediaStreamDestination().stream : navigator.mediaDevices.getUserMedia(asked)),
+};
 const recorder = new Recorder(page, {
 	async open(asked) {
 		let rate = 0;
@@ -81,7 +87,7 @@ const recorder = new Recorder(page, {
 			if (rate) caught.push(piece.ms - (piece.frame / rate) * 1000);
 			asked.heard(piece);
 		};
-		const microphone = await openMicrophone({ ...asked, heard, ...(heardWired && { devices: wired }) });
+		const microphone = await openMicrophone({ ...asked, heard, devices: heardWired ? wired : maybeNumb });
 		rate = microphone.rate;
 		return microphone;
 	},
@@ -94,6 +100,7 @@ window.check = {
 	do: (what, value) => recorder.do({ do: what, value }),
 	look: () => recorder.look(),
 	wire: () => (heardWired = true),
+	numb: (many) => (numb = many),
 	click: (inSeconds) => wired.click(inSeconds),
 	unplug: () => wired.unplug(),
 	deaf: () => (isDeaf = true),
