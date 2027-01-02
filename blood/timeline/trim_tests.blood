@@ -81,6 +81,16 @@ test "a split shares out the media" {
     assert split(s, steady(), mut fresh(), ["a", "b"], sec(2.0), .Both)?.is_empty()
 }
 
+test "a clip is cut at several times in one go, as by one cut after the other" {
+    let s = scene_of("text t: w 0-4\nmain m: a 0-2, b 2-8 +1\naudio x: s 0-5")
+    let out = after(s, split_at_all(s, steady(), mut fresh(), ["b"], [sec(6.0), sec(1.0), sec(3.0), sec(3.0), sec(8.0), sec(9.0)])?)?
+    assert look(out) == "text t: w 0-4\nmain m: a 0-2, b 2-3 +1, n1 3-6 +2, n2 6-8 +5\naudio x: s 0-5"
+    assert [c.trim_end for c in out.tracks.main.clips] == [sec(18.0), sec(18.0), sec(15.0), sec(13.0)]
+    // What is cut along is cut at the same times, where it plays.
+    assert look(after(s, split_at_all(s, steady(), mut fresh(), ["b", "s"], [sec(3.0), sec(6.0)])?)?) == "text t: w 0-4\nmain m: a 0-2, b 2-3 +1, n1 3-6 +2, n2 6-8 +5\naudio x: s 0-3, n3 3-5 +3"
+    assert split_at_all(s, steady(), mut fresh(), ["b"], [])?.is_empty()
+}
+
 test "the parts of a split share the animations: the first comes in, the last goes out" {
     let s = scene_of("text t: w 0-4\nmain m: a 0-2")
     for (key, x) in [("animation.in", "pop"), ("animation.out", "fade"), ("color", "red")] { s.tracks.overlay[0].clips[0].params.set(key, .Text(x.clone())) }

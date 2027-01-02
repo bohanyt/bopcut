@@ -32,7 +32,7 @@ pub enum Command {
     Swap
     /// The file of the clip is missing: the page asks where it is.
     Relink
-    FollowFace, Halves, Rename, Delete
+    FollowFace, Halves, Shots, Rename, Delete
     /// The row of the cameras of a multicam clip.
     Angles
     /// Mutes, hides or locks the selected clips, or takes that back.
@@ -238,6 +238,7 @@ fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if s.can_be_template() { out.push(Item { key: "template", label: "Save as template…", does: .SaveTemplate }) }
     if s.has_face(id) { out.push(Item { key: "face", label: "Follow the face…", does: .FollowFace }) }
     if s.can_halve(id) { out.push(Item { key: "halves", label: "Game and face…", does: .Halves }) }
+    if c.content is .Video(_) && c.links.transition_of.is_none() { out.push(Item { key: "shots", label: "Split into shots…", on: !c.locked, does: .Shots }) }
     if s.is_piece(id) { out.push(Item { key: "angles", label: "Angles", side: if s.angles_shut { "" } else { "now" }, does: .Angles }) }
     if s.can_fine(id, .Roll) || s.can_fine(id, .Slip) { out.push(Item { key: "fine", label: "Fine trim", does: .Fines }) }
     let goes = c.links.attached is .Some(_)
@@ -447,6 +448,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Relink => s.ask_relink(clip)
         .FollowFace => s.follow_face(clip)
         .Halves => s.ask_halves(clip)
+        .Shots => s.ask_shots(clip)
         .Release => { let edits = s.kept(); let _ = s.run(RELEASE, move edits) }
         .Rename => { s.pick(clip, false); s.open_drawer(.Settings); s.ask_focus("name $clip") }
         .Delete => { if clip.is_empty() && !s.lanes.marks.is_empty() { s.delete_marks() } else { s.delete() } }

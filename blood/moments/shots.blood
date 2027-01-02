@@ -1,0 +1,181 @@
+/// A video that was cut already, divided where another shot begins. Where that may be is measured in its pictures
+/// (`web/measure`, and the server for an agent); here is decided which of it counts, and the clip is cut in one step.
+namespace moments
+
+/// How faint a change may be, from 0 to 100, and how many seconds a shot has at least, when nobody says.
+priv const SENSITIVITY: f64 = 50.0
+priv const LEAST_SHOT: f64 = 0.5
+/// So many seconds beside the part that plays are looked at too: a flash right at its end is told from a cut by what follows.
+priv const BESIDE_SHOT: f64 = 0.5
+/// A picture that begins so many seconds after a moment shows there already: as the player has it.
+priv const SOON: f64 = 0.001
+
+/// Another shot begins: when, and how sure that is, from 0 to 1.
+priv struct Shot { at: tempo.Time, sure: f64 }
+
+/// The video "clip" names, when it may be cut.
+priv fn video_to_cut(s: project.Scene, id: str, is_id: bool) -> project.Clip fails { No } {
+    let c = s.clip(id) ?? fail no(if is_id { "Klip ini sudah tidak ada." } else { "There is no clip \"${id}\". Send the \"clip\" of a video." })
+    if !(c.content is .Video(_)) { fail no(if is_id { "Hanya video yang bisa dibagi per shot." } else { "\"${id}\" is ${c.content.a_kind()}: only a video has shots." }) }
+    if c.links.transition_of.is_some() { fail no(if is_id { "Ini bagian dari transisi. Pilih klipnya." } else { "\"${id}\" is the part of a transition. Name the clip it belongs to." }) }
+    if is_locked(s, id) { fail no(if is_id { "Klip ini terkunci." } else { "Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is." }) }
+    c.to_owned()
+}
+
+/// How sure a change has to be. In the middle it is as clear as `web/measure` calls a scene change.
+priv fn sure_enough(sensitivity: f64) -> f64 {
+    let strict = 1.0 - sensitivity / 100.0
+    let clear = if strict >= 0.5 { 1.0 + 1.4 * (strict - 0.5) } else { 0.4 + 1.2 * strict }
+    // What is measured is told with three places.
+    1.0 - std.f64.pow(0.5, clear) - 0.001
+}
+
+/// The frames of the timeline at which the clip shows another shot, from rows of "cuts": `[second of the file, how sure,
+/// how long it takes]`. One scene that becomes another little by little is no cut.
+priv fn shots_in(ask: std.json.DocNode, p: project.Project, c: project.Clip, least: f64) -> Vec<Shot> fails { No } {
+    let wanted = "\"cuts\" is a list of [seconds of the file, how sure from 0 to 1, how many seconds it takes]."
+    let list = ask.get("cuts") ?? fail no(wanted)
+    if !list.is_array() { fail no(wanted) }
+    let grid = p.settings.fps.grid()
+    // Played backwards, the shot before the cut begins where the first picture of the other one ends.
+    let soon = if timeline.is_backwards(c) { SOON } else { 0.0 - SOON }
+    let out: Vec<Shot> = []
+    let rows = list.elems()
+    while rows.next(list) is .Some(row) {
+        if !row.is_array() || row.len() != 3 { fail no(wanted) }
+        let n: Vec<f64> = []
+        for k in 0..3 { n.push((row.at(k) ?? fail no(wanted)).as_f64() ?? fail no(wanted)) }
+        if n[2] > 0.0 || n[1] < least || !(n[0] >= 0.0 && n[0] <= 1000000.0) { continue }
+        let at = grid.ceil(timeline.shown_time(c, tempo.Time.seconds(std.f64.max(n[0] + soon, 0.0))))
+        if at > c.start && at < c.end() { out.push(Shot { at, sure: n[1] }) }
+    }
+    out
+}
+
+/// Of changes that leave a shot shorter than `shortest` seconds the surest stay. In the order of time.
+priv fn apart(found: Vec<Shot>, p: project.Project, c: project.Clip, shortest: f64) -> Vec<Shot> {
+    let grid = p.settings.fps.grid()
+    let room = grid.length(std.num.max(grid.nearest_frame(tempo.Time.seconds(shortest)), 1))
+    let order = found.clone()
+    order.sort_by({ a, b => if a.sure == b.sure { a.at.cmp(b.at) } else { tempo.Time.seconds(b.sure).cmp(tempo.Time.seconds(a.sure)) } })
+    let kept: Vec<Shot> = []
+    for x in order {
+        if x.at.sub(c.start) < room || c.end().sub(x.at) < room { continue }
+        if kept.any({ one => one.at.sub(x.at) < room && x.at.sub(one.at) < room }) { continue }
+        kept.push(x.clone())
+    }
+    kept.sort_by({ a, b => a.at.cmp(b.at) })
+    kept
+}
+
+/// The seconds of the timeline in "skip", where a person or an agent wants no cut.
+priv fn skipped_in(ask: std.json.DocNode) -> Vec<f64> fails { No } {
+    let out: Vec<f64> = []
+    if !feature.has(ask, "skip") { return out }
+    let wanted = "\"skip\" is a list of seconds of the timeline at which there is no cut."
+    let list = ask.get("skip") ?? return out
+    if list.as_f64() is .Some(one) { return [one] }
+    if !list.is_array() { fail no(wanted) }
+    let items = list.elems()
+    while items.next(list) is .Some(x) { out.push(x.as_f64() ?? fail no(wanted)) }
+    out
+}
+
+/// What has to be measured, and the message to send with it.
+priv fn shots_needed(v: feature.Values, s: project.Scene, c: project.Clip, needs: str, move send: feature.Values) -> feature.Reply {
+    let (first, last) = timeline.file_part(c)
+    let from = std.f64.max(first.to_seconds() - BESIDE_SHOT, 0.0)
+    let to = last.to_seconds() + BESIDE_SHOT
+    if c.source_duration is .Some(all) { to = std.f64.max(std.f64.min(to, all.to_seconds()), last.to_seconds()) }
+    let out = v.clone()
+    out.json("needs", list_json([needs.clone()]))
+    out.text("clip", c.id)
+    out.text("media", (c.media() ?? "").to_owned())
+    out.number("from", from)
+    out.number("to", to)
+    send.text("do", "moments.shots")
+    send.text("scene", s.id)
+    send.text("clip", c.id)
+    send.json("read", "[${num(from)},${num(to)}]")
+    out.json("send", send.done())
+    feature.says(out)
+}
+
+/// For a person who wants it: the page looks through the clip and shows the cuts first (web/shots.js).
+priv fn shots_asked(ask: std.json.DocNode, s: project.Scene, id: str) -> feature.Reply fails { No } {
+    let is_id = in_indonesian(ask)?
+    let c = video_to_cut(s, id, is_id)?
+    let send = feature.Values.new()
+    send.flag("person", true)
+    send.text("lang", if is_id { "id" } else { "en" })
+    let v = feature.Values.new()
+    v.text("name", c.name)
+    shots_needed(v, s, c, "shots", send)
+}
+
+/// Whether the part that was looked through, in "read", is all that the clip plays now.
+priv fn all_read(ask: std.json.DocNode, c: project.Clip) -> bool {
+    let read = ask.get("read") ?? return true
+    if !read.is_array() || read.len() != 2 { return true }
+    let from = (read.at(0) ?? return true).as_f64() ?? return true
+    let to = (read.at(1) ?? return true).as_f64() ?? return true
+    let (first, last) = timeline.file_part(c)
+    first.to_seconds() >= from - 0.05 && last.to_seconds() <= to + 0.05
+}
+
+/// `moments.shots`: one clip for each shot of a video. With `"try":true` it only says where it would cut. A person's clip
+/// is cut with the rest of its group, as by hand.
+priv fn into_shots(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let person = is_person(ask)?
+    let is_id = in_indonesian(ask)?
+    let id = field_text(ask, "clip")? ?? fail no("\"clip\" is missing: the id of a video on the timeline.")
+    let c = video_to_cut(s, id, is_id)?
+    let sensitivity = number_from(ask, "sensitivity", 0.0, 100.0, "")? ?? SENSITIVITY
+    let shortest = number_from(ask, "shortest", 0.1, 10.0, " seconds")? ?? LEAST_SHOT
+    let skip = skipped_in(ask)?
+    let only_tries = field_flag(ask, "try")? ?? false
+    if !feature.has(ask, "cuts") {
+        let send = feature.Values.new()
+        send.number("sensitivity", sensitivity)
+        send.number("shortest", shortest)
+        if !skip.is_empty() { send.json("skip", "[${std.text.join([num(x) for x in skip], ",")}]") }
+        if only_tries { send.flag("try", true) }
+        if person { send.flag("person", true) }
+        if may_change_all(ask)? { send.flag("over", true) }
+        return shots_needed(feature.Values.new(), s, c, "cuts", send)
+    }
+    if !all_read(ask, c) { fail no(if is_id { "Klip ini sekarang lebih panjang. Coba lagi." } else { "This clip is longer now. Try again." }) }
+    let found = apart(shots_in(ask, p, c, sure_enough(sensitivity))?, p, c, shortest)
+    let frame = p.settings.fps.grid().frame().to_seconds()
+    let wanted: Vec<Shot> = [x.clone() for x in found if !skip.any({ at => std.f64.abs(at - x.at.to_seconds()) < frame - 0.0005 })]
+    let v = feature.Values.new()
+    v.count("found", found.len())
+    v.json("cuts", "[${std.text.join([num(x.at.to_seconds()) for x in wanted], ",")}]")
+    if only_tries {
+        // The page marks them on the clip, and goes there: to the tick.
+        if person { v.json("ticks", "[${std.text.join(["${x.at.ticks}" for x in wanted], ",")}]") }
+        let lines: Vec<str> = ["${num(x.at.to_seconds())} sure ${num(x.sure)}" for x in wanted]
+        return .Says { values: v.done(), text: if lines.is_empty() { "No other shot begins in it. Fades are none, and a higher \"sensitivity\" finds fainter cuts." } else { std.text.join(lines, "\n") } }
+    }
+    if wanted.is_empty() { fail no(if is_id { "Tidak ada pergantian shot, jadi tidak dibagi." } else { "No other shot begins in it, so nothing was cut. A higher \"sensitivity\" finds fainter cuts." }) }
+    let clips: Vec<str> = [id.clone()]
+    if person { for one in timeline.with_groups(s, [id.clone()]) { if one != id && !is_locked(s, one) { clips.push(one.clone()) } } }
+    let how = how_of(ask, p)?
+    let ids = timeline.Ids.new("shot")
+    let edits = timeline.split_at_all(s, how, mut ids, clips, [x.at for x in wanted]) catch { why => fail said(why, s) }
+    if edits.is_empty() { fail no(SAME) }
+    v.json("parts", list_json(shot_parts(s, edits, c)))
+    .Does { label: "Split into shots", edits, values: v.done() }
+}
+
+/// The clips that a clip became, in the order of time.
+priv fn shot_parts(s: project.Scene, edits: Vec<project.Edit>, c: project.Clip) -> Vec<str> {
+    let own = "${s.track_of(c.id) ?? ""}"
+    let after: Vec<project.Clip> = []
+    for e in edits { if e is .In { edit: .InsertClip { track, clip, .. }, .. } && track == own { if clip.view().start > c.start && clip.view().start < c.end() { after.push(clip.view().clone()) } } }
+    after.sort_by({ a, b => a.start.cmp(b.start) })
+    let out: Vec<str> = [c.id.clone()]
+    for x in after { out.push(x.id.clone()) }
+    out
+}

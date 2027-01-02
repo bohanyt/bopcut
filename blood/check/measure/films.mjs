@@ -391,6 +391,20 @@ export const scenes = {
 	noise: 4,
 };
 
+/** A dark room, a camera held by hand in it, a flash and a lamp that flickers; then the day outside, shaken harder, which fades to white. */
+export const dim = {
+	count: 260,
+	cuts: [130],
+	slow: [],
+	scene(i) {
+		if (i === 60 || i === 61) return () => 240;
+		if (i < 130) return seenFrom(lit(worlds[2], 0.2 + (i > 90 && i % 4 < 2 ? 0.05 : 0), 10), held(i, 0.8));
+		const day = seenFrom(lit(worlds[1], 0.8, 20), held(i, 2));
+		return i < 215 ? day : lit(day, 1 - share(i, 215, 255), 235 * share(i, 215, 255));
+	},
+	noise: 3,
+};
+
 /** The picture of a film, `times` as large as the world is drawn for. */
 export function frameOf(film, i, times = 1) {
 	const light = film.scene(i, (film.way ?? film.at)?.(i));

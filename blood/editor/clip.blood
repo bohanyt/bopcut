@@ -55,6 +55,11 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
                 v.col("inside", ui.Box { h: px(h) }) { mut v => draw_in_clip(s, t, c, at, h, film, wave, mut v) }
                 draw_slants(w, h, mut v)
             }
+        } else if s.has_shot_marks(c.id) && !bar {
+            v.stack("marked", ui.Box { h: px(h) }) { mut v =>
+                v.col("inside", ui.Box { h: px(h) }) { mut v => draw_in_clip(s, t, c, at, h, film, wave, mut v) }
+                draw_shot_marks(s, at, h, mut v)
+            }
         } else { draw_in_clip(s, t, c, at, h, film, wave, mut v) }
     }
     v.on_input({ move e => clip_input(s, c, at.starts, at.ends, move e) })
@@ -168,6 +173,7 @@ priv fn draw_clip_over(s: Editor, t: project.Track, c: project.Clip, at: Span, r
             } else { "" }
             let waits = timeline.waits_of(c)
             if !waits.is_empty() { draw_waits(s, c, waits, at, h, mut v) }
+            if s.has_shot_marks(c.id) { draw_shot_marks(s, at, h, mut v) }
             if picked { v.rect("line", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { border: .Some(rgb(th.picked)), border_w: 2.0, radius: th.clip_radius }) }) }
             draw_name_over(s, t, c, w, h, plays, film || wave.is_some(), mut v)
             if picked && w >= 4.0 * GRIP_PT && !(c.locked || t.locked) { draw_grips(at, w, h, mut v) }

@@ -1,6 +1,6 @@
 # Moments of a long recording
 
-Where something happens in it, the short cuts prepared from that, and the tools of one press. Finding goes by what is said and how loud it is. No picture is looked at here.
+Where something happens in it, the short cuts prepared from that, and the tools of one press. Finding goes by what is said and how loud it is. Only `moments.shots` goes by the pictures, which `web/measure` looks through.
 
 Every message that changes something is one step. Seconds are those of the file, only `moments.tighten` counts on the timeline. `"media"` names a file, `"clip"` a clip that plays it. A person's interface sends `"person":true`.
 
@@ -21,6 +21,7 @@ Every message that changes something is one step. Seconds are those of the file,
 | `moments.cards` | `goal` | The footage that was proposed, and what the person made of it |
 | `moments.pick` | `card` | Puts a card on the timeline, or in the place of the one picked before. `left` in the answer: clips that still show that one |
 | `moments.tighten` | `clip`, `clips`, `from`, `to`; `shortest`, `pad`, `fillers`, `lead`, `tail`, `music`, `try` | Pauses and every "eh" out of the timeline. What comes after moves up, on all tracks. A person first sees the count (`web/pauses.js`), and without words the clips in `"voices"` are cut where `"loud"` says that they are quiet. `"along"` names sounds that are cut too, which would play on uncut otherwise (`uncut` in the answer to a person's `"try"`) |
+| `moments.shots` | `clip`; `sensitivity` (50), `shortest` (0.5), `skip`, `try` | One clip for each shot of a video that was cut already, see "The shots of a video" |
 | `moments.tools` | `clip`, `clips` | The quick tools that fit |
 | `moments.quick` | `tool`; `clip`, `clips` | One of them: `tighten`, `clean`, `captions`, `duck`, `beats`, `fade`. `face` is only for a person, who clicks the nose; `place.face` is the message |
 
@@ -131,6 +132,15 @@ Whether somebody speaks in a clip the tab reads from the list of files: `"words"
 - **A cut keeps off sounds:** where the measure hears somebody and no word was written, the cut is made shorter or falls in two (`onVoice`).
 - 400 cuts at most in one message; `left` counts the rest.
 
+## The shots of a video
+
+- **Where:** `cuts` has what was measured, `[second of the file, how sure, how long it takes]`. Without it the answer `needs` it, for the part the clip plays and half a second beside that: the server measures it for an agent, the page for a person, who sees the cuts first (`web/shots.js`).
+- **What counts:** a change at once that is sure enough for `sensitivity`, 0 to 100; 50 is what `web/measure` calls a scene change. Fades, flashes, a shaken camera and a lamp are none. Of two cuts nearer than `shortest` the surer stays, and none is that near to an end.
+- **On which frame:** the first one of the timeline that shows the new shot, at any speed and backwards.
+- **`skip`** are seconds of the timeline that are no cut after all, to a frame.
+- **What is cut:** the first part keeps the id of the clip. Captions and transitions go along, as after any cut. A person's clip is cut with its group, a detached sound among it, as by hand; any other sound stays whole.
+- **`read`** is the part that was looked through. When the clip plays more by then, it says so.
+
 ## Own values
 
 Nobody's yet but this package's; a person should judge them. Each is a line at the top of its file: the weights and times above (`find.blood`), silences of 1 s in a moment of which 0.15 s stay on each side (`loud.blood`), 0.15 s of air around a passage (`words.blood`), a fade of 0.5 s in and 2 s out, at most a quarter of the clip (`quick.blood`).
@@ -147,6 +157,7 @@ Nobody's yet but this package's; a person should judge them. Each is a line at t
 | A scene from a moment; at the end of the scene; several at once | `take_tests` |
 | Pauses, fillers, music, unknown sounds, voices without words, a second microphone, audio tracks, videos without sound, `try` | `pauses_tests` |
 | Footage: checked, turned down for good, placed, swapped, a kept place, locks, the tab | `footage_tests` |
+| The shots of a video: frames, speed, backwards, how faint, how short, which are none, groups, locks | `shots_tests` |
 | Which tools fit, and each as one step | `quick_tests` |
 | The tabs and their presses | `panel_tests` |
 | Every line of the guide runs | `guide_tests` |
