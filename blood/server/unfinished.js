@@ -5,18 +5,17 @@
 //   kept/media.json.PID-N.new, lock-N.PID-….new    a small file that had not got its name yet
 //   media/.sent-PID-HOST-….part                    a file that was being sent or made
 //   media/.coming-PID-HOST-NAME.part               empty. NAME lies in the folder already and is not in the list of the
-//                                                  files yet: whoever brought it in had no answer, and brings it again.
-//                                                  Or it is not in the list any more, and was about to be taken away
+//                                                  files yet: whoever brought it in had no answer, and brings it again
 //
 // A process number may belong to another program by now. Then it stays until a later start. HOST stands for the computer:
 // in a folder that two of them share, as on a network drive or in one that is synchronised, nobody here can ask whether
 // a process of the other one is there. What is not of this computer stays.
 
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
-import { basename, dirname } from "node:path";
 import { thisProcess } from "./lock.js";
+import { cameIn } from "./outside.js";
 
 const DRAFT = /\.(\d+)-[0-9a-z]+\.new$/;
 const SENT = /^\.sent-(\d+)-([0-9a-f]{8})-[0-9a-f-]{36}\.part$/;
@@ -28,6 +27,7 @@ const SMALL = ["", "kept/", "versions/", "words/", "loud/", "measured/", "chat/"
 export const hostMark = (host) => createHash("sha256").update(host).digest("hex").slice(0, 8);
 const isGone = (pid, owner) => Number(pid) !== owner.pid && !owner.alive(Number(pid));
 const isGoneHere = (pid, host, owner) => host === hostMark(owner.host) && isGone(pid, owner);
+const nameOf = (path) => String(path).split(/[\\/]/).at(-1);
 const away = (path) => rm(path, { force: true }).catch(() => {});
 
 /** Takes away the small files in a project's folder that a server was still writing when it ended. */
@@ -57,7 +57,7 @@ export class Coming {
 
 	#listed(project) {
 		const { files } = this.outside.kept(project, "media") ?? {};
-		return Array.isArray(files) ? new Set(files.map(({ path }) => String(path).split(/[\\/]/).at(-1))) : null;
+		return Array.isArray(files) ? new Set(files.map(({ path }) => nameOf(path))) : null;
 	}
 
 	/** In the same breath: who brought the file in hears of it right after, and finds no mark. */
@@ -80,19 +80,6 @@ export class Coming {
 		await writeFile(this.#markOf(project, name), "").catch(() => {});
 	}
 
-	/** Before the list lets go of a file that goes too: what is not in it then is taken away, by the next server if not by this one. */
-	leaves(project, path) {
-		const name = basename(path);
-		try {
-			if (!existsSync(path) || realpathSync(dirname(path)) !== realpathSync(this.outside.copies(project))) return;
-			if (!this.#marks.has(project)) this.#marks.set(project, new Set());
-			this.#marks.get(project).add(name);
-			writeFileSync(this.#markOf(project, name), "");
-		} catch {
-			// The list can't be written either then.
-		}
-	}
-
 	/** It is in the list, or gone again. */
 	ends(project, name) {
 		const marks = this.#marks.get(project);
@@ -111,6 +98,18 @@ export class Coming {
 		return this.#seen.get(project);
 	}
 
+	/**
+	 * Whether the list, as far as it can be read, never had the file `name`. Not one that it may have had: a mark can outlive
+	 * its file's way into the list, as after a power cut, and then the person took the file out and may want it back, or
+	 * the list itself came back from an older copy (outside.js), and the file is taken up again.
+	 */
+	#isNobodys(project, name) {
+		const listed = this.#listed(project);
+		const back = this.outside.cameBack(project);
+		if (listed?.has(name) || (back && cameIn(back, `${this.outside.copies(project)}/${name}`))) return false;
+		return !this.outside.removed(project).some(({ file }) => nameOf(file.path) === name);
+	}
+
 	async #clear(project) {
 		const folder = this.outside.copies(project);
 		const names = await readdir(folder).catch(() => []);
@@ -119,10 +118,7 @@ export class Coming {
 			if (sent && isGoneHere(sent[1], sent[2], this.owner)) await away(`${folder}/${name}`);
 			const [, pid, host, file] = COMING.exec(name) ?? [];
 			if (!pid || !isGoneHere(pid, host, this.owner)) continue;
-			// Without a list nobody knows whether it is in it.
-			const listed = this.#listed(project);
-			if (!listed && this.outside.hasKept(project, "media")) continue;
-			if (names.includes(file) && !listed?.has(file)) await away(`${folder}/${file}`);
+			if (names.includes(file) && this.#isNobodys(project, file)) await away(`${folder}/${file}`);
 			// What a copy is called while it is made (same.js).
 			await away(`${folder}/${file}.part`);
 			await away(`${folder}/${name}`);

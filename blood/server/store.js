@@ -423,7 +423,7 @@ export class Store {
 		const log = !isAll && (await disk.read(this.#path(LOG)))?.length ? `steps.aside-${Date.now()}.log` : "";
 		if (log) await disk.rename(this.#path(LOG), this.#path(log));
 		if (isOurs) {
-			const start = { k: "start", v: LOG_FORMAT, format: this.format, line: newLine(), last: 0, answered: [], text: hashOf(text) };
+			const start = { k: "start", v: LOG_FORMAT, format: this.format, line: newLine(), last: 0, answered: [], text: hashOf(text), at: Date.now() };
 			await disk.write(this.#path(LOG + NEW), writeRecords([start]));
 			await disk.rename(this.#path(LOG + NEW), this.#path(LOG));
 		} else if (!log) await disk.remove(this.#path(LOG));

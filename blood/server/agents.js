@@ -44,7 +44,7 @@ import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
 import { ownCutout } from "./matte-http.js";
 import { needsOf } from "./needs.js";
-import { cameIn, Outside, read as readKept } from "./outside.js";
+import { cameIn, isFileId, Outside, read as readKept } from "./outside.js";
 import { toText } from "../web/host/message.js";
 import { Packs } from "./packs.js";
 import { familiesIn, OwnFonts, shelfOf } from "./fonts.js";
@@ -3609,7 +3609,7 @@ export class Agents {
 			// A server that ended when a file had just left the list may have left its words, and how loud it was: they are not those of the next one of that name.
 			const had = new Set((this.outside.kept(project, "media")?.files ?? []).map((file) => file.id));
 			for (const { id } of got.kept.files) {
-				if (had.has(id)) continue;
+				if (had.has(id) || !isFileId(id)) continue;
 				if (this.outside.loud(project, id)) this.outside.setLoud(project, id, null);
 				const were = this.outside.words(project, id);
 				if (!were) continue;
@@ -3617,16 +3617,8 @@ export class Agents {
 				this.outside.setWords(project, id, null);
 			}
 		}
-		const copies = out.length ? [got.copy, ...(got.drops ?? [])].filter(Boolean) : [];
 		if (got.kept !== undefined && things.has("kept")) {
-			for (const path of copies) this.files.coming.leaves(project, path);
-			try {
-				this.outside.setKept(project, pack, got.kept);
-			} catch (error) {
-				// The disk is full: the list is as it was, and the files stay.
-				for (const path of copies) this.files.coming.ends(project, basename(path));
-				throw error;
-			}
+			this.outside.setKept(project, pack, got.kept);
 			// The pages show the bin: they ask for it again.
 			if (pack === "media" && !step?.tellsLater) this.rooms.tell?.(project, { e: "files" });
 		}
@@ -3650,6 +3642,7 @@ export class Agents {
 		}
 		if (out.length) {
 			// What was heard in a file goes with it, and its copy in the project's folder.
+			const copies = [got.copy, ...(got.drops ?? [])].filter(Boolean);
 			for (const id of out) step?.worded?.delete(id);
 			const go = () => {
 				// In one step another file may have come under the same name since, with its own words, or the same one again.

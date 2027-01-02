@@ -30,6 +30,8 @@ function put(key, value) {
 /** Keeps the steps of a seat that wait, as long as they do. `waits()` is called with each step; nothing runs while none waits. */
 export class Waiting {
 	#timer = null;
+	/** The step that the timer looks after. */
+	#first = 0;
 	/** The counts of the first and the last step that were kept, or "". Null: something is kept, and it is not known what. */
 	#has = "";
 
@@ -49,11 +51,20 @@ export class Waiting {
 	}
 
 	waits() {
-		this.#timer ??= setTimeout(() => {
+		if (this.#timer !== null) return;
+		this.#first = this.#oldest();
+		this.#timer = setTimeout(() => {
 			this.#timer = null;
-			this.keep();
-			if (this.seat.host.pending.size) this.waits();
+			// While somebody works there is nearly always one on its way: only what really waits is written down.
+			const first = this.#oldest();
+			if (first === null || first === this.#first) this.keep();
+			if (first !== null) this.waits();
 		}, WAITS);
+	}
+
+	#oldest() {
+		const counts = [...this.seat.host.pending.keys()];
+		return counts.length ? Math.min(...counts) : null;
 	}
 
 	/** Writes down what waits now, or takes it away when nothing does. */

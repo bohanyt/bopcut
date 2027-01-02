@@ -304,11 +304,6 @@ export class Outside {
 		for (const heard of this.hears) heard(project, pack);
 	}
 
-	/** Whether there is such a file, also one that can't be read. */
-	hasKept(project, pack) {
-		return existsSync(this.#in(project, "kept", pack, PACKAGE));
-	}
-
 	library(pack) {
 		return read(this.#library(pack));
 	}

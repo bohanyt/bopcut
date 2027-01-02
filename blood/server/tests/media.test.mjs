@@ -725,28 +725,16 @@ test("a 3D model comes into the bin, and a message about it is told what is in i
 	assert.deepEqual([fields.media, fields.mood, fields.file, fields.words], ["hero", "glad", { parts: ["Left_Arm"], animations: [] }, undefined]);
 });
 
-test("a copy that leaves the list is marked before: a server that ends in between leaves no file that nobody knows", TIME, async (t) => {
+test("a file that is taken out and can come back gets no mark, and a new one has no words of an older one with its name", TIME, async (t) => {
 	const { root, at, agents, outside } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "Leaves" }, { do: "media.add", path: `${at.more}/take 1.mp4`, copy: true }] });
 	const folder = `${root}/leaves/media`;
 	assert.deepEqual(readdirSync(folder), ["take 1.mp4"]);
-	let then = null;
-	outside.hears.push((project, pack) => void (pack === "media" && (then ??= readdirSync(folder))));
 	const [{ id }] = outside.kept("leaves", "media").files;
-	assert.match(await one(agents, { do: "media.remove", media: id }), /^1 media\.remove: ok/);
-	assert.equal(then.filter((name) => /^\.coming-.*-take 1\.mp4\.part$/.test(name)).length, 1, `a mark among ${then}`);
-	for (let i = 0; i < 100 && readdirSync(folder).length; i += 1) await new Promise((done) => setTimeout(done, 20));
-	assert.deepEqual(readdirSync(folder), []);
-
-	// A list that can't be written, as on a full disk, leaves no mark and the file where it is.
-	await agents.tool("do", { ops: [{ do: "media.add", path: `${at.more}/take 1.mp4`, copy: true }] });
-	const { setKept } = outside;
-	outside.setKept = () => {
-		throw Object.assign(Error("no space"), { code: "ENOSPC" });
-	};
-	await agents.tool("do", { ops: [{ do: "media.remove", media: id }] }).catch(() => {});
-	outside.setKept = setKept;
+	// The next server takes away what has a mark.
+	assert.deepEqual((await agents.takeFor("leaves", [id])).got.gone, [id]);
 	assert.deepEqual(readdirSync(folder), ["take 1.mp4"]);
+	assert.deepEqual((await agents.backFor("leaves", [id])).got.back, [id]);
 	assert.match(await one(agents, { do: "media.remove", media: id }), /^1 media\.remove: ok/);
 	for (let i = 0; i < 100 && readdirSync(folder).length; i += 1) await new Promise((done) => setTimeout(done, 20));
 

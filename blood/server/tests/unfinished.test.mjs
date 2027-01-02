@@ -45,6 +45,24 @@ test("without a list that can be read, no file goes", async () => {
 	assert.ok(existsSync(join(folder, "a.mp4")));
 });
 
+test("a mark that outlived its file's way into the list takes nothing: not what the person took out, nor what the list lost", async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	const folder = outside.copies("p");
+	mkdirSync(folder, { recursive: true });
+	const names = ["out.mp4", "lost.mp4"];
+	const files = names.map((name) => ({ id: name.slice(0, -4), name, path: `${folder}/${name}`, copied: true }));
+	// The list had both; one was taken out and can come back.
+	outside.setKept("p", "media", { files: [] });
+	outside.keepRemoved("p", { at: 0, file: files[0] });
+	for (const name of names) writeFileSync(join(folder, name), "x");
+	for (const name of names) writeFileSync(join(folder, `.coming-${GONE}-${HERE}-${name}.part`), "");
+	// The power failed: the list is zeros, and its copy is from before the other one came.
+	writeFileSync(join(root, "p/kept/media.json"), Buffer.alloc(200));
+	await new Files({ root, outside }).coming.clear("p");
+	assert.deepEqual(readdirSync(folder).sort(), [...names].sort());
+});
+
 test("a file that arrives leaves no mark once it is in the list, or was taken away again", async () => {
 	const root = await tempRoot();
 	const outside = new Outside({ root });

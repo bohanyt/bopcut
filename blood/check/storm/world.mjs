@@ -51,6 +51,9 @@ export class World {
 	/** Whether the storm itself broke something just now: then a failed request is no fault. */
 	isRough = false;
 	clock = 0;
+	/** The files that were in a list once, and those a server left that ended just when it took them out. */
+	listed = new Set();
+	leftOver = new Set();
 	/** Whether the page is one of a phone, with a finger in place of the mouse. */
 	isPhone = false;
 	/** How often the power failed. */
@@ -516,7 +519,10 @@ export class World {
 		if (missing.length) throw new Fault("a file is missing", missing.map(({ id }) => id).join(", "));
 		const folder = `${this.data}/projects/${this.id}`;
 		const kept = JSON.parse(readFileSync(`${folder}/kept/media.json`, "utf8")).files;
-		const known = new Set(kept.map(({ path }) => path.split("/").at(-1)));
+		// Also those that were taken out and can come back.
+		const removed = existsSync(`${folder}/removed.json`) ? JSON.parse(readFileSync(`${folder}/removed.json`, "utf8")).map(({ file }) => file) : [];
+		const known = new Set([...kept, ...removed].map(({ path }) => path.split("/").at(-1)));
+		for (const name of known) this.listed.add(`${this.id}/${name}`);
 		const there = existsSync(`${folder}/media`) ? readdirSync(`${folder}/media`) : [];
 		// Whoever brought it is told that it is there: then all of it is.
 		for (const { path, name } of kept) {
@@ -524,7 +530,9 @@ export class World {
 			const at = path.startsWith(`${folder}/media/`) && name && existsSync(source) ? path : null;
 			if (at && !readFileSync(at).equals(readFileSync(source))) throw new Fault("a file is spoilt", `${at} is not ${name} any more`);
 		}
-		const loose = there.filter((name) => !known.has(name));
+		// A server that ended just when it took one out leaves it: that costs room, and the person can clear it.
+		if (this.isRough) for (const name of there) if (!known.has(name) && this.listed.has(`${this.id}/${name}`)) this.leftOver.add(`${this.id}/${name}`);
+		const loose = there.filter((name) => !known.has(name) && !this.leftOver.has(`${this.id}/${name}`));
 		if (loose.length) throw new Fault("a file is left over", loose.join(", "));
 		// In every folder of the project, and in the library.
 		const drafts = () => [folder, `${this.data}/projects/.library`].filter((at) => existsSync(at)).flatMap((at) => readdirSync(at, { recursive: true })).filter((name) => /\.new$|\.part$/.test(name));

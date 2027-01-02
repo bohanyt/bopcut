@@ -216,7 +216,7 @@ jobs:
           "create vdisk file=$disk maximum=64 type=fixed", "select vdisk file=$disk", "attach vdisk", "create partition primary", "format fs=ntfs quick", "assign letter=S" | Set-Content -Encoding ascii "$env:RUNNER_TEMP\small.txt"
           diskpart /s "$env:RUNNER_TEMP\small.txt" | Out-Host
           $env:SMALL_DISK = "S:\"
-          node --test blood/server/tests/choose.test.mjs blood/server/tests/shelf.test.mjs blood/server/tests/updates.test.mjs blood/server/tests/written.test.mjs
+          node --test blood/server/tests/choose.test.mjs blood/server/tests/shelf.test.mjs blood/server/tests/updates.test.mjs blood/server/tests/written.test.mjs blood/server/tests/unfinished.test.mjs
           exit $LASTEXITCODE
 
       # The Windows PowerShell that every Windows has.
