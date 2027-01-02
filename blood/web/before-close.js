@@ -1,6 +1,9 @@
 // What is going on in the page that the end of it would cut off. The window of the editor asks for it before it closes
 // (app/window/Closing.cs); a browser asks by itself, for what has a "beforeunload".
 
+/** What the server knows this page by. */
+export const PAGE = crypto.randomUUID();
+
 /** By its name what says whether it goes on, and what ends it so that nothing is lost. */
 const all = { recording: [], export: [], download: [], file: [], typed: [], steps: [] };
 
@@ -15,7 +18,7 @@ function behind() {
 	try {
 		// The window wants the answer at once, and it comes from this computer.
 		const ask = new XMLHttpRequest();
-		ask.open("GET", new URL("../going", import.meta.url), false);
+		ask.open("GET", new URL(`../going?page=${PAGE}`, import.meta.url), false);
 		ask.send();
 		const { going } = JSON.parse(ask.responseText);
 		return ["export", "file"].find((what) => going.includes(what)) ?? going[0] ?? "";

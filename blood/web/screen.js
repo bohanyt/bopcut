@@ -1,6 +1,7 @@
 // The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
 // (sources/show.js). While it plays, the playhead follows the sound.
 import { keptQuality, openFilm, projectText, ready, send, where } from "./bridge.js";
+import { goneFont } from "./get-font.js";
 import { held } from "./hands.js";
 import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, nearestTo, SECOND } from "./media.js";
@@ -296,10 +297,10 @@ export class Screen {
 		this.#telling ??= setTimeout(() => {
 			this.#telling = null;
 			if (media.coming) return this.#tellSoon();
-			for (const { name, problem } of this.#show?.notes ?? []) {
+			for (const { name, problem, instead } of this.#show?.notes ?? []) {
 				// Which files are missing stands on a card (missing.js).
 				if (media.gone.some((one) => one.id === name)) continue;
-				const text = problem.endsWith("it has no address.") && !media.get(name) ? say("A file of this project is missing", "Ada file proyek ini yang hilang") : `${media.get(name)?.info.name ?? name}: ${problem}`;
+				const text = instead ? goneFont(name, instead) : problem.endsWith("it has no address.") && !media.get(name) ? say("A file of this project is missing", "Ada file proyek ini yang hilang") : `${media.get(name)?.info.name ?? name}: ${problem}`;
 				if (this.#told.has(text)) continue;
 				this.#told.add(text);
 				send({ kind: "note", text });
@@ -363,6 +364,15 @@ export class Screen {
 	get picture() {
 		const show = this.#show;
 		return show && { seconds: show.time, moving: show.playing, left: show.stats.left, notes: show.notes };
+	}
+
+	/** Writes down the slowest pictures while it plays, for who looks for where a film stops: `measure()`, play, `measured`. */
+	measure(most) {
+		this.#show?.measure(most);
+	}
+
+	get measured() {
+		return this.#show?.measured?.list ?? null;
 	}
 
 	get sounds() {

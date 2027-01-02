@@ -294,11 +294,15 @@ export default async function (first, check, { steps }) {
 		const boxes = () => tab.locator("#handles polygon.box").count();
 		equal(await boxes(), 0, "boxes while it is typed");
 		const typed = await wide("written-typed");
+		// Escape leaves the field, and the words that are seen stay. One undo takes them back.
 		await page.key("Escape");
 		await page.wait(400);
-		const after = await wide("written-back");
+		const left = await wide("written-left");
 		equal(await boxes(), 1, "boxes afterwards");
-		if (typed >= before || after !== before) throw Error(`letters: ${before}, then ${typed}, then ${after}`);
+		await page.key("Control+z");
+		await page.wait(400);
+		const after = await wide("written-back");
+		if (typed >= before || left !== typed || after !== before) throw Error(`letters: ${before}, then ${typed}, ${left} after Escape, ${after} after undo`);
 	});
 
 	await check("clips are taken, moved, sized and turned in the picture", async () => {
@@ -407,6 +411,12 @@ export default async function (first, check, { steps }) {
 		await page.key("Space");
 		await page.until(() => !editor.report().playing, "the end", 15000);
 		equal((await page.report()).playhead, 6 * S, "the playhead");
+		// Its last picture stays. Further on there is none.
+		sameColor(await seen("at-the-end"), [0, 0, 255], "at the very end", 24);
+		await page.go(7);
+		await page.wait(300);
+		sameColor(await seen("after-the-end"), [0, 0, 0], "a second later", 8);
+		await page.go(6);
 	});
 
 	await check("the preview goes on after the graphics card went away", async () => {
@@ -1046,6 +1056,18 @@ export default async function (first, check, { steps }) {
 		if (others < 60) throw Error(`only ${others} places look different`);
 		await page.look("parts-lines");
 		const differ = (one, other) => one.filter((color, i) => color.some((part, k) => Math.abs(part - other[i][k]) > 24)).length;
+		// An arm is a bone: what is drawn on it has to go too, and to come back.
+		await tab.locator('#settings select[aria-label="Part"]').selectOption({ label: "Left arm" });
+		const shown = tab.locator('#settings [data-key="part.ArmL.visible"] button.switch');
+		await shown.scrollIntoViewIfNeeded();
+		await shown.click();
+		await page.settle();
+		const gone = differ(await pixels("parts-hidden"), after);
+		if (gone < 15) throw Error(`without the left arm only ${gone} places look different`);
+		await page.key("Control+z");
+		await page.settle();
+		const back = differ(await pixels("parts-back"), after);
+		if (back > 3) throw Error(`with the left arm again ${back} places look different`);
 		// The right hand on the head, and gone from it.
 		await tab.locator('#settings select[aria-label="Part"]').selectOption({ label: "Right hand" });
 		const list = tab.locator('#settings [data-key="hold:HandR"] select');
@@ -1066,7 +1088,7 @@ export default async function (first, check, { steps }) {
 		const moved = differ(moving, await pixels("motion-off"));
 		if (moved < 60) throw Error(`with the motion only ${moved} places look different`);
 		for (let i = 0; i < 5; i++) await page.key("Control+z");
-		return `of ${before.length} places ${others} look different when posed, ${held} with a hand that holds, ${moved} in a motion`;
+		return `of ${before.length} places ${others} look different when posed, ${gone} without an arm, ${held} with a hand that holds, ${moved} in a motion`;
 	});
 
 	await check("a folder is opened, a file of it goes on the timeline, gets a name and goes", async () => {
@@ -1112,6 +1134,11 @@ export default async function (first, check, { steps }) {
 	await check("the export says what is worth a look, and goes there", async () => {
 		await page.press("Export", "#head");
 		const rows = () => tab.evaluate(() => [...document.querySelectorAll("#export .looks button")].map((one) => one.textContent).join("; "));
+		// By itself the film ends with its last picture, and there is nothing to say of the end.
+		await tab.locator("#export .switch", { hasText: "End with the picture" }).waitFor({ timeout: 10000 });
+		if ((await rows()).includes("at the end")) throw Error(await rows());
+		await page.press("End with the picture", "#export");
+		await page.until(() => document.querySelector("#export .looks")?.textContent.includes("at the end"), "what is said of the end", 10000);
 		await page.until(() => document.querySelector("#export .looks button"), "what is worth a look", 10000);
 		const said = await rows();
 		if (!said.includes("0:02.0Nothing shows at the end")) throw Error(said);

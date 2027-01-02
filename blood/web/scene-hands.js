@@ -3,8 +3,10 @@
 // the film stays. The page works out where things are (space/things.js, space/hands); the package `model` makes the
 // step (`model.drag`, model/drag.blood). What is drawn is in scene-marks.js, the buttons in scene-bar.js.
 import { openFilm, send, wake } from "./bridge.js";
+import { cardOf } from "./dock.js";
 import { openWords } from "./handles.js";
 import { held } from "./hands.js";
+import { typesIn } from "./keys.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { isBusy, isChanging, onOver } from "./over.js";
 import { isPosing, onPosing } from "./posing.js";
@@ -43,7 +45,9 @@ export function sceneHands(surface, player, place) {
 	const layer = Object.assign(document.createElement("div"), { id: "scene-hands", hidden: true });
 	layer.append(picture, readout, told, outside);
 	document.body.append(layer);
-	const bar = sceneBar((what) => ({ frame: lookAtPicked, give: giveView, free: () => (view ? leave() : look(scene?.camera)) })[what]?.() ?? choose(what));
+	const views = { frame: lookAtPicked, give: giveView, free: () => (view ? leave() : look(scene?.camera)) };
+	const does = (what) => (views[what] ? views[what]() : choose(what));
+	const bar = sceneBar(does);
 	outside.addEventListener("pointerdown", (event) => event.stopPropagation());
 	outside.addEventListener("click", lookAtPicked);
 
@@ -53,6 +57,8 @@ export function sceneHands(surface, player, place) {
 	/** Where the preview is: `[left, top, width, height]`, or null. */
 	let room = null;
 	let cuts = [0, 0, 0, 0];
+	/** So far the free view goes beyond the picture, above, right, below and left: the camera may stand there. */
+	let reach = [0, 0, 0, 0];
 	/** Reads the scene (`Things`), with three.js, which comes with the first one. */
 	let reader = null;
 	let coming = false;
@@ -102,10 +108,19 @@ export function sceneHands(surface, player, place) {
 			seen = "";
 		}
 		const texts = scene?.things.filter(({ isText }) => isText).map(({ clip }) => clip) ?? [];
-		const now = [state.opened, state.revision, state.path, state.cut, state.playhead, media.changes, reads, JSON.stringify(view), JSON.stringify(player.textSizes(texts))].join("/");
+		const now = [state.opened, state.revision, state.path, state.cut, state.seen, media.changes, reads, JSON.stringify(view), JSON.stringify(player.textSizes(texts))].join("/");
 		if (now === seen) return;
 		seen = now;
-		scene = reader.things.at(state.playhead / SECOND, { size: (name) => media.get(name), texts: player.textSizes, view });
+		scene = reader.things.at(state.seen / SECOND, { size: (name) => media.get(name), texts: player.textSizes, view });
+	}
+
+	/** Around the picture in its card, between the name of the card and the bar under it. */
+	function beyond() {
+		if (!view || place.hidden) return [0, 0, 0, 0];
+		const under = place.getBoundingClientRect();
+		const name = document.getElementById("stage")?.getBoundingClientRect();
+		const top = name?.height ? name.bottom : (cardOf("preview")?.y ?? room[1]);
+		return [room[1] - top, under.right - room[0] - room[2], under.top - room[1] - room[3], room[0] - under.left].map((far) => Math.max(0, Math.floor(far)));
 	}
 
 	function lay() {
@@ -120,33 +135,35 @@ export function sceneHands(surface, player, place) {
 			return;
 		}
 		const size = { width: room[2], height: room[3] };
-		const now = [seen, room, cuts, JSON.stringify(inside), tool, aiming, JSON.stringify(shown), isChanging(), isPosing(), held().fingers, document.documentElement.lang].join("|");
+		reach = beyond();
+		const now = [seen, room, cuts, reach, JSON.stringify(inside), tool, aiming, JSON.stringify(shown), isChanging(), isPosing(), held().fingers, document.documentElement.lang].join("|");
 		if (now === last) return;
 		last = now;
-		Object.assign(layer.style, { left: `${room[0]}px`, top: `${room[1]}px`, width: `${size.width}px`, height: `${size.height}px`, clipPath: cuts.some(Boolean) ? `inset(${cuts.map((cut) => `${cut}px`).join(" ")})` : "" });
-		picture.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
+		const [above, right, below, left] = reach;
+		const [wide, high] = [left + size.width + right, above + size.height + below];
+		Object.assign(layer.style, { left: `${room[0] - left}px`, top: `${room[1] - above}px`, width: `${wide}px`, height: `${high}px`, clipPath: cuts.some(Boolean) ? `inset(${cuts.map((cut) => `${cut}px`).join(" ")})` : "" });
+		picture.setAttribute("viewBox", `${-left} ${-above} ${wide} ${high}`);
 		layer.classList.toggle("free", !!view);
 		layer.classList.toggle("looking", shown?.kind === "look");
 		told.hidden = !view;
-		if (view) {
-			const how = held().fingers
-				? say("One finger turns the view, two fingers move it and zoom", "Satu jari memutar pandangan, dua jari menggeser dan zoom")
-				: say("Drag to turn the view, Shift and drag to move it, scroll to come closer", "Seret untuk memutar pandangan, Shift dan seret untuk menggeser, scroll untuk mendekat");
-			if (told.firstChild?.textContent !== how) told.replaceChildren(Object.assign(document.createElement("b"), { textContent: how }), Object.assign(document.createElement("span"), { textContent: say("The export shows what the camera sees", "Hasil ekspor tetap dari kamera") }));
-		}
 		showBar();
+		if (view) {
+			const lines = [bar.untold(), say("The export shows what the camera sees", "Hasil ekspor tetap dari kamera")].filter(Boolean);
+			if (told.dataset.lines !== lines.join("\n")) told.replaceChildren(...lines.map((line) => Object.assign(document.createElement("span"), { textContent: line })));
+			told.dataset.lines = lines.join("\n");
+		}
 		if (!scene || isChanging()) {
 			picture.replaceChildren();
 			readout.hidden = outside.hidden = true;
 			return;
 		}
 		const share = scale();
-		const marks = marksOf({ scene, view: { sight: scene.sight, scale: share, on: ({ x, y }) => ({ x: x * share, y: y * share }) }, room: size, sizes: handleSizes(size, held().fingers), tool, aiming, picked: inside.picked, free: inside.free, drag: shown, isFree: !!view, isPosing: isPosing() });
+		const marks = marksOf({ scene, view: { sight: scene.sight, scale: share, on: ({ x, y }) => ({ x: x * share, y: y * share }) }, room: size, reach, sizes: handleSizes(size, held().fingers), tool, aiming, picked: inside.picked, free: inside.free, drag: shown, isFree: !!view, isPosing: isPosing() });
 		picture.replaceChildren(...marks.parts);
 		readout.hidden = !marks.readout;
 		if (marks.readout) {
 			readout.textContent = marks.readout.text;
-			Object.assign(readout.style, { left: `${marks.readout.x}px`, top: `${marks.readout.y}px` });
+			Object.assign(readout.style, { left: `${marks.readout.x + left}px`, top: `${marks.readout.y + above}px` });
 		}
 		outside.hidden = !marks.isOutside;
 		if (marks.isOutside) outside.textContent = say("Outside the picture: show it", "Di luar gambar: lihat");
@@ -295,6 +312,8 @@ export function sceneHands(surface, player, place) {
 		lay();
 	}
 
+	/** With nothing selected Escape leaves the free view, and only the next one leaves the scene. */
+	const endsView = ({ target }) => view && !layer.hidden && inside?.picked.length === 0 && !typesIn(target) && !document.querySelector("dialog[open], :popover-open, #menu:not([hidden])") && !target.closest?.("#script");
 	const stop = () => {
 		cancelAnimationFrame(next);
 		next = 0;
@@ -387,10 +406,11 @@ export function sceneHands(surface, player, place) {
 	window.addEventListener(
 		"keydown",
 		(event) => {
-			if (event.key !== "Escape" || !press) return;
+			if (event.key !== "Escape" || event.repeat || (!press && !endsView(event))) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			giveUp();
+			if (press) giveUp();
+			else leave();
 		},
 		true,
 	);
@@ -421,6 +441,11 @@ export function sceneHands(surface, player, place) {
 	});
 	for (const listen of [onOver, onPosing]) listen(() => state && lay());
 	return {
+		/** A key of the editor for one of the buttons, by its name. */
+		does(what) {
+			if (!isOpen() || press || bar.isOff(what)) return;
+			does(what);
+		},
 		/** `Laid.in_scene`: nothing in a flat scene. */
 		show(now) {
 			const picked = inside?.picked.join();

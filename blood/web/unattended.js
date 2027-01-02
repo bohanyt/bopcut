@@ -1,10 +1,10 @@
 // Makes a film that an agent asked for while no person is there (server/films.js): in a browser nobody sees, or in a page
 // that has the project open. It is the same film a person gets with Export, of the project as it was when the agent
 // asked. Then the page looks through it as after an export, and sends the file and what it found to the server.
-import { frozenFilm } from "./bridge.js";
+import { frozenFilm, projectText } from "./bridge.js";
 import { media } from "./media.js";
 import { pauseCopies } from "./small.js";
-import { heldWhile } from "./updates.js";
+import { keepFonts } from "./wants.js";
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 /** The preview draws the film, and is loaded after the page. A hot computer, or one without a card, takes long for it. */
@@ -34,9 +34,8 @@ async function roomFor(name) {
 	return file?.createWritable ? { file, clear: () => folder.removeEntry(name).catch(() => {}) } : { file: null, clear: () => {} };
 }
 
-export const makeAsked = (id, player) => heldWhile("export", made(id, player));
-
-async function made(id, player) {
+/** The server knows by itself that this goes on. Its own browser is ended before it could say that it is over. */
+export async function makeAsked(id, player) {
 	let asked;
 	try {
 		asked = await tell(id);
@@ -57,16 +56,23 @@ async function made(id, player) {
 			if (status === 410 || missed >= MISSES) stop.abort(Error("Nobody waits for it any more."));
 		}
 	}, BEAT);
+	/** Waits until the preview can make a film: at first, and when its graphics were lost since, as in a laptop that slept. What it slept does not count. */
+	const ready = async () => {
+		for (let waited = 0; !(player.export && player.draws); waited += 100) {
+			stop.signal.throwIfAborted();
+			if (waited > STARTS) throw Error(player.missing || "The preview did not start.");
+			await wait(100);
+		}
+	};
 	const goOn = pauseCopies();
 	let film = null;
 	let room = null;
+	let release = () => {};
 	try {
-		for (const until = Date.now() + STARTS; !(player.export && player.draws); await wait(100)) {
-			stop.signal.throwIfAborted();
-			if (Date.now() > until) throw Error(player.missing);
-		}
+		await ready();
 		await media.coming;
 		const { plan, scene, text } = asked;
+		release = keepFonts(text ?? projectText());
 		const [top, under] = plan.fps ?? [30, 1];
 		film = await frozenFilm(media.facts(), { text, scene });
 		room = await roomFor(`film-${id}`);
@@ -85,6 +91,7 @@ async function made(id, player) {
 			gently: plan.pace === "gentle",
 			signal: stop.signal,
 		};
+		await ready();
 		const written = await player.export({ ...how, ...(room.file && { file: room.file }), progress: (share) => (part = WRITTEN * share) });
 		const file = room.file ? await room.file.getFile() : new Blob([written.bytes]);
 		const notes = written.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : problem));
@@ -101,6 +108,7 @@ async function made(id, player) {
 	} finally {
 		clearInterval(beats);
 		goOn();
+		release();
 		film?.close();
 		await room?.clear();
 	}

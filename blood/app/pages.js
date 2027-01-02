@@ -52,11 +52,12 @@ const SHARED = new Set(["/server/seat.js", "/server/link.js"]);
 
 /**
  * `program` is the folder with `web/` and `server/`, `packages` the one with what the page asks for by name. `offers`:
- * the editor looks for newer versions of itself, so a page asks for them (web/updates.js).
+ * the editor looks for newer versions of itself, so a page asks for them (web/updates.js). `hears`: it wants to know what goes
+ * on in a page (updates-http.js).
  */
-export function pagesHandler(agents, { program, packages, offers = false }) {
+export function pagesHandler(agents, { program, packages, offers = false, hears = false }) {
 	const { rooms } = agents;
-	const headers = offers ? { ...HEADERS, "server-timing": "editor, updates" } : HEADERS;
+	const headers = { ...HEADERS, "server-timing": ["editor", ...(hears ? ["going"] : []), ...(offers ? ["updates"] : [])].join(", ") };
 	const homes = { web: join(program, "web"), server: join(program, "server"), node_modules: packages };
 	/** The new projects nobody has changed or written a script or a brief in yet, by what was asked for: who presses "new" twice gets the same one. */
 	const fresh = new Map();

@@ -1,7 +1,8 @@
 // What the messages of the panels need from outside the project, for `Editor.learn` in editor/wants.blood: the
 // files, the date, and the words somebody speaks.
 import { onFrame, onMade, onStartedAgain, projectText, send, tell } from "./bridge.js";
-import { fonts, PLAIN } from "./fonts/fonts.js";
+import { familiesIn, fonts, PLAIN } from "./fonts/fonts.js";
+import { fontsToGet } from "./get-font.js";
 import { media, SECOND } from "./media.js";
 import { giveBack, givenBy, isShared, lookAgain, takeBack } from "./projects.js";
 
@@ -26,6 +27,12 @@ export const fileList = () => [
 	})),
 	...media.gone.filter(({ id }) => !media.get(id)).map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),
 ];
+
+/** The families that are here besides those of the editor. Of the ones the texts name also an unusual one that this computer has. */
+export const fontsHere = () => fonts.here(familiesIn(projectText()));
+
+/** Tells which fonts a press can fetch. */
+export const tellFontsToGet = (by = send) => know("font_get", fontsToGet(), by);
 
 /** How large the picture of each file is. A 3D model has no size: it is seen in a picture as large as the frame. */
 export const sizesOf = (files) => files.flatMap(({ id, kind, width, height }) => (kind === "model" ? [{ id, frame: true }] : width > 0 && height > 0 ? [{ id, width, height }] : []));
@@ -70,8 +77,14 @@ function keepStylesHere(library) {
 		// No room or no storage: they last as long as the page.
 	}
 }
+/** How often it was asked, and the question whose answer counts now: an older answer that comes late has an older list. */
+let asks = 0;
+let counts = 0;
 async function askKept() {
+	const mine = ++asks;
 	const { fields } = await givenBy("text.panel");
+	if (mine < counts) return;
+	counts = mine;
 	const styles = fields.library ?? (isShared() ? null : (keeping.get("library.text") ?? stylesHere()));
 	if (styles) keepFor("library.text", styles);
 	// The styles of packs. When the last one is gone, that is said too.
@@ -79,7 +92,7 @@ async function askKept() {
 	tellPacks();
 	if (fields.templates) keepFor("templates", fields.templates);
 	const { fields: more } = await givenBy("cutout.panel");
-	if (more.tools) keepFor("tools", more.tools);
+	if (more.tools && mine === counts) keepFor("tools", more.tools);
 }
 /** What is kept under this name, as a list. */
 export const keptList = (field) => keeping.get(field) ?? [];
@@ -95,6 +108,20 @@ onMade(({ ok, name, got }) => {
 	if (got.keep_template !== undefined) there.then(askAgain);
 });
 
+/** Gives the fonts that are here to the page: the files of the project, then what lies there for every project. */
+function takeFonts() {
+	const own = media.all().filter(({ font }) => font).map(({ info, font, url }) => ({ id: info.id, ...font, url }));
+	taken = new Set([...own.map(({ family }) => family), ...fonts.shipped, PLAIN].map((family) => String(family).toLowerCase()));
+	fonts.own([...own, ...media.shelf.filter(({ family }) => !taken.has(family.toLowerCase()))]);
+}
+
+/** For a film that is written of this text: its fonts are those of now, until the answer is called. */
+export function keepFonts(text) {
+	// The files may be here before a frame told of them.
+	takeFonts();
+	return fonts.keep(familiesIn(text));
+}
+
 /** Tells of the files whenever there are others. */
 export function tellFiles() {
 	let told = "";
@@ -105,6 +132,8 @@ export function tellFiles() {
 		for (const [field, value] of lasting) know(field, value);
 		for (const [field, value] of keeping) know(field, value);
 	});
+	// Also when an export is done that kept its fonts.
+	fonts.onOthers(() => setTimeout(() => know("fonts", fontsHere(), send)));
 	// A person who comes back may have put a pack there meanwhile, or changed one.
 	window.addEventListener("focus", () => {
 		if (opened < 0) return;
@@ -128,10 +157,9 @@ export function tellFiles() {
 		setTimeout(() => {
 			const files = fileList();
 			know("files", sizesOf(files));
-			const own = media.all().filter(({ font }) => font).map(({ info, font, url }) => ({ id: info.id, ...font, url }));
-			taken = new Set([...own.map(({ family }) => family), ...fonts.shipped, PLAIN].map((family) => String(family).toLowerCase()));
-			fonts.own([...own, ...media.shelf.filter(({ family }) => !taken.has(family.toLowerCase()))]);
-			know("fonts", fonts.here());
+			takeFonts();
+			know("fonts", fontsHere());
+			tellFontsToGet(tell);
 			tellPacks();
 			know("media", files, send);
 		});

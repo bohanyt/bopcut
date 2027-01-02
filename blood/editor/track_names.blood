@@ -17,6 +17,7 @@ fn draw_names(s: Editor, mut v: ui.View<Msg>) {
                 match e.kind {
                     .Wheel { dy, .. } => wheel(0.0, dy)
                     .Down { button, .. } if button == ui.Button.Right => .Send(.OpenTrackMenu { x: e.rect.x + e.x, y: e.rect.y + e.y })
+                    .Down { button, clicks } if button == ui.Button.Left && clicks == 2 => .Send(.NameTrackAt(e.rect.y + e.y))
                     _ => ui.Reply.Pass
                 }
             })
@@ -128,6 +129,7 @@ priv fn name_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
         .Wheel { dy, .. } => wheel(0.0, dy)
         .Down { button, .. } if button == ui.Button.Right => .Send(.OpenTrackMenu { x: e.rect.x + e.x, y: e.rect.y + e.y })
+        .Down { button, clicks } if button == ui.Button.Left && clicks == 2 => .Send(.NameTrackAt(e.rect.y + e.y))
         _ => .Pass
     }
 }

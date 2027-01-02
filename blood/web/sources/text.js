@@ -8,6 +8,7 @@
 
 import { fonts, PLAIN } from "../fonts/fonts.js";
 import { gradientFor } from "../gpu/gradient.js";
+import { Early } from "./early.js";
 
 /** A text of `fontSize` 1 is this share of the canvas height: docs/agent/captions.md. */
 export const SIZE_STEPS = 90;
@@ -200,9 +201,14 @@ const cased = (text, how) => (how === "upper" ? text.toLocaleUpperCase() : how =
 export class Texts {
 	/** How many texts were painted so far. A text that shows the same as before is not painted again. */
 	painted = 0;
+	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
+	firsts = [];
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
+	/** Goes up with each font of a mask that came, or could not come: its letters may look different now. */
+	fontsCame = 0;
 	#of = new WeakMap();
+	#early = new Early();
 	#standing = new WeakMap();
 	#ink = makeCanvas(8, 8).getContext("2d");
 	#scratch = null;
@@ -213,6 +219,8 @@ export class Texts {
 	#families = new Set();
 	/** What is on its way, by the promise the fonts gave for it. */
 	#waits = new Map();
+	/** Those of them that a mask waits for. */
+	#ofMasks = new Set();
 	#changed;
 	#ends;
 
@@ -221,6 +229,7 @@ export class Texts {
 		this.#changed = changed ?? (() => {});
 		this.#ends = fonts.onOthers(() => {
 			this.fontsSeen++;
+			this.fontsCame++;
 			this.#widths.clear();
 			this.#changed();
 		});
@@ -240,28 +249,30 @@ export class Texts {
 		this.#ends();
 	}
 
-	/** The fonts of texts that are not here, and what those texts are drawn in: `{ name, problem }`. */
+	/** The fonts of texts that are not here, and what those texts are drawn in: `{ name, problem, instead }`. */
 	get notes() {
 		const out = [];
 		for (const family of this.#families) {
 			const other = fonts.instead(family);
-			if (other) out.push({ name: family, problem: `The font "${family}" is not here: its texts are drawn in ${other}.` });
+			if (other) out.push({ name: family, problem: `The font "${family}" is not here: its texts are drawn in ${other}.`, instead: other });
 		}
 		return out;
 	}
 
 	/**
 	 * Whether `text` can be drawn in the font of `style` now. If not its letters are on their way, and
-	 * `changed()` is called when they are here: nothing is drawn in another font meanwhile.
+	 * `changed()` is called when they are here: nothing is drawn in another font meanwhile. `isMask`: they are the shape of a mask.
 	 */
-	has(style, text) {
+	has(style, text, isMask = false) {
 		this.#families.add(String(style.fontFamily || PLAIN));
 		// The height of a line is that of "Hg", whatever letters it has.
 		const coming = fonts.wait(fontOf(style, 16), `Hg ${text}`);
 		if (!coming) return true;
+		if (isMask) this.#ofMasks.add(coming);
 		if (!this.#waits.has(coming)) {
 			const done = () => {
 				this.#waits.delete(coming);
+				if (this.#ofMasks.delete(coming)) this.fontsCame++;
 				this.#widths.clear();
 				this.#changed();
 			};
@@ -317,24 +328,49 @@ export class Texts {
 	 */
 	source(layer, frame, scale = 1) {
 		let entry = this.#of.get(layer);
-		if (!entry) {
-			entry = { a: -1, b: -1, style: {}, canvas: null, clip: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0, 0, 0] } };
-			entry.source.slot = entry;
-			this.#of.set(layer, entry);
-		}
-		const look = layer.look;
-		const shown = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
-		// The next size of the ladder at or above the one on the screen: a text that grows is not painted for each frame.
-		const sharp = LADDER ** Math.ceil(Math.log(shown) / Math.log(LADDER) - 1e-9);
+		if (!entry) this.#of.set(layer, (entry = newEntry()));
+		const sharp = sharpOf(layer, scale);
 		const { a, b } = this.#signOf(layer, frame, sharp);
 		if (a === entry.a && b === entry.b && entry.canvas) return entry.source;
+		const ready = this.#early.take(`${a} ${b}`, entry);
+		if (ready) {
+			this.#of.set(layer, ready);
+			return ready.source;
+		}
 		const style = this.#styleOf(entry, layer);
 		if (!this.#hasLetters(style, layer)) return entry.canvas && entry.clip === layer.clip ? entry.source : null;
+		if (entry.clip !== layer.clip) this.firsts.push(`text ${layer.clip}`);
 		entry.a = a;
 		entry.b = b;
 		entry.clip = layer.clip;
 		this.#paint(entry, style, layer, frame, sharp);
 		return entry.source;
+	}
+
+	/**
+	 * The same for a text that shows soon: painted once, it waits until `source` is asked for it. Where it would have to be
+	 * painted and `may` is false the answer is undefined.
+	 */
+	early(layer, frame, scale, may) {
+		const sharp = sharpOf(layer, scale);
+		const { a, b } = this.#signOf(layer, frame, sharp);
+		const key = `${a} ${b}`;
+		const found = this.#early.find(key);
+		if (found) return found.source;
+		if (!may) return undefined;
+		const entry = newEntry();
+		const style = this.#styleOf(entry, layer);
+		if (!this.#hasLetters(style, layer)) return null;
+		const into = this.#early.spare() ?? entry;
+		Object.assign(into, { a, b, clip: layer.clip });
+		this.#paint(into, style, layer, frame, sharp);
+		this.#early.put(key, into);
+		return into.source;
+	}
+
+	/** Lets go of what was painted early before `time`, by the clock of the page, and never shown. */
+	letGoSoon(time) {
+		this.#early.letGo(time);
 	}
 
 	#styleOf({ style }, layer) {
@@ -978,6 +1014,18 @@ export class Texts {
 		);
 		for (const r of rects) if (r[4] < 1) draw([r], r[4]);
 	}
+}
+
+function newEntry() {
+	const entry = { a: -1, b: -1, style: {}, canvas: null, clip: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0, 0, 0] } };
+	entry.source.slot = entry;
+	return entry;
+}
+
+/** The next size of the ladder at or above the one on the screen: a text that grows is not painted for each frame. */
+function sharpOf({ look }, scale) {
+	const shown = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
+	return LADDER ** Math.ceil(Math.log(shown) / Math.log(LADDER) - 1e-9);
 }
 
 /** How far the letters are filled in while `write-on` draws them. */

@@ -16,6 +16,7 @@ import { softened } from "./soft-edge.js";
 import { casts } from "./stage.js";
 import { stand, standModel } from "./stand.js";
 import { sampleTextures } from "./textures.js";
+import { forReal, isCompiling } from "./unseen.js";
 import { Wet, wetUniforms } from "./wet.js";
 
 // What a thing is drawn with: three.js skips an object that shares no layer with the camera.
@@ -28,6 +29,8 @@ const CASTER = 4;
 /** Nothing nearer to the camera than this share of its distance is drawn: depth is finest when it begins far out. */
 const NEAR = 0.02;
 const FAR = 5000;
+/** What was made for a space that shows soon stays for so many drawings of others. */
+const EARLY = 600;
 /** How large a puddle on a part of a model is, in heights of the canvas. */
 const PUDDLE_ON_MODEL = 0.2;
 const TONES = { none: THREE.LinearToneMapping, natural: THREE.NeutralToneMapping, film: THREE.ACESFilmicToneMapping };
@@ -64,20 +67,56 @@ export class SpaceDrawing {
 	/**
 	 * Draws into the renderer's own canvas, `width` by `height`. `scene` is that of `sceneOf`; each of its things is
 	 * drawn with `what`, which the caller adds: a `model` with its `settings` and `clock` (`turns` has both for each moment of a motion blur), or a `picture` for a card with
-	 * the `size` it has on the canvas at a scale of 1. `finish(thing, moment, canvas)` answers the picture of a model
-	 * with its effects and masks, or null while it is on its way. False when one was.
+	 * the `size` it has on the canvas at a scale of 1 (`card` is the name of that card where it is not its own). `finish(thing, moment, canvas)` answers the picture of a model
+	 * with its effects and masks, or null while it is on its way. False when one was. `isSoon`: it is drawn unseen, and of a
+	 * motion blur one moment is enough.
 	 */
-	draw(scene, { width, height, canvas }) {
+	draw(scene, { width, height, canvas }, isSoon = false) {
 		let isWhole = true;
-		this.#cards.begin();
+		this.#cards.begin(isSoon ? EARLY : 0, !isCompiling(this.#gl));
+		this.#lamps.longer = isSoon ? EARLY : 0;
+		let isFirst = true;
 		try {
 			this.#average.draw(this.#gl, width, height, scene.moments, (moment) => {
+				if (isSoon && !isFirst) return;
+				isFirst = false;
 				if (!this.#draw(scene, moment, width, height, canvas)) isWhole = false;
 			});
 		} finally {
 			this.#cards.end();
 		}
 		return isWhole;
+	}
+
+	/** Works out the light from all around that a space has, which is kept; or, while the renderer only compiles, what that needs. */
+	light({ lights: { around } }) {
+		if (!(around?.strength > 0)) return;
+		if (isCompiling(this.#gl)) this.#around.compile(this.#gl, this.#scene, around);
+		else this.#around.light(this.#gl, this.#scene, around);
+		this.#scene.environment = null;
+		this.#scene.environmentRotation.set(0, 0, 0);
+	}
+
+	/** Sends the picture of a flat clip to the card that stands in this space soon. */
+	sendCard(thing, { lights: { lights } }) {
+		const isShaded = thing.receives && lights.some(({ shadow }) => shadow);
+		this.#cards.begin(EARLY);
+		const { uniforms } = this.#cards.card(thing.name, thing.picture, { opacity: 1, blend: thing.blend, order: 0, isShaded, anisotropy: this.#anisotropy });
+		this.#gl.initTexture(uniforms.picture.value);
+	}
+
+	get #anisotropy() {
+		return Math.min(8, this.#gl.capabilities.getMaxAnisotropy());
+	}
+
+	/** How often something was let go of that a space drawn before would need again. */
+	get dropped() {
+		return this.#lamps.dropped + this.#lens.dropped + this.#average.dropped + this.#around.dropped;
+	}
+
+	letGoSoon() {
+		this.#cards.letGoSoon();
+		this.#lamps.letGoSoon();
 	}
 
 	#draw(space, moment, width, height, canvas) {
@@ -128,7 +167,7 @@ export class SpaceDrawing {
 		gl.shadowMap.autoUpdate = false;
 		let behind = null;
 		if (lights.around?.strength > 0) {
-			this.#around.light(gl, scene, lights.around);
+			forReal(gl, () => this.#around.light(gl, scene, lights.around));
 			if (lights.around.photo?.isShown) {
 				behind = this.#around.behind(lights.around, camera);
 				behind.layers.set(SOLID);
@@ -158,7 +197,7 @@ export class SpaceDrawing {
 				const throws = hasShadows && thing.blend === "normal" && thing.casts;
 				const takes = hasShadows && thing.receives;
 				if (thing.picture) {
-					const card = cards.card(thing.name, thing.picture, { opacity, blend: thing.blend, order, isShaded: takes, anisotropy: Math.min(8, gl.capabilities.getMaxAnisotropy()) });
+					const card = cards.card(thing.card ?? thing.name, thing.picture, { opacity, blend: thing.blend, order, isShaded: takes, anisotropy: this.#anisotropy });
 					stand(card.holder, place, unit, camera);
 					const now = thing.drawnAt;
 					// Its picture has the scale of the frame's own moment in it; within a motion blur it can be another one.
@@ -239,7 +278,10 @@ export class SpaceDrawing {
 			}
 			undo.push(lightWithFiles(lamps));
 			const within = (meshes) => meshes.map(ballsOf).filter((balls) => balls.length);
-			const isShadowed = this.#lamps.light(scene, lights, { casters: within(casting), takers: within(taking), floor: floor ? -ground.at.y * unit : null, unit });
+			const casters = within(casting);
+			// Of a space to come only a part may be here: what takes a shadow is compiled as with all of it.
+			if (!casters.length && space.hasCaster) casters.push([{ center: new THREE.Vector3(), radius: 1 }]);
+			const isShadowed = this.#lamps.light(scene, lights, { casters, takers: within(taking), floor: floor ? -ground.at.y * unit : null, unit });
 			if (isShadowed) {
 				for (const mesh of casting) mesh.layers.enable(CASTER);
 				this.#lamps.drawShadows(gl, scene, CASTER);

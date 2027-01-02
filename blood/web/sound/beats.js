@@ -128,6 +128,16 @@ function pulse(row, perSecond) {
 	return { period, strength: Math.max(0, Math.min(1, near(best))) };
 }
 
+/** Each row by its own strength, added up. */
+function together(...rows) {
+	const out = new Float64Array(rows[0].length);
+	for (const row of rows) {
+		const strength = Math.sqrt(row.reduce((a, b) => a + b * b, 0) / row.length) || 1;
+		for (let t = 0; t < row.length; t++) out[t] += row[t] / strength;
+	}
+	return out;
+}
+
 /** The row of looks that lie on hits and about a period apart. */
 function follow(row, period) {
 	const spread = Math.sqrt(row.reduce((a, b) => a + b * b, 0) / row.length) || 1;
@@ -190,7 +200,9 @@ export async function findBeats(data, rate, breathe = () => {}) {
 	if (!isHit(row)) return null;
 	const { period, strength } = pulse(row, perSecond);
 	if (!period || strength < PULSE) return null;
-	const found = follow(row, period);
+	// By ratio a soft cymbal between two beats is as large a hit as the drum on them. Plain level tells them apart.
+	const around = Math.round(perSecond / 2);
+	const found = follow(together(row, lifted(whole, around), lifted(low, around)), period);
 	const at = [];
 	for (const t of found) {
 		const [a, b, c] = [row[t - 1] ?? 0, row[t], row[t + 1] ?? 0];

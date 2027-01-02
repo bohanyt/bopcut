@@ -75,7 +75,10 @@ export function projectsHandler(agents, { prefix = "/projects", app, data } = {}
 			} else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside, { app, data })) });
 			else if (first === "file" && second === undefined && method === "PUT") {
 				try {
-					say(response, 200, { ok: true, ...(await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost, facts: (path) => agents.files.facts(path) })) });
+					const { wanted, ...made } = await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost, facts: (path) => agents.files.facts(path), has: (...font) => agents.hasFont(...font) });
+					// The project opens without waiting for its fonts: the page asks which came (`{"do":"fonts"}` in media-http.js).
+					if (wanted) agents.fetchFonts(made.id, wanted);
+					say(response, 200, { ok: true, ...made, ...(wanted && { fonts: true }) });
 				} catch (error) {
 					if (request.destroyed && !request.complete) return response.destroy(), true;
 					turnAway(request);

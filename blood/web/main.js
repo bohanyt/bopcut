@@ -24,6 +24,7 @@ import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { hearPaste } from "./links.js";
 import { showTips } from "./tips.js";
+import { hearTyping } from "./type-next.js";
 import { feelTimeline } from "./touch.js";
 import { passRightClicks } from "./pointer.js";
 import { keepFound } from "./finding.js";
@@ -82,6 +83,7 @@ voice.then(({ recordVoices }) => recordVoices(player)).catch((error) => console.
 showPageChrome(surface, player, () => voice.then(({ recordKey }) => recordKey()));
 showTips(surface);
 
+hearTyping();
 passKeys();
 hearPaste(putFiles);
 passRightClicks(surface);
@@ -129,6 +131,9 @@ window.editor = {
 	picture: () => player.picture,
 	still: (how) => player.still(how),
 	sounds: () => player.sounds,
+	// Where a film stops for a moment: `measure()`, play it, then `slowest()`.
+	measure: (most) => player.measure(most),
+	slowest: () => player.measured,
 };
 wake();
 

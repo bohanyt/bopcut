@@ -8,6 +8,7 @@
 import { Flats, Shelf, contentOf } from "./flats.js";
 import { lettersOf } from "./letters/place.js";
 import { aboveAndBelow, pointsOf } from "./photo.js";
+import { Made, hasCaster, kindsOf, thingsFor, wordsOf } from "./kinds.js";
 import { atMoment, depthOf, isTool, nearness, sceneOf, unitsPerPixel, withPictures } from "./scene.js";
 import { animationClock, animationTime, isModel, modelOf, shownOf, sizeOf } from "./settings.js";
 
@@ -24,6 +25,11 @@ const MOMENTS = 32;
 const PARTS = 8;
 /** A graphics card that is lost this often is not asked again. */
 const TRIES = 3;
+/** What was made ready for a picture to come stays for so many frames more than other things do. */
+const EARLY = 240;
+/** So many objects are got ready at once, or more where that would take more turns than this. */
+const FEW = 3;
+const MOST_TURNS = 10;
 
 export const space3d = (given) => new Space3d(given);
 
@@ -34,6 +40,8 @@ const newLook = () => ({ x: 0, y: 0, z: 0, turn: 0, turnX: 0, turnY: 0, scaleX: 
 export class Space3d {
 	/** What could not be shown and why, in plain words: `{ name, problem }`. */
 	notes = [];
+	/** What had to be made in the middle of drawing, in words, since somebody emptied the list. */
+	firsts = [];
 	/** How many pictures were drawn: of models alone, and of spaces. */
 	drawn = { models: 0, spaces: 0 };
 	/** The camera somebody looks around with in the open scene, in place of its own (`cameraOf` of scene.js); or null. */
@@ -48,8 +56,20 @@ export class Space3d {
 	#files = new Map();
 	/** Goes up with each frame. */
 	#frames = 0;
+	/** The frame that had something in 3D last. */
+	#shown = -1;
+	/** Frames that what is taken now stays longer: for a picture to come. */
+	#longer = 0;
+	/** The words (kinds.js) of what was made for this painter: nothing of it has to be got ready again. */
+	#made = new Made();
+	/** What the painter had let go of when that was true. */
+	#dropped = 0;
+	/** The words of each space that shows, by its name, and in which frame it was asked for last. */
+	#showing = new Map();
 	#pointed = new Map();
 	#nth = 0;
+	/** The number of each model that is a text: two with the same words are two models. */
+	#texts = new WeakMap();
 	#waits = new Set();
 	#painter = null;
 	#starting = null;
@@ -62,13 +82,14 @@ export class Space3d {
 
 	/** `given`: see web/sources/README.md. */
 	constructor(given) {
-		this.#given = { address: () => null, changed: () => {}, exact: false, flat: () => null, standing: () => null, arrived: () => 0, ...given };
+		this.#given = { address: () => null, changed: () => {}, exact: false, flat: () => null, standing: () => null, soon: null, arrived: () => 0, ...given };
 		this.#flats = new Flats(this.#given);
 	}
 
 	/** The device of WebGPU to answer textures of. */
 	use(device) {
 		this.#device = device;
+		this.#forgetMade();
 		this.#shelf.clear();
 		this.#standIns.clear();
 		if (this.#painter) this.#flats.use(device, !this.#painter.takes(device));
@@ -82,22 +103,27 @@ export class Space3d {
 
 	/** `make(entry)` writes the canvas of an entry; an entry that has `key` already is answered as it is. */
 	#answer(name, key, make) {
-		const entry = this.#shelf.take(name, key, () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } }));
+		const entry = this.#shelf.take(name, key, newEntry, this.#longer);
 		if (entry.key === key && entry.answer.texture) return entry.answer;
 		entry.key = null;
 		const made = make(entry);
 		if (!made) return null;
 		const { canvas, size, isWhole = true } = made;
 		const { width, height } = canvas;
-		const before = entry.answer.texture;
-		if (before?.width !== width || before.height !== height) {
-			before?.destroy();
-			entry.answer.texture = this.#device.createTexture({ size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
-		}
+		this.#sized(entry, width, height);
 		this.#device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.answer.texture, premultipliedAlpha: true }, [width, height]);
 		entry.answer.size = size;
 		if (isWhole) entry.key = key;
 		return entry.answer;
+	}
+
+	/** Gives the texture of an entry its size. */
+	#sized({ answer }, width, height) {
+		const before = answer.texture;
+		if (before?.width === width && before.height === height) return;
+		before?.destroy();
+		answer.texture = this.#device.createTexture({ size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+		this.firsts.push(`3D picture ${width}x${height}`);
 	}
 
 	/**
@@ -107,14 +133,9 @@ export class Space3d {
 	 */
 	layer(layer, frame, scale = 1) {
 		if (this.#pictures.has(layer)) return this.#pictures.get(layer);
-		const { model, nth, settings, name } = isModel(layer) ? this.#modelIn(layer) : this.#textIn(layer, frame, layer.clip);
-		if (!model || !this.#painter || !this.#device) return null;
-		const size = sizeOf(settings.placement, frame);
-		const { look } = layer;
-		const seen = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
-		const sharp = Math.min(LADDER ** Math.ceil(Math.log(seen) / Math.log(LADDER) - 1e-9), MOST / Math.max(...size));
-		const [width, height] = size.map((side) => Math.max(1, Math.round(side * sharp)));
-		const clock = animationClock(settings, layer.seconds ?? 0);
+		const alone = this.#alone(layer, frame, scale);
+		if (!alone) return null;
+		const { model, nth, settings, name, size, sharp, width, height, clock } = alone;
 		const picture = (turns = null) => {
 			const key = JSON.stringify([nth, width, height, sharp, turns ? turns.map(({ key }) => key) : momentsOf(model, settings, clock), settings]);
 			return this.#answer(`model ${layer.clip}`, key, (entry) => {
@@ -122,6 +143,7 @@ export class Space3d {
 				const isDrawn = this.#drawn(name, isModel(layer) ? "This 3D model" : "This text", () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas, turns }));
 				if (!isDrawn) return null;
 				this.drawn.models += turns?.length ?? 1;
+				this.#made.add([aloneOf(alone, turns)]);
 				return { canvas, size };
 			});
 		};
@@ -132,6 +154,19 @@ export class Space3d {
 		}
 		const blur = parts.map(picture);
 		return blur.every(Boolean) ? { ...blur[0], blur } : null;
+	}
+
+	/** What a layer that stands alone shows, and how large its picture is. Nothing while its file is on its way. */
+	#alone(layer, frame, scale) {
+		const found = isModel(layer) ? this.#modelIn(layer) : this.#textIn(layer, frame, layer.clip);
+		if (!found.model || !this.#painter || !this.#device) return null;
+		const { settings } = found;
+		const size = sizeOf(settings.placement, frame);
+		const { look } = layer;
+		const seen = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
+		const sharp = Math.min(LADDER ** Math.ceil(Math.log(seen) / Math.log(LADDER) - 1e-9), MOST / Math.max(...size));
+		const [width, height] = size.map((side) => Math.max(1, Math.round(side * sharp)));
+		return { ...found, size, sharp, width, height, clock: animationClock(settings, layer.seconds ?? 0) };
 	}
 
 	/**
@@ -177,18 +212,24 @@ export class Space3d {
 		const values = layer.settings.all();
 		// It stands in the frame as the flat text does: the camera sees just the frame.
 		const settings = { ...modelOf(values), placement: "file", letters: lettersOf(values, standing, frame.height) };
-		return { model: this.#painter.text(own, this.#frames, settings), nth: 0, name, settings };
+		const model = this.#painter.text(own, this.#frames, settings);
+		if (!this.#texts.has(model)) this.#texts.set(model, ++this.#nth);
+		return { model, nth: this.#texts.get(model), name, settings };
 	}
 
 	/** Has something drawn, and answers what it did; null when it cannot be, or the card is gone. */
 	#drawn(name, what, draw) {
 		let done = null;
+		this.#shown = this.#frames;
+		const before = this.#painter.held;
 		try {
 			done = draw();
 		} catch (e) {
 			this.#note(name, `${what} cannot be drawn: ${e?.message ?? e}.`);
 			return null;
 		}
+		const now = done && this.#painter?.held;
+		for (const what in now) if (now[what] > before[what]) this.firsts.push(`${now[what] - before[what]} 3D ${what}`);
 		// The files are asked for again at once, so that an export waits for them.
 		if (!done) {
 			const names = [...this.#files.keys()];
@@ -204,6 +245,31 @@ export class Space3d {
 			this.#start().catch((e) => this.#note("3D", `3D scenes cannot be shown: ${e?.message ?? e}.`));
 			return null;
 		}
+		const stood = this.#stands(frame, layer, scale, (name, shown, within, sharp, key, hasVideo) => this.#flats.picture(name, shown, within, sharp, key, hasVideo));
+		const { space, width, height, said, pictures, isWhole, within } = stood;
+		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
+		// Until all of it is there an export waits. What cannot come at all is left out.
+		if (!isWhole && this.#given.exact && this.waiting) return null;
+		const key = JSON.stringify([width, height, frame.width, frame.height, space.cameras, space.lights, space.ground, space.things.map(({ blend, casts, receives, places, drawnAt }) => [blend, casts, receives, places, drawnAt]), said]);
+		const answer = this.#answer(`space ${within}`, key, () => {
+			for (const thing of space.things) if (thing.hasFinish) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, key);
+			const done = this.#drawn("3D", "This 3D scene", () => this.#painter.space(space, { width, height, canvas: { width: frame.width, height: frame.height } }));
+			if (!done || (!done.isWhole && this.#given.exact)) return null;
+			this.drawn.spaces++;
+			if (done.isWhole && !this.#given.exact) this.#shows(within, kindsOf(stood));
+			return done;
+		});
+		const shown = this.#showing.get(within);
+		if (shown) shown.frame = this.#frames;
+		if (answer) for (const picture of pictures) picture.used();
+		return answer;
+	}
+
+	/**
+	 * What stands in a space, with its models and the pictures of its flat clips. `pictureOf` is asked for these as `picture`
+	 * of flats.js, and gets the thing it is for last.
+	 */
+	#stands(frame, layer, scale, pictureOf) {
 		const [width, height] = [frame.width, frame.height].map((side) => Math.max(1, Math.min(MOST_FLAT, Math.round(side * scale))));
 		const space = sceneOf(frame, isSolid);
 		if (!layer && this.view) space.cameras = [this.view];
@@ -229,6 +295,7 @@ export class Space3d {
 					continue;
 				}
 				thing.model = model;
+				thing.nth = nth;
 				thing.settings = settings;
 				thing.clock = animationClock(thing.settings, read.seconds ?? 0);
 				thing.hasFinish = read.look.effects.length > 0 || read.look.masks.length > 0;
@@ -250,7 +317,7 @@ export class Space3d {
 			const most = Math.max(1, Math.floor(MOST_FLAT / (Math.max(read.width ?? frame.width, read.height ?? frame.height) * Math.max(Math.abs(read.look.scaleX), Math.abs(read.look.scaleY), 1) * scale)));
 			const { key, hasVideo } = contentOf(shown);
 			const sharp = scale * Math.min(near, most);
-			const picture = this.#flats.picture(thing.name, shown, frame, sharp, `${sharp} ${key}`, hasVideo);
+			const picture = pictureOf(thing.name, shown, frame, sharp, `${sharp} ${key}`, hasVideo, thing);
 			if (!picture) {
 				isWhole = false;
 				continue;
@@ -260,19 +327,228 @@ export class Space3d {
 			pictures.push(picture);
 			said.push([order, picture.version]);
 		}
+		return { space, width, height, said, pictures, isWhole, within };
+	}
+
+	/**
+	 * Gets a layer ready that stands alone and shows soon, one step for each call. `work` is kept by who calls, and has nothing at first but
+	 * `isBehind(words)`, which may be missing: whether these words of 3D are made for an earlier moment now. Answers "more" when a step was done, "waits" when it waits for something (`work.isReady()` says when it is
+	 * there, or `changed` is called), or "done".
+	 */
+	soonLayer(layer, frame, scale, work) {
+		work.isReady = null;
+		const alone = this.#alone(layer, frame, scale);
+		if (!alone) return this.waiting ? "waits" : "done";
+		const { model, settings, clock, width, height, sharp } = alone;
+		const turns = this.#blurOf(layer, model, settings).parts?.[0] ?? null;
+		this.#forgetDropped();
+		const words = aloneOf(alone, turns);
+		if (!work.round && this.#made.has(words)) {
+			this.#roomFor(`model ${layer.clip}`, width, height);
+			return "done";
+		}
+		if (!work.round && isMadeBefore(work, [words])) return "waits";
+		work.round ??= { words: [words], state: {} };
+		return this.#goOn(work, `model ${layer.clip}`, [width, height], [model], () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: null, turns }));
+	}
+
+	/**
+	 * The same for a space, which `frame` and `layer` are as for `space`: its models and its light, and its flat clips once
+	 * `isNear` says that they may be asked for. Only what was not made before is drawn for that: where a text comes into a
+	 * space that shows, its picture is sent to the card and nothing else.
+	 */
+	soonSpace(frame, layer, scale, work, isNear) {
+		const { soon } = this.#given;
+		work.isReady = null;
+		if (!this.#painter || !this.#device) this.#start().catch(() => {});
+		if (!soon || !this.#painter || !this.#device) return this.waiting ? "waits" : "done";
+		let isComing = false;
+		const flat = (...asked) => {
+			const made = soon.flat(...asked);
+			if (made === null) isComing = true;
+			return made;
+		};
+		const flats = (work.flats ??= new Map());
+		const pictureOf = (name, shown, within, sharp, key, hasVideo, thing) => {
+			// Two clips at a cut are put together when they show; the picture of what was there before is there.
+			if (isNear && !thing.cut && soon.isNew(thing.layer)) {
+				// Once is enough: a video would be another picture each time.
+				if (!flats.has(name)) {
+					const picture = this.#flats.picture(name, shown, within, sharp, key, hasVideo, flat, EARLY);
+					if (picture) flats.set(name, picture);
+				}
+				if (flats.has(name)) return flats.get(name);
+				if (isComing || this.#flats.waiting) return null;
+			}
+			// Its card needs other programs in another light, whatever is on it: a card beside its own is got ready.
+			thing.card = `${name} soon`;
+			return { ...ONE_POINT, size: [frame.width, frame.height] };
+		};
+		const stood = this.#stands(frame, layer, scale, pictureOf);
+		const { space, width, height, isWhole, within } = stood;
+		const solids = space.things.filter((thing) => isSolid(thing.layer));
+		const photo = [space.lights.around?.photo?.name, space.ground?.wet?.mask].some((name) => name && this.#pointed.get(name)?.isComing);
+		if (isComing || (!isWhole && (photo || this.#flats.waiting || solids.some(({ model }) => !model)) && this.waiting)) return "waits";
 		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
-		// Until all of it is there an export waits. What cannot come at all is left out.
-		if (!isWhole && this.#given.exact && this.waiting) return null;
-		const key = JSON.stringify([width, height, frame.width, frame.height, space.cameras, space.lights, space.ground, space.things.map(({ blend, casts, receives, places, drawnAt }) => [blend, casts, receives, places, drawnAt]), said]);
-		const answer = this.#answer(`space ${within}`, key, () => {
-			for (const thing of space.things) if (thing.hasFinish) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, key);
-			const done = this.#drawn("3D", "This 3D scene", () => this.#painter.space(space, { width, height, canvas: { width: frame.width, height: frame.height } }));
-			if (!done || (!done.isWhole && this.#given.exact)) return null;
-			this.drawn.spaces++;
-			return done;
-		});
-		if (answer) for (const picture of pictures) picture.used();
-		return answer;
+		if (!work.round) {
+			this.#forgetDropped();
+			const met = new Set();
+			// Of cards with the same words one is enough: only their pictures differ.
+			const lacking = kindsOf(stood).filter(({ words, thing }) => !this.#made.has(words) && !(thing?.picture && met.has(words)) && met.add(words));
+			if (!lacking.length) {
+				if (!this.#showing.has(within)) this.#roomFor(`space ${within}`, width, height);
+				return this.#sendCards(work, space);
+			}
+			const words = lacking.map((each) => each.words);
+			if (isMadeBefore(work, words)) return "waits";
+			work.round = { words, names: new Set(thingsFor(lacking, space.things).map(({ name }) => name)), state: {} };
+		}
+		const { round } = work;
+		space.hasCaster = hasCaster(space.things);
+		space.things = space.things.filter(({ name }) => round.names.has(name));
+		// Of a motion blur one moment is drawn: one at which the thing is there, and fades if it does.
+		for (const thing of space.things) {
+			const { places } = thing;
+			const place = places.find(({ opacity }) => opacity > 0 && opacity < 1) ?? places.find(({ opacity }) => opacity > 0);
+			if (place) thing.places = [place];
+		}
+		const finished = space.things.filter(({ hasFinish, model }) => hasFinish && model);
+		if (!round.hasEffects) {
+			// All of them are asked for at once.
+			if (finished.map((thing) => soon.effects(thing.layer, frame, scale)).includes(false)) return "waits";
+			round.hasEffects = true;
+		}
+		for (const thing of finished) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, "soon");
+		const size = { width, height, canvas: { width: frame.width, height: frame.height } };
+		const models = space.things.flatMap(({ model }) => model ?? []);
+		return this.#goOn(work, `space ${within}`, [width, height], models, () => this.#painter.space(space, size, true), () => this.#painter.light(space));
+	}
+
+	/** Sends the pictures of flat clips to the card that are new in a space for which everything else is there, one for each call. */
+	#sendCards(work, space) {
+		const sent = (work.sent ??= new Set());
+		for (const thing of space.things) {
+			if (!thing.picture || thing.card || sent.has(thing.name)) continue;
+			sent.add(thing.name);
+			this.#painter.sendCard(thing, space);
+			work.said = "card";
+			return "more";
+		}
+		return "done";
+	}
+
+	/** Makes the texture that the picture of this name goes into, and answers it. Nothing when it has one, as one that shows now. */
+	#roomFor(name, width, height) {
+		const entry = this.#shelf.take(name, "soon", newEntry, EARLY);
+		if (entry.answer.texture) return null;
+		this.#sized(entry, width, height);
+		return entry.answer.texture;
+	}
+
+	/** One step of the round of `work`. With the last one its words count as made. */
+	#goOn(work, ...given) {
+		const { state, words } = work.round;
+		const said = this.#getReady(state, ...given);
+		[work.isReady, work.said] = [state.isReady, state.said];
+		if (state.step !== "done") return said;
+		this.#made.add(words);
+		work.round = work.isReady = null;
+		return "more";
+	}
+
+	/** A space is drawn whole: all that it needs was made. */
+	#shows(within, kinds) {
+		const words = kinds.map((each) => each.words);
+		this.#made.add(words);
+		this.#showing.set(within, { words, frame: this.#frames });
+	}
+
+	/** Where the painter let go of something, only what shows now is surely there. */
+	#forgetDropped() {
+		for (const [within, { frame }] of this.#showing) if (this.#frames - frame > 1) this.#showing.delete(within);
+		const { dropped } = this.#painter;
+		if (dropped === this.#dropped) return;
+		this.#dropped = dropped;
+		this.#made.clear();
+		this.#made.add([...this.#showing.values()].flatMap(({ words }) => words));
+	}
+
+	#forgetMade() {
+		this.#made.clear();
+		this.#showing.clear();
+		this.#dropped = 0;
+	}
+
+	/**
+	 * One step of getting something ready that `draw` draws unseen: the programs of its light and that light, its own programs,
+	 * its textures, then the rest. `work.said` names the step.
+	 */
+	#getReady(work, name, size, models, draw, light = null) {
+		const painter = this.#painter;
+		const goesOn = (step) => Object.assign(work, { step, from: 0, count: FEW, materials: new Set() });
+		if (work.painter !== painter) {
+			Object.assign(work, { painter, sent: new Set() });
+			// Who asks a busy card for anything waits for it: so each step begins when the card has done the one before.
+			work.isReady = () => work.isDone() && painter.isReady(work.materials);
+			work.isDone = painter.untilDone();
+			goesOn(light ? "light programs" : "programs");
+		}
+		const isIdle = this.#frames - this.#shown > 1;
+		/** The next few objects: true when those were the last. */
+		const some = (make) => {
+			const all = make({ from: work.from, count: work.count, materials: work.materials });
+			work.from += work.count;
+			work.count = Math.max(FEW, Math.ceil(all / MOST_TURNS));
+			return work.from >= all;
+		};
+		if (work.step === "done") return "done";
+		if (!work.isReady()) return "waits";
+		work.said = work.step;
+		this.#longer = EARLY;
+		try {
+			switch (work.step) {
+				case "light programs":
+					painter.compile(light, { materials: work.materials }, false);
+					work.step = "light";
+					return "more";
+				case "light":
+					light();
+					goesOn("programs");
+					return "more";
+				case "programs":
+					if (some((which) => painter.compile(draw, which, isIdle))) work.step = "textures";
+					return "more";
+				case "textures":
+					if (painter.send(models, work.sent)) return "more";
+					goesOn("shapes");
+				// falls through
+				case "shapes": {
+					work.said = work.step;
+					if (!some((which) => painter.glance(draw, which, size, isIdle))) return "more";
+					work.step = "done";
+					const texture = this.#roomFor(name, ...size);
+					// The way from there to this texture is made with the first picture that goes it.
+					if (texture && isIdle) this.#device.queue.copyExternalImageToTexture({ source: painter.canvas }, { texture, premultipliedAlpha: true }, size);
+					return "more";
+				}
+			}
+			return "done";
+		} catch (error) {
+			// What is wrong with it is said when it shows.
+			work.step = "done";
+			throw error;
+		} finally {
+			work.isDone = painter.untilDone();
+			this.#longer = 0;
+		}
+	}
+
+	/** Lets go of what was made ready and never shown. */
+	letGoSoon(time) {
+		if (time !== Infinity) return;
+		this.#shelf.letGoSoon();
+		this.#flats.letGoSoon();
+		this.#painter?.letGoSoon();
 	}
 
 	/** What a model stands as at one moment of a motion blur, where that is not as the whole frame has it. */
@@ -304,7 +580,7 @@ export class Space3d {
 		const { effects, masks } = layer.look;
 		const read = this.#standIn(own, { ...layer, width: frame.width, height: frame.height, look: this.#standIn(`${own} look`, { ...newLook(), effects, masks }), motion: [] });
 		this.#pictures.set(read, { texture: answer.texture, size: [frame.width, frame.height] });
-		const picture = this.#flats.picture(own, read, frame, scale, key, false);
+		const picture = this.#flats.picture(own, read, frame, scale, key, false, this.#given.flat, this.#longer);
 		if (!picture) return null;
 		// A glow reaches out of the frame.
 		const [w, h] = [frame.width / picture.size[0], frame.height / picture.size[1]];
@@ -439,6 +715,7 @@ export class Space3d {
 	#again() {
 		this.#painter?.close();
 		this.#painter = this.#starting = null;
+		this.#forgetMade();
 		if (this.#isClosed) return;
 		if (++this.#lost >= TRIES) {
 			this.#starting = Promise.reject(Error("the graphics card was lost too often"));
@@ -457,6 +734,21 @@ export class Space3d {
 		if (!this.notes.some((n) => n.name === name && n.problem === problem)) this.notes.push({ name, problem });
 	}
 }
+
+/** The words of a layer that stands alone. */
+const aloneOf = ({ nth, settings, width, height }, turns) => `alone ${width}x${height} ${wordsOf(nth, settings)} ${settings.shadow.mode} ${settings.background.mode} ${turns ? "moving" : ""}`;
+
+const newEntry = () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } });
+
+/** Whether all these words are made for a moment before that of `work`, which waits for it then. */
+function isMadeBefore(work, words) {
+	if (!work.isBehind?.(words)) return false;
+	work.isReady = () => !work.isBehind(words);
+	return true;
+}
+
+/** The picture of a flat clip for which only its card is got ready. */
+const ONE_POINT = { take: () => ({ data: new Uint8Array(4), width: 1, height: 1 }), version: "one point", used() {} };
 
 /** Settings of a stand-in, which has none. */
 const NONE = { has: () => false, get: (_, otherwise) => otherwise, all: () => ({}), number: (_, otherwise = 0) => otherwise, color: (_, otherwise = 0) => otherwise };

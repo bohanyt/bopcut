@@ -18,7 +18,7 @@ import {
 import { holdClose } from "./before-close.js";
 import { take } from "./host/keep.js";
 import { media } from "./media.js";
-import { asKnown, isForServer, openFile } from "./open-file.js";
+import { asKnown, isForServer, openFile, openOrRemake, remaking } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
 import { download, saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
@@ -85,8 +85,8 @@ export async function openProjectFile(file) {
 	if (!/\.bopcut$/i.test(file.name)) return openProject(await file.text());
 	if (keeper) return keeper.openFile(file);
 	try {
-		const { id } = await sendFile(`${projectsAddress()}/file`, file);
-		location.search = `?shared=${encodeURIComponent(id)}`;
+		const { id, fonts } = await sendFile(`${projectsAddress()}/file`, file);
+		location.search = `?shared=${encodeURIComponent(id)}${fonts ? "&fonts=1" : ""}`;
 		return true;
 	} catch (error) {
 		send({ kind: "note", text: cannotOpen(file.name, error) });
@@ -123,10 +123,11 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	const host = await newHost();
 	// What the page before this one had not sent yet, when the editor changed to another version.
 	const kept = take(storage, id);
+	const writer = await ownName(id, kept?.writer);
 	const joining = new Seat({
 		host,
 		link: httpLink(base, id),
-		writer: kept?.writer ?? writerName(id),
+		writer,
 		kept,
 		mode: "forced",
 		onTell: (told) => hear(joining, told),
@@ -377,7 +378,7 @@ export async function takeIn(given, role, once = false) {
 	const file = await asKnown(given);
 	const there = once && !shared ? media.get(await keeper?.same(file)) : null;
 	if (there) return { ...there, isSame: true };
-	const opened = shared && isForServer(file) ? {} : await openFile(file);
+	const opened = shared && isForServer(file) ? {} : await (shared ? openOrRemake : openFile)(file);
 	const isSame = () => report()?.opened === project;
 	if (!shared) {
 		let took = opened;
@@ -388,8 +389,8 @@ export async function takeIn(given, role, once = false) {
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
-	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0 }).filter(([, value]) => value);
-	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
+	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0, remake: opened.remake ? 1 : 0 }).filter(([, value]) => value);
+	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file, opened.remake && remaking(file));
 	if (!isSame()) return null;
 	await takeFiles();
 	const taken = media.get(made.media) ?? null;
@@ -448,10 +449,11 @@ export async function keepMask(file, { name, seconds, width, height }) {
 }
 
 /** Sends a file to the server. A large one says how far it is. */
-async function sendFile(address, file) {
+async function sendFile(address, file, after = "") {
 	let told = Date.now();
 	let said = false;
 	const far = (part) => {
+		if (part >= 1 && after) return send({ kind: "note", text: after });
 		if (Date.now() - told < 1000) return;
 		told = Date.now();
 		said = true;
@@ -551,20 +553,50 @@ export async function takeBack(ids) {
 	for (const media of ids) await askMedia({ do: "media.remove", media }).catch(() => {});
 }
 
-/** This tab's name among the writers of a project. It stays the same when the page loads again. */
-function writerName(id) {
+/** The names this page holds, as long as it is there. */
+const names = new Set();
+/** How long a page that is loaded again waits for the one before it to let go of their name, in milliseconds. */
+const LEAVES = 3000;
+
+/**
+ * This tab's name among the writers of a project. It stays the same when the page loads again. A tab that was duplicated
+ * has all the first one remembers, its name too, and the steps of one would be taken for those of the other: a name that
+ * another page holds is not taken.
+ */
+async function ownName(id, kept) {
 	const key = `editor.writer.${id}`;
-	let name = null;
+	let name = kept;
 	try {
-		name = sessionStorage.getItem(key);
-		if (!name) {
-			name = `tab-${crypto.randomUUID().slice(0, 8)}`;
-			sessionStorage.setItem(key, name);
-		}
+		name ??= sessionStorage.getItem(key);
 	} catch {
 		// No storage: a new name every time.
 	}
-	return name ?? `tab-${crypto.randomUUID().slice(0, 8)}`;
+	// What was kept is of that name, and only one page gets it: the one before is just leaving.
+	if (kept) await holdName(`${id} ${kept}`, LEAVES);
+	else if (!name || !(await holdName(`${id} ${name}`))) {
+		name = `tab-${crypto.randomUUID().slice(0, 8)}`;
+		await holdName(`${id} ${name}`);
+	}
+	try {
+		sessionStorage.setItem(key, name);
+	} catch {
+		// As above.
+	}
+	return name;
+}
+
+/** Holds a name until the page is gone. False when another page has it, after `patience` milliseconds. */
+function holdName(name, patience = 0) {
+	if (!navigator.locks || names.has(name)) return true;
+	return new Promise((got) => {
+		const how = patience ? { signal: AbortSignal.timeout(patience) } : { ifAvailable: true };
+		const hold = (lock) => {
+			if (lock) names.add(name);
+			got(!!lock);
+			return lock && new Promise(() => {});
+		};
+		navigator.locks.request(`editor.writer ${name}`, how, hold).catch(() => got(false));
+	});
 }
 
 /** Lets go of the server's project, before another one opens. */
@@ -615,7 +647,8 @@ function hear(from, { kind, why: english, label, got }) {
 			setTimeout(() =>
 				from.settled({ quiet: false }).then(
 					() => {
-						if (from !== seat || !trouble) return;
+						// Heard again, and the disk may be full all the same.
+						if (from !== seat || !trouble || from.trouble) return;
 						setTrouble(null);
 						send({ kind: "note", text: say("Connected again.", "Tersambung lagi.") });
 					},

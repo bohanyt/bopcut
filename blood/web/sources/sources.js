@@ -10,6 +10,7 @@ import { cutoutOf, Cutouts } from "./cutout.js";
 import { Emoji } from "./emoji.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
+import { Soon } from "./soon.js";
 import { Texts } from "./text.js";
 import { Videos } from "./video.js";
 
@@ -39,6 +40,8 @@ export class Sources {
 	#blocks = new Map();
 	#waits = new Set();
 	#notes = [];
+	/** What had to be made for the last picture in the middle of it, in words: for who looks for slow pictures. */
+	firsts = [];
 
 	/** The player that draws with these: who shows them sets it. For the flat clips of a 3D space. */
 	player = null;
@@ -64,15 +67,19 @@ export class Sources {
 		this.pictures = new Pictures({ ...more, most: photoBytes });
 		this.videos = new Videos({ ...more, exact, small: (source, most, keep) => this.player?.small(source, most, keep) ?? null });
 		this.cutouts = new Cutouts({ videos: this.videos, pictures: this.pictures, exact });
+		/** The sources of a frame that shows soon. */
+		this.soon = new Soon(this, isSolid);
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
 		const standing = (read, frame) => this.texts.standing(read, frame);
-		this.threeD = space?.({ ...more, exact, flat, standing, arrived: () => this.#arrived }) ?? null;
+		this.threeD = space?.({ ...more, exact, flat, standing, soon: this.soon, arrived: () => this.#arrived }) ?? null;
+		for (const one of [this.texts, this.graphics, this.emoji, this.videos, this.threeD]) if (one) one.firsts = this.firsts;
 		// The player calls these by themselves.
-		for (const name of ["begin", "layer", "cutout", "plate", "picture", "lut", "space"]) this[name] = this[name].bind(this);
+		for (const name of ["begin", "layer", "cutout", "plate", "picture", "lut", "space", "hasLetters"]) this[name] = this[name].bind(this);
 	}
 
 	begin() {
 		this.#blocks.clear();
+		this.firsts.length = 0;
 		this.stood = 0;
 		this.videos.begin();
 		this.pictures.begin();
@@ -93,11 +100,25 @@ export class Sources {
 		return null;
 	}
 
+	/** How often something has come so far. */
+	get arrivals() {
+		return this.#arrived;
+	}
+
+	/** How often letters may have got another font: the shapes of masks go by it. */
+	get fontsCame() {
+		return this.texts.fontsCame;
+	}
+
+	/** Whether the fonts of its masks are here. The drawer sets their letters by itself, once: not before that. */
+	hasLetters(read) {
+		const written = (read.look?.masks ?? []).filter((mask) => mask.kind === "text");
+		return !written.map((mask) => mask.settings.all()).filter((settings) => !this.texts.has(settings, settings.content ?? "", true)).length;
+	}
+
 	/** The picture of a layer of the reader that stands in `frame`. */
 	layer(read, frame) {
-		// The drawer sets the letters of a mask by itself, once: not before their font is here.
-		const written = (read.look?.masks ?? []).filter((mask) => mask.kind === "text");
-		if (written.map((mask) => mask.settings.all()).filter((settings) => !this.texts.has(settings, settings.content ?? "")).length) return null;
+		if (!this.hasLetters(read)) return null;
 		if (this.threeD && isSolid(read)) {
 			const stood = read.source === "text" ? this.texts.standing(read, frame) : null;
 			if (stood) this.#blocks.set(read.clip, stood.block);
@@ -199,15 +220,21 @@ export class Sources {
 		this.videos.cool();
 	}
 
+	/** Lets go of what was made ready before `time`, by the clock of the page, and never shown. */
+	letGoSoon(time) {
+		for (const one of [this.texts, this.graphics, this.emoji, this.threeD]) one?.letGoSoon?.(time);
+	}
+
 	/**
 	 * Opens what a frame of a moment ahead shows, so that a cut does not wait for its video. `early` are the ticks
-	 * its clips may already have run by then.
+	 * its clips may already have run by then. `isFar`: that is a while, and only what 3D needs is opened.
 	 */
-	warm(frame, early = 0) {
+	warm(frame, early = 0, isFar = false) {
 		const layer = (read) => {
 			if (!read) return;
 			if (isSolid(read) || (read.source === "scene" && read.frame?.isSpace)) this.threeD?.warm?.(read, early);
 			if (isSolid(read)) return;
+			if (isFar) return read.frame && this.warm(read.frame, early, true);
 			const cut = cutoutOf(read);
 			if (cut) this.cutouts.warm(read, cut.settings, early);
 			for (const { kind, settings } of read.look?.effects ?? []) if (kind === "erase" && settings.get("fill", "") === "behind") this.plate(settings.get("plate", ""));

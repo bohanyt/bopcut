@@ -9,11 +9,11 @@ priv fn with_part(c: project.Client, clips: str, at: f64, key: str, part: str) -
 
 priv fn parts_seen(c: project.Client, clips: str, at: f64, part: str) -> str { seen_of(message(c.project, "panel", with_part(c, clips, at, "", part))) }
 
-test "a character has its limbs to pick, and the one that is picked has three turns" {
+test "a character has its limbs to pick, and the one that is picked can be hidden, turned, moved and sized" {
     let c = stage()
     let first = parts_seen(c, "\"ann\"", 0.0, "")
-    assert first.contains("|more parts=|pose pose=Head|choice part=Head|number part.Head.rotationX=0-|number part.Head.rotationY=0-|number part.Head.rotationZ=0-|more shading=|")
-    assert parts_seen(c, "\"ann\"", 0.0, "ArmR").contains("|pose pose=ArmR|choice part=ArmR|number part.ArmR.rotationX=0-|")
+    assert first.contains("|more parts=|pose pose=Head|choice part=Head|switch part.Head.visible=on-|number part.Head.rotationX=0-|number part.Head.rotationY=0-|number part.Head.rotationZ=0-|number part.Head.positionX=0-|number part.Head.positionY=0-|number part.Head.positionZ=0-|number part.Head.scale=100-|more shading=|")
+    assert parts_seen(c, "\"ann\"", 0.0, "ArmR").contains("|pose pose=ArmR|choice part=ArmR|switch part.ArmR.visible=on-|number part.ArmR.rotationX=0-|")
     // Her file has no hands.
     assert parts_seen(c, "\"ann\"", 0.0, "HandR").contains("|choice part=Head|")
     assert wrote(mut c, 1, "\"ann\"", 0.0, "part", "ForearmL") == "says {\"part\":\"ForearmL\"}" && wrote(mut c, 1, "\"ann\"", 0.0, "part", "HandR") == "unknown"
@@ -27,7 +27,7 @@ test "a character has its limbs to pick, and the one that is picked has three tu
 test "another model has the parts of its file, and none when it has none" {
     let c = stage()
     let _ = send(mut c, "place", r#"{"clip":"car","file":{"parts":["Wheel","Door"],"animations":[]},"size":1}"#)
-    assert parts_seen(c, "\"car\"", 0.0, "Door").contains("|more parts=|pose pose=Door|choice part=Door|number part.Door.rotationX=0-|")
+    assert parts_seen(c, "\"car\"", 0.0, "Door").contains("|more parts=|pose pose=Door|choice part=Door|switch part.Door.visible=on-|number part.Door.rotationX=0-|")
     let _ = send(mut c, "place", r#"{"clip":"car","file":{"parts":[],"animations":[]},"size":1}"#)
     assert !parts_seen(c, "\"car\"", 0.0, "").contains("|more parts=")
     // One with a car has nothing in common with it.
@@ -46,11 +46,38 @@ test "a part is turned by numbers and by a drag, with a keyframe where the turn 
     assert wrote(mut c, 1, "\"ann\"", 0.0, "pose", "Tail 1 2 3") == "unknown" && wrote(mut c, 1, "\"ann\"", 0.0, "pose", "ArmR 1 2") == "unknown"
 }
 
+test "what else the file of a character names can be picked, and has no line over the preview" {
+    let c = two_of_them()
+    let _ = send(mut c, "place", r#"{"clip":"ben","file":{"parts":["Hair_back","Mouth","Mouth_of_file","Head","ArmR","ArmL","LegR","LegL"],"height":1.9},"size":1}"#)
+    let said = match message(c.project, "panel", with_part(c, "\"ben\"", 0.0, "", "Mouth")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert said.contains(r#"{"key":"LegL","label":"Left leg"},{"key":"Hair_back","label":"Hair back"},{"key":"Mouth","label":"Mouth"}]"#)
+    assert said.contains(r#"{"key":"LegL","label":"Left leg"}]"#) && !said.contains("Mouth_of_file")
+    // With ann the limbs are left that both have.
+    let both = parts_seen(c, "\"ann\",\"ben\"", 0.0, "Mouth")
+    assert both.contains("|choice part=Head|") && wrote(mut c, 1, "\"ann\",\"ben\"", 0.0, "part", "Mouth") == "unknown"
+}
+
+test "a part is hidden, moved and sized, for the whole clip or from the playhead on" {
+    let c = two_of_them()
+    let _ = send(mut c, "place", r#"{"clip":"ben","file":{"parts":["Mouth","Head","ArmR","ArmL","LegR","LegL"],"height":1.9},"size":1}"#)
+    assert pressed(mut c, 1, "\"ben\"", 0.0, "part.Mouth.visible") == "ok Hide part" && clip(c, "ben").params.flag("part.Mouth.visible") == .Some(false)
+    assert parts_seen(c, "\"ben\"", 0.0, "Mouth").contains("|switch part.Mouth.visible=-|")
+    assert pressed(mut c, 1, "\"ben\"", 0.0, "part.Mouth.visible") == "ok Show part" && clip(c, "ben").params.flag("part.Mouth.visible") != .Some(false)
+    assert wrote(mut c, 1, "\"ben\"", 0.0, "part.Mouth.positionY", "0.25") == "ok Move part" && number(c, "ben", "part.Mouth.positionY") == 0.25
+    assert wrote(mut c, 1, "\"ben\"", 0.0, "part.Head.scale", "150") == "ok Size part" && number(c, "ben", "part.Head.scale") == 1.5
+    // With a keyframe it comes and goes.
+    assert pressed(mut c, 1, "\"ben\"", 1.0, "keyed part.Mouth.visible") == "ok Keyframe" && keys(c, "ben", "part.Mouth.visible") == "1=true"
+    assert pressed(mut c, 1, "\"ben\"", 2.0, "part.Mouth.visible") == "ok Hide part" && keys(c, "ben", "part.Mouth.visible") == "1=true 2=false"
+    assert parts_seen(c, "\"ben\"", 1.5, "Mouth").contains("|switch part.Mouth.visible=on-|") && parts_seen(c, "\"ben\"", 2.0, "Mouth").contains("|switch part.Mouth.visible=+|")
+    assert pressed(mut c, 1, "\"ben\"", 2.0, "keyed part.Mouth.visible") == "ok Delete keyframe" && keys(c, "ben", "part.Mouth.visible") == "1=true"
+    assert pressed(mut c, 1, "\"ben\"", 0.0, "part.Tail.visible") == "unknown" && wrote(mut c, 1, "\"ben\"", 0.0, "part.Mouth.visible", "1") == "unknown"
+}
+
 test "a hand takes a thing of its model, and lets go again" {
     let c = two_of_them()
     let _ = send(mut c, "place", r#"{"clip":"ben","file":{"parts":["Head","Mouth_O","EyeR","ArmR","ForearmR","HandR","ArmL","ForearmL","HandL","LegR","LegL","Shovel"],"height":1.9},"size":1}"#)
     let hand = parts_seen(c, "\"ben\"", 0.0, "HandR")
-    assert hand.contains("|number part.HandR.rotationZ=0-|choice hold:HandR=none|more shading=|") && !parts_seen(c, "\"ben\"", 0.0, "Head").contains("hold:")
+    assert hand.contains("|number part.HandR.scale=100-|choice hold:HandR=none|more shading=|") && !parts_seen(c, "\"ben\"", 0.0, "Head").contains("hold:")
     // Where it takes hold the page works out. Its message goes on from there.
     let asked_for = wrote(mut c, 1, "\"ben\"", 0.0, "hold:HandR", "Shovel")
     assert asked_for.starts_with("says {\"needs\":[\"grip\"],\"clip\":\"ben\",\"hand\":\"HandR\",\"part\":\"Shovel\",\"send\":{\"do\":\"model.hold\",") && asked_for.contains("\"person\":true")

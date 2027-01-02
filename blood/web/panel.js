@@ -28,6 +28,9 @@ import { say } from "./words.js";
 
 /** What a dragged tile carries. */
 export const TILE = "application/x-editor-tile";
+/** The tile that is dragged now, as `{ feature, key }`: the browser tells what is in a drag only when it is let go. */
+let dragged = null;
+export const draggedTile = () => dragged;
 /** Parts of these kinds that follow each other share a box. */
 const TOGETHER = { button: "buttons", draw: "draws", sample: "samples", tile: "tiles" };
 /** The box of a part: buttons that are only a drawing have one of their own, and numbers that stand beside each other. */
@@ -415,8 +418,8 @@ function field(input, { hold, settle, drop, back }, key, enter, isLive = false) 
 	input.addEventListener("keydown", (event) => {
 		if (event.isComposing) return;
 		if (event.key === "Escape") {
-			input.value = kept;
-			if (isLive) drop();
+			// Words that are seen already stay, as after a press beside the field. Undo takes them back.
+			if (!isLive) input.value = kept;
 		} else if (event.key !== "Enter" || !enter(event)) return;
 		event.preventDefault();
 		event.stopPropagation();
@@ -506,17 +509,19 @@ const KINDS = {
 			},
 		};
 	},
-	switch({ key }, { press }) {
-		const element = make("button", { type: "button", className: "row switch", role: "switch" });
+	switch(first, hands) {
+		const button = make("button", { type: "button", className: "row switch", role: "switch" });
 		const name = make("span", { className: "name" });
-		element.append(name, make("span", { className: "knob" }));
-		element.addEventListener("click", () => element.ariaDisabled === "true" || press(key));
+		button.append(name, make("span", { className: "knob" }));
+		button.addEventListener("click", () => button.ariaDisabled === "true" || hands.press(first.key));
+		const mark = markOf(first, hands);
 		return {
-			element,
-			set({ label, side, on }) {
-				setText(name, label);
-				element.ariaChecked = String(side === "on");
-				setOff(element, on);
+			element: mark ? make("div", { className: "marked" }, button, mark) : button,
+			set(part) {
+				setText(name, part.label);
+				button.ariaChecked = String(part.side === "on");
+				setOff(button, part.on);
+				setMark(mark, part);
 			},
 		};
 	},
@@ -1129,10 +1134,12 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	// A long press is for its menu there.
 	element.draggable = !!drag && !inHand().fingers;
 	element.addEventListener("dragstart", (event) => {
-		event.dataTransfer.setData(TILE, JSON.stringify({ feature, key }));
+		dragged = { feature, key };
+		event.dataTransfer.setData(TILE, JSON.stringify(dragged));
 		event.dataTransfer.effectAllowed = "copy";
 		event.dataTransfer.setDragImage(face, 20, 20);
 	});
+	element.addEventListener("dragend", () => (dragged = null));
 	return {
 		element,
 		set({ label, side = "", hint, on, listen: from, chosen }) {

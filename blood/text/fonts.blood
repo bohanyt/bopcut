@@ -8,8 +8,11 @@ priv const PLAIN: str = "Arial"
 
 /// The fonts that are here. `more` are those besides the ones of the editor, from `"fonts"` of the message: of the
 /// files a person brought and of packs, and in the page also of the computer. `is_told`: whether the message says it at
-/// all. `packs`: the families a pack brought, each with the name of its pack.
-priv struct Shelf { more: Vec<str>, is_told: bool, packs: Vec<(str, str)> }
+/// all. `packs`: the families a pack brought, each with the name of its pack. `ways`: what the page can fetch.
+priv struct Shelf { more: Vec<str>, is_told: bool, packs: Vec<(str, str)>, ways: Option<Ways> }
+
+/// From "font_get": the families that can't be fetched, and those on their way, in small letters.
+priv struct Ways { never: Vec<str>, coming: Vec<str> }
 
 priv fn shelf_in(ask: std.json.DocNode) -> Shelf fails { Stop } {
     let read = feature.texts(ask, "fonts") catch { wrong => fail stop(wrong.why) }
@@ -21,7 +24,15 @@ priv fn shelf_in(ask: std.json.DocNode) -> Shelf fails { Stop } {
             while each.next(fonts) is .Some(x) { packs.push(("${x.key_str()}", "${x.value.as_str() ?? ""}")) }
         }
     }
-    Shelf { more: read ?? [], is_told, packs }
+    let ways: Option<Ways> = .None
+    if ask.get("font_get") is .Some(given) {
+        if given.is_object() {
+            let never = feature.texts(given, "never") catch { wrong => fail stop(wrong.why) }
+            let coming = feature.texts(given, "coming") catch { wrong => fail stop(wrong.why) }
+            ways = .Some(Ways { never: never ?? [], coming: coming ?? [] })
+        }
+    }
+    Shelf { more: read ?? [], is_told, packs, ways }
 }
 
 /// What a person reads for a family: one of a pack has the pack's name after it.
@@ -46,6 +57,23 @@ priv fn as_written(s: Shelf, family: str) -> str {
     let given = family.trim()
     for name in shelf_names(s) { if name.lower() == given.lower() { return name.clone() } }
     given.clone()
+}
+
+/// Under a font that is not here: a press that fetches it, where that can be, and one that opens the list.
+priv fn font_buttons(mut sheet: Sheet, s: Shelf, family: str) {
+    let key = family.trim().lower()
+    if s.ways is .Some(ways) {
+        let is_coming = ways.coming.contains(key)
+        // The families that can be fetched are called in plain letters and digits.
+        let is_name = !key.is_empty()
+        for c in key.chars() { if !(c == ' ' || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { is_name = false } }
+        if is_name && !ways.never.contains(key) {
+            let label = if is_coming { sheet.say("Getting it…", "Mengambil…") } else { sheet.say("Get it from Google Fonts", "Ambil dari Google Fonts") }
+            sheet.button("fontGet", label, !is_coming)
+        }
+    }
+    let other = sheet.say("Choose another", "Pilih yang lain")
+    sheet.button("fontOther", other, true)
 }
 
 /// Says in an answer when the font of this look is not here, and what its texts are drawn in.

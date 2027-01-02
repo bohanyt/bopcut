@@ -43,6 +43,8 @@ sealed class MainWindow : Form
 	/// <summary>Where the editor is, as "http://127.0.0.1:4870".</summary>
 	string at;
 	bool isShown, isAskedToEnd, wasDown;
+	/// <summary>The program of the browser behind the view.</summary>
+	int behind;
 	/// <summary>When the editor was started again by itself, so that one that always falls over is not started for ever.</summary>
 	readonly Queue<DateTime> starts = new Queue<DateTime>();
 
@@ -183,6 +185,7 @@ sealed class MainWindow : Form
 		web = made;
 		await made.EnsureCoreWebView2Async(environment);
 		CoreWebView2 core = made.CoreWebView2;
+		behind = (int)core.BrowserProcessId;
 		CoreWebView2Settings settings = core.Settings;
 		settings.AreBrowserAcceleratorKeysEnabled = false;
 		settings.IsZoomControlEnabled = false;
@@ -231,6 +234,21 @@ sealed class MainWindow : Form
 		ActiveControl = null;
 		Native.SetFocus(Handle);
 		web.Focus();
+	}
+
+	/// <summary>When all is closed: an export that was cut off leaves nothing. The browser may still hold its files for a moment.</summary>
+	public void Finish()
+	{
+		try
+		{
+			if (behind != 0) Process.GetProcessById(behind).WaitForExit(5000);
+		}
+		catch (Exception error) when (error is ArgumentException || error is InvalidOperationException || error is System.ComponentModel.Win32Exception)
+		{
+			// It is gone.
+		}
+		// One on a disk that does not answer is tried again at the next start.
+		saving.Clean().Wait(5000);
 	}
 
 	void KeepAwake()
@@ -301,7 +319,18 @@ sealed class MainWindow : Form
 			if (!IsDisposed) web?.CoreWebView2?.Reload();
 			return;
 		}
-		if (isShown) return;
+		// The page that was there before writes no film any more.
+		_ = saving.Clean();
+		try
+		{
+			Program.Speak((await web.CoreWebView2.ExecuteScriptAsync("document.documentElement.lang")).Trim('"'));
+		}
+		catch (Exception error) when (error is InvalidOperationException || error is System.Runtime.InteropServices.COMException)
+		{
+			// It went meanwhile.
+			return;
+		}
+		if (isShown || IsDisposed) return;
 		isShown = true;
 		// Its first picture.
 		await Task.Delay(60);

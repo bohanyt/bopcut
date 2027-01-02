@@ -1,6 +1,6 @@
 // A video or a link that a person puts on a page of projects: it gets a new project, and the editor opens with it
 // (arrived.js). Nothing of the editor itself is loaded for it, so that the first page can use it too.
-import { asKnown, isForServer, openFile } from "./open-file.js";
+import { asKnown, isForServer, openOrRemake, remaking } from "./open-file.js";
 import { sendFile } from "./send-file.js";
 import { withTool } from "./tools.js";
 import { say } from "./words.js";
@@ -21,7 +21,8 @@ async function newProject() {
 /** What the browser knows of a file. The server reads some kinds that a browser does not. */
 async function factsOf(file) {
 	if (isForServer(file)) return { name: file.name };
-	const { url, what, seconds, width, height } = await openFile(file);
+	const { url, what, seconds, width, height, remake } = await openOrRemake(file);
+	if (remake) return { name: file.name, remake: 1 };
 	URL.revokeObjectURL(url);
 	return { name: file.name, ...(what !== "image" && seconds && { duration: seconds }), ...(width && { width, height }) };
 }
@@ -46,20 +47,22 @@ export async function arrive({ files = [], link }, tell) {
 		const there = [];
 		const missed = [];
 		let hasWhole = false;
+		let hasFonts = false;
 		for (const given of files) {
 			let file = given;
 			try {
 				file = await asKnown(given);
-				const far = (part) => tell(`${file.name}: ${Math.floor(part * 100)}%`);
+				let far = (part) => tell(`${file.name}: ${Math.floor(part * 100)}%`);
 				if (isWhole(file)) {
 					far(0);
-					const { id } = await sendFile(new URL("projects/file", AT), file, { far });
-					project ??= id;
+					const { id, fonts } = await sendFile(new URL("projects/file", AT), file, { far });
+					if (!project) [project, hasFonts] = [id, !!fonts];
 					hasWhole = true;
 					continue;
 				}
 				const facts = await factsOf(file);
 				project ??= await newProject();
+				if (facts.remake) far = (part) => tell(part < 1 ? `${file.name}: ${Math.floor(part * 100)}%` : remaking(file));
 				far(0);
 				const { media } = await withTool(() => sendFile(new URL(`media/${encodeURIComponent(project)}?${new URLSearchParams(facts)}`, AT), file, { far }));
 				there.push(["place", media]);
@@ -71,7 +74,7 @@ export async function arrive({ files = [], link }, tell) {
 		if (!there.length && !hasWhole) return false;
 		if (missed.length) sessionStorage.setItem(MISSED, missed.join(". "));
 		else tell("");
-		return go(project, there);
+		return go(project, [...there, ...(hasFonts ? [["fonts", "1"]] : [])]);
 	} catch (error) {
 		tell(error.message);
 		return false;

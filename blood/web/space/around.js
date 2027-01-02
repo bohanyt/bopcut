@@ -63,6 +63,8 @@ void main() {
 }
 
 export class Around {
+	/** How many lights were let go of so far. */
+	dropped = 0;
 	/** For each picture its light, and itself to be seen; the latest ones. */
 	#photos = new Map();
 	#ball = null;
@@ -101,12 +103,13 @@ void main() {
 	}
 
 	#photo(picture) {
-		const kept = this.#photos.get(picture) ?? { light: null, seen: null };
+		const kept = this.#photos.get(picture) ?? { light: null, seen: null, laid: null };
 		this.#photos.delete(picture);
 		this.#photos.set(picture, kept);
 		for (const [oldest, { light, seen }] of this.#photos) {
 			if (this.#photos.size <= PHOTOS) break;
 			this.#photos.delete(oldest);
+			this.dropped++;
 			light?.dispose();
 			seen?.dispose();
 		}
@@ -126,14 +129,34 @@ void main() {
 		return ball;
 	}
 
-	/** Lights `scene` with what is around it; `scene.environment` and its turn have to be taken away again. */
-	light(gl, scene, { color, ground, room, strength, photo }) {
+	/** Goes through working out a light that is not there yet, for its programs alone: what came out is thrown away. */
+	compile(gl, scene, around) {
+		const { photo, room, color, ground } = around;
+		const key = `${room}|${color}|${ground}`;
+		if (photo ? this.#photo(photo.picture).light : this.#kept.has(key)) return;
+		this.light(gl, scene, around, true);
+		if (photo) {
+			const kept = this.#photo(photo.picture);
+			kept.light.dispose();
+			kept.light = null;
+		} else {
+			this.#kept.get(key).dispose();
+			this.#kept.delete(key);
+		}
+	}
+
+	/**
+	 * Lights `scene` with what is around it; `scene.environment` and its turn have to be taken away again. `comesAgain`: the
+	 * points of a photo are kept for the next time, since working them out is most of the work.
+	 */
+	light(gl, scene, { color, ground, room, strength, photo }, comesAgain = false) {
 		if (photo) {
 			const kept = this.#photo(photo.picture);
 			if (!kept.light) {
-				const texture = laid(photo.picture, LIGHT_WIDE);
+				const texture = kept.laid ?? laid(photo.picture, LIGHT_WIDE);
 				kept.light = (this.#generator ??= new THREE.PMREMGenerator(gl)).fromEquirectangular(texture);
 				texture.dispose();
+				kept.laid = comesAgain ? texture : null;
 			}
 			scene.environment = kept.light.texture;
 			scene.environmentRotation.set(0, THREE.MathUtils.degToRad(photo.turn), 0);
@@ -157,6 +180,7 @@ void main() {
 		for (const [oldest, unused] of this.#kept) {
 			if (this.#kept.size <= KEPT) break;
 			this.#kept.delete(oldest);
+			this.dropped++;
 			unused.dispose();
 		}
 		scene.environment = target.texture;

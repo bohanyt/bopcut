@@ -271,6 +271,17 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         v.text("take", number)
         return again(p, "choose_take", v)?
     }
+    // Pressed again it is the voice as recorded.
+    if rest_after(key, "voice:") is .Some(name) {
+        for voice in VOICES {
+            if voice.key != name { continue }
+            let is_on = clips.all({ one => (one.params.number("pitch") ?? 0.0) == voice.pitch })
+            let v = order_for("set", s, ids)
+            v.number("pitch", if is_on { 0.0 } else { voice.pitch })
+            return again(p, "set", v)?
+        }
+        return .Unknown
+    }
     let done = effect_pressed(p, s, key, c.params, Whom { ids: ids.clone(), track: "" })?
     if !(done is .Unknown) { return done }
     match key {

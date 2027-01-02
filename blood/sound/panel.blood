@@ -267,6 +267,16 @@ priv fn can_pulse(p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
     all.any({ c => marks.any({ m => m.time >= c.start && m.time < c.end() }) })
 }
 
+/// A pitch with a name, in semitones.
+priv struct Voice { key: str, label: str, pitch: f64 }
+
+const VOICES: [Voice; 4] = [
+    Voice { key: "squirrel", label: "Squirrel", pitch: 9.0 }
+    Voice { key: "high", label: "Higher voice", pitch: 3.0 }
+    Voice { key: "deep", label: "Deeper voice", pitch: -3.0 }
+    Voice { key: "monster", label: "Monster", pitch: -8.0 }
+]
+
 priv fn cut_label(every: str) -> str { match every { "1" => "On every beat", "2" => "On every second beat", "8" => "On every second bar", _ => "On every bar" } }
 
 /// What the page plays without its effects, `"dry":{"clips":["a"],"tracks":["music"]}`. It is no part of the project.
@@ -288,6 +298,8 @@ priv fn settings_sheet(mut sheet: Sheet, ask: std.json.DocNode, p: project.Proje
         add_number(mut sheet, "fadeIn", "Fade in", shared(clips, { c => c.params.number("fadeIn") ?? 0.0 }), fade)
         add_number(mut sheet, "fadeOut", "Fade out", shared(clips, { c => c.params.number("fadeOut") ?? 0.0 }), fade)
         add_number(mut sheet, "pitch", "Pitch", shared(clips, { c => c.params.number("pitch") ?? 0.0 }), Slider { least: -12.0, most: 12.0, step: 0.5 })
+        let all = shared(clips, { c => c.params.number("pitch") ?? 0.0 })
+        for v in VOICES { add_button(mut sheet, "voice:${v.key}", v.label, if all == Option.Some(v.pitch) { "now" } else { "" }, true) }
     }
     if clips.any({ c => source_of(c) != source_of(clips[0]) }) && plain_clips { add_button(mut sheet, "lineUp", "Line up by sound", "", true) }
     if clips.len() == 1 {

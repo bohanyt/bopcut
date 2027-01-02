@@ -315,7 +315,13 @@ priv fn has_key(p: project.Project, c: project.Clip, f: Found, time: tempo.Time)
 /// What a setting is at a time by its keyframes alone: what a sway adds is not to be set.
 priv fn plain_value(c: project.Clip, f: Found, time: tempo.Time) -> project.Value {
     let lanes = lanes_of(c, f)
-    if lanes[0].channel.keys.is_empty() || f.is_choice { return f.rest.clone() }
+    if lanes[0].channel.keys.is_empty() { return f.rest.clone() }
+    if f.is_choice {
+        // It jumps: what the last key before says, and before the first one what that says.
+        let out = lanes[0].channel.keys[0].value.clone()
+        for k in lanes[0].channel.keys { if k.time <= time { out = k.value.clone() } }
+        return out
+    }
     let rests = lane_values(f, f.rest)
     let out: Vec<f64> = []
     for n in 0..lanes.len() {
@@ -370,6 +376,13 @@ pub fn setting_now(p: project.Project, s: project.Scene, ids: Vec<str>, name: st
 pub fn Sheet.setting(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, en: str, id: str, slider: Slider, at: tempo.Time) {
     let now = setting_now(p, s, ids, name, at) ?? return
     let label = sheet.say(en, id)
+    if name.ends_with(".visible") {
+        let v = sided(if now.value == Option.Some(project.Value.Flag(true)) { "on" } else { "" })
+        if !now.mark.is_empty() { v.text("keyed", now.mark) }
+        if now.follows { v.flag("on", false) }
+        sheet.put("switch", name, label, v)
+        return
+    }
     let is_text = if now.value is .Some(x) { x.text().is_some() } else { is_color_name(name) }
     let v = if is_text {
         let color = feature.Values.new()

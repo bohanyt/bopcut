@@ -93,6 +93,37 @@ export default async function (page, check, { steps }) {
 		equal((await moved()).length, 0, "parts that move after undo");
 	});
 
+	await check("any part that its file names is hidden, moved and sized, with keyframes", async () => {
+		await unfold("Parts");
+		const list = tab.locator('#settings [data-key="part"] select');
+		const names = await list.locator("option:not([hidden])").evaluateAll((all) => all.map(({ value }) => value));
+		const part = names.at(-1);
+		await list.selectOption(part);
+		await page.wait();
+		const params = async () => (await model()).params;
+		const shown = `part.${part}.visible`;
+		const seen = tab.locator(`#settings [data-key="${shown}"]`);
+		await seen.locator("button.switch").click();
+		await page.wait();
+		equal((await params())[shown], false, `${shown} after a press`);
+		await page.key("Control+z");
+		equal((await params())[shown] ?? true, true, `${shown} after undo`);
+		await field("Up", 0.5);
+		near((await params())[`part.${part}.positionY`], 0.5, "how far up it is");
+		await field("Size", 150);
+		near((await params())[`part.${part}.scale`], 1.5, "its size");
+		await seen.locator("button.mark").click();
+		await page.wait();
+		const keys = async () => ((await model()).animations?.[shown]?.keys ?? []).map(({ value }) => value).join();
+		equal(await keys(), "true", "its keyframes");
+		await seen.locator("button.switch").click();
+		await page.wait();
+		equal(await keys(), "false", "its keyframes after a press at the same place");
+		for (let i = 0; i < 4; i++) await page.key("Control+z");
+		equal(Object.keys(await params()).filter((key) => key.startsWith(`part.${part}.`)).length, 0, "settings of the part after four undos");
+		return `${part}, one of ${names.length}`;
+	});
+
 	await check("it goes into a 3D scene with light, and more goes into that scene while it is open", async () => {
 		await page.press("Put in a 3D scene", "#settings");
 		const stage = await the((one) => one.type === "compound", "the 3D scene");
@@ -110,6 +141,119 @@ export default async function (page, check, { steps }) {
 		await page.press("Add text", "#bin");
 		await page.wait();
 		equal((await clips(stage.sceneId)).length, before + 2, "clips in the open scene");
+	});
+
+	const grabs = () => tab.evaluate(() => [...document.querySelectorAll("#scene-hands [data-grab]")].map(({ dataset }) => dataset.grab));
+	const arrows = async () => (await grabs()).filter((grab) => grab.startsWith("arrow:")).length;
+	const inBar = (key) => tab.locator(`.scene-bar [data-key="${key}"]`).click();
+	const boxOf = (id) => tab.locator(id).evaluate((one) => one.getBoundingClientRect().toJSON());
+
+	for (const style of ["plain", "bopcut"])
+		await check(`the free view keeps the arrows and says little, in the style ${style}`, async () => {
+			await page.setStyle(style, "en");
+			// It stays selected in the second one.
+			if (style === "plain") await select((await clips()).find(({ name }) => name.startsWith("figure")));
+			for (let i = 0; i < 50 && !(await arrows()); i++) await page.wait(200);
+			const before = await arrows();
+			if (!before) throw Error(`no arrows: ${await grabs()}`);
+			await inBar("free");
+			await page.wait(500);
+			equal(await arrows(), before, "arrows in the free view");
+			equal(await tab.locator('.scene-bar [data-key="move"]').getAttribute("aria-pressed"), "true", "the tool");
+			const lines = await tab.locator("#scene-hands .told").evaluate((one) => one.getClientRects()[0].height / Number.parseFloat(getComputedStyle(one).lineHeight));
+			if (lines > 2.6) throw Error(`the note has ${lines.toFixed(1)} lines`);
+			await page.look(`free-view-${style}`);
+			await inBar("frame");
+			await page.wait(300);
+			equal(await arrows(), before, "arrows after the look at the clip");
+			await inBar("free");
+			await page.wait(300);
+			equal(await tab.locator("#scene-hands .told").isVisible(), false, "the note after the free view");
+			equal(await arrows(), before, "arrows after the free view");
+		});
+
+	await check("1, 2 and 3 take the handles, F and Shift+F look around, and Escape leaves the free view before the scene", async () => {
+		const tool = () => tab.evaluate(() => [...document.querySelectorAll('.scene-bar .tools [aria-pressed="true"]')].map(({ dataset }) => dataset.key).join());
+		const free = () => tab.locator("#scene-hands .told").isVisible();
+		const taken = [];
+		for (const key of ["2", "3", "1"]) {
+			await page.key(key);
+			taken.push(await tool());
+		}
+		equal(taken.join(), "turn,scale,move", "the handles after 2, 3 and 1");
+		equal(await tab.locator('.scene-bar [data-key="turn"]').getAttribute("data-tip"), "Turn  2", "the tip of a button");
+		await page.key("f");
+		await page.wait(300);
+		equal(await free(), true, "the free view after F");
+		await page.key("Shift+F");
+		await page.wait(300);
+		equal(await free(), false, "the free view after Shift+F");
+		await page.key("Shift+F");
+		await page.wait(300);
+		const states = [];
+		for (let i = 0; i < 3; i++) {
+			await page.key("Escape");
+			await page.wait(300);
+			const { selected, path } = await page.report();
+			states.push(`${selected} selected, ${(await free()) ? "free" : "camera"}, ${path} deep`);
+		}
+		equal(states.join("; "), "0 selected, free, 2 deep; 0 selected, camera, 2 deep; 1 selected, camera, 1 deep", "after each Escape");
+		// Out here they are no keys.
+		await page.key("3");
+		const box = await page.clip((await the((one) => one.type === "compound", "the 3D scene")).name);
+		await tab.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+		await page.until(() => editor.report().path === 2, "the scene to open");
+		// The scene opens at its top, and the track of the model is the last one.
+		const camera = await page.clip("Camera");
+		await tab.mouse.move(camera.x + camera.width / 2, camera.y + camera.height / 2);
+		await tab.mouse.wheel(0, 1000);
+		const figure = (await clips()).find(({ name }) => name.startsWith("figure"));
+		await page.until((name) => [...document.querySelectorAll("#access button")].some(({ ariaLabel }) => ariaLabel.startsWith(`${name}, `)), "the track of the model", 20000, figure.name);
+		await select(figure);
+		await page.wait(300);
+		equal(await tool(), "move", "the handles after a 3 outside");
+	});
+
+	await check("beside the picture the camera is seen in the free view, and taken", async () => {
+		await inBar("free");
+		await page.wait(300);
+		const [picture, room, bar] = [await boxOf("#preview"), await boxOf("#scene-hands"), await boxOf(".scene-bar")];
+		if (!(room.left < picture.left - 40)) throw Error(`no room beside the picture: ${JSON.stringify([picture, room])}`);
+		if (room.bottom > bar.top + 1) throw Error("it lies over its own bar");
+		const cameras = (await clips()).filter(({ type, id }) => type === "graphic" && id.endsWith("-camera")).map(({ id }) => `icon:${id}`);
+		const sign = () =>
+			tab.evaluate((cameras) => {
+				const one = [...document.querySelectorAll("#scene-hands .mark[data-grab]")].find(({ dataset }) => cameras.includes(dataset.grab));
+				const box = one?.querySelector(".take").getBoundingClientRect();
+				return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2, id: one.dataset.grab.slice(5) } : null;
+			}, cameras);
+		// Around and back, until the camera is seen from the side.
+		await page.drag([picture.x + 12, picture.y + picture.height * 0.6], [picture.x + picture.width * 0.5, picture.y + picture.height * 0.7]);
+		await tab.mouse.move(picture.x + picture.width / 2, picture.y + picture.height / 2);
+		for (let i = 0; i < 8; i++) {
+			await tab.mouse.wheel(0, 100);
+			await page.wait(80);
+		}
+		let at = await sign();
+		if (!at) throw Error(`no sign of ${cameras}: ${await grabs()}`);
+		// The view is moved until the sign stands left of the picture.
+		const [x, y] = [(room.left + picture.left) / 2, picture.y + picture.height / 2];
+		for (let i = 0; i < 12 && Math.hypot(at.x - x, at.y - y) > 8; i++) {
+			const by = [x - at.x, y - at.y].map((way) => Math.max(-120, Math.min(120, way)));
+			const from = [picture.right - 130, picture.bottom - 12];
+			await tab.keyboard.down("Shift");
+			await page.drag(from, [from[0] + by[0], from[1] + by[1]]);
+			await tab.keyboard.up("Shift");
+			await page.wait(150);
+			at = (await sign()) ?? at;
+		}
+		await page.look("free-view-camera");
+		if (!(at.x < picture.left - 10)) throw Error(`the sign is at ${at.x}, the picture begins at ${picture.left}`);
+		await page.click(at.x, at.y);
+		await page.wait(400);
+		if (!(await grabs()).includes(`aim:${at.id}`)) throw Error(`the camera is not selected: ${await grabs()}`);
+		await inBar("free");
+		await page.setStyle("plain", "en");
 	});
 
 	await check("a title gets letters in 3D with a depth, and is flat again", async () => {

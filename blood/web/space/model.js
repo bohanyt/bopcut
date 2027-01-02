@@ -70,7 +70,11 @@ export function pose(model, settings, clock) {
 		object.position.add(vector.set(...change.position));
 		object.quaternion.multiply(turnOf(change.rotation));
 		object.scale.multiplyScalar(change.scale);
-		if (change.isHidden) object.visible = false;
+		if (change.isHidden) {
+			object.visible = false;
+			// The skin on the bones in it is drawn all the same: it shrinks into the joint. Not to zero, which can't be turned back.
+			object.scale.setScalar(1e-5);
+		}
 		moved.add(name);
 	}
 	if (settings.holds?.length) holdArms(model, settings.holds);

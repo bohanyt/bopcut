@@ -177,9 +177,9 @@ export const FIELDS = {
 	"sound.use": "at by fetched kind music over person ref ripple scene seconds source track volume",
 	"sound.velocity": "by clip clips every fast off over person ripple scene slow",
 	"text.heard": "from hear levels over person scene segments step until",
-	"text.panel": "clips fonts lang library media over packs person place scene templates",
-	"text.press": "add at clips do fonts heard key lang language library media over packs person scene template_file templates without words",
+	"text.panel": "clips font_get fonts heard lang library media over packs person place scene templates written",
+	"text.press": "add at clips do fonts heard key lang language library media over packs person scene template_file templates without words written",
 	"text.speech": "asks doubts from length levels over person scene spent step until",
-	"text.styles": "fonts library over packs person scene",
-	"text.typed": "clips fonts key lang library over packs person place scene template_file templates",
+	"text.styles": "font_get fonts library over packs person scene",
+	"text.typed": "clips font_get fonts key lang library over packs person place scene template_file templates",
 };

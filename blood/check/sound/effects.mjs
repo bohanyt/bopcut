@@ -255,7 +255,9 @@ for (const slope of [12, 24, 48]) {
 			const settings = room({ revType, revDecay, revSize });
 			const out = through(settings, hiss);
 			const name = `${revType}, ${revDecay} s, size ${revSize}`;
-			within(`${name}: as loud as the sound`, db(rms(out, RATE) / rms(hiss)), -4, 4, " dB");
+			// The levels are set for a voice. A short hall takes more of the highs, so bright noise comes out softer there.
+			const least = revType === "hall" && revDecay < 1 ? -7 : -4;
+			within(`${name}: about as loud as the sound`, db(rms(out, RATE) / rms(hiss)), least, 4, " dB");
 			let alike = 0;
 			for (let i = RATE; i < out.length; i++) alike += out[i] * out.right[i];
 			within(`${name}: wide`, Math.abs(alike / (rms(out, RATE) * rms(out.right, RATE) * (out.length - RATE))), 0, 0.35);
@@ -264,6 +266,15 @@ for (const slope of [12, 24, 48]) {
 			const fading = through(settings, make(0.5 + tail(settings) + 0.05, (i) => (i < stops ? hiss[i] : 0)));
 			within(`${name}: gone by its tail`, db(rms(fading, end) / rms(fading, stops / 2, stops)), -300, -50, " dB");
 		}
+	// Measured with the editor before this one: what rings in the pause after a dark noise, as a voice is, against that noise.
+	let held = 0;
+	const voice = make(1.6, (i) => (i < RATE ? (held += 0.05 * (hiss[i] - held)) : 0));
+	for (const [revType, was] of [["room", -9.1], ["hall", -8.8], ["plate", -9.8]]) {
+		const out = through(room({ revType, revDecay: 1 }), voice);
+		within(`${revType}: as loud in a pause as it was`, db(rms(out, 52800, 62400) / rms(voice, 0, RATE)), was - 1.5, was + 1.5, " dB");
+	}
+	const hum = (hz) => rms(through(room({ revDecay: 1 }), make(1.3, (i) => (i < RATE ? sine(hz, 0.3)(i) : 0))), 50400);
+	within("a deep hum does not go on ringing", db(hum(50) / hum(250)), -40, -8, " dB");
 	const waits = click(room({ revPreDelay: 100 }), 0.5);
 	check("nothing before the wait, something after it", rms(waits, 1, 4800) < 1e-9 && rms(waits, 4800, 7200) > 1e-4);
 	const dry = [40, 75, 100].map((revMix) => click(room({ revMix, revPreDelay: 100 }), 0.01)[0]);

@@ -35,6 +35,11 @@ export class Stage {
 		this.all = new Set();
 		this.groups = new Map();
 		this.pipelines = new Map();
+		/** Pipelines that are made beside the page now, and those the card did not take, by their keys. */
+		this.coming = new Set();
+		this.refused = new Set();
+		/** What had to be made by who draws, in words, since somebody emptied the list: for who looks for slow pictures. */
+		this.firsts = [];
 		this.spareIds = [];
 		this.later = [];
 		this.nextId = 1;
@@ -109,7 +114,10 @@ export class Stage {
 		});
 		this.made++;
 		const entry = { texture, view: texture.createView(), width, height, format, id: this.id(), pooled, key: (width * 16384 + height) * 4 + format, stamp: this.frame };
-		if (pooled) this.all.add(entry);
+		if (pooled) {
+			this.all.add(entry);
+			this.firsts.push(`room ${width}x${height}`);
+		}
 		return entry;
 	}
 
@@ -207,16 +215,33 @@ export class Stage {
 		const key = (index * 4 + format) * 4 + blend;
 		let found = this.pipelines.get(key);
 		if (!found) {
-			const entry = ENTRIES[index];
-			found = this.device.createRenderPipeline({
-				layout: this.layout,
-				vertex: { module: this.module, entryPoint: entry.vertex },
-				fragment: { module: this.module, entryPoint: entry.name, targets: [{ format: FORMATS[format], blend: BLENDS[blend] }] },
-				primitive: { topology: "triangle-strip" },
-			});
+			found = this.device.createRenderPipeline(this.described(index, format, blend));
 			this.pipelines.set(key, found);
+			this.firsts.push(`pipeline ${ENTRIES[index].name}`);
 		}
 		return found;
+	}
+
+	described(index, format, blend) {
+		const entry = ENTRIES[index];
+		return {
+			layout: this.layout,
+			vertex: { module: this.module, entryPoint: entry.vertex },
+			fragment: { module: this.module, entryPoint: entry.name, targets: [{ format: FORMATS[format], blend: BLENDS[blend] }] },
+			primitive: { topology: "triangle-strip" },
+		};
+	}
+
+	/** Has pipelines made beside the page, by their keys. One that is drawn with before it is there is made at once. */
+	ready(keys) {
+		for (const key of keys) {
+			if (this.pipelines.has(key) || this.coming.has(key) || this.refused.has(key)) continue;
+			this.coming.add(key);
+			this.device
+				.createRenderPipelineAsync(this.described(key >> 4, (key >> 2) & 3, key & 3))
+				.then((made) => this.pipelines.has(key) || this.pipelines.set(key, made), () => this.refused.add(key))
+				.finally(() => this.coming.delete(key));
+		}
 	}
 
 	group(a, b, c, d) {

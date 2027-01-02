@@ -204,7 +204,7 @@ jobs:
           - part: server
             subjects: film cameras hearing models parts motions phone-film
           - part: daily
-            subjects: daily-film stills lottie waved marks
+            subjects: daily-film stills lottie waved marks fonts
           - part: soundwork
             subjects: soundwork dropped stored heard-words
           - part: upright
@@ -213,6 +213,8 @@ jobs:
             subjects: alone kept kept-list
           - part: website
             subjects: visitor large
+          - part: newcomer
+            subjects: newcomer
           - part: firefox
             subjects: firefox
     steps:

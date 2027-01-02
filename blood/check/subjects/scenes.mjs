@@ -52,6 +52,24 @@ export default async function (page, check) {
 			equal(await depth(), 2, "scenes on the way");
 		},
 	);
+	await check("Escape lets go of what is selected, and only then leaves it", async () => {
+		await page.click(...(await center("Hello")));
+		await page.key("Escape");
+		equal(`${(await page.report()).selected} selected, ${await depth()} deep`, "0 selected, 2 deep", "after the first Escape");
+		// A field is left, and the scene stays.
+		await tab.locator('#head input[aria-label="Project name"]').focus();
+		await page.key("Escape");
+		equal(await depth(), 2, "scenes on the way after Escape in a field");
+		const [x, y] = await center("Hello");
+		await page.openMenu(x, y);
+		await page.key("Escape");
+		await page.key("Escape");
+		equal(await depth(), 2, "scenes on the way after a menu and a selection");
+		await page.key("Escape");
+		equal(`${(await page.report()).selected} selected, ${await depth()} deep`, "1 selected, 1 deep", "after the last Escape");
+		await page.look("escaped");
+		await twice("Intro card");
+	});
 	await check("the preview shows what is in it", async () => {
 		await page.press("Back to Main scene");
 		// 1 s into the clip, 3 s into its scene, 5 s into the next, 7 s into the file.
@@ -61,6 +79,34 @@ export default async function (page, check) {
 			"m2 7.00",
 			"file",
 		);
+	});
+	await check("a picture and a text share a 3D scene from the menu, in both languages, and its camera opens with its own settings", async () => {
+		for (const [lang, name, back] of [["en", "Put in a 3D scene", "3D"], ["id", "Gabungkan ke adegan 3D", "3D"]]) {
+			await page.openProject(SAMPLE);
+			await page.setStyle("capcut", lang);
+			await page.readZoom();
+			await page.click(...(await center("Title")));
+			await tab.keyboard.down("Control");
+			await page.click(...(await center("Opening")));
+			await tab.keyboard.up("Control");
+			const [x, y] = await center("Opening");
+			await page.openMenu(x, y);
+			await page.press(name, MENUS);
+			await page.wait(300);
+			equal((await page.report()).clips, 9, `clips, in ${lang}`);
+			const room = await tab.evaluate(() => JSON.parse(editor.projectText()).scenes.find(({ space }) => space === "3d")?.name);
+			await twice(room);
+			equal(await depth(), 2, "scenes on the way");
+			await page.click(...(await center(lang === "id" ? "Kamera" : "Camera").catch(() => center("Camera"))));
+			await page.wait(200);
+			equal(await tab.locator('#title [aria-selected="true"]').getAttribute("aria-label"), back, "the open tab of the camera");
+			await page.look(`camera-${lang}`);
+			await page.key("Escape");
+			await page.key("Escape");
+			await page.key("Control+z");
+			equal((await page.report()).clips, 10, "clips after one undo");
+		}
+		await page.setStyle("plain", "en");
 	});
 	await check("a copy of the cut opens at once, and its size is its own", async () => {
 		await page.openProject(SAMPLE);

@@ -27,8 +27,8 @@ const DAY = project("Day", [
 	),
 ]);
 
-/** The colour of a beat, `snap` in editor/theme.blood. */
-const BEAT = [0xff, 0xd1, 0x66];
+/** The colours of a beat and of one that begins a bar: `BEAT_INK` and `BAR_INK` in editor/heard.blood. */
+const BEATS = [[0xff, 0xe4, 0x9a], [0xff, 0xae, 0x1a]];
 
 export default async function (first, check, { steps }) {
 	if (!steps) {
@@ -142,6 +142,7 @@ export default async function (first, check, { steps }) {
 	await check("the beats of a song are seen on its clip", async () => {
 		await select("Knocks");
 		await tab.locator('#settings [data-key="findBeats"]').click();
+		await comes(() => tab.evaluate(() => /^\d+ beats found/.test(document.querySelector("#note")?.textContent ?? "")), "nothing says that they were found");
 		const kept = await comes(async () => /"sound\.beats":(\{.*?\})/.exec(JSON.stringify(await rows()) + (await tab.evaluate(() => editor.projectText())))?.[1], "no beats");
 		beats = JSON.parse(kept).at;
 		await page.wait(300);
@@ -149,17 +150,22 @@ export default async function (first, check, { steps }) {
 		await page.key("Escape");
 		const { x, y, width, height } = await page.clip("Knocks");
 		const at = await page.look("beats");
-		const isLineAt = async (x, y) => (await at(x, y)).every((c, k) => Math.abs(c - BEAT[k]) < 24);
-		let lines = 0;
-		let was = false;
-		for (let i = 60; i < width - 4; i++) {
-			// They lie over the sound, in their own colour.
-			const isLine = await isLineAt(x + i, y + height - 4);
-			if (isLine && !was) lines++;
-			was = isLine;
-		}
-		if (lines < 10 || lines > beats.length + 2) throw Error(`${lines} lines for ${beats.length} beats`);
-		return `${lines} lines for ${beats.length} beats`;
+		// Dots lie over the sound, in their own colours.
+		const count = async (ink) => {
+			let dots = 0;
+			let was = false;
+			for (let i = 0; i < width - 4; i++) {
+				let isDot = false;
+				for (let up = 4; up < 10 && !isDot; up++) isDot = (await at(x + i, y + height - up)).every((c, k) => Math.abs(c - ink[k]) < 24);
+				if (isDot && !was) dots++;
+				was = isDot;
+			}
+			return dots;
+		};
+		const [plain, bars] = [await count(BEATS[0]), await count(BEATS[1])];
+		const dots = plain + bars;
+		if (dots < 10 || dots > beats.length + 2 || bars < 2 || bars > plain) throw Error(`${plain} small dots and ${bars} large ones for ${beats.length} beats`);
+		return `${plain} small dots and ${bars} large ones for ${beats.length} beats`;
 	});
 
 	await check("a drag sticks to a beat", async () => {

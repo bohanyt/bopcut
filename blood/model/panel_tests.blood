@@ -98,7 +98,9 @@ test "sliders, colors, lists and switches change the model, with keyframes where
     assert wrote(mut c, 0, "\"robot\"", 0.0, "modelAnimationSpeed", "2") == "ok Animation speed" && number(c, "robot", "modelAnimationSpeed") == 2.0
     assert wrote(mut c, 0, "\"robot\"", 0.0, "pick:modelShading", "wood") == "unknown" && wrote(mut c, 0, "\"robot\"", 0.0, "fontSize", "3") == "unknown"
     assert wrote(mut c, 0, "\"robot\"", 0.0, "rotationY", "far") == "Type a number here."
-    assert pressed(mut c, 0, "\"title\"", 0.0, "into") == "Select a 3D clip first."
+    assert pressed(mut c, 0, "\"title\"", 0.0, "still") == "Select a 3D clip first."
+    // Any clip that is seen can go into a 3D scene, a flat text too.
+    assert pressed(mut c, 0, "\"title\",\"robot\"", 0.0, "into") == "ok Put in a 3D scene" && c.project.scenes[1].is_3d() && c.project.scenes[1].clip("title") is .Some(_)
 }
 
 test "a motion goes in at the playhead, and breathing over the whole clip" {

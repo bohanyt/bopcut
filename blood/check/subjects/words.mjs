@@ -9,7 +9,7 @@ export const seconds = 240;
 const SAME = [
 	...["Media", "Reset", "Volume", "Filter", "Chroma key", "LUT", "Preset", "Emoji", "Camera shake", "Motion blur", "Font"],
 	...["Retro", "Noir", "VHS", "Blur", "Grain", "Glow", "Zoom", "Vignette", "Crossfade", "Flash", "Whip", "Cross zoom", "Glitch"],
-	...["Auto", "Mask", "Edit", "File", "Myinstants", "Openverse"],
+	...["Auto", "Mask", "Edit", "File", "Myinstants", "Openverse", "Monster"],
 	// The styles of captions that come with the editor.
 	...["Bold", "Outline", "Box", "Keyword", "Pop"],
 	...["bopcut", "Premiere Pro", "After Effects", "DaVinci Resolve", "Filmora", "CapCut"],

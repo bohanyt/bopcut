@@ -43,3 +43,26 @@ test "the panel offers what is here, and says so when a text has another" {
     assert send_with(mut c, "typed", r#"{"place":"settings","clips":["a"],"at":0,"key":"otherFont"}"#, "poppins").starts_with("ok") && setting(c.project, "a", "fontFamily") == "\"Poppins\""
     assert !shelves(c, "").contains("fontGone")
 }
+
+test "a font that is not here can be fetched where that can be, and another one chosen everywhere" {
+    let c = tall()
+    let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","font":"Market Pen"}"#)
+    let get = r#"{"kind":"button","key":"fontGet","label":"Get it from Google Fonts"}"#
+    let other = r#"{"kind":"button","key":"fontOther","label":"Choose another"}"#
+    let ways = shelves(c, r#","fonts":[],"font_get":{"never":["georgia"],"coming":[]}"#)
+    assert ways.contains("Market Pen is not here. This text is shown in Arial.") && ways.contains("$get,$other")
+    for none in [r#","fonts":[]"#, r#","fonts":[],"font_get":null"#, r#","fonts":[],"font_get":{"never":["market pen"],"coming":[]}"#] {
+        let without = shelves(c, none)
+        assert without.contains(other) && !without.contains("fontGet")
+    }
+    assert shelves(c, r#","fonts":[],"font_get":{"never":[],"coming":["market pen"]}"#).contains(r#""key":"fontGet","label":"Getting it…","on":false"#)
+    let here = shelves(c, r#","fonts":["Market Pen"],"font_get":{"never":[],"coming":[]}"#)
+    assert !here.contains("fontGet") && !here.contains("fontOther")
+    let press = r#"{"place":"settings","clips":["a"],"at":0,"key":"#
+    assert send(mut c, "press", "$press\"fontGet\"}").contains(r#""needs":["font"],"font":"Market Pen""#)
+    let list = send(mut c, "press", "$press\"fontOther\"}")
+    assert list.contains(r#""needs":["font"]"#) && !list.contains("Market")
+    // No family of Google Fonts is called so.
+    let _ = send(mut c, "style", r#"{"clip":"a","font":"../Pen"}"#)
+    assert !shelves(c, r#","fonts":[],"font_get":{"never":[],"coming":[]}"#).contains("fontGet")
+}

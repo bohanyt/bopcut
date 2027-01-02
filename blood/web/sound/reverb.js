@@ -3,13 +3,16 @@
 // decay asks for in the time the delay lasts, and more of the highs. All-pass filters before them make many close
 // reflections out of one. A room and a hall have a few single reflections first.
 
-import { ease, Glide, Past } from "./tools.js";
+import { ease, factor, Filters, Glide, Past, shape } from "./tools.js";
 
 const LINES = 8;
 /** Where the highs are measured: this many hertz fall by 60 dB in `highs` of the decay. */
 const HIGH = 6000;
 
-/** Times in milliseconds, for a size of 50. */
+/**
+ * Times in milliseconds, for a size of 50. Below `lowest` hertz nothing rings: a deep voice would hum on in its pauses.
+ * `level` is in decibels for a decay of a second, and `longer` is added with each doubling of that.
+ */
 const PLACES = {
 	room: {
 		lines: [13, 38],
@@ -18,6 +21,9 @@ const PLACES = {
 		spread: [[1.7, 3.1, 4.9, 7.3], [1.9, 2.9, 5.3, 6.7]],
 		back: 0.6,
 		highs: 0.5,
+		lowest: 110,
+		level: -2.4,
+		longer: 0.3,
 		sizes: [0.5, 1.5],
 	},
 	hall: {
@@ -27,6 +33,9 @@ const PLACES = {
 		spread: [[4.7, 7.9, 11.3, 15.1], [5.3, 7.1, 12.1, 14.3]],
 		back: 0.62,
 		highs: 0.45,
+		lowest: 70,
+		level: -5,
+		longer: 1.9,
 		sizes: [0.5, 1.5],
 	},
 	plate: {
@@ -36,6 +45,9 @@ const PLACES = {
 		spread: [[1.1, 2.3, 3.7, 6.1], [1.3, 2.1, 4.1, 5.9]],
 		back: 0.7,
 		highs: 0.7,
+		lowest: 140,
+		level: -1,
+		longer: 0.5,
 		sizes: [0.6, 1.4],
 	},
 };
@@ -106,6 +118,7 @@ export class Reverb {
 			}),
 		);
 		this.back = place.back;
+		this.cut = new Filters([shape("high", place.lowest, this.rate, { q: 0.5 })], this.cut);
 		this.placed = `${kind} ${size} ${preDelay}`;
 	}
 
@@ -136,7 +149,7 @@ export class Reverb {
 			const [a, b] = [1 - ratio, 1 - ratio * c];
 			poles.push(a < 1e-9 ? 0 : (b - Math.sqrt(b * b - a * a)) / a);
 		}
-		// The power that comes out for noise, over all frequencies: with this it is as loud as what goes in.
+		// The power that comes out for noise, over all frequencies: `level` counts from what is as loud as it.
 		let power = 0;
 		const steps = 32;
 		for (let s = 0; s < steps; s++) {
@@ -146,7 +159,7 @@ export class Reverb {
 			power += ((LINES / 2) * stays) / (1 - stays) / steps;
 		}
 		for (const [, gain] of this.nextFirst[0]) power += gain * gain;
-		const wet = Math.min(1, mix / 50) / Math.sqrt(power);
+		const wet = (Math.min(1, mix / 50) * factor(place.level + place.longer * Math.log2(decay))) / Math.sqrt(power);
 		return [Math.min(1, (100 - mix) / 50), wet, ...gains, ...poles, place.back];
 	}
 
@@ -190,8 +203,8 @@ export class Reverb {
 					this.#go();
 				}
 			}
-			ins[0].write(this.into.now[0] * left[i]);
-			ins[1].write(this.into.now[0] * right[i]);
+			ins[0].write(this.cut.one(0, this.into.now[0] * left[i]));
+			ins[1].write(this.cut.one(1, this.into.now[0] * right[i]));
 			let a = ins[0].at(this.before);
 			let b = ins[1].at(this.before);
 			if (share > 0) {

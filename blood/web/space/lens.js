@@ -12,6 +12,8 @@ const CORNER_REACH = 0.35;
 const WIDEST_CORNER = 0.15;
 /** The pictures of the glow, each half as large as the one before. */
 const GLOWS = 5;
+/** The last two sizes are kept: two compound clips in 3D with a lens each do not take them from each other in every frame. */
+const KEPT = 2;
 const EYE = new THREE.Camera();
 
 const VERTEX = "varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
@@ -148,24 +150,34 @@ function newPasses() {
 	};
 }
 
+function letGo({ shown, depth, corners, glow }) {
+	depth.depthTexture.dispose();
+	for (const each of [shown, depth, corners, ...(glow ?? [])]) each?.dispose();
+}
+
 export class Lens {
+	/** How often its pictures of one size were let go of. */
+	dropped = 0;
 	#passes = null;
-	#kept = null;
+	#kept = new Map();
 
 	#targets(width, height) {
-		if (this.#kept?.width === width && this.#kept.height === height) return this.#kept;
-		this.#letGo();
-		const shown = new THREE.FramebufferTexture(width, height);
-		shown.minFilter = shown.magFilter = THREE.LinearFilter;
-		return (this.#kept = { width, height, shown, depth: new THREE.WebGLRenderTarget(width, height, { depthTexture: new THREE.DepthTexture(width, height) }), corners: null, glow: null });
-	}
-
-	#letGo() {
-		if (!this.#kept) return;
-		const { shown, depth, corners, glow } = this.#kept;
-		depth.depthTexture.dispose();
-		for (const each of [shown, depth, corners, ...(glow ?? [])]) each?.dispose();
-		this.#kept = null;
+		const key = `${width}x${height}`;
+		let one = this.#kept.get(key);
+		this.#kept.delete(key);
+		if (!one) {
+			const shown = new THREE.FramebufferTexture(width, height);
+			shown.minFilter = shown.magFilter = THREE.LinearFilter;
+			one = { shown, depth: new THREE.WebGLRenderTarget(width, height, { depthTexture: new THREE.DepthTexture(width, height) }), corners: null, glow: null };
+		}
+		this.#kept.set(key, one);
+		for (const [oldest, unused] of this.#kept) {
+			if (this.#kept.size <= KEPT) break;
+			this.#kept.delete(oldest);
+			this.dropped++;
+			letGo(unused);
+		}
+		return one;
 	}
 
 	/**
@@ -234,7 +246,8 @@ export class Lens {
 	}
 
 	close() {
-		this.#letGo();
+		for (const one of this.#kept.values()) letGo(one);
+		this.#kept.clear();
 		for (const { geometry, material } of Object.values(this.#passes ?? {})) {
 			geometry.dispose();
 			material.dispose();

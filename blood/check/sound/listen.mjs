@@ -46,6 +46,18 @@ const band = make(40, () => 0);
 	within("its beats are the beats", 1000 * Math.max(...off.map(Math.abs)), 0, 20, " ms");
 	check("its bar begins with the kick", found && Math.round(found.at[found.bar] * 2) % 4 === 0, String(found?.at[found.bar]));
 }
+// A cymbal between two beats is softer than the drum on them, and as sudden.
+for (const soft of [0.1, 0.2, 0.35]) {
+	const hiss = noise(1, 3);
+	const pattern = make(16, () => 0);
+	for (let eighth = 0; eighth < 64; eighth++) {
+		const at = eighth * 0.25 * RATE;
+		for (let i = 0; i < 12000 && at + i < pattern.length; i++) pattern[at + i] += eighth % 2 ? soft * Math.exp(-i / 700) * hiss() : 0.7 * Math.exp(-i / 3000) * Math.sin((2 * Math.PI * 60 * i) / RATE);
+	}
+	const found = await beats(pieces(pattern));
+	const off = (found?.at ?? [9.25]).map((t) => t - Math.round(t * 2) / 2);
+	within(`a cymbal of ${soft} between the drums is no beat`, 1000 * Math.max(...off.map(Math.abs)), 0, 30, " ms");
+}
 check("noise has no beat", (await beats(pieces(make(30, noise(0.3))))) === null);
 const tones = (...all) => (i) => all.reduce((sum, hz) => sum + sine(hz, 0.2)(i), 0);
 for (const [what, ...all] of [["a hum", 50, 150], ["a tone", 300], ["a chord that stays", 261.6, 329.6, 392]]) check(`${what} has no beat`, (await beats(pieces(make(30, tones(...all))))) === null);

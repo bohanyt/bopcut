@@ -19,14 +19,17 @@
 // working as before, and the two editors never write one file.
 // Its PREFERENCES.md become rules of yours, a line each: those in FOLDER, and in the folders AGENT_PREFS and
 // AGENT_WORKSPACE when they are set. The same text again adds nothing. Your own fonts are looked for in "fonts" of the
-// same folders, and those a project uses come along with it, as does its script from "scripts" there.
+// same folders, and those a project uses come along with it, as does its script from "scripts" there. One that is not
+// there is fetched from Google Fonts when the project is copied, which hears the name of the font and nothing else.
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Files } from "../server/files.js";
+import { OwnFonts } from "../server/fonts.js";
 import { Outside } from "../server/outside.js";
+import { Packs } from "../server/packs.js";
 import { briefIn, examine, fontsIn, preferencesIn, projectsIn, said, scriptIn, takeOver, takePreferences } from "../server/takeover.js";
 import { loadWants } from "../server/wants.js";
 import { Host } from "../web/host/host.js";
@@ -38,8 +41,13 @@ const blood = fileURLToPath(new URL("../", import.meta.url));
 /** More projects than this are summed up. */
 const MANY = 5;
 
-export async function run({ from, data, rules = [], ids = [], all = false, again = false, how = "link", write = false, core = join(blood, "core.wasm"), makeHost = null, say = console.log }) {
+export async function run({ from, data, rules = [], ids = [], all = false, again = false, how = "link", write = false, core = join(blood, "core.wasm"), makeHost = null, google = null, say = console.log }) {
 	const root = join(data, "projects");
+	google ??= new OwnFonts({ root });
+	const packed = new Set(new Packs({ root }).fonts().map(({ family }) => family.toLowerCase()));
+	const has = (family, faces) => packed.has(family.toLowerCase()) || google.has(family, faces);
+	/** The fonts that the copied projects lack, each once. */
+	const wanted = new Map();
 	const compiled = makeHost ? null : await compile(readFileSync(core));
 	makeHost ??= () => new Host(compiled);
 	const outside = new Outside({ root });
@@ -53,7 +61,7 @@ export async function run({ from, data, rules = [], ids = [], all = false, again
 	const [clean, same, changed, others] = [[], [], [], []];
 	const many = asked.length > MANY;
 	for (const id of asked) {
-		const one = await examine({ data: from, id, root, makeHost, fonts, script: await scriptIn(from, id, rules), brief: await briefIn(from, id, rules) });
+		const one = await examine({ data: from, id, root, makeHost, fonts, has, script: await scriptIn(from, id, rules), brief: await briefIn(from, id, rules) });
 		const lines = said(one);
 		const isClean = !one.refused && !one.missing.length && !one.unknown.length && !one.unfound.length && !one.changes.length;
 		count.looked += 1;
@@ -75,8 +83,14 @@ export async function run({ from, data, rules = [], ids = [], all = false, again
 	if (same.length) say(`Here already, and not changed there since: ${same.join(", ")}`);
 	if (changed.length) say(`CHANGED THERE since it was copied, and here as it was before: ${changed.join(", ")}. --again ID, or --again all, brings it as a second project beside the one here`);
 	others.forEach((line) => say(line));
+	await takeFonts();
 	await takeRules();
 	return count;
+
+	/** All at the end: a family that many projects use is asked for once. */
+	async function takeFonts() {
+		for (const { family, ok, why } of await google.getUnasked([...wanted.values()])) say(ok ? `FONT: "${family}" came from Google Fonts` : `FONT NOT HERE: "${family}". ${why} Its texts are drawn in another one until you get it there or add the file`);
+	}
 
 	/** What the person wrote for agents goes to the package that keeps their rules, where there is one. */
 	async function takeRules() {
@@ -90,10 +104,16 @@ export async function run({ from, data, rules = [], ids = [], all = false, again
 		if (!write || (all && (one.refused || one.here === "same" || (one.here && !again)))) return;
 		try {
 			mkdirSync(root, { recursive: true });
-			const { name } = await takeOver(one, { root, how, again, facts: async (path) => ({ ...(await files.facts(path)), unread: undefined }) });
+			// Its script may be one that only this call named: the first page does not compare it.
+			const { name } = await takeOver(one, { root, how, again, origin: { rest: undefined }, facts: async (path) => ({ ...(await files.facts(path)), unread: undefined }) });
 			if (how === "use" && one.files.length) await files.open(`${from}/projects/${id}/media`);
 			lines.push(name === one.name ? "  DONE: it is here now" : `  DONE: it is here as "${name}", beside the one from before`);
 			count.done += 1;
+			for (const { family, faces } of one.wanted) {
+				const key = family.toLowerCase();
+				const were = wanted.get(key);
+				wanted.set(key, { family: were?.family ?? family, faces: [...(were?.faces ?? []), ...faces] });
+			}
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			lines.push(`  NOT DONE: ${error.message}`);

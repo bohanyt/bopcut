@@ -6,6 +6,9 @@ import { say } from "./words.js";
 /** The features of each place, with the sign of the first unless it has its own. */
 const PLACES = [["media", "shapes", "model"], ["text"], ["sound"], ["looks"], ["transitions"], ["moments", "scenes"]];
 const SIGNS = { moments: "ai" };
+/** CapCut has the stickers and the captions beside the rest. The captions are a part of the texts: theirs is a tab of the page's own. */
+const AS_CAPCUT = [["media"], ["sound"], ["text"], ["shapes", "model"], ["looks"], ["transitions"], ["captions"], ["moments", "scenes"]];
+const CAPTIONS = "part captions";
 /** The parts of a panel that are shown one at a time. The first is what no other one takes. */
 const SPLITS = {
 	// The page has the brief itself (brief.js), and only where a server lets an agent in.
@@ -114,6 +117,7 @@ export function binPlaces(press, again, has = {}) {
 	/** The part that is shown, by feature. */
 	const shown = new Map();
 	let isOn = false;
+	let hasMore = false;
 	/** The tabs of the interface as `{ key, label, side, sign }`, `sign` being the feature. */
 	let tabs = [];
 
@@ -123,7 +127,8 @@ export function binPlaces(press, again, has = {}) {
 		const split = splitOf(feature);
 		return split?.some(({ part }) => part === shown.get(feature)) ? shown.get(feature) : (split?.[0].part ?? "");
 	};
-	const placeOf = (feature) => PLACES.find((place) => place.includes(feature)) ?? [feature];
+	const placeOf = (feature) => (hasMore ? AS_CAPCUT : PLACES).find((place) => place.includes(feature)) ?? [feature];
+	const inCaptions = () => hasMore && open() === "text" && partOf("text") === "captions";
 	const open = () => tabs.find(({ side }) => side === "open")?.sign ?? "";
 	const choose = (feature, part) => {
 		shown.set(feature, part);
@@ -147,13 +152,34 @@ export function binPlaces(press, again, has = {}) {
 		requestAnimationFrame(() => box.querySelector('[aria-selected="true"]')?.focus());
 	});
 
+	const asCapCut = (parts) => {
+		const now = inCaptions() ? "captions" : placeOf(open())[0];
+		const captions = { ...parts.find(({ sign }) => sign === "text"), key: CAPTIONS, label: say("Captions", "Caption"), sign: "captions" };
+		return AS_CAPCUT.flatMap(([first]) => {
+			const tab = first === "captions" ? captions : parts.find(({ sign }) => sign === first);
+			if (!tab) return [];
+			const label = { moments: "AI", shapes: say("Stickers", "Stiker") }[first] ?? tab.label;
+			return [{ ...tab, label, sign: SIGNS[first] ?? tab.sign, side: first === now ? "open" : "" }];
+		});
+	};
+
 	return {
 		box,
+		/** A press on a tab. Answers whether it is done here: those of the texts and the captions open one panel. */
+		opens(key) {
+			if (!hasMore) return false;
+			if (key === CAPTIONS) choose("text", "captions");
+			else if (key && key === tabs.find(({ sign }) => sign === "text")?.key && partOf("text") === "captions") choose("text", "");
+			else return false;
+			return true;
+		},
 		/** The tabs of the room as they stand at the left or at the top, in the order the style has them. */
-		rail(parts, on) {
+		rail(parts, on, more = false) {
 			isOn = on;
+			hasMore = on && more;
 			tabs = parts;
 			if (!on) return parts;
+			if (hasMore) return asCapCut(parts);
 			const now = placeOf(open());
 			const where = (place) => parts.findIndex(({ sign }) => sign === place[0]);
 			return PLACES.filter((place) => where(place) >= 0).toSorted((a, b) => where(a) - where(b)).map((place) => {
@@ -166,10 +192,12 @@ export function binPlaces(press, again, has = {}) {
 			const feature = open();
 			const names = !isOn
 				? []
-				: placeOf(feature).flatMap((one) => {
+				: inCaptions()
+					? []
+					: placeOf(feature).flatMap((one) => {
 						const tab = tabs.find(({ sign }) => sign === one);
 						if (!tab) return [];
-						return (splitOf(one) ?? [{ part: "" }]).map(({ part, name }) => ({ feature: one, part, name: name?.() ?? tab.label }));
+						return (splitOf(one) ?? [{ part: "" }]).filter(({ part }) => !hasMore || part !== "captions").map(({ part, name }) => ({ feature: one, part, name: name?.() ?? tab.label }));
 					});
 			box.hidden = names.length < 2;
 			if (box.hidden) return;

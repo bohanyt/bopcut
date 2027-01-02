@@ -109,7 +109,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let ids = picked(ask, s)?
     if (field_text(ask, "place")? ?? "bin") == "settings" {
         let templates = picked_templates(ask, p, s)?
-        if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p)) } else if !templates.is_empty() { template_sheet(mut sheet, p, s, templates, ask) }
+        if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p), word_written(ask)?) } else if !templates.is_empty() { template_sheet(mut sheet, p, s, templates, ask) }
     } else { bin_sheet(mut sheet, p, s, wardrobe(ask, p), mine_in(ask), ask.get("templates").is_some(), can_be_template(ask, s)?) }
     let v = feature.Values.new()
     v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
@@ -401,7 +401,21 @@ priv fn has_shadow(c: project.Clip, below: bool) -> bool {
     amount_of(c, "shadow.opacity") > 0.0 && down == below
 }
 
-priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, shelf: Shelf, there: Wardrobe) {
+/// A word was just written another way in this text, and others have it as it was.
+priv fn elsewhere_part(mut sheet: Sheet, s: project.Scene, c: project.Clip, fix: Fix) {
+    if !std.text.split_whitespace(words_text(c)).any({ w => key_of(w) == key_of(fix.written) }) { return }
+    let count: u64 = 0
+    for id in in_time(s, { one => is_text(one) && !is_shut(s, one) }) {
+        let one = s.clip(id) ?? continue
+        let new = one.to_owned()
+        count += fix_all(mut new, [fix.clone()])
+    }
+    if count == 0 { return }
+    let was = std.text.join(fix.heard, " ")
+    sheet.button("elsewhere", sheet.say("“$was” in $count more ${if count == 1 { "place" } else { "places" }}: change too", "“$was” di $count tempat lain: ubah juga"), true)
+}
+
+priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, shelf: Shelf, there: Wardrobe, other: Option<Fix>) {
     let c = s.clip(ids[0]) ?? return
     let spoken = is_caption(c)
     let frame = frame_of(p, s)
@@ -410,6 +424,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         let v = feature.Values.new()
         v.text("side", words_text(c))
         sheet.put("lines", "words", label, move v)
+        if other is .Some(fix) { elsewhere_part(mut sheet, s, c, fix) }
         word_parts(mut sheet, c)
     }
     if spoken && !is_alone(c) && others_of(s, ids).len() > ids.len() {
@@ -423,6 +438,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
     if !is_on_shelf(shelf, font) {
         let gone = if shelf.is_told { sheet.say("${font} is not here. This text is shown in ${PLAIN}.", "${font} tidak ada di sini. Teks ini tampil dengan ${PLAIN}.") } else { sheet.say("${font} does not come with the editor. Where it is missing, this text is shown in ${PLAIN}.", "${font} bukan font bawaan. Kalau tidak ada, teks ini tampil dengan ${PLAIN}.") }
         sheet.put("text", "fontGone", gone, with_side("quiet"))
+        font_buttons(mut sheet, shelf, font)
     }
     slider_part(mut sheet, s, ids, "size", "Font size", "Ukuran font")
     let color = sheet.say("Text color", "Warna teks")

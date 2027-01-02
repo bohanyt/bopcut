@@ -16,6 +16,8 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `photo.js` | a photo once around the scene as light |
 | `lens.js`, `average.js` | dark corners, glow, blur, tone; the mean of several pictures |
 | `stand.js` | where a thing of a space stands |
+| `kinds.js` | what of a space is made only once, in words: what has the same words was made before |
+| `unseen.js` | gets a drawing ready without showing it: its programs compiled beside the page, its textures one at a time, the rest by drawing it small |
 | `letters/` | text in 3D. `place.js` says what the letters are and where, `shapes.js` and `trace.js` find their outlines in what the browser draws, `solid.js` gives them a thickness, `model.js` makes a model of them |
 | `sight.js` | how large a thing is, what hides a place from a camera, what a way of the camera goes through |
 | `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |
@@ -120,6 +122,7 @@ A text clip with `text3d.enabled` is a model without a file. Its letters stand w
 
 - `model`: a model alone. Places, movement, light, shading, damaged files, a lost graphics card.
 - `space`: whole 3D scenes. Places, what hides what, light, shadow, the lens, cuts, compound clips.
+- `smooth`: a film with something new all the time plays, and nothing has to be made for the first picture of it.
 - `film`, `film3d`: whole projects through the module and the drawer; a 3D film as an MP4, every frame of it looked up.
 - `letters`: text in 3D. The shapes of letters, where they stand, sides, light, parts, and how they come in.
 - `building`: a house of made-up blocks as a place: its lamp, and somebody in its room and before it.
