@@ -11,10 +11,11 @@ import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { standIn } from "../../check/encode/card.mjs";
 import { start } from "../../app/app.js";
 import { dataFolder, PORTS } from "../../app/place.js";
 import { fetchFile, Tools, usePaths } from "../../app/tools.js";
-import { REAL, tempRoot } from "./setup.mjs";
+import { REAL, soon, tempRoot } from "./setup.mjs";
 
 const TIME = { timeout: 60000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 const program = fileURLToPath(new URL("../../", import.meta.url));
@@ -113,6 +114,30 @@ test("the pages: the list, a new project, the files of the page and nothing else
 	assert.equal((await ask(`${at}/web/`, { headers: { "sec-fetch-site": "cross-site" } })).status, 403);
 	assert.equal((await ask(`${at}/`, { headers: { host: "elsewhere.test" } })).status, 403);
 	assert.equal((await ask(`${at}/web/main.js`, { method: "POST" })).status, 405);
+});
+
+test("its own pages alone reach the encoder of a graphics card, and its end ends what encodes", { ...TIME, skip: TIME.skip || (process.platform === "win32" && "the stand-in is a script of a shell") }, async (t) => {
+	const root = await tempRoot(t);
+	const before = process.env.BLOOD_FFMPEG;
+	process.env.BLOOD_FFMPEG = standIn(root);
+	t.after(() => (before === undefined ? delete process.env.BLOOD_FFMPEG : (process.env.BLOOD_FFMPEG = before)));
+	const editor = await start({ data: `${root}/data`, program, modules });
+	t.after(() => editor.stop().catch(() => {}));
+	const at = `${editor.at.replace("http", "ws")}/encode?width=322&height=184&fps=30&bitrate=1000000`;
+	const opened = (headers) => {
+		const socket = new WebSocket(at, { headers });
+		const closed = new Promise((done) => (socket.onclose = () => done("closed")));
+		return { socket, closed, said: new Promise((done) => ((socket.onmessage = ({ data }) => done(JSON.parse(data))), (socket.onerror = () => done("refused")))) };
+	};
+	assert.equal(await opened({ origin: "https://elsewhere.example" }).said, "refused");
+	const own = opened({ origin: editor.at });
+	assert.deepEqual(await own.said, { by: "h264_nvenc" });
+	const runs = () => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).includes("-video_size 322x184");
+	assert.equal(runs(), true);
+	await editor.stop();
+	assert.equal(await soon(own.closed, "the end of the connection"), "closed");
+	for (let i = 0; i < 40 && runs(); i++) await new Promise((done) => setTimeout(done, 50));
+	assert.equal(runs(), false);
 });
 
 test("a new project has its name in the language of the page, or else of the browser", TIME, async (t) => {

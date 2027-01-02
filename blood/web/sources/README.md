@@ -97,12 +97,13 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 | `from`, `to` | Seconds. Else all of it |
 | `sound` | `false` for a film without sound |
 | `bitrate`, `soundBitrate` | Bits a second |
+| `encoder(settings)` | Opens an encoder outside the browser for an MP4 with a `bitrate`, or answers `null`: `openEncoder` of [`web/encode`](../encode/README.md). When it fails the film is written once more by the browser's own |
 | `loudness`, `ceiling` | LUFS, such as -14, and the highest true peak in dB, -1 unless given. The mix is heard once, then gets one gain, and a limiter where that goes over the ceiling. `ceiling` alone only limits. Not for a GIF |
 | `colors`, `loop` | For a GIF: `"smaller"`, one table of 255 colours for all pictures, or `"better"`, one for each; and whether it begins again, `true` unless given. Give it a small `width` and `height` too |
 | `gently` | `true`: after each stretch of work comes a break as long, so that the computer stays usable (`breaks.js`). It takes up to twice as long; `made.times.breaks` are the milliseconds of them |
-| `progress(share)`, `signal` | How far, 0 to 1; an `AbortSignal` that stops it |
+| `progress(share, by)`, `signal` | How far, 0 to 1, and the name of the encoder outside the browser while it works; an `AbortSignal` that stops it |
 
-It answers `{ bytes, type, size, frames, seconds, picture, sound, level, times, notes }`; `level` is `{ was, gain, lufs, peak }` when a loudness or a ceiling was asked for; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
+It answers `{ bytes, type, size, frames, seconds, picture, sound, by, level, times, notes }`; `by` names the encoder outside the browser, or is empty; `level` is `{ was, gain, lufs, peak }` when a loudness or a ceiling was asked for; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed. It may be told to begin from nothing (`{ type: "truncate", size: 0 }`) when there is an `encoder`.
 
 H.264 and AAC where the browser has them. Else the next best, and `notes` says so: Chrome on Linux has no AAC and writes Opus.
 

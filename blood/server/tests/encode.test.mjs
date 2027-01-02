@@ -1,10 +1,11 @@
 // The encoder of the graphics card for a page (encode/encode.js), with a stand-in for an FFmpeg that has one:
 // the pictures come back in order and in the right colours, and whatever goes wrong is said and leaves no program behind.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { standIn } from "../../check/encode/card.mjs";
 import { cutter, Encodes, encodesHandler } from "../encode/encode.js";
 import { unmask } from "../encode/socket.js";
@@ -13,7 +14,10 @@ import { cardHere } from "../small.js";
 import { FFMPEG } from "./numbered.mjs";
 import { soon, tempRoot, until } from "./setup.mjs";
 
-const SKIPPED = { ...FFMPEG, skip: FFMPEG.skip || (process.platform === "win32" && "the stand-in is a script of a shell") };
+const windows = process.platform === "win32";
+/** Where the stand-in has to be a program of its own: on Windows it would be a script of a shell. */
+const ELSEWHERE = { ...FFMPEG, skip: FFMPEG.skip || (windows && "the stand-in is a script of a shell") };
+const STAND_IN = fileURLToPath(new URL("../../check/encode/card.mjs", import.meta.url));
 const [W, H] = [320, 180];
 const SIZE = (W * H * 3) / 2;
 /** A picture whose brightness says its number, half red below. */
@@ -27,8 +31,10 @@ function picture(number) {
 async function site(t, env = {}, options = {}) {
 	const root = await tempRoot();
 	const says = `${root}/says.txt`;
-	const ffmpeg = standIn(root, { ...env, CARD_SAYS: says });
-	const encodes = new Encodes({ card: () => cardHere({ ffmpeg }), ffmpeg: () => ffmpeg, ...options });
+	const settings = { ...env, CARD_SAYS: says };
+	const ffmpeg = windows ? "" : standIn(root, settings);
+	const way = windows ? { card: async () => "h264_nvenc", run: (_, words, how) => spawn(process.execPath, [STAND_IN, ...words], { ...how, env: { ...process.env, ...settings } }) } : { card: () => cardHere({ ffmpeg }), ffmpeg: () => ffmpeg };
+	const encodes = new Encodes({ ...way, ...options });
 	const upgrade = encodesHandler(encodes, { may: (request) => !notLocal(request) && !foreign(request) });
 	const server = createServer((_, response) => response.writeHead(404).end());
 	server.on("upgrade", (request, socket) => upgrade(request, socket) || socket.destroy());
@@ -40,7 +46,7 @@ async function site(t, env = {}, options = {}) {
 	});
 	const at = `ws://127.0.0.1:${server.address().port}/encode`;
 	/** What was started and still runs, by the folder in its words. */
-	const runs = () => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => /pipe:0/.test(line) && line.includes(`${W}x${H}`));
+	const runs = () => (windows ? [] : execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((line) => /pipe:0/.test(line) && line.includes(`${W}x${H}`)));
 	return { root, encodes, at, runs, asked: () => (existsSync(says) ? readFileSync(says, "utf8").trim().split("\n") : []) };
 }
 
@@ -92,7 +98,7 @@ test("a stream is cut into the same pictures, whatever pieces it comes in", () =
 	}
 });
 
-test("every picture comes back in its order and colours, and can be read alone every two seconds", SKIPPED, async (t) => {
+test("every picture comes back in its order and colours, and can be read alone every two seconds", FFMPEG, async (t) => {
 	const { at, root, encodes, asked, runs } = await site(t);
 	const one = page(at);
 	assert.deepEqual(await one.hello, { by: "h264_nvenc" });
@@ -114,12 +120,12 @@ test("every picture comes back in its order and colours, and can be read alone e
 	// The card is tried once, not for each film.
 	const two = page(at);
 	await two.hello;
-	assert.equal(asked().filter((line) => line.includes("lavfi")).length, 1);
+	if (!windows) assert.equal(asked().filter((line) => line.includes("lavfi")).length, 1);
 	two.socket.close();
 	await until(() => !encodes.count && !runs().length, "the second one to end");
 });
 
-test("a page that goes in the middle takes its FFmpeg along", SKIPPED, async (t) => {
+test("a page that goes in the middle takes its FFmpeg along", FFMPEG, async (t) => {
 	const { at, encodes, runs } = await site(t);
 	const one = page(at);
 	await one.hello;
@@ -127,12 +133,12 @@ test("a page that goes in the middle takes its FFmpeg along", SKIPPED, async (t)
 	// Half a picture is on its way.
 	one.socket.send(picture(0).subarray(0, 1000));
 	assert.equal(encodes.count, 1);
-	assert.ok(runs().length > 0);
+	assert.ok(windows || runs().length > 0);
 	one.socket.close();
 	await until(() => !encodes.count && !runs().length, "no program to be left");
 });
 
-test("the end of the server ends every FFmpeg", SKIPPED, async (t) => {
+test("the end of the server ends every FFmpeg", FFMPEG, async (t) => {
 	const { at, encodes, runs } = await site(t);
 	const all = [page(at), page(at)];
 	for (const one of all) await one.hello;
@@ -149,7 +155,7 @@ for (const [fails, count, why] of [
 	["short", 90, /ended after \d+ of/],
 	["broken", 90, /ended after 0 of/],
 ])
-	test(`an encoder that fails is told (${fails}), and nothing of it is left`, SKIPPED, async (t) => {
+	test(`an encoder that fails is told (${fails}), and nothing of it is left`, FFMPEG, async (t) => {
 		const { at, encodes, runs } = await site(t, { CARD_FAILS: fails });
 		const one = page(at);
 		assert.deepEqual(await one.hello, { by: "h264_nvenc" });
@@ -165,7 +171,7 @@ for (const [fails, count, why] of [
 		else assert.equal(next.by, "h264_nvenc");
 	});
 
-test("a page that goes while its encoder hangs is noticed, and one that sends without end is stopped", SKIPPED, async (t) => {
+test("a page that goes while its encoder hangs is noticed, and one that sends without end is stopped", FFMPEG, async (t) => {
 	const { at, encodes, runs } = await site(t, { CARD_FAILS: "hangs", CARD_AFTER: "3" });
 	const one = page(at);
 	await one.hello;
@@ -182,7 +188,7 @@ test("a page that goes while its encoder hangs is noticed, and one that sends wi
 	await until(() => !encodes.count && !runs().length, "no program to be left");
 });
 
-test("no card, no FFmpeg, and pictures no card takes are refused at once", SKIPPED, async (t) => {
+test("no card, no FFmpeg, and pictures no card takes are refused at once", ELSEWHERE, async (t) => {
 	const none = await site(t, { CARD_FAILS: "none" });
 	assert.match((await page(none.at).hello).why, /No encoder/);
 	const asked = none.asked().length;
@@ -198,7 +204,7 @@ test("no card, no FFmpeg, and pictures no card takes are refused at once", SKIPP
 	for (const how of [{ width: 321 }, { width: 100 }, { height: 4320 }, { fps: 0 }, { bitrate: "x" }, { width: "320;rm" }]) assert.ok((await page(at, how).hello).why, JSON.stringify(how));
 });
 
-test("only pages of this server may ask", SKIPPED, async (t) => {
+test("only pages of this server may ask", FFMPEG, async (t) => {
 	const { at, encodes } = await site(t);
 	const socket = new WebSocket(`${at}?width=320&height=180&fps=30&bitrate=1000000`, { headers: { origin: "https://elsewhere.example" } });
 	const code = await new Promise((done) => {

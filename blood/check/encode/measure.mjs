@@ -136,6 +136,16 @@ async function does(what, how) {
 	return Promise.race([answer, gone]);
 }
 
+/** Nothing of it stays, also when it is broken off. */
+async function clear() {
+	await page.end();
+	await encodes.close();
+	server.closeAllConnections();
+	server.close();
+	rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+for (const end of ["SIGINT", "SIGTERM"]) process.once(end, () => clear().finally(() => process.exit(1)));
+
 const number = (value, places = 1) => value.toFixed(places);
 let code = 0;
 try {
@@ -146,6 +156,7 @@ try {
 	const rows = [];
 	for (const [way, who] of first.by ? [["card", first.by], ["browser", "the browser"]] : [["browser", "the browser"]])
 		for (let turn = 0; turn < turns; turn++) {
+			console.log(`… ${who}, ${turn + 1} of ${turns}`);
 			encoder = 0;
 			const before = await spent();
 			const made = await does("film", { ...film, way, name: `${way}.mp4` });
@@ -155,6 +166,7 @@ try {
 			const parts = { browser: after.browser - before.browser, server: after.server - before.server, FFmpeg: encoder };
 			rows.push({ way, who, made, parts, all: Object.values(parts).reduce((a, b) => a + b) });
 		}
+	console.log("… comparing with what went in");
 	const best = ["card", "browser"].flatMap((way) => rows.filter((row) => row.way === way).sort((a, b) => a.made.ms - b.made.ms).slice(0, 1));
 	const { ssim, failure, why } = await does("compare", { ...film, films: best.map(({ way }) => `${way}.mp4`).join() });
 	if (!ssim) throw Error(failure ?? why);
@@ -165,10 +177,6 @@ try {
 	console.log(`It could not be measured: ${error.message}`);
 	code = 1;
 } finally {
-	await page.end();
-	await encodes.close();
-	server.closeAllConnections();
-	server.close();
-	rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+	await clear();
 }
 process.exit(code);

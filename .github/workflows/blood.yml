@@ -209,6 +209,8 @@ jobs:
             subjects: soundwork dropped stored heard-words
           - part: upright
             subjects: upright together-film from-link titles
+          - part: card
+            subjects: card
           - part: alone
             subjects: alone kept kept-list
           - part: website

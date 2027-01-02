@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","cutout","colours","sound","export","formats","look","show","shapes","letgo","server","keeps","long","light","hour","process"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","cutout","colours","sound","export","formats","look","show","shapes","letgo","server","keeps","long","light","hour","process","encode"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
