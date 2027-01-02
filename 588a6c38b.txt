@@ -14,3 +14,5 @@ green page test 2s
 green subject menu 11s
 green subject daily 28s
 green subject chrome 11s
+green scripts 59s
+green subject shots 26s
