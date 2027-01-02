@@ -197,6 +197,19 @@ export default async function (first, check) {
 		if (right - left < 0.85) throw Error(`they are smaller than they have to be: ${right - left} of the width`);
 	});
 
+	await check("a long word of a caption that fits also while it is said keeps its size", async () => {
+		const wide = async (more) => {
+			await page.openProject(empty("Fitting word", TALL, [caption("a", "ini pertanggungjawaban", 0, { fontSize: 4.7, "caption.activeColor": "#ffffff", ...more })]));
+			// While the word before it is said.
+			const { left, right } = await letters(0.5, "fitting-word");
+			return right - left;
+		};
+		const own = await wide({});
+		if (own < 0.78 || own > 0.88) throw Error(`the word is ${own} of the width: too little or too much to tell`);
+		equal(await wide({ "caption.activeEnabled": true, "caption.activeScale": 1.1 }), own, "its share of the width where it grows while it is said");
+		equal(await wide({ "caption.activeScale": 1.5 }), own, "its share of the width where no word is lit");
+	});
+
 	await check("no errors in the tab", () => page.noErrors());
 	await page.close();
 }
