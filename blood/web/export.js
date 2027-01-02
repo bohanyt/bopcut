@@ -708,11 +708,11 @@ export function exportDialog(surface, view) {
 				},
 			});
 			console.info(`Export: ${made.frames} pictures, ${made.plainly ?? 0} of them without a shader; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
-			const { file: kept, stays } = await overInWindow(file, true);
+			const { file: kept, name, stays } = await overInWindow(file, true);
 			last = { how: { ...how, file: kept ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open };
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = kept
-				? say(`Done: ${kept.name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${kept.name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
+				? say(`Done: ${name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
 				: say(`Done: ${mine.file}, ${sizeOf(made.size)}, in your downloads`, `Selesai: ${mine.file}, ${sizeOf(made.size)}, di folder unduhan`);
 			showTexts(mine);
 			const problems = made.notes.map(({ name, problem, instead }) => (instead ? goneFont(name, instead) : name ? `${media.get(name)?.info.name ?? name}: ${problem}` : inWords(problem)));

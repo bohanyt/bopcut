@@ -1,5 +1,7 @@
 // Where an export writes: the file a person chose, a stream, or the memory. Whatever goes wrong, no half file is left.
 
+import { writesInWindow } from "../in-window.js";
+
 /** Takes the file away that was made for an export that wrote nothing into it. Another page may have exported to it meanwhile: that film stays. */
 export async function dropEmpty(file) {
 	try {
@@ -16,6 +18,7 @@ export async function openTarget({ file = null, writable = null } = {}) {
 	const thrownAway = async () => {
 		if (isNew) await dropEmpty(file);
 	};
+	await writesInWindow(file);
 	const stream = file
 		? await file.createWritable().catch(async (e) => {
 				await thrownAway();
