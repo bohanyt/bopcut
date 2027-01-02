@@ -15,6 +15,8 @@
 //   THING        for `film`: the same with a small thing going across it
 //   FACE         for `film`: the made-up face that `measure/write-film.mjs` writes
 //   CHROME_ARGS  more switches for Chrome, for example for WebGPU without a graphics card
+//                (Chrome 159 then gives no picture of a video to WebGPU without `--use-vulkan=swiftshader
+//                --enable-unsafe-swiftshader` beside those of blood.yml: the preview stays black)
 //   CORE_WASM    the module of `core`, for the server of the steps. Without it the subjects that
 //                need a server fail and say so.
 //   PORT=3118    the port of the page while the check runs
@@ -36,7 +38,7 @@ const all = fs
 	.readdirSync(path.join(here, "subjects"))
 	.map((file) => path.basename(file, ".mjs"));
 /** Those that need WebGPU. */
-const DRAWN = ["film", "cameras", "hearing", "models", "parts", "motions", "phone-film", "daily-film", "stills", "lottie", "waved", "soundwork", "dropped", "stored", "heard-words", "upright", "together-film", "alone", "kept", "kept-list", "visitor", "large", "firefox", "marks", "from-link", "titles", "fonts", "away"];
+const DRAWN = ["film", "cameras", "hearing", "models", "parts", "motions", "phone-film", "daily-film", "stills", "lottie", "waved", "soundwork", "dropped", "stored", "heard-words", "upright", "together-film", "alone", "kept", "kept-list", "visitor", "large", "firefox", "marks", "from-link", "titles", "fonts", "newcomer", "away"];
 const asked = process.argv.length > 2 ? process.argv.slice(2) : all.filter((name) => !DRAWN.includes(name));
 const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number);
 if (!(part >= 1 && part <= parts)) stop(`PART=${process.env.PART} is not like 1/3`);

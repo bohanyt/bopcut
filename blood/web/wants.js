@@ -77,8 +77,14 @@ function keepStylesHere(library) {
 		// No room or no storage: they last as long as the page.
 	}
 }
+/** How often it was asked, and the question whose answer counts now: an older answer that comes late has an older list. */
+let asks = 0;
+let counts = 0;
 async function askKept() {
+	const mine = ++asks;
 	const { fields } = await givenBy("text.panel");
+	if (mine < counts) return;
+	counts = mine;
 	const styles = fields.library ?? (isShared() ? null : (keeping.get("library.text") ?? stylesHere()));
 	if (styles) keepFor("library.text", styles);
 	// The styles of packs. When the last one is gone, that is said too.
@@ -86,7 +92,7 @@ async function askKept() {
 	tellPacks();
 	if (fields.templates) keepFor("templates", fields.templates);
 	const { fields: more } = await givenBy("cutout.panel");
-	if (more.tools) keepFor("tools", more.tools);
+	if (more.tools && mine === counts) keepFor("tools", more.tools);
 }
 /** What is kept under this name, as a list. */
 export const keptList = (field) => keeping.get(field) ?? [];

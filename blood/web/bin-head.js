@@ -237,5 +237,15 @@ export function binHead(does, can) {
 			}),
 		);
 	}
-	return { head, show };
+	return {
+		head,
+		show,
+		/** All files again, whatever was looked for. */
+		showAll() {
+			if (!isFiltered()) return;
+			Object.assign(wanted, { text: "", kind: "all" });
+			field.value = "";
+			again();
+		},
+	};
 }

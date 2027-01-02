@@ -34,6 +34,14 @@ function unseen(gl, compiles, draw, instead, copy) {
  */
 export function compiled(gl, draw, { from = 0, count = Infinity, materials }) {
 	let nth = 0;
+	/** What was met, with its material, on the canvas and in a picture of its own: there three.js writes other colours, by another program. */
+	const met = [new Map(), new Map()];
+	const isNew = (object) => {
+		const where = met[gl.getRenderTarget() ? 1 : 0];
+		if (where.get(object)?.includes(object.material)) return false;
+		where.set(object, [...(where.get(object) ?? []), object.material]);
+		return true;
+	};
 	const instead = (render, scene, camera) => {
 		// Shadows are drawn with materials of their own, and the view they are drawn for shows nothing.
 		if (gl.shadowMap.needsUpdate) return void (gl.shadowMap.needsUpdate = false);
@@ -41,7 +49,8 @@ export function compiled(gl, draw, { from = 0, count = Infinity, materials }) {
 		let isWanted = false;
 		scene.traverse((object) => {
 			if (!isDrawn(object)) return;
-			const at = nth++;
+			// What this pass leaves out, or one before it drew the same way, needs no program for it.
+			const at = object.layers.test(camera.layers) && isNew(object) ? nth++ : -1;
 			if (at >= from && at < from + count) isWanted = true;
 			else others.push([object, object.material]);
 		});

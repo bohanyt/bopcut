@@ -42,7 +42,7 @@ export function clipsAt([x, y], textSizes) {
 }
 
 function fresh() {
-	const { opened, revision, path, playhead } = report() ?? {};
+	const { opened, revision, path, seen: playhead } = report() ?? {};
 	const now = [opened, revision, path, playhead, media.changes].join("/");
 	if (now !== seen) {
 		seen = now;

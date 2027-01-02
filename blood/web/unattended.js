@@ -56,15 +56,20 @@ export async function makeAsked(id, player) {
 			if (status === 410 || missed >= MISSES) stop.abort(Error("Nobody waits for it any more."));
 		}
 	}, BEAT);
+	/** Waits until the preview can make a film: at first, and when its graphics were lost since, as in a laptop that slept. What it slept does not count. */
+	const ready = async () => {
+		for (let waited = 0; !(player.export && player.draws); waited += 100) {
+			stop.signal.throwIfAborted();
+			if (waited > STARTS) throw Error(player.missing || "The preview did not start.");
+			await wait(100);
+		}
+	};
 	const goOn = pauseCopies();
 	let film = null;
 	let room = null;
 	let release = () => {};
 	try {
-		for (const until = Date.now() + STARTS; !(player.export && player.draws); await wait(100)) {
-			stop.signal.throwIfAborted();
-			if (Date.now() > until) throw Error(player.missing);
-		}
+		await ready();
 		await media.coming;
 		const { plan, scene, text } = asked;
 		release = keepFonts(text ?? projectText());
@@ -86,6 +91,7 @@ export async function makeAsked(id, player) {
 			gently: plan.pace === "gentle",
 			signal: stop.signal,
 		};
+		await ready();
 		const written = await player.export({ ...how, ...(room.file && { file: room.file }), progress: (share) => (part = WRITTEN * share) });
 		const file = room.file ? await room.file.getFile() : new Blob([written.bytes]);
 		const notes = written.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : problem));
