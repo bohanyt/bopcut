@@ -208,7 +208,8 @@ export class EditorPage {
 	/** Waits until the frame is drawn and all of its small pictures are there. */
 	async settle() {
 		await this.wait(100);
-		await this.until(() => editor.filmsReady(), "the film strips");
+		// However many there are and however slow the computer is: only when no other one comes they are late.
+		await this.untilNoneComes(() => editor.filmsReady(), () => editor.filmsCame() + editor.waves.heard + editor.waves.kept, "the film strips");
 		await this.wait();
 	}
 
@@ -279,6 +280,22 @@ export class EditorPage {
 		await this.tab.waitForFunction(condition, given, { timeout }).catch(() => {
 			throw Error([`waited too long for ${what}`, ...this.errors].join("; "));
 		});
+	}
+
+	/**
+	 * For work whose length is up to the computer: waits for `condition` as long as `count`, which also runs in the page,
+	 * goes on changing, and fails when it stood still for `quiet` milliseconds.
+	 */
+	async untilNoneComes(condition, count, what, quiet = 10000) {
+		let [came, since, first] = [null, 0, null];
+		for (;;) {
+			const [isDone, now] = await this.tab.evaluate(`[!!(${condition})(), (${count})()]`);
+			if (isDone) return;
+			first ??= now;
+			if (now !== came) [came, since] = [now, Date.now()];
+			else if (Date.now() - since > quiet) throw Error([`waited too long for ${what}: nothing new after ${now - first} that came`, ...this.errors].join("; "));
+			await this.wait(50);
+		}
 	}
 
 	/** What the interface tells the page, see `report` in web/bridge.js. */

@@ -469,6 +469,11 @@ export class Videos {
 		return file.state === "open" || file.state === "plain" ? { width: file.width, height: file.height, seconds: file.seconds, turned: file.turned } : null;
 	}
 
+	/** How many videos of the last picture showed another moment than theirs: a frame from before stands in until their own is decoded. */
+	get behind() {
+		return [...this.#readers.values()].filter((reader) => reader.pass === this.#pass && !reader.isWarm && reader.file.state !== "broken" && reader.badUntil === null && reader.exactFor !== reader.want).length;
+	}
+
 	/** For the checks, and for who looks into a picture that does not come: what each decoder holds and waits for. */
 	state() {
 		return [...this.#readers].map(([key, r]) => ({

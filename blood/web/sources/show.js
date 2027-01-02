@@ -326,7 +326,7 @@ export class Show {
 	/** For who looks into a picture that does not come: what it still waits for, and what each decoder is at. */
 	get waits() {
 		const { pace } = this.#sources.videos;
-		return { time: this.#seconds, shown: this.#shown, isStale: this.#stale, isBrief: this.#isBrief, pace, left: { ...this.#player.left }, isWaiting: this.#sources.waiting, chase: this.#chase.state, videos: this.#sources.videos.state() };
+		return { time: this.#seconds, shown: this.#shown, isStale: this.#stale, isBrief: this.#isBrief, pace, left: { ...this.#player.left }, behind: this.#sources.videos.behind, isWaiting: this.#sources.waiting, chase: this.#chase.state, videos: this.#sources.videos.state() };
 	}
 
 	/** Writes down the `most` slowest pictures while it plays, and what was made for each, in `measured`: see slowest.js. 0 ends it. */

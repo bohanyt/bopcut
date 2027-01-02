@@ -18,7 +18,7 @@ import { comeCloser } from "./closer.js";
 import { acceptDrops, putFiles } from "./drop.js";
 import "./clip-waves.js";
 import "./pointed.js";
-import { filmsReady } from "./film.js";
+import { filmsCame, filmsReady } from "./film.js";
 import { onHeld } from "./hands.js";
 import { hasServer } from "./server-there.js";
 import { fail, start } from "./ui/host.js";
@@ -127,6 +127,7 @@ window.editor = {
 	drawWhole,
 	filmsReady: () => filmsReady() && wavesReady(),
 	insidesReady,
+	filmsCame,
 	waves: counted,
 	showSample,
 	texts: () => [...texts, ...pageTexts()],

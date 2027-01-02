@@ -125,6 +125,8 @@ export class Scrubber {
 			(quiet) => {
 				const { left, seconds } = editor.picture() ?? {};
 				const last = scrub.drawn.at(-1);
+				// A busy computer shows the frame before for longer than the quiet lasts.
+				if (editor.waits().behind) return false;
 				return left && left.sources + left.spaces === 0 && Math.abs(seconds - editor.report().playhead / 120000) < 1e-3 && last?.done < performance.now() - quiet;
 			},
 			"the picture to come to rest",

@@ -77,6 +77,9 @@ export function filmsAgain() {
 	for (const film of films) if (film.broken) Object.assign(film, { broken: false, failed: 0 });
 }
 
+/** How many pictures came so far, for the checks: a busy computer makes them one after the other, and a stuck one none. */
+let came = 0;
+export const filmsCame = () => came;
 /** Whether every picture that was asked for is here. */
 export const filmsReady = () => !working && !timer && !wishes.length && !films.some(({ waits }) => waits);
 
@@ -171,6 +174,7 @@ async function pictured(file, seconds, use) {
 
 function keep(film, index, picture, whole) {
 	film.failed = 0;
+	came++;
 	pictures.set(film.first + index, picture);
 	film.have.add(index);
 	if (whole) film.wholes.set(index, whole);
