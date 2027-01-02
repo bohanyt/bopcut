@@ -18,11 +18,14 @@ pub fn Editor.picked_note(s: Editor) -> Option<view project.Note> { s.scene().no
 /// Whether the last word under a note is an AI's, and it is still open: the person has something to read.
 priv fn is_answered(n: project.Note) -> bool { !n.resolved && !n.replies.is_empty() && n.replies[n.replies.len() - 1].author == "agent" }
 
-/// The answers of an AI in the project: the note and the name of each, and what it says.
+/// What an AI wrote to the person: its answers, and its own notes that are open, each by its name. An edit that waits for an
+/// answer is counted in the header instead.
 fn Editor.agent_answers(s: Editor) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     for scene in s.work.project.scenes {
         for n in scene.notes {
+            let asks = n.author == .Some("agent") && n.review.is_none() && !n.resolved
+            if asks { if n.text is .Some(text) { if !text.trim().is_empty() { out.push(("${scene.id}/${n.key}", "$text")) } } }
             for r in n.replies { if r.author == "agent" { out.push(("${scene.id}/${n.key}/${r.id}", "${r.text}")) } }
         }
     }

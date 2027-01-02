@@ -409,6 +409,9 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				else await doMessage(request, response, agents, project);
 				return true;
 			}
+			// Files that the list lost come back first, as long as that is quick. Else the page hears of each.
+			const back = id === undefined && agents.takeUp?.(project);
+			if (back) await Promise.race([back, new Promise((done) => setTimeout(done, 4000).unref())]);
 			// One that a clip plays again though it was thrown away is back before anybody is told that it is missing.
 			if (id === undefined && outside.away(project).length) await agents.removed.played(project).catch((error) => console.warn(`The files that ${project} plays again were not looked for: ${error.message}`));
 			const bin = outside.kept(project, "media");

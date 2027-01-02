@@ -8,7 +8,7 @@ test "each clip that is different is told with what is different on it, and goes
     assert act(mut c, [project.Edit.set_param("s", "hook", "content", .Some(.Text("LOOK"))), project.Edit.remove_clip("s", "b")])
     let said = send_with(mut c, "changes", "{}", text)
     assert told(said) == "hook changed: content \"WAIT\" -> \"LOOK\"\nb gone\nTo take one back, send review.back with its \"clip\" and the same \"version\"."
-    assert said.contains(r#"{"scene":"s","clip":"b","how":"gone","kind":"video","name":"","from":240000,"to":720000,"fields":[],"asked":""}"#)
+    assert said.contains(r#"{"scene":"s","clip":"b","how":"gone","kind":"video","name":"","from":240000,"to":720000,"fields":[],"asked":"","shows":""}"#)
     assert said.contains(r#""fields":[{"name":"content","from":"\"WAIT\"","to":"\"LOOK\""}]"#)
     assert send_with(mut c, "back", r#"{"clip":"hook","person":true}"#, text) == r#"ok {"clip":"hook"}"# && c.undo_label() == .Some("Undo one change")
     assert told(send_with(mut c, "changes", "{}", text)).starts_with("b gone\n")
@@ -70,4 +70,112 @@ test "what an agent can't take back says what to do instead" {
     assert act(mut c, [.In { scene: "s", edit: .ReplaceClip { id: "hook", clip: Box.new(move hook) } }])
     assert send_with(mut c, "back", r#"{"clip":"hook"}"#, text).starts_with("A person changed \"hook\" too.")
     assert send_with(mut c, "back", r#"{"clip":"hook","over":true}"#, text).starts_with("ok")
+}
+
+test "one clip that went to another place is what is told, and not each that it went by" {
+    let c = studio()
+    c.project.settings.ripples_main = true
+    let third = part("c", 6.0, 3.0, 30.0)
+    assert act(mut c, [project.Edit.insert_clip("s", "main", move third, .None)])
+    let text = project.save(c.project)
+    let ids = timeline.Ids.new("x")
+    let turned = timeline.insert_on_main(c.project.scenes[0], timeline.How.of(c.project), mut ids, ["c"], at(0.0)) catch { _why => return assert false }
+    assert act(mut c, turned.edits.clone())
+    assert starts_of(c) == "c 0, a 3, b 5"
+    // Each that is told can go back, and one of them is enough.
+    let said = told(send_with(mut c, "changes", "{}", text))
+    assert said.contains("c changed: start") && !said.contains("b changed")
+    assert send_with(mut c, "back", r#"{"clip":"c","person":true}"#, text).starts_with("ok") && starts_of(c) == "a 0, b 2, c 6"
+    assert told(send_with(mut c, "changes", "{}", text)) == "No clip is different."
+}
+
+/// What `back_all` gets after its first line.
+priv fn since(text: str, edits: Vec<project.Edit>) -> str {
+    let each = [e.json() for e in edits]
+    "{\"from\":${text},\"edits\":[${std.text.join(each, ",")}]}"
+}
+
+test "the film without what an agent did has what moved because of it where it was, and the person's own steps" {
+    let c = studio()
+    let text = project.save(c.project)
+    // The agent changes the order, writes other words and adds a clip on a track of its own.
+    let ids = timeline.Ids.new("x")
+    let how = timeline.How { fps: tempo.Rate.AT_30, ripple: .Main, by: .Agent }
+    let turned = timeline.insert_on_main(c.project.scenes[0], how, mut ids, ["b"], at(0.0)) catch { _why => return assert false }
+    assert act(mut c, turned.edits.clone())
+    assert act(mut c, [project.Edit.set_param("s", "hook", "content", .Some(.Text("LOOK")))])
+    let laid = project.save(c.project)
+    assert starts_of(c) == "b 0, a 4"
+    // Nothing of a person: it is the project of before, and one undo has the agent's again.
+    assert send_with(mut c, "back_all", r#"{"person":true}"#, since(text, [])).starts_with("ok")
+    let old = project.open(text) catch { _bad => return assert false }
+    assert timelines_text(c.project) == timelines_text(old) && c.undo_label() == .Some("Undo the AI's changes")
+    assert undo(mut c)
+    let again = project.open(laid) catch { _bad => return assert false }
+    assert timelines_text(c.project) == timelines_text(again)
+    // A person's step since is done on it, and a clip that is to stay stays.
+    let theirs: Vec<project.Edit> = [project.Edit.set_param("s", "a", "opacity", .Some(.Number(0.5))), project.Edit.remove_clip("s", "no-such")]
+    assert act(mut c, [theirs[0].clone()])
+    assert send_with(mut c, "back_all", r#"{"keep":[{"scene":"s","clip":"hook"}],"person":true}"#, since(text, theirs)).starts_with("ok")
+    assert starts_of(c) == "a 0, b 2"
+    let s = c.project.scenes[0]
+    assert s.clip("hook") is .Some(hook) && hook.params.text("content") == .Some("LOOK")
+    assert s.clip("a") is .Some(a) && a.params.number("opacity") == .Some(0.5)
+}
+
+test "what a person put on a track of the agent stays when the agent's goes" {
+    let c = studio()
+    let text = project.save(c.project)
+    let s = c.project.scenes[0].clone()
+    let made = s.tracks.overlay[0].clips[0].clone()
+    made.id = "its"
+    s.tracks.overlay.push(project.Track { id: "its-track", kind: .Text, clips: [move made] })
+    assert act(mut c, [.ReplaceScene { id: "s", scene: Box.new(move s) }])
+    let own = c.project.scenes[0].tracks.overlay[0].clips[0].clone()
+    own.id = "own"
+    own.start = at(3.0)
+    let add = project.Edit.insert_clip("s", "its-track", move own, .None)
+    assert act(mut c, [add.clone()])
+    assert send_with(mut c, "back_all", r#"{"person":true}"#, since(text, [add])).starts_with("ok")
+    let now = c.project.scenes[0]
+    assert now.clip("its").is_none() && now.clip("own").is_some() && home_of(now, "own") == "its-track"
+}
+
+test "what the list did not say stays as it is, but for its place" {
+    let c = studio()
+    let text = project.save(c.project)
+    let s = c.project.scenes[0].clone()
+    let own = s.tracks.overlay[0].clips[0].clone()
+    own.id = "own"
+    own.start = at(3.0)
+    let track = s.tracks.overlay[0].id.clone()
+    // The agent writes other words and makes a clip shorter. Somebody adds a text, and changes one, where the page did not see it.
+    assert act(mut c, [project.Edit.set_param("s", "hook", "content", .Some(.Text("LOOK")))])
+    assert act(mut c, [project.Edit.insert_clip("s", track, move own, .None), project.Edit.set_param("s", "a", "opacity", .Some(.Number(0.5)))])
+    assert send_with(mut c, "back_all", r#"{"back":[{"scene":"s","clip":"hook"}],"person":true}"#, since(text, [])).starts_with("ok")
+    let now = c.project.scenes[0]
+    assert now.clip("hook") is .Some(hook) && hook.params.text("content") == .Some("WAIT")
+    assert now.clip("own").is_some()
+    assert now.clip("a") is .Some(a) && a.params.number("opacity") == .Some(0.5)
+    // One that somebody took away does not come back either.
+    let d = studio()
+    assert act(mut d, [project.Edit.set_param("s", "hook", "content", .Some(.Text("LOOK"))), project.Edit.remove_clip("s", "b")])
+    assert send_with(mut d, "back_all", r#"{"back":[{"scene":"s","clip":"hook"}],"person":true}"#, since(text, [])).starts_with("ok")
+    assert d.project.scenes[0].clip("b").is_none()
+}
+
+test "an agent takes all back only when it is asked to, and what can't be read is told" {
+    let c = studio()
+    let text = project.save(c.project)
+    assert send_with(mut c, "back_all", "{}", since(text, [])).contains("\"over\":true")
+    assert send_with(mut c, "back_all", r#"{"over":true}"#, since(text, [])) == r#"{"unchanged":true}"#
+    assert send_with(mut c, "back_all", r#"{"person":true}"#, "no").starts_with("What follows the first line is")
+    assert send_with(mut c, "back_all", r#"{"person":true}"#, "{}").starts_with("\"from\" is missing")
+}
+
+/// Where the clips of the main track start, in their order.
+priv fn starts_of(c: project.Client) -> str {
+    let all: Vec<(i64, str)> = [(x.start.ticks / 120000, x.id.clone()) for x in c.project.scenes[0].tracks.main.clips]
+    all.sort_by({ a, b => a.0.cmp(b.0) })
+    std.text.join(["${x.1} ${x.0}" for x in all], ", ")
 }

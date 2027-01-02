@@ -5,6 +5,7 @@ import { check, finish, noise } from "../sound/lib.mjs";
 import { Keeper } from "../../web/voice/keep.js";
 import { nameOf } from "../../web/voice/microphone.js";
 import { Recorder, Refused } from "../../web/voice/recorder.js";
+import { COUNT, Ring, SAMPLES } from "../../web/voice/tail.js";
 import { Going } from "../../web/voice/still-there.js";
 
 const RATE = 8000;
@@ -86,19 +87,33 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 	};
 	const open = async (asked) => {
 		if (b.told) throw Object.assign(new Error(), { told: b.told });
-		b.frame = 0;
+		// It takes a fifth of a second to open another one in the middle of a take, and its frames go on by the clock.
+		b.frame = asked.after ? asked.after.piece.frame + (RATE / 1000) * (b.now + 200 - asked.after.piece.ms) : 0;
+		if (asked.after) b.now += 200;
+		b.zeros = 0;
 		b.mic = { ...asked, open: true };
 		log.push("mic on");
 		return { rate: RATE, latency: 0, device: b.has ?? (asked.device || "desk"), name: "", tail: (frame) => (b.late ? { frame, ms: b.now, samples: b.late } : null), flush: async () => {}, close: async () => log.push("mic off") };
 	};
 	const wait = (ms) => new Promise((done) => sleepers.push({ at: b.now + ms, done }));
 	b.speak = async (seconds, level = 0.1) => {
+		b.zeros = 0;
 		for (let i = 0; i < Math.round(seconds * 10); i++) {
 			const samples = Int16Array.from({ length: RATE / 10 }, () => Math.max(-32767, Math.min(32767, hiss() * level * 32767)));
 			b.mic?.heard({ frame: b.frame, ms: b.now, samples });
 			b.frame += samples.length;
 			b.now += 100;
 			for (const one of sleepers.splice(0)) one.at <= b.now ? one.done() : sleepers.push(one);
+			await settle();
+		}
+	};
+	/** The microphone gives exact zeros, as long as it is not another one. */
+	b.nothing = async (seconds) => {
+		for (let i = 0; i < Math.round(seconds * 10); i++) {
+			b.zeros += RATE / 10;
+			b.mic?.heard({ frame: b.frame, ms: b.now, samples: new Int16Array(RATE / 10), zeros: b.zeros });
+			b.frame += RATE / 10;
+			b.now += 100;
 			await settle();
 		}
 	};
@@ -209,6 +224,15 @@ async function take(b, seconds = 2, level = 0.1) {
 	b.changed();
 	await settle();
 	same("and is taken when it is back", [b.recorder.state.device, b.is, b.log.slice(3)], ["away", "setup listening", ["mic off", "mic on"]]);
+	b.has = "desk";
+	await b.press("device", "usb");
+	const opened = b.log.length;
+	for (let i = 0; i < 3; i++) {
+		b.changed();
+		await settle();
+	}
+	same("one that is in the list and does not open is not opened again and again", b.log.length, opened);
+	delete b.has;
 	await b.press("countIn", "0");
 	await b.push("start");
 	await b.speak(1);
@@ -476,7 +500,10 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 {
 	// The page is closed in the middle of a word, and was too busy for what came last.
 	const disk = { takes: new Map(), pieces: new Map() };
-	globalThis.IDBKeyRange = { bound: (from, to) => ({ has: ([take, n]) => take === from[0] && n <= to[1] }) };
+	globalThis.IDBKeyRange = { bound: (from, to) => ({ has: ([take, n]) => take === from[0] && n >= from[1] && n <= to[1] }) };
+	let most = 0;
+	/** What holds up a deletion, as a disk that is slow. */
+	let waits = null;
 	const asked = (result) => {
 		const one = { result };
 		queueMicrotask(() => one.onsuccess?.());
@@ -489,11 +516,15 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 					const all = {
 						objectStore: (name) => ({
 							put: (value) => void disk[name].set(name === "takes" ? value.id : `${value.take} ${value.n}`, value),
-							getAll: (range) => asked([...disk[name].values()].filter((value) => !range || range.has([value.take, value.n]))),
+							getAll(range, count = Infinity) {
+								const some = [...disk[name].values()].filter((value) => !range || range.has([value.take, value.n])).slice(0, count);
+								most = Math.max(most, some.length);
+								return asked(some);
+							},
 							delete: (key) => [...disk[name]].forEach(([name_, value]) => (typeof key === "string" ? name_ === key : key.has([value.take, value.n])) && disk[name].delete(name_)),
 						}),
 					};
-					queueMicrotask(() => all.oncomplete?.());
+					(waits ?? Promise.resolve()).then(() => all.oncomplete?.());
 					return all;
 				},
 			}),
@@ -514,12 +545,123 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("opened again the take is there", second.is, "recovery before");
 	await second.press("discard");
 	same("thrown away it lies aside, its end too, and the quick place is free", [second.is, written.size, disk.takes.size], ["idle", 0, 1]);
-	const [{ id }] = await second.recorder.aside();
-	check("it comes back", await second.recorder.putBack(id));
+	const [away] = await second.recorder.aside();
+	check("it comes back", await second.recorder.putBack(away.id));
 	same("and is asked about again", second.is, "recovery before");
 	await second.press("retry");
 	same("with its end", Math.round(second.sent.length * 10) / 10, 3.3);
 	same("and then nothing of it stays", [written.size, disk.takes.size, disk.pieces.size], [0, 0, 0]);
+
+	// The thread that stores beside the page had those 1.4 seconds too, cut in other places: each moment is there once.
+	const both = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await both.press("open");
+	await both.press("countIn", "0");
+	await both.push("start");
+	await both.speak(2);
+	const [[id]] = disk.takes;
+	both.late = first.late;
+	for (let n = 0; n < 13; n++) disk.pieces.set(`beside ${n}`, { take: id, n: both.frame + n * 800, frame: both.frame + n * 800, ms: both.now + n * 100, samples: first.late.slice(n * 800, n * 800 + 800) });
+	both.recorder.goes();
+	const after = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await after.recorder.look();
+	await after.press("retry");
+	same("what two threads stored of the same moment is there once", Math.round(after.sent.length * 10) / 10, 3.3);
+
+	// The browser was ended hard: the end of the take is only in the file that a thread of its own wrote.
+	const hard = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await hard.press("open");
+	await hard.press("countIn", "0");
+	await hard.push("start");
+	await hard.speak(2);
+	const memory = new ArrayBuffer(SAMPLES + 20 * RATE * 2);
+	new Int32Array(memory, COUNT, 2)[1] = RATE;
+	const ring = new Ring(memory);
+	first.late.forEach((sample, n) => ring.write(hard.frame, n, sample));
+	ring.done(hard.frame, first.late.length, hard.now);
+	const files = new Map([[[...disk.takes.keys()][0], memory]]);
+	const folder = {
+		getFileHandle: async (name) => ({ getFile: async () => ({ arrayBuffer: async () => files.get(name) ?? Promise.reject(Error("There is none.")) }) }),
+		removeEntry: async (name) => void files.delete(name),
+	};
+	const browser = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => folder }) } } });
+	const next = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await next.recorder.look();
+	await next.press("discard");
+	same("thrown away after that, the end is in the store and the file is gone", [next.is, files.size, disk.takes.size], ["idle", 0, 1]);
+	const [thrown] = await next.recorder.aside();
+	await next.recorder.putBack(thrown.id);
+	await next.recorder.end(thrown.id);
+	same("one that is back is not ended by a list that is older", [next.is, disk.takes.size], ["recovery before", 1]);
+	await next.press("retry");
+	same("and it is as long as it was", Math.round(next.sent.length * 10) / 10, 3.3);
+	if (browser) Object.defineProperty(globalThis, "navigator", browser);
+	else delete globalThis.navigator;
+
+	// Said again because it could not be saved: what was said before lies aside too.
+	const anew = bench({ keep: new Keeper({ store, locks: null, quick }), fails: { upload: 1 } });
+	await take(anew);
+	await anew.push("anew");
+	same("said again, the one before lies aside", [anew.recorder.state.phase, (await anew.recorder.aside()).length], ["recording", 1]);
+	await anew.speak(1);
+	await anew.press("stop");
+	await anew.press("keep");
+	for (const { id } of await anew.recorder.aside()) await anew.recorder.end(id);
+	same("and goes when it is cleared", [disk.takes.size, disk.pieces.size], [0, 0]);
+
+	// The page went before the store had the last lines of a whole script.
+	disk.takes.set("all", { id: "all", project: "whole", started: 1, whole: true, play: 5, marks: [{ code: "A01", ms: 5 }] });
+	quick.setItem("bopcut-voice:end:all", JSON.stringify({ take: { id: "all", project: "whole", started: 1, whole: true, play: 5, marks: [{ code: "A01", ms: 5 }, { code: "A02", ms: 900 }] }, pieces: [] }));
+	const [all] = await new Keeper({ store, locks: null, quick }).left("whole");
+	same("the last line that came up is known too", all.marks.length, 2);
+	await new Keeper({ store, locks: null, quick }).drop("all");
+
+	// So long that memory lets go of its later parts, which are in the store.
+	const hour = new Keeper({ store, locks: null, quick });
+	for (const frame of [0, 160e6, 170e6]) await hour.add("hour", { frame, ms: frame / 48, samples: new Int16Array(4800) });
+	same("a take of an hour keeps its end", (await hour.read("hour", { rate: 48000 })).map(({ frame }) => frame), [0, 160e6, 170e6]);
+
+	// A take waits for its project, and the microphone is opened for another one: its frames begin anew.
+	disk.pieces.clear();
+	Object.assign(globalThis, { indexedDB: store, onmessage: null, postMessage() {} });
+	await import("../../web/voice/keep-worker.js");
+	const tells = (data) => globalThis.onmessage({ data });
+	const line = () => ({ isShut: false, close() { this.isShut = true; } });
+	const [old, now] = [line(), line()];
+	const says = (to, samples) => to.onmessage({ data: { frame: 0, ms: Date.now(), samples: new Int16Array(samples), isWhole: true } });
+	tells({ line: old });
+	tells({ begin: "waits", rate: RATE, started: Date.now() - 50 });
+	says(old, 800);
+	await settle();
+	tells({ line: now });
+	says(now, 1);
+	await settle();
+	same("another microphone writes nothing into the take before", [disk.pieces.get("waits 0")?.samples.length, disk.pieces.size, old.isShut], [800, 1, true]);
+	tells({ begin: "next", rate: RATE, started: Date.now() - 50 });
+	await settle();
+	same("and is the next one's from its beginning on", disk.pieces.get("next 0")?.samples.length, 1);
+	for (const name of ["indexedDB", "onmessage", "postMessage"]) delete globalThis[name];
+	disk.pieces.clear();
+
+	// Half an hour and more: it is read in parts, each of which has its own time.
+	for (let n = 0; n < 1501; n++) disk.pieces.set(`long ${n}`, { take: "long", n, frame: n * 800, ms: n * 100, samples: new Int16Array(800) });
+	const long = new Keeper({ store, locks: null, quick });
+	most = 0;
+	const pieces = await long.read("long");
+	same("a long take is whole, and read in parts", [pieces.length, pieces.at(-1).frame, most], [1501, 1_200_000, 600]);
+
+	// A deletion that is done only after nobody waits for it any more.
+	quick.setItem("bopcut-voice:end:late", JSON.stringify({ take: { id: "late", project: "p" }, pieces: [] }));
+	let ends;
+	waits = new Promise((done) => (ends = done));
+	const real = globalThis.setTimeout;
+	globalThis.setTimeout = (does, ms, ...more) => real(does, Math.min(ms, 20), ...more);
+	await long.drop("late");
+	globalThis.setTimeout = real;
+	same("a slow deletion is not waited for", written.size, 1);
+	ends();
+	await settle();
+	same("and its end goes with it", written.size, 0);
 }
 {
 	const b = bench({ told: "busy" });
@@ -855,6 +997,60 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("the one of the system has the name of the real one, the longest that fits", nameOf({ device: "default", name: all[0].name }, all), all[2].name);
 	same("a chosen one its own", nameOf({ device: "a", name: "x" }, all), all[1].name);
 	same("without a list it is what the browser says", nameOf({ device: "z", name: "Built-in" }, []), "Built-in");
+}
+{
+	// A microphone that lives and gives nothing, from its first moment.
+	const b = bench();
+	const opens = () => b.log.filter((one) => one === "mic on").length;
+	await b.push("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.nothing(1.4);
+	same("nothing for a moment is left alone", opens(), 1);
+	await b.nothing(0.1);
+	same("then it is opened again, and the take goes on", [opens(), b.recorder.state.phase, b.log.includes("mic off")], [2, "recording", true]);
+	await b.speak(1);
+	same("who speaks is told that nothing was heard", b.is, "recording woke");
+	await b.speak(6);
+	same("for a while", b.is, "recording good");
+	await b.press("stop");
+	same("and again when it is done", b.is, "review take-gaps");
+	check("what was said lies where it was said", Math.abs(b.sent.length - 8.6) < 0.15, b.sent.length);
+}
+{
+	// One that is muted gives the same, and is not opened for ever.
+	const b = bench();
+	const opens = () => b.log.filter((one) => one === "mic on").length;
+	await b.push("open");
+	for (let i = 0; i < 12; i++) await b.nothing(1);
+	same("a muted one is opened again twice at the most, and it says that nothing comes", [opens(), b.is], [3, "setup silent"]);
+}
+{
+	// One that shuts itself off between the words, and one that dies in the middle.
+	for (const [shuts, wanted] of [[true, 1], [false, 2]]) {
+		const b = bench();
+		const opens = () => b.log.filter((one) => one === "mic on").length;
+		await b.push("open");
+		await b.press("countIn", "0");
+		await b.push("start");
+		await b.speak(1);
+		if (shuts) await b.nothing(0.5);
+		await b.speak(1);
+		await b.nothing(4);
+		same(shuts ? "a microphone that shuts itself off between words is left alone" : "one that dies in the middle of a take is opened again", opens(), wanted);
+	}
+}
+{
+	// Ended while it is being opened again: nothing stays open.
+	const b = bench();
+	await b.push("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(1);
+	void b.nothing(3);
+	await b.press("stop");
+	for (let i = 0; i < 20; i++) await settle();
+	same("a take that is ended meanwhile is kept, and no microphone stays on", [b.recorder.state.phase, b.log.filter((one) => one === "mic on").length], ["review", b.log.filter((one) => one === "mic off").length]);
 }
 {
 	/** The frames of a film that plays from second 3, and at which of them the take ends, or -1. */

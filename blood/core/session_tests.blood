@@ -570,3 +570,15 @@ test "what the warning of a shape says to send shows the thing, as it stands" {
         assert again.starts_with(r#"{"v":1,"ok":true,"seq":3"#) && !again.contains("warnings")
     }
 }
+
+test "the project without the step that is open is what it was before the hand took it" {
+    let s = writer("a", sample())
+    let before = saved(mut s)
+    let settled = r#"{"v":1,"do":"save","settled":true}"#
+    assert rest(s.ask(settled)) == before
+    let _ = s.ask(r#"{"v":1,"do":"begin","label":"Move"}"#)
+    assert line(s.ask(with(r#"{"v":1,"do":"again"}"#, rename("c1", "B")))).contains("\"ok\":true")
+    assert saved(mut s) != before && rest(s.ask(settled)) == before
+    let _ = s.ask(r#"{"v":1,"do":"end"}"#)
+    assert rest(s.ask(settled)) == saved(mut s)
+}

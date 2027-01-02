@@ -146,7 +146,7 @@ li:hover > :is(.pick, .of), :is(.pick, .of):focus-visible, .pick:checked, .of[ar
 #older [open] summary::before { transform: rotate(45deg); }
 #older h2 { margin: 0; color: var(--ink); font: 500 14px/1.4 var(--letters); }
 #older ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 4px 16px; margin: 8px 0 0; padding: 0; list-style: none; }
-#older li button { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 52px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
+#older li :is(button, .lost) { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 52px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
 #older li button:hover { background: var(--soft); }
 #older .room { flex: none; width: 64px; border-radius: 6px; }
 #older .room .sign { width: 20px; height: 20px; }
@@ -155,7 +155,7 @@ li:hover > :is(.pick, .of), :is(.pick, .of):focus-visible, .pick:checked, .of[ar
 #older small { color: var(--quiet); font-size: inherit; font-variant-numeric: tabular-nums; }
 #older .bring { flex: none; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; font-weight: 500; }
 #older[aria-busy="true"] li button { cursor: default; }
-#older ul + .plain { margin-top: 8px; }
+#older ul ~ .plain { margin: 8px 8px 0 0; }
 #older .line { margin: 8px 0 0; color: var(--bad); }
 #older .line:empty { display: none; }
 #older .link { min-height: 28px; padding: 0; border: 0; background: none; color: var(--quiet); text-decoration: underline; text-underline-offset: 3px; }

@@ -5,6 +5,7 @@
 //   <project>/words/<file id>.json   the words of a recording
 //   <project>/loud/<file id>.json    how loud a recording is as it goes on (hear.js)
 //   <project>/measured/<file id>.json  the way of a point, the shake, scene changes: what was measured before (measure.js)
+//   <project>/removed.json, removed/  files that were thrown away, as an earlier version kept them: they are taken over (`#withBefore`)
 //   <project>/exports/                 what an agent had written for another program: a timeline, captions
 //   <project>/chat/<file id>.json    how much was written beside it, for one of a stream (chat.js)
 //   <project>/versions/              the earlier versions (versions.js)
@@ -22,9 +23,9 @@
 // `<name>.damaged-<time>`. They are read and written in one go, without waiting: they are small, and a call that is
 // given one is made in the same breath (agents.js).
 
-import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { isDevice, line, safeName } from "./names.js";
 import { carried, removedIn } from "../web/removed-lists.js";
 import { Refusal } from "./refusal.js";
@@ -44,10 +45,34 @@ export const LARGEST_TEMPLATE = 256 << 10;
 const MOST_TEMPLATES = 300;
 
 const COPY = ".copy";
+const BACK = ".back";
+/** Two times of a disk within this are one moment: a stick counts in steps of two seconds. Milliseconds. */
+const NEAR = 2000;
 let writes = 0;
 
-/** The value in a small JSON file, or null. */
-export function read(file) {
+/** What is known of a list that came back from its copy (`Outside.cameBack`), or null. */
+function backOf(file) {
+	try {
+		return JSON.parse(readFileSync(`${file}${BACK}`, "utf8"));
+	} catch {
+		return null;
+	}
+}
+
+/** Whether a file came to the disk while a list was written down that is lost now: after its copy, and before that took its place. */
+export function cameIn({ since, until }, path) {
+	const about = statSync(path, { throwIfNoEntry: false });
+	if (!about?.isFile()) return false;
+	// A file that was copied or got a second name can have the time of the one it came from: any of its times counts.
+	const { mtimeMs, ctimeMs, birthtimeMs } = about;
+	return Math.max(mtimeMs, ctimeMs, birthtimeMs) >= since - NEAR && Math.min(mtimeMs, birthtimeMs || Infinity) <= until + NEAR;
+}
+
+/**
+ * The value in a small JSON file, or null. `back(since)` is called when it can't be read and its copy counts, written at
+ * `since`, in milliseconds: what came into the file after that is not in it. Without a copy that is 0.
+ */
+export function read(file, back = () => {}) {
 	const bytes = existsSync(file) ? readFileSync(file) : null;
 	if (bytes)
 		try {
@@ -55,11 +80,14 @@ export function read(file) {
 		} catch {
 			// Its copy, below.
 		}
-	return existsSync(`${file}${COPY}`) ? fromCopy(file, bytes) : null;
+	const has = existsSync(`${file}${COPY}`);
+	const value = has ? fromCopy(file, bytes, back) : null;
+	if (value === null && (bytes || has)) back(0);
+	return value;
 }
 
 /** What the copy of a file says that is spoilt (`bytes`) or gone. It takes its place. Null when it can't be read either. */
-function fromCopy(file, bytes) {
+function fromCopy(file, bytes, back) {
 	let text;
 	let value;
 	try {
@@ -68,6 +96,7 @@ function fromCopy(file, bytes) {
 	} catch {
 		return null;
 	}
+	back(statSync(`${file}${COPY}`).mtimeMs);
 	// The spoilt one gets a second name first, and its own goes over to the good one in one go: at no moment is there none.
 	const aside = `${file}.damaged-${Date.now()}`;
 	try {
@@ -106,9 +135,19 @@ export function put(file, text, how = {}) {
 	} catch (error) {
 		// Throwing something away has to work on a full disk too: the room of the copy is enough for the file, which is
 		// whole all the time, and the copy is made again after it.
-		if (!isFull(error) || !how.copy || !existsSync(file) || !existsSync(`${file}${COPY}`)) throw error;
+		if (!isFull(error) || !how.copy || !existsSync(`${file}${COPY}`) || !isWhole(file)) throw error;
 		rmSync(`${file}${COPY}`, { force: true });
 		putOnce(file, text, how);
+	}
+}
+
+/** Whether a file can be read by itself. Else its copy is all there is. */
+function isWhole(file) {
+	try {
+		JSON.parse(readFileSync(file, "utf8"));
+		return true;
+	} catch {
+		return false;
 	}
 }
 
@@ -135,13 +174,36 @@ function putOnce(file, text, { copy = false, flush = copy }) {
 		rmSync(beside, { force: true });
 		throw error;
 	}
-	if (!flush) void toDisk(file);
+	if (!flush) void (process.platform === "win32" ? inOneGo(file) : toDisk(file));
 	if (!copy) return;
 	try {
 		writeFileSync(`${file}${COPY}`, text);
 	} catch {
 		// The file itself is there.
 	}
+}
+
+/** Those that are given to the disk in a moment. */
+const soon = new Set();
+/**
+ * As `toDisk`, for Windows: it gives nobody the name of a file that is open, and the next `put` of it, which waits there,
+ * would keep this from closing it. So it is open only as long as nothing else can happen.
+ */
+function inOneGo(file) {
+	if (soon.has(file)) return;
+	soon.add(file);
+	setImmediate(() => {
+		soon.delete(file);
+		let one;
+		try {
+			one = openSync(file, "r+");
+			fsyncSync(one);
+		} catch {
+			// It is gone again, or another one.
+		} finally {
+			if (one !== undefined) closeSync(one);
+		}
+	});
 }
 
 async function toDisk(file) {
@@ -214,14 +276,67 @@ export class Outside {
 	}
 
 	kept(project, pack) {
-		const value = read(this.#in(project, "kept", pack, PACKAGE));
-		return pack === "media" ? atHome(value, `${this.root}/${project}`) : value;
+		return pack === "media" ? atHome(this.#bin(project), `${this.root}/${project}`) : read(this.#in(project, "kept", pack, PACKAGE));
+	}
+
+	/** The projects where nothing lies beside the list of the files any more that belongs in it. */
+	#joined = new Set();
+
+	/** The list of the files of a project as it is written down. */
+	#bin(project) {
+		const file = this.#in(project, "kept", "media", PACKAGE);
+		const value = read(file, (since) => this.#back(file, since));
+		if (!value || this.#joined.has(project)) return value;
+		const beside = `${this.root}/${project}/removed.json`;
+		const before = [beside, `${beside}${COPY}`].some((one) => existsSync(one)) ? read(beside) : null;
+		const known = new Map();
+		const now = Array.isArray(before) ? this.#withBefore(project, value, before, known) : value;
+		try {
+			if (now !== value) {
+				for (const [id, { words, loud }] of known) {
+					if (words && !this.words(project, id)) this.setWords(project, id, words);
+					if (loud && !this.loud(project, id)) this.setLoud(project, id, loud);
+				}
+				write(file, now, { copy: true });
+				write(beside, null);
+				rmSync(`${this.root}/${project}/removed`, { recursive: true, force: true });
+			}
+			this.#joined.add(project);
+		} catch {
+			// A full disk: it counts all the same, and is written down another time.
+		}
+		return now;
+	}
+
+	/**
+	 * The list with the files that were thrown away while that had a list of its own, `removed.json`: `[{ at, file }]` with
+	 * their places, the oldest first. Their days begin now. `known` gets the words and the loudness of each, which lie in
+	 * `removed/<id>.json`, by the id it has here.
+	 */
+	#withBefore(project, bin, before, known) {
+		const there = removedIn(bin);
+		const files = [...(Array.isArray(bin.files) ? bin.files : []), ...there.map(({ name: id, item }) => ({ ...item, id }))];
+		const ids = new Set(files.map((file) => file?.id));
+		// The folder of a project may be another one by now.
+		const placeOf = (file) => (file?.copied ? basename(String(file.path).replaceAll("\\", "/")) : file?.path);
+		const places = new Set(files.map(placeOf));
+		const came = [];
+		for (const { at: place, file } of before.filter((one) => typeof one?.file?.id === "string")) {
+			// It is back, or was written down here and the other list could not be taken away any more.
+			if (places.has(placeOf(file))) continue;
+			let { id } = file;
+			for (let n = 2; ids.has(id); n += 1) id = `${file.id.slice(0, 50)}-${n}`;
+			ids.add(id);
+			if (isFileId(file.id) && isFileId(id)) known.set(id, read(this.#in(project, "removed", file.id, FILE)) ?? {});
+			came.unshift({ at: Date.now(), list: "files", name: id, item: { ...file, id }, place: Number(place) || 0 });
+		}
+		return { ...bin, ...(came.length + there.length && { removed: [...came, ...there] }) };
 	}
 
 	/** `isFinal(id)` says of what goes out of a list with this that it goes for good. `isWhole`: `value` says itself what was thrown away. */
 	setKept(project, pack, value, { isFinal, isWhole = pack !== "media" } = {}) {
 		const file = this.#in(project, "kept", pack, PACKAGE);
-		const now = isWhole ? value : carried(pack, read(file), value, { isFinal });
+		const now = isWhole ? value : carried(pack, this.#bin(project), value, { isFinal });
 		write(file, now, { copy: true });
 		if (pack === "media") this.#away.set(project, removedIn(now).map(({ name }) => name));
 	}
@@ -236,6 +351,35 @@ export class Outside {
 	/** Forgets what was known of a project: another one may come under its name. */
 	forget(project) {
 		this.#away.delete(project);
+		this.#joined.delete(project);
+	}
+
+	/** Writes down that the list of the files came back from its copy, before it does: who stops here finds it spoilt again. */
+	#back(file, since) {
+		const was = backOf(file);
+		try {
+			writeFileSync(`${file}${BACK}`, JSON.stringify({ since: Math.min(since, was?.since ?? Infinity), until: Date.now() }));
+		} catch {
+			// Nothing can be written: then the copy does not take its place either.
+		}
+	}
+
+	/**
+	 * Whether the list of the files of a project came back from its copy: `{ since, until, done }`, else null. Files that came
+	 * into the folder in that time may be named nowhere (`cameIn`): agents.js takes them up again, then it is `done`.
+	 */
+	cameBack(project) {
+		const file = this.#in(project, "kept", "media", PACKAGE);
+		if (!existsSync(file) && !existsSync(`${file}${COPY}`)) return null;
+		this.kept(project, "media");
+		return backOf(file);
+	}
+
+	/** They were looked at. What could not be taken up still is no loose file. */
+	lookedAfter(project) {
+		const file = this.#in(project, "kept", "media", PACKAGE);
+		const was = backOf(file);
+		if (was) put(`${file}${BACK}`, JSON.stringify({ ...was, done: true }));
 	}
 
 	library(pack) {
@@ -291,6 +435,9 @@ export class Outside {
 		if (file && Buffer.byteLength(JSON.stringify(file)) > LARGEST_TEMPLATE) throw new Refusal("call", `This template is larger than ${LARGEST_TEMPLATE >> 10} kB. Save fewer clips.`);
 		const path = `${this.root}/.library/templates/${id}.json`;
 		if ((!file || replaces) && existsSync(path)) {
+			// A spoilt one comes back from its copy first. Then that goes: left alone it would bring the template back.
+			read(path);
+			rmSync(`${path}${COPY}`, { force: true });
 			mkdirSync(this.removedTemplates, { recursive: true });
 			const away = `${this.removedTemplates}/${Date.now()}-${id}.json`;
 			if (!file) renameSync(path, away);
@@ -301,7 +448,7 @@ export class Outside {
 					copyFileSync(path, away);
 				}
 		}
-		if (file) write(path, file, { flush: true });
+		if (file) write(path, file, { copy: true });
 	}
 
 	/** The words of a file, or null. */
@@ -311,7 +458,7 @@ export class Outside {
 	}
 
 	setWords(project, file, list) {
-		write(this.#in(project, "words", file, FILE), Array.isArray(list) && list.length ? list : null);
+		write(this.#in(project, "words", file, FILE), Array.isArray(list) && list.length ? list : null, { copy: true, flush: false });
 	}
 
 	/** Takes away what is kept of a file that is gone for good: its words, its chat and what was measured of it. */
