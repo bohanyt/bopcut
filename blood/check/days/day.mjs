@@ -306,7 +306,7 @@ export function parts(day) {
 			const lines = "#script li:not([aria-hidden])";
 			const hums = (hertz) => page.evaluate((hertz) => window.hums(hertz), hertz);
 			const is = (phase) => page.locator(`#voice-during[data-phase="${phase}"]:not([hidden])`).waitFor({ timeout: 12000 }).catch(async () => {
-				throw Error(`the recorder is not at "${phase}". The page says "${await p.note()}"`);
+				throw Error(`the recorder is not at "${phase}" but at "${await page.evaluate(() => document.querySelector("#voice-during")?.dataset.phase)}". The page says "${await p.note()}"`);
 			});
 			const idle = () => until(() => document.querySelector("#voice-during").hidden, null, 12000);
 			const spoken = async () => (await clips()).filter(({ params }) => params?.["voice.takes"]).sort((a, b) => a.startTime - b.startTime);
