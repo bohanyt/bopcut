@@ -11,3 +11,4 @@ green layout 0s
 green wants 0s
 green frames without a page 0s
 green page test 2s
+green subject daily 28s
