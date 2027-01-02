@@ -92,7 +92,7 @@ fn Editor.look_offer(mut s: Editor) {
     s.end_offer()
     // The newest recording is the one for a game and a face.
     let last = clips[0].clone()
-    for id in clips { if s.scene().clip(id) is .Some(c) { if source_of(c) == Option.Some(media[media.len() - 1].clone()) { last = id.clone() } } }
+    for id in media { for one in s.came([id.clone()]) { if s.can_halve(one) { last = one.clone(); break } } }
     s.offers.push(Offer { scene: scene.clone(), clip: last, media })
 }
 
@@ -124,7 +124,7 @@ fn Editor.offer_parts(s: Editor) -> Vec<Part> {
     let now = s.offer_here() ?? return []
     let many = now.media.len() > 1
     let out: Vec<Part> = [text_part("wider", s.t(if many { "These clips leave bars" } else { "This clip is wider than the frame" }), "quiet"), press_part("fill", s.t("Fill the frame"), true)]
-    if !many && s.can_halve(now.clip) { out.push(press_part("halves", s.t("Game and face"), true)) }
+    if s.can_halve(now.clip) { out.push(press_part("halves", s.t("Game and face"), true)) }
     out.push(press_part("keep", s.t("Keep the bars"), true))
     out
 }
