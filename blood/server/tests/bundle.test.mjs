@@ -54,7 +54,7 @@ async function film(t) {
 	);
 	const [id] = await from.rooms.list();
 	const bin = from.outside.kept(id, "media");
-	from.outside.setKept(id, "media", { files: bin.files.map((file) => (file.id === "lost" ? { ...file, path: `${from.footage}/away/lost.mp4` } : file)) });
+	from.outside.setKept(id, "media", { files: bin.files.map((file) => ({ ...file, ...(file.id === "lost" && { path: `${from.footage}/away/lost.mp4` }), ...(file.id === "logo" && { original: `${from.footage}/away/logo.heic` }) })) });
 	return { ...from, id };
 }
 

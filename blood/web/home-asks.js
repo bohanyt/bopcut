@@ -1,5 +1,7 @@
 // The menus and the questions of the first page (home.js).
 import { lengthOf, shapeOf } from "./project-facts.js";
+import { removedList } from "./removed.js";
+import { DAYS } from "./removed-lists.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -120,15 +122,34 @@ export const askFolder = (title) =>
 		field.focus();
 	});
 
-/** Asks whether these are to be deleted for good. */
+/** Asks whether these are to be deleted. */
 export function askAway(names, does) {
-	const [title, text] =
-		names.length === 1
-			? [say(`Delete "${names[0]}"?`, `Hapus "${names[0]}"?`), say("The project and its files in the editor's folder are gone for good, also the videos an AI exported there. Your own files stay.", "Proyek dan filenya di folder editor hilang selamanya, termasuk video yang di-export AI di situ. File aslimu tetap ada.")]
-			: [say(`Delete these ${names.length} projects?`, `Hapus ${names.length} proyek?`), say("The projects and their files in the editor's folder are gone for good, also the videos an AI exported there. Your own files stay.", "Semua proyek itu dan filenya di folder editor hilang selamanya, termasuk video yang di-export AI di situ. File aslimu tetap ada.")];
+	const title = names.length === 1 ? say(`Delete "${names[0]}"?`, `Hapus "${names[0]}"?`) : say(`Delete these ${names.length} projects?`, `Hapus ${names.length} proyek?`);
+	const text = say(`You can put ${names.length === 1 ? "it" : "them"} back for ${DAYS} days, under Recently deleted. Your own files stay.`, `Masih bisa dikembalikan selama ${DAYS} hari, di Baru dihapus. File aslimu tetap ada.`);
 	const stay = button(say("Cancel", "Batal"), "plain", () => dialog.close());
 	const dialog = ask(title, make("p", { textContent: text }), make("footer", {}, stay, button(say("Delete", "Hapus"), "main bad", () => (dialog.close(), does()))));
 	stay.focus();
+}
+
+/** Shows what was thrown away, until it is closed. `changed()` is called when something came back or went for good. */
+export async function showRemoved(changed) {
+	const why = make("p", { className: "why" });
+	why.setAttribute("role", "status");
+	const done = button(say("Done", "Selesai"), "main", () => dialog.close());
+	const { element, show } = removedList({
+		// The window has the name.
+		headed: "",
+		async changed() {
+			why.textContent = "";
+			await changed();
+			if (element.hidden) dialog.close();
+			else done.focus();
+		},
+		fails: (error) => (why.textContent = error.message),
+	});
+	await show();
+	const dialog = ask(say("Recently deleted", "Baru dihapus"), element, why, make("footer", {}, done));
+	done.focus();
 }
 
 /** What is known of a project. */

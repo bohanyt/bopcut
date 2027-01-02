@@ -6,7 +6,6 @@ import { allChosen, choose, choosesFrom, hasTiles, isChosen, keyOf, nowChosen, s
 import { held } from "./hands.js";
 import { keysFirst, toEditor, toolOf, typesIn } from "./keys.js";
 import { TILE } from "./panel.js";
-import { undoesRemoval } from "./removing.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -33,11 +32,7 @@ function rowBelow({ add, goes, menu, offers }) {
 	};
 	const close = button("chosen none", "close", () => choose([]));
 	const go = button("chosen add", "", () => add(allChosen()));
-	const more = button("chosen menu", "menu", (event) => {
-		// The panel around it would give the keys back to the timeline (chrome.js), and the menu has them now.
-		event.stopPropagation();
-		menu(allChosen(), more);
-	});
+	const more = button("chosen menu", "menu", () => menu(allChosen(), more));
 	const row = Object.assign(document.createElement("div"), { id: "chosen", role: "toolbar", hidden: true });
 	row.append(close, count, go, more);
 	return {
@@ -219,7 +214,6 @@ function takesKey(event, bin, { remove }) {
 		if (/^(Arrow|Home|End|Delete|Backspace)/.test(key)) return false;
 	}
 	if (withCtrl) {
-		if (toolOf(event) === "undo") return !event.repeat && undoesRemoval();
 		// With none chosen it is the timeline's.
 		if (shiftKey || key.toLowerCase() !== "a" || !allChosen().length) return false;
 		choose(tiles().map(keyOf), nowChosen().from);

@@ -50,6 +50,8 @@ import { toText } from "../web/host/message.js";
 import { Packs } from "./packs.js";
 import { familiesIn, OwnFonts, shelfOf } from "./fonts.js";
 import { isAgent, People } from "./people.js";
+import { Removed } from "./removed.js";
+import { removedIn } from "../web/removed-lists.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
 import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js";
@@ -687,6 +689,9 @@ export class Agents {
 		this.files = files;
 		// The files that the person's own templates play (templates.js).
 		this.templates = new Templates({ root: rooms.root, outside, files });
+		// What was thrown away, until it is put back or its time is over (removed.js).
+		this.removed = new Removed({ root: rooms.root, rooms, outside, files, templates: this.templates });
+		rooms.hearSteps?.((project, step) => this.removed.stepped(project, step));
 		// Skills, styles, templates, fonts and sounds that others made (packs.js).
 		this.packs = packs;
 		// Fonts that were fetched for texts, for every project (fonts.js).
@@ -1036,7 +1041,8 @@ export class Agents {
 	async #takeAllUp(project, back) {
 		const folder = this.outside.copies(project);
 		const bin = this.outside.kept(project, "media") ?? {};
-		const named = new Set((bin.files ?? []).map((file) => basename(String(file.path ?? ""))));
+		// What was thrown away is not lost: it lies aside (removed.js).
+		const named = new Set([...(bin.files ?? []), ...removedIn(bin).map(({ item }) => item)].map((file) => basename(String(file?.path ?? ""))));
 		const files = [];
 		for (const name of (await this.files.copies(project)).sort()) {
 			const path = `${folder}/${name}`;
@@ -1078,7 +1084,9 @@ export class Agents {
 
 	/** Takes a file that was sent away again, unless the project has it in its bin by now. */
 	async #dropUnused(project, path) {
-		if (!(this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path)) await this.files.drop(project, path);
+		const bin = this.outside.kept(project, "media") ?? {};
+		// One that was thrown away is somebody's too (removed.js).
+		if (![...(bin.files ?? []), ...removedIn(bin).map(({ item }) => item)].some((one) => one?.path === path)) await this.files.drop(project, path);
 	}
 
 	/** The id of the file of the project that has this name, or had it when it came, and the same bytes. */
@@ -1364,18 +1372,21 @@ export class Agents {
 		return made.got.project;
 	}
 
-	/** Deletes a project: only the person asks for that. What is being fetched for it stops. */
+	/** Throws a project away: only the person asks for that. What is being fetched for it stops. Answers by what key it comes back (removed.js). */
 	async remove(project) {
 		const running = [...this.#jobs].filter(([key, { over }]) => !over && (key.startsWith(`fetch ${project} `) || key.startsWith(`full ${project} `))).map(([, job]) => job);
 		for (const { end } of running) end.abort();
 		// What has just arrived would be put into a folder that is gone.
 		await within(Promise.all([this.elsewhere.stop(project), ...running.map(({ done }) => done)]), ENDS_WITHIN);
-		await this.rooms.remove(project);
+		const away = await this.rooms.remove(project);
+		this.outside.forget(project);
 		this.#origins.delete(project);
 		this.#pointed.delete(project);
+		this.removed.sweepSoon();
 		for (const key of this.#away.keys()) if (key.startsWith(`${project}\n`)) this.#away.delete(key);
 		for (const key of this.#missed.keys()) if (key.startsWith(`full ${project} `)) this.#missed.delete(key);
 		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
+		return `project/${away}`;
 	}
 
 	#letGo() {
@@ -1812,7 +1823,7 @@ export class Agents {
 			return late;
 		} finally {
 			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
-			for (const op of ops) if (op?.[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
+			for (const op of ops) if (op?.[STILL]) this.#takeOut(seat, project, op[STILL]);
 			// What came with a template that was refused goes too.
 			for (const op of ops) this.#unbrought(seat, project, op?.[OUTSIDE]?.brought);
 			// A copy whose file did not come into the bin after all goes again.
@@ -1876,7 +1887,7 @@ export class Agents {
 					const { [STILL]: old, [HELD]: _held, ...raw } = ready[i];
 					if (old) {
 						delete raw.image;
-						this.#send(seat, project, { do: "media.remove", media: old }, false);
+						this.#takeOut(seat, project, old);
 					}
 					// The others keep what was brought for them.
 					ops[i] = ready[i] = round > 3 ? { do: raw.do, [REFUSED]: "The moment to hold changes each time it is looked up. Send freeze alone." } : await this.#pictured(seat, project, raw, moment);
@@ -1960,7 +1971,7 @@ export class Agents {
 				}
 				// Another writer may have moved the word that says when.
 				if (Object.keys(raw).some((key) => typeof op[key] === "number" && typeof raw[key] !== "number")) {
-					if (op[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
+					if (op[STILL]) this.#takeOut(seat, project, op[STILL]);
 					ops[i] = op = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, project, raw)));
 				}
 				this.again += 1;
@@ -2289,7 +2300,7 @@ export class Agents {
 					try {
 						await this.#keepSound(seat, project, background, { name: `${name} background.wav`, duration: long, origin: `${origin} background`, words: [], heard: all });
 					} catch (error) {
-						this.#send(seat, project, { do: "media.remove", media: first }, false);
+						this.#takeOut(seat, project, first);
 						throw error;
 					}
 				});
@@ -3295,9 +3306,20 @@ export class Agents {
 		}
 	}
 
+	#isOwn = false;
+	/** Takes a file out again that the server itself brought in for something that came to nothing: it goes for good. */
+	#takeOut(seat, project, media) {
+		this.#isOwn = true;
+		try {
+			return this.#send(seat, project, { do: "media.remove", media }, false);
+		} finally {
+			this.#isOwn = false;
+		}
+	}
+
 	/** Takes the files that came with a template out again. One that a clip plays stays: the package says so. */
 	#unbrought(seat, project, brought = []) {
-		for (const media of brought) this.#send(seat, project, { do: "media.remove", media }, false);
+		for (const media of brought) this.#takeOut(seat, project, media);
 	}
 
 	/** An answer whose files are being kept, when they are; it is none when they can't be. */
@@ -3513,8 +3535,6 @@ export class Agents {
 		if (things.has("script")) filled.script = scriptOf(this, project) ?? "";
 		if (things.has("tools")) own.tools = this.tools;
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
-		// A new file gets none of their ids: a clip that an undo brings back would play it.
-		if (name === "media.add") own.kept = { ...own.kept, removed: this.outside.removed(project).map(({ file }) => file.id) };
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
 		if (things.has("packs") && name.endsWith(".panel")) this.packs.readForPage();
 		if (things.has("templates")) {
@@ -3693,7 +3713,9 @@ export class Agents {
 		if (name === "review.restore" && Array.isArray(got.media)) {
 			// Files the version shows again: those that left the bin meanwhile are to be brought in again.
 			const bin = (this.outside.kept(project, "media")?.files ?? []).map((file) => file.id);
-			const missing = got.media.filter((id) => !bin.includes(id));
+			const back = this.outside.away(project);
+			// Those that were thrown away and can come back do that by themselves (removed.js).
+			const missing = got.media.filter((id) => !bin.includes(id) && !back.includes(id));
 			delete got.media;
 			if (missing.length) got.missing = missing;
 		}
@@ -3703,8 +3725,16 @@ export class Agents {
 			const were = (this.outside.kept(project, "media")?.files ?? []).filter((file) => out.includes(file.id));
 			step.back.push(() => this.#inBinAgain(project, were));
 		}
+		// What the server itself takes out again, as what came for a step that was refused, nobody threw away.
+		const isOwn = name === "media.remove" && this.#isOwn;
+		if (name === "media.add" && this.outside.away(project).includes(got.media)) {
+			// The same file as one that was thrown away comes in as a new one.
+			const words = this.outside.words(project, got.media);
+			if (step) step.back.push(() => this.outside.setWords(project, got.media, words));
+			this.outside.forgetFile(project, got.media);
+		}
 		if (got.kept !== undefined && things.has("kept")) {
-			this.outside.setKept(project, pack, got.kept);
+			this.outside.setKept(project, pack, got.kept, isOwn ? { isFinal: (id) => out.includes(id) } : {});
 			// The pages show the bin: they ask for it again.
 			if (pack === "media" && !step?.tellsLater) this.rooms.tell?.(project, { e: "files" });
 		}
@@ -3726,7 +3756,14 @@ export class Agents {
 			}
 			delete got.words;
 		}
-		if (out.length) {
+		if (name === "media.remove" && !isOwn) {
+			// Its copy, its words and what was measured of it stay as long as it can come back (removed.js).
+			const go = () => void (this.outside.away(project).includes(got.media) && this.#notFull(project, got.media));
+			if (step) step.gone.push(go);
+			else go();
+			delete got.copy;
+			this.removed.sweepSoon();
+		} else if (out.length) {
 			// What was heard in a file goes with it, and its copy in the project's folder.
 			const copies = [got.copy, ...(got.drops ?? [])].filter(Boolean);
 			for (const id of out) step?.worded?.delete(id);
@@ -3751,57 +3788,27 @@ export class Agents {
 	}
 
 	/**
-	 * Takes files out of the bin for the person, all in one go, so that they can come back (`backFor`): what the bin had of
-	 * them is kept, and their copies stay in the project's folder until the person clears it (bundle.js). Answers which
-	 * are `gone`, and which `stay`, as clips need them.
+	 * Takes files out of the bin for the person, all in one go; they can come back (removed.js). Answers which are `gone`,
+	 * and which `stay`, as clips need them.
 	 */
 	async takeFor(project, ids) {
-		return this.#forFiles(project, ids, (seat) => {
+		if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string")) return no('"media" is a list of ids, as ["take-1","take-2"].');
+		const work = ({ seat }) => {
 			const [gone, stay] = [[], []];
+			const there = new Set((this.outside.kept(project, "media")?.files ?? []).map((file) => file.id));
 			for (const id of ids) {
-				const files = this.outside.kept(project, "media")?.files ?? [];
-				const at = files.findIndex((file) => file.id === id);
 				// Another page was faster.
-				if (at < 0) continue;
-				// What would erase its copy is collected in `gone` of this step, and never done.
-				const taken = this.#send(seat, project, { do: "media.remove", media: id }, { back: [], gone: [], tellsLater: true });
-				if (!taken.ok) {
-					stay.push(id);
-					continue;
+				if (!there.has(id)) continue;
+				if (!this.#send(seat, project, { do: "media.remove", media: id }, { back: [], gone: [], tellsLater: true }).ok) stay.push(id);
+				else {
+					this.#notFull(project, id);
+					gone.push(id);
 				}
-				this.#notFull(project, id);
-				this.outside.keepRemoved(project, { at, file: files[at] });
-				gone.push(id);
 			}
 			if (gone.length) this.rooms.tell?.(project, { e: "files" });
-			return { gone, stay };
-		});
-	}
-
-	/** Puts files that were taken out (`takeFor`) where they stood in the bin. Answers which came `back`: not one whose name another file has by now, or whose copy was cleared. */
-	async backFor(project, ids) {
-		return this.#forFiles(project, ids, () => {
-			const bin = this.outside.kept(project, "media") ?? {};
-			const files = [...(bin.files ?? [])];
-			const back = [];
-			// The last one that went is the first to come, so that each place is right again.
-			for (const { at, file } of this.outside.removed(project).reverse()) {
-				if (!ids.includes(file.id) || files.some((one) => one.id === file.id)) continue;
-				files.splice(Math.min(at, files.length), 0, file);
-				back.push(file.id);
-			}
-			if (back.length) {
-				this.outside.setKept(project, "media", { ...bin, files });
-				this.outside.putBack(project, back);
-				this.rooms.tell?.(project, { e: "files" });
-			}
-			return { back };
-		});
-	}
-
-	async #forFiles(project, ids, does) {
-		if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string")) return no('"media" is a list of ids, as ["take-1","take-2"].');
-		return this.#at(project, "page", ({ seat }) => ({ ok: true, got: does(seat) })).catch((error) => {
+			return { ok: true, got: { gone, stay, keys: gone.map((id) => `file/${project}/${id}`) } };
+		};
+		return this.#at(project, "page", work).catch((error) => {
 			if (error?.name === "Refusal") return no(error.message);
 			throw error;
 		});

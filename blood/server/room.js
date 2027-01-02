@@ -12,8 +12,6 @@
 // while a write failed until it works again, one while nobody listens until the project is closed.
 // A project that is open and quiet has none, and nothing is asked again and again.
 
-import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
 import { whoOf, whoSent } from "../web/host/host.js";
 import { failure, idsIn, spokenOf, TAKEN, toBytes, toText } from "../web/host/message.js";
 import { disk as realDisk, renameSoon, whyNotWritten } from "./disk.js";
@@ -21,6 +19,7 @@ import { FORMAT } from "./format.js";
 import { Lock } from "./lock.js";
 import { isAgent } from "./people.js";
 import { Refusal } from "./refusal.js";
+import { idOfRemoved, removedName } from "./removed-name.js";
 import { isNewer, isProject, makeProject, Store } from "./store.js";
 import { Versions } from "./versions.js";
 
@@ -534,6 +533,7 @@ export class Room {
 		if (answer.answer === "accepted") {
 			this.delivered = answer.number;
 			this.options.people?.add(this.id, who.writer, step);
+			this.options.stepped?.(this.id, step);
 			for (const listener of this.listeners) this.#sendStep(listener, answer.number, step);
 		} else {
 			const { v, ok, answer: said, trap, writer, ...why } = rest;
@@ -748,9 +748,9 @@ export class Rooms {
 	}
 
 	/**
-	 * Deletes a project with everything in its folder. Its room is closed first, and who listens to it
-	 * hears that it is gone. The folder gets another name before anything in it goes, so that no half
-	 * of a project is ever left: refused when another server or program has it.
+	 * Throws a project away with everything in its folder. Its room is closed first, and who listens to it
+	 * hears that it is gone. The folder only gets another name, as which it lies there until it is put back or goes for
+	 * good (removed.js): refused when another server or program has it. Answers that name.
 	 */
 	async remove(id) {
 		const folder = this.folderOf(id);
@@ -759,18 +759,44 @@ export class Rooms {
 		try {
 			await (await this.#rooms.get(id)?.catch(() => null))?.close();
 			this.options.people?.take(id);
-			const lock = await Lock.take(folder, { disk: this.disk, owner: this.owner });
-			const away = `${this.root}/.deleted-${randomUUID()}`;
-			await lock.free();
+			// A full disk takes no lock. Who holds one is told of before that.
+			const lock = await Lock.take(folder, { disk: this.disk, owner: this.owner }).catch((error) => {
+				if (error?.code !== "ENOSPC" && error?.code !== "EDQUOT") throw error;
+			});
+			const away = removedName(id);
+			await lock?.free();
 			try {
-				await renameSoon(folder, away);
+				await renameSoon(folder, `${this.root}/${away}`);
 			} catch (error) {
 				throw new Refusal("trouble", `A file of this project is in use, so nothing was deleted (${error.code}). Close what plays it and try again.`);
 			}
-			await rm(away, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+			return away;
 		} finally {
 			this.#going.delete(id);
 		}
+	}
+
+	/** Puts a project back that was thrown away, `away` as `remove` answered it. Another one that has its id by now keeps that. Answers `{ id, name }`. */
+	async back(away) {
+		const was = idOfRemoved(away);
+		const all = new Set(await this.disk.list(this.root));
+		if (!was || !all.has(away)) throw new Refusal("gone", "This is gone for good.");
+		let id = was;
+		for (let n = 2; all.has(id) || this.#going.has(id); n += 1) id = `${was.slice(0, 74)}-${n}`;
+		await renameSoon(`${this.root}/${away}`, this.folderOf(id));
+		const text = await this.disk.read(`${this.root}/${id}/project.json`).catch(() => null);
+		let name = id;
+		try {
+			name = JSON.parse(toText(text)).metadata.name || id;
+		} catch {
+			// It is there by its id.
+		}
+		return { id, name };
+	}
+
+	/** `listener(id, step)` hears of every step that went out, as its bytes. */
+	hearSteps(listener) {
+		this.options.stepped = listener;
 	}
 
 	/**

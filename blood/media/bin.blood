@@ -49,11 +49,10 @@ priv struct Light { height: f64, stopped: bool, why: str = "" }
 /// What has to be said of somebody else's sound, and the licence it is under.
 priv struct Credit { licence: str, url: str, by: str, title: str, page: str }
 
-priv struct Bin {
-    files: Vec<File> = []
-    /// The ids of files that were taken out and can come back: no other file gets one. The server says them with a new file.
-    removed: Vec<str> = []
-}
+/// `away` are files that were thrown away and can come back (`server/removed.js`): no other file gets the id of one.
+priv struct Bin { files: Vec<File> = [], away: Vec<Away> = [] }
+
+priv struct Away { id: str, path: str }
 
 priv fn text_in(n: std.json.DocNode, key: str) -> Option<str> {
     let read = feature.text(n, key) catch { _wrong => return .None }
@@ -161,8 +160,15 @@ priv fn bin_of(ask: std.json.DocNode) -> Bin {
     let out = Bin {}
     let kept = ask.get("kept") ?? return out
     if !kept.is_object() { return out }
-    let removed = feature.texts(kept, "removed") catch { _wrong => .None }
-    out.removed = removed ?? []
+    if kept.get("removed") is .Some(gone) {
+        if gone.is_array() {
+            let all = gone.elems()
+            while all.next(gone) is .Some(n) { 
+                let item = n.get("item") ?? continue
+                if item.is_object() { out.away.push(Away { id: text_in(item, "id") ?? "", path: text_in(item, "path") ?? "" }) }
+            }
+        }
+    }
     let list = kept.get("files") ?? return out
     if !list.is_array() { return out }
     let items = list.elems()
@@ -209,6 +215,9 @@ priv fn bin_json(b: Bin) -> str {
 
 /// Where a file is in the bin.
 priv fn place_of(b: Bin, id: str) -> Option<u64> { b.files.find_index({ f => f.id == id }) }
+
+/// Whether a file has this id, or had it and can come back. The one at `path` that comes in again gets its own.
+priv fn is_taken(b: Bin, id: str, path: str) -> bool { place_of(b, id).is_some() || b.away.any({ x => x.id == id && x.path != path }) }
 
 /// What to send when a message names a file that is not in the bin.
 priv fn no_file(b: Bin, id: str) -> str {

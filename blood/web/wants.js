@@ -1,10 +1,14 @@
 // What the messages of the panels need from outside the project, for `Editor.learn` in editor/wants.blood: the
 // files, the date, and the words somebody speaks.
+import { HERE, libraryHere, listBack, putHere } from "./alone/removed.js";
 import { onFrame, onMade, onStartedAgain, projectText, send, tell } from "./bridge.js";
 import { comesAs, familiesIn, fonts, PLAIN } from "./fonts/fonts.js";
 import { fontsToGet } from "./get-font.js";
 import { media, SECOND } from "./media.js";
 import { giveBack, givenBy, isShared, lookAgain, takeBack } from "./projects.js";
+import { alsoKeeps, goneLine, offerBack, onBack } from "./removed.js";
+import { carried, removedIn } from "./removed-lists.js";
+import { say } from "./words.js";
 
 /** The messages that want the words of every file. The server has them. */
 const WORDS = new Set(["text.press", "moments.press", "moments.typed"]);
@@ -61,23 +65,8 @@ function tellPacks() {
 	const fonts = Object.entries(packs.fonts ?? {}).filter(([family]) => !taken.has(family.toLowerCase()));
 	keepFor("packs", { ...packs, fonts: Object.fromEntries(fonts) });
 }
-/** Without a server this browser keeps the saved styles and curves itself, by their package. */
-const HERE = ["text", "animation"];
-const hereOf = (pack) => `editor.library.${pack}`;
-function libraryHere(pack) {
-	try {
-		return JSON.parse(localStorage.getItem(hereOf(pack))) ?? {};
-	} catch {
-		return {};
-	}
-}
-function keepHere(pack, library) {
-	try {
-		localStorage.setItem(hereOf(pack), JSON.stringify(library));
-	} catch {
-		// No room or no storage: they last as long as the page.
-	}
-}
+/** Without a server this browser keeps the saved styles and curves itself, by their package (alone/removed.js). */
+const keepHere = (pack, library) => putHere(pack, carried(pack, libraryHere(pack), library));
 /** How often it was asked, and the question whose answer counts now: an older answer that comes late has an older list. */
 let asks = 0;
 let counts = 0;
@@ -110,11 +99,28 @@ onMade(({ ok, name, got }) => {
 	if (!ok || (got?.library === undefined && got?.keep_template === undefined)) return;
 	const there = giveBack(name, got);
 	const pack = name.split(".")[0];
-	if (!isShared() && got.library !== undefined && HERE.includes(pack)) keepHere(pack, got.library);
+	if (got.library !== undefined && HERE.includes(pack)) {
+		const before = keeping.get(`library.${pack}`) ?? (isShared() ? null : libraryHere(pack));
+		if (!isShared()) keepHere(pack, got.library);
+		offerList(pack, before, got.library, there);
+	}
 	// The answer comes in the middle of a frame.
 	if (got.library !== undefined) setTimeout(() => keepFor(`library.${pack}`, got.library));
 	// What the list says of a template is the server's to read.
 	if (got.keep_template !== undefined) there.then(askAgain);
+});
+
+/** A style or a curve that was taken out of its list is offered back. */
+function offerList(pack, before, library, there) {
+	const gone = removedIn(carried(pack, before && { ...before, removed: [] }, library));
+	if (!gone.length) return;
+	const name = pack === "text" ? gone[0].name : say("Curve", "Kurva");
+	there.then(() => offerBack(goneLine(name), gone.map(({ list, name }) => `list/${pack}/${list}/${name}`)));
+}
+alsoKeeps({ starts: "list/", isHere: () => !isShared(), back: listBack });
+onBack(({ what, pack }) => {
+	if (pack) keeping.delete(`library.${pack}`);
+	if (pack || what === "template") askAgain();
 });
 
 /** Gives the fonts that are here to the page: the files of the project, then what lies there for every project. */

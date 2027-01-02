@@ -334,7 +334,7 @@ export class Screen {
 	#tellSoon() {
 		this.#telling ??= setTimeout(() => {
 			this.#telling = null;
-			if (media.coming || media.returning.size) return this.#tellSoon();
+			if (media.coming) return this.#tellSoon();
 			for (const { name, problem, instead } of this.#show?.notes ?? []) {
 				// Which files are missing stands on a card (missing.js).
 				if (media.gone.some((one) => one.id === name)) continue;

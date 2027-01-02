@@ -153,8 +153,8 @@
 }
 /* The steps beside play need that room earlier. */
 @container (width < 640px) { .cards #player:has([data-key="to-start"]) .time:not(.now) { display: none; } }
-/* In the middle of the card, whatever stands beside it, while there is room for that. */
-@container (width >= 480px) { .cards #player:not(:has([data-key="to-start"])) [data-key="play"] { position: absolute; left: 50%; translate: -50% 0; } }
+/* In the middle of the card, whatever stands beside it, while there is room for that: the words of some languages are longer. */
+@container (width >= 560px) { .cards #player:not(:has([data-key="to-start"])) [data-key="play"] { position: absolute; left: 50%; translate: -50% 0; } }
 /* The steps beside it stay with it. */
 @container (width >= 740px) {
 	.cards #player:has([data-key="to-start"]) :is([data-key="to-start"], [data-key="frame-back"], [data-key="play"], [data-key="frame-on"], [data-key="to-end"]) { position: absolute; left: 50%; translate: -50% 0; }

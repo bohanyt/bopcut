@@ -45,6 +45,32 @@ test("words, templates and what the editor remembers come back from their copies
 	assert.deepEqual([outside.words("p", "v1"), outside.templates().map(({ name }) => name), outside.library("text")], [words, ["Mine"], { styles: ["big"] }]);
 	outside.setWords("p", "v1", null);
 	assert.equal(outside.words("p", "v1"), null);
+	// A template that is thrown away while its file is spoilt: it lies aside whole, and no copy brings it back.
+	writeFileSync(`${root}/.library/templates/mine.json`, "{");
+	outside.setTemplate("mine", null);
+	assert.deepEqual([outside.templates(), outside.template("mine")], [[], null]);
+	const [away] = readdirSync(outside.removedTemplates);
+	assert.equal(JSON.parse(readFileSync(`${outside.removedTemplates}/${away}`, "utf8")).about.name, "Mine");
+});
+
+test("files that were thrown away while that had a list of its own lie with the others, each once, with their words", async () => {
+	const root = await tempRoot();
+	const file = (id, name) => ({ id, name, copied: true, path: `${root}/p/media/${name}` });
+	const [one, two, three] = [file("one", "one.mp4"), file("two", "two.mp4"), file("three", "three.mp4")];
+	new Outside({ root }).setKept("p", "media", { files: [file("one", "one (2).mp4"), three] });
+	mkdirSync(`${root}/p/removed`);
+	// "three" is back already. "one" went first, and its id is taken by now.
+	writeFileSync(`${root}/p/removed.json`, JSON.stringify([{ at: 0, file: one }, { at: 1, file: two }, { at: 1, file: three }]));
+	writeFileSync(`${root}/p/removed/one.json`, JSON.stringify({ words: [["hello", 0, 0.4]], loud: { peaks: [1] } }));
+	const before = Date.now();
+	for (const outside of [new Outside({ root }), new Outside({ root })]) {
+		const { files, removed } = outside.kept("p", "media");
+		assert.deepEqual(files.map(({ id, name }) => [id, name]), [["one", "one (2).mp4"], ["three", "three.mp4"]]);
+		assert.deepEqual(removed.map(({ list, name, item, place }) => [list, name, item.id, item.name, place]), [["files", "two", "two", "two.mp4", 1], ["files", "one-2", "one-2", "one.mp4", 0]]);
+		assert.ok(removed.every(({ at }) => at >= before), "their days begin now");
+		assert.deepEqual([outside.away("p"), outside.words("p", "one-2"), outside.loud("p", "one-2"), outside.words("p", "one")], [["two", "one-2"], [["hello", 0, 0.4]], { peaks: [1] }, null]);
+		assert.deepEqual(readdirSync(`${root}/p`).filter((name) => name.startsWith("removed")), []);
+	}
 });
 
 test("no file is taken for a loose one while the list of them can't be read", async () => {
