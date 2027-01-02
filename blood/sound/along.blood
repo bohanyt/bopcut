@@ -151,7 +151,8 @@ priv fn settle(mut all: Vec<Seen>, frame: tempo.Time) {
             let over = to.add(all[i].short)
             if over > to { for k in first..end { if k != i && all[k].from >= to && all[k].from < over { over = to } } }
             let joined = false
-            for k in first..end { if k != i && all[k].from.sub(over).abs() < frame && !all[k].line && !all[k].led { joined = true } }
+            // The next one in the list is most often the one, and a film can have thousands.
+            if i + 1 < end && all[i + 1].from.sub(over).abs() < frame && !all[i + 1].line && !all[i + 1].led { joined = true } else if !all[i].line { for k in first..end { if k != i && all[k].from.sub(over).abs() < frame && !all[k].line && !all[k].led { joined = true } } }
             all[i].over = over
             all[i].joined = joined
         }
@@ -727,7 +728,7 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
         if new.time != old.time || new.duration != old.duration { more.push(.In { scene: s.id.clone(), edit: .ReplaceNote { id: x.key.clone(), note: Box.new(move new), only_place: true } }) }
     }
     use_edits(mut b, move more)?
-    if has_opened(go.scene, b.p.scenes[0], go.talk.grid.frame()) { out.gap = true }
+    if !b.waits && has_opened(go.scene, b.p.scenes[0], go.talk.grid.frame()) { out.gap = true }
     out
 }
 
@@ -812,7 +813,8 @@ priv fn first_take(c: project.Clip) -> str {
 /// Keeps the ties of what lies so now that they can't be read any more, and lets go of what is of no use. Called when the
 /// scene is as the take leaves it. That is so for every line: a take of one can change how a clip lies to another one.
 priv fn remember(mut b: Bench, go: Along, rest: Rest) fails { No } {
-    if go.still || !rest.done { return }
+    if b.waits { b.went = .Some(go.clone()) }
+    if b.waits || go.still || !rest.done { return }
     let s = b.p.scenes[0].clone()
     let now = left_by(go, s)
     let kept: Vec<Vec<str>> = [[] for _ in now.seen]

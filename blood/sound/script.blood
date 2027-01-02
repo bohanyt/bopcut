@@ -419,10 +419,138 @@ priv fn swap_back(mut b: Bench, ask: std.json.DocNode, id: str, all: Vec<Take>, 
     (rest, gone + lost)
 }
 
+// ---- what each line was tied to
+
+/// The film at one moment of the step, as its ties are read.
+priv struct Moment { scene: project.Scene, seen: Vec<Seen> }
+
+/// What everything was tied to for one line at such a moment.
+priv struct Ties { line: str, moment: u64, talk: Talk }
+
+/// What is remembered of the lines while many of them get a new take. `along.blood` looks at every line after every take; for
+/// two hundred that is a minute. Here a line is looked at before its own take, after it, and when all are done: what the
+/// takes of the others changed meanwhile comes together.
+priv struct Memory { moments: Vec<Moment>, ties: Vec<Ties> = [] }
+
+priv fn moment_of(b: Bench) -> Moment { Moment { scene: b.p.scenes[0].clone(), seen: look(b.p.scenes[0], b.how.frame(), true) } }
+
+/// What everything is tied to for this line, which is over when its last piece is.
+priv fn ties_for(m: Moment, grid: tempo.Grid, id: str) -> Option<Talk> {
+    let c = m.scene.clip(id)?
+    let pieces = pieces_of(m.scene, c)
+    if pieces.is_empty() || pieces[0].id != id { return .None }
+    let parts: Vec<str> = if pieces.len() > 1 { [x.id.clone() for x in pieces] } else { [] }
+    let over = voice_end(m.scene, pieces)
+    .Some(talk_of(m.seen, grid, id, id, c.start, over, over, tempo.Time.MOST, parts, []))
+}
+
+/// The way from one moment to another, on which no line was said again.
+priv fn way_from(m: Moment, talk: Talk) -> Along {
+    let t = talk.clone()
+    t.line = ""
+    Along { talk: t, scene: m.scene.clone(), seen: m.seen.clone() }
+}
+
+priv fn left_at(way: Along, now: Moment) -> Left {
+    let places: Map<str, u64> = Map.new()
+    for i in 0..way.seen.len() { places.insert(way.seen[i].id.clone(), i) }
+    let old: Vec<u64> = [places.get_cloned(x.id) ?? NOWHERE for x in now.seen]
+    let keys: Vec<Option<KeysLeft>> = [if old[i] == NOWHERE { .None } else { keys_left(way, now.scene, now.seen[i]) } for i in 0..old.len()]
+    Left { scene: now.scene.clone(), seen: now.seen.clone(), old, keys }
+}
+
+/// Writes onto the clips what can't be read from where they lie. When `all` lines were looked at, the rest is let go.
+priv fn write_kept(mut b: Bench, seen: Vec<Seen>, kept: Vec<Vec<str>>, notes: Vec<(str, Option<project.Value>)>, all: bool) fails { No } {
+    let s = b.p.scenes[0].clone()
+    let more: Vec<project.Edit> = []
+    for (id, value) in notes { if s.clip(id) is .Some(c) { push_kept(mut more, s, c, NOTES, value) } }
+    for i in 0..seen.len() {
+        let x = seen[i]
+        if x.led || x.locked || (!all && kept[i].is_empty() && x.short <= tempo.Time.ZERO) { continue }
+        let c = s.clip(x.id) ?? continue
+        let value: Option<project.Value> = .None
+        if x.short > tempo.Time.ZERO || !kept[i].is_empty() {
+            let v = feature.Values.new()
+            if x.short > tempo.Time.ZERO {
+                v.whole("short", x.short.ticks)
+                if line_beside(seen, x.from) is .Some(k) {
+                    v.text("beside", seen[k].id)
+                    v.whole("begins", seen[k].from.ticks)
+                }
+            }
+            if !kept[i].is_empty() { v.json("lines", "[${std.text.join(kept[i], ",")}]") }
+            v.text("clip", x.id)
+            v.whole("start", c.start.ticks)
+            v.whole("length", c.duration.ticks)
+            v.whole("trim", c.trim_start.ticks)
+            v.whole("shows", timeline.media_time(c, c.end()).ticks)
+            value = .Some(.Json(v.done()))
+        }
+        let count = more.len()
+        push_kept(mut more, s, c, WAS, value)
+        if more.len() > count { b.along.push(x.id.clone()) }
+    }
+    use_edits(mut b, move more)?
+}
+
+/// Before a line is said again: what it was tied to when the step began.
+priv fn recall_line(mut b: Bench, m: Memory, id: str) fails { No } {
+    let grid = b.how.fps.grid()
+    let talk = ties_for(m.moments[0], grid, id) ?? return
+    let way = way_from(m.moments[0], talk)
+    let now = left_at(way, moment_of(b))
+    let kept: Vec<Vec<str>> = [[] for _ in now.seen]
+    let k = now.seen.find_index({ x => x.id == id }) ?? return
+    let over = now.seen[k].from.add(talk.was.sub(talk.from))
+    let notes = keep_for(way, now, k, talk, over, mut kept)
+    write_kept(mut b, now.seen, kept, [(id.clone(), notes)], false)?
+}
+
+/// After its take: what it is tied to now, whatever the others do.
+priv fn remember_line(mut b: Bench, mut m: Memory, id: str) fails { No } {
+    if std.mem.replace(mut b.went, .None) is .Some(go) {
+        if !go.still && go.talk.line == id {
+            let now = left_by(go, b.p.scenes[0])
+            let kept: Vec<Vec<str>> = [[] for _ in now.seen]
+            if now.seen.find_index({ x => x.id == id }) is .Some(k) {
+                let notes = keep_for(go, now, k, go.talk, now.seen[k].to, mut kept)
+                write_kept(mut b, now.seen, kept, [(id.clone(), notes)], false)?
+            }
+        }
+    }
+    let here = moment_of(b)
+    if ties_for(here, b.how.fps.grid(), id) is .Some(talk) {
+        m.ties.push(Ties { line: id.clone(), moment: m.moments.len(), talk })
+        m.moments.push(move here)
+    }
+}
+
+/// When all are done: every line once more, and what nobody needs goes.
+priv fn remember_all(mut b: Bench, m: Memory) fails { No } {
+    let now = moment_of(b)
+    let grid = b.how.fps.grid()
+    let kept: Vec<Vec<str>> = [[] for _ in now.seen]
+    let notes: Vec<(str, Option<project.Value>)> = []
+    for k in 0..now.seen.len() {
+        if !now.seen[k].line { continue }
+        let id = now.seen[k].id.clone()
+        let moment: u64 = 0
+        let talk: Option<Talk> = .None
+        if m.ties.find_index({ x => x.line == id }) is .Some(i) {
+            moment = m.ties[i].moment
+            talk = .Some(m.ties[i].talk.clone())
+        } else { talk = ties_for(m.moments[0], grid, id) }
+        let before = talk ?? continue
+        let way = way_from(m.moments[moment], before)
+        notes.push((id, keep_for(way, left_at(way, now), k, before, now.seen[k].from.add(before.was.sub(before.from)), mut kept)))
+    }
+    write_kept(mut b, now.seen, kept, notes, true)?
+}
+
 // ---- the step
 
 /// Gives a line that is in the film its new take, or only keeps it among its takes.
-priv fn say_line(mut b: Bench, ask: std.json.DocNode, one: OldLine, take: Take, is_kept: bool, mut told: Changes) fails { No } {
+priv fn say_line(mut b: Bench, mut m: Memory, ask: std.json.DocNode, one: OldLine, take: Take, is_kept: bool, mut told: Changes) fails { No } {
     let s = b.p.scenes[0].clone()
     let c = s.clip(one.clip) ?? return
     let pieces = pieces_of(s, c)
@@ -440,6 +568,8 @@ priv fn say_line(mut b: Bench, ask: std.json.DocNode, one: OldLine, take: Take, 
         told.kept.push(one.line)
         return
     }
+    recall_line(mut b, m, first)?
+    s = b.p.scenes[0].clone()
     let over = voice_end(s, pieces)
     let captions = captions_of(s, [x.id.clone() for x in pieces])
     let locked: Vec<str> = [x.clip.id.clone() for x in captions if is_locked(s, x.clip.id)]
@@ -453,6 +583,7 @@ priv fn say_line(mut b: Bench, ask: std.json.DocNode, one: OldLine, take: Take, 
         use_edits(mut b, [project.Edit.set_clip(s.id, first, .Retime(.None)), project.Edit.set_param(s.id, first, timeline.BACK, .None)])?
     }
     told.rest = both_rests(told.rest, swap_take(mut b, first, all, all.len() - 1, over)?)
+    remember_line(mut b, mut m, first)?
     told.voices.push((one.line, first.clone(), over.sub(pieces[0].start).to_seconds()))
     if captions.is_empty() { return }
     let now = if b.p.scenes[0].clip(first) is .Some(x) { x.to_owned() } else { return }
@@ -639,6 +770,8 @@ priv fn say_script(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let takes: Vec<Take> = [Take { media: media.clone(), length: file_part(x, length).long.to_seconds(), name: "$voice $number · ${script[x.line].code}", part: .Some(file_part(x, length)) } for x in new]
     let order = old.clone()
     order.sort_by({ x, y => x.start.cmp(y.start) })
+    let m = Memory { moments: [moment_of(b)] }
+    b.waits = true
     // A take of several lines that can't be cut stays as it is for all of them.
     for x in order {
         let i = new.find_index({ n => n.line == x.line }) ?? continue
@@ -646,7 +779,7 @@ priv fn say_script(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
             told.locked.push(x.line)
             continue
         }
-        say_line(mut b, ask, x, takes[i], keep.contains(x.line), mut told)?
+        say_line(mut b, mut m, ask, x, takes[i], keep.contains(x.line), mut told)?
     }
     let was_empty = old.is_empty()
     let first_at = tempo.Time.seconds(number_from(ask, "at", 0.0, 1000000.0, " seconds")? ?? 0.0)
@@ -661,6 +794,9 @@ priv fn say_script(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         let made = add_line(mut b, old, one.line, takes[n], first_at, lead, mut told)?
         old.push(move made)
     }
+    remember_all(mut b, m)?
+    // Two pictures can part with one line and meet again with the next.
+    if has_opened(s, b.p.scenes[0], b.how.frame()) { told.rest.gap = true }
     b.edits = slim(std.mem.take(mut b.edits))
     answer_script(ask, p, s, script, told, again, besides, changed, mut b)?
 }
