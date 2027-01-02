@@ -239,7 +239,10 @@ priv fn are_recordings(s: project.Scene, ids: Vec<str>) -> bool {
     let all = clips_of(s, ids)
     if all.len() < 2 || all.any({ c => !(c.content is .Video(_) | .Sound(_)) }) || !all.any({ c => c.content is .Video(_) }) { return false }
     if !all.any({ c => source_of(c) != source_of(all[0]) }) { return false }
-    all.all({ c => all.any({ other => source_of(other) != source_of(c) && other.start < c.end() && c.start < other.end() }) })
+    for c in all {
+        if !all.any({ other => source_of(other) != source_of(c) && other.start < c.end() && c.start < other.end() }) { return false }
+    }
+    true
 }
 
 /// Clips that show something and follow each other on a track, while a song with beats plays.

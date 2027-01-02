@@ -17,7 +17,13 @@ These come from the [Blood](https://github.com/anomalyco/blood) repository, vers
 - Tests, examples, and the notes for contributors.
 - The native hosts for Windows, macOS, iOS and Android. `ui/linux` stays, because native tests on Linux are linked against it, and it needs `ui/mac/ui_types.h`.
 - `ui/web/js`, which is in `../web/toolkit/`.
-- In `ui/package.blood`, the lines `test_deps` and `batches`, and in `abi/package.blood` the same kind of line: they name tests that are not here. No other file is changed (`../check/origin/toolkit.txt` has the list).
+- In `ui/package.blood`, the lines `test_deps` and `batches`, and in `abi/package.blood` the same kind of line: they name tests that are not here.
+
+## What was changed
+
+- In `ui/view.blood`, `View.col_rev` and `View.row_rev` ask for `Msg: std.Clone + std.Storable`, which compilers after 0.0.25 want. A newer copy of the toolkit takes the place of this change.
+
+No other file is changed (`../check/origin/toolkit.txt` has the list).
 
 Together this is 3.4 MB of source, of which the browser module uses a part.
 

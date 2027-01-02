@@ -9,6 +9,9 @@
 changed blood/pkg/abi/package.blood 715149f1616b1fcc20a31befeb71d1c646ed6a43
 changed blood/pkg/ui/package.blood 783c5423e5f320b9d200e68741ebcb9926175739
 
+# Changed here on purpose: two functions ask for messages that own their data, as compilers after 0.0.25 want it.
+changed blood/pkg/ui/view.blood 6ef17eb9fa60188851101ee18ed3d897c031b844
+
 # Ours, not upstream's.
 own blood/pkg/README.md
 
