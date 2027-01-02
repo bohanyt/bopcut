@@ -39,3 +39,21 @@ green sources letgo 15s
 green sources server 5s
 green sources show 70s
 green sources keeps 91s
+red sources long 162s
+    ! FAILS  the memory stays flat while it is written: 62 looks, grown by: textures 0, textureMB 0, buffers 0, frames 1.55, sounds 0, bitmaps 0, decoders 0.25, moduleMB 0, heap 0.45, page 124, card 141.6
+    ! 1 failed
+    ---- log
+    |        share 0.76, minute 3, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 6.91, bytes 52.28, page 524, own 322, shared 72, card 828
+    |        share 0.83, minute 3, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 6.98, bytes 52.28, page 592, own 366, shared 96, card 936
+    |        share 0.91, minute 3, textures 2, textureMB 0, buffers 2, frames 34, sounds 0, bitmaps 0, decoders 4, clocks 0, frameMB 2.9, moduleMB 1.9, heap 7.01, bytes 52.29, page 629, own 402, shared 97, card 934
+    |        share 0.99, minute 3, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 7.1, bytes 52.27, page 701, own 474, shared 97, card 1012
+    | FAILS  the memory stays flat while it is written: 62 looks, grown by: textures 0, textureMB 0, buffers 0, frames 1.55, sounds 0, bitmaps 0, decoders 0.25, moduleMB 0, heap 0.45, page 124, card 141.6
+    | ok     the frames that wait to be drawn are never more than the queues of the open decoders: at most 78 frames and 8 decoders; at the least 12
+    | ok     and nothing is left of it after: textures 0, textureMB 0, buffers 0, frames 0, sounds 0, bitmaps 0, decoders 0, clocks 0, frameMB 0
+    | ok     no frame is missing, twice or out of its place: 0 wrong  / 0 wrong 
+    | ok     the film above it is the right frame each time: 0 wrong 
+    | ok     the captions come and go on their frame: 0 wrong 
+    | ok     its sound is as long and as loud as the project says: 180.020 s, level 0.0892, 36 clicks
+    | ok     nothing failed unseen
+    | 1 failed
+not run (time): subject cards, space smooth, subject lines, subject files, subject sounds, gpu draw, subject start, space film, space model, space letters, space answer, space acted, subject film, space characters, space joints, subject fonts, subject long, subject graphics, subject pictures, gpu player, space film3d, subject first, space still, space building, subject like, space space, sources process
