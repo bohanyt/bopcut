@@ -32,6 +32,8 @@ const WINDOW = 0.25;
 const AHEAD = 0.8;
 /** After a change, what plays within this many seconds stays as it was. */
 const SETTLED = 0.1;
+/** So many seconds the sound takes to come and to go when it is played from the middle and stopped: at once it would click. */
+const SOFTLY = 0.005;
 /** An export is mixed in pieces of this many seconds. Behind effects each starts earlier, so that they have their past. */
 const PIECE = 30;
 /** No effect remembers longer than this, in seconds. */
@@ -86,7 +88,8 @@ export class Mix {
 		this.stop();
 		this.#context ??= new AudioContext({ sampleRate: this.rate, latencyHint: "interactive" });
 		const context = this.#context;
-		const run = { context, from: seconds, speed, base: null, next: 0, epoch: 0, feeding: false, strips: new Map(), nodes: new Set(), timer: null, out: this.#output(context) };
+		const run = { context, from: seconds, speed, base: null, next: 0, epoch: 0, feeding: false, strips: new Map(), nodes: new Set(), parts: new Map(), turn: null, timer: null, out: context.createGain() };
+		run.out.connect(this.#output(context));
 		this.#run = run;
 		if (context.state !== "running") {
 			// Without a click before it, this waits for one as long as it takes.
@@ -111,6 +114,11 @@ export class Mix {
 		// The clock starts now: this moment of the context, on a whole sample, is `seconds` of the timeline.
 		const late = Math.max(0, ...first.map(({ sound }) => [sound, ...sound.buses].reduce((sum, { settings }) => sum + effects.delay(settings), 0)));
 		run.base = Math.ceil((context.currentTime + 0.06) * this.rate + late) / this.rate;
+		if (seconds > 0) {
+			run.out.gain.setValueAtTime(0, run.base);
+			run.out.gain.linearRampToValueAtTime(1, run.base + SOFTLY);
+		}
+		run.parts.set(0, first);
 		this.#schedule(run, first, 0, frames);
 		run.next = 1;
 		run.timer = setInterval(() => this.#feed(run), 80);
@@ -135,6 +143,8 @@ export class Mix {
 				run.nodes.delete(node);
 				node.strip.filled = Math.min(node.strip.filled, node.begins);
 			}
+		// What was going to play there fades into what comes now.
+		if (run.turn?.index !== first) run.turn = { index: first, parts: run.parts.get(first) ?? [] };
 		run.next = first;
 		this.#feed(run);
 	}
@@ -171,13 +181,20 @@ export class Mix {
 		if (!run) return;
 		this.#run = null;
 		clearInterval(run.timer);
-		for (const node of run.nodes) {
+		const { currentTime } = run.context;
+		const { gain } = run.out;
+		gain.cancelScheduledValues(currentTime);
+		gain.setValueAtTime(currentTime < run.base + SOFTLY && run.from > 0 ? 0 : 1, currentTime);
+		gain.linearRampToValueAtTime(0, currentTime + SOFTLY);
+		for (const node of run.nodes)
 			try {
-				node.stop();
+				node.stop(currentTime + 2 * SOFTLY);
 			} catch {}
-			node.disconnect();
-		}
-		for (const strip of run.strips.values()) take(strip);
+		setTimeout(() => {
+			for (const node of run.nodes) node.disconnect();
+			for (const strip of run.strips.values()) take(strip);
+			run.out.disconnect();
+		}, 50);
 	}
 
 	/**
@@ -265,8 +282,11 @@ export class Mix {
 				const parts = await this.#window(run.from + index * WINDOW * run.speed, frames * run.speed);
 				if (this.#run !== run) return;
 				// Changed meanwhile: this piece is on the list once more.
-				if (run.epoch === epoch) this.#schedule(run, parts, index * WINDOW, frames, index);
-				else if (run.next === index + 1) run.next = index;
+				if (run.epoch === epoch) {
+					run.parts.set(index, parts);
+					for (const old of run.parts.keys()) if (old < index - 8) run.parts.delete(old);
+					this.#schedule(run, run.turn?.index === index ? turned(run.turn.parts, parts, Math.round(SOFTLY * this.rate) * run.speed) : parts, index * WINDOW, frames, index);
+				} else if (run.next === index + 1) run.next = index;
 			}
 			// Tracks and clips that fell silent let go of their nodes.
 			const now = run.context.currentTime;
@@ -603,6 +623,22 @@ export class Mix {
 function trackOf(settings) {
 	const number = Math.floor(Number(settings["sound.track"] ?? 0));
 	return number > 0 ? number : 0;
+}
+
+/** The sounds of a piece after a change, which begin as those that were there before it and turn into them within `count` samples. */
+function turned(before, after, count) {
+	const silence = (sound) => ({ sound, left: new Float32Array(after[0]?.left.length ?? before[0].left.length), right: new Float32Array(after[0]?.left.length ?? before[0].left.length) });
+	const of = (parts, { sound }) => parts.find((one) => one.sound.key === sound.key);
+	const gone = before.filter((part) => !of(after, part)).map(({ sound }) => silence(sound));
+	return [...after, ...gone].map((part) => {
+		const was = of(before, part);
+		const side = (name) => {
+			const out = part[name].slice();
+			for (let i = 0; i < count; i++) out[i] = (out[i] * i + (was?.[name][i] ?? 0) * (count - i)) / count;
+			return out;
+		};
+		return { sound: part.sound, left: side("left"), right: side("right") };
+	});
 }
 
 function shut(file) {

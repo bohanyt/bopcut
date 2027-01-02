@@ -7,6 +7,7 @@ import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, nearestTo, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { ear, onHeardOtherwise } from "./sound/ear.js";
+import { make as effects, ready as effectsReady } from "./sound/sound.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
 import { tellSizes } from "./wants.js";
@@ -85,6 +86,11 @@ export class Screen {
 			const loud = new GainNode(context, { gain: this.#silent ? 0 : 1 });
 			all.connect(loud).connect(context.destination);
 			this.#speaker = { context, all, loud };
+			// As in a file: what is too loud together is turned down and does not break.
+			effectsReady(context).then(() => {
+				all.disconnect(loud);
+				all.connect(effects(context, { limitOn: true, limitCeiling: -0.3 })).connect(loud);
+			}, () => {});
 			hearLevels(context, all).catch((error) => console.info(`No meter: ${error.message}`));
 		}
 		return this.#speaker.all;

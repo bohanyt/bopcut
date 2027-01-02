@@ -129,11 +129,17 @@ try {
 	// Six times, since it runs by the clock: each must be right.
 	for (let round = 0; round < 6; round++) {
 		const live = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]] }, { ...tone([[0, 0.5, 0], [4, 0.5, 4]]), clip: "c2" }], from: 0.3, seconds: 1.6 });
-		t.check(live.worst < 1e-4 && live.compared > 40000 && live.loudest > 0.5 && live.late === 0 && live.drift < 0.005 && live.ran > 1.2, "played, it is the same samples as mixed without a loudspeaker", `${live.compared} samples compared, at most ${live.worst.toExponential(1)} apart (at ${live.worstAt.toFixed(4)} s), ${live.late} pieces late, ready ${(live.lead * 1000).toFixed(0)} ms ahead at least, the start ${live.phase} samples into a block, clock ${(live.drift * 1000).toFixed(2)} ms off, ran ${live.ran.toFixed(2)} s ${live.notes.join(" ")} ${live.apart.length ? JSON.stringify(live.apart) : ""} ${live.renumbered} blocks came with an old number, holes ${JSON.stringify(live.holes)}`);
+		t.check(live.worst < 1e-4 && live.coming < 0.02 && live.ends < 0.03 && live.compared > 40000 && live.loudest > 0.5 && live.late === 0 && live.drift < 0.005 && live.ran > 1.2, "played, it is the same samples as mixed without a loudspeaker", `${live.compared} samples compared, at most ${live.worst.toExponential(1)} apart (at ${live.worstAt.toFixed(4)} s), it comes ${live.coming.toFixed(3)} beside a straight line of 5 ms and ends at ${live.ends.toFixed(3)}, ${live.late} pieces late, ready ${(live.lead * 1000).toFixed(0)} ms ahead at least, the start ${live.phase} samples into a block, clock ${(live.drift * 1000).toFixed(2)} ms off, ran ${live.ran.toFixed(2)} s ${live.notes.join(" ")} ${live.apart.length ? JSON.stringify(live.apart) : ""} ${live.renumbered} blocks came with an old number, holes ${JSON.stringify(live.holes)}`);
 	}
 
 	const worked = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]], settings: { compOn: true, compThreshold: -30, satOn: true } }, { ...tone([[0, 0.5, 0], [4, 0.5, 6]], { keepsPitch: true }), clip: "c2" }], from: 0, seconds: 1.6 });
 	t.check(worked.worst < 1e-3 && worked.compared > 40000 && worked.late === 0 && worked.notes.length === 0, "played with effects and at another speed, it is the mix of an export too", `at most ${worked.worst.toExponential(1)} apart (at ${worked.worstAt.toFixed(4)} s), ${worked.late} pieces late, ready ${(worked.lead * 1000).toFixed(0)} ms ahead at least ${JSON.stringify(worked.apart)} ${worked.notes.join(" ")}`);
+
+	// Somebody turns a clip down, and off, while it plays: no step in the wave.
+	// Pieces of the mix meet where the wave is at its top.
+	const loud = (gain) => tone([[0, gain, 1 / 1760], [4, gain, 4 + 1 / 1760]]);
+	const turns = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0.1)], [loud(1)], []] });
+	t.check(turns.most < 1.5 * step && turns.levels.some((v) => Math.abs(v - AMP) < 0.001) && turns.levels.some((v) => Math.abs(v - AMP / 10) < 0.001) && turns.levels.at(-2) === 0, "another volume while it plays comes without a click", `steps up to ${(turns.most / step).toFixed(2)} of the tone's own, levels ${turns.levels.map((v) => v.toFixed(3)).join(" ")}`);
 
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));

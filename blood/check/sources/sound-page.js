@@ -153,13 +153,26 @@ report.live = (c) =>
 			}
 			mix.stop();
 			const late = mix.late;
+			await new Promise((done) => setTimeout(done, 200));
+			// How loud the very last samples are: one that stops at once is heard as a click.
+			const all = blocks.flatMap((block) => [...block.left]);
+			while (all.length && all.at(-1) === 0) all.pop();
+			const ends = Math.max(...all.slice(-5).map(Math.abs));
 			const want = await offline(mixOf(c), c.from, c.from + c.seconds);
 			// A caught sample is the sample of the mix that many frames after the start.
 			const first = Math.round(started * RATE);
 			let [worst, worstAt, compared, loudest] = [0, 0, 0, 0];
+			// It comes within 5 ms when it does not begin with the film.
+			const comes = c.from > 0 ? 0.005 * RATE : 0;
+			let loudestComing = 0;
 			for (const block of blocks)
 				for (let i = 0; i < block.left.length; i++) {
 					const at = block.frame + i - first;
+					if (at >= 0 && at < comes) {
+						const share = Math.abs(want.left[at]) < 1e-4 ? 0 : block.left[i] / want.left[at];
+						loudestComing = Math.max(loudestComing, Math.abs(share - at / comes));
+						continue;
+					}
 					if (at < 0 || at >= want.left.length - RATE * 0.3) continue;
 					const apart = Math.max(Math.abs(block.left[i] - want.left[at]), Math.abs(block.right[i] - want.right[at]));
 					if (apart > worst) [worst, worstAt] = [apart, c.from + at / RATE];
@@ -168,10 +181,38 @@ report.live = (c) =>
 				}
 			// The clock of the mix against the clock of the context.
 			const drift = Math.max(...clock.filter(([, time]) => time !== null).map(([now, time]) => Math.abs(time - (c.from + Math.max(0, now - started - (context.outputLatency || 0))))));
-			const out = { apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
+			const out = { ends, coming: loudestComing, apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
 			mix.close();
 			await context.close();
 			return out;
+		})(),
+	);
+
+/** Plays, changes the sounds to `then` after a moment, and answers the largest step from one sample to the next. */
+report.turns = (c) =>
+	limited(
+		(async () => {
+			const context = new AudioContext({ sampleRate: RATE });
+			const [tap, blocks] = await tapOf(context);
+			let now = listOf(c.sounds);
+			const mix = new Mix({ address, sounds: (from, to) => now(from, to), context, output: () => tap });
+			await mix.play(0.1);
+			for (const then of c.then) {
+				await new Promise((done) => setTimeout(done, 400));
+				now = listOf(then);
+				mix.changed();
+			}
+			await new Promise((done) => setTimeout(done, 700));
+			mix.stop();
+			await new Promise((done) => setTimeout(done, 100));
+			const all = blocks.flatMap((block) => [...block.left]);
+			let most = 0;
+			for (let i = 1; i < all.length; i++) most = Math.max(most, Math.abs(all[i] - all[i - 1]));
+			const levels = [];
+			for (let i = 0; i + 2400 <= all.length; i += 2400) levels.push(Math.max(...all.slice(i, i + 2400)));
+			mix.close();
+			await context.close();
+			return { most, levels };
 		})(),
 	);
 

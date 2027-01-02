@@ -26,6 +26,8 @@ export const FORMATS = ["mp4", "webm", "wav", "gif"];
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
+/** Many sounds together can be louder than a file or a loudspeaker holds, and would break: a file stays this many decibels below. */
+const CEILING = -0.3;
 /** While it plays it looks this often for what begins soon. */
 const LOOK = 0.1;
 /** Of the time between two pictures of the screen so much goes into getting ready what comes, and so many milliseconds at least and at most. */
@@ -553,9 +555,10 @@ export class Show {
 			// Listening to all of it first is half the work of a sound, and little of that of a film.
 			let done = 0;
 			const share = as === "wav" ? 0.5 : 0.1;
-			if (heard && (loudness !== null || ceiling !== null)) {
+			const isAsked = loudness !== null || ceiling !== null;
+			if (heard) {
 				try {
-					heard = await leveled(heard, { seconds, loudness, ceiling: ceiling ?? undefined, signal, notes, progress: (part) => progress?.((done = share) * part) });
+					heard = await leveled(heard, { seconds, loudness, ceiling: isAsked ? (ceiling ?? undefined) : CEILING, tells: isAsked, signal, notes, progress: (part) => progress?.((done = share) * part) });
 				} catch (e) {
 					// The file was not begun, but it is over for it all the same.
 					await (await openTarget(rest)).giveUp(e);
