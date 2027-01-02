@@ -26,6 +26,8 @@ import { isId } from "./choose.js";
 
 /** A page that says nothing for so long is gone, in milliseconds. A browser lets a hidden one speak once a minute. */
 const LEASE = 180000;
+/** That time is counted in steps of so long. What the computer sleeps through is none: it wakes with the page in the middle of its work. */
+const STEP = 5000;
 /** How often is looked whether something is still under way. */
 const LOOK = 500;
 /** What a page may be doing. */
@@ -60,26 +62,31 @@ export function busyBy() {
 /** What pages say that they do and must not be cut off, each again every half minute, until it is done. */
 export function holdsOf() {
 	const holds = new Map();
+	let clock = null;
+	const step = () => {
+		for (const [key, hold] of holds) if ((hold.left -= STEP) <= 0) holds.delete(key);
+		if (holds.size) return;
+		clearInterval(clock);
+		clock = null;
+	};
 	return {
 		/** Takes `{ hold, page, on }`. Answers whether it was that. */
 		take({ hold, page, on }) {
 			if (!HOLDS.includes(hold) || typeof page !== "string" || page.length > 80) return false;
 			const key = `${page} ${hold}`;
 			if (on === false) holds.delete(key);
-			else if (holds.size < 200 || holds.has(key)) holds.set(key, { what: hold, page, until: Date.now() + LEASE });
+			else if (holds.size < 200 || holds.has(key)) holds.set(key, { what: hold, page, left: LEASE });
+			if (holds.size && !clock) (clock = setInterval(step, STEP)).unref();
 			return true;
 		},
-		/** What goes on, in all pages or in all `but` one. */
-		now(but = null) {
-			for (const [key, { until }] of holds) if (until < Date.now()) holds.delete(key);
-			return [...holds.values()].filter(({ page }) => page !== but).map(({ what }) => what);
-		},
+		/** What goes on. The export of the page `but` is left out: it knows of that itself, and sooner. */
+		now: (but = null) => [...holds.values()].filter(({ what, page }) => page !== but || what !== "export").map(({ what }) => what),
 	};
 }
 
 /**
  * What the end of the editor would cut off, for the page whose window closes (web/before-close.js):
- *   GET  /going?page=NAME   { ok: true, going: ["export", …] }: what the server does, and every page but that one
+ *   GET  /going?page=NAME   { ok: true, going: ["export", …] }: what the server does and the pages, but for the export of that one
  *   POST /going             {"hold":"export","page":NAME,"on":true}, as above
  * A recording is not among it: its page keeps that itself, and offers it again.
  */
