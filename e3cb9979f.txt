@@ -17,3 +17,4 @@ green subject daily 30s
 green subject menu 11s
 green scripts 57s
 green subject daily-film 92s
+green subject both 33s
