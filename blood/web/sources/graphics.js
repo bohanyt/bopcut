@@ -550,8 +550,9 @@ export class Graphics {
 		let whole = 0;
 		for (const stroke of strokes) for (let i = 1; i < stroke.length; i++) whole += Math.hypot(stroke[i][0] - stroke[i - 1][0], stroke[i][1] - stroke[i - 1][1]);
 		// Only so much of its length is drawn; where it ends now is where an arrow's head stands.
-		// The head of the older editor's arrow comes after its line: first one side of it, then the other.
-		const side = kind === "arrow" && s.ofBox === true ? Math.hypot(head, head / 2) : 0;
+		// The head of the older editor's arrow comes after its line: first one side of it, then the other, each
+		// in the time of a line this long (measured).
+		const side = kind === "arrow" && s.ofBox === true ? 1.75 * head : 0;
 		let left = (whole + 2 * side) * share;
 		const rest = left - whole;
 		const path = new Path2D();
