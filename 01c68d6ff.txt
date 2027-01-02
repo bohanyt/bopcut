@@ -53,5 +53,47 @@ green sources server 10s
 green sources letgo 21s
 green sources keeps 71s
 green sources long 110s
+red sources light 222s
+    ! FAILS  without light copies: page.evaluate: Error: no answer after 90 s
+    ---- log
+    | -rw-r--r-- 1 root root  1152102 Jan  2 07:56 six.wav
+    | -rw-r--r-- 1 root root    13886 Jan  2 07:56 sound.mp4
+    | -rw-r--r-- 1 root root     7249 Jan  2 07:55 steady.mp4
+    | -rw-r--r-- 1 root root     4075 Jan  2 07:55 steady.webm
+    | -rw-r--r-- 1 root root      259 Jan  2 07:55 still.jpg
+    | -rw-r--r-- 1 root root      133 Jan  2 07:55 still.png
+    | -rw-r--r-- 1 root root   384078 Jan  2 07:55 tone.wav
+    | -rw-r--r-- 1 root root   352878 Jan  2 07:55 tone44.wav
+    | -rw-r--r-- 1 root root     4915 Jan  2 07:55 uneven.mp4
+    | ok     without light copies: each jump shows its frame: 101.4 ms in the middle, 123.1 at most
+    | ok     without light copies: jumping about leaves few frames: at most 3 decoders and 27 frames of 335.9 MB; page and card 1613 MB, empty 242, at rest 1116; empty: 0/0, jump 1: 2/18, jump 2: 2/18, jump 3: 2/18, jump 4: 3/27, jump 5: 3/27, jump 6: 3/27, jump 7: 3/27, jump 8: 3/27, jump 9: 3/27, jump 1
+    |        without light copies, at most: when jump 12, textures 27, textureMB 434.7, buffers 1, frames 27, sounds 0, bitmaps 0, decoders 3, clocks 0, frameMB 335.9, moduleMB 1.5, heap 4.4, bytes 18.2, page 881, own 743, shared 14, card 726
+    | FAILS  without light copies: page.evaluate: Error: no answer after 90 s
+    |     at http://127.0.0.1:4160/check/sources/readers.js:11:115
+    |     at ask (slot3/blood/check/sources/light-run.mjs:46:32)
+    |     at run (slot3/blood/check/sources/light-run.mjs:68:20)
+    |     at async file://slot3/blood/check/sources/light-run.mjs:138:17
+    | Failed to load resource: the server responded with a status of 404 (Not Found)
+    | ok     with light copies: each jump shows its frame: 45 ms in the middle, 875.2 at most
+    | ok     with light copies: jumping about leaves few frames: at most 8 decoders and 120 frames of 365 MB; page and card 1436 MB, empty 243, at rest 890; empty: 0/0, jump 1: 2/22, jump 2: 3/35, jump 3: 3/26, jump 4: 5/48, jump 5: 5/57, jump 6: 6/70, jump 7: 5/61, jump 8: 6/74, jump 9: 7/87, jump 10: 6/
+    |        with light copies, at most: when jump 12, textures 24, textureMB 168.8, buffers 1, frames 120, sounds 0, bitmaps 0, decoders 8, clocks 0, frameMB 365, moduleMB 1.5, heap 4.6, bytes 13.4, page 974, own 834, shared 15, card 425
+    | ok     with light copies: dragged along the timeline: 104 pictures in 12.3 s, 103 of 108 from a light copy, 0 from the file, 0 frames of it decoded; 129.9 MB of frames in 3 decoders
+    | ok     with light copies: at rest the file itself shows, and the right frame of it: light after 69 ms, itself after 344.5; light after 11.7 ms, itself after 850.6; light after 8.7 ms, itself after 328.5; light after 15.5 ms, itself after 292.8; light after 11.8 ms, itself after 268.4; itself after 3
+    | ok     a step to the next frame shows the file at once
+    | ok     dragged where one picture takes 0.25 seconds to draw: it is not taken for being at rest: 39 pictures in 7.6 s, 38 of 40 from a light copy, 0 from the file, 0 frames of it decoded; 147.9 MB of frames in 3 decoders
+    | ok     with light copies: played: 8.7 pictures a second, 18 of 18 from a light copy, 52.5 MB of frames in 3 decoders at most
+    | ok     the file lets go of its frames when its light copy plays
+    | ok     with light copies: a still and an export take the file: {"isLight":false,"asked":0}
+    | ok     a light copy that is missing, not a video or no smaller changes nothing and is no note: 161.6, 78.3, 78.7, 103.1 ms []
+    | ok     and is not asked for over and over: 6 times so far
+    | ok     one that is there later is used from then on: 84 of 92
+    | ok     a file that begins at 5 seconds and its copy show the same frames: [[0,0],[15,15],[66,66],[180,180],[357,357]]
+    | ok     a copy that the server made of a .mp4 that begins at 5 seconds shows the same frames: [[6,6],[21,21],[36,36],[81,81]]
+    | ok     a copy that the server made of a .mkv that begins at 5 seconds shows the same frames: [[6,6],[21,21],[36,36],[81,81]]
+    | ok     a copy that the server made of a .ts that begins at 5 seconds shows the same frames: [[6,6],[21,21],[36,36],[81,81]]
+    | ok     copies that go away while they play: the files go on: fflfff, then 100.9, 1199.5, 102.4, 22.9 ms; at rest the file after 89.2
+    | ok     with light copies: nothing is left when it is closed: {"textures":0,"textureMB":0,"buffers":0,"frames":0,"sounds":0,"bitmaps":1,"decoders":0,"clocks":0,"frameMB":0,"moduleMB":1.507328}
+    | ok     with light copies: nothing failed unseen
+    | 1 failed
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-voice
