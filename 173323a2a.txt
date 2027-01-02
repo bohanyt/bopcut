@@ -89,3 +89,28 @@ red host 41s
     | # Subtest: a trap on a 16 MB project: the journal plays in under two seconds
     | ok 26 - a trap on a 16 MB project: the journal plays in under two seconds
     |   ---
+red subject phone-windows 25s
+    ! FAIL  after a long press each tap chooses one more file, and they go on the timeline as one step  (#tile-menu is not there)  at phone-windows.mjs:29
+    ! FAIL  a note is put, written and taken away  (page.evaluate: Error: #bar [data-key="note"] is under span)  at phone-windows.mjs:208
+    ! FAIL  the menu with what only keys do elsewhere moves the time by a frame  (page.evaluate: Error: #bar [data-key="more"] is under signed)  at phone-windows.mjs:224
+    ---- log
+    | Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+    | To eliminate this warning, add "type": "module" to slot1/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | phone-windows
+    |   ok    what is done on the phone is on the computer at once, and the other way
+    |   ok    several clips are selected by one press each
+    |   ok    the page of the projects fits, and its lines can be pressed
+    |   ok    the windows of the settings menu fit
+    |   ok    a link is asked for in a window that fits, and its field stays above the keyboard
+    |   ok    a part is picked by what is said, from one line up to another, and the button that fetches stays on the screen
+    |   ok    a long press on a file opens its menu, and does nothing else
+    |   FAIL  after a long press each tap chooses one more file, and they go on the timeline as one step  (#tile-menu is not there)  at phone-windows.mjs:29
+    |   FAIL  a note is put, written and taken away  (page.evaluate: Error: #bar [data-key="note"] is under span)  at phone-windows.mjs:208
+    |   FAIL  the menu with what only keys do elsewhere moves the time by a frame  (page.evaluate: Error: #bar [data-key="more"] is under signed)  at phone-windows.mjs:224
+    |   ok    no errors in the page of the phone
+    |   ok    no errors in the page
+    |   phone-windows took 24.2 s
+    | 
+    | 12 checks, 3 failed, 25 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
