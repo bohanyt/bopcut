@@ -1,4 +1,4 @@
-try-wwords 3070b2395b135387945706997ec887b2974ac0c9 running 2027-01-02T11:58:27Z -
+try-wwords 3070b2395b135387945706997ec887b2974ac0c9 red 2027-01-02T11:58:27Z 2027-01-02T12:10:31Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 8s
 green packages beside the page 0s
@@ -43,4 +43,6 @@ red subject newcomer (not finished in the 12 minutes of the bench: did not begin
 red subject new-voice (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 green subject finish 17s
+red subject cameras (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+red subject film (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
 not run (time): sources shapes, space acted, sources formats, subject tracks, subject files, sources export, subject scrub, subject graphics, sources pictures, subject together-film, subject speed, space characters, subject many, subject editing, subject texts, subject sounds, subject parts, subject stored, subject lines, space model, subject captions, subject shapes, subject kept, subject needs, subject models, space film, subject notes, space film3d, sources text, gpu draw, subject styles, space still, subject cards, sources server, sources look, subject keys, sources light, space answer, gpu player, space building, subject phone-film, sources hour, subject chrome, sources process, subject again, subject links, sound, as nodes, subject pictures, subject phone-panels, subject lanes, subject long, space space, subject preview, subject clips, subject start, subject box, sources keeps, subject swap, subject away, sound, sources cutout, subject together, subject stills, subject effects, sources colours, sources show, subject dropped, sources sound, subject waves, subject voices, subject marks, sources long, subject rests, space joints, sources letgo, subject panels, subject text, space letters, subject moments, sources video, subject like, space smooth
