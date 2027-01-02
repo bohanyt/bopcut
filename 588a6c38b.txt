@@ -1,4 +1,4 @@
-try-w10-shots 588a6c38b979c879d656f1222b5c1d156901fe46 running 2027-01-02T05:09:56Z -
+try-w10-shots 588a6c38b979c879d656f1222b5c1d156901fe46 red 2027-01-02T05:09:56Z 2027-01-02T05:22:00Z
 green check 7s
 green packages beside the page 0s
 green native moments timeline 53s
@@ -40,4 +40,5 @@ green sources server 5s
 green sources show 69s
 green sources keeps 86s
 green sources long 98s
-not run (time): space model, subject fonts, space still, space acted, space smooth, subject start, space joints, space film, subject long, subject lines, subject pictures, space characters, subject like, subject film, space answer, space space, space film3d, gpu player, sources process, subject sounds, space building, subject first, subject cards, space letters, subject graphics, subject files, gpu draw
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+not run (time): space model, subject fonts, space still, space acted, space smooth, subject start, space joints, space film, subject long, subject lines, subject pictures, space characters, subject like, subject film, space answer, space space, space film3d, gpu player, sources process, subject sounds, space building, subject first, subject cards, space letters, subject graphics, subject files, gpu draw, sources light (cut off), sources hour
