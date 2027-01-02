@@ -93,3 +93,4 @@ red host and server 694s (ran into its time limit)
     | 
     | === the tests of core, project and the feature packages
     | warning: BLOOD_DB 'slot1/db-host' belongs to workspace 'slot1/tree/blood' (running in 'slot1/host/blood'); using its checkout root
+not run (time): space letters, space space, gpu draw, gpu player, sources letgo, sources server, sources process, sources light, sources hour, sources long, space building, space model, sources keeps, space still, space answer, space film, space film3d, space smooth, space joints, space acted, space characters
