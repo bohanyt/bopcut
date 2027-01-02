@@ -1,7 +1,7 @@
 // Files dropped on the page. The interface hears of a drop at once, and gets the file when it is open.
 import { arrive } from "./arrive.js";
 import { ready, send } from "./bridge.js";
-import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
+import { bringIn, newDrop, placeFile, placeFiles, takeTicket } from "./bin.js";
 import { draggedIn, holdsFiles } from "./drop-parse.js";
 import { bringPicture, takeLink } from "./links.js";
 import { isForServer, isTable, lottieOf } from "./open-file.js";
@@ -79,10 +79,10 @@ export function putFiles(files, x, y) {
 	Promise.all(all).then((each) => same.length && !each.includes("missed") && note(sameIn(same)));
 }
 
-/** A tile of a panel was let go over the timeline. A file with Alt held goes into the clip under it, in place of its own. */
-function putTile({ feature, key }, [x, y], isSwap) {
+/** A tile of a panel was let go over the timeline: `keys` when it is one of several files. A file with Alt held goes into the clip under it, in place of its own. */
+function putTile({ feature, key, keys = [key] }, [x, y], isSwap) {
 	if (feature === "media" && isSwap) swapFor({ x, y }, key);
-	else if (feature === "media") placeFile(key, x, y);
+	else if (feature === "media") placeFiles(keys, x, y);
 	else send({ kind: "tile", feature, key, x, y });
 }
 

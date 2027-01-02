@@ -69,6 +69,13 @@ body.fingers {
 .fingers .panel :is(.sample, .ways) .away::before { content: ""; position: absolute; inset: -4px -4px -12px -12px; }
 .fingers .panel .tiles { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
 .fingers .panel .tile .label { font-size: var(--quiet-text); }
+/* What is chosen by taps, and what to do with it. */
+#chosen { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+#chosen[hidden], #chosen [hidden], .panel[hidden] + #chosen { display: none; }
+#chosen span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chosen button { flex: none; height: 44px; }
+#chosen button.signed { width: 44px; }
+#chosen button.go { padding: 0 18px; background: var(--accent); color: #fff; }
 .fingers .panel .easing .row .keep { height: 40px; padding: 0 14px; }
 .fingers .panel .channels button { width: 44px; height: 44px; }
 .fingers .panel .channels button::before { width: 16px; height: 16px; }
