@@ -477,7 +477,7 @@ async function plainSound(source, name, hear, more, settings = {}, [from, to] = 
 	const sound = await openSound(address, { number: Number(settings["sound.track"]) || 0 });
 	if (!sound) return silent ? silent() : null;
 	try {
-		return await hear(sound.pieces(from, to, more), { rate: sound.rate, faults: () => [] });
+		return await hear(sound.pieces(from, to, more), { rate: sound.rate, faults: () => sound.faults });
 	} finally {
 		sound.close();
 	}

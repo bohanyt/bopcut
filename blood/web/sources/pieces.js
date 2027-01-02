@@ -4,6 +4,7 @@
 //
 //   const sound = await openSound(address, { number });   // null when there is none
 //   for await (const piece of sound.pieces(from, to, { signal, progress })) …
+//   sound.faults;                                         // seconds near which it is damaged: it is silent there
 //   sound.close();
 
 import { AudioSampleSink } from "mediabunny";
@@ -35,15 +36,38 @@ export async function openSound(address, { number = 0 } = {}) {
 		if (!(await track.canDecode())) throw Error(`this browser cannot decode it${track.codec ? ` (${track.codec})` : ""}`);
 		const rate = track.sampleRate;
 		const seconds = await track.computeDuration();
-		return { rate, seconds, close: () => input.dispose(), pieces: (from, to, how) => pieces(new AudioSampleSink(track), rate, track.numberOfChannels, Math.min(from, seconds), Math.min(to, seconds), how) };
+		const faults = [];
+		return { rate, seconds, faults, close: () => input.dispose(), pieces: (from, to, how) => pieces(samplesOf(new AudioSampleSink(track), faults), rate, track.numberOfChannels, Math.min(from, seconds), Math.min(to, seconds), how) };
 	} catch (error) {
 		input.dispose();
 		throw error;
 	}
 }
 
+/** The samples of a stretch. Where the file is damaged it goes on behind that, as `Mix` does. */
+function samplesOf(sink, faults) {
+	return async function* (from, to, signal) {
+		let skip = 1;
+		for (let at = from; at < to; ) {
+			try {
+				for await (const sample of sink.samples(at, to)) {
+					at = Math.max(at, sample.timestamp + sample.duration);
+					skip = 1;
+					yield sample;
+				}
+				return;
+			} catch (error) {
+				if (signal?.aborted) throw error;
+				faults.push(at);
+				at += skip;
+				skip *= 2;
+			}
+		}
+	};
+}
+
 /** Together they are as long as the stretch. Where the file has no sound between two others they are silent. */
-async function* pieces(sink, rate, count, from, to, { signal, progress } = {}) {
+async function* pieces(samples, rate, count, from, to, { signal, progress } = {}) {
 	const [first, last] = [Math.round(from * rate), Math.round(to * rate)];
 	const size = PIECE * rate;
 	let begin = first;
@@ -57,7 +81,7 @@ async function* pieces(sink, rate, count, from, to, { signal, progress } = {}) {
 		return piece;
 	};
 	let one = new Float32Array(0);
-	for await (const sample of sink.samples(from, to)) {
+	for await (const sample of samples(from, to, signal)) {
 		try {
 			signal?.throwIfAborted();
 			const long = sample.numberOfFrames;

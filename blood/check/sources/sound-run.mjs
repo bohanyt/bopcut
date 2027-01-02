@@ -127,6 +127,11 @@ try {
 	const small = await read("clicks.m4a", { level: 0.4 });
 	t.check([24000, 48000, 72000, 96000].every((want) => small.clicks.some((at) => Math.abs(at - want) <= 48)), "clicks of a compressed file are within a millisecond of their place", small.clicks.join(" "));
 
+	// A recording with a damaged place is heard before and behind it, and what listens is told.
+	const hurt = await read("hurt.m4a");
+	const silent = hurt.levels.map((x, i) => [x, i]).filter(([x]) => x < 0.05).map(([, i]) => i);
+	t.check(hurt.lengths.join() === "480000,480000,480000,480000" && hurt.faults.length > 0 && silent.length <= 6 && silent.every((at) => at > 15 && at < 25) && hurt.progress === 1, "a file with a damaged place is heard around it", `damaged near ${hurt.faults.map((x) => x.toFixed(1)).join(", ")} s, silent in the seconds ${silent.join(", ")}`);
+
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));
 } catch (e) {
