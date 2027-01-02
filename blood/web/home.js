@@ -380,6 +380,7 @@ async function take(what) {
 	// What is put here meanwhile comes along.
 	if (coming) {
 		coming.push(...what.files);
+		if (what.why) tell(what.why);
 		if (what.link) tell(say("Paste the link again in a moment", "Tempel link-nya lagi sebentar lagi"));
 		return;
 	}

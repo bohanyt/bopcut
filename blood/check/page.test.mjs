@@ -478,6 +478,11 @@ test("a dropped folder gives what lies in it: all of a hundred files without a w
 	const more = await dropped(folder("Trip", many(101)));
 	assert.equal(more.files.length, 100);
 	assert.match(more.why, /100.*Trip/);
+	// Once there are too many the folders after them are not read.
+	let isRead = false;
+	const last = { ...folder("z", many(1)), createReader: () => ((isRead = true), { readEntries: (done) => done([]) }) };
+	assert.equal((await dropped(folder("Disk", [folder("a", many(101)), last]))).files.length, 100);
+	assert.equal(isRead, false);
 	// What was dropped beside a large folder is not part of it, and comes too.
 	const beside = await dropped(folder("Trip", many(101)), file("song.mp3"));
 	assert.equal(beside.files.at(-1).name, "song.mp3");

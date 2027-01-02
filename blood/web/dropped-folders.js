@@ -15,7 +15,8 @@ async function entriesOf(folder) {
 
 /** Puts what can be used of an entry into `found.files`, until there are enough. */
 async function filesOf(entry, found) {
-	if (entry.name.startsWith(".")) return;
+	// Nor is the rest of a whole disk read only to say once more that there is more.
+	if (found.hasMore || entry.name.startsWith(".")) return;
 	if (entry.isDirectory) {
 		for (const one of await entriesOf(entry)) await filesOf(one, found);
 		return;

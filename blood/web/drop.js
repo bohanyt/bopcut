@@ -55,14 +55,14 @@ export function acceptDrops(surface) {
 			return;
 		}
 		const inside = openDropped(event.dataTransfer);
-		if (!inside) return takeFiles(files);
+		if (!inside) return takeFiles(files, "");
 		// Last what was left out: the news that the others were added would take its place.
 		inside.then(async ({ files, why }) => {
-			if (files.length && ready()) await takeFiles(files);
+			if (files.length && ready()) await takeFiles(files, why);
 			if (why) note(why);
 		});
 
-		function takeFiles(files) {
+		function takeFiles(files, why) {
 			if (onBin(event)) {
 				// They are seen there, whichever tab was open. Captions and fonts are for the texts, which may be the open one.
 				const isForTexts = (file) => isSubtitles(file) || /\.(ttf|otf|woff2?)$/i.test(file.name);
@@ -75,7 +75,7 @@ export function acceptDrops(surface) {
 				const [file] = projects;
 				if (file)
 					openProjectFile(file).then((opened) => opened && send({ kind: "press", part: "projects", key: "close" }));
-				else if (files.length && isShared()) arrive({ files }, note);
+				else if (files.length && isShared()) arrive({ files, why }, note);
 				return;
 			}
 			if (!files.length) return;
