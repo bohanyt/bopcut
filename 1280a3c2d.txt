@@ -1,4 +1,4 @@
-try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 running 2027-01-02T09:20:09Z -
+try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 red 2027-01-02T09:20:09Z 2027-01-02T09:30:12Z
 second pass from 2027-01-02T09:20:09Z for what the first had no time for
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 7s
@@ -59,3 +59,4 @@ green sources shapes 30s
 green sources cutout 242s  (second try; the first: FAILS  playing, 30 a second: the cutout goes with its picture: 218 of 242 pictures, 119 different ones, at most 0.033 s apart and 0.032 s late, 27 frames open; 1 failed)
 green sources server 5s
 green sources letgo 15s
+green host and server 577s
