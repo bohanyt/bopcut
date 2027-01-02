@@ -44,7 +44,7 @@ import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
 import { ownCutout } from "./matte-http.js";
 import { needsOf } from "./needs.js";
-import { Outside } from "./outside.js";
+import { cameIn, Outside } from "./outside.js";
 import { Packs } from "./packs.js";
 import { familiesIn, OwnFonts, shelfOf } from "./fonts.js";
 import { People } from "./people.js";
@@ -878,6 +878,69 @@ export class Agents {
 		}
 	}
 
+	/**
+	 * Files that lie in the project's folder and are not in its list any more, because that was spoilt and came back from an
+	 * older copy, or from nothing: they are looked at and come into it again, under the ids that the clips play. Answers a
+	 * promise while that goes on, else null.
+	 */
+	takeUp(project) {
+		const going = this.#takenUp.get(project);
+		if (going) return going;
+		const back = this.#isEnding ? null : this.outside.cameBack?.(project);
+		if (!back || back.done) return null;
+		const work = Promise.resolve()
+			.then(() => this.#takeAllUp(project, back))
+			.catch((error) => console.error(`The files of ${project} that its list lost were not taken up: ${error.message}`))
+			.finally(() => this.#takenUp.delete(project));
+		this.#takenUp.set(project, work);
+		return work;
+	}
+
+	#takenUp = new Map();
+
+	async #takeAllUp(project, back) {
+		const folder = this.outside.copies(project);
+		const bin = this.outside.kept(project, "media") ?? {};
+		const named = new Set((bin.files ?? []).map((file) => basename(String(file.path ?? ""))));
+		const files = [];
+		for (const name of (await this.files.copies(project)).sort()) {
+			const path = `${folder}/${name}`;
+			if (!named.has(name) && !name.startsWith(".") && cameIn(back, path)) files.push({ name, path, facts: await this.files.facts(path).catch(() => null) });
+		}
+		const ask = async (op) => {
+			let result;
+			do {
+				const answer = await this.tool("do", { project, ops: [op] }, "page");
+				result = answer.results?.[0] ?? answer;
+			} while (result.fetching);
+			return !!result.ok;
+		};
+		const plain = (name) => String(name ?? "").toLowerCase().replace(/\.\w+$/, "").replace(/ \(\d+\)$/, "");
+		const lost = files.length ? await this.#at(project, "page", ({ seat }) => this.#lost(seat, bin)) : [];
+		const taken = [];
+		/** Gives a file to the clips that play the lost one. */
+		const give = async (file, one) => {
+			if (!(await ask({ do: "media.found", media: one.id, path: file.path, ...(file.facts?.unread && one.duration > 0 && { duration: one.duration }) }))) return false;
+			files.splice(files.indexOf(file), 1);
+			lost.splice(lost.indexOf(one), 1);
+			taken.push(file.name);
+			return true;
+		};
+		for (const one of [...lost]) for (const file of files.filter(({ name }) => plain(name) === plain(one.name))) if (await give(file, one)) break;
+		// A clip can have another name than its file: then the only one that is as long is the one.
+		const isAlike = (file, one) => file.facts?.kind === one.kind && Math.abs(file.facts.duration - one.duration) < 0.1;
+		for (const one of [...lost]) {
+			const may = files.filter((file) => isAlike(file, one));
+			if (may.length === 1 && lost.filter((other) => isAlike(may[0], other)).length === 1) await give(may[0], one);
+		}
+		const left = [];
+		for (const { name, path } of files) ((await ask({ do: "media.add", path, name })) ? taken : left).push(name);
+		this.outside.lookedAfter(project);
+		const some = (names) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3}` : ""}`;
+		const lines = [taken.length && `These are in it again: ${some(taken.sort())}.`, left.length && `These could not be read and stay in the project's folder: ${some(left)}.`].filter(Boolean);
+		if (lines.length) this.rooms.note?.(project, `The list of this project's files was damaged. ${lines.join(" ")}`);
+	}
+
 	/** Takes a file that was sent away again, unless the project has it in its bin by now. */
 	async #dropUnused(project, path) {
 		if (!(this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path)) await this.files.drop(project, path);
@@ -1181,6 +1244,7 @@ export class Agents {
 			place.ready = seat.join().then(
 				() => {
 					this.#goOn(id);
+					void this.takeUp(id);
 					return null;
 				},
 				(error) => error,

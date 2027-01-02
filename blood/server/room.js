@@ -284,6 +284,7 @@ export class Room {
 	 *   { e: "ready", last, answered, refused, … }   it has every step up to `last` now
 	 *   { e: "load", why }     it can't follow from where it is: load the text, then listen again
 	 *   { e: "trouble", why } and { e: "fine" }   the disk
+	 *   { e: "note", why }     a line for the person
 	 *   { e: "files" }         the files of the bin changed: ask for their list again
 	 *   { e: "versions" }      the earlier versions changed: the same
 	 *   { e: "script" }        the script of the project changed: the same
@@ -699,6 +700,17 @@ export class Rooms {
 	tell(id, head) {
 		this.#rooms.get(id)?.then(
 			(room) => room.tell(head),
+			() => {},
+		);
+	}
+
+	/** Tells the people of a project a line, now or when they come: `why` in English, as every line of the server. */
+	note(id, why) {
+		this.#rooms.get(id)?.then(
+			(room) => {
+				room.notes.push({ kind: "note", why });
+				room.tell({ e: "note", why });
+			},
 			() => {},
 		);
 	}

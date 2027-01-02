@@ -8,7 +8,7 @@
 // Which are kept, and for how long, are the rules of the package `review` (review/versions.blood);
 // agents.js asks it. A text is written before the list that names it, and goes after it: a list never
 // names a version that is not there, whenever the server stops. A list that is gone or can't be read, nor its copy
-// (outside.js), is made anew from the texts. No text is ever taken away for that a list does not name it.
+// (outside.js), is made anew from the texts, and those that its copy did not know yet come into it. No text is ever taken away for that a list does not name it.
 
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { put, read } from "./outside.js";
@@ -16,6 +16,15 @@ import { Refusal } from "./refusal.js";
 
 const PROJECT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const ID = /^v[1-9][0-9]{0,8}$/;
+
+/** Whether a text is whole: one that no list names may be from a server that stopped while it wrote. */
+function isText(file) {
+	try {
+		return !!JSON.parse(readFileSync(file, "utf8"));
+	} catch {
+		return false;
+	}
+}
 
 export class Versions {
 	constructor({ root }) {
@@ -30,8 +39,19 @@ export class Versions {
 	/** The versions of a project, the newest first. */
 	list(project) {
 		const folder = this.#in(project);
-		const all = read(`${folder}/list.json`);
-		return Array.isArray(all) ? all.filter((one) => ID.test(one?.id)) : this.#found(folder);
+		let isBack = false;
+		const all = read(`${folder}/list.json`, () => (isBack = true));
+		if (!Array.isArray(all)) return this.#found(folder);
+		const known = all.filter((one) => ID.test(one?.id));
+		const more = isBack ? this.#found(folder).filter(({ id }) => !known.some((one) => one.id === id) && isText(`${folder}/${id}.json`)) : [];
+		if (!more.length) return known;
+		const whole = [...more, ...known].sort((a, b) => Number(b.id.slice(1)) - Number(a.id.slice(1)));
+		try {
+			put(`${folder}/list.json`, JSON.stringify(whole), { copy: true });
+		} catch {
+			// The next look finds them too.
+		}
+		return whole;
 	}
 
 	/** The texts that are there, for a list that is gone or can't be read: when each was written is what is known of it. */

@@ -369,6 +369,9 @@ export class Seat {
 			case "newer":
 				this.#tell({ kind: head.e });
 				break;
+			case "note":
+				this.#tell({ kind: "note", why: head.why });
+				break;
 			case "asks":
 				this.#tell({ kind: "asks", got: head.got });
 				break;
