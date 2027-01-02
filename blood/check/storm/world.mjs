@@ -49,6 +49,8 @@ export class World {
 	/** Whether the storm itself broke something just now: then a failed request is no fault. */
 	isRough = false;
 	clock = 0;
+	/** Whether the page is one of a phone, with a finger in place of the mouse. */
+	isPhone = false;
 	/** How often the power failed. */
 	cuts = 0;
 
@@ -191,7 +193,7 @@ export class World {
 		this.profile = join(this.home, "profile");
 		for (let tries = 0; ; tries += 1)
 			try {
-				this.chrome = await chromium.launchPersistentContext(this.profile, { channel: "chrome", headless: true, args: [...chromeArgs(this.pictures), "--disable-session-crashed-bubble"], viewport: { width: 1280, height: 800 }, colorScheme: "dark", locale: "en-US", permissions: ["clipboard-read", "clipboard-write", "microphone"] });
+				this.chrome = await chromium.launchPersistentContext(this.profile, { channel: "chrome", headless: true, args: [...chromeArgs(this.pictures), "--disable-session-crashed-bubble"], ...(this.isPhone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 800 } }), colorScheme: "dark", locale: "en-US", permissions: ["clipboard-read", "clipboard-write", "microphone"] });
 				break;
 			} catch (error) {
 				// What the killed one left in its folder takes a moment to go.

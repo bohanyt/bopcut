@@ -16,6 +16,46 @@ const KEYS = [
 /** Controls that lead out of the project, ask the system or the internet, or make a film. */
 const NOT = /^(projects|proyek|export|ekspor|save frame|download|setup|projects page|back to|full screen|install|open project|new project|search|find|delete project|update|feedback|what takes space|read aloud|speak|connect|let an ai)|(link|youtube|website|google|folder|browse|search online|from the internet|as a file|3D)/i;
 
+/** What moves and presses in a tab: the mouse, or a finger on a phone. It is called as Playwright's mouse; what a right click does is a long press. */
+const fingers = new WeakMap();
+const mouseOf = (tab) => fingers.get(tab) ?? tab.mouse;
+async function useFinger(tab) {
+	if (fingers.has(tab)) return;
+	const wire = await tab.context().newCDPSession(tab);
+	let at = [0, 0];
+	let isDown = false;
+	const to = (type) => wire.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: at[0], y: at[1] }] });
+	const finger = {
+		async move(x, y, { steps = 1 } = {}) {
+			const from = at;
+			for (let n = 1; n <= steps; n += 1) {
+				at = [from[0] + ((x - from[0]) * n) / steps, from[1] + ((y - from[1]) * n) / steps];
+				if (isDown) await to("touchMove");
+			}
+		},
+		async down() {
+			isDown = true;
+			await to("touchStart");
+		},
+		async up() {
+			if (isDown) await to("touchEnd");
+			isDown = false;
+		},
+		async click(x, y, { button } = {}) {
+			at = [x, y];
+			await finger.down();
+			if (button === "right") await later(700);
+			await finger.up();
+		},
+		async dblclick(x, y) {
+			await finger.click(x, y);
+			await finger.click(x, y);
+		},
+		async wheel() {},
+	};
+	fingers.set(tab, finger);
+}
+
 const middle = ({ x, y, width, height }) => [x + width / 2, y + height / 2];
 
 /** The clips that are in view: `{ x, y, width, height, name }`. */
@@ -57,7 +97,7 @@ const placeOf = (tab, n) =>
 	}, n);
 
 /** Gives the keys to the timeline, as a press on it does. */
-const toEditor = async (tab) => {
+export const toEditor = async (tab) => {
 	for (let i = 0; i < 3 && (await tab.evaluate(() => !!document.querySelector("dialog[open], #menu:not([hidden])"))); i += 1) await tab.keyboard.press("Escape");
 	await tab.evaluate(() => {
 		document.activeElement?.blur();
@@ -84,18 +124,18 @@ async function use(tab, random, list, n) {
 		);
 	} else if (type === "range") {
 		const to = x + (random() - 0.5) * width;
-		await tab.mouse.move(x, y);
-		await tab.mouse.down();
-		await tab.mouse.move(to, y, { steps: 4 });
-		await tab.mouse.up();
+		await mouseOf(tab).move(x, y);
+		await mouseOf(tab).down();
+		await mouseOf(tab).move(to, y, { steps: 4 });
+		await mouseOf(tab).up();
 		if (random.below(3) === 0) await tab.keyboard.press(random.pick(["ArrowLeft", "ArrowRight"]));
 	} else if (type === "text" || type === "number" || type === "search" || what === "textarea") {
-		await tab.mouse.click(x, y);
+		await mouseOf(tab).click(x, y);
 		await tab.keyboard.press("Control+a");
 		const numbers = type === "number" || random.below(3) === 0;
 		await tab.keyboard.type(numbers ? String(random.below(400) / random.pick([1, 10]) - 20) : random.pick(["wait what", "ok", "Halo semua", "x", "one two three four"]));
 		if (random.below(3)) await tab.keyboard.press(random.pick(["Enter", "Tab", "Escape"]));
-	} else await tab.mouse.click(x, y);
+	} else await mouseOf(tab).click(x, y);
 	return `${what} "${words}"`;
 }
 
@@ -113,7 +153,7 @@ export const HANDS = {
 		const clip = random.pick(clips);
 		const held = random.below(4) === 0 ? random.pick(["Control", "Shift"]) : null;
 		if (held) await tab.keyboard.down(held);
-		await tab.mouse.click(clip.x + clip.width * (0.1 + 0.8 * random()), clip.y + clip.height / 2);
+		await mouseOf(tab).click(clip.x + clip.width * (0.1 + 0.8 * random()), clip.y + clip.height / 2);
 		if (held) await tab.keyboard.up(held);
 		return clip.name;
 	},
@@ -125,22 +165,22 @@ export const HANDS = {
 		const part = random.pick([0.5, 0.5, 0.3, 0, 1]);
 		const from = [clip.x + (part === 0 ? 2 : part === 1 ? clip.width - 2 : clip.width * part), clip.y + clip.height / 2];
 		const alt = random.below(8) === 0;
-		await tab.mouse.move(...from);
+		await mouseOf(tab).move(...from);
 		if (alt) await tab.keyboard.down("Alt");
-		await tab.mouse.down();
-		await tab.mouse.move(from[0] + (random() - 0.5) * 300, from[1] + (part === 0 || part === 1 ? 0 : random.pick([0, 0, -40, 40, 90, -90])), { steps: 3 + random.below(5) });
+		await mouseOf(tab).down();
+		await mouseOf(tab).move(from[0] + (random() - 0.5) * 300, from[1] + (part === 0 || part === 1 ? 0 : random.pick([0, 0, -40, 40, 90, -90])), { steps: 3 + random.below(5) });
 		// Now and then it is given up, or a key comes in the middle of it.
 		const during = random.below(12);
 		if (during === 0) await tab.keyboard.press("Escape");
 		if (during === 1) await tab.keyboard.press(random.pick(["Control+z", "s", "Delete"]));
-		await tab.mouse.up();
+		await mouseOf(tab).up();
 		if (alt) await tab.keyboard.up("Alt");
 		return `${clip.name} at ${part}`;
 	},
 	async menu({ tab, random }) {
 		const clips = await clipsOf(tab);
 		const at = clips.length && random.below(6) ? middle(random.pick(clips)) : [300 + random.below(700), 560 + random.below(150)];
-		await tab.mouse.click(...at, { button: "right" });
+		await mouseOf(tab).click(...at, { button: "right" });
 		await frames(tab, 3);
 		let said = "";
 		for (let deep = 0; deep < 2; deep += 1) {
@@ -166,7 +206,7 @@ export const HANDS = {
 		if (!clips.length) return "";
 		const clip = random.pick(clips);
 		const top = Math.min(...clips.map(({ y }) => y));
-		await tab.mouse.click(clip.x + clip.width * random(), top - 20);
+		await mouseOf(tab).click(clip.x + clip.width * random(), top - 20);
 		return "";
 	},
 	/** Into a compound clip, or back out of one. */
@@ -176,7 +216,7 @@ export const HANDS = {
 		const clips = await clipsOf(tab);
 		if (!clips.length) return "";
 		const clip = random.pick(clips);
-		await tab.mouse.dblclick(...middle(clip));
+		await mouseOf(tab).dblclick(...middle(clip));
 		return clip.name;
 	},
 	/** What is in the picture, moved with the mouse. */
@@ -184,10 +224,10 @@ export const HANDS = {
 		const box = await tab.evaluate(() => document.getElementById("preview")?.getBoundingClientRect().toJSON());
 		if (!box?.width) return "";
 		const from = [box.x + box.width * (0.2 + 0.6 * random()), box.y + box.height * (0.2 + 0.6 * random())];
-		await tab.mouse.move(...from);
-		await tab.mouse.down();
-		await tab.mouse.move(from[0] + (random() - 0.5) * 120, from[1] + (random() - 0.5) * 90, { steps: 4 });
-		await tab.mouse.up();
+		await mouseOf(tab).move(...from);
+		await mouseOf(tab).down();
+		await mouseOf(tab).move(from[0] + (random() - 0.5) * 120, from[1] + (random() - 0.5) * 90, { steps: 4 });
+		await mouseOf(tab).up();
 		return "";
 	},
 	/** A tile of the bin, or of the effects, onto the timeline. */
@@ -197,18 +237,18 @@ export const HANDS = {
 		const clips = await clipsOf(tab);
 		const from = middle(random.pick(tiles));
 		const to = clips.length ? middle(random.pick(clips)) : [500, 620];
-		await tab.mouse.move(...from);
-		await tab.mouse.down();
-		await tab.mouse.move(from[0] + 10, from[1] + 10, { steps: 3 });
-		await tab.mouse.move(to[0] + random.below(200) - 60, to[1] + random.pick([0, 0, -40, 40]), { steps: 5 });
-		await tab.mouse.up();
+		await mouseOf(tab).move(...from);
+		await mouseOf(tab).down();
+		await mouseOf(tab).move(from[0] + 10, from[1] + 10, { steps: 3 });
+		await mouseOf(tab).move(to[0] + random.below(200) - 60, to[1] + random.pick([0, 0, -40, 40]), { steps: 5 });
+		await mouseOf(tab).up();
 		return "";
 	},
 	/** What the menu of a file in the bin offers: another name, taken out of the project, used in another place. */
 	async tileMenu({ tab, random }) {
 		const tiles = await tab.evaluate(() => [...document.querySelectorAll("[draggable=true]")].filter((one) => one.checkVisibility()).map((one) => one.getBoundingClientRect().toJSON()).filter(({ bottom, top }) => top > 0 && bottom < innerHeight));
 		if (!tiles.length) return "";
-		await tab.mouse.click(...middle(random.pick(tiles)), { button: "right" });
+		await mouseOf(tab).click(...middle(random.pick(tiles)), { button: "right" });
 		await frames(tab, 4);
 		const list = await controlsOf(tab, "#tile-menu");
 		return list.length ? use(tab, random, list, random.below(list.length)) : "";
@@ -268,13 +308,13 @@ export const HANDS = {
 		const clips = await clipsOf(tab);
 		if (!clips.length) return "";
 		const [x, y] = middle(random.pick(clips));
-		await tab.mouse.move(x, y);
-		await tab.mouse.down();
+		await mouseOf(tab).move(x, y);
+		await mouseOf(tab).down();
 		for (let n = 3; n > 0; n -= 1) {
-			await tab.mouse.move(x + (random() - 0.5) * 200, y + random.pick([0, 0, 30, -30]), { steps: 2 });
+			await mouseOf(tab).move(x + (random() - 0.5) * 200, y + random.pick([0, 0, 30, -30]), { steps: 2 });
 			await later(random.below(500));
 		}
-		await tab.mouse.up();
+		await mouseOf(tab).up();
 		return "";
 	},
 	/** Some words, or several lines of them, come from another program. */
@@ -287,10 +327,10 @@ export const HANDS = {
 	/** The timeline is moved and zoomed with the wheel. */
 	async wheel({ tab, random }) {
 		const [clip] = await clipsOf(tab);
-		await tab.mouse.move(...(clip ? middle(clip) : [500, 620]));
+		await mouseOf(tab).move(...(clip ? middle(clip) : [500, 620]));
 		const held = random.pick([null, "Control", "Shift", "Alt"]);
 		if (held) await tab.keyboard.down(held);
-		for (let n = 1 + random.below(4); n > 0; n -= 1) await tab.mouse.wheel(0, (random() - 0.5) * 600);
+		for (let n = 1 + random.below(4); n > 0; n -= 1) await mouseOf(tab).wheel(0, (random() - 0.5) * 600);
 		if (held) await tab.keyboard.up(held);
 		return held ?? "";
 	},
@@ -332,6 +372,7 @@ export async function hand(world, { do: what, seed, tab: n = 0, count }) {
 	// It went to another page while the server was away: there is nothing to do there.
 	if (world.isAway && !(await world.isHere(tab))) return "elsewhere";
 	await tab.bringToFront();
+	if (world.isPhone) await useFinger(tab);
 	const said = await HANDS[what]({ tab, random: seeded(seed), world, count });
 	await frames(tab).catch(() => {});
 	await world.comeBack(tab);

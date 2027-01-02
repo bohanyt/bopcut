@@ -35,7 +35,7 @@ export class Judge {
 		const id = `${step.writer}#${step.seq}`;
 		const before = this.now;
 		this.now = text;
-		this.steps.push({ number, id, label: step.label, undo: step.undo, redo: step.redo, mode: step.mode });
+		this.steps.push({ number, id, label: step.label, undo: step.undo, redo: step.redo, mode: step.mode, edits: step.edits });
 		if (step.undo) this.#undid(id, step, before, text);
 		else if (step.redo) this.#redid(id, step, before, text);
 		else this.done.push({ ids: [id], before, after: text, exact: true });

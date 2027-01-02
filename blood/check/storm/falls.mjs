@@ -3,6 +3,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, statSync, truncateSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { seeded } from "../random/seeded.mjs";
+import { toEditor } from "./hands.mjs";
 import { LATER } from "./projects.mjs";
 import { apart, Fault, later, plain } from "./world.mjs";
 
@@ -173,13 +174,16 @@ export const FALLS = {
 		const [tab] = world.tabs;
 		world.isRough = true;
 		await tab.bringToFront();
+		// Nothing lies over the timeline then.
+		await toEditor(tab);
 		if (random.below(3) === 0) await world.killServer();
 		const before = await pastOf(tab);
 		const { next } = await world.stand(tab);
-		const traps = await tab.evaluate(() => ((window.trapNext = true), editor.host().traps));
+		const traps = await tab.evaluate(() => editor.host().traps);
 		const box = await tab.evaluate(() => document.getElementById("surface").getBoundingClientRect().toJSON());
-		for (let n = 0; n < 20 && (await tab.evaluate(() => window.trapNext)); n += 1) await tab.mouse.move(box.x + 200 + n * 7, box.y + 60 + n);
-		await tab.waitForFunction((traps) => editor.host().traps > traps && !editor.host().ready && editor.report(), traps, { timeout: 15000 }).catch(() => { throw new Fault("the page does not go on after its module failed", "15 s later"); });
+		// A move that changes nothing in the picture writes no frame, and then nothing fails.
+		for (let n = 0; n < 60 && (await tab.evaluate((traps) => editor.host().traps === traps && (window.trapNext = true), traps)); n += 1) await tab.mouse.move(box.x + 200 + (n % 40) * 7, box.y + 40 + n * 4);
+		await tab.waitForFunction((traps) => editor.host().traps > traps && !editor.host().ready && editor.report(), traps, { timeout: 15000 }).catch(async () => { throw new Fault("the page does not go on after its module failed", await tab.evaluate((traps) => `${editor.host().traps - traps} traps, a new module ${editor.host().ready ? "starts" : "is there"}, broken: ${editor.host().broken}`, traps)); });
 		const after = await pastOf(tab);
 		const has = new Set(after.done);
 		const lost = before.done.find((step) => !has.has(step));
@@ -188,6 +192,25 @@ export const FALLS = {
 		if (!world.server.isGone) return;
 		for (let n = random.below(3); n > 0; n -= 1) await go();
 		await world.startServer();
+	},
+	/** The person keeps a version of the project, goes on, and brings that one back. */
+	async version(world, random, go) {
+		const [tab] = world.tabs;
+		const kept = await world.agree();
+		const ask = (kind) => tab.evaluate(async ([id, kind]) => (await (await fetch(`/versions/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, label: "" }) })).json()).version, [world.id, kind]);
+		const version = await ask("saved");
+		for (let n = 1 + random.below(6); n > 0; n -= 1) await go();
+		if (random.below(3) === 0) await FALLS[random.pick(["reload", "power", "server"])](world, random, go);
+		await world.agree();
+		await ask("restore");
+		const why = await tab.evaluate(async ([project, version]) => {
+			const answer = editor.seat().message("review.restore", { person: true }, await (await fetch(`/versions/${project}/${version}`)).text());
+			return answer.ok ? "" : answer.why;
+		}, [world.id, version.id ?? version]);
+		const now = (await world.stand(tab)).text;
+		// What is the same already is no step.
+		if (why && plain(now) !== plain(kept)) throw new Fault("an earlier version does not come back", why);
+		if (world.isAlone && plain(now) !== plain(kept)) throw new Fault("an earlier version comes back as another one", apart(plain(kept), plain(now)));
 	},
 	/** Something falls while the mouse holds a clip, or while a word is being typed. */
 	async middle(world, random, go) {
@@ -334,7 +357,7 @@ export const FALLS = {
 	},
 };
 
-const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2, power: 4, frozen: 2, deaf: 2, twin: 2, spoilt: 2, gone: 2, trap: 2, middle: 3 };
+const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2, power: 4, frozen: 2, deaf: 2, twin: 2, spoilt: 2, gone: 2, trap: 2, middle: 3, version: 2 };
 /** FALLS=power,twin lets only those fall. */
 const only = process.env.FALLS?.split(",");
 const ALL = Object.entries(OFTEN).filter(([name]) => !only || only.includes(name)).flatMap(([name, often]) => Array(often).fill(name));

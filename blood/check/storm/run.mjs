@@ -7,6 +7,9 @@
 //   PACKAGES               the folder with mediabunny and three, as npm made it
 //   PLAYWRIGHT             where Playwright is, when it is not installed as `playwright-core`
 //   FALLS=power,twin       only these fall (falls.mjs has their names)
+//   PROBE=1                with `again`: what can be undone after each step, and what the page says
+//   STEPS=FILE             writes the whole log of a round that fails there
+//   PHONE=1                every round on a phone, with a finger; 0 none. Else one of four is
 //   CALM=1                 nothing falls and nobody else edits; NO_AI=1, NO_TAB=1 leave out one of them
 // After each fall and every few steps: the project opens, has all up to the last second before, page, second tab, server and
 // disk have the same to the letter, every undo and redo led exactly to the text that was there (judge.mjs), and no file is
@@ -149,7 +152,7 @@ async function round(world, text, plan, { tell } = {}) {
 				world.marks = [];
 				await settled();
 			}
-			tell?.(at, one, said);
+			await tell?.(at, one, said);
 		}
 		at += 1;
 		await settled();
@@ -162,6 +165,7 @@ async function round(world, text, plan, { tell } = {}) {
 		await Promise.allSettled(running);
 		const fault = error instanceof Fault ? error : new Fault("the storm itself stopped", error.stack ?? String(error));
 		const [tab] = world.tabs;
+		if (process.env.STEPS) writeFileSync(process.env.STEPS, JSON.stringify(world.judge?.steps, null, 1));
 		await tab?.screenshot({ path: join(out, `failed-${id}.png`), timeout: 4000 }).catch(() => {});
 		return { fault, at, last: world.judge?.steps.slice(-8).map(({ number, id, label, undo, redo }) => `${number} ${id} "${label}"${undo ? ` takes back ${undo}` : ""}${redo ? ` does ${redo} again` : ""}`) };
 	}
@@ -234,19 +238,24 @@ for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => void world.
 process.on("unhandledRejection", (error) => console.log(`  left behind: ${String(error?.message ?? error).split("\n")[0]}`));
 try {
 	if (process.argv[2] === "again") {
-		const { text, plan, style } = JSON.parse(readFileSync(process.argv[3], "utf8"));
-		world.style = style;
+		const { text, plan, style, isPhone = false } = JSON.parse(readFileSync(process.argv[3], "utf8"));
+		Object.assign(world, { style, isPhone });
 		for (let n = 0; n < Number(process.argv[4] ?? 1); n += 1) {
 			await stand(world);
-			const got = await round(world, text, plan, { tell: (at, one, said) => console.log(`  ${at} ${describe(one)} ${said}`) });
+			const got = await round(world, text, plan, {
+				tell: async (at, one, said) => {
+					const { next, undo, redo, note } = (process.env.PROBE && (await world.stand().catch(() => null))) || {};
+					console.log(`  ${at} ${describe(one)} ${said}${next ? `\n      step ${next} next, undo "${undo}", redo "${redo}"${note && `, the page says "${note}"`}` : ""}`);
+				},
+			});
 			if (got) failed += 1;
 			console.log(got ? `FAIL  ${got.fault.kind}: ${got.fault.message}\n${got.last?.map((line) => `      ${line}`).join("\n")}` : "ok");
 		}
 	} else if (process.argv[2] === "fewer") {
-		const { text, plan, style, kind } = JSON.parse(readFileSync(process.argv[3], "utf8"));
-		world.style = style;
+		const { text, plan, style, isPhone = false, kind } = JSON.parse(readFileSync(process.argv[3], "utf8"));
+		Object.assign(world, { style, isPhone });
 		const less = await shrunk(world, text, plan, kind, Number(process.argv[4] ?? 5));
-		if (less.fault) writeFileSync(process.argv[3], JSON.stringify({ kind, why: less.fault.message, style, plan: less.plan, text }));
+		if (less.fault) writeFileSync(process.argv[3], JSON.stringify({ kind, why: less.fault.message, style, isPhone, plan: less.plan, text }));
 		failed = less.fault ? 1 : 0;
 		tellFewer(less);
 	} else {
@@ -261,18 +270,19 @@ try {
 			const { kind, text } = anyProject(own);
 			const style = own.pick(["plain", "capcut"]);
 			const plan = planOf(own, 40 + own.below(160));
-			if (world.style !== style && world.chrome) await world.killBrowser().then(() => rmSync(world.profile, { recursive: true, force: true })).then(() => (world.chrome = null));
-			world.style = style;
+			const isPhone = process.env.PHONE ? process.env.PHONE === "1" : own.below(4) === 0;
+			if ((world.style !== style || world.isPhone !== isPhone) && world.chrome) await world.killBrowser().then(() => rmSync(world.profile, { recursive: true, force: true })).then(() => (world.chrome = null));
+			Object.assign(world, { style, isPhone });
 			await stand(world);
 			const began = Date.now();
 			const got = await round(world, text, plan, { tell: process.env.LOUD && ((at, one, said) => console.log(`  ${at} ${describe(one)} ${said}`)) });
-			console.log(`${got ? "FAIL" : "ok  "}  round ${n}: ${kind} in the style ${style}, ${plan.length} steps, ${((Date.now() - began) / 1000).toFixed(0)} s`);
+			console.log(`${got ? "FAIL" : "ok  "}  round ${n}: ${kind} in the style ${style}${isPhone ? " on a phone" : ""}, ${plan.length} steps, ${((Date.now() - began) / 1000).toFixed(0)} s`);
 			if (!got) continue;
 			failed += 1;
 			console.log(`      after step ${got.at}: ${got.fault.kind}: ${got.fault.message}`);
 			for (const line of got.last ?? []) console.log(`      ${line}`);
 			const name = join(out, `${seed}-${n}.json`);
-			const keep = (plan) => writeFileSync(name, JSON.stringify({ kind: got.fault.kind, why: got.fault.message, style, plan, text }));
+			const keep = (plan) => writeFileSync(name, JSON.stringify({ kind: got.fault.kind, why: got.fault.message, style, isPhone, plan, text }));
 			keep(plan.slice(0, got.at + 1));
 			if (!seen.has(got.fault.kind) && !process.env.NO_SHRINK) {
 				seen.add(got.fault.kind);
