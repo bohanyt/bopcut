@@ -1,1 +1,2 @@
-try-w7-box ec046f49389afc2abedb303014762dc7f7e37272 running 2027-01-02T03:48:10Z -
+try-w7-box ec046f49389afc2abedb303014762dc7f7e37272 red 2027-01-02T03:48:10Z 2027-01-02T04:23:10Z
+stopped by the bench before its end: the branch has a newer commit
