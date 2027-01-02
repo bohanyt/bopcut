@@ -30,6 +30,7 @@ priv fn told_line(told: str) -> str {
         "listening" | "quiet" => "Say something.",
         "good" => "It hears you.",
         "silent" => "It hears nothing. Is the microphone muted?",
+        "woke" => "The microphone gave no sound for a moment. Say your last words again.",
         "loud" => "Too loud: your voice breaks.",
         "denied" => "The browser may not use the microphone. Allow it beside the address.",
         "none" => "There is no microphone.",
@@ -73,7 +74,7 @@ priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
             add_button(mut sheet, "record:stop", "Stop", "", true)
         }
         "recording" => {
-            add_hint(mut sheet, "record:told", if told == "silent" || told == "loud" { told_line(told) } else { "Recording" })
+            add_hint(mut sheet, "record:told", if told == "silent" || told == "woke" || told == "loud" { told_line(told) } else { "Recording" })
             mic_line(mut sheet, now)
             add_button(mut sheet, "record:stop", "Stop", clock(number_in(now, "seconds")), true)
             add_button(mut sheet, "record:over", "Start over", "Backspace", true)

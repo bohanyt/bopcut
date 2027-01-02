@@ -47,7 +47,7 @@ Start-It
 node "$PSScriptRoot\update.mjs" $at $place $data "$Versions\releases" $Out
 if ($LASTEXITCODE) { Read-Log; throw "FAILED the update" }
 $now = Get-Current
-# The one that does not start goes too, ten seconds after the last start.
+# The one that does not start goes too, fifteen seconds after the last start.
 $right = Wait-For 40 { (Get-Names) -eq "5-aaaaaaaaaaaa, $($now.before), $($now.now), current.json, mine" }
 Test-That "there are this version, the one before, and what is not ours: $(Get-Names)" $right
 

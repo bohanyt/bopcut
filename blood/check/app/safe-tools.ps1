@@ -24,7 +24,8 @@ public static class Ice {
 	[DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process);
 }
 "@
-	$all = @($Freeze | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+	# One that ends at this moment has no handle any more. The others keep theirs from here on.
+	$all = @($Freeze | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Handle })
 	$all | ForEach-Object { [void][Ice]::NtSuspendProcess($_.Handle) }
 }
 try {

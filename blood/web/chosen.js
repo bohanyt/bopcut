@@ -19,6 +19,9 @@ export function choosesFrom(panel, listener) {
 	changed = listener;
 }
 
+/** Leaves the keys with the files, when the one that had them goes. */
+export const keepKeys = () => bin?.focus({ preventScroll: true });
+
 /** The tile that this lies in, when it can be chosen. */
 export const tileAt = (element) => element.closest?.(TILES) ?? null;
 /** Whether there is a file to choose. */
@@ -44,7 +47,7 @@ export function choose(keys, start = keys.at(-1) ?? "") {
 	for (const key of keys) chosen.add(key);
 	from = start;
 	if (!chosen.size) taps = false;
-	for (const tile of bin.querySelectorAll(TILES)) {
+	for (const tile of bin?.querySelectorAll(TILES) ?? []) {
 		const now = isChosen(keyOf(tile)) ? "true" : null;
 		if (tile.ariaPressed !== now) tile.ariaPressed = now;
 	}

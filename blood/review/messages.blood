@@ -24,6 +24,7 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "since" => drafts_since(ask)?,
         "changes" => list_changes(ask, body, p)?,
         "back" => put_clip_back(ask, body, p)?,
+        "back_all" => take_all_back(ask, body, p)?,
         "offer" => offer(ask, p)?,
         "offers" => list_offers(ask, p)?,
         "pick" => pick(ask, p)?,

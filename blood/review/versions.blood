@@ -2,8 +2,9 @@
 /// The files are the server's: it keeps the text of a project, and sends it back after the first line of a message.
 namespace review
 
-/// So many of the latest stay, then the last one of each of so many earlier days. Those a person saved stay, and those
-/// from before an update of the editor: who goes back to the version before needs one that it can read.
+/// So many of the latest stay, and the first one of each hour of the newest day: a person and an agent who take turns make
+/// one with each turn. Then the last one of each of so many earlier days. Those a person saved stay, and those from before
+/// an update of the editor: who goes back to the version before needs one that it can read.
 priv const LATEST: u64 = 12
 priv const EARLIER_DAYS: u64 = 8
 
@@ -42,6 +43,19 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
     let days: Vec<str> = []
     let latest: u64 = 0
     let earlier: u64 = 0
+    let newest = ""
+    let hours: Vec<str> = []
+    let began: Vec<str> = []
+    for x in all {
+        if is_kept(x.kind) { continue }
+        if newest.is_empty() { newest = day_of(x.at) }
+        if day_of(x.at) != newest { continue }
+        let hour = std.text.splitn(x.at, ":", 2)[0].clone()
+        if hours.find_index({ h => h == hour }) is .Some(i) { began[i] = x.id.clone() } else {
+            hours.push(move hour)
+            began.push(x.id.clone())
+        }
+    }
     for x in all {
         if is_kept(x.kind) { continue }
         let day = day_of(x.at)
@@ -50,6 +64,7 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
             if !days.contains(day) { days.push(day) }
             continue
         }
+        if began.contains(x.id) { continue }
         if days.contains(day) || earlier == EARLIER_DAYS { out.push(x.id.clone()); continue }
         days.push(day)
         earlier += 1
@@ -146,6 +161,12 @@ priv fn restore(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
     if !is_person(ask)? && !(flag_in(ask, "over")? ?? false) {
         fail stop("This takes back all that was done since, what the person did too. Send it with \"over\":true when they asked for it. review.compare shows what is different.")
     }
+    let label = short(text_in(ask, "label")? ?? "", 80)
+    bring(p, old, if label.is_empty() { "Restore version" } else { "Restore version: ${label}" })?
+}
+
+/// The step that makes the project what it is in `old`, called `label`.
+priv fn bring(p: project.Project, old: project.Project, label: str) -> feature.Reply fails { Stop } {
     let edits: Vec<project.Edit> = []
     let scenes: Vec<str> = []
     let next: Option<str> = .None
@@ -196,8 +217,7 @@ priv fn restore(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
         }
     }
     if !back.is_empty() { v.json("media", list_json(back)) }
-    let label = short(text_in(ask, "label")? ?? "", 80)
-    step(if label.is_empty() { "Restore version" } else { "Restore version: ${label}" }, edits, v)?
+    step(label, edits, v)?
 }
 
 /// A scene as its file has it, to see whether two are the same.

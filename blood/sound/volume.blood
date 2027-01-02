@@ -106,6 +106,9 @@ priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
             edits.append_move(louder(s.id, c, within(x, room.down, room.up)))
         }
         // A fade is at most as long as its clip.
+        // One that is set anew begins anew, also on a part of a clip that was cut in the middle of a fade.
+        if fade_in.is_some() && new.get_view("fadeIn.cut").is_some() { new.set("fadeIn.cut", .Text("")) }
+        if fade_out.is_some() && new.get_view("fadeOut.cut").is_some() { new.set("fadeOut.cut", .Text("")) }
         if fade_in is .Some(x) { new.set("fadeIn", .Number(std.f64.min(x, c.duration.to_seconds()))) }
         if fade_out is .Some(x) { new.set("fadeOut", .Number(std.f64.min(x, c.duration.to_seconds()))) }
         if pitch is .Some(x) { new.set("pitch", .Number(fine(x))) }

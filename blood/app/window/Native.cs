@@ -14,6 +14,7 @@ static class Native
 	[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
 	[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
 	public const int Restore = 9;
+	[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string name);
 	[DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr window);
 
 	[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileEx(string from, string to, uint how);

@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "../../app/app.js";
 import { Tools } from "../../app/tools.js";
-import { everything, presentIn } from "../../server/tests/older-kit.mjs";
+import { everything, keepVersions, presentIn } from "../../server/tests/older-kit.mjs";
 import { equal } from "../lib/checks.mjs";
 
 const program = fileURLToPath(new URL("../../", import.meta.url));
@@ -140,6 +140,42 @@ export default async function (page, check) {
 			go();
 			await box.waitFor();
 			await tab.unroute("**/older");
+		});
+
+		await check("a damaged one says so and what of it comes, and those that were archived there are one press away", async () => {
+			const at = (n) => `${there}/projects/film-${n}`;
+			await keepVersions(at(4), [{ name: NAMES[4], at: Date.UTC(2026, 1, 3, 12) }]);
+			fs.writeFileSync(`${at(3)}/summary.json`, JSON.stringify({ summary: { metadata: { name: NAMES[3] } } }));
+			for (const n of [3, 4]) {
+				fs.truncateSync(`${at(n)}/project.json`, 3000);
+				fs.utimesSync(`${at(n)}/project.json`, day(n), day(n));
+			}
+			fs.writeFileSync(`${there}/archived-projects.json`, JSON.stringify({ ids: ["film-2"] }));
+			const seen = await everything(there, true);
+			await tab.goto(home);
+			const row = (name) => tab.locator("#older li", { hasText: name });
+			await row(NAMES[4]).waitFor();
+			equal(/^Damaged there\. Its version of .*3.* comes · /.test(await row(NAMES[4]).locator("small").textContent()), true, "the line of one with a version");
+			equal(await row(NAMES[3]).locator("small").textContent(), "Damaged there, with no earlier version", "the line of one without");
+			equal(await row(NAMES[3]).getByRole("button").count(), 0, "a press that could do nothing");
+			equal(await row(NAMES[2]).count(), 0, "the archived one");
+			await page.look("damaged");
+			await tab.getByRole("button", { name: "Show archived (1)" }).press("Enter");
+			equal(await row(NAMES[2]).getByRole("button").evaluate((one) => one === document.activeElement), true, "the archived one has the focus");
+			await speak("id");
+			await tab.setViewportSize({ width: 390, height: 844 });
+			await tab.reload();
+			await tab.getByRole("button", { name: "Lihat arsip (1)" }).waitFor();
+			equal(await fits(), true, "nothing is wider than the phone");
+			await page.look("damaged-phone");
+			await row(NAMES[4]).getByRole("button").click();
+			await tab.waitForURL(/shared=film-4/, { timeout: 20000 });
+			await inEditor();
+			await page.until(() => editor.report().clips > 0, "its clips", 15000);
+			equal(JSON.stringify(await everything(there, true)) === JSON.stringify(seen), true, "their folder is as it was");
+			await tab.setViewportSize({ width: 1280, height: 720 });
+			await tab.goto(home);
+			await speak("en");
 		});
 
 		// As when the other editor lies on another disk: its files are played where they are.

@@ -134,8 +134,29 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         v.json("takenAway", list_json(some))
         notes.push("Somebody took these off the timeline, so they stay away. \"over\":true brings them back, and undoes what was changed since.")
     }
+    let lost = lost_with(m, s)
+    if !lost.is_empty() {
+        lost.truncate(12)
+        notes.push("A person had changed what went with the script: ${std.text.join(lost, ", ")}. undo brings it back.")
+    }
     if !notes.is_empty() { v.text("note", std.text.join(notes, " ")) }
     .Does { label: "Make a story", edits, values: v.done() }
+}
+
+/// The clips that the script has no more, though a person had changed them, as `text-1 "MANY WEEKS"`.
+priv fn lost_with(m: Making, s: project.Scene) -> Vec<str> {
+    let ids: Set<str> = Set.new()
+    for f in m.out { let _ = ids.insert(f.clip.id.clone()) }
+    let all: Vec<project.Clip> = []
+    for o in m.old { if !o.shut { for c in o.clips { all.push(c.clone()) } } }
+    for c in m.captions { if !is_shut(s, c) { all.push(c.clone()) } }
+    let out: Vec<str> = []
+    for c in all {
+        if ids.contains(c.id) || !timeline.is_kept(c) { continue }
+        let words = c.params.text("content") ?? ""
+        out.push(if words.is_empty() { c.id.clone() } else { "${c.id} \"${short(std.text.split_whitespace(words), 6)}\"" })
+    }
+    out
 }
 
 /// Whether somebody took all of a spoken part away, and not only its voice: then it has no time either. One that shows

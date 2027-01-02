@@ -7,7 +7,9 @@
 
 import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, readdir, readFile, realpath, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
-import { basename, extname, isAbsolute, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, resolve } from "node:path";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
 import { comesAs, FETCHED, PLAIN, USUAL } from "../web/fonts/fonts.js";
 import { SHIPPED } from "../web/fonts/list.js";
 import { renameSoon } from "./disk.js";
@@ -15,13 +17,14 @@ import { alike } from "./same.js";
 import { kindOf } from "./files.js";
 import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { familiesIn } from "./fonts.js";
-import { isFileId } from "./outside.js";
+import { isFileId, put } from "./outside.js";
 import { keepPicture, LARGEST_PICTURE, pictureOf } from "./picture.js";
 import { cleaned } from "./brief.js";
 import { LONGEST_SCRIPT } from "./script-http.js";
 import { hashOf, makeProject, readRecords } from "./store.js";
 import { emptyProject } from "./agents.js";
 import { Refusal } from "./refusal.js";
+import { Versions } from "./versions.js";
 
 /** The name of a project's folder, there and here. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -30,8 +33,12 @@ const MOST = 12;
 /** What stays free on the disk, in bytes. */
 export const SPARE = 200 * 1048576;
 const slashes = (path) => path.replaceAll("\\", "/").replace(/\/+$/, "");
+const jsonOf = (path) => readFile(path, "utf8").then(JSON.parse).catch(() => null);
 const there = (path) => stat(path).then(() => true, () => false);
 const [encoder, decoder] = [new TextEncoder(), new TextDecoder()];
+
+/** Whether an entry of a folder may be a folder: one that somebody moved to another disk is a link (on Windows a junction) to it. */
+export const isPlace = (one) => one.isDirectory() || one.isSymbolicLink();
 
 /** The ids of the projects in the data folder of the other editor. */
 export async function projectsIn(data) {
@@ -39,7 +46,7 @@ export async function projectsIn(data) {
 		throw new Refusal("call", `"${data}" has no folder "projects": it is not the data folder of the editor.`);
 	});
 	const out = [];
-	for (const one of all) if (one.isDirectory() && ID.test(one.name) && (await there(`${slashes(data)}/projects/${one.name}/project.json`))) out.push(one.name);
+	for (const one of all) if (isPlace(one) && ID.test(one.name) && (await there(`${slashes(data)}/projects/${one.name}/project.json`))) out.push(one.name);
 	return out.sort();
 }
 
@@ -169,9 +176,8 @@ export function differences(was, now, at = "", out = []) {
  * Whether a project is here: "same" when what it is now was copied before, "changed" when it is here as it was before,
  * else null. A second one that came later lies beside the first, and says whose it is.
  */
-async function hereIs(root, id, text) {
+async function hereIs(root, id, now) {
 	const own = shortOf(id);
-	const now = hashOf(text);
 	let sum = null;
 	for (const one of await readdir(root).catch(() => [])) {
 		// Not what is left of a copy that was cut off.
@@ -182,6 +188,9 @@ async function hereIs(root, id, text) {
 	}
 	return !(await there(`${root}/${own}`)) ? null : sum === null || sum === now ? "same" : "changed";
 }
+
+/** A text without the mark that some programs put in front of one. */
+const withoutMark = (bytes) => (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(3) : bytes);
 
 /** The names under each heading of `looks.kinds`, as the editor knows them. */
 function kindsOf(host) {
@@ -228,14 +237,91 @@ async function aboutFiles(folder) {
 			.filter((word) => typeof word?.text === "string" && word.text.trim() && word.start >= 0 && word.end >= word.start)
 			.map(({ text, start, end, highlight }) => ({ text, start, end, ...(highlight === true && { highlight }) }));
 		out.set(String(about?.id ?? one.slice(0, -5)), {
+			// What an agent's draft brought there that was never kept: that editor shows it only when a clip plays it.
+			isStaged: about?.staged === true,
 			file: typeof about?.diskFile === "string" ? basename(about.diskFile) : null,
 			bytes: number(about?.size),
 			name: typeof about?.name === "string" ? about.name : undefined,
 			facts: Object.fromEntries(Object.entries({ duration: number(about?.duration), width: number(about?.width), height: number(about?.height), fps: number(about?.fps), audio: about?.hasAudio === false ? 0 : undefined }).filter(([, value]) => value !== undefined)),
 			words,
+			...soundOf(about ?? {}),
+			...comesFrom(about ?? {}),
 		});
 	}
 	return out;
+}
+
+/** Which audio track of a recording is heard, and the beats somebody had found in a song, as its clips say it here. */
+function soundOf({ audioTrack, beats }) {
+	const at = Array.isArray(beats?.at) ? beats.at.filter((time, n, all) => time >= 0 && (!n || time >= all[n - 1] + 0.01)) : [];
+	const isWhole = at.length > 0 && at.length === beats.at.length && Number.isInteger(beats.bar) && beats.bar >= 0;
+	return { ...(Number.isSafeInteger(audioTrack) && audioTrack > 0 && { track: audioTrack }), ...(isWhole && { beats: { at, bar: beats.bar, ...(beats.hidden === true && { hidden: true }) } }) };
+}
+
+/** Whom to name for a sound, and the page of a video of which only the small copy is there: as the bin here has them. */
+function comesFrom({ credit, light }) {
+	const text = (value) => (typeof value === "string" ? value : undefined);
+	const { width, height } = light?.larger ?? {};
+	return {
+		...(text(credit?.license) && { credit: { licence: credit.license, licenceUrl: text(credit.licenseUrl), by: text(credit.creator), title: text(credit.title), page: text(credit.pageUrl) } }),
+		...(/^https?:/i.test(text(light?.url) ?? "") && Math.min(width, height) > 0 && { link: light.url, light: { height: Math.min(width, height), stopped: true }, size: { width, height } }),
+	};
+}
+
+/** The ids of files that were taken out of the project there and wait a day for an undo: that editor deletes them then. */
+async function removedIn(folder, known) {
+	const names = await readdir(`${folder}/media/_removed`).catch(() => []);
+	return new Set(names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5)).filter((id) => !known.has(id)));
+}
+
+/** A version of the other editor: when it was kept, and why. */
+const VERSION = /^(\d{13,15})-(draft|export|saved|restore)\.json\.gz$/;
+const unpack = promisify(gunzip);
+/** So many milliseconds. */
+const YOUNG = 10000;
+/** The formats of a project that open here. */
+const OPENS = [31, 32];
+/** No project is as large as this, and a damaged file may say it is. All versions of one that come along are no larger together. */
+const LARGEST_TEXT = 256 << 20;
+
+/** The earlier versions of a project there, the newest first: `[{ path, at, kind, … }]`, with what its list says of them. */
+async function versionsIn(folder) {
+	const names = (await readdir(`${folder}/versions`).catch(() => [])).filter((name) => VERSION.test(name));
+	if (!names.length) return [];
+	const { versions } = (await jsonOf(`${folder}/versions/index.json`)) ?? {};
+	const said = new Map((Array.isArray(versions) ? versions : []).map((one) => [`${one?.id}.json.gz`, one]));
+	return names
+		.map((name) => {
+			const [, time, kind] = VERSION.exec(name);
+			return { path: `${folder}/versions/${name}`, at: new Date(Number(time)).toISOString(), kind, said: said.get(name) ?? {} };
+		})
+		.sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+
+/** The text of one of those, as bytes, or null when it is no whole project or has more than `most` of them. */
+async function textOf({ path }, most = LARGEST_TEXT) {
+	try {
+		const text = await unpack(await readFile(path), { maxOutputLength: most });
+		const project = JSON.parse(decoder.decode(text));
+		return project?.metadata && Array.isArray(project.scenes) ? text : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Whether one of those opens in the module. */
+async function opensIn(host, version) {
+	const text = await textOf(version);
+	return !!text && OPENS.includes(JSON.parse(decoder.decode(text)).version) && host.open(text, { as: "log" }).ok;
+}
+
+/** Of a project whose file is damaged there, as after the power went while it was written: its latest version that is whole, `{ text, at }`, or null. That editor goes on from the same one. */
+export async function wholeIn(folder) {
+	for (const one of await versionsIn(folder)) {
+		const text = await textOf(one);
+		if (text) return { text, at: one.at };
+	}
+	return null;
 }
 
 /**
@@ -271,13 +357,12 @@ export async function thumbnailIn(folder) {
 	return bytes?.length >= width * height * ONE_COLOUR ? bytes : null;
 }
 
-/** What of a project stays in the other editor: `["3 earlier versions", …]`. */
+/** Whether a file was written a moment ago: then it may be written still. */
+export const isYoung = ({ mtimeMs }) => Math.abs(Date.now() - mtimeMs) < YOUNG;
+
+/** What of a project stays in the other editor: `["its undo"]`. */
 async function leftBehind(folder) {
-	const out = [];
-	const { versions } = await readFile(`${folder}/versions/index.json`, "utf8").then(JSON.parse).catch(() => ({}));
-	if (versions?.length) out.push(versions.length === 1 ? "1 earlier version" : `${versions.length} earlier versions`);
-	if (await there(`${folder}/ops.jsonl`)) out.push("its undo");
-	return out;
+	return (await there(`${folder}/ops.jsonl`)) ? ["its undo"] : [];
 }
 
 /** What a video, a sound or a picture is called here: its own name, with the ending its file has. */
@@ -338,11 +423,35 @@ export function withTakes(text, voices) {
 }
 
 /**
+ * What that editor keeps with a file, and this one with the clips that play it: which audio track of a recording is heard,
+ * and the beats of a song. `files` is what `aboutFiles` answers. New clips of such a recording get its track too.
+ */
+export function withSounds(text, files) {
+	const heard = new Map([...files].filter(([, { track, beats }]) => track || beats));
+	if (!heard.size) return text;
+	const project = JSON.parse(decoder.decode(text));
+	const look = (value) => {
+		if (value === null || typeof value !== "object") return;
+		const { track, beats } = (!Array.isArray(value) && "startTime" in value && heard.get(value.mediaId)) || {};
+		if (track && value.type !== "image") value.params = { "sound.track": track, ...value.params };
+		if (beats && value.type === "audio") value.params = { "sound.beats": beats, ...value.params };
+		Object.values(value).forEach(look);
+	};
+	look(project.scenes);
+	const tracks = Object.fromEntries([...heard].filter(([, { track }]) => track).map(([id, { track }]) => [id, track]));
+	if (Object.keys(tracks).length) project.settings = { ...project.settings, audioTracks: { ...tracks, ...project.settings?.audioTracks } };
+	return encoder.encode(JSON.stringify(project));
+}
+
+/**
  * Looks at one project and writes nothing. `fonts` is what `fontsIn` answered, `has(family, faces)` whether a font is
- * here for every project (fonts.js). Answers
+ * here for every project (fonts.js), `isAlive` whether the other editor may write in that folder now. Answers
  *   id, name, changed      which one, and when its file was written last
  *   stamp                  that time and its length (`stampOf`)
  *   refused                why it can't come over at all, or null
+ *   damaged                when its file is damaged there: of when its latest version is, which comes in its place, or "" when
+ *                          there is none. Else null
+ *   versions               its earlier versions (`versionsIn`)
  *   here                   "same" when it was copied before, "changed" when the original changed since, else null
  *   files                  `[{ id, name, path, bytes, kind, words }]`: what comes along
  *   missing                names of files that clips play and that are not there either
@@ -359,29 +468,41 @@ export function withTakes(text, voices) {
  *   picture                the small picture of its list, or null
  *   script                 the text of its script (`scriptIn`), or null
  *   brief                  what the person wants to make (`briefIn`), or null
+ *   sum                    the sum of its file there
  *   text                   the project as it was read
  *   named                  the same with its clips called by their files (`calledByFile`) and its recordings known as such
  *                          (`withTakes`), which is what comes here
  */
-export async function examine({ data, id, root, makeHost, fonts = [], has = () => false, script = null, brief = null }) {
+export async function examine({ data, id, root, makeHost, fonts = [], has = () => false, script = null, brief = null, isAlive = false }) {
 	const folder = `${slashes(data)}/projects/${id}`;
 	// Before it is read: one that is written right now counts as changed since.
 	const about = await stat(`${folder}/project.json`);
-	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: about.mtime.toISOString(), stamp: stampOf(about), folder: await placeOf(data), refused: null, here: null, files: [], missing: [], lost: [], gone: [], changes: [], unknown: [], unfound: [], wanted: [], weights: false, left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
-	out.here = await hereIs(slashes(root), id, text);
+	const file = await readFile(`${folder}/project.json`);
+	let text = withoutMark(file);
+	const out = { id, name: id, changed: about.mtime.toISOString(), stamp: stampOf(about), folder: await placeOf(data), sum: hashOf(file), refused: null, damaged: null, versions: await versionsIn(folder), here: null, files: [], missing: [], lost: [], gone: [], changes: [], unknown: [], unfound: [], wanted: [], weights: false, left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
+	out.here = await hereIs(slashes(root), id, out.sum);
 	let project;
 	try {
 		project = JSON.parse(decoder.decode(text));
 	} catch {
-		return { ...out, refused: "its file is damaged" };
+		// Who writes it now has it whole in a moment.
+		if (isAlive && isYoung(about)) throw new Refusal("again", "This project is being changed in the older editor right now. Try again in a moment.");
+		const whole = await wholeIn(folder);
+		if (!whole) return { ...out, damaged: "", refused: "its file is damaged there, and there is no earlier version of it" };
+		text = whole.text;
+		project = JSON.parse(decoder.decode(text));
+		Object.assign(out, { text, damaged: whole.at, changed: whole.at });
 	}
 	out.name = String(project?.metadata?.name ?? id);
+	// That editor writes it anew when it opens it.
+	if (project?.version < OPENS[0]) return { ...out, refused: "it was last opened long ago. Open it once in the older editor, and bring it here then" };
 	out.created = project?.metadata?.createdAt;
 	out.rest = await restIn(folder, script, brief);
 	const host = makeHost();
 	try {
 		if (host.ready) await host.ready;
+		// Each version that is kept here later is compared with the latest one (review/versions.blood): that one has to open.
+		while (out.versions.length && !(await opensIn(host, out.versions[0]))) out.versions.shift();
 		// As the server opens it: what has to be put right is put right then.
 		const at = host.open(text, { as: "log" });
 		if (!at.ok) return { ...out, refused: at.why ?? "it can't be opened" };
@@ -393,6 +514,7 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 		const kinds = kindsOf(host);
 		if (kinds) out.unknown = unknownIn(project, kinds);
 		const known = await aboutFiles(folder);
+		const removed = await removedIn(folder, known);
 		const lying = new Map();
 		for (const one of await readdir(`${folder}/media`, { withFileTypes: true }).catch(() => [])) if (one.isFile() && kindOf(one.name)) lying.set(basename(one.name, extname(one.name)), one.name);
 		// What clips play, and what lies there without a clip: the person brought that in too.
@@ -402,7 +524,10 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 		const shown = new Map();
 		const voices = new Map();
 		for (const file of new Set([...wanted.keys(), ...lying.keys()])) {
-			const { file: disk, name, words = [], facts = {}, bytes } = known.get(file) ?? {};
+			const { file: disk, name, words = [], facts = {}, bytes, isStaged, credit, link, light, size } = known.get(file) ?? {};
+			// It was taken out there, or never came to be.
+			if ((isStaged || removed.has(file)) && !wanted.has(file)) continue;
+			const more = { ...(credit && { credit }), ...(light && { link, light, size }) };
 			// Its name on the disk is its id, unless the other editor says otherwise.
 			if (!lying.has(file) && disk && kindOf(disk) && (await there(`${folder}/media/${disk}`))) lying.set(file, disk);
 			// What is kept of a file here lies under its id. One that is no such name has none of a clip: it gets another.
@@ -429,15 +554,16 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 				out.lost.push({ id: file, name: out.missing.at(-1) });
 				if (!name) continue;
 				const own = ownName(name, disk ?? name);
-				out.gone.push({ id: file, name: own, kind: kindOf(own) ?? kind, duration, ...facts, ...(bytes && { bytes }), words });
+				out.gone.push({ id: file, name: own, kind: kindOf(own) ?? kind, duration, ...facts, ...more, ...(bytes && { bytes }), words });
 				continue;
 			}
 			const path = `${folder}/media/${lying.get(file)}`;
 			const own = ownName(name ?? wanted.get(file)?.name, path);
-			out.files.push({ id: key, name: own, path, bytes: (await stat(path)).size, kind: kindOf(path), duration: wanted.get(file)?.duration, ...facts, words });
+			out.files.push({ id: key, name: own, path, bytes: (await stat(path)).size, kind: kindOf(path), duration: wanted.get(file)?.duration, ...facts, ...more, words });
 		}
-		out.named = calledByFile(text, shown);
-		out.named.text = withTakes(out.named.text, voices);
+		const { count } = calledByFile(text, shown);
+		out.dress = (text) => withSounds(withTakes(calledByFile(text, shown).text, voices), known);
+		out.named = { text: out.dress(text), count };
 		// Its fonts lie outside of it there, and in the project here: all files of a family, the bold ones too.
 		for (const [key, { family, faces: used }] of familiesIn(project.scenes)) {
 			const faces = fonts.filter((one) => one.family.toLowerCase() === key);
@@ -488,7 +614,7 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 	let called = one.name;
 	// Its clips have their names in it. What the original is known by later is the text as it was.
 	let { text } = one.named;
-	const from = { what: "copy", of: one.id, sum: hashOf(one.text), stamp: one.stamp, when: Date.now(), folder: one.folder, created: one.created, rest: one.rest, ...origin };
+	const from = { what: "copy", of: one.id, sum: one.sum ?? hashOf(one.text), stamp: one.stamp, when: Date.now(), folder: one.folder, created: one.created, rest: one.rest, ...(one.damaged && { damaged: one.damaged }), ...origin };
 	if (isSecond) {
 		const project = JSON.parse(decoder.decode(text));
 		called = `${one.name.slice(0, 180)} (${timeOf(one.changed)})`;
@@ -527,13 +653,14 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 				await copyFile(file.path, `${beside}/media/${file.name}`);
 				copied = true;
 			}
-			const { words, path, name, id, duration, kind, ...known } = file;
-			files.push({ id, name, kind, ...(duration && { duration }), ...known, ...read.get(file), path: copied ? `${to}/media/${name}` : path, ...(copied && { copied }), ...(words.length && { words: words.length }) });
+			const { words, path, name, id, duration, kind, size, ...known } = file;
+			// The bin has the size of the full video from the start (media/README.md, "A light copy first").
+			files.push({ id, name, kind, ...(duration && { duration }), ...known, ...read.get(file), ...size, path: copied ? `${to}/media/${name}` : path, ...(copied && { copied }), ...(words.length && { words: words.length }) });
 			await keepWords(id, words);
 		}
 		// One that is missing has its name for a path, as in a project out of a file (bundle.js).
-		for (const { words, ...known } of one.gone) {
-			files.push({ ...known, path: known.name, ...(words.length && { words: words.length }) });
+		for (const { words, size, ...known } of one.gone) {
+			files.push({ ...known, ...size, path: known.name, ...(words.length && { words: words.length }) });
 			await keepWords(known.id, words);
 		}
 		// Its texts were thin there: it takes the weights that lie here of the editor's own families (media-http.js).
@@ -547,6 +674,7 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 			await writeFile(`${beside}/kept/${name}.json`, JSON.stringify(value));
 		}
 		await makeProject(beside, text, { from: { ...from, kept: await keptIn(beside) } });
+		await takeVersions(one, beside);
 		// It shows the project before its first step here.
 		if (one.picture) await keepPicture(beside, one.picture, 0);
 		// The list says when the project was changed last, and not when it was copied.
@@ -564,6 +692,50 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 	return { id, name: called, how, still };
 }
 
+/** Puts the earlier versions of the project that `examine` looked at into the folder `to`, as versions.js keeps them, the latest first. Those that can't be opened here stay there. */
+async function takeVersions({ versions = [], dress }, to) {
+	const list = [];
+	const seconds = (duration) => Math.round(duration / 120) / 1000;
+	// They lie here as they are, and a small file may hold a very long text.
+	let left = LARGEST_TEXT;
+	for (const [n, one] of versions.entries()) {
+		const text = left > 0 && (await textOf(one, left));
+		if (!text) continue;
+		left -= text.length;
+		const { version, metadata } = JSON.parse(decoder.decode(text));
+		if (!OPENS.includes(version)) continue;
+		const { label, clips, duration = metadata.duration, draft } = one.said;
+		const id = `v${versions.length - n}`;
+		await mkdir(`${to}/versions`, { recursive: true });
+		await writeFile(`${to}/versions/${id}.json`, dress(text));
+		list.push({
+			id, at: one.at, kind: one.kind,
+			...(typeof label === "string" && label && { label: label.slice(0, 200) }),
+			...(duration > 0 && { seconds: seconds(duration) }),
+			...(clips >= 0 && { clips }),
+			...(typeof draft?.at === "string" && draft.changes > 0 && { draft: { at: draft.at, changes: draft.changes } }),
+		});
+	}
+	if (list.length) await writeFile(`${to}/versions/list.json`, JSON.stringify(list));
+}
+
+/** Adds the versions that came in `beside` to those of the project in `to`, each moment once. */
+async function joinVersions(beside, to) {
+	const came = (await jsonOf(`${beside}/versions/list.json`)) ?? [];
+	const were = new Versions({ root: dirname(to) }).list(basename(to));
+	const news = came.filter(({ at, kind }) => !were.some((one) => one.at === at && one.kind === kind));
+	if (!news.length) return;
+	await mkdir(`${to}/versions`, { recursive: true });
+	const numbers = (await readdir(`${to}/versions`)).map((name) => Number(/^v(\d+)\.json$/.exec(name)?.[1] ?? 0));
+	let last = Math.max(0, ...numbers, ...were.map(({ id }) => Number(id.slice(1))));
+	for (const one of news.reverse()) {
+		last += 1;
+		await renameSoon(`${beside}/versions/${one.id}.json`, `${to}/versions/v${last}.json`);
+		one.id = `v${last}`;
+	}
+	put(`${to}/versions/list.json`, JSON.stringify([...news, ...were].sort((a, b) => (a.at < b.at ? 1 : -1))), { copy: true });
+}
+
 /** Each file with what `facts(path, file)` says of it, four at a time: most of them start a program. */
 async function factsOf(files, facts) {
 	const out = new Map();
@@ -574,8 +746,6 @@ async function factsOf(files, facts) {
 	await Promise.all([1, 2, 3, 4].map(work));
 	return out;
 }
-
-const jsonOf = (path) => readFile(path, "utf8").then(JSON.parse).catch(() => null);
 
 /** What `keptIn` answers begins with this. Before, it did not count everything that counts now. */
 const COUNTS = "2:";
@@ -707,6 +877,7 @@ async function putOver(beside, to) {
 	}
 	await mkdir(`${to}/kept`, { recursive: true });
 	await putIn(`${beside}/kept-media.json`, `${to}/kept/media.json`);
+	await joinVersions(beside, to);
 	for (const name of await readdir(to)) if (/^picture-/.test(name)) await rm(`${to}/${name}`, { force: true });
 	for (const name of await readdir(beside)) if (/^picture-/.test(name)) await renameSoon(`${beside}/${name}`, `${to}/${name}`);
 	// It has no step, and would name another text.
@@ -727,7 +898,8 @@ export function said(one) {
 	if (one.refused) return [...lines, `  CAN'T COME OVER: ${one.refused}`];
 	if (one.here) lines.push(one.here === "same" ? "  is here already, and the original did not change since" : "  is here already, as it was before: the original changed since it was copied");
 	const worded = one.files.filter((file) => file.words.length).length;
-	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}${one.script ? ", its script" : ""}${one.brief ? ", its brief" : ""}`);
+	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}${one.script ? ", its script" : ""}${one.brief ? ", its brief" : ""}${one.versions.length ? `, ${one.versions.length} earlier version${one.versions.length === 1 ? "" : "s"}` : ""}`);
+	if (one.damaged) lines.push(`  ITS FILE IS DAMAGED there: its latest version comes, of ${timeOf(one.damaged)}`);
 	if (one.named?.count) lines.push(`  ${one.named.count} clip(s) are called by their file, as they were shown there`);
 	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);
 	if (one.missing.length) lines.push(`  MISSING there too: ${one.missing.map((name) => `"${name}"`).join(", ")}`);

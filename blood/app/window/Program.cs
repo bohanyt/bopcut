@@ -3,6 +3,10 @@
 //
 //   bopcut.exe [--data FOLDER]     opens the window, or brings the one that is there to the front
 //   bopcut.exe --browser           as on a computer without WebView2: the editor opens in the browser
+//
+// Shortcuts lead to the one beside the folder "app", which nothing but a setup ever replaces. Each version brings a window
+// of its own: when that is another one, the first starts it and ends. So an update swaps no program that somebody starts.
+//   bopcut.exe --home FOLDER …     that one of a version: the editor is in FOLDER
 using System;
 using System.Diagnostics;
 using System.Globalization;
@@ -12,6 +16,7 @@ using System.Reflection;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -24,8 +29,8 @@ using Microsoft.Web.WebView2.Core;
 
 static class Program
 {
-	/// <summary>The folder this program lies in, with "app" and "versions" beside it.</summary>
-	public static readonly string Home = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+	/// <summary>The folder with "app" and "versions" in it.</summary>
+	public static string Home { get; private set; }
 	/// <summary>Where the projects are, as app/place.js says it.</summary>
 	public static string Data { get; private set; }
 	/// <summary>The folder as it was named to this program, or null.</summary>
@@ -50,9 +55,9 @@ static class Program
 		Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
 		Application.ThreadException += (_, e) => Log($"The window: {e.Exception}");
 
-		// A backslash before the quote at the end of a folder takes the quote along, and what follows it.
-		int at = Array.IndexOf(args, "--data");
-		Named = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1].Split('"')[0].Trim()) : null;
+		string home = FolderAfter("--home", args);
+		Home = (home ?? AppDomain.CurrentDomain.BaseDirectory).TrimEnd('\\');
+		Named = FolderAfter("--data", args);
 		string own = Named ?? Environment.GetEnvironmentVariable("BOPCUT_NEXT_DATA");
 		Data = string.IsNullOrEmpty(own) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "bopcut-next") : Path.GetFullPath(own);
 
@@ -70,6 +75,10 @@ static class Program
 			Tell($"{Say("The folder of your projects can't be made.", "Folder proyekmu tidak bisa dibuat.")}\n\n{error.Message}");
 			return 1;
 		}
+
+		if (home == null && OfVersion(args.Contains("--browser"))) return 0;
+		// Windows puts it beside the shortcut, whichever version it is of (setup.iss).
+		if (home != null) Native.SetCurrentProcessExplicitAppUserModelID("bopcut.next");
 
 		string mark = MarkOf(Data);
 		uint front = Native.RegisterWindowMessage($"bopcut-next-front-{mark}");
@@ -99,6 +108,39 @@ static class Program
 			}
 		}
 		return 0;
+	}
+
+	/// <summary>A backslash before the quote at the end of a folder takes the quote along, and what follows it.</summary>
+	static string FolderAfter(string name, string[] args)
+	{
+		int at = Array.IndexOf(args, name);
+		return at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1].Split('"')[0].Trim()) : null;
+	}
+
+	/// <summary>
+	/// Starts the window of the version that runs, when it is another program than this one. One that has yet to come up is
+	/// not gone by (app/choose.js). False when this one is as good, or that one can't be started.
+	/// </summary>
+	static bool OfVersion(bool inBrowser)
+	{
+		try
+		{
+			string said = File.ReadAllText(Path.Combine(Home, "versions", "current.json"));
+			string name = Regex.IsMatch(said, "\"good\"\\s*:\\s*false") ? "before" : "now";
+			Match id = Regex.Match(said, $"\"{name}\"\\s*:\\s*\"(\\d+-[0-9a-f]{{12}})\"");
+			if (!id.Success) return false;
+			string other = Path.Combine(Home, "versions", id.Groups[1].Value, "window", "bopcut.exe");
+			if (!File.Exists(other) || File.ReadAllBytes(other).SequenceEqual(File.ReadAllBytes(Application.ExecutablePath))) return false;
+			// What the person just opened may bring its window to the front, and hands that on.
+			Native.AllowSetForegroundWindow(-1);
+			Process.Start(new ProcessStartInfo(other, $"--home {Quoted(Home)}{(Named == null ? "" : $" --data {Quoted(Named)}")}{(inBrowser ? " --browser" : "")}") { UseShellExecute = false, WorkingDirectory = Data })?.Dispose();
+			return true;
+		}
+		catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is System.ComponentModel.Win32Exception)
+		{
+			Log($"The window of the version does not start: {error.Message}");
+			return false;
+		}
 	}
 
 	/// <summary>True when this is the only one. Else the one that is there comes to the front; one that is ending is waited for.</summary>

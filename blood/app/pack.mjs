@@ -79,7 +79,7 @@ put(join(asked.node, "LICENSE"), join(notices, "node-LICENSE.txt"));
 if (asked.window) for (const name of readdirSync(join(asked.window, "notices"))) put(join(asked.window, "notices", name), join(notices, name));
 put(join(blood, "app", "onnxruntime-LICENSE.txt"), join(notices, "onnxruntime-LICENSE.txt"));
 
-// The window belongs to the version, which puts it beside the starter when it is another one (own-window.js).
+// The window belongs to the version, and the one beside the starter opens it when it is another one (window/Program.cs).
 const ofWindow = asked.window ? readdirSync(asked.window, { withFileTypes: true }).filter((one) => one.isFile()).map(({ name }) => name) : [];
 for (const name of ofWindow) put(join(asked.window, name), join(version, "window", name));
 

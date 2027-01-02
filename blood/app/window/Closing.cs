@@ -65,7 +65,7 @@ sealed class Closing
 		isAsking = true;
 		try
 		{
-			saving.Failed.Clear();
+			saving.ForgetOld();
 			string what = await Going(true);
 			for (var clock = Stopwatch.StartNew(); what != "" && what != "export" && what != Lost && clock.ElapsedMilliseconds < Moment; what = await Going(false)) await Task.Delay(100);
 			if (what == "" || what == Lost)
@@ -131,15 +131,13 @@ sealed class Closing
 	/// <summary>A file that did not get to the disk keeps the window open, and is told of.</summary>
 	void GoUnlessLost()
 	{
-		if (saving.Failed.Count == 0)
+		if (!saving.HasFailed)
 		{
 			Go();
 			return;
 		}
 		if (window.WindowState == FormWindowState.Minimized) Native.ShowWindow(window.Handle, Native.Restore);
-		string lost = string.Join("\n", saving.Failed);
-		saving.Failed.Clear();
-		MessageBox.Show(window, lost, "bopcut", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+		MessageBox.Show(window, saving.TakeFailed(), "bopcut", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 	}
 
 	void Go()
@@ -148,15 +146,18 @@ sealed class Closing
 		if (!window.IsDisposed) window.Close();
 	}
 
-	/// <summary>What `Going` answers when a download failed.</summary>
+	/// <summary>What `Going` answers when all is over and a download failed.</summary>
 	const string Lost = "lost";
 
 	/// <summary>What goes on in the page and with the files that leave it, or "". "silent" when it does not answer. A take is ended and kept when it `isEnding`.</summary>
 	async Task<string> Going(bool isEnding)
 	{
 		string what = await GoingInPage(isEnding);
+		// The page's answer comes inside of a call of the browser, and until that is over nothing else of the browser comes: no
+		// other answer, and no word that a download is done. A box that was opened in it waited for both for ever.
+		await Task.Yield();
 		bool isSaving = saving.IsGoing;
-		return what != "" ? what : saving.Failed.Count > 0 ? Lost : isSaving ? "download" : "";
+		return what != "" ? what : isSaving ? "download" : saving.HasFailed ? Lost : "";
 	}
 
 	async Task<string> GoingInPage(bool isEnding)

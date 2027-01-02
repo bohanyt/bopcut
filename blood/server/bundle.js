@@ -26,6 +26,7 @@ import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { FORMAT as FORMAT_NOW } from "./format.js";
 import { pictureIn } from "./picture.js";
+import { cameIn } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { isDevice } from "./names.js";
 import { read } from "./outside.js";
@@ -49,9 +50,9 @@ const ID_BEFORE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const PLACES = /^project\/(project\.json|kept\/[a-z][a-z0-9]*\.json|words\/[\p{L}\p{N}_-]{1,60}\.json|media\/\d{1,6}\.[a-z0-9]{1,5})$/u;
 
 /** What is read of a file of the editor before this one: the text, the files, and what is known of them. */
-const PLACES_BEFORE = /^project\/(project\.json|thumbnail|media\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.[A-Za-z0-9]{1,5}|media\/_metadata\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json)$/;
-/** What else it holds, as its undo and its earlier versions, is left where it is. */
-const LEFT_BEFORE = /^project\/[\w.-]+(\/[\w.-]+)?$/;
+const PLACES_BEFORE = /^project\/(project\.json|thumbnail|media\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.[A-Za-z0-9]{1,5}|media\/_metadata\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json|versions\/(index\.json|\d{13,15}-[a-z]{1,9}\.json\.gz))$/;
+/** What else it holds, as its undo and the waves of its sounds (`media/_waveforms/ID.0.bin`), is left where it is. */
+const LEFT_BEFORE = /^project(\/[\w.-]+){1,3}$/;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -331,10 +332,11 @@ async function before(id, of, got, { root, beside, makeHost, facts, has }) {
 	const folder = `${beside}/projects/${id}`;
 	await mkdir(folder, { recursive: true });
 	await renameSoon(`${beside}/media`, `${folder}/media`);
-	await mkdir(`${folder}/media/_metadata`);
+	for (const name of ["media/_metadata", "versions"]) await mkdir(`${folder}/${name}`);
 	for (const [path, { body }] of got) if (body) await writeFile(`${folder}/${path.slice(8)}`, body);
 	const one = await examine({ data: beside, id, root, makeHost, has });
-	if (one.refused) throw damaged(one.refused);
+	// Who opens a file can't be asked whether an earlier version will do.
+	if (one.refused || one.damaged) throw damaged(one.damaged ? "its file is damaged" : one.refused);
 	// When its text was written there, and not when it was laid out here. Which folder it lay in nobody knows.
 	const updated = Date.parse(JSON.parse(decoder.decode(one.text)).metadata?.updatedAt);
 	const origin = { of, folder: undefined, stamp: undefined, rest: undefined, at: updated > 0 ? updated : undefined };
@@ -589,12 +591,17 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 	return next;
 }
 
-/** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. Without the list of its files nobody knows which are loose: then none is. */
+/**
+ * Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone, and so is one
+ * that came while a list was written which is lost now (`cameBack` of outside.js). Without the list of its files nobody
+ * knows which are loose: then none is.
+ */
 function looseIn(outside, id) {
 	const files = outside.kept(id, "media")?.files;
 	if (!Array.isArray(files)) return () => false;
 	const known = new Set(files.map((file) => basename(String(file.path ?? ""))));
-	return (name) => !known.has(name) && !name.endsWith(".part");
+	const back = outside.cameBack?.(id);
+	return (name) => !known.has(name) && !name.endsWith(".part") && !(back && cameIn(back, `${outside.copies(id)}/${name}`));
 }
 
 /** Takes the loose copies of a project away. Answers how many bytes that made free. */
@@ -611,5 +618,6 @@ export async function clear(root, id, outside) {
 		// One that another project has too stays there.
 		if (facts.nlink <= 1) bytes += facts.size;
 	}
+	outside.forgetCleared(id);
 	return bytes;
 }

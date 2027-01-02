@@ -77,17 +77,18 @@ export default async function (first, check, { steps }) {
 		await page.press("Export", "#head");
 		const line = (start) => page.until((start) => new RegExp(start).test(document.querySelector("#export footer .line")?.textContent), `"${start}" in the window`, 40000, start);
 		await line("^About");
+		// It has to go on until the font was asked for: with the computer left usable it takes longer.
+		await tab.locator('#export [data-key="gently"]').click();
 		const download = tab.waitForEvent("download", { timeout: 150000 });
 		download.catch(() => {});
 		await tab.locator("#export .go").click();
 		await line("^\\d+%");
 		await page.key("Escape");
 		await select("First");
-		await part("fontGet").scrollIntoViewIfNeeded();
-		await page.look("get");
 		equal(await part("fontGet").textContent(), "Get it from Google Fonts", "the button");
 		await part("fontGet").click();
 		await says("Lemon comes when the export is done");
+		await page.look("get");
 		equal(await part("fontGone").count(), 1, "lines about the font meanwhile");
 		await download;
 		await page.until(() => window.said.some((one) => /^Done: /.test(one)), "the line after the export", 30000).catch(() => {});
