@@ -13,3 +13,4 @@ green scripts 17s
 green subject daily 31s
 green subject menu 11s
 green native interface 68s
+green native rules 96s
