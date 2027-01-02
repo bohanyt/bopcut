@@ -13,9 +13,13 @@ pub enum Landing {
     At { time: i64 }
 }
 
-/// The clip of the main track at this moment.
-fn Editor.main_at(s: Editor, at: i64) -> Option<str> {
-    for c in s.scene().tracks.main.clips { if c.start.ticks <= at && at < c.end().ticks && c.links.transition_of.is_none() { return .Some(c.id.clone()) } }
+/// The topmost video or picture at this moment: its track and the clip.
+fn Editor.picture_at(s: Editor, at: i64) -> Option<(str, str)> {
+    for r in s.rows {
+        let t = s.scene().track_at(r.place) ?? continue
+        if t.kind != .Video || t.hidden { continue }
+        for c in t.clips { if !c.hidden && c.start.ticks <= at && at < c.end().ticks && c.links.transition_of.is_none() { return .Some((t.id.clone(), c.id.clone())) } }
+    }
     .None
 }
 
@@ -42,7 +46,8 @@ priv fn Editor.lands_on(s: Editor, what: str, x: f32, y: f32) -> Option<Landing>
         }
         return .Some(.At { time: near? })
     }
-    if what == "effect" && (!track.is_empty() || s.over_picture(x, y)) {
+    if what == "effect" && s.over_picture(x, y) { if s.picture_at(at) is .Some(seen) { return .Some(.On { clip: seen.1.clone() }) } }
+    if what == "effect" && !track.is_empty() {
         for c in t.clips { if c.start.ticks <= at && at < c.end().ticks && c.links.transition_of.is_none() { return .Some(.On { clip: c.id.clone() }) } }
     }
     .Some(.At { time: at })

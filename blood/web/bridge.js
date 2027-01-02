@@ -301,6 +301,7 @@ function step(now, kind = 0, mods = 0, a = 0, b = 0) {
 		mods |= withPointer;
 	let frame;
 	try {
+		if (kind > EV.move && kind !== EV.scroll) catchUp();
 		frame = whole(inner.step(now, kind, mods, a, b), now);
 		keep();
 		frame = lookFirst(frame, now);
@@ -502,6 +503,20 @@ export function beforeDraw(look) {
 }
 const lookers = new Set();
 
+let playedNow = () => null;
+/**
+ * On a slow computer the film tells seldom where it is. `now()` answers the place in ticks while the interface is behind, or
+ * null: it is told before anything a person does, which goes by it.
+ */
+export function playsAt(now) {
+	playedNow = now;
+}
+
+function catchUp() {
+	const at = playedNow();
+	if (at !== null) tellNow({ kind: "playedTo", at });
+}
+
 /** Sends one `News` (editor/news.blood) and draws the result. False when it made no sense. */
 export function send(news) {
 	const understood = tell(news);
@@ -512,6 +527,7 @@ export function send(news) {
 /** Sends one `News` without drawing. */
 export function tell(news) {
 	const understood = guarded(() => {
+		if (news.kind !== "playedTo") catchUp();
 		const answer = tellNow(news);
 		keep();
 		return answer;
