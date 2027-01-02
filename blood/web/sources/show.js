@@ -526,15 +526,29 @@ export class Show {
 	}
 
 	/** The picture of a second as an ImageBitmap, everything in it exact. `notes`: a list that gets what could not be shown. */
-	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film, transparent = false, notes = null } = {}) {
-		const exact = new Exact(this.#device, film, { width, height, transparent, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+	async still({ seconds = this.time, notes = null, ...how } = {}) {
+		const stills = this.stills(how);
 		try {
-			const picture = await createImageBitmap(await exact.draw(seconds));
-			notes?.push(...exact.sources.notes);
-			return picture;
+			return await stills.at(seconds, notes);
 		} finally {
-			exact.close();
+			stills.close();
 		}
+	}
+
+	/**
+	 * The same for several seconds of a film that stays as it is, one after the other: what the first one opened serves the
+	 * others too, which is most of the work with 3D. After a failure it is of no use any more. The caller closes it, before the film.
+	 */
+	stills({ width = this.#film.width, height = this.#film.height, film = this.#film, transparent = false } = {}) {
+		const exact = new Exact(this.#device, film, { width, height, transparent, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+		return {
+			async at(seconds, notes = null) {
+				const picture = await createImageBitmap(await exact.draw(seconds));
+				notes?.push(...exact.sources.notes);
+				return picture;
+			},
+			close: () => exact.close(),
+		};
 	}
 
 	/** Writes the film, or its sound alone, as one of the `FORMATS`: see README.md. */

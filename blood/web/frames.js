@@ -47,7 +47,7 @@ async function frameOf({ what, url, paint }, seconds, use, most) {
 	const { videoWidth, videoHeight } = shown;
 	const small = most && (await smallOf(shown, most));
 	if (small) {
-		const answer = use((ink, w, h) => cover(ink, w, h, small, small.width, small.height));
+		const answer = use(Object.assign((ink, w, h) => cover(ink, w, h, small, small.width, small.height), { isSmall: true }));
 		small.close();
 		return answer;
 	}

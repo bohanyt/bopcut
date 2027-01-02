@@ -2,9 +2,10 @@
 // the window that opens a file (trimmer.js). A file is heard once, in a worker, and what is known so far can be drawn.
 import { report, wake } from "./bridge.js";
 import { addressOf, media } from "./media.js";
+import { isOpen } from "./quiet.js";
 import { TOPS } from "./tops.js";
 
-/** So many files are heard at a time, and none begins while the timeline plays. */
+/** So many files are heard at a time, and none begins while the timeline plays or the preview has no picture yet. */
 const AT_ONCE = 2;
 const LATER = 500;
 /** A look over many tops goes over the highest of each so many. */
@@ -118,7 +119,7 @@ function forget() {
 
 function next() {
 	if (!waiting.length || heard.size >= AT_ONCE) return;
-	if (report()?.playing) {
+	if (report()?.playing || !isOpen()) {
 		timer ||= setTimeout(() => {
 			timer = 0;
 			next();

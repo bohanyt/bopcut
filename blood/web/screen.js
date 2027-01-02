@@ -313,7 +313,8 @@ export class Screen {
 		if (kind === "picture") {
 			this.#measure();
 			const { left } = (!this.#isSeen && this.#show?.stats) || {};
-			if (left && left.sources + left.spaces === 0) {
+			// The page starts with a project in which there is nothing.
+			if (left && left.sources + left.spaces === 0 && this.#film?.seconds > 0) {
 				this.#isSeen = true;
 				pictureCame();
 			}
@@ -387,6 +388,11 @@ export class Screen {
 	/** The picture that is shown now or that of another film, as large as asked. */
 	still(how) {
 		return this.#show.still(how);
+	}
+
+	/** Several pictures of a film that stays as it is: see `stills` of the drawer. */
+	stills(how) {
+		return this.#show.stills(how);
 	}
 
 	/** What it shows, for the checks. */

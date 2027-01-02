@@ -5,7 +5,7 @@ import { wake } from "./bridge.js";
 import { pictures } from "./draw/pictures.js";
 import { withFrame } from "./frames.js";
 import { modelPicture } from "./model-picture.js";
-import { plays, restsFor, waitWhile } from "./quiet.js";
+import { isOpen, plays, restsFor, waitWhile } from "./quiet.js";
 
 const SMALL_W = 128;
 const SMALL_H = 72;
@@ -127,7 +127,7 @@ function wish(film, index) {
 let took = 0;
 
 /** Waits for a moment in which a picture is in nobody's way. A strip without any gets its first one all the same. */
-const goodMoment = (film) => waitWhile(() => !film.closed && ((film.have.size > 0 && plays()) || (took > SLOW && restsFor() < HAND)));
+const goodMoment = (film) => waitWhile(() => !film.closed && ((film.have.size > 0 && (plays() || !isOpen())) || (took > SLOW && restsFor() < HAND)));
 
 /** So often a picture may fail before a film counts as one that can't be opened. */
 const TRIES = 3;
@@ -209,9 +209,14 @@ const scratch = canvas(WHOLE, WHOLE);
 
 /**
  * A small picture of whatever `paint` draws. It is kept in main memory, so that it is still there
- * after the graphics card was lost; only the scaling down is done by the card.
+ * after the graphics card was lost; only the scaling down of a large one is done by the card.
  */
 function smallPicture(paint, width, height) {
+	if (paint.isSmall) {
+		const kept = canvas(width, height, { willReadFrequently: true });
+		paint(kept, width, height);
+		return kept.canvas;
+	}
 	scratch.clearRect(0, 0, WHOLE, WHOLE);
 	paint(scratch, width, height);
 	const kept = canvas(width, height, { willReadFrequently: true });

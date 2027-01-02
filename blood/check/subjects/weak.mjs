@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { equal } from "../lib/checks.mjs";
-import { project, scene, track } from "../lib/project.mjs";
+import { compound, project, scene, track } from "../lib/project.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
 
 export const seconds = 120;
@@ -54,6 +54,21 @@ const counts = () => {
 		window.sent.push(source instanceof VideoFrame ? "frame" : attributes ? (attributes.willReadFrequently ? "quick canvas" : "canvas") : "other");
 		return copy.call(this, from, ...rest);
 	};
+	// Who draws pictures of a film beside the preview has a canvas of its own.
+	window.drawers = 0;
+	const context = OffscreenCanvas.prototype.getContext;
+	OffscreenCanvas.prototype.getContext = function (kind, ...rest) {
+		if (kind === "webgpu" && this.width > 8) window.drawers++;
+		return context.call(this, kind, ...rest);
+	};
+	// What was begun before the preview had its first picture: seeks for strips, sounds that are heard, drawers.
+	window.early = null;
+	const look = () => {
+		const { left } = window.editor?.picture?.() ?? {};
+		if (editor.report?.()?.clips > 0 && left && left.sources + left.spaces === 0) window.early = { heard: editor.waves.heard, drawers: window.drawers };
+		else setTimeout(look, 5);
+	};
+	const begins = setInterval(() => window.editor && (clearInterval(begins), look()), 5);
 	// Every picture takes so long, when it is asked for: then the computer is behind.
 	window.drag = 0;
 	const texture = GPUCanvasContext.prototype.getCurrentTexture;
@@ -164,6 +179,26 @@ export default async function (first, check, { steps }) {
 		const after = await tab.evaluate(() => seeks.length);
 		if (during > 1 || !(after > during)) throw Error(`${during} pictures while it played, ${after} in all`);
 		return `${made} pictures at first, ${during} while it played, ${after - during} after that`;
+	});
+	await check("the preview has its picture before the sounds are heard and a compound clip is drawn, and one drawer makes all pictures of that clip", async () => {
+		const other = `${id}-in`;
+		const group = { id: "g1", name: "Group", ...compound("in"), startTime: 0, duration: 6 * S, trimStart: 0, trimEnd: 0, params: {} };
+		await steps.make(other, JSON.stringify(project("Inside", [scene("s", "Main scene", [track("t1", "Group", "video", [group])], track("m", "Video", "video", [FILM]), [track("t3", "Sound", "audio", [TONE])], { isMain: true }), scene("in", "Group", [], track("i1", "Words", "video", [{ ...TEXT, id: "x2" }]), [], { kind: "compound" })])));
+		steps.fill(other, [
+			{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
+			{ id: "s1", name: "tone.wav", kind: "audio", duration: 6, bytes: wav(6, tone(0.21)) },
+		]);
+		await tab.goto(`${tab.url().split("?")[0]}?shared=${other}`);
+		await page.until(() => window.early, "the picture", 30000);
+		const early = await tab.evaluate(() => window.early);
+		equal(JSON.stringify(early), '{"heard":0,"drawers":0}', "what was begun before the first picture");
+		const ready = () => tab.evaluate(() => editor.insidesReady() && window.drawers > 0);
+		for (let i = 0; i < 150 && !(await ready()); i++) await page.wait(100);
+		const drawers = await tab.evaluate(() => window.drawers);
+		// One more may have made the small picture of the project.
+		if (!(drawers >= 1 && drawers <= 3)) throw Error(`${drawers} drawers`);
+		await page.look("inside");
+		return `${drawers} drawers`;
 	});
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();
