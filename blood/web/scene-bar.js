@@ -1,6 +1,7 @@
 // The buttons of an open 3D scene: what the handles over its preview do, and looking around without changing its camera.
 // Under the picture where the style has a room for them (`Editor.space_h`), else over the picture at its sides.
 import { held as inHand } from "./hands.js";
+import { keyOf } from "./keys.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -36,10 +37,16 @@ export function sceneBar(did) {
 		const { made, label: text } = words.get(key);
 		if (text.textContent !== label) text.textContent = label;
 		if (made.ariaLabel !== label) made.ariaLabel = label;
-		if (made.dataset.tip !== tip) made.dataset.tip = tip;
+		const hint = [tip, keyOf(`space-${key}`)].filter(Boolean).join("  ");
+		if (made.dataset.tip !== hint) made.dataset.tip = hint;
 	};
 	return {
 		element: bar,
+		/** Whether its button would do nothing now. */
+		isOff(key) {
+			const { made } = words.get(key);
+			return !made.checkVisibility() || made.ariaDisabled === "true";
+		},
 		/** How to look around, where the bar has no room to say it. */
 		untold: () => (how.getClientRects().length ? "" : howTo()),
 		/** `why`: said in place of the tools where there is nothing to move, turn or size. */

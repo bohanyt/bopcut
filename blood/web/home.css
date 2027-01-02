@@ -129,6 +129,32 @@ li:hover > :is(.pick, .of), :is(.pick, .of):focus-visible, .pick:checked, .of[ar
 #whose:hover { text-decoration: underline; }
 #needs { margin-bottom: 16px; padding: 16px 20px; border-radius: 12px; }
 
+/* Those of the editor before this one: in a place of their own, and smaller than the projects here. */
+#older { margin-bottom: 24px; padding: 12px 16px; border: 1.5px dashed var(--line); border-radius: 16px; }
+#older.quiet { margin: 0 0 16px; padding: 0; border: 0; }
+#older summary { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--quiet); cursor: pointer; }
+#older summary::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 4px; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+#older [open] summary::before { transform: rotate(45deg); }
+#older h2 { margin: 0; color: var(--ink); font: 500 14px/1.4 var(--letters); }
+#older ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 4px 16px; margin: 8px 0 0; padding: 0; list-style: none; }
+#older li button { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 52px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; text-align: left; }
+#older li button:hover { background: var(--soft); }
+#older .room { flex: none; width: 64px; border-radius: 6px; }
+#older .room .sign { width: 20px; height: 20px; }
+#older .what { flex: 1; min-width: 0; }
+#older b { display: block; overflow: hidden; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+#older small { color: var(--quiet); font-size: inherit; font-variant-numeric: tabular-nums; }
+#older .bring { flex: none; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; font-weight: 500; }
+#older[aria-busy="true"] li button { cursor: default; }
+#older ul + .plain { margin-top: 8px; }
+#older .line { margin: 8px 0 0; color: var(--bad); }
+#older .line:empty { display: none; }
+#older .link { min-height: 28px; padding: 0; border: 0; background: none; color: var(--quiet); text-decoration: underline; text-underline-offset: 3px; }
+#older .link:hover { color: var(--ink); }
+.changed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; color: var(--quiet); }
+.changed .plain { min-height: 30px; padding: 0 12px; color: var(--ink); }
+.rows .changed { margin: 0; }
+
 #menu { position: fixed; z-index: 5; box-sizing: border-box; min-width: 180px; padding: 6px 8px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--toolbar); box-shadow: 0 6px 18px var(--shadow); }
 #menu button { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: none; text-align: left; }
 #menu button:is(:hover, :focus-visible) { outline: none; background: var(--soft); }
@@ -175,3 +201,5 @@ body.over::after { content: ""; position: fixed; z-index: 6; inset: 8px; border:
 	#new { padding: 0 16px; }
 	.rows .when { display: none; }
 }
+/* Nothing to look for, sort or pick yet. */
+.bare :is(#tools-row, #views, #search) { display: none; }

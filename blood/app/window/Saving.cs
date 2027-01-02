@@ -15,7 +15,7 @@ using Microsoft.Web.WebView2.Core;
 sealed class Saving
 {
 	/// <summary>The page knows by it what this window can (web/in-window.js).</summary>
-	const string Can = "window.bopcutWindow = { saves: true };";
+	const string Can = "window.bopcutWindow = { saves: true, writes: true };";
 
 	readonly Form window;
 	readonly Func<string, bool> isOurs;
@@ -35,8 +35,8 @@ sealed class Saving
 	}
 
 	/// <summary>
-	/// A file an export goes to: when this window made it, empty, whether nothing lay beside it where the browser writes until
-	/// the film is whole, and since when it is known here, in ticks. In this window also what the page calls it, and the film from
+	/// A file an export goes to: when this window made it, empty, whether what lies beside it, where the browser writes until the
+	/// film is whole, is this export's, and since when it is known here, in ticks. In this window also what the page calls it, and the film from
 	/// before whose place it takes.
 	/// </summary>
 	sealed class Begun
@@ -93,14 +93,13 @@ sealed class Saving
 		try
 		{
 			// A stick that is not plugged in, or a folder of the network that is away, may be there the next time.
-			if (Path.IsPathRooted(one.Path) && !Directory.Exists(Path.GetPathRoot(one.Path))) isOver = false;
+			if (IsAway(one)) isOver = false;
 			else if (IsKnown(one))
 			{
 				if (one.IsAlone) File.Delete(Beside(one.Path));
-				var file = new FileInfo(one.Path);
-				if (file.Exists && file.Length == 0 && file.CreationTimeUtc.Ticks == one.Made)
+				if (IsLeft(one))
 				{
-					file.Delete();
+					File.Delete(one.Path);
 					Program.Log($"An export did not end, and its empty file went: {one.Path}");
 				}
 			}
@@ -119,6 +118,30 @@ sealed class Saving
 			Program.Log($"A line of {BegunList} says nothing: {error.Message}");
 		}
 		if (isOver || DateTime.UtcNow.Ticks - one.Since > Longest) Forget(one);
+	}
+
+	static bool IsAway(Begun one) => Path.IsPathRooted(one.Path) && !Directory.Exists(Path.GetPathRoot(one.Path));
+
+	/// <summary>Whether its empty file is still there. Throws where nobody can say: File.Exists answers no then.</summary>
+	static bool IsLeft(Begun one)
+	{
+		if (IsFree(one.Path)) return false;
+		var file = new FileInfo(one.Path);
+		return file.Length == 0 && file.CreationTimeUtc.Ticks == one.Made;
+	}
+
+	/// <summary>Whether nothing has this name. Throws where nobody can say.</summary>
+	static bool IsFree(string path)
+	{
+		try
+		{
+			File.GetAttributes(path);
+			return false;
+		}
+		catch (FileNotFoundException)
+		{
+			return true;
+		}
 	}
 
 	bool IsKnown(Begun one)
@@ -149,14 +172,19 @@ sealed class Saving
 
 	/// <summary>
 	/// The page finds an empty file there, as the browser's own window leaves one. Over a film from before it writes to one beside
-	/// it: that film may be open in a player, which only shows when the new one is whole and would take its place.
+	/// it: that film may be open in a player, which only shows when the new one is whole and would take its place. An older page,
+	/// which does not say when that is (`tells`), gets the film from before itself.
 	/// </summary>
-	Begun Ready(string chosen)
+	Begun Ready(string chosen, bool tells)
 	{
 		string path = chosen;
-		for (int n = 2; File.Exists(path); n++) path = Path.Combine(Path.GetDirectoryName(chosen), $"{Path.GetFileNameWithoutExtension(chosen)} ({n}){Path.GetExtension(chosen)}");
-		File.Create(path).Dispose();
-		var one = new Begun { Made = File.GetCreationTimeUtc(path).Ticks, IsAlone = !File.Exists(Beside(path)), Path = path, Before = path == chosen ? null : chosen, Key = ++lastKey };
+		bool isMade = Makes(path);
+		for (int n = 2; !isMade && tells; n++)
+		{
+			path = Path.Combine(Path.GetDirectoryName(chosen), $"{Path.GetFileNameWithoutExtension(chosen)} ({n}){Path.GetExtension(chosen)}");
+			isMade = Makes(path);
+		}
+		var one = new Begun { Made = isMade ? File.GetCreationTimeUtc(path).Ticks : 0, IsAlone = !tells && !File.Exists(Beside(path)), Path = path, Before = path == chosen ? null : chosen, Key = ++lastKey };
 		lock (begun)
 		{
 			begun.RemoveAll((other) => string.Equals(other.Path, path, StringComparison.OrdinalIgnoreCase));
@@ -166,13 +194,103 @@ sealed class Saving
 		return one;
 	}
 
+	/// <summary>Makes an empty file. False when something has that name already, which is never touched, whoever made it and when.</summary>
+	static bool Makes(string path)
+	{
+		try
+		{
+			new FileStream(path, FileMode.CreateNew).Dispose();
+			return true;
+		}
+		// What Windows answers then: ERROR_FILE_EXISTS and ERROR_ALREADY_EXISTS.
+		catch (IOException error) when ((error.HResult & 0xffff) == 80 || (error.HResult & 0xffff) == 183)
+		{
+			return false;
+		}
+		catch (UnauthorizedAccessException) when (Directory.Exists(path))
+		{
+			return false;
+		}
+	}
+
+	/// <summary>Posts an answer to the page, with the handle of the file at `path` when there is one. False when it did not go.</summary>
+	bool Tell(CoreWebView2 core, string answer, string path = null)
+	{
+		try
+		{
+			if (path == null) core.PostWebMessageAsJson(answer);
+			else core.PostWebMessageAsJson(answer, new List<object> { environment.CreateWebFileSystemFileHandle(path, CoreWebView2FileSystemHandlePermission.ReadWrite) });
+			return true;
+		}
+		catch (Exception error) when (error is COMException || error is NotImplementedException || error is ArgumentException || error is InvalidOperationException)
+		{
+			Program.Log($"The page was not told {answer}: {error.Message}");
+			return false;
+		}
+	}
+
+	/// <summary>
+	/// The page is about to write: from now on what comes beside the file is this export's. Until then another program may have
+	/// begun at the same name, as an export can wait for long.
+	/// </summary>
+	async void Writes(CoreWebView2 core, Wish wish)
+	{
+		Begun one;
+		lock (begun) one = begun.Find((other) => other.Key == wish.key);
+		if (one != null)
+			await Task.Run(() =>
+			{
+				bool isAlone = false;
+				try
+				{
+					isAlone = IsFree(Beside(one.Path));
+				}
+				catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+				{
+					Program.Log($"Nobody can say what lies beside {one.Path}: {error.Message}");
+				}
+				lock (begun)
+				{
+					one.IsAlone = isAlone;
+					KeepBegun();
+				}
+			});
+		Tell(core, $"{{\"writes\":{wish.key}}}");
+	}
+
+	/// <summary>An export came to nothing. The page took its empty file away, if it could: on a disk that is gone it could not.</summary>
+	void LetGo(Begun one)
+	{
+		bool stays = false;
+		try
+		{
+			stays = IsAway(one) || IsLeft(one);
+		}
+		catch (DirectoryNotFoundException)
+		{
+			// Its folder is gone, and it too.
+		}
+		catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+		{
+			stays = true;
+		}
+		if (!stays) Forget(one);
+		else
+			lock (begun) KeepBegun();
+	}
+
 	/// <summary>The page writes to it no more, so nothing beside it is this window's. A whole film takes the place of the one from before.</summary>
 	async void Over(CoreWebView2 core, Wish wish)
 	{
 		Begun one;
 		lock (begun) one = begun.Find((other) => other.Key == wish.key);
+		if (one != null) one.IsAlone = false;
+		if (!wish.whole)
+		{
+			if (one != null) await Task.Run(() => LetGo(one));
+			return;
+		}
 		if (one != null) Forget(one);
-		if (!wish.whole) return;
 		bool isIn = false;
 		// Who only looks at it, as a virus scanner does, lets go of it in a moment.
 		for (int tries = 0; one?.Before != null && !isIn && tries < 10; tries++)
@@ -181,16 +299,10 @@ sealed class Saving
 			isIn = await Task.Run(() => Native.Replace(one.Path, one.Before));
 		}
 		if (one?.Before != null && !isIn) Program.Log($"The film stays at {one.Path}: {one.Before} is open in a program");
-		string answer = $"{{\"over\":{wish.key},\"stays\":\"{(one?.Before == null || isIn ? "" : Path.GetFileName(one.Before))}\"}}";
-		try
-		{
-			if (isIn) core.PostWebMessageAsJson(answer, new List<object> { environment.CreateWebFileSystemFileHandle(one.Before, CoreWebView2FileSystemHandlePermission.ReadWrite) });
-			else core.PostWebMessageAsJson(answer);
-		}
-		catch (Exception error) when (error is COMException || error is NotImplementedException || error is ArgumentException || error is InvalidOperationException)
-		{
-			Program.Log($"The page did not hear where its film is: {error.Message}");
-		}
+		string stays = one?.Before == null || isIn ? "" : Path.GetFileName(one.Before);
+		string answer = $"{{\"over\":{wish.key},\"stays\":\"{stays}\",\"at\":\"{(isIn ? Path.GetFileName(one.Before) : "")}\"}}";
+		// Without the file the page still knows that it is over, and how the film is called.
+		if (!isIn || !Tell(core, answer, one.Before)) Tell(core, answer);
 	}
 
 	public async Task Serve(CoreWebView2 core, CoreWebView2Environment environment)
@@ -249,6 +361,8 @@ sealed class Saving
 		[DataMember] public string lang = "";
 		[DataMember] public int key = 0;
 		[DataMember] public bool whole = false;
+		/// <summary>The page says `writes` before it writes and `over` after it.</summary>
+		[DataMember] public bool tells = false;
 	}
 
 	void Asked(object from, CoreWebView2WebMessageReceivedEventArgs e)
@@ -265,6 +379,7 @@ sealed class Saving
 			return;
 		}
 		// A box must not come up inside of this: the view would stand still under it.
+		if (wish?.ask == "writes") Writes((CoreWebView2)from, wish);
 		if (wish?.ask == "over") Over((CoreWebView2)from, wish);
 		if (wish?.ask == "save") window.BeginInvoke((Action)(() => Choose((CoreWebView2)from, wish)));
 	}
@@ -272,9 +387,8 @@ sealed class Saving
 	void Choose(CoreWebView2 core, Wish wish)
 	{
 		string chosen = "null";
-		int key = 0;
+		Begun one = null;
 		Program.Speak(wish.lang);
-		var files = new List<object>();
 		try
 		{
 			string ending = new string((wish.ending ?? "").Where(char.IsLetterOrDigit).ToArray());
@@ -292,10 +406,7 @@ sealed class Saving
 			{
 				if (box.ShowDialog(window) == DialogResult.OK)
 				{
-					Begun one = Ready(box.FileName);
-					key = one.Key;
-					files.Add(environment.CreateWebFileSystemFileHandle(one.Path, CoreWebView2FileSystemHandlePermission.ReadWrite));
-					chosen = "true";
+					one = Ready(box.FileName, wish.tells);
 					Remember(Path.GetDirectoryName(box.FileName));
 				}
 				else chosen = "false";
@@ -305,12 +416,9 @@ sealed class Saving
 		{
 			// The page asks the browser for its own window then.
 			Program.Log($"No window to save in: {error}");
-			chosen = "null";
-			files.Clear();
 		}
-		string answer = $"{{\"saves\":{wish.id},\"chosen\":{chosen},\"key\":{key}}}";
-		if (files.Count > 0) core.PostWebMessageAsJson(answer, files);
-		else core.PostWebMessageAsJson(answer);
+		string Answer(string what, int key) => $"{{\"saves\":{wish.id},\"chosen\":{what},\"key\":{key}}}";
+		if (one == null || !Tell(core, Answer("true", one.Key), one.Path)) Tell(core, Answer(chosen, 0));
 	}
 
 	/// <summary>The one from last time, and the videos of the person the first time.</summary>

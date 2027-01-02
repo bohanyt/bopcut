@@ -66,6 +66,7 @@ import { renamed, Templates } from "./templates.js";
 import { Films, shownFilm } from "./films.js";
 import { drawn } from "./timeline-picture.js";
 import { loadWants } from "./wants.js";
+import { Older } from "./older.js";
 import { fetchPicture } from "./web-picture.js";
 import { LARGEST_LOTTIE, lottieFacts } from "../web/sources/lottie-facts.js";
 
@@ -477,7 +478,7 @@ function some(names, most = 20) {
 }
 
 /** The file of a project with nothing in it. Gaps on its main track close by themselves. */
-export function emptyProject({ id, name, auto = false, mode, width, height, fps = 30, now = new Date().toISOString() }) {
+export function emptyProject({ id, name, auto = false, mode, width, height, chosen = false, fps = 30, now = new Date().toISOString() }) {
 	return JSON.stringify({
 		version: 31,
 		metadata: { id, name, ...(mode && { mode }), ...(auto && { autoNamed: true }), duration: 0, createdAt: now, updatedAt: now },
@@ -496,6 +497,8 @@ export function emptyProject({ id, name, auto = false, mode, width, height, fps 
 		settings: {
 			fps: { numerator: fps, denominator: 1 },
 			canvasSize: { width, height },
+			// Without it the first video gives the film its frame.
+			...(chosen && { canvasSizeChosen: true }),
 			background: { type: "color", color: "#000000" },
 			ripplesMain: true,
 		},
@@ -696,6 +699,8 @@ export class Agents {
 		});
 		// What people did, for the package that learns from how they correct agents (people.js).
 		this.people = new People();
+		// The projects of the editor before this one (older.js).
+		this.older = new Older(this);
 		if (wants.of("habits.gather").size) rooms.learnWith?.(this.people, (project) => this.#learn(project));
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
@@ -1049,6 +1054,7 @@ export class Agents {
 
 	async #new(op, mode) {
 		const { do: _, name = "Untitled", auto = op.name === undefined, shape = "wide", width, height, fps = 30, ...more } = op;
+		const chosen = [op.shape, width, height].some((one) => one !== undefined);
 		const unknown = Object.keys(more);
 		if (unknown.length) return no(`"new" takes "name", "shape", "width", "height" and "fps", not "${unknown[0]}".`, { do: "new" });
 		if (typeof name !== "string" || !name.trim() || name.length > 200) return no('"name" is the name of the project, as {"do":"new","name":"My short","shape":"tall"}.', { do: "new" });
@@ -1067,7 +1073,7 @@ export class Agents {
 			const id = n === 1 ? base : `${base}-${n}`;
 			if (taken.has(id)) continue;
 			try {
-				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: auto === true, mode, width: size[0], height: size[1], fps }));
+				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: auto === true, mode, width: size[0], height: size[1], chosen, fps }));
 			} catch (error) {
 				// Somebody made it in this moment: the next name is free.
 				if (error?.kind === "taken") continue;
@@ -1076,6 +1082,33 @@ export class Agents {
 			return { ok: true, do: "new", got: { project: id } };
 		}
 		return no("There are too many projects of this name. Send another \"name\".", { do: "new" });
+	}
+
+	/** `takeover`: brings a project of the editor before this one in, and goes on in it. */
+	async #takeover(op) {
+		const { do: _, id, newer = false, ...more } = op;
+		const unknown = Object.keys(more)[0];
+		const asks = '"takeover" takes "id", the id or the folder of a project in the older editor, and "newer":true for one that changed there since.';
+		if (!unknown && id === undefined) {
+			const { projects } = await this.older.look();
+			const nameOf = ({ id, folder }) => (projects.filter((one) => one.id === id).length > 1 ? JSON.stringify(folder) : id);
+			const some = projects.slice(0, 40).map((one) => `${nameOf(one)} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}`);
+			return no([asks, projects.length ? `These are there and not here, the newest first:` : "None is there that is not here.", ...some, ...(projects.length > 40 ? [`and ${projects.length - 40} more`] : [])].join("\n"), { do: "takeover" });
+		}
+		if (unknown || typeof id !== "string" || !id.trim() || typeof newer !== "boolean") return no(asks, { do: "takeover" });
+		const { id: project, made, newer: isNewer, missing = [], fonts = [], unknown: undrawn = [], rules } = await this.older.take(id.trim(), { newer });
+		const lacks = [
+			...(missing.length ? [`Files that are missing there too: ${missing.map((name) => JSON.stringify(name)).join(", ")}.`] : []),
+			...(fonts.length ? [`Fonts that were not found: ${fonts.map((name) => JSON.stringify(name)).join(", ")}. They are looked for at Google Fonts now; until one is here its texts are drawn in another.`] : []),
+			...(undrawn.length ? [`Not drawn here: ${undrawn.join(", ")}.`] : []),
+			...(rules ? [`The rules there were not all taken over: ${rules}`] : []),
+		];
+		const how = {
+			new: "It is here now.",
+			over: "The newer one took the place of the one here, which is among its earlier versions.",
+			beside: "The one here was edited, so the newer one came in beside it.",
+		}[made] ?? (isNewer ? 'It was here already and nothing was made. It changed in the older editor since: "newer":true brings that.' : "It was here already and nothing was made.");
+		return { ok: true, do: "takeover", got: { project, made: made || false, ...(isNewer && { newer: true }), ...(missing.length && { missing }), ...(fonts.length && { fonts }) }, text: [how, ...lacks, ...(made && !lacks.length ? ["Nothing is missing."] : [])].join(" ") };
 	}
 
 	// An agent's seat at a project
@@ -1302,8 +1335,8 @@ export class Agents {
 		const results = [];
 		let id = null;
 		let rest = ops;
-		if (ops[0]?.do === "new") {
-			const made = await this.#new(ops[0]);
+		if (ops[0]?.do === "new" || ops[0]?.do === "takeover") {
+			const made = await (ops[0].do === "new" ? this.#new(ops[0]) : this.#takeover(ops[0]));
 			results.push(made);
 			if (!made.ok) return this.#told(results, names, null);
 			id = made.got.project;
@@ -3545,7 +3578,7 @@ export class Agents {
 				return no(error.message, { do: name });
 			}
 		}
-		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
+		if (name === "new" || name === "takeover") return no(`"${name}" is the first operation of a list, and there is one.`, { do: name });
 		const known = () => {
 			const packs = this.guides.packages;
 			return `The operations are: ${this.guides.operations.filter((one) => !one.includes(".")).join(", ")}.${packs.length ? ` More in ${packs.join(", ")}: guide with one's name lists them.` : ""}`;

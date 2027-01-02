@@ -149,6 +149,11 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #preview:fullscreen { clip-path: none !important; }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
+/* The time of the playhead is a field that looks like a text until the pointer is over it. */
+:is(#player, #corner, #stage) input.time { box-sizing: content-box; min-width: 0; height: 20px; margin-left: -4px; padding: 0 3px; border: 1px solid transparent; border-radius: 4px; background: none; color: inherit; cursor: text; }
+:is(#player, #corner, #stage) input.time:hover { border-color: var(--line); }
+:is(#player, #corner, #stage) input.time:focus { border-color: var(--accent); outline: none; }
+#player input.time { flex: none; }
 #player button.signed { width: 30px; height: 26px; }
 /* What a clip that is wider than the frame is offered, under the preview. Where it is narrow the words are cut off, not the buttons. */
 #offer { gap: 6px; padding: 0 var(--edge); border-top: 1px solid var(--line); background: var(--preview); font-size: var(--text); }
@@ -295,6 +300,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #corners.draws .handle { cursor: crosshair; }
 #corners .handle:is(.taken, :focus-visible) { fill: var(--accent); stroke: #fff; }
 @media (pointer: coarse) { #corners .handle:not(.arm) { r: 9px; } #corners .edge { stroke-width: 24; } }
+.takes { box-shadow: 0 0 0 2px var(--accent); }
 #drawing { position: fixed; z-index: 1; display: grid; justify-items: center; align-items: start; overflow: hidden; outline: 1px dashed rgb(255 255 255 / 0.7); outline-offset: -1px; cursor: crosshair; touch-action: none; user-select: none; }
 #drawing svg { grid-area: 1 / 1; width: 100%; height: 100%; }
 #drawing svg * { fill: none; stroke: #ff3b30; stroke-linecap: round; }

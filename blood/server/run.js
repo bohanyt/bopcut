@@ -44,6 +44,7 @@ import { mcp, remote, stdio } from "./mcp.js";
 import { mediaHandler } from "./media-http.js";
 import { modelsHandler } from "./models-http.js";
 import { projectsHandler } from "./projects-http.js";
+import { olderHandler } from "./older-http.js";
 import { soundsHandler } from "./sounds-http.js";
 import { setupHandler } from "./setup-http.js";
 import { speakHandler } from "./speak-http.js";
@@ -127,7 +128,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	if (!Number.isInteger(port) || port < 0 || port > 65535) stop("--port is a number from 0 to 65535.");
 	const models = modelsHandler({ root: open.root });
 	const matte = matteHandler(agents);
-	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, agentHandler(agents)] }).catch((error) =>
+	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), olderHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, agentHandler(agents)] }).catch((error) =>
 		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
 	);
 	console.log(`steps   ${web.url}`);
