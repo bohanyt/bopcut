@@ -1,11 +1,20 @@
 // Where an export writes: the file a person chose, a stream, or the memory. Whatever goes wrong, no half file is left.
 
+/** Takes the file away that was made for an export that wrote nothing into it. Another page may have exported to it meanwhile: that film stays. */
+export async function dropEmpty(file) {
+	try {
+		if ((await file?.getFile())?.size === 0) await file.remove?.();
+	} catch {
+		// It stays empty where the person chose it.
+	}
+}
+
 /** `file`: the handle of a file. `writable`: a stream that takes `{ type: "write", position, data }`. Neither: memory. */
 export async function openTarget({ file = null, writable = null } = {}) {
 	// A file that is empty now was made for this export: it goes again when the export does not end well.
 	const isNew = file ? (await file.getFile()).size === 0 : false;
 	const thrownAway = async () => {
-		if (isNew) await file.remove?.().catch(() => {});
+		if (isNew) await dropEmpty(file);
 	};
 	const stream = file
 		? await file.createWritable().catch(async (e) => {

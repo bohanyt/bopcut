@@ -9,6 +9,7 @@ import { cornersOf, pathOf, withCorner, written } from "../web/corner-path.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
+import { openTarget } from "../web/sources/target.js";
 import { scriptLines, withCodes } from "../web/script-lines.js";
 import { TOPS, Tops } from "../web/tops.js";
 
@@ -259,4 +260,23 @@ test("a clip that an AI changed goes back to what the person had, and asks when 
 	assert.equal(says(), "b");
 	assert.equal(ChangeList.read("no list").size, 0);
 	assert.equal(ChangeList.read(null).size, 0);
+});
+
+test("an export that is stopped takes its empty file along, and never the film another page wrote there meanwhile", async () => {
+	for (const [before, meanwhile, left] of [[0, 0, null], [0, 500, 500], [70, 70, 70]]) {
+		let size = before;
+		const file = {
+			getFile: async () => {
+				if (size === null) throw Error("It is gone.");
+				return { size };
+			},
+			createWritable: async () => ({ write: async () => {}, abort: async () => {} }),
+			remove: async () => void (size = null),
+		};
+		const target = await openTarget({ file });
+		await target.write(0, new Uint8Array(9));
+		size = meanwhile;
+		await target.giveUp(Error("stopped"));
+		assert.equal(size, left, `${before} bytes before, ${meanwhile} at the end`);
+	}
 });

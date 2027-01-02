@@ -26,6 +26,8 @@ import { isId } from "./choose.js";
 
 /** A page that says nothing for so long is gone, in milliseconds. A browser lets a hidden one speak once a minute. */
 const LEASE = 180000;
+/** That time is counted in steps of so long. What the computer sleeps through is none: it wakes with the page in the middle of its work. */
+const STEP = 5000;
 /** How often is looked whether something is still under way. */
 const LOOK = 500;
 /** What a page may be doing. */
@@ -57,22 +59,66 @@ export function busyBy() {
 	};
 }
 
+/** What pages say that they do and must not be cut off, each again every half minute, until it is done. */
+export function holdsOf() {
+	const holds = new Map();
+	let clock = null;
+	const step = () => {
+		for (const [key, hold] of holds) if ((hold.left -= STEP) <= 0) holds.delete(key);
+		if (holds.size) return;
+		clearInterval(clock);
+		clock = null;
+	};
+	return {
+		/** Takes `{ hold, page, on }`. Answers whether it was that. */
+		take({ hold, page, on }) {
+			if (!HOLDS.includes(hold) || typeof page !== "string" || page.length > 80) return false;
+			const key = `${page} ${hold}`;
+			if (on === false) holds.delete(key);
+			else if (holds.size < 200 || holds.has(key)) holds.set(key, { what: hold, page, left: LEASE });
+			if (holds.size && !clock) (clock = setInterval(step, STEP)).unref();
+			return true;
+		},
+		/** What goes on. The export of the page `but` is left out: it knows of that itself, and sooner. */
+		now: (but = null) => [...holds.values()].filter(({ what, page }) => page !== but || what !== "export").map(({ what }) => what),
+	};
+}
+
+/**
+ * What the end of the editor would cut off, for the page whose window closes (web/before-close.js):
+ *   GET  /going?page=NAME   { ok: true, going: ["export", …] }: what the server does and the pages, but for the export of that one
+ *   POST /going             {"hold":"export","page":NAME,"on":true}, as above
+ * A recording is not among it: its page keeps that itself, and offers it again.
+ */
+export function goingHandler({ holds, goesOn }) {
+	return async (request, response) => {
+		const url = new URL(request.url, "http://server");
+		if (url.pathname !== "/going") return false;
+		if (notLocal(request)) return refuse(response, 403, "call", "Only this computer may ask for this."), true;
+		if (foreign(request)) return refuse(response, 403, "call", "Only this editor's own pages may ask for this."), true;
+		if (request.method === "POST") {
+			try {
+				if (!holds.take(await messageOf(request, response))) return refuse(response, 400, "call", 'Send {"hold":"export","page":NAME,"on":true}.'), true;
+			} catch (error) {
+				return refuse(response, error.status ?? 503, error.kind ?? "trouble", error.message), true;
+			}
+		} else if (request.method !== "GET") return refuse(response, 405, "call", "Send GET or POST.", { allow: "GET, POST" }), true;
+		say(response, 200, { ok: true, going: [...new Set([...goesOn(), ...holds.now(url.searchParams.get("page"))])].filter((what) => what !== "recording") });
+		return true;
+	};
+}
+
 /**
  * `updates` as in updates.js. `busy()` is what the server does now that must not be cut off, `rest()` is called again and
  * again while a change waits: nothing long begins then. `change(id)` ends this server for the other version.
  */
-export function updatesHandler({ updates, rooms, busy = () => [], rest = () => {}, change, look = LOOK }) {
+export function updatesHandler({ updates, rooms, holds = holdsOf(), busy = () => [], rest = () => {}, change, look = LOOK }) {
 	const run = randomUUID();
-	const holds = new Map();
 	let taking = null;
 	let timer = null;
 	updates.here = () => rooms.tellAll({ e: "newer" });
 
-	function held() {
-		for (const [key, { until }] of holds) if (until < Date.now()) holds.delete(key);
-		return [...holds.values()].map(({ what }) => what);
-	}
-	const under = () => [...new Set([...held(), ...busy()])];
+	const under = () => [...new Set([...holds.now(), ...busy()])];
 
 	async function state(more = {}) {
 		return { ok: true, run, id: updates.id, on: await updates.isOn(), waits: updates.offer(), back: updates.back(), taking: taking && { id: taking.id, waits: taking.waits }, ...more };
@@ -104,10 +150,8 @@ export function updatesHandler({ updates, rooms, busy = () => [], rest = () => {
 		if (!request.headers.origin) return refuse(response, 403, "call", "Only the person can say this, in the editor's own page."), true;
 		try {
 			const said = await messageOf(request, response);
-			if (HOLDS.includes(said.hold) && typeof said.page === "string" && said.page.length <= 80) {
-				const key = `${said.page} ${said.hold}`;
-				if (said.on === false) holds.delete(key);
-				else if (holds.size < 200 || holds.has(key)) holds.set(key, { what: said.hold, until: Date.now() + LEASE });
+			if (holds.take(said)) {
+				// Nothing else: it says so below how it is now.
 			} else if (isId(said.take)) {
 				if (said.take !== updates.offer()?.id && said.take !== updates.back()?.id) return refuse(response, 409, "gone", "This version is not here any more."), true;
 				if (!taking?.goes) taking = { id: said.take, waits: [], goes: false };
@@ -130,7 +174,5 @@ export function updatesHandler({ updates, rooms, busy = () => [], rest = () => {
 		return true;
 	}
 	handle.close = () => clearTimeout(timer);
-	/** What pages said that they do. */
-	handle.held = held;
 	return handle;
 }

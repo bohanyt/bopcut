@@ -32,6 +32,11 @@ static class Program
 	public static string Named { get; private set; }
 	/// <summary>Until the page says which language it has, that of Windows.</summary>
 	public static bool Indonesian = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "id";
+	/// <summary>The page says it, as "en" or "id".</summary>
+	public static void Speak(string language)
+	{
+		if (!string.IsNullOrEmpty(language)) Indonesian = language == "id";
+	}
 	public static string Say(string english, string indonesian) => Indonesian ? indonesian : english;
 
 	public static string Node => Path.Combine(Home, "app", "node.exe");
@@ -85,6 +90,7 @@ static class Program
 				{
 					Application.Run(window);
 					editor.Stop();
+					window.Finish();
 				}
 			}
 			finally
