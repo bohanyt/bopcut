@@ -1,4 +1,5 @@
 // Starts the page: the host of the interface (ui/host.js) and what belongs to the editor alone.
+import "./one-press.js";
 import {
 	hostedBy,
 	onFrame,

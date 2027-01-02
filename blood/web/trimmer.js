@@ -83,6 +83,7 @@ function build() {
 	const get = button("words", () => hearFile(now.id));
 	const addAll = button("all", () => place(true));
 	const add = button("add", place, "go");
+	for (const one of [addAll, add]) one.dataset.once = "";
 	// Over the picture: in the row below it would push the strip away from under the pointer that marks a part.
 	const picture = make("div", { className: "picture" }, video, addAll);
 	const strip = make("canvas");

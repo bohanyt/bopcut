@@ -1,5 +1,6 @@
 // The first page (app/home.html): the projects, what an AI did, and what this computer has for the editor. It loads
 // nothing of the editor itself. Without a server the projects are those of this browser (alone/front.js).
+import "./one-press.js";
 import { arrive } from "./arrive.js";
 import { showConnect } from "./connect.js";
 import { draggedIn, holdsFiles, holdsLink, linkIn } from "./drop-parse.js";
@@ -364,6 +365,7 @@ byId("none").prepend(sign("film"));
 byId("none").querySelector("span").textContent = say("Drop a video here, or paste a link", "Taruh video di sini, atau tempel link");
 byId("pick").textContent = say("Choose a file", "Pilih file");
 byId("pick").addEventListener("click", () => pick("", true));
+byId("pick").dataset.once = "";
 let coming = null;
 async function take(what) {
 	// What is put here meanwhile comes along.
