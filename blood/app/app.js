@@ -25,7 +25,7 @@ import { Files } from "../server/files.js";
 import { foldersHandler } from "../server/folders-http.js";
 import { givenHandler } from "../server/given-http.js";
 import { templatesHandler } from "../server/templates-http.js";
-import { serve } from "../server/http.js";
+import { foreign, serve } from "../server/http.js";
 import { mediaHandler } from "../server/media-http.js";
 import { modelsHandler } from "../server/models-http.js";
 import { Outside } from "../server/outside.js";
@@ -38,6 +38,8 @@ import { scriptHandler } from "../server/script-http.js";
 import { versionsHandler } from "../server/versions-http.js";
 import { filmsHandler } from "../server/films.js";
 import { clearHidden } from "../server/hidden.js";
+import { Encodes, encodesHandler } from "../server/encode/encode.js";
+import { cardHere } from "../server/small.js";
 import { matteHandler } from "../server/matte-http.js";
 import { setupHandler } from "../server/setup-http.js";
 import { speakHandler } from "../server/speak-http.js";
@@ -135,6 +137,8 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	};
 	const models = modelsHandler({ root });
 	const matte = matteHandler(agents);
+	const encodes = new Encodes({ card: cardHere });
+	const upgrades = [encodesHandler(encodes, { may: (request) => !notLocal(request) && !foreign(request), say: console.log })];
 	const requests = busyBy();
 	const holds = holdsOf();
 	const offers = !!updates?.source;
@@ -161,12 +165,13 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 		await agents.close();
 		await models.close();
 		await matte.close();
+		await encodes.close();
 		await rooms.close();
 		await guard.letGo();
 	};
 	for (const port of portsOf(data, asked)) {
 		try {
-			const web = await serve(rooms, { port, also });
+			const web = await serve(rooms, { port, also, upgrades });
 			writeFileSync(join(data, "port"), String(web.port));
 			tools.at = web.at;
 			agents.films.at = web.at;

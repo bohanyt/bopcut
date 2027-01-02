@@ -254,9 +254,10 @@ function endWhenSilent(request, every) {
 /**
  * A server of its own, on this computer only. Answers `{ url, port, close() }`; `url` is what
  * `httpLink` takes. Port 0 takes a free one. `also` are more functions like `handler`'s, asked in
- * their order for what was not for the steps (the agents' calls, agent-http.js).
+ * their order for what was not for the steps (the agents' calls, agent-http.js). `upgrades` are functions
+ * `(request, socket)`, asked first for who wants a socket; they answer whether it was for them.
  */
-export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", also = [], silentAfter = SILENT, ...limits } = {}) {
+export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", also = [], upgrades = [], silentAfter = SILENT, ...limits } = {}) {
 	const steps = handler(rooms, { prefix, ...limits });
 	const handle = async (request, response) => {
 		if (await steps(request, response)) return true;
@@ -283,7 +284,7 @@ export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", 
 	server.on("upgrade", (request, socket) => {
 		sockets.add(socket);
 		socket.on("close", () => sockets.delete(socket));
-		upgrade(request, socket);
+		if (!upgrades.some((other) => other(request, socket))) upgrade(request, socket);
 	});
 	const cut = () => {
 		server.closeAllConnections();

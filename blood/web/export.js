@@ -708,13 +708,13 @@ export function exportDialog(surface, view) {
 				...how,
 				...(file && { file }),
 				signal: writing.signal,
-				progress(share) {
+				progress(share, by) {
 					bar.value = share;
 					setWritten(share);
-					line.textContent = `${Math.floor(share * 100)}%`;
+					line.textContent = `${Math.floor(share * 100)}%${by ? " · GPU" : ""}`;
 				},
 			});
-			console.info(`Export: ${made.frames} pictures, ${made.plainly ?? 0} of them without a shader; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
+			console.info(`Export: ${made.frames} pictures, ${made.plainly ?? 0} of them without a shader, encoded by ${made.by || "the browser"}; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
 			const { file: kept, name, stays } = await overInWindow(file, true);
 			last = { how: { ...how, file: kept ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open };
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);

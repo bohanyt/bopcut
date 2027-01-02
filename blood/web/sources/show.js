@@ -531,7 +531,7 @@ export class Show {
 	}
 
 	/** Writes the film, or its sound alone, as one of the `FORMATS`: see README.md. */
-	async export({ as = "mp4", film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, loudness = null, ceiling = null, gently = false, signal = null, progress = null, ...rest } = {}) {
+	async export({ as = "mp4", film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, loudness = null, ceiling = null, gently = false, signal = null, progress = null, encoder = null, ...rest } = {}) {
 		if (!FORMATS.includes(as)) throw Error(`A film is exported as ${FORMATS.join(", ")}, not as "${as}".`);
 		if (!(to > from)) throw Error("There is nothing to export: the film is empty there.");
 		const seconds = to - from;
@@ -569,12 +569,14 @@ export class Show {
 				fps,
 				seconds,
 				signal,
-				progress: progress && ((part) => progress(done + (1 - done) * part)),
+				progress: progress && ((part, by) => progress(done + (1 - done) * part, by)),
 				// Of the canvas a VideoFrame is made on the card: nothing is copied out and in again.
-				picture: async (at) => {
+				picture: async (at, _, { canvas = false } = {}) => {
 					await drawing?.();
-					return new VideoFrame(await exact.draw(from + at), { timestamp: 0, alpha: "discard" });
+					const drawn = await exact.draw(from + at);
+					return canvas ? drawn : new VideoFrame(drawn, { timestamp: 0, alpha: "discard" });
 				},
+				encoder: encoder && ((more) => encoder({ ...more, device: this.#device })),
 				mix: heard,
 			};
 			const made = await (as === "wav" ? exportSound(settings) : as === "gif" ? exportGif(settings) : exportFilm({ ...settings, as }));

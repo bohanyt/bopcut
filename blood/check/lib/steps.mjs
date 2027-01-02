@@ -16,6 +16,9 @@ import { wav } from "./sounds.mjs";
 import {
 	agentHandler,
 	Agents,
+	cardHere,
+	Encodes,
+	encodesHandler,
 	Files,
 	foldersHandler,
 	givenHandler,
@@ -81,6 +84,9 @@ export async function startSteps(wasm) {
 	let take = handler(rooms, { prefix: PREFIX });
 	let address = "";
 	const seats = [];
+	/** The encoder of a graphics card: none on most machines of the checks, or what BLOOD_FFMPEG stands for (check/encode/card.mjs). */
+	const encodes = new Encodes({ card: cardHere });
+	const encodesUpgrade = encodesHandler(encodes, { may: () => true, say: console.log });
 	let agents = null;
 	/** Who answers for the files, and for what a message wants from outside. */
 	let others = [];
@@ -164,7 +170,7 @@ export async function startSteps(wasm) {
 		upgrade(request, socket) {
 			if (!take) return socket.destroy();
 			known(socket);
-			upgrader(rooms, { prefix: PREFIX })(request, socket);
+			if (!encodesUpgrade(request, socket)) upgrader(rooms, { prefix: PREFIX })(request, socket);
 		},
 		/** A new project of the server with this text. */
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),

@@ -13,7 +13,7 @@
 // made is taken away again; and nothing is handed back from memory. A page that is closed or crashes in the
 // middle never closes the stream either.
 
-import { AudioBufferSource, BufferTarget, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, VideoSample, VideoSampleSource, WebMOutputFormat } from "mediabunny";
+import { AudioBufferSource, BufferTarget, EncodedPacket, EncodedVideoPacketSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, VideoSample, VideoSampleSource, WebMOutputFormat } from "mediabunny";
 import { openTarget } from "./target.js";
 
 /** The kinds of picture and sound each file is asked for, the one every player reads first. */
@@ -55,9 +55,14 @@ export async function exportKinds({ as = "mp4", width, height, rate = 48000 } = 
  * `as` is "mp4" or "webm". `fps` is the number of frames a second, `seconds` the length: the file has `round(seconds * fps)` frames and
  * sound as long as those, to the sample. `bitrate` is bits a second for the picture, else a high quality for
  * its size. `signal` stops it (the promise then fails with the signal's reason), `progress(share)` is told how
- * far it is, from 0 to 1.
+ * far it is, from 0 to 1, and who encodes.
+ *
+ * `encoder(settings)` opens an encoder outside the browser (`openEncoder` of web/encode), or answers null. It is asked for
+ * H.264 of a given `bitrate`, and `by` of the answer names the one that did it, or is empty. When it fails in the middle the
+ * film is written once more from its beginning by the browser's own. `picture` hears `{ canvas: true }` as its third word
+ * when a canvas is better than a VideoFrame.
  */
-export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds, picture, mix = null, file = null, writable = null, signal = null, progress = null, bitrate = null, soundBitrate = 192000 } = {}) {
+export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds, picture, mix = null, file = null, writable = null, signal = null, progress = null, bitrate = null, soundBitrate = 192000, encoder = null } = {}) {
 	if (!(seconds > 0) || !(fps > 0) || !(width > 0) || !(height > 0)) throw Error("An export needs a size, a number of frames a second and a length.");
 	if (signal?.aborted) throw stopped(signal);
 	const kinds = await exportKinds({ as, width, height, rate: mix?.rate });
@@ -72,99 +77,148 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 		notes.push(`The picture is ${w} by ${h} pixels, not ${width} by ${height}: a video needs an even number each way.`);
 	}
 
-	// The sound is made beside the pictures: when either ends early, this stops the other.
-	const halt = new AbortController();
-	const stop = () => halt.abort(stopped(signal));
-	signal?.addEventListener("abort", stop, { once: true });
-	let output = null;
-	/** Where the bytes go when they do not stay in memory: this function decides whether they are kept. */
-	let out = null;
-	let target = null;
-	let sounding = null;
-
 	const total = Math.max(1, Math.round(seconds * fps));
 	// The sound ends with the last frame.
 	const length = total / fps;
-	let drawn = 0;
-	let mixed = 0;
-	const told = () => progress?.(Math.min(1, hasSound ? 0.85 * (drawn / total) + 0.15 * mixed : drawn / total));
-	// The sound waits when it is too far ahead of the pictures; `step` lets it look again.
-	let step = () => {};
-	let failure = null;
 	/** Milliseconds: what `picture` took, what the encoder kept waiting, and the mix, which runs beside them. */
 	const times = { pictures: 0, encoding: 0, sound: 0 };
-	const began = performance.now();
+	/** Where the bytes go when they do not stay in memory: this function decides whether they are kept. */
+	let out = null;
+	let card = null;
+
+	/** Writes the film once from its first picture to its last. With `own` the browser encodes the pictures itself. */
+	const written = async (own) => {
+		// The sound is made beside the pictures: when either ends early, this stops the other.
+		const halt = new AbortController();
+		const stop = () => halt.abort(stopped(signal));
+		signal?.addEventListener("abort", stop, { once: true });
+		let output = null;
+		let target = null;
+		let sounding = null;
+		let writes = Promise.resolve();
+		let drawn = 0;
+		let mixed = 0;
+		const told = () => progress?.(Math.min(1, hasSound ? 0.85 * (drawn / total) + 0.15 * mixed : drawn / total), card?.by ?? "");
+		// The sound waits when it is too far ahead of the pictures; `step` lets it look again.
+		let step = () => {};
+		let failure = null;
+		const began = performance.now();
+		try {
+			/** Why the file takes no more, or null. */
+			let broken = null;
+			const write = ({ position, data }) => (writes = halt.signal.aborted ? Promise.resolve() : out.write(position, data).catch((e) => Promise.reject((broken = e))));
+			target = out ? new StreamTarget(new WritableStream({ write }), { chunked: true }) : new BufferTarget();
+			output = new Output({ format: FILES[as].format({ fastStart: out ? false : "in-memory" }), target });
+			const coded = async ({ bytes, isKey, index, config }) => {
+				try {
+					await packets.add(new EncodedPacket(bytes, isKey ? "key" : "delta", index / fps, 1 / fps), config && { decoderConfig: config });
+				} catch (e) {
+					// The file is all right: it is the picture that can't go into it.
+					throw broken ?? Object.assign(Error(e.message, { cause: e }), { name: "EncoderError" });
+				}
+			};
+			card = own ? null : await encoder({ width: w, height: h, fps, bitrate, coded, signal });
+			if (signal?.aborted) throw stopped(signal);
+			const packets = card ? new EncodedVideoPacketSource("avc") : null;
+			const pictures = card ? null : new VideoSampleSource({ codec: kinds.picture, bitrate: bitrate ?? QUALITY_HIGH, keyFrameInterval: KEY_EVERY, latencyMode: "quality" });
+			output.addVideoTrack(packets ?? pictures, { frameRate: fps });
+			const sounds = hasSound ? new AudioBufferSource({ codec: kinds.sound, bitrate: soundBitrate }) : null;
+			if (sounds) output.addAudioTrack(sounds);
+			await output.start();
+			sounding = sounds
+				? (async () => {
+						let at = 0;
+						for await (const piece of mix.render(0, length, { signal: halt.signal, progress: (share) => ((mixed = share), told()) })) {
+							while (at > drawn / fps + SOUND_AHEAD && !failure) await new Promise((done) => (step = done));
+							if (failure) return;
+							await sounds.add(piece);
+							at += piece.duration;
+							times.sound = performance.now() - began;
+						}
+						sounds.close();
+					})().catch((e) => {
+						failure ??= e;
+					})
+				: null;
+			for (let index = 0; index < total; index++) {
+				if (signal?.aborted) throw stopped(signal);
+				if (failure) throw failure;
+				const time = index / fps;
+				let from = performance.now();
+				let image = await picture(time, index, { canvas: !!card });
+				times.pictures += performance.now() - from;
+				if (!image) throw Error(`The picture at ${time.toFixed(2)} s could not be drawn.`);
+				if (even) {
+					even.drawImage(image, 0, 0, w, h);
+					if (typeof image.close === "function") image.close();
+					image = even.canvas;
+				}
+				from = performance.now();
+				if (card) {
+					await card.add(image);
+					if (typeof image.close === "function") image.close();
+				} else {
+					// A canvas is copied here, so it may be drawn on again; a VideoFrame becomes the sample's and goes with it.
+					const sample = new VideoSample(image, { timestamp: time, duration: 1 / fps });
+					try {
+						await pictures.add(sample);
+					} finally {
+						sample.close();
+					}
+				}
+				times.encoding += performance.now() - from;
+				drawn = index + 1;
+				step();
+				told();
+			}
+			if (card) {
+				const from = performance.now();
+				await card.end();
+				times.encoding += performance.now() - from;
+			}
+			(packets ?? pictures).close();
+			step();
+			await sounding;
+			if (failure) throw failure;
+			if (signal?.aborted) throw stopped(signal);
+			await output.finalize();
+			return { target, type: await output.getMimeType().catch(() => FILES[as].type) };
+		} catch (e) {
+			failure ??= e;
+			step();
+			halt.abort(failure);
+			// What was written is thrown away.
+			await output?.cancel().catch(() => {});
+			// The mix may still be at work: who called closes it when this is over. An encoder that hangs is not waited for.
+			await Promise.race([sounding, new Promise((done) => setTimeout(done, 5000))]);
+			await writes.catch(() => {});
+			throw failure;
+		} finally {
+			await card?.close();
+			signal?.removeEventListener("abort", stop);
+		}
+	};
+
+	let whole = null;
 	try {
 		if (file || writable) out = await openTarget({ file, writable });
-		target = out ? new StreamTarget(new WritableStream({ write: ({ position, data }) => out.write(position, data) }), { chunked: true }) : new BufferTarget();
-		output = new Output({ format: FILES[as].format({ fastStart: out ? false : "in-memory" }), target });
-		const pictures = new VideoSampleSource({ codec: kinds.picture, bitrate: bitrate ?? QUALITY_HIGH, keyFrameInterval: KEY_EVERY, latencyMode: "quality" });
-		output.addVideoTrack(pictures, { frameRate: fps });
-		const sounds = hasSound ? new AudioBufferSource({ codec: kinds.sound, bitrate: soundBitrate }) : null;
-		if (sounds) output.addAudioTrack(sounds);
-		await output.start();
-		sounding = sounds
-			? (async () => {
-					let at = 0;
-					for await (const piece of mix.render(0, length, { signal: halt.signal, progress: (share) => ((mixed = share), told()) })) {
-						while (at > drawn / fps + SOUND_AHEAD && !failure) await new Promise((done) => (step = done));
-						if (failure) return;
-						await sounds.add(piece);
-						at += piece.duration;
-						times.sound = performance.now() - began;
-					}
-					sounds.close();
-				})().catch((e) => {
-					failure ??= e;
-				})
-			: null;
-		for (let index = 0; index < total; index++) {
-			if (signal?.aborted) throw stopped(signal);
-			if (failure) throw failure;
-			const time = index / fps;
-			let from = performance.now();
-			let image = await picture(time, index);
-			times.pictures += performance.now() - from;
-			if (!image) throw Error(`The picture at ${time.toFixed(2)} s could not be drawn.`);
-			if (even) {
-				even.drawImage(image, 0, 0, w, h);
-				if (typeof image.close === "function") image.close();
-				image = even.canvas;
-			}
-			// A canvas is copied here, so it may be drawn on again; a VideoFrame becomes the sample's and goes with it.
-			const sample = new VideoSample(image, { timestamp: time, duration: 1 / fps });
-			try {
-				from = performance.now();
-				await pictures.add(sample);
-				times.encoding += performance.now() - from;
-			} finally {
-				sample.close();
-			}
-			drawn = index + 1;
-			step();
-			told();
+		const isForCard = !!encoder && kinds.picture === "avc" && bitrate > 0;
+		try {
+			whole = await written(!isForCard);
+		} catch (e) {
+			// Only the encoder of the card failed: the browser's own writes the film, from its beginning.
+			if (e?.name !== "EncoderError" || signal?.aborted) throw e;
+			console.info(`The export begins once more, encoded by the browser: ${e.message}`);
+			await out?.again();
+			whole = await written(true);
 		}
-		pictures.close();
-		step();
-		await sounding;
-		if (failure) throw failure;
-		if (signal?.aborted) throw stopped(signal);
-		await output.finalize();
 	} catch (e) {
-		failure ??= e;
-		step();
-		halt.abort(failure);
-		// What was written is thrown away: the stream is given up, never closed.
-		await output?.cancel().catch(() => {});
-		// The mix may still be at work: who called closes it when this is over. An encoder that hangs is not waited for.
-		await Promise.race([sounding, new Promise((done) => setTimeout(done, 5000))]);
-		await out?.giveUp(failure);
-		throw signal?.aborted ? stopped(signal) : failure;
-	} finally {
-		signal?.removeEventListener("abort", stop);
+		// The stream is given up, never closed.
+		await out?.giveUp(e);
+		throw signal?.aborted ? stopped(signal) : e;
 	}
 	await out?.close();
 	progress?.(1);
-	const bytes = out ? null : new Uint8Array(target.buffer);
-	return { bytes, type: await output.getMimeType().catch(() => FILES[as].type), size: out?.size ?? bytes.byteLength, frames: total, seconds: total / fps, picture: kinds.picture, sound: hasSound ? kinds.sound : null, times, notes };
+	const bytes = out ? null : new Uint8Array(whole.target.buffer);
+	return { bytes, type: whole.type, size: out?.size ?? bytes.byteLength, frames: total, seconds: total / fps, picture: kinds.picture, sound: hasSound ? kinds.sound : null, by: card?.by ?? "", times, notes };
 }

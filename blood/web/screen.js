@@ -1,12 +1,14 @@
 // The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
 // (sources/show.js). While it plays, the playhead follows the sound.
 import { keptQuality, openFilm, projectText, ready, send, where } from "./bridge.js";
+import { openEncoder } from "./encode/encode.js";
 import { goneFont } from "./get-font.js";
 import { held } from "./hands.js";
 import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, nearestTo, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { ear, onHeardOtherwise } from "./sound/ear.js";
+import { hasServer } from "./server-there.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
 import { tellSizes } from "./wants.js";
@@ -322,7 +324,7 @@ export class Screen {
 	/** Writes a film as a video, with what `Show.export` takes. The preview goes on. */
 	export(how) {
 		if (!this.#show) throw Error("The preview is still opening. Try again in a moment.");
-		return this.#show.export(how);
+		return this.#show.export({ ...how, ...(hasServer && { encoder: (more) => openEncoder({ ...more, address: new URL("../encode", import.meta.url) }) }) });
 	}
 
 	/** Looks through a file that was written, with the settings it was written with. */

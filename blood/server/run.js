@@ -11,6 +11,7 @@
 //         http://127.0.0.1:3127/given   what a message needs from outside (given-http.js)
 //         http://127.0.0.1:3127/speak   who reads a text aloud, and who hears the words of a recording (speak-http.js)
 //         http://127.0.0.1:3127/setup   the browser whose logins fetch videos (setup-http.js)
+//         ws://127.0.0.1:3127/encode    the pictures of an export, for an encoder of the graphics card (encode/encode.js)
 //         http://127.0.0.1:3127/agent   the agents' calls (agent-http.js), /agent/mcp for the protocol
 //
 //   node server/run.js mcp --url http://127.0.0.1:3127 [--agent NAME]
@@ -39,7 +40,7 @@ import { Outside } from "./outside.js";
 import { foldersHandler } from "./folders-http.js";
 import { givenHandler } from "./given-http.js";
 import { templatesHandler } from "./templates-http.js";
-import { serve } from "./http.js";
+import { foreign, notLocal, serve } from "./http.js";
 import { mcp, remote, stdio } from "./mcp.js";
 import { mediaHandler } from "./media-http.js";
 import { modelsHandler } from "./models-http.js";
@@ -52,6 +53,8 @@ import { startRooms } from "./server.js";
 import { briefHandler } from "./brief-http.js";
 import { scriptHandler } from "./script-http.js";
 import { versionsHandler } from "./versions-http.js";
+import { Encodes, encodesHandler } from "./encode/encode.js";
+import { cardHere } from "./small.js";
 import { matteHandler } from "./matte-http.js";
 import { voiceHandler } from "./voice-http.js";
 
@@ -128,7 +131,9 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	if (!Number.isInteger(port) || port < 0 || port > 65535) stop("--port is a number from 0 to 65535.");
 	const models = modelsHandler({ root: open.root });
 	const matte = matteHandler(agents);
-	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), olderHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, agentHandler(agents)] }).catch((error) =>
+	const encodes = new Encodes({ card: cardHere });
+	const upgrades = [encodesHandler(encodes, { may: (request) => !notLocal(request) && !foreign(request), say: console.log })];
+	const web = await serve(open, { port, upgrades, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), olderHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, agentHandler(agents)] }).catch((error) =>
 		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
 	);
 	console.log(`steps   ${web.url}`);
@@ -142,6 +147,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 		await agents.close();
 		await models.close();
 		await matte.close();
+		await encodes.close();
 		await web.close();
 		await open.close();
 		process.exit(0);

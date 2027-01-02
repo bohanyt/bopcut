@@ -11,7 +11,7 @@ export async function dropEmpty(file) {
 	}
 }
 
-/** `file`: the handle of a file. `writable`: a stream that takes `{ type: "write", position, data }`. Neither: memory. */
+/** `file`: the handle of a file. `writable`: a stream that takes `{ type: "write", position, data }` and, when an export begins once more, `{ type: "truncate", size }`. Neither: memory. */
 export async function openTarget({ file = null, writable = null } = {}) {
 	// A file that is empty now was made for this export: it goes again when the export does not end well.
 	const isNew = file ? (await file.getFile()).size === 0 : false;
@@ -41,6 +41,12 @@ export async function openTarget({ file = null, writable = null } = {}) {
 			if (!stream) return void parts.push([position, data.slice()]);
 			const chunk = { type: "write", position, data };
 			await onDisk(writer ? writer.write(chunk) : stream.write(chunk));
+		},
+		/** The export begins once more from nothing. */
+		async again() {
+			parts.length = 0;
+			if (stream && this.size) await onDisk(writer ? writer.write({ type: "truncate", size: 0 }) : stream.write({ type: "truncate", size: 0 }));
+			this.size = 0;
 		},
 		/** The export is whole: the file is closed. What was kept in memory comes back, else null. */
 		async close() {
