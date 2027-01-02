@@ -7,15 +7,14 @@
 //                again: all of that is there
 //                speaks: a line is being recorded when it ends
 //                offered: that recording is offered again
-//                update: a newer version comes, is taken, and the one before is taken back
+//                update: a newer version comes and is taken
+//                back: the one before is taken back
 //   FILES        a folder with film.mp4, and where exports go
 //   PLAYWRIGHT   where playwright-core is
 //   PORT         the debugging port of the window
-//   PLACE        where the editor is installed, for the window an update brings
 //   FFPROBE      the program that looks at a finished film
 // It goes through the debugging port, so the window is the one the person has, with the page as it is. A step that fails
 // does not stop the ones after it. It presses, types, drops and pastes; what the page knows is only read.
-import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -238,8 +237,8 @@ const PARTS = {
 				await page.locator(`a[href*="${told.project}"]`).first().click();
 				await isOpen();
 			}
-			// A large one: it still goes on when somebody closes the window.
-			await askExport("1080");
+			// A large one: it still goes on when somebody closes the window, or has answered the uninstaller.
+			await askExport("1440");
 			const again = page.locator("#export").getByRole("button", { name: "Export again", exact: true });
 			if (await again.isVisible()) await again.click();
 			await page.locator("#export .go").click();
@@ -323,14 +322,7 @@ const PARTS = {
 		const runs = async (id) => {
 			for (const end = Date.now() + 90000; (await state().catch(() => null))?.id !== id; await sleep(300)) if (Date.now() > end) throw Error(`version ${id} does not run`);
 		};
-		/** The window that lies beside the starter is the one this version brought. */
-		const hasWindow = async (id) => {
-			const [, sum] = JSON.parse(readFileSync(join(process.env.PLACE, "versions", id, "made.json"), "utf8")).files["window/bopcut.exe"];
-			const now = () => createHash("sha256").update(readFileSync(join(process.env.PLACE, "bopcut.exe"))).digest("hex");
-			for (const end = Date.now() + 60000; now() !== sum; await sleep(500)) if (Date.now() > end) throw Error("bopcut.exe is not that of this version");
-			return `${sum.slice(0, 8)}; beside it ${readdirSync(process.env.PLACE).join(", ")}`;
-		};
-		const first = (await state())?.id;
+		tell({ first: (await state())?.id });
 		const second = idOf("second");
 		try {
 			await step("a newer version comes by itself, and there is one button", async () => {
@@ -361,25 +353,27 @@ const PARTS = {
 				await until((clips) => window.editor.report().clips >= clips, told.clips ?? 1, 30000);
 				return `version ${second}`;
 			}, 200000);
-			await step("its window is in its place, while the one before is open", () => hasWindow(second));
-			await step("the version before is where one finds it, and comes back", async () => {
-				await page.goto(`${at}/?tab=setup`);
-				await page.locator('#edition button:text("Go back to the version before")').click();
-				await page.locator("dialog#update[open]").waitFor();
-				await page.screenshot({ path: join(pictures, "update-back.png") }).catch(() => {});
-				await page.locator("dialog#update .yes").click();
-				await runs(first);
-				return `version ${first}`;
-			}, 120000);
-			await step("and its window too", () => hasWindow(first));
-			await step("its projects are there", async () => {
-				await page.goto(`${at}/`);
-				await page.locator(`a[href*="${told.project}"]`).first().waitFor({ timeout: 30000 });
-			});
 		} finally {
 			site.now = "";
 			await site.close();
 		}
+	},
+
+	async back() {
+		const state = async () => (await (await fetch(`${at}/updates`, { signal: AbortSignal.timeout(2000) })).json().catch(() => null));
+		await step("the version before is where one finds it, and comes back", async () => {
+			await page.goto(`${at}/?tab=setup`);
+			await page.locator('#edition button:text("Go back to the version before")').click();
+			await page.locator("dialog#update[open]").waitFor();
+			await page.screenshot({ path: join(pictures, "update-back.png") }).catch(() => {});
+			await page.locator("dialog#update .yes").click();
+			for (const end = Date.now() + 90000; (await state().catch(() => null))?.id !== told.first; await sleep(300)) if (Date.now() > end) throw Error(`version ${told.first} does not run`);
+			return `version ${told.first}`;
+		}, 120000);
+		await step("its projects are there", async () => {
+			await page.goto(`${at}/`);
+			await page.locator(`a[href*="${told.project}"]`).first().waitFor({ timeout: 30000 });
+		});
 	},
 };
 

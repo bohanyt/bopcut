@@ -116,7 +116,13 @@ report.export = async (from, to) => {
 		video.onerror = () => fail(Error(video.error?.message));
 		video.currentTime = at;
 	});
-	ink.drawImage(video, 0, 0);
+	// On a busy computer it is there a moment after the browser says so: until then nothing is drawn.
+	const { width, height } = ink.canvas;
+	ink.clearRect(0, 0, width, height);
+	for (let tries = 0; tries < 100 && !ink.getImageData(0, 0, 1, 1).data[3]; tries++) {
+		if (tries) await new Promise((done) => setTimeout(done, 50));
+		ink.drawImage(video, 0, 0);
+	}
 	return made.notes;
 };
 

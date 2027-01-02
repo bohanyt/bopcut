@@ -17,6 +17,17 @@ test "a press in the picture takes the highest clip of the open scene, or none" 
     assert p.picked() == "" && p.app.placed == ""
 }
 
+test "a text that is typed in is selected alone" {
+    let p = open()
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c1\"],\"more\":false}")
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c2\"],\"more\":true}")
+    assert p.picked() != "c1"
+    p.tell("{\"kind\":\"alone\",\"clip\":\"nobody\"}")
+    assert p.picked() != "c1"
+    p.tell("{\"kind\":\"alone\",\"clip\":\"c1\"}")
+    assert p.picked() == "c1"
+}
+
 test "a clip that is taken away goes alone, and comes back with one undo" {
     let p = open()
     p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c2\"],\"more\":false}")

@@ -47,6 +47,8 @@ const SMALL = 256;
 /** Bytes of a file kept in memory. */
 const CACHE = 24 * 1024 * 1024;
 const EPS = 1e-6;
+/** The kinds of frames whose bytes nothing shines through. */
+const OPAQUE = ["I420", "NV12"];
 /**
  * A frame counts as begun this many seconds before the time its file gives it: files round the times of their
  * frames, WebM to whole milliseconds, and a frame of the timeline must not get the frame before for that.
@@ -99,8 +101,14 @@ export class Videos {
 	#small;
 	/** By the key of a decoder that was let go of the last picture it showed: `{ media, seconds, source }`, the newest at the end. */
 	#last = new Map();
-	/** "still", "jump" while the pointer is dragged along the timeline, or "play". Only light copies care. */
-	pace = "still";
+	/** "still", "jump" while the pointer is dragged along the timeline, or "play". Light copies care, and `readsBytes`. */
+	#pace = "still";
+	/**
+	 * WebGPU without a card takes half a second for a picture of 1080 by 1920. With this the bytes of a frame are read beside
+	 * the page while the picture moves (`source.bytes`), which takes some milliseconds. Their colours can be a little off, so what stands still is
+	 * sent as ever.
+	 */
+	readsBytes = false;
 
 	/**
 	 * `address("media", name)` answers where a file is, `changed()` is called when a frame has arrived that the
@@ -113,6 +121,30 @@ export class Videos {
 		this.#exact = exact;
 		this.#without = without;
 		this.#small = exact ? null : small;
+	}
+
+	get pace() {
+		return this.#pace;
+	}
+
+	set pace(name) {
+		this.#pace = name;
+		if (name === "still") for (const reader of this.#readers.values()) this.#asSent(reader);
+	}
+
+	/** A picture that showed by its bytes goes to the card as it is now. */
+	#asSent(reader) {
+		const { source } = reader;
+		this.#unready(reader);
+		reader.spare = null;
+		if (!source.bytes) return;
+		source.bytes = null;
+		source.version++;
+	}
+
+	/** Whether a picture shows by its bytes now. */
+	get hasBytes() {
+		return [...this.#readers.values()].some(({ source }) => source.bytes);
 	}
 
 	/** Somebody calls `tidy` between two pictures, now and then: none has to wait for it. */
@@ -219,8 +251,11 @@ export class Videos {
 		return this.#files.size;
 	}
 
-	/** The frame of `media` at `ticks` of its own time, for the clip `clip`. */
-	frame(clip, media, ticks) {
+	/**
+	 * The frame of `media` at `ticks` of its own time, for the clip `clip`. `isPaired`: it goes with a frame of another file, of the same
+	 * moment. Read by their bytes the two would come one after the other, so they are sent as ever.
+	 */
+	frame(clip, media, ticks, isPaired = false) {
 		const nth = this.#counts.get(clip) ?? 0;
 		this.#counts.set(clip, nth + 1);
 		const t = Math.max(0, ticks / SECOND);
@@ -228,11 +263,11 @@ export class Videos {
 		const file = this.#file(media);
 		const light = this.#lightFor(file);
 		if (light) {
-			const source = this.#either(key, file, light, t);
+			const source = this.#either(key, file, light, t, isPaired);
 			if (!source && file.state !== "broken") this.late++;
 			return source;
 		}
-		const reader = this.#ask(key, file, t);
+		const reader = this.#ask(key, file, t, isPaired);
 		if (!reader.source.image && file.state !== "broken" && reader.badUntil === null) this.late++;
 		if (this.#exact) {
 			if (reader.exactFor === t) return reader.source.image ? reader.source : null;
@@ -305,22 +340,22 @@ export class Videos {
 	}
 
 	/** The frame of a file with a light copy: of the one that is nearer to the time, and at rest of the file itself. */
-	#either(key, file, light, t) {
+	#either(key, file, light, t, isPaired) {
 		let own = this.#readers.get(key);
 		let small = this.#readers.get(lightOf(key));
 		if (this.pace === "still") {
-			own = this.#ask(key, file, t);
+			own = this.#ask(key, file, t, isPaired);
 			// Until it has its frame, the light copy goes on.
 			own.leans = !!small && own.exactFor !== t;
-			if (own.leans) this.#ask(lightOf(key), light, t);
-		} else if (this.pace === "jump" && own && holds(own, t)) this.#ask(key, file, t);
+			if (own.leans) this.#ask(lightOf(key), light, t, isPaired);
+		} else if (this.pace === "jump" && own && holds(own, t)) this.#ask(key, file, t, isPaired);
 		else {
 			// Where the file was on its way to is left again: it would only take the time of the light copy.
 			if (this.pace === "jump" && own && own.exactFor !== own.want) this.#stop(own);
-			small = this.#ask(lightOf(key), light, t);
+			small = this.#ask(lightOf(key), light, t, isPaired);
 			if (this.pace === "play" && own) {
 				// It goes on until the copy has caught up, and then lets go: of a large picture it holds a lot.
-				if (small.exactFor !== t) this.#ask(key, file, t);
+				if (small.exactFor !== t) this.#ask(key, file, t, isPaired);
 				else {
 					this.#let(own);
 					this.#readers.delete(key);
@@ -333,7 +368,7 @@ export class Videos {
 	}
 
 	/** The reader of `key`, brought to a time. */
-	#ask(key, file, t) {
+	#ask(key, file, t, isPaired) {
 		let reader = this.#readers.get(key);
 		if (!reader) {
 			reader = newReader(file);
@@ -348,6 +383,8 @@ export class Videos {
 			if (this.pace === "play" && t !== reader.last) reader.speed += 0.2 * (Math.min(100, Math.max(0, (1000 * (t - reader.last)) / Math.max(1, nowMs() - reader.asked))) - reader.speed);
 		}
 		reader.isWarm = false;
+		reader.isPaired = isPaired;
+		reader.step = reader.last === null ? 0 : Math.min(JUMP, Math.max(0, t - reader.last));
 		reader.last = t;
 		reader.want = t;
 		reader.asked = nowMs();
@@ -663,8 +700,10 @@ export class Videos {
 		while (i + 1 < have.length && have[i + 1].timestamp <= t + SOON) i++;
 		this.#show(reader, have[i]);
 		reader.at = i;
+		// Its bytes may still be on their way.
+		const isShown = reader.shown === have[i].timestamp;
 		// It is the frame of that time for sure when the one after it is known, or there is none.
-		if (i + 1 < have.length || reader.ended) this.#answered(reader);
+		if (isShown && (i + 1 < have.length || reader.ended)) this.#answered(reader);
 		if (reader.back) {
 			// The decoder that ran ahead is not needed; one frame after this one proves which it is.
 			if (have.length > i + 2) {
@@ -680,19 +719,93 @@ export class Videos {
 			reader.at = 0;
 			if (!reader.pump && !reader.ended && reader.badUntil === null) this.#pump(reader, newest, newest);
 		}
+		if (this.#pace === "play" && !reader.reading) this.#readNext(reader);
 		// Which stretch of the file the frame that shows stands for, as far as that is known.
 		const next = reader.have[reader.at + 1];
-		reader.source.from = reader.shown;
-		reader.source.isFirst = i === 0 && isFirstOfAll;
-		reader.source.to = next ? next.timestamp : reader.ended ? Infinity : null;
+		if (isShown) Object.assign(reader.source, { from: reader.shown, isFirst: i === 0 && isFirstOfAll, to: next ? next.timestamp : reader.ended ? Infinity : null });
 		reader.wake?.();
+	}
+
+	/**
+	 * Reads the bytes of a frame, for when it is wanted. One at a time: when it is there, the one that is wanted by then is
+	 * next. So a slow computer leaves frames out, and none shows after a later one.
+	 */
+	async #read(reader, sample) {
+		if (reader.reading) return;
+		const frame = sample.toVideoFrame();
+		reader.reading = true;
+		let bytes = null;
+		try {
+			const size = frame.displayWidth * frame.displayHeight * 4;
+			bytes = reader.spare?.length === size ? reader.spare : new Uint8Array(size);
+			reader.spare = null;
+			await frame.copyTo(bytes, { format: "RGBA" });
+		} catch {
+			// This browser can't: they are sent as ever.
+			this.readsBytes = false;
+		}
+		reader.reading = false;
+		if (reader.isGone || !this.readsBytes || this.#pace === "still") {
+			frame.close();
+			if (!reader.isGone) this.#arrived(reader);
+			return;
+		}
+		this.#unready(reader);
+		reader.ready = { timestamp: sample.timestamp, frame, bytes };
+		// One that is late already is still nearer than what shows.
+		const { want, shown } = reader;
+		const off = (at) => Math.abs(at - want);
+		if (sample.timestamp <= want + SOON && (shown === null || off(sample.timestamp) < off(shown))) {
+			this.#take(reader);
+			this.#changed();
+		}
+		this.#arrived(reader);
+	}
+
+	/** What was read shows now. */
+	#take(reader) {
+		const { source, ready, have, file, ended } = reader;
+		const { timestamp, frame, bytes } = ready;
+		reader.ready = null;
+		reader.frame?.close();
+		reader.frame = source.image = frame;
+		reader.spare = source.bytes;
+		source.bytes = bytes;
+		source.version++;
+		reader.shown = timestamp;
+		const next = have.find((one) => one.timestamp > timestamp);
+		Object.assign(source, { from: timestamp, isFirst: timestamp <= file.first + EPS, to: next ? next.timestamp : ended ? Infinity : null });
+	}
+
+	#unready(reader) {
+		if (!reader.ready) return;
+		reader.ready.frame.close();
+		reader.spare = reader.ready.bytes;
+		reader.ready = null;
+	}
+
+	/** Reads what will be wanted next, when it goes on as far as the last time. */
+	#readNext(reader) {
+		const { have, want, step, shown } = reader;
+		const next = have.findLast((one) => one.timestamp <= want + step + SOON);
+		if (next && next.timestamp > want + SOON && next.timestamp !== shown && next.timestamp !== reader.ready?.timestamp && this.#canRead(reader, next)) this.#read(reader, next);
+	}
+
+	/** Whether a frame shows by its bytes now. */
+	#canRead(reader, sample) {
+		return this.readsBytes && !reader.isPaired && this.#pace !== "still" && OPAQUE.includes(sample.format) && isPlain(sample);
 	}
 
 	#show(reader, sample) {
 		if (reader.shown === sample.timestamp && reader.source.image) return;
 		const source = reader.source;
-		const plain = sample.rotation === 0 && sample.squarePixelWidth === sample.visibleRect.width && sample.squarePixelHeight === sample.visibleRect.height;
-		if (plain) {
+		if (this.#canRead(reader, sample)) {
+			if (reader.ready?.timestamp === sample.timestamp) this.#take(reader);
+			else this.#read(reader, sample);
+			return;
+		}
+		source.bytes = null;
+		if (isPlain(sample)) {
 			const frame = sample.toVideoFrame();
 			reader.frame?.close();
 			reader.frame = frame;
@@ -801,7 +914,7 @@ export class Videos {
 		reader.frame?.close();
 		reader.frame = null;
 		reader.shown = null;
-		source.image = null;
+		source.image = source.bytes = null;
 		source.version++;
 	}
 
@@ -1025,9 +1138,10 @@ export class Videos {
 		this.#stop(reader);
 		reader.epoch++;
 		for (const sample of reader.have.splice(0)) sample.close();
+		this.#unready(reader);
 		reader.frame?.close();
 		reader.frame = null;
-		reader.source.image = null;
+		reader.source.image = reader.source.bytes = reader.spare = null;
 		if (reader.player) {
 			reader.player.removeAttribute("src");
 			reader.player.load();
@@ -1050,6 +1164,9 @@ async function smallAsPlayed(track) {
 	const settings = await track.getDecoderConfig();
 	settings.colorSpace = { primaries: "smpte170m", transfer: "smpte170m", matrix: "smpte170m", fullRange: false, ...settings.colorSpace };
 }
+
+/** Whether a frame is upright, with square pixels. */
+const isPlain = (sample) => sample.rotation === 0 && sample.squarePixelWidth === sample.visibleRect.width && sample.squarePixelHeight === sample.visibleRect.height;
 
 /** Whether a reader has the frame of a time decoded, and knows that it is the one. */
 function holds({ have, ended }, t) {
@@ -1107,12 +1224,20 @@ function newReader(file) {
 		/** Look-ups in a row that came too late while the film played. */
 		lates: 0,
 		frame: null,
+		/** The bytes of a frame are on their way, or are there and it does not show yet; and the room of the last ones, for the next. */
+		reading: false,
+		ready: null,
+		/** Its frame goes with one of another file. */
+		isPaired: false,
+		/** How far it went on the last time. */
+		step: 0,
+		spare: null,
 		canvas: null,
 		player: null,
 		goal: null,
 		moving: false,
 		broken: false,
-		source: { image: null, slot: null, version: 0, from: null, to: null, isFirst: false, isEndWanted: false },
+		source: { image: null, bytes: null, slot: null, version: 0, from: null, to: null, isFirst: false, isEndWanted: false },
 	};
 	reader.source.slot = reader;
 	return reader;

@@ -325,7 +325,7 @@ priv fn largest_of(c: project.Clip, key: str) -> f64 {
 /// Whether a setting is in the look of a layer, or is of its sound.
 priv fn is_said(key: str) -> bool {
     match key {
-        "opacity" | "blendMode" | "motionBlur" | "volume" | "fadeIn" | "fadeOut" | "muted" | "pitch" | "audioEffect" | "audioEffectAmount" | "box.shape" | "box.fit" => true,
+        "opacity" | "blendMode" | "motionBlur" | "volume" | "fadeIn" | "fadeOut" | "fadeIn.cut" | "fadeOut.cut" | "muted" | "pitch" | "audioEffect" | "audioEffectAmount" | "box.shape" | "box.fit" => true,
         "transform.faceCamera" | "transform.castShadow" | "transform.receiveShadow" => false,
         _ => key.starts_with("transform.") || key.starts_with("shake.") || key.starts_with("held.") || key.starts_with("steady.") || key.starts_with("cutout.") || key.starts_with("animation.") || key.starts_with("transition."),
     }

@@ -92,6 +92,8 @@ pub fn cut_beside(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to
             w.pieces[after].placed = false
         }
     }
+    // What goes as a whole takes along what a person did to it. The words of a clip go with that clip.
+    need_stay(s, how, w, [i for i in 0..w.old if w.pieces[i].gone && old_clip(s, w, i).links.caption_of.is_none()])?
     // A person's length and start change with all else here: that is what was asked.
     // A note about a clip that is still there goes along with it.
     let along: Vec<str> = []

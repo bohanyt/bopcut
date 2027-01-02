@@ -91,6 +91,48 @@ test "a clip is cut at several times in one go, as by one cut after the other" {
     assert split_at_all(s, steady(), mut fresh(), ["b"], [])?.is_empty()
 }
 
+/// How loud the clip that plays at each of these seconds is there.
+priv fn loud_at(s: project.Scene, times: Vec<f64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for x in times {
+        for c in s.tracks.audio[0].clips {
+            if !c.is_at(sec(x)) { continue }
+            if picture.sound_alone(c, picture.Media {}) is .Some(one) { out.push(one.gain_at(sec(x).ticks.to_f64())) }
+        }
+    }
+    out
+}
+
+test "a cut in the middle of a fade is not heard: both parts go on as loud as it was there" {
+    let s = scene_of("main m: a 0-1\naudio x: s 0-9")
+    s.tracks.audio[0].clips[0].params.set("fadeIn", .Number(3.0))
+    s.tracks.audio[0].clips[0].params.set("fadeOut", .Number(3.0))
+    let times: Vec<f64> = [0.3, 0.9, 1.1, 1.5, 2.1, 2.9, 4.0, 6.5, 7.4, 7.6, 8.1, 8.9]
+    let before = loud_at(s, times)
+    assert before.len() == 12 && before[2] < 0.4 && before[6] == 1.0 && before[11] < 0.1
+    let tries: Vec<Vec<f64>> = [[1.0], [1.0, 2.0], [7.5], [1.0, 2.0, 4.0, 7.5, 8.0]]
+    for cuts in tries {
+        // In one go, and by hand one after the other.
+        let one = after(s, split_at_all(s, steady(), mut fresh(), ["s"], [sec(x) for x in cuts])?)?
+        let hand = s.clone()
+        let ids = fresh()
+        for x in cuts {
+            let here = [c.id.clone() for c in hand.tracks.audio[0].clips if c.is_at(sec(x))]
+            hand = after(hand, split(hand, steady(), mut ids, here, sec(x), .Both)?)?
+        }
+        assert one.tracks.audio[0].clips.len() == cuts.len() + 1 && look(one) == look(hand)
+        let both: Vec<Vec<f64>> = [loud_at(one, times), loud_at(hand, times)]
+        for now in both {
+            assert now.len() == 12
+            for i in 0..12 { assert std.f64.abs(now[i] - before[i]) < 0.000001 }
+        }
+    }
+    // A fade that is set anew begins anew.
+    let cut = after(s, split(s, steady(), mut fresh(), ["s"], sec(1.0), .Both)?)?
+    cut.tracks.audio[0].clips[1].params.set("fadeIn", .Number(2.0))
+    assert loud_at(cut, [1.5]) == [0.25]
+}
+
 test "the parts of a split share the animations: the first comes in, the last goes out" {
     let s = scene_of("text t: w 0-4\nmain m: a 0-2")
     for (key, x) in [("animation.in", "pop"), ("animation.out", "fade"), ("color", "red")] { s.tracks.overlay[0].clips[0].params.set(key, .Text(x.clone())) }

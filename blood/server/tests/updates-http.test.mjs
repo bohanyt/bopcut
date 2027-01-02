@@ -19,6 +19,10 @@ async function button(t, { waits = B, before = null } = {}) {
 		turn: async (on) => void (it.on = on),
 		offer: () => waits && { id: waits, news: { en: ["Better"], id: ["Lebih baik"] } },
 		back: () => before && { id: before, newer: false },
+		change: (id) => {
+			if (it.trouble) throw it.trouble;
+			it.written = id;
+		},
 		look: async ({ asked }) => (assert.equal(asked, true), it.why),
 	};
 	const handle = updatesHandler({ updates, rooms: { tellAll: ({ e }) => it.told.push(e) }, busy: () => [...it.busy, ...requests.now()], rest: () => it.rests++, change: (id) => it.changed.push(id), look: 20 });
@@ -77,6 +81,25 @@ test("it waits for what is under way, says for what, and goes on by itself", TIM
 	assert.deepEqual([it.told, it.changed], [["update"], [B]]);
 });
 
+test("when the change can't be written down nobody is told of one, and it says why", TIME, async (t) => {
+	const { it, ask, updates } = await button(t);
+	it.trouble = Object.assign(Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+	await ask({ hold: "export", page: "tab", on: true });
+	assert.deepEqual((await ask({ take: B })).taking, { id: B, waits: ["export"] });
+	assert.equal(updates.taking, B, "it stays while it is waited for");
+	await ask({ hold: "export", page: "tab", on: false });
+	await until(async () => (await ask()).why, "the reason");
+	const after = await ask();
+	assert.deepEqual([after.why, after.taking, after.waits.id, updates.taking], ["The disk is full.", null, B, null]);
+	assert.equal((await ask({ take: B })).why, "The disk is full.", "at once, too");
+	await sleep(60);
+	assert.deepEqual([it.told, it.changed, it.written], [[], [], undefined]);
+	it.trouble = null;
+	assert.equal((await ask({ take: B })).why, undefined);
+	await until(() => it.changed.length, "the change");
+	assert.deepEqual([it.told, it.changed, it.written], [["update"], [B], B]);
+});
+
 test("while it waits it can be called off", TIME, async (t) => {
 	const { it, ask } = await button(t);
 	await ask({ hold: "recording", page: "tab", on: true });
@@ -85,6 +108,16 @@ test("while it waits it can be called off", TIME, async (t) => {
 	await ask({ hold: "recording", page: "tab", on: false });
 	await sleep(100);
 	assert.deepEqual([it.told, it.changed], [[], []]);
+});
+
+test("it waits for text that somebody typed and did not save, in whichever tab", TIME, async (t) => {
+	const { it, ask } = await button(t);
+	await ask({ hold: "typed", page: "tab", on: true });
+	assert.deepEqual((await ask({ take: B })).taking.waits, ["typed"]);
+	await sleep(60);
+	assert.deepEqual(it.changed, []);
+	await ask({ hold: "typed", page: "tab", on: false });
+	await until(() => it.changed.length, "the change");
 });
 
 test("a page that is gone holds nothing for long, and one that slept with the computer goes on", TIME, async (t) => {
@@ -146,6 +179,9 @@ test("also where nobody looks for newer versions the window hears what goes on, 
 	for (const hold of ["cutout", "speech"]) assert.equal(await tell({ hold, page: "other", on: true }), 200);
 	assert.deepEqual(await going("other"), ["cutout", "speech"]);
 	for (const hold of ["cutout", "speech"]) assert.equal(await tell({ hold, page: "other", on: false }), 200);
+	// Its page says this one itself, and that it ends with the editor is no reason to keep another window open.
+	assert.equal(await tell({ hold: "typed", page: "other", on: true }), 200);
+	assert.deepEqual(await going("mine"), ["export"]);
 	goes = ["work", "export"];
 	assert.deepEqual(await going("mine"), ["work", "export"]);
 	assert.equal(await tell({ hold: "export", page: "other", on: false }), 200);

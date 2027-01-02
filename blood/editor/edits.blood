@@ -505,13 +505,44 @@ fn Editor.grab(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
     let ids: Vec<str> = [id.clone()]
     for other in s.picked.items_view() { if other != id { ids.push(other.clone()) } }
     let row = if s.scene().find_clip(id) is .Some(at) { s.rows.find_index({ r => r.place == at.track }) ?? 0 } else { 0 }
-    s.drag = .Some(Drag { id: id.clone(), grip, x, y, ids, row })
+    let was: Option<(i64, i64)> = if grip == .Body { .None } else if s.scene().clip(id) is .Some(c) { .Some(part_of(c)) } else { .None }
+    s.drag = .Some(Drag { id: id.clone(), grip, x, y, ids, row, was })
+}
+
+/// Which part of its file a clip plays: where that begins, and how long it is on the timeline.
+priv fn part_of(c: project.Clip) -> (i64, i64) { (c.trim_start.ticks, c.duration.ticks) }
+
+/// Whether the edge that is held is another one now: somebody else cut or trimmed the clip meanwhile, and the way of the
+/// pointer would be counted from there.
+fn Editor.edge_lost(s: Editor) -> bool {
+    let .Some(d) = s.drag else { return false }
+    let .Some(was) = d.was else { return false }
+    if !d.open || d.lost || d.fine.is_some() || d.pull.is_some() { return false }
+    if s.work.before_open() is .Some(before) {
+        let scene = before.scene(s.scene().id) ?? return false
+        let c = scene.clip(d.id) ?? return false
+        return part_of(c) != was
+    }
+    let c = s.scene().clip(d.id) ?? return false
+    part_of(c) != was
+}
+
+/// Whether a clip that is held is not there any more: somebody else deleted it.
+fn Editor.held_gone(s: Editor) -> bool {
+    let .Some(d) = s.drag else { return false }
+    d.open && !d.lost && d.ids.any({ id => s.scene().clip(id).is_none() })
 }
 
 /// Takes the held clips to where the pointer is, worked out from where they were at the start. When a
 /// rule refuses that place, they stay where the last move brought them.
 fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {
     let d = std.mem.take(mut s.drag) ?? return
+    // Told already: the clip stays as the other one left it.
+    if d.lost {
+        s.drag = .Some(move d)
+        s.cancel_drag()
+        return
+    }
     if d.fine is .Some(fine) {
         s.drag_fine(move d, fine, x, free)
         return
@@ -620,6 +651,7 @@ priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32, free: bool) -> Ve
 fn Editor.on_frame(s: Editor, at: i64) -> i64 { s.work.project.settings.fps.grid().nearest(time(at)).ticks }
 
 fn Editor.drop_drag(mut s: Editor) {
+    if s.drag is .Some(held) && held.lost { s.cancel_drag(); return }
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
     s.fine_seen = .None
@@ -659,13 +691,16 @@ fn Editor.spot_at(s: Editor, x: f32, y: f32) -> (i64, str) {
     (s.on_frame(at), if none { "" } else { s.rows[row].id.clone() })
 }
 
-/// The same for a file. Below all tracks it is the main one: there is nothing to lie over.
+/// The same for a file. Below all tracks it goes on with the main one from its end on. Before that nothing makes way: titles
+/// and music would stay where they are, so it lies over the film.
 fn Editor.spot_for_file(s: Editor, x: f32, y: f32) -> (i64, str) {
     let (at, track) = s.spot_at(x, y)
     let over_picture = s.over_picture(x, y)
     let below = !over_picture && y - s.tracks_y() + s.down >= s.rows_h()
     if !over_picture { if timeline.snap(s.points_near([], false, false), time(at), time(s.ticks(SNAP_PT))) is .Some(point) { at = s.on_frame(point.time.ticks) } }
-    (at, if track.is_empty() && below { s.scene().tracks.main.id.clone() } else { track })
+    let end: i64 = 0
+    for c in s.scene().tracks.main.clips { end = std.num.max(end, c.end().ticks) }
+    (at, if track.is_empty() && below && at >= end { s.scene().tracks.main.id.clone() } else { track })
 }
 
 /// Answers the waiting file with this ticket and forgets it.
@@ -773,11 +808,13 @@ priv fn Editor.put_aimed(mut s: Editor, to: u64, label: str, clips: Vec<project.
     let at = w.at
     let track = w.track.clone()
     let begun = s.begun_with(to, clips)
+    // As it is shown while they are held: by the film as it was then.
+    let sounds_at: Vec<i64> = [s.begins_at(to, c, w.at) for c in clips]
     let _ = s.put(scene, move begun) catch { why => { s.drop_step(); fail why } }
-    for c in clips {
-        let sounds = c.content is .Sound(_)
-        let one = c.clone()
-        one.start = time(if sounds { w.at } else { at })
+    for i in 0..clips.len() {
+        let sounds = clips[i].content is .Sound(_)
+        let one = clips[i].clone()
+        one.start = time(if sounds { sounds_at[i] } else { at })
         let start = one.start.ticks
         let on = if sounds { w.track.clone() } else { track.clone() }
         let edits = s.put_on(to, how, move one, on, start) catch { why => { s.drop_step(); fail NotDone { why: why.message() } } }

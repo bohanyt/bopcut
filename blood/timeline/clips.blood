@@ -102,11 +102,13 @@ pub fn name_after_file(p: project.Project, file: str) -> Vec<project.Edit> {
 
 /// The frame for a scene that shows nothing yet, after the picture that comes first, `width` by `height` as it is seen: a
 /// video from a phone stands, and so does the film. A `still` picture gives only its shape, as photos are larger than films and
-/// stickers smaller. Nothing where somebody chose a frame, and for a compound clip.
+/// stickers smaller. Nothing where somebody chose a frame, which any but the usual one is, where another cut shows something in
+/// it already, and for a compound clip.
 pub fn frame_after_file(p: project.Project, scene: u64, width: f64, height: f64, still: bool) -> Vec<project.Edit> {
     let s = p.scenes[scene]
-    let shows = !s.tracks.main.clips.is_empty() || s.tracks.overlay.any({ t => !t.clips.is_empty() })
-    if shows || p.settings.canvas_chosen || s.canvas.is_some() || s.is_compound() || s.is_3d() || width < SMALLEST_SIDE || height < SMALLEST_SIDE { return [] }
+    // A cut without a frame of its own has that of the project.
+    let shows = p.scenes.any({ one => (one.id == s.id || (s.is_main && one.canvas.is_none() && !one.is_compound())) && shows_something(one) })
+    if shows || p.settings.canvas != project.DEFAULT_CANVAS || p.settings.canvas_chosen || s.canvas.is_some() || s.is_compound() || s.is_3d() || width < SMALLEST_SIDE || height < SMALLEST_SIDE { return [] }
     if still && std.num.max(width / height, height / width) > WIDEST { return [] }
     let by = if still { STILL_SIDE / std.num.min(width, height) } else { std.num.min(LARGEST_SIDE / std.num.max(width, height), 1.0) }
     let size = project.Size { width: even(width * by), height: even(height * by) }
@@ -116,6 +118,8 @@ pub fn frame_after_file(p: project.Project, scene: u64, width: f64, height: f64,
     new.canvas = size
     [.SetSettings { settings: Box.new(move new) }]
 }
+
+priv fn shows_something(s: project.Scene) -> bool { !s.tracks.main.clips.is_empty() || s.tracks.overlay.any({ t => !t.clips.is_empty() }) }
 
 /// Of a picture that gives a film its frame, in pixels: what a graphics card can draw, and the shorter side for a still one.
 priv const LARGEST_SIDE: f64 = 8192.0

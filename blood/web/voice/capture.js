@@ -11,9 +11,14 @@ const PIECES = 10;
 const PARTS = 50;
 
 class Capture extends AudioWorkletProcessor {
-	constructor({ processorOptions: { ring } = {} } = {}) {
+	/** `after`: a piece `{ frame, ms }` of the microphone before this one in the same take. The frames go on from it by the clock. */
+	constructor({ processorOptions: { ring, after } = {} } = {}) {
 		super();
+		this.ahead = after ? Math.max(0, Math.round(after.frame + ((Date.now() - after.ms) / 1000) * sampleRate)) - currentFrame : 0;
+		/** So many samples in a row were exactly zero. A microphone that hears a quiet room gives none such for long. */
+		this.zeros = 0;
 		this.ring = ring ? new Ring(ring) : null;
+		this.ring?.skip(currentFrame + this.ahead);
 		this.size = Math.round(sampleRate / PIECES);
 		this.part = Math.round(sampleRate / PARTS);
 		this.going = true;
@@ -41,7 +46,7 @@ class Capture extends AudioWorkletProcessor {
 	send(last) {
 		this.store(true);
 		const samples = this.samples.slice(0, this.count);
-		this.port.postMessage({ frame: this.frame ?? currentFrame, ms: this.ms ?? Date.now(), samples, last }, [samples.buffer]);
+		this.port.postMessage({ frame: this.frame ?? currentFrame + this.ahead, ms: this.ms ?? Date.now(), samples, zeros: this.zeros, last }, [samples.buffer]);
 		this.begin();
 	}
 
@@ -49,19 +54,21 @@ class Capture extends AudioWorkletProcessor {
 		if (!this.going) return false;
 		// No channel at all is a microphone that sends nothing: silence, so that time goes on.
 		const heard = input[0];
+		const frame = currentFrame + this.ahead;
 		for (let i = 0; i < 128; i++) {
 			if (this.count === 0) {
-				this.frame = currentFrame + i;
+				this.frame = frame + i;
 				this.ms = Date.now();
 			}
 			const x = heard ? Math.max(-1, Math.min(1, heard[i])) : 0;
 			const sample = Math.round(x * 32767);
+			this.zeros = x === 0 ? this.zeros + 1 : 0;
 			this.samples[this.count++] = sample;
-			this.ring?.write(currentFrame, i, sample);
+			this.ring?.write(frame, i, sample);
 			if (this.count === this.size) this.send(false);
 			else if (this.count % this.part === 0) this.store(false);
 		}
-		this.ring?.done(currentFrame, 128, Date.now());
+		this.ring?.done(frame, 128, Date.now());
 		return true;
 	}
 }

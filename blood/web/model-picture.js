@@ -1,6 +1,7 @@
 // The small picture of a 3D model, for its tile in the bin. It is drawn once, the first time the tile is seen, and kept
-// while the page is open. One after the other, and none while the film plays.
-import { report, wake } from "./bridge.js";
+// while the page is open. One after the other, and only in a quiet moment: a slow computer needs seconds for the first.
+import { wake } from "./bridge.js";
+import { quiet } from "./quiet.js";
 import { modelOf } from "./space/settings.js";
 
 const WIDE = 256;
@@ -32,18 +33,17 @@ export function modelsAgain() {
 	failed.clear();
 }
 
-const quiet = () => new Promise((done) => requestIdleCallback(done, { timeout: 1000 }));
+/** Milliseconds without a hand on the page before one is drawn. */
+const REST = 700;
+const idle = () => new Promise((done) => requestIdleCallback(done, { timeout: 1000 }));
 
 async function work() {
 	working = true;
 	let painter = null;
 	try {
 		while (waiting.length) {
-			await quiet();
-			if (report()?.playing) {
-				await new Promise((done) => setTimeout(done, 500));
-				continue;
-			}
+			await quiet(REST);
+			await idle();
 			const [url] = waiting;
 			let picture = null;
 			try {

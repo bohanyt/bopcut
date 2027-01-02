@@ -69,12 +69,16 @@ onFrame(({ runs }) => {
 });
 
 const firstFrame = new Promise((done) => onFrame(done));
+/** The line of index.html for the time before the first frame. */
+const started = () => document.getElementById("starting")?.remove();
 const host = await start().catch((error) => {
+	started();
 	fail(error);
 	throw error;
 });
 hostedBy(host.send);
 await firstFrame;
+started();
 onHeld((held) => send({ kind: "hands", ...held }));
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
