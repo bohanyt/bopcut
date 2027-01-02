@@ -52,3 +52,7 @@ green subject captions 21s
 green subject files 12s
 green subject graphics 7s
 green subject heard-words 14s
+green subject cards 47s
+green subject like 12s
+green subject notes 6s
+green subject keys 20s
