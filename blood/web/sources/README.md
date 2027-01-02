@@ -73,6 +73,8 @@ show.close();
 
 `automatic` is full while it stands still. While it plays it goes a step down when more than one picture in eight is missing over 0.7 seconds, and a step up again after 4 smooth seconds; when that was too much, it waits twice as long before the next try, up to a minute. A step down that did not bring the pictures at least 15 % sooner is taken back, and none is tried for 5 seconds, then 10, up to a minute; and no step leaves less than 50,000 points, which are never what is slow. The next play begins with the step the last one ended with. `show.share` is what is drawn now: 1, 0.5 or 0.25.
 
+`show.isBehind` says that the computer is too slow for the film and all that moves beside it, whatever the quality is: the same share of missing pictures, over the same time. Who shows the film then lets the rest move seldom; in the editor the playhead on the timeline moves 4 times a second. After 8 smooth seconds it tries all of it again, and after each try in vain twice as late.
+
 **Without a graphics card** WebGPU is a program, and it takes half a second to take over a decoded frame of 1080 by 1920, and some 50 milliseconds for a canvas that a text is painted on. So while the picture moves, frames are read as bytes (`readsBytes` in `video.js`: 9 milliseconds) and texts, shapes and emoji are painted by the processor (`penOf` in `text.js`: 2). Both are a few shades off at some edges. Once the picture stands still all of it is sent and painted anew as ever, and a still and an export never do it.
 
 ### What is got ready

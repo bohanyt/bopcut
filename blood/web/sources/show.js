@@ -10,7 +10,7 @@ import { savedFrame } from "./frame.js";
 import { exportGif } from "./gif.js";
 import { leveled } from "./level.js";
 import { lookThrough } from "./look.js";
-import { Quality } from "./quality.js";
+import { Quality, Spares } from "./quality.js";
 import { emptied, filled, framesAt, momentOf, tickOf } from "./rooms.js";
 import { Slowest } from "./slowest.js";
 import { Mix } from "./sound.js";
@@ -212,6 +212,7 @@ export class Show {
 	#noted = 0;
 	#isClosed = false;
 	#quality;
+	#spares = new Spares();
 	/** The pixels there is room for; the canvas has a share of them. */
 	#place;
 
@@ -292,6 +293,11 @@ export class Show {
 
 	get playing() {
 		return this.#playing !== 0;
+	}
+
+	/** Whether the computer is too slow for the film and all that moves beside it: who shows it lets the rest move seldom. */
+	get isBehind() {
+		return this.#spares.isBehind;
 	}
 
 	/** What is not as it should be, in plain words: `{ name, problem }`. */
@@ -394,6 +400,7 @@ export class Show {
 		this.#sources.standsIn = this.#sources.videos.tidiesLater = true;
 		this.#pace("play");
 		this.#quality.begin();
+		this.#spares.begin();
 		this.#draw(this.#fit());
 		this.#look(this.#seconds);
 		let isHeard = false;
@@ -419,6 +426,7 @@ export class Show {
 				return;
 			}
 			this.#seconds = now;
+			this.#spares.tick(at, this.#film.fps || 30);
 			const isResized = this.#quality.tick(at, this.#film.fps || 30) && this.#fit();
 			this.#draw(isResized);
 			// Texts are painted for the size they are seen at.
