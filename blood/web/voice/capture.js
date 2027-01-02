@@ -1,11 +1,14 @@
-// Loaded by microphone.js into the thread that hears the microphone: what comes in goes out as pieces of 16-bit samples.
+// Loaded by microphone.js into the thread that hears the microphone: what comes in goes out as pieces of 16-bit samples,
+// and at once into the memory that the page can read (tail.js).
+import { Ring } from "./tail.js";
 
 /** So many pieces a second. What a page that dies loses is at most the last one. */
 const PIECES = 10;
 
 class Capture extends AudioWorkletProcessor {
-	constructor() {
+	constructor({ processorOptions: { ring } = {} } = {}) {
 		super();
+		this.ring = ring ? new Ring(ring) : null;
 		this.size = Math.round(sampleRate / PIECES);
 		this.going = true;
 		this.begin();
@@ -39,9 +42,12 @@ class Capture extends AudioWorkletProcessor {
 				this.ms = Date.now();
 			}
 			const x = heard ? Math.max(-1, Math.min(1, heard[i])) : 0;
-			this.samples[this.count++] = Math.round(x * 32767);
+			const sample = Math.round(x * 32767);
+			this.samples[this.count++] = sample;
+			this.ring?.write(currentFrame, i, sample);
 			if (this.count === this.size) this.send(false);
 		}
+		this.ring?.done(currentFrame, 128, Date.now());
 		return true;
 	}
 }

@@ -89,7 +89,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		b.frame = 0;
 		b.mic = { ...asked, open: true };
 		log.push("mic on");
-		return { rate: RATE, latency: 0, device: b.has ?? (asked.device || "desk"), name: "", flush: async () => {}, close: async () => log.push("mic off") };
+		return { rate: RATE, latency: 0, device: b.has ?? (asked.device || "desk"), name: "", tail: (frame) => (b.late ? { frame, ms: b.now, samples: b.late } : null), flush: async () => {}, close: async () => log.push("mic off") };
 	};
 	const wait = (ms) => new Promise((done) => sleepers.push({ at: b.now + ms, done }));
 	b.speak = async (seconds, level = 0.1) => {
@@ -443,6 +443,49 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const broken = { open: () => { const asked = {}; queueMicrotask(() => { asked.result = { transaction() { throw new Error("no"); } }; asked.onsuccess(); }); return asked; } };
 	const other = new Keeper({ store: broken, locks: null });
 	same("a store that fails says so, and not that there is nothing", await other.read("x").then((all) => all.length, () => "failed"), "failed");
+}
+{
+	// The page is closed in the middle of a word, and was too busy for what came last.
+	const disk = { takes: new Map(), pieces: new Map() };
+	globalThis.IDBKeyRange = { bound: (from, to) => ({ has: ([take, n]) => take === from[0] && n <= to[1] }) };
+	const asked = (result) => {
+		const one = { result };
+		queueMicrotask(() => one.onsuccess?.());
+		return one;
+	};
+	const store = {
+		open: () =>
+			asked({
+				transaction() {
+					const all = {
+						objectStore: (name) => ({
+							put: (value) => void disk[name].set(name === "takes" ? value.id : `${value.take} ${value.n}`, value),
+							getAll: (range) => asked([...disk[name].values()].filter((value) => !range || range.has([value.take, value.n]))),
+							delete: (key) => [...disk[name]].forEach(([name_, value]) => (typeof key === "string" ? name_ === key : key.has([value.take, value.n])) && disk[name].delete(name_)),
+						}),
+					};
+					queueMicrotask(() => all.oncomplete?.());
+					return all;
+				},
+			}),
+	};
+	const written = new Map();
+	const quick = { get length() { return written.size; }, key: (i) => [...written.keys()][i], getItem: (name) => written.get(name) ?? null, setItem: (name, text) => void written.set(name, text), removeItem: (name) => void written.delete(name) };
+	const first = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await first.press("open");
+	await first.press("countIn", "0");
+	await first.push("start");
+	await first.speak(2);
+	// 1.4 seconds more were said, and the page has heard nothing of them.
+	first.late = Int16Array.from({ length: 1.4 * RATE }, (_, i) => 8000 * Math.sin(i / 3));
+	first.recorder.goes();
+	check("the end is written at once", written.size === 1, `${written.size}`);
+	const second = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await second.recorder.look();
+	same("opened again the take is there", second.is, "recovery before");
+	await second.press("retry");
+	same("with its end", Math.round(second.sent.length * 10) / 10, 3.3);
+	same("and then nothing of it stays", [written.size, disk.takes.size, disk.pieces.size], [0, 0, 0]);
 }
 {
 	const b = bench({ told: "busy" });

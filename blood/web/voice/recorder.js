@@ -36,6 +36,8 @@ export class Recorder {
 	#wait;
 	/** When the last piece came and when it was heard, in milliseconds of a clock that nobody sets, and how many came since nothing did for a while. */
 	#last = null;
+	/** The frame after the last piece of the take, or null before the first. */
+	#end = null;
 	#mic = null;
 	#listener = null;
 	/** Goes up with everything a person does: what still waits for something older gives up. */
@@ -93,6 +95,7 @@ export class Recorder {
 		this.#now = now;
 		this.#steady = steady;
 		this.#wait = wait;
+		globalThis.addEventListener?.("pagehide", () => this.goes());
 		try {
 			Object.assign(this.#choice, JSON.parse(localStorage.getItem(REMEMBERED) ?? "{}"));
 		} catch {
@@ -364,6 +367,7 @@ export class Recorder {
 				void this.stop("slept");
 				return;
 			}
+			this.#end = piece.frame + piece.samples.length;
 			const write = this.#keep.add(take.id, this.#n++, piece).finally(() => this.#writes.delete(write));
 			this.#writes.add(write);
 		}
@@ -437,6 +441,7 @@ export class Recorder {
 		const take = { id, ...about, state: "recording", rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), clocks: this.#now() - this.#steady(), play: null };
 		this.#take = take;
 		this.#last = null;
+		this.#end = null;
 		this.#n = 0;
 		this.#made = null;
 		await this.#note(take);
@@ -489,6 +494,15 @@ export class Recorder {
 		}
 		void Promise.all(stored).then(() => this.#keep.drop(old.id));
 		await this.#roll({ turn, project, scene, at, again, instead, between, lines, line }, true);
+	}
+
+	/** The page goes this very moment. What was said until now and is not stored yet is kept, and found when it is opened again. */
+	goes() {
+		const take = this.#take;
+		if (!take || !["recording", "done"].includes(take.state)) return;
+		const tail = take.state === "recording" && !take.slept && this.#end !== null ? this.#mic?.tail?.(this.#end) : null;
+		const { turn, ends, slept, clocks, ...kept } = take;
+		this.#keep.hurry(kept, tail ? { ...tail, n: this.#n, ms: tail.ms - this.#set() } : null);
 	}
 
 	#note(take) {
