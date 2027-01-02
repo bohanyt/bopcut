@@ -160,12 +160,13 @@ pub fn is_camera(c: project.Clip) -> bool { c.content is .Graphic(kind) && kind 
 pub fn all_stage(s: project.Scene, ids: Vec<str>) -> bool { !ids.is_empty() && !ids.any({ id => if s.clip(id) is .Some(c) { !is_stage(c) } else { false } }) }
 
 /// Whether a setting of every clip, by its short name, does something to this one. A light and the ground fade with their
-/// opacity. A camera rolls by a setting of its own.
+/// opacity. A camera rolls by a setting of its own, and by its turn where it came with one.
 pub fn works_on(c: project.Clip, name: str) -> bool {
     if !is_stage(c) { return true }
     match name {
         "opacity" => !is_camera(c),
-        "scale" | "scaleX" | "scaleY" | "turn" | "turnX" | "turnY" | "motionBlur" => false,
+        "turn" => is_camera(c) && ((c.params.number("transform.rotate") ?? 0.0) != 0.0 || c.animations.any({ a => a.path == "transform.rotate" }))
+        "scale" | "scaleX" | "scaleY" | "turnX" | "turnY" | "motionBlur" => false,
         _ => !name.starts_with("effects.") && !name.starts_with("masks."),
     }
 }

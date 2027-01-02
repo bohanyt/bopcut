@@ -315,6 +315,12 @@ priv fn as_stage(c: project.Client, id: str, kind: str) -> project.Client {
 test "a camera, a light and a ground show only what does something to them, and nothing has layers in a 3D scene" {
     let camera = tab_of(as_stage(alone(), "clip", "camera3d"), r#""clip""#)
     assert camera.starts_with("|choice goesWith=none|") && !camera.contains("scale") && !camera.contains("opacity")
+    // One that came with a turn is tilted by it, so that can be changed.
+    let tilted = as_stage(alone(), "clip", "camera3d")
+    let p = tilted.project.clone()
+    for t in mut p.scenes[0].tracks.overlay { for x in mut t.clips { x.params.set("transform.rotate", .Number(20.0)) } }
+    for x in mut p.scenes[0].tracks.main.clips { x.params.set("transform.rotate", .Number(20.0)) }
+    assert tab_of(project.Client.alone(p), r#""clip""#).starts_with("|number turn=20-|choice goesWith=none|")
     let lamp = tab_of(as_stage(alone(), "clip", "light3d"), r#""clip""#)
     assert lamp.starts_with("|number x=0-|number y=0-|number z=0-|number opacity=100-|choice goesWith=none|") && !lamp.contains("crop:") && !lamp.contains("mirror")
     // A shape in the same scene has its size and its turns, and nothing of layers.

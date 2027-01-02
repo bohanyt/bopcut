@@ -282,6 +282,8 @@ priv fn paste_row(s: project.Scene, mut w: Work, mut ids: Ids, from: CopiedClip,
     let main = main_row(w)
     let own = w.rows.find_index({ r => r.id == from.track && r.kind == from.kind })
     if own.is_none() && from.on_main && !s.is_3d() && from.kind == w.rows[main].kind { own = .Some(main) }
+    // An empty main track starts at 0, and in a 3D scene things begin where they are put.
+    if own == Option.Some(main) && s.is_3d() && !has_clips(w, main) { own = .None }
     let is_sound = from.kind == .Audio
     if own is .Some(row) {
         // On the main track a clip that comes first goes to 0, away from what is pasted with it.

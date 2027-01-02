@@ -417,15 +417,20 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 @container (max-width: 580px) { .scene-bar [data-key="key"] span { display: none; } }
 /* In a narrow bar the buttons need the room, and the tip of the button says it. */
 @container (max-width: 800px) { .scene-bar:not(.floating) .how { display: none; } }
-.scene-bar.floating { position: absolute; inset: 0; pointer-events: none; }
+.scene-bar.floating { position: absolute; inset: 0; container-type: size; pointer-events: none; }
 .scene-bar.floating :is(.tools, .views) { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); flex-direction: column; margin: 0; padding: 2px; border-radius: 8px; background: rgb(0 0 0 / 0.6); pointer-events: auto; }
 .scene-bar.floating .views { left: auto; right: 4px; }
 .scene-bar.floating button { padding: 0 6px; border: 0; color: #fff; }
 .scene-bar.floating button:hover { background: rgb(255 255 255 / 0.2); }
 .scene-bar.floating button[aria-pressed="true"] { background: rgb(255 255 255 / 0.25); }
 .scene-bar.floating button span { display: none; }
-.scene-bar.floating .views button.on { color: #000; }
+.scene-bar.floating .views button.on { background: #f59e0b; color: #000; }
 .scene-bar.floating p { position: absolute; left: 48px; right: 48px; bottom: 4px; width: fit-content; margin: auto; padding: 4px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.75); color: #fff; text-align: center; }
+/* On a phone that lies on its side there is room for the buttons alone, under the line at the top. */
+@container (max-height: 260px) {
+	.scene-bar.floating :is(.tools, .views) { top: auto; bottom: 2px; transform: none; gap: 0; padding: 0; }
+	.scene-bar.floating .how { visibility: hidden; }
+}
 /* How loud the film is: two bars, green to -12 dB, yellow to -3 and red above, and a number. */
 .levels { flex: none; display: flex; justify-content: flex-end; }
 #player .levels { flex: 1 1 0; }
