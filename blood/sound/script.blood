@@ -404,16 +404,31 @@ priv fn move_captions(all: Vec<LineCaption>, ask: std.json.DocNode, was: tempo.T
     (out, is_heard)
 }
 
-/// Puts the captions in. One that has no room on its track, or whose track is gone, goes: the answer is how many did.
+/// The clip with this take, as `swap_take` leaves it: from the same moment on, as long as the take.
+priv fn with_take(c: project.Clip, take: Take) -> project.Clip { project.Clip { duration: part_of(take).long, ..c.clone() } }
+
+/// Puts the captions in. One that ends after the next one begins, or the one before it, ends there: a caption may outlast
+/// its line a little. One that has no room on its track, or whose track is gone, goes: the answer is how many did. Where
+/// the line gets shorter they are put in before the lines after it move up, and else when those made room: the captions of
+/// those would go to other tracks otherwise.
 priv fn put_captions(mut b: Bench, all: Vec<LineCaption>) -> u64 fails { No } {
     let s = b.p.scenes[0].clone()
     let edits: Vec<project.Edit> = []
     let lost: u64 = 0
     for one in all {
-        let c = one.clip
+        let c = one.clip.clone()
         let is_there = s.clip(c.id).is_some()
         let fits = false
-        if s.track(one.track) is .Some(t) { fits = !t.clips.any({ x => x.start < c.end() && c.start < x.end() && !all.any({ own => own.clip.id == x.id }) }) }
+        if s.track(one.track) is .Some(t) {
+            fits = true
+            for x in t.clips {
+                if x.start >= c.end() || c.start >= x.end() || all.any({ own => own.clip.id == x.id }) { continue }
+                if x.start > c.start { c.duration = x.start.sub(c.start) } else if x.start < c.start && x.links.caption_of.is_some() && !is_locked(s, x.id) {
+                    edits.push(project.Edit.set_clip(s.id, x.id, .Duration(c.start.sub(x.start))))
+                    b.along.push(x.id.clone())
+                } else { fits = false }
+            }
+        }
         if !fits {
             lost += 1
             if is_there { edits.push(.In { scene: s.id.clone(), edit: .RemoveClip { id: c.id.clone(), and_track: false } }) }
@@ -444,12 +459,13 @@ priv fn swap_back(mut b: Bench, ask: std.json.DocNode, id: str, all: Vec<Take>, 
             use_edits(mut b, move edits)?
         }
     }
-    let rest = swap_take(mut b, id, all, i, c.end())?
-    if captions.is_empty() { return (rest, gone) }
-    let now = if b.p.scenes[0].clip(id) is .Some(x) { x.to_owned() } else { return (rest, gone) }
+    if captions.is_empty() { return (swap_take(mut b, id, all, i, c.end())?, gone) }
+    let now = with_take(c, all[i])
     let (moved, _) = move_captions(captions, ask, c.start, c.end(), all[was ?? i], now, all[i])?
-    let lost = put_captions(mut b, moved)?
-    (rest, gone + lost)
+    if now.end() < c.end() { gone += put_captions(mut b, moved)? }
+    let rest = swap_take(mut b, id, all, i, c.end())?
+    if now.end() >= c.end() { gone += put_captions(mut b, moved)? }
+    (rest, gone)
 }
 
 // ---- what each line was tied to
@@ -615,16 +631,21 @@ priv fn say_line(mut b: Bench, mut m: Memory, ask: std.json.DocNode, one: OldLin
         told.plain.push(one.line)
         use_edits(mut b, [project.Edit.set_clip(s.id, first, .Retime(.None)), project.Edit.set_param(s.id, first, timeline.BACK, .None)])?
     }
+    let now = with_take(pieces[0], take)
+    let moved: Vec<LineCaption> = []
+    let lost: u64 = 0
+    if !captions.is_empty() {
+        let (new, is_heard) = move_captions(captions, ask, now.start, over, all[was], now, take)?
+        moved = new
+        if now.end() < over { lost = put_captions(mut b, moved)? }
+        if !is_heard { told.spread += moved.len() }
+    }
     told.rest = both_rests(told.rest, swap_take(mut b, first, all, all.len() - 1, over)?)
     remember_line(mut b, mut m, first)?
     told.voices.push((one.line, first.clone(), over.sub(pieces[0].start).to_seconds()))
-    if captions.is_empty() { return }
-    let now = if b.p.scenes[0].clip(first) is .Some(x) { x.to_owned() } else { return }
-    let (moved, is_heard) = move_captions(captions, ask, pieces[0].start, over, all[was], now, take)?
-    let lost = put_captions(mut b, moved)?
+    if now.end() >= over { lost = put_captions(mut b, moved)? }
     told.lost += lost
     told.captions += moved.len() - lost
-    if !is_heard { told.spread += moved.len() - lost }
 }
 
 /// Puts a line that is not in the film behind the one before it in the script, or before the next one.

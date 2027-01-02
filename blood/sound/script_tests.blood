@@ -194,6 +194,64 @@ test "a locked line keeps its voice and one of another speed is played as it was
     assert said_now(c.project) == "v1@0 0-2, new@4 2-6, new@9 6-8, new@12 8-10"
 }
 
+/// Two captions for each of these lines, which are in seconds, one after the other on one track. The clips of the lines
+/// are `l1`, `l2` and so on, and `voice` is there for a single clip that says all of them.
+priv fn caption_lines(mut c: project.Client, lines: Vec<(f64, f64)>, voice: str) {
+    let caps: Vec<project.Clip> = []
+    for i in 0..lines.len() {
+        let half = (lines[i].1 - lines[i].0) / 2.0
+        for k in 0..2 {
+            let words: Vec<project.Word> = [project.Word { text: "w$i", start: 0.0, end: half }]
+            let one = project.Clip { id: "cap$i-$k", content: .Text(.Some(project.Caption { words })), start: at(lines[i].0 + half * k.to_f64()), duration: at(half) }
+            one.links.caption_of = .Some(if voice.is_empty() { "l${i + 1}" } else { voice.clone() })
+            caps.push(one)
+        }
+    }
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "caps", kind: .Text, clips: caps })
+}
+
+/// The captions, track by track.
+priv fn captions_now(p: project.Project) -> str {
+    let out: Vec<str> = []
+    for t in p.scenes[0].tracks.overlay { if t.clips.any({ c => c.links.caption_of.is_some() }) { out.push("${t.id}: ${spans(p, t.id)}") } }
+    std.text.join(out, " | ")
+}
+
+test "the captions of all lines stay on their track, whatever gets shorter or longer" {
+    let c = four_lines()
+    caption_lines(mut c, [(0.0, 2.0), (2.0, 5.0), (5.0, 7.0), (7.0, 9.0)], "")
+    let before = captions_now(c.project)
+    assert read_in_one(mut c, "new", [1.0, 5.0, 1.0, 3.0], "").contains("\"moved\":8")
+    assert captions_now(c.project) == "caps: cap0-0 0-0.5, cap0-1 0.5-1, cap1-0 1-3.5, cap1-1 3.5-6, cap2-0 6-6.5, cap2-1 6.5-7, cap3-0 7-8.5, cap3-1 8.5-10"
+    for i in 1..5 { assert send(mut c, "choose_take", "{\"clip\":\"l$i\",\"take\":1,\"person\":true}").starts_with("ok ") }
+    assert captions_now(c.project) == before
+    // One clip said two lines, and the last caption of the first one outlasts it a little.
+    let words = words_json("old", 0.0, "cats sleep all day | why do they do that")
+    let d = with_file(1.0)
+    caption_lines(mut d, [(0.0, 2.6), (2.6, 5.0)], "old1")
+    let end = "}"
+    let _ = say_it(mut d, "new", 20.0, "A01. Cats sleep all day.\\nA02. Why do they do that?", "\"lines\":[[\"A01\",1,2],[\"A02\",5,6]],\"words\":{$words$end")
+    let now = captions_now(d.project)
+    assert !now.contains("|")
+    for id in ["cap0-0", "cap0-1", "cap1-0", "cap1-1"] { assert now.contains(id) }
+}
+
+test "captions of any random film are on one track after any voice, none is gone, and the former takes have them back" {
+    for film in FIRST..FIRST + FILMS {
+        let (c, lines, other) = numbered_film(film)
+        coded(mut c)
+        caption_lines(mut c, lines, "")
+        let before = captions_now(c.project)
+        let told = read_in_one(mut c, "other", other, "")
+        let middle = captions_now(c.project)
+        assert told.starts_with("ok ") && !told.contains("\"captions\"") && !middle.contains("|")
+        assert std.text.split(middle, ", ").len() == 2 * lines.len()
+        if told.contains("\"stays\"") { continue }
+        for i in 0..lines.len() { assert send(mut c, "choose_take", "{\"clip\":\"l${i + 1}\",\"take\":1,\"person\":true}").starts_with("ok ") }
+        assert "$film ${captions_now(c.project)}" == "$film $before"
+    }
+}
+
 /// A voice that came as a file and says both lines in 5 s, at this speed.
 priv fn with_file(rate: f64) -> project.Client {
     let c = talked([], [picture_from("p1", 0.0, 2.0), picture_from("p2", 2.0, 3.0)], [])

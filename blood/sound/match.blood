@@ -262,6 +262,8 @@ priv fn match_lines(lines: Vec<str>, heard: Vec<FileWord>) -> Matched fails { No
             tail -= 1
             used[r.last] = true
         }
+        // A line without its first or last word sounds cut off, so it is told, however long it is.
+        if lead > 0 || tail > 0 { r.misread = true }
         out.readings.push(r)
     }
     let left: Vec<Besides> = []
