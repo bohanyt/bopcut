@@ -385,3 +385,13 @@ test "two hundred lines at once, each with pictures, are one step without waste"
     let said = read_in_one(mut c, "new", [if i % 2 == 0 { 3.0 } else { 1.5 } for i in 0..MANY], "")
     assert said.starts_with("ok {\"lines\":$MANY,\"before\":${2 * MANY},\"after\":${num(2.25 * MANY.to_f64())},")
 }
+
+test "a voice that ends right before the next picture, and the former take, leave the pictures as they were" {
+    for length in [5.9f64, 5.994, 6.0, 6.01] {
+        let c = talked([(0.0, 4.0)], [video_from("film", 0.0, 8.0, 40.0), picture_from("card", 8.0, 3.0)], [])
+        coded(mut c)
+        let before = spans(c.project, "main")
+        assert read_in_one(mut c, "new", [length], "").starts_with("ok ") && spans(c.project, "main") == before
+        assert send(mut c, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && spans(c.project, "main") == before
+    }
+}

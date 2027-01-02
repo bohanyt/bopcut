@@ -505,7 +505,10 @@ priv fn left_at(way: Along, now: Moment) -> Left {
     for i in 0..way.seen.len() { places.insert(way.seen[i].id.clone(), i) }
     let old: Vec<u64> = [places.get_cloned(x.id) ?? NOWHERE for x in now.seen]
     let keys: Vec<Option<KeysLeft>> = [if old[i] == NOWHERE { .None } else { keys_left(way, now.scene, now.seen[i]) } for i in 0..old.len()]
-    Left { scene: now.scene.clone(), seen: now.seen.clone(), old, keys }
+    // What is kept on the clips by now says nothing of whether it still has to be.
+    let seen = now.seen.clone()
+    for x in mut seen { x.known = [] }
+    Left { scene: now.scene.clone(), seen, old, keys }
 }
 
 /// Writes onto the clips what can't be read from where they lie. When `all` lines were looked at, the rest is let go.
