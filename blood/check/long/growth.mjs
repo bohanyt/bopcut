@@ -1,6 +1,7 @@
 // How the work of an edit grows with the film: CORE_WASM=core.wasm node check/long/growth.mjs
 // The same edits on a talk in pieces and on one four times as long. Work that goes with the length takes four times as
 // long, work that goes with its square sixteen times: the times themselves depend on the machine and are only told.
+import { clock } from "../lib/clock.mjs";
 import { makeHost, startModule } from "../../web/host/tests/setup.mjs";
 import { wordsOf } from "./media.mjs";
 
@@ -60,8 +61,8 @@ const EDITS = [
 	["pauses are counted in a talk that is cut already", again, 600, "moments.tighten", ({ words, along }) => ({ ...person, words, along, shortest: 0.3, try: true })],
 	["the button for the pauses of a talk that is cut already", again, 600, "moments.press", ({ words }) => ({ ...person, key: "tool:tighten", clips: ["v5"], words, media: [] })],
 	["two seconds are cut out near the start", pieces, 500, "agent.cut", () => ({ from: 10, to: 12 })],
-	// What is shown beside the preview when all is selected.
-	...["text", "place", "looks", "sound", "animation", "moments"].map((feature) => [`all clips are selected: the panel of ${feature}`, pieces, 500, `${feature}.panel`, ({ text }) => ({ place: "settings", scene: "s", clips: idsOf(text), at: 0, lang: "en", words: {}, media: [] })]),
+	// What is shown beside the preview when all is selected. Of more clips, as less would hide in the time of the rest what goes with the square.
+	...["text", "place", "looks", "sound", "animation", "moments"].map((feature) => [`all clips are selected: the panel of ${feature}`, pieces, 1000, `${feature}.panel`, ({ text }) => ({ place: "settings", scene: "s", clips: idsOf(text), at: 0, lang: "en", words: {}, media: [] })]),
 ];
 
 /** The best of a few: `{ edit, undo }` in milliseconds. */
@@ -72,14 +73,14 @@ function timed({ text, ...rest }, name, fields) {
 	const best = { edit: Infinity, undo: Infinity };
 	const sent = fields({ text, ...rest });
 	for (let i = 0; i < TIMES; i++) {
-		let from = performance.now();
+		let took = clock();
 		const answer = host.message(name, sent);
-		best.edit = Math.min(best.edit, performance.now() - from);
+		best.edit = Math.min(best.edit, took());
 		if (!answer.ok) throw Error(`${name}: ${answer.why}`);
 		if (!answer.send?.length) continue;
-		from = performance.now();
+		took = clock();
 		host.undo("strict");
-		best.undo = Math.min(best.undo, performance.now() - from);
+		best.undo = Math.min(best.undo, took());
 	}
 	host.dispose();
 	return best;
