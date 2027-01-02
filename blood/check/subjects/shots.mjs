@@ -89,6 +89,7 @@ export default async function (first, check) {
 		const kept = [0, ...CUTS.filter((_, i) => i !== 2)];
 		equal(JSON.stringify(await main()), JSON.stringify(kept.map((at) => [at, at])), "where the clips are, and where in the file");
 		equal(await card.isVisible(), false, "the card after it");
+		equal((await page.report()).selected, CUTS.length, "all of them are selected");
 		await page.look("divided");
 		await tab.evaluate(() => document.getElementById("surface").focus());
 		await page.key("Control+z");

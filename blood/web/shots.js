@@ -2,7 +2,7 @@
 // beside the editor, says how far it is, and can be stopped or made small. Then the cuts stand in a list and on the clip:
 // each can be looked at and taken out, how faint a cut may be and how short a shot can be changed, and one press divides it.
 import { makeRoom, styleFrom } from "./aside.js";
-import { onFrame, projectHost, report, send, wake } from "./bridge.js";
+import { onFrame, projectHost, report, send, tell, wake, where } from "./bridge.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { post, sharedSeat } from "./projects.js";
 import { say } from "./words.js";
@@ -177,7 +177,9 @@ async function divide() {
 	try {
 		const { parts } = await post(MESSAGE, { ...given(), ...(skip.length && { skip }) });
 		if (now === mine) shut();
-		send({ kind: "pickIn", clips: parts, more: false });
+		// Each by itself, and none twice: that would take it out again, as one of a group that is chosen already.
+		tell({ kind: "pickIn", clips: parts, more: false });
+		for (const part of parts) if (!where().picked.includes(part)) tell({ kind: "pickIn", clips: [part], more: true });
 		send({ kind: "note", text: say(`Split into ${parts.length} clips`, `Dibagi jadi ${parts.length} klip`) });
 	} catch (error) {
 		if (now !== mine) return;
