@@ -50,3 +50,4 @@ red sources sound 0s
     |     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:680:25)
     | 
     | Node.js v22.24.0
+green sources export 4s
