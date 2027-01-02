@@ -240,8 +240,8 @@ async function fill(got) {
 		if (!fields.floor) return;
 	}
 	if (needs.includes("places")) {
-		note(say("Listening", "Mendengarkan"));
-		fields.places = await placesFor(clips);
+		fields.places = await placesFor(clips, goOn);
+		if (!fields.places) return;
 	}
 	if (needs.includes("path")) {
 		const { at, x, y, width, height, from, to, face, area, known } = got;
@@ -378,17 +378,36 @@ async function loudnessOf(clip, { settings, louder = 0 } = {}) {
 /** The beats of the file a clip plays, in seconds of the file. */
 const beatsOf = async (clip) => wholeFile(clip, (await ears())[1].beats);
 
-/** Where the files of these clips began, on a clock they share. */
-async function placesFor(clips) {
+/** So many recordings are listened to at a time. */
+const AT_ONCE = 2;
+
+/** The print (sound/align.js) of each of these, `{ key, source, name, settings }`, by its key: null for one without sound. */
+async function printsOf(list, { signal, progress }) {
 	const { printOf } = await import("./sound/align.js");
-	const prints = {};
-	const places = {};
-	for (const clip of clips) {
-		const print = await wholeFile(clip, printOf);
-		if (print) prints[clip] = print;
-		else places[clip] = { why: "no-sound" };
-	}
-	return { ...(await compared(prints)), ...places };
+	const out = {};
+	const far = list.map(() => 0);
+	const left = [...list.entries()];
+	const next = async () => {
+		for (let one = left.shift(); one; one = left.shift()) {
+			const [i, { key, source, name, settings }] = one;
+			const told = (share) => {
+				far[i] = share;
+				progress(far.reduce((sum, x) => sum + x, 0) / far.length);
+			};
+			out[key] = name ? await plainSound(source, name, printOf, { signal, progress: told }, settings) : null;
+		}
+	};
+	await Promise.all(Array.from({ length: AT_ONCE }, next));
+	return out;
+}
+
+/** Where the files of these clips began, on a clock they share. Null when the person stopped it. */
+async function placesFor(clips, goOn) {
+	const list = clips.map((clip) => ({ key: clip, ...fileOf(clip) }));
+	const found = await stoppable(goOn, say("Listening", "Mendengarkan"), (more) => printsOf(list, more));
+	if (!found) return null;
+	const silent = Object.entries(found).filter(([, print]) => !print);
+	return { ...(await compared(Object.fromEntries(Object.entries(found).filter(([, print]) => print)))), ...Object.fromEntries(silent.map(([clip]) => [clip, { why: "no-sound" }])) };
 }
 
 /** Where recordings belong beside each other, by what is heard in them. */
@@ -408,12 +427,11 @@ async function compared(prints) {
 /** The same of files of the bin, which no clip plays yet. */
 export async function camerasOf(ids) {
 	const goOn = here();
-	note(say("Listening", "Mendengarkan"));
 	let places = ids.map(() => "");
 	try {
-		const { printOf } = await import("./sound/align.js");
-		const prints = {};
-		for (const id of ids) prints[id] = await soundOfFile("media", id, printOf);
+		const prints = await stoppable(goOn, say("Listening", "Mendengarkan"), (more) => printsOf(ids.map((id) => ({ key: id, source: "media", name: id, settings: {} })), more));
+		if (!prints) return;
+		if (Object.values(prints).includes(null)) throw Error("one has no sound");
 		const found = await compared(prints);
 		if (ids.every((id) => found[id]?.sure)) places = ids.map((id) => JSON.stringify(found[id]));
 	} catch (error) {
@@ -424,10 +442,10 @@ export async function camerasOf(ids) {
 
 /** Makes one clip of these recordings. Where their sound says how they belong together, they are lined up by it. */
 async function makeMulticam(clips, goOn) {
-	note(say("Listening", "Mendengarkan"));
 	let places = "";
 	try {
-		const found = await placesFor(clips);
+		const found = await placesFor(clips, goOn);
+		if (!found) return;
 		if (clips.every((clip) => found[clip]?.sure)) places = JSON.stringify(found);
 	} catch (error) {
 		console.info(`Not lined up by sound: ${error.message}`);
@@ -435,16 +453,34 @@ async function makeMulticam(clips, goOn) {
 	if (goOn()) send({ kind: "multicam", clips, places, now: new Date().toISOString() });
 }
 
-/** Gives `hear` the sound of the file a clip plays, from its start and piece by piece. Null when it plays none. */
-async function wholeFile(clip, hear, more = {}) {
-	const [{ Mix }] = await ears();
+/** The file a clip plays, `{ source, name, settings }`, or null. */
+function fileOf(clip) {
 	const film = openFilm();
 	const sounds = soundsOf(film);
 	const sound = sounds.at(0, Math.ceil(film.seconds * SECOND)).find((one) => one.clip === clip);
-	const file = sound && { source: sound.source, name: sound.name, settings: { "sound.track": sound.settings.all()["sound.track"] } };
+	const file = sound ? { source: sound.source, name: sound.name, settings: { "sound.track": sound.settings.all()["sound.track"] } } : null;
 	sounds.close();
-	if (!file) return null;
-	return soundOfFile(file.source, file.name, hear, more, file.settings);
+	return file;
+}
+
+/** Gives `hear` the sound of the file a clip plays, from its start and piece by piece. Null when it plays none. */
+async function wholeFile(clip, hear, more = {}) {
+	const file = fileOf(clip);
+	return file && soundOfFile(file.source, file.name, hear, more, file.settings);
+}
+
+/** As `soundOfFile`, for what only measures: the samples as the file has them, at its own rate, and hours of them in a fourth of the time. */
+async function plainSound(source, name, hear, more, settings = {}, [from, to] = [0, Infinity], silent = null) {
+	const address = await addressOf(source === "library" ? "sound" : "media", name);
+	if (!address) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
+	const { openSound } = await import("./sources/pieces.js");
+	const sound = await openSound(address, { number: Number(settings["sound.track"]) || 0 });
+	if (!sound) return silent ? silent() : null;
+	try {
+		return await hear(sound.pieces(from, to, more), { rate: sound.rate, faults: () => [] });
+	} finally {
+		sound.close();
+	}
 }
 
 /** The file and the settings of "talk#1", which is the second audio track of the file "talk". */
@@ -453,8 +489,23 @@ function trackOf(key) {
 	return [id, nth ? { "sound.track": Number(nth) } : {}];
 }
 
+/** What was listened to, by file and parts: an hour takes the better part of a minute. So many are kept. */
+const louds = new Map();
+const LOUDS = 12;
+
 /** How loud a file is (sound/loud.js), and only `parts` of it when they are given, `[from, to]` in seconds. */
-async function loudOf(key, parts, { signal, progress }) {
+async function loudOf(key, parts, how) {
+	const name = JSON.stringify([media.get(trackOf(key)[0])?.url, key, parts ?? null]);
+	const known = louds.get(name);
+	if (known) return known;
+	const loud = await listened(key, parts, how);
+	if (how.signal?.aborted) return loud;
+	louds.set(name, loud);
+	if (louds.size > LOUDS) louds.delete(louds.keys().next().value);
+	return loud;
+}
+
+async function listened(key, parts, { signal, progress }) {
 	const [{ Loudly, soundless }, { each }] = await Promise.all([import("./sound/loud.js"), import("./sound/measure.js")]);
 	const [id, settings] = trackOf(key);
 	const file = media.get(id);
@@ -477,7 +528,7 @@ async function loudOf(key, parts, { signal, progress }) {
 			if (faults().length) throw Error(say("Part of this sound could not be read. Try again.", "Sebagian suara ini tidak terbaca. Coba lagi."));
 			return true;
 		};
-		if ((await soundOfFile("media", id, hear, { signal, progress: (share) => progress?.((done + share * (to - from)) / all) }, settings, [from, to], () => null)) === null) return soundless(played);
+		if ((await plainSound("media", id, hear, { signal, progress: (share) => progress?.((done + share * (to - from)) / all) }, settings, [from, to], () => null)) === null) return soundless(played);
 		done += to - from;
 	}
 	return ear?.result() ?? soundless(played);
