@@ -202,7 +202,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 - `address(kind, name)`, as above, and `changed()`: call it when something arrived and the same moment looks different now.
 - `exact`: true for a still or an export. Then answer nothing until everything of the moment is there.
-- `arrived()`: a number that is another one when a picture, a font or a file has come: a flat clip whose settings are the same can look different then.
+- `arrived(isStill)`: a number that is another one when a picture, a font, a file or a frame of a video has come: a flat clip whose settings are the same can look different then. `isStill`: for a picture or a text by itself, which no frame of a video changes.
 - `soon`: what `soonLayer` and `soonSpace` ask for the flat clips of a space that shows soon: see `soon.js`.
 - `standing(layer, frame)`: where the letters of a text stand, for one with a thickness: see `Texts.standing` in `text.js`.
 - `flat(layer, frame, scale, keep)`: the picture of a flat clip in the space (video, text, sticker, compound clip) with its effects and masks: `{ texture, width, height }`, or nothing yet. `width` and `height` are how large it stands, in pixels of the frame, with its `scale x` and `scale y` in it and the room a glow takes. Place, turns, opacity and mirroring (a scale below 0) are yours. `scale` is how many pixels you want for one of the frame. Hand the last answer in as `keep`, one for each layer and frame: its texture is used again, or destroyed and replaced. Destroy it when the clip is gone.
