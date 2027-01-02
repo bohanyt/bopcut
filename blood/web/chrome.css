@@ -386,6 +386,9 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 .scene-bar .bare span { display: none; }
 .scene-bar p { min-width: 0; margin: 0; color: var(--quiet); font: 400 12px/1.25 var(--letters); white-space: normal; }
 @container (max-width: 520px) { .scene-bar .tools button span { display: none; } }
+/* The free view has one button more. */
+@container (max-width: 720px) { .scene-bar:has(.views .on) .tools button span { display: none; } }
+@container (max-width: 580px) { .scene-bar [data-key="key"] span { display: none; } }
 /* In a narrow bar the buttons need the room, and the tip of the button says it. */
 @container (max-width: 800px) { .scene-bar:not(.floating) .how { display: none; } }
 .scene-bar.floating { position: absolute; inset: 0; pointer-events: none; }

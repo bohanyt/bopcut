@@ -44,6 +44,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | A file that is let go on a clip gets a track right above that one; over captions it goes below them | a picture that is let go on a clip gets a track next to that one, below captions and titles; over captions a picture goes below them, and without a track above the other pictures |
 | The first video gives the project its frame, unless somebody chose one; a photo only its shape | the first picture of a project gives it its frame, until somebody chooses one |
 | The first video starts the main track at 0 | the first video starts the main track at 0 |
+| In a 3D scene a new clip begins where it is put, on a track of its own and never on the main one | in a 3D scene a new clip begins where it is put, beside what is there |
 | It doesn't when another track has videos or the main one is locked | the first video leaves the main track empty when another track has videos, or it is locked |
 | After the end of the main track means at its end, while it closes gaps | a clip put after the end of the main track goes to its end while that closes gaps; a clip moved behind all others of the main track comes right after them while that closes gaps |
 | Several files one after another, sound from the playhead | several files go in one after another, pictures after the end and sound at the playhead |
@@ -69,6 +70,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Layers keep their order | copied layers keep their order |
 | On another scene | copies go to the main track and the sound tracks of another scene |
 | On the main track | pasting on the main track; pasted clips keep their times when the main track would move the first of them |
+| Into a 3D scene, at the playhead and beside the main track | what is pasted into a 3D scene begins at the playhead, beside what is there |
 | Hidden, muted and otherwise sounding tracks | copies don't go to a track that is switched off or sounds other than theirs |
 | Cutting leaves what is locked | cutting leaves what is locked |
 

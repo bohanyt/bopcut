@@ -163,6 +163,15 @@ export default async function (page, check, { steps }) {
 			const lines = await tab.locator("#scene-hands .told").evaluate((one) => one.getClientRects()[0].height / Number.parseFloat(getComputedStyle(one).lineHeight));
 			if (lines > 2.6) throw Error(`the note has ${lines.toFixed(1)} lines`);
 			await page.look(`free-view-${style}`);
+			// Also with the longer words.
+			for (const lang of ["id", "en"]) {
+				await page.setStyle(style, lang);
+				const out = await tab.evaluate(() => {
+					const { left, right } = document.querySelector(".scene-bar").getBoundingClientRect();
+					return [...document.querySelectorAll(".scene-bar button")].filter((one) => one.checkVisibility() && (one.getBoundingClientRect().right > right + 1 || one.getBoundingClientRect().left < left - 1)).map((one) => one.ariaLabel);
+				});
+				equal(out.join(), "", `buttons that go out of the bar, ${lang}`);
+			}
 			await inBar("frame");
 			await page.wait(300);
 			equal(await arrows(), before, "arrows after the look at the clip");
