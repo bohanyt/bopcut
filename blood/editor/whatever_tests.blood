@@ -1,0 +1,136 @@
+/// Whatever a person does in the window, one thing after another: no clips lie on each other, what is locked stays, and
+/// undo brings the first project back.
+namespace editor.window_tests
+
+/// Numbers that look random and are the same in every run: these tests run with the real interface, which takes no seeds.
+priv struct Chance { at: u64 }
+
+/// A number below `most`.
+priv fn Chance.pick(mut t: Chance, most: u64) -> u64 {
+    t.at = (t.at * 48271) % 2147483647
+    (t.at / 7) % most
+}
+
+priv const PHOTO: str = "{\"id\":\"ph\",\"name\":\"photo.jpg\",\"len\":360000,\"first\":40,\"count\":1,\"width\":3000,\"height\":4000}"
+priv const SONG: str = "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":9600000,\"first\":0,\"count\":0}"
+
+/// Captions of two clips, a picture over them, a locked title, music, and another cut that is done.
+priv fn short_film(closes: bool) -> str {
+    let said = "\"type\":\"text\",\"captionOf\":\"c1\",\"params\":{\"content\":\"one two\"},\"caption\":{\"words\":[{\"text\":\"one\",\"start\":2,\"end\":2.9},{\"text\":\"two\",\"start\":3,\"end\":3.9}]}"
+    let captions: Vec<str> = [clip_json(11, "said", said, 1000, 2000), clip_json(12, "more", said.replace("c1", "c2"), 4500, 2000)]
+    let titles: Vec<str> = [clip_json(21, "title", "$TEXT,\"locked\":true", 2000, 3000), clip_json(22, "late", TEXT, 9000, 2000)]
+    let main = track_json("m", "", "video", [clip_json(1, "first", video("m1"), 0, 4000), clip_json(2, "second", video("m2"), 4000, 4000), clip_json(3, "third", "${video("m1")},\"groupId\":\"g\"", 8000, 3000)])
+    let over = track_json("v", "", "video", [clip_json(4, "over", "${video("m2")},\"groupId\":\"g\"", 8500, 2000), clip_json(5, "small", video("m2"), 1000, 1500)])
+    let sounds = track_json("a", "", "audio", [clip_json(8, "music", sound("s1"), 0, 11000)])
+    let other = scene_json("o", "Other", "", [], track_json("om", "", "video", [clip_json(1, "done", video("m1"), 0, 5000)]), [])
+    let text = project_json("s", [scene_json("s", "Short", "\"isMain\":true,", [track_json("t", "", "text", titles), track_json("c", "", "text", captions), over], main, [sounds]), other])
+    if closes { closing_gaps(text) } else { text }
+}
+
+/// Everything but which scene is open and when something changed. A field that went and came back can stand at another
+/// place of its clip.
+priv fn kept_text(p: Page) -> str {
+    let all = p.app.work.project.clone()
+    all.current_scene = "s"
+    let usual = project.Clip { id: "", content: .Text(.None) }.layout
+    for s in mut all.scenes {
+        for c in mut s.tracks.main.clips { c.layout = usual.clone() }
+        for t in mut s.tracks.overlay { for c in mut t.clips { c.layout = usual.clone() } }
+        for t in mut s.tracks.audio { for c in mut t.clips { c.layout = usual.clone() } }
+    }
+    project.save(all)
+}
+
+priv fn overlap(s: project.Scene) -> str {
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for a in t.clips { for b in t.clips { if a.id != b.id && a.start < b.end() && b.start < a.end() { return "${a.id} and ${b.id}" } } }
+    }
+    ""
+}
+
+priv const TOOLS: [str; 31] = ["split", "delete", "undo", "redo", "cut", "copy", "paste", "duplicate", "group", "ungroup", "split-picked", "delete-close", "close-left", "close-right", "compound", "uncompound", "transition", "freeze", "hide-clips", "sound-apart", "select-all", "deselect", "delete-left", "delete-right", "nudge-back", "nudge-far-on", "select-track", "select-after", "select-before", "close-gaps", "snap"]
+
+priv fn Page.do_any(mut p: Page, mut t: Chance, n: u64) {
+    let (x, y) = (SIDE + t.pick(900).to_f32(), DOWN - 30.0 + t.pick(260).to_f32())
+    p.now += 1000000000
+    match t.pick(14) {
+        0 | 1 | 2 | 3 => {
+            let tool = TOOLS[t.pick(TOOLS.len())]
+            // Without the clicks that only some styles have buttons for.
+            if editor.tool_msg(tool) is .Some(msg) { p.app.on(msg, mut ui.Cmds.new()); p.redraw() }
+        }
+        4 | 5 => p.seek(t.pick(13000).to_i64())
+        6 => p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c${[1u64, 2, 3, 4, 5, 8, 11, 12, 21, 22][t.pick(10)]}\"],\"more\":${t.pick(3) == 0}}")
+        7 => {
+            p.at(ui.engine.EV_DOWN, x, y)
+            p.at(ui.engine.EV_UP, x, y)
+        }
+        8 | 9 => {
+            // A clip that is dragged, or a box where there is none.
+            p.at(ui.engine.EV_DOWN, x, y)
+            p.at(ui.engine.EV_MOVE, x + 20.0, y)
+            let (to, below) = (x + t.pick(400).to_f32() - 200.0, y + t.pick(160).to_f32() - 80.0)
+            p.at(ui.engine.EV_MOVE, to, below)
+            if t.pick(6) == 0 { p.key(27, 0) }
+            p.at(ui.engine.EV_UP, to, below)
+        }
+        10 | 11 => {
+            let (kind, name, media) = [("video", "phone.mp4", PHONE), ("image", "photo.jpg", PHOTO), ("sound", "song.wav", SONG)][t.pick(3)]
+            let spots: [(f32, f32); 4] = [(0.0, 0.0), (600.0, 100.0), (x, y), (x, y)]
+            let (to_x, to_y) = spots[t.pick(4)]
+            p.drags(kind, to_x, to_y, 480000)
+            p.drop_file(n + 1, name, to_x, to_y)
+            p.opened(n + 1, kind, media)
+        }
+        12 => {
+            let dx = t.pick(300).to_i64() - 150
+            p.hold_in_picture("drag", "{\"dx\":$dx,\"dy\":40}", true)
+            p.hold_in_picture("drag", "{\"dx\":${dx * 2},\"dy\":40}", t.pick(4) == 0)
+            p.hold_in_picture("drag", "{\"dx\":$dx,\"dy\":10}", false)
+        }
+        _ => match t.pick(4) {
+            0 => p.tell("{\"kind\":\"takeAway\",\"clip\":\"c${[11u64, 12, 21, 22][t.pick(4)]}\"}")
+            1 => p.tell("{\"kind\":\"bring\",\"text\":${std.json.encode(p.app.copied_text())}}")
+            2 => p.tell("{\"kind\":\"openCut\",\"scene\":\"${if t.pick(2) == 0 { "o" } else { "s" }}\"}")
+            _ => p.tell("{\"kind\":\"known\",\"field\":\"sizes\",\"json\":${std.json.encode("{\"c11\":[300,80],\"c12\":[300,80],\"c22\":[200,50]}")}}")
+        }
+    }
+}
+
+/// Where two texts part, with what stands around that.
+priv fn apart(now: str, was: str) -> str {
+    let a: [u8] = now
+    let b: [u8] = was
+    let at: u64 = 0
+    while at < a.len() && at < b.len() && a[at] == b[at] { at += 1 }
+    let from = if at > 80 { at - 80 } else { 0 }
+    "undo leaves …${std.text.from_utf8_lossy(a[from..std.num.min(at + 120, a.len())])}…, and it was …${std.text.from_utf8_lossy(b[from..std.num.min(at + 120, b.len())])}…"
+}
+
+/// What is wrong after one round of it, or nothing.
+priv fn round_of(seed: u64, mut steps: u64) -> str {
+    let t = Chance { at: seed * 7919 + 104729 }
+    let p = open_with(short_film(t.pick(2) == 0))
+    let first = kept_text(p)
+    let frame = p.app.work.project.settings.canvas
+    for n in 0..14 {
+        p.do_any(mut t, n)
+        for s in p.app.work.project.scenes { if !overlap(s).is_empty() { return "round $seed, step $n: ${overlap(s)} lie on each other" } }
+        if p.app.work.project.scenes[0].clip("c21").is_none() { return "round $seed, step $n: the locked clip is gone" }
+        if p.app.work.project.settings.canvas != frame { return "round $seed, step $n: the frame changed" }
+    }
+    for _ in 0..200 {
+        if p.app.work.undo_label().is_none() { break }
+        p.app.undo()
+        steps += 1
+    }
+    if kept_text(p) == first { "" } else { "round $seed: ${apart(kept_text(p), first)}" }
+}
+
+test "whatever a person does in the window, undo brings all of it back" {
+    let steps: u64 = 0
+    for seed in 1..41 { assert round_of(seed, mut steps) == "" }
+    // Else it does nothing and proves nothing.
+    assert steps > 100
+}
