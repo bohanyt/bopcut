@@ -90,6 +90,13 @@ test("where the person is comes from a page alone, and read ends with it until t
 	await says({ project: "here", scene: "another", at: 0, clips: [] });
 	assert.doesNotMatch(await read(), /The person is at/);
 	await says({ project: "here", scene, at: "soon", clips: "hook" });
+	// A new project under the name of a deleted one knows nothing of it.
+	await says({ project: "here", scene, at: 1, clips: [] });
+	assert.match(await read(), /The person is at 1 s/);
+	await agents.remove("here");
+	await agents.tool("do", { ops: [{ do: "new", name: "Here" }, { do: "place", text: "HELLO", duration: 2, id: "hook" }] });
+	assert.doesNotMatch(await read(), /The person is at/);
+	await says({ project: "here", scene, at: 1, clips: [] });
 	t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31 * 60000 });
 	assert.doesNotMatch(await read(), /The person is at/);
 });
