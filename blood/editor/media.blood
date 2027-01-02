@@ -15,6 +15,9 @@ pub struct Media {
     pub sound: Option<bool> = .None
     /// A picture that is wider than it is high.
     pub wide: Option<bool> = .None
+    /// How large it is as it is seen, in pixels.
+    pub width: Option<f64> = .None
+    pub height: Option<f64> = .None
 }
 
 /// The number of the picture closest to `at` in the file, or 0 when it has none.

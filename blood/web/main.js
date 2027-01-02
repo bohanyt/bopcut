@@ -24,6 +24,7 @@ import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { hearPaste } from "./links.js";
 import { showTips } from "./tips.js";
+import { hearTyping } from "./type-next.js";
 import { feelTimeline } from "./touch.js";
 import { passRightClicks } from "./pointer.js";
 import { pullBoxes } from "./lasso.js";
@@ -83,6 +84,7 @@ voice.then(({ recordVoices }) => recordVoices(player)).catch((error) => console.
 showPageChrome(surface, player, () => voice.then(({ recordKey }) => recordKey()));
 showTips(surface);
 
+hearTyping();
 passKeys();
 hearPaste(putFiles);
 passRightClicks(surface);

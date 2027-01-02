@@ -2,7 +2,7 @@
 // a page reaches them (versions-http.js):
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/versions.test.mjs
 import assert from "node:assert/strict";
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { serve } from "../http.js";
@@ -26,8 +26,23 @@ test("the files of the versions: the newest first, and what is let go of leaves 
 	// A text that no list names is from a server that stopped: its number is not used again.
 	await writeFile(`${folder}/v7.json`, "cut short");
 	assert.equal(versions.add("p", { at: "2026-01-02T03:04:07.000Z", kind: "saved" }, "three", ["v1"]), "v8");
-	assert.deepEqual((await readdir(folder)).sort(), ["list.json", "v2.json", "v8.json"]);
-	for (const id of ["v1", "v7", "list", "../../p/project", "", undefined]) assert.throws(() => versions.text("p", id), /There is no version/);
+	assert.deepEqual((await readdir(folder)).sort(), ["list.json", "list.json.copy", "v2.json", "v7.json", "v8.json"]);
+	// A list that can't be read, as after a power cut: its copy counts, and without one the texts themselves. None of them goes for it.
+	const now = versions.list("p");
+	await writeFile(`${folder}/list.json`, Buffer.alloc(40));
+	assert.deepEqual(versions.list("p"), now);
+	// Gone it counts too.
+	await rm(`${folder}/list.json`);
+	assert.deepEqual(versions.list("p"), now);
+	for (const name of ["list.json", "list.json.copy"]) await writeFile(`${folder}/${name}`, Buffer.alloc(40));
+	assert.deepEqual(versions.list("p").map((one) => one.id), ["v8", "v7", "v2"]);
+	for (const name of ["list.json", "list.json.copy"]) await rm(`${folder}/${name}`);
+	assert.deepEqual(versions.list("p").map((one) => one.id), ["v8", "v7", "v2"]);
+	assert.equal(versions.add("p", { at: "2026-01-02T03:04:08.000Z", kind: "saved" }, "four"), "v9");
+	assert.deepEqual(versions.list("p").map((one) => one.id), ["v9", "v8", "v7", "v2"]);
+	assert.equal(String(versions.text("p", "v2")), "two");
+	assert.equal(String(versions.text("p", "v7")), "cut short", "the list was made anew from the texts, so this one can be had too");
+	for (const id of ["v1", "list", "../../p/project", "", undefined]) assert.throws(() => versions.text("p", id), /There is no version/);
 	assert.throws(() => versions.list("../p"), /is no project/);
 });
 

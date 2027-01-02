@@ -45,6 +45,10 @@ pub enum Msg {
     BarEnd
     Rename(str)
     NameProject(str)
+    /// The time in the field of the playhead, as it is typed.
+    TypeTime(str)
+    /// The name of the track there in the window is asked for.
+    NameTrackAt(f32)
     GoWith(str)
     /// A button of the bar for a clip that is wider than the frame.
     TakeOffer(str)
@@ -249,6 +253,11 @@ pub struct Editor {
     noted: Option<str> = .None
     /// The answer that is typed under it, before it is sent.
     answering: str = ""
+    /// A time that is typed for the playhead.
+    timing: str = ""
+    /// One word of a text was written another way: the text, the word as it was and as it is, for `text.panel` to offer it
+    /// for the others too.
+    fixed: Option<(str, str, str)> = .None
     held_note: Option<HeldNote> = .None
     /// The box that is pulled over empty ground.
     lasso: Option<Lasso> = .None
@@ -309,6 +318,8 @@ pub struct Editor {
     offers: Vec<Offer> = []
     /// In and Out. They are the person's, not the project's.
     pub marks: timeline.Marks = timeline.Marks {}
+    /// Where what is dragged over the window will go, see `landing.blood`.
+    pub landing: Option<Landing> = .None
 }
 
 pub fn Editor.open(width: f32, height: f32) -> Editor {
@@ -339,7 +350,7 @@ fn Editor.ticks(s: Editor, pt: f32) -> i64 { tempo.Time.seconds(pt.to_f64() / s.
 fn Editor.can_zoom_in(s: Editor) -> bool { s.zoom + 1 < ZOOM.len() }
 
 /// What the page reads after every frame, see `web/bridge.js`. Times are in ticks.
-pub fn Editor.report(s: Editor) -> [f64; 19] {
+pub fn Editor.report(s: Editor) -> [f64; 20] {
     let canvas = s.scene().canvas ?? s.work.project.settings.canvas
     let fps = s.work.project.settings.fps
     [
@@ -348,7 +359,7 @@ pub fn Editor.report(s: Editor) -> [f64; 19] {
         s.path.len().to_f64(), s.work.project.revision.to_f64(), s.saves.to_f64(), s.opened.to_f64()
         s.laid_rev.to_f64(), canvas.width, canvas.height, fps.per_second()
         // Which of the scenes is open. To go to another one is no change of the project.
-        s.here.to_f64(), s.pace.to_f64(), s.box_state()
+        s.here.to_f64(), s.pace.to_f64(), s.seen_at().to_f64(), s.box_state()
     ]
 }
 
@@ -386,6 +397,12 @@ priv fn Editor.zoom_at(mut s: Editor, steps: i64, x: f32) {
     let at = s.scroll + s.ticks(into)
     s.zoom = std.num.clamp(s.zoom.to_i64() + steps, 0, ZOOM.len().to_i64() - 1).to_u64()
     s.scroll_to(at - s.ticks(into))
+}
+
+/// The moment whose picture shows. At the very end of the film its last one stays; further on there is nothing.
+fn Editor.seen_at(s: Editor) -> i64 {
+    if s.length == 0 || s.playhead != s.length { return s.playhead }
+    s.work.project.settings.fps.grid().last_start(time(s.length)).ticks
 }
 
 /// Puts the playhead on the frame closest to `at`.
@@ -462,7 +479,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Press { .. } => {}
         .Typed { .. } => {}
         // The kept text shows again, without the spaces at its ends.
-        .Done { key } => if key == ANSWER { s.send_answer() } else { s.renaming = .None }
+        .Done { key } => if key == ANSWER { s.send_answer() } else if key == NOW { s.go_to_typed() } else { s.renaming = .None }
         .Media { list } => {
             for m in list { s.files.insert(m.id.clone(), m.clone()) }
             s.stale = true
@@ -498,7 +515,8 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Key { key } => s.take_key(key)
         .Closer { by, x, y } => s.come_closer(by, x, y)
         .Pull { dx, dy } => s.pull_picture(dx, dy)
-        .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
+        .Dropped { ticket, name, x, y, drop } => { s.landing = .None; s.wait_for(ticket, move name, x, y, drop) }
+        .Held { what, x, y, len } => s.hold_over(what, x, y, len)
         .Part { ticket, from, to } => { if s.waiting.find_index({ w => w.ticket == ticket }) is .Some(i) { s.waiting[i].part = .Some((from, to)) } }
         .Seen { ticket, x, y, animation, still } => { if s.waiting.find_index({ w => w.ticket == ticket }) is .Some(i) { s.waiting[i].seen = .Some(ModelSide { x, y, animation: move animation, still }) } }
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
@@ -630,6 +648,14 @@ impl ui.App<Msg> for Editor {
             .BarEnd => s.bar = .None
             .Rename(name) => s.rename(name)
             .NameProject(name) => s.name_project(name)
+            .TypeTime(text) => s.timing = text.clone()
+            .NameTrackAt(y) => {
+                let down = y - s.tracks_y() + s.down
+                if down >= 0.0 && down < s.rows_h() {
+                    let id = s.rows[s.row_at(down)].id.clone()
+                    s.ask_track_name(id)
+                }
+            }
             .GoWith(to) => s.go_with(to)
             .TakeOffer(key) => s.take_offer(key)
             .Enter(id) => s.enter(id)

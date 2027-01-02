@@ -25,24 +25,26 @@ import { messageOf, refuse, say } from "./media-http.js";
 /** How long the window to choose a folder may stay open. */
 const PATIENCE = 10 * 60000;
 const TITLE = "Open a folder of files";
+/** What may stand in the title of a window: it goes into a line of a program. */
+const plain = (title) => title.replace(/[^\p{L}\p{N} .,-]/gu, "");
 
 /** The programs that show this system's window, in the order to try them. */
-function windows(platform) {
+function windows(platform, title) {
 	if (platform === "win32") {
 		// The window belongs to one that stays on top: otherwise it can open behind the browser.
 		const script = [
 			"[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false",
 			"Add-Type -AssemblyName System.Windows.Forms",
 			"$top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }",
-			`$ask = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{ Description = '${TITLE}' }`,
+			`$ask = New-Object System.Windows.Forms.FolderBrowserDialog -Property @{ Description = '${title}' }`,
 			"if ($ask.ShowDialog($top) -eq 'OK') { [Console]::Out.Write($ask.SelectedPath) }",
 		].join("; ");
 		return [["powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-Command", script]]];
 	}
-	if (platform === "darwin") return [["osascript", ["-e", `POSIX path of (choose folder with prompt "${TITLE}")`]]];
+	if (platform === "darwin") return [["osascript", ["-e", `POSIX path of (choose folder with prompt "${title}")`]]];
 	return [
-		["zenity", ["--file-selection", "--directory", `--title=${TITLE}`]],
-		["kdialog", ["--getexistingdirectory", "--title", TITLE]],
+		["zenity", ["--file-selection", "--directory", `--title=${title}`]],
+		["kdialog", ["--getexistingdirectory", "--title", title]],
 	];
 }
 
@@ -50,8 +52,8 @@ function windows(platform) {
  * Shows this computer's window to choose a folder. Answers its path, null when the person closed the
  * window, or undefined when there is no such window here. `signal` closes it.
  */
-export async function chooseFolder({ signal, platform = process.platform } = {}) {
-	for (const [program, words] of windows(platform)) {
+export async function chooseFolder({ signal, platform = process.platform, title = TITLE } = {}) {
+	for (const [program, words] of windows(platform, plain(title))) {
 		const chosen = await new Promise((done) => {
 			execFile(program, words, { windowsHide: true, timeout: PATIENCE, signal, encoding: "utf8" }, (error, out) => {
 				if (error?.code === "ENOENT") done(undefined);

@@ -26,12 +26,12 @@ export class Soon {
 	constructor(sources, isSolid) {
 		this.#of = sources;
 		this.#isSolid = isSolid;
-		for (const name of ["begin", "layer", "cutout", "plate", "picture", "space"]) this[name] = this[name].bind(this);
+		for (const name of ["begin", "layer", "cutout", "plate", "picture", "space", "hasLetters"]) this[name] = this[name].bind(this);
 	}
 
 	/**
 	 * Before a look at a frame: `said` is its `castOf`, `plan` has `fresh`, the words of what is new in it, `isNear`, whether
-	 * its files may be opened, and `works`, what was begun for it. `early`: ticks its clips may have run by then.
+	 * its files may be opened, `works`, what was begun for it, and `isBehind(words)`, whether a plan before it makes these. `early`: ticks its clips may have run by then.
 	 */
 	look(said, plan, early) {
 		[this.#said, this.#plan, this.#early] = [said, plan, early];
@@ -69,7 +69,7 @@ export class Soon {
 		if (this.did) return;
 		const name = this.#said.get(read);
 		const { works } = this.#plan;
-		if (!works.has(name)) works.set(name, {});
+		if (!works.has(name)) works.set(name, { isBehind: this.#plan.isBehind });
 		const work = works.get(name);
 		const said = make(work);
 		if (said === "more") [this.did, this.what] = [true, `3D ${work.said ?? ""}`];
@@ -103,6 +103,12 @@ export class Soon {
 			default:
 				return null;
 		}
+	}
+
+	/** What is in a compound clip is got ready while the letters of its masks are on their way. */
+	hasLetters(read) {
+		if (this.#plan.isNear && !this.#of.hasLetters(read)) this.isComing = true;
+		return true;
 	}
 
 	cutout(read, settings, source) {

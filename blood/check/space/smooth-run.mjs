@@ -26,6 +26,18 @@ const judge = (what, pictures, moments) => {
 	t.check(bad.length === 0, what, bad.length ? bad.map(({ moment, firsts, missing }) => `${moment} s: ${firsts.join(", ") || "made nothing"}${missing ? `, ${missing} missing` : ""}`).join("; ") : `${all.length} changes, 0 first uses`);
 };
 
+/** What getting the 3D scene that begins at `moment` ready took: how often each step, its time in the page and until the next one. */
+const tellSteps = ({ steps }, moment) => {
+	const own = steps.filter(({ seconds }) => seconds > moment - 2.1 && seconds < moment + 1);
+	const kinds = new Map();
+	for (const [i, { what, at, ms: spent }] of own.entries()) {
+		const all = kinds.get(what) ?? [0, 0, 0];
+		kinds.set(what, [all[0] + 1, all[1] + spent, all[2] + (own[i + 1] ? own[i + 1].at - at - spent : 0)]);
+	}
+	console.log(`       the 3D scene at ${moment} s: ${own.length} steps from ${own[0]?.seconds.toFixed(2)} to ${own.at(-1)?.seconds.toFixed(2)} s: ${[...kinds].map(([what, [count, spent, waited]]) => `${count} x ${what} (${ms(spent)} in the page, ${ms(waited)} until the next)`).join(", ")}`);
+	return (what) => kinds.get(what)?.[0] ?? 0;
+};
+
 /** A quarter of the speed: these computers need that long for what a graphics card does between two pictures. */
 const SLOW = 0.25;
 const flat = overlays.map((_, i) => FIRST + i * STEP);
@@ -42,6 +54,7 @@ try {
 	await ask("open", { text, files });
 	const after = await ask("play", WHOLE);
 	tell("at its own speed", after);
+	for (const moment of [ONE, TWO]) tellSteps(after, moment);
 	const drawing = ({ slowest }, moment) => slowest.find(({ seconds }) => Math.abs(seconds - moment) < 0.1)?.drawing;
 	for (const moment of [ONE, TWO]) console.log(`       the 3D scene at ${moment} s: its first picture took ${ms(drawing(before, moment) ?? 0)} to draw before, ${ms(drawing(after, moment) ?? 0)} now (0: not among the slowest)`);
 	const still = changes(after.pictures, [...flat, ONE, TWO]).filter(({ firsts }) => firsts.length);
@@ -59,6 +72,12 @@ try {
 	const second = await ask("play", { from: TWO - 2, to: TWO + 0.4, speed: SLOW });
 	tell("another 3D scene", second);
 	judge("so does another one, with a picture, a text and the light of a room in it", second.pictures, [TWO]);
+
+	tellSteps(spaces, ONE);
+	const steps = tellSteps(second, TWO);
+	t.check(steps("light") === 1 && steps("light programs") === 1, "its flat clips are got ready in the same go as the rest, before their files may be opened", `${steps("light")} times the light`);
+	const turns = steps("programs");
+	t.check(turns > 0 && turns <= 7, "programs are asked for once for each thing, and not for a pass that leaves it out", `${turns} turns`);
 
 	// The page opened anew, and the film played from a place in the middle.
 	await ask("open", { text, files });

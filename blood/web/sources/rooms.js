@@ -23,8 +23,13 @@ export const framesAt = (film, ticks) => Object.assign((at, cells) => film.frame
 /** A second that can be shown: what is no number, or before the start, is the start. */
 export const momentOf = (seconds) => (Number.isFinite(seconds) ? Math.max(0, seconds) : 0);
 
-/** The time of the film's frame that shows at a second, in ticks: an export and the preview show the same ones. */
+/**
+ * The time of the film's frame that shows at a second, in ticks: an export and the preview show the same ones. At the
+ * very end the last picture stays; further on there is nothing.
+ */
 export function tickOf(film, seconds) {
 	const fps = film.fps || 30;
-	return Math.round((Math.floor(momentOf(seconds) * fps + 1e-4) * SECOND) / fps);
+	const frame = Math.floor(momentOf(seconds) * fps + 1e-4);
+	const count = Math.ceil(film.seconds * fps - 1e-4);
+	return Math.round(((count > 0 && frame === count ? count - 1 : frame) * SECOND) / fps);
 }

@@ -9,6 +9,10 @@ import { frameAt, layOut, samplesOf, wav } from "./track.js";
 
 /** Milliseconds between two tries to reach a server that is away. */
 const AGAIN = 5000;
+/** So long nothing came from the microphone, and time went on: the computer slept. Milliseconds. */
+const SLEPT = 3000;
+/** The clock of the computer was set when it is off by more than this from one that only counts. Milliseconds. */
+const SET = 500;
 /** Shorter than this is a press by mistake. Seconds. */
 const NOTHING = 0.2;
 export const COUNTS = [0, 1, 3, 5];
@@ -27,7 +31,10 @@ export class Recorder {
 	#open;
 	#list;
 	#now;
+	#steady;
 	#wait;
+	/** When the last piece came and when it was heard, in milliseconds of a clock that nobody sets, and how many came since nothing did for a while. */
+	#last = null;
 	#mic = null;
 	#listener = null;
 	/** Goes up with everything a person does: what still waits for something older gives up. */
@@ -73,12 +80,13 @@ export class Recorder {
 	#given = new Set();
 	#choice = { device: "", countIn: 3, quieter: false, tighten: false, muted: true };
 
-	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, wait = pause } = {}) {
+	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, steady = now === Date.now ? () => performance.now() : now, wait = pause } = {}) {
 		this.#page = page;
 		this.#keep = keep;
 		this.#open = open;
 		this.#list = list;
 		this.#now = now;
+		this.#steady = steady;
 		this.#wait = wait;
 		try {
 			Object.assign(this.#choice, JSON.parse(localStorage.getItem(REMEMBERED) ?? "{}"));
@@ -119,7 +127,7 @@ export class Recorder {
 	}
 
 	get seconds() {
-		return this.#take?.play ? Math.max(0, Math.floor((this.#now() - this.#take.play) / 1000)) : 0;
+		return this.#take?.play ? Math.max(0, Math.floor((this.#now() - this.#set() - this.#take.play) / 1000)) : 0;
 	}
 
 	#show(phase, told = "") {
@@ -296,10 +304,34 @@ export class Recorder {
 		await mic?.close();
 	}
 
-	#heard(turn, piece) {
+	/** How far the clock of the computer was set since the take began. */
+	#set() {
+		const by = this.#now() - this.#steady() - (this.#take?.clocks ?? 0);
+		return Math.abs(by) > SET ? by : 0;
+	}
+
+	/** Whether the computer slept right before this piece. One that was begun before that comes first. */
+	#slept(piece) {
+		const last = this.#last;
+		const came = this.#steady();
+		const length = (piece.samples.length / this.#mic.rate) * 1000;
+		const since = last && came - last.came > SLEPT ? 0 : (last?.since ?? Infinity) + 1;
+		this.#last = { came, heard: piece.ms, since };
+		return !!last && since < 10 && piece.ms - last.heard - length > SLEPT;
+	}
+
+	#heard(turn, given) {
 		// The pieces of a take come under the turn it was begun in, also those that arrive while it stops.
 		const take = this.#take;
-		if (take?.turn === turn && take.state === "recording") {
+		let piece = given;
+		if (take?.turn === turn && take.state === "recording" && !take.slept) {
+			piece = { ...given, ms: given.ms - this.#set() };
+			if (this.#slept(piece)) {
+				// What was said until then is the take. After it the film and the voice are no longer together.
+				take.slept = true;
+				void this.stop("slept");
+				return;
+			}
 			const write = this.#keep.add(take.id, this.#n++, piece).finally(() => this.#writes.delete(write));
 			this.#writes.add(write);
 		}
@@ -368,8 +400,9 @@ export class Recorder {
 	/** From here on what is said is the take, and the film plays along. */
 	async #roll(about, isOver = false) {
 		const id = `${this.#now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-		const take = { id, ...about, state: "recording", rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), play: null };
+		const take = { id, ...about, state: "recording", rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), clocks: this.#now() - this.#steady(), play: null };
 		this.#take = take;
+		this.#last = null;
 		this.#n = 0;
 		this.#made = null;
 		await this.#note(take);
@@ -378,10 +411,10 @@ export class Recorder {
 			if (this.#choice.muted && !isOver) await this.#page.mute(true);
 			const playing = await this.#page.play();
 			// From here on what is said belongs to the film: it is seen `latency` after it was played.
-			play = (playing?.at ?? this.#now()) + (playing?.latency ?? 0) * 1000;
+			play = (playing?.at ?? this.#now()) - this.#set() + (playing?.latency ?? 0) * 1000;
 		} catch {
 			// The film doesn't play: the voice is recorded all the same.
-			play = this.#now();
+			play = this.#now() - this.#set();
 		}
 		// A person was quicker than the film.
 		if (take.ends || take.state !== "recording") return;
@@ -418,7 +451,7 @@ export class Recorder {
 	}
 
 	#note(take) {
-		const { turn, ends, ...kept } = take;
+		const { turn, ends, slept, clocks, ...kept } = take;
 		return this.#keep.note(kept);
 	}
 
@@ -433,7 +466,7 @@ export class Recorder {
 		const { project, lines: { last } = {}, line } = this.#page.place();
 		if (last && take.line !== null && line > take.line && project === take.project) take.lines = { ...take.lines, last };
 		this.#page.ended?.();
-		take.play ??= this.#now();
+		take.play ??= this.#now() - this.#set();
 		await this.#mic?.flush();
 		take.state = "done";
 		this.#turn++;
@@ -447,7 +480,13 @@ export class Recorder {
 
 	/** Puts the pieces together, looks at what they are, and gives them to the project. */
 	async #finish(take, why) {
-		const made = await this.#build(take);
+		let made;
+		try {
+			made = await this.#build(take);
+		} catch {
+			// The browser can't read what it stored: it stays there, and is looked for again.
+			return this.#leave();
+		}
 		if (made.length < NOTHING) return this.#forget();
 		this.#made = made;
 		if (made.problem === "take-silent") return this.#show("recovery", "take-silent");
@@ -528,7 +567,7 @@ export class Recorder {
 		} catch (error) {
 			if (turn !== this.#turn) return;
 			const refused = error instanceof Refused;
-			this.#show("recovery", refused ? "failed" : "away");
+			this.#show("recovery", refused ? "failed" : /\bdisk\b/i.test(error.english) ? "full" : "away");
 			if (!refused) this.#retryLater(turn, why);
 			return;
 		}
@@ -759,7 +798,13 @@ export class Recorder {
 				continue;
 			}
 			const take = { ...kept, state: "done" };
-			const made = await this.#build(take);
+			let made;
+			try {
+				made = await this.#build(take);
+			} catch {
+				// It can't be read now. That is no empty take: it stays for the next time.
+				continue;
+			}
 			if (turn !== this.#turn || this.#phase !== "idle") return;
 			if (made.length < NOTHING || made.problem === "take-silent") {
 				await this.#keep.drop(kept.id);

@@ -76,7 +76,7 @@ fn Editor.end_nudge(mut s: Editor) {
 fn keeps_nudge(msg: Msg) -> bool {
     match msg {
         .Choose(c) => c == .NudgeBack || c == .NudgeOn || c == .NudgeFarBack || c == .NudgeFarOn
-        .News(n) => n is .KeyHeld { .. } | .Widths { .. } | .Media { .. } | .Known { .. } | .PlayedTo { .. } | .Shape { .. }
+        .News(n) => n is .KeyHeld { .. } | .Widths { .. } | .Media { .. } | .Known { .. } | .PlayedTo { .. } | .Shape { .. } | .Held { .. }
         _ => false
     }
 }

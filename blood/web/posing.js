@@ -69,11 +69,11 @@ export function drawPose() {
 		return show();
 	}
 	const { left, top, width, height } = preview;
-	const next = [now.opened, now.revision, now.path, now.cut, now.playhead, asked.clip, asked.items.map(({ key }) => key), width, height].join("/");
+	const next = [now.opened, now.revision, now.path, now.cut, now.seen, asked.clip, asked.items.map(({ key }) => key), width, height].join("/");
 	Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, clipPath: cutLikePreview() });
 	if (next === seen) return show();
 	seen = next;
-	find(next, now.playhead / SECOND).catch((error) => {
+	find(next, now.seen / SECOND).catch((error) => {
 		if (next !== seen) return;
 		console.info(`The parts of the model can't be found: ${error.message}`);
 		places = new Map();
@@ -92,7 +92,7 @@ export async function gripOf({ clip, hand, part }) {
 	const { Joints } = await import("./space/joints.js");
 	const joints = new Joints({ film: openFilm(), bytes: bytesOf });
 	try {
-		return await joints.grip(clip, report().playhead / SECOND, hand, part);
+		return await joints.grip(clip, report().seen / SECOND, hand, part);
 	} finally {
 		joints.free();
 	}

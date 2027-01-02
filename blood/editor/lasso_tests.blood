@@ -3,7 +3,7 @@ namespace editor.window_tests
 
 /// The page tells where the pointer is while there is a box.
 fn Page.box_to(mut p: Page, x: f32, y: f32, ms: u64) { p.tell("{\"kind\":\"lasso\",\"x\":$x,\"y\":$y,\"ms\":$ms}") }
-fn Page.box(p: Page) -> f64 { p.app.report()[18] }
+fn Page.box(p: Page) -> f64 { p.app.report()[19] }
 
 /// One clip at 0 to 4 s and one at 5 to 9 s, under a text of 9 s.
 fn two_and_words() -> Page {

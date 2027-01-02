@@ -29,6 +29,7 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
             }
             draw_marks_over(s, w, h, mut v)
             draw_joins(s, w, mut v)
+            draw_landing(s, w, h, mut v)
             draw_marks(s, w, mut v)
             draw_notes(s, w, mut v)
             draw_lasso(s, w, h, mut v)

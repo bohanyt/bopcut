@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
-import { busyBy, updatesHandler } from "../../app/updates-http.js";
+import { busyBy, goingHandler, holdsOf, updatesHandler } from "../../app/updates-http.js";
 import { sleep, until } from "./setup.mjs";
 import { A, B, C } from "./shelf-kit.mjs";
 
@@ -87,12 +87,21 @@ test("while it waits it can be called off", TIME, async (t) => {
 	assert.deepEqual([it.told, it.changed], [[], []]);
 });
 
-test("a page that is gone holds nothing for long", TIME, async (t) => {
+test("a page that is gone holds nothing for long, and one that slept with the computer goes on", TIME, async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.now() });
 	const { it, ask } = await button(t);
 	await ask({ hold: "export", page: "gone", on: true });
-	t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 181000 });
-	await ask({ take: B });
-	t.mock.timers.reset();
+	await ask({ hold: "export", page: "tab", on: true });
+	// A night: the clock goes on, and nothing else did. Who asks first is not the tab.
+	t.mock.timers.setTime(Date.now() + 8 * 3600 * 1000);
+	assert.deepEqual((await ask({ take: B })).taking.waits, ["export"], "right after the sleep");
+	t.mock.timers.tick(30000);
+	await ask({ hold: "export", page: "tab", on: true });
+	t.mock.timers.tick(170000);
+	assert.deepEqual((await ask()).taking.waits, ["export"], "the tab said it again");
+	await sleep(60);
+	assert.deepEqual(it.changed, []);
+	t.mock.timers.tick(15000);
 	await until(() => it.changed.length, "the change");
 });
 
@@ -118,4 +127,30 @@ test("the switch, a look now, and a version that came", TIME, async (t) => {
 	assert.equal((await ask({ look: true })).why, "the signature is not ours");
 	updates.here();
 	assert.deepEqual(it.told, ["newer"]);
+});
+
+test("also where nobody looks for newer versions the window hears what goes on, but not of its own page's export", TIME, async (t) => {
+	let goes = [];
+	const handle = goingHandler({ holds: holdsOf(), goesOn: () => goes });
+	const server = http.createServer(async (request, response) => (await handle(request, response)) || response.writeHead(404).end());
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	t.after(() => (server.closeAllConnections(), server.close()));
+	const at = `http://127.0.0.1:${server.address().port}`;
+	const going = async (page) => (await (await fetch(`${at}/going?page=${page}`)).json()).going;
+	const tell = async (said, headers = { origin: at }) => (await fetch(`${at}/going`, { method: "POST", body: JSON.stringify(said), headers })).status;
+	assert.deepEqual(await going("mine"), []);
+	assert.equal(await tell({ hold: "export", page: "other", on: true }), 200);
+	assert.equal(await tell({ hold: "recording", page: "other", on: true }), 200);
+	assert.deepEqual([await going("mine"), await going("other")], [["export"], []]);
+	// Nothing in the page itself says these to the window.
+	for (const hold of ["cutout", "speech"]) assert.equal(await tell({ hold, page: "other", on: true }), 200);
+	assert.deepEqual(await going("other"), ["cutout", "speech"]);
+	for (const hold of ["cutout", "speech"]) assert.equal(await tell({ hold, page: "other", on: false }), 200);
+	goes = ["work", "export"];
+	assert.deepEqual(await going("mine"), ["work", "export"]);
+	assert.equal(await tell({ hold: "export", page: "other", on: false }), 200);
+	goes = [];
+	assert.deepEqual(await going("mine"), []);
+	assert.deepEqual([await tell({ hold: "sleep", page: "other" }), await tell({ hold: "export", page: "x" }, { origin: "https://example.com" })], [400, 403]);
+	assert.deepEqual(await going("mine"), []);
 });

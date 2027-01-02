@@ -8,7 +8,7 @@
 import { Flats, Shelf, contentOf } from "./flats.js";
 import { lettersOf } from "./letters/place.js";
 import { aboveAndBelow, pointsOf } from "./photo.js";
-import { kindsOf, thingsFor, wordsOf } from "./kinds.js";
+import { Made, hasCaster, kindsOf, thingsFor, wordsOf } from "./kinds.js";
 import { atMoment, depthOf, isTool, nearness, sceneOf, unitsPerPixel, withPictures } from "./scene.js";
 import { animationClock, animationTime, isModel, modelOf, shownOf, sizeOf } from "./settings.js";
 
@@ -61,13 +61,15 @@ export class Space3d {
 	/** Frames that what is taken now stays longer: for a picture to come. */
 	#longer = 0;
 	/** The words (kinds.js) of what was made for this painter: nothing of it has to be got ready again. */
-	#made = new Set();
+	#made = new Made();
 	/** What the painter had let go of when that was true. */
 	#dropped = 0;
 	/** The words of each space that shows, by its name, and in which frame it was asked for last. */
 	#showing = new Map();
 	#pointed = new Map();
 	#nth = 0;
+	/** The number of each model that is a text: two with the same words are two models. */
+	#texts = new WeakMap();
 	#waits = new Set();
 	#painter = null;
 	#starting = null;
@@ -141,7 +143,7 @@ export class Space3d {
 				const isDrawn = this.#drawn(name, isModel(layer) ? "This 3D model" : "This text", () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas, turns }));
 				if (!isDrawn) return null;
 				this.drawn.models += turns?.length ?? 1;
-				this.#made.add(aloneOf(alone, turns));
+				this.#made.add([aloneOf(alone, turns)]);
 				return { canvas, size };
 			});
 		};
@@ -210,7 +212,9 @@ export class Space3d {
 		const values = layer.settings.all();
 		// It stands in the frame as the flat text does: the camera sees just the frame.
 		const settings = { ...modelOf(values), placement: "file", letters: lettersOf(values, standing, frame.height) };
-		return { model: this.#painter.text(own, this.#frames, settings), nth: 0, name, settings };
+		const model = this.#painter.text(own, this.#frames, settings);
+		if (!this.#texts.has(model)) this.#texts.set(model, ++this.#nth);
+		return { model, nth: this.#texts.get(model), name, settings };
 	}
 
 	/** Has something drawn, and answers what it did; null when it cannot be, or the card is gone. */
@@ -327,8 +331,8 @@ export class Space3d {
 	}
 
 	/**
-	 * Gets a layer ready that stands alone and shows soon, one step for each call. `work` is an empty object at first, kept by
-	 * who calls. Answers "more" when a step was done, "waits" when it waits for something (`work.isReady()` says when it is
+	 * Gets a layer ready that stands alone and shows soon, one step for each call. `work` is kept by who calls, and has nothing at first but
+	 * `isBehind(words)`, which may be missing: whether these words of 3D are made for an earlier moment now. Answers "more" when a step was done, "waits" when it waits for something (`work.isReady()` says when it is
 	 * there, or `changed` is called), or "done".
 	 */
 	soonLayer(layer, frame, scale, work) {
@@ -343,6 +347,7 @@ export class Space3d {
 			this.#roomFor(`model ${layer.clip}`, width, height);
 			return "done";
 		}
+		if (!work.round && isMadeBefore(work, [words])) return "waits";
 		work.round ??= { words: [words], state: {} };
 		return this.#goOn(work, `model ${layer.clip}`, [width, height], [model], () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: null, turns }));
 	}
@@ -365,14 +370,19 @@ export class Space3d {
 		};
 		const flats = (work.flats ??= new Map());
 		const pictureOf = (name, shown, within, sharp, key, hasVideo, thing) => {
-			// Two clips at a cut are put together when they show; what was there before is there.
-			if (!isNear || thing.cut || !soon.isNew(thing.layer)) return null;
-			// Once is enough: a video would be another picture each time.
-			if (!flats.has(name)) {
-				const picture = this.#flats.picture(name, shown, within, sharp, key, hasVideo, flat, EARLY);
-				if (picture) flats.set(name, picture);
+			// Two clips at a cut are put together when they show; the picture of what was there before is there.
+			if (isNear && !thing.cut && soon.isNew(thing.layer)) {
+				// Once is enough: a video would be another picture each time.
+				if (!flats.has(name)) {
+					const picture = this.#flats.picture(name, shown, within, sharp, key, hasVideo, flat, EARLY);
+					if (picture) flats.set(name, picture);
+				}
+				if (flats.has(name)) return flats.get(name);
+				if (isComing || this.#flats.waiting) return null;
 			}
-			return flats.get(name) ?? null;
+			// Its card needs other programs in another light, whatever is on it: a card beside its own is got ready.
+			thing.card = `${name} soon`;
+			return { ...ONE_POINT, size: [frame.width, frame.height] };
 		};
 		const stood = this.#stands(frame, layer, scale, pictureOf);
 		const { space, width, height, isWhole, within } = stood;
@@ -382,16 +392,26 @@ export class Space3d {
 		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
 		if (!work.round) {
 			this.#forgetDropped();
-			const lacking = kindsOf(stood).filter(({ words }) => !this.#made.has(words));
+			const met = new Set();
+			// Of cards with the same words one is enough: only their pictures differ.
+			const lacking = kindsOf(stood).filter(({ words, thing }) => !this.#made.has(words) && !(thing?.picture && met.has(words)) && met.add(words));
 			if (!lacking.length) {
 				if (!this.#showing.has(within)) this.#roomFor(`space ${within}`, width, height);
 				return this.#sendCards(work, space);
 			}
-			work.round = { words: lacking.map(({ words }) => words), names: new Set(thingsFor(lacking, space.things).map(({ name }) => name)), state: {} };
+			const words = lacking.map((each) => each.words);
+			if (isMadeBefore(work, words)) return "waits";
+			work.round = { words, names: new Set(thingsFor(lacking, space.things).map(({ name }) => name)), state: {} };
 		}
 		const { round } = work;
-		space.hasCaster = space.things.some(({ casts, blend, model, picture }) => casts && blend === "normal" && (model || picture));
+		space.hasCaster = hasCaster(space.things);
 		space.things = space.things.filter(({ name }) => round.names.has(name));
+		// Of a motion blur one moment is drawn: one at which the thing is there, and fades if it does.
+		for (const thing of space.things) {
+			const { places } = thing;
+			const place = places.find(({ opacity }) => opacity > 0 && opacity < 1) ?? places.find(({ opacity }) => opacity > 0);
+			if (place) thing.places = [place];
+		}
 		const finished = space.things.filter(({ hasFinish, model }) => hasFinish && model);
 		if (!round.hasEffects) {
 			// All of them are asked for at once.
@@ -408,7 +428,7 @@ export class Space3d {
 	#sendCards(work, space) {
 		const sent = (work.sent ??= new Set());
 		for (const thing of space.things) {
-			if (!thing.picture || sent.has(thing.name)) continue;
+			if (!thing.picture || thing.card || sent.has(thing.name)) continue;
 			sent.add(thing.name);
 			this.#painter.sendCard(thing, space);
 			work.said = "card";
@@ -431,7 +451,7 @@ export class Space3d {
 		const said = this.#getReady(state, ...given);
 		[work.isReady, work.said] = [state.isReady, state.said];
 		if (state.step !== "done") return said;
-		for (const each of words) this.#made.add(each);
+		this.#made.add(words);
 		work.round = work.isReady = null;
 		return "more";
 	}
@@ -439,7 +459,7 @@ export class Space3d {
 	/** A space is drawn whole: all that it needs was made. */
 	#shows(within, kinds) {
 		const words = kinds.map((each) => each.words);
-		for (const each of words) this.#made.add(each);
+		this.#made.add(words);
 		this.#showing.set(within, { words, frame: this.#frames });
 	}
 
@@ -449,7 +469,8 @@ export class Space3d {
 		const { dropped } = this.#painter;
 		if (dropped === this.#dropped) return;
 		this.#dropped = dropped;
-		this.#made = new Set([...this.#showing.values()].flatMap(({ words }) => words));
+		this.#made.clear();
+		this.#made.add([...this.#showing.values()].flatMap(({ words }) => words));
 	}
 
 	#forgetMade() {
@@ -718,6 +739,16 @@ export class Space3d {
 const aloneOf = ({ nth, settings, width, height }, turns) => `alone ${width}x${height} ${wordsOf(nth, settings)} ${settings.shadow.mode} ${settings.background.mode} ${turns ? "moving" : ""}`;
 
 const newEntry = () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } });
+
+/** Whether all these words are made for a moment before that of `work`, which waits for it then. */
+function isMadeBefore(work, words) {
+	if (!work.isBehind?.(words)) return false;
+	work.isReady = () => !work.isBehind(words);
+	return true;
+}
+
+/** The picture of a flat clip for which only its card is got ready. */
+const ONE_POINT = { take: () => ({ data: new Uint8Array(4), width: 1, height: 1 }), version: "one point", used() {} };
 
 /** Settings of a stand-in, which has none. */
 const NONE = { has: () => false, get: (_, otherwise) => otherwise, all: () => ({}), number: (_, otherwise = 0) => otherwise, color: (_, otherwise = 0) => otherwise };

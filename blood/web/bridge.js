@@ -36,6 +36,7 @@ const REPORT = [
 	"fps",
 	"cut",
 	"pace",
+	"seen",
 	"box",
 ];
 const BUFFER_BYTES = 256;

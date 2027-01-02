@@ -67,13 +67,17 @@
 .tops { --strip: var(--panel); }
 .tops :is(#tabs, #title, #stage) { background: var(--strip); border-bottom: 1px solid var(--line); }
 .tops :is(#tabs, #title) { justify-content: flex-start; gap: 2px; padding: 0 4px; }
+/* The arrow stands over none of them. */
+.tops :is(#tabs, #title).more { padding-right: 28px; }
 .tops :is(#tabs, #title) button[role="tab"].signed { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; height: 100%; padding: 0 9px; border-radius: 0; color: var(--quiet); font: 400 12px var(--letters); }
 .tops :is(#tabs, #title) button[role="tab"].signed::after { content: attr(aria-label); white-space: nowrap; }
 .tops :is(#tabs, #title) button[role="tab"].signed svg { flex: none; width: 15px; height: 15px; }
 .tops :is(#tabs, #title) button[role="tab"].signed:hover { color: var(--ink); }
 .tops :is(#tabs, #title) button[role="tab"].signed[aria-selected="true"] { color: var(--ink); }
 .tops:is([data-style="premiere-pro"], [data-style="after-effects"]) :is(#tabs, #title) button[role="tab"].signed svg { display: none; }
-.tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed { flex: 1 0 auto; max-width: 96px; flex-direction: column; gap: 4px; padding: 0 6px; font-size: 10.5px; box-shadow: none; }
+.tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed { flex: 1 0 auto; max-width: 96px; flex-direction: column; gap: 4px; padding: 0 3px; font-size: 10.5px; box-shadow: none; }
+/* The names of all of them would not fit in a small window: the open one keeps its own. */
+@media (max-width: 1340px) { .tops[data-style="capcut"] #tabs button[role="tab"].signed:not([aria-selected="true"])::after { content: none; } }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed svg { width: 18px; height: 18px; }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #title button[role="tab"].signed { font-size: 12.6px; box-shadow: none; }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #title button[role="tab"].signed svg { display: none; }
@@ -162,6 +166,7 @@
 .tops #player [data-key="play"] svg { fill: currentColor; }
 .cards #player .time { flex: none; margin-right: -4px; color: var(--quiet); font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .cards #player .time.now { color: var(--accent); }
+.panel button.tile.found .face { box-shadow: 0 0 0 3px var(--accent); }
 .cards #player [data-key="view"] { position: static; }
 .cards #player :is([data-key="sharp"], [data-key="closer"]) { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px var(--letters); }
 .cards #player :is([data-key="sharp"], [data-key="closer"]):hover { background: var(--button-hover); }
@@ -305,6 +310,12 @@
 .settings-list .quick .panel .buttons button { display: flex; align-items: center; gap: 7px; }
 .settings-list .quick .panel .buttons svg { flex: none; width: 15px; height: 15px; }
 .settings-list .quick .panel { padding: 10px 12px; }
+/* On the screen of a small laptop they would stand over most of the settings. */
+@media (max-height: 800px) {
+	.settings-list > .quick { position: static; }
+	.settings-list .quick .panel { padding: 8px; }
+	.settings-list .quick .panel .buttons button { gap: 5px; height: 28px; padding: 0 8px; }
+}
 .settings-list .quick .panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-list .quick .panel .buttons button { flex: none; height: 33px; padding: 0 12px; }
 .settings-list .quick .panel .text { display: none; }

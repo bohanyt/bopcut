@@ -1,18 +1,35 @@
 // Where an export writes: the file a person chose, a stream, or the memory. Whatever goes wrong, no half file is left.
 
+import { writesInWindow } from "../in-window.js";
+
+/** Takes the file away that was made for an export that wrote nothing into it. Another page may have exported to it meanwhile: that film stays. */
+export async function dropEmpty(file) {
+	try {
+		if ((await file?.getFile())?.size === 0) await file.remove?.();
+	} catch {
+		// It stays empty where the person chose it.
+	}
+}
+
 /** `file`: the handle of a file. `writable`: a stream that takes `{ type: "write", position, data }`. Neither: memory. */
 export async function openTarget({ file = null, writable = null } = {}) {
 	// A file that is empty now was made for this export: it goes again when the export does not end well.
 	const isNew = file ? (await file.getFile()).size === 0 : false;
 	const thrownAway = async () => {
-		if (isNew) await file.remove?.().catch(() => {});
+		if (isNew) await dropEmpty(file);
 	};
+	await writesInWindow(file);
 	const stream = file
 		? await file.createWritable().catch(async (e) => {
 				await thrownAway();
 				throw e;
 			})
 		: writable;
+	/** Does it, and says in plain words when the disk takes no more. */
+	const onDisk = (work) =>
+		Promise.resolve(work).catch((error) => {
+			throw error?.name === "QuotaExceededError" ? Error("The disk is full.", { cause: error }) : error;
+		});
 	const writer = stream?.getWriter ? stream.getWriter() : null;
 	const parts = [];
 	return {
@@ -23,12 +40,12 @@ export async function openTarget({ file = null, writable = null } = {}) {
 			this.size = Math.max(this.size, position + data.byteLength);
 			if (!stream) return void parts.push([position, data.slice()]);
 			const chunk = { type: "write", position, data };
-			await (writer ? writer.write(chunk) : stream.write(chunk));
+			await onDisk(writer ? writer.write(chunk) : stream.write(chunk));
 		},
 		/** The export is whole: the file is closed. What was kept in memory comes back, else null. */
 		async close() {
 			if (stream) {
-				await (writer ? writer.close() : stream.close?.());
+				await onDisk(writer ? writer.close() : stream.close?.());
 				return null;
 			}
 			const bytes = new Uint8Array(this.size);
