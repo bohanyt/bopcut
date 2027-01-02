@@ -18,12 +18,15 @@ const t = tally();
 numbered("fast.mp4", 60, { width: 320, height: 180 });
 const { server } = await serve();
 const { chrome, tab, said } = await open("show.html", { gpu: true });
-const ask = (what, x) => tab.evaluate(([w, y]) => window.check[w](y), [what, x]);
-const part = async (what, work) => {
+/** Each thing that is asked for has two minutes, not all of a part together: a busy computer may need long for many. */
+const ask = async (what, x) => {
 	let clock;
-	const late = new Promise((_, no) => (clock = setTimeout(no, 120000, new Error("no answer after two minutes"))));
+	const late = new Promise((_, no) => (clock = setTimeout(no, 120000, new Error(`${what}: no answer after two minutes`))));
+	return Promise.race([tab.evaluate(([w, y]) => window.check[w](y), [what, x]), late]).finally(() => clearTimeout(clock));
+};
+const part = async (what, work) => {
 	try {
-		await Promise.race([work(), late]).finally(() => clearTimeout(clock));
+		await work();
 	} catch (e) {
 		t.fail(`${what}: ${String(e?.stack ?? e).slice(0, 700)}`);
 	}

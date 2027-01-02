@@ -8,7 +8,22 @@ export const TICKS = 120000;
 export const RATE = 48000;
 export const BARS = 12;
 export const address = (kind, name) => kind === "light" ? null : `/scratch/${name.startsWith("out/") ? name : `media/${name}`}`;
-export const limited = (work, seconds = 90) => Promise.race([work, new Promise((_, fail) => setTimeout(() => fail(Error(`no answer after ${seconds} s`)), seconds * 1000))]);
+/** When something was done last, for `limited`. Work in many steps says `goesOn` at each: how long all of them take is up to the computer. */
+let wentOn = 0;
+export const goesOn = () => void (wentOn = performance.now());
+/** Fails when the work says nothing for so many seconds. */
+export async function limited(work, seconds = 90) {
+	goesOn();
+	let clock = 0;
+	const late = new Promise((_, fail) => {
+		clock = setInterval(() => performance.now() - wentOn > seconds * 1000 && fail(Error(`no answer after ${seconds} s`)), 500);
+	});
+	try {
+		return await Promise.race([work, late]);
+	} finally {
+		clearInterval(clock);
+	}
+}
 
 /** Points only inside the time asked for, as `reel` gives them. */
 export function inside(points, from, to) {

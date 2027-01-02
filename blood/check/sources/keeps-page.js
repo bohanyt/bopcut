@@ -9,7 +9,7 @@ import { Mix } from "../../web/sources/sound.js";
 import { Sources } from "../../web/sources/sources.js";
 import { Videos } from "../../web/sources/video.js";
 import { Input } from "mediabunny";
-import { address, limited } from "./readers.js";
+import { address, goesOn, limited } from "./readers.js";
 
 const report = { ready: false, kinds: { Show, Player, Drawer, Sources, Videos, Mix, Input } };
 window.check = report;
@@ -144,6 +144,7 @@ report.walk = ({ times, plays }) =>
 		(async () => {
 			const waits = [];
 			for (const seconds of times) {
+				goesOn();
 				const began = performance.now();
 				show.at(seconds);
 				waits.push(performance.now() - began);
@@ -151,6 +152,7 @@ report.walk = ({ times, plays }) =>
 				look();
 			}
 			for (const seconds of plays) {
+				goesOn();
 				await show.play(seconds);
 				for (let i = 0; i < 8; i++) {
 					await pause(100);

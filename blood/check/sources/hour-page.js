@@ -5,7 +5,7 @@ import { decodedOf, held } from "./counts.js";
 import { Room } from "../../web/frame/read.js";
 import { openFilm, Show } from "../../web/sources/show.js";
 import { Videos } from "../../web/sources/video.js";
-import { address as fileAt, BARS, limited, numberOf, TICKS } from "./readers.js";
+import { address as fileAt, BARS, goesOn, limited, numberOf, TICKS } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
@@ -333,6 +333,7 @@ report.late = ({ file, copy, times }) =>
 				videos.pace = "still";
 				await frame(times[0], 3840);
 				for (const seconds of times) {
+					goesOn();
 					videos.pace = "play";
 					const light = await frame(seconds, 1280);
 					videos.pace = "still";
@@ -350,6 +351,7 @@ report.stills = (times) =>
 		(async () => {
 			const out = [];
 			for (const seconds of times) {
+				goesOn();
 				const image = await show.still({ seconds, width: 640, height: 360 });
 				out.push(numberOf({ image }).n);
 				image.close();

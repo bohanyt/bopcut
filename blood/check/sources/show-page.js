@@ -2,7 +2,7 @@
 
 import { openFilm, Show } from "../../web/sources/show.js";
 import { Videos } from "../../web/sources/video.js";
-import { address, framesOf, kept, limited, soundOf, TICKS } from "./readers.js";
+import { address, framesOf, goesOn, kept, limited, soundOf, TICKS } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
@@ -113,6 +113,7 @@ report.stills = (times, more = {}) =>
 		(async () => {
 			const out = [];
 			for (const seconds of times) {
+				goesOn();
 				const image = await show.still({ seconds, ...more });
 				out.push({ ...seen(image), width: image.width });
 				if (out.length === 8) await kept("still.png", await pngOf(image));
@@ -128,6 +129,7 @@ report.at = (times) =>
 		(async () => {
 			const out = [];
 			for (const seconds of times) {
+				goesOn();
 				let last = null;
 				listen = (one) => one.kind === "picture" && (last = shown(canvas));
 				show.at(seconds);
@@ -415,6 +417,7 @@ report.space = ({ text, files, times }) =>
 			const second = await Show.open({ canvas: other, film: made, address, space, told: (one) => one.kind === "picture" && (last = shown(other)) });
 			const stills = [];
 			for (const seconds of times) {
+				goesOn();
 				const image = await second.still({ seconds });
 				stills.push(seen(image).n);
 				image.close();
@@ -481,6 +484,7 @@ report.photos = ({ text, files, photos, size, photoBytes, times }) =>
 			const videos = new Videos({ address, exact: true });
 			const written = [];
 			for (const seconds of times) {
+				goesOn();
 				let source = null;
 				for (let round = 0; round < 5 && !source; round++) {
 					videos.begin();
@@ -677,6 +681,7 @@ report.spots = ({ times, colours, name, exported = false }) =>
 			};
 			const out = { stills: [], canvas: [], film: [], notes: [] };
 			for (const seconds of times) {
+				goesOn();
 				const image = await show.still({ seconds });
 				await kept(`${name}-${out.stills.length + 1}.png`, await pngOf(image));
 				out.stills.push(boxes(flat(image)));
@@ -694,6 +699,7 @@ report.spots = ({ times, colours, name, exported = false }) =>
 				await kept(`${name}.mp4`, made.bytes);
 				const videos = new Videos({ address, exact: true });
 				for (const seconds of times) {
+					goesOn();
 					let source = null;
 					for (let round = 0; round < 4 && !source; round++) {
 						videos.begin();

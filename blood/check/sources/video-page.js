@@ -1,6 +1,7 @@
 // The page of the video checks: asks for frames as the player would and names the frame that came by its bars.
 
 import { Videos } from "../../web/sources/video.js";
+import { goesOn, limited } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
@@ -10,7 +11,6 @@ const TICKS = 120000;
 const BARS = 12;
 const address = (kind, name) => `/scratch/media/${name}`;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-const limited = (work, seconds = 90) => Promise.race([work, new Promise((_, fail) => setTimeout(() => fail(Error(`no answer after ${seconds} s`)), seconds * 1000))]);
 
 let ink = null;
 /** The size of a source's picture and one row of it. */
@@ -176,6 +176,7 @@ report.exact = ({ name, times, without = false }) =>
 			const before = decoded;
 			const began = performance.now();
 			for (const t of times) {
+				goesOn();
 				// A frame that does not come within a few seconds is named with what its decoder held, and the rest is left.
 				const asked = performance.now();
 				const got = await Promise.race([exactly(videos, [["a", name, t]]), pause(12000).then(() => null)]);

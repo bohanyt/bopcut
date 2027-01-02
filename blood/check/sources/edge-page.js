@@ -1,7 +1,7 @@
 // The page that measures where the edge of a cutout lies: the same films with their cutouts and with the whole picture,
 // a white shape on black over a green background.
 
-import { address, limited } from "./readers.js";
+import { address, goesOn, limited } from "./readers.js";
 import { openFilm, Show } from "../../web/sources/show.js";
 
 const report = { ready: false };
@@ -111,6 +111,7 @@ report.edges = ({ cut, whole, files, times }) =>
 			const notes = [];
 			const out = [];
 			for (const seconds of times) {
+				goesOn();
 				const pictures = pixelsOf(await show.still({ seconds, film: films.whole, notes }));
 				const stills = pixelsOf(await show.still({ seconds, notes }));
 				const [picture, exact] = [edgeOf(...withPart(pictures, ofPicture)), edgeOf(...withPart(stills, ofCutout))];

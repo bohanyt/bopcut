@@ -3,7 +3,7 @@
 
 import { held, openDecoders } from "./counts.js";
 import { Sources } from "../../web/sources/sources.js";
-import { address, limited, numberOf, TICKS } from "./readers.js";
+import { address, goesOn, limited, numberOf, TICKS } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
@@ -38,6 +38,7 @@ report.exact = ({ clip, times, apart = 0 }) =>
 			const sources = new Sources({ address, exact: true });
 			const out = [];
 			for (const seconds of times) {
+				goesOn();
 				let one = null;
 				for (let round = 0; round < 6 && !one; round++) {
 					one = ask(sources, clip, seconds, apart === null ? null : seconds + apart);
@@ -59,6 +60,7 @@ report.jumps = ({ clip, times, apart = 0 }) =>
 			const sources = new Sources({ address, changed: () => (isNew = true) });
 			const out = [];
 			for (const seconds of times) {
+				goesOn();
 				const seen = [];
 				isNew = true;
 				for (let still = 0; still < 500; still += 4) {

@@ -3,7 +3,7 @@
 import { openFilm, Show } from "../../web/sources/show.js";
 import { Mix } from "../../web/sources/sound.js";
 import { Videos } from "../../web/sources/video.js";
-import { framesOf, kept, limited, listOf, numberOf, RATE, soundOf, TICKS } from "./readers.js";
+import { framesOf, goesOn, kept, limited, listOf, numberOf, RATE, soundOf, TICKS } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
@@ -42,6 +42,7 @@ report.film = ({ text, times, name }) =>
 			const { list, film, show } = await opened(text);
 			const stills = [];
 			for (const seconds of times) {
+				goesOn();
 				const image = await show.still({ seconds });
 				stills.push(numberOf({ image }).n);
 				image.close();
@@ -111,6 +112,7 @@ report.absent = ({ text, times }) =>
 			const stills = [];
 			let green = 0;
 			for (const seconds of times) {
+				goesOn();
 				const image = await show.still({ seconds });
 				stills.push(numberOf({ image }).n);
 				if (seconds === times[0]) {
