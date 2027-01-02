@@ -242,6 +242,8 @@ export class Files {
 	#folders = [];
 	/** Folders whose files projects play, though the person did not open them here: they are in no list (older.js). A project gets those of its own bin only. */
 	#used = [];
+	/** The files of those that another project is about to get (`lend`). */
+	#lent = new Set();
 
 	/**
 	 * `root` is the folder of the projects, `outside` what is kept there (outside.js). `folders` are
@@ -276,6 +278,17 @@ export class Files {
 	use(folder) {
 		const path = slashes(resolve(String(folder)));
 		if (!this.#used.includes(path)) this.#used.push(path);
+	}
+
+	/** While `work` runs, the project may take a file of such a folder into its bin that another one plays already (carry.js). */
+	async lend(project, path, work) {
+		const one = `${project}\n${path}`;
+		this.#lent.add(one);
+		try {
+			return await work();
+		} finally {
+			this.#lent.delete(one);
+		}
 	}
 
 	/** Whether there are such folders, and whether a file lies in one. */
@@ -387,7 +400,7 @@ export class Files {
 
 	/** Whether the file `real`, which was asked for as `asked`, is in the bin of this project. */
 	#plays(project, asked, real) {
-		return (this.outside.kept(project, "media")?.files ?? []).some(({ path }) => path === asked || path === real);
+		return this.#lent.has(`${project}\n${real}`) || (this.outside.kept(project, "media")?.files ?? []).some(({ path }) => path === asked || path === real);
 	}
 
 	/**

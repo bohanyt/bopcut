@@ -9,6 +9,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { test } from "node:test";
+import { carry } from "../carry.js";
 import { Elsewhere } from "../elsewhere.js";
 import { elsewhereHandler } from "../elsewhere-http.js";
 import { serve } from "../http.js";
@@ -216,6 +217,25 @@ test("a file is found as fast when hundreds of projects play theirs from another
 	assert.ok(asked < 10, `${asked} folders were looked up on the disk for one file`);
 	// One project gets no file of another, however it is asked for.
 	await assert.rejects(files.find("another", path), /outside the folders/);
+});
+
+test("clips that play such a file are pasted in another project, which plays it there too", TIME, async (t) => {
+	const { agents, rooms, id, bin } = await apart(t, { first: 1000 });
+	assert.ok((await agents.tool("do", { ops: [{ do: "new", name: "Other" }] })).ok);
+	const other = (await rooms.list()).find((one) => one !== id);
+	const [{ id: media, path }] = bin();
+	const text = JSON.stringify([{ mediaId: media }]);
+	// An AI that only knows where it lies does not get it.
+	assert.match((await agents.tool("do", { project: other, ops: [{ do: "media.add", path }] })).text, /outside the folders/);
+	const { text: pasted, brought } = await carry(agents, other, { from: id, text });
+	assert.equal(brought, 1);
+	const [file] = agents.outside.kept(other, "media").files;
+	assert.deepEqual([JSON.parse(pasted)[0].mediaId, file.path, file.copied], [file.id, path, undefined]);
+	assert.equal(await agents.files.find(other, path), path);
+	assert.equal((await agents.elsewhere.of(other)).files, 1, "it can be copied here as well");
+	// And no longer once the project let go of it.
+	agents.outside.setKept(other, "media", { files: [] });
+	await assert.rejects(agents.files.find(other, path), /outside the folders/);
 });
 
 test("a page follows it over HTTP, and nobody else's page begins it", TIME, async (t) => {

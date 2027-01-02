@@ -37,7 +37,8 @@ async function bring(agents, project, from, file) {
 		let result;
 		if (!file.copied) {
 			const { unread } = await files.facts(path);
-			const answer = await agents.tool("do", { project, ops: [{ ...(unread && known), ...(role && { for: role }), do: "media.add", path, name: file.name }] }, "page");
+			const add = () => agents.tool("do", { project, ops: [{ ...(unread && known), ...(role && { for: role }), do: "media.add", path, name: file.name }] }, "page");
+			const answer = await files.lend(project, path, add);
 			result = answer.results?.[0] ?? answer;
 		} else {
 			const part = await files.place(project);
