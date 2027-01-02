@@ -46,6 +46,7 @@ blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o core.wasm
 node check/frame/module.mjs core.wasm             # frames and sounds out of that module, against the editor before this one
 node check/exports.mjs                            # the module has what the page calls
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
+node check/rows.mjs                               # random hands on the timeline: each frame is as one drawn from nothing
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
 PART=1/3 node check/run.mjs                       # the first of three parts of the subjects, as the build server shares them
 CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
@@ -229,6 +230,8 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood`. The toolkit's host passes on plain Latin letters only: a key with Ctrl or Alt, an arrow, Delete, and a letter that has to work on a keyboard without Latin letters also go in `web/keys.js`.
 - Which rule of `timeline` a key or a command asks is in `timeline/README.md`. Kept on purpose: Split in the menu of a clip cuts only the selected clips, S and the button cut all that plays at the playhead. Q and E close up on every track they cut. M puts a note and takes it away, and does not go to its text. Files dropped together go in once the last of them is open or refused: at a place they all begin there, pictures one after another (`put_aimed`), and without one with `add_all`. A clip dragged where another one is, or onto a locked track, gets a new track above that one.
 - Where a dragged file, effect or transition will go is shown (`landing.blood`): the page says what is held where (`show` in `web/drop.js`), and the place of a file is worked out by what puts it there (`put_on`). Over the picture everything goes to the playhead.
+- The clips of a row are drawn again only when the number of `row_stamp` (`tracks.blood`) is another one: with two hours in view that is the difference between 35 and 60 pictures a second. What a clip is drawn with and its track does not know of raises `Editor.looks` when it changes. `check/rows.mjs` finds what was forgotten.
+- Long films: whatever runs after each message or each frame looks at the rows, which know what is on their tracks (`rows.blood`), and not at every clip. `check/subjects/pace.mjs` and the `size_tests.blood` of the packages count the work.
 - Two hints come from `timeline`: `first_on_main` when the clip that starts the main track is moved and stays at 0, `left_behind` when clips on other tracks stay while their clip closes up. A hint is not written over by "Cut 2 clips" (`Editor.hinted`).
 - Rolling, slipping and sliding are in `fine.blood`: a tool in hand (`Editor.hand`), or Alt on a plain drag. The Premiere style has buttons and keys for them; in the others the menu of a clip takes one for a single drag, since no button would show it. A drag of that kind goes its own way (`drag_fine`), and with a tool in hand the nudge keys do the same by frames.
 - A box over empty ground (`lasso.blood`) begins with the press that deselects, is a pull after 5 points, and gives back the former selection for Escape and for whatever else ends it. Its corner is a time and a height among the tracks, and `mind_lasso` looks after every message whether it touches something else by now, so it does not matter what moved: the pointer, the tracks, the zoom or the project. The panels are asked when it is let go. `web/lasso.js` tells of the pointer once a frame and past the host (as `quick.js` does), and goes on while `box` of the report is 2: the pointer rests at an edge.
@@ -354,6 +357,7 @@ A person's tab, a second tab and an agent are writers. Each sends steps to one `
 | `log.blood` | `Log.propose(text)` answers `Accepted`, `Known`, `Refused`, `Gap` or `Bad`; `since`, `forget` |
 | `client.blood` | A writer's side: `run`, `undo`, `redo`, the open step, `receive`, `refused` |
 | `history.blood` | What a writer can undo and redo, as text |
+| `packed.blood` | That text in a sixth of its room where it is long: a cut that closes up two hours has an edit for every clip |
 | `room_tests.blood` | A log with several writers and mail in any order, for tests |
 
 - A step is `writer`, `seq` (that writer's count from 1), `base`, `label`, `mode`, `origin`, `edits` and `back`. Its id is `writer#seq`.
@@ -498,7 +502,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | `receive` | `number` | a step of the log | `told` |
 | `refused` | `seq`, `why` | | `told` |
 | `takeUp` | | a step this writer made before it was loaded again | |
-| `history` | | | the history as JSON after the first line |
+| `history` | `packed`: long lists of edits may come packed (`project/packed.blood`), for the journal alone | | the history as JSON after the first line |
 | `missed` | | a list of steps of the log | |
 | `setHistory` | `gap`: the project has steps which the history knows nothing of | the history | |
 | `propose` | | a step | `answer`: `accepted` (`number`, `overwrote`; the step follows as every writer gets it), `known`, `refused` (`at`, `why`, `by`, `now`), `gap` (`want`), `bad` (`why`) |

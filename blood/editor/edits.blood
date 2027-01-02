@@ -580,10 +580,10 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {
     s.drag = .Some(move d)
 }
 
-/// What dragged clips stick to: nothing while snapping is off, or for a `free` drag.
-fn Editor.points_near(s: Editor, moving: Vec<str>, trims: bool, free: bool) -> Vec<timeline.SnapPoint> {
+/// What dragged clips stick to near one of `times`, where their edges would be: nothing while snapping is off, or for a `free` drag.
+fn Editor.points_near(s: Editor, moving: Vec<str>, trims: bool, free: bool, times: Vec<tempo.Time>) -> Vec<timeline.SnapPoint> {
     if free || !s.settings.snaps { return [] }
-    timeline.snap_points(s.work.project.scenes[s.here], timeline.How.of(s.work.project), timeline.SnapTo { moving: moving.clone(), trims, playhead: .Some(time(s.playhead)), beats: s.beat_times(moving), wordless: s.settings.wordless.clone() })
+    timeline.snap_points(s.work.project.scenes[s.here], timeline.How.of(s.work.project), timeline.SnapTo { moving: moving.clone(), trims, playhead: .Some(time(s.playhead)), beats: s.beat_times(moving), wordless: s.settings.wordless.clone(), near: times.clone(), reach: time(s.ticks(SNAP_PT)) })
 }
 
 /// The edits for the held clips with the pointer at `x` from the left of the window and `y` from the top of the tracks.
@@ -594,7 +594,7 @@ priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32, free: bool) -> Ve
     let c = s.scene().clip_at(at) ?? fail .NoClip { id: d.id.clone() }
     let start = c.start.ticks
     let end = c.end().ticks
-    let points = s.points_near(d.ids, d.grip != .Body, free)
+    let points = s.points_near(d.ids, d.grip != .Body, free, [time(start + by), time(end + by)])
     let reach = time(s.ticks(SNAP_PT))
     if d.grip == .Body {
         let to = timeline.snap_clip(how, points, time(start + by), time(end - start), reach)
@@ -697,7 +697,7 @@ fn Editor.spot_for_file(s: Editor, x: f32, y: f32) -> (i64, str) {
     let (at, track) = s.spot_at(x, y)
     let over_picture = s.over_picture(x, y)
     let below = !over_picture && y - s.tracks_y() + s.down >= s.rows_h()
-    if !over_picture { if timeline.snap(s.points_near([], false, false), time(at), time(s.ticks(SNAP_PT))) is .Some(point) { at = s.on_frame(point.time.ticks) } }
+    if !over_picture { if timeline.snap(s.points_near([], false, false, [time(at)]), time(at), time(s.ticks(SNAP_PT))) is .Some(point) { at = s.on_frame(point.time.ticks) } }
     let end: i64 = 0
     for c in s.scene().tracks.main.clips { end = std.num.max(end, c.end().ticks) }
     (at, if track.is_empty() && below && at >= end { s.scene().tracks.main.id.clone() } else { track })
@@ -741,6 +741,7 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
         if s.waiting[i].seen is .Some(seen) { turn_as_seen(mut clip, seen) }
     }
     s.files.insert(media.id.clone(), move media)
+    s.looks += 1
     s.stale = true
     let drop = s.waiting[i].drop
     if drop != 0 {

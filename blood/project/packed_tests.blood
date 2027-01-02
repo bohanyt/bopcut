@@ -1,0 +1,55 @@
+namespace project
+
+priv fn many_starts(count: u64, by: i64) -> str { edits_text([Edit.set_clip("main-scene", "clip-1f2e$i", .Start(tempo.Time { ticks: i.to_i64() * 288_000 + by })) for i in 0..count]) }
+
+priv fn comes_back(text: str) -> bool {
+    let raw: [u8] = text
+    let back = stretched(squeezed(raw), text.len()) ?? return false
+    unpacked(packed(text)) == text && std.text.from_utf8_lossy(back) == text
+}
+
+test "a packed text comes out as it went in" {
+    for text in ["", "a", "[]", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Kucing 日本 🎬 Kucing 日本 🎬 Kucing 日本 🎬", "abcdefabcdefgabcdefgh"] { assert comes_back(text) }
+    assert comes_back(many_starts(700, 7))
+    assert comes_back("${many_starts(90, 7)}${samples.EVERYTHING}${samples.EVERYTHING}")
+}
+
+test "a step that closes up a track takes a fourth of its room at most" {
+    let text = many_starts(1000, 4000)
+    let small = packed(text)
+    assert unpacked(small) == text
+    assert small.plain.is_empty() && small.bytes.len() * 4 < text.len()
+}
+
+/// Whatever a host hands in is refused and never traps.
+test "bytes that are not packed make nothing" {
+    let good = squeezed(many_starts(100, 1))
+    let long = many_starts(100, 1).len()
+    assert stretched(good, long).is_some() && stretched(good, long + 1).is_none() && stretched(good, 10).is_none()
+    for cut in 0..40 { assert stretched(good[0..good.len() - 1 - cut * 9], long).is_none() }
+    for i in 0..200 {
+        let bad = good.clone()
+        bad[i * 3 % bad.len()] = (i * 37 & 255).to_u8()
+        let _ = stretched(bad, long)
+    }
+    assert packed_from("12").is_none() && packed_from("x:AAAA").is_none() && packed_from("9:!").is_none() && packed_from("99999999999999:AAAA").is_none()
+}
+
+test "a history goes through its JSON packed and plain, and its steps are undone the same" {
+    let p = large()
+    let c = Client.new(move p, "one", 0, 1)
+    let was = save(c.project)
+    let _ = c.run("Close up", [Edit.set_clip("s", "c$i", .Start(tempo.Time { ticks: i.to_i64() * 100 + 50 })) for i in 0..400], .Strict)?
+    let _ = c.run("Name", [Edit.set_clip("s", "c1", .Name("B"))], .Strict)?
+    let (plain, small) = (c.history.json(), c.history.small_json())
+    assert small.len() * 3 < plain.len()
+    let read = History.parse(small)?
+    assert read.json() == plain && read.small_json() == small && History.parse(plain)?.small_json() == small
+    c.history = move read
+    let _ = c.undo(.Strict)?
+    let _ = c.undo(.Strict)?
+    assert save(c.project) == was
+    // Something else in its place.
+    let bad = small.replace("\"edits\":\"", "\"edits\":\"1")
+    assert (try History.parse(bad)).is_err()
+}
