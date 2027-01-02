@@ -101,4 +101,5 @@ green sources export 8s
 green sources cutout 97s
 green sources formats 15s
 green sources look 49s
+green sources show 71s
 note not run here, though their files changed: blood-fonts
