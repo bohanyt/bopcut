@@ -168,6 +168,30 @@ test("all fonts of a take-over together are 200 MB at most", async (t) => {
 	assert.equal(google.asked.length, 6);
 });
 
+test("what came for a family that is not kept counts too, and one file that fails does not stop the others", async (t) => {
+	const large = Buffer.concat([fontNamed("Large"), Buffer.alloc(50 << 20)]);
+	const broken = { files: { "Any-Regular.ttf": Buffer.alloc(50 << 20) } };
+	const names = ["A", "B", "C", "D"];
+	const { google, fonts } = await start(t, { A: broken, B: broken, C: { files: { "C-Regular.ttf": large } }, D: { files: { "D-Regular.ttf": large } } });
+	assert.deepEqual((await fonts.getUnasked(names.map((family) => ({ family, faces: [] })))).map(({ ok }) => ok), [false, false, true, false]);
+	google.families.Pen = single("Pen", "Pen");
+	google.families.Ink = single("Ink", "Ink");
+	google.answers = (request, response) => request.url.startsWith("/s/Pen") && (response.writeHead(503).end(), true);
+	assert.deepEqual((await fonts.getUnasked(["Pen", "Ink"].map((family) => ({ family, faces: [] })))).map(({ ok, why }) => [ok, why]), [[false, 'A file of "Pen" did not come. Try again later.'], [true, undefined]]);
+});
+
+test("a file that is not whole any more is fetched again", async (t) => {
+	const { fonts, kept } = await start(t, { Ink: single("Ink", "Ink") });
+	await fonts.get("Ink", []);
+	const whole = await readFile(`${kept}/ink/ink-400.ttf`);
+	for (const left of [whole.subarray(0, 100), Buffer.alloc(0)]) {
+		await writeFile(`${kept}/ink/ink-400.ttf`, left);
+		assert.equal(fonts.has("Ink", [NORMAL]), false);
+		await fonts.get("Ink", []);
+		assert.deepEqual(await readFile(`${kept}/ink/ink-400.ttf`), whole);
+	}
+});
+
 test("a family comes with its bold, and with both leaning when a text leans", async (t) => {
 	const { fonts } = await start(t, { Ink: { files: Object.fromEntries([[400, false, "Regular"], [700, false, "Bold"], [400, true, "Italic"], [700, true, "BoldItalic"]].map(([weight, italic, name]) => [`Ink-${name}.ttf`, fontNamed("Ink", { weight, italic })])) } });
 	const faces = () => fonts.fonts().map(({ weight, italic }) => `${weight}${italic ? "i" : ""}`).join();
@@ -198,7 +222,7 @@ test("a name in small letters is found too", async (t) => {
 	assert.ok(fonts.has("Market Pen"));
 	await assert.rejects(fonts.get("lost pen", []), { kind: "none", message: 'Google Fonts has no "lost pen".' });
 	assert.deepEqual(google.asked.filter((one) => one.startsWith("/download")), ["market pen", "Market Pen", "lost pen", "Lost Pen", "Lost PEN"].map((family) => `/download/list?family=${family}`));
-	for (const family of ["Noto Sans JP", "Press Start 2P", "IBM Plex Sans"]) {
+	for (const family of ["Noto Sans JP", "Press Start 2P", "IBM Plex Sans", "JetBrains Mono", "VT323", "M PLUS Rounded 1c", "Edu VIC WA NT Beginner", "Dawning of a New Day"]) {
 		google.families[family] = { files: { "Any-Regular.ttf": fontNamed(family) } };
 		await fonts.get(family.toLowerCase(), []);
 		assert.ok(fonts.has(family), family);

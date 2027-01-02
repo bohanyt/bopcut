@@ -1,7 +1,7 @@
 // Fonts of Google Fonts that texts of the person are set in, fetched once and kept for every project, each family with
 // its licence as it came:
 //
-//   <root>/.library/fonts/open-sans/about.json               { family, asked: ["400", "700i"], faces: [{ file, weight, italic }] }
+//   <root>/.library/fonts/open-sans/about.json               { family, asked: ["400", "700i"], faces: [{ file, size, weight, italic }] }
 //   <root>/.library/fonts/open-sans/open-sans-variable.ttf
 //   <root>/.library/fonts/open-sans/OFL.txt
 //
@@ -96,14 +96,27 @@ function chosen(list, faces) {
 /** What the file of a font ends with, by how it begins. */
 const endingOf = (bytes) => ({ OTTO: "otf", wOFF: "woff", wOF2: "woff2" })[bytes.toString("latin1", 0, 4)] ?? "ttf";
 
+/** Words that the service writes in a way of their own. */
+const OWN_SPELLING = new Map(
+	(
+		"a the of by and One Ace Edu New Two Old Pro Pre Hei Moo M PLUS 1c 1p VT323 JetBrains TikTok SUSE STIX BioRhyme ABeeZee ADLaM BenchNine BhuTuka UDGothic UDMincho UDPGothic UDPMincho " +
+		"GoRound DotGothic16 DynaPuff HarunoUmi KoHo K2D EAN13 LINE LXGW WenKai McLaren MedievalSharp MonteCarlo MuseoModerno NKo PhagsPa SignWriting RocknRoll TASA UnifrakturMaguntia UoqMunThenKhung " +
+		"WDXL WindSong SemiExpanded ZCOOL KuaiLe QingKe HuangYou XiaoWei"
+	)
+		.split(" ")
+		.map((word) => [word.toLowerCase(), word]),
+);
+
 /**
  * How a name may be written there. In a text it can be in small letters, which a page takes and the service does not:
  * "press start 2p" is "Press Start 2P", and "noto sans jp" is "Noto Sans JP".
  */
 function spellingsOf(family) {
-	const words = family.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
-	const short = family.replace(/\b(?:[a-z]{1,3}|\d+[a-z]+)\b/g, (word) => word.toUpperCase()).replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
-	return [...new Set([family, words, short])];
+	const first = (text) => text.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+	const words = first(family);
+	const short = first(family.replace(/\b(?:[a-z]{1,3}|\d+[a-z]+)\b/g, (word) => word.toUpperCase()));
+	const own = (rest) => family.split(" ").map((word) => OWN_SPELLING.get(word.toLowerCase()) ?? rest(word)).join(" ");
+	return [...new Set([family, words, short, own(first), own((word) => (/^(?:[a-z]{1,3}|\d+[a-z]+)$/.test(word) ? word.toUpperCase() : first(word)))])];
 }
 
 /** How many bytes are free where the projects are. */
@@ -122,6 +135,8 @@ const away = () => new Refusal("offline", "Google Fonts can't be reached now. Tr
 export class OwnFonts {
 	#last = Promise.resolve();
 	#end = new AbortController();
+	/** So many bytes came since the start, also of families that are not kept in the end. */
+	#came = 0;
 
 	/** `root` is the folder of the projects. With `off`, or BLOOD_FONTS=none around the editor, nobody is asked for a font. `sites`, `anywhere` and `room` are for the checks. */
 	constructor({ root, off = process.env.BLOOD_FONTS === "none", sites = SITES, anywhere = false, room = () => roomIn(root) }) {
@@ -133,11 +148,14 @@ export class OwnFonts {
 		this.#end.abort();
 	}
 
-	/** What is kept of a family, or null. A file that somebody took away counts as never asked for. */
+	/** What is kept of a family, or null. A file that somebody took away, or that is not whole after a power cut, counts as never asked for. */
 	#about(folder) {
 		const about = read(`${this.folder}/${folder}/about.json`);
 		if (folderOf(about?.family) !== folder || !Array.isArray(about.faces) || !Array.isArray(about.asked)) return null;
-		const faces = about.faces.filter(({ file }) => FILE.test(file) && statSync(`${this.folder}/${folder}/${file}`, { throwIfNoEntry: false })?.isFile());
+		const faces = about.faces.filter(({ file, size }) => {
+			const there = FILE.test(file) && statSync(`${this.folder}/${folder}/${file}`, { throwIfNoEntry: false });
+			return there && there.isFile() && there.size > 0 && (size === undefined || there.size === size);
+		});
 		return { family: about.family, faces, asked: faces.length === about.faces.length ? about.asked : [] };
 	}
 
@@ -159,7 +177,7 @@ export class OwnFonts {
 	has(family, faces = []) {
 		const folder = folderOf(family);
 		const about = folder && this.#about(folder);
-		return !!about?.faces.length && faces.every((face) => about.asked.includes(faceKey(face)));
+		return !!about?.faces.length && about.asked.length > 0 && faces.every((face) => about.asked.includes(faceKey(face)));
 	}
 
 	/** Fetches a family with these faces, unless it is here, and answers how many bytes came. Fails with a `Refusal` whose `kind` is "none", "offline" or "call". */
@@ -178,15 +196,15 @@ export class OwnFonts {
 		const out = [];
 		let cut = null;
 		let tried = 0;
-		let bytes = 0;
+		const before = this.#came;
 		for (const { family, faces } of wanted) {
 			try {
 				if (!this.has(family, faces)) {
 					if (cut) throw cut;
-					if (tried >= UNASKED.families || bytes + LARGEST_FAMILY > UNASKED.bytes) throw new Refusal("call", "So many fonts are not fetched at once.");
+					if (tried >= UNASKED.families || this.#came - before + LARGEST_FAMILY > UNASKED.bytes) throw new Refusal("call", "So many fonts are not fetched at once.");
 					if (this.room() < UNASKED.room) throw new Refusal("call", "The disk is nearly full.");
 					tried += 1;
-					bytes += await this.get(family, faces);
+					await this.get(family, faces);
 				}
 				out.push({ family, ok: true });
 			} catch (error) {
@@ -212,7 +230,10 @@ export class OwnFonts {
 		for (const { url, axes, weight, italic } of chosen(files, asked.map((key) => ({ weight: Number.parseInt(key, 10), italic: key.endsWith("i") })))) {
 			const name = `${folder}-${axes ? "variable" : weight}${italic ? "-italic" : ""}`;
 			if (kept.some(({ file }) => file.replace(/\.\w+$/, "") === name)) continue;
-			const came = await this.#fetch(url, left);
+			const came = await this.#fetch(url, left).catch((error) => {
+				// The list did come: the next family may have all its files.
+				throw error.kind === "offline" ? new Refusal("call", `A file of "${family}" did not come. Try again later.`, { status: 422 }) : error;
+			});
 			left -= came.length;
 			let about;
 			let bytes;
@@ -223,7 +244,7 @@ export class OwnFonts {
 				throw new Refusal("call", `What came for "${family}" can't be read as a font: ${error.message}.`, { status: 422 });
 			}
 			const file = `${name}.${endingOf(bytes)}`;
-			kept.push({ file, weight: about.weight, italic: about.italic });
+			kept.push({ file, size: bytes.length, weight: about.weight, italic: about.italic });
 			fresh.push([file, bytes]);
 		}
 		try {
@@ -272,6 +293,7 @@ export class OwnFonts {
 		const allowed = Object.values(this.sites);
 		try {
 			const { bytes } = await fetchPublic(url, { anywhere: this.anywhere, headers: CLIENT, most, timeout: 15000, signal: this.#end.signal, mayAsk: (_, { origin }) => allowed.includes(origin) });
+			this.#came += bytes.length;
 			return bytes;
 		} catch (error) {
 			if (family && [400, 404].includes(error.status)) throw none(family);
