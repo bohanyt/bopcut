@@ -253,6 +253,8 @@ export class Updates {
 	/** Why the newest version is not offered, for a person, when it is another one than that which runs or waits. */
 	#leftOut(id) {
 		const current = this.shelf.current();
+		// Another editor of this program, with other data, has changed already.
+		if (current && numberOf(current.now) > numberOf(this.id)) return "A newer version is on this computer already. It starts the next time you open the editor.";
 		if (!current || numberOf(id) <= numberOf(current.now) || isWanted(id, current)) return null;
 		if (numberOf(id) <= (current.left ?? 0)) return "There is nothing newer than the version you went back from.";
 		return "The newest version did not start on this computer. The next one is offered again.";

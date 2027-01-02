@@ -405,6 +405,9 @@ test("two editors of one program: one fetches, and a version that runs is not de
 	makeVersion(first.home, B);
 	makeVersion(first.home, C);
 	first.shelf.say({ now: C, before: B, good: true });
+	const said = await second.look({ asked: true });
+	assert.match(said, /already/, "the one that still runs A does not call that the newest");
+	assert.ok(indonesianOf(said));
 	const old = new Updates({ shelf: first.shelf, id: A, source: null, data: await tempRoot() });
 	old.start();
 	await new Promise((done) => setTimeout(done, 200));

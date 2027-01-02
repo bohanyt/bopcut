@@ -319,6 +319,7 @@ const LINES = {
 	"What came is no whole version of this editor. It was thrown away, and nothing changed.": "Yang datang bukan versi editor ini yang utuh. Sudah dibuang, dan tidak ada yang berubah.",
 	"The folder of the editor can't be written to.": "Folder editornya tidak bisa ditulisi.",
 	"There is a newer version, but it does not come by itself. Get its installer and open it.": "Ada versi yang lebih baru, tapi tidak bisa datang sendiri. Ambil file pemasangnya, lalu buka.",
+	"A newer version is on this computer already. It starts the next time you open the editor.": "Versi yang lebih baru sudah ada di komputer ini. Dipakai waktu editornya dibuka lagi.",
 	"There is nothing newer than the version you went back from.": "Belum ada yang lebih baru dari versi yang kamu tinggalkan.",
 	"The newest version did not start on this computer. The next one is offered again.": "Versi terbaru tidak mau jalan di komputer ini. Versi berikutnya nanti ditawarkan lagi.",
 	"Another editor on this computer is fetching it. Try again in a while.": "Editor lain di komputer ini sedang mengambilnya. Coba lagi sebentar lagi.",
