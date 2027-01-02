@@ -57,17 +57,22 @@ export function withoutThose(history, steps, answered) {
  * refused the steps too (it is full, or switched off).
  */
 export function keep(storage, project, host, line = "") {
+	const value = unansweredOf(host, line);
+	return putBack(storage, project, value) || putBack(storage, project, { ...value, history: null });
+}
+
+/** What a writer's host has that the server may not know: as `take` gives it back. */
+export function unansweredOf(host, line, mostHistory = MOST_HISTORY) {
 	const left = host.leave();
-	const value = {
+	return {
 		v: KEEP_FORMAT,
 		writer: left.writer,
 		line,
 		seen: left.seen,
 		next: left.next,
-		history: newestOf(left.history),
+		history: newestOf(left.history, mostHistory),
 		steps: left.steps.map(toText),
 	};
-	return putBack(storage, project, value) || putBack(storage, project, { ...value, history: null });
 }
 
 /** Stores what `take` gave again: for a page that goes before it could use it. */
