@@ -489,9 +489,10 @@ const PARTS = {
 			for (let i = 0; i < 20; i += 1) await adds(page, `Text ${i}`, i);
 			await page.evaluate(() => window.editor.seat().settled());
 			await says("asleep while it is saved", async () => {
+				// A fast computer makes more of them: close together, so that the film they are exported in below stays short.
 				await page.evaluate(() => {
 					let n = 0;
-					window.editing = setInterval(() => window.editor.seat().message("text.title", { scene: window.editor.where().scene, text: `Night ${(n += 1)}`, start: 20 + n / 2, duration: 0.4 }), 60);
+					window.editing = setInterval(() => window.editor.seat().message("text.title", { scene: window.editor.where().scene, text: `Night ${(n += 1)}`, start: 20 + n / 5, duration: 0.16 }), 60);
 				});
 				await sleep(700);
 				const still = ask("-Freeze", everybody().join(","), "-Seconds 4 -Ahead 600");
