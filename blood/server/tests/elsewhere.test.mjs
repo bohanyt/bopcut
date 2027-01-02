@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -217,6 +217,13 @@ test("a file is found as fast when hundreds of projects play theirs from another
 	assert.ok(asked < 10, `${asked} folders were looked up on the disk for one file`);
 	// One project gets no file of another, however it is asked for.
 	await assert.rejects(files.find("another", path), /outside the folders/);
+	// Somebody put a link in the place of a file, which leads into the folder of another project.
+	const linked = `${data}/projects/linked/media/film.mp4`;
+	await mkdir(dirname(linked), { recursive: true });
+	if (!(await symlink(path, linked).then(() => true, () => false))) return;
+	files.use(dirname(linked));
+	agents.outside.setKept(id, "media", { files: [{ id: "linked", name: "film.mp4", kind: "video", path: linked }] });
+	assert.equal(await files.find(id, linked), path);
 });
 
 test("clips that play such a file are pasted in another project, which plays it there too", TIME, async (t) => {

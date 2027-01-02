@@ -364,7 +364,7 @@ export class Files {
 		for (const path of tried) {
 			const real = await realpath(path).catch(() => null);
 			if (!real) continue;
-			for (const folder of [...this.#folders, own, ...this.#usedFor(path)]) {
+			for (const folder of [...this.#folders, own, ...this.#usedFor(path, real)]) {
 				const at = await realpath(folder).catch(() => null);
 				if (!at || !(real === at || below(at, real))) continue;
 				if (this.#used.includes(folder) && !this.#plays(project, asked, slashes(real))) continue;
@@ -390,10 +390,10 @@ export class Files {
 		throw new Refusal("call", `There is no file "${asked}". ${opened}${list}`);
 	}
 
-	/** The folders of `use` that a file can lie in, by its path: each is looked up on a disk that may be slow, and there is one for each project. */
-	#usedFor(path) {
-		const at = slashes(resolve(path));
-		const those = this.#used.filter((folder) => at.startsWith(`${folder}/`));
+	/** The folders of `use` that a file can lie in, by its path and by where that leads: each is looked up on a disk that may be slow, and there is one for each project. */
+	#usedFor(...paths) {
+		const at = paths.map((path) => slashes(resolve(path)));
+		const those = this.#used.filter((folder) => at.some((one) => one.startsWith(`${folder}/`)));
 		// By another name of the same place.
 		return those.length ? those : this.#used;
 	}
