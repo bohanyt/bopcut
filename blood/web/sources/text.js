@@ -219,7 +219,7 @@ export class Texts {
 	firsts = [];
 	/** Whether it is painted with the quick pen: see `penOf`. */
 	isQuick = false;
-	/** Whether something was, since it began to move. */
+	/** Whether something was, since a picture that stands still was drawn. */
 	hasQuick = false;
 	/** The text somebody types in on the picture: `{ clip, words }`. `words` is what it says where the project still has others, as nothing at all, or null. */
 	typedIn = null;
