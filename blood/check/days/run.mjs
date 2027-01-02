@@ -614,11 +614,14 @@ async function second() {
 		day.id = new URL(other.url()).searchParams.get("shared");
 		await p.page.evaluate(() => document.getElementById("surface").focus());
 		await p.key("Control+v");
-		await p.becomes("the clip in the other project", (_, now) => now.length === 1);
+		await p.becomes("the clip in the other project", (_, now) => now.some(({ name, type }) => name === clip.name && type === clip.type));
 		await p.whole();
 		await p.still(`${String(steps).padStart(2, "0")}-pasted`);
 		const faults = await truth();
-		const [there] = await p.clips();
+		// The captions of a clip come along with it.
+		const there = (await p.clips()).find(({ name, type }) => name === clip.name && type === clip.type);
+		const others = (await p.clips()).filter(({ id, captionOf, transitionOf }) => id !== there.id && captionOf !== there.id && transitionOf !== there.id);
+		if (others.length) faults.push(`${others.map(({ name }) => name).join(", ")} came too`);
 		if (there.duration !== clip.duration) faults.push(`it is ${there.duration / S} s long there, and ${clip.duration / S} here`);
 		const settings = differenceOf(clip.params, there.params);
 		if (settings) faults.push(`its settings are others there: ${settings}`);

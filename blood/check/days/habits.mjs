@@ -328,12 +328,12 @@ export function habits(day) {
 				const now = await other.report();
 				// The piece under the playhead is tapped, and then the button.
 				const piece = (await main()).find((one) => one.startTime <= (now.playhead ?? 0) && end(one) > now.playhead);
-				const at = await other.page.evaluate((name) => {
-					const middle = document.querySelector("#surface").getBoundingClientRect().left + innerWidth / 2;
-					const all = [...document.querySelectorAll("#access button")].filter((one) => one.ariaLabel.startsWith(`${name}, `)).map((one) => one.getBoundingClientRect());
-					const { x, y, width, height } = all.toSorted((a, b) => Math.abs(a.x + a.width / 2 - middle) - Math.abs(b.x + b.width / 2 - middle))[0];
+				const at = await other.page.evaluate(({ name, from }) => {
+					const starts = (one) => /, ([\d:.]+) /.exec(one.ariaLabel)[1].split(":").reduce((sum, part) => sum * 60 + Number(part), 0.05);
+					const all = [...document.querySelectorAll("#access button")].filter((one) => one.ariaLabel.startsWith(`${name}, `));
+					const { x, y, width, height } = all.toSorted((a, b) => Math.abs(starts(a) - from) - Math.abs(starts(b) - from))[0].getBoundingClientRect();
 					return [x + width / 2, y + height / 2];
-				}, piece.name);
+				}, { name: piece.name, from: piece.startTime / S });
 				await other.page.touchscreen.tap(...at);
 				await other.wait(300);
 				await other.page.locator('#bar [data-key="split-picked"]').tap({ timeout: 5000 });
