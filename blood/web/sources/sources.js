@@ -116,6 +116,7 @@ export class Sources {
 		const painters = [this.texts, this.graphics, this.emoji];
 		const isOther = this.videos.hasLight || this.videos.hasBytes || painters.some((painter) => painter.hasQuick);
 		this.videos.pace = name;
+		if (this.threeD) this.threeD.isQuick = this.#isQuick && name !== "still";
 		for (const painter of painters) {
 			painter.isQuick = this.#isQuick && name !== "still";
 			if (!painter.isQuick) painter.hasQuick = false;
