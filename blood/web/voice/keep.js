@@ -10,6 +10,8 @@ const QUICK = `${NAME}:end:`;
 /** So long is the store waited for, in milliseconds. After a computer slept it may never answer: then it counts as full. */
 const ANSWERS = 4000;
 
+/** So many pieces are read at once, a minute of them: a long take takes its time, and each part of it has to answer. */
+const AT_ONCE = 600;
 /** So much of a take stays in memory though it is stored, in bytes. */
 const MEMORY = 300e6;
 
@@ -238,8 +240,12 @@ export class Keeper {
 		const mine = this.#pieces.get(id);
 		const all = new Map(mine);
 		try {
-			const stored = await this.#all("pieces", (pieces) => pieces.getAll(IDBKeyRange.bound([id, 0], [id, Infinity])));
-			for (const { n, frame, ms, samples } of stored) all.set(n, { frame, ms, samples });
+			for (let from = 0; ; ) {
+				const some = await this.#all("pieces", (pieces) => pieces.getAll(IDBKeyRange.bound([id, from], [id, Infinity]), AT_ONCE));
+				for (const { n, frame, ms, samples } of some) all.set(n, { frame, ms, samples });
+				if (some.length < AT_ONCE) break;
+				from = some.at(-1).n + 1;
+			}
 		} catch (error) {
 			// This page recorded it, and has all of it.
 			if (!mine || this.#parted.has(id)) throw error;
@@ -266,14 +272,14 @@ export class Keeper {
 
 	/** Forgets a take: it is in the project now, or a person threw it away. */
 	async drop(id) {
-		const isGone = await inTime(
-			this.#write(["takes", "pieces"], (all) => {
-				all.objectStore("takes").delete(id);
-				all.objectStore("pieces").delete(IDBKeyRange.bound([id, 0], [id, Infinity]));
-			}),
-		).catch(() => false);
-		// Without its end a take that is still stored would be found again, and shorter.
-		if (isGone || !(await this.#store)) this.#forgetHurried(id);
+		const goes = this.#write(["takes", "pieces"], (all) => {
+			all.objectStore("takes").delete(id);
+			all.objectStore("pieces").delete(IDBKeyRange.bound([id, 0], [id, Infinity]));
+		}).then(async (isGone) => {
+			// Without its end a take that is still stored would be found again, and shorter. However late it goes, its end goes too.
+			if (isGone || !(await this.#store)) this.#forgetHurried(id);
+		});
+		await inTime(goes).catch(() => {});
 		void this.#unfollow(id);
 		this.#takes.delete(id);
 		this.#pieces.delete(id);

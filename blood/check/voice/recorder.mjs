@@ -447,7 +447,10 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 {
 	// The page is closed in the middle of a word, and was too busy for what came last.
 	const disk = { takes: new Map(), pieces: new Map() };
-	globalThis.IDBKeyRange = { bound: (from, to) => ({ has: ([take, n]) => take === from[0] && n <= to[1] }) };
+	globalThis.IDBKeyRange = { bound: (from, to) => ({ has: ([take, n]) => take === from[0] && n >= from[1] && n <= to[1] }) };
+	let most = 0;
+	/** What holds up a deletion, as a disk that is slow. */
+	let waits = null;
 	const asked = (result) => {
 		const one = { result };
 		queueMicrotask(() => one.onsuccess?.());
@@ -460,11 +463,15 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 					const all = {
 						objectStore: (name) => ({
 							put: (value) => void disk[name].set(name === "takes" ? value.id : `${value.take} ${value.n}`, value),
-							getAll: (range) => asked([...disk[name].values()].filter((value) => !range || range.has([value.take, value.n]))),
+							getAll(range, count = Infinity) {
+								const some = [...disk[name].values()].filter((value) => !range || range.has([value.take, value.n])).slice(0, count);
+								most = Math.max(most, some.length);
+								return asked(some);
+							},
 							delete: (key) => [...disk[name]].forEach(([name_, value]) => (typeof key === "string" ? name_ === key : key.has([value.take, value.n])) && disk[name].delete(name_)),
 						}),
 					};
-					queueMicrotask(() => all.oncomplete?.());
+					(waits ?? Promise.resolve()).then(() => all.oncomplete?.());
 					return all;
 				},
 			}),
@@ -486,6 +493,26 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	await second.press("retry");
 	same("with its end", Math.round(second.sent.length * 10) / 10, 3.3);
 	same("and then nothing of it stays", [written.size, disk.takes.size, disk.pieces.size], [0, 0, 0]);
+
+	// Half an hour and more: it is read in parts, each of which has its own time.
+	for (let n = 0; n < 1501; n++) disk.pieces.set(`long ${n}`, { take: "long", n, frame: n * 800, ms: n * 100, samples: new Int16Array(800) });
+	const long = new Keeper({ store, locks: null, quick });
+	most = 0;
+	const pieces = await long.read("long");
+	same("a long take is whole, and read in parts", [pieces.length, pieces.at(-1).frame, most], [1501, 1_200_000, 600]);
+
+	// A deletion that is done only after nobody waits for it any more.
+	quick.setItem("bopcut-voice:end:late", JSON.stringify({ take: { id: "late", project: "p" }, pieces: [] }));
+	let ends;
+	waits = new Promise((done) => (ends = done));
+	const real = globalThis.setTimeout;
+	globalThis.setTimeout = (does, ms, ...more) => real(does, Math.min(ms, 20), ...more);
+	await long.drop("late");
+	globalThis.setTimeout = real;
+	same("a slow deletion is not waited for", written.size, 1);
+	ends();
+	await settle();
+	same("and its end goes with it", written.size, 0);
 }
 {
 	const b = bench({ told: "busy" });
