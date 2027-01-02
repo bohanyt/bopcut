@@ -24,3 +24,23 @@ green subject cameras 57s
 green subject finish 17s
 green subject fonts 31s
 green host and server 679s
+green subject phone-windows 33s
+red subject older 40s
+    ! FAIL  many projects that are copied leave the page its way to the editor  (waited too long for the lines)  at older.mjs:253
+    ! FAIL  no errors in the page  (Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING http://127.0.0.1:43165/elsewhere?follow=film-0, asked for by a Fetch of elsewhere.js:17 follow < elsewhere.js:65 watch)
+    ! 11 checks, 2 failed, 18 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    Setup names the folder and how many lie there
+    |   ok    Setup does not wait for a folder that answers late
+    |   ok    a damaged one says so and what of it comes, and those that were archived there are one press away
+    |   ok    a project that plays files from another disk says so, and copies them here with one press
+    |   FAIL  many projects that are copied leave the page its way to the editor  (waited too long for the lines)  at older.mjs:253
+    |   ok    the files of an open project say it too, and its press copies them while the film stays
+    |   FAIL  no errors in the page  (Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING http://127.0.0.1:43165/elsewhere?follow=film-0, asked for by a Fetch of elsewhere.js:17 follow < elsewhere.js:65 watch)
+    |   older took 17.2 s
+    | 
+    | 11 checks, 2 failed, 18 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject weak (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject scrub (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+not run (time): sources show, space still, subject scenes, subject from-link, subject phone, subject chrome, sources export, subject cards, sources sound, sources long, space space, sources cutout, subject text, space answer, subject heard-words, subject newcomer, space acted, subject moments, sources look, subject long, subject pictures, sources letgo, sources formats, subject clips, sources hour, subject new-voice, space joints, subject tracks, subject phone-film, subject panels, subject box, subject like, subject voices, subject together-film, subject styles, sources text, sources keeps, sound, as nodes, sources process, space smooth, subject first, space film3d, space model, subject texts, space letters, sources server, subject start, subject film, subject stored, subject parts, subject together, subject lines, subject rests, subject keys, subject notes, subject projects, sound, space characters, subject waves, subject files, space film, subject many, subject phone-panels, subject stills, subject links, subject captions, sources light, subject times, subject words, sources shapes, sources pictures, subject again, sources video, subject preview, subject sounds, subject kept-list, subject kept, sources colours, subject away, subject copies, space building
