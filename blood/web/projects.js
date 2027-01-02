@@ -129,8 +129,10 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	const own = take(storage, id);
 	// Or what a tab that is gone could not send any more: that counts more than the history of a page that owes nothing.
 	const left = own?.steps.length ? null : await leftBy(id, (writer) => !!navigator.locks && holdName(`${id} ${writer}`));
-	const kept = left ?? own;
-	const writer = await ownName(id, kept?.writer);
+	const found = left ?? own;
+	const writer = await ownName(id, found?.writer);
+	// A tab that was made twice while it showed another page remembers the same as the first: that one goes on with it.
+	const kept = found?.writer === writer ? found : null;
 	const joining = new Seat({
 		host,
 		link: httpLink(base, id),
@@ -585,9 +587,8 @@ async function ownName(id, kept) {
 	} catch {
 		// No storage: a new name every time.
 	}
-	// What was kept is of that name, and only one page gets it: the one before is just leaving.
-	if (kept) await holdName(`${id} ${kept}`, LEAVES);
-	else if (!name || !(await holdName(`${id} ${name}`))) {
+	// What was kept is of that name, and only one page gets it: the one before is just leaving, or is not leaving at all.
+	if (!name || !(await holdName(`${id} ${name}`, kept && LEAVES))) {
 		name = `tab-${crypto.randomUUID().slice(0, 8)}`;
 		await holdName(`${id} ${name}`);
 	}

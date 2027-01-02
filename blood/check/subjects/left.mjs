@@ -123,4 +123,38 @@ export default async function (page, check, { steps }) {
 		equal(await countOf(second), before, "clips of the new project");
 		await second.tab.close();
 	});
+
+	await check("a tab that is made twice while it shows another page: both open the project, and each is a writer of its own", async () => {
+		const id = await project();
+		const first = await next();
+		await first.openShared(id);
+		const { x, y } = await first.clip("Opening");
+		await first.click(x + 20, y + 30);
+		await first.key("Delete");
+		await first.settled();
+		const after = await countOf(first);
+		const address = page.tab.url();
+		await first.tab.goto(new URL("/web/words.js", address).href);
+		// A window that a page opens gets a copy of all the tab remembers, as one that the person makes twice.
+		const [popup] = await Promise.all([first.tab.waitForEvent("popup"), first.tab.evaluate(() => void window.open(location.href))]);
+		await popup.addInitScript(() => {
+			window.plainPreview = true;
+		});
+		const second = new page.constructor(popup, page.eye, page.picture);
+		const both = [first, second];
+		for (const one of both) {
+			await one.open(address, null);
+			await one.openShared(id);
+		}
+		const names = await Promise.all(both.map((one) => one.tab.evaluate(() => editor.host().writer)));
+		equal(new Set(names).size, 2, `different names of ${names.join(" and ")}`);
+		// The first of them goes on with the history, and what it takes back is taken back in both.
+		await first.tab.bringToFront();
+		await first.key("Control+z");
+		await first.settled();
+		await second.settled();
+		equal(await countOf(first), after + 1, "clips in the first tab after undo");
+		await second.tab.waitForFunction((clips) => editor.report().clips === clips, after + 1, { timeout: 4000 });
+		await Promise.all(both.map((one) => one.tab.close()));
+	});
 }
