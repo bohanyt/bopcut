@@ -39,6 +39,7 @@ function tells(got, { isDone, odd = [], told = "" }) {
 		list("added", "New in the film", "Baru di film"),
 		list("again", "Read more than once, and the last reading counts", "Dibaca lebih dari sekali, yang terakhir dipakai"),
 		list("locked", "Locked, so the old voice stays", "Terkunci, jadi suara lama tetap"),
+		list("beside", "These still play and may say the same, because their words are not known or they are a video", "Ini masih terdengar dan mungkin mengucapkan hal yang sama, karena kata-katanya belum diketahui atau berupa video"),
 		list("speed", "Had another speed, and plays at the recorded one now", "Tadinya dipercepat atau diperlambat, sekarang kecepatan aslinya"),
 		list("rough", "Were one take, so where one ends is only near", "Tadinya satu take, jadi batas barisnya kira-kira"),
 		...(got.differs ?? []).map(({ line, said }) => say(`${line} was read as: ${said}`, `${line} terbaca: ${said}`)),
@@ -71,6 +72,8 @@ export function newVoice(script) {
 	 */
 	let now = null;
 	let isBusy = false;
+	/** What the rows were made of. */
+	let shown = "";
 	/** The seam that is heard, and -1 for none. */
 	let seam = -1;
 
@@ -106,10 +109,11 @@ export function newVoice(script) {
 		}
 	}
 
+	const press = (key) => send({ kind: "press", part: document.body.classList.contains("phone") ? "player" : "bar", key });
 	/** Takes the step back. False when something was changed since: then it is no longer the last one. */
 	async function undo() {
 		if (filmText() !== now.text) return false;
-		send({ kind: "press", part: document.body.classList.contains("phone") ? "player" : "bar", key: "undo" });
+		press("undo");
 		for (let i = 0; i < 100 && filmText() === now.text; i++) await new Promise((done) => setTimeout(done, 20));
 		return filmText() !== now.text;
 	}
@@ -117,7 +121,8 @@ export function newVoice(script) {
 	/** Does it, with these lines left at their former take. */
 	async function put(keep) {
 		const got = await message(now.ask, keep.length ? { keep } : {});
-		Object.assign(now, { got, keep, isDone: true });
+		// A line that keeps its former take is not among the answers, and has its row from before.
+		Object.assign(now, { got, keep, isDone: true, clips: new Map([...(now.clips ?? []), ...clipsIn(got)]) });
 		await stepsTaken();
 		now.text = filmText();
 	}
@@ -129,7 +134,13 @@ export function newVoice(script) {
 			const { got, keep = [] } = now;
 			const isKept = keep.includes(code);
 			const next = isKept ? keep.filter((one) => one !== code) : [...keep, code];
-			if (await undo()) return put(next);
+			if (await undo()) {
+				return put(next).catch((error) => {
+					// The film has the new voice again, as it was before the press.
+					press("redo");
+					throw error;
+				});
+			}
 			// Somebody worked on since: a step of its own.
 			const clip = now.clips.get(code);
 			const takes = takesOf(clip);
@@ -141,13 +152,14 @@ export function newVoice(script) {
 		});
 
 	const clipsNow = () => JSON.parse(projectText()).scenes.find(({ id }) => id === now.scene)?.tracks.audio.flatMap(({ elements }) => elements) ?? [];
-	const takesOf = (clip) => clipsNow().find(({ id }) => id === clip)?.params?.["voice.takes"] ?? [];
+	const takesIn = (one) => one?.params?.["voice.takes"] ?? [];
+	const takesOf = (clip) => takesIn(clipsNow().find(({ id }) => id === clip));
 	/** Each line that has the new take, where it is now: `{ code, clip, from, to, isNew }` in seconds, in the order of the film. */
 	function rows() {
 		const there = new Map(clipsNow().map((one) => [one.id, one]));
 		return [...now.clips].flatMap(([code, clip]) => {
 			const one = there.get(clip);
-			return one ? [{ code, clip, from: one.startTime / SECOND, to: (one.startTime + one.duration) / SECOND, canTurn: takesOf(clip).length > 1 }] : [];
+			return one ? [{ code, clip, from: one.startTime / SECOND, to: (one.startTime + one.duration) / SECOND, canTurn: takesIn(one).length > 1 }] : [];
 		}).sort((a, b) => a.from - b.from);
 	}
 
@@ -185,16 +197,23 @@ export function newVoice(script) {
 		about.replaceChildren(...tells(got, now).map((text) => make("p", { textContent: text })));
 		hear.hidden = !isDone || count < 2;
 		back.textContent = isDone ? say("Undo all", "Batalkan semua") : say("Cancel", "Batal");
+		// Every line is locked, say.
+		done.hidden = !isDone && !count;
 		done.textContent = isDone ? say("Done", "Selesai") : say("Use this voice", "Pakai suara ini");
 		for (const one of [hear, back, done]) one.disabled = isBusy;
 		const texts = new Map(script.lines().map(({ code, text }) => [code, text]));
+		// Rows that are as they were stay: a press that is under way would be lost with its button.
+		const all = isDone ? rows() : (got.voices ?? []);
+		const next = JSON.stringify([all, isDone, isBusy, now.keep, all.map(({ code, line }) => texts.get(code ?? line)), document.documentElement.lang]);
+		if (next === shown) return mark();
+		shown = next;
 		if (!isDone) {
-			list.replaceChildren(...(got.voices ?? []).map(({ line, at, end, was }) => make("li", {}, make("span", { className: "part" }, make("small", { textContent: line }), texts.get(line) ?? ""), make("span", { className: "side", textContent: was ? `${long(was)} → ${long(end - at)}` : long(end - at) }))));
+			list.replaceChildren(...all.map(({ line, at, end, was }) => make("li", {}, make("span", { className: "part" }, make("small", { textContent: line }), texts.get(line) ?? ""), make("span", { className: "side", textContent: was ? `${long(was)} → ${long(end - at)}` : long(end - at) }))));
 			return mark();
 		}
 		const focused = document.activeElement?.dataset?.line;
 		list.replaceChildren(
-			...rows().map(({ code, from, to, canTurn }) => {
+			...all.map(({ code, from, to, canTurn }) => {
 				const part = make("button", { type: "button", className: "part", ariaLabel: `${say("Play", "Putar")} ${code}` }, sign("play"), make("small", { textContent: code }), make("span", { textContent: texts.get(code) ?? "" }));
 				part.addEventListener("click", () => {
 					stopHearing();
@@ -220,7 +239,6 @@ export function newVoice(script) {
 		if (!now || now.isDone || !isHere()) return shut();
 		void during(async () => {
 			await put([]);
-			now.clips = clipsIn(now.got);
 			done.focus({ preventScroll: true });
 		});
 	});
@@ -246,9 +264,9 @@ export function newVoice(script) {
 		/** The script was read, and is in the film: `got` is what `sound.script` answered. */
 		async said(got, { ask, odd = [], told = "" }) {
 			const of = openId();
-			const { scene } = where();
+			const { scene } = ask;
 			await stepsTaken();
-			if (of !== openId()) return;
+			if (of !== openId() || scene !== where().scene) return;
 			show({ of, scene, ask, got, odd, told, isDone: true, text: filmText(), keep: [], clips: clipsIn(got) });
 		},
 		/** A recording of the whole script as a file: its words are heard where they are not known, and what would change is shown. */
@@ -260,12 +278,22 @@ export function newVoice(script) {
 			if (!id || of !== openId()) return;
 			const length = (media.get(id)?.info.len ?? 0) / SECOND;
 			if (!(length > 0)) return note(say("There is no sound in this file.", "Tidak ada suara di file ini."));
-			const heard = await post("text.hear", { file: id, from: 0, to: length }).catch((error) => {
-				// Its words are known already, and there is nothing to hear.
-				console.info(`The words of ${file.name}: ${error.message}`);
-				return null;
-			});
-			if (heard?.needs?.includes("heard")) await (await captionsCard()).hear(heard, () => of === openId());
+			/** What is still to be listened to. Null when its words are known. */
+			const unheard = async () => {
+				const got = await post("text.hear", { file: id, from: 0, to: length }).catch((error) => {
+					// Its words are known already, and there is nothing to hear.
+					console.info(`The words of ${file.name}: ${error.message}`);
+					return null;
+				});
+				return got?.needs?.includes("heard") ? got : null;
+			};
+			const heard = await unheard();
+			if (heard) {
+				await (await captionsCard()).hear(heard, () => of === openId());
+				if (of !== openId()) return;
+				// The person stopped it, or a part could not be heard: the lines in it would be told as left out.
+				if (await unheard()) return note(say("Its words are not known, so nobody can tell which line is where. Nothing was changed.", "Kata-katanya belum diketahui, jadi belum jelas baris mana ada di mana. Tidak ada yang diubah."));
+			}
 			if (of !== openId() || scene !== where().scene) return;
 			const ask = { do: "sound.script", scene, media: id };
 			show({ of, scene, ask, got: await message(ask, { check: true }), isDone: false });

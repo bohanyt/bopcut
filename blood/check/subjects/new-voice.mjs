@@ -6,9 +6,10 @@ import { Hand } from "../lib/hand.mjs";
 import { readable } from "../lib/ink.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { speaker } from "../lib/reader.mjs";
-import { tone, wav } from "../lib/sounds.mjs";
+import { GROQ_KEY } from "../../server/tests/fake-voices.mjs";
+import { talk, tone, wav } from "../lib/sounds.mjs";
 
-export const seconds = 150;
+export const seconds = 200;
 
 const S = 120_000;
 const CODES = ["A01", "A02", "A03", "A04"];
@@ -180,6 +181,81 @@ export default async function (first, check, { steps }) {
 		await button(page, "Undo all").click();
 		await isAgain(page, before);
 		equal(await panel(page).isVisible(), false, "what it told");
+	});
+
+	/** A file that nobody heard, as the person chooses it. */
+	const give = async () => {
+		const chosen = tab.waitForEvent("filechooser");
+		await button(page, "Voice from a file").click();
+		await (await chosen).setFiles({ name: "strange.wav", mimeType: "audio/wav", buffer: Buffer.from(wav(6, talk(), 24000)) });
+	};
+	const key = (key) => tab.evaluate(async (key) => {
+		await fetch(`${new URL("../speak", location.href).pathname}/words`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) });
+	}, key);
+	await check("a file whose words nobody knows is heard first, and who stops that changes nothing", async () => {
+		await tab.route("**/models/speech", (route) => route.fulfill({ json: { ok: true, models: [{ id: "small", bytes: 249e6, here: 0, ready: false, offered: true, site: "models.example" }] } }));
+		await give();
+		const card = tab.locator("#speech");
+		await card.locator("#speech-key").waitFor({ timeout: 9000 });
+		await page.look("file-unheard");
+		await card.locator(".close").click();
+		await page.until(() => document.body.innerText.includes("Its words are not known"), "the person to be told", 5000);
+		equal(await panel(page).isVisible(), false, "what would change");
+		equal(await whole(page), before, "the film");
+		// The made-up service hears "w1" first.
+		await button(page, "Edit").click();
+		await tab.locator("#script textarea").fill("A01. W1.\nA02. Something else.");
+		await tab.locator("#script form .go").click();
+		await key(GROQ_KEY);
+		await give();
+		await panel(page).waitFor({ timeout: 15000 });
+		await page.look("file-heard");
+		equal(await panel(page).locator("h3").textContent(), "1 line gets the new voice", "what it says");
+		await button(page, "Cancel").click();
+		equal(await whole(page), before, "the film");
+		await key("");
+		await tab.unroute("**/models/speech");
+		page.errors = page.errors.filter((text) => !/404 .*\/voice\//.test(text));
+	});
+
+	await check("a recording that was cut off comes into the film later, and is told although the script is shut", async () => {
+		await button(page, "Edit").click();
+		await tab.locator("#script textarea").fill(SCRIPT);
+		await tab.locator("#script form .go").click();
+		await readAll(page, async (what) => {
+			if (what === "all") await button(page, "Record all again").click();
+			else await tab.keyboard.press(what === "next" ? "Enter" : "Backspace");
+		});
+		tab.on("dialog", (one) => one.accept().catch(() => {}));
+		await tab.reload();
+		await tab.waitForFunction(() => globalThis.editor?.openShared);
+		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+		await page.settle();
+		if (await tab.locator("#script").isVisible()) await page.press("Script", "#bar");
+		await tab.locator("#script").waitFor({ state: "hidden", timeout: 4000 });
+		equal(await whole(page), before, "the film before it is kept");
+		await tab.locator("#voice-during").getByRole("button", { name: "Try again" }).click();
+		await panel(page).waitFor({ timeout: 9000 });
+		equal(await panel(page).locator("h3").textContent(), "4 lines have the new voice", "what it says");
+		if (!(await clips(page)).get("l1").name.endsWith("A01")) throw Error("the first line has another name");
+		if (!(await tab.evaluate(() => editor.projectText().includes("A01–A04"))) && !(await tab.locator("#bin").innerText()).includes("A01–A04")) throw Error("the file is not called by all of its lines");
+	});
+
+	await check("what it told does not make each change of the film slow", async () => {
+		const reads = await tab.evaluate(async () => {
+			const { parse } = JSON;
+			let count = 0;
+			JSON.parse = (text, ...more) => {
+				if (String(text).length > 3000) count++;
+				return parse(text, ...more);
+			};
+			document.activeElement.blur();
+			document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", bubbles: true }));
+			await new Promise((done) => setTimeout(done, 1200));
+			JSON.parse = parse;
+			return count;
+		});
+		if (!(reads > 0 && reads <= 3)) throw Error(`the project was read ${reads} times for one change, with 4 lines on the card`);
 	});
 	await check("no errors in the page of the new voice", () => page.noErrors());
 	await page.close();

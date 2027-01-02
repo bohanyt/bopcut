@@ -48,7 +48,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `say(text)` | Something went wrong |
 | `other(name)` | The microphone that was chosen is not there, and this one is open instead. Once, until it was back. It may be missing |
 | `kept(clip, { project, media, name })` | The take is a clip now. It may be missing |
-| `whole(project, { scene, media, name, length, lines })` | `sound.script` for a take of the whole script; `lines` are `[[code, from, to]]` in seconds of it. `allSaid(got, { media, name, lines, told })` gets the answer once it is in the film. `place()` also has `letters` then: how long the line on screen is |
+| `whole(project, { scene, media, name, length, lines })` | `sound.script` for a take of the whole script; `lines` are `[[code, from, to]]` in seconds of it. `allSaid(got, { scene, media, name, lines, told })` gets the answer once it is in the film. `place()` also has `letters` then: how long the line on screen is |
 | `onward()` | The line on screen was said: the script shows the next one, and calls `mark()` |
 | `began()`, `ended()`, `over()` | A take begins; it ends; it starts over, so the script goes back to the line it began with. They may be missing |
 

@@ -80,7 +80,8 @@ export const readAll = () => {
 	goTo(0);
 	recordScript();
 };
-export const canReadAll = () => isShared() && lines.length > 1 && lines.every(({ code }) => code);
+/** Two lines with one code would be refused only after all was said. */
+export const canReadAll = () => isShared() && lines.length > 1 && lines.every(({ code }) => code) && !repeatedCodes(lines).length;
 let onward = () => {};
 let goTo = () => {};
 let takeFocus = () => {};
@@ -191,9 +192,11 @@ export function scriptCard(place, surface) {
 			if (!voice.isOpen()) takeFocus();
 		},
 	});
-	tellAll = (got, { media, length, lines: said, told }) => {
+	tellAll = (got, { scene, media, length, lines: said, told }) => {
+		// A take from before can come into the film while the card is shut.
+		if (!isOpen) turnScript();
 		const letters = new Map(lines.map((line) => [line.code, lettersOf(line)]));
-		void voice.said(got, { ask: { do: "sound.script", scene: where().scene, media, length, lines: said }, odd: oddLines(said, (code) => letters.get(code) ?? 0), told });
+		void voice.said(got, { ask: { do: "sound.script", scene, media, length, lines: said }, odd: oddLines(said, (code) => letters.get(code) ?? 0), told });
 	};
 	takeFocus = () => {
 		const now = document.activeElement;
@@ -619,7 +622,9 @@ export function scriptCard(place, surface) {
 	let phase = "";
 	/** The project as `said` has it, and the wait for it to be still: a drag changes it with every move. */
 	let seen = "";
+	/** And as what is told of a new voice has it. */
 	let heldBy = "";
+	let follows = 0;
 	let due = 0;
 	onFrame(({ state }) => {
 		const now = !place.hidden;
@@ -639,8 +644,13 @@ export function scriptCard(place, surface) {
 			seen = is;
 		}
 		const doing = `${recordingNow()} ${countNow()} ${recorderTells()}`;
-		if (voice.isOpen() && heldBy !== is) setTimeout(voice.follow);
-		heldBy = is;
+		if (voice.isOpen() && heldBy !== is && !follows) {
+			follows = setTimeout(() => {
+				follows = 0;
+				voice.follow();
+			}, 150);
+			heldBy = is;
+		}
 		if (isOpen && phase !== doing) {
 			phase = doing;
 			draw();

@@ -622,7 +622,7 @@ export class Recorder {
 			this.#made = null;
 			void this.#letGo(take, length, null, lines);
 			this.#rest();
-			this.#page.allSaid?.(got, { project: take.project, media: take.media, name: take.name, lines, told: why });
+			this.#page.allSaid?.(got, { project: take.project, scene: take.scene, media: take.media, name: take.name, lines, told: why });
 			return;
 		}
 		const { length, pauses, saves } = this.#made;
@@ -793,8 +793,10 @@ export class Recorder {
 
 	/** Answers `{ clip, take, takes }`: the clip of the take, its number there, and how many that clip has. */
 	async #send(take) {
-		const { project, scene, at, again, instead, between, lines } = take;
-		const length = this.#made.length;
+		const { project, scene, at, again, instead, between } = take;
+		const { length, lines: read } = this.#made;
+		// The page was left while all was read: how far it went is in the marks.
+		const lines = take.whole && read?.length && take.lines?.first === take.lines?.last ? { ...take.lines, last: read[read.length - 1][0] } : take.lines;
 		if (!take.name) {
 			({ name: take.name } = await this.#page.send(project, { do: "sound.take_name", ...lines }));
 			await this.#note(take);

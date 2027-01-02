@@ -179,8 +179,9 @@ test "what can't be done is said, with what to send" {
     assert say_it(mut c, "new", 0.0, script_of(2), r#""lines":[["A01",1,2]]"#).starts_with("It is not known how long \"new\" is")
     assert say_it(mut c, "new", 9.0, script_of(2), r#""lines":[["B01",1,2]]"#).starts_with("The script has no line \"B01\"")
     assert say_it(mut c, "new", 9.0, script_of(2), r#""lines":[["A01",2,1]]"#).starts_with("\"lines\" says which seconds")
-    assert say_it(mut c, "new", 9.0, script_of(2), r#""over":true"#).starts_with("The words of \"new\" are not known")
-    assert say_it(mut c, "new", 9.0, script_of(2), r#""words":{"new":[["hello",1,2]]}"#) == "None of the script's lines is said in \"new\". Nothing changes."
+    assert say_it(mut c, "new", 9.0, script_of(2), r#""over":true"#).starts_with("No words were heard in this recording")
+    assert send(mut c, "script", "{\"media\":\"new\",\"length\":9,\"script\":\"${script_of(2)}\"}").starts_with("The words of \"new\" are not known")
+    assert say_it(mut c, "new", 9.0, script_of(2), r#""words":{"new":[["hello",1,2]]}"#) == "None of the script's lines is said in this recording. Nothing changes."
     assert say_it(mut c, "new", 9.0, "A01. One.\\nA01. Two.", r#""lines":[["A01",1,2]]"#).starts_with("Two lines of the script have the code A01")
 }
 

@@ -237,12 +237,13 @@ export function recordVoices(view) {
 			try {
 				return await post("sound.script", { ...fields, script: scriptOf.text(), lang: document.documentElement.lang, person: true });
 			} catch (error) {
+				if (error.refused) send({ kind: "note", text: error.message });
 				throw error.refused ? new Refused(error.message) : error;
 			}
 		},
-		allSaid(got, { project, media: id, name, lines, told }) {
+		allSaid(got, { project, scene, media: id, name, lines, told }) {
 			if (project !== openId()) return;
-			scriptOf.allSaid(got, { media: id, length: (media.get(id)?.info.len ?? 0) / SECOND, name, lines, told });
+			scriptOf.allSaid(got, { scene, media: id, length: (media.get(id)?.info.len ?? 0) / SECOND, name, lines, told });
 			wordsOfTake(id, name);
 		},
 		onward: () => scriptOf.next(),

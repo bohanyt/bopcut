@@ -770,6 +770,7 @@ priv fn say_script(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         new = given
         again = twice
     } else {
+        if heard.is_empty() && is_person(ask)? { fail no("No words were heard in this recording, so nobody can tell which line is where.") }
         if heard.is_empty() { fail no("The words of \"$media\" are not known, so nobody can say which line is where. Send them once with media.words, or have them heard with text.hear.") }
         let found = match_lines([l.text.clone() for l in script], heard)?
         for r in found.readings {
@@ -784,7 +785,7 @@ priv fn say_script(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         }
     }
     new.retain({ x => file_part(x, length).long > tempo.Time.ZERO })
-    if new.is_empty() { fail no("None of the script's lines is said in \"$media\". Nothing changes.") }
+    if new.is_empty() { fail no(if is_person(ask)? { "None of the script's lines is said in this recording. Nothing changes." } else { "None of the script's lines is said in \"$media\". Nothing changes." }) }
     let keep: Vec<u64> = []
     for code in field_texts(ask, "keep")? {
         let wanted = "${code.upper()}"
@@ -832,7 +833,7 @@ priv fn say_script(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     // Two pictures can part with one line and meet again with the next.
     if has_opened(s, b.p.scenes[0], b.how.frame()) { told.rest.gap = true }
     b.edits = slim(std.mem.take(mut b.edits))
-    if b.edits.is_empty() && told.voices.is_empty() && !told.locked.is_empty() { fail no("Locked, or in a clip that can't be cut, so they keep their former voice: ${codes_said(script, told.locked)}. Nothing else is said in \"$media\", and nothing changes.") }
+    if b.edits.is_empty() && !told.locked.is_empty() && field_flag(ask, "check")? != Option.Some(true) { fail no("Locked, or in a clip that can't be cut, so they keep their former voice: ${codes_said(script, told.locked)}. Nothing else is said in \"$media\", and nothing changes.") }
     answer_script(ask, p, s, script, told, again, besides, changed, mut b)?
 }
 
