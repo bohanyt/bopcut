@@ -50,15 +50,18 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if ids.is_empty() { return sheet.reply() }
     let at = playhead(ask)?
     let all_shown = !ids.any({ id => if s.clip(id) is .Some(c) { !is_shown(c) } else { true } })
-    if all_shown {
+    let films = ids.any({ id => if s.clip(id) is .Some(c) { is_camera(c) } else { false } })
+    if all_shown && !films {
         come_and_go(mut sheet, s, ids)
         loop_parts(mut sheet, s, ids)
     }
     if ids.any({ id => if s.clip(id) is .Some(c) { !self_moving(s, c).is_empty() } else { false } }) { sheet.button("bake", "Turn into keyframes", "Jadikan keyframe", true) }
     key_parts(mut sheet, p, s, ids, at)
     if all_shown {
-        shake_parts(mut sheet, s, ids)
-        held_parts(mut sheet, ask, p, s, ids)
+        // A lamp that shakes is no camera that does, and how a camera is held stands with its other settings.
+        let stage = all_stage(s, ids)
+        if !stage || films { shake_parts(mut sheet, s, ids) }
+        if !stage { held_parts(mut sheet, ask, p, s, ids) }
     }
     more_keys(mut sheet, p, s, ids, at)
     if all_shown { follow_parts(mut sheet, p, s, ids) }
@@ -204,6 +207,7 @@ priv fn key_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: V
 /// What has a line at once: the place and size of a picture, the loudness of a sound.
 priv fn first_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     let c = s.clip(ids[0]) ?? return []
+    if all_stage(s, ids) { return [x.clone() for x in ["x", "y", "z", "opacity"] if works_on_all(s, ids, x)] }
     if is_shown(c) { return [x.clone() for x in FIRST] }
     names_of(s, c)
 }
@@ -216,6 +220,7 @@ priv fn more_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     for name in names_of(s, c) {
         if first.contains(name) || out.contains(name) || name.starts_with("effects.") || name.starts_with("masks.") { continue }
         if name == "content" || name == "shake" || name == "scaleX" || name == "scaleY" || name == "seed" { continue }
+        if !works_on_all(s, ids, name) { continue }
         // Of the many settings of a text only those a person knows by a name.
         if is_text(c) && label_of(name).is_none() { continue }
         out.push(name.clone())

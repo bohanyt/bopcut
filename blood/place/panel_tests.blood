@@ -267,3 +267,22 @@ test "a clip that shows only a box stays so, unless it is the one that is select
     assert wrote(mut c, r#""clip""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face" && c.project.scenes[0].clip("next-face").is_none()
     assert wrote(mut c, r#""next""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face" && half_at(c, "next") == .Top && half_at(c, "next-face") == .Bottom
 }
+
+/// The clip `id` of the film as a camera, a light or the ground of a 3D scene.
+priv fn as_stage(c: project.Client, id: str, kind: str) -> project.Client {
+    let p = c.project.clone()
+    p.scenes[0].space = .Some("3d")
+    for t in mut p.scenes[0].tracks.overlay { for x in mut t.clips { if x.id == id { x.content = .Graphic(kind.clone()) } } }
+    for x in mut p.scenes[0].tracks.main.clips { if x.id == id { x.content = .Graphic(kind.clone()) } }
+    project.Client.alone(p)
+}
+
+test "a camera, a light and a ground show only what does something to them, and nothing has layers in a 3D scene" {
+    let camera = tab_of(as_stage(alone(), "clip", "camera3d"), r#""clip""#)
+    assert camera.starts_with("|choice goesWith=none|") && !camera.contains("scale") && !camera.contains("opacity")
+    let lamp = tab_of(as_stage(alone(), "clip", "light3d"), r#""clip""#)
+    assert lamp.starts_with("|number x=0-|number y=0-|number z=0-|number opacity=100-|choice goesWith=none|") && !lamp.contains("crop:") && !lamp.contains("mirror")
+    // A shape in the same scene has its size and its turns, and nothing of layers.
+    let shape = tab_of(as_stage(alone(), "clip", "rectangle"), r#""clip""#)
+    assert shape.contains("|number scale=100-|") && shape.contains("|number turnY=0-|") && !shape.contains("layer:")
+}

@@ -37,7 +37,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 /// The selected clips that have a look of their own: those in the picture, without the parts of transitions.
 priv fn clips_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
-    for id in ids { if s.clip(id) is .Some(c) { if animation.is_shown(c) && c.links.transition_of.is_none() { out.push(id.clone()) } } }
+    for id in ids { if s.clip(id) is .Some(c) { if animation.is_shown(c) && !animation.is_stage(c) && c.links.transition_of.is_none() { out.push(id.clone()) } } }
     out
 }
 

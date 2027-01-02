@@ -301,3 +301,16 @@ test "a click on the background sets the color of the chroma key" {
     assert wrote(mut c, r#""one""#, "keyColor:one:green-screen", "0.1 0.2 #12c050") == "ok Set color" && clip(c, "one").effects[0].params.text("color") == .Some("#12c050")
     assert wrote(mut c, r#""one""#, "keyColor:one:green-screen", "0.1 0.2") == "Click the background in the picture."
 }
+
+/// The clip `id` of the film as a camera, a light or the ground of a 3D scene.
+priv fn as_stage(c: project.Client, id: str, kind: str) -> project.Client {
+    let p = c.project.clone()
+    p.scenes[0].space = .Some("3d")
+    for t in mut p.scenes[0].tracks.overlay { for x in mut t.clips { if x.id == id { x.content = .Graphic(kind.clone()) } } }
+    for x in mut p.scenes[0].tracks.main.clips { if x.id == id { x.content = .Graphic(kind.clone()) } }
+    project.Client.alone(p)
+}
+
+test "a camera and a lamp have no look of a picture" {
+    for kind in ["camera3d", "light3d", "ground3d"] { assert !panel_of(as_stage(project.Client.alone(film()), "one", kind), r#""one""#).contains("blend") }
+}

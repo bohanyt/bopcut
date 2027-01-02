@@ -257,3 +257,20 @@ test "a text that types itself offers a cursor and its sound, and no other does"
     assert shown(c, asked(r#""hook","word""#, 0, "")).contains("|switch cursor=|")
     assert !shown(c, asked(r#""hook","box""#, 0, "")).contains("button typing")
 }
+
+/// The clip `id` of the film as a camera, a light or the ground of a 3D scene.
+priv fn as_stage(c: project.Client, id: str, kind: str) -> project.Client {
+    let p = c.project.clone()
+    p.scenes[0].space = .Some("3d")
+    for t in mut p.scenes[0].tracks.overlay { for x in mut t.clips { if x.id == id { x.content = .Graphic(kind.clone()) } } }
+    for x in mut p.scenes[0].tracks.main.clips { if x.id == id { x.content = .Graphic(kind.clone()) } }
+    project.Client.alone(p)
+}
+
+test "a camera shakes and has the keyframes of where it is, and a lamp comes and goes" {
+    let camera = shown(as_stage(project.Client.alone(film()), "box", "camera3d"), asked(r#""box""#, 0, ""))
+    assert camera.starts_with("|text keys=title|number x=0-|number y=0-|number z=0-|text moves=title|choice shake=off|more keysMore=|") && camera.contains("|number cameraOrbit=")
+    assert !camera.contains("scale") && !camera.contains("opacity") && !camera.contains("choice held") && !camera.contains("choice in=")
+    let lamp = shown(as_stage(project.Client.alone(film()), "box", "light3d"), asked(r#""box""#, 0, ""))
+    assert lamp.starts_with("|choice in=none|") && lamp.contains("|number opacity=100-|") && !lamp.contains("scale") && !lamp.contains("shake")
+}
