@@ -190,6 +190,7 @@ export async function openWindow(bytes, width, height, reduced) {
  */
 export async function newHost() {
 	const start = async () => {
+		const made = size;
 		const window = await openInner(
 			compiled.module,
 			size.width,
@@ -209,6 +210,7 @@ export async function newHost() {
 			{ handle: window.handle, names: NAMES },
 		);
 		module.window = window;
+		module.size = made;
 		return module;
 	};
 	const made = new Host(compiled, {
@@ -266,6 +268,8 @@ function adopt() {
 	if (daylight.matches) tell({ kind: "outside", light: true });
 	if (settings) tell({ kind: "settings", text: settings });
 	tell({ kind: "quality", name: quality });
+	// The window of the browser may have changed while this one was made and its project was on its way.
+	if (host.module.size !== size) inner.step(performance.now(), EV.resize, 0, Math.round(size.width * 16), Math.round(size.height * 16));
 }
 
 /** The host of the open project. */
@@ -292,10 +296,10 @@ function stop() {
 }
 
 function step(now, kind = 0, mods = 0, a = 0, b = 0) {
+	if (kind === EV.resize) size = { ...size, width: a / 16, height: b / 16 };
 	// While a new window starts, the last frame stays.
 	if (starting && hosted) return hosted.frame;
 	if (broken || starting) return stop();
-	if (kind === EV.resize) size = { ...size, width: a / 16, height: b / 16 };
 	// The host leaves these out.
 	if (kind === EV.down || kind === EV.move || kind === EV.up)
 		mods |= withPointer;

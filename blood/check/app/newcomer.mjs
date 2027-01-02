@@ -189,6 +189,23 @@ const PARTS = {
 			await until((clips) => window.editor.report().clips > clips, clips, 120000);
 			return `${(await report()).clips} clips`;
 		}, 150000);
+		await step("a video of an old camera is converted, and again out of the file on this computer", async () => {
+			const kept = () => page.evaluate(async (project) => (await (await fetch(new URL(`../media/${project}`, location.href), { cache: "no-store" })).json()).files.find(({ name }) => name.startsWith("camera")), told.project);
+			await drop(join(files, "camera.avi"), [180, 250]);
+			const tile = page.locator('#bin .tile[aria-label^="camera"]');
+			await tile.waitFor({ timeout: 60000 });
+			const first = await kept();
+			if (!first.original) throw Error("the editor does not know where it lies");
+			await tile.click({ button: "right" });
+			await page.getByText("Convert again", { exact: true }).click();
+			for (const end = Date.now() + 40000; (await kept()).stamp === first.stamp; await sleep(300)) if (Date.now() > end) throw Error("it is the same file as before");
+			// The link that was refused before keeps its line until somebody closes it.
+			await until(() => !document.querySelector(".coming:not(.failed)")).catch(async () => {
+				const stays = await page.evaluate(() => [...document.querySelectorAll(".coming:not(.failed)")].map((one) => `<${one.localName}> "${one.querySelector(".label")?.textContent ?? ""}" "${one.querySelector(".side")?.textContent ?? ""}" in ${one.parentElement?.id || one.parentElement?.localName}`).join(", "));
+				throw Error(`a line that something is on its way stays: ${stays || "none any more"}`);
+			});
+			return `${first.width} x ${first.height}, ${first.duration} s`;
+		});
 		await step("a line is recorded", async () => {
 			await page.locator('#bar [data-key="script"]').click();
 			const typed = page.locator("#script textarea");

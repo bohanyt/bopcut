@@ -356,7 +356,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #type-in .reach { fill: transparent; stroke: transparent; stroke-width: 16; pointer-events: all; cursor: text; }
 #type-in .box { fill: none; stroke: rgb(255 255 255 / 0.75); stroke-width: 1; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9)); }
 #type-in .marks { fill: var(--accent); fill-opacity: 0.45; }
-#type-in .coming { fill: #fff; stroke: rgb(0 0 0 / 0.6); stroke-width: 0.5; }
+#type-in .unfinished { fill: #fff; stroke: rgb(0 0 0 / 0.6); stroke-width: 0.5; }
 #type-in .caret { fill: none; stroke: #fff; stroke-width: 2; }
 #type-in .edge { stroke: rgb(0 0 0 / 0.7); stroke-width: 4; }
 /* Takes the keys at the caret, unseen. Not smaller than 16 points: some phones come closer to a field with less. */

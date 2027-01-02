@@ -87,6 +87,7 @@ fn Editor.follow_waves(mut s: Editor) {
     if here != s.waves_of || s.next_wave > MOST_WAVES {
         s.waves_of = here
         s.waves = Map.new()
+        s.looks += 1
         // After the last number come the first ones again.
         if s.next_wave > MOST_WAVES { s.next_wave = 0 }
     }

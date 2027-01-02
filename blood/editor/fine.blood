@@ -125,7 +125,7 @@ priv fn Editor.fine_frames(mut s: Editor, id: str, fine: timeline.Fine, by: i64,
     let start = c.start.ticks
     let end = c.end().ticks
     let near = s.with_touching(id)
-    let points = s.points_near(near, fine != .Slide, free)
+    let points = s.points_near(near, fine != .Slide, free, [time(start + by), time(end + by)])
     let reach = time(s.ticks(SNAP_PT))
     let go = by
     if fine is .Roll { side } {

@@ -286,7 +286,7 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     let about = s.about(s.playhead)
     let was = s.work.project.current_scene.clone()
     let cuts = s.transitions()
-    s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", d.text)
+    s.message_for(d.key, d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", d.text)
     if writes && !d.held {
         s.fixed = s.one_word_since(before)
         s.panels_for = ""
@@ -337,12 +337,15 @@ fn Editor.panel_drop(mut s: Editor, feature: str, key: str, x: f32, y: f32) {
 
 /// Sends a message of a panel and shows why it was refused. The answer can name clips to select and a moment for
 /// the playhead.
-fn Editor.message(mut s: Editor, place: str, feature: str, does: str, first: str, body: str) {
+fn Editor.message(mut s: Editor, place: str, feature: str, does: str, first: str, body: str) { s.message_for("", place, feature, does, first, body) }
+
+/// The same for what was done to the part `key` of a panel.
+fn Editor.message_for(mut s: Editor, key: str, place: str, feature: str, does: str, first: str, body: str) {
     // The name goes into the call as it is.
     if !shell.is_feature(feature) { return }
     let (to, more) = s.addressed(place, feature)
     let name = "${to}.${does}"
-    let given = s.given(name)
+    let given = if needs_nothing(name, key) { "" } else { s.given(name) }
     let _ = s.make("\"do\":\"${name}\",${first}${more}${given},\"mode\":\"forced\"", body) catch { no => { s.note = no.why.clone(); return } }
     if s.made.is_empty() { return }
     let answer = first_line(s.made[s.made.len() - 1].answer)

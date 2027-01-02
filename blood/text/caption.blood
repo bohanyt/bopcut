@@ -763,6 +763,15 @@ priv fn shown_words(c: project.Clip) -> Vec<project.Word> {
     out
 }
 
+/// How many words that are.
+priv fn count_shown(c: project.Clip) -> u64 {
+    let .Text(.Some(caption)) = c.content else { return 0 }
+    let zero = c.start.sub(c.trim_start)
+    let count: u64 = 0
+    for w in caption.words { if zero.add(tempo.Time.seconds(w.end)) > c.start && zero.add(tempo.Time.seconds(w.start)) < c.end() { count += 1 } }
+    count
+}
+
 priv fn words_text(c: project.Clip) -> str { c.params.text("content") ?? "" }
 
 /// The edits that make the caption `old` into `new`: its words, its text, its name when it is called after them, and its times.

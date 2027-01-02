@@ -580,10 +580,10 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {
     s.drag = .Some(move d)
 }
 
-/// What dragged clips stick to: nothing while snapping is off, or for a `free` drag.
-fn Editor.points_near(s: Editor, moving: Vec<str>, trims: bool, free: bool) -> Vec<timeline.SnapPoint> {
+/// What dragged clips stick to near one of `times`, where their edges would be: nothing while snapping is off, or for a `free` drag.
+fn Editor.points_near(s: Editor, moving: Vec<str>, trims: bool, free: bool, times: Vec<tempo.Time>) -> Vec<timeline.SnapPoint> {
     if free || !s.settings.snaps { return [] }
-    timeline.snap_points(s.work.project.scenes[s.here], timeline.How.of(s.work.project), timeline.SnapTo { moving: moving.clone(), trims, playhead: .Some(time(s.playhead)), beats: s.beat_times(moving), wordless: s.settings.wordless.clone() })
+    timeline.snap_points(s.work.project.scenes[s.here], timeline.How.of(s.work.project), timeline.SnapTo { moving: moving.clone(), trims, playhead: .Some(time(s.playhead)), beats: s.beat_times(moving), wordless: s.settings.wordless.clone(), near: times.clone(), reach: time(s.ticks(SNAP_PT)) })
 }
 
 /// The edits for the held clips with the pointer at `x` from the left of the window and `y` from the top of the tracks.
@@ -594,7 +594,7 @@ priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32, free: bool) -> Ve
     let c = s.scene().clip_at(at) ?? fail .NoClip { id: d.id.clone() }
     let start = c.start.ticks
     let end = c.end().ticks
-    let points = s.points_near(d.ids, d.grip != .Body, free)
+    let points = s.points_near(d.ids, d.grip != .Body, free, [time(start + by), time(end + by)])
     let reach = time(s.ticks(SNAP_PT))
     if d.grip == .Body {
         let to = timeline.snap_clip(how, points, time(start + by), time(end - start), reach)
@@ -697,7 +697,7 @@ fn Editor.spot_for_file(s: Editor, x: f32, y: f32) -> (i64, str) {
     let (at, track) = s.spot_at(x, y)
     let over_picture = s.over_picture(x, y)
     let below = !over_picture && y - s.tracks_y() + s.down >= s.rows_h()
-    if !over_picture { if timeline.snap(s.points_near([], false, false), time(at), time(s.ticks(SNAP_PT))) is .Some(point) { at = s.on_frame(point.time.ticks) } }
+    if !over_picture { if timeline.snap(s.points_near([], false, false, [time(at)]), time(at), time(s.ticks(SNAP_PT))) is .Some(point) { at = s.on_frame(point.time.ticks) } }
     let end: i64 = 0
     for c in s.scene().tracks.main.clips { end = std.num.max(end, c.end().ticks) }
     (at, if track.is_empty() && below && at >= end { s.scene().tracks.main.id.clone() } else { track })
@@ -741,6 +741,7 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
         if s.waiting[i].seen is .Some(seen) { turn_as_seen(mut clip, seen) }
     }
     s.files.insert(media.id.clone(), move media)
+    s.looks += 1
     s.stale = true
     let drop = s.waiting[i].drop
     if drop != 0 {
@@ -752,11 +753,37 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
     let to = s.scene_for(w) ?? return
     clip.start = time(s.begins_at(to, clip, w.at))
     w.at = clip.start.ticks
-    let started = s.begun_with(to, [clip.clone()])
-    let edits = s.put_on(to, how, move clip, w.track, w.at) catch { why => { s.note = why.message(); return } }
-    let new = timeline.new_clips(edits)
-    edits.append_move(move started)
+    let edits = s.begun_with(to, [clip.clone()])
+    let more = if edits.is_empty() { s.put_on(to, how, move clip, w.track, w.at) catch { why => { s.note = why.message(); return } } } else {
+        // The first of the film: it lies on the pictures of the film that it gives its rate.
+        let begun = s.once_begun(edits) ?? return
+        s.lay_on(mut clip, begun.settings.fps)
+        timeline.let_go(begun.scenes[to], timeline.How.of(begun), mut s.ids, move clip, w.track) catch { why => { s.note = why.message(); return } }
+    }
+    let new = timeline.new_clips(more)
+    edits.append_move(move more)
     s.put_there(to, "Add ${w.name}", move edits, move new, s.fill("Added {1}", w.name))
+}
+
+/// The project as it is after these edits.
+priv fn Editor.once_begun(s: Editor, edits: Vec<project.Edit>) -> Option<project.Project> {
+    let p = s.work.project.clone()
+    let _ = p.apply_all(edits.clone()) catch { _why => return .None }
+    .Some(move p)
+}
+
+/// Lays the times of a new clip on the pictures of a film with this rate.
+priv fn Editor.lay_on(s: Editor, mut c: project.Clip, rate: tempo.Rate) {
+    let grid = rate.grid()
+    c.start = grid.nearest(c.start)
+    if c.source_duration.is_none() { c.duration = grid.nearest(c.duration).max(grid.frame()); return }
+    let long = if s.file_of(c) is .Some(m) { m.len } else { return }
+    let length = grid.nearest(time(long)).max(grid.frame())
+    let is_whole = c.trim_start == tempo.Time.ZERO && c.trim_end == tempo.Time.ZERO
+    c.source_duration = .Some(length)
+    c.duration = if is_whole { length } else { grid.nearest(c.duration).max(grid.frame()).min(length) }
+    c.trim_start = c.trim_start.min(length.sub(c.duration))
+    c.trim_end = length.sub(c.duration).sub(c.trim_start)
 }
 
 /// What a scene that shows nothing yet gets from its first files: the name of the project, and its frame, which is that of
@@ -770,7 +797,7 @@ priv fn Editor.begun_with(s: Editor, to: u64, clips: Vec<project.Clip>) -> Vec<p
             // A 3D model has no frame of its own.
             if !fits || c.params.text("modelPlacement").is_some() { continue }
             let m = s.file_of(c) ?? continue
-            let size = timeline.frame_after_file(s.work.project, to, m.width ?? 0.0, m.height ?? 0.0, still)
+            let size = timeline.frame_after_file(s.work.project, to, m.width ?? 0.0, m.height ?? 0.0, m.fps ?? 0.0, still)
             edits.append_move(move size)
             return edits
         }
@@ -803,17 +830,19 @@ priv fn Editor.put_aimed(mut s: Editor, to: u64, label: str, clips: Vec<project.
     s.held_note = .None
     s.open_step(label)
     let scene = s.work.project.scenes[to].id.clone()
-    let how = timeline.How.of(s.work.project)
     let new: Vec<str> = []
     let at = w.at
     let track = w.track.clone()
     let begun = s.begun_with(to, clips)
     // As it is shown while they are held: by the film as it was then.
     let sounds_at: Vec<i64> = [s.begins_at(to, c, w.at) for c in clips]
+    let is_first = !begun.is_empty()
     let _ = s.put(scene, move begun) catch { why => { s.drop_step(); fail why } }
+    let how = timeline.How.of(s.work.project)
     for i in 0..clips.len() {
         let sounds = clips[i].content is .Sound(_)
         let one = clips[i].clone()
+        if is_first { s.lay_on(mut one, how.fps) }
         one.start = time(if sounds { sounds_at[i] } else { at })
         let start = one.start.ticks
         let on = if sounds { w.track.clone() } else { track.clone() }
@@ -926,9 +955,13 @@ priv fn Editor.place_drop(mut s: Editor, drop: u64) {
     }
     let at = w.playhead
     for c in clips { at = std.num.min(at, s.begins_at(to, c, at)) }
-    let edits = timeline.add_all(s.work.project.scenes[to], timeline.How.of(s.work.project), mut s.ids, clips, time(at)) catch { why => { s.note = why.message(); return } }
-    let new = timeline.new_clips(edits)
-    let begun = s.begun_with(to, clips)
-    edits.append_move(move begun)
+    let edits = s.begun_with(to, clips)
+    let more = if edits.is_empty() { timeline.add_all(s.work.project.scenes[to], timeline.How.of(s.work.project), mut s.ids, clips, time(at)) catch { why => { s.note = why.message(); return } } } else {
+        let begun = s.once_begun(edits) ?? return
+        for i in 0..clips.len() { s.lay_on(mut clips[i], begun.settings.fps) }
+        timeline.add_all(begun.scenes[to], timeline.How.of(begun), mut s.ids, clips, time(at)) catch { why => { s.note = why.message(); return } }
+    }
+    let new = timeline.new_clips(more)
+    edits.append_move(move more)
     s.put_there(to, label, move edits, move new, move note)
 }

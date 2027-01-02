@@ -68,6 +68,8 @@ export function panelIn(box, surface, act) {
 	let of = "";
 	let shape = "";
 	let shown = [];
+	/** The tiles of files that stand here or stood here, by their feature: a film can have hundreds, and a list that got another button keeps them. */
+	const files = new Map();
 	/** The part that is being dragged, and its value that was not told yet. */
 	let held = null;
 	let waiting = null;
@@ -286,14 +288,26 @@ export function panelIn(box, surface, act) {
 
 	function build(parts) {
 		shown = [];
-		const top = document.createDocumentFragment();
-		let into = top;
+		const top = [];
+		const onTop = { append: (element) => top.push(element) };
+		let into = onTop;
 		let together = null;
+		/** What goes into each of the boxes, which is done once all of it is known. */
+		const boxes = new Map();
+		const had = files.get(of) ?? new Map();
+		const have = new Map();
+		const makeOf = (one) => KINDS[one.kind]?.(one, hands, of) ?? {};
+		const makeTile = (part) => {
+			const like = likeTile(part);
+			const made = (!have.has(like) && had.get(like)) || makeOf(part);
+			made.element.hidden = false;
+			have.set(like, made);
+			return made;
+		};
 		for (const part of parts) {
-			const makeOf = (one) => KINDS[one.kind]?.(one, hands, of) ?? {};
-			const made = withMoves(part, makeOf(part), makeOf, hands, of);
+			const made = part.kind === "tile" && part.media ? makeTile(part) : withMoves(part, makeOf(part), makeOf, hands, of);
 			shown.push(made);
-			if (part.kind === "end" || part.kind === "more") into = top;
+			if (part.kind === "end" || part.kind === "more") into = onTop;
 			if (!made.element) {
 				together = null;
 				continue;
@@ -301,8 +315,14 @@ export function panelIn(box, surface, act) {
 			made.element.dataset.key = part.key;
 			const name = boxFor(part);
 			if (name) {
-				if (together?.className !== name) into.append((together = make("div", { className: name })));
-				together.append(made.element);
+				if (together?.className !== name) {
+					// A tile that stays brings its box along, with those beside it.
+					const old = made.element.parentNode;
+					together = old?.className === name && !boxes.has(old) ? old : make("div", { className: name });
+					into.append(together);
+					boxes.set(together, []);
+				}
+				boxes.get(together).push(made.element);
 			} else {
 				together = null;
 				into.append(made.element);
@@ -310,7 +330,9 @@ export function panelIn(box, surface, act) {
 			if (made.below) into.append(made.below);
 			if (made.inside) into.append((into = made.inside));
 		}
-		box.replaceChildren(top);
+		files.set(of, have);
+		for (const [one, inside] of boxes) stand(one, inside);
+		stand(box, top);
 	}
 
 	function refresh() {
@@ -337,6 +359,20 @@ export function panelIn(box, surface, act) {
 	}
 	return { show, refresh, reveal, drawTiles };
 }
+
+/** Brings the elements of `box` to these, in this order, and leaves alone what stands right: taking a list out and putting it back lays all of it out again. */
+function stand(box, wanted) {
+	const stay = new Set(wanted);
+	for (const one of [...box.childNodes]) if (!stay.has(one)) one.remove();
+	let next = box.firstChild;
+	for (const one of wanted) {
+		if (one === next) next = next.nextSibling;
+		else box.insertBefore(one, next);
+	}
+}
+
+/** All that the tile of a file is made with. Its words are set each time. */
+const likeTile = ({ key, twice, media: id, drag, draws, shape, letters, picture: address, opens, many }) => JSON.stringify([key, twice, id, drag, draws, shape, letters, address, opens, !!many, inHand().fingers]);
 
 /** What makes a part another element, and not the same one with other words. */
 const shapeOf = (part) => [

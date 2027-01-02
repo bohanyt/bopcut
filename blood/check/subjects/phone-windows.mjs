@@ -214,12 +214,21 @@ export default async function (computer, check, { steps }) {
 		if (await box("#sheet")) await hand.press(key("sheet", "close"));
 		await hand.press(key("player", "undo"));
 		equal((await page.report()).clips, clips, "clips after one undo");
-		// The way out without doing anything.
 		await hand.press(key("bar", "open media"));
 		await page.wait(250);
-		await hand.hold(...(await hand.where(tile(0))), 650);
+		const chooseFirst = async () => {
+			await hand.hold(...(await hand.where(tile(0))), 650);
+			await page.wait(300);
+			await hand.press("#tile-menu button");
+		};
+		await chooseFirst();
+		equal(await said(), "1 dipilih", "the row before its file goes");
+		await tab.evaluate(async (id) => (await import("./media.js")).media.remove(id), files[0]);
 		await page.wait(300);
-		await hand.press("#tile-menu button");
+		await gone("#chosen");
+		await page.haveFiles();
+		// The way out without doing anything.
+		await chooseFirst();
 		await hand.press(key("chosen", "chosen none"));
 		await gone("#chosen");
 		await hand.press(key("sheet", "close"));

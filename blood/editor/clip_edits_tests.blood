@@ -86,8 +86,11 @@ test "the shots of a video are asked for from its menu, and their cuts are marke
     assert p.app.menu.is_none() && p.app.note == "" && p.app.work.project.revision == revision
     p.tell("{\"kind\":\"shots\",\"clip\":\"c1\",\"at\":[120000,240000],\"off\":[false,true]}")
     assert p.app.shots.clip == "c1" && p.app.shots.at == [120000, 240000] && p.app.has_shot_marks("c1") && !p.app.has_shot_marks("c2")
+    // The clip was drawn without them a moment before.
+    let marked = clip(1, 1).child("marked")
+    assert p.shows(marked)
     p.tell("{\"kind\":\"shots\",\"clip\":\"\",\"at\":[],\"off\":[]}")
-    assert !p.app.has_shot_marks("c1")
+    assert !p.app.has_shot_marks("c1") && !p.shows(marked)
 }
 
 test "Follow the face is for a video, and waits for a click in its picture" {

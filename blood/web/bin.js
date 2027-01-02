@@ -4,6 +4,7 @@ import { ready, send, wake } from "./bridge.js";
 import { isChosen } from "./chosen.js";
 import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
+import { infoFor } from "./rate.js";
 import { howMany, missingFiles, RELINK } from "./missing.js";
 import { bringPicture, openLinks } from "./links.js";
 import { isPicture } from "./drop-parse.js";
@@ -150,20 +151,32 @@ export const chooseCaptions = () => chooseFiles(SUBTITLES);
 export async function bringIn(files) {
 	const same = [];
 	const missed = [];
-	for (const one of files) {
-		const file = (await lottieOf(one)) ?? one;
-		if (isProjectFile(file)) {
-			await openProjectFile(file);
-			continue;
-		}
+	const group = {};
+	const takes = async (file) => {
 		try {
 			if (isSubtitles(file)) await takeSubtitles(file);
-			else if ((await bring(file))?.isSame) same.push(file.name);
+			else if ((await bring(file, group))?.isSame) same.push(file.name);
 		} catch (error) {
+			// Who stopped it knows that.
+			if (error.isStop) return;
 			missed.push(`${file.name}: ${error.message}`);
 			send({ kind: "note", text: cannotOpen(file.name, error) });
 		}
+	};
+	// All at once, so that those that wait for something are seen waiting.
+	let all = [];
+	for (const one of files) {
+		const file = (await lottieOf(one)) ?? one;
+		if (!isProjectFile(file)) {
+			all.push(takes(file));
+			continue;
+		}
+		// What came before it goes into the project that is open now.
+		await Promise.all(all);
+		all = [];
+		await openProjectFile(file);
 	}
+	await Promise.all(all);
 	if (missed.length && files.length > 1)
 		send({ kind: "note", text: `${say(`${files.length - missed.length} of ${files.length} files added. ${missed.length} could not be opened.`, `${files.length - missed.length} dari ${files.length} file ditambahkan. ${missed.length} tidak bisa dibuka.`)} ${missed[0]}` });
 	else if (same.length) send({ kind: "note", text: sameIn(same) });
@@ -237,5 +250,7 @@ async function openAs(ticket, id, file, part = null, seen = null) {
 		if (media.get(id) !== file) return send({ kind: "failed", ticket, why: say("another project was opened", "proyek lain dibuka") });
 		if (shape) send({ kind: "shape", media: id, json: JSON.stringify(shape) });
 	}
-	send({ kind: "opened", ticket, what: file.what, media: file.info });
+	const info = await infoFor(id);
+	if (!info) return send({ kind: "failed", ticket, why: say("another project was opened", "proyek lain dibuka") });
+	send({ kind: "opened", ticket, what: file.what, media: info });
 }

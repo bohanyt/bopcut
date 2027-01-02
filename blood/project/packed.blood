@@ -1,0 +1,131 @@
+/// The lists of edits that the history keeps, made small. When a track closes up after a cut there is an edit for each clip
+/// behind it: half a megabyte in a film of two hours, twice, and 200 such steps are kept. They say nearly the same in every
+/// line, so what stood before is named by where it stood: a sixth is left. The text that comes out is the one that went
+/// in, byte for byte.
+namespace project
+
+priv struct Packed {
+    /// A short text stays as it is, and `bytes` is empty.
+    priv plain: str = ""
+    priv bytes: Vec<u8> = []
+    /// How long the text is.
+    priv long: u64 = 0
+}
+
+/// Shorter texts are not worth it.
+priv const SHORT: u64 = 4000
+/// As many bytes have to be the same.
+priv const LEAST_SAME: u64 = 6
+/// Places that are remembered, by a number made of the four bytes there.
+priv const PLACES: u64 = 8192
+/// No text that is packed is longer than this: whoever says so hands in something else.
+priv const LONGEST: u64 = 1_000_000_000
+
+priv fn packed(text: str) -> Packed {
+    if text.len() < SHORT || text.len() > LONGEST { return Packed { plain: text.clone() } }
+    let bytes = squeezed(text)
+    if bytes.len() > text.len() / 2 { Packed { plain: text.clone() } } else { Packed { bytes, long: text.len() } }
+}
+
+priv fn unpacked(p: Packed) -> str {
+    if p.bytes.is_empty() { return p.plain.clone() }
+    std.text.from_utf8_lossy(stretched(p.bytes, p.long) ?? [])
+}
+
+priv fn push_count(mut out: Vec<u8>, n: u64) {
+    let left = n
+    while left >= 128 {
+        out.push((left & 127 | 128).to_u8())
+        left = left >> 7
+    }
+    out.push(left.to_u8())
+}
+
+/// One after the other: how many bytes come as they are, those, how many are the same as before, and how far back that is.
+/// No bytes that are the same: the end.
+priv fn squeezed(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let places: Vec<u32> = [0u32 for _ in 0..PLACES]
+    let i: u64 = 0
+    let from: u64 = 0
+    while i + LEAST_SAME <= data.len() {
+        let four = data[i].to_u64() | data[i + 1].to_u64() << 8 | data[i + 2].to_u64() << 16 | data[i + 3].to_u64() << 24
+        let place = ((four * 2654435761) >> 19) & (PLACES - 1)
+        let seen = places[place].to_u64()
+        places[place] = (i + 1).to_u32()
+        if seen > 0 {
+            let before = seen - 1
+            let same: u64 = 0
+            while i + same < data.len() && data[before + same] == data[i + same] { same += 1 }
+            if same >= LEAST_SAME {
+                push_count(mut out, i - from)
+                for k in from..i { out.push(data[k]) }
+                push_count(mut out, same)
+                push_count(mut out, i - before)
+                i += same
+                from = i
+                continue
+            }
+        }
+        i += 1
+    }
+    push_count(mut out, data.len() - from)
+    for k in from..data.len() { out.push(data[k]) }
+    push_count(mut out, 0)
+    out
+}
+
+/// A count and where it ends, or nothing when the bytes end before.
+priv fn packed_count(data: [u8], at: u64) -> Option<(u64, u64)> {
+    let n: u64 = 0
+    let shift: u64 = 0
+    let i = at
+    while i < data.len() && shift < 42 {
+        n = n | (data[i].to_u64() & 127) << shift
+        i += 1
+        if data[i - 1] < 128 { return .Some((n, i)) }
+        shift += 7
+    }
+    .None
+}
+
+/// What `squeezed` was given, or nothing for bytes that are not its own or make another length.
+priv fn stretched(data: [u8], long: u64) -> Option<Vec<u8>> {
+    if long > LONGEST { return .None }
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    loop {
+        let (plain, start) = packed_count(data, at)?
+        if plain > data.len() - start || out.len() + plain > long { return .None }
+        for k in start..start + plain { out.push(data[k]) }
+        let (same, next) = packed_count(data, start + plain)?
+        if same == 0 { return if out.len() == long && next == data.len() { .Some(out) } else { .None } }
+        let (back, end) = packed_count(data, next)?
+        if back == 0 || back > out.len() || out.len() + same > long { return .None }
+        let first = out.len() - back
+        for k in 0..same {
+            let one = out[first + k]
+            out.push(one)
+        }
+        at = end
+    }
+}
+
+/// How a packed list stands in the JSON of a history, in place of the list: a text, `LENGTH:BASE64`.
+priv fn push_packed(mut out: std.bytes.Bytes, p: Packed) {
+    if p.bytes.is_empty() { out.push_str(p.plain); return }
+    out.push_str("\"${p.long}:")
+    out.push_str(std.enc.base64_str(p.bytes, .Standard))
+    out.push_byte('"')
+}
+
+/// The other way round. Nothing when it is not the JSON of a list.
+priv fn packed_from(text: str) -> Option<Packed> {
+    let parts = text.split_once(":") catch { std.NotFound { .. } => return .None }
+    let long = std.num.parse_i64(parts.before) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(parts.after), .Standard) catch { std.Malformed { .. } => return .None }
+    let all = std.text.from_utf8_slice(stretched(bytes, std.num.max(long, 0).to_u64())?) catch { std.Malformed { .. } => return .None }
+    let doc = std.json.Doc.parse(all) catch { _bad => return .None }
+    if !doc.root().is_array() { return .None }
+    .Some(packed(all))
+}
