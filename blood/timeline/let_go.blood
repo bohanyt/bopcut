@@ -1,0 +1,51 @@
+/// Where a file goes that a person let go over the timeline or brought to the playhead.
+namespace timeline
+
+/// Puts in a new clip at its own start, on the track `over` or beside it. A picture or a video for which that track has no
+/// room goes right above it, and over a track for something else right below that: captions and titles stay on top.
+/// Without a track it is the first one for it with room, or a new one right above the other pictures. A sound goes on its
+/// track, or to one with room.
+pub fn let_go(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, over: str) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let to: Where = .Auto
+    if home(clip.content) != .Some(.Video) {
+        let row = w.rows.find_index({ r => r.id == over })
+        if row is .Some(k) && .Some(w.rows[k].kind.clone()) == home(clip.content) && has_room(s, w, k, clip) { to = .On { track: over.clone() } }
+    } else if w.order.any({ row => w.rows[row].kind == .Video && has_clips(w, row) }) {
+        // Without one, the first picture of a scene starts its main track.
+        clip.start = clip.start.max(tempo.Time.ZERO)
+        to = if w.order.find_index({ row => w.rows[row].id == over }) is .Some(held) { beside(s, w, clip, held) } else { on_top(s, w, clip) }
+    }
+    add(s, how, mut ids, move clip, move to)?
+}
+
+priv fn has_room(s: project.Scene, w: Work, row: u64, c: project.Clip) -> bool { !w.rows[row].locked && !is_unseen(s, w.rows[row]) && is_free(w, row, c.start, c.end()) }
+
+/// Where in the order the tracks for pictures are, from top to bottom. The main track is the last of them.
+priv fn for_pictures(w: Work) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for k in 0..w.order.len() { if w.rows[w.order[k]].kind == .Video { out.push(k) } }
+    out
+}
+
+priv fn on_row_at(w: Work, k: u64) -> Where { .On { track: w.rows[w.order[k]].id.clone() } }
+priv fn above_row_at(w: Work, k: u64) -> Where { .New { at: .Before { track: w.rows[w.order[k]].id.clone() } } }
+
+priv fn on_top(s: project.Scene, w: Work, c: project.Clip) -> Where {
+    let main = main_row(w)
+    // What begins where the main track ends goes on there.
+    if c.start == row_end(w, main) && has_room(s, w, main, c) { return on_row_at(w, order_of(w, main)) }
+    let all = for_pictures(w)
+    for k in all { if has_room(s, w, w.order[k], c) { return on_row_at(w, k) } }
+    above_row_at(w, all[0])
+}
+
+/// For a clip that was let go on the track that is at `held` in the order.
+priv fn beside(s: project.Scene, w: Work, c: project.Clip, held: u64) -> Where {
+    let all = for_pictures(w)
+    // Over something else it is the next one below. Below the main track there is none.
+    let i = all.find_index({ k => k >= held }) ?? all.len() - 1
+    if has_room(s, w, w.order[all[i]], c) { return on_row_at(w, all[i]) }
+    if i > 0 && all[i] == held && all[i - 1] + 1 == held && has_room(s, w, w.order[all[i - 1]], c) { return on_row_at(w, all[i - 1]) }
+    above_row_at(w, all[i])
+}

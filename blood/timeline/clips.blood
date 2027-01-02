@@ -100,6 +100,33 @@ pub fn name_after_file(p: project.Project, file: str) -> Vec<project.Edit> {
     [name_edit(bare.trim(), true)]
 }
 
+/// The frame for a scene that shows nothing yet, after the picture that comes first, `width` by `height` as it is seen: a
+/// video from a phone stands, and so does the film. A `still` picture gives only its shape, as photos are larger than films and
+/// stickers smaller. Nothing where somebody chose a frame, and for a compound clip.
+pub fn frame_after_file(p: project.Project, scene: u64, width: f64, height: f64, still: bool) -> Vec<project.Edit> {
+    let s = p.scenes[scene]
+    let shows = s.track_places().any({ place => !(place is .Audio(_)) && (if s.track_at(place) is .Some(t) { !t.clips.is_empty() } else { false }) })
+    if shows || p.settings.canvas_chosen || s.canvas.is_some() || s.is_compound() || s.is_3d() || width < SMALLEST_SIDE || height < SMALLEST_SIDE { return [] }
+    if still && std.num.max(width / height, height / width) > WIDEST { return [] }
+    let by = if still { STILL_SIDE / std.num.min(width, height) } else { std.num.min(LARGEST_SIDE / std.num.max(width, height), 1.0) }
+    let size = project.Size { width: even(width * by), height: even(height * by) }
+    if size == p.settings.canvas { return [] }
+    if !s.is_main { return [.In { scene: s.id.clone(), edit: .SetScene { change: .Canvas(.Some(size)) } }] }
+    let new = p.settings.clone()
+    new.canvas = size
+    [.SetSettings { settings: Box.new(move new) }]
+}
+
+/// Of a picture that gives a film its frame, in pixels: what a graphics card can draw, and the shorter side for a still one.
+priv const LARGEST_SIDE: f64 = 8192.0
+priv const SMALLEST_SIDE: f64 = 16.0
+priv const STILL_SIDE: f64 = 1080.0
+/// A picture so many times longer than it is wide is a banner or a logo.
+priv const WIDEST: f64 = 2.4
+
+/// A video has no odd sides.
+priv fn even(side: f64) -> f64 { std.f64.floor(side / 2.0 + 0.01) * 2.0 }
+
 /// Lets a clip follow others in the picture: `link` names them, and where they were. `attach_at` works that out.
 pub fn attach(s: project.Scene, clip: str, link: project.Attachment) -> Vec<project.Edit> fails { Refusal } {
     can_follow(s, clip, link.to)?

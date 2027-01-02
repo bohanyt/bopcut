@@ -476,7 +476,7 @@ function some(names, most = 20) {
 }
 
 /** The file of a project with nothing in it. Gaps on its main track close by themselves. */
-export function emptyProject({ id, name, auto = false, mode, width, height, fps = 30, now = new Date().toISOString() }) {
+export function emptyProject({ id, name, auto = false, mode, width, height, chosen = false, fps = 30, now = new Date().toISOString() }) {
 	return JSON.stringify({
 		version: 31,
 		metadata: { id, name, ...(mode && { mode }), ...(auto && { autoNamed: true }), duration: 0, createdAt: now, updatedAt: now },
@@ -495,6 +495,8 @@ export function emptyProject({ id, name, auto = false, mode, width, height, fps 
 		settings: {
 			fps: { numerator: fps, denominator: 1 },
 			canvasSize: { width, height },
+			// Without it the first video gives the film its frame.
+			...(chosen && { canvasSizeChosen: true }),
 			background: { type: "color", color: "#000000" },
 			ripplesMain: true,
 		},
@@ -1000,6 +1002,7 @@ export class Agents {
 
 	async #new(op, mode) {
 		const { do: _, name = "Untitled", auto = op.name === undefined, shape = "wide", width, height, fps = 30, ...more } = op;
+		const chosen = [op.shape, width, height].some((one) => one !== undefined);
 		const unknown = Object.keys(more);
 		if (unknown.length) return no(`"new" takes "name", "shape", "width", "height" and "fps", not "${unknown[0]}".`, { do: "new" });
 		if (typeof name !== "string" || !name.trim() || name.length > 200) return no('"name" is the name of the project, as {"do":"new","name":"My short","shape":"tall"}.', { do: "new" });
@@ -1018,7 +1021,7 @@ export class Agents {
 			const id = n === 1 ? base : `${base}-${n}`;
 			if (taken.has(id)) continue;
 			try {
-				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: auto === true, mode, width: size[0], height: size[1], fps }));
+				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: auto === true, mode, width: size[0], height: size[1], chosen, fps }));
 			} catch (error) {
 				// Somebody made it in this moment: the next name is free.
 				if (error?.kind === "taken") continue;
