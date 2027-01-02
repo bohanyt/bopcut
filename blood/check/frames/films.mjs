@@ -206,7 +206,8 @@ for (const [name, asked] of Object.entries({
 add("file-mixed", join("wipe"), { group: "files", isPlain: true, pictures: [2], shares: [1], asked: [{ looks: [0, 10, 14, 15, 18, 25, 29, 30, 34] }] });
 // A small video whose colours are those of an old television: with an effect in its middle it must not change them.
 add("file-no-card", { width: 640, height: 360, main: [video("v", 0, 1, { media: "small-sd.mp4", long: 3 })], over: [adjust("x", 0.5, 1, "vignette", { intensity: 1 })] }, { group: "files", isPlain: true, pictures: [5, 20], shares: [1], asked: [{ looks: [0, 13, 16, 29] }] });
-add("file-part-29.97", { ...busy, fps: [30000, 1001] }, { group: "files", pictures: [10], shares: [1], asked: [{ looks: look, from: 21 * 1001 / 30000, to: 50 * 1001 / 30000 }, { looks: look, from: 21 * 1001 / 30000, to: 50 * 1001 / 30000, fps: 25 }] });
+// The edge of its photo stands on an odd point, and a video has one colour for two: which of both takes it is not one way.
+add("file-part-29.97", { ...busy, fps: [30000, 1001] }, { group: "files", limits: { written: 20 }, pictures: [10], shares: [1], asked: [{ looks: look, from: 21 * 1001 / 30000, to: 50 * 1001 / 30000 }, { looks: look, from: 21 * 1001 / 30000, to: 50 * 1001 / 30000, fps: 25 }] });
 
 // Sounds: each way a clip can sound, alone. A tone that moves says where one is.
 const hear = (name, what, more = {}) => add(`sound-${name}`, { main: [], ...what }, { group: "sounds", isSound: true, ...more });
