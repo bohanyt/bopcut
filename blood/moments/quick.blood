@@ -5,13 +5,14 @@ namespace moments
 /// A tool: its key, and its name in both languages.
 priv struct Tool { key: str, en: str, id: str }
 
-priv const TOOLS: [Tool; 7] = [
+priv const TOOLS: [Tool; 8] = [
     Tool { key: "tighten", en: "Tighten pauses", id: "Rapatkan jeda" },
     Tool { key: "face", en: "Follow the face…", id: "Ikuti muka…" },
     Tool { key: "clean", en: "Clean voice", id: "Jernihkan suara" },
     Tool { key: "captions", en: "Make captions", id: "Buat caption" },
     Tool { key: "duck", en: "Lower music under speech", id: "Kecilkan musik saat bicara" },
     Tool { key: "beats", en: "Show beats", id: "Tampilkan ketukan" },
+    Tool { key: "cut", en: "Cut to the beat", id: "Potong di ketukan" },
     Tool { key: "fade", en: "Fade in and out", id: "Masuk dan keluar pelan" },
 ]
 
@@ -53,9 +54,9 @@ priv fn fitting(heard: Heard, c: project.Clip) -> Vec<str> {
     match heard {
         .Nothing => if c.content is .Video(_) && !c.hidden { ["face"] } else { [] },
         .Speech => if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["tighten", "clean", "captions"] },
-        .Music => ["duck", "beats", "fade"],
+        .Music => ["duck", "beats", "cut", "fade"],
         // Nobody has read it yet: a video most likely speaks, a sound can be either.
-        .Unread => if is_sound(c) { ["tighten", "clean", "captions", "duck", "beats", "fade"] } else if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["clean", "captions", "fade"] },
+        .Unread => if is_sound(c) { ["tighten", "clean", "captions", "duck", "beats", "cut", "fade"] } else if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["clean", "captions", "fade"] },
     }
 }
 
@@ -94,9 +95,22 @@ priv fn tools_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, i
         if is_first { out = own } else { out.retain({ x => own.contains(x) }) }
         is_first = false
     }
+    if !has_row_under(s, ids) { out.retain({ x => x != "cut" }) }
     // One face at a time.
     if ids.len() > 1 { out.retain({ x => x != "face" }) }
     out
+}
+
+/// Whether two clips or more follow each other on the main track while this one song plays, free to be cut to it.
+priv fn has_row_under(s: project.Scene, ids: Vec<str>) -> bool {
+    if ids.len() != 1 || s.tracks.main.locked { return false }
+    let song = s.clip(ids[0]) ?? return false
+    let count: u64 = 0
+    for c in s.tracks.main.clips {
+        if c.locked { return false }
+        if c.start < song.end() && song.start < c.end() { count += 1 }
+    }
+    count > 1
 }
 
 priv fn named_tool(key: str) -> Option<Tool> {
@@ -186,6 +200,17 @@ priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             v.text("place", "settings")
             v.text("key", if first.params.get_view("sound.beats").is_some() { "showBeats" } else { "findBeats" })
             sent_to("sound", "press", v, p)?
+        }
+        "cut" => {
+            v.text("song", ids[0])
+            if sound.has_beats(p, first) { return sent_to("sound", "cut_to_beats", v, p)? }
+            // The page finds the beats, and sends this with them.
+            v.text("do", "sound.cut_to_beats")
+            let out = feature.Values.new()
+            out.json("needs", "[\"beats\"]")
+            out.json("clips", list_json(ids))
+            out.json("send", v.done())
+            feature.says(out)
         }
         _ => {
             v.json("clips", list_json(ids))

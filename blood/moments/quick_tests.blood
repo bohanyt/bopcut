@@ -52,3 +52,13 @@ test "what has to be heard first says so, and an odd tool is refused" {
     assert send(mut c, "quick", r#"{"tool":"polish","clip":"take"}"#).starts_with("\"tool\" is one of: tighten, face, clean, ")
     assert send(mut c, "quick", r#"{"tool":"face","clip":"take"}"#).starts_with("Somebody has to say where the nose is. Send place.face {\"clip\":\"take\"")
 }
+
+test "a song under two clips or more cuts them to its beats with one press" {
+    let clips: Vec<project.Clip> = [clip_from("one", .Video("rec"), 0.0, 3.0, 0.0), clip_from("two", .Video("rec"), 3.0, 3.0, 0.0)]
+    let c = project.Client.alone(project_with(move clips, [clip_from("song", .Sound("tune"), 0.0, 20.0, 0.0)]))
+    assert send(mut c, "tools", r#"{"clip":"song"}"#).starts_with(r#"{"tools":["tighten","clean","captions","duck","beats","cut","fade"]}"#)
+    // Nobody heard it yet: the page does, and sends this with the beats.
+    assert send(mut c, "quick", r#"{"tool":"cut","clip":"song","person":true}"#).contains(r#""send":{"scene":"s","person":true,"song":"song","do":"sound.cut_to_beats"}"#)
+    c.project.scenes[0].tracks.main.clips[0].locked = true
+    assert !send(mut c, "tools", r#"{"clip":"song"}"#).contains("\"cut\"")
+}

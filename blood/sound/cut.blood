@@ -180,11 +180,30 @@ priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
     out
 }
 
+/// The edits that keep the beats of a song and show them.
+priv fn song_edits(ask: std.json.DocNode, p: project.Project, song: str) -> Vec<project.Edit> fails { No } {
+    let v = feature.Values.new()
+    for key in ["scene", "at", "bar", "person"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    v.text("clip", song)
+    if !feature.has(ask, "at") { v.flag("hidden", false) }
+    let line = v.done()
+    let doc = std.json.Doc.parse(line) catch { _bad => return [] }
+    let reply = beats(doc.root(), p) catch { refused => if refused.why == SAME { return [] } else { fail refused } }
+    match reply { .Does { edits, .. } => edits.clone(), _ => [] }
+}
+
 /// `sound.cut_to_beats`: makes clips that follow each other on a track end on beats. Without `"clips"` it is all of
 /// the main track. `"length"` in place of `"every"` picks the number of beats that brings them nearest to it, and
 /// the last one ends there,
-/// also when both are sent.
-priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+/// also when both are sent. `"song"` is the clip of a song: its beats show from then on, those of `"at"` and `"bar"`
+/// when nobody found them before. A person who says neither number keeps about the length there is, on strong beats.
+priv fn cut_to_beats(ask: std.json.DocNode, was: project.Project) -> feature.Reply fails { No } {
+    let p = was.clone()
+    let edits: Vec<project.Edit> = []
+    if field_text(ask, "song")? is .Some(song) {
+        edits = song_edits(ask, was, song)?
+        let _ = p.apply_all(edits.clone()) catch { why => fail no(why.message()) }
+    }
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let wished = field_number(ask, "length")?
     if wished is .Some(long) {
@@ -224,6 +243,19 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     if !beat.marks.any({ m => m.time > clips[0].start }) { fail no("The last beat is before these clips. Move them to the music.") }
     let parts = plan(how, clips, wanted, beat, every.to_i64())
     let is_even = false
+    if wished.is_none() && !feature.has(ask, "every") && is_person(ask)? {
+        let now = tempo.Time.ZERO
+        for c in clips { now = now.add(c.duration) }
+        let least = std.f64.INFINITY
+        for n in [1i64, 2, 4, 8, 16] {
+            let these = plan(how, clips, wanted, beat, n)
+            // A whole number of them is as near as another: the fewer, the livelier.
+            let off = (length_of(these).to_seconds() - now.to_seconds()).abs()
+            // One that ends beside the beats is what nobody pressed this for.
+            for x in these { if !x.on { off += 1000.0 } }
+            if off < least - 0.1 { least = off; parts = these }
+        }
+    }
     if wished is .Some(long) {
         // Each clip plays as many beats as bring them nearest to it.
         let least = std.f64.INFINITY
@@ -296,8 +328,8 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     if !kept.is_empty() { v.text("kept", std.text.join(kept, ", ")) }
     v.number("end", ends.to_seconds())
     if !off.is_empty() { v.json("off", list_json(off)) }
-    let edits = settled(s, b.edits)
-    answer(ask, p, "Cut to beats", move edits, v)?
+    edits.append_move(settled(s, b.edits))
+    answer(ask, was, "Cut to beats", move edits, v)?
 }
 
 /// The edits without those that a later one of the same field makes useless, and without those that leave a field as
