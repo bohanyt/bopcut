@@ -23,25 +23,6 @@ green host 26s
 green subject halves 24s
 green subject lottie 13s
 green subject older 7s
-red subject newcomer 10s
-    ! FAIL  the subject ran to its end  (Command failed: ffmpeg -v error -y -f lavfi -i color=0xc8785a:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0x3c8c3c:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0x466ebe:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0xebebeb:s=720x320:r=30:d=2,format=g
-    ---- log
-    | (node:11618) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://slot0/blood/web/script-lines.js is not specified and it doesn't parse as CommonJS.
-    | Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
-    | To eliminate this warning, add "type": "module" to slot0/package.json.
-    | (Use `node --trace-warnings ...` to show where the warning was created)
-    | 
-    | newcomer
-    | [Parsed_zscale_1 @ 0x5573b0ef5d40] code 3074: no path between colorspaces
-    |     Last message repeated 9 times
-    | [fc#0 @ 0x5573b0e8f540] Error while filtering: Generic error in an external library
-    | Failed to inject frame into filter network: Generic error in an external library
-    | Error while filtering: Generic error in an external library
-    | [out#0/mov @ 0x5573b0ef1a00] Nothing was written into output file, because at least one of its streams received no packets.
-    |   FAIL  the subject ran to its end  (Command failed: ffmpeg -v error -y -f lavfi -i color=0xc8785a:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0x3c8c3c:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0x466ebe:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0xebebeb:s=720x320:r=30:d=2,format=g
-    |   newcomer took 9.4 s
-    | 
-    | 1 checks, 1 failed, 10 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 green subject scenes 20s
 green host: contracts, crash, tests of the features 111s
 green subject solids 29s
@@ -273,5 +254,24 @@ red server on the stand-in 69s  (red twice, the second time alone)
     | # [Parsed_zscale_1 @ 0x55ab18beaa80] code 3074: no path between colorspaces
 green subject fonts 12s  (red at first with others beside it, green alone)
     ! FAIL  a font that is fetched during an export waits for its end, and the export names it as missing  (waited too long for "Lemon comes when the export is done" over the timeline)  at fonts.mjs:90
+red subject newcomer 6s  (red twice, the second time alone)
+    ! FAIL  the subject ran to its end  (Command failed: ffmpeg -v error -y -f lavfi -i color=0xc8785a:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0x3c8c3c:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0x466ebe:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0xebebeb:s=720x320:r=30:d=2,format=g
+    ---- log
+    | (node:6399) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://slot0/blood/web/script-lines.js is not specified and it doesn't parse as CommonJS.
+    | Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+    | To eliminate this warning, add "type": "module" to slot0/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | newcomer
+    | [Parsed_zscale_1 @ 0x56134917ed40] code 3074: no path between colorspaces
+    |     Last message repeated 9 times
+    | [fc#0 @ 0x561349118540] Error while filtering: Generic error in an external library
+    | Failed to inject frame into filter network: Generic error in an external library
+    | Error while filtering: Generic error in an external library
+    | [out#0/mov @ 0x56134917aa00] Nothing was written into output file, because at least one of its streams received no packets.
+    |   FAIL  the subject ran to its end  (Command failed: ffmpeg -v error -y -f lavfi -i color=0xc8785a:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0x3c8c3c:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0x466ebe:s=720x320:r=30:d=2,format=gbrp -f lavfi -i color=0xebebeb:s=720x320:r=30:d=2,format=g
+    |   newcomer took 5.0 s
+    | 
+    | 1 checks, 1 failed, 6 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
