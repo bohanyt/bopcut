@@ -334,7 +334,6 @@ fn Editor.look_in(mut s: Editor, id: str, x: f32) {
     let c = s.scene().clip(id) ?? return
     let is_text = c.content is .Text(_)
     let (from, last) = (c.start.ticks, c.end().ticks - s.work.project.settings.fps.grid().length(1).ticks)
-    s.pick(id, false)
     s.seek(std.num.clamp(s.scroll + s.ticks(x - s.tracks_x()), from, std.num.max(last, from)))
     if is_text { s.open_words() }
 }

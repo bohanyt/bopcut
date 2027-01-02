@@ -126,9 +126,10 @@ fn Editor.show_effects(mut s: Editor, id: str) {
 
 /// Whether a hand that took a clip at the sign of its effects did not drag it yet.
 fn Editor.rests_on_sign(mut s: Editor, x: f32, y: f32) -> bool {
-    if !s.on_sign { return false }
+    if !s.on_sign && s.twice.is_none() { return false }
     if s.drag is .Some(d) && (x - d.x).abs() <= SIGN_SLACK && (y - d.y).abs() <= SIGN_SLACK { return true }
     s.on_sign = false
+    s.twice = .None
     false
 }
 const SIGN_SLACK: f32 = 3.0

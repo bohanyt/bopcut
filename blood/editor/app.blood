@@ -113,7 +113,7 @@ pub enum Msg {
     GrabLoud { id: str, x: f32, y: f32 }
     RestLoud(str)
     /// A clip was pressed twice, at this point of the window: that moment shows, and the words of a text can be typed.
-    LookIn { id: str, x: f32 }
+    LookIn { id: str, x: f32, y: f32 }
     /// The words of the selected text can be typed.
     Words
     /// The sheet of a phone: open at a part of a tab, and shut. And the menu of a track, or of the ground without one.
@@ -203,6 +203,8 @@ pub struct Editor {
     draws: bool = true
     /// The held clip was taken at the sign of its effects.
     on_sign: bool = false
+    /// It was pressed twice, here. When it is let go without a drag, that moment shows.
+    twice: Option<f32> = .None
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     /// The files of the project that are not where they were, by their ids, see `missing.blood`.
@@ -360,12 +362,12 @@ pub fn Editor.report(s: Editor) -> [f64; 19] {
     ]
 }
 
-/// How much of the scene is shown when it opens: all of it, or only to the last picture or text when a song goes on for
-/// longer than that again. An export ends there too.
+/// How much of the scene is shown when it opens: all of it, or only to the last picture or text when a song goes on so
+/// long that they would have less than a third of the view. An export ends there too.
 fn Editor.film_end(s: Editor) -> i64 {
     let end: i64 = 0
     for r in s.rows { if !(r.place is .Audio(_)) { end = std.num.max(end, r.end()) } }
-    if end > 0 && s.length > 2 * end { end } else { s.length }
+    if end > 0 && s.length > 3 * end { end } else { s.length }
 }
 
 /// The largest step at which so much of the scene takes no more than this share of the view.
@@ -608,16 +610,23 @@ impl ui.App<Msg> for Editor {
             .GrabLoud { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_loud(id, x, y, false) }
             .RestLoud(id) => { s.note = ""; s.rest_loud(id) }
             .Words => s.open_words()
-            .LookIn { id, x } => { s.note = ""; s.look_in(id, x) }
+            .LookIn { id, x, y } => {
+                s.note = ""
+                s.pick(id, false)
+                s.grab(id, .Body, x, y)
+                if s.drag.is_some() { s.twice = .Some(x) } else { s.look_in(id, x) }
+            }
             .DragTo { x, y, free } => { if !s.rests_on_sign(x, y) { s.drag_to(x, y, free) } }
             .Drop => {
-                // Nothing moved: the press was meant for the sign.
-                let sign = if s.on_sign && s.drag is .Some(d) { d.id.clone() } else { "" }
-                s.on_sign = false
+                // Nothing moved: the press was meant for the sign, or the second one for what lies there.
+                let held = if s.drag is .Some(d) { d.id.clone() } else { "" }
+                let sign = std.mem.replace(mut s.on_sign, false)
+                let twice = std.mem.take(mut s.twice)
                 s.drop_drag()
-                if !sign.is_empty() { s.show_effects(sign) }
+                if sign && !held.is_empty() { s.show_effects(held) }
+                if twice is .Some(x) { s.look_in(held, x) }
             }
-            .CancelDrag => { s.on_sign = false; s.cancel_drag() }
+            .CancelDrag => { s.on_sign = false; s.twice = .None; s.cancel_drag() }
             .Scrub { x, start } => {
                 if start { s.scrubbing = true }
                 if s.fingers { s.scrub_at = if start { .Some(s.scroll + s.ticks(x)) } else { .None } } else { s.seek(s.scroll + s.ticks(x)) }

@@ -28,6 +28,14 @@ test "two presses on a clip show the moment under the pointer, and those on a te
     assert p.app.work.undo_label() is .None && p.spot(5) == (4000, 2000)
 }
 
+test "a clip that was just selected can be dragged at once" {
+    let p = open_with(with_song(0))
+    p.press(clip(0, 5))
+    let r = p.rect(clip(0, 5))
+    p.drag(r.x + r.w / 2.0, r.y + r.h / 2.0, 60.0)
+    assert p.spot(5).0 > 4200 && p.app.lay_out().asked == 0 && p.app.playhead == 0
+}
+
 test "Enter opens the words of the selected text, and does nothing for a video" {
     let p = open_with(with_song(0))
     p.press(clip(1, 1))
