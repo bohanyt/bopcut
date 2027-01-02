@@ -294,7 +294,9 @@ export default async function (first, check, { steps }) {
 		const boxes = () => tab.locator("#handles polygon.box").count();
 		equal(await boxes(), 0, "boxes while it is typed");
 		const typed = await wide("written-typed");
+		// What was typed stays. One step takes all of it back.
 		await page.key("Escape");
+		await page.key("Control+z");
 		await page.wait(400);
 		const after = await wide("written-back");
 		equal(await boxes(), 1, "boxes afterwards");

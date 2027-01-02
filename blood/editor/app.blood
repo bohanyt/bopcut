@@ -164,6 +164,9 @@ pub struct Editor {
     pub fingers: bool = false
     pub phone: bool = false
     pub sideways: bool = false
+    /// Somebody types on the picture of a phone whose keyboard is up: the picture has the room of the tracks and of the
+    /// buttons under them.
+    pub writes: bool = false
     /// Whether a press selects one more, see `Command.Gather`.
     gathers: bool = false
     /// While fingers pull the film, see `touch.blood`: the exact time in the middle, and the one before.
@@ -474,6 +477,14 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Panel { place, feature, does, key, text, held } => s.panel_did(Did { place, feature, does, key, text, held })
         .Hold { does, fields, held } => s.hold_picture(does, fields, held)
         .PickIn { clips, more } => s.pick_in_picture(clips, more)
+        .Writes { on } => s.writes = on
+        .TakeAway { clip } => if s.scene().clip(clip).is_some() {
+            s.note = ""
+            s.unpick_marks()
+            s.noted = .None
+            s.picked = set_of([clip.clone()])
+            s.delete()
+        }
         .MenuIn { clips, x, y } => s.menu_in_picture(clips, x, y)
         .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)

@@ -327,6 +327,18 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #handles .turner path { fill: none; stroke: #23262b; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 #handles g line { stroke: var(--accent); stroke-width: 1; }
 
+/* A text that is typed in on the picture (type-in.js): the letters are the film's own. */
+#type-in { position: fixed; z-index: 1; overflow: hidden; pointer-events: none; touch-action: none; user-select: none; }
+#type-in .ground { fill: transparent; pointer-events: all; }
+#type-in .reach { fill: transparent; stroke: transparent; stroke-width: 16; pointer-events: all; cursor: text; }
+#type-in .box { fill: none; stroke: rgb(255 255 255 / 0.75); stroke-width: 1; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.9)); }
+#type-in .marks { fill: var(--accent); fill-opacity: 0.45; }
+#type-in .coming { fill: #fff; stroke: rgb(0 0 0 / 0.6); stroke-width: 0.5; }
+#type-in .caret { fill: none; stroke: #fff; stroke-width: 2; }
+#type-in .edge { stroke: rgb(0 0 0 / 0.7); stroke-width: 4; }
+/* Takes the keys at the caret, unseen. Not smaller than 16 points: some phones come closer to a field with less. */
+#typed-in { position: fixed; z-index: 1; width: 1px; min-width: 0; margin: 0; padding: 0; border: 0; overflow: hidden; resize: none; outline: none; background: none; color: transparent; caret-color: transparent; opacity: 0; font: 400 16px var(--letters); white-space: pre; pointer-events: none; }
+
 /* The hands in an open 3D scene (scene-hands.js, scene-marks.js). The same in light and dark: they lie over the picture. */
 #scene-hands { --axis-x: #ff7171; --axis-y: #4ade80; --axis-z: #6cb0ff; --shade: rgb(0 0 0 / 0.55); position: fixed; z-index: 1; overflow: hidden; touch-action: none; user-select: none; }
 #scene-hands[hidden] { display: none; }

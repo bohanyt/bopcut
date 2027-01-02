@@ -409,6 +409,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         let label = sheet.say("Text", "Teks")
         let v = feature.Values.new()
         v.text("side", words_text(c))
+        if is_shut(s, c) { v.flag("on", false) }
         sheet.put("lines", "words", label, move v)
         word_parts(mut sheet, c)
     }
