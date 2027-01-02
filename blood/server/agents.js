@@ -3484,7 +3484,13 @@ export class Agents {
 		const copies = out.length ? [got.copy, ...(got.drops ?? [])].filter(Boolean) : [];
 		if (got.kept !== undefined && things.has("kept")) {
 			for (const path of copies) this.files.coming.leaves(project, path);
-			this.outside.setKept(project, pack, got.kept);
+			try {
+				this.outside.setKept(project, pack, got.kept);
+			} catch (error) {
+				// The disk is full: the list is as it was, and the files stay.
+				for (const path of copies) this.files.coming.ends(project, basename(path));
+				throw error;
+			}
 			// The pages show the bin: they ask for it again.
 			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
 		}

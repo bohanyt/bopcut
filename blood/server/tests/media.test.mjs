@@ -686,6 +686,18 @@ test("a copy that leaves the list is marked before: a server that ends in betwee
 	for (let i = 0; i < 100 && readdirSync(folder).length; i += 1) await new Promise((done) => setTimeout(done, 20));
 	assert.deepEqual(readdirSync(folder), []);
 
+	// A list that can't be written, as on a full disk, leaves no mark and the file where it is.
+	await agents.tool("do", { ops: [{ do: "media.add", path: `${at.more}/take 1.mp4`, copy: true }] });
+	const { setKept } = outside;
+	outside.setKept = () => {
+		throw Object.assign(Error("no space"), { code: "ENOSPC" });
+	};
+	await agents.tool("do", { ops: [{ do: "media.remove", media: id }] }).catch(() => {});
+	outside.setKept = setKept;
+	assert.deepEqual(readdirSync(folder), ["take 1.mp4"]);
+	assert.match(await one(agents, { do: "media.remove", media: id }), /^1 media\.remove: ok/);
+	for (let i = 0; i < 100 && readdirSync(folder).length; i += 1) await new Promise((done) => setTimeout(done, 20));
+
 	// Its words are still there when the server ends right then: another file of that name has none of them.
 	outside.setWords("leaves", id, [{ text: "old", start: 0, end: 1 }]);
 	outside.setLoud("leaves", id, { rows: [1] });
