@@ -30,8 +30,8 @@ function put(key, value) {
 /** Keeps the steps of a seat that wait, as long as they do. `waits()` is called with each step; nothing runs while none waits. */
 export class Waiting {
 	#timer = null;
-	/** The step that the timer looks after. */
-	#first = 0;
+	/** When each of the steps that wait was made, by their counts, the oldest first. */
+	#made = new Map();
 	/** The counts of the first and the last step that were kept, or "". Null: something is kept, and it is not known what. */
 	#has = "";
 
@@ -51,20 +51,22 @@ export class Waiting {
 	}
 
 	waits() {
-		if (this.#timer !== null) return;
-		this.#first = this.#oldest();
-		this.#timer = setTimeout(() => {
-			this.#timer = null;
-			// While somebody works there is nearly always one on its way: only what really waits is written down.
-			const first = this.#oldest();
-			if (first === null || first === this.#first) this.keep();
-			if (first !== null) this.waits();
-		}, WAITS);
+		const now = performance.now();
+		for (const count of this.seat.host.pending.keys()) if (!this.#made.has(count)) this.#made.set(count, now);
+		this.#timer ??= setTimeout(() => this.#look(), WAITS);
 	}
 
-	#oldest() {
-		const counts = [...this.seat.host.pending.keys()];
-		return counts.length ? Math.min(...counts) : null;
+	/** While somebody works there is nearly always one on its way: only when one really waits is anything written down. */
+	#look() {
+		this.#timer = null;
+		const { pending } = this.seat.host;
+		for (const count of this.#made.keys()) if (!pending.has(count)) this.#made.delete(count);
+		if (!pending.size) return this.keep();
+		const [first] = this.#made.values();
+		const left = WAITS - (performance.now() - (first ?? 0));
+		// A timer may come a moment early.
+		if (left < 5) this.keep();
+		this.#timer = setTimeout(() => this.#look(), left < 5 ? WAITS : left);
 	}
 
 	/** Writes down what waits now, or takes it away when nothing does. */

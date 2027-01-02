@@ -27,7 +27,8 @@ test("while somebody works and the server answers, nothing is read or written do
 	}
 	assert.equal(seat.read, 0);
 	assert.equal(kept.size, 0);
-	await sleep(1800);
+	// Within a second, also when others were answered just before.
+	await sleep(1000);
 	assert.equal(JSON.parse(kept.get("editor.left.p.tab-1")).steps.length, 1);
 	seat.host.pending.clear();
 	await sleep(1000);
