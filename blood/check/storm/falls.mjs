@@ -61,12 +61,16 @@ async function another(world, random) {
 	return () => {};
 }
 
-/** The program of a tab ends without a word. */
-async function ended(tab) {
+/** The program of a tab ends without a word, and a tab that shares it is gone too. */
+async function ended(world, tab) {
 	const wire = await tab.context().newCDPSession(tab);
 	wire.send("Page.crash").catch(() => {});
 	await Promise.race([new Promise((done) => tab.once("crash", done)), later(3000)]);
 	await tab.close().catch(() => {});
+	const [, other] = world.tabs;
+	if (!world.fallen.has(other)) return;
+	await other.close().catch(() => {});
+	world.tabs.length = 1;
 }
 
 /** Spoils a file as a bad disk or a power cut does: nothing is left of it, or half, or there are only zeros. */
@@ -243,7 +247,7 @@ export const FALLS = {
 	async crash(world) {
 		const [tab] = world.tabs;
 		const fell = Date.now();
-		await ended(tab);
+		await ended(world, tab);
 		await world.openTab(0);
 		await hasAll(world, fell);
 	},
@@ -274,7 +278,7 @@ export const FALLS = {
 		const how = random.pick(["close", "crash", "browser"]);
 		const [tab] = world.tabs;
 		if (how === "close") await tab.close({ runBeforeUnload: false });
-		if (how === "crash") await ended(tab);
+		if (how === "crash") await ended(world, tab);
 		if (how === "browser") await world.killBrowser();
 		if (isFull) world.fill(false);
 		else await world.startServer();

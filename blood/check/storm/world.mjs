@@ -42,6 +42,8 @@ export class World {
 	server = null;
 	chrome = null;
 	tabs = [];
+	/** The tabs whose program ended: one that another tab opened shares it with that one. */
+	fallen = new Set();
 	shadow = null;
 	id = "";
 	/** What the page said that it should not have. */
@@ -251,6 +253,7 @@ export class World {
 
 	/** Hears what a tab says that it should not. */
 	watch(tab) {
+		tab.on("crash", () => void this.fallen.add(tab));
 		tab.on("dialog", (dialog) => dialog.accept().catch(() => {}));
 		tab.on("filechooser", () => {});
 		tab.on("pageerror", (error) => this.errors.push(`${error.stack ?? error}`.slice(0, 600)));
@@ -307,7 +310,10 @@ export class World {
 	/** Waits until the project is in the page. */
 	async isOpen(tab) {
 		await tab.waitForFunction(() => window.editor?.seat?.()?.online && window.editor.report(), null, { timeout: 30000 }).catch(async () => {
-			const says = await tab.evaluate(() => document.querySelector("#opening, #error:not([hidden]), #note")?.textContent ?? "").catch(() => "");
+			const says = await Promise.race([later(3000).then(() => "nothing: it does not answer"), tab.evaluate(() => {
+				const seat = window.editor?.seat?.();
+				return `${document.querySelector("#opening, #error:not([hidden]), #note")?.textContent ?? ""} (${document.visibilityState}, ${seat ? `a seat that is ${seat.online ? "" : "not "}online, ${seat.joins} joins, ${seat.loads} loads, stopped: ${JSON.stringify(seat.stopped)}, trouble: ${seat.trouble}` : "no seat"}, report: ${!!window.editor?.report?.()})`;
+			}).catch((error) => String(error))]);
 			throw new Fault("the project does not open", `the page ${tab.url()} says "${says}"; the server said ${this.server?.said().slice(-400)}`);
 		});
 		// What it tells the person of a step that is not in the project any more.
@@ -498,7 +504,8 @@ export class World {
 		}
 		const loose = there.filter((name) => !known.has(name));
 		if (loose.length) throw new Fault("a file is left over", loose.join(", "));
-		const drafts = () => [folder, `${folder}/kept`].flatMap((at) => readdirSync(at)).filter((name) => /\.new$/.test(name));
+		// In every folder of the project, and in the library. Those of versions/ go when the next one is written.
+		const drafts = () => [folder, `${this.data}/projects/.library`].filter((at) => existsSync(at)).flatMap((at) => readdirSync(at, { recursive: true })).filter((name) => /\.new$|\.part$/.test(name));
 		let halves = drafts();
 		// Or it saves right now.
 		for (let i = 0; i < 30 && halves.length; i += 1) await later(100).then(() => (halves = drafts()));
