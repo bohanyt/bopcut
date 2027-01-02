@@ -20,3 +20,27 @@ green subject daily-film 83s
 green subject both 31s
 green subject agents 60s
 green host and server 689s
+red subject scenes (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject fonts (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject weak (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject first (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject kept-list (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject phone (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject heard-words (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject projects (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject words (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject retakes (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject older (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject phone-windows (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject times (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject from-link (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shared (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject pace (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject newcomer (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject new-voice (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+green subject finish 17s
+not run (time): sources shapes, space acted, sources formats, subject tracks, subject files, sources export, subject scrub, subject graphics, sources pictures, subject together-film, subject speed, space characters, subject many, subject editing, subject texts, subject sounds, subject parts, subject stored, subject lines, space model, subject captions, subject shapes, subject kept, subject needs, subject models, space film, subject notes, space film3d, sources text, gpu draw, subject styles, space still, subject cards, sources server, sources look, subject keys, sources light, space answer, gpu player, space building, subject phone-film, sources hour, subject chrome, sources process, subject again, subject links, sound, as nodes, subject pictures, subject phone-panels, subject lanes, subject long, space space, subject preview, subject clips, subject start, subject box, sources keeps, subject swap, subject away, sound, sources cutout, subject together, subject stills, subject effects, sources colours, sources show, subject dropped, sources sound, subject waves, subject voices, subject marks, sources long, subject rests, space joints, sources letgo, subject panels, subject text, space letters, subject moments, sources video, subject like, space smooth
