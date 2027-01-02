@@ -534,11 +534,21 @@ function shown(value) {
 	return `${JSON.stringify(value.slice(0, 12))} and ${value.length - 12} more`;
 }
 
+/** Where clips are, each in a few words: `show-1 at x 0 y -300 scale 1.2 box [0,0.1,1,0.5]`. Turned, or with two scales, it says so. */
+function placesIn(list) {
+	const one = ({ clip, x, y, turn, scaleX, scaleY, width, height, box, ...more }) => {
+		const size = scaleX === undefined ? "" : ` scale ${scaleX === scaleY ? scaleX : `${scaleX} by ${scaleY}`}`;
+		const rest = Object.entries(more).map(([key, value]) => ` ${key} ${shown(value)}`).join("");
+		return `${clip} at x ${x} y ${y}${size}${turn ? ` turn ${turn}` : ""}${width === undefined ? "" : `, ${Math.round(width)} x ${Math.round(height)}`}${box ? ` box [${box}]` : ""}${rest}`;
+	};
+	return `placed: ${list.slice(0, 40).map(one).join(" | ")}${list.length > 40 ? ` and ${list.length - 40} more` : ""}`;
+}
+
 /** What an operation made, in a few words: `ok clip=take`, and what it read on the lines after. */
 function said(result) {
 	if (!result.ok) return result.why;
 	if (result.got?.unchanged) return `ok, nothing changed: it was so already${result.text ? `\n${result.text}` : ""}`;
-	const got = Object.entries(result.got ?? {}).map(([key, value]) => `${key}=${shown(value)}`);
+	const got = Object.entries(result.got ?? {}).map(([key, value]) => (key === "placed" && Array.isArray(value) ? placesIn(value) : `${key}=${shown(value)}`));
 	return ["ok", ...got].join(" ") + (result.text ? `\n${result.text}` : "");
 }
 
