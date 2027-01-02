@@ -529,8 +529,15 @@ export class Room {
 	}
 
 	free() {
-		if (this.at) this.#wasm.blood_free(this.at, this.#cells * 8);
+		const { at } = this;
+		const size = this.#cells * 8;
 		this.at = 0;
 		this.#cells = 0;
+		try {
+			if (at) this.#wasm.blood_free(at, size);
+		} catch (error) {
+			// A module that trapped traps again at every call. Its memory goes with it.
+			if (!(error instanceof WebAssembly.RuntimeError)) throw error;
+		}
 	}
 }

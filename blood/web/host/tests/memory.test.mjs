@@ -1,9 +1,10 @@
 // Memory and time, with the real module only: set CORE_WASM.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Room } from "../../frame/read.js";
 import { OPEN_FACTOR } from "../module.js";
 import { fullClip, makeProject, makeProjectOfSize, rename } from "./made-up.mjs";
-import { makeHost, REAL, startModule, textOf, trapNext } from "./setup.mjs";
+import { makeHost, REAL, startModule, textOf, TRAP, trapNext } from "./setup.mjs";
 
 const MB = 1024 * 1024;
 const skip = REAL ? false : "needs the real module: set CORE_WASM";
@@ -96,4 +97,15 @@ test("a log opens a long project and takes its steps as fast when its clips lie 
 	};
 	const [apart, over] = [cost(0), cost(20)];
 	assert.ok(over.asLog < apart.asLog * 2, `opened in ${over.asLog.toFixed(0)} ms, and in ${apart.asLog.toFixed(0)} ms when they are apart`);
+});
+
+// Who reads pictures or sounds closes them after the module trapped, and has more to close than this.
+test("room in the memory of a module that trapped is let go without a word", { skip }, () => {
+	const module = startModule();
+	const room = new Room(module.exports);
+	room.fill((at, cells) => (cells ? 1 : 2000));
+	assert.notEqual(room.at, 0);
+	assert.throws(() => module.call(new Uint8Array(1), TRAP, 0), { name: "Trap" });
+	room.free();
+	assert.equal(room.at, 0);
 });
