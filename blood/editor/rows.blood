@@ -18,6 +18,8 @@ pub struct Row {
     films: Vec<str> = []
     /// Its clips that are the face of another one (`place.face_of`): that one, and their own id.
     faces: Vec<(str, str)> = []
+    /// Whether one of them can have its sound drawn on it.
+    sounds: bool = false
     /// `changed` of the track when it was looked at.
     seen: u64 = 0
 }
@@ -55,7 +57,7 @@ priv fn look_at(p: project.Project, t: project.Track, at: project.TrackPlace, fi
     let faces: Vec<(str, str)> = []
     for c in t.clips { if !(c.content is .Text(_)) && place.face_of(c) is .Some(of) { faces.push((of.clone(), c.id.clone())) } }
     let base = if films { th.film_row_h } else if sounds { th.sound_row_h } else { th.row_h }
-    Row { id: t.id.clone(), place: at, height: base + lanes.to_f32() * th.lane_h, base, tall, order, until, films: shown, faces, seen: t.changed }
+    Row { id: t.id.clone(), place: at, height: base + lanes.to_f32() * th.lane_h, base, tall, order, until, films: shown, faces, sounds, seen: t.changed }
 }
 
 /// Brings the rows in line with the open scene. Only tracks that changed are looked at, or all when `all`.

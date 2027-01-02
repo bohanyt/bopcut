@@ -76,5 +76,6 @@ fn Editor.learn(mut s: Editor, field: str, json: str) {
     if field == "media" {
         s.heard_for = ""
         s.missing = missing_in(doc.root())
+        s.looks += 1
     }
 }

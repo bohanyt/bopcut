@@ -59,6 +59,9 @@ jobs:
       - name: Check that the page reads a frame as the toolkit writes it
         run: node check/layout.mjs
 
+      - name: Check that the timeline keeps nothing of a row that changed
+        run: node check/rows.mjs
+
       - name: Put the reader of media files and three.js beside the page
         run: |
           version=$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')

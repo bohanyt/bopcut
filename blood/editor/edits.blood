@@ -703,6 +703,7 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
         if s.waiting[i].seen is .Some(seen) { turn_as_seen(mut clip, seen) }
     }
     s.files.insert(media.id.clone(), move media)
+    s.looks += 1
     s.stale = true
     let drop = s.waiting[i].drop
     if drop != 0 {
