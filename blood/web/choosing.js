@@ -74,7 +74,7 @@ export function choosesIn(panel, acts) {
 		(event) => {
 			const tile = tileAt(event.target);
 			if (!tile) return;
-			pointed = event.detail ? tile : null;
+			pointAt(event.detail ? tile : null);
 			const key = keyOf(tile);
 			const adds = event.ctrlKey || event.metaKey;
 			if (event.shiftKey) stretch(key, adds);
@@ -184,6 +184,11 @@ function beside(tile, key) {
 
 /** The file that was pressed with the pointer last. A browser goes on showing the focus on one that had it by a key before. */
 let pointed = null;
+function pointAt(tile) {
+	pointed?.classList.remove("pointed");
+	tile?.classList.add("pointed");
+	pointed = tile;
+}
 const hasKeys = (tile) => tile !== pointed && tile.matches(":focus-visible");
 
 /** A key pressed on the files, or on the ground beside them. Answers whether it was for them. */
@@ -225,7 +230,7 @@ function takesKey(event, bin, { remove }) {
 		if (!to) return true;
 		if (shiftKey) stretch(keyOf(to), false);
 		else choose([keyOf(to)]);
-		pointed = null;
+		pointAt(null);
 		to.focus();
 		return true;
 	}
