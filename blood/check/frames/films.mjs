@@ -278,4 +278,13 @@ names.forEach((a, i) =>
 		add(`pair-${a}.${b}`, { main: [image("v", 0, 0.6, { media: "photo.jpg", params: { "transform.scaleX": 1.8, "transform.scaleY": 1.8 } })], over: [one.clip, ...one.over] }, { group: "pairs", pictures: [5], asked: [] });
 	}),
 );
+// A transition between two clips that wear something, which the part of the first one wears on.
+for (const kind of MIXED)
+	for (const worn of ["blur", "pixelate", "outline", "mask-soft", "mask-line", "multiply", "pale", "moves"]) {
+		const [a, b] = [image("a", 0, 0.5, { media: "photo.jpg", effects: [], masks: [], params: {} }), image("b", 0.5, 1, { media: "photo.png", effects: [], masks: [], params: { ...SMALL } })];
+		TOUCH[worn]({ clip: a });
+		TOUCH[worn]({ clip: b });
+		const part = { ...structuredClone(a), id: "part", startTime: ticks(0.5), duration: ticks(0.4), agentId: `b~${kind}`, transitionOf: "b", transitionFrom: "a" };
+		add(`joined-${kind}.${worn}`, { main: [video("v", 0, 1, { media: "tall.mp4" })], over: [[a, b], part] }, { group: "joined", pictures: [18, 23], asked: [] });
+	}
 export default films;

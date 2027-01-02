@@ -268,10 +268,11 @@ fn key_clean(c: vec3f, screen: vec3f, spill: f32, stays: f32) -> vec3f {
 	let src = textureSampleLevel(A, soft, in.uv, 0);
 	let d = contour_distance(B, A, vec2i(in.at.xy), P.v[1].z);
 	let width = P.v[1].x;
-	// The fade, or one pixel around the line's end where there is none.
+	// The fade, or one pixel around its middle where it is thinner than that: in a small picture the line is as wide.
 	var begin = width * (1 - P.v[1].y);
 	var end = width;
-	if (end - begin < 1) { begin = width - 0.5; end = width + 0.5; }
+	let middle = (begin + end) / 2;
+	if (end - begin < 1) { begin = middle - 0.5; end = middle + 0.5; }
 	let cover = 1 - smoothstep(begin, end, d);
 	return src + P.v[0] * cover * (1 - src.a);
 }
