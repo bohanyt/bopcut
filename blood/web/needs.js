@@ -387,6 +387,10 @@ async function printsOf(list, { signal, progress }) {
 	const out = {};
 	const far = list.map(() => 0);
 	const left = [...list.entries()];
+	// When one can't be read nobody waits for the others.
+	const end = new AbortController();
+	const stop = () => end.abort();
+	signal.addEventListener("abort", stop, { once: true });
 	const next = async () => {
 		for (let one = left.shift(); one; one = left.shift()) {
 			const [i, { key, source, name, settings }] = one;
@@ -394,10 +398,22 @@ async function printsOf(list, { signal, progress }) {
 				far[i] = share;
 				progress(far.reduce((sum, x) => sum + x, 0) / far.length);
 			};
-			out[key] = name ? await plainSound(source, name, printOf, { signal, progress: told }, settings) : null;
+			const more = { signal: end.signal, progress: told };
+			out[key] = name
+				? await plainSound(source, name, printOf, more, settings).catch((error) => {
+						if (end.signal.aborted) throw error;
+						// The player gets past a damaged place, and a recording with one still lines up.
+						return soundOfFile(source, name, printOf, more, settings);
+					})
+				: null;
 		}
 	};
-	await Promise.all(Array.from({ length: AT_ONCE }, next));
+	try {
+		await Promise.all(Array.from({ length: AT_ONCE }, next));
+	} finally {
+		signal.removeEventListener("abort", stop);
+		stop();
+	}
 	return out;
 }
 
@@ -430,7 +446,7 @@ export async function camerasOf(ids) {
 	let places = ids.map(() => "");
 	try {
 		const prints = await stoppable(goOn, say("Listening", "Mendengarkan"), (more) => printsOf(ids.map((id) => ({ key: id, source: "media", name: id, settings: {} })), more));
-		if (!prints) return;
+		if (!prints) return note("");
 		if (Object.values(prints).includes(null)) throw Error("one has no sound");
 		const found = await compared(prints);
 		if (ids.every((id) => found[id]?.sure)) places = ids.map((id) => JSON.stringify(found[id]));
@@ -474,10 +490,15 @@ async function plainSound(source, name, hear, more, settings = {}, [from, to] = 
 	const address = await addressOf(source === "library" ? "sound" : "media", name);
 	if (!address) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
 	const { openSound } = await import("./sources/pieces.js");
-	const sound = await openSound(address, { number: Number(settings["sound.track"]) || 0 });
+	const sound = await openSound(address, { number: Number(settings["sound.track"]) || 0 }).catch(() => undefined);
+	// The player says in its words what is wrong with it.
+	if (sound === undefined) return soundOfFile(source, name, hear, more, settings, [from, to], silent);
 	if (!sound) return silent ? silent() : null;
 	try {
 		return await hear(sound.pieces(from, to, more), { rate: sound.rate, faults: () => sound.faults });
+	} catch (error) {
+		if (more.signal?.aborted) throw error;
+		throw Error(say("Part of this sound could not be read. Try again.", "Sebagian suara ini tidak terbaca. Coba lagi."));
 	} finally {
 		sound.close();
 	}
@@ -492,9 +513,13 @@ function trackOf(key) {
 /** What was listened to, by file and parts: an hour takes the better part of a minute. So many are kept. */
 const louds = new Map();
 const LOUDS = 12;
+let emptied = 0;
 
 /** How loud a file is (sound/loud.js), and only `parts` of it when they are given, `[from, to]` in seconds. */
 async function loudOf(key, parts, how) {
+	// In another project, or when this one is opened again, an address can have another file.
+	if (emptied !== media.emptied) louds.clear();
+	emptied = media.emptied;
 	const name = JSON.stringify([media.get(trackOf(key)[0])?.url, key, parts ?? null]);
 	const known = louds.get(name);
 	if (known) return known;

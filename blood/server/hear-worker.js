@@ -9,6 +9,7 @@ import { covered, loudness } from "../web/sound/measure.js";
 import { Listener } from "../web/sound/noise.js";
 import { openFilm } from "../web/sources/film.js";
 import { apart, decoded, only, RATE, SECOND, soundsOf } from "./mix.js";
+import { ONLY_MEDIA } from "./only-media.js";
 
 const { what, ffmpeg } = workerData;
 let hearing = null;
@@ -20,7 +21,7 @@ parentPort.on("message", () => {
 
 /** Hours of sound pass through here, a piece at a time. `seconds` is how long the file is, where somebody knows. */
 async function loud(path, ear, track = 0, seconds = 0) {
-	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", `0:a:${track}`, "-ac", "2", "-ar", String(RATE), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", ...ONLY_MEDIA, "-i", path, "-map", `0:a:${track}`, "-ac", "2", "-ar", String(RATE), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 	hearing = child;
 	await new Promise((done, fail) => child.once("spawn", done).once("error", fail));
 	let rest = Buffer.alloc(0);
@@ -56,7 +57,7 @@ async function floor(path, track, parts) {
 
 /** The first 20 minutes count, as in the page (`web/sound/measure.js`). */
 async function beats(path, track) {
-	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", `0:a:${track}`, "-ac", "1", "-ar", String(BEAT_RATE), "-t", "1200", "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", ...ONLY_MEDIA, "-i", path, "-map", `0:a:${track}`, "-ac", "1", "-ar", String(BEAT_RATE), "-t", "1200", "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 	hearing = child;
 	await new Promise((done, fail) => child.once("spawn", done).once("error", fail));
 	const parts = [];

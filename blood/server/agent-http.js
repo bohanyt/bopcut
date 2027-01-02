@@ -19,28 +19,18 @@
 // by a name that points here. And a request a browser sends for another site is refused.
 
 import { randomUUID } from "node:crypto";
-import { bodyOf, foreign } from "./http.js";
+import { bodyOf, foreign, notLocal } from "./http.js";
 import { mcp } from "./mcp.js";
 import { Present } from "./present.js";
 
+export { notLocal };
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const HERE = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const HERE_NAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const LARGEST = 1024 * 1024;
 const MOST_SESSIONS = 64;
 const MOST_LOOKS = 12;
 const TOOLS = ["read", "do", "check", "guide"];
-
-/** Whether the request does not come from this computer, to this computer by its own name. */
-export function notLocal(request) {
-	if (!HERE.has(request.socket?.remoteAddress ?? "")) return true;
-	try {
-		return !HERE_NAMES.has(new URL(`http://${request.headers.host}`).hostname);
-	} catch {
-		return true;
-	}
-}
 
 function send(response, status, value, headers) {
 	const body = value === null ? null : encoder.encode(JSON.stringify(value));
