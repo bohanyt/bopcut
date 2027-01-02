@@ -11,7 +11,7 @@ import { savedFrame } from "./frame.js";
 import { exportGif } from "./gif.js";
 import { leveled } from "./level.js";
 import { lookThrough } from "./look.js";
-import { Quality } from "./quality.js";
+import { Quality, Spares } from "./quality.js";
 import { emptied, filled, framesAt, momentOf, tickOf } from "./rooms.js";
 import { Slowest } from "./slowest.js";
 import { Mix } from "./sound.js";
@@ -224,6 +224,7 @@ export class Show {
 	#noted = 0;
 	#isClosed = false;
 	#quality;
+	#spares = new Spares();
 	/** The pixels there is room for; the canvas has a share of them. */
 	#place;
 
@@ -310,6 +311,16 @@ export class Show {
 	/** The second whose picture the canvas has: another one than `time` while a new picture is on its way. */
 	get shown() {
 		return this.#shown;
+	}
+
+	/** Whether the computer is too slow for the film and all that moves beside it: who shows it lets the rest move seldom. */
+	get isBehind() {
+		return this.#spares.isBehind;
+	}
+
+	/** Whether nothing the last picture asked for is on its way any more. What can't come at all, like a file that is gone, is not waited for. */
+	get isSettled() {
+		return !this.#sources.videos.late && !this.#sources.waiting;
 	}
 
 	/** What is not as it should be, in plain words: `{ name, problem }`. */
@@ -432,10 +443,9 @@ export class Show {
 	/** How the picture moves, for the light copies of large videos. */
 	#pace(name) {
 		clearTimeout(this.#calms);
-		const { videos } = this.#sources;
-		videos.pace = name;
+		const isOther = this.#sources.moves(name);
 		if (name !== "jump") this.#goesOn = false;
-		if (!this.#isClosed && name === "still" && (videos.hasLight || this.#isBrief)) this.#again();
+		if (!this.#isClosed && name === "still" && (isOther || this.#isBrief)) this.#again();
 	}
 
 	/** Plays from a second on, else from where it stands, `speed` times as fast (1, 2 or 4). Resolves when the sound starts. */
@@ -450,6 +460,7 @@ export class Show {
 		this.#sources.standsIn = this.#sources.videos.tidiesLater = true;
 		this.#pace("play");
 		this.#quality.begin();
+		this.#spares.begin();
 		this.#draw(this.#fit());
 		this.#look(this.#seconds);
 		let isHeard = false;
@@ -475,6 +486,7 @@ export class Show {
 				return;
 			}
 			this.#seconds = now;
+			this.#spares.tick(at, this.#film.fps || 30);
 			const isResized = this.#quality.tick(at, this.#film.fps || 30) && this.#fit();
 			this.#draw(isResized);
 			// Texts are painted for the size they are seen at.
@@ -594,15 +606,29 @@ export class Show {
 	}
 
 	/** The picture of a second as an ImageBitmap, everything in it exact. `notes`: a list that gets what could not be shown. */
-	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film, transparent = false, notes = null } = {}) {
-		const exact = new Exact(this.#device, film, { width, height, transparent, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+	async still({ seconds = this.time, notes = null, ...how } = {}) {
+		const stills = this.stills(how);
 		try {
-			const picture = await createImageBitmap(await exact.draw(seconds));
-			notes?.push(...exact.sources.notes);
-			return picture;
+			return await stills.at(seconds, notes);
 		} finally {
-			exact.close();
+			stills.close();
 		}
+	}
+
+	/**
+	 * The same for several seconds of a film that stays as it is, one after the other: what the first one opened serves the
+	 * others too, which is most of the work with 3D. After a failure it is of no use any more. The caller closes it, before the film.
+	 */
+	stills({ width = this.#film.width, height = this.#film.height, film = this.#film, transparent = false } = {}) {
+		const exact = new Exact(this.#device, film, { width, height, transparent, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+		return {
+			async at(seconds, notes = null) {
+				const picture = await createImageBitmap(await exact.draw(seconds));
+				notes?.push(...exact.sources.notes);
+				return picture;
+			},
+			close: () => exact.close(),
+		};
 	}
 
 	/** Writes the film, or its sound alone, as one of the `FORMATS`: see README.md. */
@@ -790,6 +816,7 @@ export class Show {
 			this.#ahead.anew();
 			this.#ahead.letGo();
 			this.#sources.cool();
+			this.#mix.rest();
 			if (this.#sources.rest()) this.#rest();
 		}, REST);
 	}

@@ -43,3 +43,25 @@ jobs:
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
           BLOOD_NO_VERDICT_CACHE: 1
+  # Many more films than the tests have time for.
+  search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [0, 9000, 18000, 27000]
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+      - name: Films with takes of one line
+        run: |
+          sed -i 's/^priv const FIRST: u64 = 0/priv const FIRST: u64 = ${{ matrix.first }}/; s/^priv const FILMS: u64 = 300/priv const FILMS: u64 = 9000/' sound/retake_tests.blood
+          blood test sound/retake_tests.blood -k "after any takes of a line" --timeout 900
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db

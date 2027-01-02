@@ -170,6 +170,10 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     c.trim_start = part.from
     c.trim_end = part.file.sub(part.from).sub(part.long)
     c.params.set(TAKES, .Json(takes_json(all)))
+    // Of a take that was cut only pieces are left: what lay over them fits no whole one.
+    let captions = std.mem.take(mut b.captions)
+    let words: Vec<CaptionOf> = []
+    if is_whole(old) { words = take_own(mut c, old, all[i].media, source_of(old), captions, b.how.over || !timeline.is_persons(old, "keyframes.volume")) }
     let track = "${s.track_of(id) ?? ""}"
     let is_longer = c.end() > was
     let go = go_along(s, b.how, id, c, c.start, was)
@@ -186,29 +190,29 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     }
     if !is_longer { rest = carry_all(mut b, go)? }
     remember(mut b, go, rest)?
+    bring_back(mut b, id, words)?
+    rest.words = !words.is_empty()
     rest
 }
 
-/// Takes the captions of these clips away: their words are those of another take. Answers how many there were.
+/// Takes the captions of these clips away: their words are those of another take. Answers how many there were. The step
+/// has them still (`captions`), for `swap_take` to keep them.
 priv fn drop_captions(mut b: Bench, of: Vec<str>) -> u64 fails { No } {
     let s = b.p.scenes[0].clone()
-    let out: Vec<str> = []
-    for place in s.clips_where({ c => c.links.caption_of.is_some() && c.content is .Text(_) }) {
-        let c = s.clip_at(place) ?? continue
-        if c.links.caption_of is .Some(id) { if of.contains(id) && !is_locked(s, c.id) { out.push(c.id.clone()) } }
-    }
-    let count = out.len()
-    if count > 0 {
-        let gone = timeline.delete(s, b.how, mut b.ids, out) catch { why => fail said(why, s) }
+    let out = captions_over(s, of)
+    if !out.is_empty() {
+        let gone = timeline.delete(s, b.how, mut b.ids, [one.clip.id.clone() for one in out]) catch { why => fail said(why, s) }
         use_edits(mut b, move gone)?
     }
+    let count = out.len()
+    b.captions = out
     count
 }
 
-/// What a person is told after a take: `"captions"` that went, `"stays":true` when something over the lines could not go
+/// What a person is told after a take: `"captions"` that went while none came back, `"stays":true` when something over the lines could not go
 /// along, `"gap":true` when a video ended before its line does now, and `"apart":true` when a transition went with that.
 priv fn tell_rest(mut v: feature.Values, rest: Rest, captions: u64) {
-    if captions > 0 { v.count("captions", captions) }
+    if captions > 0 && !rest.words { v.count("captions", captions) }
     if rest.stays { v.flag("stays", true) }
     if rest.gap { v.flag("gap", true) }
     if rest.apart { v.flag("apart", true) }
