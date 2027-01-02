@@ -27,3 +27,5 @@ green subject weak 58s
 green subject pace 58s
 green subject projects 17s
 green subject removed 21s
+green subject left 42s
+green subject newcomer 108s
