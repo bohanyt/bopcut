@@ -550,10 +550,12 @@ export class Graphics {
 		let whole = 0;
 		for (const stroke of strokes) for (let i = 1; i < stroke.length; i++) whole += Math.hypot(stroke[i][0] - stroke[i - 1][0], stroke[i][1] - stroke[i - 1][1]);
 		// Only so much of its length is drawn; where it ends now is where an arrow's head stands.
-		// The head of the older editor's arrow comes after its line: first one side of it, then the other, each
-		// in the time of a line this long (measured).
-		const side = kind === "arrow" && s.ofBox === true ? 1.75 * head : 0;
-		let left = (whole + 2 * side) * share;
+		// The head of the older editor's arrow comes after its line, in the time of a line as long as what the pen does there
+		// (measured). An open one: one side, back to the tip, the other side. A filled one: a side, and the way across.
+		const side = kind === "arrow" && s.ofBox === true ? head * Math.hypot(1, 0.5) : 0;
+		const isOpen = s.headStyle === "open";
+		const after = side > 0 ? (isOpen ? 3 * side : side + head) : 0;
+		let left = (whole + after) * share;
 		const rest = left - whole;
 		const path = new Path2D();
 		let tip = null;
@@ -583,13 +585,13 @@ export class Graphics {
 		if (side > 0) {
 			if (!(rest > 0)) return;
 			const [x, y] = tip.at;
-			const shares = s.headStyle === "open" ? [Math.min(1, rest / side), clamp(rest / side - 1, 0, 1)] : [rest / (2 * side), rest / (2 * side)];
+			const shares = isOpen ? [Math.min(1, rest / side), clamp(rest / side - 2, 0, 1)] : [rest / after, rest / after];
 			const [up, down] = shares.map((part, i) => [x - head * part, y + ((i ? 1 : -1) * head * part) / 2]);
 			const both = new Path2D();
 			both.moveTo(up[0], up[1]);
 			both.lineTo(x, y);
 			if (shares[1] > 0) both.lineTo(down[0], down[1]);
-			if (s.headStyle !== "open") {
+			if (!isOpen) {
 				both.closePath();
 				ink.fillStyle = ink.strokeStyle;
 				ink.fill(both);

@@ -210,6 +210,7 @@ const cuts = [
 export const drawn = (definitionId, params, { from = 0, long = 2, track = "Shapes", id = definitionId, place: at = {}, ...more } = {}) => add(track, "graphic", { agent_id: id, name: id, graphic: { definitionId, params }, start: from, duration: long, params: at, ...more });
 const inside = (elements, { track = "Main", from = 0, long = 2, ...more } = {}) => ({ op: "compound", agent_id: "group", name: "Group", start: from, duration: long, track: { name: track, type: "video" }, ...more, elements });
 const part = (op) => ({ ...op.element, track: op.track });
+const filled = drawn("arrow", { stroke: "#ff4040", strokeWidth: 20, headStyle: "triangle", headSize: 30 }, { place: size(0.8, 0.5), keyframes: keys("drawProgress", [0, 0], [0.5, 1]) });
 const shapes = [
 	slot("rectangle", 2, [1], drawn("rectangle", { fill: "#e04040", stroke: "#ffffff", strokeWidth: 12, cornerRadius: 20 }, { place: size(1.2, 0.4) })),
 	slot("ellipse", 2, [1], drawn("ellipse", { fill: "#40e040" }, { place: { ...size(0.5), opacity: 0.6, "transform.rotate": 30 } })),
@@ -221,7 +222,8 @@ const shapes = [
 	slot("star-flat", 2, [1], drawn("star", { fill: "#ffd400", depth: 15 })),
 	slot("morph", 2, [1], drawn("rectangle", { fill: "#ffd400", morphTo: "star", morph: 0.5 }, { place: size(0.8) })),
 	slot("arrow", 2, [0.1, 0.2, 0.3, 0.4, 0.45, 1], drawn("arrow", { stroke: "#ff4040", strokeWidth: 20 }, { keyframes: keys("drawProgress", [0, 0], [0.5, 1]) })),
-	slot("arrow-filled", 2, [0.2, 0.4, 1], drawn("arrow", { stroke: "#ff4040", strokeWidth: 20, headStyle: "triangle", headSize: 30 }, { place: size(0.8, 0.5), keyframes: keys("drawProgress", [0, 0], [0.5, 1]) }), { share: 0.03, why: "the head is filled here; in the older editor one of its sides is missing" }),
+	slot("arrow-filled-begins", 2, [0.1, 0.2, 0.3], filled),
+	slot("arrow-filled", 2, [0.4, 1], filled, { share: 0.01, why: "the head is filled here; in the older editor one of its sides is missing" }),
 	slot("line", 2, [0.2, 1], drawn("line", { stroke: "#ff4040", strokeWidth: 20, dash: 40 }, { place: { ...size(0.8), "transform.rotate": 40 }, keyframes: keys("drawProgress", [0, 0], [0.5, 1]) })),
 	slot("path", 2, [0.2, 1], drawn("path", { stroke: "#ff4040", strokeWidth: 10, d: "M 10 80 C 30 10 70 10 90 80" }, { keyframes: keys("drawProgress", [0, 0], [0.5, 1]) })),
 	slot("group", 2, [0, 1, 1.9], inside([part(clip("film", { track: "Film" })), part(text("Inside", { fontFamily: OWN, fontSize: 14 }, { animate: { in: "pop" } })), part(clip("sticker", { track: "On", params: { ...size(0.3), ...place(300, 300) } }))])),
