@@ -67,6 +67,8 @@
 .tops { --strip: var(--panel); }
 .tops :is(#tabs, #title, #stage) { background: var(--strip); border-bottom: 1px solid var(--line); }
 .tops :is(#tabs, #title) { justify-content: flex-start; gap: 2px; padding: 0 4px; }
+/* The last one can be brought out from under the arrow. */
+.tops :is(#tabs, #title).more { padding-right: 28px; }
 .tops :is(#tabs, #title) button[role="tab"].signed { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; height: 100%; padding: 0 9px; border-radius: 0; color: var(--quiet); font: 400 12px var(--letters); }
 .tops :is(#tabs, #title) button[role="tab"].signed::after { content: attr(aria-label); white-space: nowrap; }
 .tops :is(#tabs, #title) button[role="tab"].signed svg { flex: none; width: 15px; height: 15px; }
