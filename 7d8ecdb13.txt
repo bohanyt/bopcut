@@ -54,4 +54,5 @@ green sources formats 18s
 green sources cutout 101s
 green sources look 48s
 green sources shapes 25s
+green sources letgo 19s
 note not run here, though their files changed: blood-beside, blood-fonts
