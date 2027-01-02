@@ -86,31 +86,6 @@ red subject scrub 114s  (red twice, the second time alone)
     | 
     | 6 checks, 2 failed, 113 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 green sources long 61s  (red at first with others beside it, green alone)
-red sources light 19s  (red twice, the second time alone)
-    ! Error: EEXIST: file already exists, link 'run/sources-light/media/large-0.mp4' -> 'run/sources-light/media/large-1.mp4'
-    ---- log
-    | -rw-r--r-- 1 root root    13886 Jan  2 04:25 sound.mp4
-    | -rw-r--r-- 1 root root     7249 Jan  2 04:25 steady.mp4
-    | -rw-r--r-- 1 root root     4075 Jan  2 04:25 steady.webm
-    | -rw-r--r-- 1 root root      259 Jan  2 04:25 still.jpg
-    | -rw-r--r-- 1 root root      133 Jan  2 04:25 still.png
-    | -rw-r--r-- 1 root root   384078 Jan  2 04:25 tone.wav
-    | -rw-r--r-- 1 root root   352878 Jan  2 04:25 tone44.wav
-    | -rw-r--r-- 1 root root     4915 Jan  2 04:25 uneven.mp4
-    | node:fs:1923
-    |   binding.link(
-    |           ^
-    | 
-    | Error: EEXIST: file already exists, link 'run/sources-light/media/large-0.mp4' -> 'run/sources-light/media/large-1.mp4'
-    |     at Object.linkSync (node:fs:1923:11)
-    |     at file://slot2/blood/check/sources/light-run.mjs:32:67
-    |     at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
-    |   errno: -17,
-    |   code: 'EEXIST',
-    |   syscall: 'link',
-    |   path: 'run/sources-light/media/large-0.mp4',
-    |   dest: 'run/sources-light/media/large-1.mp4'
-    | }
-    | 
-    | Node.js v22.24.0
+red sources light 19s  (red once; the second run was spoiled by the bench and says nothing)
+    ! FAILS  without light copies: page.evaluate: Error: no answer after 90 s
 note not run here, though their files changed: blood-beside, blood-fonts

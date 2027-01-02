@@ -17,7 +17,7 @@ green subject older 11s
 green subject files 13s
 green subject projects 15s
 green subject words 24s
-red host and server 325s  (red twice, the second time alone)
+red host and server 325s  (red twice, the second time alone)  (red at cloud/next bf1e7a2f1 too, perhaps for the same reason)
     ! not ok 3 - the guides: every operation has a topic, every sample line is an operation, and all are short
     ! error: 'the guide "takeover" is long: a model pays for every word'
     ! --- FAILED: the server on the stand-in
