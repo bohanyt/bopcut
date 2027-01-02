@@ -26,7 +26,7 @@ export class Soon {
 	constructor(sources, isSolid) {
 		this.#of = sources;
 		this.#isSolid = isSolid;
-		for (const name of ["begin", "layer", "cutout", "plate", "picture", "space"]) this[name] = this[name].bind(this);
+		for (const name of ["begin", "layer", "cutout", "plate", "picture", "space", "hasLetters"]) this[name] = this[name].bind(this);
 	}
 
 	/**
@@ -103,6 +103,12 @@ export class Soon {
 			default:
 				return null;
 		}
+	}
+
+	/** What is in a compound clip is got ready while the letters of its masks are on their way. */
+	hasLetters(read) {
+		if (this.#plan.isNear && !this.#of.hasLetters(read)) this.isComing = true;
+		return true;
 	}
 
 	cutout(read, settings, source) {

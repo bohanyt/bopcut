@@ -131,6 +131,25 @@ test("a cutout is asked for with the picture of its layer, and stands with the e
 	assert.equal(cut.left.sources, 1);
 });
 
+test("a compound clip whose mask waits for its font has no picture, and what is in it is asked for meanwhile", () => {
+	const settings = { get: (name, rest) => rest, has: () => false, all: () => ({}) };
+	const look = { x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [{ kind: "text", mode: "add", settings }] };
+	const size = { width: 640, height: 360, background: null };
+	const inner = { source: "image", name: "photo", width: 300, height: 300, blend: "normal", look: { ...look, masks: [] }, motion: [], settings };
+	for (const isSpace of [false, true]) {
+		const layer = { source: "scene", name: "box", ...size, blend: "normal", look, motion: [], settings, frame: { ...size, isSpace, items: [{ kind: "layer", layer: inner }] } };
+		const heard = [];
+		let isHere = false;
+		const join = new Join({ layer: () => (heard.push("inside"), { image: "photo" }), space: () => (heard.push("inside"), { texture: "space" }), hasLetters: (read) => (heard.push(read.name), isHere) });
+		const read = { ...size, isSpace: false, items: [{ kind: "layer", layer }] };
+		assert.equal(join.frame(read).items.length, 0);
+		assert.deepEqual([join.left.sources, heard], [1, ["inside", "box"]]);
+		isHere = true;
+		assert.equal(join.frame(read).items.length, 1);
+		assert.equal(join.left.sources, 0);
+	}
+});
+
 test("a source that is blurred already is drawn once where it stands still, and at every look where it moves", () => {
 	const settings = { get: (name, rest) => rest, has: () => false, all: () => ({}) };
 	const look = { x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] };
