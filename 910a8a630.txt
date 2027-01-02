@@ -83,5 +83,6 @@ green subject scrub 44s
 green subject shapes 36s
 green subject shared 44s
 green subject sentences 54s
+green subject shots 27s
 note firefox was not run: Firefox can't be fetched here
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
