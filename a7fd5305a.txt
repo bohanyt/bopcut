@@ -32,3 +32,5 @@ red subject away 39s
     |   away took 18.9 s
     | 
     | 2 checks, 1 failed, 19 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green subject projects 14s
+green subject words 25s
