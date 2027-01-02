@@ -1,4 +1,4 @@
-try-wtrash dbd824479be27fa1607909570204e723ea818c38 running 2027-01-02T10:21:25Z -
+try-wtrash dbd824479be27fa1607909570204e723ea818c38 red 2027-01-02T10:21:25Z 2027-01-02T10:33:22Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 7s
 green packages beside the page 0s
@@ -34,4 +34,5 @@ red subject texts (not finished in the 12 minutes of the bench: did not begin; n
 red subject phone-windows (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 green host and server 694s
+green subject kept-list 27s
 not run (time): subject first, subject again, subject times, subject many, subject text, subject newcomer, subject notes, subject captions, subject lines, sources letgo, sources cutout, subject chrome, sources sound, sources pictures, subject files, subject phone, subject moments, subject phone-film, subject preview, sources show, subject box, sources shapes, subject stills, subject projects, subject waves, subject rests, subject film, space answer, space characters, subject panels, sources export, subject sounds, subject tracks, subject words, space acted, sources process, subject parts, subject stored, subject heard-words, space film3d, sources light, subject away, subject scenes, sources video, sources hour, sources keeps, subject together-film, subject kept, subject like, sources formats, subject voices, sound, as nodes, subject new-voice, subject styles, sources colours, space letters, sound, sources text, sources server, subject pictures, subject long, space joints, space building, space space, space model, subject phone-panels, subject together, space still, subject clips, sources look, subject keys, subject start, space smooth, space film, subject cards, sources long
