@@ -29,9 +29,13 @@ let keeper = {
 /** A browser on its own keeps it itself. */
 export const keepsRemoved = (one) => void (keeper = one);
 
-/** Styles and curves of a project that no server has are kept by this browser: `lists` has the same `back(key)`, as long as `isHere()`. */
-let lists = { isHere: () => false };
-export const listsFrom = (one) => void (lists = one);
+/**
+ * Who else keeps some of it: `{ starts, isHere(), list(), back(key), end(keys) }` for the keys that start so. Styles and curves of a
+ * project that no server has are in this browser (wants.js), and so are takes of a voice that are in no project (recording.js).
+ */
+const others = [];
+export const alsoKeeps = (one) => void others.push({ isHere: () => true, list: async () => [], end: async () => {}, ...one });
+const keeperOf = (key) => others.find(({ starts, isHere }) => key.startsWith(starts) && isHere()) ?? keeper;
 
 /** `listener(what)` hears that something came back, as `back` answers it. */
 const listeners = new Set();
@@ -39,13 +43,20 @@ export const onBack = (listener) => void listeners.add(listener);
 
 async function putBack(keys) {
 	for (const key of keys) {
-		const what = await (key.startsWith("list/") && lists.isHere() ? lists : keeper).back(key);
+		const what = await keeperOf(key).back(key);
 		for (const one of listeners) one(what);
 	}
 }
 
 /** What is there to be put back, what went last first. */
-export const removedNow = () => keeper.list();
+export const removedNow = async () => (await Promise.all([keeper, ...others].map((one) => one.list()))).flat().sort((a, b) => b.at - a.at);
+
+/** Takes these away for good. Answers how many bytes that made free. */
+async function endAll(keys) {
+	let bytes = 0;
+	for (const one of new Set(keys.map(keeperOf))) bytes += (await one.end(keys.filter((key) => keeperOf(key) === one))) ?? 0;
+	return bytes;
+}
 
 /** "Film deleted. Kept for 30 days." For several files or projects `name` is how many. */
 export const goneLine = (name) => `${say(`${name} deleted.`, `${name} dihapus.`)} ${keptLine()}`;
@@ -128,6 +139,7 @@ const KINDS = {
 	file: () => "File",
 	template: () => "Template",
 	style: () => say("Text style", "Gaya teks"),
+	take: () => say("Voice take", "Take suara"),
 	curve: () => say("Curve", "Kurva"),
 	pose: () => say("Pose", "Pose"),
 	lights: () => say("Lights", "Cahaya"),
@@ -170,7 +182,7 @@ export function removedList({ changed = () => {}, fails = () => {} } = {}) {
 	};
 	clear.addEventListener("click", () => {
 		if (isSure) {
-			does(() => keeper.end(keys));
+			does(() => endAll(keys));
 			isSure = false;
 		} else isSure = true;
 		draw();

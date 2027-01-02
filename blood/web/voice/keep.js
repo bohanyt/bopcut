@@ -2,6 +2,8 @@
 // closed page or a server that went away they are still here. The page has the first hour or so of a take in its memory too: a
 // person may have the browser forget what it stored in the middle of it.
 
+import { LASTS } from "../removed-lists.js";
+
 const NAME = "bopcut-voice";
 
 /** So much of a take stays in memory though it is stored, in bytes. */
@@ -128,17 +130,44 @@ export class Keeper {
 		const stored = await this.#all("takes").catch(() => []);
 		const all = new Map([...stored.map((take) => [take.id, take]), ...this.#takes]);
 		const used = new Set(((await this.#locks?.query())?.held ?? []).map((lock) => lock.name));
+		for (const { id, away } of all.values()) if (away && away + LASTS <= Date.now()) await this.drop(id);
 		return [...all.values()]
-			.filter((take) => take.project === project && (this.#held.has(take.id) || !used.has(`${NAME}:${take.id}`)))
+			.filter((take) => take.project === project && !take.away && (this.#held.has(take.id) || !used.has(`${NAME}:${take.id}`)))
 			.sort((a, b) => a.started - b.started);
 	}
 
-	/** Forgets a take: it is in the project now, or a person threw it away. */
+	/** Lays a take aside that a person threw away: it stays in the store until it is put back, dropped, or its days are over. False when the store has not all of it. */
+	async setAside(take, at = Date.now()) {
+		if ([...this.#loose].some((name) => name.startsWith(`${take.id} `))) return false;
+		if (!(await this.#write(["takes"], (all) => all.objectStore("takes").put({ ...take, away: at })))) return false;
+		this.#forget(take.id);
+		return true;
+	}
+
+	/** Those that were laid aside, of every project. */
+	async aside() {
+		return (await this.#all("takes").catch(() => [])).filter(({ away }) => away && away + LASTS > Date.now());
+	}
+
+	/** Puts one back: `left` has it again. False when it is gone. */
+	async putBack(id) {
+		const take = (await this.aside()).find((one) => one.id === id);
+		if (!take) return false;
+		const { away: _, ...rest } = take;
+		return this.#write(["takes"], (all) => all.objectStore("takes").put(rest));
+	}
+
+	/** Forgets a take: it is in the project now, or its days are over. */
 	async drop(id) {
 		await this.#write(["takes", "pieces"], (all) => {
 			all.objectStore("takes").delete(id);
 			all.objectStore("pieces").delete(IDBKeyRange.bound([id, 0], [id, Infinity]));
 		});
+		this.#forget(id);
+	}
+
+	/** Lets go of what this page holds of it. */
+	#forget(id) {
 		this.#takes.delete(id);
 		this.#pieces.delete(id);
 		this.#parted.delete(id);

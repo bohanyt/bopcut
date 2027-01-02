@@ -6,7 +6,7 @@ import { familiesIn, fonts, PLAIN } from "./fonts/fonts.js";
 import { fontsToGet } from "./get-font.js";
 import { media, SECOND } from "./media.js";
 import { giveBack, givenBy, isShared, lookAgain, takeBack } from "./projects.js";
-import { goneLine, listsFrom, offerBack, onBack } from "./removed.js";
+import { alsoKeeps, goneLine, offerBack, onBack } from "./removed.js";
 import { carried, removedIn } from "./removed-lists.js";
 import { say } from "./words.js";
 
@@ -116,7 +116,7 @@ function offerList(pack, before, library, there) {
 	const name = pack === "text" ? gone[0].name : say("Curve", "Kurva");
 	there.then(() => offerBack(goneLine(name), gone.map(({ list, name }) => `list/${pack}/${list}/${name}`)));
 }
-listsFrom({ isHere: () => !isShared(), back: listBack });
+alsoKeeps({ starts: "list/", isHere: () => !isShared(), back: listBack });
 onBack(({ what, pack }) => {
 	if (pack) keeping.delete(`library.${pack}`);
 	if (pack || what === "template") askAgain();

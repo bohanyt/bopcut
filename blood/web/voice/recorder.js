@@ -523,8 +523,33 @@ export class Recorder {
 	async #discard() {
 		if (this.#phase !== "recovery") return;
 		this.#turn++;
-		await this.#forget();
+		const take = this.#take;
+		// Where nobody spoke there is nothing to have back.
+		const isAside = this.#made?.problem !== "take-silent" && (await this.#keep.setAside(take));
+		if (isAside) {
+			this.#take = null;
+			this.#made = null;
+			this.#rest();
+			this.#page.aside?.(take);
+		} else await this.#forget();
 		await this.look();
+	}
+
+	/** The takes that were thrown away and can come back: `[{ id, name, project, away }]`. */
+	aside() {
+		return this.#keep.aside();
+	}
+
+	/** Puts one back: the recorder asks again what becomes of it, where its project is open. */
+	async putBack(id) {
+		const isBack = await this.#keep.putBack(id);
+		if (isBack) await this.look();
+		return isBack;
+	}
+
+	/** Forgets one for good. */
+	end(id) {
+		return this.#keep.drop(id);
 	}
 
 	/** A take that is no good goes, and the same one begins again at once. */

@@ -181,6 +181,7 @@ export class Removed {
 	}
 
 	async #endFiles(project, isOver) {
+		if (!removedIn(this.outside.kept(project, "media")).some(isOver)) return 0;
 		// What a clip plays is none of it, however it got here.
 		await this.played(project);
 		const bin = this.outside.kept(project, "media");

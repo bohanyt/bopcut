@@ -6,6 +6,7 @@ With a server none of this is loaded. `main.js` asks two things: the address nam
 
 | File | What it does |
 |---|---|
+| `removed.js` | What was thrown away here: projects, styles and curves. They come back for 30 days, as with a server |
 | `store.js` | The projects in the browser's files: saves, files, list, delete, one page at a time. Knows nothing of the page |
 | `worker.js` | Runs `store.js` and `bundle.js` beside the page |
 | `keep.js` | When something is saved, what is opened, what the person is told |

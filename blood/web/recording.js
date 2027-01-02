@@ -6,6 +6,8 @@ import { play as playPart } from "./captions.js";
 import { keysFirst, toolOf } from "./keys.js";
 import { media, SECOND } from "./media.js";
 import { filesThere, openId, post, serverAddress, stepsTaken, takeIn } from "./projects.js";
+import { alsoKeeps, goneLine, offerBack } from "./removed.js";
+import { LASTS } from "./removed-lists.js";
 import { giving, saveAs } from "./save-as.js";
 import { wordsOfTake } from "./take-words.js";
 import { hasCard, voiceCard } from "./voice-card.js";
@@ -260,10 +262,20 @@ export function recordVoices(view) {
 			begunAt = scriptOf.line();
 			if (lineNow()) void scriptOf.keep();
 		},
+		aside: ({ id, name }) => offerBack(goneLine(name ?? say("Voice take", "Take suara")), [`take/${id}`]),
 		ended: () => void (endsAt = scriptOf.line()),
 		over: () => scriptOf.show(begunAt),
 	});
 
+	alsoKeeps({
+		starts: "take/",
+		list: async () => (await recorder.aside()).map(({ id, name, away }) => ({ key: `take/${id}`, what: "take", name: name ?? say("Voice take", "Take suara"), at: away, until: away + LASTS, bytes: 0 })),
+		async back(key) {
+			if (!(await recorder.putBack(key.slice(5)))) throw Error(say("This is gone for good.", "Ini sudah hilang selamanya."));
+			return { what: "take" };
+		},
+		end: async (keys) => void (await Promise.all(keys.map((key) => recorder.end(key.slice(5))))),
+	});
 	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus() });
 
 	onMade(({ ok, got }) => {

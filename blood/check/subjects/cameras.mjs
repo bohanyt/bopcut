@@ -391,6 +391,8 @@ export default async function (first, check, { steps }) {
 		await face(1).click();
 		await page.key("ArrowRight");
 		equal(await chosen(), all[1], "after an arrow alone");
+		equal((await page.report()).playhead > 0, true, "the arrow moved the playhead");
+		await page.key("ArrowLeft");
 		// From the empty ground to the middle of the first file.
 		const ground = await tab.evaluate(() => {
 			const panel = document.querySelector("#bin .panel");
