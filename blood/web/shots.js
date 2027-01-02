@@ -2,7 +2,7 @@
 // beside the editor, says how far it is, and can be stopped or made small. Then the cuts stand in a list and on the clip:
 // each can be looked at and taken out, how faint a cut may be and how short a shot can be changed, and one press divides it.
 import { makeRoom, styleFrom } from "./aside.js";
-import { onFrame, projectHost, report, send, tell, wake, where } from "./bridge.js";
+import { onFrame, projectHost, projectText, report, send, tell, wake, where } from "./bridge.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { post, sharedSeat } from "./projects.js";
 import { say } from "./words.js";
@@ -137,6 +137,8 @@ function count() {
 		chosen.textContent = key === "sensitivity" ? String(wish[key]) : say(`${wish[key].toFixed(1)} s`, `${wish[key].toFixed(1).replace(".", ",")} dtk`);
 	}
 	const answer = (sharedSeat() ?? projectHost()).message(MESSAGE, { ...given(), try: true });
+	// The clip was deleted meanwhile: there is nothing to divide any more.
+	if (!answer.ok && !projectText().includes(`"${now.fields.clip}"`)) return shut();
 	now.why = answer.ok ? "" : answer.why;
 	now.cuts = answer.got?.ticks ?? [];
 	show();
