@@ -86,6 +86,10 @@ priv fn bin_parts(mut sheet: animation.Sheet) {
         let name = sheet.say(x.1, x.2)
         sheet.put("draw", "on:${x.0}", name, v)
     }
+    let v = feature.Values.new()
+    v.text("shape", "blur")
+    let name = sheet.say("Blur", "Blur")
+    sheet.put("draw", "on:blur", name, v)
     sheet.title("shapes", "Shapes", "Bentuk")
     for x in FORMS { if !is_hit(x.kind) && x.name != "path" && x.name != "brackets" { shape_tile(mut sheet, x, false) } }
     wave_tiles(mut sheet)

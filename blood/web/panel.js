@@ -875,6 +875,8 @@ const unitOf = (unit) => (unit === "s" ? say("s", "dtk") : unit);
 
 function number(first, hands) {
 	const { key, least, most, unit, byFactor } = first;
+	// What is typed or pulled may go further than the slider, where the setting can.
+	const { lowest = least, highest = most } = first;
 	const { place, value: valueAt } = slid(byFactor);
 	const { hold, settle, isHeld, back } = hands;
 	const input = make("input", { type: "text", inputMode: "decimal", autocomplete: "off", role: "spinbutton" });
@@ -888,8 +890,8 @@ function number(first, hands) {
 	/** The value that is shown, with all of its digits. */
 	let value = "";
 	const fit = (value) => {
-		const low = Math.max(value, least ?? -Infinity);
-		return String(Number(Math.min(low, most ?? Infinity).toFixed(places(step))));
+		const low = Math.max(value, lowest ?? -Infinity);
+		return String(Number(Math.min(low, highest ?? Infinity).toFixed(places(step))));
 	};
 	/** One step further than a number, or `by` of them. */
 	const further = (from, by, isFast) => fit(Number(from) + by * stepAt(from, step, byFactor) * (isFast ? 10 : 1));
@@ -911,7 +913,7 @@ function number(first, hands) {
 		const at = text === "" ? (low + high) / 2 : place(text);
 		slider.value = at;
 		slider.ariaValueText = written;
-		slider.style.setProperty("--at", `${(100 * (at - low)) / (high - low || 1)}%`);
+		slider.style.setProperty("--at", `${Math.min(100, Math.max(0, (100 * (at - low)) / (high - low || 1)))}%`);
 		slider.classList.toggle("differ", text === "");
 	};
 	const pull = (text) => {
@@ -999,8 +1001,8 @@ function number(first, hands) {
 			setText(name, part.label);
 			setText(after, unitOf(unit));
 			input.ariaLabel = part.label;
-			if (least !== undefined) input.ariaValueMin = least;
-			if (most !== undefined) input.ariaValueMax = most;
+			if (lowest !== undefined) input.ariaValueMin = lowest;
+			if (highest !== undefined) input.ariaValueMax = highest;
 			input.disabled = part.on === false;
 			if (slider) {
 				slider.ariaLabel = part.label;
@@ -1120,8 +1122,10 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	const opens = isMissing || (!!draws && !drag);
 	element.classList.toggle("opens", !!opens);
 	if (many) element.dataset.many = "";
-	// So is a shape, an emoji or a character added with one, as a text is: there is nothing to look at first.
-	const once = opens || !!shape || !!letters || !!address;
+	// So is a shape, an emoji or a character added with one, as a text is, and an effect or a transition is put on: what it
+	// does shows on the tile already, so there is nothing to look at first. A sound is heard first, and one that was found
+	// and can't be heard before it is fetched is not fetched by a press that wanted to hear it.
+	const once = opens || !!shape || !!letters || !!address || (isTried && feature === "looks");
 	element.addEventListener("click", (event) => {
 		if (once) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.

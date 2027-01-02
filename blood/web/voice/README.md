@@ -15,6 +15,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - `recorder.do({ do: "now" })` is one button for all of it: it opens the microphone and begins, and pressed again it ends the take. `"onward"` then keeps the take and leaves the playhead at its end, as `"keep"` does.
 - `recorder.do({ do: "redo", value: clip, ticks })` is the same button for a line that is on the timeline already: another take of that clip from where it begins, in place of all its pieces.
 - `recorder.do({ do: "line", value: clip, ticks })` says that the script shows another line before the take began. The take is about that one then: another one of `clip`, which begins at `ticks`, or without these a new one.
+- `recorder.do({ do: "whole" })` reads the whole script in one go, and pressed again ends it. The film does not play. `recorder.mark()` when another line is on screen, and `"over"` for the same line once more. `lines.js` hears when a line was said (`onward()`), and cuts the take into lines at its end. The take goes to `whole()` and not onto the timeline as a clip.
 - `recorder.follow()` when the project changed: which takes there are, and which one plays, is read from there.
 - A take goes into the project as soon as it is made, so it lies on the timeline and can be heard there. `"review"` then lasts until a person is done with it: `{ do: "again" }` makes another take of the same clip, `{ do: "listen" }` plays it, `{ do: "swap", value: 1 }` lets another one play, and `{ do: "keep" }` ends it, with its pauses closed when that was asked for. A take that nobody wants is undone or deleted as any clip.
 - `recorder.do({ do: "discard" })` throws away a take that is not in the project. It lies aside in the store of the browser for 30 days (`aside()`, `putBack(id)`, `end(id)`), and `page.aside(take)` hears of it. One that the store never had, and one that is silent, goes at once.
@@ -48,6 +49,8 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `say(text)` | Something went wrong |
 | `other(name)` | The microphone that was chosen is not there, and this one is open instead. Once, until it was back. It may be missing |
 | `kept(clip, { project, media, name })` | The take is a clip now. It may be missing |
+| `whole(project, { scene, media, name, length, lines })` | `sound.script` for a take of the whole script; `lines` are `[[code, from, to]]` in seconds of it. `allSaid(got, { scene, media, name, lines, told })` gets the answer once it is in the film. `place()` also has `letters` then: how long the line on screen is |
+| `onward()` | The line on screen was said: the script shows the next one, and calls `mark()` |
 | `began()`, `ended()`, `over()` | A take begins; it ends; it starts over, so the script goes back to the line it began with. They may be missing |
 
 ## Nothing that was said gets lost

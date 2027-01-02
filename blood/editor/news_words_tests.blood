@@ -1,0 +1,12 @@
+/// What an edit is refused for, in the person's language.
+namespace editor
+
+test "what the timeline refuses is said in Indonesian too" {
+    let words = shell.words_of(.Indonesian, .CapCut)
+    let all: Vec<timeline.Refusal> = [
+        .Locked, .TrackLocked, .LockedInTheWay, .NoRoom, .MainStays, .TooShort, .NothingThere, .InsideCompound, .SpeedNeedsRoom, .SpeedMeetsLocked
+        .HeldByAnother, .NoSpeed, .NoLength, .NoPoint, .NoVideo, .NotThere, .NoPicture, .NothingToSee, .NoSound, .FollowsItself, .InsideItself
+        .LayerOrder, .SceneInUse, .NotRecorded, .NotCompound, .NoMedia { media: [] }, .NeverTogether, .NothingToPaste
+    ]
+    for why in all { assert words.say(why.message()) != why.message() }
+}

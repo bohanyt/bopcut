@@ -1,13 +1,14 @@
 // The menu of a file in the bin: a new name, another place for a file that is gone, and out of the project. That of a
 // folder: newer versions of the project's files out of it, and to close it. And that of several chosen files (chosen.js):
 // what makes sense for all of them, and nothing else.
-import { findAgain, renewFrom } from "./again.js";
+import { findAgain, relink, renewFrom } from "./again.js";
 import { goesOnTimeline, placeFiles } from "./bin.js";
 import { projectText, send } from "./bridge.js";
 import { choosesIn } from "./choosing.js";
 import { allChosen, choose, chooseByTaps, isChosen, offersTaps, takeForMenu } from "./chosen.js";
 import { missingFiles, RELINK } from "./missing.js";
 import { closeFolder, folderAt } from "./folders.js";
+import { keysFirst } from "./keys.js";
 import { media } from "./media.js";
 import { canHear, hearFile } from "./needs.js";
 import { askMedia, isShared } from "./projects.js";
@@ -104,6 +105,12 @@ export function tileMenus(bin) {
 		true,
 	);
 	menu.addEventListener("contextmenu", (event) => event.preventDefault());
+	// Escape shuts the menu, and not what is behind it too.
+	keysFirst(({ key }) => {
+		if (key !== "Escape" || !menu.matches(":popover-open")) return false;
+		menu.hidePopover();
+		return true;
+	});
 	menu.addEventListener("keydown", (event) => {
 		const all = [...menu.children];
 		const at = all.indexOf(document.activeElement);
@@ -133,6 +140,7 @@ function itemsOfMany(keys) {
 	if (go.length) items.push([say(`Add ${go.length} to the timeline`, `Tambah ${go.length} ke timeline`), () => addAll(keys)]);
 	const cameras = camerasOfChosen();
 	if (cameras) items.push(cameras);
+	if (keys.some((key) => missingFiles().some(({ id }) => id === key) && !media.get(key))) items.push([say(...RELINK), relink]);
 	const unheard = keys.filter(canGetWords);
 	if (unheard.length) items.push([unheard.length < keys.length ? say(`Get words of ${unheard.length}`, `Ambil kata dari ${unheard.length}`) : say("Get words", "Ambil kata"), () => hearAll(unheard)]);
 	const files = filesOf(keys);

@@ -2,7 +2,7 @@
 // files, the date, and the words somebody speaks.
 import { HERE, libraryHere, listBack, putHere } from "./alone/removed.js";
 import { onFrame, onMade, onStartedAgain, projectText, send, tell } from "./bridge.js";
-import { familiesIn, fonts, PLAIN } from "./fonts/fonts.js";
+import { comesAs, familiesIn, fonts, PLAIN } from "./fonts/fonts.js";
 import { fontsToGet } from "./get-font.js";
 import { media, SECOND } from "./media.js";
 import { giveBack, givenBy, isShared, lookAgain, takeBack } from "./projects.js";
@@ -86,7 +86,8 @@ async function askKept() {
 	tellPacks();
 	if (fields.templates) keepFor("templates", fields.templates);
 	// The curves the person kept.
-	tellLibrary("animation", (await givenBy("animation.kinds")).fields.library);
+	const { fields: moving } = await givenBy("animation.kinds");
+	if (mine === counts) tellLibrary("animation", moving.library);
 	const { fields: more } = await givenBy("cutout.panel");
 	if (more.tools && mine === counts) keepFor("tools", more.tools);
 }
@@ -126,7 +127,9 @@ onBack(({ what, pack }) => {
 function takeFonts() {
 	const own = media.all().filter(({ font }) => font).map(({ info, font, url }) => ({ id: info.id, ...font, url }));
 	taken = new Set([...own.map(({ family }) => family), ...fonts.shipped, PLAIN].map((family) => String(family).toLowerCase()));
-	fonts.own([...own, ...media.shelf.filter(({ family }) => !taken.has(family.toLowerCase()))]);
+	// Of a family of the editor the weights that do not come with it, such as those of a project that was taken over.
+	const more = new Set(fonts.shipped.map((family) => family.toLowerCase()).filter((family) => !own.some((one) => String(one.family).toLowerCase() === family)));
+	fonts.own([...own, ...media.shelf.filter((font) => (more.has(font.family.toLowerCase()) ? !comesAs(font) : !taken.has(font.family.toLowerCase())))]);
 }
 
 /** For a film that is written of this text: its fonts are those of now, until the answer is called. */

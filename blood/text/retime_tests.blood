@@ -64,8 +64,12 @@ test "words and their times keep to each other when a text changes" {
     ]
     assert said(matched(old, "A simple ending", 0.0, 3.0)) == "A 0-0.5, simple 0.5-1.3, ending 1.3-3~"
     assert said(matched(old, "a, SIMPLE good Phrase!", 0.0, 3.0)) == "a, 0-0.5, SIMPLE 0.5-1.3, good 1.3-2~, Phrase! 2-2.5"
-    // No time is left between "A" and "simple", so all words share the whole of it.
-    assert said(matched(old, "A very simple phrase", 0.0, 2.0)) == "A 0-0.5~, very 0.5-1~, simple 1-1.5~, phrase 1.5-2~"
+    // No time is left between "A" and "simple": a missed word takes some of the one before it, or of the first one, and the
+    // others stay with the voice.
+    assert said(matched(old, "A very simple phrase", 0.0, 3.0)) == "A 0-0.25~, very 0.25-0.5~, simple 0.5-1.3, phrase 2-2.5"
+    assert said(matched(old, "Oh A simple phrase", 0.0, 3.0)) == "Oh 0-0.25~, A 0.25-0.5~, simple 0.5-1.3, phrase 2-2.5"
+    // Too many for that share the whole of it.
+    assert said(matched(old, "A b c d e f g simple phrase", 0.0, 1.8)).starts_with("A 0-0.2~, b 0.2-0.4~")
     // A word that went to the front is still the one that matters.
     let turned = matched(old, "phrase A simple", 0.0, 3.0)
     assert turned[0].highlight && !turned[1].highlight && !turned[2].highlight

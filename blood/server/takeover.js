@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, readdir, readFile, realpath, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, resolve } from "node:path";
-import { FETCHED, PLAIN, USUAL } from "../web/fonts/fonts.js";
+import { comesAs, FETCHED, PLAIN, USUAL } from "../web/fonts/fonts.js";
 import { SHIPPED } from "../web/fonts/list.js";
 import { renameSoon } from "./disk.js";
 import { alike } from "./same.js";
@@ -28,7 +28,7 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 /** The most places named where a project's text comes out another. */
 const MOST = 12;
 /** What stays free on the disk, in bytes. */
-const SPARE = 200 * 1048576;
+export const SPARE = 200 * 1048576;
 const slashes = (path) => path.replaceAll("\\", "/").replace(/\/+$/, "");
 const there = (path) => stat(path).then(() => true, () => false);
 const [encoder, decoder] = [new TextEncoder(), new TextDecoder()];
@@ -52,8 +52,10 @@ export async function placeOf(path) {
 	return process.platform === "win32" ? real.toLowerCase() : real;
 }
 
+/** The longest id that this editor opens (room.js). */
+export const LONGEST_ID = 80;
 /** The id a project gets here: the other editor allows longer ones than this one opens. */
-export const shortOf = (id) => (id.length <= 80 ? id : `${id.slice(0, 71)}-${hashOf(id).slice(0, 8)}`);
+export const shortOf = (id) => (id.length <= LONGEST_ID ? id : `${id.slice(0, 71)}-${hashOf(id).slice(0, 8)}`);
 
 /** What is said to agents is no book: a larger file is something else. */
 const LARGEST_RULES = 256 << 10;
@@ -75,6 +77,8 @@ export async function preferencesIn(data, more = []) {
 	return out;
 }
 
+/** Families that come with this editor, often in one weight only. */
+const COMES = new Set(SHIPPED.map(([family]) => family.toLowerCase()));
 /** Families that need no file: those of this editor, those most computers have and nobody can fetch, and the plain ones of CSS. */
 const NEEDS_NO_FILE = new Set([PLAIN, ...USUAL.filter((family) => !FETCHED.includes(family)), ...SHIPPED.map(([family]) => family), "sans-serif", "serif", "monospace", "cursive", "system-ui"].map((family) => family.toLowerCase()));
 
@@ -171,7 +175,7 @@ async function hereIs(root, id, text) {
 	let sum = null;
 	for (const one of await readdir(root).catch(() => [])) {
 		// Not what is left of a copy that was cut off.
-		if (!ID.test(one)) continue;
+		if (!ID.test(one) || one.length > LONGEST_ID) continue;
 		const { from } = await readFile(`${root}/${one}/owner.json`, "utf8").then(JSON.parse).catch(() => ({}));
 		if (from?.what === "copy" && from.of === id && from.sum === now) return "same";
 		if (one === own) sum = from?.sum ?? now;
@@ -349,6 +353,7 @@ export function withTakes(text, voices) {
  *   changes                `[{ at, was, now }]`: where the project's text comes out another
  *   unknown                what is in it that this editor can't draw
  *   unfound                fonts of its texts that no file was found for
+ *   weights                whether a text has a weight of a family of this editor that does not come with it
  *   wanted                 those, and the ones that are here without a weight it uses: `[{ family, faces }]`, for `OwnFonts.getUnasked`
  *   left                   what stays in the other editor only
  *   picture                the small picture of its list, or null
@@ -363,7 +368,7 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 	// Before it is read: one that is written right now counts as changed since.
 	const about = await stat(`${folder}/project.json`);
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: about.mtime.toISOString(), stamp: stampOf(about), folder: await placeOf(data), refused: null, here: null, files: [], missing: [], lost: [], gone: [], changes: [], unknown: [], unfound: [], wanted: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
+	const out = { id, name: id, changed: about.mtime.toISOString(), stamp: stampOf(about), folder: await placeOf(data), refused: null, here: null, files: [], missing: [], lost: [], gone: [], changes: [], unknown: [], unfound: [], wanted: [], weights: false, left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
 	out.here = await hereIs(slashes(root), id, text);
 	let project;
 	try {
@@ -436,9 +441,12 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 		// Its fonts lie outside of it there, and in the project here: all files of a family, the bold ones too.
 		for (const [key, { family, faces: used }] of familiesIn(project.scenes)) {
 			const faces = fonts.filter((one) => one.family.toLowerCase() === key);
-			if (!faces.length && !NEEDS_NO_FILE.has(key) && !has(family, used)) {
-				out.wanted.push({ family, faces: used });
-				if (!has(family, [])) out.unfound.push(family);
+			// The bold of a family may come with the editor and the plain one not: that text would be drawn bold.
+			const lacks = COMES.has(key) ? used.filter((face) => !comesAs({ family, ...face })) : NEEDS_NO_FILE.has(key) ? [] : used;
+			if (!faces.length && lacks.length && COMES.has(key)) out.weights = true;
+			if (!faces.length && lacks.length && !has(family, lacks)) {
+				out.wanted.push({ family, faces: lacks });
+				if (!COMES.has(key) && !has(family, [])) out.unfound.push(family);
 			}
 			for (const { path, bytes } of faces) {
 				const named = host.message("media.name", { name: basename(path), taken: names });
@@ -466,7 +474,8 @@ export function timeOf(moment) {
  * With `again` one whose original changed comes as a second project, which has the time of that change in its name; the
  * first stays as it is. `as` is the id it gets here when its own is not free. With `over` it takes the place of the
  * project `as`, which nobody may have open then. `origin` says more of where it is from, for its owner.json. Answers
- * `{ id, name, how, still }`, `still` the ids of files that are gone there and that the project `as` has still.
+ * `{ id, name, how, still }`, `still` the ids of files that are gone there and that the project `as` has still. Null when
+ * somebody edited the project `as` meanwhile: then it is as it was.
  */
 export async function takeOver(one, { root: asked, how = "link", again = false, as = null, over = false, origin = {}, facts }) {
 	const root = slashes(resolve(asked));
@@ -479,7 +488,7 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 	let called = one.name;
 	// Its clips have their names in it. What the original is known by later is the text as it was.
 	let { text } = one.named;
-	const from = { what: "copy", of: one.id, sum: hashOf(one.text), stamp: one.stamp, folder: one.folder, created: one.created, rest: one.rest, ...origin };
+	const from = { what: "copy", of: one.id, sum: hashOf(one.text), stamp: one.stamp, when: Date.now(), folder: one.folder, created: one.created, rest: one.rest, ...origin };
 	if (isSecond) {
 		const project = JSON.parse(decoder.decode(text));
 		called = `${one.name.slice(0, 180)} (${timeOf(one.changed)})`;
@@ -527,9 +536,10 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 			files.push({ ...known, path: known.name, ...(words.length && { words: words.length }) });
 			await keepWords(known.id, words);
 		}
-		if (files.length) {
+		// Its texts were thin there: it takes the weights that lie here of the editor's own families (media-http.js).
+		if (files.length || one.weights) {
 			await mkdir(`${beside}/kept`, { recursive: true });
-			await writeFile(`${beside}/kept/media.json`, JSON.stringify({ files }));
+			await writeFile(`${beside}/kept/media.json`, JSON.stringify({ files, ...(one.weights && { weights: true }) }));
 		}
 		for (const [name, value] of [["script", one.script && { text: one.script }], ["brief", one.brief]]) {
 			if (!value) continue;
@@ -542,7 +552,10 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 		// The list says when the project was changed last, and not when it was copied.
 		const changed = new Date(one.changed);
 		await utimes(`${beside}/project.json`, changed, changed);
-		if (over) still = await putOver(beside, to);
+		if (over) {
+			still = await putOver(beside, to);
+			if (!still) return null;
+		}
 		else if (await there(to)) throw new Refusal("taken", `"${one.name}" is here already.`);
 		else await renameSoon(beside, to);
 	} finally {
@@ -564,23 +577,61 @@ async function factsOf(files, facts) {
 
 const jsonOf = (path) => readFile(path, "utf8").then(JSON.parse).catch(() => null);
 
-/** What the person can change beside the text of a project, in one word: its files and what they are called, its script and its brief. */
+/** What `keptIn` answers begins with this. Before, it did not count everything that counts now. */
+const COUNTS = "2:";
+
+/** What the person can change beside the text of a project, in one word: its files and what they are called, what is said in them, its script and its brief. */
 async function keptIn(folder) {
 	const [media, script, brief] = await Promise.all(["media", "script", "brief"].map((name) => jsonOf(`${folder}/kept/${name}.json`)));
-	return hashOf(JSON.stringify([(media?.files ?? []).map(({ id, name, path, bytes, duration, words }) => JSON.stringify([id, name, basename(String(path ?? "").replaceAll("\\", "/")), bytes, duration, words])).sort(), script?.text ?? "", brief && [brief.goal, brief.sources]])).slice(0, 16);
+	const files = (media?.files ?? []).map(({ id, name, path, bytes, duration, words, heard }) => JSON.stringify([id, name, basename(String(path ?? "").replaceAll("\\", "/")), bytes, duration, words, heard]));
+	const words = await Promise.all((await wordsIn(folder)).map(async (name) => [name, hashOf(await readFile(`${folder}/words/${name}`))]));
+	return COUNTS + hashOf(JSON.stringify([files.sort(), words, script?.text ?? "", brief && [brief.goal, brief.sources]])).slice(0, 16);
 }
+
+/** The names of the files with the words of a project, in one order. */
+const wordsIn = async (folder) => (await readdir(`${folder}/words`).catch(() => [])).filter((name) => name.endsWith(".json")).sort();
 
 /** Whether anybody changed a project here since it was copied. `from` is what its owner.json says of that. */
 export async function isEdited(folder, from) {
-	const { start, records } = readRecords(await readFile(`${folder}/steps.log`).catch(() => null));
-	if (start?.last > 0 || records.some(({ k }) => k === "step")) return true;
+	// One that can't be read is not one without steps.
+	const log = await readFile(`${folder}/steps.log`).catch((error) => {
+		if (error.code !== "ENOENT") throw error;
+		return null;
+	});
+	const { start, records } = readRecords(log);
+	if (start?.last > 0 || (log?.length && !start) || records.some(({ k }) => k === "step")) return true;
 	// Steps that were put aside (store.js) are work of the person too.
 	if ((await readdir(folder)).some((name) => /^(steps\.aside|project\.damaged)-/.test(name))) return true;
-	if (from.kept) return from.kept !== (await keptIn(folder));
+	if (from.kept?.startsWith(COUNTS)) return from.kept !== (await keptIn(folder));
 	// One that was copied before that was written down: by the times.
 	const timeOf = (name) => stat(`${folder}/${name}`).then(({ mtimeMs }) => mtimeMs, () => 0);
 	const copied = await timeOf("owner.json");
-	return (await Promise.all(["media", "script", "brief"].map((name) => timeOf(`kept/${name}.json`)))).some((time) => time > copied);
+	const names = ["kept/media.json", "kept/script.json", "kept/brief.json", ...(await wordsIn(folder)).map((name) => `words/${name}`)];
+	return (await Promise.all(names.map(timeOf))).some((time) => time > copied);
+}
+
+/**
+ * Lets `change()` put files of a project at another place, or none: that alone is no edit of it. It answers whether what
+ * `keptIn` counts is another after it.
+ */
+export async function unedited(folder, change) {
+	const path = `${folder}/owner.json`;
+	const from = (await jsonOf(path))?.from;
+	const isMine = from?.what === "copy" && !(await isEdited(folder, from).catch(() => true));
+	const mtimeMs = isMine ? (await stat(path)).mtimeMs : 0;
+	const isOther = change();
+	if (!isMine || (!isOther && from.kept?.startsWith(COUNTS))) return;
+	const owner = await jsonOf(path);
+	owner.from = { ...from, when: from.when ?? mtimeMs, kept: await keptIn(folder) };
+	await writeFile(`${path}.new`, `${JSON.stringify(owner)}\n`);
+	await renameSoon(`${path}.new`, path);
+}
+
+/** Whether the file `mine` is a copy of `other` as it is now: by its length and time, which a copy keeps, or by its bytes. */
+async function isCopyOf(mine, other) {
+	const [one, two] = await Promise.all([mine, other].map((path) => stat(path).catch(() => null)));
+	// Some disks count in steps of two seconds.
+	return !!one && !!two && one.size === two.size && (Math.abs(one.mtimeMs - two.mtimeMs) <= 2000 || (await alike(mine, other)));
 }
 
 /** Whether two files are one, or the same byte by byte. */
@@ -592,24 +643,29 @@ async function isSame(a, b) {
 /**
  * Puts a copy that lies in `beside` in the place of the project in `to`, which nobody edited. What is in that folder
  * already stays: its earlier versions play their files, and one that is gone in the other editor is not gone here. Answers
- * the ids of those. The text comes late, and what says whose copy it is last: one that
+ * the ids of those, and null when somebody edited it while the copy was made: a script is written also when nobody has the
+ * project open. Then nothing is changed. The text comes late, and what says whose copy it is last: one that
  * is cut off is done again.
  */
 async function putOver(beside, to) {
-	const [{ files: came = [] }, { files: were = [], removed }] = await Promise.all([beside, to].map(async (folder) => (await jsonOf(`${folder}/kept/media.json`)) ?? {}));
-	await mkdir(`${to}/media`, { recursive: true });
-	const lying = new Map((await readdir(`${to}/media`)).map((name) => [name.toLowerCase(), name]));
+	const [bin, had] = await Promise.all([beside, to].map((folder) => jsonOf(`${folder}/kept/media.json`)));
+	const [came, were] = [bin?.files ?? [], had?.files ?? []];
+	const lying = new Map((await readdir(`${to}/media`).catch(() => [])).map((name) => [name.toLowerCase(), name]));
 	const ids = new Set(came.map(({ id }) => id));
 	const stay = were.filter(({ id }) => !ids.has(id));
 	const old = new Map(were.map((one) => [one.id, one]));
 	const isGone = (file) => !file.copied && !isAbsolute(file.path);
 	const here = new Map();
 	for (const file of came) {
-		const mine = isGone(file) ? old.get(file.id) : null;
-		if (mine && !isGone(mine) && (await there(mine.path))) here.set(file.id, mine);
+		const mine = old.get(file.id);
+		if (!mine || isGone(mine) || !(await there(mine.path))) continue;
+		if (isGone(file)) here.set(file.id, mine);
+		// It lies on another disk, and was copied from there before (elsewhere.js).
+		else if (!file.copied && mine.copied && (await isCopyOf(mine.path, file.path))) here.set(file.id, { ...file, path: mine.path, copied: true });
 	}
 	const taken = new Set([...stay, ...here.values()].map(({ name }) => name.toLowerCase()));
 	const files = [];
+	const moves = [];
 	for (const file of came) {
 		if (here.has(file.id)) {
 			files.push({ ...here.get(file.id), ...(file.words && { words: file.words }) });
@@ -620,17 +676,22 @@ async function putOver(beside, to) {
 		let there = false;
 		for (let n = 2; ; n += 1) {
 			const key = name.toLowerCase();
-			there = !!path && lying.has(key) && (await isSame(path, `${to}/media/${lying.get(key)}`));
+			// One that is on its way there is another file.
+			there = !!path && lying.has(key) && !moves.some((move) => move.name.toLowerCase() === key) && (await isSame(path, `${to}/media/${lying.get(key)}`));
 			if (there || (!lying.has(key) && !taken.has(key))) break;
 			name = `${basename(file.name, ending)} (${n})${ending}`;
 		}
 		// A font has a new id each time, and the same one is there already.
 		if (there && stay.some((one) => one.kind === "font" && one.name.toLowerCase() === name.toLowerCase())) continue;
-		if (path && !there) await renameSoon(path, `${to}/media/${name}`);
+		if (path && !there) moves.push({ path, name });
 		lying.set(name.toLowerCase(), there ? lying.get(name.toLowerCase()) : name);
 		files.push({ ...file, name, ...(path && { path: `${to}/media/${lying.get(name.toLowerCase())}` }) });
 	}
-	await writeFile(`${beside}/kept-media.json`, JSON.stringify({ files: [...files, ...stay], removed }));
+	await writeFile(`${beside}/kept-media.json`, JSON.stringify({ ...had, ...bin, files: [...files, ...stay] }));
+	// All that took time is done, and nothing is written there yet.
+	if (await isEdited(to, (await jsonOf(`${to}/owner.json`)).from)) return null;
+	await mkdir(`${to}/media`, { recursive: true });
+	for (const { path, name } of moves) await renameSoon(path, `${to}/media/${name}`);
 	await rm(`${beside}/kept/media.json`, { force: true });
 	for (const folder of ["words", "kept"]) {
 		const names = await readdir(`${beside}/${folder}`).catch(() => []);

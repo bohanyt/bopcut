@@ -15,21 +15,25 @@ const make = (tag, given = {}, ...inside) => {
 
 const howTo = () => (inHand().fingers ? say("One finger looks around, two fingers move and zoom", "Satu jari melihat sekeliling, dua jari menggeser dan zoom") : say("Drag to look around, Shift+drag to move, scroll to come closer", "Seret untuk melihat sekeliling, Shift+seret untuk menggeser, scroll untuk mendekat"));
 
-/** `did(what)` is told "move", "turn", "scale", "frame", "give" or "free". */
-export function sceneBar(did) {
+/** `did(what)` is told "move", "turn", "scale", "frame", "key", "give" or "free", and `left()` that a pointer pressed a button. */
+export function sceneBar(did, left = () => {}) {
 	const words = new Map();
 	const button = (key, drawn, className = "") => {
 		const label = make("span");
 		const made = make("button", { type: "button", className }, sign(drawn), label);
 		made.dataset.key = key;
-		made.addEventListener("click", () => made.ariaDisabled !== "true" && did(key));
+		made.addEventListener("click", (event) => {
+			if (made.ariaDisabled !== "true") did(key);
+			// A press of the pointer leaves the keys with the film. Who came to the button by keys stays on it.
+			if (event.detail) left();
+		});
 		words.set(key, { made, label });
 		return made;
 	};
 	const tools = make("div", { className: "tools" }, button("move", "all-ways"), button("turn", "spin"), button("scale", "resize"));
 	const hint = make("p", { role: "status" });
 	const how = make("p", { className: "how" });
-	const views = make("div", { className: "views" }, button("frame", "aim", "bare"), button("give", "camera3d"), button("free", "orbit", "toggle"));
+	const views = make("div", { className: "views" }, button("frame", "aim", "bare"), button("key", "keyframe"), button("give", "camera3d"), button("free", "orbit", "toggle"));
 	tools.role = views.role = "group";
 	const bar = make("div", { className: "scene-bar" }, tools, hint, how, views);
 	bar.addEventListener("pointerdown", (event) => event.stopPropagation());
@@ -49,8 +53,8 @@ export function sceneBar(did) {
 		},
 		/** How to look around, where the bar has no room to say it. */
 		untold: () => (how.getClientRects().length ? "" : howTo()),
-		/** `why`: said in place of the tools where there is nothing to move, turn or size. */
-		show({ tool, onlyMoves, isFree, why, floating }) {
+		/** `films`: a camera is there to get keyframes. `why`: said in place of the tools where there is nothing to move, turn or size. */
+		show({ tool, onlyMoves, isFree, films, why, floating }) {
 			tools.ariaLabel = say("Handles in the preview", "Pegangan di preview");
 			views.ariaLabel = say("Free view", "Tampilan bebas");
 			bar.classList.toggle("floating", floating);
@@ -58,6 +62,7 @@ export function sceneBar(did) {
 			name("turn", say("Turn", "Putar"));
 			name("scale", say("Scale", "Skala"));
 			name("frame", say("Look at the selected clips", "Lihat klip terpilih"));
+			name("key", say("Keyframe", "Keyframe"), isFree ? say("Put the camera where you look now, as a keyframe at the playhead", "Taruh kamera di tempat kamu melihat, sebagai keyframe di playhead") : say("Camera keyframe at the playhead, for all of where it stands", "Keyframe kamera di playhead, untuk seluruh posisinya"));
 			name("give", say("Use for camera", "Pakai untuk kamera"), say("Put the camera where you look from now", "Taruh kamera di tempat kamu melihat sekarang"));
 			const moves = howTo();
 			if (isFree) name("free", say("Back to camera", "Kembali ke kamera"), `${say("Leave the free view", "Keluar dari tampilan bebas")}. ${moves}`);
@@ -72,6 +77,7 @@ export function sceneBar(did) {
 			if (hint.textContent !== why) hint.textContent = why;
 			how.hidden = !isFree || !!why;
 			if (how.textContent !== moves) how.textContent = moves;
+			words.get("key").made.hidden = !films;
 			words.get("give").made.hidden = !isFree;
 			words.get("free").made.classList.toggle("on", isFree);
 		},

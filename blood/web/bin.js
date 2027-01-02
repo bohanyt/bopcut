@@ -12,6 +12,7 @@ import { FOR_SERVER, lottieOf, OTHER_MODELS } from "./open-file.js";
 import { cannotOpen, isProjectFile, bring, isShared, openProjectFile, sameIn } from "./projects.js";
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
 import { findAgain, relink } from "./again.js";
+import { elsewhereParts, pressedElsewhere } from "./elsewhere-bin.js";
 import { arranged, hasHead, isFiltered } from "./bin-head.js";
 import { isLong, openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
@@ -68,6 +69,7 @@ export function binParts([bring, , hint, missing]) {
 	const gone = only3d || (hasOwnHead && isFiltered()) ? [] : missingFiles();
 	tiles.unshift(...gone.map(({ id, name, kind }) => ({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true, many: isChosen, draws: { video: "film", image: "image", model: "model" }[kind] })));
 	const lacks = gone.length ? [{ kind: "text", key: "missing", label: howMany(gone.length) }, { kind: "button", key: "relink", label: say(...RELINK), sign: "link" }] : [];
+	if (!only3d && !(hasOwnHead && isFiltered())) lacks.push(...elsewhereParts());
 	if (hasOwnHead) {
 		const inFolders = folderParts(false);
 		if (!tiles.length && isFiltered()) tiles.push({ kind: "text", key: "none", label: say("No file like that", "Tidak ada file seperti itu"), side: "empty" });
@@ -101,6 +103,7 @@ export async function binDid({ does, key, text }) {
 	}
 	if (does !== "press") return;
 	const gone = missingFiles().find(({ id }) => id === key);
+	if (pressedElsewhere(key)) return;
 	if (key === "relink") relink();
 	else if (key === "import") chooseFiles();
 	else if (key === "from link") openLinks("");

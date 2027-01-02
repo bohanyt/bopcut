@@ -27,7 +27,7 @@ function copied(text, name) {
 
 /** Opens the window. `at` is the editor's address, as "http://127.0.0.1:4870". `now`: what is known of a program that is here, first. */
 export function showConnect(at, now = "") {
-	const title = make("h2", { id: "connect-title", textContent: say("Let an AI edit too", "Biar AI ikut mengedit") });
+	const title = make("h2", { id: "connect-title", textContent: say("Connect your AI", "Hubungkan AI kamu") });
 	const part = (name, ...inside) => make("section", {}, make("h3", { textContent: name }), ...inside);
 	const [talk, server] = [say("Say this to it", "Bilang ini ke AI-nya"), say("If it asks for an MCP server", "Kalau diminta server MCP")];
 	const address = `${at}/agent/mcp`;

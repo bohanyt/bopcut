@@ -1,7 +1,6 @@
 import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
 import { SAMPLE } from "../lib/project.mjs";
-import { knocks, wav } from "../lib/sounds.mjs";
 
 export const seconds = 180;
 
@@ -159,20 +158,28 @@ export default async function (computer, check, { steps }) {
 		await hand.press(key("sheet", "close"));
 	});
 
-	await check("files that are really there come into the project", async () => {
-		steps.fill(id, ["knock", "door", "bell"].map((name) => ({ id: name, name: `${name}.wav`, kind: "audio", duration: 2, audio: 1, bytes: wav(2, knocks) })));
-		await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await check("several files that are gone have a menu that looks for them", async () => {
+		await tab.evaluate(async () => (await import("./projects.js")).lookAgain());
 		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
-		await page.until(() => document.querySelector('#bin .tile[data-key="bell"]'), "the files", 10000);
-		// Those that are missing stand before them.
-		await tab.evaluate(() => document.querySelector('#bin .tile[data-key="door"]').scrollIntoView({ block: "center" }));
-		await page.wait(200);
+		await page.wait(250);
+		await hand.hold(...(await hand.where("#bin .tile[data-many] .face")), 650);
+		await page.wait(300);
+		await hand.press("#tile-menu button");
+		await hand.press("#bin .tile[data-many]:not([aria-pressed]) .face");
+		await hand.press(key("chosen", "chosen menu"));
+		await fits("#tile-menu");
+		await tab.locator("#tile-menu button", { hasText: "Sambungkan lagi" }).waitFor({ timeout: 3000 });
+		await page.look("menu-of-gone-files");
+		await tab.keyboard.press("Escape");
+		await hand.press(key("chosen", "chosen none"));
+		await gone("#chosen");
 	});
 
 	await check("after a long press each tap chooses one more file, and they go on the timeline as one step", async () => {
+		await page.haveFiles();
 		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
 		await page.wait(250);
-		const files = ["knock", "door", "bell"];
+		const files = await tab.evaluate(() => [...document.querySelectorAll("#bin .tile[data-many]")].map((one) => one.dataset.key));
 		const tile = (i) => `#bin .tile[data-key="${files[i]}"] .face`;
 		const said = () => tab.evaluate(() => document.querySelector("#chosen span").textContent);
 		const { clips } = await page.report();

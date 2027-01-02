@@ -32,9 +32,10 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     if rest_after(key, "template:") is .Some(name) {
         v.text("template", name)
-        v.json("start", playhead(ask)?)
+        let (at, moved) = start_in(ask, s)?
+        v.json("start", exactly(at))
         hand_on(ask, mut v)
-        return selecting(again(p, "template", v)?)
+        return selecting(again(p, "template", v)?, if moved { .Some(at) } else { .None })
     }
     if rest_after(key, "forget:") is .Some(name) {
         v.text("name", name)
@@ -86,6 +87,11 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     free_only(s, ids, talk)?
     if rest_after(key, "word:") is .Some(which) { return mark_one(p, s, c, which) }
     if rest_after(key, "place:") is .Some(spot) { return persons_step(p, "Place", stood(p, s, others_of(s, ids), spot)) }
+    if key == "apart" {
+        let (those, _picked) = own_looks(s, ids)
+        if those.is_empty() { return .Unknown }
+        return persons_step(p, "Own look", set_apart(s, those))
+    }
     if key == "solid" { return solid_step(p, s, ids, !is_solid(c)) }
     let look = project.Params.new()
     match key {
@@ -171,7 +177,17 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             v.text("name", value)
             // Without it only this project would have the style.
             hand_on(ask, mut v)
-            return again(p, "save", v)?
+            // The text has that style from now on, and with a caption all those of its track.
+            let worn = timeline.claimed(p, wearing(s, "${first}", others_of(s, ["${first}"]), "${value}"))
+            return match again(p, "save", v)? {
+                .Does { label, edits, values } => {
+                    let all = edits.clone()
+                    all.append_move(worn)
+                    .Does { label: label.clone(), edits: all, values: values.clone() }
+                },
+                .Says { values, text } => if worn.is_empty() { .Says { values: values.clone(), text: text.clone() } } else { .Does { label: "Save style", edits: worn, values: values.clone() } },
+                other => other.clone(),
+            }
         }
         "font" | "otherFont" => {
             if value.is_empty() { return feature.says(feature.Values.new()) }
@@ -268,9 +284,23 @@ priv fn ticks_at(ask: std.json.DocNode) -> i64 fails { Stop } {
 }
 
 /// The playhead in seconds, with all its digits: a new text begins on its frame.
-priv fn playhead(ask: std.json.DocNode) -> str fails { Stop } {
+priv fn playhead(ask: std.json.DocNode) -> str fails { Stop } { exactly(tempo.Time.of(ticks_at(ask)?)) }
+
+/// A text that is asked for at the end of the film is for its last seconds, as after playing it to the end: behind it there is
+/// nothing to read it on.
+priv const LAST_SECONDS: tempo.Time = tempo.Time { ticks: 360000 }
+
+/// Where a new text begins. The flag says that this is not the playhead.
+priv fn start_in(ask: std.json.DocNode, s: project.Scene) -> (tempo.Time, bool) fails { Stop } {
+    let at = tempo.Time.of(ticks_at(ask)?)
+    let end = tempo.Time.ZERO
+    for c in s.tracks.main.clips { end = end.max(c.end()) }
+    if end > tempo.Time.ZERO && at >= end { (end.sub(LAST_SECONDS).max(tempo.Time.ZERO), true) } else { (at, false) }
+}
+
+priv fn exactly(at: tempo.Time) -> str {
     let out = ""
-    std.text.push_f64_shortest(mut out, tempo.Time.of(ticks_at(ask)?).to_seconds())
+    std.text.push_f64_shortest(mut out, at.to_seconds())
     out
 }
 
@@ -316,10 +346,11 @@ priv fn new_text(ask: std.json.DocNode, p: project.Project, name: str, style: st
     let v = feature.Values.new()
     if field_text(ask, "scene")? is .Some(scene) { v.text("scene", scene) }
     v.text("text", if name == "title" { talk.say("Your title", "Judul kamu") } else { talk.say("Your text", "Teks kamu") })
-    v.json("start", playhead(ask)?)
+    let (at, moved) = start_in(ask, feature.scene_of(ask, p) ?? fail stop(NO_SCENE))?
+    v.json("start", exactly(at))
     if !style.is_empty() { v.text("style", style) }
     hand_on(ask, mut v)
-    selecting(again(p, name, v)?)
+    selecting(again(p, name, v)?, if moved { .Some(at) } else { .None })
 }
 
 /// The new text has a thickness from the start.
@@ -333,12 +364,13 @@ priv fn stood_up(move reply: feature.Reply) -> feature.Reply {
     }
 }
 
-/// The page selects what the step has put in, so that its settings are there to be changed.
-priv fn selecting(move reply: feature.Reply) -> feature.Reply {
+/// The page selects what the step has put in, so that its settings are there to be changed, and goes to the moment `at`.
+priv fn selecting(move reply: feature.Reply, at: Option<tempo.Time>) -> feature.Reply {
     match move reply {
         .Does { label, edits, values: _ } => {
             let v = feature.Values.new()
             v.json("select", "[${std.text.join([feature.quoted(id) for id in timeline.new_clips(edits)], ",")}]")
+            if at is .Some(moment) { v.json("at", "${moment.ticks}") }
             .Does { label, edits, values: v.done() }
         }
         other => other,
@@ -367,7 +399,7 @@ priv fn mark_one(p: project.Project, s: project.Scene, c: project.Clip, which: s
     words.words[n - 1].highlight = !words.words[n - 1].highlight
     let new = c.clone()
     new.content = .Text(.Some(move words))
-    stay_low(c, mut new, frame_of(p, s))
+    stay_low(s, c, mut new, frame_of(p, s))
     persons_step(p, "Important words", caption_edits(s, c, new))
 }
 

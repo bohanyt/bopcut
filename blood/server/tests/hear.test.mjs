@@ -359,3 +359,37 @@ test("an agent asks, and what is listened to comes by itself", WIRED, async (t) 
 	await ask({ do: "delete", clip: "ping" }, { do: "media.remove", media: "ping" });
 	assert.equal(outside.loud("film", "ping"), null);
 });
+
+test("an agent gives the film another voice with one call, and hears first what it would do", WIRED, async (t) => {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	for (const name of ["first", "other"]) execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=220:d=12", "-ac", "1", `${footage}/${name}.wav`], { windowsHide: true });
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, outside, files: new Files({ root, outside, folders: [footage] }), reel: REEL });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	await ask({ do: "new", name: "Voice", shape: "tall" }, { do: "media.add", path: "first.wav" }, { do: "media.add", path: "other.wav" });
+	assert.match(await ask({ do: "sound.script", media: "first" }), /The script has no lines with a code/);
+	await ask({ do: "script.set", text: "A01. Cats sleep.\nA02. Good night." });
+	assert.match(await ask({ do: "sound.script", media: "first" }), /The words of "first" are not known.*media\.words/);
+	const words = (all) => all.map(([text, start, end]) => ({ text, start, end }));
+	await ask({ do: "media.words", media: "first", words: words([["cats", 1, 1.5], ["sleep", 1.5, 2.9], ["good", 4, 4.4], ["night", 4.4, 5.9]]) }, { do: "media.words", media: "other", words: words([["cats", 1, 2], ["sleep", 2, 4.9], ["well", 5.2, 5.5], ["then", 5.5, 5.9], ["good", 7, 7.4], ["night", 7.4, 7.9]]) });
+	assert.match(await ask({ do: "sound.script", media: "first" }), /^1 sound\.script: ok .*lines=2/);
+	const told = await ask({ do: "sound.script", media: "other", check: true });
+	assert.match(told, /2 of 2 lines get the new voice\. The film gets 1 s longer/);
+	assert.match(told, /in no line of the script, and left out: "well then"/);
+	assert.match(await ask({ do: "sound.lines" }), /A01/);
+	assert.match(await ask({ do: "sound.script", media: "other" }), /^1 sound\.script: ok/);
+	assert.equal((await (await rooms.open("voice")).flush()).ok, true);
+	const clips = JSON.parse(await fileText(root, "voice")).scenes[0].tracks.audio.flatMap(({ elements }) => elements);
+	assert.deepEqual(clips.map(({ mediaId, params }) => `${mediaId} ${params["voice.takes"].length}`), ["other 2", "other 2"]);
+	await ask({ do: "undo" });
+	assert.equal((await (await rooms.open("voice")).flush()).ok, true);
+	assert.ok(!(await fileText(root, "voice")).includes('"mediaId":"other"'));
+});

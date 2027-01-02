@@ -175,7 +175,9 @@ export const SOUNDS = [
 		source: "media",
 		name: "waves",
 		points: [
-			[120000, 1, 6000],
+			// It was cut out of the middle of its file, so it comes within 3 ms.
+			[120000, 0, 6000],
+			[120360, 1, 6360],
 			[180000, 1, 66000],
 		],
 	},

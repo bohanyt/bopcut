@@ -144,7 +144,7 @@ priv fn to_bring_in(ask: std.json.DocNode) -> str fails { feature.Wrong } {
         let all = if names.is_empty() { "nothing new" } else { std.text.join([feature.quoted(name) for name in names], ", ") }
         lines.push("${folder}: ${all}${more}")
     }
-    if lines.is_empty() { return "No folder is opened yet: the person opens one in the editor." }
+    if lines.is_empty() { return "No folder is opened yet. Ask the person to press \"Open folder\" in the editor, under Media." }
     "In the folders the person opened, for the \"path\" of media.add:\n${std.text.join(lines, "\n")}"
 }
 

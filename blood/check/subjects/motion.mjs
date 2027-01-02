@@ -272,6 +272,12 @@ export default async function (page, check) {
 		await blur.locator(".add").click();
 		await page.wait();
 		equal((await one("c4")).effects?.length, 1, `effects of the selected clip (${await note()})`);
+		// A press anywhere on it does the same, and the second of a double press does nothing more.
+		await page.key("Control+z");
+		equal((await one("c4")).effects?.length ?? 0, 0, "effects after undo");
+		await blur.locator(".face").dblclick();
+		await page.wait();
+		equal((await one("c4")).effects?.length, 1, `effects after a double press (${await note()})`);
 		await tab.locator('#bin .panel input[type="search"]').fill("");
 		// Let go over a clip that is not selected.
 		const surface = await tab.locator("#surface").boundingBox();

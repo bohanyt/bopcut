@@ -15,6 +15,7 @@ import {
 	wake,
 	where,
 } from "./bridge.js";
+import { readAgain } from "./back.js";
 import { holdClose } from "./before-close.js";
 import { take } from "./host/keep.js";
 import { media } from "./media.js";
@@ -630,6 +631,7 @@ function hear(from, { kind, why: english, label, got }) {
 	if (kind === "update") return void changing({ told: true });
 	// The server that is heard again may be another version.
 	if (kind === "newer" || kind === "online") lookForUpdate();
+	if (kind === "online") readAgain();
 	// The window of the earlier versions asks when it opens, and the page says itself that it is connected again.
 	if (kind === "script" || kind === "online") for (const listener of scriptListeners) listener();
 	if (kind === "brief" || kind === "online") for (const listener of briefListeners) listener();

@@ -66,9 +66,9 @@ function partOf(area) {
 }
 
 const jobs = {
-	async cuts(film, { from, to }, tell) {
+	async cuts(film, { from, to, faint }, tell) {
 		const [start, end] = rangeOf(film, from, to);
-		const cuts = new Cuts();
+		const cuts = new Cuts({ faint });
 		const found = [];
 		for await (const { time, picture } of film.frames(start, end, { longest: CUTS_SIZE, isColour: true }, 120)) {
 			found.push(...cuts.next(time, picture));

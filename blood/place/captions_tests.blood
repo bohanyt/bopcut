@@ -1,0 +1,55 @@
+/// The captions of a track stand as one.
+namespace place
+
+/// "one" has two lines and "two" a single one, so "two" stands lower. "own" is changed by itself.
+priv fn row_of_captions() -> project.Client {
+    let p = film()
+    let row: Vec<project.Clip> = []
+    let all: Vec<(str, f64, f64)> = [("one", 0.0, 448.0), ("two", 1.0, 498.0), ("own", 2.0, 448.0), ("shut", 3.0, 448.0)]
+    for (id, start, y) in all {
+        let c = a_clip(id, .Text(.Some(project.Caption { words: [project.Word { text: id.clone(), start: 0.0, end: 1.0 }] })), start, 1.0)
+        c.params.set("content", .Text(id.clone()))
+        c.params.set("transform.positionY", .Number(y))
+        if id == "own" { c.params.set("text.alone", .Flag(true)) }
+        c.locked = id == "shut"
+        row.push(move c)
+    }
+    p.scenes[0].tracks.overlay.insert(0, a_track("captions", .Text, row)) catch { NotFound => {} }
+    project.Client.alone(p)
+}
+
+priv const HAND: str = r#","sizes":{"one":[600,200],"two":[600,100],"own":[600,100]},"person":true}"#
+
+priv fn hand(mut c: project.Client, name: str, line: str) -> str { ran(mut c, bare(c.project, name, "${line[..line.len() - 1]}${HAND}")) }
+
+priv fn heights(c: project.Client) -> str { std.text.join(["$id ${std.f64.round(number(c, id, "transform.positionY")).to_i64()}" for id in ["one", "two", "own", "shut"]], ", ") }
+
+test "a caption that is dragged by hand takes those of its track along" {
+    let c = row_of_captions()
+    let _ = hand(mut c, "drag", r#"{"clip":"one","at":0.5,"dx":30,"dy":-400,"captions":true}"#)
+    assert heights(c) == "one 48, two 98, own 448, shut 448" && number(c, "two", "transform.positionX") == 30.0
+    // One step back takes all of them back.
+    let _ = try c.undo(.Strict)
+    assert heights(c) == "one 448, two 498, own 448, shut 448"
+    // One that is changed by itself goes alone, and an agent moves what it names.
+    let _ = hand(mut c, "drag", r#"{"clip":"own","at":2.5,"dx":0,"dy":-400,"captions":true}"#)
+    let _ = hand(mut c, "drag", r#"{"clip":"one","at":0.5,"dx":0,"dy":-100}"#)
+    assert heights(c) == "one 348, two 498, own 48, shut 448"
+}
+
+test "captions that are sized together keep their lower edges in one line" {
+    let c = row_of_captions()
+    let _ = hand(mut c, "resize", r#"{"clip":"one","at":0.5,"times":1.5,"captions":true}"#)
+    assert near(number(c, "one", "transform.scaleX"), 1.5) && near(number(c, "two", "transform.scaleX"), 1.5) && number(c, "own", "transform.scaleX") == -999.0
+    // 200 and 100 high before, 300 and 150 now.
+    assert near(number(c, "one", "transform.positionY") + 150.0, number(c, "two", "transform.positionY") + 75.0)
+    let _ = hand(mut c, "turn", r#"{"clip":"two","at":1.5,"by":10,"captions":true}"#)
+    assert near(number(c, "one", "transform.rotate"), 10.0)
+}
+
+test "a caption with keyframes for its place goes alone" {
+    let c = row_of_captions()
+    key(mut c, "one", "transform.positionX", [(0.0, 0.0), (1.0, 50.0)])
+    let _ = hand(mut c, "drag", r#"{"clip":"one","at":0.5,"dx":0,"dy":-400,"captions":true}"#)
+    assert heights(c).contains("two 498")
+}

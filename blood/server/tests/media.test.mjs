@@ -185,7 +185,7 @@ test("a path leads to a file in an opened folder, and nowhere else", async (t) =
 	assert.equal(await files.find("p", `${root}/p/media/copy.mp4`), (await realpath(`${root}/p/media/copy.mp4`)).replaceAll("\\", "/"));
 	assert.match(await refused(`${root}/p/project.json`), /is outside the folders/);
 	const none = new Files({ root, outside, probe });
-	assert.equal(await none.find("p", "take 1.mp4").catch((error) => error.message), 'There is no file "take 1.mp4". No folder is opened yet: the person opens one in the editor.');
+	assert.equal(await none.find("p", "take 1.mp4").catch((error) => error.message), 'There is no file "take 1.mp4". No folder is opened yet. Ask the person to press "Open folder" in the editor, under Media.');
 	// A folder that a person opens is remembered.
 	assert.equal(await none.open(at.footage), at.footage);
 	assert.deepEqual(new Files({ root, outside, probe }).folders, [at.footage]);

@@ -103,6 +103,14 @@ priv fn any_film(mut t: Dice) -> (project.Client, Vec<(f64, f64)>) {
     (move c, move lines)
 }
 
+/// Film number so and so, its lines, and another length for each of them.
+priv fn numbered_film(film: u64) -> (project.Client, Vec<(f64, f64)>, Vec<f64>) {
+    let t = Dice.of(film)
+    let (c, lines) = any_film(mut t)
+    let other: Vec<f64> = [(1 + t.pick(70)).to_f64() / 8.0 for _ in lines]
+    (move c, move lines, move other)
+}
+
 /// Where a picture of the main track does not begin where the one before it ends.
 priv fn hole_in(p: project.Project) -> str {
     let row = p.scenes[0].tracks.main.clips.clone()

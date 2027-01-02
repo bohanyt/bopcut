@@ -6,6 +6,7 @@
 // others still show. The sheet is put together here.
 
 import { spawn } from "node:child_process";
+import { ONLY_MEDIA } from "./only-media.js";
 import { Refusal } from "./refusal.js";
 
 export const MOST = 12;
@@ -174,7 +175,7 @@ export async function lookAt(items, { grid = false, patience = PATIENCE, ffmpeg 
 			continue;
 		}
 		try {
-			const read = await ran(ffprobe, ["-v", "error", "-of", "json", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", item.path], { time: time() });
+			const read = await ran(ffprobe, ["-v", "error", ...ONLY_MEDIA, "-of", "json", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", item.path], { time: time() });
 			if (read === null) return null;
 			const { streams = [], format = {} } = JSON.parse(read);
 			const { width, height } = streams[0] ?? {};
@@ -202,7 +203,7 @@ export async function lookAt(items, { grid = false, patience = PATIENCE, ffmpeg 
 		const part = item.area ? [`crop=max(1\\,iw*${w}):max(1\\,ih*${h}):iw*${x}:ih*${y}:exact=1`] : [];
 		const looks = [...part, `scale=w='max(1,round(iw*${size}))':h='max(1,round(ih*${size}))':flags=lanczos`, "format=rgba"];
 		try {
-			const opened = ["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", ...(item.at > 0 ? ["-ss", String(item.at)] : []), "-i", item.path, "-map", "0:v:0", "-frames:v", "1"];
+			const opened = ["-v", "error", "-nostdin", ...ONLY_MEDIA, ...(item.at > 0 ? ["-ss", String(item.at)] : []), "-i", item.path, "-map", "0:v:0", "-frames:v", "1"];
 			const args = [...opened, "-vf", looks.join(","), "-c:v", "pam", "-f", "image2pipe", "-"];
 			const picture = pictureIn(await ran(ffmpeg, args, { time: time() }));
 			// A picture that lies on its side in the file comes turned.

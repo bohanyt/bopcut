@@ -144,6 +144,13 @@ priv fn own_moves(ask: std.json.DocNode) -> Vec<str> fails { animation.Stop } {
     out
 }
 
+/// Whether `name` is a side of the stage for who acts, as "camera" or "left". A model that is called so counts more.
+priv fn is_side(s: project.Scene, name: str) -> bool {
+    if !["camera", "left", "right", "front", "back", "far-left", "far-right"].any({ x => x == name.lower() }) { return false }
+    if named_in(s, name) is .Some(id) { if s.clip(id) is .Some(c) { return !is_model(c) } }
+    true
+}
+
 priv fn read_script(ask: std.json.DocNode, p: project.Project, s: project.Scene, all: std.json.DocNode, own: Vec<str>) -> Script fails { animation.Stop } {
     let out = Script { actions: [], people: [], hits: [], said: [] }
     for i in 0..std.num.min(all.len(), 2000) {
@@ -180,6 +187,8 @@ priv fn read_script(ask: std.json.DocNode, p: project.Project, s: project.Scene,
             } else if key == "at" {
                 let name = at.value.as_str() ?? fail animation.stop("${where_it_is}: \"at\" is a name: a person, a thing, one of its parts as \"Machine.Slot\", or \"camera\".")
                 let words = std.text.split(name, ".")
+                // Towards the camera or a side, and not the clip that films the scene, which may be called so as well.
+                if is_side(s, name) { row.push("\"at\":${feature.quoted(name.lower())}"); continue }
                 // What the last acting brought along goes, and comes back under its name.
                 if named_in(s, name) is .Some(old) { if s.clip(old) is .Some(c) { if is_brought(c) { row.push("\"at\":${feature.quoted(name)}"); continue } } }
                 if named_in(s, name) is .Some(other) { row.push("\"at\":${feature.quoted(other)}") } else if words.len() == 2 && named_in(s, words[0]).is_some() {

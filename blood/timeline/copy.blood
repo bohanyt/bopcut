@@ -217,7 +217,7 @@ priv fn drop_lost(mut c: project.Clip, there: str -> bool) {
 /// Puts copied clips in with the first of them at `at`. Clips of a track go back to it when there is room, or to
 /// one above it, or to a new one, and stay above the others they cover. On another scene those of the main track
 /// go to the main one there. An empty main track starts at 0. While the main track closes gaps, what comes after
-/// its end goes right to its end.
+/// its end goes right to its end. In a 3D scene what comes from elsewhere goes beside the main track, at `at`.
 pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
     if from.clips.is_empty() { fail .NothingToPaste }
     let w = work_on(s)
@@ -230,7 +230,7 @@ pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: tempo.T
     let main = main_row(w)
     let first_main: Option<tempo.Time> = .None
     for k in 0..clips.len() {
-        if from.clips[k].on_main { first_main = .Some((first_main ?? clips[k].start).min(clips[k].start)) }
+        if to_main(s, w, from.clips[k]) { first_main = .Some((first_main ?? clips[k].start).min(clips[k].start)) }
     }
     let shift = at.max(tempo.Time.ZERO).sub(earliest)
     if first_main is .Some(first) && !w.rows[main].locked {
@@ -270,6 +270,9 @@ pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: tempo.T
     finish(s, how, mut ids, move w)?
 }
 
+/// Whether a copied clip goes to the main track. In a 3D scene nothing does by itself, but back to where it was.
+priv fn to_main(s: project.Scene, w: Work, from: CopiedClip) -> bool { from.on_main && (!s.is_3d() || (from.track == w.rows[main_row(w)].id && has_clips(w, main_row(w)))) }
+
 /// Copied clips of one track that don't play at once: they go on one row.
 priv struct Together { clips: Vec<u64>, spans: Vec<Span>, turn: i64, row: u64 = 0 }
 
@@ -278,7 +281,9 @@ priv struct Together { clips: Vec<u64>, spans: Vec<Span>, turn: i64, row: u64 = 
 priv fn paste_row(s: project.Scene, mut w: Work, mut ids: Ids, from: CopiedClip, spans: Vec<Span>, lowest: u64) -> u64 {
     let main = main_row(w)
     let own = w.rows.find_index({ r => r.id == from.track && r.kind == from.kind })
-    if own.is_none() && from.on_main && from.kind == w.rows[main].kind { own = .Some(main) }
+    if own.is_none() && from.on_main && !s.is_3d() && from.kind == w.rows[main].kind { own = .Some(main) }
+    // An empty main track starts at 0, and in a 3D scene things begin where they are put.
+    if own == Option.Some(main) && s.is_3d() && !has_clips(w, main) { own = .None }
     let is_sound = from.kind == .Audio
     if own is .Some(row) {
         // On the main track a clip that comes first goes to 0, away from what is pasted with it.
@@ -294,7 +299,7 @@ priv fn paste_row(s: project.Scene, mut w: Work, mut ids: Ids, from: CopiedClip,
         near.reverse()
     }
     for row in near { if !spans.any({ x => !is_free(w, row, x.from, x.to) }) { return row } }
-    if own.is_none() && from.kind == .Video && !has_clips(w, main) && !w.rows[main].locked && order_of(w, main) < lowest { return main }
+    if own.is_none() && !s.is_3d() && from.kind == .Video && !has_clips(w, main) && !w.rows[main].locked && order_of(w, main) < lowest { return main }
     let row = new_row(s, mut w, mut ids, from.kind.clone())
     set_row_sound(mut w, row, from.audio_fx)
     row

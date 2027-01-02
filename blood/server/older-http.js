@@ -1,6 +1,8 @@
 // The projects of the editor before this one (older.js) over HTTP, for the pages of this same server on this computer.
 //
 //   GET  {prefix}                what `Older.look` answers: { ok: true, folders, others, gone, projects, newer }
+//                                 with `seeking` while that editor is looked for on this computer: then it can be asked once
+//                                 more, with ?waits=1, which is answered when that is done
 //   GET  {prefix}?picture=FOLDER the small picture of one that is not here, or 204 with nothing
 //   POST {prefix}                {"take":FOLDER}          brings it in, by its folder there or its id: { ok: true, id, made, … } (`Older.take`). One that
 //                                                         is here already is answered, and nothing is made
@@ -58,7 +60,7 @@ export function olderHandler({ older }, { prefix = "/older", choose = chooseFold
 				if (!bytes) return response.writeHead(204, { "cache-control": "no-cache" }).end(), true;
 				response.writeHead(200, { "content-type": TYPES[pictureOf(bytes).ending], "content-length": bytes.length, "cache-control": "no-cache", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" });
 				response.end(bytes);
-			} else if (request.method === "GET") say(response, 200, { ok: true, ...(await older.look()) });
+			} else if (request.method === "GET") say(response, 200, { ok: true, ...(await older.look({ waits: searchParams.has("waits") })) });
 			else if (request.method !== "POST") refuse(response, 405, "call", "Send GET or POST.", { allow: "GET, POST" });
 			else if (!request.headers.origin) refuse(response, 403, "call", "Only the person does this, in the editor.");
 			else await change(request, response);

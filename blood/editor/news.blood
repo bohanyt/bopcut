@@ -39,6 +39,10 @@ pub enum News {
     /// The selected clips are dragged in the picture, or one of these is pressed there: see `handles.blood`.
     Hold { does: str, fields: str, held: bool }
     PickIn { clips: Vec<str>, more: bool }
+    /// Somebody types in a text on the picture while the keyboard of a phone is up, or that is over: see `Editor.writes`.
+    Writes { on: bool }
+    /// This clip goes, whatever else is selected: a text that was left without a letter.
+    TakeAway { clip: str }
     /// The right button on one of these, there.
     MenuIn { clips: Vec<str>, x: f32, y: f32 }
     /// Something to tell the user.
@@ -55,6 +59,10 @@ pub enum News {
     Pull { dx: f32, dy: f32 }
     /// The export window turned the background of pictures on or off.
     Ground { clear: bool }
+    /// Whether clips were copied in another window after what was copied here, and those clips, as `Editor.copied_text` had
+    /// them there, with the ids that their files have here: they are pasted.
+    Elsewhere { on: bool }
+    Bring { text: str }
     /// The next press is of a key that moves something and is held, the first time or `again`, and it was lifted: see `nudge.blood`.
     KeyHeld { again: bool }
     Released
@@ -93,12 +101,17 @@ pub enum News {
     /// The wheel over the timeline with Ctrl held, see `Editor.zoom_at`.
     Zoom { steps: i64, x: f32 }
     Finger { does: str, x: f32, y: f32 }
+    /// The pointer that pulls a box over the timeline is at this point of the window, and so many milliseconds went by since
+    /// the last time: see `lasso.blood`.
+    Lasso { x: f32, y: f32, ms: f32 }
     /// Playing has to stop, as nobody sees the page.
     Pause
     /// The playhead goes to a time of this scene, if it is still open.
     Go { scene: str, at: i64 }
     /// Shows this cut of the project, one that a message of the page just made.
     OpenCut { scene: str }
+    /// Where this clip would be cut into its shots, see `shots.blood`. Without a clip nothing is marked any more.
+    Shots { clip: str, at: Vec<i64>, off: Vec<bool> }
     /// Plays these parts of a scene one after another, from and to in ticks, and opens it for that.
     PlayParts { scene: str, parts: Vec<i64> }
     /// The clock while playing.
