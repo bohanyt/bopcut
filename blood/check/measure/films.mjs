@@ -395,7 +395,7 @@ export const scenes = {
 export const dim = {
 	count: 260,
 	cuts: [130],
-	slow: [],
+	slow: [{ at: 235, lasts: 40 }],
 	scene(i) {
 		if (i === 60 || i === 61) return () => 240;
 		if (i < 130) return seenFrom(lit(worlds[2], 0.2 + (i > 90 && i % 4 < 2 ? 0.05 : 0), 10), held(i, 0.8));
