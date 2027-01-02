@@ -33,7 +33,11 @@ function rowBelow({ add, goes, menu, offers }) {
 	};
 	const close = button("chosen none", "close", () => choose([]));
 	const go = button("chosen add", "", () => add(allChosen()));
-	const more = button("chosen menu", "menu", () => menu(allChosen(), more));
+	const more = button("chosen menu", "menu", (event) => {
+		// The panel around it would give the keys back to the timeline (chrome.js), and the menu has them now.
+		event.stopPropagation();
+		menu(allChosen(), more);
+	});
 	const row = Object.assign(document.createElement("div"), { id: "chosen", role: "toolbar", hidden: true });
 	row.append(close, count, go, more);
 	return {
