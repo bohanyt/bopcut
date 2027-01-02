@@ -137,6 +137,9 @@ export async function openFile(file) {
 		const seconds = await lengthOf(opened);
 		// A video file can hold only sound.
 		const { videoWidth: width, videoHeight: height } = opened;
+		// Else it reads on after the address is gone, which each time is an error in the console.
+		opened.removeAttribute("src");
+		opened.load();
 		if (!width) return { id, name: file.name, what: "sound", seconds, url };
 		return { id, name: file.name, what: "video", seconds, url, width, height };
 	} catch (error) {
