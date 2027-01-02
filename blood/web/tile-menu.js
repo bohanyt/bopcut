@@ -177,7 +177,8 @@ async function removeAll(files) {
 	const stay = files.filter((file) => usersOf([file]));
 	const go = files.filter((file) => !stay.includes(file));
 	if (go.length) {
-		const title = go.length === 1 ? say(`Remove ${go[0].name}?`, `Keluarkan ${go[0].name}?`) : say(`Remove ${go.length} files from the project?`, `Keluarkan ${go.length} file dari proyek?`);
+		const which = go.length === 1 ? go[0].name : say(`${go.length} files`, `${go.length} file`);
+		const title = say(`Remove ${which} from the project?`, `Keluarkan ${which} dari proyek?`);
 		if (!(await askFirst(title, say(`Undo does not bring ${go.length === 1 ? "it" : "them"} back.`, "Urungkan tidak bisa mengembalikannya."), say("Remove", "Keluarkan")))) return;
 	}
 	let gone = 0;
