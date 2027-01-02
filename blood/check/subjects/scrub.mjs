@@ -68,6 +68,26 @@ export default async function (first, check, { steps }) {
 		equal(await hand.sum(), wanted, "the picture after a press far away");
 		return `${before} pictures for 30 moves`;
 	});
+	await check("a picture that fails is drawn once the playhead stands still", async () => {
+		// So near that its video is decoded already: nothing that arrives has it drawn again.
+		const near = 1.1;
+		const wanted = await hand.sumAt(near);
+		await hand.go(1);
+		await tab.evaluate(() => Object.assign(scrub, { reads: true, fails: 1 }));
+		await hand.far(near);
+		equal(await hand.sum(), wanted, "the picture that stays");
+		const others = page.errors.filter((text) => !text.includes("fails on purpose"));
+		equal(page.errors.length - others.length, 1, "pictures that failed");
+		page.errors = others;
+	});
+	await check("in an open 3D scene a text that was not in the picture before has its handles", async () => {
+		await tab.evaluate(() => editor.send({ kind: "openCut", scene: "s2" }));
+		await page.until(() => editor.where().scene === "s2", "the scene to open");
+		await hand.go(1);
+		await hand.go(3);
+		await tab.evaluate(() => editor.send({ kind: "pickIn", clips: ["late"], more: false }));
+		await page.until(() => document.querySelector('#scene-hands [data-grab^="arrow:"]'), "the arrows of the text");
+	});
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();
 }
