@@ -88,6 +88,15 @@ pub fn insides(handle: u64, mut out: [u8]) -> u32 {
     size
 }
 
+/// The text of the open scene with the id in `data` is shown whole in the frames from now on, while somebody types in it
+/// on the picture. Without an id none is.
+@export("typed_in_surface")
+pub fn typed_in(handle: u64, data: [u8]) {
+    let p = std.hot.box_take<Page>(handle)
+    p.film.picture.typed_in = std.text.from_utf8_lossy(data)
+    std.hot.box_put<Page>(handle, move p)
+}
+
 /// The next frame and the next sounds are copied also when they are what was copied last: for another room.
 @export("again_surface")
 pub fn again(handle: u64) {

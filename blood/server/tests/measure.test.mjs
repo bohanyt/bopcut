@@ -74,7 +74,8 @@ test("scene changes: none is missing and none too many, and it is over at once w
 	const root = await tempRoot(t);
 	await write(scenes, `${root}/scenes.mp4`);
 	const rows = await rowsOf("cuts", `${root}/scenes.mp4`, {});
-	const errors = cutErrors(scenes, rows.map(([time, sure, lasts]) => ({ time, sure, lasts })));
+	// The faint ones are told too, for who asks for them.
+	const errors = cutErrors(scenes, rows.filter(([, sure]) => sure >= 0.5).map(([time, sure, lasts]) => ({ time, sure, lasts })));
 	t.diagnostic(cutText(errors));
 	assert.equal(errors.missing.length + errors.wrong.length, 0, cutText(errors));
 	const stop = new AbortController();
@@ -136,6 +137,34 @@ test("an agent without an open page steadies a clip and follows a thing, and the
 	const kept = JSON.parse(await readFile(`${root}/film/measured/going.json`, "utf8"));
 	assert.deepEqual(kept.map(({ what }) => what).sort(), ["path", "shake"]);
 	assert.ok(existsSync(`${footage}/going.mp4`));
+});
+
+test("an agent hears where a video would be cut into its shots, leaves a cut out, and has it cut; the pictures are read once", TOOLS, async (t) => {
+	const root = await tempRoot(t);
+	const footage = await tempRoot(t);
+	await write(scenes, `${footage}/scenes.mp4`);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	let count = 0;
+	const measure = (...sent) => ((count += 1), rowsOf(...sent));
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }), measure, patience: 60000 });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	assert.match(await ask({ do: "new", name: "Film" }, { do: "media.add", path: "scenes.mp4" }, { do: "place", media: "scenes", duration: (scenes.count - 1) / FPS, id: "take" }), /3 place: ok/);
+	const told = await ask({ do: "moments.shots", clip: "take", try: true });
+	const seconds = scenes.cuts.map((at) => String(Math.round((at / FPS) * 1000) / 1000));
+	assert.deepEqual([...told.matchAll(/([\d.]+) sure/g)].map(([, at]) => at), seconds, told);
+	const done = await ask({ do: "moments.shots", clip: "take", skip: [Number(seconds[1])] });
+	assert.match(done, /^1 moments\.shots: ok/);
+	assert.equal((await ask({ do: "moments.shots", clip: "take", try: true })).match(/ sure/g), null);
+	assert.match(await ask({ do: "undo" }, { do: "moments.shots", clip: "take", sensitivity: 20 }), /2 moments\.shots: ok/);
+	assert.equal(count, 1);
 });
 
 test("a face is followed by its nose: past something before it, and in the small camera over a game", TOOLS, async (t) => {

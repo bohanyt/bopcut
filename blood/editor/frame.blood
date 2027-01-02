@@ -204,7 +204,7 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
             "undo" => s.work.undo_label().is_some()
             "redo" => s.work.redo_label().is_some()
             "play" => s.length > 0
-            "zoom-out" => s.zoom > 0
+            "zoom-out" => s.can_zoom_out()
             "zoom-in" => s.can_zoom_in()
             _ => true
         }

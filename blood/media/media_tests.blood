@@ -72,10 +72,18 @@ test "a name Windows refuses becomes one it takes" {
     assert send("name", "{}") == r#""name" is missing: the name the file has, as "name":"take 1.mp4"."#
 }
 
+test "a name has no sign that does something and shows nothing, and is no device by another spelling" {
+    assert send("name", r#"{"name":"a\u001b[31m\u0000b.mp4"}"#) == r#"{"name":"a_[31m_b.mp4"}"#
+    assert send("name", r#"{"name":"photo\u202e4pm.mov"}"#) == r#"{"name":"photo4pm.mov"}"#
+    assert send("name", r#"{"name":"COM¹.mp4"}"#) == r#"{"name":"_COM¹.mp4"}"#
+    assert send("name", r#"{"name":"conin$.mp4"}"#) == r#"{"name":"_conin$.mp4"}"#
+    assert send("name", r#"{"name":"Ngày 1 👩‍🎤.mp4"}"#) == r#"{"name":"Ngày 1 👩‍🎤.mp4"}"#
+}
+
 test "the list says what a file is, and names what is missing with the clips that play it" {
     assert ask_of(empty(), "list", "{}") == "{\"files\":0}\nThe project has no files yet. Add one with media.add and its \"path\"."
     assert send("list", r#"{"opened":[{"folder":"D:/in","files":["take 1.mp4","b/song.mp3"],"more":true},{"folder":"E:/x"}]}"#).ends_with("\nIn the folders the person opened, for the \"path\" of media.add:\nD:/in: \"take 1.mp4\", \"b/song.mp3\" and more\nE:/x: nothing new")
-    assert send("list", r#"{"opened":[]}"#).ends_with("\nNo folder is opened yet: the person opens one in the editor.")
+    assert send("list", r#"{"opened":[]}"#).ends_with("\nNo folder is opened yet. Ask the person to press \"Open folder\" in the editor, under Media.")
     // What was kept is damaged and has one id twice: the first one counts.
     assert ask_of(empty(), "list", r#"{"kept":{"files":[{"id":"a","name":"a.mp4","kind":"video","duration":2},{"id":"a","name":"b.mp4","kind":"video","duration":3}]}}"#) == "{\"files\":1}\na video 2s \"a.mp4\""
     assert send("rename", r#"{"media":"a","name":"c.mp4","kept":{"files":[{"id":"a","name":"a.mp4","kind":"video","duration":2},{"id":"a","name":"b.mp4","kind":"video","duration":3}]}}"#) == r#"{"media":"a","name":"c.mp4","kept":{"files":[{"id":"a","name":"c.mp4","path":"","kind":"video","duration":2}]}}"#

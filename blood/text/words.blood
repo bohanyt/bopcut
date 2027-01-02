@@ -16,6 +16,8 @@ priv const LONGEST_WORD: f64 = 1.5
 priv const SHORTEST: f64 = 0.8
 /// A word that takes no time gets this long, in seconds.
 priv const BLINK: f64 = 0.01
+/// A word that was typed in gets this much time where it can, so that one sees it lit.
+priv const SEEN: f64 = 0.08
 
 /// The words in a message: `"words"`, or a list after its first line. Each is an object, or a list of the word, its
 /// start and its end.
@@ -194,8 +196,8 @@ priv fn key_of(word: str) -> str {
 }
 
 /// The words of a text that was changed from the words `old`. A word that stays keeps its time and whether it is
-/// important, in the order they are in. New ones share the time between those around them; where there is none, all
-/// words share the time from `from` to `to`.
+/// important, in the order they are in. New ones share the time between those around them; where there is none, that of
+/// the word before them. Where that is too short all words share the time from `from` to `to`.
 priv fn matched(old: Vec<project.Word>, text: str, from: f64, to: f64) -> Vec<project.Word> {
     let parts = std.text.split_whitespace(text)
     let was = [key_of(w.text) for w in old]
@@ -215,9 +217,11 @@ priv fn matched(old: Vec<project.Word>, text: str, from: f64, to: f64) -> Vec<pr
     let fits = true
     let j: u64 = 0
     let done = from
+    let later: Option<(u64, f64)> = .None
     while j < parts.len() {
         if pairs[j] is .Some(i) {
-            out.push(project.Word { text: parts[j].clone(), start: old[i].start, end: old[i].end, highlight: keys[j], approximate: old[i].approximate })
+            let (start, is_late) = if later is .Some(x) { if x.0 == j { (x.1, true) } else { (old[i].start, false) } } else { (old[i].start, false) }
+            out.push(project.Word { text: parts[j].clone(), start, end: old[i].end, highlight: keys[j], approximate: old[i].approximate || is_late })
             done = std.f64.max(done, old[i].end)
             j += 1
             continue
@@ -226,7 +230,21 @@ priv fn matched(old: Vec<project.Word>, text: str, from: f64, to: f64) -> Vec<pr
         while k < parts.len() && pairs[k].is_none() { k += 1 }
         let next = to
         if k < parts.len() { if pairs[k] is .Some(i) { next = old[i].start } }
-        if next - done < BLINK * (k - j).to_f64() { fits = false }
+        // A word that was missed between two that were said without a pause: it shares the time of the one before it, or at
+        // the start of the one after it. The others stay with the voice.
+        let n = (k - j).to_f64()
+        if next - done < SEEN * n {
+            let follower: Option<u64> = if k < parts.len() { pairs[k] } else { .None }
+            if !out.is_empty() && next - out[out.len() - 1].start >= SEEN * (n + 1.0) {
+                let last = out.len() - 1
+                done = out[last].start + (next - out[last].start) / (n + 1.0)
+                out[last].end = done
+                out[last].approximate = true
+            } else if out.is_empty() && follower.is_some() && old[follower ?? 0].end - done >= SEEN * (n + 1.0) {
+                next = done + (old[follower ?? 0].end - done) * n / (n + 1.0)
+                later = .Some((k, next))
+            } else if next - done < BLINK * n { fits = false }
+        }
         let each = std.f64.max(next - done, 0.0) / (k - j).to_f64()
         for n in j..k {
             let start = done + each * (n - j).to_f64()

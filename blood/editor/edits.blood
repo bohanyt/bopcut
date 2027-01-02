@@ -32,7 +32,10 @@ fn Editor.run(mut s: Editor, label: str, move edits: Vec<project.Edit>) -> bool 
     let some = !edits.is_empty()
     s.renaming = .None
     // What played with a clip that closes up, and stays: the person may want to move it too.
-    let behind = timeline.left_behind(s.scene(), edits).len()
+    // A face goes along by itself (place/stream.blood).
+    let stays = timeline.left_behind(s.scene(), edits)
+    stays.retain({ id => if s.scene().clip(id) is .Some(c) { place.face_of(c).is_none() } else { true } })
+    let behind = stays.len()
     s.hinted = false
     try {
         s.step(s.scene().id.clone(), label, move edits)?

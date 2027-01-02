@@ -255,7 +255,7 @@ priv fn dressed(p: project.Project, s: project.Scene, ids: Vec<str>, look: proje
         // Larger letters go up from the lower edge.
         let new = c.to_owned()
         wear(mut new.params, look, whole)
-        stay_low(c, mut new, frame)
+        stay_low(s, c, mut new, frame)
         if new.params.number(DOWN) is .Some(y) { if c.params.number(DOWN) != .Some(y) { edits.push(project.Edit.set_param(s.id, c.id, DOWN, .Some(.Number(y)))) } }
     }
     edits
@@ -276,6 +276,48 @@ priv fn list_styles(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     feature.says(v)
 }
 
+/// What grows with the clip besides the size of the letters: what is measured in pixels.
+priv const IN_PIXELS: [str; 10] = ["background.offsetX", "background.offsetY", "letterSpacing", "caption.maxWidth", "fit.width", "stroke.inner.widthPx", "stroke.outer.widthPx", "shadow.offsetX", "shadow.offsetY", "shadow.blur"]
+
+/// The settings of a text that was made larger by its corners, with that in the size of its letters. It looks the same.
+/// None when it has its own size, or one that moves.
+priv fn in_its_size(c: project.Clip) -> Option<project.Params> {
+    let times = c.params.number("transform.scaleX") ?? 1.0
+    if times <= 0.0 || (times - 1.0).abs() < 0.0001 || ((c.params.number("transform.scaleY") ?? 1.0) - times).abs() > 0.0001 || !c.animations.is_empty() { return .None }
+    let out = c.params.clone()
+    out.set("fontSize", .Number(std.f64.round((c.params.number("fontSize") ?? 15.0) * times * 100.0) / 100.0))
+    for key in IN_PIXELS { if c.params.number(key) is .Some(x) { out.set(key, .Number(x * times)) } }
+    for key in ["transform.scaleX", "transform.scaleY"] { out.set(key, .Number(1.0)) }
+    .Some(out)
+}
+
+/// Whether a saved style has this setting: its size and font are part of it. Its words, its width and its place are not.
+priv fn is_saved(key: str) -> bool { is_worn(key) || key == "fontFamily" || key == "fontSize" || key == "textAlign" }
+
+/// Whether a saved style of the one is the look of the other.
+priv fn looks_as(a: project.Params, b: project.Params) -> bool {
+    a.entries_view().all({ x => !is_saved(x.key) || (if b.get_view(x.key) is .Some(y) { y == x.value } else { false }) }) && b.entries_view().all({ x => !is_saved(x.key) || a.get_view(x.key).is_some() })
+}
+
+/// The edits by which these texts wear the style that was saved from `first`, each in the size it is seen in. One that
+/// looks otherwise does not have that style.
+priv fn wearing(s: project.Scene, first: str, ids: Vec<str>, name: str) -> Vec<project.Edit> {
+    let edits: Vec<project.Edit> = []
+    let own = s.clip(first) ?? return edits
+    let saved = in_its_size(own) ?? own.params.clone()
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let new = in_its_size(c) ?? c.params.clone()
+        if !looks_as(saved, new) { continue }
+        new.set(WORN, .Text(name.clone()))
+        for x in new.entries_view() {
+            if c.params.get_view(x.key) is .Some(old) { if old == x.value { continue } }
+            edits.push(project.Edit.set_param(s.id, id, x.key, .Some(x.value.clone())))
+        }
+    }
+    edits
+}
+
 /// Keeps the look of a text under a name, so that other texts can get it. A name that is there gets the new look.
 priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "clip name default", false)?
@@ -286,9 +328,9 @@ priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let c = s.clip(id) ?? fail stop(no_text(s, id))
     let look = feature.Values.new()
     let count: u64 = 0
-    for e in c.params.entries_view() {
-        // Its size and font are part of a saved look. Its words, its width and its place are not.
-        if !is_worn(e.key) && e.key != "fontFamily" && e.key != "fontSize" && e.key != "textAlign" { continue }
+    let own = in_its_size(c) ?? c.params.clone()
+    for e in own.entries_view() {
+        if !is_saved(e.key) { continue }
         count += 1
         match e.value {
             .Number(x) => {

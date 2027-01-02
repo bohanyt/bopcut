@@ -19,8 +19,11 @@ export function settingsList(place, surface, actFor, opened) {
 	/** A jump on its way: what it passes is not told. */
 	let aim = null;
 
-	/** The quick tools stay over the rest. */
-	const covered = () => (shown[0] && !shown[0].name ? made.get(shown[0].feature).section.offsetHeight : 0);
+	/** The quick tools stay over the rest, but not in a low window (cards.css), where they scroll away with it. */
+	const covered = () => {
+		const quick = shown[0] && !shown[0].name ? made.get(shown[0].feature).section : null;
+		return quick && getComputedStyle(quick).position === "sticky" ? quick.offsetHeight : 0;
+	};
 
 	/** What a key or a press scrolls into view comes out under them, not behind them. */
 	const room = new ResizeObserver(() => (box.style.scrollPaddingTop = `${covered()}px`));
@@ -62,7 +65,7 @@ export function settingsList(place, surface, actFor, opened) {
 				if (title.textContent !== name) title.textContent = name;
 				title.hidden = !name;
 				section.classList.toggle("quick", !name);
-				panel.show(feature, arranged(feature, parts));
+				panel.show(feature, arranged(feature, parts[0].side === "title" && parts[0].label === name ? parts.slice(1) : parts));
 			}
 			const order = shown.map(({ feature }) => feature);
 			if (order.join() === before) return;
@@ -74,7 +77,9 @@ export function settingsList(place, surface, actFor, opened) {
 		jump(feature) {
 			const section = made.get(feature)?.section;
 			if (!section?.isConnected) return;
-			const by = section.getBoundingClientRect().top - box.getBoundingClientRect().top - covered();
+			// The first one begins with the quick tools over it.
+			const isFirst = shown.find(({ name }) => name)?.feature === feature;
+			const by = isFirst ? -box.scrollTop : section.getBoundingClientRect().top - box.getBoundingClientRect().top - covered();
 			if (Math.abs(by) < 1) return;
 			aim = feature;
 			box.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });

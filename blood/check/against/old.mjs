@@ -57,7 +57,7 @@ async function question(projectId, { tool: name, ...args }) {
 	let said = await tool(name, { projectId, ...args });
 	const { jobId } = said;
 	const until = Date.now() + 240_000;
-	while (jobId && !/done|failed|cancelled/.test(said.status ?? "") && Date.now() < until) said = await tool("get_job", { projectId, jobId, waitSeconds: 20 });
+	while (jobId && !/done|failed|cancelled/.test(said.status ?? "") && Date.now() < until) said = await tool("get_job", { jobId, waitSeconds: 20 });
 	const subtitles = said.subtitles ?? said.result?.subtitles;
 	const at = typeof subtitles === "string" && [subtitles, join(process.env.WORK ?? "", subtitles), join(process.env.WORK ?? "", "exports", subtitles)].find((path) => existsSync(path));
 	if (at) said.subtitleText = readFileSync(at, "utf8");

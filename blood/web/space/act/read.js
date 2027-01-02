@@ -151,8 +151,10 @@ export function readScript(
 		const isAimed = isTogether(what) || what === "point";
 		const aim = each.at ?? (isAimed ? each.to : undefined);
 		if (!goes && !isAimed && each.to !== undefined) problems.push(`${where}.to: only for walk and run; use until for an end`);
-		if (!isAimed && each.at !== undefined && what !== "take-out") problems.push(`${where}.at: only for ${[...TOGETHER_NAMES, "point"].join(", ")}`);
-		const faces = each.faces === undefined ? undefined : pick(each.faces, [...FACES, ...names.filter((name) => name !== who)], `${where}.faces`);
+		// Somebody waves at a person, or laughs at one: that is the way they turn meanwhile.
+		const towards = !isAimed && !goes && what !== "take-out" && each.faces === undefined && typeof each.at === "string" ? [...FACES, ...names].find((name) => name !== who && name.toLowerCase() === each.at.toLowerCase()) : undefined;
+		if (!isAimed && each.at !== undefined && what !== "take-out" && !towards) problems.push(`${where}.at: only for ${[...TOGETHER_NAMES, "point"].join(", ")}`);
+		const faces = each.faces === undefined ? towards : pick(each.faces, [...FACES, ...names.filter((name) => name !== who)], `${where}.faces`);
 		if (what === "turn" && !faces) {
 			if (each.faces === undefined) problems.push(`${where}.faces: whom or where they turn to`);
 			return [];

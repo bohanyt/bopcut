@@ -1,0 +1,60 @@
+/// The curves a person kept, for every project: beside the projects as "library" (`wants.txt`), as
+/// `{"curves":["0.34 1.2 0.64 1"]}`, each by its two handles as the page has them. The panel shows them after the ready
+/// ones. Keeping one is no step: the project stays as it is.
+namespace animation
+
+/// So many are kept: they travel with each message.
+priv const MOST_CURVES: u64 = 24
+
+/// Those that are kept, the oldest first. What is no curve is passed over.
+priv fn kept_curves(ask: std.json.DocNode) -> Vec<str> {
+    let out: Vec<str> = []
+    let library = ask.get("library") ?? return out
+    if !library.is_object() { return out }
+    let list = library.get("curves") ?? return out
+    if !list.is_array() { return out }
+    for i in 0..list.len() {
+        let one = list.at(i) ?? continue
+        let text = "${one.as_str() ?? ""}"
+        if handles_in(text).is_some() && !out.contains(text) { out.push(text.clone()) }
+    }
+    out
+}
+
+/// The curve with these two handles, "0.34 1.2 0.64 1".
+priv fn handles_in(text: str) -> Option<Ease> {
+    let four: Vec<f64> = []
+    for one in text.split(" ") {
+        let x = std.num.parse_f64(one) catch { std.Malformed { .. } => return .None }
+        four.push(x)
+    }
+    if four.len() != 4 { return .None }
+    let is_time = four[0] >= 0.0 && four[0] <= 1.0 && four[2] >= 0.0 && four[2] <= 1.0
+    if !is_time || !(std.f64.abs(four[1]) <= 100.0) || !(std.f64.abs(four[3]) <= 100.0) { return .None }
+    .Some(.Curve { x1: four[0], y1: four[1], x2: four[2], y2: four[3] })
+}
+
+/// Whether the kept curve `text` is this one.
+priv fn is_kept_as(ease: Ease, text: str) -> bool { if handles_in(text) is .Some(x) { same_ease(ease, x) } else { false } }
+
+/// Keeps a curve, or takes it away again.
+priv fn keep_curve(ask: std.json.DocNode, sheet: Sheet, text: str, keeps: bool) -> feature.Reply fails { Stop } {
+    let curve = handles_in(text) ?? return .Unknown
+    let was = kept_curves(ask)
+    let now: Vec<str> = []
+    // One of the ready ones is there already.
+    let is_there = keeps && !ease_key(curve).is_empty()
+    for one in was {
+        let same = is_kept_as(curve, one)
+        if same { is_there = true }
+        if keeps || !same { now.push(one.clone()) }
+    }
+    let v = feature.Values.new()
+    if keeps == is_there { return feature.says(v) }
+    if keeps {
+        if was.len() >= MOST_CURVES { fail sheet.stop("There are ${MOST_CURVES} curves of yours already. Take one away first.", "Kurvamu sudah ${MOST_CURVES}. Hapus satu dulu.") }
+        now.push(handles_text(curve))
+    }
+    v.json("library", "{\"curves\":${names_json(now)}}")
+    feature.says(v)
+}

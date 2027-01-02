@@ -1,12 +1,14 @@
 // The handles over the preview: a press takes a clip where it is seen, and dragging moves, sizes and turns what is
 // selected. The package `place` does it (place/README.md, "A drag in a host"): it hears the whole way of the pointer each
 // time, and says where the clips are and which lines they stopped at (editor/handles.blood).
-import { report, send } from "./bridge.js";
+import { report, send, where } from "./bridge.js";
 import { ABOVE, boxesOf, cursorOf, held, isIn, turned } from "./box.js";
 import { isBusy, isChanging, onOver } from "./over.js";
-import { clipsAt, isDeep, kindOf } from "./placed.js";
+import { clipsAt, isDeep, kindOf, placeOf } from "./placed.js";
+import { held as inHand } from "./hands.js";
 import { isPosing, onPosing } from "./posing.js";
-import { cutsOf } from "./stand.js";
+import { boxAround, cutsOf } from "./stand.js";
+import { typeIn } from "./type-in.js";
 import { say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -17,6 +19,9 @@ const PULL_TURN = 4;
 /** Two presses on a text within so many milliseconds and points open its words. */
 const TWICE = 500;
 const BESIDE = 6;
+/** A finger shakes more than a mouse, and comes down a second time less exactly. */
+const SHAKES = 8;
+const NEAR = 24;
 /** Turning in 3D: degrees for each point the pointer goes, and the points up or down that do nothing yet, so that a turn to the side stays one. */
 const SPIN = 0.5;
 const LEVEL = 12;
@@ -33,7 +38,12 @@ const draw = (tag, given = {}) => {
 	return made;
 };
 
-/** `player` answers how large texts are drawn and where: `textSizes(clips)`. */
+/** Starts typing in the selected text on the picture, if that can be: `(then, otherwise, second)`, see `typeIn`. */
+let typesThere = () => false;
+/** The parts beside the preview that are about the selected text or template: `textParts` of chrome.js. */
+let textParts = () => [];
+
+/** `player` answers how large texts are drawn and where: `textSizes(clips)`, and draws the one somebody types in: `typeIn`. */
 export function showHandles(surface, player) {
 	const layer = draw("svg", { id: "handles", "aria-hidden": "true" });
 	const lines = draw("g");
@@ -60,7 +70,7 @@ export function showHandles(surface, player) {
 	/** How much of it its card cuts off. */
 	let cuts = [0, 0, 0, 0];
 	let shown = null;
-	/** The press: `{ x, y, handle, start, isDrag, ids, more, touch }`. `start` is the box of the clip then. */
+	/** The press: `{ id, x, y, handle, start, isDrag, ids, more, touch }`. `start` is the box of the clip then. With two fingers also `second`, how far they were `apart`, and whether that `sizes` already. */
 	let press = null;
 	let next = 0;
 	let last = "";
@@ -185,26 +195,24 @@ export function showHandles(surface, player) {
 		cancelAnimationFrame(next);
 		next = 0;
 	};
-	/** Two fingers size what is selected around its middle, as far as they go apart: a corner goes along. */
+	/** Two fingers size what is selected around its middle, as far as they go apart. */
 	function pinch(isHeld) {
-		const { start, apart, second, now } = press;
-		const ratio = Math.hypot(now.clientX - second.x, now.clientY - second.y) / apart;
-		const corner = turned([start.width / 2, start.height / 2], start.turn);
-		const way = [0, 1].map((k) => [start.x, start.y][k] + corner[k]);
-		const to = [0, 1].map((k) => [start.x, start.y][k] + corner[k] * ratio);
-		send({ kind: "hold", does: "resize", fields: JSON.stringify({ handle: "bottom-right", from: way, to }), held: isHeld });
+		const { apart, second, now } = press;
+		const reach = Math.hypot(now.clientX - second.x, now.clientY - second.y);
+		// Two that only lie there change nothing.
+		if (!press.sizes && Math.abs(reach - apart) < SHAKES) return;
+		press.sizes = true;
+		send({ kind: "hold", does: "resize", fields: JSON.stringify({ times: reach / apart }), held: isHeld });
 	}
 	/** A second finger. What the first one did so far is taken back. */
 	function takeSecond(event) {
 		const now = press.now ?? { clientX: press.x, clientY: press.y };
 		const apart = Math.hypot(event.clientX - now.clientX, event.clientY - now.clientY);
-		// What the first finger picked only now has its box by now.
-		const start = press.isOwn ? press.start : shown;
-		if (press.second || press.handle || !start || (!press.isOwn && !press.ids.length) || apart < 20) return;
+		if (press.second || press.handle || (!press.isOwn && !press.ids.length) || apart < 20) return;
 		stop();
 		if (press.isDrag) send({ kind: "hold", does: "", fields: "", held: false });
 		if (report().playing) send({ kind: "pause" });
-		Object.assign(press, { start, second: { id: event.pointerId, x: event.clientX, y: event.clientY }, apart, now: { clientX: now.clientX, clientY: now.clientY }, isDrag: true });
+		Object.assign(press, { second: { id: event.pointerId, x: event.clientX, y: event.clientY }, apart, now: { clientX: now.clientX, clientY: now.clientY }, isDrag: true });
 		layer.setPointerCapture(event.pointerId);
 	}
 	const moveOn = () =>
@@ -213,8 +221,7 @@ export function showHandles(surface, player) {
 			if (press?.isDrag) press.second ? pinch(true) : drag(press.now, true);
 		}));
 
-	layer.addEventListener("pointerdown", (event) => {
-		if (press && press.touch && event.pointerType === "touch" && room) return takeSecond(event);
+	const down = (event) => {
 		if (event.button !== 0 || press || !room) return;
 		event.preventDefault();
 		surface.focus({ preventScroll: true });
@@ -227,7 +234,28 @@ export function showHandles(surface, player) {
 		if (!handle && !isOwn) send({ kind: "pickIn", clips: ids, more });
 		press = { x: event.clientX, y: event.clientY, handle, ids, isOwn, more, isDrag: false, start: shown, touch: event.pointerType === "touch", id: event.pointerId };
 		layer.setPointerCapture(event.pointerId);
-	});
+	};
+	layer.addEventListener("pointerdown", down);
+	// It counts beside the picture too, above the row under it: of a phone's width an upright film has less than half.
+	window.addEventListener(
+		"pointerdown",
+		(event) => {
+			if (!press?.touch || event.pointerType !== "touch" || !room) return;
+			const [picture, stage] = [boxAround(["preview"]), boxAround(["preview", "player"])];
+			if (!picture || event.clientX < stage[0] || event.clientX > stage[0] + stage[2] || event.clientY < picture[1] - MARGIN || event.clientY > picture[1] + picture[3] + MARGIN) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			takeSecond(event);
+		},
+		true,
+	);
+	typesThere = (then, otherwise, second) => {
+		const [clip, ...more] = where().picked ?? [];
+		// Letters with a thickness turn and lie in space: those are written beside the preview.
+		if (!clip || more.length || isAway || !player.takesTyping || kindOf(clip) !== "text" || isDeep(clip)) return false;
+		typeIn(clip, { player, surface, words: () => textParts().find(({ kind, key }) => kind === "lines" && key === "words") ?? null, second, elsewhere: down, then, otherwise });
+		return true;
+	};
 	layer.addEventListener("pointermove", (event) => {
 		if (!press) return;
 		if (press.second) {
@@ -237,7 +265,7 @@ export function showHandles(surface, player) {
 		}
 		if (event.pointerId !== press.id) return;
 		if (!press.isDrag) {
-			if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < SLACK) return;
+			if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < (press.touch ? SHAKES : SLACK)) return;
 			// Nothing was there to be taken.
 			if (press.more || (!press.handle && !press.isOwn && !press.ids.length)) return;
 			if (report().playing) send({ kind: "pause" });
@@ -259,13 +287,16 @@ export function showHandles(surface, player) {
 		// A press without a drag goes to what lies on top.
 		if (!was.isDrag && was.isOwn) send({ kind: "pickIn", clips: was.ids, more: false });
 		lay();
-		// Twice on a text: its words, beside the preview. They are counted here, as the browser makes no double press of two
+		// Twice on a text: it is typed in there. They are counted here, as the browser makes no double press of two
 		// when the box that was pressed is drawn anew in between.
-		const isSecond = before && event.timeStamp - before.at < TWICE && Math.hypot(event.clientX - before.x, event.clientY - before.y) < BESIDE;
+		const isSecond = before && event.timeStamp - before.at < TWICE && Math.hypot(event.clientX - before.x, event.clientY - before.y) < (was.touch ? NEAR : BESIDE);
 		const counts = !was.isDrag && !was.handle && !was.more;
 		// A third one soon after opens them again: its press took the keys back to the timeline.
 		before = counts ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
-		if (counts && isSecond && kindOf(was.ids[0]) === "text") openWords();
+		if (!counts || !isSecond) return;
+		const kind = kindOf(was.ids[0]);
+		if (kind === "text") openWords(undefined, before);
+		else if (kind === "scene") openField(placeOf(was.ids[0]), at(event));
 	});
 	function giveUp() {
 		if (!press) return;
@@ -298,10 +329,11 @@ export function showHandles(surface, player) {
 	onOver(lay);
 	onPosing(lay);
 	return {
-		/** An answer of `place` that says where the selected clips are. `away`: whether a 3D scene is open. */
-		show(now, away) {
+		/** An answer of `place` that says where the selected clips are. `away`: whether a 3D scene is open. `parts()`: see `textParts`. */
+		show(now, away, parts) {
 			answer = now;
 			isAway = away;
+			textParts = parts;
 		},
 		/** After every frame, with the place the interface has for the preview, and where the interface is on the page. */
 		draw(now, slot, { left, top }) {
@@ -317,13 +349,42 @@ export function showHandles(surface, player) {
 	};
 }
 
-/** The words of the selected text, to write in. `then` gets their field, or nothing when there is none. */
-export function openWords(then = () => {}) {
+/**
+ * The words of the selected text, to write in: on the picture, or beside it where that can't be. `then` gets their field, or
+ * nothing when there is none. `second` is the second press on the text that asked for it.
+ */
+export function openWords(then = () => {}, second = null) {
+	const beside = (typed = "") =>
+		openBeside(() => document.querySelector("#settings textarea"), (field) => {
+			if (field && typed) {
+				field.setRangeText(typed, 0, field.value.length, "end");
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+			}
+			then(field);
+		});
+	if (!typesThere(then, beside, second)) return beside();
+	// Its panel has the same words. On a phone it would lie over the timeline.
+	if (!inHand().phone) send({ kind: "press", part: "title", key: "text" });
+}
+
+/** The field for a text of a template that is pressed twice at `[x, y]`, a place of the film in its pixels from the middle. A compound clip without one stays as it is. */
+function openField(place, [x, y]) {
+	if (!place?.texts.length || !textParts().some(({ kind, key }) => kind === "lines" && key.startsWith("field:"))) return;
+	const { width, height } = report();
+	const spot = place.of(0.5 + x / width, 0.5 + y / height);
+	const off = ({ at: [left, top] }) => Math.hypot(left - spot[0], top - spot[1]);
+	const { says } = place.texts.toSorted((a, b) => off(a) - off(b))[0];
+	const fields = () => [...document.querySelectorAll('#settings [data-key^="field:"] textarea')];
+	openBeside(() => fields().find(({ value }) => value === says) ?? fields()[0], () => {});
+}
+
+/** The settings of a text, with the keys in the field that `find` answers. */
+function openBeside(find, then) {
 	send({ kind: "press", part: "title", key: "text" });
 	// The panel of a text that was selected only now comes with one of the next frames.
 	let left = 20;
 	const look = () => {
-		const field = document.querySelector("#settings textarea");
+		const field = find();
 		if (!field && left-- > 0) return requestAnimationFrame(look);
 		field?.focus();
 		field?.select();

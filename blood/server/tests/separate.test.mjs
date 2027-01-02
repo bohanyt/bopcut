@@ -126,9 +126,11 @@ test("the two files are as long as the sound and add up to it, sample by sample"
 test("a minute of stereo sound takes much less than a minute", TIME, async (t) => {
 	const folder = await tempRoot(t);
 	const { path, words } = record(folder, 60);
-	const began = performance.now();
+	// The time the processor worked on it: other checks that run beside this one do not make it longer.
+	const before = process.cpuUsage();
 	await separated(path, { from: 0, until: 60, words, voice: `${folder}/a.part`, background: `${folder}/b.part` }, { command: [] });
-	const took = (performance.now() - began) / 1000;
+	const { user, system } = process.cpuUsage(before);
+	const took = (user + system) / 1e6;
 	console.log(`a minute of stereo sound is taken apart in ${took.toFixed(1)} s`);
 	assert.ok(took < 45, `${took} s`);
 });

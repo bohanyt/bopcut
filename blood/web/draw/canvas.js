@@ -7,9 +7,11 @@ import { onlyShapes, PICTURE } from "./frame.js";
 import { levels } from "./levels.js";
 import { pictures } from "./pictures.js";
 
-export function openCanvas(canvases) {
+/** `again` draws all of it: a canvas is empty after the browser lost the graphics card, and nothing in the frame changed. */
+export function openCanvas(canvases, again) {
 	const layers = canvases.map((canvas) => {
 		const ink = canvas.getContext("2d");
+		canvas.addEventListener("contextrestored", again);
 		return { ink, drawShapes: canvasShapes(ink), changes: new Changes() };
 	});
 	// What changed is drawn on a canvas beside, as big as the one on the screen, and only its

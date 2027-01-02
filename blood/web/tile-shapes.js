@@ -13,7 +13,13 @@ export function paintShape(canvas, { kind, width, height, settings, seconds, dur
 				graphics = new Graphics({ changed: wake });
 				wake();
 			},
-			(error) => console.info(`No shapes on the tiles: ${error.message}`),
+			(error) => {
+				console.info(`No shapes on the tiles: ${error.message}`);
+				setTimeout(() => {
+					coming = null;
+					wake();
+				}, 2000);
+			},
 		);
 		return false;
 	}

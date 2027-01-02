@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { agentHandler } from "../agent-http.js";
 import { Present, whatOf } from "../present.js";
 import { Agents, serve } from "../server.js";
-import { makeRooms, tempRoot } from "./setup.mjs";
+import { createServer } from "node:http";
+import { makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 test("a call is told by what it does, and a change among them is a change", () => {
 	assert.equal(whatOf("read", {}), "timeline");
@@ -58,4 +59,44 @@ test("a program that says its name is shown with what it did", async (t) => {
 	const { work } = await now("talk");
 	assert.deepEqual([work.name, work.what, work.done], ["Some app", "edits", true]);
 	assert.equal((await fetch(`${at}/now`, { headers: { origin: "http://elsewhere.example", "sec-fetch-site": "cross-site" } })).status, 403);
+});
+
+test("where the person is comes from a page alone, and read ends with it until that is long ago", { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const rooms = makeRooms(root);
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0 });
+	const handle = agentHandler(agents);
+	const server = createServer((request, response) => void handle(request, response));
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	t.after(async () => {
+		server.closeAllConnections();
+		server.close();
+		await agents.close();
+		await rooms.close();
+	});
+	const base = `http://127.0.0.1:${server.address().port}`;
+	await agents.tool("do", { ops: [{ do: "new", name: "Here" }, { do: "place", text: "HELLO", duration: 2, id: "hook" }] });
+	const read = async () => (await agents.tool("read")).text;
+	const scene = /scene (\S+):/.exec(await read())[1];
+	const says = (body, origin = base) => fetch(`${base}/agent/at`, { method: "POST", headers: { "content-type": "application/json", ...(origin && { origin }) }, body: JSON.stringify(body) });
+	assert.doesNotMatch(await read(), /The person is at/);
+	assert.equal((await says({ project: "here", scene, at: 1.25, clips: ["hook", "gone"] }, "")).status, 403);
+	assert.equal((await says({ project: "here", scene, at: 1.25, clips: ["hook", "gone"] }, "http://elsewhere.example")).status, 403);
+	assert.doesNotMatch(await read(), /The person is at/);
+	assert.equal((await says({ project: "here", scene, at: 1.25, clips: ["hook", "gone"] })).status, 200);
+	assert.match(await read(), /\nThe person is at 1\.25 s and has selected hook: that is "here" and "this"\.$/);
+	await says({ project: "here", scene, at: 0, clips: [] });
+	assert.match(await read(), /\nThe person is at 0 s, with nothing selected: that is "here" and "this"\.$/);
+	await says({ project: "here", scene: "another", at: 0, clips: [] });
+	assert.doesNotMatch(await read(), /The person is at/);
+	await says({ project: "here", scene, at: "soon", clips: "hook" });
+	// A new project under the name of a deleted one knows nothing of it.
+	await says({ project: "here", scene, at: 1, clips: [] });
+	assert.match(await read(), /The person is at 1 s/);
+	await agents.remove("here");
+	await agents.tool("do", { ops: [{ do: "new", name: "Here" }, { do: "place", text: "HELLO", duration: 2, id: "hook" }] });
+	assert.doesNotMatch(await read(), /The person is at/);
+	await says({ project: "here", scene, at: 1, clips: [] });
+	t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31 * 60000 });
+	assert.doesNotMatch(await read(), /The person is at/);
 });

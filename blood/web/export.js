@@ -17,6 +17,7 @@ import { dropEmpty } from "./sources/target.js";
 import { fileList, fontsHere, keepFonts } from "./wants.js";
 import { pauseCopies } from "./small.js";
 import { clearGround, turnGround } from "./still.js";
+import { ownFile } from "./export-room.js";
 import { asksWhere, chooseInWindow, overInWindow } from "./in-window.js";
 import { holdUpdate } from "./updates.js";
 import { say, sizeOf } from "./words.js";
@@ -169,6 +170,7 @@ export function exportDialog(surface, view) {
 	/**
 	 * What was exported last: `{ how, scene, name, opened, address, comesBack }`. `how` is what `view.look` takes, `opened`
 	 * says in which project, `address` is for playing it, and with `comesBack` the window shows it once more when it is opened.
+	 * `own` is the file of the browser it lies in until it is among the downloads (export-room.js), if it was long.
 	 */
 	let last = null;
 	/** The format that was chosen before a cover was opened here, or nothing. */
@@ -188,6 +190,7 @@ export function exportDialog(surface, view) {
 		URL.revokeObjectURL(gone.address);
 		await noLook();
 		gone.how.film.close();
+		gone.own?.dropLater();
 	}
 
 	/** Stops the look through the last file, and waits until it is over: it reads the film. */
@@ -687,10 +690,13 @@ export function exportDialog(surface, view) {
 		draw();
 		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
+		let own = null;
 		const goOn = pauseCopies();
 		const release = keepFonts(text);
 		try {
 			film = await frozenFilm(media.facts(), { text, scene });
+			own = file ? null : await ownFile(mine.bytes, mine.as);
+			const into = file ?? own?.file;
 			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
 			const how = {
 				film,
@@ -708,7 +714,7 @@ export function exportDialog(surface, view) {
 			};
 			const made = await view.export({
 				...how,
-				...(file && { file }),
+				...(into && { file: into }),
 				signal: writing.signal,
 				progress(share) {
 					bar.value = share;
@@ -718,8 +724,9 @@ export function exportDialog(surface, view) {
 			});
 			console.info(`Export: ${made.frames} pictures, ${made.plainly ?? 0} of them without a shader; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
 			const { file: kept, name, stays } = await overInWindow(file, true);
-			last = { how: { ...how, file: kept ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open };
-			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
+			last = { how: { ...how, file: kept ?? own?.file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open, own };
+			if (own) saveAs(await own.file.getFile(), mine.file);
+			else if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = kept
 				? say(`Done: ${name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
 				: say(`Done: ${mine.file}, ${sizeOf(made.size)}, in your downloads`, `Selesai: ${mine.file}, ${sizeOf(made.size)}, di folder unduhan`);
@@ -733,6 +740,7 @@ export function exportDialog(surface, view) {
 			await notWritten(file);
 			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : inWords(error.message);
 			if (!dialog.open) note(line.textContent);
+			if (!last) own?.drop();
 		}
 		writing = null;
 		setWritten(null);
