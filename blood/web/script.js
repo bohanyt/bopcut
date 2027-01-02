@@ -5,10 +5,12 @@ import { holdClose } from "./before-close.js";
 import { startWords } from "./brief.js";
 import { onFrame, projectHost, projectText, send, where } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot, sharedSeat } from "./projects.js";
-import { canKeep, chooseLine, countNow, dropTake, endedAt, listen, recordAgain, recorderTells, recordingNow, recordLine, saveTake, startOver, tryAgain } from "./recording.js";
+import { newVoice } from "./new-voice.js";
+import { canKeep, chooseLine, countNow, dropTake, endedAt, isWholeScript, listen, markLine, recordAgain, recorderTells, recordingNow, recordLine, recordScript, saveTake, startOver, tryAgain } from "./recording.js";
 import { repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
 import { sign } from "./signs.js";
-import { isTrouble, overTip, toldLine } from "./voice-card.js";
+import { isTrouble, lineTip, overTip, toldLine } from "./voice-card.js";
+import { oddLines } from "./voice/lines.js";
 import { say } from "./words.js";
 
 const KEPT = "editor.script";
@@ -64,6 +66,22 @@ export const keepCodes = () => saveCodes();
 export const focusRecord = () => takeFocus();
 /** And is pressed. */
 export const pressRecord = () => pressIt();
+/** While all of it is read: the line was said, and the next one is due. Nothing after the last one. */
+export const nextLine = () => at + 1 < lines.length && onward();
+/** How much there is to say in the line on screen, in letters. */
+const lettersOf = (line) => line?.text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+export const lettersNow = () => lettersOf(lines[at]);
+/** All of it was read, and is in the film. */
+export const allSaid = (got, more) => tellAll(got, more);
+let tellAll = () => {};
+/** Begins that, from the window of the microphone: the card opens for it. */
+export const readAll = () => {
+	if (!isOpen) turnScript();
+	goTo(0);
+	recordScript();
+};
+export const canReadAll = () => isShared() && lines.length > 1 && lines.every(({ code }) => code);
+let onward = () => {};
 let goTo = () => {};
 let takeFocus = () => {};
 let pressIt = () => {};
@@ -109,6 +127,7 @@ export function scriptCard(place, surface) {
 	// One spot for all of it: record, stop, keep and on to the next line.
 	record.addEventListener("click", async () => {
 		if (["starting", "saving"].includes(recordingNow())) return;
+		if (recordingNow() === "recording" && isWholeScript()) return at + 1 < lines.length ? go(at + 1) : recordScript();
 		if (recordingNow() === "recovery") return tryAgain();
 		// A take that was kept a moment ago counts too.
 		if (recordingNow() === "idle") look();
@@ -140,6 +159,42 @@ export function scriptCard(place, surface) {
 		});
 	}
 	pressIt = () => record.click();
+	/** All lines anew, one after the other, and the way out of it before the last one. */
+	const all = make("button", { type: "button", className: "edit" });
+	all.addEventListener("click", () => {
+		if (recordingNow() === "idle") go(0);
+		recordScript();
+	});
+	const file = make("button", { type: "button", className: "edit" });
+	file.addEventListener("click", () => {
+		const input = make("input", { type: "file", accept: "audio/*,video/*" });
+		input.addEventListener("change", async () => {
+			const [given] = input.files;
+			if (!given) return;
+			file.disabled = true;
+			try {
+				await saveCodes();
+				await voice.take(given);
+			} catch (error) {
+				send({ kind: "note", text: error.message });
+			}
+			file.disabled = false;
+		});
+		input.click();
+	});
+	const voice = newVoice({
+		text: () => script.coded ?? "",
+		lines: () => lines,
+		changed() {
+			look();
+			draw();
+			if (!voice.isOpen()) takeFocus();
+		},
+	});
+	tellAll = (got, { media, length, lines: said, told }) => {
+		const letters = new Map(lines.map((line) => [line.code, lettersOf(line)]));
+		void voice.said(got, { ask: { do: "sound.script", scene: where().scene, media, length, lines: said }, odd: oddLines(said, (code) => letters.get(code) ?? 0), told });
+	};
 	takeFocus = () => {
 		const now = document.activeElement;
 		const types = now?.checkVisibility?.() && now.matches("textarea, select, input:not([type=checkbox], [type=radio], [type=range])");
@@ -194,7 +249,7 @@ export function scriptCard(place, surface) {
 		turnScript();
 		surface.focus({ preventScroll: true });
 	});
-	const tools = make("div", { className: "tools" }, record, over, save, drop, hearIt, retake, up, down, roll, slower, faster, smaller, larger);
+	const tools = make("div", { className: "tools" }, record, over, all, file, save, drop, hearIt, retake, up, down, roll, slower, faster, smaller, larger);
 	// After the mouse the keys go on with the next step: Enter records, ends the take, and keeps it.
 	tools.addEventListener("click", ({ detail }) => detail && takeFocus());
 	/** What is wrong with the microphone or the take, where the recorder has no window of its own. */
@@ -216,7 +271,7 @@ export function scriptCard(place, surface) {
 	const theirs = make("button", { type: "button" });
 	const done = make("button", { type: "submit", className: "go" });
 	const form = make("form", {}, hint, copy, field, told, make("div", { className: "buttons" }, theirs, cancel, done));
-	const card = make("section", { className: "script", tabIndex: -1 }, head, list, form);
+	const card = make("section", { className: "script", tabIndex: -1 }, head, voice.element, list, form);
 	place.append(card);
 
 	const editing = () => typed.get(script.of) ?? null;
@@ -226,18 +281,19 @@ export function scriptCard(place, surface) {
 	function draw() {
 		const now = editing();
 		const isEmpty = script.isThere && !script.failed && !lines.length;
-		const types = !!now || isEmpty;
+		const isTold = voice.isOpen();
+		const types = (!!now || isEmpty) && !isTold;
 		title.firstChild.textContent = say("Script", "Naskah");
 		position.textContent = types || !lines.length ? "" : `${lines[at]?.code ? `${lines[at].code} · ` : ""}${say(`${at + 1} of ${lines.length}`, `${at + 1} dari ${lines.length}`)}`;
 		card.ariaLabel = say("Script", "Naskah");
-		tools.hidden = types || !lines.length;
-		edit.hidden = types || !lines.length;
+		tools.hidden = types || isTold || !lines.length;
+		edit.hidden = types || isTold || !lines.length;
 		edit.textContent = say("Edit", "Ubah");
-		back.hidden = types || !script.before;
+		back.hidden = types || isTold || !script.before;
 		back.textContent = say("Other script", "Naskah lain");
 		back.dataset.tip = say("An AI wrote this script in place of another one. This changes the two.", "Naskah ini ditulis AI, menggantikan naskah lain. Ini menukar keduanya.");
 		form.hidden = !types;
-		list.hidden = types;
+		list.hidden = types || isTold;
 		named(up, say("Line before", "Baris sebelumnya"));
 		named(down, say("Next line", "Baris berikutnya"));
 		named(roll, rolls ? say("Stop rolling", "Berhenti bergulir") : say("Roll by itself", "Gulir otomatis"));
@@ -254,29 +310,42 @@ export function scriptCard(place, surface) {
 		named(close, say("Close", "Tutup"));
 		const phase = recordingNow();
 		const isOn = phase === "recording" || phase === "count";
+		const isWhole = isWholeScript();
+		const reads = isWhole && phase === "recording";
+		const isLast = at + 1 === lines.length;
 		const isKept = phase === "review";
 		const tells = recorderTells();
 		const isStuck = phase === "recovery" && !!tells;
-		record.classList.toggle("on", isOn);
-		record.classList.toggle("keeps", isKept);
+		record.classList.toggle("on", isOn && !(reads && !isLast));
+		record.classList.toggle("keeps", isKept || (reads && !isLast));
 		record.ariaDisabled = ["starting", "saving"].includes(phase) ? "true" : null;
 		record.disabled = phase === "recovery" && !isStuck;
-		record.lastChild.textContent = isStuck ? say("Try again", "Coba lagi") : isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
+		record.lastChild.textContent = isStuck ? say("Try again", "Coba lagi") : isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : reads ? (isLast ? say("Done", "Selesai") : say("Next line", "Baris berikutnya")) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
 		if (isKept) record.dataset.tip = say("Keeps this take and goes to the next line. Enter records it.", "Simpan take ini, lalu ke baris berikutnya. Enter untuk merekamnya.");
+		else if (reads && !isLast) record.dataset.tip = say("It goes on by itself when you pause after a line. Enter goes on at once, the arrow keys go back.", "Lanjut sendiri begitu kamu berhenti setelah satu baris. Enter untuk lanjut saat itu juga, tombol panah untuk mundur.");
 		else delete record.dataset.tip;
+		const canAll = phase === "idle" && canReadAll();
+		all.hidden = !canAll && !(reads && !isLast);
+		all.textContent = reads ? say("Stop here", "Berhenti di sini") : said.size ? say("Record all again", "Rekam ulang semua") : say("Record all", "Rekam semua");
+		all.dataset.tip = reads ? say("Lines you did not read keep the voice they have.", "Baris yang belum dibaca tetap memakai suara yang ada.") : say("You read the whole script in one go, and the film follows.", "Kamu baca seluruh naskah sekaligus, dan filmnya mengikuti.");
+		file.hidden = !canAll;
+		file.textContent = say("Voice from a file", "Suara dari file");
+		file.dataset.tip = say("A recording of this script, by you or somebody else. You see what changes before it does.", "Rekaman naskah ini, suaramu atau orang lain. Perubahannya kamu lihat dulu.");
 		drop.hidden = !isStuck;
 		drop.textContent = say("Discard", "Buang");
 		save.hidden = !isStuck || !canKeep();
 		save.textContent = say("Save WAV", "Simpan WAV");
 		over.hidden = phase !== "recording";
-		over.textContent = say("Start over", "Ulang dari awal");
-		over.dataset.tip = overTip();
+		over.textContent = reads ? say("This line again", "Ulangi baris ini") : say("Start over", "Ulang dari awal");
+		over.dataset.tip = reads ? lineTip() : overTip();
 		retake.hidden = !isKept;
 		retake.textContent = say("Retake", "Rekam ulang");
 		hearIt.hidden = !isKept && !(phase === "idle" && said.has(at));
 		hearIt.textContent = say("Listen", "Dengarkan");
 		// There is room for what is done with a take.
-		roll.hidden = smaller.hidden = larger.hidden = isKept || isStuck;
+		roll.hidden = smaller.hidden = larger.hidden = isKept || isStuck || reads;
+		// The large button does the same.
+		down.hidden = reads;
 		trouble.textContent = isTrouble(tells) || (tells && phase === "recovery") ? toldLine(tells) : "";
 		trouble.hidden = !trouble.textContent;
 		hint.hidden = !!now;
@@ -379,11 +448,13 @@ export function scriptCard(place, surface) {
 	function go(i) {
 		stopRolling();
 		at = Math.max(0, Math.min(lines.length - 1, i));
-		chooseLine(said.get(at));
+		if (recordingNow() === "recording" && isWholeScript()) markLine();
+		else chooseLine(said.get(at));
 		mark();
 		center();
 		draw();
 	}
+	onward = () => go(at + 1);
 
 	goTo = (line) => {
 		at = Math.max(0, Math.min(lines.length - 1, line));
@@ -548,6 +619,7 @@ export function scriptCard(place, surface) {
 	let phase = "";
 	/** The project as `said` has it, and the wait for it to be still: a drag changes it with every move. */
 	let seen = "";
+	let heldBy = "";
 	let due = 0;
 	onFrame(({ state }) => {
 		const now = !place.hidden;
@@ -567,6 +639,8 @@ export function scriptCard(place, surface) {
 			seen = is;
 		}
 		const doing = `${recordingNow()} ${countNow()} ${recorderTells()}`;
+		if (voice.isOpen() && heldBy !== is) setTimeout(voice.follow);
+		heldBy = is;
 		if (isOpen && phase !== doing) {
 			phase = doing;
 			draw();

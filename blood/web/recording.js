@@ -58,6 +58,17 @@ export async function recordLine(said = null) {
 	void recorder.do(said ? { do: "redo", value: said.clip, ticks: said.ticks } : { do: "now" });
 	return false;
 }
+/** All of the script in one go, line after line, or the end of that. Each line of the film gets its part of it. */
+export function recordScript() {
+	isQuick = true;
+	heard = null;
+	detour = null;
+	void recorder?.do({ do: "whole" });
+}
+/** Whether all of the script is being read, or about to be. */
+export const isWholeScript = () => !!recorder?.isWhole;
+/** Another line of it is on screen. */
+export const markLine = () => recorder?.mark();
 /** The script shows another line, and `said` is the take of that one: a take that did not begin yet is about it then. */
 export function chooseLine(said = null) {
 	if (!isQuick || !["setup", "count"].includes(recordingNow())) return;
@@ -110,7 +121,7 @@ export const recordingNow = () => recorder?.state.phase ?? "idle";
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
 /** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus(), press(), place(), keep() }`. */
-let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {}, press() {}, place: () => null, keep() {} };
+let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {}, press() {}, place: () => null, keep() {}, next() {}, letters: () => 0, allSaid() {}, whole() {}, canWhole: () => false };
 /** The places in the script where the take began and ended. */
 let begunAt = 0;
 let endsAt = 0;
@@ -121,7 +132,11 @@ const voicesIn = (scene) => {
 	const tracks = JSON.parse(projectText()).scenes.find((one) => one.id === scene)?.tracks.audio ?? [];
 	return tracks.flatMap(({ elements }) => elements.filter(({ params }) => params?.["voice.takes"]?.length));
 };
-const voiceOf = (one) => one.params["voice.takes"][0].media;
+/** Lines that were read in one go have one file, each its part of it. */
+const voiceOf = (one) => {
+	const [{ media, part }] = one.params["voice.takes"];
+	return part ? `${media}@${part[0]}` : media;
+};
 /** The voice that ends right before this moment, by its first take. Null for none. */
 const voiceBefore = (scene, at) => {
 	const frame = SECOND / (report().fps || 30);
@@ -151,7 +166,7 @@ export function recordVoices(view) {
 	const file = (id) => fetch(media.get(id)?.url ?? serverAddress("media", encodeURIComponent(id))).then((response) => response.blob());
 
 	recorder = new Recorder({
-		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, plays: report().playing, script: scriptOf.text(), line: scriptOf.line(), ...linesNow() }),
+		place: () => ({ project: openId(), scene: where().scene, at: report().playhead / SECOND, plays: report().playing, script: scriptOf.text(), line: scriptOf.line(), letters: scriptOf.letters(), ...linesNow() }),
 		async play() {
 			const { playing, playhead, length } = report();
 			if (playhead >= length) throw Error("Nothing plays here");
@@ -217,6 +232,20 @@ export function recordVoices(view) {
 				throw error.refused ? new Refused(error.message) : error;
 			}
 		},
+		async whole(project, fields) {
+			own(project);
+			try {
+				return await post("sound.script", { ...fields, script: scriptOf.text(), lang: document.documentElement.lang, person: true });
+			} catch (error) {
+				throw error.refused ? new Refused(error.message) : error;
+			}
+		},
+		allSaid(got, { project, media: id, name, lines, told }) {
+			if (project !== openId()) return;
+			scriptOf.allSaid(got, { media: id, length: (media.get(id)?.info.len ?? 0) / SECOND, name, lines, told });
+			wordsOfTake(id, name);
+		},
+		onward: () => scriptOf.next(),
 		settled: stepsTaken,
 		holds: (scene, id) => voicesIn(scene).some(({ params }) => params["voice.takes"].some((take) => take.media === id)),
 		voice(scene, clip) {
@@ -264,7 +293,7 @@ export function recordVoices(view) {
 		over: () => scriptOf.show(begunAt),
 	});
 
-	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus() });
+	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus(), whole: () => scriptOf.whole(), canWhole: () => scriptOf.canWhole() });
 
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.
@@ -297,6 +326,7 @@ export function recordVoices(view) {
 			const by = { ArrowDown: 1, ArrowUp: -1 }[key];
 			if (by && phase === "recording") {
 				scriptOf.show(scriptOf.line() + by);
+				recorder.mark();
 				return true;
 			}
 		}
@@ -325,7 +355,7 @@ export function recordVoices(view) {
 				await recorder.look();
 			});
 		}
-		if (recorder.state.phase !== "recording" || recorder.goesBack) {
+		if (recorder.state.phase !== "recording" || recorder.goesBack || recorder.isWhole) {
 			going = null;
 			return;
 		}
