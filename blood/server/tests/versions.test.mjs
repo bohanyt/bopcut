@@ -97,6 +97,23 @@ test("the project is kept before the first change of an agent's draft, and an ea
 	assert.equal((await agents.tool("read")).text, now);
 });
 
+test("what a person did since the agent's last edits is in a version of its own, and is told to the agent once", TIME, async (t) => {
+	const { rooms, agents, ask, kept } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My film" }, TAKE, { do: "place", text: "HELLO", start: 1, duration: 2, id: "hello" }] });
+	const tab = makeSeat(rooms, "my-film", "tab-1", { mode: "forced" });
+	await soon(tab.join(), "the page to join");
+	t.after(() => tab.leave());
+	assert.equal(tab.message("agent.text", { clip: "hello", text: "MINE", person: true }).ok, true);
+	await soon(tab.settled(), "the step");
+	assert.match(await ask({ do: "split", clip: "take", at: 5 }), /^1 split: ok [^\n]+\nSince your last call the person changed this\. [^\n]+\nhello \(text "MINE"\): content "HELLO" -> "MINE"$/);
+	assert.equal(kept().length, 2, "a version with what the person did, though the draft is only a moment old");
+	assert.match(String(agents.versions.text("my-film", kept()[0].id)), /MINE/);
+	// Told once, and the draft goes on while the person does nothing.
+	assert.doesNotMatch((await agents.tool("read")).text, /Since your last call/);
+	assert.match(await ask({ do: "split", clip: "take", at: 3 }), /^1 split: ok [^\n]+$/);
+	assert.equal(kept().length, 2);
+});
+
 test("a page keeps the project, reads the versions, and brings one back as the person's step", TIME, async (t) => {
 	const { rooms, agents, kept } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My film" }, TAKE] });

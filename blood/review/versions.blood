@@ -2,7 +2,7 @@
 /// The files are the server's: it keeps the text of a project, and sends it back after the first line of a message.
 namespace review
 
-/// So many of the latest stay, then the last one of each of so many earlier days. Those a person saved stay, and those
+/// So many of the latest stay, and the first one of the newest day: where that day began. Then the last one of each of so many earlier days. Those a person saved stay, and those
 /// from before an update of the editor: who goes back to the version before needs one that it can read.
 priv const LATEST: u64 = 12
 priv const EARLIER_DAYS: u64 = 8
@@ -42,6 +42,9 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
     let days: Vec<str> = []
     let latest: u64 = 0
     let earlier: u64 = 0
+    let of_programs: Vec<(str, str)> = [(x.id.clone(), day_of(x.at)) for x in all if !is_kept(x.kind)]
+    let began = ""
+    for x in of_programs { if x.1 == of_programs[0].1 { began = x.0.clone() } }
     for x in all {
         if is_kept(x.kind) { continue }
         let day = day_of(x.at)
@@ -50,6 +53,7 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
             if !days.contains(day) { days.push(day) }
             continue
         }
+        if x.id == began { continue }
         if days.contains(day) || earlier == EARLIER_DAYS { out.push(x.id.clone()); continue }
         days.push(day)
         earlier += 1

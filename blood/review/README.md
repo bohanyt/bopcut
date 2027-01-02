@@ -29,12 +29,12 @@ The page lists the edits that wait with the function `waiting`: each with its te
 
 ## Versions
 
-The server keeps the files (`server/versions.js`), in the folder `versions` of the project. It keeps one before the first change of an agent's draft (`draft`), before `review.restore` (`restore`), and when a page or an agent asks for one. A draft ends after ten minutes, or when the agent sends another `label`. An agent and a page name a version by its id, as `"version":"v3"`, or two for `compare` as `"from":"v1","to":"v3"`: the server takes the id out and sends the text of that project after the first line of the message, and the list as `versions`: `[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]`.
+The server keeps the files (`server/versions.js`), in the folder `versions` of the project. It keeps one before the first change of an agent's draft (`draft`), before `review.restore` (`restore`), and when a page or an agent asks for one. A draft ends after ten minutes, when the agent sends another `label`, or when a person changed something: what they did is then in a version of its own. An agent and a page name a version by its id, as `"version":"v3"`, or two for `compare` as `"from":"v1","to":"v3"`: the server takes the id out and sends the text of that project after the first line of the message, and the list as `versions`: `[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]`.
 
 | Message | Fields | Answers |
 |---|---|---|
 | `review.version` | `kind` (`draft`, `export`, `saved`, `restore`), `label`, `versions`, and the text of the latest one | `make`: keep the project as it is now, with `seconds`, `clips` and which old ones are `gone`. Or, when the latest is the same, its `id` and the reason that stays |
-| `review.versions` | `versions` | A line each, and which are `gone`: the latest 12 stay, then the last of each of 8 earlier days, and all that a person saved |
+| `review.versions` | `versions` | A line each, and which are `gone`: the latest 12 and the first of that day stay, then the last of each of 8 earlier days, and all that a person saved |
 | `review.restore` | `label`, and the text | Brings it back in one step, with what other packages keep in the project. What the person chose since stays. `media` names files that nothing used any more; the server answers `missing` instead, those of them that are not in the bin. An agent needs `"over":true` |
 | `review.compare` | `limit` (40), and the text, or `{"from":…,"to":…}` with two | A line for each difference |
 | `review.away` | the same | The same, and the notes that are open: for an agent that comes back |
