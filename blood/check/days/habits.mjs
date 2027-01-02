@@ -158,10 +158,10 @@ export function habits(day) {
 			await key("Escape");
 			await go((clip.startTime + clip.duration * 0.4) / S);
 			const all = (await clips()).length;
-			await pressAt('#bar [data-key="cuts"], #bar [aria-label="Cuts"]').catch(() => {});
+			await pressAt('#bar [data-key="cuts"]');
 			await wait(150);
 			const line = page.locator("#menu button", { hasText: t("Freeze frame", "Bekukan") }).first();
-			if (!(await line.isVisible())) return (await key("Escape"), "its button is elsewhere");
+			if (!(await line.isVisible())) throw Error("the button for a frozen frame is not there");
 			if (await line.evaluate((one) => one.disabled || one.ariaDisabled === "true")) return (await key("Escape"), "something else stands there");
 			await line.click();
 			await becomes("a frozen frame", (_, now) => now.length > all, 20000);
@@ -664,7 +664,12 @@ export function habits(day) {
 				const bare = (text) => {
 					const all = JSON.parse(text);
 					const names = new Map();
-					return JSON.stringify(all.scenes, (key, value) => (["mediaId", "createdAt", "updatedAt", "revision"].includes(key) ? (value && !names.has(value) && names.set(value, names.size), 0) : value));
+					return JSON.stringify(all.scenes, (key, value) => {
+						if (["createdAt", "updatedAt", "revision"].includes(key)) return 0;
+						if (key !== "mediaId" || !value) return value;
+						if (!names.has(value)) names.set(value, names.size);
+						return `file ${names.get(value)}`;
+					});
 				};
 				same(bare(await text()), bare(await other.text()), "the project out of one file");
 				const there = await look(other, "there");

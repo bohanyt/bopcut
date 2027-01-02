@@ -221,7 +221,7 @@ Object.assign(day, {
 			await p.page.evaluate(() => window.editor.seat().settled());
 			await p.wait(300);
 			isAway = false;
-	backSince = Date.now();
+			backSince = Date.now();
 		},
 	},
 });

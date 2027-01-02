@@ -155,8 +155,11 @@ report.at = (times) =>
 		})(),
 	);
 
-/** Plays from one second to the end or to another: what each picture showed, when. `edit` changes the project in the middle. */
-/** Plays from a second to its end or to `to`. `enough`: `{ after, count, most }`, a busy computer that has not shown so many pictures after that second by then plays on, until `most`. */
+/**
+ * Plays from one second to the end or to another: what each picture showed, when. `edit` changes the project in the middle.
+ * `enough`: `{ after, count, most }`, a busy computer that has not shown so many pictures after that second by then plays
+ * on, until `most`.
+ */
 report.play = ({ from, to = null, edit = null, editAt = 0, enough = null }) =>
 	limited(
 		(async () => {
