@@ -283,6 +283,23 @@ export function parts(day) {
 			await becomes("a copy", (_, now) => now.length >= loose.length + 1);
 			return one.name;
 		},
+		/** A clip is locked, and what is refused then is said in the person's words. */
+		async locked() {
+			const one = any((await main()).filter(({ duration }) => duration > S / 2));
+			const { place } = await pick(one);
+			await page.mouse.click(...place, { button: "right" });
+			await press(t("Lock", "Kunci"), "#menu");
+			await becomes("a locked clip", (_, now) => now.find(({ id }) => id === one.id).locked === true);
+			await key("Delete");
+			await wait(250);
+			const told = await p.note();
+			if (!(await clips()).some(({ id }) => id === one.id)) throw Error("a locked clip was deleted");
+			if (!new RegExp(t("locked", "kunci")).test(told)) throw Error(`the page says "${told}"`);
+			await page.mouse.click(...place, { button: "right" });
+			await press(t("Unlock", "Buka kunci"), "#menu");
+			await becomes("a clip that is not locked", (_, now) => !now.find(({ id }) => id === one.id).locked);
+			return told;
+		},
 		/** Lines of a script, one misread, one said twice, one said again at the end, and a former take taken back. */
 		async voice() {
 			const lines = "#script li:not([aria-hidden])";

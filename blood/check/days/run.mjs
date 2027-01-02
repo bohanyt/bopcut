@@ -436,7 +436,7 @@ async function closedWhileExporting() {
 
 /** The page is closed while somebody speaks: what was said is offered when the project is opened again. */
 async function closedWhileRecording() {
-	const before = (await p.clips()).length;
+	const before = new Set((await p.clips()).map(({ id }) => id));
 	await p.key("Escape");
 	await p.key("Shift+R");
 	await p.page.locator("#voice-before").waitFor({ timeout: 5000 });
@@ -444,6 +444,15 @@ async function closedWhileRecording() {
 	await p.page.locator("#voice-before button").last().click();
 	await p.page.locator('#voice-during[data-phase="recording"]:not([hidden])').waitFor({ timeout: 12000 });
 	await p.wait(1800);
+	// What a busy page heard and has not stored yet is lost with it: how much that is depends on the computer, and is told.
+	const { stored, behind } = await p.page.evaluate(async () => {
+		const answer = (request) => new Promise((done, fail) => Object.assign(request, { onsuccess: () => done(request.result), onerror: () => fail(request.error) }));
+		const store = (await answer(indexedDB.open("bopcut-voice", 1))).transaction(["pieces", "takes"]);
+		const [pieces, takes] = await Promise.all(["pieces", "takes"].map((name) => answer(store.objectStore(name).getAll())));
+		const { id, play } = takes.sort((a, b) => a.started - b.started).at(-1);
+		const last = Math.max(play, ...pieces.filter(({ take }) => take === id).map(({ ms }) => ms));
+		return { stored: (last - play) / 1000, behind: (Date.now() - last) / 1000 };
+	});
 	await reopened();
 	await p.page.locator("#voice-during:not([hidden])").waitFor({ timeout: 12000 }).catch(() => {
 		throw Error("nothing is said of the recording that was cut off");
@@ -451,10 +460,10 @@ async function closedWhileRecording() {
 	await p.wait(300);
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-voice-back.png` });
 	await p.page.locator("#voice-during").getByRole("button", { name: p.t("Try again", "Coba lagi"), exact: true }).click();
-	const scene = await p.becomes("the recording that was cut off", (_, now) => now.length > before);
-	const { duration } = clipsOf(scene).filter(({ params }) => params?.["voice.takes"]).at(-1);
-	if (duration < S) throw Error(`only ${duration / S} s of it are left`);
-	return `${(duration / S).toFixed(1)} s`;
+	const scene = await p.becomes("the recording that was cut off", (_, now) => now.length > before.size);
+	const { duration } = clipsOf(scene).find(({ id }) => !before.has(id));
+	if (duration / S < stored - 0.3) throw Error(`${duration / S} s of it came back, and ${stored.toFixed(2)} were stored`);
+	return `${(duration / S).toFixed(1)} s came back, and the page was ${behind.toFixed(1)} s behind with storing`;
 }
 
 /** Files come in while the server goes: what came is whole, and the rest can be brought once more. */
@@ -587,8 +596,8 @@ async function exported(number) {
 // The days -----------------------------------------------------------------------------------------
 
 const DRESS = ["titles", "captions", "zoom", "three", "transition", "music", "photos", "phone", "sounds", "voice", "ai", "pieces", "nudges", "transition", "zoom", "titles"];
-const LATER = ["titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
-const SHORT_DAY = ["titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
+const LATER = ["locked", "titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
+const SHORT_DAY = ["locked", "titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
 const beside = { undo: () => undone(30), kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
 
 await openPage(`${at}/`);
