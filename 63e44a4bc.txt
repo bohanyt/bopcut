@@ -82,3 +82,14 @@ green sources sound 21s
 green sources export 4s
 green sources cutout 113s
 green sources formats 14s
+red host and server 694s (ran into its time limit)
+    ! --- FAILED: a crash file plays in the VM
+    ---- log
+    | warning: BLOOD_DB 'slot1/db-host' belongs to workspace 'slot1/tree/blood' (running in 'slot1/host/blood'); using its checkout root
+    | query-v2 test scope=reaching
+    | refused core/crash_tests.blood: unknown test target
+    | listed=0 picked=0 executed=0 passed=0 failed=0 skipped=0 refused=1
+    | --- FAILED: a crash file plays in the VM
+    | 
+    | === the tests of core, project and the feature packages
+    | warning: BLOOD_DB 'slot1/db-host' belongs to workspace 'slot1/tree/blood' (running in 'slot1/host/blood'); using its checkout root
