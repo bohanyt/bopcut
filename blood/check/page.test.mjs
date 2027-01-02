@@ -259,6 +259,11 @@ test("a clip that an AI changed goes back to what the person had, and asks when 
 	// A version from before: every clip that is another one since.
 	list.since(new TextEncoder().encode(JSON.stringify({ a: "only mine", b: "old" })), changesOf);
 	assert.equal(says(), "b");
+	// What a person set since then is theirs, also where this page did not see them do it.
+	const film = (marks, words) => new TextEncoder().encode(JSON.stringify({ scenes: [{ id: "s", tracks: { overlay: [], audio: [], main: { elements: [{ id: "c", words, humanFields: marks }, { id: "d", words, humanFields: ["start"] }] } } }] }));
+	const marked = new ChangeList();
+	marked.since(film([], "old"), () => ["c", "d"].map((clip) => ({ scene: "s", clip, how: "changed", fields: [], asked: "" })), film(["params.content"], "new"));
+	assert.deepEqual(marked.rows(() => ["c", "d"].map((clip) => ({ scene: "s", clip, how: "changed", fields: [], asked: "" }))).map(({ clip, mine }) => [clip, mine]), [["c", true], ["d", false]]);
 	assert.equal(ChangeList.read("no list").size, 0);
 	assert.equal(ChangeList.read(null).size, 0);
 });

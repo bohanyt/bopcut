@@ -171,7 +171,7 @@ onMade(({ send: steps }) => {
 
 /** What an AI did since the version with this text is one to go through, too. Answers how many clips. */
 export function changedSince(text) {
-	listNow().since(new TextEncoder().encode(text), changesOf);
+	listNow().since(new TextEncoder().encode(text), changesOf, projectBytes());
 	look();
 	return rows.length;
 }
@@ -189,8 +189,9 @@ export function changesCard(surface) {
 	const title = make("h2");
 	const close = make("button", { type: "button", className: "signed" }, sign("close"));
 	const list = make("ul");
+	const none = make("button", { type: "button" });
 	const all = make("button", { type: "button", className: "go" });
-	const card = make("section", { id: "changes", hidden: true }, title, close, list, make("div", { className: "buttons" }, all));
+	const card = make("section", { id: "changes", hidden: true }, title, close, list, make("div", { className: "buttons" }, none, all));
 	document.body.append(card);
 	let shown = "";
 	/** The clip whose Undo asks first, by its key. */
@@ -214,6 +215,23 @@ export function changesCard(surface) {
 		if (!answer.ok) return note(/locked/i.test(answer.why) ? say("Unlock this clip or its track first", "Buka dulu kunci klip atau treknya") : say("This clip can't go back now", "Klip ini belum bisa dikembalikan"));
 		open.list.answered([keyOfRow(row)]);
 		look();
+	}
+	/** All that the AI did goes back, as one step to undo. What the person changed too stays in the list, and is asked about there. */
+	function undoAll() {
+		const { seat } = open;
+		// A new clip makes room for those that come back.
+		const order = ["new", "changed", "gone"];
+		const some = rows.filter((row) => !row.mine).sort((a, b) => order.indexOf(a.how) - order.indexOf(b.how));
+		const back = [];
+		seat.begin("Undo the AI's changes");
+		for (const row of some) if (seat.message("review.back", { scene: row.scene, clip: row.clip, person: true }, open.list.before(row)).ok) back.push(row);
+		const answer = seat.end();
+		wake();
+		if (!answer.ok) return note(say("They can't go back now", "Belum bisa dikembalikan"));
+		const left = some.length - back.length;
+		open.list.answered(back.map(keyOfRow));
+		look();
+		if (left) note(say(`${left === 1 ? "1 clip is" : `${left} clips are`} still as the AI left ${left === 1 ? "it" : "them"}`, `${left} klip masih seperti buatan AI`));
 	}
 	/** Asks in the row of this clip, or in none. The keys go along. */
 	function ask(row) {
@@ -259,6 +277,8 @@ export function changesCard(surface) {
 		card.ariaLabel = title.textContent;
 		close.ariaLabel = say("Close", "Tutup");
 		all.textContent = say("Keep all", "Pakai semua");
+		none.textContent = say("Undo all", "Batalkan semua");
+		none.hidden = rows.every((row) => row.mine);
 		// The answer to one leaves the keys at the one that is in its place then.
 		const at = [...list.children].findIndex((one) => one.contains(document.activeElement));
 		const top = list.scrollTop;
@@ -283,6 +303,7 @@ export function changesCard(surface) {
 		stand();
 	});
 	all.addEventListener("click", () => keep(rows));
+	none.addEventListener("click", undoAll);
 	close.addEventListener("click", shut);
 	card.addEventListener("keydown", (event) => {
 		if (event.key !== "Escape") return;

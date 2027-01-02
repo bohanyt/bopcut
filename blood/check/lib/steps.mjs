@@ -172,7 +172,7 @@ export async function startSteps(wasm) {
 		filmedBy(browser) {
 			agents.films.browser = browser;
 		},
-		/** A program that calls itself `name` and comes over the protocol. Answers `(id, ops)`, which does `ops` in one call. */
+		/** A program that calls itself `name` and comes over the protocol. Answers `(id, ops)`, which does `ops` in one call and answers what the program reads. */
 		async program(name) {
 			let session = "";
 			let calls = 0;
@@ -186,7 +186,9 @@ export async function startSteps(wasm) {
 			await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name, version: "1" } });
 			return async (id, ops) => {
 				const { content, isError } = await ask("tools/call", { name: "do", arguments: { project: id, ops } });
-				if (isError) throw Error(content.map(({ text = "" }) => text).join(" ").slice(0, 400));
+				const text = content.map(({ text = "" }) => text).join(" ");
+				if (isError) throw Error(text.slice(0, 400));
+				return text;
 			};
 		},
 		/** What an agent does with its tool "do". Fails with what it is told when that is no. */

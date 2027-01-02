@@ -39,6 +39,15 @@ export function touchedBy(step) {
 	return all;
 }
 
+/** What is marked as a person's on the clips of a project, by clip. */
+function marksIn(bytes) {
+	const all = new Map();
+	for (const { id: scene, tracks } of JSON.parse(decoder.decode(bytes)).scenes ?? [])
+		for (const { elements = [] } of [...(tracks?.overlay ?? []), tracks?.main ?? {}, ...(tracks?.audio ?? [])])
+			for (const { id, humanFields } of elements) if (humanFields?.length) all.set(keyOf(scene, id), humanFields);
+	return all;
+}
+
 export class ChangeList {
 	/** Projects to go back to, `{ text, mine, since }`: its bytes, and what the person did after it, by clip. The last one
 	 * serves the next clip too, as long as nobody but an AI changed that one. */
@@ -71,11 +80,16 @@ export class ChangeList {
 		}
 	}
 
-	/** Every clip that is another one than in this project, which is older than what is known here. */
-	since(text, changesOf) {
+	/**
+	 * Every clip that is another one than in this project, which is older than what is known here. `now` is the project as it
+	 * is: what a person set on a clip since, here or elsewhere, is marked on it.
+	 */
+	since(text, changesOf, now = null) {
 		const base = { text, mine: new Set(), since: true };
 		this.#bases.unshift(base);
-		for (const row of changesOf(text) ?? []) if (!this.#open.has(keyOfRow(row))) this.#open.set(keyOfRow(row), { base, mine: "" });
+		const [were, are] = now ? [marksIn(text), marksIn(now)] : [new Map(), new Map()];
+		const isTheirs = (key) => (are.get(key) ?? []).some((mark) => !were.get(key)?.includes(mark));
+		for (const row of changesOf(text) ?? []) if (!this.#open.has(keyOfRow(row))) this.#open.set(keyOfRow(row), { base, mine: isTheirs(keyOfRow(row)) ? "more" : "" });
 	}
 
 	/**
