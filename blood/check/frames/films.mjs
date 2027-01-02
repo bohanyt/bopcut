@@ -134,8 +134,13 @@ add("text-box", { main: [base()], over: [text("t", 0, 0.5, "In a box", { "backgr
 add("text-gradient", { main: [base()], over: [text("t", 0, 0.5, "Colours", { color: "linear-gradient(90deg, #ff0000 0%, #00ffff 100%)", fontSize: 18 })] });
 add("text-small", { main: [base()], over: [text("t", 0, 0.5, "A small line of many words that is read from near by", { fontSize: 3, fontWeight: "normal", "fit.width": 300 })] });
 add("text-signs", { main: [base()], over: [text("t", 0, 0.5, "😀 नमस्ते سلام", { fontSize: 9 })] });
+/**
+ * The browser sets a line of letters on whole points: in a small picture it stands up to half a point higher or lower, which it is depends on
+ * the file of the font. In one that is 180 points wide, large letters with an outline are another colour by so much at their edges.
+ */
+const HALF_A_POINT = { limits: { small: 60 } };
 const words = ["Wait", "what", "was", "that"].map((word, i) => ({ text: word, start: i * 0.2, end: i * 0.2 + 0.18, ...(i === 2 && { highlight: true }) }));
-add("captions", { main: [base()], over: [text("t", 0.1, 0.9, "Wait what was that", { "caption.activeEnabled": true, "caption.activeScale": 1.2, "caption.maxWidth": 300, "stroke.outer.width": 0.2 }, { caption: { words } })] });
+add("captions", { main: [base()], over: [text("t", 0.1, 0.9, "Wait what was that", { "caption.activeEnabled": true, "caption.activeScale": 1.2, "caption.maxWidth": 300, "stroke.outer.width": 0.2 }, { caption: { words } })] }, HALF_A_POINT);
 add("captions-come", { main: [base()], over: [text("t", 0.1, 0.9, "Wait what was that", { "caption.reveal": true, "caption.revealPop": 1.6, "caption.maxWidth": 300 }, { caption: { words } })] });
 add("text-3d", { main: [base()], over: [text("t", 0, 0.5, "SOLID", { "text3d.enabled": true, rotationY: 30, fontSize: 18 })] });
 
@@ -160,7 +165,7 @@ add("lottie", { main: [base()], over: [image("c", 0, 1, { media: "tiny.json", pa
 add("behind-a-box", { main: [video("v", 0, 1, { effects: [effect("erase", { x: 0.5, y: 0.5, width: 0.3, height: 0.5, fill: "behind", plate: "plate.png", plateOf: "wide.mp4", plateFrom: 0, plateTo: 5 })] })] });
 add("masks-two", { main: [base()], over: [image("c", 0, 0.5, { masks: [mask("ellipse", MASKS.ellipse), { ...mask("rectangle", { width: 0.3, height: 0.3, mode: "subtract" }), id: "m2", mode: "subtract" }] })] });
 add("ticker", { main: [base()], over: [text("t", 0, 1, "News that runs along", { "background.enabled": true, "ticker.at": 0 }, { animations: { "ticker.at": keys([0, 0], [1, 300]) } })] });
-add("text-thin", { main: [base()], over: [text("t", 0, 0.5, "Thin lines", { fontSize: 6, fontWeight: "normal", "stroke.outer.widthPx": 2, "stroke.outer.color": "#ff0000", letterSpacing: 4 })] });
+add("text-thin", { main: [base()], over: [text("t", 0, 0.5, "Thin lines", { fontSize: 6, fontWeight: "normal", "stroke.outer.widthPx": 2, "stroke.outer.color": "#ff0000", letterSpacing: 4 })] }, HALF_A_POINT);
 add("text-blurs", { main: [base()], over: [text("t", 0, 1, "Quick", { motionBlur: true }, { animations: { "transform.positionX": keys([0, -200], [0.8, 200]) } })] });
 add("join-texts", { main: [base()], over: [[text("a", 0, 0.5, "One"), text("b", 0.5, 1, "Two", { color: "#ffcc00" })], text("p", 0.5, 0.9, "One", {}, { agentId: "b~wipe", transitionOf: "b", transitionFrom: "a" })] });
 add("join-inside", { main: [video("a", 0, 0.5), clip("compound", "b", 0.5, 1, { sceneId: "inner", sourceDuration: 2 * T, trimEnd: ticks(1.5) })], over: [video("p", 0.5, 1, { from: 0.5, agentId: "b~cube", transitionOf: "b", transitionFrom: "a" })], scenes: { inner: { main: [video("in", 0, 2, { media: "tall.mp4" })], over: [text("it", 0, 2, "Inside")] } } });

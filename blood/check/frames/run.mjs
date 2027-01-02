@@ -67,11 +67,9 @@ const pages = new Map();
 /**
  * The page of the check: with a card, or as if there were none. Then the browser draws its 2D canvases with the processor,
  * as it does on such a computer: else they lie where a card has them, and an encoder takes them as it does those of a card.
- * Letters stand where they belong, not on whole points: how far a browser moves them in a small picture depends on the computer and
- * on the file of the font, and would hide what the editor itself does there.
  */
 async function pageOf(isPlain) {
-	if (!pages.has(isPlain)) pages.set(isPlain, await open(`../frames/page.html${isPlain ? "?plain" : ""}`, { gpu: true, more: ["--font-render-hinting=none", ...(isPlain ? ["--disable-accelerated-2d-canvas"] : [])] }));
+	if (!pages.has(isPlain)) pages.set(isPlain, await open(`../frames/page.html${isPlain ? "?plain" : ""}`, { gpu: true, more: isPlain ? ["--disable-accelerated-2d-canvas"] : [] }));
 	return pages.get(isPlain).tab;
 }
 
