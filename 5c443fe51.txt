@@ -65,3 +65,5 @@ green sound listen 5s
 green sound typing 0s
 green sound loud 3s
 green sound stretch 7s
+green sound align 14s
+green sound page-run 9s
