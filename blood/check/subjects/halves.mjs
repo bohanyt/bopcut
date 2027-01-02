@@ -18,6 +18,8 @@ const STREAM = project("Stream", [
 	),
 ]);
 STREAM.settings.canvasSize = { width: 1080, height: 1920 };
+// Somebody chose it: else the first video gives the film its frame.
+STREAM.settings.canvasSizeChosen = true;
 
 /** The same frame with nothing in it yet. */
 const NOTHING = { ...STREAM, scenes: [scene("s", "Main scene", [], track("m", "Video", "video", []), [], { isMain: true })] };
