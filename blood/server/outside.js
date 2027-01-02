@@ -21,7 +21,7 @@
 // `<name>.damaged-<time>`. They are read and written in one go, without waiting: they are small, and a call that is
 // given one is made in the same breath (agents.js).
 
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isDevice, line, safeName } from "./names.js";
@@ -147,13 +147,36 @@ export function put(file, text, { copy = false, flush = copy } = {}) {
 		rmSync(beside, { force: true });
 		throw error;
 	}
-	if (!flush) void toDisk(file);
+	if (!flush) void (process.platform === "win32" ? inOneGo(file) : toDisk(file));
 	if (!copy) return;
 	try {
 		writeFileSync(`${file}${COPY}`, text);
 	} catch {
 		// The file itself is there.
 	}
+}
+
+/** Those that are given to the disk in a moment. */
+const soon = new Set();
+/**
+ * As `toDisk`, for Windows: it gives nobody the name of a file that is open, and the next `put` of it, which waits there,
+ * would keep this from closing it. So it is open only as long as nothing else can happen.
+ */
+function inOneGo(file) {
+	if (soon.has(file)) return;
+	soon.add(file);
+	setImmediate(() => {
+		soon.delete(file);
+		let one;
+		try {
+			one = openSync(file, "r+");
+			fsyncSync(one);
+		} catch {
+			// It is gone again, or another one.
+		} finally {
+			if (one !== undefined) closeSync(one);
+		}
+	});
 }
 
 async function toDisk(file) {

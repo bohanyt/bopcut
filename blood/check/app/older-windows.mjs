@@ -221,7 +221,7 @@ try {
 	await check("a project on another disk comes at once, and its files are played there", async () => {
 		assert.notEqual(disk(`${second}/`), disk(work));
 		const chosen = await editor.ask("/older", { open: there.replaceAll("/", "\\") });
-		assert.ok(chosen.projects.some(({ name }) => name === "From another disk"), JSON.stringify(chosen));
+		assert.ok(chosen.projects?.some(({ name }) => name === "From another disk"), JSON.stringify(chosen));
 		const taken = await editor.ask("/older", { take: `${there}/projects/${id}` });
 		assert.deepEqual([taken.ok, taken.made], [true, "new"], JSON.stringify(taken));
 		assert.ok((await plays(editor, id)).every((status) => status === 206));
