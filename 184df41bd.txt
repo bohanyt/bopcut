@@ -10,3 +10,4 @@ green pack for a website 1s
 green wants 0s
 green layout 0s
 green exports 0s
+green frames without a page 1s
