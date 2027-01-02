@@ -254,7 +254,9 @@ export const FALLS = {
 				await tab.evaluate(() => setTimeout(() => location.reload())).catch(() => {});
 				await later(random.below(random.pick([60, 400, 900])));
 			}
-			await tab.goto(world.address, { timeout: 20000 });
+			// The last one of those may only begin now.
+			const isCut = (error) => /interrupted|ERR_ABORTED/.test(error.message) || Promise.reject(error);
+			for (let tries = 0; tries < 5 && (await tab.goto(world.address, { timeout: 20000 }).then(() => false, isCut)); tries += 1) await later(200);
 		});
 	},
 	/** The tab is closed, and the project opened in another one. */
