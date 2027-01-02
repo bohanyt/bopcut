@@ -86,19 +86,33 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 	};
 	const open = async (asked) => {
 		if (b.told) throw Object.assign(new Error(), { told: b.told });
-		b.frame = 0;
+		// It takes a fifth of a second to open another one in the middle of a take, and its frames go on by the clock.
+		b.frame = asked.after ? asked.after.piece.frame + (RATE / 1000) * (b.now + 200 - asked.after.piece.ms) : 0;
+		if (asked.after) b.now += 200;
+		b.zeros = 0;
 		b.mic = { ...asked, open: true };
 		log.push("mic on");
 		return { rate: RATE, latency: 0, device: b.has ?? (asked.device || "desk"), name: "", tail: (frame) => (b.late ? { frame, ms: b.now, samples: b.late } : null), flush: async () => {}, close: async () => log.push("mic off") };
 	};
 	const wait = (ms) => new Promise((done) => sleepers.push({ at: b.now + ms, done }));
 	b.speak = async (seconds, level = 0.1) => {
+		b.zeros = 0;
 		for (let i = 0; i < Math.round(seconds * 10); i++) {
 			const samples = Int16Array.from({ length: RATE / 10 }, () => Math.max(-32767, Math.min(32767, hiss() * level * 32767)));
 			b.mic?.heard({ frame: b.frame, ms: b.now, samples });
 			b.frame += samples.length;
 			b.now += 100;
 			for (const one of sleepers.splice(0)) one.at <= b.now ? one.done() : sleepers.push(one);
+			await settle();
+		}
+	};
+	/** The microphone gives exact zeros, as long as it is not another one. */
+	b.nothing = async (seconds) => {
+		for (let i = 0; i < Math.round(seconds * 10); i++) {
+			b.zeros += RATE / 10;
+			b.mic?.heard({ frame: b.frame, ms: b.now, samples: new Int16Array(RATE / 10), zeros: b.zeros });
+			b.frame += RATE / 10;
+			b.now += 100;
 			await settle();
 		}
 	};
@@ -935,6 +949,60 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("the one of the system has the name of the real one, the longest that fits", nameOf({ device: "default", name: all[0].name }, all), all[2].name);
 	same("a chosen one its own", nameOf({ device: "a", name: "x" }, all), all[1].name);
 	same("without a list it is what the browser says", nameOf({ device: "z", name: "Built-in" }, []), "Built-in");
+}
+{
+	// A microphone that lives and gives nothing, from its first moment.
+	const b = bench();
+	const opens = () => b.log.filter((one) => one === "mic on").length;
+	await b.push("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.nothing(1.4);
+	same("nothing for a moment is left alone", opens(), 1);
+	await b.nothing(0.1);
+	same("then it is opened again, and the take goes on", [opens(), b.recorder.state.phase, b.log.includes("mic off")], [2, "recording", true]);
+	await b.speak(1);
+	same("who speaks is told that nothing was heard", b.is, "recording woke");
+	await b.speak(6);
+	same("for a while", b.is, "recording good");
+	await b.press("stop");
+	same("and again when it is done", b.is, "review take-gaps");
+	check("what was said lies where it was said", Math.abs(b.sent.length - 8.6) < 0.15, b.sent.length);
+}
+{
+	// One that is muted gives the same, and is not opened for ever.
+	const b = bench();
+	const opens = () => b.log.filter((one) => one === "mic on").length;
+	await b.push("open");
+	for (let i = 0; i < 12; i++) await b.nothing(1);
+	same("a muted one is opened again twice at the most, and it says that nothing comes", [opens(), b.is], [3, "setup silent"]);
+}
+{
+	// One that shuts itself off between the words, and one that dies in the middle.
+	for (const [shuts, wanted] of [[true, 1], [false, 2]]) {
+		const b = bench();
+		const opens = () => b.log.filter((one) => one === "mic on").length;
+		await b.push("open");
+		await b.press("countIn", "0");
+		await b.push("start");
+		await b.speak(1);
+		if (shuts) await b.nothing(0.5);
+		await b.speak(1);
+		await b.nothing(4);
+		same(shuts ? "a microphone that shuts itself off between words is left alone" : "one that dies in the middle of a take is opened again", opens(), wanted);
+	}
+}
+{
+	// Ended while it is being opened again: nothing stays open.
+	const b = bench();
+	await b.push("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(1);
+	void b.nothing(3);
+	await b.press("stop");
+	for (let i = 0; i < 20; i++) await settle();
+	same("a take that is ended meanwhile is kept, and no microphone stays on", [b.recorder.state.phase, b.log.filter((one) => one === "mic on").length], ["review", b.log.filter((one) => one === "mic off").length]);
 }
 {
 	/** The frames of a film that plays from second 3, and at which of them the take ends, or -1. */

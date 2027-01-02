@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { brotliCompressSync, constants } from "node:zlib";
 import { choose } from "../../app/choose.js";
-import { putWindow } from "../../app/own-window.js";
 import { NODE, Shelf } from "../../app/shelf.js";
 import { saidOf, SYSTEM, Updates } from "../../app/updates.js";
 import { indonesianOf } from "../../web/refusals.js";
@@ -118,49 +117,26 @@ test("a newer version is fetched, and only what is another; it waits for the per
 	assert.ok(existsSync(join(home, "app", "start.js")));
 });
 
-test("the window of the version that runs takes the place of another one, forwards and back", TIME, async (t) => {
-	const { home, shelf, updates, log } = await makeProgram(t, null);
-	const windowOf = (name) => ({ "window/bopcut.exe": `exe of ${name}`, "window/Some.Part.dll": "the same dll", "window/bopcut.exe.config": `config of ${name}`, "window/else.js": "not a part of it" });
-	const now = () => Object.fromEntries(readdirSync(home).filter((name) => name !== "app" && name !== "versions").filter((name) => !name.includes(".old")).sort().map((name) => [name, readFileSync(join(home, name), "utf8")]));
-	const has = (name) => ({ "Some.Part.dll": "the same dll", "bopcut.exe": `exe of ${name}`, "bopcut.exe.config": `config of ${name}` });
-	// A version without one changes nothing.
-	writeFileSync(join(home, "bopcut.exe"), "exe of A");
+test("whenever the power fails in an update, what the shortcuts lead to is as the setup left it", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { home, shelf, updates } = await makeProgram(t, site);
+	for (const name of ["bopcut.exe", "Some.Part.dll", "bopcut.exe.config"]) put(join(home, name), `${name} of the setup`);
+	const besides = () => Object.fromEntries(readdirSync(home).filter((name) => name !== "versions" && name !== "app").map((name) => [name, [readFileSync(join(home, name), "utf8"), statSync(join(home, name)).ino]]));
+	const before = besides();
+	site.files = release(B, { parts: partsOf(B, [["window/bopcut.exe", Buffer.from("another window")], ["window/Some.Part.dll", Buffer.from("another part")]]) });
+	// It comes, it runs and tidies up, and the same on the way back: no step writes there, so none can be cut in two.
+	await updates.look();
+	assert.deepEqual(besides(), before);
+	updates.change(B);
+	shelf.say({ ...shelf.current(), good: true });
+	const newer = new Updates({ shelf, id: B, source: site.source, data: await tempRoot(), spare: 0, say: () => {} });
+	await newer.tidy();
+	assert.deepEqual(besides(), before);
+	assert.equal(readFileSync(shelf.at(B, "window", "bopcut.exe"), "utf8"), "another window");
+	newer.change(A);
+	shelf.say({ ...shelf.current(), good: true });
 	await updates.tidy();
-	assert.deepEqual([now(), log], [{ "bopcut.exe": "exe of A" }, []]);
-	makeVersion(home, B, { more: windowOf("B") });
-	makeVersion(home, C, { more: windowOf("C") });
-	assert.equal(putWindow(shelf, B), true);
-	assert.deepEqual(now(), has("B"));
-	assert.equal(readFileSync(join(home, "bopcut.exe.old"), "utf8"), "exe of A", "the one before stays until the next start");
-	assert.equal(putWindow(shelf, B), false, "it is there already");
-	assert.ok(!existsSync(join(home, "bopcut.exe.old")));
-	assert.equal(putWindow(shelf, C), true);
-	assert.deepEqual(now(), has("C"));
-	assert.equal(putWindow(shelf, B), true);
-	// One that is still in use, as a folder here, which can't be deleted as a file: nothing is half done.
-	const held = [".old", ".old2", ".old3"].map((end) => join(home, `bopcut.exe${end}`));
-	putWindow(shelf, B);
-	for (const one of held) mkdirSync(one);
-	assert.equal(putWindow(shelf, C), false);
-	for (const one of held.slice(1)) rmdirSync(one);
-	// With another name free it goes: forwards and back while one window is open.
-	assert.equal(putWindow(shelf, C), true);
-	assert.equal(putWindow(shelf, B), true);
-	rmdirSync(held[0]);
-	assert.deepEqual(now(), has("B"));
-	// A file of the version is not the one of its list: the window stays as it is.
-	writeFileSync(shelf.at(C, "window", "bopcut.exe"), "another");
-	assert.throws(() => putWindow(shelf, C), /not the one of the list/);
-	assert.deepEqual(now(), has("B"));
-	// The editor does it itself, for the version that runs and came up.
-	makeVersion(home, A, { more: windowOf("A") });
-	shelf.say({ now: A, before: B, good: false });
-	await updates.tidy();
-	assert.deepEqual(now(), has("B"));
-	shelf.say({ now: A, before: B, good: true });
-	await updates.tidy();
-	assert.deepEqual(now(), has("A"));
-	assert.match(log.join("\n"), /opens the next time/);
+	assert.deepEqual(besides(), before);
 });
 
 test("switched off it asks nobody, and without an address there is nothing to look at", TIME, async (t) => {

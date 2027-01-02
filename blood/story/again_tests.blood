@@ -34,6 +34,16 @@ test "what a person set stays, each setting by itself, and one that was moved st
     assert seen(c.project).contains("Voice: 2-6.3 vo@5.88 | 6.3-7.4 vo@14.88")
 }
 
+test "what a person had changed and the script has no more goes with its line, and the answer says so" {
+    let c = empty()
+    assert send(mut c, LONGER).starts_with("ok ")
+    let louder: Vec<project.Edit> = [project.Edit.set_param("s", "say-2", "volume", .Some(.Number(7.0))), set("say-2", .HumanFields { to: .Some(["params.volume"]) })]
+    assert by_hand(mut c, move louder) == "ok"
+    let said = send(mut c, r#""voice":"vo","captions":false,"parts":[{"say":"Nobody came.","show":"meeting"}]"#)
+    assert said.contains("A person had changed what went with the script: say-2. undo brings it back.")
+    assert c.project.scenes[0].clip("say-2").is_none()
+}
+
 /// Settings that an agent changed: nothing marks them as a person's.
 priv fn param(id: str, key: str, move value: project.Value) -> project.Edit { project.Edit.set_param("s", id, key, .Some(move value)) }
 

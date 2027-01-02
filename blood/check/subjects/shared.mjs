@@ -173,6 +173,27 @@ export default async function (page, check, { steps }) {
 		await tab.close();
 	});
 
+	await check("a curve that one window kept stays when another window keeps its own", async () => {
+		const told = (tab, key, text) => tab.tab.evaluate(async ([key, text]) => (await import("./wants.js")).panelDid({ place: "settings", feature: "animation", does: "typed", key, text, held: false }), [key, text]);
+		const kept = () => page.tab.evaluate(async () => ((await (await import("./projects.js")).givenBy("animation.kinds")).fields.library?.curves ?? []).join("; "));
+		const becomes = async (wanted, when) => {
+			for (let i = 0; i < 60 && (await kept()) !== wanted; i++) await page.wait(50);
+			equal(await kept(), wanted, `the curves ${when}`);
+		};
+		const was = await kept();
+		const [one, two] = ["0.31 0 0.21 1.4", "0.11 0.2 0.91 1"];
+		const all = (...more) => [was, ...more].filter(Boolean).join("; ");
+		await told(other, "keepCurve", one);
+		await becomes(all(one), "after the first window");
+		// This one was never left, so nothing told it of the other's.
+		await told(page, "keepCurve", two);
+		await becomes(all(one, two), "after the second window");
+		await told(other, "dropCurve", one);
+		await becomes(all(two), "after the first took its own away");
+		await told(page, "dropCurve", two);
+		await becomes(was, "at the end");
+	});
+
 	await check("a large video: small copies are offered once, turned off again from the menu, and drawn from their own address", async () => {
 		const own = `${id}-large`;
 		await steps.make(own, JSON.stringify(SAMPLE));

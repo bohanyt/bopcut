@@ -76,10 +76,10 @@ test("the folder of the other editor is found at its usual places, by its settin
 	await assert.rejects(older.choose(root), /no projects of the older editor/);
 });
 
-/** Something that answers on this computer as `says(path)`, or not at all. Answers its port. */
+/** Something that answers on this computer as `says(path)`, now or later, or not at all. Answers its port. */
 async function program(t, says) {
-	const server = createServer(({ url }, response) => {
-		const said = says(url);
+	const server = createServer(async ({ url }, response) => {
+		const said = await says(url);
 		if (said !== undefined) response.end(typeof said === "string" ? said : JSON.stringify(said));
 	});
 	await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -92,10 +92,12 @@ async function program(t, says) {
 
 test("one that runs says where it is, and no other program is believed", async (t) => {
 	const its = (dir) => (url) => (url === "/api/health" ? { app: "bopcut", build: null } : url === "/api/agent/cli/packs" ? { dir, packs: [], problems: [] } : undefined);
+	// One that was started just now loads that part only when it is asked.
+	const slow = (url) => (url === "/api/health" ? its("")(url) : new Promise((done) => setTimeout(done, 4500, its("/slow/workspace/packs")(url))));
 	const other = [];
-	const ports = await Promise.all([its("/clips/workspace/packs"), its("//elsewhere/share/packs"), its("packs"), its(7), (url) => void other.push(url), (url) => (other.push(url), "OK"), () => "<html>"].map((says) => program(t, says)));
+	const ports = await Promise.all([its("/clips/workspace/packs"), slow, its("//elsewhere/share/packs"), its("packs"), its(7), (url) => void other.push(url), (url) => (other.push(url), "OK"), () => "<html>"].map((says) => program(t, says)));
 	const began = Date.now();
-	assert.deepEqual(await runningOn([...ports, 1]), ["/clips/workspace"]);
+	assert.deepEqual(await runningOn([...ports, 1]), ["/clips/workspace", "/slow/workspace"]);
 	assert.ok(Date.now() - began < 8000, "one that does not answer is left");
 	assert.deepEqual(other, ["/api/health", "/api/health"], "another program is asked nothing else");
 });

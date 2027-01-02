@@ -615,5 +615,6 @@ export async function clear(root, id, outside) {
 		// One that another project has too stays there.
 		if (facts.nlink <= 1) bytes += facts.size;
 	}
+	outside.forgetCleared(id);
 	return bytes;
 }

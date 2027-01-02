@@ -26,6 +26,16 @@ export class Ring {
 		this.facts = new Float64Array(memory, 0, 3);
 		this.count = new Int32Array(memory, COUNT, 2);
 		this.samples = new Int16Array(memory, SAMPLES);
+		// Another microphone wrote into it before, and this one goes on.
+		this.isOn = this.count[0] > 0;
+	}
+
+	/** Nothing was heard from where it ends up to `frame`. */
+	skip(frame) {
+		if (!this.isOn) return;
+		const size = this.samples.length;
+		const end = frame - this.facts[0];
+		for (let at = Math.max(Atomics.load(this.count, 0), end - size); at < end; at++) this.samples[at % size] = 0;
 	}
 
 	/** Writes sample `i` of the block that begins at `frame`. */

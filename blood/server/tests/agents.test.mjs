@@ -344,7 +344,7 @@ test("undo says what it took, takes several, or one out of the middle", TIME, as
 	const other = await agents.tool("do", { ops: [{ do: "transform", clip: "end", y: 50 }] }, "someone");
 	assert.equal(other.ok, true, other.text);
 	const now = whole();
-	assert.match(await ask({ do: "undo", steps: 3 }), /^1 undo: Step 4 ".+" can't be taken back: .+somebody changed it since\. Leave it as it is\.$/);
+	assert.match(await ask({ do: "undo", steps: 3 }), /^1 undo: Step 4 ".+" can't be taken back: .+somebody changed it since\. Leave it as it is\.\nSince your last call another program changed this:\nend \(text "Bye"\): transform\.positionY -200 -> 50$/);
 	assert.match(await ask({ do: "undo", step: 5 }), /^1 undo: ok/);
 	assert.match(await ask({ do: "redo" }), /^1 redo: ok/);
 	assert.deepEqual(whole(), now);
@@ -543,7 +543,7 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 	got = await post(`${at}/do?agent=other`, [{ do: "place", text: "Hi", duration: 1, id: "hi" }]);
 	assert.equal(got.json.text, "1 place: ok clip=hi");
 	got = await post(`${at}/do`, { ops: [{ do: "undo" }, { do: "undo" }, { do: "undo" }] });
-	assert.match(got.json.text, /^1 undo: ok\nTook back 1 ".+\.\nNothing is left to undo\.\n2 undo: There is nothing to undo\.\nStopped at 2 of 3\. 1 is done\. 1 after it was not run\.$/);
+	assert.match(got.json.text, /^1 undo: ok\nTook back 1 ".+\.\nNothing is left to undo\.\n2 undo: There is nothing to undo\.\nStopped at 2 of 3\. 1 is done\. 1 after it was not run\.\nSince your last call another program changed this:\n\+ hi \(text "Hi"\) on "Text track", 0-1 s$/);
 	got = await ask(`${at}/read`);
 	assert.match(got.json.text, /hi text 0-1 "Hi"\ntrack main \(main\): empty$/);
 
