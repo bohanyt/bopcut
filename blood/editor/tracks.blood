@@ -34,7 +34,7 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
             draw_notes(s, w, mut v)
             draw_lasso(s, w, h, mut v)
             if s.snap is .Some(at) { draw_line("snap", s.x_of(at), w, 1.0, th.snap, mut v) }
-            if s.fingers { draw_handles(s, w, h, mut v); draw_loud_knob(s, mut v) }
+            if s.fingers && !s.pulls_box() { draw_handles(s, w, h, mut v); draw_loud_knob(s, mut v) }
             draw_line("head", s.x_of(s.middle()), w, th.playhead_w, th.playhead, mut v)
             if s.style.stands.fine_ruler { draw_head_grip(s, w, mut v) }
             if s.docked() { draw_line("edge", 0.0, w, 1.0, th.line, mut v) }
