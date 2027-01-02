@@ -10,8 +10,6 @@ import { clip, project, scene, track, video } from "../lib/project.mjs";
 export const seconds = 120;
 
 const EMPTY = project("Drop", [scene("s", "Main scene", [], track("m", "Video", "video", []), [], { isMain: true })]);
-// Somebody chose its frame: else the first picture gives it its own, and this one is square.
-EMPTY.settings.canvasSizeChosen = true;
 const S = 120_000;
 /** The film is red, green and blue for 2 s each: this is its green. */
 const green = clip("v", "Colors", video("v1"), 0, 2000, { trimStart: 2 * S, trimEnd: 2 * S, sourceDuration: 6 * S });
