@@ -45,5 +45,6 @@ green subject captions 20s
 green subject clips 6s
 green subject chrome 11s
 green subject copies 13s
+green subject editing 7s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-cutout, blood-fonts, blood-long, blood-measure, blood-speech-card, blood-voice
