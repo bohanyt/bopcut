@@ -79,3 +79,4 @@ green sources colours 6s
 green sources cutout 103s
 green sources export 4s
 green sources formats 16s
+green sources sound 96s  (second try; the first: FAILS  played, it is the same samples as mixed without a loudspeaker: 62160 samples compared, at most 0.0e+0 apart (at 0.0000 s), it comes 0.000 beside a straight line of 5 ms and ends at 0.001, 0 pieces late, ready 60 ms ahead at least, the start 64 samples into a block, clock 5.33 ms off, ran 1.47; 1 failed)
