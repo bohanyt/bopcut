@@ -110,19 +110,24 @@ export default async function (first, check, { steps }) {
 	await page.wait(600);
 	await check("without a graphics card what plays goes to the one that stands in for it by its bytes", async () => {
 		if (!isProgram) return "this computer has a card";
-		await clear();
-		await page.key("Space");
-		await page.until(() => editor.report().playhead > 1.5 * 120000, "the film to play", 20000);
-		const playing = await sentNow();
-		await clear();
-		await page.key("Space");
-		// A busy computer takes longer for it. What did not come is told below.
-		await page.until(() => sent.includes("frame") && sent.includes("canvas"), "the picture at rest", 10000).catch(() => {});
-		const resting = await sentNow();
-		equal([playing.frame ?? 0, playing.canvas ?? 0].join(), "0,0", "frames and canvases that take long, while it plays");
-		// What stands still is made as an export is.
-		if (!(resting.frame >= 1 && resting.canvas >= 1)) throw Error(`at rest it got ${JSON.stringify(resting)}`);
-		return `playing ${JSON.stringify(playing)}, at rest ${JSON.stringify(resting)}`;
+		const all = [];
+		// A press that stops it also says where the playhead is, at times before the first picture that stands still.
+		for (let nth = 1; nth <= 3; nth++) {
+			await clear();
+			await page.key("Space");
+			await page.until((at) => editor.report().playhead > at * 120000, "the film to play", 20000, nth * 1.2);
+			const playing = await sentNow();
+			await clear();
+			await page.key("Space");
+			// A busy computer takes longer for it. What did not come is told below.
+			await page.until(() => sent.includes("frame") && sent.includes("canvas"), "the picture at rest", 10000).catch(() => {});
+			const resting = await sentNow();
+			equal([playing.frame ?? 0, playing.canvas ?? 0].join(), "0,0", "frames and canvases that take long, while it plays");
+			// What stands still is made as an export is.
+			if (!(resting.frame >= 1 && resting.canvas >= 1)) throw Error(`at rest ${nth} it got ${JSON.stringify(resting)}`);
+			all.push(`playing ${JSON.stringify(playing)}, at rest ${JSON.stringify(resting)}`);
+		}
+		return all.join("; ");
 	});
 
 	await check("a film that is behind has the timeline move seldom, and a press still counts where the film is", async () => {
@@ -213,18 +218,23 @@ export default async function (first, check, { steps }) {
 					await route.continue().catch(() => {});
 				});
 				if (stops) await slow.route("**/film.js", (route) => route.abort());
+				if (stops) await slow.clock.install();
 				await slow.goto(address, { waitUntil: "commit" });
 				await slow.waitForTimeout(stops ? 2500 : 1500);
 				const line = slow.locator("#starting");
 				if (!(await line.isVisible())) throw Error("the page is empty");
 				said.push(await line.textContent());
 				await slow.screenshot({ path: `${page.picture}-starting-${said.length}.png` });
-				if (!stops) await line.waitFor({ state: "detached", timeout: 15000 });
+				// A long while later it still doesn't say that it is coming.
+				if (stops) {
+					await slow.clock.fastForward(20000);
+					said.push(await line.textContent());
+				} else await line.waitFor({ state: "detached", timeout: 15000 });
 			} finally {
 				await context.close();
 			}
 		}
-		equal(said.join("|"), "Starting the editor…|Menyiapkan editor…|Editornya tidak bisa dimuat. Muat ulang halamannya.", "what it says");
+		equal(said.join("|"), "Starting the editor…|Menyiapkan editor…|Editornya tidak bisa dimuat. Muat ulang halamannya.|Editornya tidak bisa dimuat. Muat ulang halamannya.", "what it says");
 	});
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();

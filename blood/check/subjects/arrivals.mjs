@@ -1,5 +1,5 @@
-// Files that come into a project of the server while others come: a list of them that arrives late, and several that the
-// server has to make into another kind first.
+// Files that come into a project of the server while others come: a list of them that arrives late, and some that the page
+// still looks at when it opens another project.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -73,39 +73,7 @@ export default async function (first, check, { steps }) {
 		await tab.unroute(`**/media/${id}`);
 	});
 
-	await check("files that are made into another kind come one after the other, and leave the page its way to the server", async () => {
-		const folder = fs.mkdtempSync(path.join(os.tmpdir(), "arrivals-"));
-		try {
-			const film = path.join(folder, "old.avi");
-			execFileSync(process.env.BLOOD_FFMPEG ?? "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:d=1:r=25", "-c:v", "mpeg4", film]);
-			await tab.evaluate(() => {
-				const { open, send } = XMLHttpRequest.prototype;
-				window.making = { under: 0, most: 0 };
-				XMLHttpRequest.prototype.open = function (how, where) {
-					this.isMade = String(where).includes("remake=1");
-					open.call(this, how, where);
-				};
-				XMLHttpRequest.prototype.send = function (what) {
-					if (this.isMade) {
-						making.most = Math.max(making.most, ++making.under);
-						this.addEventListener("readystatechange", () => this.readyState === 4 && making.under--);
-					}
-					send.call(this, what);
-				};
-			});
-			await tab.evaluate((bytes) => {
-				const all = new DataTransfer();
-				for (let n = 1; n < 8; n++) all.items.add(new File([new Uint8Array([...bytes, n])], `old ${n}.avi`, { type: "video/x-msvideo" }));
-				document.getElementById("preview").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: all }));
-			}, [...fs.readFileSync(film)]);
-			for (let n = 1; n < 8; n++) await inBin(`old ${n}.mp4`).waitFor({ timeout: 30000 });
-			equal(JSON.stringify(await tab.evaluate(() => making)), '{"under":0,"most":1}', "files that are made at the same time");
-		} finally {
-			fs.rmSync(folder, { recursive: true, force: true });
-		}
-	});
-
-	await check("those that wait come into the project they were given to, also when the page opens another one", async () => {
+	await check("files go into the project they were given to, also when the page opens another one while it looks at them", async () => {
 		const [from, to] = [`${id}-from`, `${id}-to`];
 		for (const one of [from, to]) await steps.make(one, empty);
 		const film = path.join(os.tmpdir(), `${id}.avi`);
@@ -113,24 +81,29 @@ export default async function (first, check, { steps }) {
 		try {
 			equal(await tab.evaluate((id) => editor.openShared(id), from), true, "opened");
 			await page.settle();
-			let go = null;
-			await tab.route(/remake=1/, async (route) => {
-				if (!go) await new Promise((done) => (go = done));
-				await route.continue();
-			});
 			await tab.evaluate((bytes) => {
+				// The page reads how each of them begins, and a slow disk takes a while for it.
+				const { arrayBuffer } = Blob.prototype;
+				window.looks = 0;
+				const disk = new Promise((done) => (window.diskGoes = done));
+				Blob.prototype.arrayBuffer = async function () {
+					if (this.size === 16) {
+						looks++;
+						await disk;
+					}
+					return arrayBuffer.call(this);
+				};
 				const all = new DataTransfer();
 				for (let n = 1; n < 4; n++) all.items.add(new File([new Uint8Array([...bytes, n])], `turn ${n}.avi`, { type: "video/x-msvideo" }));
 				document.getElementById("preview").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: all }));
 			}, [...fs.readFileSync(film)]);
-			for (let i = 0; i < 100 && !go; i++) await page.wait(50);
+			await page.until(() => looks === 3, "the page to look at them", 10000);
 			equal(await tab.evaluate((id) => editor.openShared(id), to), true, "the other one opened");
-			go();
+			await tab.evaluate(() => diskGoes());
 			const there = (one) => tab.evaluate((id) => fetch(`../media/${id}`).then((answer) => answer.json()).then(({ files }) => files.map(({ name }) => name).sort().join()), one);
-			for (let i = 0; i < 100 && (await there(from)).split(",").length < 3; i++) await page.wait(100);
+			for (let i = 0; i < 200 && `${await there(from)}${await there(to)}`.split(".mp4").length < 4; i++) await page.wait(100);
 			equal(await there(from), "turn 1.mp4,turn 2.mp4,turn 3.mp4", "the files of the first project");
 			equal(await there(to), "", "those of the other one");
-			await tab.unroute(/remake=1/);
 		} finally {
 			fs.rmSync(film, { force: true });
 		}

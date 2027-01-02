@@ -18,6 +18,8 @@ pub struct Media {
     /// How large it is as it is seen, in pixels.
     pub width: Option<f64> = .None
     pub height: Option<f64> = .None
+    /// Its pictures a second, where that is known.
+    pub fps: Option<f64> = .None
 }
 
 /// The number of the picture closest to `at` in the file, or 0 when it has none.
