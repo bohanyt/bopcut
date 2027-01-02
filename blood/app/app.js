@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { format, parseArgs } from "node:util";
-import { agentHandler } from "../server/agent-http.js";
+import { agentHandler, notLocal } from "../server/agent-http.js";
 import { Agents } from "../server/agents.js";
 import { alone, markOf } from "../server/alone.js";
 import { Files } from "../server/files.js";
@@ -128,7 +128,7 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	const agents = new Agents({ rooms, outside, files: new Files({ root, outside }), reel: modules.reel });
 	agents.explain = (why) => tools.explain(why);
 	const alive = async (request, response) => {
-		if (request.url !== "/alive") return false;
+		if (request.url !== "/alive" || notLocal(request)) return false;
 		response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
 		response.end(JSON.stringify({ editor: NAME, mark, process: process.pid }));
 		return true;

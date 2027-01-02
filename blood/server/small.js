@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { availableParallelism, constants, setPriority } from "node:os";
 import { renameSoon } from "./disk.js";
+import { ONLY_MEDIA } from "./only-media.js";
 
 /** The longer side of a copy, in pixels. */
 const LONGER = 1280;
@@ -67,7 +68,7 @@ const gently = (child) => {
 /** What ffprobe says about a file. */
 function told(ffprobe, args, signal) {
 	return new Promise((done, fail) => {
-		gently(execFile(ffprobe, ["-v", "error", ...args], { windowsHide: true, maxBuffer: 256 << 20, signal }, (error, out) => (error ? fail(error) : done(out))));
+		gently(execFile(ffprobe, ["-v", "error", ...ONLY_MEDIA, ...args], { windowsHide: true, maxBuffer: 256 << 20, signal }, (error, out) => (error ? fail(error) : done(out))));
 	});
 }
 
@@ -133,7 +134,7 @@ async function encodedWith(clock, path, to, picture, { signal, card, ffmpeg = PR
 		"showinfo=checksum=0",
 	].join();
 	const threads = String(Math.max(1, availableParallelism() >> 1));
-	const args = ["-hide_banner", "-nostdin", "-nostats", "-y", "-threads", threads, ...(card ? CARDS[card].read : []), "-copyts", "-i", path, "-map", "0:V:0", "-map_metadata", "-1", "-map_chapters", "-1", "-vf", filter];
+	const args = ["-hide_banner", "-nostdin", "-nostats", "-y", "-threads", threads, ...(card ? CARDS[card].read : []), "-copyts", ...ONLY_MEDIA, "-i", path, "-map", "0:V:0", "-map_metadata", "-1", "-map_chapters", "-1", "-vf", filter];
 	// No frame twice and none left out.
 	args.push("-fps_mode", "passthrough", "-enc_time_base", clock, "-video_track_timescale", "90000");
 	// How late the first one is, is written in thousandths of a second otherwise.
