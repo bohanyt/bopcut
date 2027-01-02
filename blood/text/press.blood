@@ -271,16 +271,20 @@ priv fn ticks_at(ask: std.json.DocNode) -> i64 fails { Stop } {
 /// The playhead in seconds, with all its digits: a new text begins on its frame.
 priv fn playhead(ask: std.json.DocNode) -> str fails { Stop } { exactly(tempo.Time.of(ticks_at(ask)?)) }
 
-/// A text that is asked for at the end of the film is for its last seconds, as after playing it to the end: behind it there is
-/// nothing to read it on.
+/// A text that is asked for at the very end, as after playing the film to it, is for the last seconds of its pictures: behind
+/// them there is nothing to read it on. Anywhere else it begins at the playhead, also on black while a song goes on.
 priv const LAST_SECONDS: tempo.Time = tempo.Time { ticks: 360000 }
 
 /// Where a new text begins. The flag says that this is not the playhead.
 priv fn start_in(ask: std.json.DocNode, s: project.Scene) -> (tempo.Time, bool) fails { Stop } {
     let at = tempo.Time.of(ticks_at(ask)?)
     let end = tempo.Time.ZERO
-    for c in s.tracks.main.clips { end = end.max(c.end()) }
-    if end > tempo.Time.ZERO && at >= end { (end.sub(LAST_SECONDS).max(tempo.Time.ZERO), true) } else { (at, false) }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if place is .Audio(_) || t.hidden || t.kind == .Effect { continue }
+        for c in t.clips { if !c.hidden { end = end.max(c.end()) } }
+    }
+    if end > tempo.Time.ZERO && at >= s.duration() { (end.sub(LAST_SECONDS).max(tempo.Time.ZERO), true) } else { (at, false) }
 }
 
 priv fn exactly(at: tempo.Time) -> str {

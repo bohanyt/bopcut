@@ -9,6 +9,14 @@ priv const FOR_VIDEO: [str; 10] = ["size", "fps", "quality", "bitrate", "preview
 priv const FOR_GIF: [str; 6] = ["width", "fps", "colors", "loop", "limit", "pace"]
 priv const FOR_SOUND: [str; 2] = ["loudness", "subtitles"]
 
+/// Whether nobody meant this sound to go on after the last picture, at `closes`: it began before, and is as long as its file. One
+/// that was cut, or that begins on black, ends where somebody wants it to.
+priv fn is_whole_song(s: project.Scene, x: picture.Sound, closes: tempo.Time) -> bool {
+    if !x.within.is_empty() || x.start >= closes { return false }
+    let c = s.clip(x.clip) ?? return false
+    (c.content is .Sound(_) | .LibrarySound(_)) && c.trim_start == tempo.Time.ZERO && c.trim_end == tempo.Time.ZERO
+}
+
 priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "as size fps quality bitrate preview sound loudness subtitles from to width colors loop name title media allowMissing limit pace lang")?
     let kind = text_in(ask, "as")? ?? "mp4"
@@ -89,7 +97,10 @@ priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
             let last = part.from
             for x in shown { if is_seen(x) { last = last.max(x.to) } }
             let closes = fps.grid().ceil(last).min(part.to)
-            if part.to.sub(closes) >= SONG_GOES_ON { v.number("emptyEnd", closes.to_seconds()) }
+            if part.to.sub(closes) >= SONG_GOES_ON {
+                v.number("emptyEnd", closes.to_seconds())
+                if heard.any({ x => x.start.add(x.duration) > closes }) && !heard.any({ x => x.start.add(x.duration) > closes && !is_whole_song(s, x, closes) }) { v.flag("songGoesOn", true) }
+            }
         }
     }
     let loud = loudness_asked(ask)?

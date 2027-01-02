@@ -32,6 +32,14 @@ export function askNew(lang) {
 		return [drawn, `${name} ${sides}`];
 	};
 	let chosen = "";
+	/** Whether a frame was chosen for this kind of project before. */
+	const wasChosen = (mode) => {
+		try {
+			return !!JSON.parse(localStorage.getItem(KEPT))?.[mode];
+		} catch {
+			return false;
+		}
+	};
 	const usual = kept();
 	const frames = make("fieldset", { className: "shapes" }, make("legend", { textContent: say("Frame", "Bingkai") }));
 	for (const [key] of shapes) {
@@ -57,7 +65,7 @@ export function askNew(lang) {
 		for (const [mode, card, frame] of [...cards, ["", plain, null]]) {
 			const shape = chosen || usual[mode];
 			// A frame nobody saw on the way is none that was chosen: the first video gives it then.
-			card.href = `web/?${new URLSearchParams({ lang, ...((mode || chosen) && { shape }), ...(mode && { mode }) })}`;
+			card.href = `web/?${new URLSearchParams({ lang, ...((mode || chosen || wasChosen(mode)) && { shape }), ...(mode && { mode }) })}`;
 			if (!frame) continue;
 			const [drawn, name] = shapeOf(shape);
 			drawn.style.cssText += "height: 14px; border: 1px solid; border-radius: 2px";

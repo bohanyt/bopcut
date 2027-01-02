@@ -3,6 +3,8 @@
 import { openWords } from "./handles.js";
 import { keysFirst, typesIn } from "./keys.js";
 
+/** Keys that are pressed before a letter, or with it. */
+const ON_THE_WAY = new Set(["Shift", "CapsLock", "AltGraph", "NumLock", "Fn"]);
 /** Nothing was pressed since a text was added. */
 let isNew = false;
 /** What was typed until its field is there, or null. */
@@ -29,8 +31,8 @@ export function hearTyping() {
 			typed += key;
 			return true;
 		}
-		// Shift alone is on the way to a large letter.
-		if (!isNew || key === "Shift") return false;
+		// These write nothing by themselves: they are on the way to a letter.
+		if (!isNew || ON_THE_WAY.has(key)) return false;
 		isNew = false;
 		// Space plays, as ever.
 		if (!isLetter || key === " " || event.isComposing || typesIn(target)) return false;
