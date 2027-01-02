@@ -78,3 +78,5 @@ green subject phone-panels 48s
 green subject sounds 16s
 green subject text 6s
 green subject tracks 11s
+green subject voices 22s
+green subject texts 29s
