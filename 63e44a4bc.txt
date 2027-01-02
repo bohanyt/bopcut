@@ -13,3 +13,4 @@ green frames without a page 0s
 green page test 2s
 green subject menu 11s
 green subject chrome 12s
+green subject daily 30s
