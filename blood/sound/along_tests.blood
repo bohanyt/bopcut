@@ -221,11 +221,11 @@ test "titles and pictures inside a line come back with its length" {
     assert said_again(mut d, "w", "1.6") == ONLY && spans(d.project, "main") == "a 7-7.8, b 7.8-8.6, p5 8.6-11.6"
     assert said_again(mut d, "x", "1").starts_with("ok ") && spans(d.project, "main") == "a 7-7.5, b 7.5-8, p5 8-11"
     assert said_again(mut d, "y", "3").starts_with("ok ") && over_lines(d.project) == whole
-    // One that somebody moved since stays where it was put.
+    // What somebody cut off since stays off.
     assert said_again(mut d, "z", "1").starts_with("ok ")
     d.project.scenes[0].tracks.main.clips[1].start = at(7.6)
     d.project.scenes[0].tracks.main.clips[1].duration = at(0.4)
-    assert said_again(mut d, "q", "3").starts_with("ok ") && spans(d.project, "main").contains("b 7.6-10, p5 10-13")
+    assert said_again(mut d, "q", "3").starts_with("ok ") && spans(d.project, "main") == "a 7-8.5, b 8.6-10, p5 10-13"
 }
 
 test "what is locked stays, and so does what would lie on it" {
@@ -390,20 +390,15 @@ test "a song that fades out with the last line fades out at its new end" {
     assert line_again(mut c, "l5", "y", "3").starts_with("ok ") && whole_film(c.project) == before
 }
 
-test "what somebody changed after a take is taken as it is" {
+test "what was cut after a take is cut still when the line is longer" {
     let c = talked([(5.0, 7.0), (7.0, 10.0), (10.0, 13.0)], [picture_from("a", 7.0, 1.5), picture_from("b", 8.5, 1.5), picture_from("p5", 10.0, 3.0)], [])
     assert said_again(mut c, "w", "1") == ONLY && spans(c.project, "main") == "a 7-7.5, b 7.5-8, p5 8-11"
-    let kept = c.project.scenes[0].tracks.main.clips[1].clone()
-    assert recall(kept) is .Some(_)
-    // A copy is another clip.
-    kept.id = "copy"
-    assert recall(kept) is .None
     let how = timeline.How { fps: c.project.settings.fps }
     let ids = timeline.Ids.new("cut")
     let edits = timeline.split(c.project.scenes[0], how, mut ids, ["b"], at(7.75), .Both)?
     assert (try c.run("Split", move edits, .Strict)) is .Ok(_)
     assert said_again(mut c, "x", "3").starts_with("ok ")
-    assert spans(c.project, "main").starts_with("a 7-7.5, b 7.5-7.75, cut") && spans(c.project, "main").ends_with(" 7.75-10, p5 10-13")
+    assert spans(c.project, "main").starts_with("a 7-8.5, b 8.5-9.75, cut") && spans(c.project, "main").ends_with(" 9.75-10, p5 10-13")
     // A video that was too short, and is slower now, is long enough.
     let d = talked([(0.0, 10.0), (10.0, 14.0)], [video_from("v", 10.0, 4.0, 4.0)], [])
     assert said_again(mut d, "w", "5").ends_with(r#","gap":true}"#) && spans(d.project, "main") == "v 10-14"
@@ -539,9 +534,12 @@ test "pictures keep their order when one of them was changed after a take" {
     assert line_again(mut c, "l1", "w", "4").starts_with("ok ") && spans(c.project, "main") == "A 2-3.2, B 3.2-4.8, C 4.8-6"
     let d = project.Client.alone(c.project.clone())
     assert split_by_hand(mut c, "C", 5.4) && spans(c.project, "main") == "A 2-3.2, B 3.2-4.8, C 4.8-5.4, cut1 5.4-6"
-    assert send(mut c, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && spans(c.project, "main") == "A 2-3.2, B 3.2-4.8, C 4.8-5.4, cut1 5.4-12"
+    assert send(mut c, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && spans(c.project, "main") == "A 2-5, B 5-9, C 9-11.4, cut1 11.4-12"
     assert trim_by_hand(mut d, "C", -0.3, false) && send(mut d, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ")
-    assert spans(d.project, "main") == "A 2-3.2, B 3.2-4.8, C 4.8-5.7"
+    assert spans(d.project, "main") == "A 2-5, B 5-9, C 9-11.7"
+    // One that somebody put somewhere else stays there, and keeps no other one from coming back.
+    assert line_again(mut d, "l1", "x", "4").starts_with("ok ") && trim_by_hand(mut d, "B", 0.1, true) && trim_by_hand(mut d, "B", -0.2, false) && spans(d.project, "main") == "A 2-3.2, B 3.3-4.6, C 4.8-5.7"
+    assert send(mut d, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && spans(d.project, "main").ends_with("B 3.3-4.6, C 9-11.7")
 }
 
 test "what lay over a line that was moved by hand stays when that line is said again" {
@@ -660,10 +658,9 @@ test "what an earlier version kept of a clip is read" {
     // As it was kept when the line from 2 to 12 got 4 seconds long, in ticks.
     let text = r#"{"lines":[{"line":"l1","begins":240000,"from":[1,360000,1200000],"to":[1,840000,1200000],"joined":1}],"clip":"B","start":384000,"length":192000,"trim":0,"shows":192000}"#
     for by in [0.0f64, 3.0] {
-        let b = picture_from("B", 3.2 + by, 1.6)
-        b.params.set(WAS, .Json(text.clone()))
-        let k = recall(b) ?? { assert false; return }
-        assert k.lines[0].begins == at(2.0 + by) && k.lines[0].tied.to.at == at(7.0)
+        let c = talked([(2.0 + by, 6.0 + by)], [picture_from("B", 3.2 + by, 1.6)], [])
+        c.project.scenes[0].tracks.main.clips[0].params.set(WAS, .Json(text.clone()))
+        assert line_again(mut c, "l1", "w", "10").starts_with("ok ") && spans(c.project, "main") == (if by == 0.0 { "B 5-9" } else { "B 8-12" })
     }
 }
 
@@ -695,4 +692,103 @@ test "a person's take leaves no mark on another line of an agent, so that it can
     assert !project.save(c.project).contains("voice.notes")
     for id in ["l2", "l3"] { if c.project.scenes[0].clip(id) is .Some(x) { assert x.human_fields.is_none() } else { assert false } }
     assert send(mut c, "take", r#"{"media":"v","length":4,"name":"Take v","again":"l2"}"#).starts_with("ok ") && spans(c.project, "voice") == "l1 0-3, l2 3-7, l3 7-9"
+}
+
+test "the sound that was taken out of a video goes its way" {
+    let v = video_from("v", 2.0, 2.0, 30.0)
+    v.source_audio = false
+    let vs = video_from("vs", 2.0, 2.0, 30.0)
+    vs.content = .Sound("rec-v")
+    let c = talked([(0.0, 4.0), (4.0, 8.0)], [picture_from("p", 0.0, 2.0), v, picture_from("q", 4.0, 4.0)], [vs])
+    let before = whole_film(c.project)
+    for length in ["8", "3"] {
+        assert line_again(mut c, "l1", "w$length", length).starts_with("ok ") && spans(c.project, "music") == (if length == "8" { "vs 2-8" } else { "vs 2-3" }) && spans(c.project, "main") == (if length == "8" { "p 0-2, v 2-8, q 8-12" } else { "p 0-2, v 2-3, q 3-7" })
+        assert line_again(mut c, "l1", "b$length", "4").starts_with("ok ") && whole_film(c.project) == before
+    }
+    // A sound of something else that is as long stays as it is.
+    c.project.scenes[0].tracks.audio[0].clips[0].content = .Sound("tune")
+    assert line_again(mut c, "l1", "x", "8").starts_with("ok ") && spans(c.project, "music") == "vs 2-4"
+}
+
+test "a picture over several lines ends where it ended in the last of them" {
+    let c = talked([(0.0, 2.0), (2.0, 4.0), (4.0, 8.0)], [], [])
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "photos", kind: .Video, clips: [picture_from("f", 0.0, 6.0)] })
+    for length in ["7", "1", "2"] { assert line_again(mut c, "l1", "w$length", length).starts_with("ok ") && spans(c.project, "photos") == (if length == "7" { "f 0-11" } else if length == "1" { "f 0-5" } else { "f 0-6" }) }
+    // A film under all of them stays, and that more of a line comes after it is told.
+    let d = talked([(0.0, 2.0), (2.0, 4.0), (4.0, 8.0)], [video_from("film", 0.0, 6.0, 30.0)], [])
+    assert line_again(mut d, "l1", "w", "7").ends_with(r#","gap":true}"#) && spans(d.project, "main") == "film 0-6"
+    assert line_again(mut d, "l1", "x", "2").ends_with(r#""takes":3}"#)
+}
+
+priv fn zoom_of(mut c: project.Clip, times: Vec<f64>) {
+    let keys: Vec<project.Keyframe> = []
+    for x in times { keys.push(project.Keyframe { id: "z${keys.len()}", time: at(x), value: .Number(x), segment: .Some("linear") }) }
+    c.animations.push(project.Animation { path: "transform.positionX", channels: .One(project.Channel { keys }) })
+}
+
+priv fn zooms(p: project.Project, id: str) -> str {
+    let c = p.scenes[0].clip(id) ?? return ""
+    let out: Vec<str> = []
+    for a in c.animations { if a.channels is .One(channel) { for k in channel.keys { out.push(sec(k.time)) } } }
+    std.text.join(out, " ")
+}
+
+test "what a picture does over several lines goes with each of them" {
+    let f = picture_from("f", 0.0, 6.0)
+    zoom_of(mut f, [0.0, 1.5, 3.0, 6.0])
+    let c = talked([(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)], [f], [])
+    assert line_again(mut c, "l1", "w", "5").starts_with("ok ") && spans(c.project, "main") == "f 0-9" && zooms(c.project, "f") == "0 1.5 6 9"
+    assert line_again(mut c, "l1", "x", "1").starts_with("ok ") && spans(c.project, "main") == "f 0-5" && zooms(c.project, "f") == "0 0.3 2 5"
+    assert line_again(mut c, "l1", "y", "2").starts_with("ok ") && zooms(c.project, "f") == "0 1.5 3 6" && !project.save(c.project).contains("voice.was")
+}
+
+test "a note about the line that is said again stays in it" {
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [], [])
+    c.project.scenes[0].notes = [project.Note { time: at(4.5), id: .Some("n"), key: "n", clips: .Some(["l2"]) }]
+    assert said_again(mut c, "w", "1") == ONLY && whole_film(c.project).ends_with(" 2.833+0")
+    assert said_again(mut c, "x", "3").starts_with("ok ") && whole_film(c.project).ends_with(" 4.5+0")
+}
+
+test "the volume of a line fades out at the end of each take, and a take that is chosen has its own" {
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [], [])
+    volume_of(mut c.project.scenes[0].tracks.audio[1].clips[1], [(0.0, -60.0), (0.5, 0.0), (1.5, -6.0), (2.5, 0.0), (3.0, -60.0)])
+    let first = keys_line(c.project, "l2")
+    assert said_again(mut c, "w", "5") == ONLY && keys_line(c.project, "l2") == "0:-60 0.5:0 1.5:-6 4.5:0 5:-60"
+    assert said_again(mut c, "x", "1").starts_with("ok ") && keys_line(c.project, "l2") == "0:-60 0.5:0 1:-60"
+    for i in 1..3 { assert send(mut c, "choose_take", "{\"clip\":\"l2\",\"take\":$i,\"person\":true}").starts_with("ok ") && keys_line(c.project, "l2") == (if i == 1 { first.clone() } else { "0:-60 0.5:0 1.5:-6 4.5:0 5:-60" }) }
+}
+
+test "a song that ended with the film does so again when the last clip was taken away since" {
+    let c = talked([(0.0, 2.0), (2.0, 4.0)], [picture_from("card", 4.0, 1.0)], [clip_from("song", .Sound("tune"), 0.0, 5.0)])
+    assert said_again(mut c, "w", "5") == ONLY && over_lines(c.project) == "card 7-8 | song 0-8" && delete_by_hand(mut c, "card")
+    assert said_again(mut c, "x", "2").starts_with("ok ") && spans(c.project, "music") == "song 0-5"
+}
+
+test "captions come back with their take" {
+    let c = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [], [])
+    let words: Vec<project.Clip> = []
+    for i in 0..2 {
+        let word = text_from("c$i", 2.0 + i.to_f64(), 1.0)
+        word.links.caption_of = .Some("l2")
+        word.params.set("content", .Text("Corrected $i"))
+        words.push(move word)
+    }
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: move words })
+    let before = project.save(c.project)
+    assert said_again(mut c, "w", "4").ends_with(r#","takes":2,"captions":2}"#) && !over_lines(c.project).contains("c0")
+    // The line is somewhere else now.
+    assert line_again(mut c, "l1", "x", "3").starts_with("ok ")
+    let said = send(mut c, "choose_take", r#"{"clip":"l2","take":1,"person":true}"#)
+    assert said.starts_with("ok ") && !said.contains("captions") && over_lines(c.project).contains("c0 3-4, c1 4-5")
+    let word = c.project.scenes[0].clip("c1") ?? { assert false; return }
+    assert (word.params.text("content") ?? "") == "Corrected 1" && (word.links.caption_of.clone() ?? "") == "l2"
+    for _i in 0..3 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "a picture that is squeezed into a very short take stays behind one that begins with the line" {
+    let c = talked([(0.5, 3.0), (3.0, 4.375), (151.0 / 30.0, 7.5)], [picture_from("p2", 92.0 / 30.0, 18.0 / 30.0), picture_from("p3", 110.0 / 30.0, 41.0 / 30.0)], [])
+    let before = whole_film(c.project)
+    for length in ["5.625", "1", "0.125", "1.375"] { assert said_again(mut c, "w$length", length).starts_with("ok ") }
+    assert whole_film(c.project) == before
 }
