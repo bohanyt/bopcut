@@ -362,6 +362,10 @@ export default async function (first, check, { steps }) {
 		return [...overlay, main, ...audio].flatMap(({ elements }) => elements).map(({ name, type, startTime, duration }) => ({ name, type, from: startTime / 120000, to: (startTime + duration) / 120000 })).sort((one, other) => one.from - other.from);
 	});
 	const offer = tab.locator("#gone-line");
+	/** They were let go over the start, which is a point wide: a frame beside it is the start too. */
+	const atStart = (clips) => clips.forEach(({ name, from }) => {
+		if (from > 0.05) throw Error(`${name} starts at ${from} s`);
+	});
 	const files = async (count, what) => {
 		for (let i = 0; i < 100 && (await tiles.count()) !== count; i++) await page.wait(100);
 		equal(await tiles.count(), count, `files ${what} (${await note()})`);
@@ -450,7 +454,8 @@ export default async function (first, check, { steps }) {
 		const sounds = there.filter(({ type }) => type === "audio");
 		equal(films.map(({ name }) => name).join(), all.filter((name) => name.endsWith(".mp4")).join(), "the videos, in the order of the bin");
 		for (const [i, { from }] of films.entries()) if (Math.abs(from - (films[i - 1]?.to ?? 0)) > 0.05) throw Error(`video ${i + 1} starts at ${from} s`);
-		equal(sounds.map(({ name, from }) => `${name} ${from}`).join(), "knocks.wav 0", "the sound");
+		equal(sounds.map(({ name }) => name).join(), "knocks.wav", "the sound");
+		atStart(sounds);
 		await page.look("dropped");
 		await page.key("Control+z");
 		await fills(0, "after one undo");
@@ -551,7 +556,8 @@ export default async function (first, check, { steps }) {
 		equal(await chosen(), "one.wav,two.wav", "the chosen files");
 		equal(await drop((await names()).lastIndexOf("one.wav")), "2", "how many the picture says");
 		await fills(2, "after the drop");
-		equal((await placed()).map(({ name, from }) => `${name} ${from}`).sort().join(), "one.wav 0,two.wav 0", "the sounds");
+		equal((await placed()).map(({ name }) => name).sort().join(), "one.wav,two.wav", "the sounds");
+		atStart(await placed());
 		await page.key("Control+z");
 		await fills(0, "after one undo");
 		// Folders are open for every project: the other subjects want none.
