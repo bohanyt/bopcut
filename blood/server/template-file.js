@@ -159,7 +159,7 @@ function keep({ outside }, asked, template, how) {
 	if (same) return { id: same.id, name: same.name, known: true };
 	const other = all.find((one) => one.name === name);
 	if (other && how === "replace") {
-		outside.setTemplate(other.id, template);
+		outside.setTemplate(other.id, template, { replaces: true });
 		return { id: other.id, name };
 	}
 	if (other && how !== "new") return { taken: name };

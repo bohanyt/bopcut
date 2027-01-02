@@ -44,6 +44,7 @@ import {
 	openShared,
 	sharedSeat,
 } from "./projects.js";
+import { stepsFrom } from "./removed.js";
 import { opening } from "./opening.js";
 import { scrollQuick } from "./quick.js";
 import { insidesReady, insidesWith } from "./insides.js";
@@ -64,6 +65,7 @@ keepEar();
 keepProjectPicture(player);
 
 let texts = [];
+stepsFrom(() => `${report()?.opened} ${report()?.revision}`);
 onFrame(({ runs }) => {
 	texts = runs;
 });

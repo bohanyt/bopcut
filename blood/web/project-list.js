@@ -3,6 +3,7 @@
 import { forgetProject } from "./left.js";
 import { lengthOf, shapeOf } from "./project-facts.js";
 import { keptHere, openId, projectsAddress, sharedSeat } from "./projects.js";
+import { goneLine, offerBack } from "./removed.js";
 import { refusedFor } from "./refusals.js";
 import { download } from "./save-as.js";
 import { sign } from "./signs.js";
@@ -89,12 +90,17 @@ export function projectLine(project, { side, more = [], gone, opened = () => {},
 	if (isOpen && !own) return line;
 
 	const remove = async () => {
-		if (own) return own.remove(id).then(gone);
-		const response = await fetch(address, { method: "DELETE" });
-		const { ok, why } = await response.json();
-		if (!ok) throw refusedFor(why);
-		forgetProject(id);
+		let key;
+		if (own) key = await own.remove(id);
+		else {
+			const answer = await (await fetch(address, { method: "DELETE" })).json();
+			if (!answer.ok) throw refusedFor(answer.why);
+			key = answer.key;
+			forgetProject(id);
+		}
 		gone();
+		// The open one of this browser takes its page with it.
+		if (key) offerBack(goneLine(name), [key], { after: gone });
 	};
 	const ask = button("delete", say("Delete", "Hapus"), () => {
 		const keep = make("button", { type: "button", textContent: say("Keep", "Batal") });
@@ -111,7 +117,7 @@ export function projectLine(project, { side, more = [], gone, opened = () => {},
 				fails(error.message);
 			});
 		});
-		line.replaceChildren(make("span", { className: "label", textContent: say(`Delete ${name} for good?`, `Hapus ${name} selamanya?`) }), keep, sure);
+		line.replaceChildren(make("span", { className: "label", textContent: say(`Delete ${name}?`, `Hapus ${name}?`) }), keep, sure);
 		keep.focus();
 	});
 	tools.append(ask);

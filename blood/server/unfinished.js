@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { thisProcess } from "./lock.js";
+import { removedIn } from "../web/removed-lists.js";
 import { cameIn } from "./outside.js";
 
 const DRAFT = /\.(\d+)-[0-9a-z]+\.new$/;
@@ -55,9 +56,10 @@ export class Coming {
 		outside.hears?.push((project, pack) => void (pack === "media" && this.#marks.has(project) && this.#arrived(project)));
 	}
 
+	/** The names of the files that the list has, or had until the person threw them away. */
 	#listed(project) {
-		const { files } = this.outside.kept(project, "media") ?? {};
-		return Array.isArray(files) ? new Set(files.map(({ path }) => nameOf(path))) : null;
+		const bin = this.outside.kept(project, "media");
+		return Array.isArray(bin?.files) ? new Set([...bin.files, ...removedIn(bin).map(({ item }) => item)].map((file) => nameOf(file?.path))) : null;
 	}
 
 	/** In the same breath: who brought the file in hears of it right after, and finds no mark. */
@@ -104,10 +106,9 @@ export class Coming {
 	 * the list itself came back from an older copy (outside.js), and the file is taken up again.
 	 */
 	#isNobodys(project, name) {
-		const listed = this.#listed(project);
+		if (this.#listed(project)?.has(name)) return false;
 		const back = this.outside.cameBack(project);
-		if (listed?.has(name) || (back && cameIn(back, `${this.outside.copies(project)}/${name}`))) return false;
-		return !this.outside.removed(project).some(({ file }) => nameOf(file.path) === name);
+		return !(back && cameIn(back, `${this.outside.copies(project)}/${name}`));
 	}
 
 	async #clear(project) {

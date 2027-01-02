@@ -17,7 +17,6 @@ import {
 } from "./bridge.js";
 import { readAgain } from "./back.js";
 import { holdClose } from "./before-close.js";
-import { familiesIn } from "./fonts/fonts.js";
 import { putBack, take } from "./host/keep.js";
 import { leftBy, Waiting } from "./left.js";
 import { media } from "./media.js";
@@ -249,36 +248,6 @@ lookForUpdate();
 const hearers = [];
 export const onFiles = (listener) => void hearers.push(listener);
 
-/** The files that were taken out and can come back, as the server's list says: `[{ id, family }]`; and the list beside them. */
-const removed = { of: null, list: [], files: [] };
-/** The step that was looked at, and the look that waits. */
-let looked = "";
-let look = 0;
-// A step back can bring a clip whose file was taken out after it was deleted.
-onFrame(({ state }) => {
-	if (!shared || removed.of !== shared || !removed.list.length) return;
-	const now = `${state.opened} ${state.revision}`;
-	if (now === looked) return;
-	looked = now;
-	clearTimeout(look);
-	look = setTimeout(() => removed.of === shared && comesBack(lostAmong(removed.files)), 60);
-});
-
-/** Brings the removed files back that clips use again, out of those that are `lost`. Answers the ids of what comes. */
-function comesBack(lost) {
-	if (!removed.list.length) return [];
-	const worn = removed.list.some(({ family }) => family) ? familiesIn(projectText()).map((family) => family.toLowerCase()) : [];
-	const comes = removed.list.filter(({ id, family }) => lost.some((file) => file.id === id) || (family && worn.includes(family.toLowerCase()))).map(({ id }) => id);
-	const ids = comes.filter((id) => !media.returning.has(id));
-	if (ids.length) {
-		for (const id of ids) media.returning.add(id);
-		askMedia({ do: "back", media: ids })
-			.catch((error) => send({ kind: "note", text: error.message }))
-			.finally(() => ids.forEach((id) => media.returning.delete(id)));
-	}
-	return comes;
-}
-
 /** What the server's list said of each file, for the open project (`of`): `{ stamp, isLight, version }` by id. */
 const stamped = { of: null, files: new Map() };
 
@@ -292,20 +261,16 @@ async function takeFiles() {
 	const address = addressAt("media");
 	let files = [];
 	let shelf = [];
-	let out = [];
 	let isListed = false;
 	try {
 		const response = await fetch(address, { cache: "no-store" });
 		isListed = response.ok;
-		if (isListed) ({ files = [], fonts: shelf = [], removed: out = [] } = await response.json());
+		if (isListed) ({ files = [], fonts: shelf = [] } = await response.json());
 	} catch {
 		// The seat says that the server can't be reached.
 	}
 	if (from !== shared) return;
-	const lost = isListed ? lostAmong(files) : [];
-	if (isListed) Object.assign(removed, { of: from, list: out, files });
-	const comes = isListed ? comesBack(lost) : [];
-	const gone = [...files.filter((file) => file.missing), ...lost.filter(({ id }) => !comes.includes(id))];
+	const gone = [...files.filter((file) => file.missing), ...(isListed ? lostAmong(files) : [])];
 	const at = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
 	const others = new Set();
 	if (stamped.of !== from) Object.assign(stamped, { of: from, files: new Map() });
@@ -367,6 +332,7 @@ async function takeFiles() {
 				url: urlOf(id),
 			})),
 	);
+	if (isListed) media.inOrder(files.map(({ id }) => id));
 }
 /** The files that clips play and the server's list does not know: an old project came without them. */
 function lostAmong(files) {
@@ -648,7 +614,7 @@ export async function giveBack(name, { kept, library, keep_template } = {}) {
 /** Takes files out again that the server brought in for a step that came to nothing (`"brought"` of `/given`). */
 export async function takeBack(ids) {
 	// One that somebody's clip plays by now stays: the server refuses it.
-	for (const media of ids) await askMedia({ do: "media.remove", media }).catch(() => {});
+	for (const media of ids) await askMedia({ do: "media.remove", media, brought: true }).catch(() => {});
 }
 
 /** The names this page holds, as long as it is there. */

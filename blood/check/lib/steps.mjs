@@ -168,6 +168,8 @@ export async function startSteps(wasm) {
 			known(socket);
 			upgrader(rooms, { prefix: PREFIX })(request, socket);
 		},
+		/** What is kept outside the texts of the projects (server/outside.js). */
+		outside: () => agents.outside,
 		/** A new project of the server with this text. */
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),
 		/** The browser that makes what an agent exports, or none with `[]`: then an open page does. */

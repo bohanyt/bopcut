@@ -53,8 +53,8 @@ test("a mark that outlived its file's way into the list takes nothing: not what 
 	const names = ["out.mp4", "lost.mp4"];
 	const files = names.map((name) => ({ id: name.slice(0, -4), name, path: `${folder}/${name}`, copied: true }));
 	// The list had both; one was taken out and can come back.
+	outside.setKept("p", "media", { files: [files[0]] });
 	outside.setKept("p", "media", { files: [] });
-	outside.keepRemoved("p", { at: 0, file: files[0] });
 	for (const name of names) writeFileSync(join(folder, name), "x");
 	for (const name of names) writeFileSync(join(folder, `.coming-${GONE}-${HERE}-${name}.part`), "");
 	// The power failed: the list is zeros, and its copy is from before the other one came.

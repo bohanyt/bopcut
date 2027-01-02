@@ -518,10 +518,9 @@ export class World {
 		const missing = files.filter((file) => file.missing);
 		if (missing.length) throw new Fault("a file is missing", missing.map(({ id }) => id).join(", "));
 		const folder = `${this.data}/projects/${this.id}`;
-		const kept = JSON.parse(readFileSync(`${folder}/kept/media.json`, "utf8")).files;
+		const { files: kept, removed = [] } = JSON.parse(readFileSync(`${folder}/kept/media.json`, "utf8"));
 		// Also those that were taken out and can come back.
-		const removed = existsSync(`${folder}/removed.json`) ? JSON.parse(readFileSync(`${folder}/removed.json`, "utf8")).map(({ file }) => file) : [];
-		const known = new Set([...kept, ...removed].map(({ path }) => path.split("/").at(-1)));
+		const known = new Set([...kept, ...removed.map(({ item }) => item)].map(({ path }) => path.split("/").at(-1)));
 		for (const name of known) this.listed.add(`${this.id}/${name}`);
 		const there = existsSync(`${folder}/media`) ? readdirSync(`${folder}/media`) : [];
 		// Whoever brought it is told that it is there: then all of it is.

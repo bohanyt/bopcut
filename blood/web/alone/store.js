@@ -4,11 +4,15 @@
 //   projects/<id>/save-12        the project as it was saved the 12th time, whole, with what is known of its files
 //   projects/<id>/files/<file>   a video, picture, sound, 3D model or font, as it was brought in
 //   projects/<id>/picture-12     the small picture of the 12th save, for the list
+//   projects/<id>/removed-1767…  says that the project was thrown away, and when. Nothing else of it changes, so that it can
+//                                come back. After 30 days it goes for good (../removed-lists.js)
 //   projects/<id>/beside/<name>  what came with a project file and is no use here, to go back into the next one
 //
 // A save is a new file every time: a sum of all that follows, a line that says what is in it, the list of the files and
 // the text. The one before it goes only when the new one is on the disk. So a save that was cut off leaves the last
 // whole one where it was, and is known by its length and its sum.
+
+import { LASTS } from "../removed-lists.js";
 
 /** So many bytes of a file are held in memory while it is copied. */
 export const PIECE = 4 << 20;
@@ -22,6 +26,8 @@ const HEAD = 4096;
 const LINE_BREAK = 10;
 const SAVE = /^save-(\d{1,15})$/;
 const PICTURE = /^picture-(\d{1,15})$/;
+
+const REMOVED = /^removed-(\d{13})$/;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -153,9 +159,24 @@ export class Store {
 
 	/** Every project, the one changed last first: `[{ id, name, changed, seconds, width, height, bytes, isOpen, picture }]`, `picture` a file or null. */
 	async list() {
+		return (await this.#all()).filter(({ at }) => !at);
+	}
+
+	/** Those that were thrown away and can come back, the last one first: the same of each, and `at`, when that was. */
+	async removed() {
+		return (await this.#all()).filter(({ at }) => at).sort((a, b) => b.at - a.at);
+	}
+
+	async #all() {
 		const out = [];
 		for await (const [id, folder] of (await this.#projects()).entries()) {
 			if (folder.kind !== "directory") continue;
+			const at = await removedAt(folder);
+			if (at && at + LASTS <= Date.parse(this.#now())) {
+				// The next look tries again what did not go.
+				await this.end(id).catch(() => {});
+				continue;
+			}
 			const [save] = (await this.#savesIn(folder)).filter(({ head }) => head);
 			// One that is being made this moment, or a delete that was cut off.
 			if (!save) {
@@ -163,7 +184,7 @@ export class Store {
 				continue;
 			}
 			const { changed, name, seconds, width, height } = save.head;
-			out.push({ id, name, changed, seconds, width, height, bytes: await sizeOf(folder), isOpen: this.#held.has(id), picture: (await (await pictureIn(folder))?.handle.getFile()) ?? null });
+			out.push({ ...(at && { at }), id, name, changed, seconds, width, height, bytes: await sizeOf(folder), isOpen: this.#held.has(id), picture: (await (await pictureIn(folder))?.handle.getFile()) ?? null });
 		}
 		return out.sort((a, b) => (a.changed < b.changed ? 1 : a.changed > b.changed ? -1 : a.id < b.id ? -1 : 1));
 	}
@@ -202,19 +223,48 @@ export class Store {
 		}
 	}
 
-	/** Deletes a project for good, with its files. False when another page has it. */
+	/** Throws a project away: it says so in its folder, which takes no room. False when another page has it. */
 	async remove(id) {
+		return this.#marks(id, async (folder) => {
+			if (!(await removedAt(folder))) await folder.getFileHandle(`removed-${Date.parse(this.#now())}`, { create: true });
+		});
+	}
+
+	/** Puts it back. */
+	async back(id) {
+		return this.#marks(id, async (folder) => {
+			for await (const [name] of folder.entries()) if (REMOVED.test(name)) await folder.removeEntry(name);
+		});
+	}
+
+	async #marks(id, work) {
+		if (!(await this.take(id))) return false;
+		try {
+			await this.#turn(id, async () => {
+				const folder = await (await this.#projects()).getDirectoryHandle(id).catch(nothingThere);
+				if (folder) await work(folder);
+			});
+			return true;
+		} finally {
+			await this.letGo(id);
+		}
+	}
+
+	/** Deletes a project for good, with its files. Answers how many bytes that made free, or false when another page has it. */
+	async end(id) {
+		let bytes = 0;
 		if (!(await this.take(id))) return false;
 		try {
 			await this.#turn(id, async () => {
 				const projects = await this.#projects();
 				const folder = await projects.getDirectoryHandle(id).catch(nothingThere);
 				if (!folder) return;
+				bytes = await sizeOf(folder);
 				// The newest save goes last: a delete that is cut off never brings an older one back.
 				for (const { n } of (await this.#savesIn(folder)).reverse()) await folder.removeEntry(`save-${n}`);
 				await projects.removeEntry(id, { recursive: true });
 			});
-			return true;
+			return bytes;
 		} finally {
 			await this.letGo(id);
 		}
@@ -228,7 +278,7 @@ export class Store {
 		return this.#turn(id, async () => {
 			this.#mine(id);
 			const folder = await (await this.#projects()).getDirectoryHandle(id).catch(nothingThere);
-			if (!folder) return null;
+			if (!folder || (await removedAt(folder))) return null;
 			const all = await this.#savesIn(folder);
 			for (const [at, { n, file, head }] of all.entries()) {
 				const read = head && (await readSave(file, head));
@@ -385,6 +435,12 @@ async function readSave(file, { end, files }) {
 	const rest = bytes.subarray(SUM);
 	if ((await sumOf(rest)) !== decoder.decode(bytes.subarray(0, SUM - 1))) return null;
 	return { files: JSON.parse(decoder.decode(rest.subarray(end, end + files))), text: rest.slice(end + files) };
+}
+
+/** When the project in a folder was thrown away, or 0. */
+async function removedAt(folder) {
+	for await (const [name] of folder.entries()) if (REMOVED.test(name)) return Number(REMOVED.exec(name)[1]);
+	return 0;
 }
 
 /** The newest picture in a folder, `{ n, handle }`, or null. */

@@ -103,7 +103,7 @@ export class Templates {
 		if (!wanted.length) {
 			// It may have had some before.
 			const had = Object.keys(this.outside.template(id)?.files ?? {}).length;
-			this.outside.setTemplate(id, plain);
+			this.outside.setTemplate(id, plain, { replaces: true });
 			return had ? this.#next(() => this.#clean()) : undefined;
 		}
 		if (wanted.length > MOST) throw new Refusal("call", `This template plays ${wanted.length} files, and ${MOST} is the most. Save fewer clips.`);
@@ -131,7 +131,7 @@ export class Templates {
 		}
 		// Last, so that a template that is listed has its files.
 		try {
-			this.outside.setTemplate(id, { ...plain, files });
+			this.outside.setTemplate(id, { ...plain, files }, { replaces: true });
 		} finally {
 			await this.#clean();
 		}
@@ -142,9 +142,11 @@ export class Templates {
 		const names = await readdir(this.folder).catch(() => []);
 		if (!names.length) return;
 		const named = new Set();
-		for (const file of await readdir(`${this.root}/.library/templates`)) {
+		// One that was thrown away can come back, with its files.
+		const all = await Promise.all([`${this.root}/.library/templates`, this.outside.removedTemplates].map(async (folder) => (await readdir(folder).catch(() => [])).map((file) => `${folder}/${file}`)));
+		for (const file of all.flat()) {
 			if (!file.endsWith(".json")) continue;
-			const template = read(`${this.root}/.library/templates/${file}`);
+			const template = read(file);
 			// Nobody knows what a damaged one had.
 			if (!template) return;
 			for (const one of Object.values(template.files ?? {})) if (isFile(one)) named.add(`${one.sha}${one.ending}`);
@@ -200,7 +202,7 @@ export class Templates {
 				if (own && (await stat(own)).size === about.size && (await alike(own, path))) there = file.id;
 			}
 			// Its own id, when nothing has that here.
-			names.set(was, there ?? (await add({ path, ...(!bin.some((file) => file.id === was) && { id: was }), ...factsOf(one) })));
+			names.set(was, there ?? (await add({ path, ...(!bin.some((file) => file.id === was) && !this.outside.away(project).includes(was) && { id: was }), ...factsOf(one) })));
 		}
 		return names;
 	}

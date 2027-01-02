@@ -3,6 +3,7 @@
 // person may have the browser forget what it stored in the middle of it.
 
 import { FOLDER, Ring } from "./tail.js";
+import { LASTS } from "../removed-lists.js";
 
 const NAME = "bopcut-voice";
 /** Where the end of a take is that the page had no time to store: by the name of the take, in what a browser writes at once. */
@@ -340,12 +341,64 @@ export class Keeper {
 		}
 		for (const [id, take] of this.#takes) all.set(id, take);
 		const used = new Set(((await this.#locks?.query())?.held ?? []).map((lock) => lock.name));
+		for (const { id, away } of all.values()) if (away && away + LASTS <= Date.now()) await this.drop(id);
 		return [...all.values()]
-			.filter((take) => take.project === project && (this.#held.has(take.id) || !used.has(`${NAME}:${take.id}`)))
+			.filter((take) => take.project === project && !take.away && (this.#held.has(take.id) || !used.has(`${NAME}:${take.id}`)))
 			.sort((a, b) => a.started - b.started);
 	}
 
-	/** Forgets a take: it is in the project now, or a person threw it away. */
+	/**
+	 * Lays a take aside that a person threw away: it stays in the store until it is put back, ended, or its days are over.
+	 * All of it goes there first, also what only this page, the quick storage or the file of its thread has (`isCut`, as for
+	 * `read`). False when the store takes no more. Throws when it does not answer: then the take is where it was.
+	 */
+	async setAside(take, { isCut = false, at = Date.now() } = {}) {
+		const { id, rate } = take;
+		if (!(await inTime(this.#store))) return false;
+		await this.#end(id);
+		const loose = [...(this.#pieces.get(id) ?? [])].filter(([n]) => this.#loose.has(`${id} ${n}`)).map(([, piece]) => piece);
+		const last = isCut ? (await this.read(id, { rate, isCut })).slice(-1) : [];
+		const missing = [];
+		for (const piece of [...loose, ...(this.#hurried(id)?.pieces ?? []), ...last]) {
+			const stored = await this.#all("pieces", (pieces) => pieces.getAll(IDBKeyRange.bound([id, piece.frame], [id, piece.frame])));
+			// The beginning of the same piece may be there.
+			if (!stored.some(({ n, samples }) => n === piece.frame && samples.length >= piece.samples.length)) missing.push(piece);
+		}
+		// The shorter first: of two with one number the longer one stays.
+		missing.sort((one, other) => one.samples.length - other.samples.length);
+		const isStored = await inTime(
+			this.#write(["takes", "pieces"], (all) => {
+				all.objectStore("takes").put({ ...take, away: at });
+				for (const { frame, ms, samples } of missing) all.objectStore("pieces").put({ take: id, n: frame, frame, ms, samples: samples.slice() });
+			}, "strict"),
+		);
+		if (!isStored) return false;
+		this.#forgetHurried(id);
+		void this.#unfollow(id);
+		this.#forget(id);
+		return true;
+	}
+
+	/** Those that were laid aside, of every project. Throws when the store can't be read now. */
+	async aside() {
+		if (!(await inTime(this.#store))) return [];
+		return (await this.#all("takes")).filter(({ away }) => away && away + LASTS > Date.now());
+	}
+
+	/** Puts one back: `left` has it again. False when it is gone. */
+	async putBack(id) {
+		const take = (await this.aside()).find((one) => one.id === id);
+		if (!take) return false;
+		const { away: _, ...rest } = take;
+		return inTime(this.#write(["takes"], (all) => all.objectStore("takes").put(rest), "strict"));
+	}
+
+	/** Forgets one that was laid aside. One that is back by now stays. */
+	async end(id) {
+		if ((await this.aside()).some((one) => one.id === id)) await this.drop(id);
+	}
+
+	/** Forgets a take: it is in the project now, or its days are over. */
 	async drop(id) {
 		const goes = this.#end(id).then(() => this.#write(["takes", "pieces"], (all) => {
 			all.objectStore("takes").delete(id);
@@ -356,6 +409,11 @@ export class Keeper {
 		});
 		await inTime(goes).catch(() => {});
 		void this.#unfollow(id);
+		this.#forget(id);
+	}
+
+	/** Lets go of what this page holds of it. */
+	#forget(id) {
 		this.#takes.delete(id);
 		this.#pieces.delete(id);
 		this.#parted.delete(id);

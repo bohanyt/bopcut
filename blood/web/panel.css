@@ -178,6 +178,9 @@
 .panel .plays .signed { flex: none; }
 
 .panel .search { position: sticky; top: calc(-1 * var(--edge)); z-index: 1; display: flex; align-items: center; margin: 0 0 8px; padding: 2px 0; background: var(--panel); }
+/* It lies over the files: one that is brought into view stands under it. */
+.panel:has(.search) { scroll-padding-top: 36px; }
+.fingers .panel:has(.search) { scroll-padding-top: 56px; }
 .panel .search svg { position: absolute; left: 8px; width: 13px; height: 13px; color: var(--quiet); }
 .panel .search input { padding-left: 27px; }
 
