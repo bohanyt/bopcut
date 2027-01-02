@@ -239,7 +239,8 @@ async function takeFiles() {
 		// The seat says that the server can't be reached.
 	}
 	if (from !== shared || mine < newest) return;
-	newest = mine;
+	// One that did not come says nothing, and the answer of the one before still counts.
+	if (isListed) newest = mine;
 	const gone = [...files.filter((file) => file.missing), ...(isListed ? lostAmong(files) : [])];
 	const at = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
 	const others = new Set();
@@ -404,7 +405,7 @@ export async function takeIn(given, role, once = false) {
 	const duration = opened.what === "image" ? 0 : opened.seconds;
 	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0, remake: opened.remake ? 1 : 0 }).filter(([, value]) => value);
 	const address = `${addressAt("media")}?${new URLSearchParams(facts)}`;
-	const made = await (opened.remake ? inTurn(() => (isSame() ? sendFile(address, file, remaking(file)) : null)) : sendFile(address, file));
+	const made = await (opened.remake ? inTurn(() => sendFile(address, file, remaking(file))) : sendFile(address, file));
 	if (!isSame()) return null;
 	await takeFiles();
 	const taken = media.get(made.media) ?? null;
