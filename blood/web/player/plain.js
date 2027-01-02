@@ -5,13 +5,10 @@
 //   const plain = new Plain(1920, 1080);
 //   if (plain.can(frame)) plain.draw(frame); // the frame `Drawer.draw` takes; `plain.canvas` has the picture
 
-import { isProgram } from "../gpu/card.js";
 import { colorInto } from "../gpu/color.js";
 import { isMoved } from "../gpu/drawer.js";
 import { EFFECTS } from "../gpu/effects.js";
 import { gradientCanvas } from "../gpu/gradient.js";
-
-export { isProgram };
 
 /** Compound clips inside each other, at most, as in the drawer. */
 const DEEPEST = 8;

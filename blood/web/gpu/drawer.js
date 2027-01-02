@@ -1,7 +1,6 @@
 // Draws a frame: a list of layers, adjustments and transitions, as plain objects. README.md has the exact
 // objects it takes, the colour space, and where each formula comes from.
 
-import { isProgram } from "./card.js";
 import { colorInto, curveTable, readCube } from "./color.js";
 import { Dry, DryShapes } from "./dry.js";
 import { BLUR_SIGMA, blurred, EFFECTS } from "./effects.js";
