@@ -50,6 +50,7 @@ const LINES = {
 	"So many fonts are not fetched at once.": "Font sebanyak ini tidak diambil sekaligus.",
 	"The disk is nearly full.": "Disknya hampir penuh.",
 	"Google Fonts can't be reached now. Try again later.": "Google Fonts sedang tidak bisa dihubungi. Coba lagi nanti.",
+	"A file of \"{1}\" did not come. Try again later.": "Satu berkas \"{1}\" tidak sampai. Coba lagi nanti.",
 	"What came for \"{1}\" can't be read as a font: {2}.": "Yang datang untuk \"{1}\" tidak terbaca sebagai font: {2}.",
 	"\"{1}\" can't be kept on the disk ({2}).": "\"{1}\" tidak bisa disimpan di disk ({2}).",
 	"There is no {1} \"{2}\". {3}": "\"{2}\" tidak ada. {3}",
