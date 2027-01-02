@@ -21,10 +21,7 @@ priv fn source_of(c: project.Clip) -> Option<str> {
 
 /// The clip as it came: all of its picture in the frame, and nothing was done to it.
 priv fn is_as_it_came(c: project.Clip) -> bool {
-    if source_of(c).is_none() || c.locked || c.hidden || c.links.attached.is_some() || c.links.transition_of.is_some() || !c.masks.is_empty() || picture.box_of(c).is_some() { return false }
-    if c.animations.any({ a => a.path.starts_with("transform") }) { return false }
-    for (key, usual) in [("transform.scaleX", 1.0f64), ("transform.scaleY", 1.0), ("transform.positionX", 0.0), ("transform.positionY", 0.0), ("transform.rotate", 0.0)] { if (c.params.number(key) ?? usual) != usual { return false } }
-    true
+    source_of(c).is_some() && !c.locked && !c.hidden && c.links.attached.is_none() && c.links.transition_of.is_none() && place.is_as_it_came(c)
 }
 
 priv fn stands(s: Editor) -> bool {
