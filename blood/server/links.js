@@ -36,6 +36,8 @@ const NONE = "none";
 /** The cookies are read, and then this link is refused without a look at it: the test never goes online. */
 const NOWHERE = "file:///blood-cookies";
 const PROGRESS = "blood %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.eta)s";
+/** What the programs that fetch are started with. A "no_proxy" of this computer would lead them around the gate. */
+const inside = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "no_proxy")), PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" });
 const NOT_THERE = "The server can't fetch links: yt-dlp is not installed on this computer. The person can install it, or bring the file in from a folder.";
 
 /** A program as it is written in a setting: a path, which may have spaces, or words such as `python -m yt_dlp`. */
@@ -482,7 +484,7 @@ export class Links {
 	#program([command, ...first], args, { signal, time = this.time, heard = () => {}, missing, why = () => null }) {
 		if (this.#isClosed) return Promise.reject(cant("This link can't be fetched: the server stops."));
 		return new Promise((done, fail) => {
-			const child = spawn(command, [...first, ...args], { windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" } });
+			const child = spawn(command, [...first, ...args], { windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: inside() });
 			let out = "";
 			let errors = "";
 			let line = "";
