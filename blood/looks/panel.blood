@@ -59,15 +59,19 @@ priv fn layers_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
 /// that are selected together.
 priv fn cuts_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
+    let selected = feature.set_of(ids)
+    let met: Set<str> = Set.new()
+    // For one clip a look through its track is enough, and for all of them one look at each track.
+    let before_all: Map<str, str> = if ids.len() > 1 { clips_before(s) } else { Map.new() }
     for id in ids {
         let c = s.clip(id) ?? continue
         let at = id.clone()
         if c.links.transition_of is .Some(of) { at = of.clone() } else {
             if !animation.is_shown(c) { continue }
-            let before = clip_before(s, c) ?? continue
-            if ids.len() > 1 && !ids.contains(before) { continue }
+            let before = (if ids.len() > 1 { before_in(before_all, id) } else { clip_before(s, c) }) ?? continue
+            if ids.len() > 1 && !selected.contains(before) { continue }
         }
-        if s.clip(at).is_some() && !out.contains(at) { out.push(at) }
+        if s.clip(at).is_some() && met.insert(at.clone()) { out.push(at) }
     }
     out
 }

@@ -119,14 +119,14 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 /// The selected clips that are texts, in the order of time.
 priv fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
-    let ids = read ?? []
+    let ids = feature.set_of(read ?? [])
     in_time(s, { c => is_text(c) && ids.contains(c.id) })
 }
 
 /// Whether clips are selected that a template can be made of.
 priv fn can_be_template(ask: std.json.DocNode, s: project.Scene) -> bool fails { Stop } {
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
-    let ids = read ?? []
+    let ids = feature.set_of(read ?? [])
     !in_time(s, { c => ids.contains(c.id) && (goes_in(c) || c.content is .Compound { .. }) }).is_empty()
 }
 
@@ -558,7 +558,8 @@ priv fn is_alone(c: project.Clip) -> bool { c.params.flag(ALONE) ?? false }
 priv fn others_of(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     let rows: Vec<str> = []
     for id in ids { if s.clip(id) is .Some(c) { if is_caption(c) && !is_alone(c) { rows.push("${s.track_of(id) ?? ""}") } } }
-    in_time(s, { c => ids.contains(c.id) || (is_caption(c) && !is_alone(c) && !is_shut(s, c) && rows.contains(s.track_of(c.id) ?? "-")) })
+    let own = feature.set_of(ids)
+    in_time(s, { c => own.contains(c.id) || (is_caption(c) && !is_alone(c) && !is_shut(s, c) && rows.contains(s.track_of(c.id) ?? "-")) })
 }
 
 priv const SPOTS: [Item; 3] = [Item { key: "top", en: "Top", id: "Atas" }, Item { key: "middle", en: "Middle", id: "Tengah" }, Item { key: "bottom", en: "Bottom", id: "Bawah" }]

@@ -197,7 +197,9 @@ pub fn Sheet.need_free(sheet: Sheet, s: project.Scene, ids: Vec<str>) fails { St
 pub fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
     let out: Vec<str> = []
-    for id in read ?? [] { if s.clip(id).is_some() && !out.contains(id) { out.push(id.clone()) } }
+    // All of a long film can be selected: thousands.
+    let met: Set<str> = Set.new()
+    for id in read ?? [] { if s.clip(id).is_some() && met.insert(id.clone()) { out.push(id.clone()) } }
     out
 }
 

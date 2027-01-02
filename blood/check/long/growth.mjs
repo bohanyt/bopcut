@@ -28,11 +28,18 @@ function pieces(count) {
 	return { text: film([track("c", "text", each("c", "text", said))], each("v", "video"), [track("a", "audio", each("a", "audio"))]) };
 }
 
+const idsOf = (text) => {
+	const { overlay, main, audio } = JSON.parse(text).scenes[0].tracks;
+	return [...overlay, main, ...audio].flatMap(({ elements }) => elements.map(({ id }) => id));
+};
+
 const person = { lang: "en", person: true };
 const EDITS = [
 	["all pauses are counted", whole, 30, "moments.tighten", ({ words }) => ({ ...person, words, along: ["x"], try: true })],
 	["all pauses are cut", whole, 30, "moments.tighten", ({ words }) => ({ ...person, words, along: ["x"] })],
 	["two seconds are cut out near the start", pieces, 500, "agent.cut", () => ({ from: 10, to: 12 })],
+	// What is shown beside the preview when all is selected.
+	...["text", "place", "looks", "sound", "animation", "moments"].map((feature) => [`all clips are selected: the panel of ${feature}`, pieces, 500, `${feature}.panel`, ({ text }) => ({ place: "settings", scene: "s", clips: idsOf(text), at: 0, lang: "en", words: {}, media: [] })]),
 ];
 
 /** The best of a few: `{ edit, undo }` in milliseconds. */
@@ -41,7 +48,7 @@ function timed({ text, ...rest }, name, fields) {
 	const opened = host.open(text, { as: "writer", writer: "one" });
 	if (!opened.ok) throw Error(opened.why);
 	const best = { edit: Infinity, undo: Infinity };
-	const sent = fields(rest);
+	const sent = fields({ text, ...rest });
 	for (let i = 0; i < TIMES; i++) {
 		let from = performance.now();
 		const answer = host.message(name, sent);
