@@ -38,30 +38,49 @@ export const textOf = ({ bytes, copying }) => (copying ? say(`Copying… ${share
 export const pressOf = ({ copying }) => (copying ? say("Stop", "Berhenti") : say("Copy the files here", "Salin filenya ke sini"));
 
 /**
- * What is known of projects, by their ids. `changed(id)` is called when it is another, `over(id, why)` when a copying ended:
- * with why not all is here, or with nothing.
+ * What is known of projects, by their ids. The server copies one project after the other, and the page follows that one
+ * alone: each that is followed keeps one of the few connections that a browser has for all of its pages.
+ * `changed(id)` is called when it is another, `over(id, why)` when a copying ended: with why not all is here, or with nothing.
  */
 export function watching(changed, over) {
 	const known = new Map();
-	const followed = new Set();
+	let isFollowing = false;
 	const learn = (id, now) => {
 		const { files, bytes, copying } = now;
 		if (files || copying) known.set(id, { files, bytes, copying });
 		else known.delete(id);
 		changed(id);
-		if (copying && !followed.has(id)) watch(id);
+		if (copying && !isFollowing) watch();
 	};
-	const watch = async (id) => {
-		followed.add(id);
-		const last = await follow(id, (copying) => {
-			known.set(id, { ...known.get(id), copying });
-			changed(id);
-		});
-		// The line was cut and not the work: not at once again.
-		if (last.copying) await new Promise((next) => setTimeout(next, 2000));
-		followed.delete(id);
-		learn(id, last);
-		if (!last.copying) over(id, last.why ?? "", !last.files);
+	/** The one that is being copied, or the first that waits. */
+	const next = () => {
+		const all = [...known].filter(([, { copying }]) => copying);
+		return (all.find(([, { copying }]) => !copying.waits) ?? all[0])?.[0];
+	};
+	const watch = async () => {
+		isFollowing = true;
+		// All that are known by now.
+		await null;
+		for (let id = next(); id; id = next()) {
+			const last = await follow(id, (copying) => {
+				known.set(id, { ...known.get(id), copying });
+				changed(id);
+			});
+			// The line was cut and not the work: not at once again.
+			if (last.copying) await new Promise((done) => setTimeout(done, 2000));
+			learn(id, last);
+			if (!last.copying) over(id, last.why ?? "", !last.files);
+			// Which one comes now, the server knows. Another page may have stopped one.
+			for (const [other, { copying }] of known) if (copying && other !== id) await ask(other);
+		}
+		isFollowing = false;
+	};
+	const ask = async (id) => {
+		const now = await askElsewhere(`?project=${encodeURIComponent(id)}`);
+		if (!now.ok) return;
+		learn(id, now);
+		// A small one may have come and gone.
+		if (!now.copying) over(id, now.why ?? "", !now.files);
 	};
 	return {
 		known,

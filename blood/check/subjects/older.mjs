@@ -185,6 +185,48 @@ export default async function (page, check) {
 			equal(JSON.stringify(await everything(there, true)) === JSON.stringify(seen), true, "their folder is as it was");
 		});
 
+		await check("many projects that are copied leave the page its way to the editor", async () => {
+			// The browser has six connections to an address. What is followed keeps one as long as it is copied, and with
+			// all of them kept nothing else comes: no list, and no project that is opened.
+			const ids = ["film-0", "film-0-again", "film-1", "film-2", "film-3", "film-4"];
+			for (const take of ids.slice(3)) await fetch(`${editor.at}/older`, { method: "POST", headers: { origin: editor.at }, body: JSON.stringify({ take }) });
+			const copying = new Set(ids);
+			const held = new Map();
+			let most = 0;
+			const far = (id) => ({ files: 1, bytes: 1000, done: 0, copied: id === [...copying][0] ? 500 : 0, ...(id !== [...copying][0] && { waits: true }) });
+			const [own] = editor.server.listeners("request");
+			editor.server.removeAllListeners("request");
+			editor.server.on("request", (request, response) => {
+				const { pathname, searchParams } = new URL(request.url, "http://editor");
+				if (pathname !== "/elsewhere") return own(request, response);
+				const [follow, project] = ["follow", "project"].map((key) => searchParams.get(key));
+				if (follow) {
+					response.writeHead(200).write(`${JSON.stringify(far(follow))}\n`);
+					held.set(follow, response);
+					request.socket.once("close", () => held.delete(follow));
+					most = Math.max(most, held.size);
+					return;
+				}
+				const of = (id) => (copying.has(id) ? { files: 1, bytes: 1000, came: true, copying: far(id) } : { files: 0, bytes: 0 });
+				response.end(JSON.stringify({ ok: true, ...(project ? of(project) : { projects: Object.fromEntries([...copying].reverse().map((id) => [id, of(id)])) }) }));
+			});
+			await tab.goto(home);
+			const line = (id) => tab.locator(`#list [data-id="${id}"] .changed`);
+			for (const id of ids) {
+				await line(id).getByText("Copying… 50%").waitFor({ timeout: 5000 });
+				await page.until((n) => document.querySelectorAll("#list .changed").length === n, "the lines", 5000, copying.size);
+				equal(await tab.evaluate(() => fetch("projects?names=1", { signal: AbortSignal.timeout(3000) }).then(({ ok }) => ok, () => false)), true, "the page gets what it asks for");
+				equal([...held.keys()].join(), id, "what is followed is what is copied");
+				copying.delete(id);
+				held.get(id).end(`${JSON.stringify({ ok: true, files: 0, bytes: 0 })}\n`);
+				held.delete(id);
+				await line(id).waitFor({ state: "detached", timeout: 5000 });
+			}
+			equal(most, 1, "connections that are kept");
+			editor.server.removeAllListeners("request");
+			editor.server.on("request", own);
+		});
+
 		await check("the files of an open project say it too, and its press copies them while the film stays", async () => {
 			await isApart("film-1");
 			await tab.goto(`${home}web/?shared=film-1`);
