@@ -55,5 +55,6 @@ green subject lines 43s
 green subject parts 28s
 green subject pictures 3s
 green subject text 5s
+green subject projects 14s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
