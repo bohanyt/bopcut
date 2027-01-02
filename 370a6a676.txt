@@ -1,3 +1,109 @@
-try-w1-arrive 370a6a6768c7d019387824b04bc2a375c5413809 running 2027-01-02T03:21:34Z -
-green check 7s
+try-w1-arrive 370a6a6768c7d019387824b04bc2a375c5413809 red 2027-01-02T03:21:34Z 2027-01-02T03:39:37Z
+green check 0s
 green fetch packages 1s
+green build server modules 49s
+green build page module 73s
+green pack for a website 0s
+green wants 0s
+green layout 0s
+green exports 0s
+green frames without a page 0s
+green page test 1s
+green scripts 19s
+green subject menu 11s
+green native interface 86s
+green native rules 105s
+green subject older 11s
+green subject files 13s
+green subject projects 15s
+green subject words 24s
+red host and server 325s  (red twice, the second time alone)
+    ! not ok 3 - the guides: every operation has a topic, every sample line is an operation, and all are short
+    ! error: 'the guide "takeover" is long: a model pays for every word'
+    ! --- FAILED: the server on the stand-in
+    ! not ok 3 - the guides: every operation has a topic, every sample line is an operation, and all are short
+    ! error: 'the guide "takeover" is long: a model pays for every word'
+    ! --- FAILED: the server on the module of the checks
+    ---- log
+    |   ...
+    | # (node:9565) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://host/blood/web/script-lines.js is not specified and it doesn't parse as CommonJS.
+    | # Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+    | # To eliminate this warning, add "type": "module" to host/package.json.
+    | # (Use `node --trace-warnings ...` to show where the warning was created)
+    | # Subtest: the guides are the same in the editor that people get, which has no source files
+    | ok 2 - the guides are the same in the editor that people get, which has no source files
+    |   ---
+    |   duration_ms: 63.929222
+    |   type: 'test'
+    |   ...
+    | # Subtest: the guides: every operation has a topic, every sample line is an operation, and all are short
+    | not ok 3 - the guides: every operation has a topic, every sample line is an operation, and all are short
+    |   ---
+    |   duration_ms: 20.379328
+    |   type: 'test'
+    |   location: 'host/blood/server/tests/agents.test.mjs:52:1'
+    |   failureType: 'testCodeFailure'
+    |   error: 'the guide "takeover" is long: a model pays for every word'
+    |   code: 'ERR_ASSERTION'
+    |   name: 'AssertionError'
+    |   expected: true
+    |   actual: false
+    |   operator: '=='
+    |   stack: |-
+    |     TestContext.<anonymous> (file://host/blood/server/tests/agents.test.mjs:61:10)
+    |     Test.runInAsyncScope (node:async_hooks:214:14)
+    |     Test.run (node:internal/test_runner/test:1047:25)
+    |     Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    |     Test.postRun (node:internal/test_runner/test:1173:19)
+    |     Test.run (node:internal/test_runner/test:1101:12)
+    |     async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+    |   ...
+    | # Subtest: an operation that finds everything as it asks for stops nothing
+    | ok 4 - an operation that finds everything as it asks for stops nothing # SKIP needs the real module: set CORE_WASM
+    |   ---
+    |   duration_ms: 0.197307
+    |   type: 'test'
+    |   ...
+    | # Subtest: an agent's four calls: a project, a list that stops at its first refusal, read, check and guide
+red subject daily 24s  (red twice, the second time alone)
+    ! FAIL  no errors in the page of the voice  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4100/elsewhere?project=voice-mydvggag, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-)  at daily.mjs:260
+    ---- log
+    | To eliminate this warning, add "type": "module" to slot0/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | daily
+    |   ok    a note goes on for a range, and its end is dragged
+    |   ok    a box is drawn in the picture for the note, seen with it, and taken away
+    |   ok    a note put on a clip moves with it, and stays when it is taken off
+    |   ok    from note to note by the keys: what it says is there to read
+    |   ok    by touch: a note on a range, with a box of the picture
+    |   ok    by touch: no errors in the page
+    |   ok    a voice is recorded, and its pauses are closed when it is kept  (3 parts, 2.3 s of 5)
+    |   ok    the same place is recorded again, and the take before can be chosen again
+    |   FAIL  no errors in the page of the voice  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4100/elsewhere?project=voice-mydvggag, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-)  at daily.mjs:260
+    |   ok    no errors in the page
+    |   daily took 23.6 s
+    | 
+    | 10 checks, 1 failed, 24 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject daily-film 55s  (red twice, the second time alone)
+    ! FAIL  no errors in the page  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4120/elsewhere?project=day-mydvgswq, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-bi)  at daily-film.mjs:370
+    ---- log
+    |   ok    it goes on the cut at the playhead, from there on all cuts, and Delete takes it away
+    |   ok    a text types itself, and the sound of it is made where its animation is chosen
+    |   ok    a clip is held by hand, and made as large as it takes for no edge to show  (1.140 times as large)
+    |   ok    a text is kept as a template, and put into another project
+    |   ok    60 frames a second and what the project is for are pressed in the tab of the scenes, and one undo each takes them back
+    |   ok    a cover is made of the picture at the playhead, and is open then  (Day 00-01-15.png)
+    |   ok    what lies between In and Out is exported, and only its sound
+    |   ok    an agent exports without a person: a browser nobody sees makes the file, and it is looked through
+    |   ok    a film waits for graphics that start slowly
+    |   warning: Scripts may close only the windows that were opened by them.
+    |   ok    the page of a film goes when nobody waits for it, and when the server stays away
+    |   ok    in Indonesian a project without a name says so, and a 3D model shows itself in the bin
+    |   FAIL  no errors in the page  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4120/elsewhere?project=day-mydvgswq, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-bi)  at daily-film.mjs:370
+    |   ok    no errors in the page
+    |   daily-film took 53.9 s
+    | 
+    | 14 checks, 1 failed, 54 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+note app: only the start on Linux was run; its Windows jobs, removing and updating were not
+note app was not run: the bench could not fetch a file it packs

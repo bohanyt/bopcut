@@ -1,4 +1,4 @@
-try-w10-shots 5d357fcfa976241735f3119cebc78dfe98e2e717 running 2027-01-02T03:01:34Z -
+try-w10-shots 5d357fcfa976241735f3119cebc78dfe98e2e717 red 2027-01-02T03:01:34Z 2027-01-02T03:43:06Z
 green check 7s
 green fetch packages 1s
 green build server modules 93s
@@ -102,15 +102,4 @@ red host and server 597s
     |     async Test.run (node:internal/test_runner/test:1054:7)
     |     async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
     |   ...
-green space answer 0s
-green space joints 0s
-green space acted 2s
-green sources text 3s
-green space server 12s
-green sources video 50s
-green sources colours 8s
-green sources export 7s
-green sources server 7s
-green sources long 36s
-note not run here, though their files changed: blood-fonts, blood-long, blood-measure
-note the parts space and sources will be run again: their first run had wrong switches of the browser
+note not finished: the branch moved on; the parts above are all that ran
