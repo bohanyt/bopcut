@@ -105,5 +105,4 @@ red subject daily-film 55s  (red twice, the second time alone)
     |   daily-film took 53.9 s
     | 
     | 14 checks, 1 failed, 54 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
-note app: only the start on Linux was run; its Windows jobs, removing and updating were not
 note app was not run: the bench could not fetch a file it packs

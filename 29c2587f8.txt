@@ -1,6 +1,6 @@
-try-w2-first 29c2587f8f3ae7d9ffaad94347836fbf98356d9c running 2027-01-02T03:39:37Z -
+try-w2-first 29c2587f8f3ae7d9ffaad94347836fbf98356d9c green 2027-01-02T03:39:37Z 2027-01-02T03:54:40Z
 green check 0s
-green fetch packages 1s
+green fetch packages 2s
 green build server modules 7s
 green build page module 4s
 green pack for a website 0s
@@ -13,3 +13,16 @@ green scripts 21s
 green subject daily 31s
 green subject menu 11s
 green native rules 71s
+green native interface 78s
+green subject daily-film 88s
+green host modules 101s
+green server on the stand-in 125s
+green host: contracts, crash, tests of the features 141s
+green server on the real module 159s  (red at first with others beside it, green alone)
+    ! not ok 76 - export.video in a list of operations: how far it is, then the file, and it is begun once
+    ! error: |-
+    ! --- FAILED: the server on the module of the checks
+green host 19s  (red at first with others beside it, green alone)
+    ! not ok 24 - a 16 MB file opens in under 0.5 s
+    ! error: 'the best of 6 was 608 ms'
+    ! --- FAILED: the host on the module of the checks

@@ -1,0 +1,62 @@
+try-w11-scrub 9d5168f5adea585bc8fdbc2cfa313757af796600 running 2027-01-02T03:54:41Z -
+green check 8s
+green fetch packages 1s
+green build server modules 13s
+green build page module 18s
+green pack for a website 0s
+green wants 0s
+green exports 0s
+green layout 0s
+green frames without a page 0s
+green page test 1s
+green native interface 10s
+green scripts 16s
+green subject menu 11s
+green subject daily 28s
+green host modules 48s
+green native rules 62s
+green subject daily-film 78s
+green host 43s
+green server on the stand-in 120s
+green host: contracts, crash, tests of the features 136s
+green subject again 15s
+green subject chrome 10s
+green subject first 15s
+green server on the real module 247s
+red subject scrub 127s
+    ! FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
+    ! FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
+    ---- log
+    | Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+    | To eliminate this warning, add "type": "module" to slot3/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | scrub
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x2b7404936000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x2b7404932400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x2b7404933c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   ok    plain: a held key does not fall behind, and the picture that stays is the one of its place  (2 pictures for 30 presses, one takes 435 ms, the last place was drawn after 986 ms and the number of the time came at most 654 ms after its key)
+    |   FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x2b7400ea3400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+    |   FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
+    |   ok    a playhead that is pulled, and a press far away, end at a whole picture of their place  (6 pictures for 30 moves)
+    |   ok    no errors in the page
+    |   ok    no errors in the page
+    |   scrub took 125.8 s
+    | 
+    | 6 checks, 2 failed, 127 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green subject keys 20s
+green subject panels 21s
+green subject pictures 3s
+green subject text 5s
+green subject scenes 18s
+green space model 8s
+green space film 9s
+green subject kept 87s
+green space film3d 29s
+green space space 62s
+note not run here, though their files changed: blood-beside, blood-fonts
