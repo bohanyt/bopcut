@@ -97,7 +97,7 @@ priv fn shading_lines(how: str) -> Vec<Slide> {
 }
 
 priv fn own_shadow_lines() -> Vec<Slide> {
-    [share("modelShadowOpacity", "Shadow opacity", "Opacity bayangan", 100.0), line("modelShadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, ""), tint_line("modelShadowColor", "Shadow color", "Warna bayangan"), line("modelGround", "Ground height", "Tinggi tanah", -2.0, 2.0, 0.01, "")]
+    [share("modelShadowOpacity", "Shadow opacity", "Opacity bayangan", 100.0), line("modelShadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, ""), tint_line("modelShadowColor", "Shadow color", "Warna bayangan"), line("modelGround", "Ground height", "Tinggi lantai", -2.0, 2.0, 0.01, "")]
 }
 
 priv fn background_lines(how: str) -> Vec<Slide> {
@@ -142,7 +142,7 @@ priv fn list_of(key: str) -> Option<(str, str, Vec<animation.Item>)> {
         "modelShading" => ("Shading", "Shading", [word("file", "As in the file", "Sesuai file"), word("flat", "Flat light", "Cahaya datar"), word("toon", "Toon (cel shading)", "Toon (cel shading)")]),
         "modelAnimation" => ("File animation", "Animasi file", [word("play", "Play", "Putar"), word("still", "Hold one frame", "Tahan satu frame")]),
         "modelAnimationLoop" => ("After its end", "Setelah selesai", [word("once", "Hold the last frame", "Tahan frame terakhir"), word("loop", "Loop", "Ulang"), word("pingpong", "Back and forth", "Bolak-balik")]),
-        "modelShadow" => ("Shadow", "Bayangan", [word("off", "Off", "Mati"), word("ground", "On the ground", "Di tanah"), word("all", "On the ground and the model", "Di tanah dan model")]),
+        "modelShadow" => ("Shadow", "Bayangan", [word("off", "Off", "Mati"), word("ground", "On the ground", "Di lantai"), word("all", "On the ground and the model", "Di lantai dan model")]),
         "modelBackground" => ("Background", "Latar", [word("none", "None", "Tidak ada"), word("color", "Color", "Warna"), word("gradient", "Gradient", "Gradasi"), word("sky", "Sky", "Langit")]),
         "cameraTone" => ("Color of light", "Warna cahaya", [word("none", "As it is", "Apa adanya"), word("natural", "Natural", "Alami"), word("film", "Film", "Film")]),
         "lightKind" => ("Kind of light", "Jenis lampu", [word("directional", "Directional light", "Lampu searah"), word("point", "Point light", "Lampu titik"), word("spot", "Spot light", "Lampu sorot"), word("ambient", "Ambient light", "Cahaya sekitar"), word("surroundings", "Surroundings", "Pantulan sekitar")]),
@@ -415,7 +415,7 @@ priv fn pick(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, key: s
     // A text has no file.
     if ids.all({ x => if s.clip(x) is .Some(c) { is_solid(c) } else { false } }) {
         if key == "modelShading" { items[0] = word("file", "Realistic", "Realistis") }
-        if key == "modelShadow" { items[2] = word("all", "On the ground and the text", "Di tanah dan teks") }
+        if key == "modelShadow" { items[2] = word("all", "On the ground and the text", "Di lantai dan teks") }
     }
     sheet.choice("pick:${key}", en, id, word_of_all(s, ids, key), items)
 }

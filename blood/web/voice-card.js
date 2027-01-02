@@ -33,9 +33,9 @@ export function toldLine(told) {
 		case "unplugged": return say("The microphone came loose. What you said is kept.", "Mikrofonnya terlepas. Yang sudah kamu ucapkan tersimpan.");
 		case "slept": return say("The computer slept, so the recording ended there. What you said before is kept.", "Komputernya tidur, jadi rekamannya berhenti di situ. Yang kamu ucapkan sebelumnya tersimpan.");
 		case "full": return say("The disk is full. The take is safe here and is kept by itself once there is room.", "Disk penuh. Rekamannya aman di sini dan tersimpan sendiri begitu ada tempat.");
-		case "away": return say("The project can't be reached. The take is safe here and is kept by itself later.", "Proyeknya belum bisa dihubungi. Rekamannya aman di sini dan nanti tersimpan sendiri.");
-		case "tighten": return say("The project can't be reached, so the pauses are still as they were. Press the same button again.", "Proyeknya belum bisa dihubungi, jadi jedanya masih seperti semula. Tekan tombol yang sama lagi.");
-		case "gone": return say("The project can't be reached, so the take is not back on the timeline yet. Press the same button again.", "Proyeknya belum bisa dihubungi, jadi take-nya belum kembali ke timeline. Tekan tombol yang sama lagi.");
+		case "away": return say("bopcut doesn't answer. The take is safe here and is kept by itself later.", "bopcut tidak menjawab. Rekamannya aman di sini dan nanti tersimpan sendiri.");
+		case "tighten": return say("bopcut doesn't answer, so the pauses are still as they were. Press the same button again.", "bopcut tidak menjawab, jadi jedanya masih seperti semula. Tekan tombol yang sama lagi.");
+		case "gone": return say("bopcut doesn't answer, so the take is not back on the timeline yet. Press the same button again.", "bopcut tidak menjawab, jadi take-nya belum kembali ke timeline. Tekan tombol yang sama lagi.");
 		case "take-loud": return say("This take is too loud in places, so it breaks.", "Take ini terlalu keras di beberapa bagian, jadi suaranya pecah.");
 		case "take-quiet": return say("This take is very soft.", "Suara di take ini pelan sekali.");
 		case "take-gaps": return say("A little of this take is missing. Listen to it before you keep it.", "Ada sedikit bagian yang hilang. Dengarkan dulu sebelum disimpan.");

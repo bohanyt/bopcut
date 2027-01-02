@@ -19,7 +19,7 @@ priv const MOST_LINES: u64 = 60
 /// The three turns of a part. Tip is to the front and back, as a nod.
 priv const TURNS: [(str, str, str); 3] = [("rotationX", "Tip", "Angguk"), ("rotationY", "Turn", "Toleh"), ("rotationZ", "Lean", "Miring")]
 
-priv const PART_MOVES: [(str, str, str); 3] = [("positionX", "Right", "Kanan"), ("positionY", "Up", "Ke atas"), ("positionZ", "Forward", "Ke depan")]
+priv const PART_MOVES: [(str, str, str); 3] = [("positionX", "Right", "Ke kanan"), ("positionY", "Up", "Ke atas"), ("positionZ", "Forward", "Ke depan")]
 
 priv fn is_limb(name: str) -> bool { BODY_PARTS.any({ x => x.0 == name }) }
 

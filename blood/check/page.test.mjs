@@ -479,4 +479,9 @@ test("each thing has one name, in English and in Indonesian", async () => {
 	assert.equal(wrongNames([...pairs, pair("Another one", "Adegan lain", 1)]).length, 1);
 	assert.equal(wrongNames([...pairs, pair("Pick an image", "Pilih gambar", 1)]).length, 1);
 	assert.equal(wrongNames([...pairs, pair("Split…", "Bagi…", 1)]).length, 0);
+	assert.equal(wrongNames([...pairs, pair("It comes back with undo", "Urungkan untuk mengembalikannya", 1)]).length, 1);
+	assert.equal(wrongNames([...pairs, pair("The project can't be reached", "Proyeknya belum bisa dihubungi", 1)]).length, 2);
+	// Two buttons of one list that do different things are told apart in both languages.
+	const ofList = (english) => pairs.find((one) => one.file === "web/ai-changes.js" && one.english === english)?.indonesian;
+	assert.ok(ofList("Undo all") && ofList("Undo both") && ofList("Undo all") !== ofList("Undo both"));
 });

@@ -50,8 +50,8 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         sheet.button("unpick", "Remove the box", "Hapus kotaknya", true)
         return sheet.reply()
     }
-    sheet.button("cut", "Cut out characters", "Potong latar di belakang karakter", true)
-    if has_people(ask) { sheet.button("people", "Cut out people", "Potong latar di belakang orang", true) }
+    sheet.button("cut", "Cut out characters", "Potong latar karakter", true)
+    if has_people(ask) { sheet.button("people", "Cut out people", "Potong latar orang", true) }
     sheet.hint("characters", "Anime characters and VTubers. For a person or a thing, draw a box.", "Karakter anime dan VTuber. Untuk orang atau benda, gambar kotak.")
     sheet.button("pick", "Draw a box", "Gambar kotak", true)
     sheet.reply()

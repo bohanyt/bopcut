@@ -39,8 +39,10 @@ const INDONESIAN = {
 	"update": /\b(perbarui|memperbarui|diperbarui)\b/,
 	"tarik": /\bseret/,
 	"beat": /\bketukan/,
+	"undo": /\b(di)?urungkan\b|\bbatalkan (perubahan|satu|semua|keduanya)\b/,
+	"lantai": /\btanah\b/,
 	"API key": /\bkunci (google|groq|openrouter|untuk|ini|kamu)|\bkuncimu\b/,
-	"bopcut": /\b(server|editor)(nya)?( sedang)? tidak (menjawab|bisa dihubungi)/,
+	"bopcut": /\b(server|editor|proyek)(nya)?( sedang)? (tidak|belum) (menjawab|bisa dihubungi)/,
 	"koleksi": /\b(per)?pustaka/,
 	"detail": /\brincian/,
 	"naskah": /\b(script-nya|skrip)\b/,
@@ -55,7 +57,7 @@ const ENGLISH = {
 	"AI": /(?<!\/)\bagents?\b/,
 	"Media": /\bbin\b/,
 	"caption": /\bsubtitles? of\b/,
-	"bopcut": /\bthe (editor's )?server (can't be reached|is away|doesn't answer|does not answer)|\bthe editor does(n't| not) answer/,
+	"bopcut": /\bthe (editor's )?server (can't be reached|is away|doesn't answer|does not answer)|\bthe editor does(n't| not) answer|\bthe project can't be reached/,
 	"you": /\bthe person\b/,
 };
 
@@ -85,6 +87,8 @@ const TWO_THINGS = {
 	Wave: ["Melambai", "Gelombang"],
 	// A lamp; the lightest of three.
 	Light: ["Lampu", "Ringan"],
+	// A side; the way something moves.
+	Right: ["Kanan", "Ke kanan"],
 	// A head turns; a thing is turned.
 	Turn: ["Toleh", "Putar"],
 	// Eyes that are open, or wide open; a file that is opened, and a wide frame.

@@ -45,7 +45,7 @@ priv fn plain_refusal(why: timeline.Refusal) -> Option<Plain> {
         .TooShort => ("This would be shorter than one frame. Make the clip longer first.", "Hasilnya lebih pendek dari satu frame. Panjangkan klipnya dulu."),
         .TooLate => ("This is too far along the timeline. Move the clip closer to the start.", "Ini terlalu jauh di timeline. Pindahkan klipnya lebih dekat ke awal."),
         .SpeedNeedsRoom => ("This speed would overlap the next clip. Turn on Ripple or make room on the track.", "Kecepatan ini menimpa klip berikutnya. Nyalakan tutup celah atau beri tempat di track."),
-        .SpeedMeetsLocked => ("A locked clip is in the way of this speed. Unlock it or make room on the track.", "Ada klip dikunci yang menghalangi kecepatan ini. Buka kuncinya atau beri ruang di track."),
+        .SpeedMeetsLocked => ("A locked clip is in the way of this speed. Unlock it or make room on the track.", "Kecepatan ini terhalang klip yang dikunci. Buka kuncinya atau beri tempat di track."),
         .HeldByAnother => ("The clip after it goes along with another clip. Let it go first.", "Klip sesudahnya ikut klip lain. Lepaskan dulu."),
         .NoSpeed => ("Only a video or a sound has a speed. Select one of those.", "Cuma video dan suara yang punya kecepatan. Pilih salah satunya."),
         .NoLength => ("The length of this file isn't known. Put the file in from Media again.", "Panjang file ini tidak diketahui. Masukkan lagi filenya dari Media."),
