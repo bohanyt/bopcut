@@ -19,7 +19,7 @@ const S = 120_000;
 /** The phone's video: three parts of so many seconds, and the one in the middle is boring. */
 const PART = 4;
 
-export const seconds = 420;
+export const seconds = 480;
 
 /** The files of this person. */
 function makeFiles(folder) {
@@ -220,12 +220,14 @@ export default async function (_, check) {
 			await tab.route("**/given/*", slow);
 			await click(await middle("#bin .sample"));
 			await page.wait(200);
-			await type("Hello my best friends");
-			await page.until(() => document.querySelector("#settings textarea")?.value.length >= 21, "the words in their field", 8000);
+			// On the way to large letters, and back.
+			for (let i = 0; i < 2; i++) await page.key("CapsLock");
+			await type("Some of us saw it");
+			await page.until(() => document.querySelector("#settings textarea")?.value.length >= 17, "the words in their field", 8000);
 			await key("Escape");
 			await tab.unroute("**/given/*", slow);
 			const now = await film();
-			equal(now.texts[0]?.[0], "Hello my best friends", `the words (${await note()})`);
+			equal(now.texts[0]?.[0], "Some of us saw it", `the words (${await note()})`);
 			equal(now.texts.length, 1, "texts");
 			equal(JSON.stringify(now.main), JSON.stringify(main), "the film under it");
 			await page.look("words");
@@ -304,6 +306,40 @@ export default async function (_, check) {
 			return counted();
 		});
 
+		await check("a song that goes on is cut with the picture until somebody says no, and that is kept", async () => {
+			const isOn = () => tab.locator("#export .switch", { hasText: "End with the picture" }).getAttribute("aria-checked");
+			const open = async () => {
+				await tab.locator('#head [data-key="export"]').click();
+				await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+				return isOn();
+			};
+			await tab.evaluate(() => editor.seat().settled());
+			await tab.reload();
+			await inEditor(4);
+			equal(await open(), "true", "whether it ends with the picture");
+			await page.press("End with the picture", "#export");
+			await page.until(() => document.querySelector("#export .looks")?.textContent.includes("at the end"), "a word about the end", 10000);
+			await page.key("Escape");
+			await tab.reload();
+			await inEditor(4);
+			equal(await open(), "false", "the same after a reload");
+			await page.press("End with the picture", "#export");
+			await page.key("Escape");
+		});
+
+		await check("a file dropped beside the timeline and the picture goes after the end", async () => {
+			const { x, y, width, height } = await tab.locator("#settings").boundingBox();
+			await page.key("Home");
+			await drop(["lying.mp4"], [x + width / 2, y + height - 20]);
+			await inEditor(5);
+			await page.wait(300);
+			const { main } = await film();
+			equal(main.length, 3, "clips on the main track");
+			equal(main[2][0] === "lying.mp4" && main[2][1] >= 2 * PART - 0.3, true, `it is behind the others: ${JSON.stringify(main)}`);
+			await page.key("Control+z");
+			await inEditor(4);
+		});
+
 		await check("without saving it is there again", async () => {
 			const was = JSON.stringify(await film());
 			await tab.evaluate(() => editor.seat().settled());
@@ -313,6 +349,21 @@ export default async function (_, check) {
 			await inEditor(4);
 			equal(JSON.stringify(await film()), was, "the film");
 			return counted();
+		});
+
+		await check("a frame that was chosen for a project without a mode is there for the next one", async () => {
+			await tab.goto(`${editor.at}/`);
+			const leads = async () => {
+				await tab.locator("#new").click();
+				const href = await tab.locator('[data-mode=""]').evaluate((link) => link.href);
+				await page.key("Escape");
+				return new URL(href).searchParams.get("shape");
+			};
+			equal(await leads(), null, "the frame before one was chosen");
+			await tab.evaluate(() => localStorage.setItem("editor.new-frames", '{"":"tall"}'));
+			equal(await leads(), "tall", "the frame after that");
+			await tab.locator("li a").first().click();
+			await inEditor(4);
 		});
 
 		await check("the song that goes on after the film does not make the film small when it is opened again", async () => {
