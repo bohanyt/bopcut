@@ -15,8 +15,8 @@ const make = (tag, properties = {}, ...inside) => {
 	made.append(...inside);
 	return made;
 };
-/** Seconds with one place, as they are written in the language of the page. */
-const seconds = (x) => say(`${x.toFixed(1)} s`, `${x.toFixed(1).replace(".", ",")} dtk`);
+/** Seconds with one place, as they are written in the language of the page. From a minute on whole ones, with the minutes. */
+const seconds = (x) => x >= 60 ? say(`${Math.floor(Math.round(x) / 60)} min ${Math.round(x) % 60} s`, `${Math.floor(Math.round(x) / 60)} mnt ${Math.round(x) % 60} dtk`) : say(`${x.toFixed(1)} s`, `${x.toFixed(1).replace(".", ",")} dtk`);
 const pauses = (n) => say(n === 1 ? "1 pause" : `${n} pauses`, `${n} jeda`);
 
 let dialog = null;
@@ -31,12 +31,11 @@ export async function openPauses(got, goOn, listen) {
 	const chosen = make("output", { htmlFor: slider.id, textContent: seconds(shortest) });
 	const line = make("p", { role: "status", textContent: say("Listening", "Mendengarkan") });
 	const also = make("p", { className: "also" });
-	const left = make("p", { className: "also left" });
 	const uncut = make("p", { className: "also uncut" });
 	const along = make("fieldset", { hidden: true }, make("legend", { textContent: say("Cut these too", "Ikut dipotong") }));
 	const go = make("button", { type: "submit", className: "go", textContent: say("Tighten", "Rapatkan"), disabled: true });
 	const close = make("button", { type: "button", textContent: say("Cancel", "Batal") });
-	const form = make("form", { method: "dialog" }, title, make("label", { htmlFor: slider.id }, make("span", { textContent: say("Pauses longer than", "Jeda lebih dari") }), chosen), slider, line, also, left, along, uncut, make("div", { className: "buttons" }, close, go));
+	const form = make("form", { method: "dialog" }, title, make("label", { htmlFor: slider.id }, make("span", { textContent: say("Pauses longer than", "Jeda lebih dari") }), chosen), slider, line, also, along, uncut, make("div", { className: "buttons" }, close, go));
 	const card = (dialog = make("dialog", { id: "pauses" }, form));
 	card.setAttribute("aria-labelledby", title.id);
 
@@ -58,11 +57,10 @@ export async function openPauses(got, goOn, listen) {
 	/** Says what would go, without doing it. */
 	function count() {
 		const answer = tried();
-		const { cuts = 0, removed = 0, gone = [], left: more = 0 } = answer.got ?? {};
+		const { cuts = 0, removed = 0, gone = [] } = answer.got ?? {};
 		go.disabled = !answer.ok || !cuts;
 		line.textContent = !answer.ok ? answer.why : cuts ? say(`${pauses(cuts)}, ${seconds(removed)} shorter`, `${pauses(cuts)}, hemat ${seconds(removed)}`) : say("No pause is that long.", "Tidak ada jeda sepanjang itu.");
 		also.textContent = answer.ok && cuts && gone.length ? say(`Goes with them: ${gone.length === 1 ? "1 clip" : `${gone.length} clips`} inside a pause`, `Ikut hilang: ${gone.length} klip di dalam jeda`) : "";
-		left.textContent = answer.ok && more ? say(`One press cuts ${cuts} at most: ${more} are left`, `Sekali tekan paling banyak ${cuts}: sisa ${more}`) : "";
 		const n = rows.filter(({ box }) => !box.checked).reduce((sum, { clips }) => sum + clips.length, 0);
 		uncut.textContent = n ? say(n === 1 ? "1 sound plays on uncut" : `${n} sounds play on uncut`, `${n} suara lain tidak ikut dipotong`) : "";
 	}
@@ -78,11 +76,9 @@ export async function openPauses(got, goOn, listen) {
 		go.disabled = slider.disabled = true;
 		try {
 			if (!goOn()) return card.close();
-			const { cuts, removed, left: more, select } = await post(name, { ...fields, shortest, along: chosenAlong() });
+			const { cuts, removed } = await post(name, { ...fields, shortest, along: chosenAlong() });
 			card.close();
-			if (select) send({ kind: "pickIn", clips: select, more: false });
-			const rest = more ? say(`. Press again for the other ${more}`, `. Tekan lagi untuk ${more} sisanya`) : "";
-			send({ kind: "note", text: `${say(`${pauses(cuts)} cut, ${seconds(removed)} shorter`, `${pauses(cuts)} dipotong, ${seconds(removed)} lebih pendek`)}${rest}` });
+			send({ kind: "note", text: say(`${pauses(cuts)} cut, ${seconds(removed)} shorter`, `${pauses(cuts)} dipotong, ${seconds(removed)} lebih pendek`) });
 		} catch (error) {
 			line.textContent = error.message;
 			go.disabled = slider.disabled = false;
