@@ -66,8 +66,10 @@ priv fn Editor.film_parts(s: Editor) -> Vec<Part> {
 /// The clip that belongs to the one that is selected, a face or the clip of a face, or "".
 fn Editor.partner_id(s: Editor) -> str {
     let c = s.only_picked() ?? return ""
-    let other = place.partner_of(s.scene(), c) ?? return ""
-    other.id.clone()
+    if place.face_of(c) is .Some(of) { return if s.scene().find_clip(of).is_some() { of.clone() } else { "" } }
+    // It is asked for every frame: the rows know the faces there are.
+    for r in s.rows { for one in r.faces { if one.0 == c.id { return one.1.clone() } } }
+    ""
 }
 
 /// What a button of the row sends.

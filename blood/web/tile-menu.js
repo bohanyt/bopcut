@@ -11,7 +11,7 @@ import { closeFolder, folderAt } from "./folders.js";
 import { keysFirst } from "./keys.js";
 import { media } from "./media.js";
 import { canHear, hearFile } from "./needs.js";
-import { askMedia, isShared } from "./projects.js";
+import { askMedia, isShared, makeAgain } from "./projects.js";
 import { openModel } from "./model-view.js";
 import { removeFiles } from "./removing.js";
 import { camerasItem, camerasOfChosen } from "./recordings.js";
@@ -184,6 +184,7 @@ function itemsOf(tile, key) {
 	return [
 		...picks,
 		...(["stopped", "failed"].includes(fullOf(key)) ? [[say("Get full quality", "Ambil kualitas penuh"), () => getFull(key)]] : []),
+		...((there ?? gone).original ? [[say("Convert again", "Konversi ulang"), () => makeAgain(key, file.name).catch((error) => note(`${file.name}: ${error.message}`))]] : []),
 		[say("Rename", "Ganti nama"), () => rename(tile, file)],
 		[say("Remove", "Keluarkan"), () => removeFiles([file])],
 	];

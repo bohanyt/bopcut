@@ -14,6 +14,12 @@ pub struct Row {
     pub order: Vec<u64> = []
     /// For each of `order`, the latest end of it and all before it.
     until: Vec<i64> = []
+    /// The videos its clips show, each once, in the order of the file.
+    films: Vec<str> = []
+    /// Its clips that are the face of another one (`place.face_of`): that one, and their own id.
+    faces: Vec<(str, str)> = []
+    /// Whether one of them can have its sound drawn on it.
+    sounds: bool = false
     /// `changed` of the track when it was looked at.
     seen: u64 = 0
 }
@@ -24,9 +30,12 @@ pub fn Row.end(r: Row) -> i64 { if r.until.is_empty() { 0 } else { r.until[r.unt
 /// Which of `order` is the first that has not ended at `at`.
 fn Row.first_after(r: Row, at: i64) -> u64 { std.slice.partition_point(r.until, { until => until <= at }) }
 
-priv fn look_at(p: project.Project, t: project.Track, place: project.TrackPlace, files: Map<str, Media>, th: Theme, open: Set<str>, draws: bool) -> Row {
+priv fn look_at(p: project.Project, t: project.Track, at: project.TrackPlace, files: Map<str, Media>, th: Theme, open: Set<str>, draws: bool) -> Row {
     let order: Vec<u64> = [i for i in 0..t.clips.len()]
-    order.sort_by({ (a: u64, b: u64) -> Ordering => t.clips[a].start.ticks.cmp(t.clips[b].start.ticks) })
+    // A file mostly has them in order, and a drag asks for this with each step.
+    let is_sorted = true
+    for i in 1..t.clips.len() { if t.clips[i].start < t.clips[i - 1].start { is_sorted = false; break } }
+    if !is_sorted { order.sort_by({ (a: u64, b: u64) -> Ordering => t.clips[a].start.ticks.cmp(t.clips[b].start.ticks) }) }
     let until: Vec<i64> = []
     let last: i64 = 0
     let films = false
@@ -43,8 +52,14 @@ priv fn look_at(p: project.Project, t: project.Track, place: project.TrackPlace,
             if own > lanes { lanes = own; tall = t.clips[i].id.clone() }
         }
     }
+    let shown: Vec<str> = []
+    if at == .Main {
+        for c in t.clips { if source_of(c) is .Some(id) { if !shown.contains(id) { shown.push(id) } } }
+    } else if !(at is .Audio(_)) { for c in t.clips { if c.content is .Video(id) { if !shown.contains(id) { shown.push(id.clone()) } } } }
+    let faces: Vec<(str, str)> = []
+    for c in t.clips { if !(c.content is .Text(_)) && place.face_of(c) is .Some(of) { faces.push((of.clone(), c.id.clone())) } }
     let base = if films { th.film_row_h } else if sounds { th.sound_row_h } else { th.row_h }
-    Row { id: t.id.clone(), place, height: base + lanes.to_f32() * th.lane_h, base, tall, order, until, seen: t.changed }
+    Row { id: t.id.clone(), place: at, height: base + lanes.to_f32() * th.lane_h, base, tall, order, until, films: shown, faces, sounds, seen: t.changed }
 }
 
 /// Brings the rows in line with the open scene. Only tracks that changed are looked at, or all when `all`.

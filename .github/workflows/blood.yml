@@ -59,6 +59,9 @@ jobs:
       - name: Check that the page reads a frame as the toolkit writes it
         run: node check/layout.mjs
 
+      - name: Check that the timeline keeps nothing of a row that changed
+        run: node check/rows.mjs
+
       - name: Put the reader of media files and three.js beside the page
         run: |
           version=$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')
@@ -210,7 +213,7 @@ jobs:
           - part: daily
             subjects: daily-film stills lottie waved marks fonts away
           - part: soundwork
-            subjects: soundwork dropped stored heard-words
+            subjects: soundwork dropped stored heard-words weak
           - part: upright
             subjects: upright together-film from-link titles shortest
           - part: card

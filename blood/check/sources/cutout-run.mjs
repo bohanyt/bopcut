@@ -72,9 +72,8 @@ try {
 			const step = fps / 30;
 			const shown = out.filter((one) => one.mask !== undefined);
 			const right = shown.filter((one) => one.mask === Math.floor(one.picture / step) * step);
-			const worst = Math.max(...shown.map((one) => Math.abs(one.mask - one.picture) / fps));
 			const lag = Math.max(...shown.slice(10).map((one) => one.at - one.picture / fps));
-			t.check(right.length > 0.95 * out.length && worst < 0.2 && lag < 0.25 && isEmpty(left), `playing, ${name}: the cutout goes with its picture`, `${right.length} of ${out.length} pictures, ${new Set(shown.map((one) => one.picture)).size} different ones, at most ${worst.toFixed(3)} s apart and ${lag.toFixed(3)} s late, ${most} frames open`);
+			t.check(right.length === shown.length && shown.length > 0.95 * out.length && lag < 0.25 && isEmpty(left), `playing, ${name}: the cutout goes with its picture`, `${right.length} of ${out.length} pictures, ${new Set(shown.map((one) => one.picture)).size} different ones, ${shown.length - right.length} with the cutout of another moment, at most ${lag.toFixed(3)} s late, ${most} frames open`);
 		}
 	});
 	await part("still", async () => {
@@ -132,13 +131,16 @@ try {
 }
 // A whole project through the module: a white video with two cutouts one after the other, whose bars say the frame of
 // the file. What is cut away shows the green behind, so the bars in the picture are those of the cutout that was used.
+// In a band below the middle both cutouts keep everything, and the video has its own number there.
 if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 	const FPS = 30;
 	const cutAt = 4.5;
 	const BEHIND = 1234;
-	make(["-f", "lavfi", "-i", "color=white:s=640x360:r=30:d=10", ...h264, "-g", "60", media("white.mp4")]);
-	make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=${cutAt},${bars("N")}`, ...vp9, "-g", "30", media("mask-1.webm")]);
-	make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=${cutAt},${bars(`(N+${cutAt * FPS})`)}`, ...vp9, "-g", "30", media("mask-2.webm")]);
+	const band = (inside, outside) => `format=gray,geq=lum='if(between(Y/H,0.55,0.71),${inside},${outside})'`;
+	const barOf = (count) => `255*mod(floor(${count}/pow(2,floor(X*12/W))),2)`;
+	make(["-f", "lavfi", "-i", `color=white:s=640x360:r=30:d=10,${band(barOf("N"), "255")}`, ...h264, "-g", "60", media("white.mp4")]);
+	make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=${cutAt},${band("255", barOf("N"))}`, ...vp9, "-g", "30", media("mask-1.webm")]);
+	make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=${cutAt},${band("255", barOf(`(N+${cutAt * FPS})`))}`, ...vp9, "-g", "30", media("mask-2.webm")]);
 	const clip = (id, start, seconds, trim, more = {}, params = {}) => {
 		const made = video(id, start, seconds, trim, { mediaId: "white.mp4", sourceDuration: 10 * T, ...more });
 		return { ...made, params: { ...made.params, "cutout.media": "white.mp4", "cutout.masks": `mask-1.webm 0 ${cutAt};mask-2.webm ${cutAt} 9`, ...params } };
@@ -162,10 +164,16 @@ if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 		t.check(stills.every((n, i) => n === wanted(frames[i])), "a project: a still has the cutout of its frame, over a cut between two of them and at twice the speed; a box shows what is behind it", stills.map((n, i) => `${frames[i]}: ${n}${n === wanted(frames[i]) ? "" : ` for ${wanted(frames[i])}`}`).join(", "));
 		const jumps = await ask("jumps", [104, 105, 10, 200, 276, 310, 340, 50].map(at));
 		t.check(jumps.every((one) => one.right), "a project: so has the preview", jumps.map((one) => `${one.last?.n} after ${Math.round(one.ms)} ms`).join(", "));
-		const seen = await ask("numbers", { from: 2.5, seconds: 3 });
-		const off = seen.map(([second, n]) => n - wanted(Math.floor(second * FPS + 1e-3)));
-		// The first ones may still be those from before the jump.
-		t.check(seen.length > 20 && seen.every(([, n]) => n > 0 && n < 4095) && off.slice(10).every((frames) => Math.abs(frames) <= 5), "a project: playing over the end of one cutout, the picture never goes away nor shows whole", `${seen.length} pictures, ${off.filter((frames) => !frames).length} of them to the frame, others up to ${Math.max(...off.slice(10).map(Math.abs))} away; ${seen.map(([, n]) => n).join(" ")}`);
+		const seconds = 3;
+		const seen = await ask("numbers", { from: 2.5, seconds });
+		const list = seen.map(([, n, of]) => (n === of ? n : `${n} on ${of}`)).join(" ");
+		t.check(seen.length > 20 && seen.every(([, n]) => n > 0 && n < 4095) && seen.some(([, n]) => n > cutAt * FPS + 10), "a project: playing over the end of one cutout, the picture never goes away nor shows whole", `${seen.length} pictures; ${list}`);
+		t.check(seen.every(([, n, of]) => n === of), "a project: and each picture has the cutout of its moment, also where it is late", `${seen.filter(([, n, of]) => n !== of).length} of ${seen.length} have another; ${list}`);
+		// How late a picture may be is a matter of the machine: one that brings nearly all pictures has each at its time. The
+		// first ones may still be those from before the jump.
+		const off = seen.slice(10).map(([second, n]) => Math.abs(n - wanted(Math.floor(second * FPS + 1e-3))));
+		const keepsUp = seen.length > 0.9 * seconds * FPS;
+		t.check(!keepsUp || off.every((frames) => frames <= 5), "a project: and it is on time where the machine keeps up", `${keepsUp ? "it does" : "it does not"}: ${seen.length} pictures of ${seconds * FPS}, up to ${Math.max(...off)} frames late`);
 		// The whole clip gets its cutout while it stands there, as after a press; then it is made anew.
 		await ask("edit", { text: textOf([clip("a", 0, 11, 0, { mediaId: "white.mp4" }, { "cutout.masks": "" })]), there: { ...at(0), n: 4095, words: false } });
 		await ask("jumps", [{ seconds: 40.5 / FPS, n: 4095, words: false }]);

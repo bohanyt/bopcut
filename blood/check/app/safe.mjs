@@ -315,12 +315,17 @@ const PARTS = {
 			writeFileSync(text, "text");
 			// Windows says the same of a folder there as of a file that a virus scanner reads.
 			mkdirSync(join(spare, "in it"), { recursive: true });
-			const from = now();
-			await assert.rejects(disk.keepAs(text, spare));
-			const took = now() - from;
-			assert.ok(took < 300, `${took.toFixed(0)} ms`);
-			assert.equal(existsSync(`${spare}.new`), false);
-			return `${took.toFixed(0)} ms`;
+			// One that waits for the name takes 1.6 s each time. A stick that is slow to write, by chance, is not slow three times.
+			const took = [];
+			for (let i = 0; i < 3; i++) {
+				const from = now();
+				await assert.rejects(disk.keepAs(text, spare));
+				took.push(now() - from);
+				assert.equal(existsSync(`${spare}.new`), false);
+			}
+			const all = `${took.map((one) => one.toFixed(0)).join(", ")} ms`;
+			assert.ok(Math.min(...took) < 300, all);
+			return all;
 		});
 		await says("the file that says which version starts is zeros", async () => {
 			const at = join(editor.home, "versions", "current.json");

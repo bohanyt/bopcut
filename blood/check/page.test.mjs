@@ -428,15 +428,6 @@ test("the window is told before its file is written to, and one that says nothin
 	assert.deepEqual(await overInWindow(file, true), { file, name: "film.wav", stays: "" });
 });
 
-test("no reason the server gives speaks of the person to the person", async () => {
-	globalThis.document ??= { documentElement: { lang: "en" } };
-	const { inWords } = await import("../web/refusals.js");
-	// Those that say what to send are answers to an agent alone.
-	const lines = [...readFileSync(new URL("../web/refusals.js", import.meta.url), "utf8").matchAll(/^\t("[^\n]*?(?<!\\)"): "/gm)].map(([, line]) => JSON.parse(line)).filter((line) => /\bthe person\b/i.test(line) && !line.includes('send "'));
-	assert.ok(lines.length > 0);
-	assert.deepEqual(lines.map(inWords).filter((line) => /\bthe person\b/i.test(line)), []);
-});
-
 test("a film that is too slow for the computer has the rest move seldom, until it was smooth for a good while", () => {
 	const spares = new Spares();
 	let now = 0;
@@ -464,4 +455,13 @@ test("a film that is too slow for the computer has the rest move seldom, until i
 	other.begin();
 	for (const at of [0, 33, 66, 9000, 9033, 9066, 9100]) other.tick(at, 30);
 	assert.equal(other.isBehind, false, "after the page was hidden");
+});
+
+test("no reason the server gives speaks of the person to the person", async () => {
+	globalThis.document ??= { documentElement: { lang: "en" } };
+	const { inWords } = await import("../web/refusals.js");
+	// Those that say what to send are answers to an agent alone.
+	const lines = [...readFileSync(new URL("../web/refusals.js", import.meta.url), "utf8").matchAll(/^\t("[^\n]*?(?<!\\)"): "/gm)].map(([, line]) => JSON.parse(line)).filter((line) => /\bthe person\b/i.test(line) && !line.includes('send "'));
+	assert.ok(lines.length > 0);
+	assert.deepEqual(lines.map(inWords).filter((line) => /\bthe person\b/i.test(line)), []);
 });

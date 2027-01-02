@@ -30,7 +30,9 @@ pub fn Scene.track_at(s: Scene, place: TrackPlace) -> Option<view Track> {
 }
 
 pub fn Scene.find_track(s: Scene, id: str) -> Option<TrackPlace> {
-    for place in s.track_places() { if s.track_at(place)?.id == id { return .Some(place) } }
+    for i in 0..s.tracks.overlay.len() { if s.tracks.overlay[i].id == id { return .Some(.Overlay(i)) } }
+    if s.tracks.main.id == id { return .Some(.Main) }
+    for i in 0..s.tracks.audio.len() { if s.tracks.audio[i].id == id { return .Some(.Audio(i)) } }
     .None
 }
 
@@ -38,14 +40,29 @@ pub fn Scene.track(s: Scene, id: str) -> Option<view Track> { s.track_at(s.find_
 
 /// Where clips were when they came to their track. Only a hint for `find_clip`, which is never wrong
 /// without it, but slower.
-pub struct Spots { priv by_id: Map<str, Spot> }
+pub struct Spots {
+    priv by_id: Map<str, Spot>
+    /// How many clips came and went since: each can have moved the others of its track by one.
+    priv off: u64 = 0
+}
 
-/// The track by its id, so that a track that comes or goes leaves the hints of the others right.
-priv struct Spot { track: str, index: u64 }
+/// The track by its id, so that a track that comes or goes leaves the hints of the others right. `at` is where it was.
+priv struct Spot { track: str, at: TrackPlace, index: u64 }
+
+/// Hints may be off by so many places before they are made again. Else every look for a clip walks as far as clips were
+/// cut and deleted before it, which an hour of editing makes longer and longer.
+priv const FAR_OFF: u64 = 32
+
+/// The same within a step, which can take away thousands.
+priv const MOST_OFF: u64 = 256
+
+/// After a step: the hints of a scene where much came and went.
+priv fn mend_spots(mut p: Project) { for s in mut p.scenes { if s.spots.off > FAR_OFF { remember_spots(mut s) } } }
 
 pub fn Scene.find_clip(s: Scene, id: str) -> Option<ClipPlace> {
     if s.spots.by_id.get_view(id) is .Some(spot) {
-        if s.find_track(spot.track) is .Some(place) {
+        let same = if s.track_at(spot.at) is .Some(t) { t.id == spot.track } else { false }
+        if (if same { Option.Some(spot.at) } else { s.find_track(spot.track) }) is .Some(place) {
             if s.track_at(place) is .Some(t) {
                 if index_near(t.clips, id, spot.index) is .Some(index) { return .Some(ClipPlace { track: place, index }) }
             }
@@ -227,7 +244,7 @@ priv fn remember_spots(mut s: Scene) {
     let by_id: Map<str, Spot> = Map.with_capacity(places.len())
     for place in places {
         let t = s.track_at(place.track) ?? continue
-        if t.clips.get_view(place.index) is .Some(c) { by_id.insert(c.id.clone(), Spot { track: t.id.clone(), index: place.index }) }
+        if t.clips.get_view(place.index) is .Some(c) { by_id.insert(c.id.clone(), Spot { track: t.id.clone(), at: place.track, index: place.index }) }
     }
     s.spots = Spots { by_id }
 }

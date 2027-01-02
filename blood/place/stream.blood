@@ -293,7 +293,11 @@ priv fn shows_a_box(w: Work, id: str) -> bool fails { animation.Stop } {
 }
 
 priv fn twin_of(s: project.Scene, id: str) -> Option<project.Clip> {
-    for at in s.clips_where({ c => (c.params.text(HALF_OF) ?? "") == id }) { if s.clip_at(at) is .Some(c) { return .Some(c.to_owned()) } }
+    if id.is_empty() { return .None }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips { if c.params.get_view(HALF_OF) is .Some(_) { if (c.params.text(HALF_OF) ?? "") == id { return .Some(c.clone()) } } }
+    }
     .None
 }
 

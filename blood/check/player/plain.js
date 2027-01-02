@@ -1,7 +1,8 @@
 // The page of plain.mjs: frames as the drawer takes them, drawn by it and by `Plain`, and compared.
 
 import { Drawer } from "../../web/gpu/drawer.js";
-import { isProgram, Plain } from "../../web/player/plain.js";
+import { isProgram } from "../../web/gpu/stage.js";
+import { Plain } from "../../web/player/plain.js";
 import { picture } from "../gpu/pictures.mjs";
 
 const look = (more = {}) => ({ x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [], ...more });
