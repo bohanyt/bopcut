@@ -203,6 +203,7 @@ sealed class MainWindow : Form
 		core.DocumentTitleChanged += (_, __) => Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "bopcut" : core.DocumentTitle;
 		core.ContainsFullScreenElementChanged += (_, __) => place.Full(this, core.ContainsFullScreenElement);
 		await saving.Serve(core, environment);
+		await Where.Serve(core, IsOurs);
 		core.ProcessFailed += Fell;
 		KeepAwake();
 		if (at != null) Show(at);

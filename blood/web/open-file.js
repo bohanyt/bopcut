@@ -103,9 +103,6 @@ export async function openOrRemake(file) {
 	return { remake: true };
 }
 
-/** What is said while that is made. */
-export const remaking = ({ name }) => say(`${name}: making a copy that plays here`, `${name}: dibuatkan salinan yang bisa diputar di sini`);
-
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
 	const kind = kindOf(file);

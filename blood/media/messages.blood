@@ -64,7 +64,7 @@ priv fn list_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let unknown = lost_files(b, p)
     for x in unknown {
         lost += 1
-        let f = File { id: x.id.clone(), name: x.name.clone(), path: "", kind: x.kind.clone(), copied: false, duration: x.long, width: .None, height: .None, fps: .None, audio: .None, bytes: .None, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None, font: .None, role: x.role.clone() }
+        let f = File { id: x.id.clone(), name: x.name.clone(), path: "", kind: x.kind.clone(), copied: false, duration: x.long, width: .None, height: .None, fps: .None, audio: .None, bytes: .None, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, original: .None, credit: .None, light: .None, font: .None, role: x.role.clone() }
         lines.push(file_line(f, true, x.users.clone()))
     }
     if !unknown.is_empty() { lines.push("The project came without its files. Bring each one back under its id with media.found, and its \"path\" when it is not found by its name.") }
@@ -212,8 +212,9 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     let link_from = feature.number(ask, "linkFrom")?
     let link_to = feature.number(ask, "linkTo")?
     let origin = feature.text(ask, "origin")?
+    let original = feature.text(ask, "original")?
     let light: Option<Light> = if feature.number(ask, "light")? is .Some(full) { .Some(Light { height: full, stopped: false }) } else { .None }
-    b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link, link_from, link_to, origin, credit: credit_in(ask), light, font, role })
+    b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link, link_from, link_to, origin, original, credit: credit_in(ask), light, font, role })
     credit_note(ask, mut v)
     keeps(b, mut v)
 }
@@ -382,12 +383,14 @@ priv fn found_again(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
 }
 
 /// The server says that the full version of a small copy is there: the same file of the project is that one from now on.
-/// `"stopped"` says instead whether it is still fetched, and `"why"` what is in the way of it.
+/// `"stopped"` says instead whether it is still fetched, and `"why"` what is in the way of it. A file that was made of another
+/// one and is made anew comes back the same way.
 priv fn full_came(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
     let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
     let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
-    if b.files[i].light.is_none() { return feature.refuses("\"${b.files[i].name}\" is no light copy.") }
+    let is_made = if b.files[i].origin is .Some(from) { from.starts_with("remake ") } else { false }
+    if b.files[i].light.is_none() && !is_made { return feature.refuses("\"${b.files[i].name}\" is no light copy.") }
     let v = feature.Values.new()
     v.text("media", id)
     if feature.flag(ask, "stopped")? is .Some(stopped) {
@@ -448,7 +451,7 @@ priv fn came_back(ask: std.json.DocNode, p: project.Project, move b: Bin, x: Los
     let v = feature.Values.new()
     v.text("media", x.id)
     v.text("name", name)
-    b.files.push(File { id: x.id.clone(), name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None, font: .None, role: x.role.clone() })
+    b.files.push(File { id: x.id.clone(), name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, original: .None, credit: .None, light: .None, font: .None, role: x.role.clone() })
     keeps(b, mut v)
 }
 

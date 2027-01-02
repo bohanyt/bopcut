@@ -152,6 +152,7 @@ export const chooseCaptions = () => chooseFiles(SUBTITLES);
 export async function bringIn(files) {
 	const same = [];
 	const missed = [];
+	const group = {};
 	for (const one of files) {
 		const file = (await lottieOf(one)) ?? one;
 		if (isProjectFile(file)) {
@@ -160,7 +161,7 @@ export async function bringIn(files) {
 		}
 		try {
 			if (isSubtitles(file)) await takeSubtitles(file);
-			else if ((await bring(file))?.isSame) same.push(file.name);
+			else if ((await bring(file, group))?.isSame) same.push(file.name);
 		} catch (error) {
 			missed.push(`${file.name}: ${error.message}`);
 			send({ kind: "note", text: cannotOpen(file.name, error) });

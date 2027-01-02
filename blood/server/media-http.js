@@ -19,8 +19,12 @@
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe);
 //                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box.
-//                                        `remake=1`: the page can't play it, so it is kept as
-//                                        an MP4 that every browser plays (playable.js);
+//                                        `remake=MARK`: the page can't play it, so an MP4 is made
+//                                        of it that every browser plays (playable.js), and it is
+//                                        answered as the message `remade`, which the page sends
+//                                        first and then again until it is done: { do: "remade", of: MARK,
+//                                        name }. `wanted` says that the bytes are needed. MARK tells
+//                                        the file from others, `from` is where the person has it;
 //                                        `found=ID` takes it for the missing file ID, as the message `found` does:
 //                                        what is answered is the same, and `over=1` says "over":true
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
@@ -84,7 +88,6 @@ import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
 import { shelfOf } from "./fonts.js";
 import { bodyOf, foreign } from "./http.js";
-import { playableOf } from "./playable.js";
 import { isLarge } from "./small.js";
 
 const encoder = new TextEncoder();
@@ -96,7 +99,7 @@ const SPARE = 256 * 1024 * 1024;
 const LARGEST = 32 * 1024 * 1024;
 /** How long the rest of a refused file is read before the connection is cut. */
 const LINGER = 3000;
-const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link", "search", "chat", "renew"];
+const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link", "search", "chat", "renew", "remade"];
 const TYPES = {
 	mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
 	mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
@@ -183,8 +186,8 @@ const stampOf = ({ path = "", bytes = 0 }) => createHash("sha256").update(`${byt
 
 /** What the page may know of a file of the bin. */
 function shown(file, gone, small) {
-	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, for: role } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, stamp: stampOf(file), ...(role && { for: role }), ...(gone.has(id) && { missing: true, bytes: file.bytes }), ...(small.has(id) && { small: true }) };
+	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, original, for: role } = file;
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, stamp: stampOf(file), ...(original && { original: true }), ...(role && { for: role }), ...(gone.has(id) && { missing: true, bytes: file.bytes }), ...(small.has(id) && { small: true }) };
 }
 
 /** The files with a small copy, by id. For the large ones without, one is made, and the page hears of it. */
@@ -291,7 +294,7 @@ export function store(request, path) {
 /** Takes a file the page sends into the project's folder, and into the bin. */
 async function takeFile(request, response, agents, project, asked) {
 	const { files } = agents;
-	let name = asked.get("name") ?? "";
+	const name = asked.get("name") ?? "";
 	const refused = (status, kind, why) => {
 		refuse(response, status, kind, why);
 		turnAway(request);
@@ -301,7 +304,7 @@ async function takeFile(request, response, agents, project, asked) {
 	if (length === 0) return refused(400, "call", "The file is empty.");
 	const { bavail, bsize } = await statfs(files.root);
 	if (length !== null && length > bavail * bsize - SPARE) return refused(507, "full", "There is not enough room on the disk for this file.");
-	let part = await files.place(project);
+	const part = await files.place(project);
 	try {
 		await store(request, part);
 	} catch (error) {
@@ -310,22 +313,8 @@ async function takeFile(request, response, agents, project, asked) {
 		if (error.left) return response.destroy();
 		return refused(error.code === "ENOSPC" ? 507 : 503, error.code === "ENOSPC" ? "full" : "trouble", whyNotWritten(error));
 	}
-	if (asked.get("remake") === "1") {
-		const made = await files.place(project);
-		// Who leaves does not want it any more.
-		const gone = new AbortController();
-		response.once("close", () => gone.abort());
-		try {
-			name = name.replace(/(\.\w+)?$/, await playableOf(part, made, name, { signal: gone.signal }));
-			await rm(part, { force: true }).catch(() => {});
-			part = made;
-		} catch (error) {
-			for (const one of [part, made]) await rm(one, { force: true }).catch(() => {});
-			if (gone.signal.aborted) return;
-			if (error?.name === "Refusal") return refuse(response, 422, "call", error.message);
-			throw error;
-		}
-	}
+	const mark = asked.get("remake");
+	if (mark) return answer(response, await agents.remade(project, { of: mark, name, original: asked.get("from") || undefined }, part));
 	const known = {};
 	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));
 	const media = asked.get("found");
@@ -348,6 +337,7 @@ async function doMessage(request, response, agents, project) {
 	if (!MESSAGES.includes(name) && !["full", "font", "fonts"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts"].join(", ")}.`);
 	let result;
 	if (name === "found") result = await agents.foundFor(project, fields);
+	else if (name === "remade") result = await agents.remade(project, fields);
 	else if (name === "full") result = await agents.fullFor(project, fields);
 	else if (name === "font") result = await agents.fontFor(project, fields.family);
 	else if (name === "fonts") result = await agents.fetchedFonts(project);

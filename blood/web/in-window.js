@@ -8,7 +8,7 @@ let asked = 0;
 const keys = new WeakMap();
 
 /** Tells the window something and waits for what it answers, in which `mine` is `id`; not longer than `most` milliseconds, when there is such a limit. */
-const ask = (said, mine, id, most = 0) =>
+const ask = (said, mine, id, most = 0, things = null) =>
 	new Promise((done) => {
 		const to = host();
 		let limit = 0;
@@ -22,8 +22,17 @@ const ask = (said, mine, id, most = 0) =>
 		};
 		to.addEventListener("message", hear);
 		if (most) limit = setTimeout(end, most, {});
-		to.postMessage(said);
+		if (things) to.postMessageWithAdditionalObjects(said, things);
+		else to.postMessage(said);
 	});
+
+/** Where a file of the person lies on this computer, or "": no browser tells that. */
+export async function fileAt(file) {
+	if (!host()?.postMessageWithAdditionalObjects || !window.bopcutWindow?.finds) return "";
+	const id = (asked += 1);
+	// It may be one that was made here and lies nowhere.
+	return (await ask({ ask: "where", id }, "where", id, 2000, [file]).catch(() => null))?.path ?? "";
+}
 
 /** Whether it shows Windows' own window to save in. The browser's has a title that warns of this site. */
 export const asksWhere = () => !!host() && !!window.bopcutWindow?.saves;
