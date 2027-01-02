@@ -179,8 +179,10 @@ export function showPageChrome(surface, player, recordKey) {
 	/** What is typed after a text came in is for that one. */
 	async function addText(what) {
 		const { clips } = report();
-		await panelDid({ place: "bin", feature: "text", ...what });
-		requestAnimationFrame(() => requestAnimationFrame(() => report().clips === clips + 1 && report().selected === 1 && typeNext()));
+		const adding = panelDid({ place: "bin", feature: "text", ...what });
+		const isHere = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(report().clips === clips + 1 && report().selected === 1))));
+		if (/^(add|title|addSolid|style:.*)$/.test(what.key)) typeNext(adding.then(isHere, () => false));
+		await adding;
 	}
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));

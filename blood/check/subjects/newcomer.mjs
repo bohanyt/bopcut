@@ -212,8 +212,8 @@ export default async function (_, check) {
 			await key("Home");
 			// The second sign of the column is a T.
 			await click(await middle("#tabs button:nth-of-type(2)"));
-			await click(await middle("#bin .sample"));
-			await page.wait(200);
+			presses++;
+			await tab.mouse.click(...(await middle("#bin .sample")));
 			await type("Hello my best friends");
 			await key("Escape");
 			const now = await film();
@@ -338,11 +338,20 @@ export default async function (_, check) {
 			await click(await middle('#tabs button[aria-label="Text"]'));
 			await twice(await middle("#bin .sample"));
 			equal((await film()).texts.length, length + 1, "texts after two presses");
+			// A third one, as nothing seemed to happen. What is typed then are the words all the same.
+			const [x, y] = await middle("#bin .sample");
+			await tab.mouse.move(x, y);
+			await tab.mouse.down({ clickCount: 3 });
+			await tab.mouse.up({ clickCount: 3 });
+			await page.wait(300);
+			await type("Quick");
+			await key("Escape");
+			equal((await film()).texts.map(([words]) => words).filter((words) => words !== "So long").join(), "Quick", "the words after the third press");
 			// A button that takes one step more with each press still does.
 			await page.wait(600);
 			const was = JSON.stringify(await film());
 			await twice(await middle('#bar [data-key="undo"]'));
-			equal((await film()).texts[0][0] === "So long", false, "two steps are taken back");
+			equal((await film()).texts.length, length, "texts after two steps back");
 			await page.wait(600);
 			await twice(await middle('#bar [data-key="redo"]'));
 			equal(JSON.stringify(await film()), was, "the film after undo and redo");

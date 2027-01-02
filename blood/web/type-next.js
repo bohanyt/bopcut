@@ -3,13 +3,21 @@
 import { openWords } from "./handles.js";
 import { keysFirst, typesIn } from "./keys.js";
 
-/** Nothing was pressed since a text was added. */
+/** Nothing was pressed since a text was asked for. */
 let isNew = false;
+/** Answers whether that text is there and selected. It can take a moment, and a quick hand types meanwhile. */
+let came = null;
 /** What was typed until its field is there, or null. */
 let typed = null;
 
-/** The next letters are for the text that is selected now. Anything else that is pressed first ends that. */
-export const typeNext = () => void (isNew = true);
+/** The next letters are for the text that comes, once `isHere` answers true. Anything else that is pressed first ends that. */
+export function typeNext(isHere) {
+	isNew = true;
+	came = isHere;
+	isHere.then((is) => {
+		if (!is && came === isHere) isNew = false;
+	});
+}
 
 function put(field) {
 	const text = typed ?? "";
@@ -21,7 +29,8 @@ function put(field) {
 }
 
 export function hearTyping() {
-	window.addEventListener("pointerdown", () => (isNew = false), true);
+	// Another press on the tile of a text is the one before once more, or adds the next one.
+	window.addEventListener("pointerdown", ({ target }) => (isNew &&= !!target.closest?.("#bin .sample")), true);
 	keysFirst((event) => {
 		const { key, target, ctrlKey, metaKey, altKey } = event;
 		const isLetter = [...key].length === 1 && !ctrlKey && !metaKey && !altKey;
@@ -35,7 +44,7 @@ export function hearTyping() {
 		// Space plays, as ever.
 		if (!isLetter || key === " " || event.isComposing || typesIn(target)) return false;
 		typed = key;
-		openWords(put);
+		came.then((is) => (is ? openWords(put) : put(null)));
 		return true;
 	});
 }
