@@ -127,7 +127,8 @@ priv fn move_lines(mut b: Bench, moves: Vec<(str, tempo.Time)>) fails { No } {
 
 /// The clip plays the take `i` of `all` from now on, and `was` is when what it said so far was over. The lines after it
 /// move with its end, and what lies over them; where there is no room on its track all the same, it goes to another one.
-priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time) -> Rest fails { No } {
+/// `captions` are those of the take so far, which are gone; with `is_cut` only pieces of it were left.
+priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time, captions: Vec<CaptionOf>, is_cut: bool) -> Rest fails { No } {
     let s = b.p.scenes[0].clone()
     let old = s.clip(id) ?? fail no_clip(s, id)
     let c = old.to_owned()
@@ -139,6 +140,8 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     c.trim_start = tempo.Time.ZERO
     c.trim_end = tempo.Time.ZERO
     c.params.set(TAKES, .Json(takes_json(all)))
+    let words: Option<Vec<CaptionOf>> = .None
+    if !is_cut { words = take_own(mut c, old, captions, b.how.over || !timeline.is_persons(old, "keyframes.volume")) }
     let track = "${s.track_of(id) ?? ""}"
     let is_longer = c.end() > was
     let go = go_along(s, b.how, id, c, c.start, was)
@@ -155,29 +158,29 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     }
     if !is_longer { rest = carry_all(mut b, go)? }
     remember(mut b, go, rest)?
+    rest.captions = captions.len()
+    if words is .Some(own) {
+        put_captions(mut b, id, own)?
+        if !own.is_empty() { rest.captions = 0 }
+    }
     rest
 }
 
-/// Takes the captions of these clips away: their words are those of another take. Answers how many there were.
-priv fn drop_captions(mut b: Bench, of: Vec<str>) -> u64 fails { No } {
+/// Takes the captions of these clips away: their words are those of another take.
+priv fn drop_captions(mut b: Bench, of: Vec<str>) -> Vec<CaptionOf> fails { No } {
     let s = b.p.scenes[0].clone()
-    let out: Vec<str> = []
-    for place in s.clips_where({ c => c.links.caption_of.is_some() && c.content is .Text(_) }) {
-        let c = s.clip_at(place) ?? continue
-        if c.links.caption_of is .Some(id) { if of.contains(id) && !is_locked(s, c.id) { out.push(c.id.clone()) } }
-    }
-    let count = out.len()
-    if count > 0 {
-        let gone = timeline.delete(s, b.how, mut b.ids, out) catch { why => fail said(why, s) }
+    let out = captions_of(s, of)
+    if !out.is_empty() {
+        let gone = timeline.delete(s, b.how, mut b.ids, [one.clip.id.clone() for one in out]) catch { why => fail said(why, s) }
         use_edits(mut b, move gone)?
     }
-    count
+    out
 }
 
-/// What a person is told after a take: `"captions"` that went, `"stays":true` when something over the lines could not go
+/// What a person is told after a take: `"captions"` that went while none came back, `"stays":true` when something over the lines could not go
 /// along, `"gap":true` when a video ended before its line does now, and `"apart":true` when a transition went with that.
-priv fn tell_rest(mut v: feature.Values, rest: Rest, captions: u64) {
-    if captions > 0 { v.count("captions", captions) }
+priv fn tell_rest(mut v: feature.Values, rest: Rest) {
+    if rest.captions > 0 { v.count("captions", rest.captions) }
     if rest.stays { v.flag("stays", true) }
     if rest.gap { v.flag("gap", true) }
     if rest.apart { v.flag("apart", true) }
@@ -350,9 +353,9 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             all.push(move new)
             let i = all.len() - 1
             let captions = drop_captions(mut b, [id.clone()])?
-            let rest = swap_take(mut b, id, all, i, c.end())?
+            let rest = swap_take(mut b, id, all, i, c.end(), captions, false)?
             let v = take_answer(id, all, i)
-            tell_rest(mut v, rest, captions)
+            tell_rest(mut v, rest)
             return take_step(ask, p, "Another take", mut b, v)?
         }
         let pieces = pieces_of(s, c)
@@ -366,9 +369,9 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             all.push(move new)
             let i = all.len() - 1
             let first = pieces[0].id.clone()
-            let rest = swap_take(mut b, first, all, i, voice_end(s, pieces))?
+            let rest = swap_take(mut b, first, all, i, voice_end(s, pieces), captions, true)?
             let v = take_answer(first, all, i)
-            tell_rest(mut v, rest, captions)
+            tell_rest(mut v, rest)
             return take_step(ask, p, "Another take", mut b, v)?
         }
     } else if at.is_none() { fail no("\"at\" is missing: where the recording starts on the timeline, in seconds, as \"at\":12.5.") }
@@ -383,7 +386,7 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if is_line { rest = put_between(mut b, c, wanted)? } else { put_voice(mut b, move c, wanted)? }
     let made = timeline.new_clips(b.edits)
     let v = take_answer(if made.is_empty() { "" } else { made[0] }, all, all.len() - 1)
-    tell_rest(mut v, rest, 0)
+    tell_rest(mut v, rest)
     take_step(ask, p, "Record a voice", mut b, v)?
 }
 
@@ -403,10 +406,10 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     if !is_whole(c) { fail no("\"${id}\" was cut, trimmed or turned round since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
     let b = bench_for(ask, p, s, "take")?
     let captions = drop_captions(mut b, [id.clone()])?
-    let rest = swap_take(mut b, id, all, i, c.end())?
+    let rest = swap_take(mut b, id, all, i, c.end(), captions, false)?
     let v = take_answer(id, all, i)
     v.number("length", all[i].length)
-    tell_rest(mut v, rest, captions)
+    tell_rest(mut v, rest)
     take_step(ask, p, "Choose a take", mut b, v)?
 }
 
@@ -572,6 +575,6 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     v.json("parts", list_json(parts))
     v.number("removed", removed.to_seconds())
     v.number("end", end_on(b, parts[parts.len() - 1]).to_seconds())
-    tell_rest(mut v, rest, 0)
+    tell_rest(mut v, rest)
     take_step(ask, p, "Tighten pauses", mut b, v)?
 }
