@@ -281,6 +281,8 @@ pub struct Editor {
     waiting: Vec<Waiting> = []
     /// The clips that were taken along to paste.
     pub copied: Option<timeline.Copied> = .None
+    /// Clips were copied in another window of the editor after that: the page has them, and brings their files along.
+    elsewhere: bool = false
     /// Makes the ids of new clips.
     ids: timeline.Ids = timeline.Ids.new(FIRST_IDS)
     /// Goes up with every wish to save and every opened project, for the page.
@@ -487,6 +489,8 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.settle_in(move same)
         }
         .Ground { clear } => s.clear_ground = clear
+        .Elsewhere { on } => s.elsewhere = on
+        .Bring { text } => s.bring(text)
         .Quality { name } => { for of in SHARPNESSES { if of.key() == name { s.quality = of } } }
         .Key { key } => s.take_key(key)
         .Closer { by, x, y } => s.come_closer(by, x, y)

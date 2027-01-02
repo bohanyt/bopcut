@@ -10,6 +10,7 @@ fn Editor.take_along(mut s: Editor) -> bool {
     let taken = timeline.copy_from(s.work.project, s.scene().id, s.picked.items()) catch { why => { s.note = why.message(); return false } }
     s.copied = .Some(move taken)
     s.lanes.taken = ""
+    s.elsewhere = false
     s.note = s.fill("Copied {1}", s.clips_text(s.picked.len()))
     true
 }
@@ -25,8 +26,21 @@ fn Editor.cut(mut s: Editor) {
     if !s.run("Cut", move edits) { return }
     s.copied = .Some(move out.copied)
     s.lanes.taken = ""
+    s.elsewhere = false
     s.ask_page("copied")
     if !s.hinted { s.note = s.fill("Cut {1}", s.clips_text(count)) }
+}
+
+/// What was copied last, for the other windows of the editor. Empty when that were keyframes.
+pub fn Editor.copied_text(s: Editor) -> str { if !s.lanes.taken.is_empty() { "" } else if s.copied is .Some(from) { from.text() } else { "" } }
+
+/// Takes clips along that another window copied, and pastes them.
+fn Editor.bring(mut s: Editor, text: str) {
+    let taken = timeline.copied_from(text) ?? { s.note = timeline.Refusal.NothingToPaste.message(); return }
+    s.copied = .Some(move taken)
+    s.lanes.taken = ""
+    s.elsewhere = false
+    s.paste()
 }
 
 /// Puts the copied clips in at the playhead and selects them.

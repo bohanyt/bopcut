@@ -161,7 +161,7 @@ priv fn Editor.foot_to_add(s: Editor) -> Vec<Part> {
     out.push(s.large("record", "Record a voice", "record", true))
     out.push(s.large("script", "Script", "script", true))
     out.push(s.large_tool("note"))
-    if s.copied.is_some() { out.push(s.large("paste", "Paste", "paste", true)) }
+    if s.copied.is_some() || s.elsewhere { out.push(s.large("paste", "Paste", "paste", true)) }
     out.push(s.large_tool("snap"))
     out.push(s.large_tool("close-gaps"))
     out.push(s.large("more", "More tools", "more", true))

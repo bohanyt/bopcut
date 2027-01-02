@@ -46,6 +46,9 @@
 //                                        of the project names and that is not here (fonts.js);
 //                                        {"do":"fonts"}: waits for those that come by themselves for a
 //                                        project that was just opened from a file, and names them;
+//                                        {"do":"carry","from":PROJECT,"text":…}: clips that were copied in
+//                                        another project, with the files they play brought into this one:
+//                                        { text, brought } (carry.js);
 //                                        or {"do":"small"}: { on, chosen, files, bytes, left, why } of
 //                                        the small copies of all projects, and `here`: { files, seconds,
 //                                        bytes }, how many videos of this one have none yet, how long
@@ -79,6 +82,7 @@ import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { open, rm, stat, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
+import { carry } from "./carry.js";
 import { whyNotWritten } from "./disk.js";
 import { shelfOf } from "./fonts.js";
 import { bodyOf, foreign } from "./http.js";
@@ -326,12 +330,13 @@ async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
 	if (name === "small") return doSmall(response, agents, project, fields);
-	if (!MESSAGES.includes(name) && !["full", "font", "fonts"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts"].join(", ")}.`);
+	if (!MESSAGES.includes(name) && !["full", "font", "fonts", "carry"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts", "carry"].join(", ")}.`);
 	let result;
 	if (name === "found") result = await agents.foundFor(project, fields);
 	else if (name === "full") result = await agents.fullFor(project, fields);
 	else if (name === "font") result = await agents.fontFor(project, fields.family);
 	else if (name === "fonts") result = await agents.fetchedFonts(project);
+	else if (name === "carry") result = { ok: true, got: await carry(agents, project, fields) };
 	else if (name === "still") result = await agents.still(project, fields.media, fields.second);
 	else {
 		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");

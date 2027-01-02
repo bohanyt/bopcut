@@ -1,0 +1,71 @@
+// Clips that were copied in one project and are pasted in another (web/carry.js): the files they play come along. What
+// travels is the text that the editor made of them, `copied_text` of editor/copies.blood.
+
+import { copyOne } from "./same.js";
+import { Refusal } from "./refusal.js";
+import { renamed } from "./templates.js";
+
+const TAKES = "voice.takes";
+
+/** The same clips with other names for their files; those of the other takes of a voice too. */
+function withNames(value, name) {
+	if (Array.isArray(value)) return value.map((one) => withNames(one, name));
+	if (!value || typeof value !== "object") return value;
+	return Object.fromEntries(
+		Object.entries(value).map(([key, one]) => {
+			if (key === TAKES && Array.isArray(one)) return [key, one.map((take) => (typeof take?.media === "string" ? { ...take, media: name(take.media, true) } : take))];
+			return [key, one && typeof one === "object" ? withNames(one, name) : renamed(one, (id) => name(id), key)];
+		}),
+	);
+}
+
+/** Brings one file of the project `from` into `project`, and answers its id there. What is there already is taken as it is. */
+async function bring(agents, project, from, file) {
+	const { files, outside } = agents;
+	const path = await files.find(from, file.path).catch(() => null);
+	if (!path) throw new Refusal("call", `"${file.name}" is not where it was. Find it in the project it was copied from, and copy the clips once more.`);
+	const { duration, width, height } = file;
+	const part = await files.place(project);
+	await copyOne(files.root, path, part);
+	const result = await agents.received(project, part, file.name, { duration, width, height }, file.for ?? "", "page", !file.for);
+	if (!result.ok) throw new Refusal("call", result.why);
+	const { media } = result.got;
+	const words = outside.words(from, file.id);
+	if (words && !outside.words(project, media)) await agents.tool("do", { project, ops: [{ do: "media.words", media, words, ...(file.heard && { heard: file.heard }) }] }, "page");
+	return media;
+}
+
+/**
+ * The copied clips `text` of the project `from`, as they can be pasted in `project`: `{ text, brought }` with how many files
+ * came. A clip whose file is gone is refused; another take of a voice that is gone is left out.
+ */
+export async function carry(agents, project, { from, text }) {
+	if (typeof from !== "string" || typeof text !== "string") throw new Refusal("call", '"from" is the project the clips are of, and "text" the clips.');
+	if (from === project) return { text, brought: 0 };
+	let clips = null;
+	try {
+		clips = JSON.parse(text);
+	} catch {
+		throw new Refusal("call", '"text" is not what the editor makes of copied clips.');
+	}
+	const played = new Map();
+	withNames(clips, (id, isTake = false) => {
+		played.set(id, (played.get(id) ?? true) && isTake);
+		return id;
+	});
+	// A project that is gone, or a name that is none, has no files.
+	const bin = (await agents.rooms.list()).includes(from) ? (agents.outside.kept(from, "media")?.files ?? []) : [];
+	const names = new Map();
+	for (const [id, isTake] of played) {
+		const file = bin.find((one) => one.id === id);
+		// A picture of the library or a character is no file of a project.
+		if (!file) continue;
+		try {
+			names.set(id, await bring(agents, project, from, file));
+		} catch (error) {
+			if (error?.name !== "Refusal" || !isTake) throw error;
+		}
+	}
+	const lost = (id) => played.get(id) && !names.has(id);
+	return { text: JSON.stringify(withNames(clips, (id) => (lost(id) ? "" : (names.get(id) ?? id))), (key, value) => (key === TAKES && Array.isArray(value) ? value.filter((take) => take.media !== "") : value)), brought: names.size };
+}
