@@ -2,8 +2,9 @@
 //   CORE_WASM=core.wasm node --test blood/server/tests/carry.test.mjs
 
 import assert from "node:assert/strict";
-import { rm, writeFile } from "node:fs/promises";
+import { copyFile, rm, writeFile } from "node:fs/promises";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { Agents } from "../agents.js";
 import { carry } from "../carry.js";
 import { Files } from "../files.js";
@@ -57,6 +58,17 @@ test("the files of pasted clips come along, and no other file is taken for one",
 	assert.equal(bin("two").length, 4);
 	// In the same project nothing has to come.
 	assert.deepEqual(await carry(agents, "one", { from: "one", text }), { text, brought: 0 });
+});
+
+test("a font of one's own comes along with the text that is written in it, once", TIME, async (t) => {
+	const { agents, footage, bin } = await start(t);
+	await copyFile(fileURLToPath(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url)), `${footage}/anton.woff2`);
+	await agents.tool("do", { project: "one", ops: [{ do: "media.add", path: `${footage}/anton.woff2` }] });
+	const text = clips({ id: "t", type: "text", params: { fontFamily: "Anton", content: "Hi" } });
+	for (const _ of [1, 2]) await carry(agents, "two", { from: "one", text });
+	assert.deepEqual(bin("two"), ["logo logo.png", "anton anton.woff2"]);
+	await carry(agents, "two", { from: "one", text: clips({ id: "t", type: "text", params: { fontFamily: "Arial" } }) });
+	assert.equal(bin("two").length, 2);
 });
 
 test("a clip whose file is gone is refused, and another take that is gone is left out", TIME, async (t) => {

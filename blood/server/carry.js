@@ -3,7 +3,7 @@
 
 import { copyOne } from "./same.js";
 import { Refusal } from "./refusal.js";
-import { renamed } from "./templates.js";
+import { familyOf, namedIn, renamed } from "./templates.js";
 
 const TAKES = "voice.takes";
 
@@ -66,6 +66,10 @@ export async function carry(agents, project, { from, text }) {
 			if (error?.name !== "Refusal" || !isTake) throw error;
 		}
 	}
+	// Letters look for their family, not for an id.
+	const { families } = namedIn(clips);
+	const here = new Set((agents.outside.kept(project, "media")?.files ?? []).map(familyOf));
+	for (const font of bin) if (families.has(familyOf(font)) && !here.has(familyOf(font))) await bring(agents, project, from, font).catch((error) => console.log(`A font did not come along: ${error.message}`));
 	const lost = (id) => played.get(id) && !names.has(id);
 	return { text: JSON.stringify(withNames(clips, (id) => (lost(id) ? "" : (names.get(id) ?? id))), (key, value) => (key === TAKES && Array.isArray(value) ? value.filter((take) => take.media !== "") : value)), brought: names.size };
 }
