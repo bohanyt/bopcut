@@ -121,3 +121,4 @@ green host: contracts, crash, tests of the features 162s
 green subject keys 21s
 green server on the real module 260s
 green subject kept 109s
+green subject together 31s
