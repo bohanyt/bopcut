@@ -308,3 +308,26 @@ test "the last keyframe of a clip and the first of the next both have a mark" {
     let first = p.rect(marks_of(1).child("lane 0").child("c2 key c2:opacity:0"))
     assert last.w >= 6.0 && first.w >= 6.0 && last.x + last.w == first.x && first.x == SIDE + 120.0
 }
+
+/// How long the clip is, in ticks.
+fn Page.long(p: Page) -> i64 { if p.app.scene().clip("c2") is .Some(c) { c.duration.ticks } else { 0 } }
+
+test "the edge of a clip with a keyframe on it trims, and the keyframe is held on its lane" {
+    let p = open()
+    p.sets("opacity", "[[0,0],[2,1],[4.2,0.5]]")
+    p.press(clip(1, 2))
+    let r = p.rect(clip(1, 2))
+    let (was, keys) = (p.long(), p.keys_at("opacity"))
+    p.drag(r.x + r.w - 2.0, r.y + r.h / 2.0, -40.0)
+    assert p.long() == was - 120000
+    p.letter('z', CTRL)
+    assert p.long() == was && p.keys_at("opacity") == keys
+    // One inside the clip moves as before.
+    p.drag(r.x + 80.0, r.y + r.h / 2.0, 20.0)
+    assert p.keys_at("opacity") == [0i64, 2500, 4200]
+    p.letter('z', CTRL)
+    p.letter('u', 0)
+    let mark = p.rect(key_mark(0, "opacity:504000"))
+    p.drag(mark.x + 7.0, mark.y + 10.0, -40.0)
+    assert p.keys_at("opacity") == [0i64, 2000, 3200] && p.long() == was
+}

@@ -754,16 +754,20 @@ priv fn draw_stacks(s: Editor, t: project.Track, all: Vec<Placed>, h: f32, mut v
         if a > end { v.spacer("to ${c.id} ${one.name}", px(a - end), .Fill) }
         end = b
         let middle = one.x - a
+        // A mark on the edge of its clip leaves that to who trims: a slow zoom has one at both ends. Its lane holds it.
+        let on_edge = lane.is_empty() && grip_at(one.x - s.x_of(c.start.ticks), s.points(c.duration.ticks), true, true) != .Body
         v.stack("${c.id} ${one.name}", ui.Box { w: px(b - a), h: px(h) }) { mut v =>
-            v.on_click(.PickMark { clip: c.id.clone(), lane: lane.clone(), from: one.from, to: one.to })
-            v.describe(if one.picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-            tell(mut v, s.mark_told(c, lane, one), b - a)
+            if !on_edge {
+                v.on_click(.PickMark { clip: c.id.clone(), lane: lane.clone(), from: one.from, to: one.to })
+                v.describe(if one.picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                tell(mut v, s.mark_told(c, lane, one), b - a)
+            }
             v.canvas_static("mark", ui.Size { w: b - a, h }) { mut g =>
                 diamond(mut g, middle, h / 2.0, MARK / 2.0 + 1.0, ui.Color.from_rgb(0x000000, 0.75))
                 diamond(mut g, middle, h / 2.0, MARK / 2.0 - 0.5, if one.picked { accent } else { rgb(0xffffff) })
             }
         }
-        v.on_input({ move e => mark_input(s, c, lane, one, move e) })
+        if on_edge { v.decorative() } else { v.on_input({ move e => mark_input(s, c, lane, one, move e) }) }
     }
 }
 
