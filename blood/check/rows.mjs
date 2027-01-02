@@ -73,6 +73,8 @@ function film(chance) {
 			if (chance() < 0.04) clip.hidden = true;
 			if (chance() < 0.04) clip.groupId = chance() < 0.5 ? "one" : "two";
 			if (chance() < 0.05) clip.startTime += S;
+			// A compound clip without a name shows that of its scene.
+			if (clip.type === "compound" && chance() < 0.5) clip.name = "";
 		}
 	}
 	const face = { ...structuredClone(main.elements[2]), id: "face", params: { "half.of": main.elements[2].id } };
@@ -88,7 +90,10 @@ for (let seed = from; seed < from + count; seed++) {
 	const at = await open();
 	const did = [];
 	const press = (part, key) => at.tell({ kind: "press", part, key });
-	const settings = (style, lang) => at.tell({ kind: "settings", text: JSON.stringify({ style, lang, upper: 0, bin: 0, settings: 0, given: [], taken: [] }) });
+	const settings = (style, lang, shade) => at.tell({ kind: "settings", text: JSON.stringify({ style, lang, shade, upper: 0, bin: 0, settings: 0, given: [], taken: [] }) });
+	/** Somebody else, or an AI, changes the project. */
+	const elsewhere = (...edits) => at.call({ do: "run", label: "Change", mode: "forced" }, JSON.stringify(edits));
+	const inside = (edit) => elsewhere({ scene: `in${chance() < 0.5 ? 0 : 1}`, ...edit });
 	const reopen = () => {
 		at.call({ do: "open", as: "alone" }, film(chance));
 		at.tell({ kind: "media", list: filesOf(longFiles(40)) });
@@ -140,7 +145,32 @@ for (let seed = from; seed < from + count; seed++) {
 			at.tell({ kind: "playedTo", at: S });
 			at.tell({ kind: "pause" });
 		},
-		style: () => settings(pick(["plain", "capcut", "premiere"]), pick(["en", "id"])),
+		style: () => settings(pick(["plain", "capcut", "premiere"]), pick(["en", "id"]), pick(["light", "dark", "system"])),
+		outside: () => at.tell({ kind: "outside", light: chance() < 0.5 }),
+		hands: () => at.tell({ kind: "hands", fingers: chance() < 0.5, phone: false, sideways: false, typing: false }),
+		all: () => press("bar", "select-all"),
+		/** One of the small buttons before the tracks. */
+		state() {
+			const buttons = at.step().controls.filter(({ name, rect }) => rect[0] < 170 && /^(Mute|Unmute|Hide|Show|Lock|Unlock|Bisukan|Bunyikan|Sembunyikan|Tampilkan|Kunci|Buka kunci) /.test(name));
+			if (!buttons.length) return;
+			const [x, y, w, h] = pick(buttons).rect;
+			at.step(EV.move, x + w / 2, y + h / 2);
+			at.step(EV.down, x + w / 2, y + h / 2);
+			at.step(EV.up, x + w / 2, y + h / 2);
+		},
+		/** What is in a compound clip, and what its scene is called. */
+		inside() {
+			const k = chance() < 0.5 ? 0 : 1;
+			const hidden = chance() < 0.5;
+			elsewhere(...["a", "b"].map((part) => ({ do: "setClip", scene: `in${k}`, id: `in${k}${part}`, set: "hidden", to: hidden })));
+		},
+		rename: () => inside({ do: "setScene", set: "name", to: `Card ${did.length}` }),
+		/** The card that finds the shots of a clip marks them on it. */
+		shots() {
+			const k = Math.floor(chance() * 6);
+			const marks = Math.floor(chance() * 4);
+			at.tell({ kind: "shots", clip: `c${k}`, at: Array.from({ length: marks }, (_, i) => (k * 18 + 3 + 4 * i) * S), off: Array.from({ length: marks }, () => chance() < 0.3) });
+		},
 		files: () => at.tell({ kind: "media", list: [{ id: pick(["m1", "m3", "s1"]), name: `file ${did.length}`, len: 99 * S, first: 90_000 + 100 * did.length, count: chance() < 0.5 ? 99 : 0, sound: chance() < 0.5 }] }),
 		gone: () => at.tell({ kind: "known", field: "media", json: JSON.stringify([{ id: pick(["m2", "v3"]), name: "x", kind: "video", missing: chance() < 0.7 }]) }),
 		widths() {
