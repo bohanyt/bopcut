@@ -77,7 +77,7 @@ test "the first video of a project gives it its shape, 1080 at most, until someb
 
 test "the film has the usual rate that is nearest to that of its first video" {
     let p = untouched("main m:")
-    for (rate, film) in [(23.976, 24), (25.0, 25), (29.97, 30), (28.4, 30), (50.0, 50), (59.94, 60), (57.1, 60), (240.0, 60), (15.0, 24)] { assert framed(p, 1920.0, 1080.0, rate)? == "1920x1080 $film" }
+    for (rate, film) in [(23.976f64, 24i32), (25.0, 25), (29.97, 30), (28.4, 30), (50.0, 50), (59.94, 60), (57.1, 60), (240.0, 60), (15.0, 24)] { assert framed(p, 1920.0, 1080.0, rate)? == "1920x1080 $film" }
     assert after_file(p, 1000.0, 1000.0, 60.0, true)? == "1080x1080 30"
 }
 
