@@ -3,7 +3,7 @@
 namespace export
 
 /// `name` is that of the file it is about, for a person who has to find it.
-priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str, name: str = "", file: str = "" }
+priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str, name: str = "", file: str = "", send: str = "", word: str = "" }
 
 /// All that a check looks at.
 priv struct Look {
@@ -96,9 +96,22 @@ priv fn folded(all: Vec<Finding>) -> Vec<str> {
         if alike < 3 { out.push(f.say.clone()); continue }
         if told.contains(f.kind) { continue }
         told.push(f.kind.clone())
+        if in_one(all, f.kind) is .Some(line) { out.push(line.clone()); continue }
         out.push("${alike} like this, the first: ${f.say}${others(all, f)}")
     }
     out
+}
+
+/// Findings of a kind that one list puts right, or none. Each operation moves what comes after it, so the last is the first
+/// to be sent: the seconds of the others still hold then.
+priv fn in_one(all: Vec<Finding>, kind: str) -> Option<str> {
+    let same: Vec<u64> = [i for i in 0..all.len() if all[i].kind == kind]
+    if same.any({ i => all[i].send.is_empty() }) { return .None }
+    let ops: Vec<str> = []
+    let names: Vec<str> = []
+    for n in 0..same.len() { names.push(all[same[n]].word.clone()); ops.push(all[same[same.len() - 1 - n]].send.clone()) }
+    if ops.len() > MOST_NAMED { return .None }
+    .Some("${same.len()} words are cut off where their clips begin or end: ${std.text.join(names, ", ")}. To have them whole send these in this order, or leave out what is meant so: ${std.text.join(ops, " ")}")
 }
 
 /// So many of the clips that have the same are named.
@@ -530,6 +543,13 @@ priv fn is_same_sound(a: picture.Sound, b: picture.Sound, from: tempo.Time, to: 
     heard * 2 > MOMENTS
 }
 
+/// The operation that a line says to send, when it is one trim.
+priv fn op_in(line: str) -> str {
+    let from = line.find("{\"do\":\"agent.trim\"") ?? return ""
+    let to = line.find("}") ?? return ""
+    line[from..to + 1].clone()
+}
+
 /// Words that an edit cut in two. Clips that go on from each other in the file cut nothing.
 priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     if look.recorded.is_empty() { return }
@@ -562,12 +582,12 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                         // No room for the whole word: it is the first clip, or one is right before it.
                         "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(later)}} to begin after it"
                     } else if start < tempo.Time.ZERO { "Move it later first, then make its start earlier with agent.trim, or start after the word" } else { "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(start)}}, or start after the word" }
-                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}." })
+                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), word: "\"${w.text}\" at ${sec(c.start)} s", send: op_in(fix), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}." })
                 }
                 // Where a picture stands still in the word, the clip after it says so.
                 if from < closes && closes < to && !goes_on(s, file, c.end(), closes, true) && !is_held(t, file, c.end(), closes) && c.end() <= look.part.to {
                     let end = c.end().add(speed.time_between(closes, tempo.Time.seconds(w.end)))
-                    out.push(Finding { kind: "cut-word", from: c.end(), to: c.end(), clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.end())} s, where the clip \"${c.id}\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}, or end before the word." })
+                    out.push(Finding { kind: "cut-word", from: c.end(), to: c.end(), clip: c.id.clone(), word: "\"${w.text}\" at ${sec(c.end())} s", send: "{\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}", say: "The word \"${w.text}\" is cut off at ${sec(c.end())} s, where the clip \"${c.id}\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}, or end before the word." })
                 }
             }
         }

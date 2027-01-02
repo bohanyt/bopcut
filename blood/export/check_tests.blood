@@ -545,6 +545,21 @@ test "a small picture on a text, and the corner that is free" {
     assert found(with_picture(p, small("logo", 0.6, -160.0, -100.0), true), line) == "picture-on-text 1-4 logo"
 }
 
+test "words that are cut off are put right with one list, the last of them first" {
+    let line = r#"{"words":{"rec":[["one",0.8,1.3],["two",2.8,3.4],["three",4.7,5.2]]}}"#
+    let parts: Vec<project.Clip> = []
+    for i in 0..3u64 {
+        let v = video("p${i}", i.to_f64(), 1.0)
+        v.content = .Sound("rec")
+        v.trim_start = at(2.0 * i.to_f64())
+        parts.push(v)
+    }
+    let p = film(640.0, 360.0, [video("a", 0.0, 3.0)], [], parts)
+    let all = told(p, line)
+    assert all.contains("3 words are cut off where their clips begin or end: \"one\" at 1 s, \"two\" at 2 s, \"three\" at 3 s.")
+    assert all.contains("leave out what is meant so: {\"do\":\"agent.trim\",\"clip\":\"p2\",\"end\":3.2} {\"do\":\"agent.trim\",\"clip\":\"p1\",\"end\":2.4} {\"do\":\"agent.trim\",\"clip\":\"p0\",\"end\":1.3}")
+}
+
 test "three alike are one line" {
     let texts = [words("t${i}", "Hello there", 1.0 + i.to_f64(), 1.0, 700.0, 0.0) for i in 0..4u64]
     let p = film(640.0, 360.0, [video("a", 0.0, 8.0)], move texts, [])
