@@ -79,6 +79,11 @@ export default async function (_, check) {
 		presses++;
 		await page.click(x, y);
 	};
+	const twice = async ([x, y]) => {
+		presses += 2;
+		await tab.mouse.dblclick(x, y);
+		await page.wait();
+	};
 	const key = async (name) => {
 		presses++;
 		await page.key(name);
@@ -302,6 +307,107 @@ export default async function (_, check) {
 			return counted();
 		});
 
+		await check("the song that goes on after the film does not make the film small when it is opened again", async () => {
+			const [first, last] = [await clip("VID"), await clip("VID", 1)];
+			if (last.x + last.width - first.x < 400) throw Error(`the film is ${Math.round(last.x + last.width - first.x)} points wide`);
+		});
+
+		await check("two presses on a text of the timeline open its words, and so does Enter", async () => {
+			const words = async () => (await film()).texts[0][0];
+			const { x, y, width, height } = await clip("Look");
+			await twice([x + width / 2, y + height / 2]);
+			await page.wait(300);
+			await type("See you");
+			equal(await words(), "See you", "the words after two presses");
+			await key("Escape");
+			await key("Enter");
+			await page.wait(300);
+			await type("So long");
+			equal(await words(), "So long", "the words after Enter");
+			await key("Escape");
+			return counted();
+		});
+
+		await check("who presses a button twice gets what one press gives: the film plays, and one text comes", async () => {
+			await twice(await middle('button[aria-label="Play"]'));
+			equal((await page.report()).playing, true, "playing after two presses");
+			await page.wait(600);
+			await twice(await middle('button[aria-label="Pause"]'));
+			equal((await page.report()).playing, false, "playing after two more");
+			const { length } = (await film()).texts;
+			await click(await middle('#tabs button[aria-label="Text"]'));
+			await twice(await middle("#bin .sample"));
+			equal((await film()).texts.length, length + 1, "texts after two presses");
+			// A button that takes one step more with each press still does.
+			await page.wait(600);
+			const was = JSON.stringify(await film());
+			await twice(await middle('#bar [data-key="undo"]'));
+			equal((await film()).texts[0][0] === "So long", false, "two steps are taken back");
+			await page.wait(600);
+			await twice(await middle('#bar [data-key="redo"]'));
+			equal(JSON.stringify(await film()), was, "the film after undo and redo");
+			await page.wait(600);
+			await twice(await middle('#bar [data-key="undo"]'));
+		});
+
+		await check("the export opens with two presses, Enter starts it, and two presses on its button do not stop it", async () => {
+			await page.wait(600);
+			await twice(await middle('#head [data-key="export"]'));
+			await page.until(() => /^About/.test(document.querySelector("#export[open] footer .line")?.textContent), "the plan", 20000);
+			equal(await tab.evaluate(() => document.activeElement.matches("#export .go")), true, "the button that exports has the keys");
+			await twice(await middle("#export .go"));
+			equal(await tab.evaluate(() => document.querySelector("#export .go").textContent), "Stop", "its button while it writes");
+			await page.wait(600);
+			await click(await middle("#export .go"));
+			await page.until(() => document.querySelector("#export .go").textContent === "Export", "the end of it", 10000);
+			await key("Escape");
+		});
+
+		await check("the music has a button for a song of one's own, and two presses open one window", async () => {
+			const sounds = async () => (await film()).sounds.length;
+			const before = await sounds();
+			let windows = 0;
+			const count = () => windows++;
+			tab.on("filechooser", count);
+			await click(await middle('#tabs button[aria-label="Sounds"]'));
+			await click(await middle('#bin-places [data-part="music"]'));
+			const chooser = tab.waitForEvent("filechooser");
+			await twice(await middle('#bin [data-key="bring sound"]'));
+			await (await chooser).setFiles(`${files}/song.mp3`);
+			await page.until((n) => JSON.parse(editor.projectText()).scenes[0].tracks.audio.flatMap(({ elements }) => elements).length === n, "the song", 15000, before + 1);
+			tab.off("filechooser", count);
+			equal(windows, 1, "windows for files");
+			await page.look("own song");
+			await page.key("Control+z");
+			equal(await sounds(), before, "songs after undo");
+		});
+
+		await check("a folder is what lies in it, as one step and seen from its start, and one without a film says so", async () => {
+			fs.mkdirSync(`${files}/Holiday/more`, { recursive: true });
+			fs.mkdirSync(`${files}/Papers`);
+			fs.copyFileSync(`${files}/VID_20270101_120000.mp4`, `${files}/Holiday/a.mp4`);
+			fs.copyFileSync(`${files}/turned.mp4`, `${files}/Holiday/more/b.mp4`);
+			for (const folder of ["Holiday", "Papers"]) fs.copyFileSync(`${files}/letter.docx`, `${files}/${folder}/letter.docx`);
+			await tab.evaluate(() => editor.seat().settled());
+			const back = tab.url();
+			await tab.goto(`${editor.at}/`);
+			await tab.locator("li a").first().waitFor();
+			await drop(["Papers"], [600, 400]);
+			await page.until(() => document.querySelector("#line").textContent === "No video, picture or sound in Papers", "a line about the folder");
+			await page.wait(200);
+			await drop(["Holiday"], [600, 400]);
+			await tab.waitForURL(/shared=/, { timeout: 20000 });
+			await inEditor(2);
+			await page.wait(500);
+			equal(JSON.stringify((await film()).main), '[["a.mp4",0,12],["b.mp4",12,3]]', "the film");
+			equal((await page.report()).scroll, 0, "what is scrolled away");
+			await page.look("folder");
+			await page.key("Control+z");
+			equal((await page.report()).clips, 0, "clips after one step back");
+			await tab.goto(back);
+			await inEditor(4);
+		});
+
 		await check("in Indonesian and in a low window nothing hangs out", async () => {
 			await tab.evaluate(() => localStorage.setItem("editor.settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("editor.settings")), lang: "id" })));
 			await tab.setViewportSize({ width: 1093, height: 560 });
@@ -317,7 +423,7 @@ export default async function (_, check) {
 		});
 		await check("no errors in the tab", () => {
 			// The video that needs FFmpeg is refused once, and what was being read when the page is left is cut off.
-			page.errors = page.errors.filter((error) => !/remake=1|Retrying failed fetch/.test(error));
+			page.errors = page.errors.filter((error) => !/remake=1|Retrying failed fetch|reading response stream/.test(error));
 			page.noErrors();
 		});
 	} finally {
