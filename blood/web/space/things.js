@@ -31,9 +31,10 @@ export class Things {
 	}
 
 	/**
-	 * The scene at a second: `{ sight, camera, things, hits }`, from the lowest clip up, or null when it is no 3D scene.
+	 * The scene at a second: `{ sight, camera, things, texts, hits }`, from the lowest clip up, or null when it is no 3D scene.
 	 * `camera` is that of the film; the sight has `view` in its place where somebody looks around. `size(name)` says how
-	 * large a file is, `texts(clips)` how large texts are, as `player.textSizes`.
+	 * large a file is, `texts(clips)` how large texts are, as `player.textSizes`. The `texts` of the answer are all that are
+	 * there: one whose size nobody knows yet is not among the things.
 	 */
 	at(second, { size, texts, view = null }) {
 		const frame = this.#look.frame(second);
@@ -46,7 +47,8 @@ export class Things {
 		const filming = layers.findLast(({ source, name }) => source === "graphic" && name === "camera3d");
 		const camera = filming ? cameraOf(filming, filming.look, unit) : REST_CAMERA;
 		const sight = { camera: view ?? camera, canvas };
-		const written = texts(layers.flatMap(({ source, clip }) => (source === "text" ? [clip] : [])));
+		const all = layers.flatMap(({ source, clip }) => (source === "text" ? [clip] : []));
+		const written = texts(all);
 		const stands = new Map();
 		const things = layers.flatMap((layer) => {
 			const tool = layer.source === "graphic" ? TOOLS[layer.name] : null;
@@ -55,7 +57,7 @@ export class Things {
 			const card = cardOf(layer, sight, { size, written });
 			return card ? [card] : [];
 		});
-		return { sight, camera, things, hits: (thing, ray) => this.#hits(stands.get(thing.clip), ray, canvas, unit) };
+		return { sight, camera, things, texts: all, hits: (thing, ray) => this.#hits(stands.get(thing.clip), ray, canvas, unit) };
 	}
 
 	free() {

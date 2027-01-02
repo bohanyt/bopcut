@@ -232,6 +232,7 @@ export class Texts {
 	#of = new WeakMap();
 	#early = new Early();
 	#standing = new WeakMap();
+	#blocks = new WeakMap();
 	#ink = makeCanvas(8, 8).getContext("2d");
 	/** The canvas beside each pen. */
 	#scratches = new Map();
@@ -706,6 +707,21 @@ export class Texts {
 		const shift = fitWidth > 0 && grow === "up" ? -taller : fitWidth > 0 && grow === "down" ? taller : 0;
 		const inked = { says, font: fontOf(style, px), kerning: style.fontKerning, caseOf: (text) => cased(text, style.textCase), bump: style["caption.activeScale"] || 1 };
 		return { ...inked, lines: made.lines, px, spacing, space: made.space, ascent, descent, box, left: -width * from, width, height, shift, isCaption, count: index };
+	}
+
+	/** `block` of the source of a text, without painting it: the same one while the text shows the same, null while its font is on its way. */
+	block(layer, frame) {
+		let entry = this.#blocks.get(layer);
+		if (!entry) this.#blocks.set(layer, (entry = { a: -1, b: -1, style: {}, block: null }));
+		const { a, b } = this.#signOf(layer, frame, 1);
+		if (a === entry.a && b === entry.b && entry.block) return entry.block;
+		const style = this.#styleOf(entry, layer);
+		if (!this.#hasLetters(style, layer)) return null;
+		const made = this.#layout(style, layer, frame);
+		if (style["ticker.at"] > STILL) running(made, frame.width, style["ticker.at"], this.#width(GAP));
+		Object.assign(entry, { a, b, block: [0, 0, 0, 0] });
+		blockOf(made, made.box.padX, made.box.padY, entry.block);
+		return entry.block;
 	}
 
 	#paint(entry, style, layer, frame, sharp) {
