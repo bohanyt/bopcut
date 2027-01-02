@@ -1,14 +1,18 @@
 // The menu of a file in the bin: a new name, another place for a file that is gone, and out of the project. That of a
-// folder: newer versions of the project's files out of it, and to close it.
+// folder: newer versions of the project's files out of it, and to close it. And that of several chosen files (chosen.js):
+// what makes sense for all of them, and nothing else.
 import { findAgain, renewFrom } from "./again.js";
-import { send } from "./bridge.js";
+import { goesOnTimeline, placeFiles } from "./bin.js";
+import { projectText, send } from "./bridge.js";
+import { choosesIn } from "./choosing.js";
+import { allChosen, choose, chooseByTaps, isChosen, offersTaps, takeForMenu } from "./chosen.js";
 import { missingFiles, RELINK } from "./missing.js";
 import { closeFolder, folderAt } from "./folders.js";
 import { media } from "./media.js";
 import { canHear, hearFile } from "./needs.js";
 import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
-import { camerasItem } from "./recordings.js";
+import { camerasItem, camerasOfChosen } from "./recordings.js";
 import { fullOf, getFull } from "./full.js";
 import { templateItems } from "./templates.js";
 import { openTrimmer } from "./trimmer.js";
@@ -22,13 +26,21 @@ export function tileMenus(bin) {
 	document.body.append(menu);
 	const open = (event) => {
 		const tile = event.target.closest('.tile, .more, [data-key^="template:own:"]');
-		const items = (tile && (tile.dataset.key?.startsWith("template:") ? templateItems(tile.dataset.key) : itemsOf(tile, tile.dataset.key))) ?? [];
+		if (!tile) return;
+		const key = tile.dataset.key;
+		if (tile.matches("[data-many]")) takeForMenu(key);
+		const all = isChosen(key) ? allChosen() : [];
+		// A key opens it at the tile.
+		const at = event.clientX || event.clientY ? event : null;
+		show(all.length > 1 ? itemsOfMany(all) : key?.startsWith("template:") ? templateItems(key) : [...tapsItem(tile, key), ...itemsOf(tile, key)], tile, at);
+	};
+	/** `beside`: the element it belongs to, where there is no point `at` of the window. */
+	const show = (items, beside, at = null) => {
 		if (!items.length) return;
 		menu.replaceChildren(...items.map(([label, does]) => itemOf(menu, label, does)));
 		menu.showPopover();
-		// A key opens it at the tile.
-		const box = tile.getBoundingClientRect();
-		const [x, y] = event.clientX || event.clientY ? [event.clientX, event.clientY] : [box.left, box.bottom];
+		const box = beside.getBoundingClientRect();
+		const [x, y] = at ? [at.clientX, at.clientY] : [box.left, box.bottom];
 		const { width, height } = menu.getBoundingClientRect();
 		menu.style.left = `${Math.max(0, Math.min(x, innerWidth - width))}px`;
 		menu.style.top = `${Math.max(0, Math.min(y, innerHeight - height))}px`;
@@ -99,6 +111,77 @@ export function tileMenus(bin) {
 		event.preventDefault();
 		all.at(to % all.length).focus();
 	});
+	choosesIn(bin, { add: addAll, remove: (keys) => removeAll(filesOf(keys)), goes: goesOnTimeline, menu: (keys, button) => keys.length && show(keys.length > 1 ? itemsOfMany(keys) : itemsOf(tileOf(bin, keys[0]), keys[0]), button) });
+}
+
+const tileOf = (bin, key) => bin.querySelector(`[data-key="${CSS.escape(key)}"]`);
+/** Under fingers a long press leads to choosing: after it a tap is enough. */
+const tapsItem = (tile, key) => (tile.matches("[data-many]") && offersTaps() ? [[say("Choose several", "Pilih beberapa"), () => chooseByTaps(key)]] : []);
+
+const canGetWords = (key) => {
+	const there = media.get(key);
+	return !!there?.url && ["video", "sound"].includes(there.what) && there.unheard !== false && !there.silent && canHear();
+};
+/** Those of them that the project has and can let go. What only its clips know is not in its list. */
+const filesOf = (keys) => (isShared() ? keys.map((key) => media.get(key)?.info ?? missingFiles().find(({ id, lost }) => id === key && !lost)).filter(Boolean) : []);
+
+/** The menu of several files. Each line that is not for all of them says for how many. */
+function itemsOfMany(keys) {
+	const items = [];
+	const go = keys.filter(goesOnTimeline);
+	if (go.length) items.push([say(`Add ${go.length} to the timeline`, `Tambah ${go.length} ke timeline`), () => addAll(keys)]);
+	const cameras = camerasOfChosen();
+	if (cameras) items.push(cameras);
+	const unheard = keys.filter(canGetWords);
+	if (unheard.length) items.push([unheard.length < keys.length ? say(`Get words of ${unheard.length}`, `Ambil kata dari ${unheard.length}`) : say("Get words", "Ambil kata"), () => hearAll(unheard)]);
+	const files = filesOf(keys);
+	if (files.length) items.push([say(`Remove ${files.length} from the project`, `Keluarkan ${files.length} dari proyek`), () => removeAll(files)]);
+	return items;
+}
+
+function addAll(keys) {
+	choose([]);
+	placeFiles(keys.filter(goesOnTimeline), 0, 0).catch((error) => note(error.message));
+}
+
+async function hearAll(ids) {
+	for (const id of ids) await hearFile(id);
+}
+
+/** How many clips of all scenes use one of these files: as their own, in a mask, or as the font of their text. */
+function usersOf(files) {
+	const names = files.flatMap(({ id }) => [id, ...(media.get(id)?.font ? [media.get(id).font.family] : [])]);
+	const tracks = JSON.parse(projectText()).scenes.flatMap(({ tracks: { overlay = [], main, audio = [] } }) => [...overlay, ...(main ? [main] : []), ...audio]);
+	return tracks.flatMap(({ elements = [] }) => elements).filter((clip) => {
+		const text = JSON.stringify({ ...clip, id: "" });
+		// "mask-1 0 4.5;mask-2 4.5 9": the masks of a clip and the seconds they are for.
+		return names.some((name) => text.includes(JSON.stringify(name)) || text.includes(`"${name} `) || text.includes(`;${name} `));
+	}).length;
+}
+
+/** Takes files out of the project. Those that clips use stay, and that is said once. */
+async function removeAll(files) {
+	if (!files.length) return;
+	if (files.length === 1) return remove(files[0]);
+	const stay = [];
+	let gone = 0;
+	for (const file of files) {
+		// The server would refuse it.
+		if (usersOf([file])) stay.push(file);
+		else
+			try {
+				await askMedia({ do: "remove", media: file.id });
+				gone++;
+			} catch (error) {
+				if (!error.refused) return note(error.message);
+				stay.push(file);
+			}
+	}
+	const taken = say(`${gone} ${gone === 1 ? "file" : "files"} removed.`, `${gone} file dikeluarkan.`);
+	if (!stay.length) return note(taken);
+	const clips = usersOf(stay);
+	const why = clips === 1 ? say(`1 clip still uses ${stay.length === 1 ? stay[0].name : `${stay.length} files`}. Delete that clip first.`, `1 klip masih memakai ${stay.length === 1 ? stay[0].name : `${stay.length} file`}. Hapus klipnya dulu.`) : say(`${clips} clips still use ${stay.length === 1 ? stay[0].name : `${stay.length} files`}. Delete those clips first.`, `${clips} klip masih memakai ${stay.length === 1 ? stay[0].name : `${stay.length} file`}. Hapus klipnya dulu.`);
+	note(gone ? `${taken} ${why}` : why);
 }
 
 function itemsOf(tile, key) {

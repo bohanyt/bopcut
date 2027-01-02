@@ -46,6 +46,7 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | The wave beside each setting, also in the panels of other packages (`moves.blood`) | `sway`, `loop`, `wiggle`, `spring`, `follow`, `stop`, `bake`, and `tune` for its numbers | the tests of `moves_tests.blood` |
 | Previous and next keyframe | Answers `"at"` in ticks: the page puts the playhead there | keyframes at the playhead |
 | Easing: the way from the keyframe at the playhead to the next one, as a graph with two handles (`web/easing.js`) and the ready ones under it | `ease`, with a name or the four numbers of the handles | keyframes at the playhead |
+| A curve of one's own, whoever made it: kept for every project, and taken away (`own_curves.blood`) | `"library"` of the answer; `animation.kinds` names them to an agent | a curve of one's own is kept |
 | Repeat, remove all keyframes | `loop`, `clear` | keyframes at the playhead |
 | Handheld camera, its strength | `held` | filmed by hand in the tab |
 | Shake at the playhead, one more, strength, speed | `shake` | shakes at the playhead |

@@ -69,6 +69,10 @@ priv fn kinds(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if !feature.has(ask, "clip") && !feature.has(ask, "clips") {
         let lines: Vec<str> = [x.clone() for x in LINES]
         lines.push("Curves: ${EASES}.")
+        let own = kept_curves(ask)
+        let said: Vec<str> = []
+        for x in own { said.push("[${x.replace(" ", ",")}]") }
+        if !said.is_empty() { lines.push("Curves the person kept: ${std.text.join(said, ", ")}.") }
         lines.push("Animations:")
         lines.append_move(preset_lines())
         v.count("animations", preset_lines().len())

@@ -128,6 +128,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let key = field_text(ask, "key")? ?? ""
     let given = std.text.from_utf8_lossy(body)
     let value = given.trim().clone()
+    if key == "keepCurve" || key == "dropCurve" { return keep_curve(ask, sheet, value, key == "keepCurve")? }
     if moves_key(key) is .Some(of) { return move_itself(sheet, p, s, picked(ask, s)?, of, value, playhead(ask)?)? }
     let ids = movable(s, picked(ask, s)?)
     if ids.is_empty() { fail sheet.nothing_picked() }

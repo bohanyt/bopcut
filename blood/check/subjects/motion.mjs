@@ -198,6 +198,65 @@ export default async function (page, check) {
 		await page.look("keyframe");
 	});
 
+	await check("a curve shaped by hand is kept beside the ready ones, used again and taken away", async () => {
+		const mark = tab.locator('#settings [data-key="scale"] .mark');
+		await page.seek(14000);
+		// Another size there: between two equal ones there is no way to shape.
+		const size = tab.locator('#settings [data-key="scale"] input[role="spinbutton"]');
+		await size.fill("150");
+		await size.press("Enter");
+		await page.wait();
+		equal(await mark.getAttribute("aria-pressed"), "true", `the second keyframe (${await note()})`);
+		await page.press("Previous keyframe", "#settings");
+		const graph = tab.locator("#settings .easing .graph");
+		if (!(await graph.isVisible())) await tab.locator("#settings button.more", { hasText: "More keyframes" }).click();
+		const own = tab.locator('#settings .easing [data-way*=" "]');
+		const linear = tab.locator('#settings .easing [data-way="linear"]');
+		const keep = tab.locator("#settings .easing .keep");
+		const count = async (wanted, when) => {
+			for (let i = 0; i < 40 && (await own.count()) !== wanted; i++) await page.wait(50);
+			equal(await own.count(), wanted, `curves of the person ${when} (${await note()})`);
+		};
+		await linear.click();
+		await page.wait();
+		equal(await keep.isVisible(), false, "the button to keep a ready one");
+		await graph.locator("circle").first().focus();
+		for (let i = 0; i < 10; i++) await page.key("ArrowUp");
+		equal(await keep.isVisible(), true, "the button to keep this one");
+		await page.look("curve-by-hand");
+		await keep.click();
+		await count(1, "after it was kept");
+		equal((await own.textContent()).trim(), "Yours 1", "its name");
+		equal(await own.getAttribute("aria-pressed"), "true", "it is the one of this keyframe");
+		equal(await keep.isVisible(), false, "the button once it is kept");
+		await linear.click();
+		await page.wait();
+		equal(await own.getAttribute("aria-pressed"), "false", "after another one was pressed");
+		await own.click();
+		await page.wait();
+		equal(await own.getAttribute("aria-pressed"), "true", "after it was pressed");
+		await page.look("curve-kept");
+		await page.key("Control+z");
+		equal(`${await own.count()}, ${await linear.getAttribute("aria-pressed")}`, "1, true", "it stays when the project goes a step back");
+		await settle("plain", "id");
+		equal((await own.textContent()).trim(), "Punyamu 1", "its name in Indonesian");
+		equal(await keep.getAttribute("aria-label"), "Simpan kurva ini", "the button in Indonesian");
+		await page.look("curve-kept-id");
+		await settle("plain");
+		await own.click();
+		await page.wait();
+		await own.focus();
+		await page.key("Delete");
+		await count(0, "after Delete");
+		equal(!!(await one("c4")), true, "the clip is still there");
+		// Its keyframe has it still, so it can be kept again.
+		await keep.click();
+		await count(1, "after it was kept again");
+		await own.hover();
+		await own.locator(".away").click();
+		await count(0, "after the press on its cross");
+	});
+
 	await check("a filter and an effect are put on from the bin", async () => {
 		await page.press("Effects", "#tabs");
 		await tab.locator('#bin .panel input[type="search"]').fill("blur");

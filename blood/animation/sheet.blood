@@ -88,8 +88,9 @@ pub fn Sheet.choice(mut sheet: Sheet, key: str, en: str, id: str, now: str, item
 }
 
 /// The way from one keyframe to the next, as a graph with two handles and the ready ones of `items` under it. `now` is
-/// the key of one of those, or empty for one made by hand; `four` are its handles, or empty where it has none.
-pub fn Sheet.easing(mut sheet: Sheet, key: str, en: str, id: str, now: str, four: str, items: Vec<Item>) {
+/// the key of one of those, or empty for one made by hand; `four` are its handles, or empty where it has none. An item
+/// whose key is two handles is one the person kept; with `keeps` one made by hand can be.
+pub fn Sheet.easing(mut sheet: Sheet, key: str, en: str, id: str, now: str, four: str, items: Vec<Item>, keeps: bool) {
     let label = sheet.say(en, id)
     let rows: Vec<str> = []
     for x in items {
@@ -102,6 +103,7 @@ pub fn Sheet.easing(mut sheet: Sheet, key: str, en: str, id: str, now: str, four
     v.text("side", now)
     v.text("handles", four)
     v.json("items", "[${std.text.join(rows, ",")}]")
+    if keeps { v.flag("keeps", true) }
     sheet.put("easing", key, label, v)
 }
 
