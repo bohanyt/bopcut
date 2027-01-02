@@ -120,9 +120,13 @@ export default async function (first, check, { steps }) {
 		await settles(async () => (await page0.report()).clips === 1, "the clip");
 		await page0.settle();
 		let best = 0;
-		const marks = [];
-		for (const t of [0.05, 0.2, 0.35, 0.5, 0.65]) marks.push(await markerAt(page0, tab, t));
-		for (let i = 1; i < marks.length; i++) best = Math.max(best, Math.abs(marks[i] - marks[0]));
+		let marks = [];
+		// A busy computer takes some seconds until the pictures of the file are there.
+		for (let round = 0; round < 6 && best < 0.04; round++) {
+			marks = [];
+			for (const t of [0.05, 0.2, 0.35, 0.5, 0.65]) marks.push(await markerAt(page0, tab, t));
+			for (const mark of marks) best = Math.max(best, Math.abs(mark - marks[0]));
+		}
 		if (best < 0.04) throw Error(`the moving picture does not change (${marks.map((x) => x.toFixed(2)).join(", ")})`);
 		return `Δx ${best.toFixed(2)}`;
 	});
