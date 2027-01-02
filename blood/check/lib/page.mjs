@@ -221,7 +221,7 @@ export class EditorPage {
 	/**
 	 * Pictures of what lies over the editor at `inside`, in CapCut's style or another one, in both languages and in a
 	 * narrow and a wide window. `open(say)` opens it, with `say(english, indonesian)` for the names it presses, and Escape closes it.
-	 * Fails when a control goes out of it.
+	 * Fails when a control goes out of it. The line that offers back what was thrown away only stands in the window (web/removed.js).
 	 */
 	async pictures(name, inside, open, style = "capcut") {
 		try {
@@ -238,7 +238,7 @@ export class EditorPage {
 							const { right, left } = one.getBoundingClientRect();
 							return right > box.right + 0.5 || left < box.left - 0.5 || (one.localName === "button" && one.scrollWidth > one.clientWidth + 1);
 						};
-						return [...document.querySelectorAll(`${inside} :is(button, select, input)`)].filter((one) => one.offsetParent && goesOut(one)).map((one) => one.ariaLabel || one.textContent);
+						return [...document.querySelectorAll(`${inside} :is(button, select, input)`)].filter((one) => one.offsetParent && !one.closest("#gone-line") && goesOut(one)).map((one) => one.ariaLabel || one.textContent);
 					}, inside);
 					if (out.length) throw Error(`${lang}, ${width} wide: ${out.join(", ")} go out`);
 					await this.key("Escape");
