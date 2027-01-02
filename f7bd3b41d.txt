@@ -1,4 +1,4 @@
-try-w2-convert f7bd3b41d520116d409770d548eeffa3d6313976 running 2027-01-02T08:14:54Z -
+try-w2-convert f7bd3b41d520116d409770d548eeffa3d6313976 red 2027-01-02T08:14:54Z 2027-01-02T08:26:58Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 21s
 green packages beside the page 0s
@@ -24,4 +24,26 @@ red subject spoken (not finished in the 12 minutes of the bench: did not begin; 
 red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+red subject scrub 84s
+    ! FAIL  plain: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 2 pictures for 30 presses, one takes 155 ms, the last place was drawn after 822 ms and the number of the time came at most 381 ms after its key)  at scrub.mjs:50
+    ! FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 3 pictures for 30 presses, one takes 149 ms, the last place was drawn after 854 ms and the number of the time came at most 581 ms after its key)  at scrub.mjs:50
+    ! 8 checks, 2 failed, 62 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | scrub
+    |   warning: [.WebGL-0x5ac00d31800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   FAIL  plain: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 2 pictures for 30 presses, one takes 155 ms, the last place was drawn after 822 ms and the number of the time came at most 381 ms after its key)  at scrub.mjs:50
+    |   FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 3 pictures for 30 presses, one takes 149 ms, the last place was drawn after 854 ms and the number of the time came at most 581 ms after its key)  at scrub.mjs:50
+    |   warning: [.WebGL-0x5ac084f4200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   ok    space: a held key does not fall behind, and the picture that stays is the one of its place  (2 pictures for 30 presses, one takes 260 ms, the last place was drawn after 885 ms and the number of the time came at most 477 ms after its key)
+    |   ok    a playhead that is pulled, and a press far away, end at a whole picture of their place  (5 pictures for 30 moves)
+    |   ok    a picture that fails is drawn once the playhead stands still
+    |   ok    in an open 3D scene a text that was not in the picture before has its handles
+    |   ok    no errors in the page
+    |   ok    no errors in the page
+    |   scrub took 61.8 s
+    | 
+    | 8 checks, 2 failed, 62 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 not run (time): subject captions, sources process, space answer, subject parts, sources light, subject phone-film, sources long, subject waves, sources cutout, space building, subject cards, sources look, subject phone, subject shapes, subject pictures, space joints, sound, subject start, subject projects, subject new-voice, subject scenes, space characters, sources keeps, sources colours, subject chrome, subject first, space still, sources text, space space, sources formats, space acted, subject stills, subject stored, subject heard-words, subject clips, sources hour, subject together-film, subject like, subject keys, subject notes, space film3d, subject cameras, space letters, subject phone-windows, subject texts, sound, as nodes, space model, subject preview, subject rests, subject text, subject film, sources video, space film, sources shapes, sources show, subject styles, subject voices, subject agents, subject lines, subject files, subject sounds, subject long, sources pictures, sources server, sources export, space smooth, subject dropped, subject together, subject words, subject moments, sources sound, sources letgo, subject again
