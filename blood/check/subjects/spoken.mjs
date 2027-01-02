@@ -102,6 +102,20 @@ export default async function (first, check, { steps }) {
 		await tab.keyboard.press("2");
 		await plays(all[1].media);
 		equal(await tab.evaluate(() => document.activeElement.className), "record keeps", "what has the focus");
+		// A window that lost the focus keeps its Escape, and nothing is recorded behind it.
+		await tab.evaluate(() => {
+			const over = document.body.appendChild(Object.assign(document.createElement("dialog"), { id: "over" }));
+			over.showModal();
+			document.activeElement.blur();
+		});
+		for (const key of ["r", "Escape"]) await tab.keyboard.press(key);
+		await page.wait(200);
+		await is("review");
+		equal(await tab.evaluate(() => document.querySelector("#over").open), false, "the window after Escape");
+		await tab.evaluate(() => {
+			document.querySelector("#over").remove();
+			document.querySelector("#script .record").focus();
+		});
 		await tab.keyboard.press("Escape");
 		await idle();
 		await due("A01");

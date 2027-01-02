@@ -331,7 +331,9 @@ export function recordVoices(view) {
 		if (isField(target)) return false;
 		const { phase } = recorder.state;
 		const isPlain = !ctrlKey && !metaKey && !altKey && !shiftKey;
-		const isHere = target === document.body || !!target.closest?.("#script, #voice-during");
+		// A window over the editor has keys of its own, and Escape ends the full screen.
+		const isFree = !document.fullscreenElement && !document.querySelector("dialog:modal");
+		const isHere = isFree && (target === document.body || !!target.closest?.("#script, #voice-during"));
 		if (phase === "review" && isPlain && isHere && reviewKey(key)) {
 			if (!repeat) reviewKey(key)();
 			return true;
