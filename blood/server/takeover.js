@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, readdir, readFile, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
-import { FETCHED, PLAIN, USUAL } from "../web/fonts/fonts.js";
+import { comesAs, FETCHED, PLAIN, USUAL } from "../web/fonts/fonts.js";
 import { SHIPPED } from "../web/fonts/list.js";
 import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
@@ -61,6 +61,8 @@ export async function preferencesIn(data, more = []) {
 	return out;
 }
 
+/** Families that come with this editor, often in one weight only. */
+const COMES = new Set(SHIPPED.map(([family]) => family.toLowerCase()));
 /** Families that need no file: those of this editor, those most computers have and nobody can fetch, and the plain ones of CSS. */
 const NEEDS_NO_FILE = new Set([PLAIN, ...USUAL.filter((family) => !FETCHED.includes(family)), ...SHIPPED.map(([family]) => family), "sans-serif", "serif", "monospace", "cursive", "system-ui"].map((family) => family.toLowerCase()));
 
@@ -390,9 +392,11 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 		// Its fonts lie outside of it there, and in the project here: all files of a family, the bold ones too.
 		for (const [key, { family, faces: used }] of familiesIn(project.scenes)) {
 			const faces = fonts.filter((one) => one.family.toLowerCase() === key);
-			if (!faces.length && !NEEDS_NO_FILE.has(key) && !has(family, used)) {
-				out.wanted.push({ family, faces: used });
-				if (!has(family, [])) out.unfound.push(family);
+			// The bold of a family may come with the editor and the plain one not: that text would be drawn bold.
+			const lacks = COMES.has(key) ? used.filter((face) => !comesAs({ family, ...face })) : NEEDS_NO_FILE.has(key) ? [] : used;
+			if (!faces.length && lacks.length && !has(family, lacks)) {
+				out.wanted.push({ family, faces: lacks });
+				if (!COMES.has(key) && !has(family, [])) out.unfound.push(family);
 			}
 			for (const { path, bytes } of faces) {
 				const named = host.message("media.name", { name: basename(path), taken: names });

@@ -20,6 +20,15 @@ export const FETCHED = ["Noto Sans", "Roboto"];
 /** Letters whose widths differ in any two fonts. */
 const PROBE = "mmMWQ@il1.,agRS";
 
+/** Families of the editor that have one weight, here as anywhere: a bold one is made by the browser. */
+const ONE_WEIGHT = ["Anton", "Bebas Neue", "Luckiest Guy"];
+
+/** Whether a font comes with the editor in just this weight (a number, or [from, to]) and slant, or has no other. */
+export const comesAs = ({ family, weight = 400, italic = false }) => {
+	const all = SHIPPED.filter(([name]) => keyOf(name) === keyOf(family));
+	return all.some(([name, has, style]) => ONE_WEIGHT.includes(name) || (has === weight && (style === "italic") === !!italic));
+};
+
 const keyOf = (family) => String(family).trim().toLowerCase();
 
 /** The families that the texts of a project name, each once. `text` is the project as it is saved. */
