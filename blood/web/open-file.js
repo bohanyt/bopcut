@@ -65,7 +65,7 @@ export async function isCutOff(file) {
 
 /** What a file is by its ending, where the computer knows no kind for it, as many do for recordings of a phone or a camera. */
 const ENDINGS = { video: /\.(mp4|m4v|mov|qt|webm|mkv|avi|3gp|3g2|mts|m2ts|ts|mpe?g|wmv|flv)$/i, audio: /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|aiff?)$/i, image: /\.(jpe?g|jfif|png|webp|gif|avif|bmp|svg)$/i };
-function kindOf({ type, name }) {
+export function kindOf({ type, name }) {
 	const [kind] = type.split("/");
 	return ENDINGS[kind] ? kind : Object.keys(ENDINGS).find((one) => ENDINGS[one].test(name));
 }

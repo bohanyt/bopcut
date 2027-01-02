@@ -2,6 +2,7 @@
 import { arrive } from "./arrive.js";
 import { ready, send } from "./bridge.js";
 import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
+import { openDropped } from "./dropped-folders.js";
 import { draggedIn, holdsFiles } from "./drop-parse.js";
 import { bringPicture, takeLink } from "./links.js";
 import { isForServer, isTable, lottieOf } from "./open-file.js";
@@ -47,25 +48,34 @@ export function acceptDrops(surface) {
 			else takeLink(link, at);
 			return;
 		}
-		if (onBin(event)) {
-			// They are seen there, whichever tab was open. Captions and fonts are for the texts, which may be the open one.
-			const isForTexts = (file) => isSubtitles(file) || /\.(ttf|otf|woff2?)$/i.test(file.name);
-			if (!files.every(isForTexts)) send({ kind: "press", part: "tabs", key: "media" });
-			bringIn(files);
-			return;
+		const inside = openDropped(event.dataTransfer);
+		if (!inside) return takeFiles(files);
+		inside.then(({ files, why }) => {
+			if (why) note(why);
+			if (files.length && ready()) takeFiles(files);
+		});
+
+		function takeFiles(files) {
+			if (onBin(event)) {
+				// They are seen there, whichever tab was open. Captions and fonts are for the texts, which may be the open one.
+				const isForTexts = (file) => isSubtitles(file) || /\.(ttf|otf|woff2?)$/i.test(file.name);
+				if (!files.every(isForTexts)) send({ kind: "press", part: "tabs", key: "media" });
+				bringIn(files);
+				return;
+			}
+			const projects = files.filter(isProjectFile);
+			// The page of projects takes a project file, and closes over it. Other files get a new project there.
+			if (onProjects(event)) {
+				const [file] = projects;
+				if (file)
+					openProjectFile(file).then((opened) => opened && send({ kind: "press", part: "projects", key: "close" }));
+				else if (files.length && isShared()) arrive({ files }, note);
+				return;
+			}
+			if (!files.length) return;
+			// Beside the timeline and the preview they go after the end, as from the bin.
+			putFiles(files, ...(isOn(surface, event) ? positionIn(surface, event) : [0, 0]));
 		}
-		const projects = files.filter(isProjectFile);
-		// The page of projects takes a project file, and closes over it. Other files get a new project there.
-		if (onProjects(event)) {
-			const [file] = projects;
-			if (file)
-				openProjectFile(file).then((opened) => opened && send({ kind: "press", part: "projects", key: "close" }));
-			else if (files.length && isShared()) arrive({ files }, note);
-			return;
-		}
-		if (!files.length) return;
-		// Beside the timeline and the preview they go after the end, as from the bin.
-		putFiles(files, ...(isOn(surface, event) ? positionIn(surface, event) : [0, 0]));
 	});
 }
 

@@ -3,6 +3,7 @@
 import "./one-press.js";
 import { arrive } from "./arrive.js";
 import { showConnect } from "./connect.js";
+import { openDropped } from "./dropped-folders.js";
 import { draggedIn, holdsFiles, holdsLink, linkIn } from "./drop-parse.js";
 import { askNew } from "./home-new.js";
 import { askAway, askName, showAbout, showMenu } from "./home-asks.js";
@@ -364,8 +365,8 @@ byId("none").querySelector("h2").textContent = say("Your first project starts he
 byId("none").prepend(sign("film"));
 byId("none").querySelector("span").textContent = say("Drop a video here, or paste a link", "Taruh video di sini, atau tempel link");
 byId("pick").textContent = say("Choose a file", "Pilih file");
-byId("pick").addEventListener("click", () => pick("", true));
 byId("pick").dataset.once = "";
+byId("pick").addEventListener("click", () => pick("", true));
 let coming = null;
 async function take(what) {
 	// What is put here meanwhile comes along.
@@ -391,6 +392,8 @@ window.addEventListener("dragleave", (event) => event.relatedTarget ?? document.
 window.addEventListener("drop", (event) => {
 	event.preventDefault();
 	document.body.classList.remove("over");
+	const inside = openDropped(event.dataTransfer);
+	if (inside) return void inside.then(({ files, why }) => (tell(why), files.length && take({ files })));
 	const { files = [], picture, link } = draggedIn(event.dataTransfer);
 	if (files.length || picture || link) take({ files, link: picture ?? link });
 });
