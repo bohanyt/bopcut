@@ -59,5 +59,6 @@ green subject like 12s
 green subject many 31s
 green subject moments 5s
 green subject notes 6s
+green subject long 124s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-cutout, blood-fonts, blood-long, blood-measure, blood-speech-card, blood-voice
