@@ -96,11 +96,11 @@ function sent(stream, response, count) {
 }
 
 /** Chrome with a page of the checks in it. `launch` goes to the driver as it is. `gpu` asks for the software graphics card the drawer's checks use. */
-export async function open(page, { gpu = false, launch = {} } = {}) {
+export async function open(page, { gpu = false, launch = {}, more = [] } = {}) {
 	const from = process.env.PLAYWRIGHT;
 	const { chromium } = await import(from ? pathToFileURL(from).href : "playwright-core");
 	// Text without coloured edges, so that the same text is the same pixels wherever it is drawn.
-	const args = ["--autoplay-policy=no-user-gesture-required", "--disable-lcd-text"];
+	const args = ["--autoplay-policy=no-user-gesture-required", "--disable-lcd-text", ...more];
 	if (gpu) args.push("--enable-unsafe-webgpu", ...(process.env.CHROME_ARGS ?? "--enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist").split(" ").filter(Boolean));
 	const chrome = await chromium.launch({ channel: "chrome", headless: true, args, ...launch });
 	const tab = await chrome.newPage();

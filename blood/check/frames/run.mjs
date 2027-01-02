@@ -64,9 +64,12 @@ const worstOf = (list) => list.reduce((a, b) => (b.worst > a.worst ? b : a));
 
 const { server } = await serve();
 const pages = new Map();
-/** The page of the check: with a card, or as if there were none. */
+/**
+ * The page of the check: with a card, or as if there were none. Then the browser draws its 2D canvases with the processor,
+ * as it does on such a computer: else they lie where a card has them, and an encoder takes them as it does those of a card.
+ */
 async function pageOf(isPlain) {
-	if (!pages.has(isPlain)) pages.set(isPlain, await open(`../frames/page.html${isPlain ? "?plain" : ""}`, { gpu: true }));
+	if (!pages.has(isPlain)) pages.set(isPlain, await open(`../frames/page.html${isPlain ? "?plain" : ""}`, { gpu: true, more: isPlain ? ["--disable-accelerated-2d-canvas"] : [] }));
 	return pages.get(isPlain).tab;
 }
 
