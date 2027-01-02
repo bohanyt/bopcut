@@ -11,3 +11,4 @@ green exports 0s
 green frames without a page 0s
 green native agent core place review scenes story timeline 87s
 green page test 1s
+green subject daily 27s
