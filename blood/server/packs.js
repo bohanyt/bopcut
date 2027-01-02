@@ -90,6 +90,9 @@ function jsonIn(path) {
 	return value;
 }
 
+/** The text style in a file: `{ name, look }`, `look` with the names of settings that a saved style has. Throws why it is none. */
+export const styleIn = (path) => READ.style(path);
+
 /** What is taken from a file of each kind. One that can't be used throws why. */
 const READ = {
 	about(path) {

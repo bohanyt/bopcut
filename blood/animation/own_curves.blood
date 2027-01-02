@@ -55,6 +55,19 @@ priv fn keep_curve(ask: std.json.DocNode, sheet: Sheet, text: str, keeps: bool) 
         if was.len() >= MOST_CURVES { fail sheet.stop("There are ${MOST_CURVES} curves of yours already. Take one away first.", "Kurvamu sudah ${MOST_CURVES}. Hapus satu dulu.") }
         now.push(handles_text(curve))
     }
-    v.json("library", "{\"curves\":${names_json(now)}}")
+    v.json("library", library_with(ask, now))
     feature.says(v)
+}
+
+/// What is kept for the person, with these curves. Whatever else stands there, as of a later version, stays.
+priv fn library_with(ask: std.json.DocNode, curves: Vec<str>) -> str {
+    let v = feature.Values.new()
+    if ask.get("library") is .Some(was) {
+        if was.is_object() {
+            let fields = was.fields()
+            while fields.next(was) is .Some(at) { if at.key_str() != "curves" { v.json("${at.key_str()}", std.text.from_utf8_lossy(at.value.raw_bytes())) } }
+        }
+    }
+    v.json("curves", names_json(curves))
+    v.done()
 }

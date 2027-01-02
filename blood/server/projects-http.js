@@ -38,7 +38,7 @@
 //
 // What is in the file is what the server has: a page waits for `seat.settled()` first.
 
-import { once } from "node:events";
+import { pipeline } from "node:stream/promises";
 import { notLocal } from "./agent-http.js";
 import { clear, clearLeft, duplicate, fromBefore, named, packed, putAway, space, unpacked } from "./bundle.js";
 import { bodyOf, foreign } from "./http.js";
@@ -93,11 +93,10 @@ export function projectsHandler(agents, { prefix = "/projects", app, data } = {}
 					"content-type": "application/octet-stream", "content-length": bytes, "cache-control": "no-store", "x-content-type-options": "nosniff",
 					"content-disposition": `attachment; filename="${first}.bopcut"; filename*=UTF-8''${encodeURIComponent(plain)}`,
 				});
-				for await (const part of stream()) {
-					if (response.destroyed) break;
-					if (part.length && !response.write(part)) await Promise.race([once(response, "drain"), once(response, "close")]);
-				}
-				response.end();
+				// Who asked may go in the middle of it.
+				await pipeline(stream, response).catch((error) => {
+					if (error?.code !== "ERR_STREAM_PREMATURE_CLOSE") throw error;
+				});
 			} else if (second === "picture" && (method === "GET" || method === "HEAD")) {
 				const picture = await pictureIn(`${root}/${first}`);
 				if (searchParams.has("about")) say(response, 200, { ok: true, step: picture?.step ?? null });

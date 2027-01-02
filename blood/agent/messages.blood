@@ -1262,11 +1262,27 @@ priv fn cut(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let keep = feature.texts(ask, "keep")? ?? []
+    for at in s.clips_where({ c => c.start >= from && c.end() <= to }) {
+        let c = s.clip_at(at) ?? continue
+        if how.over { continue }
+        if s.track_of(c.id) is .Some(on) { if keep.contains(on) { continue } }
+        if kept_inside(p, c) is .Some(line) { return feature.refuses(line) }
+    }
     let edits = timeline.cut_beside(s, how, mut ids, from, to, keep) catch { why => return if why is .NoTrack(id) { feature.refuses("There is no track \"${id}\". \"keep\" names the tracks that are not cut, as music: ${track_ids(s)}.") } else { refused(why, s) } }
     let v = feature.Values.new()
     // "to" may lie after the end, for all that is left.
     v.number("shorter", to.min(s.duration()).sub(from).max(tempo.Time.ZERO).to_seconds())
     step(p, "Cut", move edits, v)
+}
+
+/// The line that refuses to take away a compound clip with something in it that a person changed.
+priv fn kept_inside(p: project.Project, c: project.Clip) -> Option<str> {
+    let .Compound { scene, .. } = c.content else { return .None }
+    let inner = p.scene(scene)?
+    for at in inner.clips_where({ x => timeline.is_kept(x) }) {
+        if inner.clip_at(at) is .Some(x) { return .Some(persons_line(x.id, x.human_fields.clone() ?? [])) }
+    }
+    .None
 }
 
 /// Takes a clip away. With `"ripple":true` what comes after it on its track moves up.
@@ -1276,7 +1292,8 @@ priv fn delete(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     if s.clip(id).is_none() { return feature.refuses(no_clip(s, id)) }
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
-    let edits = timeline.delete(s, how, mut ids, [id.clone()]) catch { why => return refused(why, s) }
+    if s.clip(id) is .Some(c) && !how.over { if kept_inside(p, c) is .Some(line) { return feature.refuses(line) } }
+    let edits = timeline.delete_asked(s, how, mut ids, [id.clone()]) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("deleted", id)
     step(p, "Delete", move edits, v)

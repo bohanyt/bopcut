@@ -1,0 +1,211 @@
+/// The film without what an agent did: the project from before its first change, with the steps a person made since done
+/// again on it. So what moved only because of the agent goes back too, in the order and on the track it had.
+namespace review
+
+/// A clip, by its scene.
+@derive(Eq)
+priv struct Whose { scene: str, clip: str }
+
+/// What follows the first line is `{"from":PROJECT,"edits":[…]}`: that project, and the edits of the person since, in their
+/// order. `keep` lists the clips that stay as they are now. `"then":[{"from":PROJECT,"clips":[{"scene","clip"}]}]` has clips
+/// that go back to what they were in a later project: a person had changed them before the agent came to them again.
+/// `back` lists the clips that the person was told of. With it nothing else is lost: see `only_listed`.
+priv fn take_all_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "keep back")?
+    if !is_person(ask)? && !(flag_in(ask, "over")? ?? false) { fail stop("This takes back all that an agent did since. Send it with \"over\":true when the person asked for it.") }
+    let doc = std.json.Doc.parse_bytes(body) catch { _bad => fail stop("What follows the first line is {\"from\":PROJECT,\"edits\":[...]}.") }
+    let root = doc.root()
+    let from = root.get("from") ?? fail stop("\"from\" is missing: the project from before the agent's changes.")
+    let old = open_text(from.encode())?
+    let out = old.clone()
+    let own: Vec<Whose> = []
+    if root.get("edits") is .Some(list) && list.is_array() {
+        let items = list.elems()
+        while items.next(list) is .Some(n) {
+            let edit = project.Edit.parse(n.encode()) catch { bad => fail stop("An edit can't be read: ${bad.why}") }
+            if edit is .In { scene, edit: .InsertClip { clip, .. } } { add_whose(mut own, scene, clip.view().id) }
+            // One about what the agent made has nothing to change here.
+            let _ = try out.apply_all([move edit])
+        }
+    }
+    let asked = whose_in(ask, "keep")
+    let listed = whose_in(ask, "back")
+    let theirs: Vec<Whose> = []
+    if root.get("then") is .Some(list) && list.is_array() {
+        let items = list.elems()
+        while items.next(list) is .Some(n) {
+            let later = open_text((n.get("from") ?? fail stop("\"from\" is missing in \"then\".")).encode())?
+            let clips = n.get("clips") ?? continue
+            if !clips.is_array() { continue }
+            let each = clips.elems()
+            while each.next(clips) is .Some(at) {
+                let x = Whose { scene: text_at(at, "scene"), clip: text_at(at, "clip") }
+                stay_as_now(mut out, later, x)
+                add_whose(mut theirs, x.scene, x.clip)
+            }
+        }
+    }
+    for x in asked { stay_as_now(mut out, p, x) }
+    // What a person put on a track of the agent had no place to go.
+    for x in own { if !theirs.contains(x) && clip_of(p, x).is_some() && clip_of(out, x).is_none() { stay_as_now(mut out, p, x) } }
+    let done = asked.clone()
+    for x in theirs { done.push(x.clone()) }
+    // In a compound clip that stays because of the person, what is the agent's goes.
+    for x in listed { if old.scene(x.scene).is_none() && !done.contains(x) { take_out(mut out, x) } }
+    let stayed = ask.get("back").is_some() && only_listed(mut out, p, listed, done)
+    if out.settings.ripples_main && (stayed || !(own.is_empty() && done.is_empty())) { for s in mut out.scenes { close_up(mut s.tracks.main) } }
+    for s in out.scenes { if clash(s, old, p) is .Some(two) { fail stop("\"${two.0}\" and \"${two.1}\" would lie on each other. Take the clips back one by one.") } }
+    // Notes are what the two say to each other, and stay.
+    for s in mut out.scenes { if p.scene(s.id) is .Some(now) { s.notes = now.notes.clone() } }
+    bring(p, out, "Undo the AI's changes")?
+}
+
+/// The clips of a list of the message.
+priv fn whose_in(ask: std.json.DocNode, key: str) -> Vec<Whose> {
+    let out: Vec<Whose> = []
+    let list = ask.get(key) ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) { add_whose(mut out, text_at(n, "scene"), text_at(n, "clip")) }
+    out
+}
+
+/// A clip that would be another one though nobody was told of it stays as it is: somebody did that in another window, or
+/// before the page was loaded again. Only its place may change, as it goes along with the others. Answers whether one stayed.
+priv fn only_listed(mut out: project.Project, now: project.Project, listed: Vec<Whose>, done: Vec<Whose>) -> bool {
+    let all: Vec<Whose> = []
+    for s in now.scenes {
+        // What a compound clip showed goes with it.
+        if s.is_compound() && out.scene(s.id).is_none() { continue }
+        for id in clips_of(s) { add_whose(mut all, s.id, id) }
+    }
+    for s in out.scenes { if now.scene(s.id).is_some() { for id in clips_of(s) { add_whose(mut all, s.id, id) } } }
+    let any = false
+    for x in all {
+        if listed.contains(x) || done.contains(x) { continue }
+        let here = clip_of(now, x)
+        let there = clip_of(out, x)
+        if here is .Some(c) { if there is .Some(o) { if !is_more(o, c) { continue } } }
+        stay_as_now(mut out, now, x)
+        any = true
+    }
+    any
+}
+
+/// Whether a clip is different in more than its place, or has a mark of a person that it had not.
+priv fn is_more(old: project.Clip, new: project.Clip) -> bool {
+    let had = old.human_fields.clone() ?? []
+    if (new.human_fields.clone() ?? []).any({ f => !had.contains(f) }) { return true }
+    clip_differences(old.clone(), new.clone()).any({ x => x.name != "start" })
+}
+
+priv fn add_whose(mut all: Vec<Whose>, scene: str, clip: str) {
+    let one = Whose { scene: scene.clone(), clip: clip.clone() }
+    if !all.contains(one) { all.push(move one) }
+}
+
+priv fn clip_of(p: project.Project, x: Whose) -> Option<project.Clip> {
+    let s = p.scene(x.scene)?
+    let c = s.clip(x.clip)?
+    .Some(c.to_owned())
+}
+
+/// Gives the clip in `out` the state it has in `now`, on its track of now, or takes it away when it is gone.
+priv fn stay_as_now(mut out: project.Project, now: project.Project, x: Whose) {
+    let .Some(s) = now.scene(x.scene) else { return }
+    if out.scene(x.scene).is_none() {
+        out.scenes.push(s.to_owned())
+        return
+    }
+    let c = clip_of(now, x)
+    if c is .Some(clip) && clip.content is .Compound { scene, .. } {
+        // What it shows comes along.
+        if out.scene(scene).is_none() { if now.scene(scene) is .Some(inner) { out.scenes.push(inner.to_owned()) } }
+    }
+    take_out(mut out, x)
+    for t in mut out.scenes {
+        if t.id != x.scene { continue }
+        let .Some(clip) = c.clone() else { return }
+        put_in(mut t, s, move clip)
+        return
+    }
+}
+
+priv fn take_out(mut out: project.Project, x: Whose) {
+    for t in mut out.scenes {
+        if t.id != x.scene { continue }
+        for row in mut t.tracks.overlay { row.clips.retain({ k => k.id != x.clip }) }
+        for row in mut t.tracks.audio { row.clips.retain({ k => k.id != x.clip }) }
+        t.tracks.main.clips.retain({ k => k.id != x.clip })
+    }
+}
+
+priv fn put_in(mut to: project.Scene, now: project.Scene, move clip: project.Clip) {
+    if now.tracks.main.clips.any({ k => k.id == clip.id }) {
+        to.tracks.main.clips.push(move clip)
+        return
+    }
+    for i in 0..now.tracks.overlay.len() {
+        if now.tracks.overlay[i].clips.any({ k => k.id == clip.id }) {
+            put_on(mut to.tracks.overlay, now.tracks.overlay[i], i, move clip)
+            return
+        }
+    }
+    for i in 0..now.tracks.audio.len() {
+        if now.tracks.audio[i].clips.any({ k => k.id == clip.id }) {
+            put_on(mut to.tracks.audio, now.tracks.audio[i], i, move clip)
+            return
+        }
+    }
+}
+
+priv fn put_on(mut rows: Vec<project.Track>, like: project.Track, at: u64, move clip: project.Clip) {
+    for t in mut rows {
+        if t.id == like.id {
+            t.clips.push(move clip)
+            return
+        }
+    }
+    let new = like.clone()
+    new.clips = [move clip]
+    let rest: Vec<project.Track> = []
+    while rows.len() > at { if rows.try_pop() is .Some(t) { rest.push(move t) } }
+    rows.push(move new)
+    while rest.try_pop() is .Some(t) { rows.push(move t) }
+}
+
+/// Clips one after another from the start, as on a main track that closes its gaps. Locked ones stay where they are, and then all do.
+priv fn close_up(mut t: project.Track) {
+    if t.locked || t.clips.any({ c => c.locked }) { return }
+    // The list of a track has its clips in any order.
+    let order: Vec<u64> = [i for i in 0..t.clips.len()]
+    order.sort_by({ a, b => t.clips[a].start.cmp(t.clips[b].start) })
+    let at = tempo.Time.ZERO
+    for i in order {
+        t.clips[i].start = at
+        at = t.clips[i].end()
+    }
+}
+
+/// Two clips of one track that lie on each other, and did not in the project before or now.
+priv fn clash(s: project.Scene, old: project.Project, now: project.Project) -> Option<(str, str)> {
+    for place in s.track_places() {
+        let .Some(t) = s.track_at(place) else { continue }
+        for i in 0..t.clips.len() {
+            for k in i + 1..t.clips.len() {
+                let a = t.clips[i]
+                let b = t.clips[k]
+                if a.start >= b.end() || b.start >= a.end() || lay(old, s.id, a.id, b.id) || lay(now, s.id, a.id, b.id) { continue }
+                return .Some((a.id.clone(), b.id.clone()))
+            }
+        }
+    }
+    .None
+}
+
+priv fn lay(p: project.Project, scene: str, one: str, other: str) -> bool {
+    let .Some(s) = p.scene(scene) else { return false }
+    let .Some(a) = s.clip(one) else { return false }
+    let .Some(b) = s.clip(other) else { return false }
+    home_of(s, one) == home_of(s, other) && a.start < b.end() && b.start < a.end()
+}

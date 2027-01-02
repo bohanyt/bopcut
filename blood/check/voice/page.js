@@ -73,6 +73,12 @@ addEventListener("pagehide", () => {
 /** Nothing more comes from the thread of the microphone, as in a page that draws all the time. */
 let isDeaf = false;
 let heardWired = false;
+/** So many of the next microphones live and give nothing. */
+let numb = 0;
+const maybeNumb = {
+	enumerateDevices: () => navigator.mediaDevices.enumerateDevices(),
+	getUserMedia: async (asked) => (numb-- > 0 ? new AudioContext().createMediaStreamDestination().stream : navigator.mediaDevices.getUserMedia(asked)),
+};
 const recorder = new Recorder(page, {
 	async open(asked) {
 		let rate = 0;
@@ -81,7 +87,7 @@ const recorder = new Recorder(page, {
 			if (rate) caught.push(piece.ms - (piece.frame / rate) * 1000);
 			asked.heard(piece);
 		};
-		const microphone = await openMicrophone({ ...asked, heard, ...(heardWired && { devices: wired }) });
+		const microphone = await openMicrophone({ ...asked, heard, devices: heardWired ? wired : maybeNumb });
 		rate = microphone.rate;
 		return microphone;
 	},
@@ -94,9 +100,28 @@ window.check = {
 	do: (what, value) => recorder.do({ do: what, value }),
 	look: () => recorder.look(),
 	wire: () => (heardWired = true),
+	numb: (many) => (numb = many),
 	click: (inSeconds) => wired.click(inSeconds),
 	unplug: () => wired.unplug(),
 	deaf: () => (isDeaf = true),
+	/** When the film began, by the clock of the computer. */
+	played: () => played,
+	/** The page draws: it does nothing else for most of the time. */
+	draws() {
+		setInterval(() => {
+			for (const until = performance.now() + 250; performance.now() < until; );
+		}, 260);
+	},
+	/** When the last piece that is stored ends, by the same clock: all there would be without the file of the thread. */
+	async stored() {
+		const ask = (request) => new Promise((done, fail) => Object.assign(request, { onsuccess: () => done(request.result), onerror: () => fail(request.error) }));
+		const store = await ask(indexedDB.open("bopcut-voice"));
+		const pieces = await ask(store.transaction("pieces").objectStore("pieces").getAll());
+		const [take] = await ask(store.transaction("takes").objectStore("takes").getAll());
+		store.close();
+		const last = pieces.at(-1);
+		return { play: take?.play ?? 0, end: last ? last.ms + (last.samples.length / take.rate) * 1000 : 0 };
+	},
 	/** When the click was heard, in seconds after the film began. */
 	clicked: () => (Math.min(...made) + clickAfter - played) / 1000,
 	/** How much the two clocks wandered while it was recorded, in milliseconds. */

@@ -131,7 +131,7 @@ Type: files; Name: "{autodesktop}\{#Name}.lnk"; Check: IsOlder('blood')
 Type: filesandordirs; Name: "{app}\app\notices"; Check: IsOlder('notices')
 Type: filesandordirs; Name: "{app}\app\blood"; Check: IsOlder('blood')
 
-; What an update of the window left (own-window.js).
+; What an update of the window left, when it still took the place of this one.
 Type: files; Name: "{app}\bopcut.exe.*old*"
 Type: files; Name: "{app}\*.dll.old*"
 
@@ -154,8 +154,9 @@ Source: "{#Packed}\bopcut-next\bopcut.exe.config"; DestDir: "{app}"; Flags: igno
 
 [Icons]
 #if HasWindow
-Name: "{autoprograms}\{#Name}"; Filename: "{app}\bopcut.exe"; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"
-Name: "{autodesktop}\{#Name}"; Filename: "{app}\bopcut.exe"; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; Check: WantsIcon
+; The name by which Windows puts the window of each version beside them (window/Program.cs).
+Name: "{autoprograms}\{#Name}"; Filename: "{app}\bopcut.exe"; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; AppUserModelID: "bopcut.next"
+Name: "{autodesktop}\{#Name}"; Filename: "{app}\bopcut.exe"; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; AppUserModelID: "bopcut.next"; Check: WantsIcon
 #else
 Name: "{autoprograms}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; Flags: runminimized
 Name: "{autodesktop}\{#Name}"; Filename: "{#Node}"; Parameters: """{app}\app\start.js"""; WorkingDir: "{app}"; IconFilename: "{app}\app\bopcut.ico"; Flags: runminimized; Check: WantsIcon

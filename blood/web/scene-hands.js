@@ -35,7 +35,7 @@ async function bytesOf(name) {
 	return (await fetch(address)).arrayBuffer();
 }
 
-/** `player` answers how large texts are drawn, and looks from somewhere else: `textSizes(clips)`, `lookFrom(camera)`. */
+/** `player` answers how large texts are drawn, and looks from somewhere else: `textSizes(clips)`, `lookFrom(camera)`, `onDrawn(listener)`. */
 export function sceneHands(surface, player, place) {
 	const picture = draw("svg", { "aria-hidden": "true" });
 	const readout = Object.assign(document.createElement("div"), { className: "readout", hidden: true });
@@ -107,7 +107,7 @@ export function sceneHands(surface, player, place) {
 			reader.things = new reader.Things({ film, bytes: bytesOf, changed: () => (reads++, wake()) });
 			seen = "";
 		}
-		const texts = scene?.things.filter(({ isText }) => isText).map(({ clip }) => clip) ?? [];
+		const texts = scene?.texts ?? [];
 		const now = [state.opened, state.revision, state.path, state.cut, state.seen, media.changes, reads, JSON.stringify(view), JSON.stringify(player.textSizes(texts))].join("/");
 		if (now === seen) return;
 		seen = now;
@@ -443,6 +443,8 @@ export function sceneHands(surface, player, place) {
 		send({ kind: "menuIn", clips: [...all.filter((clip) => inside.picked.includes(clip)), ...all], x: event.clientX - left, y: event.clientY - top });
 	});
 	for (const listen of [onOver, onPosing]) listen(() => state && lay());
+	// The picture comes after the frame that asked for it, and only then it is known how large its texts are.
+	player.onDrawn(() => state && isOpen() && lay());
 	return {
 		/** A key of the editor for one of the buttons, by its name. */
 		does(what) {

@@ -30,6 +30,20 @@ fn Editor.still_came(mut s: Editor, clip: str, at: i64, image: str) {
     if s.run("Freeze", std.mem.take(mut frozen.edits)) { s.pick(still, false) }
 }
 
+/// Plays slowly for a moment at the playhead: the selected clips, or with none selected the highest one there that can.
+fn Editor.slow_here(mut s: Editor) {
+    if s.picked.is_empty() {
+        let under = ""
+        for id in s.under_playhead() {
+            let c = s.scene().clip(id) ?? continue
+            if ((c.content is .Video(_)) || (c.content is .Sound(_))) && !c.locked { under = id.clone(); break }
+        }
+        if under.is_empty() { return }
+        s.pick(under, false)
+    }
+    s.panel_did(Did { place: "settings", feature: "place", does: "typed", key: "ramp", text: "slow-moment", held: false })
+}
+
 /// The gap at the playhead: on the track of a selected clip, or else on the main track.
 fn Editor.gap_here(s: Editor) -> Option<timeline.Gap> {
     for id in s.picked.items() { if s.gap_at(s.track_id(id), s.playhead) is .Some(gap) { return .Some(gap) } }

@@ -357,6 +357,7 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     // Its last frame can go on after the file has ended.
     if clip_of(s, w, i).source_duration is .Some(all) { end = end.min(all) }
     let by = at.sub(w.pieces[i].start)
+    let rest = end_of(w.pieces[i]).sub(at)
     let middle = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by)
     let right = whole_clip(s, w, i)
     right.id = new_clip_id(s, w, mut ids)
@@ -365,7 +366,7 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     right.start = at
     right.duration = right.duration.sub(by)
     right.trim_start = middle
-    stop_fade(mut right, "fadeIn")
+    cut_fade(mut right, "fadeIn", by)
     stop_preset(mut right, "animation.in")
     shift_keys(mut right, by)
     own_keys(mut right, mut ids)
@@ -382,7 +383,7 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     w.pieces[i].asked = true
     if clip_of(s, w, i).params.entries_view().any({ x => x.key == "fadeOut" || x.key.starts_with("animation.out") }) {
         change(s, mut w, i) { mut c =>
-            stop_fade(mut c, "fadeOut")
+            cut_fade(mut c, "fadeOut", rest)
             stop_preset(mut c, "animation.out")
         }
     }
@@ -418,6 +419,17 @@ priv fn stop_preset(mut c: project.Clip, side: str) {
     c.params = left
 }
 
+/// The part of a cut clip that lost `gone` at the side of a fade goes on as loud as it was at the cut, and has none when
+/// the fade was over by then.
+priv fn cut_fade(mut c: project.Clip, key: str, gone: tempo.Time) {
+    let all = c.params.number(key) ?? 0.0
+    let outside = picture.fade_outside(c.params, key) + gone.to_seconds()
+    if outside < all { c.params.set("${key}.cut", .Text(picture.fade_cut(all, outside))); return }
+    stop_fade(mut c, key)
+    // A fade that is set later begins anew.
+    if c.params.get_view("${key}.cut").is_some() { c.params.set("${key}.cut", .Text("")) }
+}
+
 priv fn stop_fade(mut c: project.Clip, key: str) { if c.params.get_view(key).is_some() { c.params.set(key, .Number(0.0)) } }
 
 /// Takes clips away, with their captions and the parts of their transitions. Sound taken out of them stays.
@@ -430,6 +442,16 @@ pub fn delete(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<
         if find_piece(s, w, into) is .Some(j) { end_cut(s, mut w, i, heirs(w, j)) }
     }
     finish(s, how, mut ids, move w)?
+}
+
+/// As `delete`, for one who was asked for just that: an agent is refused where a person changed one of the clips. What
+/// puts something else in the place of a clip, or makes one clip of its parts again, calls `delete`.
+pub fn delete_asked(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    for i in picked { w.pieces[i].gone = true }
+    need_stay(s, how, w, picked)?
+    delete(s, how, mut ids, clips)?
 }
 
 priv fn take_away(how: How, mut w: Work, i: u64) {

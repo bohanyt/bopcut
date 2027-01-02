@@ -126,9 +126,23 @@ export class Sources {
 
 	/** The picture of a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null. */
 	space(frame, layer) {
-		if (this.threeD) return this.threeD.space(frame, layer, this.scale);
+		if (this.threeD) {
+			const drawn = this.threeD.space(frame, layer, this.scale);
+			if (!layer && !this.#exact) this.#measure(frame);
+			return drawn;
+		}
 		this.#note("3D", "3D scenes are not drawn yet.");
 		return null;
+	}
+
+	/** A text of the open space that shows the same as before was not painted for this picture: it has its size all the same. */
+	#measure(frame) {
+		for (const { layer, from, to } of frame.items)
+			for (const read of [layer, from, to]) {
+				if (read?.source !== "text" || this.#blocks.has(read.clip)) continue;
+				const block = isSolid(read) ? this.texts.standing(read, frame)?.block : this.texts.block(read, frame);
+				if (block) this.#blocks.set(read.clip, block);
+			}
 	}
 
 	/** How often something has come so far. */

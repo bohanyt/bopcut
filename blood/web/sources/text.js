@@ -237,6 +237,7 @@ export class Texts {
 	#of = new WeakMap();
 	#early = new Early();
 	#standing = new WeakMap();
+	#blocks = new WeakMap();
 	#ink = makeCanvas(8, 8).getContext("2d");
 	/** The canvas beside each pen. */
 	#scratches = new Map();
@@ -360,7 +361,7 @@ export class Texts {
 		const source = this.#source(layer, words === null ? layer : saying(layer, words), frame, scale);
 		const { x, y, turn, turnX, turnY, scaleX, scaleY } = layer.look;
 		const entry = this.#of.get(layer);
-		if (source && entry.made && !turnX && !turnY) this.#seen = { entry, frame: [frame.width, frame.height], look: { x, y, turn, scaleX, scaleY } };
+		if (source && entry.made) this.#seen = { entry, isFlat: !turnX && !turnY, frame: [frame.width, frame.height], look: { x, y, turn, scaleX, scaleY } };
 		return source;
 	}
 
@@ -371,13 +372,14 @@ export class Texts {
 
 	/**
 	 * Where the letters of the text that somebody types in stood in the last frame: `{ says, rows, space, block, look, frame, version }`, or
-	 * null when it was not in it, or runs along the frame. `rows` and `space` are those of rows-of.js and count, as `block`, from
+	 * null when it was not in it. `rows` is null for one that runs along the frame or is turned in 3D. `rows` and `space` are those of rows-of.js and count, as `block`, from
 	 * the place of the clip before its scale and its turn, which are in `look`. `version` is another one after each painting.
 	 */
 	get written() {
-		const { entry, frame, look } = this.#seen ?? {};
-		if (!entry || entry.style["ticker.at"] > STILL) return null;
+		const { entry, isFlat, frame, look } = this.#seen ?? {};
+		if (!entry) return null;
 		const { made, source } = entry;
+		if (!isFlat || entry.style["ticker.at"] > STILL) return { says: made.says, rows: null };
 		if (!made.rows) {
 			this.#use(made.font, made.spacing, made.kerning);
 			made.rows = rowsOf(made, (text) => this.#width(text), lettersOf);
@@ -460,6 +462,8 @@ export class Texts {
 		sign.number(sharp);
 		sign.number(this.fontsSeen);
 		sign.number(this.isQuick ? 1 : 0);
+		// Painted for who types in it, it knows where each word stands in all it says.
+		sign.number(this.typedIn?.clip === layer.clip ? 1 : 0);
 		sign.number(layer.typed);
 		const now = layer.letters;
 		if (now) {
@@ -708,6 +712,21 @@ export class Texts {
 		const shift = fitWidth > 0 && grow === "up" ? -taller : fitWidth > 0 && grow === "down" ? taller : 0;
 		const inked = { says, font: fontOf(style, px), kerning: style.fontKerning, caseOf: (text) => cased(text, style.textCase), bump: style["caption.activeScale"] || 1 };
 		return { ...inked, lines: made.lines, px, spacing, space: made.space, ascent, descent, box, left: -width * from, width, height, shift, isCaption, count: index };
+	}
+
+	/** `block` of the source of a text, without painting it: the same one while the text shows the same, null while its font is on its way. */
+	block(layer, frame) {
+		let entry = this.#blocks.get(layer);
+		if (!entry) this.#blocks.set(layer, (entry = { a: -1, b: -1, style: {}, block: null }));
+		const { a, b } = this.#signOf(layer, frame, 1);
+		if (a === entry.a && b === entry.b && entry.block) return entry.block;
+		const style = this.#styleOf(entry, layer);
+		if (!this.#hasLetters(style, layer)) return null;
+		const made = this.#layout(style, layer, frame);
+		if (style["ticker.at"] > STILL) running(made, frame.width, style["ticker.at"], this.#width(GAP));
+		Object.assign(entry, { a, b, block: [0, 0, 0, 0] });
+		blockOf(made, made.box.padX, made.box.padY, entry.block);
+		return entry.block;
 	}
 
 	#paint(entry, style, layer, frame, sharp) {
