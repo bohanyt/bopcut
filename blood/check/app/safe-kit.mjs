@@ -2,8 +2,8 @@
 // browser, and a page in a browser.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, statfsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const windows = process.platform === "win32";
@@ -196,8 +196,16 @@ export const sendFile = async (editor, project, name, bytes, more = "") => (awai
 
 /** Fills a disk until `left` bytes are free. The disk takes the name of the file at once, and nothing is written. */
 export function fill(file, free, left) {
-	const bytes = Math.max(0, Math.floor(free - left));
-	execFileSync("fsutil", ["file", "createnew", file, String(bytes)], { windowsHide: true });
+	for (let tries = 0, now = free; ; tries += 1)
+		try {
+			execFileSync("fsutil", ["file", "createnew", file, String(Math.max(0, Math.floor(now - left)))], { windowsHide: true });
+			break;
+		} catch (error) {
+			if (tries === 5) throw error;
+			// An export that writes there has taken some of it since that was counted.
+			const { bavail, bsize } = statfsSync(dirname(file));
+			now = bavail * bsize;
+		}
 	if (left) return;
 	// And what is left between the files.
 	for (let size = 1 << 20; size >= 512; size >>= 1)

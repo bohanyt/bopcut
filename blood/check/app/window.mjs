@@ -199,7 +199,7 @@ const DOES = {
 		await page.waitForFunction((media) => window.editor.projectText().includes(`"${media}"`), sent.media, { timeout: 10000 });
 	},
 	async export(page) {
-		assert.deepEqual(await page.evaluate(() => [typeof window.showSaveFilePicker, window.bopcutWindow]), ["function", { saves: true, writes: true }]);
+		assert.deepEqual(await page.evaluate(() => [typeof window.showSaveFilePicker, window.bopcutWindow]), ["function", { saves: true, writes: true, finds: true }]);
 		await exports(page);
 	},
 	async again(page) {
