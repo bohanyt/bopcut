@@ -27,7 +27,10 @@ const clock = (ticks) => {
 };
 
 let card = null;
-/** What the card is open for: `{ fields, host, stop, rows, cuts, off, seen }`. `rows` is null while it looks. */
+/**
+ * What the card is open for: `{ fields, host, stop, rows, cuts, ids, off, seen }`. `rows` is null while it looks. `ids` says
+ * which row each of `cuts` is, and `off` has the rows that are taken out: the clip can move meanwhile.
+ */
 let now = null;
 
 function build() {
@@ -86,7 +89,7 @@ export async function openShots(got) {
 	if (now?.fields.clip === got.clip && projectHost() === now.host) return card.room.open();
 	shut();
 	const { v: _v, do: _do, mode: _m, ...fields } = got.send;
-	const mine = (now = { fields, host: projectHost(), stop: new AbortController(), rows: null, cuts: [], off: new Set(), seen: -1 });
+	const mine = (now = { fields, host: projectHost(), stop: new AbortController(), rows: null, cuts: [], ids: [], off: new Set(), seen: -1 });
 	const { room, line, settings, go } = card;
 	const said = (share) => say(`Looking through it: ${Math.floor(share * 100)}%`, `Sedang dicari: ${Math.floor(share * 100)}%`);
 	settings.hidden = true;
@@ -139,40 +142,41 @@ function count() {
 	const answer = (sharedSeat() ?? projectHost()).message(MESSAGE, { ...given(), try: true });
 	now.why = answer.ok ? "" : answer.why;
 	now.cuts = answer.got?.ticks ?? [];
+	now.ids = answer.got?.rows ?? [];
 	show();
 }
 
 /** The list, its line and the button, and the marks on the clip. */
 function show() {
-	const { cuts, off, fields } = now;
-	const kept = cuts.filter((at) => !off.has(at));
+	const { cuts, ids, off, fields } = now;
+	const kept = ids.filter((id) => !off.has(id));
 	card.line.textContent = now.why || (cuts.length ? say(`${cuts.length} ${cuts.length === 1 ? "cut" : "cuts"} found`, `${cuts.length} potongan ditemukan`) : say("No other shot in it. Fainter cuts come with more sensitivity.", "Tidak ada shot lain. Naikkan kepekaan untuk yang lebih samar."));
 	card.go.disabled = !kept.length;
 	card.go.textContent = kept.length ? into(kept.length + 1) : title();
 	card.list.replaceChildren(
-		...cuts.map((at) => {
-			const box = make("input", { type: "checkbox", checked: !off.has(at) });
+		...cuts.map((at, i) => {
+			const box = make("input", { type: "checkbox", checked: !off.has(ids[i]) });
 			box.addEventListener("change", () => {
-				if (box.checked) off.delete(at);
-				else off.add(at);
+				if (box.checked) off.delete(ids[i]);
+				else off.add(ids[i]);
 				const { scrollTop } = card.list.parentElement;
 				show();
 				card.list.parentElement.scrollTop = scrollTop;
-				card.list.querySelectorAll("input")[cuts.indexOf(at)]?.focus({ preventScroll: true });
+				card.list.querySelectorAll("input")[i]?.focus({ preventScroll: true });
 			});
 			const see = make("button", { type: "button", textContent: say("Show", "Lihat"), ariaLabel: `${say("Show", "Lihat")} ${clock(at)}` });
 			see.addEventListener("click", () => send({ kind: "go", scene: fields.scene, at }));
 			return make("li", {}, make("label", {}, box, make("span", { className: "time", textContent: clock(at) })), see);
 		}),
 	);
-	mark(fields.clip, cuts, cuts.map((at) => off.has(at)));
+	mark(fields.clip, cuts, ids.map((id) => off.has(id)));
 }
 
 async function divide() {
 	if (!now?.rows || card.go.disabled) return;
 	const mine = now;
-	const { cuts, off } = mine;
-	const skip = cuts.filter((at) => off.has(at)).map((at) => at / SECOND);
+	const { cuts, ids, off } = mine;
+	const skip = cuts.filter((_, i) => off.has(ids[i])).map((at) => at / SECOND);
 	card.go.disabled = true;
 	try {
 		const { parts } = await post(MESSAGE, { ...given(), ...(skip.length && { skip }) });

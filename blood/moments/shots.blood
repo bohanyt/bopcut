@@ -10,8 +10,8 @@ priv const BESIDE_SHOT: f64 = 0.5
 /// A picture that begins so many seconds after a moment shows there already: as the player has it.
 priv const SOON: f64 = 0.001
 
-/// Another shot begins: when, and how sure that is, from 0 to 1.
-priv struct Shot { at: tempo.Time, sure: f64 }
+/// Another shot begins: when, how sure that is, from 0 to 1, and which row of "cuts" says so.
+priv struct Shot { at: tempo.Time, sure: f64, row: i64 }
 
 /// The video "clip" names, when it may be cut.
 priv fn video_to_cut(s: project.Scene, id: str, is_id: bool) -> project.Clip fails { No } {
@@ -41,13 +41,15 @@ priv fn shots_in(ask: std.json.DocNode, p: project.Project, c: project.Clip, lea
     let soon = if timeline.is_backwards(c) { SOON } else { 0.0 - SOON }
     let out: Vec<Shot> = []
     let rows = list.elems()
+    let number: i64 = -1
     while rows.next(list) is .Some(row) {
+        number += 1
         if !row.is_array() || row.len() != 3 { fail no(wanted) }
         let n: Vec<f64> = []
         for k in 0..3 { n.push((row.at(k) ?? fail no(wanted)).as_f64() ?? fail no(wanted)) }
         if n[2] > 0.0 || n[1] < least || !(n[0] >= 0.0 && n[0] <= 1000000.0) { continue }
         let at = grid.ceil(timeline.shown_time(c, tempo.Time.seconds(std.f64.max(n[0] + soon, 0.0))))
-        if at > c.start && at < c.end() { out.push(Shot { at, sure: n[1] }) }
+        if at > c.start && at < c.end() { out.push(Shot { at, sure: n[1], row: number }) }
     }
     out
 }
@@ -153,8 +155,11 @@ priv fn into_shots(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     v.count("found", found.len())
     v.json("cuts", "[${std.text.join([num(x.at.to_seconds()) for x in wanted], ",")}]")
     if only_tries {
-        // The page marks them on the clip, and goes there: to the tick.
-        if person { v.json("ticks", "[${std.text.join(["${x.at.ticks}" for x in wanted], ",")}]") }
+        // The page marks them on the clip, and goes there: to the tick. It knows them by their rows, also when the clip moves.
+        if person {
+            v.json("ticks", "[${std.text.join(["${x.at.ticks}" for x in wanted], ",")}]")
+            v.json("rows", "[${std.text.join(["${x.row}" for x in wanted], ",")}]")
+        }
         let lines: Vec<str> = ["${num(x.at.to_seconds())} sure ${num(x.sure)}" for x in wanted]
         return .Says { values: v.done(), text: if lines.is_empty() { "No other shot begins in it. Fades are none, and a higher \"sensitivity\" finds fainter cuts." } else { std.text.join(lines, "\n") } }
     }

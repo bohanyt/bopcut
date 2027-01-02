@@ -100,6 +100,24 @@ export default async function (first, check) {
 		await settles(async () => (await main()).length === 1, "undo again");
 	});
 
+	await check("a cut that was taken out stays out when the clip moves meanwhile", async () => {
+		await settles(async () => (await main()).length === 1, "the clip is whole again");
+		await openIt();
+		await settles(async () => (await rows()) === CUTS.length, "no cuts");
+		await card.locator("li input").nth(1).uncheck();
+		const was = await card.locator("li .time").allInnerTexts();
+		await tab.evaluate(async () => {
+			const { post } = await import("./projects.js");
+			await post("agent.move", { clip: JSON.parse(editor.projectText()).scenes[0].tracks.main.elements[0].id, start: 1, person: true });
+		});
+		await settles(async () => (await card.locator("li .time").allInnerTexts())[0] !== was[0], "the cuts stay where they were");
+		equal(await card.locator("li input").evaluateAll((all) => all.map((one) => one.checked).join()), CUTS.map((_, i) => i !== 1).join(), "what is taken out");
+		await card.getByRole("button", { name: "Cancel", exact: true }).click();
+		await tab.evaluate(() => document.getElementById("surface").focus());
+		await page.key("Control+z");
+		await settles(async () => (await main())[0][0] === 0, "the clip comes back");
+	});
+
 	await check("longer shots only, and the editor goes on beside the card", async () => {
 		await openIt();
 		await settles(async () => (await rows()) === CUTS.length, "no cuts");
