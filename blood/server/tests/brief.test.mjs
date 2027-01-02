@@ -58,8 +58,9 @@ test("a page and an agent write to one brief", { skip: process.env.CORE_WASM ? f
 	const at = `${web.at}/brief/${project}`;
 	assert.deepEqual(await (await fetch(at)).json(), { ok: true, goal: "", sources: [], updated: 0 });
 	assert.match((await send({ do: "brief.read" })).text, /has not written/);
+	assert.equal((await fetch(at, { method: "PUT", body: '{"goal":"An agent\'s wish"}' })).status, 403);
 	assert.doesNotMatch((await agents.tool("read", { project })).text, /Their whole brief/);
-	const put = (body, headers = {}) => fetch(at, { method: "PUT", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+	const put = (body, headers = {}) => fetch(at, { method: "PUT", headers: { "content-type": "application/json", origin: web.at, ...headers }, body: JSON.stringify(body) });
 	const kept = await (await put({ goal: "Part 3,\nabout a minute", sources: [link("a", { note: "only the end" })], base: 0, began: "" })).json();
 	assert.equal(kept.other, undefined);
 	assert.equal(kept.sources.length, 1);

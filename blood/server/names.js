@@ -14,7 +14,7 @@ export const shown = (text) => String(text).toWellFormed().replace(HIDDEN, "");
 export const line = (value, most) => (typeof value === "string" ? [...shown(value).replace(/[\s\p{Cc}]+/gu, " ").trim()].slice(0, most).join("").trim() : "");
 
 /** Whether Windows keeps this name for a device, with any ending: "nul.txt" is one of them. */
-export const isDevice = (name) => /^\s*(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)/i.test(name);
+export const isDevice = (name) => /^\s*(con|prn|aux|nul|con(?:in|out)\$|(?:com|lpt)[1-9¹²³])\s*(\.|$)/i.test(name);
 
 /** A name every system takes for a file. */
 export function safeName(wanted) {
