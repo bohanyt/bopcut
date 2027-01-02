@@ -190,3 +190,12 @@ test "cutting leaves what is locked" {
     assert out.copied.clips.len() == 2 && look(done(p, move out.edits)?.scenes[0]) == "text t: w 0-1\nmain m: a 0-2"
     assert (try cut_from(p, "s", steady(), mut fresh(), ["w"])) is .Err(.Locked)
 }
+
+test "what is pasted into a 3D scene begins at the playhead, beside what is there" {
+    let there = scene_of("main m:")
+    there.space = .Some("3d")
+    let from = scene_of("video v: p 0-2\nmain k: a 0-3")
+    from.space = .Some("3d")
+    assert look(after(there, paste(there, closing(.Main), mut fresh(), copy(from, ["p"])?, sec(1.0))?)?) == "video n2: n1 1-3\nmain m:"
+    assert look(after(there, paste(there, closing(.Main), mut fresh(), copy(from, ["a"])?, sec(1.0))?)?) == "video n2: n1 1-4\nmain m:"
+}
