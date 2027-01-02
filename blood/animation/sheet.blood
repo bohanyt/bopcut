@@ -459,31 +459,31 @@ pub fn Turn.keep_curve(mut t: Turn, scene: str, was: project.Clip, name: str, at
         let last = b.value.number() ?? continue
         let between = plain_value(was, f, time).number() ?? continue
         let now = plain_value(c, f, time).number() ?? continue
-        let halves: [(tempo.Time, str); 2] = match whole {
+        let halves: [(tempo.Time, Option<Ease>); 2] = match whole {
             .Line | .Bounce => continue
-            .Hold => [(a.time, "\"hold\""), (time, "\"hold\"")]
+            .Hold => [(a.time, .Some(Ease.Hold)), (time, .Some(Ease.Hold))]
             .Curve { x1, y1, x2, y2 } => if std.f64.abs(now - between) < 0.0005 {
                 let share = time.sub(a.time).ticks.to_f64() / b.time.sub(a.time).ticks.to_f64()
                 let (one, other) = cut_curve(x1, y1, x2, y2, share)
                 [(a.time, one), (time, other)]
-            } else { [(a.time, four(x1, y1, x2, y2)), (time, four(x1, y1, x2, y2))] }
+            } else { [(a.time, .Some(whole)), (time, .Some(whole))] }
         }
-        for (from, ease) in halves {
-            if ease.is_empty() { continue }
-            let v = for_clips(s, [was.id.clone()])
-            v.text("set", f.path)
-            v.json("at", exact(from.to_seconds()))
-            v.json("ease", ease)
-            t.send("ease", v)?
-        }
+        // On the keys themselves: a clip that was trimmed has some before its start and after its end.
+        let held = t.now.scene(scene) ?? return
+        let old = held.clip(was.id) ?? return
+        let new = old.to_owned()
+        let lanes = take_lanes(mut new, f)
+        for (from, ease) in halves { if ease is .Some(shape) { ease_from(mut lanes, was.id, f, from, shape)? } }
+        put_lanes(mut new, f, move lanes)
+        let edits: Vec<project.Edit> = []
+        add_changes(mut edits, scene, old, new)
+        if !edits.is_empty() { t.take(.Does { label: "", edits: move edits, values: "" })? }
     }
 }
 
-priv fn four(x1: f64, y1: f64, x2: f64, y2: f64) -> str { "[${exact(x1)},${exact(y1)},${exact(x2)},${exact(y2)}]" }
-
-/// The two parts of a curve that is cut where `share` of its time is over, each as a curve of its own. Empty for a part
+/// The two parts of a curve that is cut where `share` of its time is over, each as a curve of its own. None for a part
 /// that goes nowhere.
-priv fn cut_curve(x1: f64, y1: f64, x2: f64, y2: f64, share: f64) -> (str, str) {
+priv fn cut_curve(x1: f64, y1: f64, x2: f64, y2: f64, share: f64) -> (Option<Ease>, Option<Ease>) {
     let low: f64 = 0.0
     let high: f64 = 1.0
     for _ in 0..50 {
@@ -498,9 +498,9 @@ priv fn cut_curve(x1: f64, y1: f64, x2: f64, y2: f64, share: f64) -> (str, str) 
     let (dx, dy) = (on_the_way(ax, bx, u), on_the_way(ay, by, u))
     let (ex, ey) = (on_the_way(bx, cx, u), on_the_way(by, cy, u))
     let (x, y) = (on_the_way(dx, ex, u), on_the_way(dy, ey, u))
-    if x < 0.000001 || x > 0.999999 { return ("", "") }
-    let one = if std.f64.abs(y) < 0.000001 { "" } else { four(ax / x, ay / y, dx / x, dy / y) }
-    let other = if std.f64.abs(1.0 - y) < 0.000001 { "" } else { four((ex - x) / (1.0 - x), (ey - y) / (1.0 - y), (cx - x) / (1.0 - x), (cy - y) / (1.0 - y)) }
+    if x < 0.000001 || x > 0.999999 { return (.None, .None) }
+    let one: Option<Ease> = if std.f64.abs(y) < 0.000001 { .None } else { .Some(Ease.Curve { x1: ax / x, y1: ay / y, x2: dx / x, y2: dy / y }) }
+    let other: Option<Ease> = if std.f64.abs(1.0 - y) < 0.000001 { .None } else { .Some(Ease.Curve { x1: (ex - x) / (1.0 - x), y1: (ey - y) / (1.0 - y), x2: (cx - x) / (1.0 - x), y2: (cy - y) / (1.0 - y) }) }
     (one, other)
 }
 

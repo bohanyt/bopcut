@@ -193,10 +193,15 @@ priv fn hold_around(mut t: animation.Turn, p: project.Project, s: project.Scene,
         let .One(channel) = a.channels else { continue }
         for k in channel.keys {
             let time = c.start.add(k.time)
+            // One that close is the one that changes now.
+            if time.sub(at).abs() <= animation.nearly(p) { continue }
             if time < at { before = .Some((before ?? time).max(time)) }
             if time > at { after = .Some((after ?? time).min(time)) }
         }
     }
+    // A clip that was trimmed has keyframes beside it: there it is held at its own end.
+    if before is .Some(time) { if time < c.start { before = if c.start < at { .Some(c.start) } else { .None } } }
+    if after is .Some(time) { if time > c.end() { after = if c.end() > at { .Some(c.end()) } else { .None } } }
     let names: Vec<str> = [x.clone() for x in STANDS]
     names.push("cameraFov")
     for name in names {
