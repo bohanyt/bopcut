@@ -336,15 +336,18 @@ export class Small {
 		await this.#run;
 	}
 
-	/** The copies, the one that was used longest ago first. */
+	/** The copies, the one that was used longest ago first: `{ keys, size, used }`. One that has two names (`moved`) takes its room once. */
 	async #copies() {
-		const out = [];
+		const out = new Map();
 		for (const name of await readdir(this.folder).catch(() => [])) {
 			if (!/^[0-9a-f]{32}\.mp4$/.test(name)) continue;
-			const about = await stat(`${this.folder}/${name}`).catch(() => null);
-			if (about) out.push({ key: name.slice(0, 32), size: about.size, used: about.mtimeMs });
+			const about = await stat(`${this.folder}/${name}`, { bigint: true }).catch(() => null);
+			if (!about) continue;
+			const one = about.nlink > 1n ? `${about.dev} ${about.ino}` : name;
+			const keys = [...(out.get(one)?.keys ?? []), name.slice(0, 32)];
+			out.set(one, { keys, size: Number(about.size), used: Number(about.mtimeMs) });
 		}
-		return out.sort((a, b) => a.used - b.used);
+		return [...out.values()].sort((a, b) => a.used - b.used);
 	}
 
 	#go() {
@@ -416,14 +419,16 @@ export class Small {
 	async #fit(made) {
 		const all = await this.#copies();
 		let sum = all.reduce((bytes, { size }) => bytes + size, 0);
-		for (const { key, size } of all) {
+		for (const { keys, size } of all) {
 			if (sum <= this.most) return;
-			if (key === made) continue;
-			// Somebody may be reading it on a system that lets no such file go: it goes another time.
-			const isAway = await rm(`${this.folder}/${key}.mp4`).then(() => true, () => false);
-			if (!isAway) continue;
-			sum -= size;
-			this.#gone.add(key);
+			if (keys.includes(made)) continue;
+			let isAway = true;
+			for (const key of keys) {
+				// Somebody may be reading it on a system that lets no such file go: it goes another time.
+				if (await rm(`${this.folder}/${key}.mp4`).then(() => true, () => false)) this.#gone.add(key);
+				else isAway = false;
+			}
+			if (isAway) sum -= size;
 		}
 	}
 }

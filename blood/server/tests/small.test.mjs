@@ -177,6 +177,35 @@ test("copies are made one at a time, not in a pause, and the oldest go when ther
 	assert.deepEqual([await small.state(), await readdir(`${root}/small`)], [{ on: true, chosen: true, files: 0, bytes: 0, left: 0 }, ["settings.json"]]);
 });
 
+test("a copy that two places of one file share takes its room once, and no other one goes for it", async (t) => {
+	const root = await tempRoot(t);
+	const { maker, next } = byHand();
+	const small = new Small({ folder: `${root}/small`, most: 250, spare: 0, make: maker, card: async () => null, look: async () => ({ pix_fmt: "yuv420p" }) });
+	t.after(() => small.close());
+	small.set({ on: true });
+	const path = (name) => `${root}/${name}.mp4`;
+	const made = async (name, used) => {
+		await writeFile(path(name), `film ${name}`);
+		let isThere = false;
+		await small.want(path(name), () => (isThere = true));
+		await next();
+		await until(() => isThere, `the copy of ${name}`);
+		const at = await small.ready(path(name));
+		if (used) await utimes(at, used, used);
+	};
+	await made("other", new Date(Date.now() - 50000));
+	await made("film", new Date(Date.now() - 90000));
+	// The film was copied from another disk (elsewhere.js).
+	await writeFile(path("film here"), "film film");
+	await small.moved(path("film"), path("film here"));
+	const { files, bytes } = await small.state();
+	assert.deepEqual([files, bytes], [2, 200]);
+	// The third needs room: the film was used longest ago, and goes with both of its names.
+	await made("third");
+	assert.deepEqual([(await small.state()).bytes, !!(await small.ready(path("other"))), await small.ready(path("film")), await small.ready(path("film here"))], [200, true, null, null]);
+	assert.equal((await readdir(small.folder)).filter((name) => name.endsWith(".mp4")).length, 2);
+});
+
 test("without FFmpeg it says so, and tries no other file", async (t) => {
 	const root = await tempRoot(t);
 	await writeFile(`${root}/1.mp4`, "film");
