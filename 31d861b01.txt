@@ -1,4 +1,4 @@
-try-wencoder 31d861b0121b78000715bcc95358401024d504e4 running 2027-01-02T12:10:36Z -
+try-wencoder 31d861b0121b78000715bcc95358401024d504e4 red 2027-01-02T12:10:36Z 2027-01-02T12:22:40Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 7s
 green packages beside the page 0s
@@ -33,4 +33,25 @@ red subject visitor (not finished in the 12 minutes of the bench: did not begin;
 red subject both (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject cameras (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject pace 90s
+    ! FAIL  type in a caption: no more work in the long film  (read: 42666 with 200 clips, 85216 with 800)  at pace.mjs:131
+    ! 20 checks, 1 failed, 57 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    cut near the start: no more work in the long film  (made 13, drawn 22, read 37990, sent 2141)
+    |   ok    take the cut back: no more work in the long film  (made 31, drawn 21, read 10924, sent 2165)
+    |   ok    delete a shot: no more work in the long film  (made 2, drawn 14, read 11227, sent 4942)
+    |   ok    take that back: no more work in the long film  (made 9, drawn 21, read 10801, sent 4966)
+    |   FAIL  type in a caption: no more work in the long film  (read: 42666 with 200 clips, 85216 with 800)  at pace.mjs:131
+    |   ok    leave it: no more work in the long film  (made 316, drawn 0, read 42868, sent 1190)
+    |   ok    open Text: no more work in the long film  (made 313, drawn 1, read 58468, sent 0)
+    |   ok    open Effects: no more work in the long film  (made 421, drawn 0, read 50484, sent 0)
+    |   ok    open Media: no more work in the long film  (made 29, drawn 0, read 42140, sent 0)
+    |   ok    scroll: no more work in the long film  (made 1, drawn 22, read 0, sent 0)
+    |   ok    no errors in either
+    |   ok    no errors in the page
+    |   pace took 55.8 s
+    | 
+    | 20 checks, 1 failed, 57 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject links (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+red subject weak (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
 not run (time): gpu draw, subject notes, space characters, subject text, subject phone, subject film, sources cutout, subject marks, subject scrub, subject shapes, space answer, space model, sources shapes, space joints, subject speed, sources long, subject captions, space space, subject stills, subject missing, space still, subject first, subject long, subject words, sources keeps, space building, subject cards, sources formats, subject panels, subject preview, subject rests, sources look, gpu player, subject keys, subject clips, sources server, sources sound, subject moments, subject chrome, sources pictures, subject parts, sound, space film, sources hour, subject kept, subject again, subject phone-film, subject phone-panels, subject together-film, sources show, sources text, subject lines, subject voices, subject files, subject away, subject tracks, subject scenes, space smooth, sound, as nodes, space film3d, sources export, subject waves, sources colours, sources letgo, subject editing, space acted, subject sounds, subject times, subject start, subject many, subject graphics, subject heard-words, subject new-voice, subject from-link, space letters, sources light, subject pictures, subject styles, subject stored, sources process, subject like, subject box, subject together, subject texts, subject dropped, subject kept-list, sources video
