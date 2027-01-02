@@ -278,6 +278,62 @@ const together = [
 	]),
 ];
 
+// What a project says of all its clips: what lies behind them, and how long the shutter is open.
+
+const ground = [
+	slot("film", 2, [0, 1], clip("film", { track: "Main" })),
+	slot("film-small", 2, [1], clip("film", { track: "Main", params: { ...size(0.5), ...place(100, 300) } })),
+	slot("moves", 2, [0.5, 1.5], clip("photo", { track: "Main", params: size(0.5), keyframes: keys("transform.positionX", [0, -400], [2, 400]) })),
+	slot("nothing-on-main", 2, [1], clip("card", { params: size(0.5) })),
+	slot("text", 2, [1], [clip("photo", { track: "Main" }), text("Over it", { fontFamily: OWN, fontSize: 12 })]),
+	slot("group", 2, [1], inside([part(clip("film", { track: "Main" })), part(text("Inside", { fontFamily: OWN, fontSize: 14 }))])),
+	slot("group-late", 2, [1], { ...inside([part(clip("film", { track: "Main", long: 4 })), part(text("Inside", { fontFamily: OWN, fontSize: 14 }))]), trimStart: 0.5 }),
+	slot("group-other-track", 2, [1], inside([part(clip("film", { track: "Film", params: size(0.6) }))])),
+	slot("space", 2, [1], scene(part(clip("film", { track: "Main" })), model("dice", spot(0, 500, 200, size(0.3))))),
+	slot("turned", 2, [1], clip("film", { track: "Main", params: { "transform.rotate": 30, opacity: 0.6 } })),
+	slot("cut", 2, [0.9, 1, 1.1, 1.3], [clip("film", { track: "Main", id: "one", long: 1 }), clip("photo", { track: "Main", id: "two", from: 1, long: 1 }), { op: "transition", match: { agentId: "two" }, type: "crossfade", duration: 0.5 }]),
+];
+
+// Anything at once, by chance, and the same each time. SEED=2 makes others.
+
+let chance = Number(process.env.SEED ?? 1) * 7919;
+const dice = () => {
+	chance = (Math.imul(chance, 1103515245) + 12345) & 0x7fffffff;
+	return (chance >> 8) / 0x800000;
+};
+const some = (low, high, digits = 2) => Number((low + (high - low) * dice()).toFixed(digits));
+const oneOf = (...all) => all[Math.floor(dice() * all.length)];
+const maybe = (share, made) => (dice() < share ? made() : {});
+const paint = () => `#${Math.floor(dice() * 0xffffff).toString(16).padStart(6, "0")}`;
+const FONTS = [{ fontFamily: OWN }, { fontFamily: "Poppins", fontWeight: "bold" }, { fontFamily: "Montserrat", fontWeight: "bold" }, { fontFamily: "Anton" }, { fontFamily: "Bebas Neue" }, { fontFamily: "Arial" }];
+const WORDS = "the night we lost our way home and nobody had told them that a door was open until morning came".split(" ");
+const styled = () => ({
+	...oneOf(...FONTS), fontSize: some(3, 9), color: paint(), lineHeight: some(0.9, 1.6), ...maybe(0.4, () => ({ letterSpacing: some(-3, 12, 0) })), ...maybe(0.3, () => ({ textAlign: oneOf("left", "right") })), ...maybe(0.3, () => ({ textCase: oneOf("upper", "lower") })),
+	...maybe(0.5, () => ({ "stroke.inner.color": paint(), "stroke.inner.width": some(0.02, 0.12), "stroke.outer.color": paint(), "stroke.outer.width": some(0.12, 0.25) })),
+	...maybe(0.5, () => ({ "shadow.color": paint(), "shadow.offsetX": some(-30, 30, 0), "shadow.offsetY": some(-30, 30, 0), "shadow.blur": some(0, 40, 0), "shadow.opacity": some(0.2, 1) })),
+	...maybe(0.5, () => ({ "background.enabled": true, "background.color": paint(), "background.shape": oneOf("block", "line", "word"), "background.paddingX": some(0, 60, 0), "background.paddingY": some(0, 40, 0), "background.cornerRadius": some(0, 100, 0), "background.borderWidth": oneOf(0, 0, some(1, 12, 0)), "background.borderColor": paint(), "background.offsetX": some(-20, 20, 0), "background.offsetY": some(-20, 20, 0) })),
+});
+const spoken = () => {
+	const from = Math.floor(dice() * 10);
+	const line = WORDS.slice(from, from + 3 + Math.floor(dice() * 6)).join(" ");
+	return caption(line, { ...styled(), "caption.maxWidth": oneOf(810, some(500, 950, 0)), "caption.noOrphan": dice() < 0.5, ...maybe(0.3, () => ({ "caption.wordSpacing": some(0, 0.5) })), ...maybe(0.4, () => ({ "caption.reveal": true, "caption.revealFade": some(0, 0.4), "caption.revealPop": some(0.5, 1.8) })), ...maybe(0.4, () => ({ "caption.highlightScale": some(1, 1.8), "caption.highlightColor": paint() })) }, {
+		marked: [Math.floor(dice() * 4)], ...maybe(0.5, () => ({ highlight: { color: paint(), scale: some(1, 1.4) } })), params: { ...place(some(-60, 60, 0), some(-500, 500, 0)), "transform.rotate": oneOf(0, 0, some(-30, 30)), opacity: oneOf(1, 1, some(0.3, 1)), ...size(oneOf(1, some(0.4, 1.3))) },
+		...maybe(0.4, () => ({ animate: { in: { type: oneOf("fade", "pop", "blur", "letters", "words", "typewriter", "words-pop"), duration: some(0.2, 1) } } })),
+	});
+};
+const MOVES = { "transform.positionX": [-900, 900], "transform.positionY": [-1300, 1300], "transform.rotate": [-200, 200], "transform.scaleX": [0.1, 1.5], "transform.scaleY": [0.1, 1.5], opacity: [0, 1] };
+const moved = (i) => {
+	const move = ([path, [low, high]]) => keys(path, [0, some(low, high), oneOf(...EASINGS.filter((e) => e !== "bounce"))], [some(0.6, 1.2), some(low, high), oneOf(...EASINGS.filter((e) => e !== "bounce"))], [2, some(low, high)]);
+	return clip(oneOf("photo", "card", "sticker", "film", "tall"), {
+		track: `Over ${i}`, id: `clip-${i}`, params: { ...size(some(0.2, 0.9)), ...place(some(-400, 400, 0), some(-700, 700, 0)), "transform.rotate": some(-60, 60), ...maybe(0.3, () => fast), ...maybe(0.3, () => ({ blendMode: oneOf("multiply", "screen", "overlay", "lighten", "soft-light") })) },
+		keyframes: Object.entries(MOVES).filter(() => dice() < 0.4).flatMap(move),
+		...maybe(0.3, () => ({ effects: [{ type: "blur", params: { intensity: some(2, 60, 0) } }] })),
+		...maybe(0.3, () => ({ masks: [{ type: oneOf("rectangle", "ellipse", "diamond", "heart"), params: { width: some(0.3, 0.9), height: some(0.3, 0.9), feather: some(0, 60, 0), rotation: some(0, 360, 0), strokeWidth: oneOf(0, some(4, 30, 0)), strokeColor: paint() } }] })),
+		...maybe(0.3, () => ({ animate: { in: oneOf("fade", "pop", "impact", "blur"), out: oneOf("fade", "fall", "dissolve") } })),
+	});
+};
+const random = Array.from({ length: 24 }, (_, i) => slot(`${i + 1}`, 2, [0, 0.3, 1.1, LAST(2)], i % 2 ? [clip("film", { track: "Main", params: { ...size(3.2), opacity: 0.4 } }), moved(1), moved(2)] : spoken()));
+
 // Sound. Nothing is looked at; `heard` are the stretches whose loudness is compared.
 
 export const sound = (name, seconds, ops, allow) => ({ ...slot(name, seconds, [], ops, allow), heard: true });
@@ -299,7 +355,16 @@ const sounds = [
 	sound("in a group", 2, { ...inside([part(clip("voice", { track: "Voice", params: { volume: -6 } }))]), params: { volume: -6 }, track: { name: "Main", type: "video" } }),
 ];
 
-export const projects = { captions, titles, overlays, blur, effects, cuts, shapes, space, together, sounds };
+export const projects = { captions, titles, overlays, blur, effects, cuts, shapes, space, together, sounds, random, "ground-blur": ground, "ground-soft": ground.slice(0, 2), "ground-color": ground.slice(0, 2), "shutter-wide": blur, "shutter-short": blur.slice(0, 5) };
+
+/** What such a project says for all of its clips, where that is not as usual. */
+export const settings = {
+	"ground-blur": { background: { type: "blur", blurIntensity: 30 } },
+	"ground-soft": { background: { type: "blur", blurIntensity: 8 } },
+	"ground-color": { background: { type: "color", color: "#3a7a50" } },
+	"shutter-wide": { shutterAngle: 360 },
+	"shutter-short": { shutterAngle: 45 },
+};
 
 /** Where each slot begins, in seconds. Its times are those of pictures: one between two of them is rounded by each editor in its own way. */
 export function laidOut(slots) {

@@ -10,7 +10,7 @@ import path from "node:path";
 import { draft, tool } from "../against/old.mjs";
 import { laidOut } from "./cases.mjs";
 
-const { projects } = await import(process.env.CASES ?? "./cases.mjs");
+const { projects, settings = {} } = await import(process.env.CASES ?? "./cases.mjs");
 const { DATA, WORK } = process.env;
 const [out, ...names] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
@@ -38,6 +38,12 @@ function placed({ name, from, ops }) {
 async function record(name) {
 	const slots = laidOut(projects[name]);
 	const { projectId } = await tool("create_project", { name, width: 1080, height: 1920, fps: 30 });
+	const file = path.join(DATA, "projects", projectId, "project.json");
+	if (settings[name]) {
+		const project = JSON.parse(fs.readFileSync(file, "utf8"));
+		Object.assign(project.settings, settings[name]);
+		fs.writeFileSync(file, JSON.stringify(project));
+	}
 	const problems = [];
 	// Slot by slot, so that one it refuses takes no other along.
 	const said = await tool("submit_draft", { projectId, label: name, ops: slots.flatMap(placed), detail: "full" });
@@ -64,7 +70,7 @@ async function record(name) {
 		if (!at) throw Error(`no file: ${JSON.stringify(made).slice(0, 600)}`);
 		fs.copyFileSync(at, path.join(folder, file));
 	}
-	fs.copyFileSync(path.join(DATA, "projects", projectId, "project.json"), path.join(folder, "project.json"));
+	fs.copyFileSync(file, path.join(folder, "project.json"));
 }
 
 let failed = 0;
