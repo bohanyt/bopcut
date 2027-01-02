@@ -217,18 +217,23 @@ export default async function (first, check, { steps }) {
 					await route.continue().catch(() => {});
 				});
 				if (stops) await slow.route("**/film.js", (route) => route.abort());
+				if (stops) await slow.clock.install();
 				await slow.goto(address, { waitUntil: "commit" });
 				await slow.waitForTimeout(stops ? 2500 : 1500);
 				const line = slow.locator("#starting");
 				if (!(await line.isVisible())) throw Error("the page is empty");
 				said.push(await line.textContent());
 				await slow.screenshot({ path: `${page.picture}-starting-${said.length}.png` });
-				if (!stops) await line.waitFor({ state: "detached", timeout: 15000 });
+				// A long while later it still doesn't say that it is coming.
+				if (stops) {
+					await slow.clock.fastForward(20000);
+					said.push(await line.textContent());
+				} else await line.waitFor({ state: "detached", timeout: 15000 });
 			} finally {
 				await context.close();
 			}
 		}
-		equal(said.join("|"), "Starting the editor…|Menyiapkan editor…|Editornya tidak bisa dimuat. Muat ulang halamannya.", "what it says");
+		equal(said.join("|"), "Starting the editor…|Menyiapkan editor…|Editornya tidak bisa dimuat. Muat ulang halamannya.|Editornya tidak bisa dimuat. Muat ulang halamannya.", "what it says");
 	});
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();
