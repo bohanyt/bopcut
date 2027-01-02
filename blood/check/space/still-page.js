@@ -75,20 +75,29 @@ function apart(one, two) {
 const trees = { now: "/web", before: "/scratch/before/blood/web", first: "/scratch/first/blood/web" };
 const of = (tree, file) => import(`${trees[tree]}/${file}`);
 let [show, film, told] = [null, null, () => {}];
+/** Who draws 3D for `show`. */
+let space = null;
+/** Waits until the picture that stands is whole. A space shows without a model that is on its way, and nothing is missing then: so that is asked for too, and for two looks one after the other. */
+const whole = async () => {
+	const until = performance.now() + 20000;
+	for (let looks = 0; looks < 2 && performance.now() < until; ) {
+		await pause(250);
+		const { sources, spaces } = show.stats.left;
+		looks = sources || spaces || space?.waiting ? 0 : looks + 1;
+	}
+};
 report.open = async ({ tree = "now", text, files }) => {
 	show?.close();
 	film?.close();
 	const [{ openFilm, Show }, { space3d }] = await Promise.all([of(tree, "sources/show.js"), of(tree, "space/source.js")]);
 	film = openFilm(instance.exports, text, { files });
-	show = await Show.open({ canvas, film, address, space: space3d, told: (one) => told(one) });
+	show = await Show.open({ canvas, film, address, space: (given) => (space = space3d(given)), told: (one) => told(one) });
 };
 
 /** Plays a part at its own speed or another: the longest waits for a picture of the screen, and what was counted up to each picture of the film. */
 report.play = async ({ from, to, speed = 1 }) => {
 	show.at(from);
-	const until = performance.now() + 20000;
-	do await pause(400);
-	while ((show.stats.left.sources || show.stats.left.spaces) && performance.now() < until);
+	await whole();
 	const [pictures, gaps] = [[], []];
 	const began = [steps, pipelines, photos];
 	told = ({ kind, seconds }) => kind === "picture" && show.playing && pictures.push({ seconds, steps: steps - began[0], pipelines: pipelines - began[1], firsts: show.stats.firsts ?? [] });
@@ -134,9 +143,7 @@ report.letters = async ({ tree, text, files, fonts: list, from, to }) => {
 /** Goes to a second and waits until its picture is whole. */
 report.goes = async ({ to }) => {
 	show.at(to);
-	const until = performance.now() + 20000;
-	do await pause(300);
-	while ((show.stats.left.sources || show.stats.left.spaces) && performance.now() < until);
+	await whole();
 };
 
 /** How often the letters of masks are drawn while a film stands still and the fonts of `list` come, for so many milliseconds. */
