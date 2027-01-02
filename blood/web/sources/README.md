@@ -112,7 +112,7 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 | `from`, `to` | Seconds. Else all of it |
 | `sound` | `false` for a film without sound |
 | `bitrate`, `soundBitrate` | Bits a second |
-| `loudness`, `ceiling` | LUFS, such as -14, and the highest true peak in dB, -1 unless given. The mix is heard once, then gets one gain, and a limiter where that goes over the ceiling. `ceiling` alone only limits. Without either the limiter still holds what would go over the top of the file, and changes nothing else. Not for a GIF |
+| `loudness`, `ceiling` | LUFS, such as -14, and the highest true peak in dB, -1 unless given. The mix is heard once, then gets one gain, and a limiter where that goes over the ceiling. `ceiling` alone only limits. Without either, what is too loud together is held 0.3 dB below full level, and nothing else is changed. Not for a GIF |
 | `colors`, `loop` | For a GIF: `"smaller"`, one table of 255 colours for all pictures, or `"better"`, one for each; and whether it begins again, `true` unless given. Give it a small `width` and `height` too |
 | `gently` | `true`: after each stretch of work comes a break as long, so that the computer stays usable (`breaks.js`). It takes up to twice as long; `made.times.breaks` are the milliseconds of them |
 | `progress(share)`, `signal` | How far, 0 to 1; an `AbortSignal` that stops it |
