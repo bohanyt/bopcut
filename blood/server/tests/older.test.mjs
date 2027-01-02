@@ -777,6 +777,58 @@ test("a project whose file is damaged there stands in the list, and its latest w
 	await assert.rejects(older.take("nothing-left"), /damaged in the older editor, and there is no earlier version/);
 });
 
+test("damage inside a file that looks whole is told before anything comes, and nothing here gives way to it", TIME, async (t) => {
+	const data = await tempRoot();
+	const { id } = await presentIn(data);
+	const folder = `${data}/projects/${id}`;
+	const whole = await readFile(`${folder}/project.json`, "utf8");
+	const put = async (text, minutes) => {
+		await writeFile(`${folder}/project.json`, text);
+		const when = new Date(Date.now() - minutes * 60000);
+		await utimes(`${folder}/project.json`, when, when);
+	};
+	const hurt = whole.replace('"scenes":', '"scenes" ');
+	await put(whole, 60);
+	await keepVersions(folder, [{ name: "First", at: Date.UTC(2026, 1, 1) }]);
+	const { older, agents, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	await older.take(id);
+	const before = [await fileText(root, id), agents.versions.list(id).length];
+	await put(hurt, 30);
+	assert.deepEqual(Object.keys((await older.look()).newer), [id], "it looks like a newer one");
+	await assert.rejects(older.take(id, { newer: true }), { message: /^The newer one is damaged .* The one here stays as it is\.$/ });
+	assert.deepEqual([await fileText(root, id), agents.versions.list(id).length], before);
+	assert.deepEqual([(await older.look()).projects, (await older.look()).newer], [[], {}]);
+
+	// One that is not here: the press after that brings its version.
+	const { older: other, root: there } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	assert.equal((await other.look()).projects[0].damaged, undefined);
+	await assert.rejects(other.take(id), /is damaged in the older editor\. Try again, and its version of 2026-02-01 \d\d:\d\d comes\./);
+	assert.equal((await other.look()).projects[0].damaged, new Date(Date.UTC(2026, 1, 1)).toISOString());
+	assert.equal((await other.take(id)).made, "new");
+	assert.equal(JSON.parse(await fileText(there, id)).metadata.name, "First");
+	assert.deepEqual((await other.look()).newer, {});
+	// Somebody puts the file back out of a backup, with the time it had: what was lost can come.
+	await put(whole, 90);
+	assert.deepEqual(Object.keys((await other.look()).newer), [id]);
+	assert.equal((await other.take(id, { newer: true })).made, "over");
+	assert.equal(JSON.parse(await fileText(there, id)).metadata.name, 'A day: "one"');
+	assert.deepEqual([(await other.look()).projects, (await other.look()).newer], [[], {}]);
+});
+
+test("a project that two folders lead to, by a link in one of them, is one and can come", TIME, async (t) => {
+	const [data, old] = [await tempRoot(), await tempRoot()];
+	const { id } = await presentIn(data);
+	await mkdir(`${old}/projects`);
+	await symlink(`${data}/projects/${id}`, `${old}/projects/${id}`, "junction");
+	const { older } = await editor(t);
+	for (const folder of [data, old]) await older.choose(folder);
+	const { projects } = await older.look();
+	assert.equal(projects.length, 1);
+	assert.equal((await older.take(projects[0].folder)).made, "new");
+	for (const folder of [data, old]) assert.deepEqual(await older.take(`${folder}/projects/${id}`), { id, made: false });
+	assert.deepEqual([(await older.look()).projects, (await older.look()).newer], [[], {}]);
+});
+
 test("the chosen sound of a recording, beats, whom to name and a small copy come along, and what was taken out does not", TIME, async (t) => {
 	const data = await tempRoot();
 	const { id, file } = await presentIn(data, (project, files) => {
@@ -837,6 +889,20 @@ test("its earlier versions come along, each once, also with a newer one", TIME, 
 	for (const { id: version } of agents.versions.list(id)) assert.ok(JSON.parse(new TextDecoder().decode(agents.versions.text(id, version))).scenes);
 	assert.equal((await readdir(`${root}/${id}/versions`)).filter((name) => /^v\d+\.json$/.test(name)).length, agents.versions.list(id).length);
 	assert.deepEqual(new Set(agents.versions.list(id).map(({ id }) => id)).size, agents.versions.list(id).length);
+});
+
+test("versions that can't be opened or are very long stop neither the project nor the versions made here", TIME, async (t) => {
+	const data = await tempRoot();
+	const { id } = await presentIn(data);
+	const folder = `${data}/projects/${id}`;
+	const project = await readFile(`${folder}/project.json`, "utf8");
+	const long = (name) => project.replace('A day: \\"one\\"', name) + " ".repeat(140 << 20);
+	await keepVersions(folder, [{ text: long("Long one"), at: Date.UTC(2026, 1, 1) }, { text: long("Long two"), at: Date.UTC(2026, 1, 2) }, { name: "Short", at: Date.UTC(2026, 1, 3) }, { text: JSON.stringify({ ...JSON.parse(project), scenes: [7] }), at: Date.UTC(2026, 1, 4) }]);
+	const { older, agents } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	assert.equal((await older.take(id)).made, "new");
+	assert.deepEqual(agents.versions.list(id).map(({ at }) => at.slice(0, 10)), ["2026-02-03", "2026-02-02"], "they are 256 MB together at most");
+	await say(agents, [{ do: "place", text: "Mine", duration: 1, id: "mine" }], { project: id });
+	assert.equal((await agents.keepVersion(id, { label: "Mine" })).made, true);
 });
 
 test("a folder that lies elsewhere by a link, a text with a mark in front, one that was put away there, and names of any length", TIME, async (t) => {
@@ -912,6 +978,22 @@ test("the person's text styles, templates and packs come along once, and nothing
 	await rm(`${root}/packs/short-form`, { recursive: true });
 	assert.equal((await older.take("second")).desk, undefined);
 	assert.deepEqual([outside.library("text").styles, outside.templates(), existsSync(`${root}/packs/short-form`)], [{}, [], false]);
+});
+
+test("new texts stay as they are for who has projects here, and a style there was no room for comes later", TIME, async (t) => {
+	const data = await tempRoot();
+	const all = [(await presentIn(data)).id, (await presentIn(data, () => {}, "second")).id, (await presentIn(data, () => {}, "third")).id];
+	const { older, agents } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	await older.take(all[0]);
+	await mkdir(`${data}/workspace/presets`, { recursive: true });
+	for (const name of ["A", "B"]) await writeFile(`${data}/workspace/presets/${name}.json`, JSON.stringify({ name, style: { color: "#00ff00" } }));
+	await writeFile(`${data}/workspace/presets/default-text-preset.txt`, "A");
+	const full = Object.fromEntries(Array.from({ length: 59 }, (_, n) => [`Own ${n}`, { color: "#0000ff" }]));
+	agents.outside.setLibrary("text", { styles: full });
+	assert.deepEqual((await older.take(all[1])).desk.styles, ["A"]);
+	assert.equal(agents.outside.library("text").default, undefined);
+	agents.outside.setLibrary("text", { styles: {} });
+	assert.deepEqual((await older.take(all[2])).desk.styles, ["B"]);
 });
 
 test("a hundred projects of three megabytes do not hold up the first page", { timeout: 180000 }, async (t) => {

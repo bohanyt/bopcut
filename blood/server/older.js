@@ -18,7 +18,7 @@ import { takeDesk } from "./older-desk.js";
 import { put, read } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { hashOf } from "./store.js";
-import { briefIn, examine, fontsIn, isEdited, isPlace, isYoung, LONGEST_ID, placeOf, preferencesIn, restIn, scriptIn, shortOf, stampOf, takeOver, takePreferences, thumbnailIn, wholeIn } from "./takeover.js";
+import { briefIn, examine, fontsIn, isEdited, isPlace, isYoung, LONGEST_ID, placeOf, preferencesIn, restIn, scriptIn, shortOf, stampOf, takeOver, takePreferences, thumbnailIn, timeOf, wholeIn } from "./takeover.js";
 
 const KEPT = ".older.json";
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -338,8 +338,9 @@ export class Older {
 			return !!made && !!one.made && !all.some(({ id, place }) => id === one.id && place.key === from.folder);
 		});
 		const isSure = !!mine?.from.folder || onceEach(all).filter(({ id }) => id === one.id).length === 1;
-		// What is left of a damaged one is never newer than the one that is here.
-		return { mine, newer: !!mine && one.damaged === undefined && timeIn(one.stamp) > mine.at, isSure };
+		// What is left of a damaged one is never newer than the one that is here. A whole one is newer than what was left of it,
+		// also when it was put back as it was long ago.
+		return { mine, newer: !!mine && one.damaged === undefined && (!!mine.from.damaged || timeIn(one.stamp) > mine.at), isSure };
 	}
 
 	/** Every project there, the one changed last first: `[{ id, place, folder, path, stamp, changed, … }]`. */
@@ -439,7 +440,8 @@ export class Older {
 		const isPath = /[\\/]/.test(asked);
 		const key = isPath && (await placeOf(asked));
 		const found = isPath ? [] : onceEach(all).filter(({ id }) => id === asked);
-		if (isPath) for (const one of all) if ((await placeOf(one.folder)) === key) found.push(one);
+		// A folder that two places lead to, by a link in one of them, is one project.
+		if (isPath) for (const one of all) if (!found.length && (await placeOf(one.folder)) === key) found.push(one);
 		if (found.length > 1) throw new Refusal("call", `There are ${found.length} projects "${asked}" in the older editor. Name one by its folder: ${found.map(({ folder }) => JSON.stringify(folder)).join(", ")}.`);
 		const [one] = found;
 		if (!one) {
@@ -463,6 +465,13 @@ export class Older {
 			script: await scriptIn(data, id, more),
 			brief: await briefIn(data, id, more),
 		});
+		// It begins and ends as a whole one does, so the list did not say it. Nobody agreed to an earlier version yet.
+		if (came.damaged !== null && one.damaged === undefined) {
+			const known = this.#known.get(one.path);
+			this.#known.set(one.path, { ...known, about: { ...known.about, damaged: came.damaged } });
+			if (mine) throw new Refusal("call", "The newer one is damaged in the older editor. The one here stays as it is.");
+			if (came.damaged) throw new Refusal("call", `The file of this project is damaged in the older editor. Try again, and its version of ${timeOf(came.damaged)} comes.`);
+		}
 		const facts = async (path, file) => {
 			const isKnown = KNOWN.test(path) && (file.kind === "image" ? file.width && file.height : file.kind === "audio" && file.duration);
 			if (isKnown) return { bytes: file.bytes };
@@ -509,7 +518,7 @@ export class Older {
 			}
 		}
 		const rules = await this.#takeRules(data, more);
-		const desk = await this.#takeDesk(data, more);
+		const desk = await this.#takeDesk(data, more, (await rooms.list()).length === 1);
 		if (came.wanted.length) this.#agents.fetchFonts(as.id, came.wanted);
 		return { id: as.id, name: as.name, made, ...(came.damaged && { damaged: came.damaged }), missing: came.lost.filter((file) => !as.still.includes(file.id)).map(({ name }) => name), fonts: came.unfound, unknown: came.unknown, wanted: came.wanted.length > 0, ...(rules && { rules }), ...(desk && { desk }) };
 	}
@@ -532,13 +541,13 @@ export class Older {
 
 	/**
 	 * The person's styles and templates and the packs there come along too, each once. A large pack is copied while the
-	 * project is open already. Answers the names of what came in the meantime, or null.
+	 * project is open already. `isFirst` when no other project is here. Answers the names of what came in the meantime, or null.
 	 */
-	#takeDesk(data, more) {
+	#takeDesk(data, more, isFirst) {
 		const { outside, templates, makeHost } = this.#agents;
 		if (!templates) return null;
 		const folders = [...new Set([data, `${data}/workspace`, ...more].map(slashes))];
-		const how = { root: this.#root, outside, templates, makeHost, before: (sum) => this.#kept().desk.includes(sum), done: (sums) => this.#keep("desk", (all) => [...all, ...sums]) };
+		const how = { root: this.#root, outside, templates, makeHost, isFirst, before: (sum) => this.#kept().desk.includes(sum), done: (sums) => this.#keep("desk", (all) => [...all, ...sums]) };
 		// What goes wrong here keeps no project back, and is tried again with the next one.
 		this.#desk = this.#desk.then(() => takeDesk(folders, how)).catch((error) => void console.warn(`Styles and packs of the older editor: ${error.message}`));
 		const some = (came) => (came && (came.styles.length || came.templates.length || came.packs.length) ? came : null);

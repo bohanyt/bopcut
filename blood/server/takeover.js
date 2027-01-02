@@ -281,8 +281,8 @@ const unpack = promisify(gunzip);
 const YOUNG = 10000;
 /** The formats of a project that open here. */
 const OPENS = [31, 32];
-/** No project is as large as this, and a damaged file may say it is. */
-const LARGEST_TEXT = 512 << 20;
+/** No project is as large as this, and a damaged file may say it is. All versions of one that come along are no larger together. */
+const LARGEST_TEXT = 256 << 20;
 
 /** The earlier versions of a project there, the newest first: `[{ path, at, kind, … }]`, with what its list says of them. */
 async function versionsIn(folder) {
@@ -298,15 +298,21 @@ async function versionsIn(folder) {
 		.sort((a, b) => (a.at < b.at ? 1 : -1));
 }
 
-/** The text of one of those, as bytes, or null when it is no whole project. */
-async function textOf({ path }) {
+/** The text of one of those, as bytes, or null when it is no whole project or has more than `most` of them. */
+async function textOf({ path }, most = LARGEST_TEXT) {
 	try {
-		const text = await unpack(await readFile(path), { maxOutputLength: LARGEST_TEXT });
+		const text = await unpack(await readFile(path), { maxOutputLength: most });
 		const project = JSON.parse(decoder.decode(text));
 		return project?.metadata && Array.isArray(project.scenes) ? text : null;
 	} catch {
 		return null;
 	}
+}
+
+/** Whether one of those opens in the module. */
+async function opensIn(host, version) {
+	const text = await textOf(version);
+	return !!text && OPENS.includes(JSON.parse(decoder.decode(text)).version) && host.open(text, { as: "log" }).ok;
 }
 
 /** Of a project whose file is damaged there, as after the power went while it was written: its latest version that is whole, `{ text, at }`, or null. That editor goes on from the same one. */
@@ -443,7 +449,8 @@ export function withSounds(text, files) {
  *   id, name, changed      which one, and when its file was written last
  *   stamp                  that time and its length (`stampOf`)
  *   refused                why it can't come over at all, or null
- *   damaged                when its file is damaged there: of when its latest version is, which comes in its place. Else null
+ *   damaged                when its file is damaged there: of when its latest version is, which comes in its place, or "" when
+ *                          there is none. Else null
  *   versions               its earlier versions (`versionsIn`)
  *   here                   "same" when it was copied before, "changed" when the original changed since, else null
  *   files                  `[{ id, name, path, bytes, kind, words }]`: what comes along
@@ -481,7 +488,7 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 		// Who writes it now has it whole in a moment.
 		if (isAlive && isYoung(about)) throw new Refusal("again", "This project is being changed in the older editor right now. Try again in a moment.");
 		const whole = await wholeIn(folder);
-		if (!whole) return { ...out, refused: "its file is damaged there, and there is no earlier version of it" };
+		if (!whole) return { ...out, damaged: "", refused: "its file is damaged there, and there is no earlier version of it" };
 		text = whole.text;
 		project = JSON.parse(decoder.decode(text));
 		Object.assign(out, { text, damaged: whole.at, changed: whole.at });
@@ -494,6 +501,8 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 	const host = makeHost();
 	try {
 		if (host.ready) await host.ready;
+		// Each version that is kept here later is compared with the latest one (review/versions.blood): that one has to open.
+		while (out.versions.length && !(await opensIn(host, out.versions[0]))) out.versions.shift();
 		// As the server opens it: what has to be put right is put right then.
 		const at = host.open(text, { as: "log" });
 		if (!at.ok) return { ...out, refused: at.why ?? "it can't be opened" };
@@ -605,7 +614,7 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 	let called = one.name;
 	// Its clips have their names in it. What the original is known by later is the text as it was.
 	let { text } = one.named;
-	const from = { what: "copy", of: one.id, sum: one.sum ?? hashOf(one.text), stamp: one.stamp, when: Date.now(), folder: one.folder, created: one.created, rest: one.rest, ...origin };
+	const from = { what: "copy", of: one.id, sum: one.sum ?? hashOf(one.text), stamp: one.stamp, when: Date.now(), folder: one.folder, created: one.created, rest: one.rest, ...(one.damaged && { damaged: one.damaged }), ...origin };
 	if (isSecond) {
 		const project = JSON.parse(decoder.decode(text));
 		called = `${one.name.slice(0, 180)} (${timeOf(one.changed)})`;
@@ -683,13 +692,16 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 	return { id, name: called, how, still };
 }
 
-/** Puts the earlier versions of the project that `examine` looked at into the folder `to`, as versions.js keeps them. Those that can't be opened here stay there. */
+/** Puts the earlier versions of the project that `examine` looked at into the folder `to`, as versions.js keeps them, the latest first. Those that can't be opened here stay there. */
 async function takeVersions({ versions = [], dress }, to) {
 	const list = [];
 	const seconds = (duration) => Math.round(duration / 120) / 1000;
+	// They lie here as they are, and a small file may hold a very long text.
+	let left = LARGEST_TEXT;
 	for (const [n, one] of versions.entries()) {
-		const text = await textOf(one);
+		const text = left > 0 && (await textOf(one, left));
 		if (!text) continue;
+		left -= text.length;
 		const { version, metadata } = JSON.parse(decoder.decode(text));
 		if (!OPENS.includes(version)) continue;
 		const { label, clips, duration = metadata.duration, draft } = one.said;

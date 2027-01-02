@@ -266,6 +266,16 @@ test("the person's own fonts come along with the projects that use them", TIME, 
 
 const saved = async (...given) => Readable.from([await savedBefore(...given)]);
 
+test("such a file whose project is damaged is refused, and brings no earlier version in its place", TIME, async (t) => {
+	const { data, id } = await present(t);
+	const root = (await tempRoot(t)).replaceAll("\\", "/");
+	const folder = `${data}/projects/${id}`;
+	await keepVersions(folder, [{ name: "Day one" }]);
+	await writeFile(`${folder}/project.json`, "{ half");
+	await assert.rejects(unpacked(await saved(folder, id), { root, makeHost, facts }), /can't be opened: its file is damaged\.$/);
+	assert.deepEqual(await readdir(root), []);
+});
+
 test("a rename waits for a program that reads there for a moment, and only on Windows", async () => {
 	const busy = (times, code) => {
 		let asked = 0;

@@ -333,7 +333,8 @@ async function before(id, of, got, { root, beside, makeHost, facts, has }) {
 	for (const name of ["media/_metadata", "versions"]) await mkdir(`${folder}/${name}`);
 	for (const [path, { body }] of got) if (body) await writeFile(`${folder}/${path.slice(8)}`, body);
 	const one = await examine({ data: beside, id, root, makeHost, has });
-	if (one.refused) throw damaged(one.refused);
+	// Who opens a file can't be asked whether an earlier version will do.
+	if (one.refused || one.damaged) throw damaged(one.damaged ? "its file is damaged" : one.refused);
 	// When its text was written there, and not when it was laid out here. Which folder it lay in nobody knows.
 	const updated = Date.parse(JSON.parse(decoder.decode(one.text)).metadata?.updatedAt);
 	const origin = { of, folder: undefined, stamp: undefined, rest: undefined, at: updated > 0 ? updated : undefined };

@@ -3,7 +3,7 @@
 // (older.js), each thing once: what somebody takes away here does not come again, and nothing that is here is replaced.
 //
 //   <folder>/presets/<any>.json                      a text style      → .library/text.json
-//   <folder>/presets/default-text-preset.txt         the name of the one that new texts get
+//   <folder>/presets/default-text-preset.txt         the name of the one that new texts get, for who has no project here yet
 //   <folder>/templates/<id>.bopcut-template.json     a template        → .library/templates
 //   <folder>/packs/<id>/                             a pack (packs.js) → packs/<id>, a copy of it
 //
@@ -72,16 +72,20 @@ async function stylesIn(folder) {
 	return out;
 }
 
-/** Puts styles beside the projects. One whose name is taken gets a number, unless it is the same. Answers the names that came. */
+/**
+ * Puts styles beside the projects. One whose name is taken gets a number, unless it is the same. Answers the names that
+ * `came`, and `done`, the sums of those that are here now.
+ */
 function keepStyles(outside, styles, chosen) {
 	const library = outside.library("text") ?? {};
 	const mine = { ...library.styles };
-	const came = [];
+	const [came, done] = [[], []];
 	const names = new Map();
-	for (const { name, look } of styles) {
+	for (const { sum, name, look } of styles) {
 		const isTaken = (one) => Object.keys(mine).some((key) => key.toLowerCase() === one.toLowerCase());
 		if (JSON.stringify(mine[name]) === JSON.stringify(look)) {
 			names.set(name, name);
+			done.push(sum);
 			continue;
 		}
 		if (Object.keys(mine).length >= MOST_STYLES) break;
@@ -90,10 +94,11 @@ function keepStyles(outside, styles, chosen) {
 		mine[free] = look;
 		names.set(name, free);
 		came.push(free);
+		done.push(sum);
 	}
 	const usual = !library.default && names.get(chosen);
 	if (came.length || usual) outside.setLibrary("text", { ...library, styles: mine, ...(usual && { default: usual }) });
-	return came;
+	return { came, done };
 }
 
 /** Every file of a pack, as paths in it, and their bytes together. */
@@ -147,9 +152,10 @@ async function takePack(from, id, root, read) {
 
 /**
  * Brings what lies in `folders`. `before(sum)` says whether a thing came once, and `done(sums)` is told of those that came
- * now. Answers their names: `{ styles, templates, packs }`.
+ * now. With `isFirst` new texts get the style here that they got there: who works here already has texts as they are.
+ * Answers their names: `{ styles, templates, packs }`.
  */
-export async function takeDesk(folders, { root, outside, templates, makeHost, before, done }) {
+export async function takeDesk(folders, { root, outside, templates, makeHost, isFirst, before, done }) {
 	const came = { styles: [], templates: [], packs: [] };
 	let reader = null;
 	const read = async () => (reader ??= await templateReader(makeHost)).read;
@@ -157,9 +163,10 @@ export async function takeDesk(folders, { root, outside, templates, makeHost, be
 		for (const at of folders) {
 			const styles = (await stylesIn(`${at}/presets`)).filter(({ sum }) => !before(sum));
 			if (styles.length) {
-				const chosen = (await readFile(`${at}/presets/default-text-preset.txt`, "utf8").catch(() => "")).trim();
-				came.styles.push(...keepStyles(outside, styles, chosen));
-				done(styles.map(({ sum }) => sum));
+				const chosen = isFirst ? (await readFile(`${at}/presets/default-text-preset.txt`, "utf8").catch(() => "")).trim() : "";
+				const kept = keepStyles(outside, styles, chosen);
+				came.styles.push(...kept.came);
+				done(kept.done);
 			}
 			for (const path of await filesIn(`${at}/templates`, TEMPLATE, LARGEST_FILE)) {
 				const text = (await readFile(path, "utf8").catch(() => "")).replace(/^\uFEFF/, "");
