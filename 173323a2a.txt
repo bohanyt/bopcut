@@ -120,3 +120,4 @@ green server on the stand-in 121s
 green host: contracts, crash, tests of the features 162s
 green subject keys 21s
 green server on the real module 260s
+green subject kept 109s
