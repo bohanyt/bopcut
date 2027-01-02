@@ -8,20 +8,20 @@
 import { FILES, OWN } from "./files.mjs";
 
 const asset = (name) => ({ path: FILES[name][0], type: FILES[name][1], name });
-const slot = (name, seconds, times, ops, allow) => ({ name, seconds, times, ops: [ops].flat(), ...(allow && { allow }) });
+export const slot = (name, seconds, times, ops, allow) => ({ name, seconds, times, ops: [ops].flat(), ...(allow && { allow }) });
 /** A clip on a track of its own. `from` and `long` are its seconds. */
 const add = (track, type, element) => ({ op: "add", track: { name: track, ...(type && { type }) }, element });
-const clip = (file, { from = 0, long = 2, track = "Over", id = file, ...more } = {}) => add(track, FILES[file][1] === "audio" ? "audio" : "video", { agent_id: id, name: id, asset: asset(file), start: from, duration: long, ...more });
-const text = (words, params = {}, { from = 0, long = 2, track = "Titles", id = "title", ...more } = {}) => add(track, "text", { agent_id: id, name: id, text: words, start: from, duration: long, params, ...more });
-const keys = (path, ...all) => all.map(([time, value, easing]) => ({ path, time, value, ...(easing && { easing }) }));
-const place = (x, y, more) => ({ "transform.positionX": x, "transform.positionY": y, ...more });
-const size = (x, y = x) => ({ "transform.scaleX": x, "transform.scaleY": y });
+export const clip = (file, { from = 0, long = 2, track = "Over", id = file, ...more } = {}) => add(track, FILES[file][1] === "audio" ? "audio" : "video", { agent_id: id, name: id, asset: asset(file), start: from, duration: long, ...more });
+export const text = (words, params = {}, { from = 0, long = 2, track = "Titles", id = "title", ...more } = {}) => add(track, "text", { agent_id: id, name: id, text: words, start: from, duration: long, params, ...more });
+export const keys = (path, ...all) => all.map(([time, value, easing]) => ({ path, time, value, ...(easing && { easing }) }));
+export const place = (x, y, more) => ({ "transform.positionX": x, "transform.positionY": y, ...more });
+export const size = (x, y = x) => ({ "transform.scaleX": x, "transform.scaleY": y });
 const LAST = (seconds) => seconds - 1 / 30;
 
 // Captions: words that are said one after another.
 
 const said = (words, long) => words.split(/\s+/).map((word, i, all) => ({ text: word, start: (i * long) / all.length, end: ((i + 1) * long) / all.length }));
-const caption = (words, style = {}, { from = 0, long = 2, track = "Captions", id = "said", marked = [], highlight, params, ...more } = {}) =>
+export const caption = (words, style = {}, { from = 0, long = 2, track = "Captions", id = "said", marked = [], highlight, params, ...more } = {}) =>
 	add(track, "text", { agent_id: id, name: id, start: from, duration: long, caption: { text: words, words: said(words, long).map((word, i) => ({ ...word, ...(marked.includes(i) && { highlight: true }) })), style, ...(highlight && { highlight }) }, ...(params && { params }), ...more });
 const LINE = "so this is how we did it";
 const ringed = { "stroke.inner.color": "#000000", "stroke.inner.width": 0.08, "stroke.outer.color": "#e02060", "stroke.outer.width": 0.16 };
@@ -43,21 +43,23 @@ const captions = [
 	slot("box-line", 2, [0.1, 1], caption("so this is how we did it in the end", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, "background.shape": "line" })),
 	slot("box-line-reveal", 2, [0.4, 1.2], caption("so this is how we did it in the end", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, "background.shape": "line", "caption.reveal": true })),
 	slot("box-word", 2, [0.1, 1], caption(LINE, { fontFamily: OWN, fontSize: 8, ...boxed, "background.paddingX": 12, "background.shape": "word" }, { highlight: { color: "#ffd400", scale: 1.2 } })),
-	slot("box-clear", 2, [1], caption(LINE, { fontFamily: "Poppins", fontSize: 7, ...boxed, "background.color": "#ff000080", "background.borderWidth": 6, "background.borderColor": "#ffffff" })),
+	slot("box-clear", 2, [1], caption(LINE, { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, "background.color": "#ff000080", "background.borderWidth": 6, "background.borderColor": "#ffffff" })),
 	slot("narrow", 2, [1], caption(LINE, { fontSize: 7, "caption.maxWidth": 420, "caption.noOrphan": true, textAlign: "left" })),
-	slot("no-orphan", 2, [1], caption("one two three four five", { fontFamily: "Poppins", fontSize: 9, "caption.noOrphan": true })),
-	slot("orphan", 2, [1], caption("one two three four five", { fontFamily: "Poppins", fontSize: 9, "caption.noOrphan": false })),
-	slot("word-space", 2, [1], caption(LINE, { fontFamily: "Poppins", fontSize: 6, "caption.wordSpacing": 0.5, letterSpacing: 4, lineHeight: 1.8 })),
+	slot("no-orphan", 2, [1], caption("one two three four five", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 9, "caption.noOrphan": true })),
+	slot("orphan", 2, [1], caption("one two three four five", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 9, "caption.noOrphan": false })),
+	slot("word-space", 2, [1], caption(LINE, { fontFamily: "Poppins", fontWeight: "bold", fontSize: 6, "caption.wordSpacing": 0.5, letterSpacing: 4, lineHeight: 1.8 })),
 	slot("tight", 2, [1], caption("TWO\nLINES here", { fontFamily: "Anton", fontSize: 14, lineHeight: 0.8, letterSpacing: -2 })),
-	slot("no-wrap", 2, [1], caption("longer than the picture is wide by far", { fontFamily: "Poppins", fontSize: 8, "caption.maxWidth": 0 })),
-	slot("long-word", 2, [1], caption("an unbelievablyhugelongword stays", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 11 })),
-	slot("low-turned", 2, [1], caption(LINE, { fontFamily: "Poppins", fontSize: 7, ...boxed }, { params: place(120, 560, { "transform.rotate": -12, ...size(1.4) }) })),
-	slot("small", 2, [1], caption(LINE, { fontFamily: "Poppins", fontSize: 2.5, ...ringed })),
+	slot("no-wrap", 2, [1], caption("longer than the picture is wide by far", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 8, "caption.maxWidth": 0 }), { share: 0.1, why: "no word lies outside of the frame here: what is too wide gets smaller (web/sources/README.md)" }),
+	slot("long-word", 2, [1], caption("an unbelievablyhugelongword stays", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 11 }), { share: 0.1, why: "no word lies outside of the frame here: what is too wide gets smaller (web/sources/README.md)" }),
+	slot("low-turned", 2, [1], caption(LINE, { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed }, { params: place(120, 560, { "transform.rotate": -12, ...size(1.4) }) })),
+	slot("small", 2, [1], caption(LINE, { fontFamily: "Poppins", fontWeight: "bold", fontSize: 2.5, ...ringed })),
 	slot("accents", 2, [1], caption("déjà vu, ngga? “Ya!” – 100%", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 8 })),
-	slot("emoji", 2, [1], caption("so good 🔥 wow 👍🏽", { fontFamily: "Poppins", fontSize: 9 })),
+	slot("emoji", 2, [1], caption("so good 🔥 wow 👍🏽", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 9 })),
 	slot("pop-in", 2, [0, 0.1, 0.2, 1.85], caption(LINE, { fontFamily: OWN, fontSize: 9, ...ringed }, { animate: { in: "pop", out: "fade" } })),
-	slot("trimmed", 2, [0, 0.6, LAST(2)], caption(LINE, { fontFamily: "Poppins", fontSize: 7 }, { long: 2, highlight: { color: "#ffd400" } })),
-	slot("keyed", 2, [0, 0.5, 1.5], caption(LINE, { fontFamily: "Poppins", fontSize: 6 }, { keyframes: [...keys("fontSize", [0, 4, "ease-in-out"], [2, 9]), ...keys("letterSpacing", [0, 0], [2, 10]), ...keys("color", [0, "#ffffff"], [2, "#ff2020"])] })),
+	slot("weight", 2, [1], caption(LINE, { fontFamily: "Poppins", fontSize: 8 }), { share: 0.04, why: "only the bold of this font comes along; the plain one is fetched when the project is taken over, where there is a network for it" }),
+	slot("made-small", 2, [1], caption("longer than the picture is wide at its own size", { fontFamily: OWN, fontSize: 20, "caption.maxWidth": 2400 }, { params: size(0.35) })),
+	slot("trimmed", 2, [0, 0.6, LAST(2)], caption(LINE, { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7 }, { long: 2, highlight: { color: "#ffd400" } })),
+	slot("keyed", 2, [0, 0.5, 1.5], caption(LINE, { fontFamily: "Poppins", fontWeight: "bold", fontSize: 6 }, { keyframes: [...keys("fontSize", [0, 4, "ease-in-out"], [2, 9]), ...keys("letterSpacing", [0, 0], [2, 10]), ...keys("color", [0, "#ffffff"], [2, "#ff2020"])] })),
 ];
 
 // The line at the top that types itself.
@@ -67,21 +69,21 @@ const titles = [
 	slot("plain", 2, [0, 1, LAST(2)], text("A day out")),
 	slot("sizes", 2, [1], [text("Small", { fontSize: 3, ...place(0, -700) }, { id: "a", track: "A" }), text("Middle", { fontSize: 12 }, { id: "b", track: "B" }), text("Big", { fontSize: 40, ...place(0, 500) }, { id: "c", track: "C" })]),
 	slot("several-lines", 2, [1], text("Three lines\nthat are not\nas long", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 9, lineHeight: 1.1 })),
-	slot("left", 2, [1], text("Three lines\nthat are not\nas long", { fontFamily: "Poppins", fontSize: 8, textAlign: "left", ...place(-300, 0) })),
+	slot("left", 2, [1], text("Three lines\nthat are not\nas long", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 8, textAlign: "left", ...place(-300, 0) })),
 	slot("right", 2, [1], text("Three lines\nthat are not\nas long", { fontFamily: OWN, fontSize: 8, textAlign: "right", ...place(300, 0), ...boxed })),
 	slot("italic", 2, [1], text("Leaning over", { fontFamily: "Newsreader", fontStyle: "italic", fontSize: 11, textDecoration: "underline" })),
-	slot("struck", 2, [1], text("Struck out", { fontFamily: "Poppins", fontSize: 11, textDecoration: "line-through" })),
+	slot("struck", 2, [1], text("Struck out", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 11, textDecoration: "line-through" })),
 	typed("types", "How we got lost in town", { fontFamily: OWN, fontSize: 7, ...place(0, -640) }, 2, [0, 1 / 30, 0.2, 0.5, 0.8, 0.97, 1, 1.5]),
 	typed("types-box", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, ...place(0, -600) }, 2, [0, 0.3, 0.7, 1.2]),
-	typed("types-box-line", "How we got lost\nin the old town", { fontFamily: "Poppins", fontSize: 7, ...boxed, "background.shape": "line", ...place(0, -600) }, 2, [0, 0.3, 0.7, 1.2]),
-	typed("types-left", "How we got lost\nin the old town", { fontFamily: "Poppins", fontSize: 7, textAlign: "left", ...place(-400, -600) }, 2, [0.3, 0.7]),
+	typed("types-box-line", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, "background.shape": "line", ...place(0, -600) }, 2, [0, 0.3, 0.7, 1.2]),
+	typed("types-left", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, textAlign: "left", ...place(-400, -600) }, 2, [0.3, 0.7]),
 	typed("types-out", "Typed and gone", { fontFamily: OWN, fontSize: 9, "animation.out": "typewriter", "animation.outDuration": 0.6 }, 2, [0.5, 1.45, 1.6, 1.8, LAST(2)]),
 	typed("types-short", "Hi", { fontSize: 15, "animation.inDuration": 0.4 }, 1, [0, 0.1, 0.25, 0.5]),
-	typed("types-long", "This one goes on and on, over several rows, for as long as it takes", { fontFamily: "Poppins", fontSize: 6, "fit.width": 800, "animation.inDuration": 1.5 }, 2, [0.4, 0.9, 1.4, 1.8]),
+	typed("types-long", "This one goes on and on, over several rows, for as long as it takes", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 6, "fit.width": 800, "animation.inDuration": 1.5 }, 2, [0.4, 0.9, 1.4, 1.8]),
 	slot("cut-off", 2, [1], text("Over the side", { fontFamily: OWN, fontSize: 18, ...place(430, -860) })),
 	slot("turned", 2, [1], text("Turned\nround", { fontFamily: OWN, fontSize: 12, "transform.rotate": 90, ...boxed })),
 	slot("mirrored", 2, [1], text("Mirror", { fontFamily: OWN, fontSize: 14, ...size(-1.2, 0.6) })),
-	slot("fit", 2, [1], text("This has to fit in a room of its own", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 12, "fit.width": 700, "fit.lines": 2 })),
+	slot("fit", 2, [1], text("This has to fit in a room of its own", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 12, "fit.width": 700, "fit.lines": 2 }), { share: 0.07, why: "a text that is too long at half its size gets more rows, so that none runs out of its room (web/sources/README.md)" }),
 	...["fade", "pop", "impact", "push", "blur", "letters", "words", "letters-pop", "words-pop", "letters-blur", "words-blur", "scramble", "write-on"].map((kind) =>
 		slot(`in-${kind}`, 1.5, kind === "scramble" ? [0.95] : [0, 0.1, 0.25, 0.6], text("Coming in now", { fontFamily: OWN, fontSize: 11 }, { long: 1.5, animate: { in: { type: kind, duration: kind === "write-on" ? 1.4 : 0.9 } } }), kind === "write-on" && { share: 0.01, why: "the pen of the new one goes another way around some letters" }),
 	),
@@ -178,7 +180,7 @@ const effects = [
 
 // Cuts: a flash and the others, with the curve of their own.
 
-const cut = (type, more = {}, times = [0.7, 0.9, 1, 1.1, 1.25, 1.45]) =>
+const cut = (type, more = {}, times = [0.7, 0.9, 1, 1 + 1 / 30, 1.1, 1.25, 1.4, 1.45, 1.5]) =>
 	slot(type + (more.name ?? ""), 2, times, [clip("film", { track: "Main", id: "one", long: 1 }), clip("tall", { track: "Main", id: "two", from: 1, long: 1, trimStart: 3 }), { op: "transition", match: { agentId: "two" }, type, duration: 0.5, ...more.op }]);
 const cuts = [
 	cut("flash"),
@@ -193,20 +195,29 @@ const cuts = [
 	cut("zoom-in"),
 	cut("zoom-out"),
 	cut("spin"),
-	...["wipe", "circle", "cross-zoom", "warp", "pixelize", "ripple", "cube"].map((type) => cut(type, {}, [1, 1.1, 1.25, 1.45])),
+	...["wipe", "circle", "cross-zoom", "glitch", "film-burn", "warp", "pixelize", "ripple", "burn", "cube"].map((type) => cut(type, {}, [1, 1 + 1 / 30, 1.1, 1.25, 1.4, 1.45, 1.5])),
 	slot("flash-first", 1, [0, 0.1, 0.3], [clip("film", { track: "Main", long: 1 }), { op: "transition", match: { agentId: "film" }, type: "flash" }]),
 ];
 
 // Shapes and a clip made of clips.
 
-const drawn = (definitionId, params, { from = 0, long = 2, track = "Shapes", id = definitionId, place: at = {}, ...more } = {}) => add(track, "graphic", { agent_id: id, name: id, graphic: { definitionId, params }, start: from, duration: long, params: at, ...more });
+export const drawn = (definitionId, params, { from = 0, long = 2, track = "Shapes", id = definitionId, place: at = {}, ...more } = {}) => add(track, "graphic", { agent_id: id, name: id, graphic: { definitionId, params }, start: from, duration: long, params: at, ...more });
 const inside = (elements, { track = "Main", from = 0, long = 2, ...more } = {}) => ({ op: "compound", agent_id: "group", name: "Group", start: from, duration: long, track: { name: track, type: "video" }, ...more, elements });
 const part = (op) => ({ ...op.element, track: op.track });
 const shapes = [
 	slot("rectangle", 2, [1], drawn("rectangle", { fill: "#e04040", stroke: "#ffffff", strokeWidth: 12, cornerRadius: 20 }, { place: size(1.2, 0.4) })),
 	slot("ellipse", 2, [1], drawn("ellipse", { fill: "#40e040" }, { place: { ...size(0.5), opacity: 0.6, "transform.rotate": 30 } })),
+	slot("rectangle-round", 2, [1], drawn("rectangle", { fill: "#e04040", stroke: "#ffffff", strokeWidth: 30, cornerRadius: 30 }, { place: size(0.9, 0.3) })),
+	...["inside", "outside"].map((strokeAlign) => slot(`rectangle-line-${strokeAlign}`, 2, [1], drawn("rectangle", { fill: "#e04040", stroke: "#ffffff", strokeWidth: 40, strokeAlign }, { place: size(0.5) }))),
+	slot("polygon", 2, [1], drawn("polygon", { fill: "#e04040", sides: 6, cornerRadius: 20 }, { place: size(0.8, 0.5) })),
 	slot("star", 2, [1], drawn("star", { fill: "#ffd400" })),
-	slot("arrow", 2, [0.2, 1], drawn("arrow", { stroke: "#ff4040" }, { keyframes: keys("drawProgress", [0, 0], [0.5, 100]) })),
+	slot("star-deep", 2, [1], drawn("star", { fill: "#ffd400", points: 7, depth: 80 })),
+	slot("star-flat", 2, [1], drawn("star", { fill: "#ffd400", depth: 15 })),
+	slot("morph", 2, [1], drawn("rectangle", { fill: "#ffd400", morphTo: "star", morph: 0.5 }, { place: size(0.8) })),
+	slot("arrow", 2, [0.1, 0.2, 0.3, 0.4, 0.45, 1], drawn("arrow", { stroke: "#ff4040", strokeWidth: 20 }, { keyframes: keys("drawProgress", [0, 0], [0.5, 1]) })),
+	slot("arrow-filled", 2, [0.2, 0.4, 1], drawn("arrow", { stroke: "#ff4040", strokeWidth: 20, headStyle: "filled", headSize: 30 }, { place: size(0.8, 0.5), keyframes: keys("drawProgress", [0, 0], [0.5, 1]) })),
+	slot("line", 2, [0.2, 1], drawn("line", { stroke: "#ff4040", strokeWidth: 20, dash: 40 }, { place: { ...size(0.8), "transform.rotate": 40 }, keyframes: keys("drawProgress", [0, 0], [0.5, 1]) })),
+	slot("path", 2, [0.2, 1], drawn("path", { stroke: "#ff4040", strokeWidth: 10, d: "M 10 80 C 30 10 70 10 90 80" }, { keyframes: keys("drawProgress", [0, 0], [0.5, 1]) })),
 	slot("group", 2, [0, 1, 1.9], inside([part(clip("film", { track: "Film" })), part(text("Inside", { fontFamily: OWN, fontSize: 14 }, { animate: { in: "pop" } })), part(clip("sticker", { track: "On", params: { ...size(0.3), ...place(300, 300) } }))])),
 	slot("group-turned", 2, [1], inside([part(clip("film", { track: "Film" })), part(text("Inside", { fontFamily: OWN, fontSize: 14 }))], { track: "Over", params: { ...size(0.5), "transform.rotate": 20, opacity: 0.7, ...place(100, 200) } })),
 	slot("group-blurred", 2, [0.3], inside([part(clip("card", { track: "Film", params: { ...size(0.3), ...fast }, keyframes: keys("transform.positionX", [0, -900], [1, 900]) }))])),
@@ -269,10 +280,11 @@ const together = [
 
 // Sound. Nothing is looked at; `heard` are the stretches whose loudness is compared.
 
-const sound = (name, seconds, ops) => ({ ...slot(name, seconds, [], ops), heard: true });
+export const sound = (name, seconds, ops, allow) => ({ ...slot(name, seconds, [], ops, allow), heard: true });
 const sounds = [
 	sound("plain", 2, clip("voice", { track: "Voice" })),
-	...[-30, -12, -3, 6, 12].map((volume) => sound(`volume ${volume}`, 2, clip("voice", { track: "Voice", params: { volume } }))),
+	sound("volume 12", 2, clip("voice", { track: "Voice", params: { volume: 12 } }), { most: 13, mean: 1, why: "over the top both hold it under, each with a limiter of its own; the older one begins 50 ms before" }),
+	...[-30, -12, -3, 6].map((volume) => sound(`volume ${volume}`, 2, clip("voice", { track: "Voice", params: { volume } }))),
 	sound("fades", 3, clip("song", { track: "Music", long: 3, params: { volume: -6, fadeIn: 1, fadeOut: 1.5 } })),
 	sound("volume keyed", 3, clip("song", { track: "Music", long: 3, keyframes: keys("volume", [0, -40, "ease-in-out"], [1.5, 0], [3, -20]) })),
 	sound("volume held", 3, clip("song", { track: "Music", long: 3, keyframes: [{ path: "volume", time: 0, value: 0, interpolation: "hold" }, { path: "volume", time: 1.5, value: -18 }, { path: "volume", time: 2, value: 0 }] })),
@@ -288,3 +300,13 @@ const sounds = [
 ];
 
 export const projects = { captions, titles, overlays, blur, effects, cuts, shapes, space, together, sounds };
+
+/** Where each slot begins, in seconds. Its times are those of pictures: one between two of them is rounded by each editor in its own way. */
+export function laidOut(slots) {
+	let at = 0;
+	return slots.map((slot) => {
+		const from = at;
+		at += slot.seconds;
+		return { ...slot, from, times: slot.times.map((time) => Math.round(time * 30 + 1e-6) / 30) };
+	});
+}

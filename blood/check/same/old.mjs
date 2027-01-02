@@ -2,12 +2,15 @@
 // and its project, its pictures, its film and its sound are kept in OUT.
 //
 //   EDITOR=http://127.0.0.1:3111 DATA=<BOPENCUT_DATA> WORK=<AGENT_WORKSPACE> node old.mjs OUT [project …]
+//
+// CASES names another file with `projects` in it, for a closer look at one thing.
 
 import fs from "node:fs";
 import path from "node:path";
 import { draft, tool } from "../against/old.mjs";
-import { projects } from "./cases.mjs";
+import { laidOut } from "./cases.mjs";
 
+const { projects } = await import(process.env.CASES ?? "./cases.mjs");
 const { DATA, WORK } = process.env;
 const [out, ...names] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
@@ -19,16 +22,6 @@ async function done(said) {
 	while (now.jobId && !/done|failed|cancelled/.test(now.status ?? "") && Date.now() < until) now = await tool("get_job", { jobId: now.jobId, waitSeconds: 20 });
 	if (now.isError || now.status === "failed") throw Error(JSON.stringify(now).slice(0, 900));
 	return now.result ?? now;
-}
-
-/** Where each slot begins, in seconds. */
-export function laidOut(slots) {
-	let at = 0;
-	return slots.map((slot) => {
-		const from = at;
-		at += slot.seconds;
-		return { ...slot, from };
-	});
 }
 
 /** The ops of a slot at its place. Its clips get names of their own, and what names them goes along. */
@@ -74,17 +67,15 @@ async function record(name) {
 	fs.copyFileSync(path.join(DATA, "projects", projectId, "project.json"), path.join(folder, "project.json"));
 }
 
-if (process.argv[1]?.endsWith("old.mjs") && process.argv[1].includes("same")) {
-	let failed = 0;
-	for (const name of names.length ? names : Object.keys(projects)) {
-		const began = Date.now();
-		try {
-			await record(name);
-			console.log(`done   ${name} (${Math.round((Date.now() - began) / 1000)} s)`);
-		} catch (error) {
-			failed += 1;
-			console.log(`FAILED ${name}: ${error.message}`);
-		}
+let failed = 0;
+for (const name of names.length ? names : Object.keys(projects)) {
+	const began = Date.now();
+	try {
+		await record(name);
+		console.log(`done   ${name} (${Math.round((Date.now() - began) / 1000)} s)`);
+	} catch (error) {
+		failed += 1;
+		console.log(`FAILED ${name}: ${error.message}`);
 	}
-	process.exit(failed ? 1 : 0);
 }
+process.exit(failed ? 1 : 0);
