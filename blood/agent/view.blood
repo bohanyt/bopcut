@@ -12,6 +12,7 @@ priv fn view_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let whole = s.duration()
     if whole <= tempo.Time.ZERO { return feature.refuses("There is nothing to see: the timeline has no clips. Send place first.") }
     if feature.has(ask, "at") || feature.has(ask, "clips") || feature.has(ask, "clip") { return film_at(ask, p, s, whole)? }
+    if feature.has(ask, "area") || feature.has(ask, "grid") { return feature.refuses("\"area\" and \"grid\" are for the film at some seconds: send \"at\" too, as \"at\":[1,5.5].") }
     let from = (time_of(ask, "from")? ?? tempo.Time.ZERO).max(tempo.Time.ZERO)
     let to = (time_of(ask, "to")? ?? whole).min(whole)
     if from >= to { return feature.refuses("\"from\" and \"to\" are seconds of the timeline, which goes from 0 to ${sec(whole)}. Send a \"from\" that is before \"to\".") }

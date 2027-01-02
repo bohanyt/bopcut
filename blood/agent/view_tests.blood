@@ -63,6 +63,7 @@ test "the film is seen at seconds, or in the middle of clips, and each says what
     assert send(mut c, "view", r#"{"at":4}"#).contains("\"at\":[4]}")
     assert send(mut c, "view", r#"{"at":[1,20]}"#) == "There is nothing at 20 s: the timeline goes from 0 to 10."
     assert send(mut c, "view", r#"{"at":["soon"]}"#).starts_with("\"at\" is 1 to 12 seconds of the timeline")
+    assert send(mut c, "view", r#"{"area":[0,0,1,0.5]}"#).contains("send \"at\" too")
     assert send(mut c, "view", r#"{"clips":["nobody"]}"#) == "There is no clip \"nobody\". read names them."
 }
 

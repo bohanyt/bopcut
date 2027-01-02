@@ -261,7 +261,7 @@ priv fn changed_by_person(s: project.Scene) -> str {
         let what: Vec<str> = []
         for field in c.human_fields.clone() ?? [] {
             let plain = field.replace("params.", "").replace("transform.", "")
-            let word = match plain { "content" | "name" | "caption" => "text", "positionX" => "x", "positionY" => "y", "scaleX" | "scaleY" => "size", "trimStart" | "trimEnd" => "duration", _ => plain.clone() }
+            let word = match plain { "content" | "name" | "caption" => "text", "positionX" => "x", "positionY" => "y", "scaleX" | "scaleY" => "size", "trimStart" | "trimEnd" => "duration", "retime" => "speed", _ => plain.clone() }
             if !what.contains(word) { what.push(word.clone()) }
         }
         let words = std.text.join(what, ", ")

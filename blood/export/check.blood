@@ -86,17 +86,17 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
 /// The answer lists so many findings. `"findings"` counts them all.
 priv const MOST_LISTED: u64 = 200
 
-/// A line each. Three or more of a kind are one line, where the first of them is.
+/// A line each. Three or more of a kind are one line, where the first of them is, and two that one list puts right.
 priv fn folded(all: Vec<Finding>) -> Vec<str> {
     let out: Vec<str> = []
     let told: Vec<str> = []
     for f in all {
         let alike: u64 = 0
         for g in all { if g.kind == f.kind { alike += 1 } }
-        if alike < 3 { out.push(f.say.clone()); continue }
         if told.contains(f.kind) { continue }
+        if alike > 1 && in_one(all, f.kind) is .Some(line) { told.push(f.kind.clone()); out.push(line.clone()); continue }
+        if alike < 3 { out.push(f.say.clone()); continue }
         told.push(f.kind.clone())
-        if in_one(all, f.kind) is .Some(line) { out.push(line.clone()); continue }
         out.push("${alike} like this, the first: ${f.say}${others(all, f)}")
     }
     out
@@ -107,6 +107,8 @@ priv fn folded(all: Vec<Finding>) -> Vec<str> {
 priv fn in_one(all: Vec<Finding>, kind: str) -> Option<str> {
     let same: Vec<u64> = [i for i in 0..all.len() if all[i].kind == kind]
     if same.len() > MOST_NAMED || same.any({ i => all[i].send.is_empty() }) { return .None }
+    // Where one clip ends and the next begins, the start is sent first: the other end moves it.
+    same.sort_by({ a, b => if all[a].from != all[b].from { all[a].from.cmp(all[b].from) } else { starts(all[a]).cmp(starts(all[b])) } })
     let ops: Vec<str> = []
     let names: Vec<str> = []
     for n in 0..same.len() {
@@ -119,6 +121,9 @@ priv fn in_one(all: Vec<Finding>, kind: str) -> Option<str> {
     if ops.is_empty() { return .None }
     .Some("${same.len()} words are cut off where their clips begin or end: ${std.text.join(names, ", ")}. To have them whole send these in this order, or leave out what is meant so: ${std.text.join(ops, " ")}")
 }
+
+/// 1 for a finding at the start of its clip, 0 for one at its end.
+priv fn starts(f: Finding) -> u64 { if f.send.contains("\"start\":") { 1 } else { 0 } }
 
 /// So many of the clips that have the same are named.
 priv const MOST_NAMED: u64 = 12
