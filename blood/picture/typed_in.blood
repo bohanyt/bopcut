@@ -3,7 +3,7 @@ namespace picture
 
 /// `c` without what lets its letters come, go or blur. Where it stands, turns and shakes at that moment stays.
 priv fn whole_text(c: project.Clip) -> project.Clip {
-    let out = c.to_owned()
+    let out = c.clone()
     out.params.set("animation.in", .Text("none"))
     out.params.set("animation.out", .Text("none"))
     out.params.set("typewriter", .Number(1.0))
