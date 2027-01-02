@@ -122,6 +122,20 @@ test "a cut is deleted with the insides that nothing else shows" {
     assert send(mut c, "delete", "{}").starts_with("\"scene\" is missing.")
 }
 
+test "an agent can't delete a cut with something a person changed in it, unless it may" {
+    let c = talk()
+    assert send(mut c, "new", r#"{"name":"Short"}"#).starts_with("ok ")
+    let theirs = c.project.scenes[0].clone()
+    let it = theirs.tracks.main.clips[0].clone()
+    it.agent_id = .Some("a")
+    it.human_fields = .Some(["params.volume"])
+    it.id = "theirs"
+    let track = c.project.scenes[1].tracks.main.id.clone()
+    assert (try c.run("Add", [project.Edit.insert_clip("cut1", track, it, .None)], .Strict)) is .Ok(_)
+    assert send(mut c, "delete", r#"{"scene":"Short"}"#) == "A person set params.volume on the clip \"theirs\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "delete", r#"{"scene":"Short","over":true}"#) == r#"ok {"deleted":"cut1"}"#
+}
+
 test "another cut is opened, what follows is about it, and deleting it opens the main one" {
     let c = talk()
     assert send(mut c, "new", r#"{"name":"Short"}"#).starts_with("ok ")

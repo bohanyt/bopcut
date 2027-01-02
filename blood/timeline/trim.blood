@@ -408,6 +408,7 @@ pub fn delete(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<
     let w = work_on(s)
     let picked = pick(s, w, clips)?
     for i in picked { take_away(how, mut w, i) }
+    need_stay(s, how, w, picked)?
     for i in picked {
         let .Some(into) = old_clip(s, w, i).links.transition_of else { continue }
         if find_piece(s, w, into) is .Some(j) { end_cut(s, mut w, i, heirs(w, j)) }
