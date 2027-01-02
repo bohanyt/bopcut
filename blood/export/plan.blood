@@ -4,6 +4,9 @@ namespace export
 /// So long nothing shows at the end before anybody is asked whether the film ends with its picture. Less is a sound that fades.
 priv const SONG_GOES_ON: tempo.Time = tempo.Time { ticks: 360000 }
 
+/// Whether the clip is a voice that was recorded in the editor.
+priv fn is_recorded(p: project.Project, clip: str) -> bool { p.scenes.any({ s => if s.clip(clip) is .Some(c) { c.params.get_view("voice.takes").is_some() } else { false } }) }
+
 /// What each kind of file takes from the line, besides "as", "name", "from", "to", "media" and "allowMissing".
 priv const FOR_VIDEO: [str; 10] = ["size", "fps", "quality", "bitrate", "preview", "sound", "loudness", "subtitles", "limit", "pace"]
 priv const FOR_GIF: [str; 6] = ["width", "fps", "colors", "loop", "limit", "pace"]
@@ -96,6 +99,11 @@ priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
             // The same for the end: a song is longer than most films, and the rest of it would play to a black picture.
             let last = part.from
             for x in shown { if is_seen(x) { last = last.max(x.to) } }
+            // What the person recorded belongs to the film, whether something shows meanwhile or not.
+            for x in heard {
+                let ends = x.start.add(x.duration)
+                if ends > last && is_recorded(p, x.clip) { last = ends }
+            }
             let closes = fps.grid().ceil(last).min(part.to)
             if part.to.sub(closes) >= SONG_GOES_ON {
                 v.number("emptyEnd", closes.to_seconds())

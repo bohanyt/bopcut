@@ -10,8 +10,28 @@ let isNew = false;
 /** What was typed until its field is there, or null. */
 let typed = null;
 
-/** The next letters are for the text that is selected now. Anything else that is pressed first ends that. */
-export const typeNext = () => void (isNew = true);
+/** The letters that were typed while a text is on its way, as `{ text }`, or null while none is. */
+let early = null;
+
+/**
+ * The next letters are for a text that is being added: `comes` tells whether it is there and selected. Until then they
+ * wait, as each would be the key of a tool. Anything else that is pressed first ends that.
+ */
+export async function typeNext(comes) {
+	const mine = { text: "" };
+	early = mine;
+	const isThere = await comes.catch(() => false);
+	if (early !== mine) return;
+	early = null;
+	if (!isThere) return;
+	if (mine.text) write(mine.text);
+	else isNew = true;
+}
+
+function write(text) {
+	typed = text;
+	openWords(put);
+}
 
 function put(field) {
 	const text = typed ?? "";
@@ -23,7 +43,11 @@ function put(field) {
 }
 
 export function hearTyping() {
-	window.addEventListener("pointerdown", () => (isNew = false), true);
+	const ends = () => {
+		isNew = false;
+		early = null;
+	};
+	window.addEventListener("pointerdown", ends, true);
 	keysFirst((event) => {
 		const { key, target, ctrlKey, metaKey, altKey } = event;
 		const isLetter = [...key].length === 1 && !ctrlKey && !metaKey && !altKey;
@@ -32,12 +56,16 @@ export function hearTyping() {
 			return true;
 		}
 		// These write nothing by themselves: they are on the way to a letter.
-		if (!isNew || ON_THE_WAY.has(key)) return false;
-		isNew = false;
-		// Space plays, as ever.
-		if (!isLetter || key === " " || event.isComposing || typesIn(target)) return false;
-		typed = key;
-		openWords(put);
+		if (!(isNew || early) || ON_THE_WAY.has(key)) return false;
+		// Space plays, as ever, until there is a word.
+		const isOfText = isLetter && (key !== " " || early?.text) && !event.isComposing && !typesIn(target);
+		if (isOfText && early) {
+			early.text += key;
+			return true;
+		}
+		ends();
+		if (!isOfText) return false;
+		write(key);
 		return true;
 	});
 }

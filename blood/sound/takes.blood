@@ -2,10 +2,29 @@
 /// them, so that another one can be chosen at any time, also after the project was closed.
 namespace sound
 
-/// `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`, in the order they were recorded.
+/// `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`, in the order they were recorded. A take that is a part of a file,
+/// as one line of a script that was read in one go, says which: `"part":[from,length,file]`, in ticks of the file.
 priv const TAKES: str = "voice.takes"
 
-priv struct Take { media: str, length: f64, name: str }
+priv struct Take { media: str, length: f64, name: str, part: Option<FilePart> = .None }
+
+/// From where in the file, for how long, and how long the whole file is.
+@derive(Copy, Eq)
+priv struct FilePart { from: tempo.Time, long: tempo.Time, file: tempo.Time }
+
+priv fn part_of(t: Take) -> FilePart {
+    let whole = tempo.Time.seconds(t.length)
+    t.part ?? FilePart { from: tempo.Time.ZERO, long: whole, file: whole }
+}
+
+/// What tells one voice from another: the file, and where in it. Lines that were read in one go have one file.
+priv fn voice_key(t: Take) -> str { if t.part is .Some(p) { "${t.media}@${p.from.ticks}" } else { t.media.clone() } }
+
+priv fn take_part(item: std.json.DocNode) -> Option<FilePart> {
+    let n = numbers_of(item.get("part")?)?
+    if n.len() != 3 || n[0] < 0.0 || n[1] <= 0.0 || n[2] < n[0] + n[1] { return .None }
+    .Some(FilePart { from: tempo.Time.nearest(n[0]), long: tempo.Time.nearest(n[1]), file: tempo.Time.nearest(n[2]) })
+}
 
 priv fn takes_in(list: std.json.DocNode) -> Vec<Take> {
     let out: Vec<Take> = []
@@ -16,7 +35,7 @@ priv fn takes_in(list: std.json.DocNode) -> Vec<Take> {
         let read = feature.number(item, "length") catch { _wrong => .None }
         let length = read ?? 0.0
         if media.is_empty() || !(length > 0.0) { continue }
-        out.push(Take { media, length, name: word_in(item, "name") })
+        out.push(Take { media, length, name: word_in(item, "name"), part: take_part(item) })
     }
     out
 }
@@ -34,23 +53,35 @@ priv fn takes_json(all: Vec<Take>) -> str {
         v.text("media", t.media)
         v.number("length", t.length)
         v.text("name", t.name)
+        if t.part is .Some(p) { v.json("part", "[${p.from.ticks},${p.long.ticks},${p.file.ticks}]") }
         out.push(v.done())
     }
     "[${std.text.join(out, ",")}]"
 }
 
 /// The take that a clip plays, as its place in the list.
-priv fn playing(c: project.Clip) -> Option<u64> {
+priv fn playing(c: project.Clip) -> Option<u64> { playing_of(takes_of(c), c) }
+
+/// Of several parts of one file it is the one that begins where the clip does, or else the last one that has this moment.
+priv fn playing_of(all: Vec<Take>, c: project.Clip) -> Option<u64> {
     let media = source_of(c)
-    takes_of(c).find_index({ t => t.media == media })
+    let out = all.find_index({ t => t.media == media })?
+    let is_exact = false
+    for i in out + 1..all.len() {
+        if all[i].media != media { continue }
+        let (now, next) = (part_of(all[out]), part_of(all[i]))
+        if now.from == c.trim_start { is_exact = true }
+        if next.from == c.trim_start || (!is_exact && next.from <= c.trim_start && c.trim_start < next.from.add(next.long)) { out = i }
+    }
+    .Some(out)
 }
 
 /// Whether the clip still plays all of its take, at its own speed.
 priv fn is_whole(c: project.Clip) -> bool {
     let all = takes_of(c)
-    let media = source_of(c)
-    let i = all.find_index({ t => t.media == media }) ?? return false
-    c.trim_start == tempo.Time.ZERO && c.trim_end == tempo.Time.ZERO && c.retime.is_none() && !timeline.is_backwards(c) && c.duration == tempo.Time.seconds(all[i].length)
+    let i = playing_of(all, c) ?? return false
+    let part = part_of(all[i])
+    c.trim_start == part.from && c.trim_end == part.file.sub(part.from).sub(part.long) && c.retime.is_none() && !timeline.is_backwards(c) && c.duration == part.long
 }
 
 /// The clip that has this recording among its takes.
@@ -131,14 +162,18 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     let s = b.p.scenes[0].clone()
     let old = s.clip(id) ?? fail no_clip(s, id)
     let c = old.to_owned()
-    let whole = tempo.Time.seconds(all[i].length)
+    let part = part_of(all[i])
     c.content = .Sound(all[i].media.clone())
     c.name = all[i].name.clone()
-    c.duration = whole
-    c.source_duration = .Some(whole)
-    c.trim_start = tempo.Time.ZERO
-    c.trim_end = tempo.Time.ZERO
+    c.duration = part.long
+    c.source_duration = .Some(part.file)
+    c.trim_start = part.from
+    c.trim_end = part.file.sub(part.from).sub(part.long)
     c.params.set(TAKES, .Json(takes_json(all)))
+    // Of a take that was cut only pieces are left: what lay over them fits no whole one.
+    let captions = std.mem.take(mut b.captions)
+    let words: Vec<CaptionOf> = []
+    if is_whole(old) { words = take_own(mut c, old, all[i].media, source_of(old), captions, b.how.over || !timeline.is_persons(old, "keyframes.volume")) }
     let track = "${s.track_of(id) ?? ""}"
     let is_longer = c.end() > was
     let go = go_along(s, b.how, id, c, c.start, was)
@@ -155,29 +190,29 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64, was: tempo.Time
     }
     if !is_longer { rest = carry_all(mut b, go)? }
     remember(mut b, go, rest)?
+    bring_back(mut b, id, words)?
+    rest.words = !words.is_empty()
     rest
 }
 
-/// Takes the captions of these clips away: their words are those of another take. Answers how many there were.
+/// Takes the captions of these clips away: their words are those of another take. Answers how many there were. The step
+/// has them still (`captions`), for `swap_take` to keep them.
 priv fn drop_captions(mut b: Bench, of: Vec<str>) -> u64 fails { No } {
     let s = b.p.scenes[0].clone()
-    let out: Vec<str> = []
-    for place in s.clips_where({ c => c.links.caption_of.is_some() && c.content is .Text(_) }) {
-        let c = s.clip_at(place) ?? continue
-        if c.links.caption_of is .Some(id) { if of.contains(id) && !is_locked(s, c.id) { out.push(c.id.clone()) } }
-    }
-    let count = out.len()
-    if count > 0 {
-        let gone = timeline.delete(s, b.how, mut b.ids, out) catch { why => fail said(why, s) }
+    let out = captions_over(s, of)
+    if !out.is_empty() {
+        let gone = timeline.delete(s, b.how, mut b.ids, [one.clip.id.clone() for one in out]) catch { why => fail said(why, s) }
         use_edits(mut b, move gone)?
     }
+    let count = out.len()
+    b.captions = out
     count
 }
 
-/// What a person is told after a take: `"captions"` that went, `"stays":true` when something over the lines could not go
+/// What a person is told after a take: `"captions"` that went while none came back, `"stays":true` when something over the lines could not go
 /// along, `"gap":true` when a video ended before its line does now, and `"apart":true` when a transition went with that.
 priv fn tell_rest(mut v: feature.Values, rest: Rest, captions: u64) {
-    if captions > 0 { v.count("captions", captions) }
+    if captions > 0 && !rest.words { v.count("captions", captions) }
     if rest.stays { v.flag("stays", true) }
     if rest.gap { v.flag("gap", true) }
     if rest.apart { v.flag("apart", true) }
@@ -280,7 +315,7 @@ priv fn pieces_of(s: project.Scene, c: project.Clip) -> Vec<project.Clip> {
     for place in s.clips_where({ x => x.params.get_view(TAKES).is_some() }) {
         let one = s.clip_at(place) ?? continue
         let known = takes_of(one)
-        if !known.is_empty() && known[0].media == mine[0].media { all.push(one.to_owned()) }
+        if !known.is_empty() && voice_key(known[0]) == voice_key(mine[0]) { all.push(one.to_owned()) }
     }
     pieces_among(all, c)
 }
@@ -402,8 +437,7 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
     if !is_whole(c) { fail no("\"${id}\" was cut, trimmed or turned round since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
     let b = bench_for(ask, p, s, "take")?
-    let captions = drop_captions(mut b, [id.clone()])?
-    let rest = swap_take(mut b, id, all, i, c.end())?
+    let (rest, captions) = swap_back(mut b, ask, id, all, i)?
     let v = take_answer(id, all, i)
     v.number("length", all[i].length)
     tell_rest(mut v, rest, captions)

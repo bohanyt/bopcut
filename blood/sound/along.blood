@@ -5,15 +5,15 @@
 /// Every time is tied to one of three things (`Side`), and its new place follows from that alone. The ties are read from
 /// where things lie. Where a take leaves something so that they can't be read any more, as a title at the end of a line that
 /// got shorter than the title is late, they are kept on the clip (`WAS`). So a take of the first length brings everything
-/// back. They count only while the clip is exactly as the take left it,
-/// at the same place beside its line, wherever both went.
+/// back. They count while one end of the clip is beside its line as the take left it, wherever both went: the other end can be
+/// cut since.
 namespace sound
 
 /// Nothing, the start of the line that is said again, or its end: what comes after the line is tied to that too.
 @derive(Copy, Eq)
 priv enum Side { Stay, In, End }
 
-/// `at` is a time of the film, or from the start of the line, which was `long` then, or from the first frame after it.
+/// `at` is a time of the film, or from the start of the line, or from the first frame after it. The line was `long` then.
 @derive(Copy)
 priv struct Tie { side: Side, at: tempo.Time, long: tempo.Time = tempo.Time.ZERO }
 
@@ -114,7 +114,9 @@ priv struct Seen {
     locked: bool
     /// The next clip of its track begins where it ends.
     joined: bool = false
-    known: Vec<Known> = []
+    /// The video whose sound this is.
+    of: Option<u64> = .None
+    was: Option<Recalled> = .None
 }
 
 /// All clips, track by track. With `is_kept` also what a take kept on them.
@@ -129,15 +131,38 @@ priv fn look(s: project.Scene, frame: tempo.Time, is_kept: bool) -> Vec<Seen> {
             let x = Seen { id: c.id.clone(), from: c.start, to: c.end(), over: c.end(), row, line, talks: line && place is .Audio(_) && !t.locked, sound: is_only_sound(c), film: is_moving(c), led: is_led(s, c), locked: t.locked || c.locked }
             if is_kept {
                 if recall(c) is .Some(k) {
-                    x.known = k.lines.clone()
-                    if k.by == tempo.Time.ZERO { x.short = k.short } else if s.clip(k.beside) is .Some(near) { if near.start == k.begins { x.short = k.short } }
+                    let by = c.start.sub(k.start)
+                    if by == tempo.Time.ZERO { x.short = k.short } else if s.clip(k.beside) is .Some(near) { if near.start.sub(k.begins) == by { x.short = k.short } }
+                    x.was = .Some(k.clone())
                 }
             }
             out.push(move x)
         }
     }
+    for i in 0..out.len() {
+        if !out[i].sound || out[i].line { continue }
+        let c = s.clip(out[i].id) ?? continue
+        out[i].of = video_of(s, out, c)
+        // It goes the way of its video.
+        if out[i].of.is_some() {
+            out[i].sound = false
+            out[i].film = true
+        }
+    }
     settle(mut out, frame)
     out
+}
+
+/// The video that this sound was taken out of, or made of, while it plays along with it.
+priv fn video_of(s: project.Scene, all: Vec<Seen>, c: project.Clip) -> Option<u64> {
+    for i in 0..all.len() {
+        if !all[i].film || c.start < all[i].from || c.end() > all[i].to { continue }
+        let v = s.clip(all[i].id) ?? continue
+        if !(v.content is .Video(_)) { continue }
+        if !v.source_audio && v.media() == c.media() && timeline.media_time(v, c.start) == c.trim_start { return .Some(i) }
+        if is_muted(v) && v.start == c.start && v.duration == c.duration { return .Some(i) }
+    }
+    .None
 }
 
 /// What the end of each clip is to the others of its track.
@@ -151,7 +176,8 @@ priv fn settle(mut all: Vec<Seen>, frame: tempo.Time) {
             let over = to.add(all[i].short)
             if over > to { for k in first..end { if k != i && all[k].from >= to && all[k].from < over { over = to } } }
             let joined = false
-            for k in first..end { if k != i && all[k].from.sub(over).abs() < frame && !all[k].line && !all[k].led { joined = true } }
+            // The next one in the list is most often the one, and a film can have thousands.
+            if i + 1 < end && all[i + 1].from.sub(over).abs() < frame && !all[i + 1].line && !all[i + 1].led { joined = true } else if !all[i].line { for k in first..end { if k != i && all[k].from.sub(over).abs() < frame && !all[k].line && !all[k].led { joined = true } } }
             all[i].over = over
             all[i].joined = joined
         }
@@ -190,8 +216,8 @@ priv fn is_carried(t: Talk, start: tempo.Time) -> bool {
     if t.tail is .Some(tail) { tail.sub(start) <= t.close() } else { false }
 }
 
-/// Whether an end at or after that of the line goes with it: where a line begins or ends, or the whole film, or shortly
-/// after the last line, but not for a `sound`: a song goes with the film.
+/// Whether an end at or after that of the line goes with it: that of a picture over the lines up to shortly after the last
+/// one, wherever it is, and that of a `sound` where a line begins or ends. A song goes with the film.
 priv fn ends_with(t: Talk, end: tempo.Time, sound: bool) -> bool {
     let close = t.close()
     if end.sub(t.stop) > close { return false }
@@ -204,7 +230,7 @@ priv fn ends_with(t: Talk, end: tempo.Time, sound: bool) -> bool {
         if end.sub(one.from).abs() <= close || end.sub(one.to).abs() <= close { return true }
         last = last.max(one.to)
     }
-    if !sound && end > last && end.sub(last) <= tempo.Time.seconds(HELD) { return true }
+    if !sound && end.sub(last) <= tempo.Time.seconds(HELD) { return true }
     if t.film is .Some(film) { end.sub(film).abs() <= close } else { false }
 }
 
@@ -243,13 +269,14 @@ priv fn read_ties(t: Talk, x: Seen) -> Tied {
         to = t.in_it(end)
         if t.film is .Some(film) { if end.sub(film).abs() <= t.close() { to = t.at_end(end) } }
     } else if ends_with(t, end, x.sound) { to = t.at_end(end) } else if from.side == .In { to = t.at_end(end) }
+    // That a song ends with the film is not seen any more when somebody takes the last clip away.
+    if x.sound && from.side != .End && to.side == .End { to.long = t.long() }
     Tied { from, to, joined: x.joined }
 }
 
 /// The ties of a clip: those that were kept of it for this line, or those that can be read.
 priv fn ties_of(t: Talk, x: Seen) -> Tied {
-    if known_at(t, x) is .Some(i) { return tied_at(x.known[i].tied, t.from) }
-    read_ties(t, x)
+    known_of(t, x) ?? read_ties(t, x)
 }
 
 priv fn talk_at(grid: tempo.Grid, line: str, mine: str, from: tempo.Time, was: tempo.Time, now: tempo.Time, stop: tempo.Time) -> Talk {
@@ -301,7 +328,7 @@ priv fn talk_of(all: Vec<Seen>, grid: tempo.Grid, line: str, mine: str, from: te
         for x in all {
             if !can_follow(t, x) { continue }
             let tie = start_tie(t, x.from, x.over)
-            if known_at(t, x) is .Some(i) { tie = x.known[i].tied.from }
+            if known_of(t, x) is .Some(k) { tie = k.from }
             if tie.side == .End { tail = .Some((tail ?? x.from).min(x.from)) }
         }
         t.tail = tail
@@ -340,32 +367,28 @@ priv fn new_times(t: Talk, tied: Tied, sound: bool) -> (tempo.Time, tempo.Time) 
     (from, to.max(from.add(frame)))
 }
 
-/// What was kept of a clip, when it is still as the take left it. All of it went `by` since, and then the line `beside` it
-/// has to begin there too for what it says of the file.
-priv struct Recalled { short: tempo.Time = tempo.Time.ZERO, by: tempo.Time = tempo.Time.ZERO, beside: str = "", begins: tempo.Time = tempo.Time.ZERO, lines: Vec<Known> = [] }
+/// What was kept of a clip: where the take left it, and how much its file was too `short` `beside` the line that `begins` there.
+priv struct Recalled { clip: str, start: tempo.Time, length: tempo.Time, short: tempo.Time = tempo.Time.ZERO, beside: str = "", begins: tempo.Time = tempo.Time.ZERO, lines: Vec<Known> = [] }
 
 /// What a clip, or a note, and its keys are tied to for one line. Of each key also its time in the clip since.
-/// It counts while the line `begins` there.
+/// The line `begins` there.
 priv struct Known { line: str, begins: tempo.Time, tied: Tied, keys: Vec<(Tie, tempo.Time)> = [] }
 
 priv fn recall(c: project.Clip) -> Option<Recalled> {
     let .Some(.Json(text)) = c.params.get_view(WAS) else { return .None }
     let doc = std.json.Doc.parse(text) catch { _bad => return .None }
     let it = doc.root()
-    if word_in(it, "clip") != c.id || ticks_in(it, "length")? != c.duration { return .None }
-    if ticks_in(it, "trim")? != c.trim_start || ticks_in(it, "shows")? != timeline.media_time(c, c.end()) { return .None }
-    // Somebody can move a line with all that is over it: they are beside each other as before.
-    let by = c.start.sub(ticks_in(it, "start")?)
-    let out = Recalled { short: ticks_in(it, "short") ?? tempo.Time.ZERO, by, beside: word_in(it, "beside"), begins: (ticks_in(it, "begins") ?? tempo.Time.ZERO).add(by) }
+    let out = Recalled { clip: word_in(it, "clip"), start: ticks_in(it, "start")?, length: ticks_in(it, "length")? }
+    // Another part of the file, or another speed: it can be long enough now.
+    if out.clip == c.id && out.length == c.duration && ticks_in(it, "trim")? == c.trim_start && ticks_in(it, "shows")? == timeline.media_time(c, c.end()) {
+        out.short = ticks_in(it, "short") ?? tempo.Time.ZERO
+        out.beside = word_in(it, "beside")
+        out.begins = ticks_in(it, "begins") ?? tempo.Time.ZERO
+    }
     let list = it.get("lines") ?? return .Some(out)
     if !list.is_array() { return .Some(out) }
     let items = list.elems()
-    while items.next(list) is .Some(one) {
-        if known_in(one) is .Some(k) {
-            k.begins = k.begins.add(by)
-            out.lines.push(move k)
-        }
-    }
+    while items.next(list) is .Some(one) { if known_in(one) is .Some(k) { out.lines.push(move k) } }
     .Some(out)
 }
 
@@ -381,10 +404,32 @@ priv fn known_in(it: std.json.DocNode) -> Option<Known> {
     .Some(out)
 }
 
-/// What is kept of the clip for the line that is said again. A line that somebody moved left behind what was over it.
-priv fn known_at(t: Talk, x: Seen) -> Option<u64> {
-    if !t.again || x.known.is_empty() || t.fresh.contains(x.id) { return .None }
-    x.known.find_index({ k => k.line == t.line && k.begins == t.from })
+/// What is kept of the clip for the line that is said again, while one of its ends is still beside that line as it was: what
+/// somebody cut off since stays off. A clip that was put somewhere else, or left behind by its line, is taken as it lies.
+priv fn known_of(t: Talk, x: Seen) -> Option<Tied> {
+    if !t.again || t.fresh.contains(x.id) { return .None }
+    let .Some(k) = x.was else { return .None }
+    let i = k.lines.find_index({ one => one.line == t.line })?
+    let start = k.start.add(t.from).sub(k.lines[i].begins)
+    let from_by = x.from.sub(start)
+    let to_by = x.to.sub(start.add(k.length))
+    let none = tempo.Time.ZERO
+    let tied = tied_at(k.lines[i].tied, t.from)
+    let to = later(tied.to, to_by, none)
+    let joined = if to_by == none { tied.joined } else { x.joined }
+    if k.clip == x.id && (from_by == none || to_by == none) { return .Some(Tied { from: later(tied.from, from_by, none), to, joined }) }
+    // The last part of a clip that was cut in two: so much of it is before the end.
+    if k.clip != x.id && from_by > none && to_by == none { return .Some(Tied { from: later(tied.to, tempo.Time.ZERO.sub(x.to.sub(x.from)), none), to, joined }) }
+    .None
+}
+
+/// The same for its keys.
+priv fn known_keys(t: Talk, x: Seen) -> Vec<(Tie, tempo.Time)> {
+    if known_of(t, x).is_none() { return [] }
+    let .Some(k) = x.was else { return [] }
+    let i = k.lines.find_index({ one => one.line == t.line }) ?? return []
+    if k.clip != x.id || x.from.sub(k.start) != t.from.sub(k.lines[i].begins) { return [] }
+    [(tie_at(one.0, t.from), one.1) for one in k.lines[i].keys]
 }
 
 /// Kept ties that stay count from the start of their line, so that they hold while the line moves.
@@ -432,7 +477,7 @@ priv struct Spot {
     from: tempo.Time
     to: tempo.Time
     joined: bool = false
-    /// It comes in before its line.
+    /// It comes in before its line, or moves closer to the others in one that got short.
     early: bool = false
     line: bool = false
     /// Its end has to do with the line that is said again only, so it can be over earlier.
@@ -448,8 +493,8 @@ priv struct Spot {
 priv fn goes(x: Spot) -> bool { !x.mine && (x.from != x.was_from || x.to != x.wished) }
 
 /// The clips of a track at their new times, in the order they were in. `first` is the place of its first one among those that
-/// are seen. Lines in `round` go to another track, and clips that are `stuck` stay.
-priv fn spots_on(how: timeline.How, row: project.Track, first: u64, all: Vec<Seen>, t: Talk, round: Vec<str>, stuck: Vec<str>) -> Vec<Spot> {
+/// are seen. Lines in `round` go to another track, and clips that are `stuck` stay. `went` is where those of the tracks above go.
+priv fn spots_on(how: timeline.How, row: project.Track, first: u64, all: Vec<Seen>, t: Talk, round: Vec<str>, stuck: Vec<str>, went: Vec<(tempo.Time, tempo.Time)>) -> Vec<Spot> {
     let out: Vec<Spot> = []
     for i in 0..row.clips.len() {
         let one = row.clips[i]
@@ -470,8 +515,20 @@ priv fn spots_on(how: timeline.How, row: project.Track, first: u64, all: Vec<See
             let tied = t.ties[at]
             let (from, to) = new_times(t, tied, all[at].sound)
             x.joined = tied.joined
-            x.early = t.again && tied.from.side == .End && tied.from.at < tempo.Time.ZERO
+            x.early = t.again && ((tied.from.side == .End && tied.from.at < tempo.Time.ZERO) || (tied.from.side == .In && t.squeeze))
             x.inside = tied.to.side == .In
+            if all[at].of is .Some(v) {
+                // Cut like its video it stays cut like it, whatever happened to that one.
+                if all[at].from == all[v].from {
+                    from = went[v].0
+                    x.early = false
+                }
+                if all[at].to == all[v].to {
+                    to = went[v].1
+                    x.joined = false
+                }
+                to = to.max(from.add(t.grid.frame()))
+            }
             let kept = !how.over && (timeline.is_persons(one, "start") || timeline.is_persons(one, "duration"))
             x.fixed = all[at].locked || kept || stuck.contains(one.id)
             if x.fixed { x.left = from != one.start || (to != wished && !all[at].sound) } else {
@@ -505,7 +562,7 @@ priv fn spots_on(how: timeline.How, row: project.Track, first: u64, all: Vec<See
 priv fn new_line(t: Talk, all: Vec<Seen>, at: u64) -> tempo.Time {
     let (from, _to) = new_times(t, t.ties[at], true)
     // One that overlaps the end of this one goes on doing so. Others begin on a whole frame after it.
-    if t.was.sub(all[at].from) >= t.grid.frame() || known_at(t, all[at]).is_some() { from } else { all[at].from.add(line_by(t, all[at].from)) }
+    if t.was.sub(all[at].from) >= t.grid.frame() || known_of(t, all[at]).is_some() { from } else { all[at].from.add(line_by(t, all[at].from)) }
 }
 
 /// Two clips that would change places, the one that was first first. That is never what a take does.
@@ -587,6 +644,8 @@ priv fn go_along(s: project.Scene, how: timeline.How, line: str, c: project.Clip
             seen[i].over = was
         }
     }
+    let places_of: Map<str, u64> = Map.new()
+    for i in 0..seen.len() { places_of.insert(seen[i].id.clone(), i) }
     loop {
         let talk = talk_of(seen, grid, line, c.id, from, was, c.end(), stop, [], fresh)
         if talk.end_now == talk.end_was { return Along { talk, scene: s.clone(), seen, still: true } }
@@ -600,25 +659,36 @@ priv fn go_along(s: project.Scene, how: timeline.How, line: str, c: project.Clip
         let places: Vec<timeline.NewTimes> = []
         let lines: Vec<(str, tempo.Time)> = []
         let stays = false
+        let went: Vec<(tempo.Time, tempo.Time)> = [(x.from, x.over) for x in seen]
         let found: Option<Blocked> = .None
         let is_mixed = false
         let next: u64 = 0
         for place in s.track_places() {
             let t = s.track_at(place) ?? continue
-            let row = spots_on(how, t, next, seen, talk, round, stuck)
+            let row = spots_on(how, t, next, seen, talk, round, stuck, went)
+            if !t.locked && swapped(row).is_none() {
+                found = blocked(mut row, talk, is_longer)
+                // One that stays can be in the way of the next one.
+                loop {
+                    if found is .Some(.Clip(id)) { stuck.push(id.clone()) } else { break }
+                    row = spots_on(how, t, next, seen, talk, round, stuck, went)
+                    found = if swapped(row).is_none() { blocked(mut row, talk, is_longer) } else { .None }
+                }
+            }
             next += t.clips.len()
-            for x in row { if x.left { stays = true } }
+            for x in row {
+                if x.left { stays = true }
+                if places_of.get_cloned(x.id) is .Some(i) { went[i] = (x.from, x.to) }
+            }
             if t.locked { continue }
             if swapped(row) is .Some((first, second)) {
-                // Somebody changed one of them since the last take, so what is kept of the others is of no use on this track.
-                let all: Vec<str> = [x.id.clone() for x in row if !x.line && !x.mine]
-                if all.any({ id => !fresh.contains(id) }) {
-                    for id in all { if !fresh.contains(id) { fresh.push(id.clone()) } }
+                // Somebody moved one of them since the last take, so what is kept of these two is of no use.
+                if !fresh.contains(first) || !fresh.contains(second) {
+                    for id in [first.clone(), second.clone()] { if !fresh.contains(id) { fresh.push(id.clone()) } }
                 } else if stuck.contains(second) { stuck.push(first) } else { stuck.push(second) }
                 is_mixed = true
                 break
             }
-            found = blocked(mut row, talk, is_longer)
             if found.is_some() { break }
             for x in row {
                 if !goes(x) { continue }
@@ -635,7 +705,7 @@ priv fn go_along(s: project.Scene, how: timeline.How, line: str, c: project.Clip
                 stays = stays || !stuck.is_empty() || stop != tempo.Time.MOST
                 return Along { talk, scene: s.clone(), seen, places, round: moves, lines, stuck, stays }
             }
-            .Some(.Clip(id)) => stuck.push(id.clone()),
+            .Some(.Clip(_)) => {}
             .Some(.Line(id)) => {
                 // A later place is on another track. Before an earlier one it stops, and so do the lines after it.
                 if is_longer { round.push(id.clone()) } else if s.clip(id) is .Some(one) { stop = one.start } else { stop = was }
@@ -651,6 +721,8 @@ priv struct Rest {
     stays: bool = false
     gap: bool = false
     apart: bool = false
+    /// The captions of the take that plays now came back.
+    words: bool = false
     /// It went as it was worked out.
     done: bool = true
 }
@@ -704,12 +776,18 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
         let start = start_on(b, x.id)
         let end = end_on(b, x.id)
         if ends.get_cloned(x.id) is .Some(wished) { if wished.sub(end) >= go.talk.grid.frame() { out.gap = true } }
-        // A film under all lines stays as long as it is. The last line can go on after it now.
-        if is_film(go.talk, x, x.to) && end == x.to && last_end(go.talk, false).sub(end) <= go.talk.close() && last_end(go.talk, true).sub(end) >= go.talk.grid.frame() { out.gap = true }
+        // A film under all lines stays as long as it is. More of them can go on after it now.
+        if x.film && !x.joined && is_film(go.talk, x, x.to) && end == x.to && last_end(go.talk, true) > last_end(go.talk, false) && last_end(go.talk, true).sub(end) >= go.talk.grid.frame() { out.gap = true }
         if old.links.transition_of.is_some() {
             if b.p.scenes[0].clip(x.id) is .Some(now) { if now.hidden && !old.hidden { out.apart = true } } else { out.apart = true }
         }
-        if x.locked || x.led || (!b.how.over && timeline.is_persons(old, "keyframes.volume")) { continue }
+        if x.locked || x.led { continue }
+        for change in pictures_along(go, old, i, start, end) {
+            if !b.how.over && timeline.is_persons(old, "keyframes.${change.path}") { continue }
+            b.along.push(x.id.clone())
+            more.push(project.Edit.set_clip(s.id, x.id, .Animation(change.clone())))
+        }
+        if !b.how.over && timeline.is_persons(old, "keyframes.volume") { continue }
         let channel = volume_channel(old) ?? continue
         let keys = keys_along(go, old, i, start, end, channel)
         if keys == channel { continue }
@@ -727,11 +805,11 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
         if new.time != old.time || new.duration != old.duration { more.push(.In { scene: s.id.clone(), edit: .ReplaceNote { id: x.key.clone(), note: Box.new(move new), only_place: true } }) }
     }
     use_edits(mut b, move more)?
-    if has_opened(go.scene, b.p.scenes[0], go.talk.grid.frame()) { out.gap = true }
+    if !b.waits && has_opened(go.scene, b.p.scenes[0], go.talk.grid.frame()) { out.gap = true }
     out
 }
 
-/// A free note, and what it is tied to. One about a clip goes with that.
+/// A free note, or one about the line that is said again, and what it is tied to. One about another clip goes with that.
 priv struct NoteTied { key: str, tied: Tied }
 
 /// What a time over the lines is tied to that is no clip.
@@ -746,7 +824,7 @@ priv fn notes_of(s: project.Scene, t: Talk) -> Vec<NoteTied> {
     if s.notes.is_empty() { return out }
     let kept = kept_notes(s, t)
     for n in s.notes {
-        if timeline.clip_of_note(s, n).is_some() { continue }
+        if timeline.clip_of_note(s, n) is .Some(id) { if id != t.line { continue } }
         let length = n.duration ?? tempo.Time.ZERO
         let end = n.time.add(length)
         let to = if t.again && end.sub(t.end_was).abs() <= t.close() { t.at_end(end) } else { time_tie(t, end) }
@@ -806,13 +884,14 @@ priv const NOWHERE: u64 = std.u64.MAX
 /// The file that all pieces of one voice have first among their takes.
 priv fn first_take(c: project.Clip) -> str {
     let all = takes_of(c)
-    if all.is_empty() { "" } else { all[0].media.clone() }
+    if all.is_empty() { "" } else { voice_key(all[0]) }
 }
 
 /// Keeps the ties of what lies so now that they can't be read any more, and lets go of what is of no use. Called when the
 /// scene is as the take leaves it. That is so for every line: a take of one can change how a clip lies to another one.
 priv fn remember(mut b: Bench, go: Along, rest: Rest) fails { No } {
-    if go.still || !rest.done { return }
+    if b.waits { b.went = .Some(go.clone()) }
+    if b.waits || go.still || !rest.done { return }
     let s = b.p.scenes[0].clone()
     let now = left_by(go, s)
     let kept: Vec<Vec<str>> = [[] for _ in now.seen]
@@ -956,9 +1035,9 @@ priv fn keep_for(go: Along, now: Left, k: u64, before: Talk, over: tempo.Time, m
         let x = now.seen[i]
         if i == k || now.old[i] == NOWHERE || x.led || x.id == t.mine || t.parts.contains(x.id) { continue }
         let read = read_ties(t, x)
-        let is_lost = if x.line { !is_same_tie(ties[i].from, read.from, frame) } else { !is_same_tied(ties[i], read, frame) || is_late(ties[i].from, read.from) }
+        let is_lost = if x.line { !is_same_tie(ties[i].from, read.from, frame) } else { !is_same_tied(ties[i], read, frame) || is_late(ties[i].from, read.from) || (x.sound && ties[i].to.long != tempo.Time.ZERO && ties[i].to.long != read.to.long) }
         let keys: Vec<(Tie, tempo.Time)> = []
-        if now.keys[i] is .Some(all) { if ties[i].from.side != .End { keys = lost_keys(before, t, go.seen[now.old[i]], x, all, line_by, is_said) } }
+        if now.keys[i] is .Some(all) { if ties[i].from.side == .Stay || (x.sound && ties[i].from.side == .In) { keys = lost_keys(before, t, go.seen[now.old[i]], x, all, line_by, is_said) } }
         if !is_lost && keys.is_empty() { continue }
         kept[i].push(known_json(Known { line: t.line.clone(), begins: from, tied: tied_at(ties[i], from.neg()), keys: [(tie_at(one.0, from.neg()), one.1) for one in keys] }))
     }
@@ -1023,44 +1102,128 @@ priv fn fade_from(c: project.Clip, keys: Vec<project.Keyframe>) -> u64 {
     if i == keys.len() - 1 { keys.len() } else { i }
 }
 
-/// What the keys of a clip are tied to, when somebody made them by hand.
-priv fn ties_of_keys(t: Talk, x: Seen, keys: Vec<project.Keyframe>) -> Vec<Tie> {
-    if known_at(t, x) is .Some(k) {
-        let kept = x.known[k]
-        if kept.keys.len() == keys.len() && !keys.is_empty() {
-            let same = true
-            for i in 0..keys.len() { if kept.keys[i].1 != keys[i].time { same = false } }
-            if same { return [tie_at(one.0, t.from) for one in kept.keys] }
+/// A picture or a title has no time of its own: what it does was made for what is said then.
+priv fn is_still(c: project.Clip) -> bool { !is_only_sound(c) && !is_moving(c) }
+
+/// The times of its keys in the clip: those of the volume of a sound, and all of a picture, channel by channel.
+priv fn key_times(c: project.Clip) -> Vec<tempo.Time> {
+    let out: Vec<tempo.Time> = []
+    for a in c.animations {
+        if is_only_sound(c) && a.path != "volume" { continue }
+        match a.channels {
+            .One(channel) => { for k in channel.keys { out.push(k.time) } }
+            .Parts(parts) => { for one in parts { for k in one.channel.keys { out.push(k.time) } } }
+            .Json(_) => {}
         }
     }
-    [time_tie(t, x.from.add(k.time)) for k in keys]
+    out
 }
 
-/// The volume keys of a clip before and after a take. From `fade` on they go with its end.
-priv struct KeysLeft { was: Vec<project.Keyframe>, now: Vec<project.Keyframe>, fade: u64 }
+/// What the keys of a clip are tied to, when somebody made them by hand.
+priv fn ties_of_keys(t: Talk, x: Seen, times: Vec<tempo.Time>) -> Vec<Tie> {
+    let kept = known_keys(t, x)
+    if !kept.is_empty() && kept.len() == times.len() {
+        let same = true
+        for i in 0..times.len() { if kept[i].1 != times[i] { same = false } }
+        if same { return [one.0 for one in kept] }
+    }
+    read_keys(t, x, times, ties_of(t, x).to)
+}
+
+/// The same as they are read. A key at the end of a picture goes with that end, and `to` is what that is tied to.
+priv fn read_keys(t: Talk, x: Seen, times: Vec<tempo.Time>, to: Tie) -> Vec<Tie> {
+    let out: Vec<Tie> = []
+    for time in times {
+        let after = x.from.add(time).sub(x.to)
+        out.push(if !x.sound && after.abs() <= t.close() { later(to, after, tempo.Time.ZERO) } else { time_tie(t, x.from.add(time)) })
+    }
+    out
+}
+
+/// Whether that is so for a key. Others can lie as near to the end when a take got short.
+priv fn is_last(t: Talk, key: Tie, to: Tie) -> bool { key.side == to.side && key.at.sub(to.at).abs() <= t.close() }
+
+/// The times of the keys of a clip before and after a take. From `fade` on they go with its end.
+priv struct KeysLeft { was: Vec<tempo.Time>, now: Vec<tempo.Time>, fade: u64 }
 
 /// None for those that are never tied to a line, and where some went.
 priv fn keys_left(go: Along, s: project.Scene, x: Seen) -> Option<KeysLeft> {
-    if !x.sound || x.line { return .None }
     let old = go.scene.clip(x.id)?
-    let was = volume_channel(old)?
-    let now = volume_channel(s.clip(x.id)?)?
-    if !can_go(was) || was.keys.is_empty() || was.keys.len() != now.keys.len() || was.keys.any({ k => k.id.contains("-duck-") }) { return .None }
-    .Some(KeysLeft { fade: fade_from(old, was.keys), was: was.keys.clone(), now: now.keys.clone() })
+    let was = key_times(old)
+    let now = key_times(s.clip(x.id)?)
+    if x.line || was.is_empty() || was.len() != now.len() { return .None }
+    let fade = was.len()
+    if x.sound {
+        let channel = volume_channel(old)?
+        if !can_go(channel) || channel.keys.any({ k => k.id.contains("-duck-") }) { return .None }
+        fade = fade_from(old, channel.keys)
+    } else if !is_still(old) { return .None }
+    .Some(KeysLeft { was, now, fade })
 }
 
 /// What to keep of the keys of a clip for a line. Empty when their ties can be read.
 priv fn lost_keys(before: Talk, t: Talk, was: Seen, x: Seen, all: KeysLeft, line_by: tempo.Time, is_said: bool) -> Vec<(Tie, tempo.Time)> {
     let ties = ties_of_keys(before, was, all.was)
+    let read = read_keys(t, x, all.now, read_ties(t, x).to)
     let same = true
     for i in 0..ties.len() {
-        let at = x.from.add(all.now[i].time)
-        if !is_said { ties[i] = later(ties[i], at.sub(was.from).sub(all.was[i].time), line_by) }
-        if i >= all.fade || all.now[i].time == tempo.Time.ZERO { continue }
-        let read = time_tie(t, at)
-        if !is_same_tie(ties[i], read, t.grid.frame()) || (read.side == .Stay && ties[i].at != read.at) { same = false }
+        let at = x.from.add(all.now[i])
+        if !is_said { ties[i] = later(ties[i], at.sub(was.from).sub(all.was[i]), line_by) }
+        if i >= all.fade || all.now[i] == tempo.Time.ZERO { continue }
+        if !is_same_tie(ties[i], read[i], t.grid.frame()) || (read[i].side == .Stay && ties[i].at != read[i].at) { same = false }
     }
-    if same { [] } else { [(ties[i], all.now[i].time) for i in 0..ties.len()] }
+    if same { [] } else { [(ties[i], all.now[i]) for i in 0..ties.len()] }
+}
+
+/// The animations of a picture that began before the line that is said again, or with it: each key goes with its line. One
+/// that begins in the line goes as a whole. The clip plays from `start` to `end` now.
+priv fn pictures_along(go: Along, c: project.Clip, place: u64, start: tempo.Time, end: tempo.Time) -> Vec<project.AnimationChange> {
+    let x = go.seen[place]
+    let t = go.talk
+    let out: Vec<project.AnimationChange> = []
+    let times = key_times(c)
+    if times.is_empty() || !is_still(c) || t.ties[place].from.side != .Stay || go.stuck.contains(c.id) { return out }
+    let ties = ties_of_keys(t, x, times)
+    let scale = ties.any({ k => k.side == .In && k.at > t.length() })
+    let now: Vec<tempo.Time> = []
+    for i in 0..times.len() {
+        now.push(if times[i] == tempo.Time.ZERO { times[i] } else if is_last(t, ties[i], t.ties[place].to) { end.sub(start).add(ties[i].at.sub(t.ties[place].to.at)) } else { now_at(t, ties[i], scale).sub(start) })
+    }
+    let first: u64 = 0
+    for a in c.animations {
+        match a.channels {
+            .One(channel) => {
+                let new = at_times(channel, now, first)
+                first += channel.keys.len()
+                if new != channel { out.push(project.AnimationChange { path: a.path.clone(), channels: .Some(.One(move new)) }) }
+            }
+            .Parts(parts) => {
+                let all: Vec<project.ChannelPart> = []
+                let is_new = false
+                for one in parts {
+                    let new = at_times(one.channel, now, first)
+                    first += one.channel.keys.len()
+                    if new != one.channel { is_new = true }
+                    all.push(project.ChannelPart { name: one.name.clone(), channel: move new })
+                }
+                if is_new { out.push(project.AnimationChange { path: a.path.clone(), channels: .Some(.Parts(move all)) }) }
+            }
+            .Json(_) => {}
+        }
+    }
+    out
+}
+
+/// The channel with its keys at these times, from the place `first` on, in their order.
+priv fn at_times(channel: project.Channel, times: Vec<tempo.Time>, first: u64) -> project.Channel {
+    let out = channel.clone()
+    if channel.follow.is_some() { return out }
+    for i in 0..out.keys.len() {
+        let time = times[first + i]
+        if i > 0 { time = time.max(out.keys[i - 1].time.add(tempo.Time.TICK)) }
+        out.keys[i].time = time
+    }
+    out
 }
 
 /// The keys of a volume over the lines, each with its line. Those of a clip that goes as a whole go with it, and what somebody
@@ -1071,8 +1234,8 @@ priv fn keys_along(go: Along, c: project.Clip, place: u64, start: tempo.Time, en
     if !can_go(channel) || tied.from.side == .End || go.stuck.contains(c.id) { return channel.clone() }
     let steps: Vec<DuckStep> = [step_of(keys, i) for i in 0..keys.len()]
     let at: Vec<tempo.Time> = [c.start.add(k.time) for k in keys]
-    let ties = ties_of_keys(go.talk, go.seen[place], keys)
-    let sound = is_only_sound(c)
+    let ties = ties_of_keys(go.talk, go.seen[place], [k.time for k in keys])
+    let sound = go.seen[place].sound
     let fade = fade_from(c, keys)
     // How much longer the clip is: so much later it fades out.
     let longer = end.sub(start).sub(c.duration)

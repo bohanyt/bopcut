@@ -127,10 +127,10 @@ test("over HTTP: what is asked for, and who may ask", TIME, async (t) => {
 	assert.equal((await ask(`${web.url}/..%2Fp`)).status, 400);
 	assert.equal((await ask(`${web.url.replace("/steps", "/other")}`)).status, 404);
 
-	// A page of another site makes the browser ask: refused, and nothing is done.
+	// A page of another site makes the browser ask, also by a name of its own that points to this computer: refused, and nothing is done.
 	const before = (await rooms.open("p")).delivered;
 	const tool2 = tool.run("Rename", [rename("c1", "by another site")], "strict").send[0];
-	for (const headers of [{ origin: "https://example.com" }, { "sec-fetch-site": "cross-site" }]) {
+	for (const headers of [{ origin: "https://example.com" }, { "sec-fetch-site": "cross-site" }, { host: `example.com:${web.port}`, origin: `http://example.com:${web.port}` }]) {
 		const refused = await ask(`${web.url}/p/steps`, { method: "POST", headers, body: tool2 });
 		assert.equal(refused.status, 403);
 		assert.equal((await ask(`${web.url}/p`, { headers })).status, 403);
@@ -318,6 +318,7 @@ test("over HTTP: pages listen through a socket, which other sites and other addr
 	// The key and the answer to it that RFC 6455 has as its example.
 	assert.deepEqual(await upgrade("/steps/p/steps"), [101, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="]);
 	assert.deepEqual(await upgrade("/steps/p/steps", { origin: "https://elsewhere.example" }), [403, undefined]);
+	assert.deepEqual(await upgrade("/steps/p/steps", { host: `elsewhere.example:${web.port}`, origin: `http://elsewhere.example:${web.port}` }), [403, undefined]);
 	assert.deepEqual(await upgrade("/steps/p"), [404, undefined]);
 	assert.deepEqual(await upgrade("/projects"), [404, undefined]);
 	assert.deepEqual(await upgrade("/steps/p/steps", { "sec-websocket-version": "8" }), [400, undefined]);

@@ -6,6 +6,7 @@ import { constants, setPriority } from "node:os";
 import { stat, statfs } from "node:fs/promises";
 import { dirname } from "node:path";
 import { factsOf, ffprobe } from "./files.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { Refusal } from "./refusal.js";
 
 const bad = (why) => new Refusal("call", why);
@@ -109,7 +110,7 @@ export async function playableOf(path, to, name, { signal, told = () => {}, ffmp
 	};
 	// An odd side can't be written. FFmpeg turns what the phone only marked as turned.
 	const made = (colours) => [
-		"-i", path,
+		...ONLY_MEDIA, "-i", path,
 		...(isVideo ? ["-map", "0:V:0", "-map", "0:a?", "-vf", ["scale=trunc(iw/2)*2:trunc(ih/2)*2", ...(colours ? [colours] : []), "format=yuv420p"].join(), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "60", ...(colours ? ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"] : [])] : ["-vn"]),
 		"-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4", to,
 	];

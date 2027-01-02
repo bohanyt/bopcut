@@ -282,12 +282,20 @@ export default async function (_, check) {
 			await key("Home");
 			// The second sign of the column is a T.
 			await click(await middle("#tabs button:nth-of-type(2)"));
+			// On a busy computer the text is not there yet when the first letters are typed.
+			const slow = async (route) => {
+				if (route.request().postData()?.includes('"text.press"')) await page.wait(700);
+				await route.continue();
+			};
+			await tab.route("**/given/*", slow);
 			await click(await middle("#bin .sample"));
 			await page.wait(200);
 			// On the way to large letters, and back.
 			for (let i = 0; i < 2; i++) await page.key("CapsLock");
 			await type("Some of us saw it");
+			await page.until(() => document.querySelector("#settings textarea")?.value.length >= 17, "the words in their field", 8000);
 			await key("Escape");
+			await tab.unroute("**/given/*", slow);
 			const now = await film();
 			equal(now.texts[0]?.[0], "Some of us saw it", `the words (${await note()})`);
 			equal(now.texts.length, 1, "texts");
@@ -442,8 +450,8 @@ export default async function (_, check) {
 			equal(y + height <= 560, true, "the button of the export is in the window");
 		});
 		await check("no errors in the tab", () => {
-			// Each video that needs FFmpeg is refused once, and what was being read when the page is left is cut off.
-			page.errors = page.errors.filter((error) => !/status of 4\d\d.*\/media\/|Retrying failed fetch/.test(error));
+			// Each video that needs FFmpeg is refused once, and what was being read when the page is left is cut off: the reader says so in one of two ways.
+			page.errors = page.errors.filter((error) => !/status of 4\d\d.*\/media\/|Retrying failed fetch|Attempting to resume/.test(error));
 			page.noErrors();
 		});
 	} finally {

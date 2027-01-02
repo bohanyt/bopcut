@@ -70,7 +70,7 @@ export async function renderer() {
 		};
 		const next =
 			(losses < MOST_LOSSES && (await tryGpu(lost))) ||
-			openCanvas(canvases(true));
+			openCanvas(canvases(true), drawWhole);
 		if (closed || mine !== turn) return next.stop();
 		next.start();
 		last.forget();

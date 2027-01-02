@@ -118,6 +118,20 @@ export default async function (page, check) {
 		}
 		return `the last frame of each was ${shares.join(", ")} of the canvas`;
 	});
+	if ((await page.stats()).kind === "Canvas 2D")
+		await check("what the browser lost with the graphics card is drawn again", async () => {
+			await page.settle();
+			await page.look("whole");
+			await tab.evaluate(() => {
+				const canvas = [...document.querySelectorAll("canvas")].find(({ id, width }) => id !== "overlay" && width >= innerWidth);
+				canvas.getContext("2d").reset();
+				canvas.dispatchEvent(new Event("contextrestored"));
+			});
+			await page.wait(300);
+			await page.look("whole-again");
+			const { off } = await page.difference("whole", "whole-again");
+			if (off) throw Error(`${off.toFixed(2)}% of the pixels changed`);
+		});
 	if ((await page.stats()).kind !== "WebGPU") return;
 
 	await check(

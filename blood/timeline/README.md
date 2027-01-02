@@ -44,6 +44,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | A file that is let go on a clip gets a track right above that one; over captions it goes below them | a picture that is let go on a clip gets a track next to that one, below captions and titles; over captions a picture goes below them, and without a track above the other pictures |
 | The first video gives the project its frame, unless somebody chose one; a photo only its shape | the first picture of a project gives it its frame, until somebody chooses one: 1080 by the shorter side when it is larger (an export can still be 4K, out of the whole file). A video gives its rate too, the nearest of 24, 25, 30, 50 and 60 |
 | The first video starts the main track at 0 | the first video starts the main track at 0 |
+| In a 3D scene a new clip begins where it is put, on a track of its own and never on the main one | in a 3D scene a new clip begins where it is put, beside what is there |
 | It doesn't when another track has videos or the main one is locked | the first video leaves the main track empty when another track has videos, or it is locked |
 | After the end of the main track means at its end, while it closes gaps | a clip put after the end of the main track goes to its end while that closes gaps; a clip moved behind all others of the main track comes right after them while that closes gaps |
 | Several files one after another, sound from the playhead | several files go in one after another, pictures after the end and sound at the playhead |
@@ -66,9 +67,11 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Duplicates lie above all, in the same order | duplicates are above everything, sound right below the main track |
 | Links, groups and keys belong to the copies | links of copies go to copies; a key is on one clip only |
 | Pasted clips go back to their track or above it | pasted clips go back to their track, or above it |
+| Copied clips can be written as a text and pasted from it elsewhere, with what they follow and the scenes of their compound clips (`Copied.text`, `copied_from`). What they play has to be there | copied clips are the same after they were a text; what a copied clip followed comes along, and without its files nothing is pasted |
 | Layers keep their order | copied layers keep their order |
 | On another scene | copies go to the main track and the sound tracks of another scene |
 | On the main track | pasting on the main track; pasted clips keep their times when the main track would move the first of them |
+| Into a 3D scene, at the playhead and beside the main track | what is pasted into a 3D scene begins at the playhead, beside what is there; what was cut from the main track of a 3D scene comes back at the playhead too |
 | Hidden, muted and otherwise sounding tracks | copies don't go to a track that is switched off or sounds other than theirs |
 | Cutting leaves what is locked | cutting leaves what is locked |
 
@@ -99,6 +102,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Groups | groups; a clip brings its whole group into the new one; a locked clip keeps a group from being made or taken apart |
 | Hide, mute and lock clips | switches skip locked clips |
 | Captions follow their clip | a caption moves with its clip, unless it is moved as well or locked; a caption that would land on another clip goes to a track with room; a split clip shares out its caption |
+| A caption cut in two alone: each half says its own words | a split clip shares out its caption |
 | Transitions follow their cut, and a slide goes with its transition, also when only that is deleted | a transition stays at its cut; a slide stops when its transition goes; a transition on the main track goes with its clips, and leaves no gap where gaps close |
 | Sound comes out of a video and goes back | sound comes out of a video and goes back; sound taken out goes to a track with the same effects; sound taken out keeps the pitch and the effects of the clip |
 

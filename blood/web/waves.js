@@ -2,9 +2,10 @@
 // the window that opens a file (trimmer.js). A file is heard once, in a worker, and what is known so far can be drawn.
 import { report, wake } from "./bridge.js";
 import { addressOf, media } from "./media.js";
+import { isOpen } from "./quiet.js";
 import { TOPS } from "./tops.js";
 
-/** So many files are heard at a time, and none begins while the timeline plays. */
+/** So many files are heard at a time, and none begins while the timeline plays or the preview has no picture yet. */
 const AT_ONCE = 2;
 const LATER = 500;
 /** A look over many tops goes over the highest of each so many. */
@@ -41,6 +42,13 @@ class Wave {
 			this.#few[at] = Math.max(this.#few[at], this.#tops[i]);
 		}
 		this.count = size;
+	}
+
+	/** Nothing is known of it any more. */
+	empty() {
+		this.#tops.fill(0);
+		this.#few.fill(0);
+		Object.assign(this, { count: 0, whole: false, error: "" });
 	}
 
 	/** Whether all there is to know up to a second is known. */
@@ -101,6 +109,16 @@ export function waveOf(source, name, track = 0) {
 	return wave;
 }
 
+/** The server is heard again: what could not be listened to meanwhile is listened to now. */
+export function wavesAgain() {
+	for (const wave of waves.values()) {
+		if (!wave.error) continue;
+		wave.empty();
+		waiting.push(wave);
+	}
+	next();
+}
+
 /** Calls `listener(wave)` when more of one is known. */
 export const onWaves = (listener) => listeners.add(listener);
 
@@ -118,7 +136,7 @@ function forget() {
 
 function next() {
 	if (!waiting.length || heard.size >= AT_ONCE) return;
-	if (report()?.playing) {
+	if (report()?.playing || !isOpen()) {
 		timer ||= setTimeout(() => {
 			timer = 0;
 			next();

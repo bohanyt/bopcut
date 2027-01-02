@@ -35,9 +35,9 @@ fn draw_space_sign(mut v: ui.View<Msg>, kind: str, size: f32, ink: ui.Color) {
     let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.2 }, scale: size / GRID }
     v.canvas_static("space sign", ui.Size { w: size, h: size }) { mut c =>
         match kind {
-            "camera3d" => { frame(mut c, pen, 1.6, 4.2, 10.2, 11.8); line(mut c, pen, 10.2, 7.0, 14.4, 5.0); line(mut c, pen, 14.4, 5.0, 14.4, 11.0); line(mut c, pen, 14.4, 11.0, 10.2, 9.0) }
-            "light3d" => { arc(mut c, pen, 8.0, 6.4, 4.4, 0.0, 2.0); line(mut c, pen, 6.2, 12.6, 9.8, 12.6); line(mut c, pen, 6.8, 14.6, 9.2, 14.6) }
-            _ => { line(mut c, pen, 4.6, 4.0, 11.4, 4.0); line(mut c, pen, 11.4, 4.0, 14.6, 12.6); line(mut c, pen, 14.6, 12.6, 1.4, 12.6); line(mut c, pen, 1.4, 12.6, 4.6, 4.0); line(mut c, pen, 8.0, 4.0, 8.0, 12.6); line(mut c, pen, 3.2, 8.0, 12.8, 8.0) }
+            "camera3d" => { frame(mut c, pen, 1.6, 2.4, 10.2, 10.0); line(mut c, pen, 10.2, 5.2, 14.4, 3.2); line(mut c, pen, 14.4, 3.2, 14.4, 9.2); line(mut c, pen, 14.4, 9.2, 10.2, 7.2) }
+            "light3d" => { arc(mut c, pen, 8.0, 5.2, 4.4, 0.0, 2.0); line(mut c, pen, 6.2, 11.4, 9.8, 11.4); line(mut c, pen, 6.8, 13.4, 9.2, 13.4) }
+            _ => { line(mut c, pen, 4.6, 2.2, 11.4, 2.2); line(mut c, pen, 11.4, 2.2, 14.6, 10.8); line(mut c, pen, 14.6, 10.8, 1.4, 10.8); line(mut c, pen, 1.4, 10.8, 4.6, 2.2); line(mut c, pen, 8.0, 2.2, 8.0, 10.8); line(mut c, pen, 3.2, 6.2, 12.8, 6.2) }
         }
     }
 }

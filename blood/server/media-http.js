@@ -52,6 +52,9 @@
 //                                        of the project names and that is not here (fonts.js);
 //                                        {"do":"fonts"}: waits for those that come by themselves for a
 //                                        project that was just opened from a file, and names them;
+//                                        {"do":"carry","from":PROJECT,"text":…}: clips that were copied in
+//                                        another project, with the files they play brought into this one:
+//                                        { text, brought } (carry.js);
 //                                        or {"do":"small"}: { on, chosen, files, bytes, left, why } of
 //                                        the small copies of all projects, and `here`: { files, seconds,
 //                                        bytes }, how many videos of this one have none yet, how long
@@ -85,8 +88,10 @@ import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { open, rm, stat, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
+import { carry } from "./carry.js";
 import { whyNotWritten } from "./disk.js";
 import { shelfOf } from "./fonts.js";
+import { SHIPPED } from "../web/fonts/list.js";
 import { bodyOf, foreign } from "./http.js";
 import { isLarge } from "./small.js";
 
@@ -183,6 +188,9 @@ function goneOut(response) {
 
 /** Another one when the bin has another file under the same id. */
 const stampOf = ({ path = "", bytes = 0 }) => createHash("sha256").update(`${bytes} ${path}`).digest("base64url").slice(0, 10);
+
+/** The families that come with the editor. */
+const COMES = new Set(SHIPPED.map(([family]) => family.toLowerCase()));
 
 /** What the page may know of a file of the bin. */
 function shown(file, gone, small) {
@@ -334,13 +342,14 @@ async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
 	if (name === "small") return doSmall(response, agents, project, fields);
-	if (!MESSAGES.includes(name) && !["full", "font", "fonts"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts"].join(", ")}.`);
+	if (!MESSAGES.includes(name) && !["full", "font", "fonts", "carry"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts", "carry"].join(", ")}.`);
 	let result;
 	if (name === "found") result = await agents.foundFor(project, fields);
 	else if (name === "remade") result = await agents.remade(project, fields);
 	else if (name === "full") result = await agents.fullFor(project, fields);
 	else if (name === "font") result = await agents.fontFor(project, fields.family);
 	else if (name === "fonts") result = await agents.fetchedFonts(project);
+	else if (name === "carry") result = { ok: true, got: await carry(agents, project, fields) };
 	else if (name === "still") result = await agents.still(project, fields.media, fields.second);
 	else {
 		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
@@ -389,7 +398,9 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				const gone = new Set(files.gone(bin));
 				const small = await smallOf(agents, project, all.filter(({ id }) => !gone.has(id)));
 				agents.packs?.readForPage();
-				const fonts = shelfOf(agents).map(({ path: _, pack: _pack, ...font }) => font);
+				// Other weights of the editor's own families are for a project that was drawn with them before (takeover.js): in
+				// any other a text would be another one as soon as somebody takes such a project over.
+				const fonts = shelfOf(agents).filter(({ family }) => bin?.weights || !COMES.has(family.toLowerCase())).map(({ path: _, pack: _pack, ...font }) => font);
 				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)), ...(fonts.length && { fonts }) });
 				return true;
 			}

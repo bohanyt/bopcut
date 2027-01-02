@@ -387,7 +387,8 @@ export default async function (first, check, { steps }) {
 		await page.seek(500);
 		/** The seconds of film within one of the clock, from when it moves. */
 		const speed = async () => {
-			const at = () => tab.evaluate(() => [editor.report().playhead / 120_000, performance.now() / 1000]);
+			// The clock of the film: the playhead on the timeline goes by seldom on a computer that is too slow for both.
+			const at = () => tab.evaluate(() => [editor.picture().seconds, performance.now() / 1000]);
 			await page.wait(500);
 			const [from, began] = await at();
 			await page.wait(700);
@@ -485,10 +486,11 @@ export default async function (first, check, { steps }) {
 			throw Error(`${error.message}. It says "${await tab.evaluate(() => `${document.querySelector("#export footer .line")?.textContent} / ${document.querySelector("#note")?.textContent}`)}", and asked ${await asked()}`);
 		});
 		const planned = await asked();
-		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
-		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
+		const choose = (label, value) => tab.locator(`#export select[aria-label="${label}"]`).selectOption(value);
 		await tab.locator('#export input[aria-label="Name"]').fill("My film");
-		await page.look("export");
+		// So large that it is still at it when it is stopped, however long the presses take.
+		await choose("Size", "1080");
+		await choose("FPS", "60");
 		await tab.locator("#export .go").click();
 		await page.until(() => document.querySelector("#export progress").value > 0, "the first frames", 60000);
 		await page.look("exporting");
@@ -500,6 +502,9 @@ export default async function (first, check, { steps }) {
 		await tab.locator("#export .go").click();
 		await page.until(() => document.querySelector("#export footer .line").textContent === "Stopped", "the end of it", 20000);
 		equal(await tab.locator('#head [data-key="export"]').innerText(), "Export", "the button when it is over");
+		await choose("Size", "540");
+		await choose("FPS", "24");
+		await page.look("export");
 		const began = Date.now();
 		const download = tab.waitForEvent("download", { timeout: 150000 });
 		await tab.locator("#export .go").click();

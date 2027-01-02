@@ -95,6 +95,15 @@ export function feelTimeline(surface) {
 			} else if (holds(does)) {
 				const lanes = rooms.lanes;
 				if (told) last = told;
+				// A box over empty ground: the interface knows where its edges pull (editor/lasso.blood).
+				if (report()?.box) {
+					if (!hasMoved) return;
+					sendQuick({ kind: "lasso", x: last[0], y: last[1], ms: follow.at ? now - follow.at : 0 });
+					told = null;
+					follow.at = report()?.box === 2 ? now : 0;
+					if (follow.at) follow();
+					return;
+				}
 				let by = lanes && hasMoved && does !== "loud" ? edge(last[0] - lanes[0], lanes[2]) : 0;
 				// Only for a finger that went there, not for one that began there.
 				if (by * (last[0] - from[0]) <= 0) by = 0;

@@ -90,6 +90,10 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const [when, top] = hand.reduce((best, [second, [, y]]) => (y > best[1] ? [second, y] : best), [0, -9]);
 	check(top > head && when > 0.5 && when < 3, "the hand goes over the head", `${(top - head).toFixed(2)} units above its middle at ${when} s`);
 	check(apart(hand[0][1], hand.at(-1)[1]) < 0.12, "and comes back to the side", apart(hand[0][1], hand.at(-1)[1]).toFixed(3));
+	const two = { people: ["ann"], odd: ["ben"] };
+	const turned = await act([ann, ben], [{ who: "ann", do: "wave", when: 0.5, faces: "ben" }], two);
+	check(JSON.stringify((await act([ann, ben], [{ who: "ann", do: "wave", when: 0.5, at: "ben" }], two)).acted) === JSON.stringify(turned.acted), "who waves at somebody turns to them");
+	check(/actions\[0\]\.at: only for/.test(await said(act([ann], [{ who: "ann", do: "wave", when: 0.5, at: "the moon" }]))), "and at nothing that is there is refused");
 	check(most([...one["ann.ShinL"].values()].map((each) => apart(each, at(one["ann.ShinL"], 0)))) < 0.05, "the feet stay where they are");
 
 	// The same person with bones that are turned any way, a hundred times as large in its file.

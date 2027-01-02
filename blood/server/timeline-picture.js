@@ -4,6 +4,7 @@
 import { encodePng } from "./blocks/png.js";
 import { pictureIn, ran } from "./look.js";
 import { FALLS } from "../web/sound/loud.js";
+import { ONLY_MEDIA } from "./only-media.js";
 
 const WIDTH = 1280;
 /** Left of the lanes stands which track it is. */
@@ -258,7 +259,7 @@ export async function drawn({ from, to, lanes: all }, { pathOf, waveOf, ffmpeg =
 			const path = left > 200 ? await pathOf(one.clip.media) : null;
 			if (!path) continue;
 			const size = `scale=-2:${one.high - 2}:flags=bilinear,format=rgba`;
-			const args = ["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", ...(one.clip.kind === "video" ? ["-ss", one.second.toFixed(3)] : []), "-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf", size, "-c:v", "pam", "-f", "image2pipe", "-"];
+			const args = ["-v", "error", "-nostdin", ...ONLY_MEDIA, ...(one.clip.kind === "video" ? ["-ss", one.second.toFixed(3)] : []), "-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf", size, "-c:v", "pam", "-f", "image2pipe", "-"];
 			try {
 				const pam = await ran(ffmpeg, args, { time: Math.min(5000, left) });
 				if (!pam) return;

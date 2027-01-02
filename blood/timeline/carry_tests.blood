@@ -1,0 +1,37 @@
+namespace timeline
+
+test "copied clips are the same after they were a text" {
+    let p = project_of(scene_of("text t: w 1-3, v 3-4\nmain m: a 0-2, b 2-5\naudio n: x 0-5"))
+    p.metadata.id = "p"
+    p.scenes[0].tracks.audio[0].audio_fx = .Some(p.scenes[0].tracks.main.clips[0].params.clone())
+    let _ = p.apply_all(make_compound(p, "s", steady(), mut Ids.new("o"), ["a"], .Some("Both"), "")?)?
+    let all = [c.id.clone() for c in p.scenes[0].tracks.main.clips]
+    for id in ["w", "v", "x"] { all.push(id.clone()) }
+    let taken = copy_from(p, "s", all)?
+    let read = copied_from(taken.text()) ?? { assert false; return }
+    assert read.clips.len() == 5 && read.insides.len() == 1
+    let has: Set<str> = Set.new()
+    for id in ["media-a", "media-b", "media-x"] { let _ = has.insert(id.clone()) }
+    let here = project_of(scene_of("main m: k 0-1"))
+    here.metadata.id = "q"
+    let there = here.clone()
+    let _ = here.apply_all(paste_into(here, "s", steady(), mut fresh(), taken, sec(1.0), has)?)?
+    let _ = there.apply_all(paste_into(there, "s", steady(), mut fresh(), read, sec(1.0), has)?)?
+    assert project.save(here) == project.save(there)
+    assert here.scenes.len() == 2
+}
+
+test "what a copied clip followed comes along, and without its files nothing is pasted" {
+    let p = project_of(scene_of("text t: w 1-3\nmain m: a 0-4"))
+    let _ = p.apply_all(attach_at(p.scenes[0], "w", ["a"], sec(1.0))?)?
+    let taken = copy_from(p, "s", ["w"])?
+    let read = copied_from(taken.text()) ?? { assert false; return }
+    assert read.poses.clips.len() == 1 && read.poses.clips[0].id == "a"
+    let alone = copied_from(copy_from(p, "s", ["a"])?.text()) ?? { assert false; return }
+    // Also in the project it is from: it may be another copy of that one, with other files.
+    assert (try paste_into(p, "s", steady(), mut fresh(), alone, sec(8.0), Set.new())) is .Err(.NoMedia(_))
+}
+
+test "another text is no copied clips" {
+    assert copied_from("").is_none() && copied_from("{}").is_none() && copied_from(project.save(project_of(scene_of("main m: a 0-2")))).is_none()
+}

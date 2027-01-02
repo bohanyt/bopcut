@@ -18,7 +18,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 	const log = [];
 	const sleepers = [];
 	const hiss = noise(1, 5);
-	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, clips: new Map(), latency: 0, ...more };
+	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, clips: new Map(), latency: 0, list: [{ id: "desk", name: "Desk" }, { id: "usb", name: "USB" }], ...more };
 	const failing = (what) => {
 		if (!b.fails[what]) return;
 		b.fails[what]--;
@@ -89,7 +89,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		b.frame = 0;
 		b.mic = { ...asked, open: true };
 		log.push("mic on");
-		return { rate: RATE, latency: 0, device: b.has ?? (asked.device || "desk"), name: "", flush: async () => {}, close: async () => log.push("mic off") };
+		return { rate: RATE, latency: 0, device: b.has ?? (asked.device || "desk"), name: "", tail: (frame) => (b.late ? { frame, ms: b.now, samples: b.late } : null), flush: async () => {}, close: async () => log.push("mic off") };
 	};
 	const wait = (ms) => new Promise((done) => sleepers.push({ at: b.now + ms, done }));
 	b.speak = async (seconds, level = 0.1) => {
@@ -103,7 +103,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		}
 	};
 	b.page = page;
-	b.recorder = new Recorder(page, { keep, open, list: async () => [{ id: "desk", name: "Desk" }, { id: "usb", name: "USB" }], now: () => b.now, steady: () => b.now - (b.steady ?? 0), wait });
+	b.recorder = new Recorder(page, { keep, open, list: async () => b.list, watch: (changed) => (b.changed = changed), now: () => b.now, steady: () => b.now - (b.steady ?? 0), wait });
 	b.press = async (what, value) => {
 		const going = b.recorder.do({ do: what, value });
 		await settle();
@@ -187,6 +187,35 @@ async function take(b, seconds = 2, level = 0.1) {
 	await b.speak(1);
 	await b.press("now");
 	same("the next one is a take of its own", ["again" in b.sent, "instead" in b.sent], [false, false]);
+}
+{
+	const b = bench({ told: "denied" });
+	await b.push("open");
+	b.told = "";
+	b.changed();
+	await settle();
+	same("a microphone that may be used after all opens by itself", [b.is, b.recorder.state.ready], ["setup listening", true]);
+	b.list = [...b.list, { id: "head", name: "Headset" }];
+	b.changed();
+	await settle();
+	same("one that is plugged in is in the list, and the one that is open stays", [b.recorder.state.devices.length, b.log], [3, ["mic on"]]);
+	b.has = "desk";
+	await b.press("device", "away");
+	b.changed();
+	await settle();
+	same("one that was chosen and is still away changes nothing", b.log, ["mic on", "mic off", "mic on"]);
+	b.list = [...b.list, { id: "away", name: "Away" }];
+	delete b.has;
+	b.changed();
+	await settle();
+	same("and is taken when it is back", [b.recorder.state.device, b.is, b.log.slice(3)], ["away", "setup listening", ["mic off", "mic on"]]);
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(1);
+	const before = b.log.length;
+	b.changed();
+	await settle();
+	same("nothing of that touches a take", [b.recorder.state.phase, b.log.length], ["recording", before]);
 }
 {
 	const b = bench({ told: "denied" });
@@ -443,6 +472,49 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const broken = { open: () => { const asked = {}; queueMicrotask(() => { asked.result = { transaction() { throw new Error("no"); } }; asked.onsuccess(); }); return asked; } };
 	const other = new Keeper({ store: broken, locks: null });
 	same("a store that fails says so, and not that there is nothing", await other.read("x").then((all) => all.length, () => "failed"), "failed");
+}
+{
+	// The page is closed in the middle of a word, and was too busy for what came last.
+	const disk = { takes: new Map(), pieces: new Map() };
+	globalThis.IDBKeyRange = { bound: (from, to) => ({ has: ([take, n]) => take === from[0] && n <= to[1] }) };
+	const asked = (result) => {
+		const one = { result };
+		queueMicrotask(() => one.onsuccess?.());
+		return one;
+	};
+	const store = {
+		open: () =>
+			asked({
+				transaction() {
+					const all = {
+						objectStore: (name) => ({
+							put: (value) => void disk[name].set(name === "takes" ? value.id : `${value.take} ${value.n}`, value),
+							getAll: (range) => asked([...disk[name].values()].filter((value) => !range || range.has([value.take, value.n]))),
+							delete: (key) => [...disk[name]].forEach(([name_, value]) => (typeof key === "string" ? name_ === key : key.has([value.take, value.n])) && disk[name].delete(name_)),
+						}),
+					};
+					queueMicrotask(() => all.oncomplete?.());
+					return all;
+				},
+			}),
+	};
+	const written = new Map();
+	const quick = { get length() { return written.size; }, key: (i) => [...written.keys()][i], getItem: (name) => written.get(name) ?? null, setItem: (name, text) => void written.set(name, text), removeItem: (name) => void written.delete(name) };
+	const first = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await first.press("open");
+	await first.press("countIn", "0");
+	await first.push("start");
+	await first.speak(2);
+	// 1.4 seconds more were said, and the page has heard nothing of them.
+	first.late = Int16Array.from({ length: 1.4 * RATE }, (_, i) => 8000 * Math.sin(i / 3));
+	first.recorder.goes();
+	check("the end is written at once", written.size === 1, `${written.size}`);
+	const second = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await second.recorder.look();
+	same("opened again the take is there", second.is, "recovery before");
+	await second.press("retry");
+	same("with its end", Math.round(second.sent.length * 10) / 10, 3.3);
+	same("and then nothing of it stays", [written.size, disk.takes.size, disk.pieces.size], [0, 0, 0]);
 }
 {
 	const b = bench({ told: "busy" });
@@ -797,5 +869,59 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const paused = [...steady(0, 4), [4.02, 4, false]];
 	same("and a pause", ends(paused), paused.length - 1);
 	same("but not the end of the film", ends([...steady(0, 4), [4.02, 4, false], [4.04, 4, false], [6, 4, false]], 7), -1);
+}
+{
+	// The whole script in one go: the film does not play, and each line leaves a mark.
+	const b = bench({ place: { project: "p", scene: "s", at: 4, lines: { first: "A01", last: "A01" }, letters: 16, line: 0 } });
+	const sent = [];
+	const ended = [];
+	b.page.whole = async (project, fields) => {
+		if (b.away) throw new TypeError("Failed to fetch");
+		sent.push(fields);
+		return { lines: fields.lines.length };
+	};
+	b.page.allSaid = (got, more) => ended.push([got, more.told, more.media]);
+	const show = (n) => {
+		b.place = { ...b.place, lines: { first: `A0${n}`, last: `A0${n}` }, line: n - 1 };
+		b.recorder.mark();
+	};
+	b.page.onward = () => b.place.line < 3 && show(b.place.line + 2);
+	await b.press("countIn", "0");
+	await b.push("whole");
+	same("the whole script is read without the film", [b.is, b.recorder.state.whole, b.log], ["recording listening", true, ["mic on"]]);
+	await b.speak(0.3, 0.001);
+	await b.speak(1.5);
+	await b.speak(1, 0.001);
+	same("after a pause it is at the next line by itself", b.place.lines.first, "A02");
+	// Misread, and said once more.
+	await b.speak(1);
+	await b.push("over");
+	await b.speak(0.4, 0.001);
+	await b.speak(2);
+	same("a comma is no end of a line", b.place.lines.first, "A02");
+	await b.speak(1, 0.001);
+	same("the line that began again is over too", b.place.lines.first, "A03");
+	// Nothing is said of it, and the last one is sent on with a key.
+	await b.speak(0.5, 0.001);
+	show(4);
+	await b.speak(1.4);
+	b.away = true;
+	await b.push("whole");
+	await settle();
+	same("the server is away: it is kept and tried again", [b.is, b.recorder.busy], ["recovery away", true]);
+	b.away = false;
+	await b.push("retry");
+	await settle();
+	same("it is one file, and one step", [b.is, b.bin.length, sent.length, sent[0].media], ["idle", 1, 1, "v1"]);
+	same("with the lines that were said", sent[0].lines.map(([code]) => code), ["A01", "A02", "A04"]);
+	const [first, second, last] = sent[0].lines;
+	check("each from its first sound to its last one", Math.abs(first[1] - 0.22) < 0.05 && Math.abs(first[2] - 1.96) < 0.05, JSON.stringify(first));
+	check("one that began again has nothing of what was misread", Math.abs(second[1] - 4.12) < 0.05 && Math.abs(second[2] - 6.36) < 0.05, JSON.stringify(second));
+	check("and the last one ends with the file", last[2] <= sent[0].length && sent[0].length - last[2] < 0.2, JSON.stringify([last, sent[0].length]));
+	same("the page is told once", ended, [[{ lines: 3 }, "", "v1"]]);
+	same("nothing else came into the film", b.log.filter((one) => one === "sound.take" || one === "play"), []);
+	await b.push("now");
+	await b.speak(1);
+	same("the next take is one of a line again", [b.recorder.state.whole, b.log.includes("play")], [undefined, true]);
 }
 finish();

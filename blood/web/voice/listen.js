@@ -1,11 +1,11 @@
 // What a microphone hears, judged while it is open, and a take, judged when it is done. Levels are decibels below the
 // loudest a file can hold, for each fiftieth of a second.
 
-const STEPS = 50;
+export const STEPS = 50;
 /** Nothing at all, or the last bit flickering: the microphone is muted. */
 const NOTHING = 1;
 /** A voice near a microphone is louder than this, and this much louder than the room. */
-const VOICE = -45;
+export const VOICE = -45;
 const ABOVE_ROOM = 10;
 /** It is a voice when it was there for so many steps of the last second. A knock is over sooner. */
 const SPOKEN = 13;
@@ -41,6 +41,9 @@ class Steps {
 		}
 	}
 }
+
+/** Takes samples with `add`, and tells the level of each step. */
+export const levelsOf = (rate, told) => new Steps(rate, ({ level }) => told(level));
 
 /** The level that so large a part of them stays under. */
 const share = (levels, part) => {
@@ -93,6 +96,12 @@ export class Listener {
 const LONG = 0.6;
 const LEAVE = 0.3;
 
+/** The level between the room and the voice. Null where the room is nearly as loud, and nobody can tell them apart. */
+export function lineBetween(levels) {
+	const [room, voice] = [Math.max(share(levels, 0.1), -70), share(levels, 0.95)];
+	return voice - room >= 12 ? Math.min(voice - 10, room + (voice - room) * 0.35) : null;
+}
+
 /**
  * A whole take: `{ problem, pauses, saves }`. `problem` is "" or a word of the panel. `pauses` are `[from, to]` in
  * seconds; `saves` is how much shorter the take gets without the long ones inside it and the one after the last word.
@@ -105,7 +114,7 @@ export function judge(samples, rate, lost = 0) {
 		if (one.broken) broken++;
 	});
 	for (const some of samples) cut.add(some);
-	const [room, voice] = [share(levels, 0.1), share(levels, 0.95)];
+	const voice = share(levels, 0.95);
 	const problem = () => {
 		if (voice < -60) return "take-silent";
 		if (broken >= 3 && broken > levels.length * 0.005) return "take-loud";
@@ -113,9 +122,8 @@ export function judge(samples, rate, lost = 0) {
 		return voice < -42 ? "take-quiet" : "";
 	};
 	const pauses = [];
-	// Where the room is nearly as loud as the voice, nobody can tell them apart.
-	if (voice - Math.max(room, -70) >= 12) {
-		const line = Math.min(voice - 10, Math.max(room, -70) + (voice - Math.max(room, -70)) * 0.35);
+	const line = lineBetween(levels);
+	if (line !== null) {
 		let from = 0;
 		for (let i = 0; i <= levels.length; i++) {
 			if (i < levels.length && levels[i] <= line) continue;

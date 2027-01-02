@@ -6,6 +6,7 @@ import { keepQuality, onFrame, plays, report, send, wake } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
+import { pictureCame } from "./quiet.js";
 import { giving } from "./save-as.js";
 import { clearGround, copyPicture, savePicture } from "./still.js";
 import { cutPreview, cutsOf } from "./stand.js";
@@ -39,6 +40,7 @@ export function addPreview(surface) {
 	});
 	const plain = window.plainPreview;
 	if (!navigator.gpu && !plain) missing = NO_WEBGPU;
+	if (!navigator.gpu || plain) pictureCame();
 	// Loaded beside the page: it is large, and the page works without it.
 	let started = null;
 	if (navigator.gpu && !plain)
@@ -56,6 +58,7 @@ export function addPreview(surface) {
 					console.info(`The preview plays the files as they are: ${error.message}`);
 					const card = await navigator.gpu.requestAdapter().catch(() => null);
 					missing = card ? [`The preview didn't start: ${error.message}`, `Pratinjau gagal dimulai: ${error.message}`] : NO_CARD;
+					pictureCame();
 					wake();
 				},
 			);
@@ -121,6 +124,16 @@ export function addPreview(surface) {
 			}
 		},
 		textSizes: (clips) => view.textSizes?.(clips) ?? {},
+		/** Whether one can type in a text on the picture here. */
+		get takesTyping() {
+			return !!view.typeIn;
+		},
+		/** Somebody types in this text on the picture, or in none any more (null). `words` is what it says where the project can't, as nothing. */
+		typeIn: (clip, words) => view.typeIn?.(clip, words),
+		/** Where the letters of that text stand in the picture that is shown (`Texts.written`), or null. */
+		get written() {
+			return view.written ?? null;
+		},
 		/** The open 3D scene is seen from there, only here; null: through its camera. */
 		lookFrom(camera) {
 			from = camera;
@@ -129,12 +142,16 @@ export function addPreview(surface) {
 		/** The picture at the playhead as a PNG. */
 		snapshot: async () => (await png()).blob,
 		still: (how) => view.still(how),
+		stills: (how) => view.stills(how),
 		/** Whether `still` has something to draw with by now. */
 		get draws() {
 			return !!view.draws;
 		},
 		get picture() {
 			return view.picture;
+		},
+		get waits() {
+			return view.waits ?? null;
 		},
 		get sounds() {
 			return view.sounds;

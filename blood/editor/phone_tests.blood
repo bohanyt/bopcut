@@ -36,6 +36,19 @@ test "on a phone the preview is above, the timeline under it and the large butto
     }
 }
 
+test "over a keyboard the picture that somebody types on has the height of the tracks" {
+    let p = in_hand(390.0, 450.0)
+    let .Some(before) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    p.tell("{\"kind\":\"writes\",\"on\":true}")
+    let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    let .Some(player) = p.win.surface(editor.PLAYER_SLOT) else { assert false; return }
+    assert preview.rect.h > before.rect.h + 50.0 && preview.rect.y + preview.rect.h <= player.rect.y && player.rect.y + player.rect.h <= 450.0
+    assert p.win.surface(editor.BAR_SLOT) is .None
+    p.tell("{\"kind\":\"writes\",\"on\":false}")
+    let .Some(after) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    assert after.rect.h == before.rect.h && p.win.surface(editor.BAR_SLOT).is_some()
+}
+
 test "on its side the preview stands left of the timeline" {
     let p = in_hand(844.0, 390.0)
     let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
@@ -47,6 +60,20 @@ test "on its side the preview stands left of the timeline" {
     let .Some(bin) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
     // The preview stays free.
     assert bin.rect.x >= preview.rect.x + preview.rect.w && bin.rect.y + bin.rect.h == 390.0
+}
+
+test "on its side a keyboard takes the header and the buttons away, and the sheet keeps room for a field" {
+    let p = in_hand(800.0, 360.0)
+    p.says("bar", "open text")
+    p.app.resize(800.0, 170.0)
+    p.send(ui.engine.EV_RESIZE, 0, 800 * 16, 170 * 16)
+    p.tell("{\"kind\":\"hands\",\"fingers\":true,\"phone\":true,\"sideways\":true,\"typing\":true}")
+    let .Some(bin) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
+    assert bin.rect.h >= 100.0 && bin.rect.y + bin.rect.h == 170.0
+    assert p.win.surface(editor.BAR_SLOT) is .None
+    // Without the word of it, as a page before this one says it, all is as it was.
+    p.tell(hands(true, true))
+    assert p.win.surface(editor.BAR_SLOT) is .Some(_)
 }
 
 test "with nothing selected the row adds, and its buttons open the bin in a sheet" {

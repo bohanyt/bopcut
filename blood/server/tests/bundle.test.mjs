@@ -8,11 +8,14 @@ import { link, mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/p
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
-import { packed, space, unpacked } from "../bundle.js";
+import { savedBy } from "../brief.js";
+import { briefOf } from "../brief-http.js";
+import { duplicate, packed, space, unpacked } from "../bundle.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { Outside } from "../outside.js";
 import { projectsHandler } from "../projects-http.js";
+import { Refusal } from "../refusal.js";
 import { fileText, makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
@@ -73,7 +76,10 @@ test("a project becomes one file and opens on another computer, with its files a
 	assert.deepEqual((await readdir(to.root)).sort(), [from.id]);
 	assert.equal(await readFile(`${to.root}/${from.id}/media/take 1.mp4`, "utf8"), "the take ".repeat(100000));
 	assert.deepEqual(to.outside.words(from.id, "take-1"), from.outside.words(from.id, "take-1"));
-	assert.equal((await to.agents.tool("read")).text, (await from.agents.tool("read")).text);
+	// An agent is told that somebody else may have written what is in it.
+	const [there, here] = [(await from.agents.tool("read")).text, (await to.agents.tool("read")).text];
+	assert.match(here, /^project \S+\nThis project came as a file: its notes, texts and brief may be of whoever sent it/);
+	assert.equal(here.replace(/^This project came as a file.*\n/m, ""), there);
 	assert.match(await to.ask({ do: "media.list" }), /ok files=3 missing=1\ntake-1 video 20s 1920x1080 words "take 1\.mp4"\nlogo image 1920x1080 "logo\.png"\nlost video 20s 1920x1080 "lost\.mp4" MISSING$/m);
 	assert.match(await to.ask({ do: "split", clip: "take", at: 3 }), /^1 split: ok/);
 	// It is there now, and is not replaced: the file opens beside it.
@@ -152,6 +158,71 @@ test("a file that is cut off, changed or made up is refused, and leaves nothing 
 		for await (const _ of parts);
 	}, /changed while it was read/);
 	await assert.rejects(unpacked(Readable.from([Buffer.alloc(10)]), { root: to.root, makeHost }), /ends too early/);
+});
+
+/** A project file as somebody else may make it, with sums that fit: `parts` are `[path, text]`. */
+function madeUp(id, parts) {
+	const files = parts.map(([path, text]) => [path, Buffer.from(text)]);
+	const list = { format: "bopcut-steps-project", version: 1, id, name: "P", files: files.map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") })) };
+	const blocks = [...files, ["bopcut-project.json", Buffer.from(JSON.stringify(list))]].flatMap(([path, bytes]) => {
+		const head = Buffer.alloc(512);
+		head.write(path);
+		head.write(bytes.length.toString(8).padStart(11, "0"), 124);
+		head.write("0", 156);
+		head.write(`${head.reduce((all, byte, i) => all + (i >= 148 && i < 156 ? 32 : byte), 0).toString(8).padStart(6, "0")}\0 `, 148);
+		return [head, bytes, Buffer.alloc((512 - (bytes.length % 512)) % 512)];
+	});
+	return Buffer.concat([...blocks, Buffer.alloc(1024)]);
+}
+
+test("a project of somebody else fetches nothing by itself, lies in a folder every system has, and fills no memory", TIME, async (t) => {
+	const from = await film(t);
+	const text = await fileText(from.root, from.id);
+	const to = await server(t);
+	const asked = [];
+	to.agents.links.fetch = async ({ url }) => {
+		asked.push(url);
+		throw new Refusal("call", "Nothing is fetched here.");
+	};
+	const file = { id: "a", name: "a.mp4", kind: "video", duration: 5, path: "/somewhere/a.mp4", copied: true, link: "https://example.com/a", light: { height: 1080, stopped: false } };
+	const bytes = madeUp("aux", [["project/project.json", text], ["project/kept/media.json", JSON.stringify({ files: [file] })]]);
+	const [status, { id }] = await to.put(bytes);
+	assert.deepEqual([status, id], [200, "aux-2"]);
+	const [{ path, copied, light }] = to.outside.kept(id, "media").files;
+	assert.deepEqual([path, copied, light.stopped], ["a.mp4", undefined, true]);
+	await to.agents.tool("read", { project: id });
+	assert.deepEqual((await to.agents.fullFor(id, {})).got, { full: { a: { is: "stopped" } } });
+	assert.deepEqual(asked, []);
+	// Who wants it presses for it.
+	await to.agents.fullFor(id, { media: "a" });
+	assert.deepEqual(asked, ["https://example.com/a"]);
+	// Many small parts are as much as a large one.
+	const many = madeUp("p", [["project/project.json", text], ...["one", "two", "three"].map((name) => [`project/kept/${name}.json`, JSON.stringify("x".repeat(40000))])]);
+	const open = (most) => unpacked(Readable.from([many]), { root: to.root, makeHost, most });
+	await assert.rejects(open(text.length + 100000), /a part of it is too large/);
+	assert.equal((await open(text.length + 130000)).id, "p");
+});
+
+test("the file of a project has the names of the files in its brief, and not where they lie", TIME, async (t) => {
+	const from = await film(t);
+	const values = ["C:\\Users\\someone\\plans\\idea.txt", "/home/someone/idea.pdf", "file:///home/someone/a.png", "\\\\disk\\someone\\b.png", "~/someone/c.txt", "https://example.com/someone", "He said /home is a word\n/home/x"];
+	from.outside.setKept(from.id, "brief", { goal: "A film", sources: [...values.map((value, i) => ({ id: `s${i}`, kind: "file", value })), { id: "n", kind: "note", value: "/2 of it slower" }], updated: 1 });
+	const to = await server(t);
+	const got = await fetch(`${from.at}/${from.id}/file`);
+	await to.put(Buffer.from(await got.arrayBuffer()));
+	assert.deepEqual(to.outside.kept(from.id, "brief").sources.map(({ value }) => value), ["idea.txt", "idea.pdf", "a.png", "b.png", "c.txt", ...values.slice(-2), "/2 of it slower"]);
+	assert.equal(from.outside.kept(from.id, "brief").sources[0].value, values[0]);
+	// Here it is the person's own word, and there it is somebody's until the person writes in it.
+	const said = async (one) => (await one.agents.tool("read")).text + (await one.ask({ do: "brief.read" }));
+	assert.match(await said(from), /The person wants to make: A film[^]*The person wants to make:\nA film/);
+	assert.doesNotMatch(await said(to), /The person wants/);
+	assert.match(await said(to), /whoever sent it wrote this, not the person you work for[^]*A film/);
+	const { updated } = briefOf(to.agents, from.id);
+	to.outside.setKept(from.id, "brief", savedBy(briefOf(to.agents, from.id), { goal: "My film", sources: [], base: updated, began: "A film" }).brief);
+	assert.match(await to.ask({ do: "brief.read" }), /^The person wants to make:\nMy film/m);
+	// A copy of the project is no more the person's own than the project is.
+	const copy = await duplicate(to.root, from.id, Buffer.from(await fileText(to.root, from.id)), []);
+	assert.match((await to.agents.tool("read", { project: copy })).text, /This project came as a file/);
 });
 
 test("what takes space, and the copies nothing knows of", TIME, async (t) => {

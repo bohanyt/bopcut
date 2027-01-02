@@ -86,6 +86,19 @@ test "a circle fills what was drawn, an arrow has its tip where the pointer came
     assert ends_said(c, "shape-3", 0.0) == "-270 192 270 192"
 }
 
+test "a blur is drawn on the picture under it, and stays on it" {
+    let c = alone()
+    let before = project.save(c.project)
+    // "cam" is 1080x1080 in the middle of a frame of 1080x1920: from 0.21875 of its height on.
+    assert drew(mut c, "on:blur", 0, "0.75 0.5 0.25 0.4") == r#"{"select":["cam"]}"#
+    let e = clip(c, "cam").effects[0]
+    assert e.kind == "erase" && e.params.text("fill") == .Some("blur")
+    assert near(e.params.number("x") ?? -1.0, 0.5) && near(e.params.number("width") ?? -1.0, 0.5) && near(e.params.number("y") ?? -1.0, 0.411111) && near(e.params.number("height") ?? -1.0, 0.177778)
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert drew(mut c, "on:blur", 0, "0.1 0.01 0.3 0.05").starts_with("Draw the box on a video")
+}
+
 test "what is drawn beside every picture goes with nothing, and what makes no sense is no message" {
     let c = alone()
     let _ = drew(mut c, "on:box", 0, "0.1 0.01 0.3 0.05")

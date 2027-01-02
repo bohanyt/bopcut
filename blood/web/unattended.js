@@ -34,6 +34,30 @@ async function roomFor(name) {
 	return file?.createWritable ? { file, clear: () => folder.removeEntry(name).catch(() => {}) } : { file: null, clear: () => {} };
 }
 
+/** Moments of the film, each as a PNG in base64, and what could not be shown in them. */
+async function shotsOf(player, film, { at, width, height }, signal) {
+	const pictures = [];
+	const notes = new Set();
+	const canvas = new OffscreenCanvas(width, height);
+	const ink = canvas.getContext("2d", { alpha: false });
+	for (const seconds of at) {
+		signal.throwIfAborted();
+		const missing = [];
+		const picture = await player.still({ seconds, width, height, film, notes: missing });
+		ink.drawImage(picture, 0, 0);
+		picture.close();
+		pictures.push(bytesToText(new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer())));
+		for (const one of missing) notes.add(one?.name ? `${media.get(one.name)?.info.name ?? one.name}: ${one.problem}` : String(one?.problem ?? one));
+	}
+	return { pictures, notes: [...notes] };
+}
+/** Bytes in base64, a piece at a time: a call takes only so many arguments. */
+function bytesToText(bytes) {
+	let text = "";
+	for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+	return btoa(text);
+}
+
 /** The server knows by itself that this goes on. Its own browser is ended before it could say that it is over. */
 export async function makeAsked(id, player) {
 	let asked;
@@ -75,6 +99,10 @@ export async function makeAsked(id, player) {
 		release = keepFonts(text ?? projectText());
 		const [top, under] = plan.fps ?? [30, 1];
 		film = await frozenFilm(media.facts(), { text, scene });
+		if (plan.as === "shots") {
+			await say(id, { done: await shotsOf(player, film, plan, stop.signal) });
+			return;
+		}
 		room = await roomFor(`film-${id}`);
 		const how = {
 			film,

@@ -146,6 +146,13 @@ test "a video whose song goes on says where the last picture ends" {
     // A sound that fades after the last picture is meant.
     let faded = film(1920.0, 1080.0, [video("a", 0.0, 6.0)], [], [sound("song", 0.0, 8.0)])
     assert value(send(faded, "plan", "{}"), "emptyEnd") == "none"
+    // What the person said is never left out, and a song behind it still is.
+    let line = sound("line", 5.0, 15.0)
+    line.params.set("voice.takes", .Json(r#"[{"media":"m-line","length":15}]"#))
+    let told = film(1920.0, 1080.0, [video("a", 0.0, 6.0)], [], [line.clone()])
+    assert value(send(told, "plan", "{}"), "emptyEnd") == "none"
+    let both = film(1920.0, 1080.0, [video("a", 0.0, 6.0)], [], [line, sound("song", 20.0, 160.0)])
+    assert value(send(both, "plan", "{}"), "to") == "180" && value(send(both, "plan", "{}"), "emptyEnd") == "20"
 }
 
 test "what there is to choose from" {

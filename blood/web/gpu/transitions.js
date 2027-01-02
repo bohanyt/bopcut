@@ -104,7 +104,8 @@ fn mirrored(uv: vec2f) -> vec2f { return 1 - abs(1 - (abs(uv) - 2 * floor(abs(uv
 	let size = P.v[1].xy;
 	let p = in.uv - 0.5;
 	let far = length(p * size) / min(size.x, size.y);
-	let push = (sin(share * (RIPPLE_RINGS * far - RIPPLE_SPEED)) + 0.5) * P.v[0].y * RIPPLE_PUSH;
+	// They swell in the first fifth: at its start the picture is as it was.
+	let push = (sin(share * (RIPPLE_RINGS * far - RIPPLE_SPEED)) + 0.5) * P.v[0].y * RIPPLE_PUSH * smoothstep(0.0, 0.2, share);
 	return mix(going(mirrored(in.uv + p * push)), coming(in.uv), smoothstep(0.2, 1.0, share));
 }
 
@@ -191,6 +192,8 @@ fn box_at(uv: vec2f, share: f32, tall: f32) -> vec4f {
 		let a0 = turn - PI / 4 + (f32(side) - 1) * PI / 2;
 		let corner = sqrt(0.5) * vec2f(sin(a0), -cos(a0));
 		let run = sqrt(0.5) * vec2f(cos(a0), sin(a0)) - corner;
+		// One that faces away from the eye is behind the other.
+		if (dot(corner + run / 2, vec2f(0, -eye) - corner) <= 0) { continue; }
 		let a = (sx * (eye + corner.y) - corner.x) / (run.x - sx * run.y);
 		if (!(a >= 0 && a <= 1)) { continue; }
 		let v = sy * (eye + corner.y + a * run.y) / tall + 0.5;
