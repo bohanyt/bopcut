@@ -19,8 +19,8 @@ const STREAM = project("Stream", [
 ]);
 STREAM.settings.canvasSize = { width: 1080, height: 1920 };
 
-/** The same frame with nothing in it yet. */
-const NOTHING = { ...STREAM, scenes: [scene("s", "Main scene", [], track("m", "Video", "video", []), [], { isMain: true })] };
+/** The same frame, which somebody chose, with nothing in it yet. */
+const NOTHING = { ...STREAM, settings: { ...STREAM.settings, canvasSizeChosen: true }, scenes: [scene("s", "Main scene", [], track("m", "Video", "video", []), [], { isMain: true })] };
 
 export default async function (page, check) {
 	const { tab } = page;
