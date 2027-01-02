@@ -55,8 +55,13 @@ pub fn Editor.clip_name(s: Editor, c: project.Clip) -> str {
 /// What a main track is called that nobody gave a name: in projects made here, by an agent, and in the editor before this one.
 priv const MAIN_NAMES: [str; 3] = ["Main", "Main Track", "Utama"]
 
+/// The tracks that looks/cut.blood makes for the parts of transitions.
+priv const PARTS_NAMES: [str; 2] = ["Transitions", "Transition flashes"]
+
 pub fn track_name(t: project.Track) -> str {
     let own = one_line(t.name)
+    // Something else went on it since: then it is called like any other.
+    if PARTS_NAMES.any({ one => one == own }) && t.clips.any({ c => c.links.transition_of.is_none() }) { own = "" }
     if t.kind is .Video && MAIN_NAMES.any({ one => one == own }) { return "Main track" }
     // The name a new track gets says no more than its kind, which is shorter and in the person's language.
     if !own.is_empty() && own != timeline.track_name(t.kind) { return own }
