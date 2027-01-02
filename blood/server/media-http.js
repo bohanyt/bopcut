@@ -83,6 +83,7 @@ import { open, rm, stat, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
 import { shelfOf } from "./fonts.js";
+import { SHIPPED } from "../web/fonts/list.js";
 import { bodyOf, foreign } from "./http.js";
 import { playableOf } from "./playable.js";
 import { isLarge } from "./small.js";
@@ -180,6 +181,9 @@ function goneOut(response) {
 
 /** Another one when the bin has another file under the same id. */
 const stampOf = ({ path = "", bytes = 0 }) => createHash("sha256").update(`${bytes} ${path}`).digest("base64url").slice(0, 10);
+
+/** The families that come with the editor. */
+const COMES = new Set(SHIPPED.map(([family]) => family.toLowerCase()));
 
 /** What the page may know of a file of the bin. */
 function shown(file, gone, small) {
@@ -399,7 +403,9 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				const gone = new Set(files.gone(bin));
 				const small = await smallOf(agents, project, all.filter(({ id }) => !gone.has(id)));
 				agents.packs?.readForPage();
-				const fonts = shelfOf(agents).map(({ path: _, pack: _pack, ...font }) => font);
+				// Other weights of the editor's own families are for a project that was drawn with them before (takeover.js): in
+				// any other a text would be another one as soon as somebody takes such a project over.
+				const fonts = shelfOf(agents).filter(({ family }) => bin?.weights || !COMES.has(family.toLowerCase())).map(({ path: _, pack: _pack, ...font }) => font);
 				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)), ...(fonts.length && { fonts }) });
 				return true;
 			}
