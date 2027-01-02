@@ -1,5 +1,9 @@
 // The part "easing" of a panel: the way from one keyframe to the next. A graph with two handles, as in CSS: across is the
-// time, up the change, which can go past its end. Under it the ready ones as small drawings.
+// time, up the change, which can go past its end. Under it the ready ones as small drawings, and after them those the
+// person kept (animation/own_curves.blood): their key is their two handles.
+import { sign } from "./signs.js";
+import { say } from "./words.js";
+
 const SVG = "http://www.w3.org/2000/svg";
 /** The graph in units: its width, and above and below the way there is room to go past it. */
 const WIDE = 200;
@@ -34,6 +38,14 @@ const ball = (x) => {
 	return 1;
 };
 
+/** The handles of one of the list, and the room its drawing needs above and below for what goes past the ends. */
+const isOwn = (key) => key.includes(" ");
+const handlesOf = (key) => READY[key] ?? (isOwn(key) ? key.split(" ").map(Number) : READY.linear);
+const roomOf = (key) => {
+	const [, one, , other] = handlesOf(key);
+	return key === "bounce" || key === "hold" ? 4 : Math.min(9, 4 + 4 * Math.max(0, one - 1, other - 1, -one, -other));
+};
+
 /** The line of a curve in a box of this size, with `past` left free above and below. */
 function lineOf(four, key, wide, high, past) {
 	const at = (x, y) => `${(x * wide).toFixed(1)} ${(past + (1 - y) * (high - 2 * past)).toFixed(1)}`;
@@ -52,17 +64,23 @@ export function easingPart({ key }, { hold, settle, isHeld }) {
 	const dots = [0, 1].map(() => draw("circle", { r: 5, tabindex: 0, role: "slider" }));
 	graph.append(...ends, ...arms, line, ...dots);
 	const list = make("div", { className: "ways" });
-	const element = make("div", { className: "easing" }, make("div", { className: "row" }, name), graph, list);
+	const keep = make("button", { type: "button", className: "keep" });
+	const element = make("div", { className: "easing" }, make("div", { className: "row" }, name, keep), graph, list);
 	/** The four numbers, or null for a curve that has no handles. */
 	let four = null;
 	let side = "";
 	let isOff = false;
+	let canKeep = false;
+	/** The curve that was kept by the keyboard: its drawing gets the keys once it is there. */
+	let wanted = "";
 	/** The handle that is dragged, or -1. */
 	let held = -1;
 
 	const written = () => four.map((v) => Number(v.toFixed(3))).join(" ");
 	function show() {
 		line.setAttribute("d", lineOf(four, side, WIDE, HIGH + 2 * PAST, PAST));
+		// It keeps its room: the graph must not move under the pointer.
+		keep.classList.toggle("none", !canKeep || !four || !!side);
 		for (const i of [0, 1]) {
 			for (const one of [arms[i], dots[i]]) one.style.display = four ? "" : "none";
 			if (!four) continue;
@@ -122,25 +140,59 @@ export function easingPart({ key }, { hold, settle, isHeld }) {
 		settle(key, written());
 	});
 
+	keep.addEventListener("click", ({ detail }) => {
+		if (!four || side) return;
+		if (!detail) wanted = written();
+		settle("keepCurve", written());
+	});
+	/** Takes one of the person's own away. The next one gets the keys. */
+	function drop(button) {
+		const next = button.nextElementSibling ?? button.previousElementSibling;
+		if (button.contains(document.activeElement)) wanted = next?.dataset.way ?? "";
+		settle("dropCurve", button.dataset.way);
+	}
+	function drawingOf(one) {
+		const own = isOwn(one.key);
+		const button = make("button", { type: "button" }, draw("svg", { viewBox: "0 0 40 24" }, draw("path", { d: lineOf(handlesOf(one.key), one.key, 40, 24, roomOf(one.key)) })), make("span", { textContent: one.label.replace(/ \(.*/, "") }));
+		button.dataset.way = one.key;
+		button.dataset.tip = one.label;
+		button.ariaLabel = one.label;
+		const cross = own && make("span", { className: "away", title: say("Remove", "Hapus") }, sign("close"));
+		if (cross) {
+			button.append(cross);
+			button.setAttribute("aria-keyshortcuts", "Delete");
+			button.addEventListener("keydown", (event) => {
+				if (event.key !== "Delete" && event.key !== "Backspace") return;
+				event.preventDefault();
+				event.stopPropagation();
+				drop(button);
+			});
+		}
+		button.addEventListener("click", ({ target }) => {
+			if (cross && cross.contains(target)) drop(button);
+			else if (!isOff) settle(key, one.key);
+		});
+		return button;
+	}
+
 	return {
 		element,
-		set({ label, items, side: now, handles, on }) {
+		set({ label, items, side: now, handles, on, keeps }) {
 			isOff = on === false;
+			canKeep = !!keeps && !isOff;
+			const word = say("Keep", "Simpan");
+			if (keep.textContent !== word) {
+				keep.textContent = word;
+				keep.dataset.tip = keep.ariaLabel = say("Keep this curve", "Simpan kurva ini");
+			}
 			if (name.textContent !== label) name.textContent = label;
 			graph.setAttribute("aria-label", label);
 			const shape = items.map((one) => `${one.key} ${one.label}`).join();
 			if (list.dataset.shape !== shape) {
 				list.dataset.shape = shape;
-				list.replaceChildren(
-					...items.map((one) => {
-						const button = make("button", { type: "button" }, draw("svg", { viewBox: "0 0 40 24" }, draw("path", { d: lineOf(READY[one.key] ?? READY.linear, one.key, 40, 24, one.key === "out-back" ? 6 : 4) })), make("span", { textContent: one.label.replace(/ \(.*/, "") }));
-						button.dataset.way = one.key;
-						button.dataset.tip = one.label;
-						button.ariaLabel = one.label;
-						button.addEventListener("click", () => isOff || settle(key, one.key));
-						return button;
-					}),
-				);
+				list.replaceChildren(...items.map(drawingOf));
+				[...list.children].find(({ dataset }) => wanted && dataset.way === wanted)?.focus();
+				wanted = "";
 			}
 			for (const button of list.children) {
 				button.ariaPressed = String(button.dataset.way === now);

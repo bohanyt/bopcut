@@ -62,9 +62,31 @@ test "a split clip shares out its caption" {
     // The same when the caption is split with it.
     let both = after(s, split(s, steady(), mut fresh(), ["a", "c"], sec(2.5), .Both)?)?
     assert look(both) == look(out)
-    // Alone, a caption keeps all words in both halves.
-    let alone = after(s, split(s, steady(), mut fresh(), ["c"], sec(2.5), .Both)?)?
-    assert words_said(alone.tracks.overlay[0].clips[1]) == words_said(s.tracks.overlay[0].clips[0]) && alone.tracks.overlay[0].clips[1].links.caption_of == .Some("a")
+    // A caption that is split alone says each word once too, in the time the cut gives it.
+    let alone = after(s, split(s, steady(), mut fresh(), ["c"], sec(2.5), .Both)?)?.tracks.overlay[0]
+    assert words_said(alone.clips[0]) == "one 1-1.8, two 2-2.5" && alone.clips[0].params.text("content") == .Some("one two") && show(alone.clips[0].end()) == "2.5"
+    assert words_said(alone.clips[1]) == "three 3-3.8, four 4-4.8" && alone.clips[1].params.text("content") == .Some("three four") && show(alone.clips[1].start) == "2.5"
+    assert alone.clips[1].links.caption_of == .Some("a")
+    // Before the middle of its first word there is nothing to share out, so both halves keep the text.
+    let early = after(s, split(s, steady(), mut fresh(), ["c"], sec(1.2), .Both)?)?.tracks.overlay[0]
+    assert early.clips.len() == 2 && early.clips[0].params.text("content") == early.clips[1].params.text("content")
+}
+
+test "a caption that loses words keeps the line breaks between those that are left" {
+    let s = spoken()
+    s.tracks.overlay[0].clips[0].params.set("content", .Text("one two\nthree\nfour"))
+    let right = after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-2.0))?)?
+    assert right.tracks.overlay[0].clips[0].params.text("content") == .Some("one two\nthree")
+    let left = after(s, trim_start(s, steady(), mut fresh(), ["a"], sec(2.0))?)?
+    assert left.tracks.overlay[0].clips[0].params.text("content") == .Some("two\nthree\nfour")
+}
+
+test "a clip that is cut at several times shares out its caption" {
+    let s = spoken()
+    let out = after(s, split_at_all(s, steady(), mut fresh(), ["a"], [sec(1.9), sec(3.9)])?)?
+    let row = out.tracks.overlay[0]
+    assert [words_said(c) for c in row.clips] == ["one 1-1.8", "two 2-2.8, three 3-3.8", "four 4-4.8"]
+    assert row.clips[0].links.caption_of == .Some("a") && row.clips[1].links.caption_of == .Some("n1") && row.clips[2].links.caption_of == .Some("n2")
 }
 
 /// Two clips with a crossfade of a second over the cut at 4 s.

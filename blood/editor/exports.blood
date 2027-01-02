@@ -167,6 +167,15 @@ pub fn back(handle: u64, mut out: [u8]) -> u32 {
     copy(text, mut out)
 }
 
+/// Copies `Editor.copied_text` out, like `plays`.
+@export("copied_surface")
+pub fn copied(handle: u64, mut out: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let text = p.app.copied_text()
+    std.hot.box_put<Page>(handle, move p)
+    copy(text, mut out)
+}
+
 priv fn copy(text: str, mut out: [u8]) -> u32 {
     let bytes: [u8] = text
     if out.len() >= bytes.len() { for i in 0..bytes.len() { out[i] = bytes[i] } }
@@ -229,6 +238,7 @@ pub fn root(keep: u32) -> u32 {
         let _ = waves(h, mut no_cells)
         let no_insides: Vec<u8> = []
         let _ = insides(h, mut no_insides)
+        typed_in(h, [])
         again(h)
         close(h)
     }

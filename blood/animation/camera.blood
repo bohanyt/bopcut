@@ -102,6 +102,30 @@ priv fn blur(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     step(ask, p, "Motion blur", move edits, v)?
 }
 
+/// Whether a zoom is for a part of the timeline and names no clip.
+priv fn is_for_time(ask: std.json.DocNode) -> bool { !feature.has(ask, "clip") && !feature.has(ask, "clips") && (feature.has(ask, "from") || feature.has(ask, "seconds")) }
+
+/// The clips a zoom names. A slow one that names none, and no time, is for all photos of the main track that have no zoom
+/// yet: one that is there may be the person's, and nobody named it.
+priv fn zoomed_clips(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
+    if feature.has(ask, "clip") || feature.has(ask, "clips") || !(flag_in(ask, "slow")? ?? false) { return free_clips(ask, s)? }
+    let photos: Vec<str> = [c.id.clone() for c in s.tracks.main.clips if c.content is .Image(_) && !c.hidden && !is_locked(s, c.id)]
+    if photos.is_empty() { fail stop("There is no photo on the main track to go closer to. Send \"clips\" with the ids of those that are meant.") }
+    if flag_in(ask, "off")? ?? false { return photos }
+    let free: Vec<str> = [id.clone() for id in photos if !zooms_already(s, id)]
+    if free.is_empty() { fail stop("All photos have a zoom already. To change them name them: \"clips\":[${std.text.join([feature.quoted(id) for id in photos], ",")}].") }
+    free
+}
+
+priv fn zooms_already(s: project.Scene, id: str) -> bool { if s.clip(id) is .Some(c) { c.effects.any({ e => is_zoom(e) }) } else { false } }
+
+/// What is said of the photos that a zoom for all of them left alone.
+priv fn zoomed_before(ask: std.json.DocNode, s: project.Scene) -> str fails { Stop } {
+    if feature.has(ask, "clip") || feature.has(ask, "clips") || !(flag_in(ask, "slow")? ?? false) || (flag_in(ask, "off")? ?? false) { return "" }
+    let some: Vec<str> = [c.id.clone() for c in s.tracks.main.clips if c.content is .Image(_) && !c.hidden && c.effects.any({ e => is_zoom(e) })]
+    if some.is_empty() { "" } else { "These have a zoom already and stay as they are: ${std.text.join(some, ", ")}. Name them in \"clips\" to change them." }
+}
+
 /// Goes closer to a point: on clips, or for a part of the timeline on everything below the texts.
 priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
@@ -115,10 +139,10 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     // Slowly all along the clip: as long as it takes, whatever that is.
     if flag_in(ask, "slow")? ?? false {
         if feature.has(ask, "ease") { fail stop("\"slow\" goes on for as long as the clip or \"seconds\". Leave \"ease\" out.") }
-        if feature.has(ask, "clip") || feature.has(ask, "clips") {
+        if !is_for_time(ask) {
             // A layer that zooms has its time in "ease", and is changed below.
             let long = 0.0
-            for id in free_clips(ask, s)? { if s.clip(id) is .Some(c) && c.content is .Effect(_) { long = std.f64.max(long, c.duration.to_seconds()) } }
+            for id in zoomed_clips(ask, s)? { if s.clip(id) is .Some(c) && c.content is .Effect(_) { long = std.f64.max(long, c.duration.to_seconds()) } }
             if long == 0.0 {
                 sent.push(("ease", 1000000.0))
                 return zoom_for_a_while(ask, p, s, sent, off)?
@@ -204,13 +228,15 @@ priv fn amount_path(effect: str) -> str { path_in("effects", effect, "amount") }
 /// Goes closer on clips for a part of the timeline, each within its own place in the frame. It gets there within "ease"
 /// and cuts back at the end, as a zoom of everything does. One that is there in that time goes.
 priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.Scene, sent: Vec<(str, f64)>, off: bool) -> feature.Reply fails { Stop } {
-    let ids = free_clips(ask, s)?
+    let ids = zoomed_clips(ask, s)?
     let from = tempo.Time.seconds(number_in(ask, "from", 0.0, 1000000.0)? ?? 0.0)
     let seconds = number_in(ask, "seconds", 0.01, 1000000.0)?
     let edits: Vec<project.Edit> = []
     let grid = p.settings.fps.grid()
     let v = feature.Values.new()
     let time = ""
+    let left = zoomed_before(ask, s)?
+    if !left.is_empty() { v.text("note", left) }
     // After a cut the moment often lies in another piece of the same recording. It is zoomed there then.
     if ids.len() == 1 && feature.has(ask, "from") && !off {
         if other_piece(s, ids[0], grid.nearest(from)) is .Some(piece) {

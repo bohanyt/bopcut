@@ -4,8 +4,12 @@
 namespace place
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
-    if name == "typed" { return typed(ask, body, p) catch { why => animation.refused(name, ask, why) } }
-    answer(name, ask, p) catch { why => animation.refused(name, ask, why) }
+    if name == "typed" { return with_captions(ask, p, typed(ask, body, p) catch { why => return animation.refused(name, ask, why) }) }
+    let reply = answer(name, ask, p) catch { why => return animation.refused(name, ask, why) }
+    // What a person's hand does. An agent says which clips it means.
+    let asked = animation.flag_in(ask, "captions") catch { why => return animation.refused(name, ask, why) }
+    let is_hand = name == "press" || (asked ?? false)
+    if is_hand { with_captions(ask, p, reply) } else { reply }
 }
 
 priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {

@@ -102,6 +102,9 @@ Not yet: `held` on a clip that is no camera has no message here; the settings ar
 | Joints and their signs; a pose after a pose | `pose_tests` "a pose turns the joints", "the other hand" |
 | Single parts by their names | `pose_tests` "single parts move" |
 | The camera: what it looks at, moves, lens, look | `camera_tests` "the camera of a scene", "it moves slowly", "the lens" |
+| A view for the camera by hand: one that moves keeps its views at the keyframes around it, one that stands gets it for its whole clip, and one press keys all of where it stands | `drag_tests` "a camera that moves keeps", "a camera that stands still" |
+| A new keyframe in the middle of a soft move of the camera leaves the move as it was; another view there is reached and left as softly | `drag_tests` "a keyframe in the middle" |
+| The same on a camera that was trimmed or split, whose other keyframes may lie outside its clip | `drag_tests` "a camera that was trimmed", "both parts of a camera" |
 | The topmost camera counts, a new one goes on top | `camera_tests` "a scene without a camera" |
 | Lights: presets, kinds, aim, colors over time | `camera_tests` "a preset lights", "a light is put in", "a color moves" |
 | Free characters: by name, on the ground beside each other, with one press or dragged to a track | `free_tests` |

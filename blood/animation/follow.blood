@@ -109,12 +109,15 @@ priv fn goes_round(s: project.Scene, clip: str, path: str, to: str, to_path: str
 /// those that follow these in turn. Every action that moves a clip or changes its settings passes its edits through this.
 pub fn with_follows(p: project.Project, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
     let scenes: Vec<str> = []
+    // A step can have an edit for every clip of a film: each scene is looked through once.
+    let without: Vec<str> = []
     for e in edits {
         let .In { scene, edit } = e else { continue }
         if scenes.contains(scene) { continue }
         let links = if edit is .SetClip { change: .Animation(x), .. } { has_link(x.channels) } else { false }
+        if !links && without.contains(scene) { continue }
         let has_followers = if p.scene(scene) is .Some(s) { !followers_of(s).is_empty() } else { false }
-        if links || has_followers { scenes.push(scene.clone()) }
+        if links || has_followers { scenes.push(scene.clone()) } else { without.push(scene.clone()) }
     }
     let out = edits
     if scenes.is_empty() { return out }

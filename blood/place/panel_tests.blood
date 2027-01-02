@@ -90,6 +90,41 @@ test "a clip fills a half of the frame, the frame, and fits whole again" {
     assert pressed(mut c, r#""head""#, "part:top") == "This clip moves by keyframes. Remove them in Animation first."
 }
 
+priv fn asked_out(key: str) -> str { "{\"scene\":\"out\",${asked(r#""one","two""#, 0, key)[1..]}" }
+
+test "a clip that shows another scene is filled by what is on the main track in there" {
+    let p = film()
+    let inner = p.scenes[0].clone()
+    inner.id = "in"
+    inner.is_main = false
+    let outer = project.Scene { id: "out", tracks: project.Tracks { main: a_track("outs", .Video, [a_clip("one", .Compound { scene: "in", angle: .None }, 0.0, 3.0), a_clip("two", .Compound { scene: "in", angle: .None }, 3.0, 3.0)]) } }
+    p.scenes = [inner, outer]
+    let c = project.Client.alone(p)
+    assert parts_of(message(c.project, "panel", asked_out(""))).contains("|button part:whole=|button part:top=!|")
+    assert done(mut c, message(c.project, "press", asked_out("part:whole"))) == "ok Fill frame"
+    assert near(number(c, "clip", "transform.scaleX"), 3.160494) && near(number(c, "next", "transform.scaleX"), 3.160494) && number(c, "photo", "transform.scaleX") == -999.0
+    assert done(mut c, message(c.project, "press", asked_out("fit"))) == "ok Fit clip" && near(number(c, "clip", "transform.scaleX"), 1.0)
+}
+
+test "what somebody placed in the scene that a clip shows stays when the clip is filled or fitted" {
+    let p = film()
+    let inner = p.scenes[0].clone()
+    inner.id = "in"
+    inner.is_main = false
+    for (key, x) in [("transform.scaleX", 1.5f64), ("transform.scaleY", 1.5), ("transform.positionY", -300.0)] { inner.tracks.main.clips[0].params.set(key, .Number(x)) }
+    let outer = project.Scene { id: "out", tracks: project.Tracks { main: a_track("outs", .Video, [a_clip("one", .Compound { scene: "in", angle: .None }, 0.0, 3.0), a_clip("two", .Compound { scene: "in", angle: .None }, 3.0, 3.0)]) } }
+    p.scenes = [inner, outer]
+    let c = project.Client.alone(p)
+    // The other one, as it came, is filled, and fits again.
+    assert done(mut c, message(c.project, "press", asked_out("part:whole"))) == "ok Fill frame"
+    assert near(number(c, "next", "transform.scaleX"), 3.160494) && number(c, "clip", "transform.scaleX") == 1.5 && number(c, "clip", "transform.positionY") == -300.0
+    assert done(mut c, message(c.project, "press", asked_out("fit"))) == "ok Fit clip"
+    assert near(number(c, "next", "transform.scaleX"), 1.0) && number(c, "clip", "transform.scaleX") == 1.5 && number(c, "clip", "transform.positionY") == -300.0
+    // With nothing but placed clips in there it can't be filled.
+    c.project.scenes[0].tracks.main.clips[1].params.set("transform.positionX", .Number(40.0))
+    assert parts_of(message(c.project, "panel", asked_out(""))).contains("|button part:whole=!|")
+}
+
 test "lining up, back to the middle, and cropping" {
     let c = with_params("clip", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
     assert pressed(mut c, r#""clip""#, "align:left") == "ok Align clips" && near(number(c, "clip", "transform.positionX"), -270.0)
@@ -110,8 +145,8 @@ test "layers: over and under the others, and never under the main track" {
     assert pressed(mut c, r#""photo""#, "layer:front") == "ok Change order" && layer_of(c.project.scenes[0], "photo") == .Some(0)
     assert pressed(mut c, r#""photo""#, "layer:front") == "same"
     assert pressed(mut c, r#""photo""#, "layer:back") == "ok Change order"
-    assert !room_around(c.project.scenes[0], "photo").1 && layer_of(c.project.scenes[0], "photo") != .Some(c.project.scenes[0].tracks.overlay.len())
-    assert pressed(mut c, r#""hey""#, "layer:backward") == "ok Change order" && !room_around(c.project.scenes[0], "box").0
+    assert !room_around(c.project.scenes[0], ["photo"]).1 && layer_of(c.project.scenes[0], "photo") != .Some(c.project.scenes[0].tracks.overlay.len())
+    assert pressed(mut c, r#""hey""#, "layer:backward") == "ok Change order" && !room_around(c.project.scenes[0], ["box"]).0
 }
 
 test "speed, a ramp, and the pitch" {
@@ -266,4 +301,29 @@ test "a clip that shows only a box stays so, unless it is the one that is select
     let _ = send(mut c, "fill", r#"{"clip":"next","area":[0.75,0.6,0.25,0.4]}"#)
     assert wrote(mut c, r#""clip""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face" && c.project.scenes[0].clip("next-face").is_none()
     assert wrote(mut c, r#""next""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face" && half_at(c, "next") == .Top && half_at(c, "next-face") == .Bottom
+}
+
+/// The clip `id` of the film as a camera, a light or the ground of a 3D scene.
+priv fn as_stage(c: project.Client, id: str, kind: str) -> project.Client {
+    let p = c.project.clone()
+    p.scenes[0].space = .Some("3d")
+    for t in mut p.scenes[0].tracks.overlay { for x in mut t.clips { if x.id == id { x.content = .Graphic(kind.clone()) } } }
+    for x in mut p.scenes[0].tracks.main.clips { if x.id == id { x.content = .Graphic(kind.clone()) } }
+    project.Client.alone(p)
+}
+
+test "a camera, a light and a ground show only what does something to them, and nothing has layers in a 3D scene" {
+    let camera = tab_of(as_stage(alone(), "clip", "camera3d"), r#""clip""#)
+    assert camera.starts_with("|choice goesWith=none|") && !camera.contains("scale") && !camera.contains("opacity")
+    // One that came with a turn is tilted by it, so that can be changed.
+    let tilted = as_stage(alone(), "clip", "camera3d")
+    let p = tilted.project.clone()
+    for t in mut p.scenes[0].tracks.overlay { for x in mut t.clips { x.params.set("transform.rotate", .Number(20.0)) } }
+    for x in mut p.scenes[0].tracks.main.clips { x.params.set("transform.rotate", .Number(20.0)) }
+    assert tab_of(project.Client.alone(p), r#""clip""#).starts_with("|number turn=20-|choice goesWith=none|")
+    let lamp = tab_of(as_stage(alone(), "clip", "light3d"), r#""clip""#)
+    assert lamp.starts_with("|number x=0-|number y=0-|number z=0-|number opacity=100-|choice goesWith=none|") && !lamp.contains("crop:") && !lamp.contains("mirror")
+    // A shape in the same scene has its size and its turns, and nothing of layers.
+    let shape = tab_of(as_stage(alone(), "clip", "rectangle"), r#""clip""#)
+    assert shape.contains("|number scale=100-|") && shape.contains("|number turnY=0-|") && !shape.contains("layer:")
 }

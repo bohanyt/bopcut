@@ -5,13 +5,15 @@ namespace moments
 /// A tool: its key, and its name in both languages.
 priv struct Tool { key: str, en: str, id: str }
 
-priv const TOOLS: [Tool; 7] = [
+priv const TOOLS: [Tool; 9] = [
+    Tool { key: "multicam", en: "Make a multicam clip", id: "Jadikan klip multikamera" },
     Tool { key: "tighten", en: "Tighten pauses", id: "Rapatkan jeda" },
     Tool { key: "face", en: "Follow the face…", id: "Ikuti muka…" },
     Tool { key: "clean", en: "Clean voice", id: "Jernihkan suara" },
     Tool { key: "captions", en: "Make captions", id: "Buat caption" },
     Tool { key: "duck", en: "Lower music under speech", id: "Kecilkan musik saat bicara" },
     Tool { key: "beats", en: "Show beats", id: "Tampilkan ketukan" },
+    Tool { key: "cut", en: "Cut to beats", id: "Potong sesuai ketukan" },
     Tool { key: "fade", en: "Fade in and out", id: "Masuk dan keluar pelan" },
 ]
 
@@ -36,16 +38,30 @@ priv fn has_words(ask: std.json.DocNode, file: str) -> bool {
 
 /// A recording with words speaks, and so does one that a caption belongs to. A sound from a library is music, and so is
 /// one whose beats were found. Of any other nobody knows yet.
-priv fn heard_as(ask: std.json.DocNode, s: project.Scene, c: project.Clip) -> Heard {
+/// `known` is from `speaking_in`.
+priv fn heard_as(s: project.Scene, c: project.Clip, known: Speaking) -> Heard {
     if !is_heard(c) { return .Nothing }
     if s.track(s.track_of(c.id) ?? "") is .Some(t) { if t.muted || t.hidden { return .Nothing } }
     if c.content is .LibrarySound(_) || c.params.get_view("sound.beats").is_some() { return .Music }
-    if c.params.get_view("voice.takes").is_some() || has_words(ask, file_of(c)) { return .Speech }
+    if c.params.get_view("voice.takes").is_some() || known.files.contains(file_of(c)) { return .Speech }
+    if known.clips.contains(c.id) { .Speech } else { .Unread }
+}
+
+/// The clips that captions belong to, and the files whose words are known.
+priv struct Speaking { clips: Set<str> = Set.new(), files: Set<str> = Set.new() }
+
+/// Every clip and every file is looked at once: a long film has thousands of clips of a few files.
+priv fn speaking_in(ask: std.json.DocNode, s: project.Scene) -> Speaking {
+    let out = Speaking {}
+    let met: Set<str> = Set.new()
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
-        if t.clips.any({ x => x.links.caption_of == .Some(c.id.clone()) && x.content is .Text(_) }) { return .Speech }
+        for c in t.clips {
+            if c.content is .Text(_) && c.links.caption_of is .Some(id) { let _ = out.clips.insert(id.clone()) }
+            if is_heard(c) && met.insert(file_of(c)) && has_words(ask, file_of(c)) { let _ = out.files.insert(file_of(c)) }
+        }
     }
-    .Unread
+    out
 }
 
 /// The tools that fit a clip, by their keys, in the order of the list.
@@ -53,9 +69,9 @@ priv fn fitting(heard: Heard, c: project.Clip) -> Vec<str> {
     match heard {
         .Nothing => if c.content is .Video(_) && !c.hidden { ["face"] } else { [] },
         .Speech => if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["tighten", "clean", "captions"] },
-        .Music => ["duck", "beats", "fade"],
+        .Music => ["duck", "beats", "cut", "fade"],
         // Nobody has read it yet: a video most likely speaks, a sound can be either.
-        .Unread => if is_sound(c) { ["tighten", "clean", "captions", "duck", "beats", "fade"] } else if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["clean", "captions", "fade"] },
+        .Unread => if is_sound(c) { ["tighten", "clean", "captions", "duck", "beats", "cut", "fade"] } else if c.content is .Video(_) { ["tighten", "face", "clean", "captions"] } else { ["clean", "captions", "fade"] },
     }
 }
 
@@ -87,16 +103,49 @@ priv fn lies_over_video(s: project.Scene, c: project.Clip) -> bool {
 priv fn tools_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     let is_first = true
+    let known = speaking_in(ask, s)
     for id in ids {
         if is_locked(s, id) { continue }
         let c = s.clip(id) ?? continue
-        let own = fitting(heard_as(ask, s, c), c)
+        let own = fitting(heard_as(s, c, known), c)
         if is_first { out = own } else { out.retain({ x => own.contains(x) }) }
         is_first = false
     }
+    if are_cameras(s, ids) { out.push("multicam") }
+    if !has_row_under(s, ids) { out.retain({ x => x != "cut" }) }
     // One face at a time.
     if ids.len() > 1 { out.retain({ x => x != "face" }) }
     out
+}
+
+/// Whether these look like one thing filmed by several cameras: recordings with sound, each another file and about as long
+/// as the others. Their sounds say where they belong together, so they can lie anywhere.
+priv fn are_cameras(s: project.Scene, ids: Vec<str>) -> bool {
+    if ids.len() < 2 || ids.len() > 6 { return false }
+    let files: Vec<str> = []
+    let shortest = tempo.Time.MOST
+    let longest = tempo.Time.ZERO
+    for id in ids {
+        let c = s.clip(id) ?? return false
+        if !(c.content is .Video(_)) || !is_heard(c) || is_locked(s, id) || files.contains(file_of(c)) { return false }
+        files.push(file_of(c))
+        shortest = shortest.min(c.duration)
+        longest = longest.max(c.duration)
+    }
+    shortest.to_seconds() >= ALIKE * longest.to_seconds() && shortest >= tempo.Time.seconds(5.0)
+}
+priv const ALIKE: f64 = 0.7
+
+/// Whether two clips or more follow each other on the main track while this one song plays, free to be cut to it.
+priv fn has_row_under(s: project.Scene, ids: Vec<str>) -> bool {
+    if ids.len() != 1 || s.tracks.main.locked { return false }
+    let song = s.clip(ids[0]) ?? return false
+    let count: u64 = 0
+    for c in s.tracks.main.clips {
+        if c.locked { return false }
+        if c.start < song.end() && song.start < c.end() { count += 1 }
+    }
+    count > 1
 }
 
 priv fn named_tool(key: str) -> Option<Tool> {
@@ -187,6 +236,26 @@ priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             v.text("key", if first.params.get_view("sound.beats").is_some() { "showBeats" } else { "findBeats" })
             sent_to("sound", "press", v, p)?
         }
+        "multicam" => {
+            v.text("do", "scenes.multicam")
+            v.json("clips", list_json(ids))
+            let out = feature.Values.new()
+            out.json("needs", "[]")
+            out.json("clips", list_json(ids))
+            out.json("send", v.done())
+            feature.says(out)
+        }
+        "cut" => {
+            v.text("song", ids[0])
+            if sound.has_beats(p, first) { return sent_to("sound", "cut_to_beats", v, p)? }
+            // The page finds the beats, and sends this with them.
+            v.text("do", "sound.cut_to_beats")
+            let out = feature.Values.new()
+            out.json("needs", "[\"beats\"]")
+            out.json("clips", list_json(ids))
+            out.json("send", v.done())
+            feature.says(out)
+        }
         _ => {
             v.json("clips", list_json(ids))
             let shortest = first.duration.to_seconds()
@@ -213,13 +282,16 @@ priv fn pauses_asked(ask: std.json.DocNode, p: project.Project, s: project.Scene
     let voices: Vec<str> = if known { [] } else { ids.clone() }
     let others: Vec<str> = []
     let beside: Vec<str> = []
+    let speaking = speaking_in(ask, s)
+    let own = feature.set_of(ids)
+    let said: Map<str, bool> = Map.new()
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         if t.muted || t.hidden { continue }
         for c in t.clips {
-            if !is_heard(c) || ids.contains(c.id) { continue }
-            if known && !words_of(ask, file_of(c)).is_empty() && !sound.plays_other_track(c) { continue }
-            match heard_as(ask, s, c) {
+            if !is_heard(c) || own.contains(c.id) { continue }
+            if known && is_said(ask, mut said, file_of(c)) && !sound.plays_other_track(c) { continue }
+            match heard_as(s, c, speaking) {
                 .Speech => voices.push(c.id.clone()),
                 .Unread => if !is_sound(c) { others.push(c.id.clone()) } else if plays_beside(s, c, ids) { beside.push(c.id.clone()) },
                 _ => {}
@@ -251,9 +323,18 @@ priv fn plays_beside(s: project.Scene, c: project.Clip, ids: Vec<str>) -> bool {
     false
 }
 
+/// Whether `"words"` has the words of a file. Each file is read once.
+priv fn is_said(ask: std.json.DocNode, mut said: Map<str, bool>, file: str) -> bool {
+    if (try said.get(file)) is .Ok(known) { return known }
+    let now = !words_of(ask, file).is_empty()
+    said.insert(file.clone(), now)
+    now
+}
+
 /// Whether all that is said in these clips is known.
 priv fn knows_words(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
-    for id in ids { if s.clip(id) is .Some(c) { if words_of(ask, file_of(c)).is_empty() || sound.plays_other_track(c) { return false } } }
+    let said: Map<str, bool> = Map.new()
+    for id in ids { if s.clip(id) is .Some(c) { if !is_said(ask, mut said, file_of(c)) || sound.plays_other_track(c) { return false } } }
     let v = feature.Values.new()
     v.text("scene", s.id)
     v.json("clips", list_json(ids))

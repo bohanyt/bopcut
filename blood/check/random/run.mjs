@@ -5,12 +5,13 @@
 //   CORE_WASM=core.wasm node check/random/run.mjs old [MINUTES] the same on the projects of old.mjs, 200 messages on each
 //   CORE_WASM=core.wasm node check/random/run.mjs old NAME TURN one of them again
 // After each message nothing is broken (whole.mjs), a refusal changed nothing, and all copies are the same. At
-// the end the steps go back one by one, by the person or each by whom made it, and every project before is there again.
+// the end the steps go back one by one, and every project before is there again: all by the person, whose undo takes
+// what happened last, also of an agent, or each by whom made it.
 import { readFileSync } from "node:fs";
 import { makeHost } from "../../web/host/tests/setup.mjs";
 import { filesOf, oldProjects } from "./old.mjs";
 import { busy, FILES } from "./project.mjs";
-import { mayTake, takenBetween, wrongIn } from "./whole.mjs";
+import { clipsOf, mayTake, takenBetween, wrongIn } from "./whole.mjs";
 import { anyMessage, better, filled, keep, messages, seeded, startState, textOf } from "./writer.mjs";
 
 const isOld = process.argv[2] === "old";
@@ -107,20 +108,20 @@ function round({ text, isWhole }, next, told) {
 			const before = new Set([now, ...(message.body === "earlier" ? [textOfStart] : [])].flatMap((text) => wrongIn(JSON.parse(text))));
 			const wrong = wrongIn(JSON.parse(after)).filter((line) => !before.has(line) && !(isLapped && / lie on each other /.test(line)));
 			need(!wrong.length, () => wrong.slice(0, 3).join("; "));
-			const taken = mayTake(message.name) ? [] : takenBetween(JSON.parse(now), JSON.parse(after));
+			// What was not there in the earlier version goes when it is taken back.
+			const mayGo = (id) => message.name === "review.back" && !start.scenes.some((scene) => clipsOf(scene).some((c) => c.id === id));
+			const taken = mayTake(message.name) ? [] : takenBetween(JSON.parse(now), JSON.parse(after)).filter((id) => !mayGo(id));
 			need(!taken.length, () => `a clip is gone: "${taken.join('", "')}"`);
-			steps.push([message.writer, now, answer.seq]);
+			steps.push([message.writer, answer.seq, now]);
 			now = after;
 		}
 		const again = open({ as: "writer", writer: "again" }, now);
 		need(textOf(again) === now, "saved, loaded and saved again it is another file");
-		// A person goes back through all that was done, whoever did it, and an agent through its own. In every other round the
-		// person takes all of it back; else each takes back what it did, by its count: undo alone would mean the last of all.
-		const allByPerson = steps.length % 2 === 0;
+		const isByPerson = steps.length % 2 === 0;
 		while (steps.length) {
-			const [by, was, seq] = steps.pop();
-			const writer = allByPerson ? "person" : by;
-			const answer = writers.get(writer).undo("strict", allByPerson ? undefined : seq);
+			const [maker, step, was] = steps.pop();
+			const writer = isByPerson ? "person" : maker;
+			const answer = isByPerson ? writers.get(writer).undo("strict") : writers.get(writer).undo("strict", step);
 			need(answer.ok, () => `undo ${steps.length + 1} is refused: ${answer.why}`);
 			pass(writer, answer);
 			const back = same("after undo");

@@ -201,7 +201,7 @@ test "a size that a person set stays, unless the agent says over" {
     assert send(mut c, "fill", r#"{"person":true,"sizes":{"rec":[1920,1080]}}"#).starts_with("ok ")
     let a = clip_of(c.project, "s", "a")
     assert a.human_fields == .Some(["params.transform.scaleX", "params.transform.scaleY"])
-    assert send(mut c, "fill", r#"{"on":false}"#) == "A person set transform.scaleX, transform.scaleY on the clip \"a\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "fill", r#"{"on":false}"#) == "A person set transform.scaleX, transform.scaleY on the clip \"a\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true."
     assert send(mut c, "fill", r#"{"on":false,"over":true}"#).starts_with("ok ")
 }
 

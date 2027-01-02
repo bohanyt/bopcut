@@ -65,6 +65,7 @@
 //   paths    where the files that the project plays lie, for a program beside this one: [{"id","path","name","kind","length",
 //            "width","height","fps":[30000,1001],"channels":[2,1]}]. "path" is left out for a file that is not where it was,
 //            "fps" and "channels" (a number for each sound track) where nothing can read the file
+//   script   the script of the project as "script", when the message has none: what is said, a line each
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
@@ -75,7 +76,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "models", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "tools", "chat", "paths", "fonts", "templates", "template_files", "packs", "pack_list", "renew"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "models", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "tools", "chat", "paths", "fonts", "templates", "template_files", "packs", "pack_list", "renew", "script"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

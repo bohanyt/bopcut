@@ -48,6 +48,15 @@ test "a clip that a note asks about says so, until the person answers" {
     assert send_with(mut c, "changes", "{}", text).contains(r#""asked":"kept""#)
 }
 
+test "a clip that came out of another scene is not new, and taking it back does not delete it" {
+    let c = studio()
+    let text = project.save(c.project)
+    let elsewhere = text.replace("\"id\":\"s\"", "\"id\":\"z\"")
+    assert elsewhere != text
+    assert send_with(mut c, "back", r#"{"clip":"hook","person":true}"#, elsewhere).starts_with("\"hook\" was in another scene in that version.")
+    assert c.project.scenes[0].clip("hook").is_some()
+}
+
 test "what an agent can't take back says what to do instead" {
     let c = studio()
     let text = project.save(c.project)

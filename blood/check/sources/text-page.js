@@ -50,6 +50,7 @@ function byTheBrowser(c, canvas, size) {
 	ink.setTransform(q, 0, 0, q, canvas.width / 2, canvas.height / 2);
 	const style = { fontFamily: "Arial", fontWeight: "normal", fontStyle: "normal", ...c.settings };
 	ink.font = fontOf(style, px);
+	ink.fontKerning = "normal";
 	const text = c.settings.content;
 	const width = ink.measureText(text).width;
 	ink.textBaseline = "middle";

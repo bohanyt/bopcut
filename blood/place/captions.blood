@@ -1,0 +1,74 @@
+/// The captions of a track stand as one: a hand that moves, sizes or turns one of them in the preview or in the tab takes
+/// the others along. One that a person changes by itself ("text.alone", `text/panel.blood`) goes alone, as do several
+/// that are selected, and none is taken that is locked, hidden or has keyframes for its place.
+namespace place
+
+priv const X: str = "transform.positionX"
+priv const Y: str = "transform.positionY"
+priv const WIDE: str = "transform.scaleX"
+priv const HIGH: str = "transform.scaleY"
+priv const TURNED: str = "transform.rotate"
+priv const STANDS: [str; 5] = [X, Y, WIDE, HIGH, TURNED]
+
+priv fn goes_as_one(c: project.Clip) -> bool {
+    c.content is .Text(.Some(_)) && !(c.params.flag("text.alone") ?? false) && !c.animations.any({ a => a.path.starts_with("transform.") })
+}
+
+priv fn stand_of(params: project.Params, key: str) -> f64 { params.number(key) ?? (if key == WIDE || key == HIGH { 1.0 } else { 0.0 }) }
+
+/// How many times as large as before, without the sign that only mirrors.
+priv fn stretched(old: project.Params, new: project.Params, key: str) -> f64 {
+    let was = abs(stand_of(old, key))
+    if was > 0.000001 { abs(stand_of(new, key)) / was } else { 1.0 }
+}
+
+/// The reply with what it does to the place of one caption done to the others of its track.
+priv fn with_captions(ask: std.json.DocNode, p: project.Project, reply: feature.Reply) -> feature.Reply {
+    let .Does { label, edits, values } = reply else { return reply.clone() }
+    let s = feature.scene_of(ask, p) ?? return reply.clone()
+    let about = ""
+    for e in edits {
+        let .In { scene, edit: .SetClip { id, change } } = e else { return reply.clone() }
+        if scene != s.id || (!about.is_empty() && about != id) { return reply.clone() }
+        // Keyframes are of this clip alone.
+        if change is .Animation(_) { return reply.clone() }
+        about = id.clone()
+    }
+    let c = s.clip(about) ?? return reply.clone()
+    if !goes_as_one(c) { return reply.clone() }
+    let now = c.params.clone()
+    let is_moved = false
+    for e in edits {
+        let .In { edit: .SetClip { change: .Param(x), .. }, .. } = e else { continue }
+        if !STANDS.any({ key => key == x.key }) { continue }
+        now.set(x.key, if x.value is .Some(value) { value.clone() } else { .Number(stand_of(project.Params.new(), x.key)) })
+        is_moved = true
+    }
+    if !is_moved { return reply.clone() }
+    let row = s.find_clip(about) ?? return reply.clone()
+    let track = s.track_at(row.track) ?? return reply.clone()
+    let wider = stretched(c.params, now, WIDE)
+    let higher = stretched(c.params, now, HIGH)
+    let (to_x, to_y) = (stand_of(now, X), stand_of(now, Y))
+    let (was_x, was_y) = (stand_of(c.params, X), stand_of(c.params, Y))
+    let more: Vec<project.Edit> = []
+    for one in track.clips {
+        if one.id == about || one.locked || one.hidden || !goes_as_one(one) { continue }
+        for key in STANDS {
+            let old = stand_of(one.params, key)
+            // A caption of two lines stands higher than one of a single line, so that their lower edges meet. They still
+            // do when all of them grow.
+            let new = match key {
+                k if k == WIDE => old * wider,
+                k if k == HIGH => old * higher,
+                k if k == X => to_x + (old - was_x) * wider,
+                k if k == Y => to_y + (old - was_y) * higher,
+                _ => old + stand_of(now, key) - stand_of(c.params, key),
+            }
+            if abs(new - old) > 0.000001 { more.push(project.Edit.set_param(s.id, one.id, key, .Some(.Number(new)))) }
+        }
+    }
+    let all = edits.clone()
+    all.append_move(timeline.claimed(p, move more))
+    .Does { label: label.clone(), edits: all, values: values.clone() }
+}

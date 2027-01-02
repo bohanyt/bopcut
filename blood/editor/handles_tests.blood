@@ -17,6 +17,17 @@ test "a press in the picture takes the highest clip of the open scene, or none" 
     assert p.picked() == "" && p.app.placed == ""
 }
 
+test "a clip that is taken away goes alone, and comes back with one undo" {
+    let p = open()
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c2\"],\"more\":false}")
+    p.tell("{\"kind\":\"takeAway\",\"clip\":\"nobody\"}")
+    assert p.picked() == "c2"
+    p.tell("{\"kind\":\"takeAway\",\"clip\":\"c1\"}")
+    assert p.app.scene().clip("c1").is_none() && p.app.scene().clip("c2").is_some()
+    p.tool("undo")
+    assert p.app.scene().clip("c1").is_some()
+}
+
 test "the right button in the picture opens the menu of the clip there" {
     let p = open()
     p.tell("{\"kind\":\"menuIn\",\"clips\":[\"nobody\"],\"x\":300,\"y\":90}")

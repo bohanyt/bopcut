@@ -81,6 +81,16 @@ test "a split shares out the media" {
     assert split(s, steady(), mut fresh(), ["a", "b"], sec(2.0), .Both)?.is_empty()
 }
 
+test "a clip is cut at several times in one go, as by one cut after the other" {
+    let s = scene_of("text t: w 0-4\nmain m: a 0-2, b 2-8 +1\naudio x: s 0-5")
+    let out = after(s, split_at_all(s, steady(), mut fresh(), ["b"], [sec(6.0), sec(1.0), sec(3.0), sec(3.0), sec(8.0), sec(9.0)])?)?
+    assert look(out) == "text t: w 0-4\nmain m: a 0-2, b 2-3 +1, n1 3-6 +2, n2 6-8 +5\naudio x: s 0-5"
+    assert [c.trim_end for c in out.tracks.main.clips] == [sec(18.0), sec(18.0), sec(15.0), sec(13.0)]
+    // What is cut along is cut at the same times, where it plays.
+    assert look(after(s, split_at_all(s, steady(), mut fresh(), ["b", "s"], [sec(3.0), sec(6.0)])?)?) == "text t: w 0-4\nmain m: a 0-2, b 2-3 +1, n1 3-6 +2, n2 6-8 +5\naudio x: s 0-3, n3 3-5 +3"
+    assert split_at_all(s, steady(), mut fresh(), ["b"], [])?.is_empty()
+}
+
 test "the parts of a split share the animations: the first comes in, the last goes out" {
     let s = scene_of("text t: w 0-4\nmain m: a 0-2")
     for (key, x) in [("animation.in", "pop"), ("animation.out", "fade"), ("color", "red")] { s.tracks.overlay[0].clips[0].params.set(key, .Text(x.clone())) }
@@ -93,6 +103,17 @@ test "the parts of a split share the animations: the first comes in, the last go
     // A clip that is only cut shorter keeps both.
     let left = after(s, split(s, steady(), mut fresh(), ["w"], sec(2.0), .Left)?)?
     assert left.tracks.overlay[0].clips[0].params.text("animation.out") == .Some("fade")
+}
+
+test "a clip that goes on after its file has ended is cut there too, and its parts have nothing less than nothing behind them" {
+    let s = scene_of("main m: a 0-4")
+    // As an angle of a scene that got shorter.
+    s.tracks.main.clips[0].source_duration = .Some(sec(1.5))
+    s.tracks.main.clips[0].trim_end = tempo.Time.ZERO
+    let p = project_of(s.clone())
+    let _ = p.apply_all(split(s, steady(), mut fresh(), ["a"], sec(2.0), .Both)?)?
+    assert p.scenes[0].tracks.main.clips.len() == 2
+    for c in p.scenes[0].tracks.main.clips { assert c.trim_end >= tempo.Time.ZERO && c.duration == sec(2.0) }
 }
 
 test "a split can keep one part, and closes the gap when asked" {
