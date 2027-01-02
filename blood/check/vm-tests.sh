@@ -20,7 +20,7 @@ for part in tempo project picture timeline editor; do
   # The other packages run their own tests.
   [ "$part" = editor ] || find "check/vm/$part" -name '*_tests.blood' -delete
 done
-printf 'Workspace { members: ["tempo", "project", "timeline", "picture", "editor", "pkg/**"], toolchain: "0.0.25" }\n' > check/vm/workspace.blood
+printf 'Workspace { members: ["tempo", "project", "timeline", "picture", "editor", "pkg/**"], toolchain: "0.0.30" }\n' > check/vm/workspace.blood
 # The toolkit's twin is only made again when pkg/ is newer than it.
 if [ ! -s check/vm/changed.txt ] || [ -n "$(find pkg -newer check/vm/changed.txt -type f | head -1)" ]; then
   rm -rf check/vm/pkg

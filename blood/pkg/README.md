@@ -22,6 +22,7 @@ These come from the [Blood](https://github.com/anomalyco/blood) repository, vers
 ## What was changed
 
 - In `ui/view.blood`, `View.col_rev` and `View.row_rev` ask for `Msg: std.Clone + std.Storable`, which compilers after 0.0.25 want. A newer copy of the toolkit takes the place of this change.
+- `THIRD-PARTY-NOTICES.md` is the one of the compiler that builds the module, 0.0.30, as it also covers the standard library in it.
 
 No other file is changed (`../check/origin/toolkit.txt` has the list).
 

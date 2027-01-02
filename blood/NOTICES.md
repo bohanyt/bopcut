@@ -14,13 +14,13 @@ This repository began as a fork of [OpenCut](https://github.com/opencut-app/open
 
 ## In the module (`web/editor.wasm`)
 
-Checked: the packages named here are what `editor/package.blood` and its dependencies ask for, and the three licence files in `pkg/` have the bytes of the ones in Blood's repository at v0.0.25 and in the compiler archive that builds the module.
+Checked: the packages named here are what `editor/package.blood` and its dependencies ask for, and the three licence files in `pkg/` have the bytes of the ones in the archive of the compiler that builds the module, 0.0.30. Two of them are the same at v0.0.25, where the toolkit is from; `THIRD-PARTY-NOTICES.md` names more since.
 
 | Part | From | Licence | Text of the licence |
 | --- | --- | --- | --- |
 | `tempo`, `project`, `timeline`, `editor` | this repository | MIT | `LICENSE` at the root |
 | `pkg/abi`, `pkg/color`, `pkg/gpu`, `pkg/motion`, `pkg/ui` with `ui.authority`, `ui.doc`, `ui.handoff`, `ui.render_plan`, `ui.tokens`, `ui.web` | [Blood](https://github.com/anomalyco/blood) v0.0.25, copied | MIT, Copyright (c) 2026 Anomaly | `pkg/LICENSE` |
-| Blood's standard library and runtime, linked by the compiler (0.0.25) | Blood | MIT, Copyright (c) 2026 Anomaly | `pkg/LICENSE` |
+| Blood's standard library and runtime, linked by the compiler (0.0.30) | Blood | MIT, Copyright (c) 2026 Anomaly | `pkg/LICENSE` |
 
 Works by others inside those, as Blood's own notices list them. "Called" means our sources or the copied packages name the function; the module has no table of function names, so what the linker really kept could not be read from it.
 

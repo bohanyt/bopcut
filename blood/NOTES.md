@@ -1,6 +1,6 @@
 # Blood packages
 
-The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
+The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.30.
 
 | Folder | What it does |
 | --- | --- |

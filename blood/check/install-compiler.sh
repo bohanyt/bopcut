@@ -4,8 +4,8 @@
 #   sh blood/check/install-compiler.sh /tmp/blood
 # In a workflow it also puts both on the PATH of the next steps.
 set -eu
-VERSION=0.0.25
-SHA256=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+VERSION=0.0.30
+SHA256=634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab
 URL="https://github.com/anomalyco/blood/releases/download/v$VERSION/blood-$VERSION-linux-x86_64.tar.gz"
 to=${1:?a folder for the compiler}
 
