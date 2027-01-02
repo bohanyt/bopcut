@@ -79,12 +79,13 @@ export const media = {
 	 * `height` of its picture are as it is seen, and `silent` is a video without sound. `credit`: who made it, for the description.
 	 * `words`: how many words the server knows of what is said in it, `unheard`: whether nobody listened to some of it yet. `light`: whether it has a small copy. `font`: what the file
 	 * of a font says of itself, `{ family, weight, italic }`. `role`: what a file is for that is no material of the person, as "mask".
+	 * `original`: whether the server knows the file of the person that it was made of, as the browser can't play that one.
 	 * `sounds`: how many audio tracks it has, where the server counted them.
 	 */
-	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words, unheard, light, font, role, sounds }) {
+	add({ id, name, what, seconds, url, paint, width, height, fps, silent, credit, words, unheard, light, original, font, role, sounds }) {
 		const length = what === "image" ? seconds || PICTURE : what === "model" ? MODEL : Math.max(seconds || 0, 0.001);
 		const count = what === "image" || what === "model" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
-		const file = { what, url, paint, seconds: length, width, height, silent, credit, words, unheard, light, font, role, sounds };
+		const file = { what, url, paint, seconds: length, width, height, silent, credit, words, unheard, light, original, font, role, sounds };
 		file.film = filmOf(file, count);
 		file.info = {
 			id,
@@ -95,12 +96,18 @@ export const media = {
 			sound: !!url && !silent && (what === "video" || what === "sound"),
 			wide: width > height,
 			...framed({ what, name, width, height, light }),
+			...(fps > 0 && { fps }),
 		};
 		// Another file may take the place of one that is here.
 		files.get(id)?.film.close();
 		files.set(id, file);
 		media.changes++;
 		return file.info;
+	},
+	/** How many pictures a second it has, where nobody knew when it came. */
+	rated(id, fps) {
+		const file = files.get(id);
+		if (file) file.info = { ...file.info, fps };
 	},
 	rename(id, name) {
 		const file = files.get(id);

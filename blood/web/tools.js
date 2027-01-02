@@ -137,9 +137,10 @@ function question(tools) {
 
 /**
  * Does `work()`, and when it is refused because a tool is missing that the person can agree to, asks and does it again
- * once it is here. After "later" it fails with a line that says which tool it needs.
+ * once it is here. After "later" it fails with a line that says which tool it needs. Files that came together have one `group`, an
+ * object of their own: one answer counts for all of them.
  */
-export async function withTool(work) {
+export async function withTool(work, group = null) {
 	for (let tries = 0; ; tries++) {
 		try {
 			return await work();
@@ -151,7 +152,9 @@ export async function withTool(work) {
 			if (tool.here) continue;
 			// A link is cut and put together by FFmpeg, so both are asked for at once.
 			const wanted = tools.filter((one) => one.can && !one.here && (one.id === id || id === "yt-dlp"));
-			if (!(await askFor(wanted))) throw Object.assign(Error(say(`This needs ${tool.name}`, `Ini butuh ${tool.name}`)), { refused: true });
+			const isLater = group?.isLater || !(await askFor(wanted));
+			if (isLater && group) group.isLater = true;
+			if (isLater) throw Object.assign(Error(say(`This needs ${tool.name}`, `Ini butuh ${tool.name}`)), { refused: true });
 		}
 	}
 }

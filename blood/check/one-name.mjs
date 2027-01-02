@@ -41,6 +41,7 @@ const INDONESIAN = {
 	"beat": /\bketukan/,
 	"undo": /\b(di)?urungkan\b|\bbatalkan (perubahan|satu|semua|keduanya)\b/,
 	"lantai": /\btanah\b/,
+	"stop": /\bhentikan\b/,
 	"API key": /\bkunci (google|groq|openrouter|untuk|ini|kamu)|\bkuncimu\b/,
 	"bopcut": /\b(server|editor|proyek)(nya)?( sedang)? (tidak|belum) (menjawab|bisa dihubungi)/,
 	"koleksi": /\b(per)?pustaka/,

@@ -372,18 +372,37 @@ byId("none").prepend(sign("film"));
 byId("none").querySelector("span").textContent = say("Drop a video here, or paste a link", "Taruh video di sini, atau tempel link");
 byId("pick").textContent = say("Choose a file", "Pilih file");
 byId("pick").addEventListener("click", () => pick("", true));
+/** A line for a file that takes long: how far it is, and a button that stops it. */
+function row(name, stopped) {
+	const far = make("span", { className: "side" });
+	const bar = make("i", {});
+	const stop = signed("close", say(`Stop: ${name}`, `Stop: ${name}`), () => {
+		stopped();
+		line.remove();
+	});
+	const line = make("li", {}, make("span", { className: "label", textContent: name }), far, stop, bar);
+	byId("arriving").append(line);
+	return {
+		far(text, share = 0) {
+			far.textContent = text;
+			bar.style.width = `${Math.round(share * 100)}%`;
+		},
+		gone: () => line.remove(),
+	};
+}
 let coming = null;
 async function take(what) {
 	// What is put here meanwhile comes along.
 	if (coming) {
-		coming.push(...what.files);
+		if (coming.add) coming.add(what.files);
+		else coming.files.push(...what.files);
 		if (what.link) tell(say("Paste the link again in a moment", "Tempel linknya lagi sebentar lagi"));
 		return;
 	}
-	coming = [...what.files];
+	coming = { ...what, files: [...what.files] };
 	turnTo("projects");
 	// It stays so while the editor opens.
-	if (!(await (alone?.arrive ?? arrive)({ ...what, files: coming }, tell))) coming = null;
+	if (!(await (alone?.arrive ?? arrive)(coming, tell, row))) coming = null;
 }
 const isHeld = ({ dataTransfer }) => holdsFiles(dataTransfer) || holdsLink(dataTransfer);
 // A project of the list is not something that is put here.
