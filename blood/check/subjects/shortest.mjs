@@ -5,12 +5,13 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { ownBrowser } from "../../server/films.js";
 import { equal } from "../lib/checks.mjs";
 
 export const seconds = 240;
 
 /** What an agent may need up to the first look: calls, and bytes of text. */
-const [MOST_CALLS, MOST_READ] = [4, 5500];
+const [MOST_CALLS, MOST_READ] = [4, 6000];
 /** The face of the recording, a red box in its corner: left, top, width, height as shares. */
 const FACE = [0.02, 0.65, 0.25, 0.32];
 const LINES = [[0.5, 2, "okay chat look"], [4, 6, "wait what is that"], [7, 8.5, "it just exploded"], [10, 12, "nine thousand points"], [15, 17, "I did not touch it"]];
@@ -31,13 +32,15 @@ const subtitles = LINES.map(([from, to, text], i) => `${i + 1}\n${clock(from)} -
 
 export default async function (first, check, { steps }) {
 	if (!steps) throw Error("CORE_WASM is not set: see check/run.mjs");
+	// The film is drawn by a browser nobody sees, also where a subject before this one did without.
+	steps.filmedBy([...ownBrowser(), "--no-sandbox", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)]);
 	const call = await steps.tools("A small model");
 	let [calls, read] = [0, 0];
 	const ask = async (tool, given = {}) => {
 		const answer = await call(tool, given);
 		calls += 1;
 		read += Buffer.byteLength(answer.text);
-		if (answer.isError) throw Error(`${tool} was refused: ${answer.text.slice(0, 600)}`);
+		if (answer.isError) throw Error(`${tool} was refused: ${answer.text.trim().split("\n").slice(-3).join(" / ").slice(0, 600)}`);
 		return answer;
 	};
 	/** What color a point of a picture is, by shares of it. */

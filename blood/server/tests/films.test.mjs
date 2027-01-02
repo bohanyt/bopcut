@@ -95,6 +95,8 @@ test("what goes wrong is told, with what to do", async (t) => {
 	assert.match(await fails(() => {}, { opens: 10 }), /^The browser did not open the project in time/);
 	assert.match(await fails((ask) => ask(), { quiet: 10 }), /^The page that made the film stopped answering/);
 	assert.match(await fails(() => {}, { browser: [], takes: 10 }), /^No Chrome or Edge was found on this computer, and the project is open in no page\. Ask the person/);
+	const { films } = await site(t, () => {}, { browser: [], takes: 10 });
+	await assert.rejects(films.shots({ ...ASKED, at: [1], width: 100, height: 200 }), /nobody can draw the film\. Ask the person to open the project in the editor, then send this again\.$/);
 	// A server without pages has nobody to make one.
 	assert.throws(() => new Films({ root: "x", browser: ["a"] }).make(ASKED), /No page can be opened from here/);
 });

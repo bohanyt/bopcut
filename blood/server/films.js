@@ -39,6 +39,8 @@ const TAKES = 8_000;
 const SPARE = 256 * 1024 * 1024;
 const NOWHERE = "No Chrome or Edge was found on this computer, and the project is open in no page. Ask the person to open it and press Export, at the top, or to install Chrome.";
 
+const UNSEEN = "No Chrome or Edge was found on this computer, and the project is open in no page, so nobody can draw the film. Ask the person to open the project in the editor, then send this again.";
+
 /** The browser of this computer as a command line, or an empty one. */
 export function ownBrowser(env = process.env, { platform = process.platform, isThere = existsSync } = {}) {
 	const named = commandOf(env.BLOOD_BROWSER || env.BOPENCUT_BROWSER);
@@ -105,7 +107,7 @@ export class Films {
 		signal?.addEventListener("abort", halt, { once: true });
 		const watch = setInterval(() => {
 			const still = Date.now() - job.heard;
-			if (!job.taken && !this.browser.length && still > this.takes) job.fail(new Refusal("call", NOWHERE));
+			if (!job.taken && !this.browser.length && still > this.takes) job.fail(new Refusal("call", job.plan.as === "shots" ? UNSEEN : NOWHERE));
 			else if (!job.taken && still > this.opens) job.fail(new Refusal("call", "The browser did not open the project in time. Send it again, or ask the person to press Export, at the top."));
 			else if (job.taken && still > this.quiet) job.fail(new Refusal("call", "The page that made the film stopped answering. Send it again, or ask the person to press Export, at the top."));
 		}, 1000);
