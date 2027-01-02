@@ -178,13 +178,13 @@ test "a finger that lay still beside every clip pulls a box" {
     assert p.picked() == "" && p.box() == 0.0
     p.finger("take", x, y)
     p.box_to(r.x + 10.0, y, 0)
-    assert p.picked() == "c1" && p.app.drag.is_none()
+    assert p.picked() == "c1" && p.app.drag.is_none() && p.win.surface(editor.END_SLOT) is .None
     p.finger("leave", r.x + 10.0, y)
     assert p.picked() == "" && p.app.playhead == 0
     p.finger("take", x, y)
     p.finger("move", r.x + 10.0, y)
     p.finger("drop", r.x + 10.0, y)
-    assert p.picked() == "c1" && p.app.playhead == 0 && p.box() == 0.0 && p.app.work.undo_label().is_none()
+    assert p.picked() == "c1" && p.win.surface(editor.END_SLOT).is_some() && p.app.playhead == 0 && p.box() == 0.0 && p.app.work.undo_label().is_none()
     // At an edge the film is pulled along, and stays where it came to.
     p.finger("take", x, y)
     for _ in 0..20u64 { p.box_to(388.0, y, 16) }
