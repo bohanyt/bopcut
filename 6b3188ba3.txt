@@ -1,4 +1,4 @@
-try-w1-arrive2 6b3188ba38c7152a6aa98a6c8ac635ca1b532308 running 2027-01-02T08:41:00Z -
+try-w1-arrive2 6b3188ba38c7152a6aa98a6c8ac635ca1b532308 green 2027-01-02T08:41:00Z 2027-01-02T08:52:15Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 28s
 green packages beside the page 0s
@@ -15,3 +15,4 @@ green subject daily 28s
 green subject menu 10s
 green scripts 57s
 green subject daily-film 62s
+green host and server 623s
