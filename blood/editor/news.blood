@@ -93,6 +93,9 @@ pub enum News {
     /// The wheel over the timeline with Ctrl held, see `Editor.zoom_at`.
     Zoom { steps: i64, x: f32 }
     Finger { does: str, x: f32, y: f32 }
+    /// The pointer that pulls a box over the timeline is at this point of the window, and so many milliseconds went by since
+    /// the last time: see `lasso.blood`.
+    Lasso { x: f32, y: f32, ms: f32 }
     /// Playing has to stop, as nobody sees the page.
     Pause
     /// The playhead goes to a time of this scene, if it is still open.

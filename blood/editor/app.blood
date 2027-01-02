@@ -32,6 +32,11 @@ pub enum Msg {
     DragTo { x: f32, y: f32, free: bool }
     Drop
     CancelDrag
+    /// A press on empty ground, and the box that is pulled from there, see `lasso.blood`.
+    Lasso { x: f32, y: f32, more: bool }
+    LassoTo { x: f32, y: f32 }
+    LassoEnd { x: f32, y: f32 }
+    LeaveLasso
     Scrub { x: f32, start: bool }
     ScrubEnd
     /// The wheel over the tracks, and over what is above and below them.
@@ -257,6 +262,8 @@ pub struct Editor {
     /// for the others too.
     fixed: Option<(str, str, str)> = .None
     held_note: Option<HeldNote> = .None
+    /// The box that is pulled over empty ground.
+    lasso: Option<Lasso> = .None
     /// The keyframes on the timeline, see `lanes.blood`.
     pub lanes: Lanes = Lanes.none()
     /// The step of an arrow that is held, whether the next press is of a key that is, and whether that is a repeat: `nudge.blood`.
@@ -349,7 +356,7 @@ fn Editor.least_zoom(s: Editor) -> u64 { std.num.min(s.zoom_that_fits(if s.finge
 fn Editor.can_zoom_out(s: Editor) -> bool { s.zoom > s.least_zoom() }
 
 /// What the page reads after every frame, see `web/bridge.js`. Times are in ticks.
-pub fn Editor.report(s: Editor) -> [f64; 19] {
+pub fn Editor.report(s: Editor) -> [f64; 20] {
     let canvas = s.scene().canvas ?? s.work.project.settings.canvas
     let fps = s.work.project.settings.fps
     [
@@ -358,7 +365,7 @@ pub fn Editor.report(s: Editor) -> [f64; 19] {
         s.path.len().to_f64(), s.work.project.revision.to_f64(), s.saves.to_f64(), s.opened.to_f64()
         s.laid_rev.to_f64(), canvas.width, canvas.height, fps.per_second()
         // Which of the scenes is open. To go to another one is no change of the project.
-        s.here.to_f64(), s.pace.to_f64(), s.seen_at().to_f64()
+        s.here.to_f64(), s.pace.to_f64(), s.seen_at().to_f64(), s.box_state()
     ]
 }
 
@@ -527,6 +534,10 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Pinch { closer } => s.pinch(closer)
         .Zoom { steps, x } => s.zoom_at(steps, x)
         .Finger { does, x, y } => s.finger(does, x, y)
+        .Lasso { x, y, ms } => {
+            s.pull_lasso(x - s.tracks_x(), y - s.tracks_y())
+            s.box_goes_on(ms)
+        }
         .Pause => { if s.playing { s.play() } }
         .KeyHeld { again } => { s.holds = true; s.repeats = again }
         // `on` has ended what it did.
@@ -579,7 +590,7 @@ impl ui.App<Msg> for Editor {
     fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         if (s.holds || s.nudging.is_some()) && !keeps_nudge(msg) { s.holds = false; s.end_nudge() }
         // An open dialog has all of the keyboard: nothing behind it is done meanwhile.
-        if (s.dialog.is_some() || s.shortcuts || s.projects) && !for_dialog(msg) { return }
+        if (s.dialog.is_some() || s.shortcuts || s.projects) && !for_dialog(msg) { s.leave_lasso(); return }
         match msg {
             .Split => s.split(false)
             .Delete => { if !s.lanes.marks.is_empty() { s.delete_marks() } else if s.noted.is_some() { s.delete_note() } else { s.delete() } }
@@ -610,6 +621,15 @@ impl ui.App<Msg> for Editor {
                 if !sign.is_empty() { s.show_effects(sign) }
             }
             .CancelDrag => { s.on_sign = false; s.cancel_drag() }
+            .Lasso { x, y, more } => {
+                s.note = ""
+                let adds = more || s.gathers
+                s.begin_lasso(x, y, adds)
+                if !adds { s.select_all([]) }
+            }
+            .LassoTo { x, y } => s.pull_lasso(x, y)
+            .LassoEnd { x, y } => s.end_lasso(x, y)
+            .LeaveLasso => s.leave_lasso()
             .Scrub { x, start } => {
                 if start { s.scrubbing = true }
                 if s.fingers { s.scrub_at = if start { .Some(s.scroll + s.ticks(x)) } else { .None } } else { s.seek(s.scroll + s.ticks(x)) }
@@ -740,6 +760,7 @@ impl ui.App<Msg> for Editor {
         s.look()
         s.mind_marks()
         s.keep_middle()
+        s.mind_lasso()
         if s.picked.is_empty() {
             s.gathers = false
             if s.fingers && s.once { s.hand = .Select; s.once = false }
