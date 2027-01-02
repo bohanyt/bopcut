@@ -64,35 +64,6 @@ function byTheBrowser(c, canvas, size) {
 
 const texts = new Texts();
 
-/** Milliseconds for each step of a caption whose word grows, with all rings and with one. */
-report.cost = async (c) => {
-	await texts.ready([c.settings]);
-	const { strokeText } = OffscreenCanvasRenderingContext2D.prototype;
-	const run = (isOne) => {
-		let [last, wide, count] = ["", 0, 0];
-		OffscreenCanvasRenderingContext2D.prototype.strokeText = function (text, x, ...rest) {
-			const key = `${text} ${x} ${this.strokeStyle}`;
-			const isInner = key === last && this.lineWidth < wide;
-			if (!isInner) [last, wide] = [key, this.lineWidth];
-			if (isOne && isInner) return;
-			count++;
-			strokeText.call(this, text, x, ...rest);
-		};
-		const painter = new Texts();
-		const began = performance.now();
-		for (let i = 0; i < 40; i++) {
-			const words = c.words.map((word, k) => ({ ...word, isSpoken: k === 1 }));
-			const { image } = painter.source(layerOf({ ...c, words, settings: { ...c.settings, "caption.activeScale": 1 + i / 200 } }), c.frame, 1);
-			image.getContext("2d").getImageData(0, 0, 1, 1);
-		}
-		const took = (performance.now() - began) / 40;
-		OffscreenCanvasRenderingContext2D.prototype.strokeText = strokeText;
-		return [took, count / 40, painter.painted];
-	};
-	run(false);
-	return { one: run(true), all: run(false), oneAgain: run(true), allAgain: run(false) };
-};
-
 /** Paints a case and answers its picture and what can be said of it. */
 report.paint = async (c) => {
 	const layer = layerOf(c);

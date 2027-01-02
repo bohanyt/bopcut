@@ -1,14 +1,13 @@
 // Draws a frame: a list of layers, adjustments and transitions, as plain objects. README.md has the exact
 // objects it takes, the colour space, and where each formula comes from.
 
-import { isProgram } from "./card.js";
 import { colorInto, curveTable, readCube } from "./color.js";
 import { Dry, DryShapes } from "./dry.js";
 import { BLUR_SIGMA, blurred, EFFECTS } from "./effects.js";
 import { gradientCanvas } from "./gradient.js";
 import { setMasks, Shapes } from "./masks.js";
 import { ADD, COLOR, E, FLOAT, OVER, PLAIN } from "./passes.js";
-import { formatOf, half, Stage } from "./stage.js";
+import { formatOf, half, isProgram, Stage } from "./stage.js";
 import { setTransition } from "./transitions.js";
 import { BLEND_MODES } from "./wgsl.js";
 
@@ -916,7 +915,8 @@ export class Drawer {
 			if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
 			this.#flat.clearRect(0, 0, width, height);
 			this.#flat.drawImage(image, 0, 0, width, height);
-			// Such a card is a program, and bytes reach it four times as fast as a canvas does (check/sources/card-run.mjs).
+			// A card that is none but a program gets bytes: they reach it four times as fast as a canvas does (check/sources/card-run.mjs).
+			if (!isProgram(device)) return put(canvas);
 			return device.queue.writeTexture({ texture }, this.#multiplied(this.#flat.getImageData(0, 0, width, height)), { bytesPerRow: width * 4 }, [width, height]);
 		}
 		device.pushErrorScope("validation");

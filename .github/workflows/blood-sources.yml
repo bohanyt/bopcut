@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","video","cutout","colours","sound","export","formats","look","show","letgo","keeps"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","video","cutout","colours","sound","export","formats","look","show","letgo","keeps","long","light"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -79,7 +79,7 @@ jobs:
           node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
 
       - name: The same with the outline as it was before its repair
-        if: matrix.part == 'text'
+        if: always() && matrix.part == 'text'
         run: |
           for old in none before; do echo "== $old"; cp "$GITHUB_WORKSPACE/blood/check/sources/text-$old.js" "$GITHUB_WORKSPACE/blood/web/sources/text.js"; node text-run.mjs 2>&1 | grep -i "outline\|see-through\|cost\|font" || true; done
 

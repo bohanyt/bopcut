@@ -7,7 +7,7 @@
 // With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
 
 import { cutoutOf, Cutouts } from "./cutout.js";
-import { isProgram } from "../player/plain.js";
+import { isProgram } from "../gpu/stage.js";
 import { Emoji } from "./emoji.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
