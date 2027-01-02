@@ -42,7 +42,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 |---|---|
 | A new clip takes the first track with room, or a new one | a new clip goes to the first track with room |
 | A file that is let go on a clip gets a track right above that one; over captions it goes below them | a picture that is let go on a clip gets a track next to that one, below captions and titles; over captions a picture goes below them, and without a track above the other pictures |
-| The first video gives the project its frame, unless somebody chose one; a photo only its shape | the first picture of a project gives it its frame, until somebody chooses one |
+| The first video gives the project its frame, unless somebody chose one; a photo only its shape | the first picture of a project gives it its frame, until somebody chooses one: 1080 by the shorter side when it is larger (an export can still be 4K, out of the whole file). A video gives its rate too, the nearest of 24, 25, 30, 50 and 60 |
 | The first video starts the main track at 0 | the first video starts the main track at 0 |
 | It doesn't when another track has videos or the main one is locked | the first video leaves the main track empty when another track has videos, or it is locked |
 | After the end of the main track means at its end, while it closes gaps | a clip put after the end of the main track goes to its end while that closes gaps; a clip moved behind all others of the main track comes right after them while that closes gaps |
