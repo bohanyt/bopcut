@@ -123,7 +123,8 @@ export default async function (first, check, { steps }) {
 			const { lines, by } = (begunAgain = await exported(one, english));
 			equal(by, "the browser", "who encoded");
 			equal(lines.some(isGpu) && !isGpu(lines.findLast((line) => /%/.test(line))), true, "GPU at first, and no more at the end");
-			equal(lines.every((line) => /^(Getting ready|\d+%( · GPU)?|Done: .*)$/.test(line)), true, `the lines (${[...new Set(lines)].filter((line) => !/%/.test(line)).join(" | ")})`);
+			// The size it may have is written once more until the press.
+			equal(lines.slice(Math.max(0, lines.indexOf("Getting ready"))).every((line) => /^(Getting ready|\d+%( · GPU)?|Done: .*)$/.test(line)), true, `the lines (${[...new Set(lines)].filter((line) => !/%/.test(line)).join(" | ")})`);
 			equal(runs(), 0, "what still runs");
 		});
 		await check("with no card it is as before, without a word, and the others have the same pictures and sound", async () => {
