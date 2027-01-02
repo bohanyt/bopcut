@@ -42,7 +42,10 @@ for (const fails of ["none", "start", "hangs", "short", "broken"]) way(fails, { 
 way("middle", { CARD_FAILS: "middle", CARD_AFTER: "55" });
 
 const { server, address } = await serve();
+/** The connection that came last. */
+let last = null;
 server.on("upgrade", (request, socket) => {
+	last = socket;
 	const [, name, rest] = /^\/way-(\w+)(\/.*)$/.exec(request.url) ?? [null, "works", request.url];
 	request.url = rest;
 	ways.get(name).upgrade(request, socket);
@@ -172,6 +175,18 @@ for (const [name, what, drawn] of [
 await check("without a server that encodes the browser does it", async () => {
 	const made = await film(tab, { name: "nobody.mp4", way: "card", address: "/way-works/nobody" });
 	assert.deepEqual([made.failure, made.by, made.drawn], [undefined, "", MANY]);
+});
+await check("a server that goes away in the middle: the film is whole all the same", async () => {
+	last = null;
+	const making = film(tab, { name: "away.mp4", way: "card", to: "disk" });
+	for (let i = 0; i < 400 && !(last?.bytesRead > 20 * FILM.width * FILM.height * 1.5); i++) await new Promise((done) => setTimeout(done, 10));
+	last.destroy();
+	const made = await making;
+	assert.deepEqual([made.failure, made.by, made.last], [undefined, "", [1, ""]]);
+	assert.ok(made.drawn > MANY, "it began once more");
+	assert.deepEqual(facts("away.mp4"), own);
+	isWhole("away.mp4");
+	await isQuiet();
 });
 }
 if (has("ends")) {
