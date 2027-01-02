@@ -68,5 +68,6 @@ green subject scenes 18s
 green subject speed 10s
 green subject start 7s
 green subject sounds 19s
+green subject stored 14s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-cutout, blood-fonts, blood-long, blood-measure, blood-speech-card, blood-voice
