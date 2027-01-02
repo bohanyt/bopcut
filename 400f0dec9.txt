@@ -13,3 +13,4 @@ green scripts 58s
 green native moments picture sound timeline 60s
 green page test 2s
 green subject menu 11s
+green subject daily 28s
