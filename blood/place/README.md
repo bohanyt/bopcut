@@ -37,6 +37,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 `drag`, `resize` and `turn` take what a clip is grouped with along, unless `"alone":true`. `"snap":8` lets them stop at the frame and its middle from 8 pixels away (degrees for `turn`), `"safe":true` or a box of shares adds the safe part of the frame, and `"others":true` other clips. The answer's `lines` are what to draw.
 
+**Captions stand as one.** `captions.blood`. With `"captions":true`, as the editor sends it, `drag`, `resize` and `turn` of one caption take the others of its track along, and so does the tab: the same way, the same number of times as large, with their lower edges still in one line. Not along go one that a person changes by itself (`text.alone`), and those that are locked, hidden or have keyframes for their place. Several that are selected go alone.
+
 **A drag in a host.** Send every step of the drag with the project as it was when the drag began, and the whole way of the pointer. The edits of the answer replace those of the step before. An answer without edits (`Says`) means that nothing moves: the clips are back where they were.
 
 **Sizes.** A project doesn't say how large a file is, nor how large a text is drawn. The server adds the sizes of the files itself (`wants.txt`), so an agent sends none. Another host adds them to the message: `"sizes"` has the pixels of a file by the id of the media, or the size of a text at scale 1 by the id of its clip; `"areas"` the part `[left,top,right,bottom]` of a clip that has something in it, for a compound clip that is mostly empty. Where a size is needed and missing, the refusal says which one to send.

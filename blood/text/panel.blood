@@ -428,7 +428,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         word_parts(mut sheet, c)
     }
     if spoken && !is_alone(c) && others_of(s, ids).len() > ids.len() {
-        let hint = sheet.say("The look counts for all captions", "Tampilan berlaku untuk semua caption")
+        let hint = sheet.say("Look and place count for all captions", "Tampilan dan posisi berlaku untuk semua caption")
         sheet.put("text", "reach", hint, with_side("quiet"))
     }
     let font = word_of(c, "fontFamily")
