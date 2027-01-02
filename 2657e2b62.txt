@@ -15,3 +15,4 @@ green native agent animation core media moments picture place review scenes soun
 green page test 1s
 green subject daily 29s
 green subject menu 11s
+green scripts 60s
