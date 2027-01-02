@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { ffprobe } from "./files.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { Refusal } from "./refusal.js";
 
 const bad = (why) => new Refusal("call", why);
@@ -19,7 +20,7 @@ export async function playableOf(path, to, name, { signal, ffmpeg = process.env.
 	// An odd side can't be written. FFmpeg turns what the phone only marked as turned.
 	const picture = ["-map", "0:V:0", "-map", "0:a?", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "60"];
 	const isVideo = facts.kind === "video";
-	const args = ["-v", "error", "-nostdin", "-y", "-i", path, ...(isVideo ? picture : ["-vn"]), ...sound, "-movflags", "+faststart", "-f", "mp4", to];
+	const args = ["-v", "error", "-nostdin", "-y", ...ONLY_MEDIA, "-i", path, ...(isVideo ? picture : ["-vn"]), ...sound, "-movflags", "+faststart", "-f", "mp4", to];
 	await new Promise((done, fail) => {
 		const child = spawn(ffmpeg, args, { windowsHide: true, stdio: "ignore", signal });
 		child.on("error", (error) => fail(error.code === "ENOENT" ? bad("The server can't read this kind of video: FFmpeg is not installed.") : error));

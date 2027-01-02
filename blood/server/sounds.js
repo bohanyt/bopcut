@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, delimiter, extname, resolve, sep } from "node:path";
 import { renameSoon } from "./disk.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { fetchPublic } from "./public.js";
 import { Refusal } from "./refusal.js";
 
@@ -329,7 +330,7 @@ export class Sounds {
 	/** Writes the first sound of `from` to `to`: an effect with its peak at -1 dB, a song at -16 LUFS. */
 	async #levelled(kind, from, to, signal) {
 		// What a site sent is read as a file and nothing else: a list in it can't lead anywhere.
-		const input = ["-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", from, "-map", "0:a:0", "-t", String(LONGEST[kind] + 60)];
+		const input = ["-hide_banner", "-nostdin", "-y", ...ONLY_MEDIA, "-i", from, "-map", "0:a:0", "-t", String(LONGEST[kind] + 60)];
 		const measured = await this.#ffmpeg([...input, "-af", kind === "music" ? "loudnorm=print_format=json" : "volumedetect", "-f", "null", "-"], signal);
 		const number = (what) => Number(what.exec(measured)?.[1]);
 		const peak = kind === "music" ? number(/"input_tp"\s*:\s*"([-\d.]+)"/) : number(/max_volume:\s*([-\d.]+) dB/);
