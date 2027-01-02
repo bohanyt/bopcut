@@ -169,7 +169,7 @@ function Open-Window {
 # comes from the editor.
 if ($Times) {
 	function Get-Ends { @(Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "Download to .*: \w+" }) }
-	$stood = 0
+	$stood = $untold = 0
 	for ($n = 1; $n -le $Times; $n++) {
 		try {
 			if (-not $first -or $first.HasExited) {
@@ -213,10 +213,15 @@ if ($Times) {
 			$first = $null
 			Start-Sleep 2
 		}
-		Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "stands still" } | ForEach-Object { "    $_" }
+		$odd = @(Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "stands still|does not say so" })
+		if ($odd) {
+			$untold++
+			$odd | ForEach-Object { "    $_" }
+			Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 } | ForEach-Object { "    $($_.Name) has $((Get-Item $_.FullName -Stream * | ForEach-Object { "$($_.Stream) $($_.Length)" }) -join ', ')" }
+		}
 		Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 -or $_.Name -match "crdownload|\.tmp$" } | Remove-Item -Force -ErrorAction SilentlyContinue
 	}
-	"$stood of $Times stood still"
+	"$stood of $Times stood still, and $untold were whole without a word of the browser"
 	exit [int]($stood -gt 0)
 }
 

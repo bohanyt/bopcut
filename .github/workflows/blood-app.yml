@@ -303,7 +303,7 @@ jobs:
         run: |
           npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
           $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
-          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures" -Times 15 -Kind ${{ matrix.kind }} -Net ${{ matrix.net }}
+          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures" -Times 70 -Kind ${{ matrix.kind }} -Net ${{ matrix.net }}
 
       - name: Keep the pictures and the logs
         if: always()
