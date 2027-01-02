@@ -207,10 +207,12 @@
 .cards .panel .choice select { padding: 0 12px; }
 .cards .panel .buttons button { height: 30px; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .cards .panel .buttons button:hover { background: var(--button); }
-.cards .panel button.pick:not([aria-pressed="true"]) { height: 30px; border: 1px solid var(--line); border-radius: 8px; background: none; }
-.cards .panel button.pick:not([aria-pressed="true"]):hover { background: var(--button); }
+/* As large pressed as not, and no more particular than phone.css, which makes it larger for a finger. */
+.cards .panel button.pick { height: 30px; border: 1px solid var(--line); border-radius: 8px; }
+.cards .panel button.pick:where(:not([aria-pressed="true"])) { background: none; }
+.cards .panel button.pick:where(:not([aria-pressed="true"])):hover { background: var(--button); }
 /* Four of a kind: two and two, and not one alone under three. */
-.cards .panel .buttons:has(> [data-key^="voice:"]) { display: grid; grid-template-columns: 1fr 1fr; }
+.cards .panel .buttons:has(> [data-key^="voice:"]:last-child) { display: grid; grid-template-columns: 1fr 1fr; }
 .cards .panel button.signed { border: 0; }
 .cards .panel :is(.search input, input[type="search"]) { height: 30px; }
 

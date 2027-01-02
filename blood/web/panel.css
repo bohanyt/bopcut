@@ -142,7 +142,9 @@
 
 .panel .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Many of them stand in columns. */
-.panel .buttons:has(> :nth-child(6)) { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+.panel .buttons:has(> :nth-child(5)) { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+/* Five have longer names, which take one line. */
+.panel .buttons:has(> :nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(140px, 50% - 3px), 1fr)); }
 .panel .buttons button {
 	display: flex;
 	align-items: center;
