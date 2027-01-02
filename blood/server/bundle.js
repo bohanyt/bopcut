@@ -49,8 +49,8 @@ const PLACES = /^project\/(project\.json|kept\/[a-z][a-z0-9]*\.json|words\/[\p{L
 
 /** What is read of a file of the editor before this one: the text, the files, and what is known of them. */
 const PLACES_BEFORE = /^project\/(project\.json|thumbnail|media\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.[A-Za-z0-9]{1,5}|media\/_metadata\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json|versions\/(index\.json|\d{13,15}-[a-z]{1,9}\.json\.gz))$/;
-/** What else it holds, as its undo, is left where it is. */
-const LEFT_BEFORE = /^project\/[\w.-]+(\/[\w.-]+)?$/;
+/** What else it holds, as its undo and the waves of its sounds (`media/_waveforms/ID.0.bin`), is left where it is. */
+const LEFT_BEFORE = /^project(\/[\w.-]+){1,3}$/;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });

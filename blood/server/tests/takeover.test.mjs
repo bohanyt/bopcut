@@ -286,6 +286,11 @@ test("the file the other editor saves of a project opens here", TIME, async (t) 
 	const root = (await tempRoot(t)).replaceAll("\\", "/");
 	const folder = `${data}/projects/${id}`;
 	await writeFile(`${folder}/thumbnail`, smallWebp(180, 320, { more: 2000 }));
+	// It keeps the waves of what was heard there, and small pictures it made again.
+	for (const [name, what] of [["_waveforms", "0.bin"], ["_thumbnails", "json"]]) {
+		await mkdir(`${folder}/media/${name}`);
+		await writeFile(`${folder}/media/${name}/${file}.${what}`, "waves");
+	}
 	await keepVersions(folder, [{ name: "Day one", label: "Before the music" }]);
 	assert.deepEqual(await unpacked(await saved(folder, id), { root, makeHost, facts }), { id, name: 'A day: "one"', media: 1, missing: [] });
 	assert.deepEqual(await readdir(root), [id]);
