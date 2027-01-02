@@ -25,7 +25,8 @@ pub fn duplicate(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> V
             new.push((from.track.clone(), row))
         }
         let c = ready[k].clone()
-        c.name = "${c.name} (copy)"
+        // One without a name of its own is called by its file, and so is its copy.
+        if !c.name.is_empty() { c.name = "${c.name} (copy)" }
         let _ = put_new(mut w, move c, row)
     }
     finish(s, how, mut ids, move w)?

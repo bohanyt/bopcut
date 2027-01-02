@@ -11,6 +11,13 @@ test "duplicates are above everything, sound right below the main track" {
     assert out.tracks.overlay[0].clips[0].name == "w (copy)" && out.tracks.audio[0].audio_fx is .Some(fx) && fx.number("gain") == .Some(2.0)
 }
 
+test "the copy of a clip without a name has none either" {
+    let s = scene_of("main m: a 0-2")
+    s.tracks.main.clips[0].name = ""
+    let out = after(s, duplicate(s, steady(), mut fresh(), ["a"])?)?
+    assert out.tracks.overlay[0].clips[0].name == ""
+}
+
 test "links of copies go to copies" {
     let s = scene_of("text t: w 1-2\nvideo v: p 2-3\nmain m: a 0-2, b 2-5")
     s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")

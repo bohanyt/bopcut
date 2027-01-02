@@ -104,3 +104,38 @@ test "a text is kept as a template from its menu, and the page asks what it is c
     p.right_click(clip(1, 1))
     assert !p.app.lay_out().menu.any({ one => one.key == "template" })
 }
+
+test "a plain press on one of several selected clips leaves that one, and a drag takes them all" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.press_too(clip(1, 3))
+    assert p.picked() == "c2 c3"
+    let r = p.rect(clip(1, 3))
+    p.at(ui.engine.EV_DOWN, r.x + r.w / 2.0, r.y + 20.0)
+    assert p.picked() == "c2 c3"
+    p.at(ui.engine.EV_MOVE, r.x + r.w / 2.0 + 40.0, r.y + 20.0)
+    p.at(ui.engine.EV_UP, r.x + r.w / 2.0 + 40.0, r.y + 20.0)
+    assert p.picked() == "c2 c3"
+    p.letter('z', CTRL)
+    p.press(clip(1, 2))
+    assert p.picked() == "c2"
+}
+
+test "undo selects the clip that came back, and the whole one where a split is undone" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.key(DELETE, 0)
+    assert p.picked() == "" && !p.shows(clip(1, 2))
+    p.letter('z', CTRL)
+    assert p.picked() == "c2"
+    p.seek(4000)
+    p.letter('w', 0)
+    assert p.picked() != "c2" && p.picked() != ""
+    p.letter('z', CTRL)
+    assert p.picked() == "c2"
+    // What was selected and is still there stays selected.
+    p.key(DELETE, 0)
+    p.press(clip(1, 3))
+    p.letter('z', CTRL)
+    assert p.picked() == "c3"
+}

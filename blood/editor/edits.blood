@@ -388,6 +388,8 @@ fn Editor.undo(mut s: Editor) {
     s.renaming = .None
     let was = s.work.project.current_scene.clone()
     let step = s.takes("undo")
+    let scene = s.scene().id.clone()
+    let before = s.standing(scene)
     s.undo_step() catch {
         _why => {
             // The step stays done, and the next undo takes the one before it. It comes again after those.
@@ -397,6 +399,39 @@ fn Editor.undo(mut s: Editor) {
         }
     }
     s.follow_cut(was)
+    if s.work.project.current_scene == was { s.pick_undone(scene, before) }
+}
+
+/// Every clip of a scene, which undo may have taken away, with its track and its start, and whether it is selected.
+priv struct Standing { id: str, track: str, start: i64, picked: bool }
+priv fn Editor.standing(s: Editor, id: str) -> Vec<Standing> {
+    let out: Vec<Standing> = []
+    let scene = s.work.project.scene(id) ?? return out
+    for place in scene.track_places() {
+        if scene.track_at(place) is .Some(t) { for c in t.clips { out.push(Standing { id: c.id.clone(), track: t.id.clone(), start: c.start.ticks, picked: s.picked.contains(c.id) }) } }
+    }
+    out
+}
+
+/// What is selected after undo, when nothing of what was is there any more: the clips that came back, or where a part of
+/// a split one is gone the clip that is whole again. So the next key has something to work on.
+priv fn Editor.pick_undone(mut s: Editor, scene: str, before: Vec<Standing>) {
+    let now = s.standing(scene)
+    let here: Set<str> = Set.new()
+    for one in now { let _ = here.insert(one.id.clone()) }
+    if before.any({ one => one.picked && here.contains(one.id) }) { return }
+    let had: Set<str> = Set.new()
+    for one in before { let _ = had.insert(one.id.clone()) }
+    let back: Vec<str> = [one.id.clone() for one in now if !had.contains(one.id)]
+    if back.is_empty() {
+        for gone in before {
+            if !gone.picked { continue }
+            let here = s.work.project.scene(scene) ?? return
+            let t = here.track(gone.track) ?? continue
+            for c in t.clips { if c.start.ticks < gone.start && c.end().ticks > gone.start { back.push(c.id.clone()) } }
+        }
+    }
+    s.picked = set_of(move back)
 }
 
 fn Editor.redo(mut s: Editor) {

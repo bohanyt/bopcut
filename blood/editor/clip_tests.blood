@@ -70,3 +70,14 @@ test "a name of which only a letter or two would fit is left out" {
     // A name that does not fit gets all the room there is, and the page cuts it there.
     assert p.rect(title(2)).w == 48.0 && p.rect(title(3)).w == p.app.wide("Hi", p.app.theme.clip_text)
 }
+
+test "captions of a few words say how they begin where a film of a minute is seen whole" {
+    let main = track_json("m", "", "video", [clip_json(4, "", video("m1"), 0, 16000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(1, "little things", TEXT, 0, 700)])], main, [])]))
+    p.tell(kept("bopcut", "en"))
+    let row = root().child("cards").child("at timeline").child("card").child("tl").child("area").child("rows").child("lanes").child("track").index(0).child("clips")
+    let c = p.rect(row.child("clip c1"))
+    assert c.w == 26.5
+    let name = p.rect(row.child("clip c1").child("over").child("title").child("name"))
+    assert name.w > 15.0 && name.x >= c.x + 4.0 && name.x + name.w <= c.x + c.w
+}
