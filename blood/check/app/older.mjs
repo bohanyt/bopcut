@@ -4,7 +4,7 @@
 // stands in WORK as its installer leaves it, and its settings name FROM: nobody says where it is.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { everything } from "../../server/tests/older-kit.mjs";
 
@@ -40,7 +40,7 @@ try {
 	for (const { id, name } of others) {
 		const { text } = await (await fetch(`${at}/agent/do`, { method: "POST", body: JSON.stringify({ ops: [{ do: "takeover", id }] }) })).json();
 		console.log(`${name}: ${text}`);
-		assert.match(text, /project=\S+.*It is here now\./);
+		assert.match(text, /project=\S+[^]*It is here now\./);
 	}
 	const { projects } = await (await fetch(`${at}/projects?names=1`)).json();
 	assert.deepEqual(projects.map(({ name }) => name).sort(), there.projects.map(({ name }) => name).sort());
@@ -52,11 +52,13 @@ try {
 		for (const file of list) {
 			assert.equal((await fetch(`${at}/media/${id}/${file.id}`, { headers: { range: "bytes=0-99" } })).status, 206, file.name);
 			files += 1;
-			if (file.path && statSync(file.path).nlink > 1) linked += 1;
 		}
+		const own = `${work}/new/projects/${id}/media`;
+		if (list.length) for (const name of readdirSync(own)) if (statSync(`${own}/${name}`).nlink > 1) linked += 1;
 	}
+	assert.equal(linked, files, "every film is one file with two names: nothing was copied");
 	assert.deepEqual(await everything(from, true), before, "their folder is byte for byte as it was, its times too");
-	console.log(`PASS  ${projects.length} projects are here with ${files} files, ${linked} of them known to lie there under two names; ${Object.keys(before).length} files and folders there are as they were`);
+	console.log(`PASS  ${projects.length} projects are here with ${files} files, none of them copied; ${Object.keys(before).length} files and folders there are as they were`);
 } finally {
 	editor.kill();
 }

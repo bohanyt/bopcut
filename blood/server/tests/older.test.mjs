@@ -2,12 +2,15 @@
 // made-up folders:
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/older.test.mjs
 import assert from "node:assert/strict";
-import { appendFile, copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { existsSync, statSync } from "node:fs";
+import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { named } from "../bundle.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
+import { mediaHandler } from "../media-http.js";
 import { Older } from "../older.js";
 import { olderHandler } from "../older-http.js";
 import { Outside } from "../outside.js";
@@ -212,7 +215,36 @@ test("one that changed there since takes the place of the one here, and comes be
 	assert.deepEqual((await older.look()).projects, []);
 });
 
-test("a folder on another disk is played where it is, and a damaged project says why it stays", TIME, async (t) => {
+/** A folder on another disk than the checks' own, which Linux has in its memory. */
+const OTHER = "/dev/shm";
+const isOther = existsSync(OTHER) && statSync(OTHER).dev !== statSync(tmpdir()).dev;
+test("from another disk the files are played where they are, also after a start, and one that goes there is missing here", { ...TIME, skip: TIME.skip || (isOther ? false : "needs a second disk") }, async (t) => {
+	const data = await mkdtemp(`${OTHER}/older-`);
+	t.after(() => rm(data, { recursive: true, force: true }));
+	const { id, file } = await presentIn(data);
+	const film = `${data}/projects/${id}/media/${file}.mp4`;
+	const before = await everything(data, true);
+	const first = await editor(t, { env: { BOPENCUT_DATA: data } });
+	assert.deepEqual([(await first.older.take(id)).made, await readdir(`${first.root}/${id}/media`).catch(() => [])], ["new", []]);
+	assert.deepEqual(JSON.parse(await readFile(`${first.root}/${id}/kept/media.json`, "utf8")).files.map(({ path, copied }) => [path, copied]), [[film, undefined]]);
+	assert.deepEqual(await everything(data, true), before);
+	assert.deepEqual(first.agents.files.folders, [], "it is no folder that the person opened");
+	const status = async ({ agents, rooms }) => {
+		const web = await serve(rooms, { port: 0, also: [mediaHandler(agents)] });
+		const answer = await fetch(`http://127.0.0.1:${web.port}/media/${id}/${file}`, { headers: { range: "bytes=0-1" } });
+		await answer.arrayBuffer();
+		await web.close();
+		return answer.status;
+	};
+	assert.equal(await status(first), 206);
+	const second = await editor(t, { root: first.root });
+	assert.equal(await status(second), 206, "after a start");
+	await rm(film);
+	assert.ok((await status(second)) >= 400);
+	assert.deepEqual((await second.agents.tool("do", { project: id, ops: [{ do: "media.list" }] })).text.includes("MISSING"), true);
+});
+
+test("a damaged project says why it stays, and a folder is a way to name one", TIME, async (t) => {
 	const data = await tempRoot();
 	const { id } = await presentIn(data);
 	const { older, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
