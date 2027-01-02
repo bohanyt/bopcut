@@ -224,8 +224,11 @@ export default async function (page, check) {
 		await check("many projects that are copied leave the page its way to the editor", async () => {
 			// The browser has six connections to an address. What is followed keeps one as long as it is copied, and with
 			// all of them kept nothing else comes: no list, and no project that is opened.
-			const ids = ["film-0", "film-0-again", "film-1", "film-2", "film-3", "film-4"];
-			for (const take of ids.slice(3)) await fetch(`${editor.at}/older`, { method: "POST", headers: { origin: editor.at }, body: JSON.stringify({ take }) });
+			const ids = ["film-0", "film-0-again", "film-1", "film-4", "film-1-copy", "film-1-copy-2"];
+			for (const id of ids.slice(4)) {
+				const made = await (await fetch(`${editor.at}/projects/film-1`, { method: "POST", headers: { origin: editor.at }, body: '{"copy":true}' })).json();
+				equal(made.id, id, "a project more");
+			}
 			const copying = new Set(ids);
 			const held = new Map();
 			let most = 0;
