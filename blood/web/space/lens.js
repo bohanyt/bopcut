@@ -10,8 +10,9 @@ const WIDEST_BLUR = 0.03;
 const CORNER_REACH = 0.35;
 /** … and at most this share of the picture's height: seen from very near, a flat surface would be darkened by all that stands before it. */
 const WIDEST_CORNER = 0.15;
-/** The pictures of the glow, each half as large as the one before. */
+/** The pictures of the glow, each half as large as the one before. The first is half as large as a frame whose short side is `FRAME`, whatever is drawn: so a small preview glows as far as the file. */
 const GLOWS = 5;
+const FRAME = 1080;
 /** The last two sizes are kept: two compound clips in 3D with a lens each do not take them from each other in every frame. */
 const KEPT = 2;
 const EYE = new THREE.Camera();
@@ -67,7 +68,7 @@ void main() {
 
 const BLUR = `
 ${DEPTH}
-uniform sampler2D map; uniform vec2 pixel; uniform float focus; uniform float widest;
+uniform sampler2D map; uniform vec2 pixel; uniform float focus; uniform float widest; uniform float edge;
 varying vec2 at;
 // Half as wide again in front of the focus at most. What is about as far as the focus stays quite sharp.
 float widthAt(float z) { return widest * min(1.5, max(0.0, abs(z - focus) / z - 0.04)); }
@@ -83,7 +84,7 @@ void main() {
 		float z = distanceAt(p), width = widthAt(z);
 		// What is behind does not spill over what is sharp in front of it.
 		if (z > here) width = min(width, own * 2.0);
-		sum += mix(sum / weights, textureLod(map, p, 0.0), smoothstep(radius - 1.0, radius + 1.0, width)) * weight;
+		sum += mix(sum / weights, textureLod(map, p, 0.0), smoothstep(radius - edge, radius + edge, width)) * weight;
 		weights += weight;
 	}
 	gl_FragColor = sum / weights;
@@ -142,7 +143,7 @@ function newPasses() {
 	return {
 		corners: pass(CORNERS, { ...depth(), spread: new THREE.Vector2(), reach: CORNER_REACH, widest: WIDEST_CORNER }),
 		darken: pass(DARKEN, { ...depth(), map: null, corners: null, amount: 1 }),
-		blur: pass(BLUR, { ...depth(), map: null, focus: 1, widest: 1 }),
+		blur: pass(BLUR, { ...depth(), map: null, focus: 1, widest: 1, edge: 1 }),
 		bright: pass(BRIGHT, { map: null, from: 1 }),
 		soften: pass(SOFTEN, { map: null, pixel: new THREE.Vector2(), weight: 1 }),
 		add: pass(SOFTEN, { map: null, pixel: new THREE.Vector2(), weight: 1 }, true),
@@ -150,9 +151,9 @@ function newPasses() {
 	};
 }
 
-function letGo({ shown, depth, corners, glow }) {
+function letGo({ shown, depth, corners, glow, large }) {
 	depth.depthTexture.dispose();
-	for (const each of [shown, depth, corners, ...(glow ?? [])]) each?.dispose();
+	for (const each of [shown, depth, corners, ...(glow ?? []), ...(large ?? [])]) each?.dispose();
 }
 
 export class Lens {
@@ -168,7 +169,7 @@ export class Lens {
 		if (!one) {
 			const shown = new THREE.FramebufferTexture(width, height);
 			shown.minFilter = shown.magFilter = THREE.LinearFilter;
-			one = { shown, depth: new THREE.WebGLRenderTarget(width, height, { depthTexture: new THREE.DepthTexture(width, height) }), corners: null, glow: null };
+			one = { shown, depth: new THREE.WebGLRenderTarget(width, height, { depthTexture: new THREE.DepthTexture(width, height) }), corners: null, glow: null, large: null };
 		}
 		this.#kept.set(key, one);
 		for (const [oldest, unused] of this.#kept) {
@@ -188,6 +189,8 @@ export class Lens {
 		const passes = (this.#passes ??= newPasses());
 		const targets = this.#targets(width, height);
 		const { autoClear } = gl;
+		/** How many pixels are drawn for one of a frame whose short side is `FRAME`. */
+		const unit = Math.min(width, height) / FRAME;
 		const draw = (mesh, target, isClean = true) => {
 			gl.setRenderTarget(target);
 			gl.autoClear = isClean;
@@ -220,21 +223,25 @@ export class Lens {
 				draw(passes.darken, null);
 			}
 			if (blur > 0) {
-				tell(passes.blur, { map: take(), focus, widest: blur * WIDEST_BLUR * height });
+				tell(passes.blur, { map: take(), focus, widest: blur * WIDEST_BLUR * height, edge: unit });
 				draw(passes.blur, null);
 			}
 			if (glow > 0) {
-				targets.glow ??= Array.from({ length: GLOWS }, (_, i) => new THREE.WebGLRenderTarget(...[width, height].map((side) => Math.max(1, Math.round(side / 2 ** (i + 1)))), PLAIN));
+				const room = (share) => new THREE.WebGLRenderTarget(...[width, height].map((side) => Math.max(1, Math.round(side * share))), PLAIN);
+				targets.glow ??= Array.from({ length: GLOWS }, (_, i) => room(1 / unit / 2 ** (i + 1)));
+				// A picture that is much larger than the first of them is halved on its way there: no small light is missed.
+				targets.large ??= Array.from({ length: Math.max(0, Math.round(Math.log2(unit))) }, (_, i) => room(1 / 2 ** (i + 1)));
 				const sizes = targets.glow;
+				const down = [...targets.large, ...sizes];
 				const shown = take();
 				// A strong glow takes in lamps that a dark space shows less bright.
 				tell(passes.bright, { map: shown, from: 0.7 - 0.25 * glow });
-				draw(passes.bright, sizes[0]);
+				draw(passes.bright, down[0]);
 				const into = (mesh, from, to, weight) => {
 					tell(mesh, { map: from.texture, pixel: new THREE.Vector2(1 / from.width, 1 / from.height), weight });
 					draw(mesh, to, mesh !== passes.add);
 				};
-				for (let i = 1; i < GLOWS; i++) into(passes.soften, sizes[i - 1], sizes[i], 1);
+				for (let i = 1; i < down.length; i++) into(passes.soften, down[i - 1], down[i], 1);
 				for (let i = GLOWS - 1; i > 0; i--) into(passes.add, sizes[i], sizes[i - 1], 0.85);
 				tell(passes.glow, { map: shown, glow: sizes[0].texture, amount: glow * 0.7 });
 				draw(passes.glow, null);

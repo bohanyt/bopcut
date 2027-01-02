@@ -319,7 +319,7 @@ export class SpaceDrawing {
 			gl.autoClear = false;
 			for (const one of standing) line(one);
 			if (last.length || floor) render(SEE_THROUGH);
-			if (seen.look) this.#lens.draw(gl, seen.look, { camera, focus: seen.distance, width, height, drawDepth: () => render(SOLID) });
+			if (seen.look) this.#lens.draw(gl, seen.look, { camera, focus: seen.distance, width, height, drawDepth: () => this.#cards.forDepth(() => render(SOLID)) });
 		} finally {
 			gl.setRenderTarget(null);
 			Object.assign(gl, { toneMapping, toneMappingExposure, autoClear: true });

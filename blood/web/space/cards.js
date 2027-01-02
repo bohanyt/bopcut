@@ -9,6 +9,8 @@ import { fadedShadow } from "./lamps.js";
 
 /** From this much opacity on a point is solid. */
 const SOLID = 0.996;
+/** From this much on it counts for how far away things are, for the blur of a lens: else the soft edge of a letter would be as far away as what is behind it, and be blurred off. */
+const NEAR = 0.5;
 /** Drawings a card may go unused before it is let go of. */
 const KEEP = 8;
 
@@ -88,6 +90,7 @@ uniform float opacity;
 uniform sampler2D depthPicture;
 uniform float restDepth;
 uniform float asLight;
+uniform float solidFrom;
 varying vec2 vUv;
 #ifdef SHADED
 	${SHADE}
@@ -101,7 +104,7 @@ void main() {
 	#ifdef CASTER
 		${fadedShadow("color.a")}
 	#elif defined( SOLID )
-		if ( color.a < ${SOLID} ) discard;
+		if ( color.a < solidFrom ) discard;
 	#elif defined( BLENDED )
 		if ( color.a <= 0.0 ) discard;
 	#else
@@ -160,6 +163,7 @@ export class Cards {
 	#spare = new Map();
 	/** 1 while they are drawn into a picture that holds light, not colours: what a wet floor mirrors. */
 	#asLight = { value: 0 };
+	#solidFrom = { value: SOLID };
 
 	set areLight(is) {
 		this.#asLight.value = is ? 1 : 0;
@@ -202,6 +206,7 @@ export class Cards {
 				depthPicture: { value: null },
 				restDepth: { value: 1 },
 				asLight: this.#asLight,
+				solidFrom: this.#solidFrom,
 			};
 			const shape = isScreen ? { SCREEN: "" } : {};
 			const defines = { ...shape, ...(isShaded && { SHADED: "" }) };
@@ -246,6 +251,13 @@ export class Cards {
 		[material.blendSrc, material.blendDst, material.blendSrcAlpha, material.blendDstAlpha] = BLENDING[blend];
 		for (const each of [card.solid.material, material]) Object.assign(each, { polygonOffset: !isScreen && order > 0, polygonOffsetFactor: -0.02 * order, polygonOffsetUnits: -4 * order });
 		return card;
+	}
+
+	/** Runs `draw`, which draws the solid points for how far away they are. */
+	forDepth(draw) {
+		this.#solidFrom.value = NEAR;
+		draw();
+		this.#solidFrom.value = SOLID;
 	}
 
 	/** What the depth of a model that is drawn by itself goes into, for the card that shows it. */

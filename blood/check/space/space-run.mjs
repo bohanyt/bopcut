@@ -247,6 +247,16 @@ try {
 		t.check(sharp > 100 && soft < sharp / 3, "far from what it looks at the picture is blurred", `steps of ${sharp} and ${soft}`);
 		const brighter = await ask("darker", { a: "lens-none", b: "lens-glow", by: 8 });
 		t.check(brighter > 0.02, "bright things glow", `${(brighter * 100).toFixed(1)} % is brighter`);
+		// A preview is smaller than the file, and shows what the file will.
+		const half = { size: { width: 320, height: 180 }, isKept: false };
+		await drawn("half-none", [...row, camera({})], half);
+		await drawn("half-glow", [...row, camera({ cameraGlow: 100 })], half);
+		const halfBrighter = await ask("darker", { a: "half-none", b: "half-glow", by: 8 });
+		t.check(near(halfBrighter, brighter, brighter * 0.06), "and as far around them in a picture of half the size", `${(halfBrighter * 100).toFixed(1)} % is brighter there`);
+		const letters = [words("title", "Hill", { fontSize: 14 }), image("far", "corners.png", { z: -900, scaleX: 1.2, scaleY: 1.2 }), camera({ cameraBlur: 80 })];
+		const white = async (name, more) => (await drawn(name, letters, { isKept: false, ...more }), (await where(name, [255, 255, 255], 60)).share);
+		const [whole, small] = [await white("letters"), await white("letters-half", half)];
+		t.check(whole > 0.004 && near(small, whole, whole * 0.08), "letters before something blurred keep their width at half the size", `${(whole * 100).toFixed(2)} % is white, at half the size ${(small * 100).toFixed(2)} %`);
 		const darker = await ask("darker", { a: "lens-corners", b: "lens-none", by: 8 });
 		t.check(darker > 0.002 && darker < 0.3, "it is darker where things meet", `${(darker * 100).toFixed(1)} %`);
 		const bright = [model("ball", "ball.glb", { scaleX: 0.5, scaleY: 0.5 }), light("sun", { z: 500, lightIntensity: 12 })];
