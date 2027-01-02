@@ -39,6 +39,33 @@ async function record(page) {
 }
 const endRecord = (page) => page.evaluate(() => void import("/web/recording.js").then(({ recordKey }) => recordKey()));
 const recorderOf = (page) => page.evaluate(() => import("/web/recording.js").then((one) => one.recordingNow()));
+/** What the browser stored of the takes that are not in a project: how long each is, where time jumps in it, how loud its pieces are. */
+const storedOf = (page) =>
+	page.evaluate(async () => {
+		const ask = (request) => new Promise((done, fail) => Object.assign(request, { onsuccess: () => done(request.result), onerror: () => fail(request.error) }));
+		const store = await ask(indexedDB.open("bopcut-voice"));
+		const pieces = await ask(store.transaction("pieces").objectStore("pieces").getAll());
+		store.close();
+		return Object.entries(Object.groupBy(pieces, ({ take }) => take)).map(([, all]) => {
+			const jumps = all.flatMap(({ ms, frame }, i) => (i && Math.abs(ms - all[i - 1].ms) > 1000 ? [`${Math.round(ms - all[i - 1].ms)} ms and ${frame - all[i - 1].frame} frames before piece ${i}`] : []));
+			const loud = all.map(({ samples }) => samples.reduce((most, one) => Math.max(most, Math.abs(one)), 0));
+			return `${all.length} pieces, ${loud.filter((one) => one > 100).length} with a voice, ${loud.filter((one) => !one).length} of zeros; jumps: ${jumps.join(", ") || "none"}`;
+		});
+	});
+/** How loud the browser's microphone is for a second, without the editor's recorder. 0 is silence. */
+const plainMicrophone = (page) =>
+	page.evaluate(async () => {
+		const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, autoGainControl: false, noiseSuppression: false } });
+		const context = new AudioContext();
+		const meter = new AnalyserNode(context, { fftSize: 32768 });
+		context.createMediaStreamSource(stream).connect(meter);
+		await new Promise((done) => setTimeout(done, 1200));
+		const heard = new Float32Array(meter.fftSize);
+		meter.getFloatTimeDomainData(heard);
+		for (const track of stream.getTracks()) track.stop();
+		await context.close();
+		return heard.reduce((most, one) => Math.max(most, Math.abs(one)), 0);
+	});
 const voiceSays = (page) => page.evaluate(() => [...document.querySelectorAll("#voice-before, #voice-during, #voice-after, #note")].filter((one) => one.checkVisibility()).map((one) => one.textContent).join(" | "));
 
 /** Opens the export of a film for a file in the browser's own folder, and presses it. */
@@ -501,10 +528,12 @@ const PARTS = {
 				ask("-Ahead -600");
 				return `${still}, ${textsOf(JSON.parse(made)).length} texts`;
 			});
-			await says("asleep during a recording: what was said until then is kept, and no hour of silence", async () => {
-				// Once is luck: what hangs after a sleep hangs only sometimes.
+			// Once is luck: what hangs after a sleep hangs only sometimes. ROUNDS of the workflow looks more often.
+			const rounds = Number(process.env.ROUNDS) || 4;
+			const silent = [];
+			for (let begin = 0; begin < rounds; begin += 4) await says(`asleep during a recording${rounds > 4 ? `, from round ${begin + 1}` : ""}: what was said until then is kept, and no hour of silence`, async () => {
 				const all = [];
-				for (let round = 0; round < 4; round += 1) {
+				for (let round = begin; round < Math.min(rounds, begin + 4); round += 1) {
 					const other = await editor.make(`Sleep ${round}`);
 					const page = await openProject(chrome, editor, other);
 					await record(page);
@@ -514,16 +543,18 @@ const PARTS = {
 					const said = await voiceSays(page);
 					ask("-Ahead -600");
 					await until(async () => voices(await editor.project(other)).length === 1, "the take").catch(async (error) => {
-						throw Error(`${error.message}, round ${round + 1}. The recorder: ${await recorderOf(page)}, "${await voiceSays(page)}", ${JSON.stringify(await told(page))}`);
+						throw Error(`${error.message}, round ${round + 1}. The recorder: ${await recorderOf(page)}, "${await voiceSays(page)}", ${JSON.stringify(await told(page))}. Stored: ${(await storedOf(page)).join("; ")}`);
 					});
 					const [long] = voices(await editor.project(other));
 					assert.match(said, /computer slept/, said);
 					assert.ok(long > 2 && long < 20, `it is ${long} s long`);
 					all.push(long.toFixed(1));
+					if (rounds > 4) silent.push(!(await plainMicrophone(page)));
 					await page.close();
 				}
 				return `${all.join(", ")} s`;
 			});
+			if (silent.length) console.log(`      the browser's own microphone was silent in ${silent.filter(Boolean).length} of ${silent.length}`);
 			await says("the clock goes back during a recording", async () => {
 				const other = await editor.make("Clock");
 				const page = await openProject(chrome, editor, other);

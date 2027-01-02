@@ -9,6 +9,9 @@ on:
       part:
         description: only these jobs, such as "setup newcomer" (linux, windows, window, safe, setup, newcomer, takeover), or nothing for all
         default: ''
+      rounds:
+        description: with "safe", only the computer that sleeps, and so many recordings there
+        default: ''
   push:
     branches: ['blood-host', 'blood-host-*', 'blood-gabung']
 
@@ -280,7 +283,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [kill, broken, stick, full, together, sleep, cut, away, update]
+        part: ${{ fromJSON(inputs.rounds && '["sleep"]' || '["kill", "broken", "stick", "full", "together", "sleep", "cut", "away", "update"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -295,6 +298,8 @@ jobs:
 
       - name: Lose nothing
         shell: powershell
+        env:
+          ROUNDS: ${{ inputs.rounds }}
         run: |
           npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
           $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
