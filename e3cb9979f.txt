@@ -1,4 +1,4 @@
-try-wtrash e3cb9979fd35cdd6f3127af3c98898b19b46a578 running 2027-01-02T11:22:01Z -
+try-wtrash e3cb9979fd35cdd6f3127af3c98898b19b46a578 red 2027-01-02T11:22:01Z 2027-01-02T11:34:05Z
 second pass from 2027-01-02T11:22:01Z for what the first had no time for
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
@@ -40,4 +40,19 @@ green subject shots 40s
 green subject spoken 30s
 green subject texts 34s
 green subject tracks 11s
+red subject shared (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  what takes space: the largest first, a file nothing uses goes, and one that is there twice is merged  (page.waitForTimeout: Target page, context or browser has been closed)  at shared.mjs:669
+    ! FAIL  the subject ran to its end  (browserContext.close: Target page, context or browser has been closed)  at shared.mjs:700
+    ! 20 checks, 2 failed, 54 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    a font file comes into the bin, and goes on the selected text
+    |   ok    a pack that is put there while the page is open has its style and its font, and the font is drawn
+    |   ok    a rule for the AI is written, is still there in another tab, and goes
+    |   ok    the page of projects has those of the server: one is saved as a file, deleted, and opened from its file
+    |   FAIL  what takes space: the largest first, a file nothing uses goes, and one that is there twice is merged  (page.waitForTimeout: Target page, context or browser has been closed)  at shared.mjs:669
+    |   ok    no errors in the other tabs
+    |   FAIL  the subject ran to its end  (browserContext.close: Target page, context or browser has been closed)  at shared.mjs:700
+    |   shared took 53.4 s
+    | 
+    | 20 checks, 2 failed, 54 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 not run (time): subject waves, subject words, space joints, subject clips, space letters, subject like, subject files, subject lines, subject together, subject captions, subject stills, subject editing, subject stored, space building, sources video, sound, sources cutout, subject times, subject parts, subject cards, sources letgo, subject dropped, subject phone-panels, subject long, subject panels, sources keeps, subject film, space still, sources formats, subject notes, sources light, subject away, subject moments, subject sounds, subject text, subject shapes, subject phone-film, subject together-film, subject kept, subject voices, sources show, subject pictures, sources pictures, sources shapes, space characters, subject box, subject heard-words, subject preview, sources hour, subject again, space smooth, subject start, subject graphics, space answer, sources export, sources process, subject phone, sound, as nodes, space space, sources look, subject keys, sources text, subject scenes, subject rests, subject first, sources sound, sources long, sources colours, subject scrub, space film, subject styles, subject chrome, subject new-voice, space acted, subject marks, subject many, space model, space film3d, sources server, subject speed
