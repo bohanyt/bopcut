@@ -124,7 +124,7 @@ export async function packed(id, text, { outside, files, media = true }) {
 	if (bin) {
 		const told = [];
 		const { removed: _away, ...rest } = bin;
-		for (const { path, copied: _, ...file } of bin.files ?? []) {
+		for (const { path, copied: _, original: _made, ...file } of bin.files ?? []) {
 			// Where it was is nobody else's: its name is enough to look for it.
 			const one = { ...file, path: basename(String(path ?? "")) };
 			told.push(one);
@@ -317,7 +317,7 @@ async function checked(list, got, { root, beside, makeHost, facts, has }) {
 		let value = JSON.parse(decoder.decode(body));
 		if (path === "project/kept/media.json") {
 			// A file that did not come along has only its name: it is missing, and can be found again.
-			value = { ...value, removed: undefined, files: (value.files ?? []).map(sentFile).map(({ path: was, copied: _, ...file }) => (told.has(file.id) ? { ...file, path: `${root}/${id}/media/${told.get(file.id)}`, copied: true } : { ...file, path: basename(String(was ?? "")) })) };
+			value = { ...value, removed: undefined, files: (value.files ?? []).map(sentFile).map(({ path: was, copied: _, original: _made, ...file }) => (told.has(file.id) ? { ...file, path: `${root}/${id}/media/${told.get(file.id)}`, copied: true } : { ...file, path: basename(String(was ?? "")) })) };
 		}
 		// An agent takes the brief for the person's own words, and these may be somebody else's (brief.js).
 		if (path === "project/kept/brief.json") value = { ...value, sent: true };
