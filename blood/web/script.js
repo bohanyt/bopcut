@@ -9,6 +9,7 @@ import { newVoice } from "./new-voice.js";
 import { canKeep, chooseLine, countNow, dropTake, endedAt, isWholeScript, listen, markLine, recordAgain, recorderTells, recordingNow, recordLine, recordScript, saveTake, startOver, tryAgain } from "./recording.js";
 import { endOfLine, repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
 import { sign } from "./signs.js";
+import { holdUpdate } from "./updates.js";
 import { againTip, isLow, isTrouble, lineTip, listenTip, overTip, retryName, toldLine } from "./voice-card.js";
 import { oddLines } from "./voice/lines.js";
 import { say } from "./words.js";
@@ -56,11 +57,11 @@ export const scriptLine = () => at;
 export const showLine = (line) => goTo(line);
 /** The line with this code, also when the text is not there yet. */
 export function findLine(code) {
-	sought = code;
-	const line = lines.findIndex((one) => one.code === code);
+	const line = script.of === openId() ? lines.findIndex((one) => one.code === code) : -1;
+	sought = line < 0 ? { of: openId(), code } : null;
 	if (line >= 0) goTo(line);
 }
-let sought = "";
+let sought = null;
 export const scriptText = () => script.coded ?? "";
 /**
  * Where the line goes that is shown, in ticks: after all that are above it in the script, or before those below it. Null
@@ -121,12 +122,20 @@ const named = (element, name) => {
 const leaves = (event) => event.preventDefault();
 const isUnsaved = () => [...typed.values()].some(({ text, from }) => text !== from);
 holdClose("typed", isUnsaved);
+/** Set while it is so: an update of the editor loads the page again, and waits for it. */
+let letGo = null;
 
 function keepTyped(edit, of = script.of) {
 	if (edit) typed.set(of, edit);
 	else typed.delete(of);
-	if (isUnsaved()) addEventListener("beforeunload", leaves);
-	else removeEventListener("beforeunload", leaves);
+	if (isUnsaved()) {
+		addEventListener("beforeunload", leaves);
+		letGo ??= holdUpdate("typed");
+	} else {
+		removeEventListener("beforeunload", leaves);
+		letGo?.();
+		letGo = null;
+	}
 }
 
 export function scriptCard(place, surface) {
@@ -546,8 +555,8 @@ export function scriptCard(place, surface) {
 
 	/** The text was just opened: it stands at the line of a take that waits, or behind the last one that was said. */
 	function goOn() {
-		const waits = lines.findIndex(({ code }) => code && code === sought);
-		sought = "";
+		const waits = sought?.of === script.of ? lines.findIndex(({ code }) => code === sought.code) : -1;
+		sought = null;
 		const next = Math.max(-1, ...said.keys()) + 1;
 		at = waits >= 0 ? waits : next < lines.length ? next : 0;
 		mark();
@@ -595,11 +604,10 @@ export function scriptCard(place, surface) {
 	/** The text to type in, at the end of the line that is shown, which stands in the middle. */
 	function correct() {
 		const text = script.coded ?? "";
-		const end = endOfLine(text, at);
 		type(text);
-		// How far down it is: as high as the text before it.
-		field.value = text.slice(0, end);
-		const down = field.scrollHeight;
+		// How far down it is: as high as the text before it. A field counts the end of a line as one letter, also in a file from Windows.
+		field.value = text.slice(0, endOfLine(text, at));
+		const [down, end] = [field.scrollHeight, field.value.length];
 		field.value = text;
 		field.setSelectionRange(end, end);
 		field.scrollTop = down - field.clientHeight / 2;

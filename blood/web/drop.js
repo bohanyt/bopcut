@@ -2,6 +2,7 @@
 import { arrive } from "./arrive.js";
 import { ready, send } from "./bridge.js";
 import { bringIn, newDrop, placeFile, placeFiles, takeTicket } from "./bin.js";
+import { choose } from "./chosen.js";
 import { openDropped } from "./dropped-folders.js";
 import { draggedIn, holdsFiles } from "./drop-parse.js";
 import { bringPicture, takeLink } from "./links.js";
@@ -35,6 +36,11 @@ export function acceptDrops(surface) {
 		event.preventDefault();
 		showNothing();
 		if (!ready()) return;
+		// What was let go there is what the next keys are for, and no file of Media any more.
+		if (isOn(surface, event)) {
+			choose([]);
+			surface.focus({ preventScroll: true });
+		}
 		const tile = event.dataTransfer.getData(TILE);
 		if (tile) {
 			if (isOn(surface, event)) putTile(JSON.parse(tile), positionIn(surface, event), event.altKey);

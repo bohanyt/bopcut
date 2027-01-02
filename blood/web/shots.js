@@ -27,7 +27,11 @@ const clock = (ticks) => {
 };
 
 let card = null;
-/** What the card is open for: `{ fields, host, stop, rows, cuts, off, seen }`. `rows` is null while it looks. */
+/**
+ * What the card is open for: `{ fields, host, stop, rows, cuts, off, seen, again }`. `rows` is null while it looks. `cuts` has
+ * the `at` of each in ticks of the timeline and its second in the `file`; `off` those seconds of the cuts that stay out, as
+ * the clip may move meanwhile. `again`: what was seen is of no use any more, and has to be looked for once more.
+ */
 let now = null;
 
 function build() {
@@ -54,7 +58,7 @@ function build() {
 	const close = make("button", { type: "button", textContent: say("Cancel", "Batal") });
 	close.addEventListener("click", shut);
 	const go = make("button", { type: "button", className: "go" });
-	go.addEventListener("click", divide);
+	go.addEventListener("click", () => (now?.again ? lookAgain() : divide()));
 	const section = make("section", { className: "speech shots", ariaLabel: title() }, make("header", {}, make("h2", { textContent: title() }), small), make("div", { className: "inside" }, line, settings, list), make("footer", {}, close, go));
 	// A key that is pressed here is not one for the timeline.
 	section.addEventListener("keydown", (event) => event.stopPropagation());
@@ -83,10 +87,10 @@ function shut() {
 /** Opens the card for what `moments.press` answered, and looks through the clip. */
 export async function openShots(got) {
 	card ??= build();
-	if (now?.fields.clip === got.clip && projectHost() === now.host) return card.room.open();
+	if (now?.fields.clip === got.clip && projectHost() === now.host && !now.again) return card.room.open();
 	shut();
 	const { v: _v, do: _do, mode: _m, ...fields } = got.send;
-	const mine = (now = { fields, host: projectHost(), stop: new AbortController(), rows: null, cuts: [], off: new Set(), seen: -1 });
+	const mine = (now = { fields, host: projectHost(), stop: new AbortController(), rows: null, cuts: [], off: new Set(), seen: -1, again: false });
 	const { room, line, settings, go } = card;
 	const said = (share) => say(`Looking through it: ${Math.floor(share * 100)}%`, `Sedang dicari: ${Math.floor(share * 100)}%`);
 	settings.hidden = true;
@@ -120,9 +124,28 @@ export async function openShots(got) {
 	} catch (error) {
 		if (now !== mine) return;
 		room.progress(null);
-		line.textContent = error.message;
+		offerAgain(error.message);
 		if (room.element.hidden) send({ kind: "note", text: `${title()}: ${error.message}` });
 	}
+}
+
+/** Says why there is nothing to divide, and the button looks once more. */
+function offerAgain(why) {
+	now.again = true;
+	now.cuts = [];
+	mark("", [], []);
+	card.line.textContent = why;
+	card.list.replaceChildren();
+	card.go.hidden = card.go.disabled = false;
+	card.go.textContent = say("Look again", "Cari lagi");
+}
+
+/** Asks as the menu did, for the clip as it is now. */
+function lookAgain() {
+	const { scene, clip, lang } = now.fields;
+	const answer = (sharedSeat() ?? projectHost()).message("moments.press", { place: "settings", scene, clips: [clip], key: `shots:${clip}`, lang });
+	if (answer.ok && answer.got?.send) openShots(answer.got);
+	else card.line.textContent = answer.why ?? "";
 }
 
 /** What goes with the message beside what it is about. */
@@ -137,50 +160,55 @@ function count() {
 		chosen.textContent = key === "sensitivity" ? String(wish[key]) : say(`${wish[key].toFixed(1)} s`, `${wish[key].toFixed(1).replace(".", ",")} dtk`);
 	}
 	const answer = (sharedSeat() ?? projectHost()).message(MESSAGE, { ...given(), try: true });
-	now.why = answer.ok ? "" : answer.why;
-	now.cuts = answer.got?.ticks ?? [];
+	if (!answer.ok) return offerAgain(answer.why);
+	now.again = false;
+	now.left = answer.got.left ?? 0;
+	now.cuts = answer.got.ticks.map((at, i) => ({ at, file: answer.got.file[i] }));
 	show();
 }
 
 /** The list, its line and the button, and the marks on the clip. */
 function show() {
-	const { cuts, off, fields } = now;
-	const kept = cuts.filter((at) => !off.has(at));
-	card.line.textContent = now.why || (cuts.length ? say(`${cuts.length} ${cuts.length === 1 ? "cut" : "cuts"} found`, `${cuts.length} potongan ditemukan`) : say("No other shot in it. Fainter cuts come with more sensitivity.", "Tidak ada shot lain. Naikkan kepekaan untuk yang lebih samar."));
+	const { cuts, off, fields, left } = now;
+	const kept = cuts.filter(({ file }) => !off.has(file));
+	const found = cuts.length ? say(`${cuts.length} ${cuts.length === 1 ? "cut" : "cuts"} found`, `${cuts.length} potongan ditemukan`) : say("No other shot in it. Fainter cuts come with more sensitivity.", "Tidak ada shot lain. Naikkan kepekaan untuk yang lebih samar.");
+	card.line.textContent = left ? `${found}. ${say(`${left} more come after these`, `${left} lagi sesudah ini`)}` : found;
 	card.go.disabled = !kept.length;
 	card.go.textContent = kept.length ? into(kept.length + 1) : title();
 	card.list.replaceChildren(
-		...cuts.map((at) => {
-			const box = make("input", { type: "checkbox", checked: !off.has(at) });
+		...cuts.map(({ at, file }, i) => {
+			const box = make("input", { type: "checkbox", checked: !off.has(file) });
 			box.addEventListener("change", () => {
-				if (box.checked) off.delete(at);
-				else off.add(at);
+				if (box.checked) off.delete(file);
+				else off.add(file);
 				const { scrollTop } = card.list.parentElement;
 				show();
 				card.list.parentElement.scrollTop = scrollTop;
-				card.list.querySelectorAll("input")[cuts.indexOf(at)]?.focus({ preventScroll: true });
+				card.list.querySelectorAll("input")[i]?.focus({ preventScroll: true });
 			});
 			const see = make("button", { type: "button", textContent: say("Show", "Lihat"), ariaLabel: `${say("Show", "Lihat")} ${clock(at)}` });
 			see.addEventListener("click", () => send({ kind: "go", scene: fields.scene, at }));
 			return make("li", {}, make("label", {}, box, make("span", { className: "time", textContent: clock(at) })), see);
 		}),
 	);
-	mark(fields.clip, cuts, cuts.map((at) => off.has(at)));
+	mark(fields.clip, cuts.map(({ at }) => at), cuts.map(({ file }) => off.has(file)));
 }
 
 async function divide() {
 	if (!now?.rows || card.go.disabled) return;
+	// Where the cuts are at this moment.
+	count();
 	const mine = now;
-	const { cuts, off } = mine;
-	const skip = cuts.filter((at) => off.has(at)).map((at) => at / SECOND);
+	if (mine.again) return;
+	const skip = mine.cuts.filter(({ file }) => mine.off.has(file)).map(({ at }) => at / SECOND);
 	card.go.disabled = true;
 	try {
-		const { parts } = await post(MESSAGE, { ...given(), ...(skip.length && { skip }) });
+		const { parts, left } = await post(MESSAGE, { ...given(), ...(skip.length && { skip }) });
 		if (now === mine) shut();
 		// Each by itself, and none twice: that would take it out again, as one of a group that is chosen already.
 		tell({ kind: "pickIn", clips: parts, more: false });
 		for (const part of parts) if (!where().picked.includes(part)) tell({ kind: "pickIn", clips: [part], more: true });
-		send({ kind: "note", text: say(`Split into ${parts.length} clips`, `Dibagi jadi ${parts.length} klip`) });
+		send({ kind: "note", text: `${say(`Split into ${parts.length} clips`, `Dibagi jadi ${parts.length} klip`)}${left ? say(`. ${left} cuts are left in the last one`, `. Sisa ${left} potongan di klip terakhir`) : ""}` });
 	} catch (error) {
 		if (now !== mine) return;
 		card.line.textContent = error.message;

@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { brotliCompressSync, constants } from "node:zlib";
 import { choose } from "../../app/choose.js";
-import { putWindow } from "../../app/own-window.js";
 import { NODE, Shelf } from "../../app/shelf.js";
-import { SYSTEM, Updates } from "../../app/updates.js";
+import { saidOf, SYSTEM, Updates } from "../../app/updates.js";
+import { indonesianOf } from "../../web/refusals.js";
 import { tempRoot } from "./setup.mjs";
 import { A, B, C, EDITOR, everything, id, linkFolder, makeHome, makeVersion, put, runner, STOP } from "./shelf-kit.mjs";
 
@@ -53,6 +53,7 @@ async function makeSite(t) {
 		site.asked.push(request.url);
 		site.headers.push(request.headers);
 		const bytes = site.files.get(request.url);
+		if (site.answer?.(request, response, bytes)) return undefined;
 		if (!bytes) return response.writeHead(404).end();
 		// In two parts, so that there is a middle.
 		response.write(bytes.subarray(0, bytes.length >> 1));
@@ -65,14 +66,14 @@ async function makeSite(t) {
 }
 
 /** A program with version A of the made-up editor, which looks at `site`. */
-async function makeProgram(t, site, { home, spare = 0 } = {}) {
+async function makeProgram(t, site, { home, spare = 0, quiet } = {}) {
 	const own = home ?? (await makeHome());
 	const shelf = new Shelf(own);
 	makeVersion(own, A, { more: { "notices/LICENSE": "free", "blood/node_modules/a/b.js": "export {};", "blood/node_modules/a/empty.js": "" } });
 	shelf.say({ now: A, before: null, good: true });
 	const data = await tempRoot();
 	const log = [];
-	const updates = new Updates({ shelf, id: A, source: site?.source, data, spare, say: (line) => log.push(line) });
+	const updates = new Updates({ shelf, id: A, source: site?.source, data, spare, quiet, say: (line) => log.push(line) });
 	t.after(() => updates.close());
 	return { home: own, shelf, updates, log, data, node: join(own, "app", NODE) };
 }
@@ -116,49 +117,26 @@ test("a newer version is fetched, and only what is another; it waits for the per
 	assert.ok(existsSync(join(home, "app", "start.js")));
 });
 
-test("the window of the version that runs takes the place of another one, forwards and back", TIME, async (t) => {
-	const { home, shelf, updates, log } = await makeProgram(t, null);
-	const windowOf = (name) => ({ "window/bopcut.exe": `exe of ${name}`, "window/Some.Part.dll": "the same dll", "window/bopcut.exe.config": `config of ${name}`, "window/else.js": "not a part of it" });
-	const now = () => Object.fromEntries(readdirSync(home).filter((name) => name !== "app" && name !== "versions").filter((name) => !name.includes(".old")).sort().map((name) => [name, readFileSync(join(home, name), "utf8")]));
-	const has = (name) => ({ "Some.Part.dll": "the same dll", "bopcut.exe": `exe of ${name}`, "bopcut.exe.config": `config of ${name}` });
-	// A version without one changes nothing.
-	writeFileSync(join(home, "bopcut.exe"), "exe of A");
+test("whenever the power fails in an update, what the shortcuts lead to is as the setup left it", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { home, shelf, updates } = await makeProgram(t, site);
+	for (const name of ["bopcut.exe", "Some.Part.dll", "bopcut.exe.config"]) put(join(home, name), `${name} of the setup`);
+	const besides = () => Object.fromEntries(readdirSync(home).filter((name) => name !== "versions" && name !== "app").map((name) => [name, [readFileSync(join(home, name), "utf8"), statSync(join(home, name)).ino]]));
+	const before = besides();
+	site.files = release(B, { parts: partsOf(B, [["window/bopcut.exe", Buffer.from("another window")], ["window/Some.Part.dll", Buffer.from("another part")]]) });
+	// It comes, it runs and tidies up, and the same on the way back: no step writes there, so none can be cut in two.
+	await updates.look();
+	assert.deepEqual(besides(), before);
+	updates.change(B);
+	shelf.say({ ...shelf.current(), good: true });
+	const newer = new Updates({ shelf, id: B, source: site.source, data: await tempRoot(), spare: 0, say: () => {} });
+	await newer.tidy();
+	assert.deepEqual(besides(), before);
+	assert.equal(readFileSync(shelf.at(B, "window", "bopcut.exe"), "utf8"), "another window");
+	newer.change(A);
+	shelf.say({ ...shelf.current(), good: true });
 	await updates.tidy();
-	assert.deepEqual([now(), log], [{ "bopcut.exe": "exe of A" }, []]);
-	makeVersion(home, B, { more: windowOf("B") });
-	makeVersion(home, C, { more: windowOf("C") });
-	assert.equal(putWindow(shelf, B), true);
-	assert.deepEqual(now(), has("B"));
-	assert.equal(readFileSync(join(home, "bopcut.exe.old"), "utf8"), "exe of A", "the one before stays until the next start");
-	assert.equal(putWindow(shelf, B), false, "it is there already");
-	assert.ok(!existsSync(join(home, "bopcut.exe.old")));
-	assert.equal(putWindow(shelf, C), true);
-	assert.deepEqual(now(), has("C"));
-	assert.equal(putWindow(shelf, B), true);
-	// One that is still in use, as a folder here, which can't be deleted as a file: nothing is half done.
-	const held = [".old", ".old2", ".old3"].map((end) => join(home, `bopcut.exe${end}`));
-	putWindow(shelf, B);
-	for (const one of held) mkdirSync(one);
-	assert.equal(putWindow(shelf, C), false);
-	for (const one of held.slice(1)) rmdirSync(one);
-	// With another name free it goes: forwards and back while one window is open.
-	assert.equal(putWindow(shelf, C), true);
-	assert.equal(putWindow(shelf, B), true);
-	rmdirSync(held[0]);
-	assert.deepEqual(now(), has("B"));
-	// A file of the version is not the one of its list: the window stays as it is.
-	writeFileSync(shelf.at(C, "window", "bopcut.exe"), "another");
-	assert.throws(() => putWindow(shelf, C), /not the one of the list/);
-	assert.deepEqual(now(), has("B"));
-	// The editor does it itself, for the version that runs and came up.
-	makeVersion(home, A, { more: windowOf("A") });
-	shelf.say({ now: A, before: B, good: false });
-	await updates.tidy();
-	assert.deepEqual(now(), has("B"));
-	shelf.say({ now: A, before: B, good: true });
-	await updates.tidy();
-	assert.deepEqual(now(), has("A"));
-	assert.match(log.join("\n"), /opens the next time/);
+	assert.deepEqual(besides(), before);
 });
 
 test("switched off it asks nobody, and without an address there is nothing to look at", TIME, async (t) => {
@@ -235,6 +213,97 @@ test("whatever is not as the signed list says is refused, with a line in the log
 	assert.equal(updates.waits(), B);
 });
 
+test("a person reads what it means for them, in both languages, and never that an older one is the newest", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, shelf, log, home } = await makeProgram(t, site, { quiet: 400 });
+	const reads = async (what, files, line) => {
+		site.files = files;
+		const why = await updates.look({ asked: true });
+		if (line === null) return assert.equal(why, null, what);
+		assert.match(why ?? "", line, what);
+		assert.match(why, /^[A-Z].*[a-z]/, what);
+		assert.ok(indonesianOf(why), `${what}: "${why}" has no Indonesian line`);
+		return undefined;
+	};
+	const AWAY = /does not answer now/;
+	const WRONG = /no whole version/;
+	await reads("nothing there", new Map(), AWAY);
+	await reads("a page to log in to the network", new Map(["/newest.json", "/newest.json.sig"].map((path) => [path, Buffer.from("<p>Log in</p>".repeat(200))])), WRONG);
+	for (const what of ["another key", "a changed byte in an archive", "a changed byte in a file", "an archive that is cut off"]) await reads(what, REFUSED[what][0](), WRONG);
+	await reads("an older version", release(id(3)), null);
+	await reads("a newer starter", REFUSED["a newer starter"][0](), /Get its installer/);
+	// It ends in the middle, and it says nothing at all.
+	const isArchive = ({ url }) => url.endsWith(".br");
+	site.answer = (request, response, bytes) => isArchive(request) && (response.writeHead(200, { "content-length": bytes.length }), response.write(bytes.subarray(0, 100)), setTimeout(() => response.destroy(), 20), true);
+	await reads("cut off in the middle", release(B), AWAY);
+	for (const silent of [() => true, isArchive, (request, response, bytes) => isArchive(request) && response.write(bytes.subarray(0, 100))]) {
+		site.answer = (...all) => (silent(...all), silent === isArchive ? isArchive(all[0]) : silent.length === 3 ? isArchive(all[0]) : true);
+		const from = Date.now();
+		await reads("silent", release(B), AWAY);
+		assert.ok(Date.now() - from < 5000, "it is not waited for for long");
+	}
+	assert.deepEqual(readdirSync(shelf.folder).sort(), [A, "current.json"]);
+	// Slow is not silent.
+	const seen = new Set();
+	const look = setInterval(() => updates.comes && seen.add(updates.comes.bytes), 20);
+	site.answer = (request, response, bytes) => {
+		if (!isArchive(request)) return false;
+		const step = Math.ceil(bytes.length / 8);
+		let at = 0;
+		const clock = setInterval(() => (response.write(bytes.subarray(at, (at += step))), at >= bytes.length && (clearInterval(clock), response.end())), 100);
+		return true;
+	};
+	await reads("slow", release(B), null);
+	clearInterval(look);
+	assert.equal(updates.waits(), B);
+	assert.ok(seen.size > 3, "how far it is can be seen");
+	assert.equal(updates.comes, null);
+	site.answer = null;
+	// It was left, or it did not come up.
+	shelf.say({ now: A, before: B, good: true, left: 8 });
+	for (const _ of [1, 2]) await reads("the one that was left", release(B), /went back from/);
+	shelf.say({ now: A, before: null, good: true, failed: { [B]: 2 } });
+	for (const _ of [1, 2]) await reads("the one that did not start", release(B), /did not start/);
+	shelf.say({ now: A, before: null, good: true });
+	// Nobody may write there. Whoever checks may be somebody who may: a folder stands in the way.
+	const nobody = release(C);
+	for (const path of nobody.keys()) if (path.endsWith(".br")) mkdirSync(shelf.at(`.get-${path.slice(1, -3)}`));
+	await reads("something in the way", nobody, /^This did not work: EEXIST$/);
+	for (const path of nobody.keys()) if (path.endsWith(".br")) rmdirSync(shelf.at(`.get-${path.slice(1, -3)}`));
+	for (const code of ["ENOSPC", "EACCES"]) assert.ok(indonesianOf(saidOf({ code })), code);
+	const small = new Updates({ shelf, id: A, source: site.source, data: home, spare: 1e15, say: (line) => log.push(line) });
+	assert.match(indonesianOf(await small.look({ asked: true })), /butuh ruang kosong \d+ MB/);
+});
+
+test("an editor that is open for weeks gathers no versions, and keeps the one that was pressed for", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, shelf } = await makeProgram(t, site);
+	await updates.tidy();
+	for (let number = 8; number < 14; number += 1) {
+		site.files = release(id(number));
+		await updates.look();
+		assert.deepEqual(shelf.whole().sort(), [A, id(number)].sort());
+	}
+	updates.taking = id(13);
+	site.files = release(id(14));
+	await updates.look();
+	assert.deepEqual(shelf.whole().sort(), [A, id(13), id(14)].sort());
+});
+
+test("a version that came is there also when something still reads in what was fetched", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, shelf, log } = await makeProgram(t, site);
+	// Only Windows refuses to delete a file that is read: here one that can't be deleted stands for it.
+	shelf.fetched = () => [`.get-${"0".repeat(64)}`];
+	let isTold = false;
+	updates.here = () => (isTold = true);
+	site.files = release(B);
+	assert.equal(await updates.look({ asked: true }), null, log.join(" | "));
+	assert.deepEqual([updates.waits(), isTold], [B, true]);
+	await updates.tidy();
+	assert.match(log.at(-1), /stays for now: ENOENT/);
+});
+
 test("a link that somebody puts in the way is not written through", TIME, async (t) => {
 	const site = await makeSite(t);
 	const { updates, shelf, home } = await makeProgram(t, site);
@@ -309,8 +378,12 @@ test("two editors of one program: one fetches, and a version that runs is not de
 	assert.deepEqual([first.updates.waits(), first.log.filter((line) => /another editor/.test(line))], [C, []]);
 	first.shelf.clear([C], assert.fail);
 	// A runs with other data while this program is at C, with B before it.
+	makeVersion(first.home, B);
 	makeVersion(first.home, C);
 	first.shelf.say({ now: C, before: B, good: true });
+	const said = await second.look({ asked: true });
+	assert.match(said, /already/, "the one that still runs A does not call that the newest");
+	assert.ok(indonesianOf(said));
 	const old = new Updates({ shelf: first.shelf, id: A, source: null, data: await tempRoot() });
 	old.start();
 	await new Promise((done) => setTimeout(done, 200));

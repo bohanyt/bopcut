@@ -28,7 +28,7 @@ priv const GUIDE: [str; 22] = [
 
 /// Sends a line as the server does: "do" names the message, and what it knows of the recording goes along.
 priv fn follow_guide(mut c: project.Client, line: str) -> str {
-    let full = with(line, "$LAUGH,${loud_at(60, 63, "[]")},\"cuts\":[[55,0.9,0]]")
+    let full = with(line, "$LAUGH,${loud_at(60, 63, "[]")},\"cuts\":[[55,0.9,0],[62.4,0.9,0]]")
     let doc = std.json.Doc.parse(full) catch { _bad => return "no JSON" }
     let name = doc.root().get("do") ?? return "no \"do\""
     let sent = name.as_str() ?? return "no \"do\""

@@ -169,6 +169,12 @@ test "clips become one compound clip and come back out of it" {
     let made = send(mut c, "compound", r#"{"clips":["take","a1"],"name":"Intro","now":"2026-01-02T03:04:05.000Z"}"#)
     let id = last_compound(c.project)
     assert !id.is_empty() && made.starts_with("ok ")
+    // What a person changed inside is not taken away with it.
+    let d = project.Client.alone(c.project.clone())
+    for s in mut d.project.scenes { if s.id != "s" { for one in mut s.tracks.main.clips { one.human_fields = .Some(["params.volume"]) } } }
+    assert send(mut d, "delete", "{\"clip\":\"$id\"}").starts_with("A person set params.volume on the clip ")
+    assert send(mut d, "cut", r#"{"from":0,"to":7}"#).starts_with("A person set params.volume on the clip ")
+    assert send(mut d, "delete", "{\"clip\":\"$id\",\"over\":true}").starts_with("ok ")
     assert line_of(c.project, id).starts_with("${id} compound 0-7 of scene ") && c.project.scenes.len() == 2
     assert send(mut c, "read", "{}").starts_with(r#"{"scene":"s","clips":2,"duration":10}"#)
     let ask = feature.Values.new()

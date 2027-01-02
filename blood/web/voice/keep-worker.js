@@ -10,6 +10,8 @@ const RECENT = 5000;
 const store = openStore();
 /** The take that is being made: `{ id, rate, clocks, ends }`. */
 let take = null;
+/** The microphone that is open. */
+let line = null;
 /** Each piece by its frame, and what has to be stored: it comes again and again as it grows, and the last one has all. */
 const recent = new Map();
 const waiting = new Map();
@@ -45,8 +47,16 @@ function heard({ data: piece }) {
 }
 
 onmessage = async ({ data }) => {
-	const { line, begin, rate, started, end } = data;
-	if (line) line.onmessage = heard;
+	const { begin, rate, started, end, goes } = data;
+	if (data.line) {
+		// A take ends with its microphone, but for one that goes on with another (`goes`). The next one counts its frames anew,
+		// and would write over what waits for its project.
+		line?.close();
+		line = data.line;
+		line.onmessage = heard;
+		if (take?.id !== goes) take = null;
+		recent.clear();
+	}
 	if (begin) {
 		take = { id: begin, rate, clocks: new Clocks(), ends: false };
 		// The page was late to say so.

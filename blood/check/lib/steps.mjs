@@ -174,12 +174,13 @@ export async function startSteps(wasm) {
 		filmedBy(browser) {
 			agents.films.browser = browser;
 		},
-		/** A program that calls itself `name` and comes over the protocol. Answers `(id, ops)`, which does `ops` in one call. */
+		/** A program that calls itself `name` and comes over the protocol. Answers `(id, ops)`, which does `ops` in one call and answers what the program reads. */
 		async program(name) {
 			const call = await this.tools(name);
 			return async (id, ops) => {
 				const { text, isError } = await call("do", { project: id, ops });
-				if (isError) throw Error(text.slice(0, 400));
+				if (isError) throw Error(text.slice(0, 2000));
+				return text;
 			};
 		},
 		/** The same with all it can call: `(tool, arguments)` answers `{ text, pictures, isError }`, as the program gets them. */

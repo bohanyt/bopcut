@@ -99,7 +99,7 @@ export const FIELDS = {
 	"moments.reject": "card moment over person scene",
 	"moments.restore": "card moment over person scene",
 	"moments.search": "chat clip delay from kind length loud media over person query scene to words",
-	"moments.shots": "clip cuts lang over person read scene sensitivity shortest skip try",
+	"moments.shots": "clip cuts lang over person plays read scene sensitivity shortest skip try",
 	"moments.sounds": "chat clip delay from kind length loud media over person scene to words",
 	"moments.take": "chat clip delay files fill from height kind length loud media moment name now open over person scene size tight title to width words",
 	"moments.tighten": "along clip clips fillers from lang lead loud music over pad person scene shortest tail to try voices words",

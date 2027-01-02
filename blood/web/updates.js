@@ -15,6 +15,8 @@ const GOING = serverSays("going") && new URL("../going", import.meta.url).href;
 /** How often is asked how far it is while the editor changes, in milliseconds, and how long it may be away. */
 const OFTEN = 500;
 const PATIENCE = 120000;
+/** So long may the page take to go, in milliseconds. */
+const GOES = 10000;
 /** How often the page says that it goes on with something. */
 const BEAT = 30000;
 
@@ -54,7 +56,8 @@ function heard(state) {
 	if (state.run !== mine.run && !isChanging) changing();
 }
 
-/** `listener(state)` hears of every change. `is`: what this page does: `leave()`, `line(text or null)`, `note(text)`. */
+/** `listener(state)` hears of every change. `is`: what this page does: `leave()`, `line(text or null)`, `note(text)`, and
+ * `again()`, which resolves when it is connected again, where it is at all. */
 export function onUpdate(listener, is) {
 	if (is) page = is;
 	if (!hasUpdates) return;
@@ -101,6 +104,12 @@ if (GOING) addEventListener("pagehide", () => held.forEach(({ tell }) => tell(fa
 let isDown = false;
 if (hasUpdates) for (const [event, down] of Object.entries({ pointerdown: true, pointerup: false, pointercancel: false })) addEventListener(event, () => (isDown = down), true);
 
+/**
+ * Whether the editor shows its first page and this one. A version that answers but has none is ended soon by who looks
+ * after it (app/starter.js): a page that went there would stay empty when the one before is back.
+ */
+const isThere = async () => (await Promise.all([new URL("../", import.meta.url), location.href].map((at) => fetch(at, { cache: "no-store" }).then(({ ok }) => ok, () => false)))).every(Boolean);
+
 let isChanging = false;
 export const isUpdating = () => isChanging;
 /** The editor changes: waits for the one that comes, and goes on in it. `told`: the server said so, or the person. */
@@ -112,13 +121,18 @@ export async function changing({ told = false } = {}) {
 	for (const until = Date.now() + PATIENCE; ; ) {
 		const state = await ask();
 		if (state?.taking) mine ??= state;
+		// It waits for what follows, and then for the version that comes in the place of this one.
+		else if (state && mine && state.id !== mine.id && !(await isThere()));
 		else if (state && state.run !== mine?.run) {
 			while (isDown) await sleep(100);
 			if (!mine || state.id !== mine.id) {
-				if (page.leave()) return;
+				// Who was asked by the browser whether to go may have stayed.
+				if (page.leave()) await sleep(GOES);
 				page.line(say("The editor is another version now. Load this page again.", "Editornya sudah versi lain. Muat ulang halaman ini."));
 				return;
 			}
+			// What the page says when it is connected again would take the place of the note.
+			await Promise.race([page.again?.(), sleep(10000)]).catch(() => {});
 			page.line(null);
 			// It was started again without a change, or the other version did not come up.
 			if (told) page.note(say("The other version did not start, so this one is back.", "Versi yang lain tidak mau jalan, jadi versi ini kembali."));
@@ -145,6 +159,7 @@ const WHAT = {
 	recording: ["a recording", "rekaman"],
 	cutout: ["a cutout", "potong latar"],
 	speech: ["the captions", "caption"],
+	typed: ["text you have not saved", "tulisan yang belum disimpan"],
 	agent: ["an AI's edit", "editan AI"],
 	small: ["a small copy of a video", "salinan kecil video"],
 	file: ["a file on its way", "file yang sedang masuk"],
@@ -182,20 +197,24 @@ export function showUpdate({ back = false } = {}) {
 	const yes = make("button", { type: "button", className: "yes", textContent: isOlder ? say("Use the one before", "Pakai yang sebelumnya") : say("Update", "Perbarui") });
 	const dialog = (box = make("dialog", { id: "update" }, title, ...news, about, line, make("footer", {}, later, yes)));
 	dialog.setAttribute("aria-labelledby", title.id);
+	let isPressed = false;
 	const show = () => {
 		const { taking } = now;
 		yes.hidden = !!taking;
 		later.textContent = taking ? say("Stop waiting", "Tidak jadi") : isOlder ? say("Stay here", "Tetap di sini") : say("Later", "Nanti");
-		line.textContent = taking?.waits.length ? waitsFor(taking) : "";
+		line.textContent = taking?.waits.length ? waitsFor(taking) : !taking && isPressed && now.why ? inWords(now.why) : "";
 	};
 	yes.addEventListener("click", async () => {
 		yes.disabled = true;
+		isPressed = true;
 		const state = await ask({ take: wanted.id });
 		yes.disabled = false;
 		if (!state) {
 			// Another page may have changed the editor since this one asked: then this one comes along.
 			const there = await ask();
 			if (!there) return void (line.textContent = say("The editor does not answer. Try again.", "Editornya tidak menjawab. Coba lagi."));
+			// A still newer one came while this stood here: it is asked about that one.
+			if (!back && there.run === mine.run && there.waits && there.waits.id !== wanted.id) dialog.addEventListener("close", () => showUpdate(), { once: true });
 			dialog.close();
 			return heard(there);
 		}
@@ -239,6 +258,8 @@ async function watch() {
 		if (!state) changing({ told: true });
 		else heard(state);
 	}
+	// It could not be begun after all, and the box that says why was closed while it waited.
+	if (now.why && !now.taking && !isChanging && !box) page.note(inWords(now.why));
 	isWatching = false;
 }
 
@@ -258,14 +279,25 @@ export function showEdition(place) {
 	const back = make("button", { type: "button" });
 	const line = make("span");
 	line.setAttribute("role", "status");
-	on.addEventListener("change", async () => heard(await ask({ on: on.checked })));
+	on.addEventListener("change", async () => {
+		const state = await ask({ on: on.checked });
+		line.textContent = state ? "" : say("This could not be kept.", "Ini tidak bisa disimpan.");
+		// It stands as it is, not as it was pressed.
+		if (state) heard(state);
+		else on.checked = now.on;
+	});
 	again.addEventListener("click", async () => {
 		again.disabled = true;
 		line.textContent = say("Looking", "Mencari");
+		const clock = setInterval(async () => {
+			const comes = (await ask())?.comes;
+			if (comes && again.disabled) line.textContent = say(`Fetching version ${comes.id.split("-")[0]}, ${Math.floor(comes.part * 100)}%`, `Mengambil versi ${comes.id.split("-")[0]}, ${Math.floor(comes.part * 100)}%`);
+		}, 1000);
 		const state = await ask({ look: true });
+		clearInterval(clock);
 		again.disabled = false;
 		if (!state) return void (line.textContent = say("The editor does not answer.", "Editornya tidak menjawab."));
-		line.textContent = state.why ? `${say("Could not look", "Belum bisa mencari")}: ${inWords(state.why)}` : state.waits ? "" : say("This is the newest.", "Ini sudah yang terbaru.");
+		line.textContent = state.why ? inWords(state.why) : state.waits ? "" : say("This is the newest.", "Ini sudah yang terbaru.");
 		heard(state);
 	});
 	back.addEventListener("click", () => showUpdate({ back: true }));

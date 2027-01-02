@@ -42,6 +42,17 @@ const offs = (samples) =>
 		while (Math.abs(samples[first] ?? 0) < loud) first++;
 		return ((first - at) * 1000) / RATE;
 	});
+/** How loud the click at the very start is beside the others, and where: its first packet has none before it to lean on. */
+const firstOf = (samples) => {
+	const loudest = (from, to) => {
+		let top = from;
+		for (let k = from; k < to; k++) if (Math.abs(samples[k] ?? 0) > Math.abs(samples[top] ?? 0)) top = k;
+		return top;
+	};
+	const top = loudest(0, RATE / 20);
+	const usual = Math.abs(samples[loudest(RATE / 2 - RATE / 20, RATE / 2 + RATE / 20)]);
+	return { share: Math.abs(samples[top] ?? 0) / usual, ms: (top * 1000) / RATE };
+};
 const told = (list) => list.map((one) => one.toFixed(1)).join(" ");
 
 if (does === "make") {
@@ -62,12 +73,21 @@ if (does === "make") {
 		await chrome.close();
 		server.close();
 	}
-} else
+} else {
+	const firsts = [];
 	for (const file of files) {
 		const { streams } = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,start_time,duration,initial_padding", "-of", "json", file]));
 		const raw = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", String(RATE), "-f", "f32le", "-"], { maxBuffer: 1 << 26 });
-		const off = offs(new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)));
+		const samples = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+		const off = offs(samples);
+		const first = firstOf(samples);
+		firsts.push(first.share);
+		console.log(`       ${path.basename(path.dirname(file))}: the click at the very start is ${(100 * first.share).toFixed(0)} % as loud as the others, ${first.ms.toFixed(1)} ms in`);
 		t.check(off.every((one) => Math.abs(one) < 10), `${path.basename(path.dirname(file))}: ffmpeg finds the sound where the picture is, to a hundredth of a second`, `off by ${told(off)} ms; ${JSON.stringify(streams)}`);
 	}
+	// A packed sound comes in over its first packet, 21 ms, as that has none before it to lean on: of a click on the very first
+	// picture nothing is left, on Windows either. What is asked is that a Mac loses no more.
+	t.check(Math.max(...firsts) - Math.min(...firsts) < 0.1, "the very start is the same whichever computer wrote it");
+}
 console.log(t.failed ? `${t.failed} failed` : "all passed");
 process.exit(t.failed ? 1 : 0);
