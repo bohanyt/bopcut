@@ -529,6 +529,8 @@ export class Texts {
 			}
 		} else for (const row of content.split("\n")) paragraphs.push(row.split(" ").map((text) => ({ text, isKey: false, isSpoken: false, shown: 1, isCut: false, scale: 1 })));
 
+		for (const words of paragraphs) if (words.length) words[words.length - 1].isLast = true;
+
 		const fitWidth = !isCaption && style["fit.width"] > 0 ? style["fit.width"] : 0;
 		const { rows, share: fitted } = fitWidth > 0 ? this.#inside(style, base, paragraphs, frame) : { rows: paragraphs, share: 1 };
 		const limit = isCaption ? style["caption.maxWidth"] : 0;
@@ -813,14 +815,15 @@ export class Texts {
 		const now = layer.typed < 1 ? null : layer.letters;
 		const popFrom = style["caption.revealPop"] || 1;
 		const bump = style["caption.activeScale"] || 1;
-		// Letters in reading order, for what is typed and for what comes letter by letter. Cut words are not counted.
+		// Letters in reading order, for what is typed and for what comes letter by letter. A space is typed too, where a line
+		// breaks by itself as well, but not the break of a line that was typed (measured). Cut words are not counted.
 		let total = 0;
 		for (const line of lines)
 			for (const word of line.words) {
 				word.letters = word.isCut ? [] : lettersOf(word.text);
 				word.isJoined = JOINED.test(word.text);
 				word.first = total;
-				total += word.letters.length;
+				total += word.letters.length + (word.isLast || word.isCut ? 0 : 1);
 			}
 		made.letters = total;
 		const typed = layer.typed < 1 ? Math.floor(clamp01(layer.typed) * total + 1e-6) : total;
