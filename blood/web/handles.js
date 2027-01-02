@@ -185,8 +185,36 @@ export function showHandles(surface, player) {
 		cancelAnimationFrame(next);
 		next = 0;
 	};
+	/** Two fingers size what is selected around its middle, as far as they go apart: a corner goes along. */
+	function pinch(isHeld) {
+		const { start, apart, second, now } = press;
+		const ratio = Math.hypot(now.clientX - second.x, now.clientY - second.y) / apart;
+		const corner = turned([start.width / 2, start.height / 2], start.turn);
+		const way = [0, 1].map((k) => [start.x, start.y][k] + corner[k]);
+		const to = [0, 1].map((k) => [start.x, start.y][k] + corner[k] * ratio);
+		send({ kind: "hold", does: "resize", fields: JSON.stringify({ handle: "bottom-right", from: way, to }), held: isHeld });
+	}
+	/** A second finger. What the first one did so far is taken back. */
+	function takeSecond(event) {
+		const now = press.now ?? { clientX: press.x, clientY: press.y };
+		const apart = Math.hypot(event.clientX - now.clientX, event.clientY - now.clientY);
+		// What the first finger picked only now has its box by now.
+		const start = press.isOwn ? press.start : shown;
+		if (press.second || press.handle || !start || (!press.isOwn && !press.ids.length) || apart < 20) return;
+		stop();
+		if (press.isDrag) send({ kind: "hold", does: "", fields: "", held: false });
+		if (report().playing) send({ kind: "pause" });
+		Object.assign(press, { start, second: { id: event.pointerId, x: event.clientX, y: event.clientY }, apart, now: { clientX: now.clientX, clientY: now.clientY }, isDrag: true });
+		layer.setPointerCapture(event.pointerId);
+	}
+	const moveOn = () =>
+		(next ||= requestAnimationFrame(() => {
+			next = 0;
+			if (press?.isDrag) press.second ? pinch(true) : drag(press.now, true);
+		}));
 
 	layer.addEventListener("pointerdown", (event) => {
+		if (press && press.touch && event.pointerType === "touch" && room) return takeSecond(event);
 		if (event.button !== 0 || press || !room) return;
 		event.preventDefault();
 		surface.focus({ preventScroll: true });
@@ -197,11 +225,17 @@ export function showHandles(surface, player) {
 		// What is selected is taken, also when something else lies on top of it.
 		const isOwn = !handle && !more && boxesOf(answer, frameSize()).some((box) => isIn(from, box));
 		if (!handle && !isOwn) send({ kind: "pickIn", clips: ids, more });
-		press = { x: event.clientX, y: event.clientY, handle, ids, isOwn, more, isDrag: false, start: shown, touch: event.pointerType === "touch" };
+		press = { x: event.clientX, y: event.clientY, handle, ids, isOwn, more, isDrag: false, start: shown, touch: event.pointerType === "touch", id: event.pointerId };
 		layer.setPointerCapture(event.pointerId);
 	});
 	layer.addEventListener("pointermove", (event) => {
 		if (!press) return;
+		if (press.second) {
+			if (event.pointerId === press.second.id) Object.assign(press.second, { x: event.clientX, y: event.clientY });
+			else if (event.pointerId === press.id) press.now = { clientX: event.clientX, clientY: event.clientY };
+			return void moveOn();
+		}
+		if (event.pointerId !== press.id) return;
 		if (!press.isDrag) {
 			if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < SLACK) return;
 			// Nothing was there to be taken.
@@ -211,16 +245,15 @@ export function showHandles(surface, player) {
 		}
 		// No more than the screen shows.
 		press.now = event;
-		next ||= requestAnimationFrame(() => {
-			next = 0;
-			if (press?.isDrag) drag(press.now, true);
-		});
+		moveOn();
 	});
 	layer.addEventListener("pointerup", (event) => {
-		if (!press) return;
+		if (!press || (event.pointerId !== press.id && event.pointerId !== press.second?.id)) return;
 		stop();
 		const was = press;
-		if (was.isDrag) drag(event, false);
+		// The first finger that is lifted ends it, as the other one would only pull.
+		if (was.second) pinch(false);
+		else if (was.isDrag) drag(event, false);
 		press = null;
 		last = "";
 		// A press without a drag goes to what lies on top.
