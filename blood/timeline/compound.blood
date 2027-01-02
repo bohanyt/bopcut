@@ -38,9 +38,8 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     let wanted: Set<str> = Set.new()
     for i in picked { let _ = wanted.insert(w.pieces[i].id.clone()) }
     for i in 0..w.old { if !picked.contains(i) && !w.pieces[i].locked && goes_with(old_clip(s, w, i), wanted) { picked.push(i) } }
-    let sound_only = !picked.any({ i => w.rows[w.pieces[i].row].layer != .Audio })
     let stay: Vec<u64> = []
-    if !sound_only && !room_for(s, w, picked, false).is_open() {
+    if !room_for(s, w, picked, false).is_open() {
         let fewer = picked.clone()
         fewer.retain({ i => wanted.contains(w.pieces[i].id) || old_clip(s, w, i).links.caption_of.is_none() })
         if room_for(s, w, fewer, false).is_open() {
@@ -48,6 +47,7 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
             picked = move fewer
         }
     }
+    let sound_only = !picked.any({ i => w.rows[w.pieces[i].row].layer != .Audio })
     let from = w.pieces[picked[0]].start
     let to = end_of(w.pieces[picked[0]])
     for i in picked {

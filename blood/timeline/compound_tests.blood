@@ -150,6 +150,16 @@ test "captions above a picture that stays out stay too, and go with the compound
     assert whole.scenes[0].tracks.overlay.is_empty() && whole.scenes[1].clip("w").is_some()
 }
 
+test "voices whose captions can't come along become a sound and not a picture" {
+    let p = project_of(scene_of("text t: w 1-3\ngraphic g: box 1-5\ntext u: v 4-6\nmain m: z 0-9\naudio x: a 1-4, b 4-8"))
+    p.scenes[0].tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    p.scenes[0].tracks.overlay[2].clips[0].links.caption_of = .Some("b")
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["a", "b"], .None, "")?)?
+    let id = made.scenes[0].tracks.audio[0].clips[0].id.clone()
+    assert look(made.scenes[0]) == "text t: w 1-3\ngraphic g: box 1-5\ntext u: v 4-6\nmain m: z 0-9\naudio x: $id 1-8"
+    assert made.scenes[0].clip("v") is .Some(v) && v.links.caption_of == .Some(id.clone())
+}
+
 test "a compound clip never comes under switches that were not for all of it" {
     let p = project_of(scene_of("main m: a 0-5, b 5-8\naudio x: s 0-5"))
     p.scenes[0].tracks.main.muted = true
