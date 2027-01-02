@@ -260,8 +260,10 @@ priv fn can_cut(p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
     let first = all[0].start
     let last = all[0].start
     for c in all { first = first.min(c.start); last = last.max(c.start) }
+    let those: Set<str> = Set.new()
+    for id in ids { those.insert(id.clone()) }
     // Another one among them would have to be cut as well.
-    if t.clips.any({ c => c.start >= first && c.start <= last && !ids.contains(c.id) }) { return false }
+    if t.clips.any({ c => c.start >= first && c.start <= last && !those.contains(c.id) }) { return false }
     rhythm(p, s, timeline.How.of(p), ids).marks.any({ m => m.time > first })
 }
 

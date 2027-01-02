@@ -1,0 +1,50 @@
+/// The work of an action on one clip in a long film, counted in steps of the VM: 100 shots and 1,000 captions of them. An
+/// action still looks at each clip once. Whoever asks for every clip again where another one is needs many times that.
+namespace timeline
+
+priv const SHOTS: u64 = 100
+priv const CAPTIONS: u64 = 1000
+
+priv fn long_scene() -> project.Scene {
+    let s = project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "m", kind: .Video } } }
+    for i in 0..SHOTS { s.tracks.main.clips.push(project.Clip { id: "c$i", content: .Video("film"), start: sec(i.to_f64() * 10.0), duration: sec(10.0) }) }
+    let words = project.Track { id: "w", kind: .Text }
+    for i in 0..CAPTIONS {
+        let said = project.Caption { words: [project.Word { text: "so", start: 0.0, end: 0.4 }, project.Word { text: "it", start: 0.4, end: 0.8 }] }
+        words.clips.push(project.Clip { id: "w$i", content: .Text(.Some(move said)), start: sec(i.to_f64()), duration: sec(0.9), links: project.Links { caption_of: .Some("c${i * SHOTS / CAPTIONS}") } })
+    }
+    s.tracks.overlay.push(move words)
+    s
+}
+
+@budget(max_steps: 2_500_000)
+priv fn move_one(s: project.Scene, mut ids: Ids) -> Vec<project.Edit> fails { Refusal } { move_clips(s, steady(), mut ids, ["w500"], sec(0.05), .None)? }
+@budget(max_steps: 5_000_000)
+priv fn trim_one(s: project.Scene, mut ids: Ids) -> Vec<project.Edit> fails { Refusal } { trim_end(s, steady(), mut ids, ["c50"], sec(-1.0))? }
+@budget(max_steps: 800_000)
+priv fn near_one(s: project.Scene) -> Vec<SnapPoint> { snap_points(s, steady(), SnapTo { moving: ["w500"], near: [sec(500.0), sec(500.9)], reach: sec(0.2) }) }
+@budget(max_steps: 500_000)
+priv fn lead_one(s: project.Scene) -> Vec<str> { leaders_for(s, ["w500"]) }
+
+test "a caption of a long film is moved" {
+    let s = long_scene()
+    assert move_one(s, mut fresh())?.len() == 1
+}
+test "a shot of a long film is trimmed, and only its own captions are asked" {
+    let s = long_scene()
+    assert trim_one(s, mut fresh())?.len() == 3
+}
+test "what a drag sticks to is looked for around it" {
+    let s = long_scene()
+    let all = snap_points(s, steady(), SnapTo { moving: ["w500"] })
+    let near = near_one(s)
+    assert near.len() < 30 && all.len() > 3000
+    for x in 0..40 {
+        let at = sec(499.8 + x.to_f64() * 0.01)
+        assert (if snap(all, at, sec(0.2)) is .Some(a) { a.time.ticks } else { -1 }) == (if snap(near, at, sec(0.2)) is .Some(b) { b.time.ticks } else { -1 })
+    }
+}
+test "the clips a caption can go with" {
+    let s = long_scene()
+    assert lead_one(s) == ["c50"]
+}

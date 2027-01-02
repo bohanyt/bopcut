@@ -26,8 +26,8 @@ priv struct Kept {
     id: str
     label: str
     by: str = ""
-    edits: str
-    back: str
+    edits: Packed
+    back: Packed
     /// Its place among the steps that are done, and among those that are undone: a higher number is a later one.
     at: u64 = 0
     un: u64 = 0
@@ -176,8 +176,8 @@ priv fn history_came(mut h: History, at: u64, turn: u64, move kept: Kept) {
             let was = h.done[at - 1].label.clone()
             h.done[at - 1].id = "${old.writer}#${old.first}-${new.last}"
             if !was.contains(kept.label) && was.len() + kept.label.len() <= LONG_LABEL { h.done[at - 1].label = "$was, ${kept.label}" }
-            h.done[at - 1].edits = joined(h.done[at - 1].edits, kept.edits)
-            h.done[at - 1].back = joined(kept.back, h.done[at - 1].back)
+            h.done[at - 1].edits = packed(joined(unpacked(h.done[at - 1].edits), unpacked(kept.edits)))
+            h.done[at - 1].back = packed(joined(unpacked(kept.back), unpacked(h.done[at - 1].back)))
             return
         }
     }
@@ -269,7 +269,7 @@ pub struct Past { pub step: str, pub label: str, pub by: str, pub about: Vec<str
 
 priv fn past_of(kept: Kept) -> Past {
     let about: Vec<str> = []
-    let edits: Vec<Edit> = read_edits_text(kept.edits) catch { _damage => [] }
+    let edits: Vec<Edit> = read_edits_text(unpacked(kept.edits)) catch { _damage => [] }
     for e in edits {
         let what = e.about()
         if !about.contains(what) { about.push(move what) }
@@ -289,7 +289,7 @@ priv fn past_list(list: Vec<Kept>, most: u64) -> Vec<Past> {
 
 /// Whether the step changed this part of this thing, or all of it.
 priv fn touches(kept: Kept, thing: str, part: str) -> bool {
-    let edits: Vec<Edit> = read_edits_text(kept.edits) catch { _damage => [] }
+    let edits: Vec<Edit> = read_edits_text(unpacked(kept.edits)) catch { _damage => [] }
     for e in edits {
         if e is .ReplaceScene { id, .. } && thing.ends_with(" in \"$id\"") { return true }
         if e.thing() != thing { continue }
@@ -302,7 +302,7 @@ priv fn touches(kept: Kept, thing: str, part: str) -> bool {
 /// The same after it was redone. When the log refused to undo it, or will, the step was never away, and doing it again
 /// changes nothing: what takes it back is as before.
 priv fn history_redone(mut h: History, id: str, move back: str) {
-    if h.done.any({ k => k.id == id && is_idle(k.edits, back) }) { return }
+    if h.done.any({ k => k.id == id && is_idle(unpacked(k.edits), back) }) { return }
     history_set_back(mut h, id, move back)
 }
 
@@ -317,5 +317,5 @@ priv fn is_idle(edits: str, back: str) -> bool {
 
 /// What takes the step back now: it was applied again, after another writer's step.
 priv fn history_set_back(mut h: History, id: str, move back: str) {
-    if h.done.find_index({ k => k.id == id }) is .Some(i) { h.done[i].back = move back }
+    if h.done.find_index({ k => k.id == id }) is .Some(i) { h.done[i].back = packed(back) }
 }

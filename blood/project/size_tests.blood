@@ -69,6 +69,20 @@ test "removing 100 clips and undo" {
     assert c.project.scenes[0].tracks.main.clips.len() == CLIPS && c.project.scenes[0].find_clip("c234") == .Some(ClipPlace { track: .Main, index: 234 })
 }
 
+@budget(max_steps: 400_000)
+priv fn find_last_ones(s: Scene) -> bool { [i for i in 2900..CLIPS].all({ i => s.find_clip("c$i").is_some() }) }
+
+/// What was remembered of their places is then 600 places off for the clips after them. Before it was made again, each
+/// look for a clip walked that far, and the more so the longer one had edited.
+test "the last clips are found at once after 600 before them were deleted, and after they came back" {
+    let c = Client.alone(large())
+    let edits: Vec<Edit> = [Edit.remove_clip("s", "c$i") for i in 0..600]
+    let _ = c.run("Delete", move edits, .Strict)?
+    assert find_last_ones(c.project.scenes[0]) && c.project.scenes[0].find_clip("c2999") == .Some(ClipPlace { track: .Main, index: 2399 })
+    let _ = c.undo(.Strict)?
+    assert find_last_ones(c.project.scenes[0]) && c.project.scenes[0].find_clip("c2999") == .Some(ClipPlace { track: .Main, index: 2999 })
+}
+
 /// 3,000 clips on an overlay track, as titles are.
 priv fn large_overlay() -> Project {
     let p = large()
@@ -89,4 +103,41 @@ test "one change costs the same after tracks came, went and moved" {
     let _ = p.apply(.In { scene: "s", edit: .RemoveTrack { id: "a" } })?
     change_one(mut p, Edit.set_clip("s", "c1500", .Name("x")))?
     change_one_read(mut p, Edit.set_clip("s", "c7", .Name("x")))?
+}
+
+/// A track that closes up after a cut: a new time for each clip, in a project with 40 compound clips besides. The times are
+/// not written down and read for it, and no other scene is looked at: as JSON alone it is more than five times as much.
+@budget(max_steps: 1_500_000)
+priv fn close_up(mut p: Project, move edits: Vec<Edit>) -> Vec<Edit> fails { Refused } { p.apply_all(move edits)? }
+
+@timeout(ms: 90000)
+test "a thousand clips get another start" {
+    let p = large()
+    for i in 0..40 { p.scenes.push(Scene { id: "in$i", tracks: Tracks { main: Track { id: "t", kind: .Video } } }) }
+    let edits: Vec<Edit> = [Edit.set_clip("s", "c$i", .Start(tempo.Time { ticks: i.to_i64() * 100 + 50 })) for i in 0..1000]
+    let back = close_up(mut p, move edits)?
+    assert back.len() == 1000 && p.scenes[0].tracks.main.clips[999].start.ticks == 99_950
+    // A time no file can hold is refused as before, and nothing is done.
+    let far: Vec<Edit> = [Edit.set_clip("s", "c0", .Start(tempo.Time { ticks: 7 })), Edit.set_clip("s", "c1", .Start(tempo.Time { ticks: 9_007_199_254_740_993 }))]
+    let done = try p.apply_all(move far)
+    let why = done.err()
+    assert why is .Some(.Unwritable(_))
+    assert p.scenes[0].tracks.main.clips[0].start.ticks == 50
+}
+
+/// The log looks whether a clip of a step ends on another one. It does not go through the track for each of them: for a
+/// thousand clips of 3,000 that would be six million looks.
+@budget(max_steps: 40_000_000)
+priv fn take_step(mut l: Log, text: str) -> Answer { l.propose(text) }
+
+@timeout(ms: 90000)
+test "the log takes a step that moves a thousand clips" {
+    let l = Log.new(large(), 0)
+    l.keep_apart = true
+    let c = Client.new(large(), "one", 0, 1)
+    let edits: Vec<Edit> = [Edit.set_clip("s", "c$i", .Start(tempo.Time { ticks: i.to_i64() * 100 + 50 })) for i in 2000..CLIPS]
+    let _ = c.run("Move", move edits, .Strict)?
+    let sent = c.unanswered_from(1)
+    let answer = take_step(mut l, sent[0].text)
+    assert answer is .Accepted { .. }
 }

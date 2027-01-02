@@ -60,7 +60,12 @@ fn Editor.ask_heard(mut s: Editor) {
     if now == s.heard_for { return }
     s.heard_for = now
     let given = s.given("sound.panel")
-    s.heard = read_heard(first_line(s.read("{\"v\":${core.FORMAT},\"do\":\"sound.panel\",\"place\":\"timeline\",\"scene\":${std.json.encode(s.scene().id)}${given}}")))
+    let said = first_line(s.read("{\"v\":${core.FORMAT},\"do\":\"sound.panel\",\"place\":\"timeline\",\"scene\":${std.json.encode(s.scene().id)}${given}}"))
+    // Hardly any edit changes that, and then the clips are not drawn anew for it.
+    if said == s.heard_said { return }
+    s.heard = read_heard(said)
+    s.heard_said = said
+    s.looks += 1
 }
 
 fn Editor.heard_of(s: Editor, clip: str) -> Option<HeardClip> {
