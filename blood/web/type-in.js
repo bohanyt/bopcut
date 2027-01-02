@@ -278,7 +278,7 @@ function lay(mine) {
 	const inside = (value, low, high) => Math.max(low, Math.min(high, value));
 	const [upper, lower] = [Math.min(stand[0][1], stand[1][1]), Math.max(stand[0][1], stand[1][1])].map((y) => inside(top + y, Math.max(0, top), Math.min(innerHeight, top + height) - 4));
 	const tall = Math.max(4, lower - upper);
-	Object.assign(field.style, { left: `${inside(left + (stand[0][0] + stand[1][0]) / 2, Math.max(0, left), Math.min(innerWidth, left + width) - 2)}px`, top: `${upper}px`, width: "", height: `${tall}px`, lineHeight: `${tall}px`, pointerEvents: "" });
+	Object.assign(field.style, { left: `${inside(left + (stand[0][0] + stand[1][0]) / 2, Math.max(0, left), Math.min(innerWidth, left + width) - 2)}px`, top: `${upper}px`, width: "", height: `${tall}px`, lineHeight: `${tall}px`, zIndex: "", pointerEvents: "" });
 }
 
 function hearField(mine) {
@@ -336,7 +336,7 @@ function offerMenu(event) {
 	const here = under(event, 1);
 	if (here[0] < field.selectionStart || here[0] > field.selectionEnd) choose(here, here);
 	mine.underButton = true;
-	Object.assign(field.style, { left: `${event.clientX - UNDER}px`, top: `${event.clientY - UNDER}px`, width: `${2 * UNDER}px`, height: `${2 * UNDER}px`, pointerEvents: "auto" });
+	Object.assign(field.style, { left: `${event.clientX - UNDER}px`, top: `${event.clientY - UNDER}px`, width: `${2 * UNDER}px`, height: `${2 * UNDER}px`, zIndex: 2, pointerEvents: "auto" });
 	const over = new AbortController();
 	const back = ({ buttons }) => {
 		if (buttons) return;
