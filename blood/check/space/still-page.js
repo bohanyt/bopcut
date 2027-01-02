@@ -76,10 +76,13 @@ report.open = async ({ tree = "now", text, files }) => {
 
 /** Plays a part at its own speed or another: the longest waits for a picture of the screen, and what was counted up to each picture of the film. */
 report.play = async ({ from, to, speed = 1 }) => {
+	// What comes late to a film that stands is drawn when the card is done with the picture before: playing begins after that.
+	let drawn = performance.now();
+	told = ({ kind }) => kind === "picture" && (drawn = performance.now());
 	show.at(from);
 	const until = performance.now() + 20000;
-	do await pause(400);
-	while ((show.stats.left.sources || show.stats.left.spaces) && performance.now() < until);
+	do await pause(100);
+	while ((show.stats.left.sources || show.stats.left.spaces || performance.now() - drawn < 400) && performance.now() < until);
 	const [pictures, gaps] = [[], []];
 	const began = [steps, pipelines];
 	told = ({ kind, seconds }) => kind === "picture" && show.playing && pictures.push({ seconds, steps: steps - began[0], pipelines: pipelines - began[1], firsts: show.stats.firsts ?? [] });
