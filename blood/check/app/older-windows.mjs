@@ -184,11 +184,19 @@ const running = await (async () => {
 	// Three ports below may be taken, as it is when somebody works with it.
 	const busy = createServer().listen(3000, "127.0.0.1");
 	const folder = `${far}/workspace`.replaceAll("/", "\\");
-	const one = spawn(process.execPath, [server], { cwd: resolve(server, ".."), env: { ...process.env, PORT: "3001", HOSTNAME: "127.0.0.1", BOPENCUT_DATA: folder, AGENT_WORKSPACE: folder }, stdio: "ignore" });
-	for (let n = 0; n < 120; n += 1) {
-		if (await fetch("http://127.0.0.1:3001/api/health").then(({ ok }) => ok, () => false)) break;
+	const one = spawn(process.execPath, [server], { cwd: resolve(server, ".."), env: { ...process.env, PORT: "3001", HOSTNAME: "127.0.0.1", BOPENCUT_DATA: folder, AGENT_WORKSPACE: folder }, stdio: ["ignore", "pipe", "pipe"] });
+	let said = "";
+	for (const line of [one.stdout, one.stderr]) line.on("data", (part) => (said += part));
+	const of = (path) => fetch(`http://127.0.0.1:3001${path}`, { signal: AbortSignal.timeout(20000) }).then(async (answer) => `${answer.status} ${(await answer.text()).slice(0, 300)}`, (error) => `${error.cause?.code ?? error.name}`);
+	let health = "";
+	for (let n = 0; n < 120 && !health.startsWith("200"); n += 1) {
 		await sleep(500);
+		health = await of("/api/health");
 	}
+	const first = performance.now();
+	const packs = await of("/api/agent/cli/packs");
+	console.log(`the older editor runs: ${health}, and its first answer about its packs took ${Math.round(performance.now() - first)} ms: ${packs}`);
+	assert.match(health, /^200/, said);
 	return { async end() { const ended = new Promise((done) => one.once("exit", done)); one.kill(); busy.close(); await ended; } };
 })();
 await check("the older editor that runs out of a clone names its folder itself", async () => {
