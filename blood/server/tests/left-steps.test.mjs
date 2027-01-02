@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const kept = new Map();
-Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (name) => kept.get(name) ?? null, setItem: (name, value) => void kept.set(name, value), removeItem: (name) => void kept.delete(name) } });
+Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { get length() { return kept.size; }, key: (n) => [...kept.keys()][n] ?? null, getItem: (name) => kept.get(name) ?? null, setItem: (name, value) => void kept.set(name, value), removeItem: (name) => void kept.delete(name) } });
 const { leftBy, Waiting } = await import("../../web/left.js");
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));

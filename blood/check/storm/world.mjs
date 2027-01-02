@@ -439,11 +439,20 @@ export class World {
 			if (how) throw new Fault("the page does not settle", how);
 		}
 		const head = await this.load().then(({ head }) => head);
-		for (let i = 0; this.shadow.host.seen < head.last; i += 1) {
-			if (i > 400) throw new Fault("the copy does not follow", `it has ${this.shadow.host.seen} of ${head.last}`);
+		await this.follows(head);
+		for (const tab of this.tabs) if (tab && !tab.isClosed()) await tab.waitForFunction(({ line, last }) => editor.seat().line === line && editor.seat().host.seen >= last, head, { timeout: 10000 }).catch(() => { throw new Fault("the page does not hear a step", `of ${head.last}`); });
+	}
+
+	/** Waits until the copy has all up to a step. A project that was put together again counts anew on a line of its own: a copy that has not heard of that has a higher number, and an old text. */
+	async follows({ line, last }) {
+		const began = Date.now();
+		const { shadow } = this;
+		while (shadow.line !== line || shadow.host.seen < last) {
+			if (Date.now() - began > 12000) throw new Fault("the copy does not follow", `it has ${shadow.host.seen} of ${last}, ${shadow.line === line ? "" : "of another line, "}${shadow.online ? "" : "not "}online, stopped: ${shadow.stopped}`);
 			await later(25);
 		}
-		for (const tab of this.tabs) if (tab && !tab.isClosed()) await tab.waitForFunction((last) => editor.seat().host.seen >= last, head.last, { timeout: 10000 }).catch(() => { throw new Fault("the page does not hear a step", `of ${head.last}`); });
+		const took = Date.now() - began;
+		if (took > 1500) console.log(`      the copy had step ${last} after ${took} ms`);
 	}
 
 	/** The text the server has. */
@@ -486,6 +495,7 @@ export class World {
 		for (let tries = 0; ; tries += 1) {
 			await this.settle();
 			const { head, text } = await this.load();
+			await this.follows(head);
 			all = { server: text, copy: textOf(this.shadow.host) };
 			let waits = 0;
 			for (const [n, tab] of this.tabs.entries()) {

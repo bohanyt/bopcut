@@ -54,7 +54,7 @@ jobs:
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/packages" $wanted
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
 
-      # As root: only it can mount a small disk, fill it and cut its power.
+      # As root: only it can mount a small disk, fill it and cut its power. First the hands of a round that was red once.
       - name: Five minutes of it
         run: |
           set -o pipefail
@@ -63,7 +63,7 @@ jobs:
             PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" SHRINK=3 \
             VK_DRIVER_FILES=/opt/google/chrome/vk_swiftshader_icd.json VK_ICD_FILENAMES=/opt/google/chrome/vk_swiftshader_icd.json \
             CHROME_ARGS="--no-sandbox --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist" \
-            node check/storm/run.mjs 5 | tee "$RUNNER_TEMP/storm.txt"
+            sh -c "NO_SHRINK=1 node check/storm/run.mjs 1 873227947 && node check/storm/run.mjs 5" | tee "$RUNNER_TEMP/storm.txt"
 
       # What it did stands there too: a storm in which nothing fell would be green as well.
       - name: Keep what it said and what failed
