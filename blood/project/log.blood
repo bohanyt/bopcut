@@ -99,7 +99,7 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
     let was = was_of(s.back)
     let things: Vec<str> = [e.thing() for e in s.edits]
     let placed: Vec<Placed> = if l.keep_apart { placed_by(s.edits) } else { [] }
-    let before: Vec<Vec<str>> = [lying_on(l.project, x.scene, x.clip) for x in placed]
+    let before = lying_on_each(l.project, placed)
     // Without any such clips there is nothing to look at.
     let rows: Vec<Row> = if l.laps.is_empty() { [] } else { rows_of(l.project, s.edits) }
     let shared = shared_on(l.project, rows)
@@ -109,7 +109,8 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
     match try apply_step(mut l.project, move edits, was, s.mode) {
         .Ok(applied) => {
             let Applied { back, over } = move applied
-            if l.lies_on(placed, before, rows, shared) is .Some(met) {
+            let now = lying_on_each(l.project, placed)
+            if l.lies_on(placed, before, now, rows, shared) is .Some(met) {
                 take_back(mut l.project, move back)
                 let by = l.who("clip \"${met.other}\" in \"${met.scene}\"", s.base, s.writer)
                 .Refused { at: met.at, why: .Over { clip: met.clip.clone(), other: met.other.clone() }, by, now: "" }
@@ -120,7 +121,7 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
             } else {
                 let overwrote: Vec<Overwrote> = [Overwrote { what: m.what.clone(), by: l.who(m.thing, s.base, s.writer) } for m in over]
                 if is_whole { add_laps(mut l.laps, l.project) } else if !l.laps.is_empty() {
-                    for x in placed { for other in lying_on(l.project, x.scene, x.clip) { let _ = l.laps.insert(lap_key(x.scene, x.clip, other)) } }
+                    for i in 0..placed.len() { for other in now[i] { let _ = l.laps.insert(lap_key(placed[i].scene, placed[i].clip, other)) } }
                 }
                 l.last += 1
                 l.refused.insert(s.writer.clone(), refused_before)
@@ -179,7 +180,52 @@ priv fn lying_on(p: Project, scene: str, id: str) -> Vec<str> {
     let from = c.start
     let to = c.end()
     for d in t.clips {
-        if d.id != id && from < d.end() && d.start < to { out.push(d.id.clone()) }
+        if d.start < to && from < d.end() && d.id != id { out.push(d.id.clone()) }
+    }
+    out
+}
+
+/// The clips of a track by their start, and the latest end of each and all before it.
+priv struct Ranks { scene: str, at: TrackPlace, order: Vec<(i64, u64)>, until: Vec<i64> }
+
+priv fn ranks_of(scene: str, at: TrackPlace, t: Track) -> Ranks {
+    let order: Vec<(i64, u64)> = []
+    for i in 0..t.clips.len() { order.push((t.clips[i].start.ticks, i)) }
+    order.sort_by_key { x => x.0 }
+    let until: Vec<i64> = []
+    let last = std.i64.MIN
+    for x in order {
+        last = std.num.max(last, t.clips[x.1].end().ticks)
+        until.push(last)
+    }
+    Ranks { scene: scene.clone(), at, order, until }
+}
+
+/// `lying_on` of each of these clips. When a track closes up, all clips after the cut are placed: each then finds its
+/// neighbours in the order of time, and does not go through the track.
+priv fn lying_on_each(p: Project, placed: Vec<Placed>) -> Vec<Vec<str>> {
+    if placed.len() <= 4 { return [lying_on(p, x.scene, x.clip) for x in placed] }
+    let out: Vec<Vec<str>> = []
+    let known: Vec<Ranks> = []
+    for x in placed {
+        let found: Vec<str> = []
+        if p.scene(x.scene) is .Some(s) && s.find_clip(x.clip) is .Some(at) && s.track_at(at.track) is .Some(t) {
+            let k = known.find_index({ r => r.at == at.track && r.scene == x.scene }) ?? {
+                known.push(ranks_of(x.scene, at.track, t))
+                known.len() - 1
+            }
+            let (from, to) = (t.clips[at.index].start.ticks, t.clips[at.index].end().ticks)
+            let near: Vec<u64> = []
+            for n in std.slice.partition_point(known[k].until, { until => until <= from })..known[k].order.len() {
+                let (start, i) = known[k].order[n]
+                if start >= to { break }
+                if t.clips[i].end().ticks > from && t.clips[i].id != x.clip { near.push(i) }
+            }
+            // In the order of the file, as without the ranks.
+            near.sort()
+            for i in near { found.push(t.clips[i].id.clone()) }
+        }
+        out.push(move found)
     }
     out
 }
@@ -293,11 +339,11 @@ priv fn Log.may_lie(l: Log, scene: str, clip: str, other: str, rows: Vec<Row>, s
 }
 
 /// The first placed clip that now lies on a clip it did not lie on before: `before[i]` is `lying_on` of
-/// `placed[i]` as it was.
-priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>, rows: Vec<Row>, shared: Vec<Shared>) -> Option<Lies> {
+/// `placed[i]` as it was, and `now[i]` as it is.
+priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>, now: Vec<Vec<str>>, rows: Vec<Row>, shared: Vec<Shared>) -> Option<Lies> {
     for i in 0..placed.len() {
         let x = placed[i]
-        for other in lying_on(l.project, x.scene, x.clip) {
+        for other in now[i] {
             if !before[i].contains(other) && !l.may_lie(x.scene, x.clip, other, rows, shared) { return .Some(Lies { at: x.at, scene: x.scene.clone(), clip: x.clip.clone(), other: other.clone() }) }
         }
     }
@@ -359,16 +405,13 @@ priv fn first_index(t: Track) -> Option<u64> {
 /// before a clip that stays where it is counts for nothing.
 priv fn gaps_of(t: Track) -> Vec<Gap> {
     let out: Vec<Gap> = []
+    let Ranks { order, until: ends, .. } = ranks_of("", .Main, t)
     for c in t.clips {
         if stays_put(c) { continue }
-        let earlier = false
-        let until: i64 = 0
-        for d in t.clips {
-            if d.id != c.id && d.start < c.start {
-                until = if earlier { std.num.max(until, d.end().ticks) } else { d.end().ticks }
-                earlier = true
-            }
-        }
+        // So many start before it.
+        let before = std.slice.partition_point(order, { x => x.0 < c.start.ticks })
+        let earlier = before > 0
+        let until = if earlier { ends[before - 1] } else { 0 }
         if earlier && until < c.start.ticks { out.push(Gap { clip: c.id.clone(), long: c.start.ticks - until }) }
     }
     out

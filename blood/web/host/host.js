@@ -352,7 +352,7 @@ export class Host {
 		const bytes = toBytes(step);
 		const answer = this.#change("receive", { number }, bytes);
 		if (answer.ok && this.pending.size) {
-			const who = whoOf(bytes);
+			const who = whoSent(bytes);
 			if (who?.writer === this.writer) this.pending.delete(who.seq);
 		}
 		return answer;
@@ -729,6 +729,18 @@ const editsBytes = (edits) =>
 	typeof edits === "string" || edits instanceof Uint8Array
 		? toBytes(edits)
 		: toBytes(JSON.stringify(edits));
+
+/** How a step of the log begins (`step_text` in project/wire.blood). */
+const STEP_HEAD = /^\{"v":\d+,"writer":("(?:[^"\\]|\\.)*"),"seq":(\d+)[,}]/;
+
+/**
+ * The same of a step that is known to be one, because the module read it: what it begins with is enough. A cut that
+ * closes up a long film is half a megabyte.
+ */
+export function whoSent(step) {
+	const [, writer, seq] = STEP_HEAD.exec(toText(toBytes(step).subarray(0, 400))) ?? [];
+	return writer ? { writer: JSON.parse(writer), seq: Number(seq) } : whoOf(step);
+}
 
 /** The writer and the count of a step, from its JSON. Null when it is none. */
 export function whoOf(step) {

@@ -110,3 +110,20 @@ test "a thousand clips get another start" {
     assert why is .Some(.Unwritable(_))
     assert p.scenes[0].tracks.main.clips[0].start.ticks == 50
 }
+
+/// The log looks whether a clip of a step ends on another one. It does not go through the track for each of them: for a
+/// thousand clips of 3,000 that would be six million looks.
+@budget(max_steps: 40_000_000)
+priv fn take_step(mut l: Log, text: str) -> Answer { l.propose(text) }
+
+@timeout(ms: 90000)
+test "the log takes a step that moves a thousand clips" {
+    let l = Log.new(large(), 0)
+    l.keep_apart = true
+    let c = Client.new(large(), "one", 0, 1)
+    let edits: Vec<Edit> = [Edit.set_clip("s", "c$i", .Start(tempo.Time { ticks: i.to_i64() * 100 + 50 })) for i in 2000..CLIPS]
+    let _ = c.run("Move", move edits, .Strict)?
+    let sent = c.unanswered_from(1)
+    let answer = take_step(mut l, sent[0].text)
+    assert answer is .Accepted { .. }
+}
