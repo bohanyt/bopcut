@@ -56,6 +56,32 @@ test "the settings show what the selected clip can, and nothing without one" {
     assert id.contains("\"Masuk\"") && id.contains("Mesin tik")
 }
 
+/// The panel of the dot at its first keyframe, for a person who kept these curves.
+priv fn with_library(library: str) -> str { "{\"place\":\"settings\",\"clips\":[\"dot\"],\"at\":120000,\"lang\":\"en\",\"library\":${library}}" }
+
+/// What is kept after this, or the line of a refusal.
+priv fn kept_after(key: str, text: str, library: str) -> str {
+    let doc = std.json.Doc.parse("{\"clips\":[],\"key\":\"${key}\",\"library\":${library}}") catch { _bad => return "no JSON" }
+    match call("typed", doc.root(), text, film()) {
+        .Says { values, .. } => values.clone(),
+        .Refuses { why } => why.clone(),
+        _ => "something else",
+    }
+}
+
+test "a curve of one's own is kept beside the projects, and taken away" {
+    let one = r#"{"curves":["0.3 0 0.2 1.4"]}"#
+    assert kept_after("keepCurve", "0.3 0 0.2 1.4", "{}") == "{\"library\":${one}}"
+    assert kept_after("keepCurve", "0.1 0 0.9 1", one) == r#"{"library":{"curves":["0.3 0 0.2 1.4","0.1 0 0.9 1"]}}"#
+    // It is there already, or is a ready one.
+    assert kept_after("keepCurve", "0.301 0 0.2 1.4", one).is_empty() && kept_after("keepCurve", "0.42 0 1 1", one).is_empty()
+    assert kept_after("dropCurve", "0.3 0 0.2 1.4", one) == r#"{"library":{"curves":[]}}"# && kept_after("dropCurve", "0.1 0 0.9 1", one).is_empty()
+    assert kept_after("keepCurve", "ease", one) == "something else" && kept_after("keepCurve", "2 0 0.2 1", one) == "something else"
+    let c = project.Client.alone(film())
+    assert send(mut c, "kinds", "{\"library\":${one}}").contains("Curves the person kept: [0.3,0,0.2,1.4].")
+    assert send(mut c, "kinds", "{}").contains("the person kept") == false
+}
+
 test "in, out and both at once, with their length" {
     let c = project.Client.alone(film())
     assert wrote(mut c, r#""hook","word""#, 0, "in", "pop") == "ok Animation"
@@ -101,6 +127,12 @@ test "keyframes at the playhead, and the way from one to the next" {
     assert shown(c, asked(r#""dot""#, 120000, "")).contains("|easing curve=|")
     let drawn = match message(c.project, "panel", asked(r#""dot""#, 120000, "")) { .Says { values, .. } => values.clone(), _ => "" }
     assert drawn.contains("\"handles\":\"0.3 0 0.2 1.4\"")
+    // The same curve is found among those the person kept, and another one is not.
+    let kept = r#"{"curves":["0.1 0 0.9 1","0.3 0 0.2 1.4","nonsense"]}"#
+    assert shown(c, with_library(kept)).contains("|easing curve=0.3 0 0.2 1.4|") && shown(c, with_library("{}")).contains("|easing curve=|")
+    assert drawn.contains("\"keeps\"") == false
+    let can = match message(c.project, "panel", with_library(kept)) { .Says { values, .. } => values.clone(), _ => "" }
+    assert can.contains("\"keeps\":true") && can.contains("\"Yours 2\"") && !can.contains("\"Yours 3\"")
     assert wrote(mut c, r#""dot""#, 120000, "repeat", "mirror") == "ok Loop" && shown(c, asked(r#""dot""#, 120000, "")).contains("|choice repeat=mirror|")
     // Past the clip a setting with keyframes can't be set.
     assert wrote(mut c, r#""dot""#, 1200000, "x", "5") == "This has keyframes. Put the playhead over the clip to change it."

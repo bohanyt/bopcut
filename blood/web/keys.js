@@ -195,7 +195,7 @@ export function passKeys() {
 			const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
 			if (typesIn(target) && tool !== "save") return;
 			// A tile that can be taken away takes this one itself (panel.js).
-			if (plain && /^(Delete|Backspace)$/.test(event.key) && target.closest?.(".sample[aria-keyshortcuts]")) return;
+			if (plain && /^(Delete|Backspace)$/.test(event.key) && target.closest?.(".panel button[aria-keyshortcuts]")) return;
 			// The arrows and letters of a slider or an open list are its own.
 			if (plain && target.matches?.("input, select")) return;
 			if (plain && target.closest?.(LISTS)) return;

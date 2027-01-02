@@ -197,12 +197,12 @@
 .panel .sample .word { max-width: 100%; padding: 0.08em 0.2em; font-size: 14px; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: break-word; paint-order: stroke fill; }
 .panel .sample .word span { paint-order: stroke fill; }
 /* Takes the style away. It shows on the tile under the pointer, or that has the keys. */
-.panel button.sample { position: relative; }
-.panel .sample .away { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(0 0 0 / 0.7); color: #fff; opacity: 0; }
+.panel button.sample, .panel .easing .ways button { position: relative; }
+.panel :is(.sample, .ways) .away { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(0 0 0 / 0.7); color: #fff; opacity: 0; }
 .panel .sample .away[hidden] { display: none; }
-.panel .sample .away svg { width: 9px; height: 9px; }
-.panel .sample .away:hover { background: #d92d20; }
-.panel .sample:is(:hover, :focus-visible) .away { opacity: 1; }
+.panel :is(.sample, .ways) .away svg { width: 9px; height: 9px; }
+.panel :is(.sample, .ways) .away:hover { background: #d92d20; }
+.panel :is(.sample, .ways button):is(:hover, :focus-visible) .away { opacity: 1; }
 
 /* A curve that is drawn by hand, with a dot for each of its channels. */
 .panel .curve .row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -224,6 +224,10 @@
 .panel .easing .ways button { display: grid; justify-items: center; gap: 2px; height: auto; min-width: 0; padding: 6px 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--quiet); font: 400 10.5px/1.2 var(--letters); }
 .panel .easing .ways button svg { width: 40px; height: 24px; }
 .panel .easing .ways button path { fill: none; stroke: currentColor; stroke-width: 1.5px; }
+.panel .easing .ways button .away svg { width: 9px; height: 9px; }
+.panel .easing .row .keep { grid-column: 2 / -1; justify-self: end; height: 22px; min-width: 0; padding: 0 8px; border-radius: var(--radius); background: var(--button); font: 500 var(--quiet-text) var(--letters); }
+.panel .easing .row .keep:hover { background: var(--button-hover); }
+.panel .easing .row .keep.none { visibility: hidden; }
 .panel .easing .ways button:hover { background: var(--button); color: var(--ink); }
 .panel .easing .ways button[aria-pressed="true"] { background: var(--button); color: var(--accent); }
 .panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
