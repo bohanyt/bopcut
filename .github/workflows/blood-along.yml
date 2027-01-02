@@ -34,7 +34,7 @@ jobs:
         run: |
           clock() {
             for i in 1 2 3; do s=$(date +%s%N); blood test sound/cost_tests.blood -k "takes in a long film" > out.txt 2>&1 || tail -5 out.txt; echo "$1: $((($(date +%s%N) - s) / 1000000)) ms"; done
-            blood test sound/cost_tests.blood -k "$2" > out.txt 2>&1; s=$(date +%s%N); blood test sound/cost_tests.blood -k "$2" > out.txt 2>&1; echo "$1, nothing to do: $((($(date +%s%N) - s) / 1000000)) ms"
+            blood test sound/cost_tests.blood -k "$2" > out.txt 2>&1 || true; s=$(date +%s%N); blood test sound/cost_tests.blood -k "$2" > out.txt 2>&1 || true; echo "$1, nothing to do: $((($(date +%s%N) - s) / 1000000)) ms"
           }
           clock now "no such test"
           git fetch --quiet --depth 1 origin dd922f950e642bd4f5e008208b1b2ee636999fbe

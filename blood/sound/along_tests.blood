@@ -612,12 +612,10 @@ test "a picture that comes in before its line stays behind the one before it in 
     assert said_again(mut c, "x", "1.2").starts_with("ok ") && whole_film(c.project) == before
 }
 
-/// Moves everything, with the lines, as somebody does who puts something before the film.
+/// Everything goes `by` seconds on, with the lines and the notes.
 priv fn move_all(mut c: project.Client, by: f64) -> bool {
-    let ids = timeline.Ids.new("all")
-    let all: Vec<str> = []
-    for place in c.project.scenes[0].clips_where({ _ => true }) { if c.project.scenes[0].clip_at(place) is .Some(x) { all.push(x.id.clone()) } }
-    let edits = match try timeline.move_clips(c.project.scenes[0], hand(), mut ids, all, at(by), .None) { .Ok(edits) => edits.clone(), .Err(_) => return false }
+    let edits: Vec<project.Edit> = []
+    for place in c.project.scenes[0].clips_where({ _ => true }) { if c.project.scenes[0].clip_at(place) is .Some(x) { edits.push(project.Edit.set_clip("s", x.id, .Start(x.start.add(at(by))))) } }
     for n in c.project.scenes[0].notes {
         let new = n.clone()
         new.time = new.time.add(at(by))
