@@ -77,4 +77,5 @@ green sources export 8s
 green sources formats 19s
 green sources cutout 102s
 green sources look 50s
+green sources shapes 26s
 note not run here, though their files changed: blood-beside, blood-fonts
