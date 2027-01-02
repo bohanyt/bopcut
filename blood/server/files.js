@@ -82,6 +82,33 @@ export function factsOf(probe) {
 	return out;
 }
 
+/** What a WAV file says of itself, as `factsOf`, for a computer without ffprobe: each recorded voice is one. Null for any other. */
+async function wavFacts(path, size) {
+	const file = await open(path);
+	try {
+		const head = Buffer.alloc(12);
+		const { bytesRead } = await file.read(head, 0, 12, 0);
+		if (bytesRead < 12 || head.toString("latin1", 0, 4) !== "RIFF" || head.toString("latin1", 8, 12) !== "WAVE") return null;
+		let perSecond = 0;
+		// Pieces of other programs may stand before the sound.
+		for (let [at, left] = [12, 64]; left && at + 8 <= size; left--) {
+			const piece = Buffer.alloc(20);
+			await file.read(piece, 0, 20, at);
+			const [name, long] = [piece.toString("latin1", 0, 4), piece.readUInt32LE(4)];
+			// Plain numbers, whole or broken.
+			if (name === "fmt " && [1, 3, 0xfffe].includes(piece.readUInt16LE(8))) perSecond = piece.readUInt32LE(16);
+			if (name === "data") {
+				const seconds = perSecond && Math.min(long, size - at - 8) / perSecond;
+				return seconds > 0 ? { kind: "audio", duration: Math.round(seconds * 1000) / 1000, audio: 1 } : null;
+			}
+			at += 8 + long + (long % 2);
+		}
+		return null;
+	} finally {
+		await file.close();
+	}
+}
+
 /** `{ fps, channels }` of ffprobe's answer: the rate as the fraction it is, `[30000, 1001]`, and how many channels each sound track has. */
 export function tracksOf(probe) {
 	const streams = Array.isArray(probe?.streams) ? probe.streams : [];
@@ -468,7 +495,7 @@ export class Files {
 			if (!facts && /\.lottie$/i.test(path)) throw new Refusal("call", `"${basename(path)}" is no Lottie animation that can be read. One has up to ${LARGEST_LOTTIE / 1048576} MB.`);
 			if (facts) return { kind: "image", width: facts.width, height: facts.height, bytes: size };
 		}
-		const read = await this.probe(path);
+		const read = (await this.probe(path)) ?? (/\.wav$/i.test(path) ? await wavFacts(path, size) : null);
 		if (!read) return { bytes: size, unread: true };
 		// A picture that moves by itself is shown as a picture: a page plays no video out of it.
 		if (read.kind === "video" && kindOf(path) === "image") return { kind: "image", width: read.width, height: read.height, bytes: size };

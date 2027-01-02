@@ -1,6 +1,7 @@
 import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
 import { SAMPLE } from "../lib/project.mjs";
+import { knocks, wav } from "../lib/sounds.mjs";
 
 export const seconds = 180;
 
@@ -10,6 +11,8 @@ const key = (row, name) => `#${row} [data-key="${name}"]`;
 export default async function (computer, check, { steps }) {
 	const id = `phone-${Date.now()}`;
 	await steps.make(id, JSON.stringify(SAMPLE));
+	// The files of its clips are missing. These are there.
+	steps.fill(id, [1, 2, 3].map((n) => ({ id: `s${n}`, name: `sound ${n}.wav`, kind: "audio", duration: 2, bytes: wav(2, knocks) })));
 	await computer.openShared(id);
 	const page = await computer.another({ project: null, hand: [360, 740], lang: "id-ID", sharpness: 2 });
 	const { tab } = page;
@@ -179,7 +182,7 @@ export default async function (computer, check, { steps }) {
 		await page.haveFiles();
 		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
 		await page.wait(250);
-		const files = await tab.evaluate(() => [...document.querySelectorAll("#bin .tile[data-many]")].map((one) => one.dataset.key));
+		const files = await tab.evaluate(() => [...document.querySelectorAll("#bin .tile[data-many]")].map((one) => one.dataset.key).filter((key) => /^s\d$/.test(key)));
 		const tile = (i) => `#bin .tile[data-key="${files[i]}"] .face`;
 		const said = () => tab.evaluate(() => document.querySelector("#chosen span").textContent);
 		const { clips } = await page.report();

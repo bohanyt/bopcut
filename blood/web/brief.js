@@ -5,6 +5,7 @@ import { projectText } from "./bridge.js";
 import { media } from "./media.js";
 import { isShared, onBrief, openId, serverRoot } from "./projects.js";
 import { sign } from "./signs.js";
+import { holdUpdate } from "./updates.js";
 import { say } from "./words.js";
 
 /** So long after the last letter it is kept, in milliseconds. */
@@ -224,10 +225,17 @@ export function briefPanel() {
 
 	holdClose("typed", () => unsent.size > 0 || turn !== kept, () => void keep());
 	const stays = (event) => event.preventDefault();
-	/** Asks before the page closes, while something typed could not be kept. What is only on its way goes along (`pagehide`). */
+	let letGo = null;
+	/** Asks before the page closes, while something typed could not be kept, and an update waits for it. What is only on its way goes along (`pagehide`). */
 	function warn() {
-		if (unsent.size || (turn !== kept && (here.state === "failed" || here.theirs !== null))) addEventListener("beforeunload", stays);
-		else removeEventListener("beforeunload", stays);
+		if (unsent.size || (turn !== kept && (here.state === "failed" || here.theirs !== null))) {
+			addEventListener("beforeunload", stays);
+			letGo ??= holdUpdate("typed");
+		} else {
+			removeEventListener("beforeunload", stays);
+			letGo?.();
+			letGo = null;
+		}
 	}
 
 	/** `isLeaving`: the page goes, and the request has to outlive it. */

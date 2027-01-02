@@ -59,6 +59,10 @@ test "the same file is not put in twice, and two files with one name are told ap
     assert send("add", with_two(r#""path":"D:/other/x.mp4","duration":9,"id":"b-roll_2""#)).starts_with(r#"{"media":"b-roll_2","#)
 }
 
+test "a new file does not get the id of one that was taken out and can come back" {
+    assert send("add", r#"{"path":"/in/voice.wav","duration":3,"kept":{"files":[],"removed":["voice","voice-2"]}}"#).starts_with(r#"{"media":"voice-3","name":"voice.wav","kind":"audio","duration":3,"kept":{"files":[{"id":"voice-3","#)
+}
+
 test "a name Windows refuses becomes one it takes" {
     assert send("name", r#"{"name":"what? a <take>: 1*.mp4"}"#) == r#"{"name":"what_ a _take__ 1_.mp4"}"#
     assert send("name", r#"{"name":"NUL.txt"}"#) == r#"{"name":"_NUL.txt"}"#
@@ -70,6 +74,18 @@ test "a name Windows refuses becomes one it takes" {
     assert send("name", r#"{"name":"Take.mp4","taken":["take.MP4","Take (2).mp4"]}"#) == r#"{"name":"Take (3).mp4"}"#
     assert send("name", r#"{"name":"notes","taken":["Notes"]}"#) == r#"{"name":"notes (2)"}"#
     assert send("name", "{}") == r#""name" is missing: the name the file has, as "name":"take 1.mp4"."#
+}
+
+test "a name that is too long for a disk is cut, and keeps its ending" {
+    let long = ""
+    for _i in 0..100 { long = "${long}é漢a" }
+    let open = "{"
+    let close = "}"
+    let got = send("name", "${open}\"name\":\"${long}.MP4\"${close}")
+    assert got.ends_with(r#"a.mp4"}"#) || got.ends_with(r#"é.mp4"}"#) || got.ends_with(r#"漢.mp4"}"#)
+    assert got.len() > 190 && got.len() <= 211
+    // Words after a point are no ending.
+    assert send("name", "${open}\"name\":\"a. ${long}\"${close}").len() <= 211
 }
 
 test "a name has no sign that does something and shows nothing, and is no device by another spelling" {

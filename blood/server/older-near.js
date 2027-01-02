@@ -13,8 +13,10 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, parse } from "node:path";
 
 const PORTS = Array.from({ length: 11 }, (_, n) => 3000 + n);
-/** An editor that answers does so at once. */
-const PATIENCE = 2000;
+/** So many milliseconds a program has to say what it is: one that runs does so at once. */
+const PATIENCE = 4000;
+/** And that editor to name its folder: what answers that is loaded when somebody asks for the first time, which takes seconds on a slow disk. */
+const LOADS = 15000;
 /** The most folders that are looked into. */
 const MOST = 3000;
 /** Folders of the computer and its programs, those that others fill, and those whose owner would be asked first on a Mac. */
@@ -27,14 +29,14 @@ const isFolder = (path) => stat(path).then((about) => about.isDirectory(), () =>
 export async function runningOn(ports = PORTS) {
 	const all = await Promise.all(
 		ports.map(async (port) => {
-			const ask = async (path) => {
-				const response = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: "error", signal: AbortSignal.timeout(PATIENCE) });
+			const ask = async (path, patience) => {
+				const response = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: "error", signal: AbortSignal.timeout(patience) });
 				if (!response.ok) throw Error(String(response.status));
 				return response.text();
 			};
 			try {
-				if (JSON.parse(await ask("/api/health"))?.app !== "bopcut") return null;
-				const { dir } = JSON.parse(await ask("/api/agent/cli/packs"));
+				if (JSON.parse(await ask("/api/health", PATIENCE))?.app !== "bopcut") return null;
+				const { dir } = JSON.parse(await ask("/api/agent/cli/packs", LOADS));
 				// On another computer it would be somebody else's.
 				return typeof dir === "string" && isAbsolute(dir) && !/^[\\/]{2}/.test(dir) ? dirname(slashes(dir)) : null;
 			} catch {

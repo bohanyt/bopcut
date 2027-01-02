@@ -180,8 +180,6 @@ $env:FFPROBE = ($tools -split ";" | ForEach-Object { "$_\ffprobe.exe" } | Where-
 # What somebody has from their phone.
 if (-not $ffmpeg) { "there is no FFmpeg, so there is no film"; exit 1 }
 & $ffmpeg -v error -nostdin -y -f lavfi -i testsrc2=s=720x1280:r=30:d=6 -f lavfi -i sine=440:d=6 -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -movflags +faststart "$downloads\film.mp4"
-# For the window that an update brings (own-window.js).
-$env:PLACE = $place
 
 "== opened by the shortcut"
 Do-Step "the window is there within seconds, and no other one was seen" {
@@ -203,8 +201,39 @@ Do-Step "the evening" { Do-Part "first" }
 Do-Step "closed in the middle of an export" { Do-Part "leaves"; Close-It "closed-in-an-export" "Close now" }
 Do-Step "opened again, and closed while words are typed" { $null = Open-It; Do-Part "typing"; Close-It "closed-while-typing" }
 Do-Step "opened again, and all is there" { $null = Open-It; Do-Part "again" }
-Do-Step "a newer version, and back" { Do-Part "update" }
-Do-Step "the window is the same after that" { Assert (Get-Window) "it is gone"; Save-Screen "after-the-update"; Close-It "closed-at-the-end" }
+# What the shortcuts lead to: no update writes there, so none can be cut off in the middle of it.
+function Get-Beside { (Get-ChildItem -File "$place" | Where-Object { $_.Name -like "bopcut.exe*" -or $_.Name -like "*.dll" } | Sort-Object Name | Get-FileHash | ForEach-Object { "$(Split-Path -Leaf $_.Path) $($_.Hash)" }) -join "; " }
+function Get-Now { Get-Content "$place\versions\current.json" -Raw | ConvertFrom-Json }
+# The program of the window that a press on the shortcut opens.
+function Open-ByShortcut($name) {
+	$window = Open-It
+	Save-Screen $name
+	$window.Path.Substring($place.Length)
+}
+$beside = Get-Beside
+Do-Step "a newer version" { Do-Part "update"; Assert (Wait-For 60 { (Get-Now).good }) "it did not come up"; Save-Screen "after-the-update"; Close-It "closed-after-the-update" }
+Do-Step "the shortcut opens the window of that version, and is led by what the setup left" {
+	$path = Open-ByShortcut "window-of-the-version"
+	Assert ($path -eq "\versions\$((Get-Now).now)\window\bopcut.exe") "it is $path"
+	Assert ((Get-Beside) -eq $beside) "beside the starter there is $(Get-Beside), and was $beside"
+	# A second press brings the same one to the front.
+	Start-Process $desktop
+	Start-Sleep 3
+	Assert (@(Get-Process -Name bopcut).Count -eq 1) "there are $(@(Get-Process -Name bopcut).Count)"
+	Close-It "closed-window-of-the-version"
+	$path
+}
+Do-Step "with half a window in that version the shortcut opens the one of the setup" {
+	$theirs = "$place\versions\$((Get-Now).now)\window\bopcut.exe"
+	$whole = [IO.File]::ReadAllBytes($theirs)
+	[IO.File]::WriteAllBytes($theirs, $whole[0..1999])
+	try {
+		$path = Open-ByShortcut "window-of-the-setup"
+		Assert ($path -eq "\bopcut.exe") "it is $path"
+	} finally { [IO.File]::WriteAllBytes($theirs, $whole) }
+	$path
+}
+Do-Step "and back" { Do-Part "back"; Assert (Wait-For 60 { (Get-Now).good }) "it did not come up"; Assert ((Get-Beside) -eq $beside) "beside the starter there is $(Get-Beside)"; Close-It "closed-at-the-end" }
 
 "== removed with the mouse"
 $kept = Get-Projects

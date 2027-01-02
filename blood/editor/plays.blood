@@ -70,8 +70,8 @@ priv fn gain_of(c: project.Clip, at: i64) -> f64 {
     let gain = std.f64.pow(10.0, (c.params.number("volume") ?? 0.0) / 20.0)
     let begins = c.params.number("fadeIn") ?? 0.0
     let ends = c.params.number("fadeOut") ?? 0.0
-    if begins > 0.0 { gain *= std.num.clamp(seconds(at - c.start.ticks) / begins, 0.0, 1.0) }
-    if ends > 0.0 { gain *= std.num.clamp(seconds(c.end().ticks - at) / ends, 0.0, 1.0) }
+    if begins > 0.0 { gain *= std.num.clamp((seconds(at - c.start.ticks) + picture.fade_outside(c.params, "fadeIn")) / begins, 0.0, 1.0) }
+    if ends > 0.0 { gain *= std.num.clamp((seconds(c.end().ticks - at) + picture.fade_outside(c.params, "fadeOut")) / ends, 0.0, 1.0) }
     // As quiet as nothing.
     if gain > 0.001 { gain } else { 0.0 }
 }

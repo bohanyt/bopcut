@@ -11,7 +11,7 @@
 // "len", that many bytes and a line break after it:
 //
 //   {"k":"start","v":1,"format":1,"line":"…","last":12,"answered":[["tab-1",9]],"text":"<sha-256 of project.json>"}
-//   {"k":"step","len":345,"sum":"<16 hex digits of the sha-256 of the bytes>"}
+//   {"k":"step","at":1798849345602,"len":345,"sum":"<16 hex digits of the sha-256 of the bytes>"}
 //   …345 bytes: a step as a writer proposed it…
 //   {"k":"pass","writer":"tab-1","seq":4}
 //
@@ -246,7 +246,10 @@ export class Store {
 		this.#sum = hashOf(text);
 		const logged = await disk.read(this.#path(LOG));
 		let log = readRecords(logged);
-		const next = log.start?.text === this.#sum ? null : readRecords(await disk.read(this.#path(LOG + NEW)));
+		const coming = log.start?.text === this.#sum ? null : await disk.read(this.#path(LOG + NEW));
+		const next = log.start?.text === this.#sum ? null : readRecords(coming);
+		/** The file with what could not be read of the log, when one is made. */
+		let aside = "";
 		// Before anything gets another name.
 		if ([log.start, next?.start, { v: 1, format: made }].some((start) => isAhead(start, this.format))) throw new Refusal("damage", NEWER);
 		if (next && next.start?.text !== this.#sum && !isJson(text)) return { damaged: text };
@@ -259,7 +262,7 @@ export class Store {
 			} else {
 				if (log.start) {
 					const steps = log.records.filter((record) => record.k === "step").length;
-					const aside = `steps.aside-${Date.now()}.log`;
+					aside = `steps.aside-${Date.now()}.log`;
 					await disk.rename(this.#path(LOG), this.#path(aside));
 					notes.push({
 						kind: "changedOutside",
@@ -268,7 +271,10 @@ export class Store {
 							: "The project's file was changed by another program.",
 					});
 				}
-				else if (logged?.length) notes.push({ kind: "cut", why: `The last changes could not be read. What is left of them is kept as ${await this.#aside(logged)}.` });
+				else if (logged?.length) {
+					aside = await this.#aside(logged);
+					notes.push({ kind: "cut", why: `The last changes could not be read. What is left of them is kept as ${aside}.` });
+				}
 				log = null;
 			}
 		}
@@ -278,10 +284,13 @@ export class Store {
 			this.answered = log.start.answered ?? [];
 			this.#length = log.good;
 			if (log.cut) {
-				const rest = logged?.subarray(log.good) ?? new Uint8Array(0);
+				const rest = (log === next ? coming : logged).subarray(log.good);
 				// One that was cut off had no answer yet. When others stand behind it the disk damaged what was kept.
 				const isMore = Buffer.from(rest).includes('\n{"k":"') || !rest.includes(LINE_BREAK);
-				notes.push({ kind: "cut", why: isMore && rest.length > 400 ? `The last changes could not be read. What is left of them is kept as ${await this.#aside(rest)}.` : "The last change was cut off while it was written." });
+				if (isMore && rest.length > 400) aside = await this.#aside(rest);
+				notes.push({ kind: "cut", why: aside ? `The last changes could not be read. What is left of them is kept as ${aside}.` : "The last change was cut off while it was written." });
+				// It goes from the log at once: so it is told once, and kept once.
+				await disk.writeAt(this.#path(LOG), log.good, new Uint8Array(0)).catch((error) => this.#without(aside, error));
 			}
 		} else {
 			this.line = newLine();
@@ -292,7 +301,8 @@ export class Store {
 			const isGone = !logged?.length && (logged || (await disk.read(this.#path(BEFORE.log))));
 			if (isGone) notes.push({ kind: "cut", why: "The last changes are gone. The project is as it was saved last." });
 			// A new one begins at once: what was wrong is told once, and what could not be read is kept once.
-			if (logged || isGone) await this.#begin(made).catch(() => disk.remove(this.#path(LOG + NEW)).catch(() => {}));
+			const isKept = aside.startsWith("steps.damaged-");
+			if (logged || isGone) await this.#begin(made).catch((error) => this.#without(isKept ? aside : "", error));
 		}
 		this.#unfinished = null;
 		// What a server that stopped had not given its name yet. Everything that counts was read above.
@@ -320,15 +330,25 @@ export class Store {
 	/** Keeps what can't be read of the log beside it, and answers its name. */
 	async #aside(bytes) {
 		const name = `steps.damaged-${Date.now()}.log`;
-		await this.disk.write(this.#path(name), bytes);
+		await this.disk.write(this.#path(name), bytes).catch((error) => this.#without(name, error));
 		return name;
+	}
+
+	/**
+	 * Something did not work, as on a full disk, and will be tried again every few seconds: what this try wrote goes, or all
+	 * the tries would take the last room. Without a file `name` that was kept nothing has to be tried again.
+	 */
+	async #without(name, error) {
+		for (const one of [name, LOG + NEW, PROJECT + NEW]) if (one) await this.disk.remove(this.#path(one)).catch(() => {});
+		if (name) throw error;
 	}
 
 	/**
 	 * What the project's text was made of, for when that can't be read: `{ text, last, answered, parts, at }`. The `records`
 	 * of `parts` are played one part after the other, and a part only when the log stood at its `last` by then. `isNow`:
-	 * it is the log of now; `isCut`: not all of it can be read. `at` is when the pair was written, in milliseconds: a
-	 * version of the editor that knows of no pair may have saved after that. Null when there is no such pair.
+	 * it is the log of now; `isCut`: not all of it can be read. `at` is when it was written, in milliseconds: a
+	 * version of the editor that knows of no pair may have saved after that. Without a log that goes with the text it has no
+	 * `parts`: then it is an older state, and better than none. Null when there is no such text.
 	 */
 	async before() {
 		const { disk } = this;
@@ -340,11 +360,12 @@ export class Store {
 		for (const name of names) logs.push(readRecords(await disk.read(this.#path(name))));
 		const now = logs[1].start ? logs[1] : logs[2];
 		const first = logs.find(({ start }) => start?.text === sum);
-		if (!first || isAhead(first.start, this.format)) return null;
+		if (!first) return { text, last: 0, answered: [], at: await disk.changed(this.#path(BEFORE.project)), parts: [] };
+		if (isAhead(first.start, this.format)) return null;
 		const { line, last = 0, answered = [] } = first.start;
 		const at = await disk.changed(this.#path(names[logs.indexOf(first)]));
 		const parts = [first, ...logs.filter((log) => log !== first && log.start && String(log.start.line) === String(line))];
-		return { text, last, answered, at, parts: parts.map((log) => ({ last: log.start.last ?? 0, records: log.records, isNow: log === now, isCut: log.cut > 0 })) };
+		return { text, last, answered, at, parts: parts.map((log) => ({ last: log.start.last ?? 0, records: log.records, isNow: log === now, isCut: log.cut > 0, at: log.records.at(-1)?.at ?? log.start.at })) };
 	}
 
 	/**
@@ -364,7 +385,7 @@ export class Store {
 	}
 
 	#start({ last = this.last, answered = this.answered, text = this.#sum } = {}) {
-		return { k: "start", v: LOG_FORMAT, format: this.format, line: this.line, last, answered, text };
+		return { k: "start", v: LOG_FORMAT, format: this.format, line: this.line, last, answered, text, at: Date.now() };
 	}
 
 	/** The new log takes the place of the old one. With `keeps` that one stays beside it: with the text before this one it gives this one again. */
@@ -391,9 +412,14 @@ export class Store {
 	async replace(damaged, text, { isAll = false, isOurs = false } = {}) {
 		const { disk } = this;
 		const aside = damaged.length ? `project.damaged-${Date.now()}.json` : "";
-		if (aside) await disk.write(this.#path(aside), damaged);
-		await disk.write(this.#path(PROJECT + NEW), text);
-		await disk.rename(this.#path(PROJECT + NEW), this.#path(PROJECT));
+		try {
+			if (aside) await disk.write(this.#path(aside), damaged);
+			await disk.write(this.#path(PROJECT + NEW), text);
+			await disk.rename(this.#path(PROJECT + NEW), this.#path(PROJECT));
+		} catch (error) {
+			await this.#without(aside, error);
+			throw error;
+		}
 		const log = !isAll && (await disk.read(this.#path(LOG)))?.length ? `steps.aside-${Date.now()}.log` : "";
 		if (log) await disk.rename(this.#path(LOG), this.#path(log));
 		if (isOurs) {
@@ -412,7 +438,9 @@ export class Store {
 	async append(records) {
 		const { disk } = this;
 		await this.#finish();
-		const bytes = writeRecords(records);
+		// When it was made goes along: a file that is copied has another time.
+		const at = Date.now();
+		const bytes = writeRecords(records.map(({ k, ...rest }) => ({ k, at, ...rest })));
 		if (this.#length === null) {
 			const all = concat([writeRecords([this.#start()]), bytes]);
 			try {

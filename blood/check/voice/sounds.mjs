@@ -82,6 +82,7 @@ const judged = (parts, lost) => judge([sound(parts)], RATE, lost);
 same("a good take", judged([[0.5, -65], [2, -20], [0.3, -65], [2, -22], [0.5, -65]]).problem, "");
 same("too loud", judged([[0.5, -65], [1, 8], [2, -20]]).problem, "take-loud");
 same("hard to hear", judged([[0.5, -75], [2, -50], [0.5, -75]]).problem, "take-quiet");
+same("one word after a long wait", judged([[40, -75], [0.6, -20], [5, -75]]).problem, "");
 same("silent", [judged([[3, null]]).problem, judged([[3, -75]]).problem], ["take-silent", "take-silent"]);
 same("with holes", [judged([[3, -20]], 0.05 * RATE).problem, judged([[3, -20]], 0.3 * RATE).problem], ["", "take-gaps"]);
 const talk = judged([[0.8, -65], [1, -20], [1.5, -65], [1, -22], [0.4, -65], [1, -20], [0.9, -65]]);

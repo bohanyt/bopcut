@@ -19,6 +19,7 @@ import { failure, idsIn, spokenOf, TAKEN, toBytes, toText } from "../web/host/me
 import { disk as realDisk, renameSoon, whyNotWritten } from "./disk.js";
 import { FORMAT } from "./format.js";
 import { Lock } from "./lock.js";
+import { isAgent } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { isNewer, isProject, makeProject, Store } from "./store.js";
 import { clearDrafts } from "./unfinished.js";
@@ -165,14 +166,15 @@ export class Room {
 			/** What the pair gives: `{ text, at, isNow, isWhole }`. `isNow`: the log of now goes on from it. */
 			let pair = null;
 			if (before && host.open(before.text, { as: "log", last: before.last, answered: before.answered }).ok) {
-				let [isNow, isWhole] = [false, true];
+				let [isNow, isWhole, at] = [false, true, null];
 				for (const part of before.parts) {
 					if (host.state().last !== part.last) continue;
 					isWhole = part.records.every((record) => played(host, record).ok) && !part.isCut && isWhole;
 					isNow ||= part.isNow;
+					at = part.at ?? at;
 				}
 				const saved = host.broken ? { ok: false } : host.save({ length: true });
-				if (saved.ok) pair = { text: saved.text, at: before.at, isNow, isWhole };
+				if (saved.ok) pair = { text: saved.text, at: at ?? before.at, isNow, isWhole };
 			}
 			// A version of the editor that knows of no pair may have saved since: then the newest of all there is counts.
 			const version = pair?.isNow ? null : newestThatOpens(makeHost, versions, id);
@@ -295,6 +297,7 @@ export class Room {
 	 *   { e: "ready", last, answered, refused, … }   it has every step up to `last` now
 	 *   { e: "load", why }     it can't follow from where it is: load the text, then listen again
 	 *   { e: "trouble", why } and { e: "fine" }   the disk
+	 *   { e: "note", why }     a line for the person
 	 *   { e: "files" }         the files of the bin changed: ask for their list again
 	 *   { e: "versions" }      the earlier versions changed: the same
 	 *   { e: "script" }        the script of the project changed: the same
@@ -325,9 +328,14 @@ export class Room {
 				try {
 					send(head, body);
 				} catch {
-					if (this.listeners.delete(listener)) this.touch();
+					gone();
 				}
 			},
+		};
+		const gone = () => {
+			if (!this.listeners.delete(listener)) return;
+			if (!isAgent(writer)) this.options.left?.set(this.id, Date.now());
+			this.touch();
 		};
 		for (const { number, step } of since.steps) {
 			if (number > this.delivered) break;
@@ -345,10 +353,7 @@ export class Room {
 		this.listeners.add(listener);
 		clearTimeout(this.#closeTimer);
 		this.#closeTimer = null;
-		return () => {
-			if (!this.listeners.delete(listener)) return;
-			this.touch();
-		};
+		return gone;
 	}
 
 	/** The steps after the number `after`, as the module's `since`: also those it let go of, as far as they are here. */
@@ -671,7 +676,9 @@ export class Rooms {
 		this.versions = new Versions({ root: this.root });
 		this.format = format;
 		this.makeStore = (folder) => new Store(folder, { disk, owner, format });
-		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds, format, recent };
+		/** When a person had each project open last, in milliseconds: what an agent does after it is new to them. */
+		this.left = new Map();
+		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds, format, recent, left: this.left };
 	}
 
 	/** Holds what people do in `people` (people.js). `learn(id)` takes it from there, before a project closes. */
@@ -726,6 +733,17 @@ export class Rooms {
 	tell(id, head) {
 		this.#rooms.get(id)?.then(
 			(room) => room.tell(head),
+			() => {},
+		);
+	}
+
+	/** Tells the people of a project a line, now or when they come: `why` in English, as every line of the server. */
+	note(id, why) {
+		this.#rooms.get(id)?.then(
+			(room) => {
+				room.notes.push({ kind: "note", why });
+				room.tell({ e: "note", why });
+			},
 			() => {},
 		);
 	}

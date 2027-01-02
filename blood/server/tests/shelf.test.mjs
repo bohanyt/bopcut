@@ -1,10 +1,10 @@
 // The folder of the versions, what is deleted there and what never is (app/shelf.js), and the starter (app/starter.js).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { isList, isPath, Shelf } from "../../app/shelf.js";
+import { isList, isPath, NODE, Shelf } from "../../app/shelf.js";
 import { sleep, until } from "./setup.mjs";
 import { A, B, C, everything, id, linkFolder, makeHome, makeVersion, put, runner } from "./shelf-kit.mjs";
 
@@ -144,8 +144,8 @@ test("a new version that comes up is good, here and by itself, and the editor ca
 	assert.equal((await run.ended).code, 0);
 });
 
-test("a new version that falls, says nothing or has no first page: the one before is back by itself", TIME, async (t) => {
-	for (const how of ["falls", "silent", "empty"]) {
+test("a new version that falls, says nothing, has no first page or falls a moment later: the one before is back by itself", TIME, async (t) => {
+	for (const how of ["falls", "silent", "empty", "falls later"]) {
 		for (const args of [[], ["--here"]]) {
 			const { home, shelf, start, answers, ask, log } = await runner(t);
 			makeVersion(home, A);
@@ -157,6 +157,53 @@ test("a new version that falls, says nothing or has no first page: the one befor
 			assert.deepEqual(log().map((line) => line.split(" ")[0]), [B, A]);
 			await ask("/end");
 			assert.equal((await run.ended).code, 0);
+		}
+	}
+});
+
+test("the one before is back also when nothing can be written down, as on a full disk, and the editor goes on", TIME, async (t) => {
+	for (const how of ["falls", "answers"]) {
+		for (const args of [[], ["--here"]]) {
+			const { home, shelf, start, answers, ask } = await runner(t);
+			makeVersion(home, A);
+			makeVersion(home, B, { how });
+			shelf.say({ now: B, before: A, good: false });
+			// A folder in the place of the file: whoever writes gets an error.
+			mkdirSync(shelf.at("current.json.part"));
+			const run = start(...args);
+			const comes = how === "falls" ? A : B;
+			await answers(comes);
+			if (args.length) {
+				// It is started again when it asks for that.
+				await sleep(500);
+				const { process: one } = await ask("/alive");
+				await ask("/again");
+				await until(async () => ((await ask("/alive"))?.process ?? one) !== one, `${how}: it to start again`);
+				await answers(comes);
+				await ask("/end");
+			}
+			assert.equal((await run.ended).code, 0, `${how} ${args}`);
+		}
+	}
+});
+
+test("the one before is back when the program of the new one can't be started", TIME, async (t) => {
+	// Windows says so at once, and Linux does when somebody still writes the file. Without the right to start it the word comes later.
+	for (const how of ["at once", "later"]) {
+		if (how === "later" && process.platform === "win32") continue;
+		for (const args of [[], ["--here"]]) {
+			const { home, shelf, start, answers, ask } = await runner(t);
+			makeVersion(home, A);
+			makeVersion(home, B);
+			writeFileSync(shelf.at(B, NODE), "no program", { mode: how === "later" ? 0o644 : 0o755 });
+			const writes = how === "at once" && process.platform !== "win32" ? openSync(shelf.at(B, NODE), "r+") : null;
+			shelf.say({ now: B, before: A, good: false });
+			const run = start(...args);
+			await answers(A);
+			assert.deepEqual(shelf.current(), { now: A, before: null, good: true, failed: { [B]: 1 } }, `${how} ${args}`);
+			await ask("/end");
+			assert.equal((await run.ended).code, 0, `${how} ${args}`);
+			if (writes !== null) closeSync(writes);
 		}
 	}
 });

@@ -5,6 +5,9 @@ import { Reader, Room } from "./frame/read.js";
 import { zoomNow } from "./gpu/effects.js";
 import { media } from "./media.js";
 
+/** How far a line along the bottom has run, for one that is none (picture/defaults.blood). */
+const NOT_RUNNING = -1_000_000;
+
 let film = null;
 let room = null;
 let reader = null;
@@ -31,6 +34,12 @@ export function kindOf(clip) {
 export function isDeep(clip) {
 	fresh();
 	return !!places.get(clip)?.isDeep;
+}
+
+/** Whether it lies in the frame as a flat text that stays there: no letters in 3D, and no line that runs along the bottom. */
+export function isStill(clip) {
+	fresh();
+	return !!places.get(clip)?.isStill;
 }
 
 /** The clips whose picture is at a place of the film, in its pixels from the middle; the highest first. */
@@ -102,6 +111,7 @@ function placed({ name, time, width, height, look, source, settings, frame: with
 		texts,
 		kind: source,
 		isDeep: file?.what === "model" || (source === "text" && settings.get("text3d.enabled", false) === true),
+		isStill: source === "text" && settings.get("text3d.enabled", false) !== true && !(settings.get("ticker.at", -Infinity) > NOT_RUNNING),
 		size: [Math.abs(wide), Math.abs(high)],
 		has(x, y, size) {
 			const [dx, dy] = [x - lookX, y - lookY];

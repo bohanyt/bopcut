@@ -112,7 +112,7 @@ function portsOf(data, asked) {
  * Starts the editor with its data in `data`. Answers `{ at, stop() }`, or `{ at, there: true }` when it runs already.
  * `modules` are the built modules; `program` is the folder of this program. `patience`: how long it waits for a copy
  * with the same data that does not answer. `tools` are the programs of others (tools.js), `updates` newer versions of this
- * one (updates.js), null where the editor is no packed one; `change(id)` ends this one and starts the version `id`.
+ * one (updates.js), null where the editor is no packed one; `change(id)` ends this one, and the starter starts the version `id`.
  */
 export async function start({ data, tools = new Tools({ data }), updates = Updates.of({ data }), change = () => {}, port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
 	const root = join(data, "projects").replaceAll("\\", "/");
@@ -231,13 +231,8 @@ async function main() {
 			if (ending) return;
 			ending = true;
 			console.log(`Changing to version ${id}.`);
-			try {
-				await Promise.race([editor.stop(), new Promise((done) => setTimeout(done, END))]);
-				editor.updates.change(id);
-			} catch (error) {
-				// Then this one starts again.
-				console.error(`The version could not be changed: ${error.message}`);
-			}
+			// It is written down already (updates-http.js), so the other one starts whatever happens to the end of this one.
+			await Promise.race([editor.stop(), new Promise((done) => setTimeout(done, END))]).catch((error) => console.error(`It did not end well: ${error.message}`));
 			if (process.env.BOPCUT_NEXT_STAYS) process.exit(AGAIN);
 			const [node, starter] = editor.updates.starter;
 			spawn(node, [starter, ...process.argv.slice(2).filter((one) => one !== "--icon")], { detached: true, windowsHide: true, stdio: "ignore", env: { ...process.env, BOPCUT_NEXT_AGAIN: "1" } }).unref();

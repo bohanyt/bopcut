@@ -134,7 +134,7 @@ pub struct Menu { pub about: About, pub x: f32, pub y: f32 }
 /// A clip or an edge of it that the pointer holds. Every move is worked out from how the project was
 /// at the start: the open step of the `Client`, which each move does anew.
 /// `row` is where the press was: the pointer stays with the element of that row, see `draw_grip`.
-pub struct Drag { pub id: str, pub grip: Grip, x: f32, y: f32, ids: Vec<str>, row: u64, fine: Option<timeline.Fine> = .None, pull: Option<Pull> = .None, open: bool = false, done: Vec<project.Edit> = [] }
+pub struct Drag { pub id: str, pub grip: Grip, x: f32, y: f32, ids: Vec<str>, row: u64, was: Option<(i64, i64)> = .None, lost: bool = false, fine: Option<timeline.Fine> = .None, pull: Option<Pull> = .None, open: bool = false, done: Vec<project.Edit> = [] }
 
 /// The name of a clip or the text of a note as it was typed, which can end in a space or be empty while what
 /// is kept can't. `step` tells that it is already a step of the history: one step covers the whole text.
@@ -514,11 +514,9 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Hold { does, fields, held } => s.hold_picture(does, fields, held)
         .PickIn { clips, more } => s.pick_in_picture(clips, more)
         .Writes { on } => s.writes = on
+        .Alone { clip } => s.pick_alone(clip)
         .TakeAway { clip } => if s.scene().clip(clip).is_some() {
-            s.note = ""
-            s.unpick_marks()
-            s.noted = .None
-            s.picked = set_of([clip.clone()])
+            s.pick_alone(clip)
             s.delete()
         }
         .MenuIn { clips, x, y } => s.menu_in_picture(clips, x, y)
@@ -584,6 +582,16 @@ fn Editor.pick(mut s: Editor, id: str, more: bool) {
     }
     s.renaming = .None
     s.noted = .None
+}
+
+/// Selects this clip without the rest of its group.
+fn Editor.pick_alone(mut s: Editor, id: str) {
+    if s.scene().clip(id).is_none() { return }
+    s.note = ""
+    s.unpick_marks()
+    s.noted = .None
+    s.renaming = .None
+    s.picked = set_of([id.clone()])
 }
 
 /// Selects a clip that a press or the menu is about, but keeps the others when it was one of them.

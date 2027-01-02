@@ -195,3 +195,11 @@ test "an answer in another cut is told too, also when both notes have the same n
     let _ = p.host("{\"v\":1,\"do\":\"review.answer\",\"scene\":\"b\",\"note\":\"n1\",\"text\":\"The second.\"}")
     assert p.app.lay_out().note == "AI: The second."
 }
+
+test "a question of an AI is told when it comes, and an edit that waits for an answer is not" {
+    let p = open()
+    let _ = p.host("{\"v\":1,\"do\":\"agent.note\",\"text\":\"Is this pause meant?\",\"start\":2}")
+    assert p.app.lay_out().note == "AI: Is this pause meant?"
+    let _ = p.host("{\"v\":1,\"do\":\"review.note\",\"text\":\"Shorter now\",\"clip\":\"c2\",\"review\":true}")
+    assert p.app.lay_out().note == "AI: Is this pause meant?"
+}
