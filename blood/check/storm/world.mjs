@@ -526,7 +526,7 @@ export class World {
 		}
 		const loose = there.filter((name) => !known.has(name));
 		if (loose.length) throw new Fault("a file is left over", loose.join(", "));
-		// In every folder of the project, and in the library. Those of versions/ go when the next one is written.
+		// In every folder of the project, and in the library.
 		const drafts = () => [folder, `${this.data}/projects/.library`].filter((at) => existsSync(at)).flatMap((at) => readdirSync(at, { recursive: true })).filter((name) => /\.new$|\.part$/.test(name));
 		let halves = drafts();
 		// Or it saves right now.

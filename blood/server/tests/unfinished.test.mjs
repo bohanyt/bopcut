@@ -65,13 +65,13 @@ test("drafts of small files and of a save go when the project is opened", async 
 	const root = await tempRoot();
 	const folder = `${root}/p`;
 	await makeProject(folder, new TextEncoder().encode("{}"));
-	mkdirSync(`${folder}/kept`);
-	for (const name of ["project.json.new", "owner.json.new", `lock-7.${GONE}-abc.new`, `kept/media.json.${GONE}-3.new`, `kept/media.json.${THERE}-3.new`]) writeFileSync(`${folder}/${name}`, "{");
+	for (const name of ["kept", "versions"]) mkdirSync(`${folder}/${name}`);
+	for (const name of [`versions/list.json.${GONE}-4.new`, "project.json.new", "owner.json.new", `lock-7.${GONE}-abc.new`, `kept/media.json.${GONE}-3.new`, `kept/media.json.${THERE}-3.new`]) writeFileSync(`${folder}/${name}`, "{");
 	const store = new Store(folder);
 	await store.open();
 	await clearDrafts(folder);
 	await store.close();
-	assert.deepEqual([...readdirSync(folder), ...readdirSync(`${folder}/kept`)].filter((name) => name.endsWith(".new")), [`media.json.${THERE}-3.new`]);
+	assert.deepEqual([...readdirSync(folder), ...readdirSync(`${folder}/kept`), ...readdirSync(`${folder}/versions`)].filter((name) => name.endsWith(".new")), [`media.json.${THERE}-3.new`]);
 });
 
 test("a file that can't be taken away now goes as soon as it can", { timeout: 10000 }, async () => {

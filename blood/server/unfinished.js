@@ -21,8 +21,8 @@ import { thisProcess } from "./lock.js";
 const DRAFT = /\.(\d+)-[0-9a-z]+\.new$/;
 const SENT = /^\.sent-(\d+)-([0-9a-f]{8})-[0-9a-f-]{36}\.part$/;
 const COMING = /^\.coming-(\d+)-([0-9a-f]{8})-(.+)\.part$/;
-/** The folders of a project with small files in them. Those of versions/ go by themselves (versions.js). */
-const SMALL = ["", "kept/", "words/", "loud/", "measured/", "chat/"];
+/** The folders of a project with small files in them, and with its earlier versions. */
+const SMALL = ["", "kept/", "versions/", "words/", "loud/", "measured/", "chat/"];
 
 /** A computer in the name of a file. */
 export const hostMark = (host) => createHash("sha256").update(host).digest("hex").slice(0, 8);
