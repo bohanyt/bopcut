@@ -1,22 +1,67 @@
 // Exports a made-up film of 8 seconds in 1440x2560 both ways, by the encoder of this computer's graphics card and by the
-// browser as before, and prints the seconds, the processor time, the size, and how near each is to the pictures that went in:
+// browser as before, and prints for each: seconds, processor time, size, and how near it is to the pictures that went in.
 //
 //   node blood/check/encode/measure.mjs
 //
-// It wants Chrome or Edge, and an FFmpeg: the one on the PATH, that of the editor, or BLOOD_FFMPEG. The reader of media files is
-// taken from `web/vendor`, or from the folder PACKAGES, or fetched by npm into the temporary folder. FPS=30, SECONDS=4,
-// SIZE=1080x1920 and MBIT=20 change the film, TURNS=3 how often each way is measured; BROWSER_ARGS are more switches for the browser.
-// Nothing stays on the computer. Leave it alone for the two minutes it takes: other programs count in the seconds.
+// From the folder of the repository. It takes about two minutes: leave the computer alone. Nothing is installed or fetched,
+// and nothing stays. When it says that no encoder works, it says why. Another FFmpeg, or the folder of a packed editor:
+//
+//   node blood/check/encode/measure.mjs C:\somewhere\ffmpeg.exe C:\somewhere\bopcut-next
+//
+// Without Node, the one of a packed editor does it: C:\somewhere\bopcut-next\app\node.exe blood/check/encode/measure.mjs
+//
+// It wants Chrome or Edge, an FFmpeg (that of the editor, else the one on the PATH), and mediabunny, which reads and writes
+// files of film: from an installed or packed editor, or from the `node_modules` of a checkout.
+// FPS=30, SECONDS=4, SIZE=1080x1920 and MBIT=20 change the film, TURNS=3 how often each way is measured; BROWSER_ARGS are more
+// switches for the browser. STAND_IN=1 puts card.mjs in the place of a card, to check this file on a computer without one.
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:net";
-import { cpus, homedir, tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { cpus, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { dataFolder } from "../../app/place.js";
+import { usePaths } from "../../app/tools.js";
 
 const windows = process.platform === "win32";
 const env = process.env;
+const blood = fileURLToPath(new URL("../../", import.meta.url));
+const stop = (why) => {
+	console.log(`It could not be measured: ${why}`);
+	process.exit(1);
+};
+
+/** What was named: an FFmpeg, or the folder of a packed editor. */
+const editors = [];
+for (const named of process.argv.slice(2).map((one) => resolve(one))) {
+	if (!existsSync(named)) stop(`there is no ${named}`);
+	if (statSync(named).isDirectory()) editors.push(named);
+	else env.BLOOD_FFMPEG = named;
+}
+// The same FFmpeg is found as by the editor.
+usePaths(dataFolder());
+env.PACKAGES ||= packagesHere() ?? stop("mediabunny is nowhere. Name the folder of a packed editor behind this command");
+
+/** A `node_modules` with mediabunny: of an editor, packed or installed, or of this repository, also from a worktree of it. */
+function packagesHere() {
+	if (env.LOCALAPPDATA) editors.push(join(env.LOCALAPPDATA, "Programs", "bopcut-next"));
+	// Started with the Node of a packed editor.
+	editors.push(join(dirname(process.execPath), ".."));
+	const places = editors.flatMap((folder) => {
+		const versions = join(folder, "versions");
+		return existsSync(versions) ? readdirSync(versions).map((name) => join(versions, name, "blood")) : [];
+	});
+	places.push(blood, join(blood, "web", "sources"), join(blood, ".."));
+	try {
+		const git = execFileSync("git", ["-C", blood, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim();
+		places.push(dirname(git));
+	} catch {
+		// No checkout, or no Git.
+	}
+	return places.map((place) => join(place, "node_modules")).find((folder) => existsSync(join(folder, "mediabunny", "dist", "bundles", "mediabunny.mjs")));
+}
+
 const scratch = mkdtempSync(join(tmpdir(), "encoder-"));
 env.SCRATCH = scratch;
 mkdirSync(join(scratch, "out"));
@@ -26,22 +71,6 @@ env.PORT ??= await new Promise((done) => {
 		free.close(() => done(String(port)));
 	});
 });
-// The FFmpeg that the editor fetched for itself is as good as one of the computer.
-if (windows && env.LOCALAPPDATA) env.PATH = [env.PATH ?? env.Path, join(env.LOCALAPPDATA, "bopcut-next", "tools")].join(delimiter);
-else env.PATH = [env.PATH, join(homedir(), ".local", "share", "bopcut-next", "tools")].join(delimiter);
-if (!env.PACKAGES) {
-	const packages = join(scratch, "packages");
-	const bundle = join(packages, "mediabunny", "dist", "bundles");
-	const vendor = fileURLToPath(new URL("../../web/vendor/mediabunny.mjs", import.meta.url));
-	if (existsSync(vendor)) {
-		mkdirSync(bundle, { recursive: true });
-		copyFileSync(vendor, join(bundle, "mediabunny.mjs"));
-	} else {
-		const { dependencies } = JSON.parse(readFileSync(new URL("../../web/sources/package.json", import.meta.url), "utf8"));
-		execFileSync(windows ? "npm.cmd" : "npm", ["install", "--silent", "--ignore-scripts", "--prefix", scratch, `mediabunny@${dependencies.mediabunny}`], { stdio: "inherit", shell: windows });
-	}
-	env.PACKAGES = existsSync(packages) ? packages : join(scratch, "node_modules");
-}
 
 const { serve } = await import("../sources/lib.mjs");
 const { Encodes } = await import("../../server/encode/encode.js");
@@ -57,8 +86,9 @@ const ffmpeg = () => env.BLOOD_FFMPEG || "ffmpeg";
 
 /** Milliseconds of processor time that FFmpeg says it took: it is over before anybody could look. */
 let encoder = 0;
+const standIn = env.STAND_IN ? fileURLToPath(new URL("card.mjs", import.meta.url)) : null;
 const run = (program, words, how) => {
-	const child = spawn(program, words.flatMap((word, i) => (word === "error" && words[i - 1] === "-v" ? ["info", "-benchmark"] : [word])), how);
+	const child = spawn(standIn ? process.execPath : program, [...(standIn ? [standIn] : []), ...words].flatMap((word, i, all) => (word === "error" && all[i - 1] === "-v" ? ["info", "-benchmark"] : [word])), how);
 	let said = "";
 	child.stderr.on("data", (part) => {
 		said = (said + part).slice(-4000);
@@ -68,7 +98,10 @@ const run = (program, words, how) => {
 	});
 	return child;
 };
-const encodes = new Encodes({ card: () => cardHere({ ffmpeg: ffmpeg() }), ffmpeg, run });
+/** Why an encoder that was tried does not work: a newer FFmpeg wants a newer driver, for one. */
+const tried = [];
+const tell = (why) => tried.push(why);
+const encodes = new Encodes({ card: () => (standIn ? "h264_nvenc" : cardHere({ ffmpeg: ffmpeg(), tell })), ffmpeg, run });
 
 const ask = promisify(execFile);
 /** Milliseconds of processor time so far, of this program and of each process under it, by what they are. */
@@ -146,6 +179,12 @@ async function clear() {
 }
 for (const end of ["SIGINT", "SIGTERM"]) process.once(end, () => clear().finally(() => process.exit(1)));
 
+/** How many pictures a film has, and the colours of 9 by 16 spots of each, without grain. */
+async function looked(name) {
+	const { stdout } = await ask(ffmpeg(), ["-v", "error", "-nostdin", "-i", join(scratch, "out", name), "-an", "-vf", "scale=9:16:flags=area:in_color_matrix=bt709,format=rgb24", "-fps_mode", "passthrough", "-f", "rawvideo", "-"], { windowsHide: true, encoding: "buffer", maxBuffer: 1 << 28 });
+	return { frames: stdout.length / (9 * 16 * 3), colours: stdout };
+}
+
 const number = (value, places = 1) => value.toFixed(places);
 let code = 0;
 try {
@@ -153,6 +192,8 @@ try {
 	// Everything is loaded and tried once before it counts.
 	const first = await does("film", { ...film, seconds: 1, way: "card", name: "first.mp4" });
 	if (first.failure) throw Error(first.failure);
+	for (const why of tried.splice(0)) console.log(`… not used: ${why}`);
+	if (standIn && !first.by) throw Error(`The stand-in was not used: ${first.console.join(" ")}`);
 	const rows = [];
 	for (const [way, who] of first.by ? [["card", first.by], ["browser", "the browser"]] : [["browser", "the browser"]])
 		for (let turn = 0; turn < turns; turn++) {
@@ -172,8 +213,17 @@ try {
 	if (!ssim) throw Error(failure ?? why);
 	for (const [i, { who, made, parts, all }] of best.entries())
 		console.log(`${who.padEnd(12)} ${number(made.ms / 1000)} s (${number((fps * seconds * 1000) / made.ms, 0)} pictures a second), processor ${number(all / 1000)} s (${Object.entries(parts).map(([name, ms]) => `${name} ${number(ms / 1000)}`).join(", ")}; ${number(all / made.ms)} threads), ${number(made.size / 1e6)} MB, SSIM ${ssim[i].toFixed(4)}`);
-	if (!first.by) console.log("No encoder of a graphics card was used: FFmpeg, the card or its driver is missing, or the browser has one of its own.");
+	const seen = await Promise.all(best.map(({ way }) => looked(`${way}.mp4`)));
+	for (const [i, { frames }] of seen.entries()) if (frames !== Math.round(fps * seconds)) throw Error(`The film of ${best[i].who} has ${frames} pictures, not ${Math.round(fps * seconds)}.`);
+	if (first.by) {
+		const apart = seen[0].colours.reduce((most, value, i) => Math.max(most, Math.abs(value - seen[1].colours[i])), 0);
+		console.log(`Each has all ${seen[0].frames} pictures. No spot of one differs by more than ${apart} of 255 in colour from the other film.${apart > 8 ? " THAT IS TOO MUCH." : ""}`);
+		if (apart > 8) code = 1;
+		const [card, own] = best;
+		console.log(`The card's encoder takes ${number((card.made.ms / own.made.ms) * 100, 0)} % of the time and ${number((card.all / own.all) * 100, 0)} % of the processor time of the browser's.`);
+	} else console.log(`No encoder of a graphics card was used. ${first.console.join(" ")}`);
 } catch (error) {
+	for (const why of tried.splice(0)) console.log(`… not used: ${why}`);
 	console.log(`It could not be measured: ${error.message}`);
 	code = 1;
 } finally {

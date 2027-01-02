@@ -103,3 +103,12 @@ jobs:
             node --test $(grep -lE 'ffmpeg|FFMPEG' server/tests/*.test.mjs)
         env:
           FFMPEG_NEEDED: 1
+
+      # The command that measures a real card runs on Windows: here with something in the place of the card.
+      - name: Write a film with the encoder of a card
+        if: success() || failure()
+        shell: bash
+        run: |
+          (cd web/sources && npm install --loglevel=error --ignore-scripts --no-package-lock)
+          env BOPCUT_NEXT_DATA="$(cygpath -m "$RUNNER_TEMP")/data" STAND_IN=1 SIZE=360x640 FPS=30 SECONDS=2 TURNS=1 MBIT=4 \
+            BROWSER_ARGS="--use-webgpu-adapter=swiftshader --ignore-gpu-blocklist" node check/encode/measure.mjs

@@ -67,6 +67,10 @@ const beeps = {
 };
 
 const check = (window.check = { ready: false });
+/** What the page said of how it encodes. */
+const told = [];
+const info = console.info;
+console.info = (...words) => (told.push(words.join(" ")), info.apply(console, words));
 let stop = null;
 check.stop = () => stop?.abort();
 const device = await (await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }))?.requestDevice().catch((error) => (check.error = error.message));
@@ -91,6 +95,7 @@ check.film = async ({ name, width, height, fps, seconds, bitrate, way, to = "mem
 		} };
 	}
 	const out = { drawn: 0 };
+	told.length = 0;
 	const began = performance.now();
 	try {
 		const made = await exportFilm({
@@ -112,6 +117,7 @@ check.film = async ({ name, width, height, fps, seconds, bitrate, way, to = "mem
 	} catch (error) {
 		out.failure = `${error.name}: ${error.message}`;
 	}
+	out.console = [...told];
 	out.last = shares.at(-1) ?? null;
 	out.said = [...new Set(shares.map(([, by]) => by))];
 	if (folder) out.left = await folder.getFileHandle(name).then((kept) => kept.getFile()).then(({ size }) => size, () => null);
