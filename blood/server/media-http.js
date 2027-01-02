@@ -353,8 +353,15 @@ async function doMessage(request, response, agents, project) {
 	else if (name === "fonts") result = await agents.fetchedFonts(project);
 	else if (name === "still") result = await agents.still(project, fields.media, fields.second);
 	else {
-		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
+		// What the page brought in for a step that came to nothing was never the person's: it goes for good.
+		const { brought, ...sent } = fields;
+		const answer = await agents.tool("do", { project, ops: [{ ...(name === "remove" ? sent : fields), do: `media.${name}` }] }, "page");
 		result = answer.results?.[0] ?? answer;
+		if (result.ok && name === "remove") {
+			const key = `file/${project}/${fields.media}`;
+			if (brought === true) await agents.removed.end((one) => one.key === key);
+			else result.got.key = key;
+		}
 	}
 	answer(response, result);
 }

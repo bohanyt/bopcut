@@ -47,7 +47,8 @@ priv struct Light { height: f64, stopped: bool, why: str = "" }
 /// What has to be said of somebody else's sound, and the licence it is under.
 priv struct Credit { licence: str, url: str, by: str, title: str, page: str }
 
-priv struct Bin { files: Vec<File> = [] }
+/// `away` are the ids of files that were thrown away and can come back (`server/removed.js`): no other file gets one.
+priv struct Bin { files: Vec<File> = [], away: Vec<str> = [] }
 
 priv fn text_in(n: std.json.DocNode, key: str) -> Option<str> {
     let read = feature.text(n, key) catch { _wrong => return .None }
@@ -154,6 +155,12 @@ priv fn bin_of(ask: std.json.DocNode) -> Bin {
     let out = Bin {}
     let kept = ask.get("kept") ?? return out
     if !kept.is_object() { return out }
+    if kept.get("removed") is .Some(gone) {
+        if gone.is_array() {
+            let all = gone.elems()
+            while all.next(gone) is .Some(n) { if n.is_object() { if text_in(n, "name") is .Some(id) { out.away.push(id.clone()) } } }
+        }
+    }
     let list = kept.get("files") ?? return out
     if !list.is_array() { return out }
     let items = list.elems()
@@ -199,6 +206,9 @@ priv fn bin_json(b: Bin) -> str {
 
 /// Where a file is in the bin.
 priv fn place_of(b: Bin, id: str) -> Option<u64> { b.files.find_index({ f => f.id == id }) }
+
+/// Whether a file has this id, or had it and can come back.
+priv fn is_taken(b: Bin, id: str) -> bool { place_of(b, id).is_some() || b.away.contains(id) }
 
 /// What to send when a message names a file that is not in the bin.
 priv fn no_file(b: Bin, id: str) -> str {

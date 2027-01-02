@@ -12,6 +12,7 @@ import { media } from "./media.js";
 import { canHear, hearFile } from "./needs.js";
 import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
+import { goneLine, offerBack } from "./removed.js";
 import { camerasItem, camerasOfChosen } from "./recordings.js";
 import { fullOf, getFull } from "./full.js";
 import { templateItems } from "./templates.js";
@@ -159,29 +160,33 @@ function usersOf(files) {
 	}).length;
 }
 
+const manyFiles = (count) => say(`${count} ${count === 1 ? "file" : "files"}`, `${count} file`);
+
 /** Takes files out of the project. Those that clips use stay, and that is said once. */
 async function removeAll(files) {
 	if (!files.length) return;
 	if (files.length === 1) return remove(files[0]);
 	const stay = [];
-	let gone = 0;
+	const gone = [];
 	for (const file of files) {
 		// The server would refuse it.
 		if (usersOf([file])) stay.push(file);
 		else
 			try {
-				await askMedia({ do: "remove", media: file.id });
-				gone++;
+				gone.push((await askMedia({ do: "remove", media: file.id })).key);
 			} catch (error) {
-				if (!error.refused) return note(error.message);
-				stay.push(file);
+				if (error.refused) stay.push(file);
+				else {
+					if (gone.length) offerBack(goneLine(manyFiles(gone.length)), gone);
+					return note(error.message);
+				}
 			}
 	}
-	const taken = say(`${gone} ${gone === 1 ? "file" : "files"} removed.`, `${gone} file dikeluarkan.`);
-	if (!stay.length) return note(taken);
+	if (gone.length) offerBack(goneLine(manyFiles(gone.length)), gone);
+	if (!stay.length) return;
 	const clips = usersOf(stay);
 	const why = clips === 1 ? say(`1 clip still uses ${stay.length === 1 ? stay[0].name : `${stay.length} files`}. Delete that clip first.`, `1 klip masih memakai ${stay.length === 1 ? stay[0].name : `${stay.length} file`}. Hapus klipnya dulu.`) : say(`${clips} clips still use ${stay.length === 1 ? stay[0].name : `${stay.length} files`}. Delete those clips first.`, `${clips} klip masih memakai ${stay.length === 1 ? stay[0].name : `${stay.length} file`}. Hapus klipnya dulu.`);
-	note(gone ? `${taken} ${why}` : why);
+	note(why);
 }
 
 function itemsOf(tile, key) {
@@ -254,8 +259,9 @@ function rename(tile, { id, name }) {
 
 async function remove({ id, name }) {
 	try {
-		await askMedia({ do: "remove", media: id });
-	} catch {
-		note(say(`A clip still uses ${name}. Delete that clip first.`, `${name} masih dipakai klip. Hapus klipnya dulu.`));
+		const { key } = await askMedia({ do: "remove", media: id });
+		offerBack(goneLine(name), [key]);
+	} catch (error) {
+		note(!error.refused ? error.message : say(`A clip still uses ${name}. Delete that clip first.`, `${name} masih dipakai klip. Hapus klipnya dulu.`));
 	}
 }

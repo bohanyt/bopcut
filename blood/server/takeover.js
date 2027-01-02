@@ -596,7 +596,7 @@ async function isSame(a, b) {
  * is cut off is done again.
  */
 async function putOver(beside, to) {
-	const [came, were] = await Promise.all([beside, to].map(async (folder) => (await jsonOf(`${folder}/kept/media.json`))?.files ?? []));
+	const [{ files: came = [] }, { files: were = [], removed }] = await Promise.all([beside, to].map(async (folder) => (await jsonOf(`${folder}/kept/media.json`)) ?? {}));
 	await mkdir(`${to}/media`, { recursive: true });
 	const lying = new Map((await readdir(`${to}/media`)).map((name) => [name.toLowerCase(), name]));
 	const ids = new Set(came.map(({ id }) => id));
@@ -630,7 +630,7 @@ async function putOver(beside, to) {
 		lying.set(name.toLowerCase(), there ? lying.get(name.toLowerCase()) : name);
 		files.push({ ...file, name, ...(path && { path: `${to}/media/${lying.get(name.toLowerCase())}` }) });
 	}
-	await writeFile(`${beside}/kept-media.json`, JSON.stringify({ files: [...files, ...stay] }));
+	await writeFile(`${beside}/kept-media.json`, JSON.stringify({ files: [...files, ...stay], removed }));
 	await rm(`${beside}/kept/media.json`, { force: true });
 	for (const folder of ["words", "kept"]) {
 		const names = await readdir(`${beside}/${folder}`).catch(() => []);

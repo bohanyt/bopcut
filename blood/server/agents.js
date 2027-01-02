@@ -48,6 +48,7 @@ import { Outside } from "./outside.js";
 import { Packs } from "./packs.js";
 import { familiesIn, OwnFonts, shelfOf } from "./fonts.js";
 import { People } from "./people.js";
+import { Removed } from "./removed.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
 import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js";
@@ -651,6 +652,9 @@ export class Agents {
 		this.files = files;
 		// The files that the person's own templates play (templates.js).
 		this.templates = new Templates({ root: rooms.root, outside, files });
+		// What was thrown away, until it is put back or its time is over (removed.js).
+		this.removed = new Removed({ root: rooms.root, rooms, outside, files, templates: this.templates });
+		rooms.hearSteps?.((project, step) => this.removed.stepped(project, step));
 		// Skills, styles, templates, fonts and sounds that others made (packs.js).
 		this.packs = packs;
 		// Fonts that were fetched for texts, for every project (fonts.js).
@@ -1142,15 +1146,17 @@ export class Agents {
 		return made.got.project;
 	}
 
-	/** Deletes a project: only the person asks for that. What is being fetched for it stops. */
+	/** Throws a project away: only the person asks for that. What is being fetched for it stops. Answers by what key it comes back (removed.js). */
 	async remove(project) {
 		const running = [...this.#jobs].filter(([key, { over }]) => !over && (key.startsWith(`fetch ${project} `) || key.startsWith(`full ${project} `))).map(([, job]) => job);
 		for (const { end } of running) end.abort();
 		// What has just arrived would be put into a folder that is gone.
 		await within(Promise.all(running.map(({ done }) => done)), ENDS_WITHIN);
-		await this.rooms.remove(project);
+		const away = await this.rooms.remove(project);
+		this.outside.forget(project);
 		for (const key of this.#missed.keys()) if (key.startsWith(`full ${project} `)) this.#missed.delete(key);
 		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
+		return `project/${away}`;
 	}
 
 	#letGo() {
@@ -1503,7 +1509,7 @@ export class Agents {
 			return late;
 		} finally {
 			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
-			for (const op of ops) if (op?.[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
+			for (const op of ops) if (op?.[STILL]) this.#takeOut(seat, project, op[STILL]);
 			// What came with a template that was refused goes too.
 			for (const op of ops) this.#unbrought(seat, project, op?.[OUTSIDE]?.brought);
 			// A copy whose file did not come into the bin after all goes again.
@@ -1567,7 +1573,7 @@ export class Agents {
 					const { [STILL]: old, [HELD]: _held, ...raw } = ready[i];
 					if (old) {
 						delete raw.image;
-						this.#send(seat, project, { do: "media.remove", media: old }, false);
+						this.#takeOut(seat, project, old);
 					}
 					// The others keep what was brought for them.
 					ops[i] = ready[i] = round > 3 ? { do: raw.do, [REFUSED]: "The moment to hold changes each time it is looked up. Send freeze alone." } : await this.#pictured(seat, project, raw, moment);
@@ -1651,7 +1657,7 @@ export class Agents {
 				}
 				// Another writer may have moved the word that says when.
 				if (Object.keys(raw).some((key) => typeof op[key] === "number" && typeof raw[key] !== "number")) {
-					if (op[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
+					if (op[STILL]) this.#takeOut(seat, project, op[STILL]);
 					ops[i] = op = await this.#withTemplate(seat, project, await this.#frozen(seat, project, this.#timed(seat, project, raw)));
 				}
 				this.again += 1;
@@ -1980,7 +1986,7 @@ export class Agents {
 					try {
 						await this.#keepSound(seat, project, background, { name: `${name} background.wav`, duration: long, origin: `${origin} background`, words: [], heard: all });
 					} catch (error) {
-						this.#send(seat, project, { do: "media.remove", media: first }, false);
+						this.#takeOut(seat, project, first);
 						throw error;
 					}
 				});
@@ -2965,9 +2971,20 @@ export class Agents {
 		}
 	}
 
+	#isOwn = false;
+	/** Takes a file out again that the server itself brought in for something that came to nothing: it goes for good. */
+	#takeOut(seat, project, media) {
+		this.#isOwn = true;
+		try {
+			return this.#send(seat, project, { do: "media.remove", media }, false);
+		} finally {
+			this.#isOwn = false;
+		}
+	}
+
 	/** Takes the files that came with a template out again. One that a clip plays stays: the package says so. */
 	#unbrought(seat, project, brought = []) {
-		for (const media of brought) this.#send(seat, project, { do: "media.remove", media }, false);
+		for (const media of brought) this.#takeOut(seat, project, media);
 	}
 
 	/** An answer whose files are being kept, when they are; it is none when they can't be. */
@@ -3355,8 +3372,10 @@ export class Agents {
 			const were = (this.outside.kept(project, "media")?.files ?? []).filter((file) => out.includes(file.id));
 			step.back.push(() => this.#inBinAgain(project, were));
 		}
+		// What the server itself takes out again, as what came for a step that was refused, nobody threw away.
+		const isOwn = name === "media.remove" && this.#isOwn;
 		if (got.kept !== undefined && things.has("kept")) {
-			this.outside.setKept(project, pack, got.kept);
+			this.outside.setKept(project, pack, got.kept, isOwn ? { isFinal: (id) => out.includes(id) } : {});
 			// The pages show the bin: they ask for it again.
 			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
 		}
@@ -3378,7 +3397,13 @@ export class Agents {
 			}
 			delete got.words;
 		}
-		if (out.length) {
+		if (name === "media.remove" && !isOwn) {
+			// Its copy, its words and what was measured of it stay as long as it can come back (removed.js).
+			const go = () => void (this.outside.away(project).includes(got.media) && this.#notFull(project, got.media));
+			if (step) step.gone.push(go);
+			else go();
+			delete got.copy;
+		} else if (out.length) {
 			// What was heard in a file goes with it, and its copy in the project's folder.
 			const copies = [got.copy, ...(got.drops ?? [])].filter(Boolean);
 			for (const id of out) step?.worded?.delete(id);

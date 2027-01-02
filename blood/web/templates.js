@@ -5,6 +5,7 @@ import { media } from "./media.js";
 import { isShared, post, serverOnly, templatesAddress } from "./projects.js";
 import { giving, saveAs } from "./save-as.js";
 import { askAgain, keptList } from "./wants.js";
+import { goneLine, offerBack, removedNow } from "./removed.js";
 import { say } from "./words.js";
 
 const ENDING = ".bopcut-template.json";
@@ -190,6 +191,8 @@ function remove({ id, name }) {
 		try {
 			await post("text.forget_template", { template: `own:${id}` });
 			await askAgain();
+			const one = (await removedNow()).find((other) => other.what === "template" && other.name === name);
+			if (one) offerBack(goneLine(name), [one.key]);
 		} catch (error) {
 			note(error.message);
 		}

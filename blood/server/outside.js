@@ -11,6 +11,10 @@
 //   .library/<package>.json          what a package keeps for the person, for every project
 //   .library/fonts/<family>/         fonts that were fetched, each family with its licence (fonts.js)
 //   .library/templates/<id>.json     the person's own templates, a file each. One that somebody copies there counts too
+//   .library/templates/removed/<time>-<id>.json   those that were thrown away (removed.js)
+//
+// What goes out of a list in them stays in the same file under "removed" (../web/removed-lists.js), so nobody who writes
+// one can lose what a person had.
 //
 // A file is written whole beside its place, waited for until it is on the disk, and renamed into it, so a reader never
 // sees half of one. What nobody could make again (the bin above all) has a copy beside it, `<name>.copy`: when a bad
@@ -18,10 +22,11 @@
 // `<name>.damaged-<time>`. They are read and written in one go, without waiting: they are small, and a call that is
 // given one is made in the same breath (agents.js).
 
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isDevice, line, safeName } from "./names.js";
+import { carried, removedIn } from "../web/removed-lists.js";
 import { Refusal } from "./refusal.js";
 
 const PACKAGE = /^[a-z][a-z0-9]*$/;
@@ -95,7 +100,21 @@ function write(file, value, has = {}) {
  * `flush` waits for the disk, and everybody waits along: for what is small and nobody could make again. Another one is
  * given to the disk right after, and nobody waits.
  */
-export function put(file, text, { copy = false, flush = copy } = {}) {
+export function put(file, text, how = {}) {
+	try {
+		putOnce(file, text, how);
+	} catch (error) {
+		// Throwing something away has to work on a full disk too: the room of the copy is enough for the file, which is
+		// whole all the time, and the copy is made again after it.
+		if (!isFull(error) || !how.copy || !existsSync(file) || !existsSync(`${file}${COPY}`)) throw error;
+		rmSync(`${file}${COPY}`, { force: true });
+		putOnce(file, text, how);
+	}
+}
+
+const isFull = (error) => error?.code === "ENOSPC" || error?.code === "EDQUOT";
+
+function putOnce(file, text, { copy = false, flush = copy }) {
 	mkdirSync(dirname(file), { recursive: true });
 	writes += 1;
 	const beside = `${file}.${process.pid}-${writes}.new`;
@@ -156,15 +175,17 @@ export function atHome(bin, folder) {
 	if (!Array.isArray(bin?.files)) return bin;
 	const own = `${realOf(folder)}/media/`;
 	let moved = false;
-	const files = bin.files.map((file) => {
+	const now = (file) => {
 		if (!file?.copied || typeof file.path !== "string") return file;
 		const path = file.path.replaceAll("\\", "/");
 		const here = own + path.slice(path.lastIndexOf("/") + 1);
 		if (path.startsWith(own) || here === own || !existsSync(here) || realOf(path) === here) return file;
 		moved = true;
 		return { ...file, path: here };
-	});
-	return moved ? { ...bin, files } : bin;
+	};
+	const files = bin.files.map(now);
+	const removed = removedIn(bin).map((one) => ({ ...one, item: now(one.item) }));
+	return moved ? { ...bin, files, ...(removed.length && { removed }) } : bin;
 }
 
 /** What a list says of a template, or null when the file is none. */
@@ -197,16 +218,33 @@ export class Outside {
 		return pack === "media" ? atHome(value, `${this.root}/${project}`) : value;
 	}
 
-	setKept(project, pack, value) {
-		write(this.#in(project, "kept", pack, PACKAGE), value, { copy: true });
+	/** `isFinal(id)` says of what goes out of a list with this that it goes for good. `isWhole`: `value` says itself what was thrown away. */
+	setKept(project, pack, value, { isFinal, isWhole = pack !== "media" } = {}) {
+		const file = this.#in(project, "kept", pack, PACKAGE);
+		const now = isWhole ? value : carried(pack, read(file), value, { isFinal });
+		write(file, now, { copy: true });
+		if (pack === "media") this.#away.set(project, removedIn(now).map(({ name }) => name));
+	}
+
+	/** The ids of the files that were taken out of each project, as long as they are kept. */
+	#away = new Map();
+	away(project) {
+		if (!this.#away.has(project)) this.#away.set(project, removedIn(this.kept(project, "media")).map(({ name }) => name));
+		return this.#away.get(project);
+	}
+
+	/** Forgets what was known of a project: another one may come under its name. */
+	forget(project) {
+		this.#away.delete(project);
 	}
 
 	library(pack) {
 		return read(this.#library(pack));
 	}
 
-	setLibrary(pack, value) {
-		write(this.#library(pack), value, { copy: true });
+	setLibrary(pack, value, { isWhole = false } = {}) {
+		const file = this.#library(pack);
+		write(file, isWhole ? value : carried(pack, read(file), value), { copy: true });
 	}
 
 	/** What the list says of each template file, as long as the file is the same: `{ stamp, about }` by id. */
@@ -242,11 +280,28 @@ export class Outside {
 		return isTemplate(id);
 	}
 
-	/** Keeps a template, or with null takes it away. */
-	setTemplate(id, file) {
+	/** Where the templates lie that were thrown away. */
+	get removedTemplates() {
+		return `${this.root}/.library/templates/removed`;
+	}
+
+	/** Keeps a template, or with null throws it away: it only gets another name, which a full disk allows too. `replaces`: the one that has the id is thrown away. */
+	setTemplate(id, file, { replaces = false } = {}) {
 		if (typeof id !== "string" || !isTemplate(id)) throw new Refusal("call", `A template can't be kept as "${String(id).slice(0, 60)}". Send another name.`);
 		if (file && Buffer.byteLength(JSON.stringify(file)) > LARGEST_TEMPLATE) throw new Refusal("call", `This template is larger than ${LARGEST_TEMPLATE >> 10} kB. Save fewer clips.`);
-		write(`${this.root}/.library/templates/${id}.json`, file, { flush: true });
+		const path = `${this.root}/.library/templates/${id}.json`;
+		if ((!file || replaces) && existsSync(path)) {
+			mkdirSync(this.removedTemplates, { recursive: true });
+			const away = `${this.removedTemplates}/${Date.now()}-${id}.json`;
+			if (!file) renameSync(path, away);
+			else
+				try {
+					linkSync(path, away);
+				} catch {
+					copyFileSync(path, away);
+				}
+		}
+		if (file) write(path, file, { flush: true });
 	}
 
 	/** The words of a file, or null. */
@@ -257,6 +312,11 @@ export class Outside {
 
 	setWords(project, file, list) {
 		write(this.#in(project, "words", file, FILE), Array.isArray(list) && list.length ? list : null);
+	}
+
+	/** Takes away what is kept of a file that is gone for good: its words, its chat and what was measured of it. */
+	forgetFile(project, file) {
+		if (isFileId(file)) for (const folder of ["words", "loud", "chat", "measured"]) write(this.#in(project, folder, file, FILE), null);
 	}
 
 	/** How loud a file is, once it was measured, or null. */

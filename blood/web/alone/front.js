@@ -5,6 +5,7 @@ import { asKnown, openFile } from "../open-file.js";
 import { onlyInstalled, say } from "../words.js";
 import { ask, askToKeep, newId } from "./ask.js";
 import { bringAllBack } from "./late.js";
+import { removedHere } from "./removed.js";
 import { forList, whereTheyAre, whyNoProject, whyNot } from "./says.js";
 import { besideName } from "./store.js";
 
@@ -15,10 +16,12 @@ export const addressOf = (id) => `web/?${new URLSearchParams({ here: id })}`;
 /** The projects of this browser, the one changed last first. None when it keeps nothing. */
 export const projects = () => bringAllBack().then(() => ask("list")).then(forList, () => []);
 
-/** Deletes one for good. */
+/** Throws one away. Answers by what key it comes back (../removed.js). */
 export async function remove(id) {
 	if (!(await ask("remove", [id]))) throw Error(whyNot({ kind: "elsewhere" }));
+	return `project/${id}`;
 }
+removedHere();
 
 /** The words of the page that are others than with a server. */
 export async function dress() {
@@ -91,7 +94,7 @@ export async function arrive({ files = [], link }, tell) {
 		await ask("save", [id, { text: project.text, files: all.map(({ blob: _, ...one }) => one) }]);
 	} catch (error) {
 		// Nothing of it stays behind. In the editor the same file can be used without being kept.
-		await ask("remove", [id]).catch(() => {});
+		await ask("end", [id]).catch(() => {});
 		tell(`${whyNot(error)} ${say("You can put the file in a new project, but it is gone when you close that tab.", "File-nya bisa ditaruh di proyek baru, tapi hilang kalau tab-nya ditutup.")}`);
 		return false;
 	}

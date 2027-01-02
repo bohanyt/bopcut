@@ -550,7 +550,7 @@ export async function giveBack(name, { kept, library, keep_template } = {}) {
 /** Takes files out again that the server brought in for a step that came to nothing (`"brought"` of `/given`). */
 export async function takeBack(ids) {
 	// One that somebody's clip plays by now stays: the server refuses it.
-	for (const media of ids) await askMedia({ do: "media.remove", media }).catch(() => {});
+	for (const media of ids) await askMedia({ do: "media.remove", media, brought: true }).catch(() => {});
 }
 
 /** The names this page holds, as long as it is there. */

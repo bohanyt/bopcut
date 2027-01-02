@@ -22,6 +22,9 @@ const does = {
 	save: (id, project) => store.save(id, project),
 	rescue: (id, project, wait) => store.rescue(id, project, wait),
 	remove: (id) => store.remove(id),
+	removed: () => store.removed(),
+	back: (id) => store.back(id),
+	end: (id) => store.end(id),
 	pictureOf: (id) => store.pictureOf(id),
 	putPicture: (id, n, blob) => store.putPicture(id, n, blob),
 	/** These read or write whole files, and tell how far they are. */

@@ -11,6 +11,7 @@ import { ask, askToKeep, newId, trouble } from "./ask.js";
 import { hideCard, showCard, workLine } from "./cards.js";
 import { bringAllBack, bringBack, forgetAside, PATIENCE, putAside } from "./late.js";
 import { forList, whereTheyAre, whyNoProject, whyNot } from "./says.js";
+import { removedHere } from "./removed.js";
 import { besideName } from "./store.js";
 
 /** Milliseconds: a save waits until nothing changed for so long, and no longer than that after the first change. */
@@ -426,10 +427,12 @@ async function rename(id, name) {
 	}
 }
 
-/** Deletes a project for good. When it is the open one, an empty page takes its place. */
+/** Throws a project away. When it is the open one, an empty page takes its place. Answers by what key it comes back (../removed.js). */
 async function remove(id) {
 	const isOpen = id === at.id;
 	if (isOpen) {
+		// What comes back is all of it, when there is room for that.
+		await save(at);
 		clearTimeout(timer);
 		at.since = 0;
 		await at.saving;
@@ -437,7 +440,7 @@ async function remove(id) {
 	}
 	if (!(await ask("remove", [id]))) throw elsewhere();
 	forgetAside(id);
-	if (!isOpen) return;
+	if (!isOpen) return `project/${id}`;
 	at = new Kept(newId());
 	location.replace(`${location.pathname}?lang=${document.documentElement.lang}`);
 }
@@ -557,6 +560,7 @@ const keeper = {
 export async function keepHere() {
 	seen = pick(report()) ?? seen;
 	keptBy(keeper);
+	removedHere();
 	onFrame(look);
 	hearTheEnd();
 	onStartedAgain(({ lost }) => {

@@ -111,11 +111,11 @@ priv fn free_id(b: Bin, name: str) -> str {
         }
     }
     if out.is_empty() { out = "file" }
-    if place_of(b, out).is_none() { return out }
+    if !is_taken(b, out) { return out }
     let i: u64 = 2
     loop {
         let id = "${out}-${i}"
-        if place_of(b, id).is_none() { return id }
+        if !is_taken(b, id) { return id }
         i += 1
     }
 }
