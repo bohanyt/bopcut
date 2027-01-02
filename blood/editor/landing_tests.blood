@@ -70,6 +70,40 @@ test "an effect shows the clip it goes on, and a transition its cut" {
     assert p.landing() == "on c1"
 }
 
+test "below all tracks, in the middle of the film, a picture lies over it and moves nothing" {
+    let p = open_with(captioned(true))
+    let (x, y) = (SIDE + p.app.x_of(240000), p.rect(lane(1)).bottom() + 60.0)
+    p.drags("image", x, y, 0)
+    assert p.landing() == "new above 1 2000-5000"
+    p.drop_file(7, "trip.webm", x, y)
+    p.opened(7, "video", TRIP)
+    assert p.new_one() == ("trip.webm", 2000) && p.starts_in(p.app.scene().id.clone(), "two") == [4000] && p.app.scene().tracks.overlay.len() == 2
+}
+
+test "a long song that comes with others behind the film begins where it was shown" {
+    let p = open_with(captioned(true))
+    let (x, y) = (SIDE + p.app.x_of(960000) + 60.0, p.rect(lane(1)).bottom() + 60.0)
+    p.drags("sound", x, y, 36000000)
+    assert p.landing().ends_with(" 0-300000")
+    for (ticket, name) in [(7u64, "trip.webm"), (8u64, "song.wav")] { p.drop_with(ticket, name, x, y, 3) }
+    p.opened(7, "video", TRIP)
+    p.opened(8, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":36000000,\"first\":0,\"count\":0}")
+    let here = p.app.scene().id.clone()
+    assert p.starts_in(here, "song.wav") == [0] && p.starts_in(here, "trip.webm") == [8000]
+}
+
+test "an effect on the picture is for what lies on top there" {
+    let above = track_json("v", "Above", "video", [clip_json(3, "three", video("m1"), 1000, 2000)])
+    let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000), clip_json(2, "two", video("m1"), 4000, 4000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [above], main, [])]))
+    p.seek(2000)
+    p.drags("effect", 600.0, 100.0, 0)
+    assert p.landing() == "on c3" && p.app.picture_at(240000) == .Some(("v", "c3"))
+    p.seek(5000)
+    p.drags("effect", 600.0, 100.0, 0)
+    assert p.landing() == "on c2"
+}
+
 test "the first video gives the project its frame, in the step that brings it in" {
     let p = open_empty()
     p.drop_file(1, "phone.mp4", 500.0, 100.0)

@@ -117,8 +117,8 @@ export function putFiles(files, x, y) {
 	const others = files.filter((file) => !projects.includes(file) && !subtitles.includes(file));
 	if (subtitles.length) bringIn(subtitles);
 	for (const file of projects) lottieOf(file).then((picture) => (picture ? take(picture, x, y, 0) : openProjectFile(file)));
-	// One file goes where it was dropped.
-	const drop = others.length > 1 ? newDrop() : 0;
+	// One file goes where it was dropped, and beside the timeline and the picture after the end.
+	const drop = others.length > 1 || (!x && !y) ? newDrop() : 0;
 	const same = [];
 	const all = others.map(async (file) => {
 		const how = await take(file, x, y, drop);

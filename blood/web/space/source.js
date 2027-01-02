@@ -76,6 +76,8 @@ export class Space3d {
 	#lost = 0;
 	/** Stand-ins for layers: a model in a space by itself, for its effects; two clips at a cut. Each is made once. */
 	#standIns = new Map();
+	/** Whether texts, shapes and emoji are painted with the quick pen now (`moves` in sources.js): what was painted so does not stay in a scene that stands still. */
+	isQuick = false;
 	/** The picture of each stand-in that is a model by itself. */
 	#pictures = new WeakMap();
 	#isClosed = false;
@@ -317,7 +319,7 @@ export class Space3d {
 			const most = Math.max(1, Math.floor(MOST_FLAT / (Math.max(read.width ?? frame.width, read.height ?? frame.height) * Math.max(Math.abs(read.look.scaleX), Math.abs(read.look.scaleY), 1) * scale)));
 			const { key, hasVideo } = contentOf(shown);
 			const sharp = scale * Math.min(near, most);
-			const picture = pictureOf(thing.name, shown, frame, sharp, `${sharp} ${key}`, hasVideo, thing);
+			const picture = pictureOf(thing.name, shown, frame, sharp, `${sharp} ${this.isQuick ? "quick " : ""}${key}`, hasVideo, thing);
 			if (!picture) {
 				isWhole = false;
 				continue;
