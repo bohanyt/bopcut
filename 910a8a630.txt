@@ -30,5 +30,6 @@ green server on the real module 262s
 green subject chrome 11s
 green subject clips 8s
 green subject characters 28s
+green subject copies 13s
 note firefox was not run: Firefox can't be fetched here
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
