@@ -119,5 +119,6 @@ green sound typing 0s
 green sound loud 3s
 green sound page-run 10s
 green space model 7s
+green sound align 15s
 note firefox was not run: Firefox can't be fetched here
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
