@@ -74,3 +74,7 @@ green subject phone 68s
 green subject phone-film 54s
 green subject preview 7s
 green subject scenes 18s
+green subject phone-panels 48s
+green subject sounds 16s
+green subject text 6s
+green subject tracks 11s
