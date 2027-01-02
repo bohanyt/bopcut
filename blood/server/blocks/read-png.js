@@ -26,8 +26,9 @@ export function readPng(png) {
 			if (type === "IDAT") data.push(body);
 			at += length + 12;
 		}
-		const raw = inflateSync(Buffer.concat(data)),
-			stride = Math.ceil((width * channels * depth) / 8),
+		const stride = Math.ceil((width * channels * depth) / 8),
+			// A small file can hold gigabytes of nothing: no more is unpacked than the picture has.
+			raw = inflateSync(Buffer.concat(data), { maxOutputLength: (stride + 1) * height + 65536 }),
 			step = Math.max(1, (channels * depth) >> 3);
 		if (raw.length < (stride + 1) * height) return null;
 		const lines = new Uint8Array(stride * height);

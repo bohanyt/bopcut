@@ -1,6 +1,7 @@
 // The page of the sound checks: mixes made-up sounds as the player would and measures what came out.
 // A sound is given as its points: [second of the timeline, gain, second of the file].
 
+import { openSound } from "../../web/sources/pieces.js";
 import { Mix } from "../../web/sources/sound.js";
 import { address, limited, listOf, RATE } from "./readers.js";
 
@@ -274,6 +275,28 @@ report.describe = async (kind, name) => {
 	const mix = new Mix({ address });
 	const out = await mix.describe(kind, name);
 	mix.close();
+	return out;
+};
+
+/** The sound of a file as it is read to be measured: where it is louder than `level`, and how far it is from the tone of the files at most. */
+report.pieces = async (name, { from = 0, to = Infinity, level = 0.5 } = {}) => {
+	const sound = await openSound(address("media", name));
+	const out = { rate: sound.rate, lengths: [], clicks: [], off: 0, progress: 0 };
+	let at = Math.round(from * sound.rate);
+	let last = -Infinity;
+	for await (const piece of sound.pieces(from, to, { progress: (share) => (out.progress = share) })) {
+		const left = piece.getChannelData(0);
+		out.lengths.push(left.length);
+		for (let i = 0; i < left.length; i++) {
+			const now = at + i;
+			out.off = Math.max(out.off, Math.abs(left[i] - 0.125 * Math.sin((2 * Math.PI * 440 * now) / sound.rate)));
+			if (Math.abs(left[i]) < level) continue;
+			if (now - last > sound.rate / 10) out.clicks.push(now);
+			last = now;
+		}
+		at += left.length;
+	}
+	sound.close();
 	return out;
 };
 

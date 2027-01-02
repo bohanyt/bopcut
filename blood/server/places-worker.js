@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { parentPort, workerData } from "node:worker_threads";
 import { placesOf, printOf } from "../web/sound/align.js";
+import { ONLY_MEDIA } from "./only-media.js";
 
 const RATE = 8000;
 /** Four hours are heard at most. */
@@ -10,7 +11,7 @@ const MOST = 14400;
 
 /** One audio track of a file as one channel, in pieces. A file without sound has none. */
 async function* heard(path, track = 0) {
-	const child = spawn(workerData.ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", `0:a:${track}`, "-ac", "1", "-ar", String(RATE), "-t", String(MOST), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+	const child = spawn(workerData.ffmpeg, ["-v", "error", "-nostdin", ...ONLY_MEDIA, "-i", path, "-map", `0:a:${track}`, "-ac", "1", "-ar", String(RATE), "-t", String(MOST), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 	const started = new Promise((done, fail) => child.once("spawn", done).once("error", fail));
 	await started;
 	let rest = Buffer.alloc(0);

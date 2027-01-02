@@ -145,6 +145,17 @@ try {
 	const turns = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0.1)], [loud(1)], []] });
 	t.check(turns.most < 1.5 * step && turns.levels.some((v) => Math.abs(v - AMP) < 0.001) && turns.levels.some((v) => Math.abs(v - AMP / 10) < 0.001) && turns.levels.at(-2) === 0, "another volume while it plays comes without a click", `steps up to ${(turns.most / step).toFixed(2)} of the tone's own, levels ${turns.levels.map((v) => v.toFixed(3)).join(" ")}`);
 
+	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
+	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
+	const all = await read("long.wav");
+	t.check(all.lengths.join() === Array(7).fill(480000).join() && all.off < 1e-4 && all.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${all.lengths.join(", ")}, at most ${all.off.toExponential(1)} from the tone it should be`);
+	const inner = await read("long.wav", { from: 8.5, to: 21 });
+	t.check(inner.lengths.join() === "480000,120000" && inner.off < 1e-4, "and so has a part of it", `${inner.lengths.join(", ")}, at most ${inner.off.toExponential(1)} off`);
+	const own = await read("tone44.wav");
+	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
+	const small = await read("clicks.m4a", { level: 0.4 });
+	t.check([24000, 48000, 72000, 96000].every((want) => small.clicks.some((at) => Math.abs(at - want) <= 48)), "clicks of a compressed file are within a millisecond of their place", small.clicks.join(" "));
+
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));
 } catch (e) {

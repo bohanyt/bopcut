@@ -283,7 +283,8 @@ export default async function (_, check) {
 		const deeper = await website({ folder: process.env.SITE_UNDER, under: "try/" });
 		try {
 			await tab.goto(deeper.first);
-			await tab.locator("#new").waitFor();
+			// The part of the page that keeps the projects comes after the rest, and with it the place to drop something.
+			await tab.locator("#about").waitFor();
 			await drop("beach.mp4", "video/mp4", film);
 			await tab.waitForURL(/\/try\/web\/\?here=here-/, { timeout: 15000 });
 			await inEditor(1);

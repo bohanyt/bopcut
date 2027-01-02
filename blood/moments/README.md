@@ -129,7 +129,7 @@ Whether somebody speaks in a clip the tab reads from the list of files: `"words"
 - **Music plays on.** A person's sound without words counts as music; an agent has to name it in `music`.
 - **Where a clip is heard whose words nobody knows** nothing is cut. `skipped` and `unknown` say where and which. With its `loud` a clip without words is cut by its silence.
 - **A cut keeps off sounds:** where the measure hears somebody and no word was written, the cut is made shorter or falls in two (`onVoice`).
-- 400 cuts at most in one message; `left` counts the rest.
+- All of them in one message, also the 2,000 of a talk of two hours. The answer names the first 400.
 
 ## Own values
 
