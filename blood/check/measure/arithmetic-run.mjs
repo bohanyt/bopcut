@@ -9,7 +9,7 @@ import { Follower, pick, sureOf } from "../../web/measure/follow.js";
 import { measure } from "../../web/measure/jobs.js";
 import { heard, Shake } from "../../web/measure/shake.js";
 import { shrunk, smallSize } from "../../web/measure/small.js";
-import { behind, between, faces, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "./films.mjs";
+import { behind, between, dim, faces, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "./films.mjs";
 import { behindErrors, behindText, cutErrors, cutText, faceText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
 import { LIMITS } from "./limits.mjs";
 
@@ -112,13 +112,19 @@ if (kind === "shake")
 	}
 
 if (kind === "cuts")
-	for (const [name, film, pictures] of films({ "a film with everything": scenes }, CUTS_SIZE)) {
+	for (const [name, film, pictures] of films({ "a film with everything": scenes, "a dark room, a flash, a shaken camera and a fade to white": dim }, CUTS_SIZE)) {
 		const cuts = new Cuts();
 		const began = performance.now();
 		const found = pictures.flatMap((picture, i) => cuts.next(i / FPS, picture));
 		found.push(...cuts.end());
 		const errors = cutErrors(film, found);
 		if (process.env.TELL) for (const at of [...film.cuts, ...film.slow.map((one) => one.at)]) console.log(`${at}: ${[-20, -2, -1, 0, 1, 20].map((k) => n(differ(pictures[at + k - 1], pictures[at + k]), 1)).join(" ")}`);
+		// Who asks for the faint ones too hears the same of the others.
+		const all = new Cuts({ faint: true });
+		const more = pictures.flatMap((picture, i) => all.next(i / FPS, picture));
+		more.push(...all.end());
+		const same = (list) => JSON.stringify(list.filter((one) => one.sure >= 0.5 && !one.lasts));
+		check(same(more) === same(found) && more.every((one) => one.sure > 0.24), `${name}: with the faint ones, the clear cuts stay; faint: ${more.filter((one) => one.sure < 0.5).map((one) => `${Math.round(one.time * FPS)} ${n(one.sure)}`).join(", ") || "none"}`);
 		check(errors.missing.length + errors.wrong.length === 0, `${name}: ${cutText(errors)}; ${n((performance.now() - began) / film.count, 1)} ms a picture`);
 	}
 if (kind === "behind") {

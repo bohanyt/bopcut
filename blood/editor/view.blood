@@ -236,7 +236,7 @@ priv fn declare_keys(s: Editor, mut v: ui.View<Msg>) {
         if tool_msg(b.tool).is_none() { continue }
         for key in b.keys { declare_key(mut v, b.tool, key) }
     }
-    v.key(.Escape, ui.Mods {}, if s.dialog is .Some(_) { Msg.DialogClose } else if s.shortcuts || s.projects { Msg.CloseOverlay } else if s.menu is .Some(_) { Msg.CloseMenu } else if s.drag is .Some(_) { Msg.CancelDrag } else if s.lanes.held.is_some() || s.lanes.frame.is_some() { Msg.LeaveMarks } else if s.held_note is .Some(_) { Msg.LeaveNote } else if s.drawer != .Shut { Msg.CloseDrawer } else if s.hand != .Select { Msg.Choose(Command.Take { hand: .Select, once: false }) } else if !s.lanes.marks.is_empty() { Msg.UnpickMarks } else if s.leaves_scene() { Msg.BackTo(s.path.len() - 2) } else { Msg.Deselect })
+    v.key(.Escape, ui.Mods {}, if s.dialog is .Some(_) { Msg.DialogClose } else if s.shortcuts || s.projects { Msg.CloseOverlay } else if s.menu is .Some(_) { Msg.CloseMenu } else if s.drag is .Some(_) { Msg.CancelDrag } else if s.lasso.is_some() { Msg.LeaveLasso } else if s.lanes.held.is_some() || s.lanes.frame.is_some() { Msg.LeaveMarks } else if s.held_note is .Some(_) { Msg.LeaveNote } else if s.drawer != .Shut { Msg.CloseDrawer } else if s.hand != .Select { Msg.Choose(Command.Take { hand: .Select, once: false }) } else if !s.lanes.marks.is_empty() { Msg.UnpickMarks } else if s.leaves_scene() { Msg.BackTo(s.path.len() - 2) } else { Msg.Deselect })
 }
 
 priv fn declare_key(mut v: ui.View<Msg>, tool: str, key: str) {

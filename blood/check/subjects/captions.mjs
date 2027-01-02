@@ -1,7 +1,7 @@
 // The text tools by hand: templates, styles of captions, animation, important words, writing systems, and Keep and Reject.
 import { equal } from "../lib/checks.mjs";
 import { FILM } from "../lib/page.mjs";
-import { SAMPLE, TEXT, clip, simple, track, video } from "../lib/project.mjs";
+import { SAMPLE, TEXT, clip, simple, sound, track, video } from "../lib/project.mjs";
 
 export const seconds = 360;
 
@@ -18,6 +18,18 @@ const TALK = simple(
 		]),
 		track("t2", "Texts", "text", [clip("x1", "Line", TEXT, 3000, 2000, { params: { content: "Line" } })]),
 	],
+);
+
+/** The same caption, whose words show from the first on. */
+const SAID = structuredClone(TALK);
+Object.assign(SAID.scenes[0].tracks.overlay[0].elements[0], { trimStart: 0, trimEnd: 0 });
+
+/** Two recordings that take turns, and captions of both on one track. */
+const said = (id, name, of, start) => clip(id, name, TEXT, start, 1000, { captionOf: of, trimStart: 0, trimEnd: 0, caption: { words: name.split(" ").map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.5 })), approximate: false }, params: { content: name } });
+const DIALOG = simple(
+	[clip("c", "opening.webm", video("v1"), 0, 8000)],
+	[track("t", "Captions", "text", [said("d1", "Satu dua", "n1", 0), said("d2", "Tiga empat", "n2", 1500), said("d3", "Lima enam", "n1", 3000)])],
+	[track("a1", "First", "audio", [clip("n1", "one.wav", sound("a1"), 0, 8000)]), track("a2", "Second", "audio", [clip("n2", "two.wav", sound("a2"), 0, 8000)])],
 );
 
 const STYLES = [
@@ -226,6 +238,48 @@ export default async function (page, check, { steps }) {
 		await page.press("friends.", "#settings");
 		equal(!!(await caption("k1")).caption.words[1].highlight, false, "unmarked");
 		await page.key("Control+z");
+	});
+
+	await check("Cutting a caption alone gives each half of a caption its own words, and one step back joins them", async () => {
+		await page.openProject(SAID);
+		await page.seek(500);
+		await select("Hello friends.");
+		await page.key("w");
+		const halves = async () => (await texts()).filter(({ caption }) => caption).map(({ startTime, duration, params, caption }) => `${startTime / TICKS}+${duration / TICKS} ${params.content} (${caption.words.map(({ text }) => text).join()})`).join(" | ");
+		equal(await halves(), "0+500 Hello (Hello) | 500+1500 friends. (friends.)", `the halves (${await note()})`);
+		await page.key("Control+z");
+		equal(await halves(), "0+2000 Hello friends. (Hello,friends.)", "after undo");
+	});
+
+	await check("one of two speakers gets an own look by a press, for all that they say, and a step back takes it away", async () => {
+		await page.openProject(DIALOG);
+		await select("Satu dua");
+		const own = tab.locator('#settings button[data-key="apart"]');
+		equal((await own.textContent()).trim(), "Give this speaker an own look", "the button");
+		await own.click();
+		await page.wait();
+		const rows = async () => (await project()).scenes[0].tracks.overlay.map(({ elements }) => elements.map(({ id, params }) => `${id}${params["background.enabled"] ? " in a box" : ""}`).join(", ")).join(" | ");
+		equal(await rows(), "d1, d3 | d2", `the tracks (${await note()})`);
+		await tab.locator('#settings .sample[data-key="style:Box"]').click();
+		await page.wait();
+		equal(await rows(), "d1 in a box, d3 in a box | d2", "with a style on it");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal(await rows(), "d1, d2, d3", "after two steps back");
+	});
+
+	await check("a style that is saved from a caption is the one the captions wear", async () => {
+		await page.openProject(TALK);
+		await select("Hello friends.");
+		await tab.locator('#settings .sample[data-key="style:Box"]').click();
+		await page.wait();
+		const field = tab.locator('#settings input[aria-label="Save style as"]').first();
+		await field.fill("Punyaku");
+		await field.press("Enter");
+		await page.wait();
+		equal((await caption("k1")).params["text.style"], "Punyaku", `its style (${await note()})`);
+		await page.key("Control+z");
+		equal((await caption("k1")).params["text.style"], "Box", "its style after undo");
 	});
 
 	await check("Hindi, Arabic and emoji show as typed after the project opens again", async () => {

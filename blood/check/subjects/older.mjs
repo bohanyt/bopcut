@@ -36,8 +36,9 @@ export default async function (page, check) {
 	// No question for a tool stands over the page.
 	const tools = new Tools({ data, get: {}, say() {} });
 	const core = process.env.CORE_WASM;
-	const editor = await start({ data, tools, port: 0, program, modules: { core, editor: path.join(program, "web/editor.wasm") }, packages: path.join(program, "web/node_modules") });
-	const home = `${editor.at}/`;
+	const begin = () => start({ data, tools, port: 0, program, modules: { core, editor: path.join(program, "web/editor.wasm") }, packages: path.join(program, "web/node_modules") });
+	let editor = await begin();
+	let home = `${editor.at}/`;
 	const rows = tab.locator("#older li button");
 	const inEditor = () => page.until(() => window.editor?.seat?.()?.online, "the editor", 30000);
 	const speak = (lang) => tab.evaluate((lang) => localStorage.setItem("editor.settings", JSON.stringify({ style: "", upper: 0, bin: 0, settings: 0, given: [], taken: [], lang })), lang);
@@ -126,6 +127,77 @@ export default async function (page, check) {
 			equal(await box.locator("small").first().textContent(), "Projects: 5", "how many");
 			await box.scrollIntoViewIfNeeded();
 			await page.look("setup");
+		});
+
+		await check("Setup does not wait for a folder that answers late", async () => {
+			let go;
+			const late = new Promise((done) => (go = done));
+			await tab.route("**/older", (route) => late.then(() => route.continue()));
+			await tab.goto(`${home}?tab=setup`);
+			await tab.locator("#cards .card", { hasText: "On this computer" }).waitFor();
+			const box = tab.locator("#cards .card", { hasText: "The older editor" });
+			equal(await box.count(), 0, "its card");
+			go();
+			await box.waitFor();
+			await tab.unroute("**/older");
+		});
+
+		// As when the other editor lies on another disk: its files are played where they are.
+		const isApart = async (id) => {
+			await editor.stop();
+			const [bin, own] = [`${data}/projects/${id}/kept/media.json`, `${data}/projects/${id}/media`];
+			const { files } = JSON.parse(fs.readFileSync(bin, "utf8"));
+			fs.writeFileSync(bin, JSON.stringify({ files: files.map(({ copied: _, ...file }) => ({ ...file, path: `${there}/projects/${id}/media/${file.id}.mp4` })) }));
+			fs.rmSync(own, { recursive: true });
+			const kept = `${data}/projects/.older.json`;
+			fs.writeFileSync(kept, JSON.stringify({ ...(fs.existsSync(kept) && JSON.parse(fs.readFileSync(kept, "utf8"))), used: [`${there}/projects/${id}/media`] }));
+			editor = await begin();
+			home = `${editor.at}/`;
+			await tab.goto(home);
+			await speak("en");
+		};
+		const apart = tab.locator('#list [data-id="film-1"] .changed');
+		await check("a project that plays files from another disk says so, and copies them here with one press", async () => {
+			await fetch(`${editor.at}/older`, { method: "POST", headers: { origin: editor.at }, body: JSON.stringify({ take: "film-1" }) });
+			await isApart("film-1");
+			const seen = await everything(there, true);
+			await tab.goto(home);
+			await apart.waitFor();
+			equal(/^On another disk: [\d.]+ (KB|MB)\|Copy the files here$/.test((await apart.locator("*").allTextContents()).join("|")), true, "the line");
+			equal(await tab.locator('#list [data-id="film-0"] .changed').count(), 0, "lines of the others");
+			await page.look("apart");
+			// How far it is, as of a large one.
+			const far = { files: 9, bytes: 1000, done: 3, copied: 347 };
+			await tab.route("**/elsewhere", (route) => (route.request().method() === "POST" ? route.fulfill({ json: { ok: true, files: 9, bytes: 1000, copying: far } }) : route.continue()));
+			await tab.route("**/elsewhere?follow=*", () => {});
+			await apart.getByRole("button").click();
+			await apart.getByText("Copying… 34%").waitFor();
+			equal(await apart.getByRole("button").textContent(), "Stop", "its button");
+			await page.look("copying");
+			await tab.unroute("**/elsewhere");
+			await tab.unroute("**/elsewhere?follow=*");
+			await tab.goto(home);
+			await apart.getByRole("button").click();
+			await tab.getByText(`${NAMES[1]}: all its files are here now.`).waitFor();
+			equal(await apart.count(), 0, "the line");
+			const { files } = JSON.parse(fs.readFileSync(`${data}/projects/film-1/kept/media.json`, "utf8"));
+			equal(files.every(({ path, copied }) => copied && fs.existsSync(path) && !path.startsWith(there)), true, "they are here");
+			equal(JSON.stringify(await everything(there, true)) === JSON.stringify(seen), true, "their folder is as it was");
+		});
+
+		await check("the files of an open project say it too, and its press copies them while the film stays", async () => {
+			await isApart("film-1");
+			await tab.goto(`${home}web/?shared=film-1`);
+			await inEditor();
+			await page.until(() => editor.report().clips > 0, "its clips", 15000);
+			const button = '#bin [data-key="copy here"]';
+			await tab.locator(button).waitFor({ state: "attached", timeout: 10000 });
+			equal(await tab.locator(button).textContent(), "Copy the files here", "its button");
+			await page.look("apart-bin");
+			await tab.evaluate((button) => document.querySelector(button).click(), button);
+			await tab.locator(button).waitFor({ state: "detached", timeout: 15000 });
+			equal((await (await fetch(`${editor.at}/elsewhere?project=film-1`)).json()).files, 0, "files that lie there still");
+			equal(await tab.evaluate(() => editor.report().clips > 0), true, "its clips");
 		});
 	} finally {
 		if (before === undefined) delete process.env.BOPENCUT_DATA;

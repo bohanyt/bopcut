@@ -24,8 +24,11 @@ function job(kind, address, { progress, signal, ...wishes }, file = "./worker.js
 	});
 }
 
-/** Where the scenes of a file change: `{ cuts: [{ time, sure, lasts }] }`. */
+/** Where the scenes of a file change: `{ cuts: [{ time, sure, lasts }] }`. With `faint` also what is hardly one. */
 export const findCuts = (address, wishes = {}) => job("cuts", address, wishes);
+
+/** The scene changes as `moments.shots` takes them back in `cuts`: `[time, sure, lasts]`. */
+export const cutsOf = ({ cuts }) => cuts.map(({ time, sure, lasts }) => [time, sure, lasts].map((n) => Math.round(n * 1000) / 1000));
 
 /** The way of a point or a box, both ways from the moment it is picked at: `{ points, lost }`. */
 export const follow = (address, wishes) => job("follow", address, wishes);

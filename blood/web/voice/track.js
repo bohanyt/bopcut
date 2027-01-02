@@ -33,8 +33,8 @@ export function layOut(pieces, rate) {
 		}
 		parts.push({ at: frame - pieces[0].frame + held, samples });
 	}
-	const last = parts.at(-1);
-	return { parts, length: last ? last.at + last.samples.length : 0, lost: held + missing };
+	// What was kept when a page was closed can reach further than a piece that begins after it.
+	return { parts, length: parts.reduce((most, { at, samples }) => Math.max(most, at + samples.length), 0), lost: held + missing };
 }
 
 /** The frame, counted from the first piece, that was heard at this time of the computer's clock. */

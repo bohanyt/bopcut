@@ -63,6 +63,37 @@ test "Paste is off until something was copied, and Ctrl+V says why" {
     assert p.app.clips == 10
 }
 
+test "clips that another window copied later are asked of the page, and pasted as they come" {
+    let there = open()
+    there.press(clip(0, 5))
+    there.letter('c', CTRL)
+    let text = there.app.copied_text()
+    let p = open()
+    assert p.app.copied_text() == ""
+    p.press(clip(0, 6))
+    p.letter('c', CTRL)
+    p.tell("{\"kind\":\"elsewhere\",\"on\":true}")
+    p.seek(9000)
+    p.letter('v', CTRL)
+    assert p.app.clips == 10 && p.app.act == "bring"
+    p.tell("{\"kind\":\"bring\",\"text\":${std.json.encode(text)}}")
+    assert p.app.clips == 11 && p.new_one() == ("Title", 9000)
+    // From now on they are pasted as those that were copied here.
+    p.letter('v', CTRL)
+    assert p.app.clips == 12
+    p.tool("undo")
+    p.tool("undo")
+    assert p.app.clips == 10
+    // What is copied here after that is pasted again.
+    p.tell("{\"kind\":\"elsewhere\",\"on\":true}")
+    p.press(clip(0, 6))
+    p.letter('c', CTRL)
+    p.letter('v', CTRL)
+    assert p.app.clips == 11 && p.new_one().0 == "Meme"
+    p.tell("{\"kind\":\"bring\",\"text\":\"no clips\"}")
+    assert p.app.clips == 11 && p.app.note == "There is nothing to paste."
+}
+
 test "Duplicate makes a copy on a new track at the same time" {
     let p = open()
     p.choose(clip(0, 5), "duplicate")

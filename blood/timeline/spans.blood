@@ -1,0 +1,252 @@
+/// Many spans of time out of all tracks in one go, as the pauses of a talk of two hours. Each is `cut_beside`, the last
+/// one first. One after another on the whole scene that takes as long as spans and clips multiplied. So they are cut in
+/// groups, each on a scene of only the clips it can change and the next one to each side, and what lies after a group
+/// only moves up once. Where a cut did something to those neighbours too, nothing of that holds, and all are cut one by one.
+namespace timeline
+
+/// So many spans are one group.
+priv const AT_ONCE: u64 = 24
+
+/// Makes ids that no clip or track of the scene begins like: a part of a scene can't tell which ones the rest has.
+pub fn Ids.unused(s: project.Scene, prefix: str) -> Ids {
+    let at: u64 = 0
+    loop {
+        let own = if at == 0 { prefix.clone() } else { "$prefix$at-" }
+        let taken = false
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            if t.id.starts_with(own) || t.clips.any({ c => c.id.starts_with(own) }) { taken = true }
+        }
+        if !taken { return Ids.new(own) }
+        at += 1
+    }
+}
+
+/// The scene without the times of `spans`, which come one after another and are whole frames. The tracks of `keep` stay
+/// as they are (`cut_beside`). `ids` are from `Ids.unused`.
+pub fn cut_spans(s: project.Scene, settings: project.Settings, how: How, mut ids: Ids, spans: Vec<(tempo.Time, tempo.Time)>, keep: Vec<str>) -> project.Scene fails { Refusal } {
+    cut_groups(s, settings, how, mut ids, spans, keep, AT_ONCE)?
+}
+
+priv fn cut_groups(s: project.Scene, settings: project.Settings, how: How, mut ids: Ids, spans: Vec<(tempo.Time, tempo.Time)>, keep: Vec<str>, each: u64) -> project.Scene fails { Refusal } {
+    if spans.len() > each { if in_groups(s, settings, how, mut ids, spans, keep, each)? is .Some(out) { return move out } }
+    one_by_one(s.clone(), settings, how, mut ids, spans, keep)?
+}
+
+priv fn one_by_one(move s: project.Scene, settings: project.Settings, how: How, mut ids: Ids, spans: Vec<(tempo.Time, tempo.Time)>, keep: Vec<str>) -> project.Scene fails { Refusal } {
+    let work = project.Project { metadata: project.Metadata { id: "" }, settings: settings.clone(), scenes: [move s] }
+    for i in 0..spans.len() {
+        let (from, to) = spans[spans.len() - 1 - i]
+        let edits = cut_beside(work.scenes[0], how, mut ids, from, to, keep)?
+        let _ = work.apply_all(move edits) catch { _ => fail .NoRoom }
+    }
+    work.scenes.try_pop() ?? fail .NothingThere
+}
+
+/// Where a clip lies, seen from a group of spans.
+@derive(Copy, Eq)
+priv enum Lies { Early, Among, Late }
+
+/// Things that have to stay in one scene: a clip and those its links name, or a note and its clips.
+priv struct Tie { ids: Vec<str>, side: Lies }
+
+priv fn side_of(from: tempo.Time, to: tempo.Time, first: tempo.Time, last: tempo.Time) -> Lies {
+    if from >= last { .Late } else if to <= first { .Early } else { .Among }
+}
+
+priv fn lies(sides: Map<str, Lies>, id: str) -> Option<Lies> { .Some(sides.get(id) catch { _ => return .None }) }
+
+/// The clips that the links of this one name.
+priv fn names_in(c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    let _ = points_at(c, { id =>
+        out.push(id.clone())
+        false
+    })
+    out
+}
+
+/// The ties of what is still to be cut. A name that no clip has is left out.
+priv fn ties_of(s: project.Scene, sides: Map<str, Lies>, first: tempo.Time, last: tempo.Time) -> Vec<Tie> {
+    let out: Vec<Tie> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            let ids = names_in(c)
+            if ids.is_empty() { continue }
+            ids.push(c.id.clone())
+            out.push(Tie { ids, side: sides.get(c.id) ?? .Among })
+        }
+    }
+    for n in s.notes {
+        if n.clips is .Some(ids) { out.push(Tie { ids: ids.clone(), side: side_of_note(n, first, last) }) }
+    }
+    out
+}
+
+/// A note right where the first span begins lies in it.
+priv fn side_of_note(n: project.Note, first: tempo.Time, last: tempo.Time) -> Lies {
+    if n.time >= last { .Late } else if n.time < first && n.time.add(n.duration ?? tempo.Time.ZERO) <= first { .Early } else { .Among }
+}
+
+/// Clips tied to one among the spans are among them too, and so are those of a note that lies elsewhere than they do.
+priv fn pull_in(mut sides: Map<str, Lies>, mut ties: Vec<Tie>) {
+    let more = true
+    while more {
+        more = false
+        for k in 0..ties.len() {
+            let side = ties[k].side
+            if side != .Among && !ties[k].ids.any({ id => (lies(sides, id) ?? side) != side }) { continue }
+            if side != .Among {
+                ties[k].side = .Among
+                more = true
+            }
+            for id in ties[k].ids {
+                if (lies(sides, id) ?? .Among) == .Among { continue }
+                sides.insert(id.clone(), .Among)
+                more = true
+            }
+        }
+    }
+}
+
+/// The clip of a track that is nearest to the spans on one side, and has nothing to do with them.
+priv fn next_clip(t: project.Track, sides: Map<str, Lies>, side: Lies) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..t.clips.len() {
+        if (sides.get(t.clips[i].id) ?? .Among) != side { continue }
+        if best is .Some(j) {
+            let nearer = if side == .Late { t.clips[i].start < t.clips[j].start } else { t.clips[i].end() > t.clips[j].end() }
+            if !nearer { continue }
+        }
+        best = .Some(i)
+    }
+    best
+}
+
+/// A clip that only stands beside a group, and where it has to be after it.
+priv struct Beside { id: str, track: str, start: tempo.Time, duration: tempo.Time }
+
+priv fn in_groups(s: project.Scene, settings: project.Settings, how: How, mut ids: Ids, spans: Vec<(tempo.Time, tempo.Time)>, keep: Vec<str>, each: u64) -> Option<project.Scene> fails { Refusal } {
+    if s.is_compound() { fail .InsideCompound }
+    for id in keep { if s.track(id).is_none() { fail .NoTrack { id: id.clone() } } }
+    // A sound that plays on follows its video, which no link says.
+    let silent = s.tracks.main.clips.any({ c => is_silent(c) }) || s.tracks.overlay.any({ t => t.clips.any({ c => is_silent(c) }) })
+    // What the spans still to come can change, and by track what is where it stays.
+    let now = s.clone()
+    let done: Map<str, Vec<project.Clip>> = Map.new()
+    let until = spans.len()
+    let before = tempo.Time.ZERO
+    for (from, to) in spans { before = before.add(to.sub(from)) }
+    while until > 0 {
+        let from = if until > each { until - each } else { 0 }
+        let group = [spans[i] for i in from..until]
+        let total = tempo.Time.ZERO
+        for (a, b) in group { total = total.add(b.sub(a)) }
+        before = before.sub(total)
+        let first = group[0].0
+        let last = group[group.len() - 1].1
+
+        let sides: Map<str, Lies> = Map.new()
+        for place in now.track_places() {
+            let t = now.track_at(place) ?? continue
+            let stays = silent && keep.contains(t.id)
+            for c in t.clips { sides.insert(c.id.clone(), if stays { .Among } else { side_of(c.start, c.end(), first, last) }) }
+        }
+        let ties = ties_of(now, sides, first, last)
+        pull_in(mut sides, mut ties)
+
+        let beside: Vec<Beside> = []
+        let part = project.Scene { id: now.id.clone(), is_main: now.is_main, kind: now.kind.clone(), space: now.space.clone(), canvas: now.canvas, frame: now.frame, tracks: project.Tracks { main: near_track(now.tracks.main, sides, keep, total, mut beside) } }
+        for t in now.tracks.overlay { part.tracks.overlay.push(near_track(t, sides, keep, total, mut beside)) }
+        for t in now.tracks.audio { part.tracks.audio.push(near_track(t, sides, keep, total, mut beside)) }
+        for n in now.notes { if is_note_among(n, sides, first, last) { part.notes.push(n.clone()) } }
+        let out = one_by_one(move part, settings, how, mut ids, group, keep)?
+
+        for x in beside {
+            let c = out.clip(x.id) ?? return .None
+            if c.start != x.start || c.duration != x.duration || "${out.track_of(x.id) ?? ""}" != x.track { return .None }
+        }
+        bring_new(mut now.tracks.overlay, out.tracks.overlay)
+        bring_new(mut now.tracks.audio, out.tracks.audio)
+
+        for place in now.track_places() {
+            let (id, clips) = match place {
+                .Overlay(i) => (now.tracks.overlay[i].id.clone(), std.mem.take(mut now.tracks.overlay[i].clips)),
+                .Main => (now.tracks.main.id.clone(), std.mem.take(mut now.tracks.main.clips)),
+                .Audio(i) => (now.tracks.audio[i].id.clone(), std.mem.take(mut now.tracks.audio[i].clips)),
+            }
+            let plays_on = keep.contains(id)
+            let left: Vec<project.Clip> = []
+            let ready: Vec<project.Clip> = []
+            for c in move clips {
+                match sides.get(c.id) ?? .Among {
+                    .Among => {}
+                    .Early => left.push(move c),
+                    .Late => {
+                        if !plays_on { c.start = c.start.sub(total).sub(before) }
+                        ready.push(move c)
+                    }
+                }
+            }
+            if out.track(id) is .Some(t) { for c in t.clips { if !beside.any({ x => x.id == c.id }) { left.push(c.clone()) } } }
+            match place {
+                .Overlay(i) => now.tracks.overlay[i].clips = move left,
+                .Main => now.tracks.main.clips = move left,
+                .Audio(i) => now.tracks.audio[i].clips = move left,
+            }
+            let all = done.remove(id) ?? []
+            all.append_move(move ready)
+            done.insert(id, move all)
+        }
+        for n in mut now.notes {
+            if out.note(n.key) is .Some(new) { n = new.to_owned() } else if n.time >= last { n.time = n.time.sub(total) }
+        }
+        until = from
+    }
+    for t in mut now.tracks.overlay { t.clips.append_move(done.remove(t.id) ?? []) }
+    now.tracks.main.clips.append_move(done.remove(now.tracks.main.id) ?? [])
+    for t in mut now.tracks.audio { t.clips.append_move(done.remove(t.id) ?? []) }
+    // A track that the cuts emptied goes, one that was empty stays.
+    now.tracks.overlay.retain({ t => !t.clips.is_empty() || was_empty(s, t.id) })
+    now.tracks.audio.retain({ t => !t.clips.is_empty() || was_empty(s, t.id) })
+    .Some(move now)
+}
+
+/// A track that the cuts made, as for a caption that met the next one, stands where it stands there. Its clips come later.
+priv fn bring_new(mut now: Vec<project.Track>, out: Vec<project.Track>) {
+    let at = now.len()
+    for k in 0..out.len() {
+        let t = out[out.len() - 1 - k]
+        if now.find_index({ x => x.id == t.id }) is .Some(i) {
+            at = i
+            continue
+        }
+        now.insert(at, project.Track { id: t.id.clone(), kind: t.kind.clone(), name: t.name.clone() }) catch { NotFound => {} }
+    }
+}
+
+priv fn was_empty(s: project.Scene, id: str) -> bool { if s.track(id) is .Some(t) { t.clips.is_empty() } else { false } }
+
+priv fn is_silent(c: project.Clip) -> bool { !c.source_audio && c.content is .Video(_) }
+
+/// Whether the group has to look at this note.
+priv fn is_note_among(n: project.Note, sides: Map<str, Lies>, first: tempo.Time, last: tempo.Time) -> bool {
+    let side = side_of_note(n, first, last)
+    if side == .Among { return true }
+    if n.clips is .Some(ids) { ids.any({ id => lies(sides, id) == Option.Some(Lies.Among) }) } else { false }
+}
+
+/// The track with the clips among the spans, and the nearest one on each side.
+priv fn near_track(t: project.Track, sides: Map<str, Lies>, keep: Vec<str>, total: tempo.Time, mut beside: Vec<Beside>) -> project.Track {
+    let out = project.Track { id: t.id.clone(), kind: t.kind.clone(), name: t.name.clone(), muted: t.muted, hidden: t.hidden, locked: t.locked }
+    for c in t.clips { if (sides.get(c.id) ?? .Among) == .Among { out.clips.push(c.clone()) } }
+    for side in [Lies.Early, Lies.Late] {
+        let i = next_clip(t, sides, side) ?? continue
+        let c = t.clips[i].clone()
+        let start = if side == .Late && !keep.contains(t.id) { c.start.sub(total) } else { c.start }
+        beside.push(Beside { id: c.id.clone(), track: t.id.clone(), start, duration: c.duration })
+        out.clips.push(move c)
+    }
+    out
+}

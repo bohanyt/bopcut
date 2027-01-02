@@ -72,6 +72,11 @@ export function nearestOf(film, seconds) {
 	return image ? { image, seconds: ((index + 0.5) * file.seconds) / count } : null;
 }
 
+/** The server is heard again: a file that could not be opened meanwhile is tried once more. */
+export function filmsAgain() {
+	for (const film of films) if (film.broken) Object.assign(film, { broken: false, failed: 0 });
+}
+
 /** Whether every picture that was asked for is here. */
 export const filmsReady = () => !working && !timer && !wishes.length && !films.some(({ waits }) => waits);
 

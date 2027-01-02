@@ -95,7 +95,8 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     sheet.put("field", "name", called, move name)
     sheet.title("size", "Size of the video", "Ukuran video")
     let frame = frame_of(p, s)
-    for x in shapes() { sheet.button("size:${x.name}", x.name, if x.width == frame.width && x.height == frame.height { "now" } else { "" }, true) }
+    // A film of 1280 by 720 is as much 16:9 as one of 1920 by 1080.
+    for x in shapes() { sheet.button("size:${x.name}", x.name, if x.width * frame.height == x.height * frame.width { "now" } else { "" }, true) }
     let wide = sheet.say("How wide", "Lebar")
     sheet.pixels("width", wide, frame.width)
     let high = sheet.say("How high", "Tinggi")

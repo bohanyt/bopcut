@@ -11,6 +11,8 @@ const TYPES = {
 	".wgsl": "text/plain",
 };
 
+const ALONE = { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp", "cross-origin-resource-policy": "same-origin" };
+
 /**
  * Serves a folder to this computer only. `steps(request, response)` gets every request first and
  * answers whether it was one for it: the steps of the server's projects (lib/steps.mjs).
@@ -31,8 +33,8 @@ export async function serve(folder, port, steps = null, upgrade = null) {
 			return;
 		}
 		const type = TYPES[path.extname(file)] ?? "application/octet-stream";
-		// The real server says in the same way that it is there (app/pages.js).
-		response.writeHead(200, { "content-type": type, ...(steps && { "server-timing": "editor" }) });
+		// As the real server (app/pages.js): its page may share memory, and it says that it is there.
+		response.writeHead(200, { "content-type": type, ...ALONE, ...(steps && { "server-timing": "editor" }) });
 		fs.createReadStream(file).pipe(response);
 	});
 	if (upgrade) server.on("upgrade", upgrade);

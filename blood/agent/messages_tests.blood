@@ -188,13 +188,13 @@ test "what a person set on an agent's clip stays, unless the message says over" 
         .Err(_) => false,
     }
     assert is_marked
-    assert send(mut c, "volume", r#"{"clip":"take","db":-3}"#) == "A person set volume on the clip \"take\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "volume", r#"{"clip":"take","db":-3}"#) == "A person set volume on the clip \"take\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true."
     assert send(mut c, "volume", r#"{"clip":"take","db":-3,"over":true}"#) == r#"ok {"clip":"take"}"#
     // Another setting of the same clip is the agent's to change.
     assert send(mut c, "transform", r#"{"clip":"take","opacity":0.5}"#) == r#"ok {"clip":"take"}"#
     // The rules of the timeline refuse the same way: the length of the clip is the person's.
     let kept = send(mut c, "trim", r#"{"clip":"take","end":5}"#)
-    assert kept.starts_with("A person set ") && kept.ends_with("on the clip \"take\". Send the same with \"over\":true to change it anyway.")
+    assert kept.starts_with("A person set ") && kept.ends_with("on the clip \"take\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true.")
     assert line_of(c.project, "take") == "take video 0-10 of rec from 30 opacity 0.5 volume -3 dB"
     assert send(mut c, "trim", r#"{"clip":"take","end":5,"over":true}"#) == r#"ok {"clip":"take"}"#
     assert line_of(c.project, "take") == "take video 0-5 of rec from 30 opacity 0.5 volume -3 dB"
@@ -225,4 +225,11 @@ test "the packs are what the server found, and a skill is read by its name" {
     assert send(mut c, "packs", r#"{"skill":"a:b","pack_list":{"why":"There is no skill \"a:b\"."}}"#) == "There is no skill \"a:b\"."
     assert send(mut c, "packs", r#"{"skill":true}"#).contains("\"skill\"")
     assert project.save(c.project) == before
+}
+
+test "a read names what a person changed on the agent's clips, in one line" {
+    let c = with_take()
+    assert !send(mut c, "read", "{}").contains("The person changed")
+    let _ = try c.run("By hand", [project.Edit.set_clip("s", "take", .HumanFields(.Some(["params.volume", "params.transform.positionY", "trimStart", "duration"])))], .Strict)
+    assert send(mut c, "read", "{}").contains("\nThe person changed: volume, y, duration of take. Leave that as it is.")
 }

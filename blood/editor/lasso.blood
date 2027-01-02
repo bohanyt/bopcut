@@ -1,0 +1,156 @@
+/// A box pulled over the empty part of the timeline: it selects every clip it touches, locked and hidden ones too, each
+/// with the rest of its group, as a press does. It begins at a time and at a height among the tracks, so those can move under
+/// it, and the pointer has the other corner. The page tells where that is once for each picture of the screen
+/// (web/lasso.js), also while it rests at an edge, where the tracks go on. Under fingers one that lay still first pulls it
+/// (`touch.blood`).
+namespace editor
+
+/// Points: how far the pointer goes before a press is a pull.
+const BOX_SLACK: f32 = 5.0
+/// This near to an edge of the tracks they go along, at the edge itself by so many points in a millisecond, and outside of
+/// it up to three times as fast.
+const BOX_EDGE: f32 = 32.0
+const BOX_PULL: f32 = 0.5
+
+/// `from` and `top` are where it began: a time, and points below the top of the first track. `x0` and `y0` are where the
+/// pointer was then, from the corner of the tracks, and `x` and `y` where it is now.
+struct Lasso {
+    from: i64, top: f32, x0: f32, y0: f32, x: f32, y: f32
+    /// What was selected at the press: it stays with `more`, and comes back when the box is given up.
+    had: Vec<str>, noted: Option<str>, more: bool
+    /// It is a pull, and not a press that shakes.
+    on: bool = false
+    /// The other corner and the state of the project it was last looked at for.
+    to: i64 = 0, bottom: f32 = 0.0, seen: Option<u64> = .None
+}
+
+/// A press on empty ground, or a finger that lies still there. Nothing changes before it is a pull.
+fn Editor.begin_lasso(mut s: Editor, x: f32, y: f32, more: bool) {
+    s.lasso = .Some(Lasso { from: s.scroll + s.ticks(x), top: y + s.down, x0: x, y0: y, x, y, had: s.picked.items(), noted: s.noted.clone(), more })
+}
+
+fn Editor.pulls_box(s: Editor) -> bool { s.lasso is .Some(l) && l.on }
+
+/// For the page: 1 while there is one, and 2 while the tracks go along under it.
+fn Editor.box_state(s: Editor) -> f64 { if s.lasso.is_none() { 0.0 } else if s.box_way() == (0.0, 0.0) { 1.0 } else { 2.0 } }
+
+/// The pointer is there now. What the box touches is looked up at the end of the message, see `mind_lasso`.
+fn Editor.pull_lasso(mut s: Editor, x: f32, y: f32) {
+    let l = std.mem.take(mut s.lasso) ?? return
+    l.x = x
+    l.y = y
+    if (x - l.x0).abs() > BOX_SLACK || (y - l.y0).abs() > BOX_SLACK { l.on = true }
+    s.lasso = .Some(move l)
+}
+
+/// The tracks go along for so many milliseconds.
+fn Editor.box_goes_on(mut s: Editor, ms: f32) {
+    let (dx, dy) = s.box_way()
+    let passed = std.num.clamp(ms, 0.0, 50.0)
+    // Under fingers the film is pulled: the time in the middle is the one that is seen.
+    if s.fingers { s.slide(dx * passed, dy * passed); return }
+    if dx != 0.0 { s.scroll_to(std.num.min(s.scroll + s.ticks(dx * passed), std.num.max(s.box_end(), s.scroll))) }
+    if dy != 0.0 { s.scroll_down(s.down + dy * passed) }
+}
+
+/// How far the tracks go along to later times: until the last clip has ended well before the edge.
+priv fn Editor.box_end(s: Editor) -> i64 { std.num.max(s.length - s.ticks(std.num.max(tracks_w(s) - 2.0 * BOX_EDGE, 0.0)), 0) }
+
+/// Which way the tracks go along, and by how many points in a millisecond.
+priv fn Editor.box_way(s: Editor) -> (f32, f32) {
+    let .Some(l) = s.lasso else { return (0.0, 0.0) }
+    if !l.on { return (0.0, 0.0) }
+    let dx = pull_at(l.x, l.x0, tracks_w(s))
+    let dy = pull_at(l.y, l.y0, s.tracks_h())
+    let at = if s.fingers { s.middle() } else { s.scroll }
+    let end = if s.fingers { s.length } else { s.box_end() }
+    if (dx < 0.0 && at <= 0) || (dx > 0.0 && at >= end) { dx = 0.0 }
+    if (dy < 0.0 && s.down <= 0.0) || (dy > 0.0 && s.down >= s.most_down()) { dy = 0.0 }
+    (dx, dy)
+}
+
+/// The pull of the two ends of `room` on a pointer at `at`. An edge pulls only one that went there, not one that began there.
+priv fn pull_at(at: f32, began: f32, room: f32) -> f32 {
+    let edge = std.num.min(BOX_EDGE, room / 4.0)
+    let past = if at < edge { at - edge } else if at > room - edge { at - room + edge } else { 0.0 }
+    if past * (at - began) <= 0.0 { 0.0 } else { std.num.clamp(past / edge, -3.0, 3.0) * BOX_PULL }
+}
+
+/// After every message: selects what the box touches now, when it, the tracks under it or the project are not as they were.
+fn Editor.mind_lasso(mut s: Editor) {
+    let l = std.mem.take(mut s.lasso) ?? return
+    // Only what is seen: outside of the tracks the pointer is at their edge.
+    let to = s.scroll + s.ticks(std.num.clamp(l.x, 0.0, tracks_w(s)))
+    let bottom = std.num.clamp(l.y, 0.0, s.tracks_h()) + s.down
+    let now = s.work.project.revision
+    if l.on && !(l.seen == Option.Some(now) && l.to == to && l.bottom == bottom) {
+        l.to = to
+        l.bottom = bottom
+        l.seen = .Some(now)
+        let ids = timeline.with_groups(s.scene(), s.touched(std.num.min(l.from, to), std.num.max(l.from, to), std.num.min(l.top, bottom), std.num.max(l.top, bottom)))
+        if l.more { for id in l.had { if s.scene().find_clip(id).is_some() { ids.push(id.clone()) } } }
+        s.select_all(move ids)
+    }
+    s.lasso = .Some(move l)
+}
+
+/// The clips between two times and two heights below the top of the first track, as they are drawn: not the room between two
+/// tracks, and not the lanes of keyframes.
+priv fn Editor.touched(s: Editor, from: i64, to: i64, top: f32, bottom: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    let gap = s.theme.row_gap / 2.0
+    for r in s.rows {
+        if r.top + gap > bottom { break }
+        if r.top + r.base - gap < top { continue }
+        let t = s.scene().track_at(r.place) ?? continue
+        for i in r.first_after(from)..r.order.len() {
+            let c = t.clips[r.order[i]]
+            if c.start.ticks > to { break }
+            if c.end().ticks > from { out.push(c.id.clone()) }
+        }
+    }
+    out
+}
+
+/// Lets go at this point. Without a pull it was a press: the playhead goes there, as from the times above. Under fingers it
+/// stays in the middle.
+fn Editor.end_lasso(mut s: Editor, x: f32, y: f32) {
+    s.pull_lasso(x, y)
+    s.mind_lasso()
+    let l = std.mem.take(mut s.lasso) ?? return
+    if l.on { s.end_slide(true); return }
+    // "Select more" ends with a press beside every clip.
+    if s.gathers { s.select_all([]) }
+    if !l.more && !s.fingers { s.seek(std.num.min(l.from, s.length)) }
+}
+
+/// Gives the box up: what was selected before it is so again.
+fn Editor.leave_lasso(mut s: Editor) {
+    let l = std.mem.take(mut s.lasso) ?? return
+    s.end_slide(false)
+    s.select_all([id.clone() for id in l.had if s.scene().find_clip(id).is_some()])
+    s.noted = l.noted.clone()
+}
+
+fn draw_lasso(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let .Some(l) = s.lasso else { return }
+    if !l.on { return }
+    v.col("lasso", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("times", .Fill, px(s.theme.ruler_h))
+        v.col("in", ui.Box { h: px(h), style: v.style(ui.Style { clip_children: true }) }) { mut v => draw_box(s, (s.x_of(l.from), s.x_of(l.to)), (l.top - s.down, l.bottom - s.down), w, h, mut v) }
+    }
+}
+
+/// A box that selects, between two places from the left and two from the top, as far as it is in view.
+fn draw_box(s: Editor, across: (f32, f32), down: (f32, f32), w: f32, h: f32, mut v: ui.View<Msg>) {
+    let a = std.num.clamp(std.num.min(across.0, across.1), 0.0, w)
+    let b = std.num.clamp(std.num.max(across.0, across.1), a, w)
+    let top = std.num.clamp(std.num.min(down.0, down.1), 0.0, h)
+    let low = std.num.clamp(std.num.max(down.0, down.1), top, h)
+    let accent = s.theme.menu_hover
+    v.spacer("y", .Fill, px(top))
+    v.row("row", ui.Box { h: px(std.num.max(low - top, 1.0)) }) { mut v =>
+        v.spacer("x", px(a), .Fill)
+        v.rect("box", ui.Box { w: px(std.num.max(b - a, 1.0)), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(accent, 0.18)), border: .Some(rgb(accent)), border_w: 1.0 }) })
+    }
+}

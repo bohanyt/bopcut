@@ -19,7 +19,7 @@ const { steps } = await measureShake("/media/PROJECT/ID", { from, to, ...more })
 
 ## Scene changes
 
-`{ cuts: [{ time, sure, lasts }] }`. `time` is the first picture of the new scene. One scene that becomes another little by little, or goes through black, has its middle as `time`, and `lasts` is about how many seconds it takes (else 0). Only what is at least half sure is told.
+`{ cuts: [{ time, sure, lasts }] }`. `time` is the first picture of the new scene. One scene that becomes another little by little, or goes through black, has its middle as `time`, and `lasts` is about how many seconds it takes (else 0). Only what is at least half sure is told; with `faint: true` changes at once from 0.24 on are too, for somebody who chooses among them (`moments.shots`).
 
 No scene change: a camera that swings, somebody who runs through, a flash of up to a third of a second, a lamp that goes on, a tremble.
 

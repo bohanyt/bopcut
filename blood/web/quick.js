@@ -20,11 +20,17 @@ const SMALL = 40;
 
 let timer = 0;
 let animation = 0;
+let isQuick = false;
+/** Whether the frame that is told of now was one of these, and the host still gets its own. */
+export const goesQuick = () => isQuick;
 
 /** As `send` in bridge.js, for news that comes with every frame. */
 export function sendQuick(news) {
 	if (tell(news)) quickStep();
 }
+
+/** A key that is held: its first press goes through the host, what it does again and again comes here. */
+export const keyQuick = (mods, code) => quickStep(EV.key, mods, code, 0);
 
 export function scrollQuick(surface) {
 	let last = "";
@@ -65,7 +71,10 @@ export function scrollQuick(surface) {
 function quickStep(...event) {
 	if (!ready()) return;
 	const { frame, time } = hostFrame();
+	isQuick = true;
 	const next = stepAlone(...event);
+	// Who listens hears of it in a microtask.
+	queueMicrotask(() => (isQuick = false));
 	if (!next) return;
 	next.pointerFocus = frame.pointerFocus;
 	// While it scrolls, nearly everything moves: looking for what stayed is wasted there.

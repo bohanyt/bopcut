@@ -1,6 +1,7 @@
 // The page of the sound checks: mixes made-up sounds as the player would and measures what came out.
 // A sound is given as its points: [second of the timeline, gain, second of the file].
 
+import { openSound } from "../../web/sources/pieces.js";
 import { Mix } from "../../web/sources/sound.js";
 import { address, limited, listOf, RATE } from "./readers.js";
 
@@ -39,13 +40,26 @@ function measure(left, right, from, what, sounds) {
 		for (let i = a; i < b; i++) sum += left[i] * left[i];
 		return Math.sqrt(sum / Math.max(1, b - a));
 	}
+	if (what.kind === "holes") {
+		// How far the level of any hundredth of a second is from that of all of it, in decibels: a tone that breaks off or jumps.
+		const power = (from, to) => {
+			let sum = 0;
+			for (let i = from; i < to; i++) sum += left[i] * left[i];
+			return sum / (to - from);
+		};
+		const [whole, size] = [power(a, b), RATE / 100];
+		let worst = 0;
+		for (let i = a; i + size <= b; i += size / 4) worst = Math.max(worst, Math.abs(10 * Math.log10(power(i, i + size) / whole)));
+		return worst;
+	}
 	if (what.kind === "tone") {
 		// How strong a tone of `hz` is in it: its level as the root of its power.
 		let [re, im] = [0, 0];
+		const data = what.right ? right : left;
 		for (let i = a; i < b; i++) {
 			const turn = (2 * Math.PI * what.hz * i) / RATE;
-			re += left[i] * Math.cos(turn);
-			im += left[i] * Math.sin(turn);
+			re += data[i] * Math.cos(turn);
+			im += data[i] * Math.sin(turn);
 		}
 		return (Math.SQRT2 * Math.hypot(re, im)) / (b - a);
 	}
@@ -140,13 +154,26 @@ report.live = (c) =>
 			}
 			mix.stop();
 			const late = mix.late;
+			await new Promise((done) => setTimeout(done, 200));
+			// How loud the very last samples are: one that stops at once is heard as a click.
+			const all = blocks.flatMap((block) => [...block.left]);
+			while (all.length && all.at(-1) === 0) all.pop();
+			const ends = Math.max(...all.slice(-5).map(Math.abs));
 			const want = await offline(mixOf(c), c.from, c.from + c.seconds);
 			// A caught sample is the sample of the mix that many frames after the start.
 			const first = Math.round(started * RATE);
 			let [worst, worstAt, compared, loudest] = [0, 0, 0, 0];
+			// It comes within 5 ms when it does not begin with the film.
+			const comes = c.from > 0 ? 0.005 * RATE : 0;
+			let loudestComing = 0;
 			for (const block of blocks)
 				for (let i = 0; i < block.left.length; i++) {
 					const at = block.frame + i - first;
+					if (at >= 0 && at < comes) {
+						const share = Math.abs(want.left[at]) < 1e-4 ? 0 : block.left[i] / want.left[at];
+						loudestComing = Math.max(loudestComing, Math.abs(share - at / comes));
+						continue;
+					}
 					if (at < 0 || at >= want.left.length - RATE * 0.3) continue;
 					const apart = Math.max(Math.abs(block.left[i] - want.left[at]), Math.abs(block.right[i] - want.right[at]));
 					if (apart > worst) [worst, worstAt] = [apart, c.from + at / RATE];
@@ -155,10 +182,38 @@ report.live = (c) =>
 				}
 			// The clock of the mix against the clock of the context.
 			const drift = Math.max(...clock.filter(([, time]) => time !== null).map(([now, time]) => Math.abs(time - (c.from + Math.max(0, now - started - (context.outputLatency || 0))))));
-			const out = { apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
+			const out = { ends, coming: loudestComing, apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
 			mix.close();
 			await context.close();
 			return out;
+		})(),
+	);
+
+/** Plays, changes the sounds to `then` after a moment, and answers the largest step from one sample to the next. */
+report.turns = (c) =>
+	limited(
+		(async () => {
+			const context = new AudioContext({ sampleRate: RATE });
+			const [tap, blocks] = await tapOf(context);
+			let now = listOf(c.sounds);
+			const mix = new Mix({ address, sounds: (from, to) => now(from, to), context, output: () => tap });
+			await mix.play(0.1);
+			for (const then of c.then) {
+				await new Promise((done) => setTimeout(done, 400));
+				now = listOf(then);
+				mix.changed();
+			}
+			await new Promise((done) => setTimeout(done, 700));
+			mix.stop();
+			await new Promise((done) => setTimeout(done, 100));
+			const all = blocks.flatMap((block) => [...block.left]);
+			let most = 0;
+			for (let i = 1; i < all.length; i++) most = Math.max(most, Math.abs(all[i] - all[i - 1]));
+			const levels = [];
+			for (let i = 0; i + 2400 <= all.length; i += 2400) levels.push(Math.max(...all.slice(i, i + 2400)));
+			mix.close();
+			await context.close();
+			return { most, levels };
 		})(),
 	);
 
@@ -220,6 +275,39 @@ report.describe = async (kind, name) => {
 	const mix = new Mix({ address });
 	const out = await mix.describe(kind, name);
 	mix.close();
+	return out;
+};
+
+/** The sound of a file as it is read to be measured: where it is louder than `level`, how far it is from the tone of the files at most, and how high a tone of `hz` is on each side. */
+report.pieces = async (name, { from = 0, to = Infinity, level = 0.5, hz = 0 } = {}) => {
+	const sound = await openSound(address("media", name));
+	const out = { rate: sound.rate, lengths: [], clicks: [], levels: [], off: 0, progress: 0 };
+	let at = Math.round(from * sound.rate);
+	let last = -Infinity;
+	for await (const piece of sound.pieces(from, to, { progress: (share) => (out.progress = share) })) {
+		const left = piece.getChannelData(0);
+		out.lengths.push(left.length);
+		for (let i = 0; i < left.length; i += sound.rate) out.levels.push(left.subarray(i, i + sound.rate).reduce((most, x) => Math.max(most, Math.abs(x)), 0));
+		if (hz)
+			out.tone = Array.from({ length: piece.numberOfChannels }, (_, side) => {
+				let [re, im] = [0, 0];
+				piece.getChannelData(side).forEach((x, i) => {
+					re += x * Math.cos((2 * Math.PI * hz * i) / sound.rate);
+					im += x * Math.sin((2 * Math.PI * hz * i) / sound.rate);
+				});
+				return (2 * Math.hypot(re, im)) / left.length;
+			});
+		for (let i = 0; i < left.length; i++) {
+			const now = at + i;
+			out.off = Math.max(out.off, Math.abs(left[i] - 0.125 * Math.sin((2 * Math.PI * 440 * now) / sound.rate)));
+			if (Math.abs(left[i]) < level) continue;
+			if (now - last > sound.rate / 10) out.clicks.push(now);
+			last = now;
+		}
+		at += left.length;
+	}
+	out.faults = sound.faults;
+	sound.close();
 	return out;
 };
 

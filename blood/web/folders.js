@@ -2,6 +2,7 @@
 // or a drag. The server has them (server/folders-http.js); a project that is edited alone has none.
 import { bringIn } from "./bin.js";
 import { chooseFolderHere } from "./dropped-folders.js";
+import { isChosen } from "./chosen.js";
 import { media } from "./media.js";
 import { askMedia, folderAddress } from "./projects.js";
 import { refusedFor } from "./refusals.js";
@@ -91,7 +92,7 @@ export function folderParts(only3d = false) {
 		if (inside !== path) parts.push({ kind: "tile", key: `${INTO}${path}|${above(inside)}`, label: say("Back", "Kembali"), draws: "back" });
 		for (const { name, path: at, kind } of entries) {
 			const isFolder = kind === "folder";
-			parts.push({ kind: "tile", key: isFolder ? `${INTO}${path}|${at}` : `${FILE}${at}`, label: name, draws: SIGNS[kind], drag: !isFolder, ...(["video", "audio", "model"].includes(kind) && { twice: `open ${FILE}${at}` }) });
+			parts.push({ kind: "tile", key: isFolder ? `${INTO}${path}|${at}` : `${FILE}${at}`, label: name, draws: SIGNS[kind], drag: !isFolder, ...(!isFolder && { many: isChosen }), ...(["video", "audio", "model"].includes(kind) && { twice: `open ${FILE}${at}` }) });
 		}
 		if (!entries.length) parts.push({ kind: "text", key: `none ${path}`, label: say("Nothing here", "Kosong") });
 		if (more) parts.push({ kind: "text", key: `more ${path}`, label: say(`${more} more`, `${more} lagi`) });
