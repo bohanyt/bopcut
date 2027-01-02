@@ -28,7 +28,8 @@ priv fn is_heard(c: project.Clip) -> bool { c.content is .Video(_) | .Sound(_) |
 
 /// Puts clips into one, with a new scene that has them as they were. Captions and the parts of a transition
 /// between them come along. It goes on a track the clips were on, or a new one where the top one was, always
-/// so that what is above and below them stays so. `now` is the date for the new scene.
+/// so that what is above and below them stays so. Captions above a picture that stays out stay there too: they are
+/// those of the compound clip then. `now` is the date for the new scene.
 pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Vec<str>, name: Option<str>, now: str) -> Vec<project.Edit> fails { Refusal } {
     let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
     let w = work_on(s)
@@ -37,6 +38,16 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     let wanted: Set<str> = Set.new()
     for i in picked { let _ = wanted.insert(w.pieces[i].id.clone()) }
     for i in 0..w.old { if !picked.contains(i) && !w.pieces[i].locked && goes_with(old_clip(s, w, i), wanted) { picked.push(i) } }
+    let sound_only = !picked.any({ i => w.rows[w.pieces[i].row].layer != .Audio })
+    let stay: Vec<u64> = []
+    if !sound_only && !room_for(s, w, picked, false).is_open() {
+        let fewer = picked.clone()
+        fewer.retain({ i => wanted.contains(w.pieces[i].id) || old_clip(s, w, i).links.caption_of.is_none() })
+        if room_for(s, w, fewer, false).is_open() {
+            for i in picked { if !fewer.contains(i) { stay.push(i) } }
+            picked = move fewer
+        }
+    }
     let from = w.pieces[picked[0]].start
     let to = end_of(w.pieces[picked[0]])
     for i in picked {
@@ -44,7 +55,6 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
         to = to.max(end_of(w.pieces[i]))
     }
     for i in picked { take_away(how, mut w, i) }
-    let sound_only = !picked.any({ i => w.rows[w.pieces[i].row].layer != .Audio })
     let row = compound_row(s, mut w, mut ids, picked, Span { from, to }, sound_only)?
     let title = if name is .Some(text) && !text.trim().is_empty() { text.trim() } else { next_name(p, "Compound clip ") }
     let id = new_id(mut ids) { id => p.scene(id).is_some() }
@@ -57,13 +67,21 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     // It is where its clips were, also when that is after the start of the main track.
     w.pieces[new].placed = false
     for i in picked { w.pieces[i].into = .Some(new) }
+    let own = w.pieces[new].id.clone()
+    for i in stay {
+        w.pieces[i].touched = true
+        change(s, mut w, i) { mut c => c.links.caption_of = .Some(own.clone()) }
+    }
     let edits = [new_scene_edit(move inside)]
     edits.append_move(finish(s, how, mut ids, move w)?)
     edits
 }
 
-/// The row the compound clip goes on.
-priv fn compound_row(s: project.Scene, mut w: Work, mut ids: Ids, picked: Vec<u64>, span: Span, sound_only: bool) -> u64 fails { Refusal } {
+/// Where the row of a compound clip can be: from `above` on and not past `below`. `top` is the highest row of its clips.
+priv struct Room { above: u64, below: u64, top: u64 }
+priv fn Room.is_open(r: Room) -> bool { r.above <= r.below }
+
+priv fn room_for(s: project.Scene, w: Work, picked: Vec<u64>, sound_only: bool) -> Room {
     // Rows whose clips have to stay above it, and below it: up to `above`, and from `below` on.
     let above: u64 = 0
     let below = w.order.len()
@@ -74,12 +92,19 @@ priv fn compound_row(s: project.Scene, mut w: Work, mut ids: Ids, picked: Vec<u6
         top = std.num.min(top, order_of(w, row))
         if sound_only || !is_seen(s, w, i) { continue }
         for j in 0..w.old {
-            if w.pieces[j].gone || w.rows[w.pieces[j].row].layer == .Audio || !is_seen(s, w, j) || !meet(w.pieces[i], w.pieces[j]) { continue }
+            if w.pieces[j].gone || picked.contains(j) || w.rows[w.pieces[j].row].layer == .Audio || !is_seen(s, w, j) || !meet(w.pieces[i], w.pieces[j]) { continue }
             let at = order_of(w, w.pieces[j].row)
             if at < order_of(w, row) { above = std.num.max(above, at + 1) } else { below = std.num.min(below, at) }
         }
     }
-    if above > below { fail .LayerOrder }
+    Room { above, below, top }
+}
+
+/// The row the compound clip goes on.
+priv fn compound_row(s: project.Scene, mut w: Work, mut ids: Ids, picked: Vec<u64>, span: Span, sound_only: bool) -> u64 fails { Refusal } {
+    let room = room_for(s, w, picked, sound_only)
+    if !room.is_open() { fail .LayerOrder }
+    let (above, below, top) = (room.above, room.below, room.top)
     let choices: Vec<u64> = [main_row(w)]
     for row in w.order { if row != main_row(w) { choices.push(row) } }
     for row in choices {

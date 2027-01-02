@@ -141,6 +141,7 @@ What was found by comparing with the first editor; the other rules are the names
 
 | rule | test |
 |---|---|
+| Captions above a picture that stays out of it stay too, as those of the compound clip | captions above a picture that stays out stay too, and go with the compound clip |
 | Taken apart, no part of a transition stays without the clips at its cut | no part of a transition stays behind a compound clip that is taken apart |
 | Taken apart, a track that had gone comes back with its name | a track that went away comes back with its name |
 | Where the main track closes its gaps, it also does when a clip goes into a compound or multicam clip on another track | a main track that closes its gaps does so when a clip goes into a compound clip above it |
