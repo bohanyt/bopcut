@@ -15,6 +15,8 @@
 //   THING        for `film`: the same with a small thing going across it
 //   FACE         for `film`: the made-up face that `measure/write-film.mjs` writes
 //   CHROME_ARGS  more switches for Chrome, for example for WebGPU without a graphics card
+//                (Chrome 159 then gives no picture of a video to WebGPU without `--use-vulkan=swiftshader
+//                --enable-unsafe-swiftshader` beside those of blood.yml: the preview stays black)
 //   CORE_WASM    the module of `core`, for the server of the steps. Without it the subjects that
 //                need a server fail and say so.
 //   PORT=3118    the port of the page while the check runs
