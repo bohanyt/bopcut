@@ -51,10 +51,12 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
     if !s.is_3d() {
         let sized = !ids.any({ id => if s.clip(id) is .Some(c) { !has_size(ask, p, canvas, c) } else { true } })
         let fills = sized && !ids.any({ id => if s.clip(id) is .Some(c) { !can_fill(c) } else { true } })
+        // A clip that shows another scene is filled by what is in there, so it covers the whole frame or no part of it.
+        let fills_whole = sized && !ids.any({ id => if s.clip(id) is .Some(c) { !can_fill(c) && scene_to_fill(p, s, c).is_none() } else { true } })
         sheet.title("size", "Fit and fill", "Pas dan penuh")
         sheet.button("fit", "Fit", "Pas di frame", sized)
         let held = half_of(ask, s, canvas, ids)
-        for x in FILLS { one_of(mut sheet, "part:${x.0}", x.1, x.2, fills, fills && held == x.0) }
+        for x in FILLS { one_of(mut sheet, "part:${x.0}", x.1, x.2, if x.0 == "whole" { fills_whole } else { fills }, fills && held == x.0) }
         face_parts(mut sheet, s, ids, at)
         nose_part(mut sheet, s, ids, at)
         sheet.title("lines", "Align", "Ratakan")
@@ -119,6 +121,29 @@ priv fn has_size(ask: std.json.DocNode, p: project.Project, canvas: project.Size
 
 /// Only a photo or a video covers a part of the frame, and one that goes with another clip is where that one is.
 priv fn can_fill(c: project.Clip) -> bool { c.content is .Video(_) | .Image(_) && c.links.attached.is_none() }
+
+/// The clips of a scene that have to fill the frame for the whole scene to fill it: every angle of a multicam clip, and
+/// what is on the main track of another one. A photo over it is there to be small.
+pub fn filled_inside(inner: project.Scene) -> Vec<str> {
+    let out: Vec<str> = []
+    if inner.angles is .Some(angles) { for id in angles.tracks { if inner.track(id) is .Some(t) { out.append_move(filled_on(t)) } } } else { out = filled_on(inner.tracks.main) }
+    out
+}
+
+priv fn filled_on(t: project.Track) -> Vec<str> {
+    let out: Vec<str> = []
+    if !t.locked { for c in t.clips { if can_fill(c) && !c.locked && c.links.transition_of.is_none() { out.push(c.id.clone()) } } }
+    out
+}
+
+/// The scene that a clip shows, when it can be filled: it has the frame of the scene the clip is in.
+priv fn scene_to_fill(p: project.Project, s: project.Scene, c: project.Clip) -> Option<str> {
+    let .Compound { scene, .. } = c.content else { return .None }
+    if c.links.attached.is_some() { return .None }
+    let inner = p.scene(scene)?
+    if inner.is_3d() || (inner.canvas ?? p.settings.canvas) != (s.canvas ?? p.settings.canvas) || filled_inside(inner).is_empty() { return .None }
+    .Some(scene.clone())
+}
 
 /// The half of the frame that all the clips cover, or "".
 priv fn half_of(ask: std.json.DocNode, s: project.Scene, canvas: project.Size, ids: Vec<str>) -> str {

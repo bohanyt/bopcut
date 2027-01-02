@@ -90,6 +90,22 @@ test "a clip fills a half of the frame, the frame, and fits whole again" {
     assert pressed(mut c, r#""head""#, "part:top") == "This clip moves by keyframes. Remove them in Animation first."
 }
 
+priv fn asked_out(key: str) -> str { "{\"scene\":\"out\",${asked(r#""one","two""#, 0, key)[1..]}" }
+
+test "a clip that shows another scene is filled by what is on the main track in there" {
+    let p = film()
+    let inner = p.scenes[0].clone()
+    inner.id = "in"
+    inner.is_main = false
+    let outer = project.Scene { id: "out", tracks: project.Tracks { main: a_track("outs", .Video, [a_clip("one", .Compound { scene: "in", angle: .None }, 0.0, 3.0), a_clip("two", .Compound { scene: "in", angle: .None }, 3.0, 3.0)]) } }
+    p.scenes = [inner, outer]
+    let c = project.Client.alone(p)
+    assert parts_of(message(c.project, "panel", asked_out(""))).contains("|button part:whole=|button part:top=!|")
+    assert done(mut c, message(c.project, "press", asked_out("part:whole"))) == "ok Fill frame"
+    assert near(number(c, "clip", "transform.scaleX"), 3.160494) && near(number(c, "next", "transform.scaleX"), 3.160494) && number(c, "photo", "transform.scaleX") == -999.0
+    assert done(mut c, message(c.project, "press", asked_out("fit"))) == "ok Fit clip" && near(number(c, "clip", "transform.scaleX"), 1.0)
+}
+
 test "lining up, back to the middle, and cropping" {
     let c = with_params("clip", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
     assert pressed(mut c, r#""clip""#, "align:left") == "ok Align clips" && near(number(c, "clip", "transform.positionX"), -270.0)

@@ -80,9 +80,22 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if animation.after_word(key, "part:") is .Some(name) {
         if part_named(name).is_none() { return .Unknown }
         need_still(sheet, s, ids)?
-        let v = animation.for_clips(s, ids)
-        v.text("part", name)
-        tell(mut t, ask, "fill", v)?
+        let inside = if name == "whole" { scenes_to_fill(p, s, ids) } else { [] }
+        for id in inside {
+            let inner = p.scene(id) ?? continue
+            let clips = filled_inside(inner)
+            need_still(sheet, inner, clips)?
+            let v = animation.for_clips(inner, clips)
+            v.text("part", name)
+            tell(mut t, ask, "fill", v)?
+        }
+        let own = ids.clone()
+        own.retain({ id => if s.clip(id) is .Some(c) { scene_to_fill(p, s, c).is_none() || name != "whole" } else { false } })
+        if !own.is_empty() {
+            let v = animation.for_clips(s, own)
+            v.text("part", name)
+            tell(mut t, ask, "fill", v)?
+        }
         return t.done("Fill frame")
     }
     if animation.after_word(key, "align:") is .Some(side) {
@@ -112,6 +125,10 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     match key {
         "fit" => {
+            for id in scenes_to_fill(p, s, ids) {
+                let inner = p.scene(id) ?? continue
+                tell(mut t, ask, "fit", animation.for_clips(inner, filled_inside(inner)))?
+            }
             for id in ids {
                 let c = s.clip(id) ?? continue
                 // One that was cut off for a half of the frame shows whole again.
@@ -160,6 +177,13 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         }
         _ => .Unknown,
     }
+}
+
+/// The scenes that these clips show and that can be filled, each once: a multicam clip is cut into many pieces.
+priv fn scenes_to_fill(p: project.Project, s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in ids { if s.clip(id) is .Some(c) { if scene_to_fill(p, s, c) is .Some(scene) { if !out.contains(scene) { out.push(scene) } } } }
+    out
 }
 
 /// Moves clips over or under others. Those for which there is nothing to go over or under stay.
