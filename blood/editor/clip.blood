@@ -189,19 +189,24 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
     let th = s.theme
     let look = if on_picture { th.clip_text } else { TextStyle { face: ui.FACE_REGULAR, size: th.quiet_text.size, ink: th.clip_text.ink } }
     let edge: f32 = if on_picture { 4.0 } else { 8.0 }
+    // A short text goes closer to its edges, 4 points on the left, where `tell` stands, and 2 on the right: a film of a
+    // minute with a caption for every few words is seen whole, and is read then.
+    let is_short = c.content is .Text(_) && w - 2.0 * edge < SHORT_NAME * look.size
+    if is_short { edge = 0.0 }
     v.row("title", ui.Box { h: px(if on_picture { th.name_h + 4.0 } else { h }), align: if on_picture { ui.Align.End } else { ui.Align.Center } }) { mut v =>
         tell(mut v, s.clip_told(t, c, plays), w)
         let sheets: f32 = if c.content is .Compound { .. } { 15.0 } else { 0.0 }
         // On a picture the signs stand with the name on its ground, which has some room of its own.
         let inside = if on_picture && sheets == 0.0 { edge + 4.0 } else { edge }
         let signs = signs_w(s, c, w, inside)
-        let room = w - 2.0 * edge - (if on_picture { 8.0 } else { 0.0 }) - sheets - signs
+        let room = w - 2.0 * edge - (if on_picture { 8.0 } else if is_short { 6.0 } else { 0.0 }) - sheets - signs
         let name = if plays.is_empty() { s.clip_title(c) } else { "${s.clip_title(c)}  $plays" }
         v.spacer("edge", px(edge), .Fill)
         if sheets > 0.0 { draw_compound_name(s, c, name, room + signs, w, edge, mut v); return }
-        if c.content is .Text(_) && room < SHORT_NAME * look.size && s.wide(name, look) > room { name = begins(s, name, look, room + edge / 2.0) }
+        let begun = c.content is .Text(_) && room < SHORT_NAME * look.size && s.wide(name, look) > room
+        if begun { name = begins(s, name, look, room + edge / 2.0) }
         // A letter or two of a name say nothing. Its signs are there without it.
-        if name.is_empty() || s.wide(name, look) > room + edge / 2.0 && room < LEAST_NAME * look.size {
+        if name.is_empty() || !begun && s.wide(name, look) > room + edge / 2.0 && room < LEAST_NAME * look.size {
             if signs == 0.0 { return }
             name = ""
             room = 0.0
@@ -224,6 +229,17 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
     }
 }
 
+/// About how wide some letters are. Only what was drawn once is measured, and for the rest `Editor.wide` takes the most
+/// it can be: three narrow letters would never be drawn where only they fit.
+priv fn about_wide(text: str, size: f32) -> f32 {
+    let wide: f32 = 0.0
+    for c in text.chars() {
+        wide += if c >= 0x1100 { 1.3 } else if "iljI.,':;!| ".contains(one_sign(c)) { 0.3 } else if "tfr".contains(one_sign(c)) { 0.4 } else if "mwMW".contains(one_sign(c)) { 0.92 } else if c >= 'A' && c <= 'Z' { 0.74 } else { 0.61 }
+    }
+    wide * size
+}
+priv fn one_sign(c: u32) -> str { let out = ""; std.text.push_scalar(mut out, c); out }
+
 /// The first letters of a text that stand in `room` points, without the dots of a cut name: captions of three words are
 /// narrow, and are told apart by how they begin. Empty for fewer than three letters: they say nothing.
 priv fn begins(s: Editor, text: str, look: TextStyle, room: f32) -> str {
@@ -232,7 +248,7 @@ priv fn begins(s: Editor, text: str, look: TextStyle, room: f32) -> str {
     for c in text.chars() {
         let more = out.clone()
         std.text.push_scalar(mut more, c)
-        if s.wide(more, look) > room { break }
+        if std.num.min(s.wide(more, look), about_wide(more, look.size)) > room { break }
         out = move more
         count += 1
     }
@@ -350,9 +366,10 @@ fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, play
             v.spacer("after sign", px(5.0), .Fill)
             free -= 20.0
         }
-        if c.content is .Text(_) && free - 12.0 < SHORT_NAME * th.clip_text.size && s.wide(name, th.clip_text) > free - 12.0 { name = begins(s, name, th.clip_text, free - 12.0) }
+        let begun = c.content is .Text(_) && free - 12.0 < SHORT_NAME * th.clip_text.size && s.wide(name, th.clip_text) > free - 12.0
+        if begun { name = begins(s, name, th.clip_text, free - 12.0) }
         // A letter or two of a name say nothing.
-        if s.wide(name, th.clip_text) > free - 12.0 && free - 12.0 < LEAST_NAME * th.clip_text.size { return }
+        if !begun && s.wide(name, th.clip_text) > free - 12.0 && free - 12.0 < LEAST_NAME * th.clip_text.size { return }
         let used = say(s, mut v, "name", name, th.clip_text, free - 12.0)
         if used > 0.0 { v.decorative() }
         let quiet = TextStyle { face: ui.FACE_REGULAR, size: th.clip_text.size, ink: th.clip_text.ink }
