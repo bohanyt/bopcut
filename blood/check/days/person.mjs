@@ -141,8 +141,8 @@ export function person(page, { tongue, pictures }) {
 			if (found && found.off < 0.06 && found.width >= 14) {
 				const from = await page.evaluate(() => document.querySelector("#bar").getBoundingClientRect().x + 146);
 				const [left, right] = [Math.max(found.x, from), Math.min(found.x + found.width, page.viewportSize().width)];
-				// Its keyframes stand in its upper half, and a press on one is about that.
-				const place = [left + Math.min(40, (right - left) / 2), found.y + found.height * 0.7];
+				// Its keyframes stand in its upper half, and where they are shown in lanes below it: a press on one is about that.
+				const place = [left + Math.min(40, (right - left) / 2), found.y + Math.min(found.height, 56) * 0.7];
 				await page.mouse.click(...place, how);
 				await wait(80);
 				return { ...found, place };

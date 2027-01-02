@@ -334,7 +334,8 @@ export function habits(day) {
 				await other.wait(800);
 				await other.page.screenshot({ path: `${day.pictures}/${day.label()}-phone.png` });
 				same(await text(), await other.text(), "the phone has another project");
-				await other.go((await length()) * 0.44);
+				const half = (await long())[0];
+				await other.go((half.startTime + half.duration / 2) / S);
 				const was = (await main()).length;
 				const now = await other.report();
 				// The piece under the playhead is tapped, and then the button.
@@ -549,6 +550,35 @@ export function habits(day) {
 			const on = await press("Control+Shift+z");
 			day.same(now, await text(), `${back} steps back and ${on} on`);
 			return `${back} steps back and ${on} on`;
+		},
+		/** The server goes and comes four times in a row, and the person never stops. */
+		async flicker() {
+			const last = await length();
+			let on = true;
+			let presses = 0;
+			const work = (async () => {
+				while (on) {
+					await go(last * chance());
+					await key("m");
+					await key("Escape");
+					if (chance() < 0.3) await key("Control+z");
+					presses++;
+					await wait(50);
+				}
+			})();
+			work.catch(() => {});
+			try {
+				for (let i = 0; i < 4; i++) {
+					await wait(200 + chance() * 500);
+					await day.server.away();
+					await wait(chance() * 600);
+					await day.server.back();
+				}
+			} finally {
+				on = false;
+			}
+			await work;
+			return `${presses} presses`;
 		},
 		/** A held key goes back far, and a held key comes again. */
 		async heldUndo() {
