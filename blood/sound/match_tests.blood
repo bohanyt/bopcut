@@ -57,6 +57,13 @@ test "what is left out, added, or in another order is told and not guessed" {
     assert matched([], "cats sleep") == "besides: cats sleep"
 }
 
+test "a line that lacks its last word is told, however long it is" {
+    for (text, is_told) in [("the old cat sleeps all day long under the tree", false), ("the old cat sleeps all day long under the | tree", false), ("the old cat sleeps all day long under the", true), ("the old cat sleeps all long under the tree", false)] {
+        let m = match_lines(["The old cat sleeps all day long under the tree."], read_out(text))?
+        assert m.readings.len() == 1 && m.readings[0].misread == is_told
+    }
+}
+
 test "a line takes the silence around its words, and no part of another word" {
     let heard: Vec<FileWord> = [FileWord { key: "so", text: "so", from: 1.0, to: 1.4 }, FileWord { key: "yes", text: "yes", from: 1.45, to: 2.0 }]
     assert span_of(Reading { line: 0, first: 0, last: 0, cover: 1.0 }, heard, 2.05) == (0.94, 1.45)
