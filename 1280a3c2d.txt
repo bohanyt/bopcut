@@ -27,3 +27,6 @@ green subject voices 24s
 green subject links 62s
 green sound, as nodes 10s
 green subject waves 34s
+green sources text 3s
+green sources pictures 3s
+green sound 40s
