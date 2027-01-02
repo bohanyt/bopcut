@@ -31,3 +31,4 @@ green subject older 11s
 green subject phone-windows 32s
 green subject projects 17s
 green host and server 661s
+green subject pace 119s  (second try; the first: FAIL  type in a caption: no more work in the long film  (read: 42535 with 200 clips, 85216 with 800)  at pace.mjs:131; 20 checks, 1 failed, 59 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz)
