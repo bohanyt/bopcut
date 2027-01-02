@@ -116,9 +116,9 @@ async function round(world, text, plan, { tell } = {}) {
 		const [tab] = world.tabs;
 		const now = Date.now();
 		const look = () => tab.evaluate(() => ({ next: editor.host().next, writer: editor.host().writer }));
-		// The last press may just be leading to another page.
-		const { next, writer } = await look().catch(() => later(500).then(() => world.comeBack(tab)).then(look));
-		world.marks.push({ at: now, next, writer });
+		// The last press may just be leading to another page, and while no server is there it stays there.
+		const found = await look().catch(() => later(500).then(() => world.comeBack(tab)).then(look).catch((error) => (world.server.isGone ? null : Promise.reject(error))));
+		if (found) world.marks.push({ at: now, ...found });
 	};
 	const step = async (one) => {
 		const said = await hand(world, one);

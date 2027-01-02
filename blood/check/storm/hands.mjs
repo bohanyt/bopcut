@@ -261,6 +261,8 @@ export const anyHand = (random) => random.pick(ALL);
 export async function hand(world, { do: what, seed, tab: n = 0, count }) {
 	const tab = world.tabs[n];
 	if (!tab || tab.isClosed()) return "no tab";
+	// It went to another page while the server was away: there is nothing to do there.
+	if (world.server.isGone && !(await world.isHere(tab))) return "elsewhere";
 	await tab.bringToFront();
 	const said = await HANDS[what]({ tab, random: seeded(seed), world, count });
 	await frames(tab).catch(() => {});

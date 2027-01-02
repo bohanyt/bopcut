@@ -221,11 +221,14 @@ export class World {
 		await this.isOpen(tab);
 	}
 
-	/** Goes back to the project when a control led to another page, as the list of the projects. */
+	/** Whether a tab shows the project now. */
+	async isHere(tab) {
+		return tab.url().includes(`shared=${this.id}`) && (await tab.evaluate(() => !!window.editor?.seat?.()).catch(() => false));
+	}
+
+	/** Goes back to the project when a control led to another page, as the list of the projects. While no server is there it stays where it is. */
 	async comeBack(tab) {
-		if (!tab || tab.isClosed()) return;
-		const isHere = () => tab.evaluate(() => !!window.editor?.seat?.()).catch(() => false);
-		if (tab.url().includes(`shared=${this.id}`) && (await isHere())) return;
+		if (!tab || tab.isClosed() || (await this.isHere(tab)) || this.server?.isGone) return;
 		// It may be on its way to another page, or load itself again in another language.
 		await tab.waitForLoadState("load", { timeout: 20000 }).catch(() => {});
 		if (!tab.url().includes(`shared=${this.id}`)) await tab.goto(this.address, { timeout: 20000 });
@@ -312,6 +315,7 @@ export class World {
 	async settle(patience = 25000) {
 		for (const tab of this.tabs) {
 			if (!tab || tab.isClosed()) continue;
+			await this.comeBack(tab);
 			const how = await tab
 				.evaluate(async (patience) => {
 					// What is being typed is done now.
@@ -378,10 +382,23 @@ export class World {
 
 	/** Page, second tab, server, disk and the copy have the same project to the letter, and no file is lost or left over. */
 	async agree() {
-		await this.settle();
-		const all = { server: (await this.load()).text, copy: textOf(this.shadow.host) };
-		for (const [n, tab] of this.tabs.entries()) if (tab && !tab.isClosed()) all[n ? "second tab" : "page"] = (await this.stand(tab)).text;
-		all.disk = (await this.onDisk()).text;
+		let all;
+		for (let tries = 0; ; tries += 1) {
+			await this.settle();
+			const { head, text } = await this.load();
+			all = { server: text, copy: textOf(this.shadow.host) };
+			let waits = 0;
+			for (const [n, tab] of this.tabs.entries()) {
+				if (!tab || tab.isClosed()) continue;
+				const stand = await this.stand(tab);
+				all[n ? "second tab" : "page"] = stand.text;
+				waits += stand.waits;
+			}
+			all.disk = (await this.onDisk()).text;
+			// A file that was dropped may have come onto the timeline in the middle of this: then they are of different moments.
+			if (!waits && (await this.load()).head.last === head.last) break;
+			if (tries === 20) throw new Fault("the project does not come to rest", `it is at step ${head.last} and goes on`);
+		}
 		for (const [name, text] of Object.entries(all)) if (text !== all.server && plain(text) !== plain(all.server)) throw new Fault(`${name} and server differ`, apart(plain(all.server), plain(text)));
 		if (this.judge.fault) throw new Fault(...this.judge.fault);
 		if (this.isAlone) {
