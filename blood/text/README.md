@@ -62,7 +62,7 @@ A clip that plays backwards has no words: it is neither heard nor captioned.
 
 **Words without full stops**, as some recognisers write and some people paste: twelve or more with less than one end of a sentence in forty. Then a pause of 0.3 s ends a caption, and the words between two pauses are shared out evenly, 3, 2 and 2 rather than 3, 3 and 1.
 
-**Made again by a person.** "Make captions again" keeps what the person wrote: a caption with a word that was put right, added or taken out has `text.written`, and its words stand in the new ones in place of what was heard at that time. Captions on another track than the usual one go back there, each with the look of the nearest one it takes the place of. An agent's `"replace":true` is refused where a person wrote, as before.
+**Made again by a person.** "Make captions again" keeps what the person wrote: a caption with a word that was put right, added or taken out has `text.written`, and its words stand in the new ones in place of what was heard in all of its time, also when nothing was heard there. Captions on another track than the usual one go back there, each with the look of the first one there; where something else is in the way, a caption goes to the usual track. An agent's `"replace":true` is refused where a person wrote, as before.
 
 **Apart from the others.** A look counts for all captions of a track. The button "Give this speaker an own look" (several recordings speak), or the same for several selected captions, puts them on a track of their own right above.
 
