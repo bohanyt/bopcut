@@ -16,6 +16,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `export.js` | `exportFilm`: pictures and a mix as an MP4 or a WebM |
 | `gif.js`, `gif-write.js`, `gif-worker.js` | `exportGif`: pictures as a GIF, packed in a worker |
 | `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
+| `clock.js`, `clock-worker.js` | a wait that is not held back in a page nobody sees |
 | `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
 | `cutout.js` | `Cutouts`: a picture and what is kept of it, always of one moment |
 | `breaks.js` | Breaks in long work, so that the computer stays usable |
@@ -251,6 +252,7 @@ In [`blood/check/sources`](../../check/sources), all in Chrome with made-up medi
 - `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
 - `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
 - `long`: an export of three minutes, every frame read again, with the time each part takes
+- `ten`, `unseen` (the workflow `blood-long`): a film of ten minutes with 300 cuts, its pace, what is held, each picture and each click read again by ffmpeg; an export in a page nobody sees
 - `cutout`: a video and its cutout belong together in an export, after jumps and while it plays; one that is missing
   is told. Its edge lies within a pixel of the one in the picture, also cropped, mirrored, kept steady, turned, and in the preview at half size
 - `light`: large pictures without light copies and with them: which one shows when, the same frame in both, memory
