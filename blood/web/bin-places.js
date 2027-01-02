@@ -81,6 +81,7 @@ function stylesFirst(parts) {
 export const BRING_CAPTIONS = "bring captions";
 /** The button for a song or a sound of the person's own, which goes into the film. The page does it too. */
 export const BRING_SOUND = "bring sound";
+const ownSound = () => ({ kind: "button", key: BRING_SOUND, label: say("Import", "Impor"), sign: "import" });
 /** How many words a caption can have, as a list. */
 const WORDS = Array.from({ length: 12 }, (_, i) => ({ key: String(i + 1), label: String(i + 1) }));
 
@@ -227,7 +228,7 @@ export function binPlaces(press, again, has = {}) {
 		/** The parts of the open panel that are to be seen. */
 		only(feature, parts) {
 			const split = isOn && splitOf(feature);
-			if (!split) return parts;
+			if (!split) return feature === "sound" ? [ownSound(), ...parts] : parts;
 			const now = partOf(feature);
 			const where = partsOf(split, parts);
 			const seen = [];
@@ -248,7 +249,7 @@ export function binPlaces(press, again, has = {}) {
 			});
 			if (feature === "text") return now === "captions" ? asForm(seen) : now ? seen : stylesFirst(seen);
 			const found = searching(withWhere(seen));
-			return feature === "sound" && now !== "voice" ? [{ kind: "button", key: BRING_SOUND, label: say("Import", "Impor"), sign: "import" }, ...found] : found;
+			return feature === "sound" && now !== "voice" ? [ownSound(), ...found] : found;
 		},
 		/** Before a part is looked for: shows where it is. */
 		turnTo(feature, parts, key) {
