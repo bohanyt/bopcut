@@ -131,11 +131,12 @@ report.film = ({ id, text, files, pictures, shares = [1], asked = [{}], plays = 
 							continue;
 						}
 						// What a person sees once nothing more arrives. Nobody tells when that is, so it ends as soon as the two are
-						// alike; a preview that stays another picture is waited for a while.
+						// alike; a preview that stays another picture is waited for a while. The reader of a see-through video takes
+						// seconds for a jump back where there is no card.
 						last = null;
 						show.at(at(index));
 						let seen = null;
-						for (let quiet = performance.now(); performance.now() - quiet < 1500; await pause(15)) {
+						for (let quiet = performance.now(); performance.now() - quiet < 6000; await pause(15)) {
 							if (!last) {
 								if (performance.now() - quiet > 250) show.changed();
 								continue;
@@ -173,7 +174,9 @@ report.film = ({ id, text, files, pictures, shares = [1], asked = [{}], plays = 
 				if (plays) {
 					show.resize(film.width, film.height);
 					show.at(0);
-					await pause(200);
+					// All that the first picture shows is loaded before anybody presses play.
+					do await pause(300);
+					while (show.stats.left.sources + show.stats.left.spaces > 0);
 					isPlaying = [];
 					await show.play(0);
 					while (show.playing) await pause(20);
