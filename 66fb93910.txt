@@ -34,5 +34,6 @@ green subject shots 34s
 green subject shared 48s
 green subject titles 56s
 green subject visitor 40s
+green subject away 8s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-long, blood-measure, blood-voice
