@@ -5,7 +5,7 @@
 //   DAYS         how many days the same project is worked on (1)
 //   SHORT        1: a day of a few minutes, as a check for every round
 //   ONLY         names of parts, with spaces: only these, after the cut
-//   TONGUE       en or id. STYLE  capcut or bopcut
+//   TONGUE       en or id. The style is that of CapCut: the parts press its keys
 //   PROGRAM      the folder with app/app.js (blood/), with core.wasm, reel.wasm and web/editor.wasm in it
 //   PLAYWRIGHT, CHROME_ARGS  as for check/run.mjs
 // The first day brings the footage in, cuts it and dresses it, in an order the seed chooses. Every day ends with an export
@@ -30,7 +30,6 @@ const days = Number(process.env.DAYS ?? 1);
 const short = !!process.env.SHORT;
 const only = process.env.ONLY?.split(" ").filter(Boolean);
 const tongue = process.env.TONGUE ?? (seed % 2 ? "id" : "en");
-const style = process.env.STYLE ?? "capcut";
 const program = process.env.PROGRAM ?? fileURLToPath(new URL("../../", import.meta.url));
 mkdirSync(pictures, { recursive: true });
 
@@ -44,7 +43,7 @@ const shuffled = (list) => {
 	}
 	return out;
 };
-console.log(`SEED=${seed} DAYS=${days}${short ? " SHORT=1" : ""} TONGUE=${tongue} STYLE=${style}`);
+console.log(`SEED=${seed} DAYS=${days}${short ? " SHORT=1" : ""} TONGUE=${tongue}`);
 
 // The server ---------------------------------------------------------------------------------------
 
@@ -77,9 +76,9 @@ const { chromium } = await playwright();
 const chrome = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--autoplay-policy=no-user-gesture-required", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)] });
 const context = await chrome.newContext({ viewport: { width: 1440, height: 900 }, locale: tongue === "id" ? "id-ID" : "en-US", colorScheme: "dark", acceptDownloads: true });
 await context.addInitScript(hummer);
-await context.addInitScript((style) => {
-	if (!localStorage.getItem("editor.settings")) localStorage.setItem("editor.settings", JSON.stringify({ style, lang: navigator.language.startsWith("id") ? "id" : "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
-}, style);
+await context.addInitScript(() => {
+	if (!localStorage.getItem("editor.settings")) localStorage.setItem("editor.settings", JSON.stringify({ style: "capcut", lang: navigator.language.startsWith("id") ? "id" : "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+});
 /** What the pages said that is an error. While the server is away they may say that they can't reach it. */
 let wrong = [];
 let isAway = false;
