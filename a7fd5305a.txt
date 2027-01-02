@@ -39,3 +39,4 @@ green subject clips 6s
 green sound 38s
 green host and server 667s
 green subject first 19s
+not run (time): subject kept-list, subject tracks, subject voices
