@@ -1334,7 +1334,7 @@ export default async function (first, check, { steps }) {
 
 	await check("a video that is too short for a longer take stands still on its last picture", async () => {
 		const held = "held";
-		const takes = JSON.stringify([6, 8].map((length, i) => ({ media: `say-${i + 1}`, length, name: `Voice ${i + 1} · A01` })));
+		const takes = [6, 8].map((length, i) => ({ media: `say-${i + 1}`, length, name: `Voice ${i + 1} · A01` }));
 		const line = { id: "l1", name: "Voice 1 · A01", type: "audio", sourceType: "upload", mediaId: "say-1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, ...whole, params: { "voice.takes": takes } };
 		const shot = { id: "shot", name: "Colors", type: "video", mediaId: "v1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, ...whole };
 		await steps.make(held, JSON.stringify(project("Held", [scene("s", "Main scene", [], track("t2", "Video", "video", [shot]), [track("t3", "Voice", "audio", [line])], { isMain: true })])));

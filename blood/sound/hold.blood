@@ -61,7 +61,9 @@ priv fn stands_for(s: project.Scene, c: project.Clip) -> Option<str> {
     let of = word_in(it, "of")
     let v = s.clip(of)?
     let same = c.start == v.end() && c.media() == v.media() && ticks_in(it, "long")? == c.duration && ticks_in(it, "trim")? == c.trim_start
-    if same { .Some(of) } else { .None }
+    // Of a video that was cut since nobody knows how long it was to be: then the picture is a clip like any other.
+    let k = recall(v)?
+    if same && short_of(s, v, k) > tempo.Time.ZERO { .Some(of) } else { .None }
 }
 
 /// How fast a video played, and how long, before it got slower, while it is as it was made then.

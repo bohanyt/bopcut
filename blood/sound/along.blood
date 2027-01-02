@@ -119,6 +119,14 @@ priv struct Seen {
     was: Option<Recalled> = .None
 }
 
+/// How much the file of a clip is too short, while it is beside its line as the take left it.
+priv fn short_of(s: project.Scene, c: project.Clip, k: Recalled) -> tempo.Time {
+    let by = c.start.sub(k.start)
+    if by == tempo.Time.ZERO { return k.short }
+    if s.clip(k.beside) is .Some(near) { if near.start.sub(k.begins) == by { return k.short } }
+    tempo.Time.ZERO
+}
+
 /// All clips, track by track. With `is_kept` also what a take kept on them.
 priv fn look(s: project.Scene, frame: tempo.Time, is_kept: bool) -> Vec<Seen> {
     let out: Vec<Seen> = []
@@ -131,8 +139,7 @@ priv fn look(s: project.Scene, frame: tempo.Time, is_kept: bool) -> Vec<Seen> {
             let x = Seen { id: c.id.clone(), from: c.start, to: c.end(), over: c.end(), row, line, talks: line && place is .Audio(_) && !t.locked, sound: is_only_sound(c), film: is_moving(c), led: is_led(s, c), locked: t.locked || c.locked }
             if is_kept {
                 if recall(c) is .Some(k) {
-                    let by = c.start.sub(k.start)
-                    if by == tempo.Time.ZERO { x.short = k.short } else if s.clip(k.beside) is .Some(near) { if near.start.sub(k.begins) == by { x.short = k.short } }
+                    x.short = short_of(s, c, k)
                     x.was = .Some(k.clone())
                 }
             }

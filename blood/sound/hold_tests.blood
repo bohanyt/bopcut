@@ -61,3 +61,12 @@ test "the last video of the film stands still under the end of its line too" {
     let c = talked([(0.0, 2.0), (2.0, 4.0)], [picture_from("a", 0.0, 2.0), video_from("b", 2.0, 2.0, 2.0)], [])
     assert said_again(mut c, "w", "5") == r#"ok {"clip":"l2","take":2,"takes":2,"still":[{"line":"Take w","at":4,"long":3}]}"# && spans(c.project, "main") == "a 0-2, b 2-4, b-still 4-7"
 }
+
+test "a video that was cut at its start since keeps the picture after it" {
+    let c = two_shots(0.0)
+    assert line_again(mut c, "l1", "w", "3").starts_with("ok ") && trim_by_hand(mut c, "a", 0.5, true) && spans(c.project, "main") == "a 0.5-2, a-still 2-3, b 3-5"
+    assert line_again(mut c, "l1", "x", "4").starts_with("ok ")
+    let row = in_time(c.project.scenes[0].tracks.main)
+    for i in 1..row.len() { assert row[i - 1].end() == row[i].start }
+    assert line_again(mut c, "l2", "y", "1").starts_with("ok ") && hole_in(c.project).is_empty()
+}
