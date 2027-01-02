@@ -1,4 +1,4 @@
-try-wrenew 4e45a7b3c2f8c5b83c015bb2f2bbe744ddcd0976 running 2027-01-02T07:51:32Z -
+try-wrenew 4e45a7b3c2f8c5b83c015bb2f2bbe744ddcd0976 green 2027-01-02T07:51:32Z 2027-01-02T08:02:40Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 7s
 green packages beside the page 0s
@@ -22,3 +22,4 @@ green subject notes 7s
 green subject kept 101s
 green subject words 25s
 green subject stills 27s
+green host and server 657s
