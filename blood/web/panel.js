@@ -1117,20 +1117,21 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	// there is nothing to take hold of: a press looks for it.
 	const opens = isMissing || (!!draws && !drag);
 	element.classList.toggle("opens", !!opens);
-	// So is a shape, an emoji or a character added with one, as a text is: there is nothing to look at first.
-	const once = opens || !!shape || !!letters || !!address;
+	// So is a shape, an emoji or a character added with one, as a text is, and an effect or a transition is put on: what it
+	// does shows on the tile already, so there is nothing to look at first. A sound is heard first.
+	const isOnce = () => opens || !!shape || !!letters || !!address || (isTried && !source());
 	element.addEventListener("click", (event) => {
 		if (chooses && (event.ctrlKey || event.metaKey || event.shiftKey)) return void press(`${chooses}${key}`);
 		// Another press lets go of those that were chosen.
 		if (chooses) press(chooses);
-		if (once) return void (event.detail < 2 && does());
+		if (isOnce()) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
 		if (event.detail === 0 || event.target.closest(".add")) does();
 		// A finger has no second button and no other way to hold a tile: a sound is heard, a file is opened, the rest is done.
 		else if (inHand().fingers && !source()) does(twice);
 		else if (source()) listen(source());
 	});
-	element.addEventListener("dblclick", (event) => once || event.ctrlKey || event.metaKey || event.shiftKey || inHand().fingers || event.target.closest(".add") || does(twice));
+	element.addEventListener("dblclick", (event) => isOnce() || event.ctrlKey || event.metaKey || event.shiftKey || inHand().fingers || event.target.closest(".add") || does(twice));
 	// A long press is for its menu there.
 	element.draggable = !!drag && !inHand().fingers;
 	element.addEventListener("dragstart", (event) => {
