@@ -46,3 +46,6 @@ red subject pace 90s
 green subject weak 49s
 green subject links 60s
 green subject spoken 27s
+green subject cameras 60s
+green subject newcomer 110s
+green subject both 32s
