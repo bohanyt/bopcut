@@ -168,6 +168,16 @@ try {
 	const turns = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0.1)], [loud(1)], []] });
 	t.check(turns.most < 1.5 * step && turns.levels.some((v) => Math.abs(v - AMP) < 0.001) && turns.levels.some((v) => Math.abs(v - AMP / 10) < 0.001) && turns.levels.at(-2) === 0, "another volume while it plays comes without a click", `steps up to ${(turns.most / step).toFixed(2)} of the tone's own, levels ${turns.levels.map((v) => v.toFixed(3)).join(" ")}`);
 
+	// Silent, a sound is still on the timeline.
+	const mute = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0)], [loud(1)]] });
+	t.check(mute.most < 1.5 * step && mute.levels.some((v) => v === 0) && mute.levels.some((v) => Math.abs(v - AMP) < 0.001), "a volume of nothing while it plays comes without a click", `steps up to ${(mute.most / step).toFixed(2)} of the tone's own, levels ${mute.levels.map((v) => v.toFixed(3)).join(" ")}`);
+
+	// Somebody listens, thinks for a while and goes on: what was decoded before meets what is decoded now.
+	for (const name of ["nine.webm", "nine.m4a", "nine.mp3"]) {
+		const on = await tab.evaluate((x) => window.check.again(x), { sounds: [{ clip: "c1", name, points: [[0, 1, 0], [9, 1, 9]] }], waits: 3300, from: 4.2, seconds: 3.5 });
+		t.check(on.most < 1.5 * on.loudest * ((2 * Math.PI * 440) / 48000) && on.loudest > 0.05, `${name}: played on after a pause it has no click`, `steps up to ${(on.most / (on.loudest * ((2 * Math.PI * 440) / 48000))).toFixed(2)} of the tone's own`);
+	}
+
 	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
 	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
 	const all = await read("long.wav");
