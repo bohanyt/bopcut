@@ -2,7 +2,7 @@
 // real browser make one.
 //   CORE_WASM=core-check.wasm node --test blood/server/tests/films.test.mjs
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
@@ -12,6 +12,7 @@ import { Films, filmsHandler, ownBrowser, shownFilm } from "../films.js";
 import { clearHidden, openHidden } from "../hidden.js";
 import { makeHost, makeRooms, REAL, soon, tempRoot } from "./setup.mjs";
 
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const PLAN = { as: "mp4", file: "Trip.mp4", scene: "s", from: 0, to: 4, fps: [30, 1], width: 1080, height: 1920, sound: {} };
 const ASKED = { project: "p", scene: "s", plan: PLAN, text: Buffer.from('{"a":"é"}') };
 
@@ -94,6 +95,8 @@ test("what goes wrong is told, with what to do", async (t) => {
 	assert.match(await fails(() => {}, { opens: 10 }), /^The browser did not open the project in time/);
 	assert.match(await fails((ask) => ask(), { quiet: 10 }), /^The page that made the film stopped answering/);
 	assert.match(await fails(() => {}, { browser: [], takes: 10 }), /^No Chrome or Edge was found on this computer, and the project is open in no page\. Ask the person/);
+	const { films } = await site(t, () => {}, { browser: [], takes: 10 });
+	await assert.rejects(films.shots({ ...ASKED, at: [1], width: 100, height: 200 }), /nobody can draw the film\. Ask the person to open the project in the editor, then send this again\.$/);
 	// A server without pages has nobody to make one.
 	assert.throws(() => new Films({ root: "x", browser: ["a"] }).make(ASKED), /No page can be opened from here/);
 });
@@ -239,4 +242,40 @@ test("export.video in a list of operations: how far it is, then the file, and it
 	const wrong = await agents.tool("do", { ops: [{ do: "export.video", size: 5 }] });
 	assert.equal(wrong.ok, false);
 	assert.equal(begun, 1);
+});
+
+test("view with seconds shows the film as it is then, and a part of it as sharp as the whole", { timeout: 120000, skip: !REAL ? "needs the real module: set CORE_WASM" : hasFfmpeg ? false : "needs FFmpeg" }, async (t) => {
+	const plans = [];
+	const root = await tempRoot(t);
+	const rooms = makeRooms(root);
+	let notes = [];
+	const { films } = await site(t, async (ask) => {
+		const { plan } = await (await ask()).json();
+		plans.push(plan);
+		const png = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=red:s=${plan.width}x${plan.height}`, "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"]);
+		await ask(post({ done: { pictures: plan.at.map(() => png.toString("base64")), notes } }));
+	}, { root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, films });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const seen = await agents.tool("do", { ops: [{ do: "new", name: "Trip", shape: "tall" }, { do: "place", text: "HELLO", duration: 2, id: "hook" }, { do: "view", at: [0, 1.5] }] });
+	assert.equal(seen.ok, true, seen.text);
+	assert.match(seen.text, /3 view: ok\n1: 0 s, hook "HELLO"\n2: 1\.5 s, hook "HELLO"$/);
+	assert.equal(seen.results[2].image.type, "image/png");
+	assert.deepEqual(plans, [{ as: "shots", at: [0, 1.5], width: 394, height: 700 }]);
+	// The same again is not drawn again, and after a change it is.
+	await agents.tool("do", { ops: [{ do: "view", at: [0, 1.5] }] });
+	assert.equal(plans.length, 1);
+	notes = ["take.mp4: it can't be read"];
+	const other = await agents.tool("do", { ops: [{ do: "text", clip: "hook", text: "BYE" }, { do: "view", at: 1, area: [0, 0, 0.5, 0.25], grid: true }] });
+	assert.match(other.text, /1: 1 s, hook "BYE"\ntake\.mp4: it can't be read$/);
+	assert.deepEqual(plans[1], { as: "shots", at: [1], width: 1080, height: 1920 });
+	for (const [op, says] of [[{ at: [9] }, /There is nothing at 9 s: the timeline goes from 0 to 2\./], [{ at: 1, area: [0.5, 0, 1, 1] }, /"area" is the part to see/]]) {
+		const wrong = await agents.tool("do", { ops: [{ do: "view", ...op }] });
+		assert.equal(wrong.ok, false);
+		assert.match(wrong.text, says);
+	}
+	assert.equal(plans.length, 2);
 });

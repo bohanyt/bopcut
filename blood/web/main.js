@@ -17,6 +17,7 @@ import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { comeCloser } from "./closer.js";
 import { acceptDrops, putFiles } from "./drop.js";
 import "./clip-waves.js";
+import "./pointed.js";
 import { filmsReady } from "./film.js";
 import { onHeld } from "./hands.js";
 import { hasServer } from "./server-there.js";

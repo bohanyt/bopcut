@@ -612,6 +612,15 @@ export class Show {
 		const seconds = to - from;
 		const exact = as === "wav" ? null : new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
 		const isHeard = as === "wav" || (sound && as !== "gif");
+		// Plain frames lie in another kind of memory, and an encoder takes their colors another way: a film of both would
+		// turn pale at one of them. They go over a canvas like that of the card, and all are the same.
+		let even = null;
+		const alike = (canvas) => {
+			if (exact.isRead && canvas === exact.canvas) return canvas;
+			even ??= new OffscreenCanvas(width, height).getContext("2d", { alpha: false });
+			even.drawImage(canvas, 0, 0);
+			return even.canvas;
+		};
 		const sounds = isHeard ? soundsOf(film) : null;
 		const mix = isHeard ? new Mix({ address: this.#address, sounds }) : null;
 		const notes = [];
@@ -649,7 +658,7 @@ export class Show {
 				// Of the canvas a VideoFrame is made on the card: nothing is copied out and in again.
 				picture: async (at) => {
 					await drawing?.();
-					return new VideoFrame(await exact.draw(from + at), { timestamp: 0, alpha: "discard" });
+					return new VideoFrame(alike(await exact.draw(from + at)), { timestamp: 0, alpha: "discard" });
 				},
 				mix: heard,
 			};

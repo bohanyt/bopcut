@@ -137,7 +137,8 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 priv const ASIDE: f64 = 0.15
 
 /// The point of the picture that the game has in its middle. That is the middle of the picture, or as little beside it as
-/// leaves out the camera in the corner: half a face at the edge of the game looks like a mistake.
+/// leaves out the camera in the corner, and a hair more so that its edge does not show either: half a face at the edge of
+/// the game looks like a mistake.
 priv fn off_face(c: project.Clip, body: Body, canvas: project.Size, part: Part, face: Area) -> (f64, f64) {
     let (_, _, wide, high) = span_of_part(part)
     if facing(c) != Option.Some((1.0, 0.0)) { return (0.5, 0.5) }
@@ -145,7 +146,7 @@ priv fn off_face(c: project.Clip, body: Body, canvas: project.Size, part: Part, 
     if seen >= 1.0 { return (0.5, 0.5) }
     let (left, right) = (face.point.0 - face.only.0 / 2.0, face.point.0 + face.only.0 / 2.0)
     if right <= 0.5 - seen / 2.0 || left >= 0.5 + seen / 2.0 { return (0.5, 0.5) }
-    let x = if face.point.0 < 0.5 { right + seen / 2.0 } else { left - seen / 2.0 }
+    let x = if face.point.0 < 0.5 { right + seen / 2.0 + 0.005 } else { left - seen / 2.0 - 0.005 }
     if (x - 0.5).abs() > ASIDE || x - seen / 2.0 < 0.0 || x + seen / 2.0 > 1.0 { return (0.5, 0.5) }
     (x, 0.5)
 }

@@ -176,8 +176,8 @@ test "after a cut, a trim or a freeze the faces follow, and nothing has to be se
 test "the game goes a little aside where the camera in the corner would be cut in two" {
     let c = alone()
     let _ = send(mut c, "halves", STREAM)
-    // The upper half shows 0.633 of the width. From the middle that is up to 0.816, and the camera begins at 0.75.
-    assert near(number(c, "clip", "transform.positionX"), 113.33) && half_at(c, "clip") == .Top
+    // The upper half shows 0.633 of the width. From the middle that is up to 0.816, and the camera begins at 0.75: a hair more than 0.066 aside.
+    assert near(number(c, "clip", "transform.positionX"), 121.87) && half_at(c, "clip") == .Top
     // A small one in the corner is out of view already, and for one that reaches far in the middle counts.
     let small = alone()
     let _ = send(mut small, "halves", r#"{"media":"film","face":[0.85,0.6,0.15,0.4]}"#)
@@ -185,4 +185,18 @@ test "the game goes a little aside where the camera in the corner would be cut i
     let large = alone()
     let _ = send(mut large, "halves", r#"{"media":"film","face":[0.5,0.2,0.5,0.8]}"#)
     assert near(number(large, "clip", "transform.positionX"), 0.0)
+}
+
+test "the game's half leaves out the corner with the face where there is room beside it" {
+    let c = alone()
+    let _ = send(mut c, "halves", r#"{"media":"film","face":[0.02,0.65,0.25,0.32]}"#)
+    // The film is 3413 wide there and the frame 1080: what is seen begins right of the face.
+    let (x, scale) = (number(c, "next", "transform.positionX"), number(c, "next", "transform.scaleX"))
+    let wide = 1080.0 * scale
+    let left = (wide / 2.0 - x - 540.0) / wide
+    assert left > 0.27 && left < 0.29
+    // One given for the game counts, and a face too wide to leave out changes nothing.
+    let other = alone()
+    let _ = send(mut other, "halves", r#"{"media":"film","face":[0,0.5,0.45,0.5]}"#)
+    assert near(number(other, "next", "transform.positionX"), 0.0)
 }
