@@ -277,6 +277,14 @@ export class Files {
 		if (!this.#used.includes(path)) this.#used.push(path);
 	}
 
+	/** Whether there are such folders, and whether a file lies in one. */
+	get hasUsed() {
+		return this.#used.length > 0;
+	}
+	isUsed(path) {
+		return this.#used.some((folder) => below(folder, resolve(path)));
+	}
+
 	/** Opens a folder, for good. Only the person does this: no agent's call leads here. */
 	async open(folder) {
 		const path = slashes(await realpath(resolve(String(folder))).catch(() => ""));

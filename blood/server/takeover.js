@@ -28,7 +28,7 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 /** The most places named where a project's text comes out another. */
 const MOST = 12;
 /** What stays free on the disk, in bytes. */
-const SPARE = 200 * 1048576;
+export const SPARE = 200 * 1048576;
 const slashes = (path) => path.replaceAll("\\", "/").replace(/\/+$/, "");
 const there = (path) => stat(path).then(() => true, () => false);
 const [encoder, decoder] = [new TextEncoder(), new TextDecoder()];
@@ -603,6 +603,30 @@ export async function isEdited(folder, from) {
 	return (await Promise.all(names.map(timeOf))).some((time) => time > copied);
 }
 
+/**
+ * Lets `change()` put files of a project at another place, or none: that alone is no edit of it. It answers whether what
+ * `keptIn` counts is another after it.
+ */
+export async function unedited(folder, change) {
+	const path = `${folder}/owner.json`;
+	const from = (await jsonOf(path))?.from;
+	const isMine = from?.what === "copy" && !(await isEdited(folder, from).catch(() => true));
+	const mtimeMs = isMine ? (await stat(path)).mtimeMs : 0;
+	const isOther = change();
+	if (!isMine || (!isOther && from.kept?.startsWith(COUNTS))) return;
+	const owner = await jsonOf(path);
+	owner.from = { ...from, when: from.when ?? mtimeMs, kept: await keptIn(folder) };
+	await writeFile(`${path}.new`, `${JSON.stringify(owner)}\n`);
+	await renameSoon(`${path}.new`, path);
+}
+
+/** Whether the file `mine` is a copy of `other` as it is now: by its length and time, which a copy keeps, or by its bytes. */
+async function isCopyOf(mine, other) {
+	const [one, two] = await Promise.all([mine, other].map((path) => stat(path).catch(() => null)));
+	// Some disks count in steps of two seconds.
+	return !!one && !!two && one.size === two.size && (Math.abs(one.mtimeMs - two.mtimeMs) <= 2000 || (await alike(mine, other)));
+}
+
 /** Whether two files are one, or the same byte by byte. */
 async function isSame(a, b) {
 	const [one, other] = await Promise.all([a, b].map((path) => stat(path, { bigint: true })));
@@ -625,8 +649,11 @@ async function putOver(beside, to) {
 	const isGone = (file) => !file.copied && !isAbsolute(file.path);
 	const here = new Map();
 	for (const file of came) {
-		const mine = isGone(file) ? old.get(file.id) : null;
-		if (mine && !isGone(mine) && (await there(mine.path))) here.set(file.id, mine);
+		const mine = old.get(file.id);
+		if (!mine || isGone(mine) || !(await there(mine.path))) continue;
+		if (isGone(file)) here.set(file.id, mine);
+		// It lies on another disk, and was copied from there before (elsewhere.js).
+		else if (!file.copied && mine.copied && (await isCopyOf(mine.path, file.path))) here.set(file.id, { ...file, path: mine.path, copied: true });
 	}
 	const taken = new Set([...stay, ...here.values()].map(({ name }) => name.toLowerCase()));
 	const files = [];

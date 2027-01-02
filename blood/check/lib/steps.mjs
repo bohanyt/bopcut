@@ -16,6 +16,7 @@ import { wav } from "./sounds.mjs";
 import {
 	agentHandler,
 	Agents,
+	elsewhereHandler,
 	Files,
 	foldersHandler,
 	givenHandler,
@@ -114,7 +115,7 @@ export async function startSteps(wasm) {
 			},
 		};
 		programs = agentHandler(agents);
-		others = [mediaHandler(agents), givenHandler(agents), templatesHandler(agents), filmsHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), setupHandler(agents)];
+		others = [mediaHandler(agents), givenHandler(agents), templatesHandler(agents), filmsHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), setupHandler(agents), elsewhereHandler(agents)];
 	};
 	outside();
 	const put = (files) => {
