@@ -12,4 +12,5 @@ green frames without a page 2s
 green scripts 18s
 green host modules 24s
 green subject daily 31s
+green native interface 60s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
