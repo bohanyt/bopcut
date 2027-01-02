@@ -233,7 +233,8 @@ pub fn shape_look(c: project.Clip) -> Option<project.Params> {
     .Some(settled(.Graphic, kind, own, c.animations, "params.", c.duration.ticks.to_f64() / 2.0))
 }
 
-/// What the editor before this one stored with every line.
+/// What the editor before this one stored with every closed shape, and with every line.
+priv const SHAPE_SETTINGS: [str; 7] = ["fill", "stroke", "strokeWidth", "strokeAlign", "blendMode", "opacity", "transform.rotate"]
 priv const LINE_SETTINGS: [str; 5] = ["strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress"]
 
 /// The settings of its kind. What the rest of the layer says already is not among them.
@@ -242,6 +243,11 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
     for e in c.params.entries_view() { if !is_said(e.key) { own.set(e.key, e.value.clone()) } }
     match c.content {
         .Text(caption) => {
+            if caption is .Some(_) {
+                // What lies outside of the frame is known by the size it is seen in.
+                let seen = std.f64.max(largest_of(c, "transform.scaleX"), largest_of(c, "transform.scaleY"))
+                if seen > 0.0 && seen < 1.0 { own.set("caption.room", .Number(1.0 / seen)) }
+            }
             if own.flag("text3d.enabled") != .Some(true) { return settled(.Text, "", own, c.animations, "", local) }
             if caption is .Some(_) {
                 // Captions stay flat: their words are timed and colored one by one.
@@ -259,6 +265,8 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
                 let bare = own.index_of("strokeWidth").is_none() && !c.animations.any({ a => a.path == "params.strokeWidth" })
                 if bare || !LINE_SETTINGS.any({ key => own.index_of(key).is_none() }) { out.set("ofBox", .Flag(true)) }
             }
+            // Its closed shapes are drawn in a box that is stretched, with their lines and corners.
+            if (kind == "rectangle" || kind == "ellipse" || kind == "polygon" || kind == "star") && !SHAPE_SETTINGS.any({ key => c.params.index_of(key).is_none() }) { out.set("ofBox", .Flag(true)) }
             // The camera of a 3D scene turns where it stands, which its look cannot say.
             if kind == "camera3d" && c.params.get_view("held.like") is .Some(_) {
                 let hand = hand_at(c.params, local / TICKS)
@@ -288,6 +296,16 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
             out
         }
     }
+}
+
+/// The largest a setting gets, by itself or in its keyframes, whatever its sign.
+priv fn largest_of(c: project.Clip, key: str) -> f64 {
+    let most = 0.0f64
+    for a in c.animations {
+        if a.path != key { continue }
+        if a.channels is .One(channel) { for k in channel.keys { most = std.f64.max(most, abs(k.value.number() ?? 0.0)) } }
+    }
+    if most > 0.0 { most } else { abs(c.params.number(key) ?? 1.0) }
 }
 
 /// Whether a setting is in the look of a layer, or is of its sound.

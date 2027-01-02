@@ -283,4 +283,23 @@ test "a line without a width of its own is as thick as its box says" {
         let .Layer(layer) = frame.items[0] else { return assert false }
         assert (layer.settings.flag("ofBox") == .Some(true)) == wanted
     }
+    // And all of the look with a closed shape, whose line and corners are stretched with its box.
+    let whole = "\"fill\":\"#ffffff\",\"stroke\":\"#000000\",\"strokeWidth\":6,\"strokeAlign\":\"center\""
+    for (params, wanted) in [("", false), (whole.clone(), false), ("$whole,\"opacity\":1,\"blendMode\":\"normal\",\"transform.rotate\":0", true)] {
+        let p = project_of(scene_of("s", "", track_of("t", clip_of("a", "graphic", 0, 1000, ",\"definitionId\":\"star\",\"params\":{$params}"), false), ""))?
+        let .Some(frame) = frame_at(p, "s", tempo.Time.ZERO, sample_media()) else { return assert false }
+        let .Layer(layer) = frame.items[0] else { return assert false }
+        assert (layer.settings.flag("ofBox") == .Some(true)) == wanted
+    }
+}
+
+test "a caption that its clip makes smaller has more room in the frame" {
+    let sizes: Vec<(str, f64)> = [("", 0.0), ("\"transform.scaleX\":1.5,\"transform.scaleY\":1.5", 0.0), ("\"transform.scaleX\":0.25,\"transform.scaleY\":0.5", 2.0)]
+    for (params, wanted) in sizes {
+        let caption = ",\"caption\":{\"text\":\"one\",\"words\":[{\"text\":\"one\",\"start\":0,\"end\":1}]},\"params\":{$params}"
+        let p = project_of(scene_of("s", "", track_of("t", clip_of("a", "text", 0, 1000, caption), false), ""))?
+        let .Some(frame) = frame_at(p, "s", tempo.Time.ZERO, sample_media()) else { return assert false }
+        let .Layer(layer) = frame.items[0] else { return assert false }
+        assert (layer.settings.number("caption.room") ?? 0.0) == wanted
+    }
 }
