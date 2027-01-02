@@ -7,6 +7,9 @@ import { isShared, openId } from "./projects.js";
 const RESTS = 500;
 const SECOND = 120000;
 
+/** The browser nobody sees, which draws the film for an AI (unattended.js), opens the project too. No person is there. */
+const isUnseen = new URLSearchParams(location.search).has("film");
+
 let told = "";
 let timer = 0;
 
@@ -23,5 +26,5 @@ async function tell() {
 
 onFrame(({ state }) => {
 	// While it plays the playhead says nothing: where it stops does.
-	if (!state.playing) timer ||= setTimeout(() => ((timer = 0), tell()), RESTS);
+	if (!isUnseen && !state.playing) timer ||= setTimeout(() => ((timer = 0), tell()), RESTS);
 });

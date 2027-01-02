@@ -113,6 +113,9 @@ export default async function (first, check, { steps }) {
 		await page.settled();
 		// "This" and "here" of a person who talks to the AI: the page says it once nothing moves.
 		await page.wait(1200);
+		// The browser nobody sees opens the project as well, and is not where the person is.
+		const meanwhile = await ask("do", { project, ops: [{ do: "view", at: [0.5] }] });
+		equal(meanwhile.pictures.length, 1, "pictures of the film");
 		const { text } = await ask("read", { project });
 		if (!/\nThe person is at [\d.]+ s and has selected label: that is "here" and "this"\.$/.test(text)) throw Error(`read does not say what the person selected: ${text.slice(-300)}`);
 		if (!/\nThe person changed: text of label\. Leave that as it is\./.test(text)) throw Error(`read does not say what the person changed: ${text.slice(-300)}`);
