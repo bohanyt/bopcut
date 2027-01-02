@@ -209,6 +209,7 @@ priv fn apply_all_read(mut p: Project, move edits: Vec<Edit>) -> Vec<Edit> fails
         for undo in move back { let _ = apply_read(mut p, move undo)? }
         fail why
     }
+    mend_spots(mut p)
     back
 }
 
@@ -252,6 +253,7 @@ priv fn apply_read(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
             let index = p.scene_index(scene) ?? fail .NoScene { id: scene }
             let undo = apply_in(mut p.scenes[index], move inner, now)?
             p.scenes[index].changed = now
+            if p.scenes[index].spots.off > MOST_OFF { remember_spots(mut p.scenes[index]) }
             .In { scene, edit: move undo }
         }
     }
@@ -427,23 +429,25 @@ priv fn put_clip(mut s: Scene, track: TrackPlace, hint: Option<u64>, move clip: 
     clip.changed = now
     let id = clip.id.clone()
     let row = match track {
-        .Overlay(i) => put_on(mut s.tracks.overlay[i], hint, move clip, now),
-        .Main => put_on(mut s.tracks.main, hint, move clip, now),
-        .Audio(i) => put_on(mut s.tracks.audio[i], hint, move clip, now),
+        .Overlay(i) => put_on(mut s.tracks.overlay[i], track, hint, move clip, now),
+        .Main => put_on(mut s.tracks.main, track, hint, move clip, now),
+        .Audio(i) => put_on(mut s.tracks.audio[i], track, hint, move clip, now),
     }
+    s.spots.off += 1
     s.spots.by_id.insert(id, move row)
 }
 
-priv fn put_on(mut t: Track, hint: Option<u64>, move clip: Clip, now: u64) -> Spot {
+priv fn put_on(mut t: Track, at: TrackPlace, hint: Option<u64>, move clip: Clip, now: u64) -> Spot {
     let index = std.num.min(hint ?? t.clips.len(), t.clips.len())
     t.changed = now
     insert_at(mut t.clips, index, move clip)
-    Spot { track: t.id.clone(), index }
+    Spot { track: t.id.clone(), at, index }
 }
 
 priv fn take_clip(mut s: Scene, id: str, now: u64) -> (ClipPlace, Clip) fails { Refused } {
     let at = s.find_clip(id) ?? fail .NoClip { id: id.clone() }
     let _ = s.spots.by_id.remove(id)
+    s.spots.off += 1
     let clip = match at.track {
         .Overlay(i) => take_from(mut s.tracks.overlay[i], at.index, now),
         .Main => take_from(mut s.tracks.main, at.index, now),
@@ -497,7 +501,7 @@ priv fn adopt_track(mut spots: Spots, mut t: Track, now: u64) {
     t.changed = now
     for i in 0..t.clips.len() {
         t.clips[i].changed = now
-        spots.by_id.insert(t.clips[i].id.clone(), Spot { track: t.id.clone(), index: i })
+        spots.by_id.insert(t.clips[i].id.clone(), Spot { track: t.id.clone(), at: .Main, index: i })
     }
 }
 

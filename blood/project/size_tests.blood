@@ -69,6 +69,20 @@ test "removing 100 clips and undo" {
     assert c.project.scenes[0].tracks.main.clips.len() == CLIPS && c.project.scenes[0].find_clip("c234") == .Some(ClipPlace { track: .Main, index: 234 })
 }
 
+@budget(max_steps: 400_000)
+priv fn find_last_ones(s: Scene) -> bool { [i for i in 2900..CLIPS].all({ i => s.find_clip("c$i").is_some() }) }
+
+/// What was remembered of their places is then 600 places off for the clips after them. Before it was made again, each
+/// look for a clip walked that far, and the more so the longer one had edited.
+test "the last clips are found at once after 600 before them were deleted, and after they came back" {
+    let c = Client.alone(large())
+    let edits: Vec<Edit> = [Edit.remove_clip("s", "c$i") for i in 0..600]
+    let _ = c.run("Delete", move edits, .Strict)?
+    assert find_last_ones(c.project.scenes[0]) && c.project.scenes[0].find_clip("c2999") == .Some(ClipPlace { track: .Main, index: 2399 })
+    let _ = c.undo(.Strict)?
+    assert find_last_ones(c.project.scenes[0]) && c.project.scenes[0].find_clip("c2999") == .Some(ClipPlace { track: .Main, index: 2999 })
+}
+
 /// 3,000 clips on an overlay track, as titles are.
 priv fn large_overlay() -> Project {
     let p = large()

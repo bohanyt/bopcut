@@ -117,7 +117,7 @@ priv fn wish_now(s: project.Scene, clip: str) -> Option<Wish> {
 priv fn clip_before(s: project.Scene, c: project.Clip) -> Option<str> {
     let at = s.find_clip(c.id)?
     for x in s.track_at(at.track)?.clips {
-        if x.id != c.id && !x.hidden && x.end().sub(c.start).abs().ticks <= 2 { return .Some(x.id.clone()) }
+        if x.end().sub(c.start).abs().ticks <= 2 && !x.hidden && x.id != c.id { return .Some(x.id.clone()) }
     }
     .None
 }

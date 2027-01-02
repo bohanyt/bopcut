@@ -115,6 +115,7 @@ priv fn apply_step(mut p: Project, move edits: Vec<Edit>, was: Vec<str>, mode: M
         take_back(mut p, move back)
         fail why
     }
+    mend_spots(mut p)
     Applied { back, over }
 }
 

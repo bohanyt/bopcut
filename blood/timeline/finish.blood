@@ -253,7 +253,11 @@ priv fn edits_of(s: project.Scene, mut w: Work) -> Vec<project.Edit> {
         }
         below = .Some(row)
     }
-    for i in 0..w.old { if w.pieces[i].gone { emit_clip_gone(mut e, w.pieces[i].id) } }
+    // From the last one on: then none of the others moves up for each that goes, nor makes way when it comes back.
+    for k in 0..w.old {
+        let i = w.old - 1 - k
+        if w.pieces[i].gone { emit_clip_gone(mut e, w.pieces[i].id) }
+    }
     for i in 0..w.pieces.len() {
         let p = w.pieces[i]
         if p.gone { continue }
