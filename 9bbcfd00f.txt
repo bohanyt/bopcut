@@ -136,5 +136,6 @@ green sound typing 0s
 green subject words 26s
 green subject waves 35s
 green sound page-run 10s
+green sound align 17s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-long, blood-measure, blood-voice
