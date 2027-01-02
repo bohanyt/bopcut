@@ -41,7 +41,8 @@ test("the files of the versions: the newest first, and what is let go of leaves 
 	assert.equal(versions.add("p", { at: "2026-01-02T03:04:08.000Z", kind: "saved" }, "four"), "v9");
 	assert.deepEqual(versions.list("p").map((one) => one.id), ["v9", "v8", "v7", "v2"]);
 	assert.equal(String(versions.text("p", "v2")), "two");
-	for (const id of ["v1", "v7", "list", "../../p/project", "", undefined]) assert.throws(() => versions.text("p", id), /There is no version/);
+	assert.equal(String(versions.text("p", "v7")), "cut short", "the list was made anew from the texts, so this one can be had too");
+	for (const id of ["v1", "list", "../../p/project", "", undefined]) assert.throws(() => versions.text("p", id), /There is no version/);
 	assert.throws(() => versions.list("../p"), /is no project/);
 });
 
