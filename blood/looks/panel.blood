@@ -459,17 +459,18 @@ priv const CUT_EASES: [Named; 4] = [
 
 /// The transition at the cuts into these clips. `folds`: its smaller settings stand behind a line.
 priv fn cut_parts(mut sheet: animation.Sheet, s: project.Scene, cuts: Vec<str>, folds: bool) {
-    let kind = animation.same_of(s, cuts) { c => if wish_now(s, c.id) is .Some(now) { now.kind.clone() } else { "none" } }
+    let parts = all_parts(s)
+    let kind = animation.same_of(s, cuts) { c => if wish_in(s, parts.get(c.id) ?? []) is .Some(now) { now.kind.clone() } else { "none" } }
     let kinds = [item_of(MOVER_NAMES, x.name) for x in MOVERS]
     kinds.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
     sheet.choice("cut", "Transition", "Transisi", kind, kinds)
     if kind == "none" { return }
-    sheet.number("cutTime", "Transition duration", "Durasi transisi", animation.same_number(s, cuts) { c => if wish_now(s, c.id) is .Some(now) { now.seconds } else { 0.0 } }, animation.Slider { least: 0.1, most: 3.0, step: 0.1, unit: "s" })
+    sheet.number("cutTime", "Transition duration", "Durasi transisi", animation.same_number(s, cuts) { c => if wish_in(s, parts.get(c.id) ?? []) is .Some(now) { now.seconds } else { 0.0 } }, animation.Slider { least: 0.1, most: 3.0, step: 0.1, unit: "s" })
     if kind.is_empty() { return }
     sheet.button("cutAll", "Apply to all cuts", "Pasang di semua potongan", true)
     if folds { sheet.fold("cutMore", "Transition settings", "Setelan transisi", false) }
     for x in cut_settings(kind) {
-        let now = animation.same_of(s, cuts) { c => if wish_now(s, c.id) is .Some(wish) { if wish.settings.get_view(x.key) is .Some(set) { value_said(set.to_owned()) } else { value_said(x.rest) } } else { "" } }
+        let now = animation.same_of(s, cuts) { c => if wish_in(s, parts.get(c.id) ?? []) is .Some(wish) { if wish.settings.get_view(x.key) is .Some(set) { value_said(set.to_owned()) } else { value_said(x.rest) } } else { "" } }
         let (en, id) = animation.label_for(x.key)
         let key = "cut.${x.key}"
         if x.key == "direction" { sheet.choice(key, en, id, now, [item_of(WAY_NAMES, w) for w in ways_of(kind)]) } else if x.key == "color" { sheet.color(key, en, id, now, false) } else {
@@ -477,13 +478,13 @@ priv fn cut_parts(mut sheet: animation.Sheet, s: project.Scene, cuts: Vec<str>, 
             sheet.number(key, en, id, n, animation.slider_of(x.key, x.limits, false))
         }
     }
-    let ease = animation.same_of(s, cuts) { c => ease_said(s, c.id) }
+    let ease = animation.same_of(s, cuts) { c => ease_said(s, parts.get(c.id) ?? []) }
     sheet.choice("cutEase", "Easing", "Easing", ease, [item_of(CUT_EASES, x.key) for x in CUT_EASES])
 }
 
 /// The name of the curve of the transition, empty when it is one of its own.
-priv fn ease_said(s: project.Scene, clip: str) -> str {
-    let now = wish_now(s, clip) ?? return ""
+priv fn ease_said(s: project.Scene, parts: Vec<str>) -> str {
+    let now = wish_in(s, parts) ?? return ""
     for x in CUT_EASES { if animation.is_ease(now.ease, x.key) { return x.key.clone() } }
     ""
 }

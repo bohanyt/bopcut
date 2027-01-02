@@ -85,9 +85,25 @@ priv fn parts_of(s: project.Scene, clip: str) -> Vec<str> {
     out
 }
 
+/// `parts_of` of every clip that has some: one look at the scene, for who asks of many.
+priv fn all_parts(s: project.Scene) -> Map<str, Vec<str>> {
+    let out: Map<str, Vec<str>> = Map.new()
+    for at in s.clips_where({ c => c.links.transition_of.is_some() }) {
+        let c = s.clip_at(at) ?? continue
+        let of = c.links.transition_of ?? continue
+        let own = out.remove(of) ?? []
+        own.push(c.id.clone())
+        out.insert(of.clone(), move own)
+    }
+    out
+}
+
 /// The transition into the clip as it is now.
-priv fn wish_now(s: project.Scene, clip: str) -> Option<Wish> {
-    for id in parts_of(s, clip) {
+priv fn wish_now(s: project.Scene, clip: str) -> Option<Wish> { wish_in(s, parts_of(s, clip)) }
+
+/// The transition that these parts are.
+priv fn wish_in(s: project.Scene, parts: Vec<str>) -> Option<Wish> {
+    for id in parts {
         let part = s.clip(id) ?? continue
         let name = part.agent_id.clone() ?? continue
         let names = name.rsplit_once("~") catch { std.NotFound { .. } => continue }
