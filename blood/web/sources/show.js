@@ -21,6 +21,9 @@ import { exportSound } from "./wav.js";
 export { openFilm } from "./film.js";
 export { QUALITIES } from "./quality.js";
 
+/** Sounds that add up to more than a file can hold are held under it, in place of being cut off there, which crackles. Decibels. */
+const JUST_UNDER = -0.2;
+
 /** What `export` can write: its setting `as`. */
 export const FORMATS = ["mp4", "webm", "wav", "gif"];
 
@@ -553,9 +556,10 @@ export class Show {
 			// Listening to all of it first is half the work of a sound, and little of that of a film.
 			let done = 0;
 			const share = as === "wav" ? 0.5 : 0.1;
-			if (heard && (loudness !== null || ceiling !== null)) {
+			const isLeveled = loudness !== null || ceiling !== null;
+			if (heard) {
 				try {
-					heard = await leveled(heard, { seconds, loudness, ceiling: ceiling ?? undefined, signal, notes, progress: (part) => progress?.((done = share) * part) });
+					heard = await leveled(heard, { seconds, loudness, ceiling: ceiling ?? (isLeveled ? undefined : JUST_UNDER), signal, notes, progress: (part) => progress?.((done = share) * part) });
 				} catch (e) {
 					// The file was not begun, but it is over for it all the same.
 					await (await openTarget(rest)).giveUp(e);
@@ -578,7 +582,7 @@ export class Show {
 				mix: heard,
 			};
 			const made = await (as === "wav" ? exportSound(settings) : as === "gif" ? exportGif(settings) : exportFilm({ ...settings, as }));
-			made.level = heard?.level ?? null;
+			made.level = (isLeveled && heard?.level) || null;
 			made.plainly = exact?.plainly ?? 0;
 			made.times = { ...exact?.times, ...made.times, ...(gently && { breaks: (exact ? drawing : mixing).took }) };
 			made.notes = [...[...made.notes, ...notes].map((problem) => ({ name: "", problem })), ...(exact?.sources.notes ?? []), ...(mix?.notes ?? [])];
