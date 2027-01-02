@@ -10,7 +10,7 @@ on:
         description: One part alone, such as hour; else all of them
         default: ''
   push:
-    branches: [gpu-drawer, blood-gabung, blood-joined, blood-drawer]
+    branches: [gpu-drawer, blood-gabung, blood-joined, blood-drawer, blood-w11-scrub]
     paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/media-http.js', '.github/workflows/blood-sources.yml']
 
 permissions:

@@ -1,0 +1,73 @@
+name: Blood scrub
+
+# Throwaway: how long each part of moving the playhead takes, here and in the tree before (blood/check/beside/scrub.mjs).
+on:
+  push:
+    branches: [blood-w11-scrub]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-scrub-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: moving the playhead (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [plain, texts, space]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout the tree before
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+          ref: 6eee2451e6989faad6ec79c0e31073488d3deacf
+          path: before
+          sparse-checkout: blood/web
+
+      - name: Install the compiler
+        working-directory: blood
+        run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      - name: Build the modules
+        working-directory: blood
+        run: |
+          BLOOD_DB="$RUNNER_TEMP/db-core" blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm" &
+          core=$!
+          BLOOD_DB="$RUNNER_TEMP/db-editor" blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
+          wait $core
+
+      - name: Put the packages beside both pages
+        working-directory: blood
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "mediabunny@$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')" "three@$(node -p 'JSON.parse(fs.readFileSync("web/space/package.json", "utf8")).dependencies.three')"
+          mkdir -p web/vendor/three/build web/vendor/three/examples
+          cp "$RUNNER_TEMP/reader/node_modules/mediabunny/dist/bundles/mediabunny.mjs" web/vendor/
+          cp "$RUNNER_TEMP"/reader/node_modules/three/build/three.module.js "$RUNNER_TEMP"/reader/node_modules/three/build/three.core.js web/vendor/three/build/
+          cp -r "$RUNNER_TEMP/reader/node_modules/three/examples/jsm" web/vendor/three/examples/
+          cp -r ../before/blood/web web-before
+          cp web/editor.wasm web-before/
+          cp -r web/vendor web-before/
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          sh check/packages.sh libvulkan1 ffmpeg
+
+      - name: Measure
+        working-directory: blood
+        run: node check/beside/scrub.mjs
+        env:
+          PARTS: ${{ matrix.part }}
+          CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist
+          VK_DRIVER_FILES: /opt/google/chrome/vk_swiftshader_icd.json
+          VK_ICD_FILENAMES: /opt/google/chrome/vk_swiftshader_icd.json
+          CORE_WASM: ${{ runner.temp }}/core.wasm
+          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
