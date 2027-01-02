@@ -132,6 +132,15 @@ test "a video that opens on nothing says where the first picture is" {
     assert send(p, "plan", r#"{"to":2}"#) == "Nothing shows from 0 to 2 s. Send \"as\":\"wav\" for the sound alone, or put a picture there."
 }
 
+test "a video whose song goes on says where the last picture ends" {
+    let p = film(1920.0, 1080.0, [video("a", 0.0, 6.0)], [], [sound("song", 0.0, 180.0)])
+    assert value(send(p, "plan", "{}"), "to") == "180" && value(send(p, "plan", "{}"), "emptyEnd") == "6"
+    assert value(send(p, "plan", r#"{"to":6}"#), "emptyEnd") == "none" && value(send(p, "plan", r#"{"as":"wav"}"#), "emptyEnd") == "none"
+    // A sound that fades after the last picture is meant.
+    let faded = film(1920.0, 1080.0, [video("a", 0.0, 6.0)], [], [sound("song", 0.0, 8.0)])
+    assert value(send(faded, "plan", "{}"), "emptyEnd") == "none"
+}
+
 test "what there is to choose from" {
     let said = send(film(1080.0, 1920.0, [], [], []), "presets", "{}")
     assert value(said, "sizes") == r#"[{"size":1080,"width":1080,"height":1920,"name":"1080p","frame":true},{"size":540,"width":540,"height":960,"name":"540p"},{"size":720,"width":720,"height":1280,"name":"720p"},{"size":1440,"width":1440,"height":2560,"name":"1440p"},{"size":2160,"width":2160,"height":3840,"name":"4K"}]"#
