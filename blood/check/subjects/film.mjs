@@ -485,8 +485,9 @@ export default async function (first, check, { steps }) {
 			throw Error(`${error.message}. It says "${await tab.evaluate(() => `${document.querySelector("#export footer .line")?.textContent} / ${document.querySelector("#note")?.textContent}`)}", and asked ${await asked()}`);
 		});
 		const planned = await asked();
-		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
-		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
+		// What is stopped is large: a small one may be done before the button is pressed.
+		await tab.locator('#export select[aria-label="Size"]').selectOption("1080");
+		await tab.locator('#export select[aria-label="FPS"]').selectOption("60");
 		await tab.locator('#export input[aria-label="Name"]').fill("My film");
 		await page.look("export");
 		await tab.locator("#export .go").click();
@@ -500,6 +501,8 @@ export default async function (first, check, { steps }) {
 		await tab.locator("#export .go").click();
 		await page.until(() => document.querySelector("#export footer .line").textContent === "Stopped", "the end of it", 20000);
 		equal(await tab.locator('#head [data-key="export"]').innerText(), "Export", "the button when it is over");
+		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
+		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
 		const began = Date.now();
 		const download = tab.waitForEvent("download", { timeout: 150000 });
 		await tab.locator("#export .go").click();
