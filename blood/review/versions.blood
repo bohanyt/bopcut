@@ -2,8 +2,9 @@
 /// The files are the server's: it keeps the text of a project, and sends it back after the first line of a message.
 namespace review
 
-/// So many of the latest stay, and the first one of the newest day: where that day began. Then the last one of each of so many earlier days. Those a person saved stay, and those
-/// from before an update of the editor: who goes back to the version before needs one that it can read.
+/// So many of the latest stay, and the first one of each hour of the newest day: a person and an agent who take turns make
+/// one with each turn. Then the last one of each of so many earlier days. Those a person saved stay, and those from before
+/// an update of the editor: who goes back to the version before needs one that it can read.
 priv const LATEST: u64 = 12
 priv const EARLIER_DAYS: u64 = 8
 
@@ -42,9 +43,19 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
     let days: Vec<str> = []
     let latest: u64 = 0
     let earlier: u64 = 0
-    let of_programs: Vec<(str, str)> = [(x.id.clone(), day_of(x.at)) for x in all if !is_kept(x.kind)]
-    let began = ""
-    for x in of_programs { if x.1 == of_programs[0].1 { began = x.0.clone() } }
+    let newest = ""
+    let hours: Vec<str> = []
+    let began: Vec<str> = []
+    for x in all {
+        if is_kept(x.kind) { continue }
+        if newest.is_empty() { newest = day_of(x.at) }
+        if day_of(x.at) != newest { continue }
+        let hour = std.text.splitn(x.at, ":", 2)[0].clone()
+        if hours.find_index({ h => h == hour }) is .Some(i) { began[i] = x.id.clone() } else {
+            hours.push(move hour)
+            began.push(x.id.clone())
+        }
+    }
     for x in all {
         if is_kept(x.kind) { continue }
         let day = day_of(x.at)
@@ -53,7 +64,7 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
             if !days.contains(day) { days.push(day) }
             continue
         }
-        if x.id == began { continue }
+        if began.contains(x.id) { continue }
         if days.contains(day) || earlier == EARLIER_DAYS { out.push(x.id.clone()); continue }
         days.push(day)
         earlier += 1

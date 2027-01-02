@@ -5,7 +5,7 @@ priv fn stamp(day: u64, hour: u64) -> str { "2026-01-${if day < 10 { "0" } else 
 
 priv fn version(id: str, at: str, kind: str) -> str { "{\"id\":\"${id}\",\"at\":\"${at}\",\"kind\":\"${kind}\"}" }
 
-test "the latest twelve stay, and the first of that day, then the last of each of eight earlier days, and all that a person saved or an update found" {
+test "the latest twelve stay, and the first of each hour of that day, then the last of each of eight earlier days, and all that a person saved or an update found" {
     let list: Vec<str> = [version("mine", stamp(1, 5), "saved"), version("older", stamp(1, 4), "update")]
     // Fourteen today, two on each of the ten days before.
     for i in 0..14u64 { list.push(version("t${i}", stamp(20, i), "draft")) }
@@ -16,9 +16,17 @@ test "the latest twelve stay, and the first of that day, then the last of each o
     let c = studio()
     let said = send(mut c, "versions", "{\"versions\":[${std.text.join(list, ",")}]}")
     let first = std.text.splitn(said, "\n", 2)[0].clone()
-    // Of today's fourteen only the second goes: with t0 the day began. Of the days before only the later one stays, and the two oldest days go.
-    assert first.contains(r#""gone":["t1","d0-early","d1-early","d2-early","d3-early","d4-early","d5-early","d6-early","d7-early","d8-late","d8-early","d9-late","d9-early"]"#)
+    // Today's are each the first of an hour. Of the days before only the later one stays, and the two oldest days go.
+    assert first.contains(r#""gone":["d0-early","d1-early","d2-early","d3-early","d4-early","d5-early","d6-early","d7-early","d8-late","d8-early","d9-late","d9-early"]"#)
     assert told(said).starts_with("t13 2026-01-20T13:00:00.000Z before an agent's edits\n") && told(said).ends_with("mine 2026-01-01T05:00:00.000Z saved\nolder 2026-01-01T04:00:00.000Z before an update of the editor")
+}
+
+test "of many versions in one hour the twelve latest and the first stay" {
+    let list: Vec<str> = []
+    for i in 0..16u64 { list.push(version("m${i}", "2026-01-20T13:${10 + i}:00.000Z", "draft")) }
+    let c = studio()
+    let said = send(mut c, "versions", "{\"versions\":[${std.text.join(list, ",")}]}")
+    assert said.contains(r#""gone":["m3","m2","m1"]"#)
 }
 
 test "a version is kept once, and the reason that says more stays" {
