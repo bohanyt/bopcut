@@ -104,6 +104,17 @@ export default async function (page, check) {
 		equal(await side(), "bottom", "the side after undo");
 	});
 
+	await check("a click on the face puts a box around it", async () => {
+		await pick("Round two");
+		await open();
+		const { x, y, width, height } = await tab.locator("#halves canvas").boundingBox();
+		await page.click(x + 0.2 * width, y + 0.9 * height);
+		const [left, top, wide, high] = (await box()).split(" ").map(Number);
+		if (!(left < 0.2 && left + wide > 0.2 && top < 0.9 && top + high > 0.9 && left >= 0 && top + high <= 1.001)) throw Error(`the box is ${await box()}`);
+		equal(await tab.locator('#halves [data-does="done"]').isDisabled(), false, "Done is off");
+		await page.key("Escape");
+	});
+
 	await check("in a narrow window Done is whole in the card", async () => {
 		await tab.setViewportSize({ width: 860, height: 720 });
 		await page.settle();
