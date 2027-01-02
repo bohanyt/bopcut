@@ -63,8 +63,9 @@ for (const version of ["web-before", "web", "web, half the size"]) {
 	const measured = async (what, run, per) => {
 		await hand.go(start + 0.5);
 		if (per) await hand.wire.send("Profiler.start");
-		const seen = await run();
+		const seen = await run().catch((error) => console.log(`   ${what}: BROKE OFF ${error.message.slice(0, 300)}`));
 		const profile = per && (await hand.wire.send("Profiler.stop")).profile;
+		if (!seen) return;
 		const lags = seen.lags.filter(Number.isFinite);
 		console.log(`   ${what}: ${seen.moved} pictures on, ${seen.during} drawn before the last key and ${seen.all} in all; the time follows its key after ${ms(middle(lags))} ms (most ${ms(Math.max(0, ...lags))}); keys took ${ms(seen.took)}; last place drawn after ${ms(seen.last)}, at rest after ${ms(seen.rest)}; a picture with the card ${ms(middle(seen.each))}`);
 		if (profile) told(profile, per);
@@ -75,6 +76,35 @@ for (const version of ["web-before", "web", "web, half the size"]) {
 	await measured("pulled, 30 moves", () => hand.pull(start + 0.5, start + 3.2), 30);
 	for (const at of [3.3, 0.4, 2.2]) await measured(`far, to ${at}`, () => hand.far(start + at), 1);
 	for (let i = 0; i < 4; i++) await measured("one press", () => hand.taps(1), i ? 0 : 1);
+	if (version === "web") {
+		const sent = await tab.evaluate(async () => {
+			const device = await (await navigator.gpu.requestAdapter()).requestDevice();
+			const out = [];
+			for (const [w, h] of [[1280, 720], [320, 180]]) {
+				const canvas = new OffscreenCanvas(w, h);
+				const ink = canvas.getContext("2d", { willReadFrequently: true });
+				const usage = GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+				const texture = device.createTexture({ size: [w, h], format: "rgba8unorm", usage });
+				for (const way of ["as a canvas", "as points"]) {
+					const took = [];
+					for (let i = 0; i < 6; i++) {
+						ink.fillStyle = `rgb(${i * 40} 90 30)`;
+						ink.fillRect(0, 0, w, h);
+						const began = performance.now();
+						if (way === "as a canvas") device.queue.copyExternalImageToTexture({ source: canvas }, { texture, premultipliedAlpha: true }, [w, h]);
+						else device.queue.writeTexture({ texture }, ink.getImageData(0, 0, w, h).data, { bytesPerRow: w * 4 }, [w, h]);
+						const page = performance.now() - began;
+						await device.queue.onSubmittedWorkDone();
+						took.push(`${Math.round(page)}+${Math.round(performance.now() - began - page)}`);
+					}
+					out.push(`${w}x${h} ${way}: ${took.join(" ")}`);
+				}
+			}
+			device.destroy();
+			return out;
+		});
+		console.log(`   sent to the card, ms of the page + of the card: ${sent.join("; ")}`);
+	}
 	await page.look(`${version}-${part}`);
 	await page.close();
 }

@@ -14,6 +14,7 @@ import { binHead, isList } from "./bin-head.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog, exported, onExport } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
+import { goesQuick } from "./quick.js";
 import { levels } from "./levels.js";
 import { awayCard } from "./away.js";
 import { likeDialog } from "./like.js";

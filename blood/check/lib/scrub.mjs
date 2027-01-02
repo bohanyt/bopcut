@@ -78,7 +78,7 @@ export function recorder() {
 		const { queue } = cards.get(this);
 		// The picture is on its way to the card then, and not yet on the screen.
 		queueMicrotask(() => {
-			one.second = editor.picture()?.seconds;
+			one.second = window.editor?.picture()?.seconds;
 			if (own.reads) one.sum = sumOf(cards.get(this), texture);
 			queue.onSubmittedWorkDone().then(() => (one.done = performance.now()));
 		});
