@@ -54,6 +54,8 @@ const captions = [
 	slot("low-turned", 2, [1], caption(LINE, { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed }, { params: place(120, 560, { "transform.rotate": -12, ...size(1.4) }) })),
 	slot("small", 2, [1], caption(LINE, { fontFamily: "Poppins", fontWeight: "bold", fontSize: 2.5, ...ringed })),
 	slot("accents", 2, [1], caption("déjà vu, ngga? “Ya!” – 100%", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 8 })),
+	slot("kerned", 2, [1], caption("A Yak To AVA y A", { fontFamily: "Arial", fontSize: 8 })),
+	slot("letters-and-said", 2, [0.3, 0.9, 1.5], caption("home and nobody", { fontFamily: "Montserrat", fontWeight: "bold", fontSize: 7, ...boxed, "background.shape": "word" }, { highlight: { color: "#ffd400", scale: 1.3 }, animate: { in: { type: "letters-pop", duration: 1.2 } } })),
 	slot("emoji", 2, [1], caption("so good 🔥 wow 👍🏽", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 9 })),
 	slot("pop-in", 2, [0, 0.1, 0.2, 1.85], caption(LINE, { fontFamily: OWN, fontSize: 9, ...ringed }, { animate: { in: "pop", out: "fade" } })),
 	slot("weight", 2, [1], caption(LINE, { fontFamily: "Poppins", fontSize: 8 }), { share: 0.04, why: "only the bold of this font comes along; the plain one is fetched when the project is taken over, where there is a network for it" }),
@@ -67,6 +69,7 @@ const captions = [
 const typed = (name, words, params, seconds, times, more) => slot(name, seconds, times, text(words, { "animation.in": "typewriter", "animation.inDuration": 1, ...params }, { long: seconds, ...more }));
 const titles = [
 	slot("plain", 2, [0, 1, LAST(2)], text("A day out")),
+	slot("kerned", 2, [1], text("A Yak\nTo AVA y A", { fontSize: 10 })),
 	slot("sizes", 2, [1], [text("Small", { fontSize: 3, ...place(0, -700) }, { id: "a", track: "A" }), text("Middle", { fontSize: 12 }, { id: "b", track: "B" }), text("Big", { fontSize: 40, ...place(0, 500) }, { id: "c", track: "C" })]),
 	slot("several-lines", 2, [1], text("Three lines\nthat are not\nas long", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 9, lineHeight: 1.1 })),
 	slot("left", 2, [1], text("Three lines\nthat are not\nas long", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 8, textAlign: "left", ...place(-300, 0) })),
@@ -76,6 +79,7 @@ const titles = [
 	typed("types", "How we got lost in town", { fontFamily: OWN, fontSize: 7, ...place(0, -640) }, 2, [0, 1 / 30, 0.2, 0.5, 0.8, 0.97, 1, 1.5]),
 	typed("types-box", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, ...place(0, -600) }, 2, [0, 0.3, 0.7, 1.2]),
 	typed("types-box-line", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, "background.shape": "line", ...place(0, -600) }, 2, [0, 0.3, 0.7, 1.2]),
+	...["letters", "words", "letters-pop", "words-pop"].flatMap((kind) => ["line", "word"].map((shape) => slot(`box-${shape}-${kind}`, 1, [1 / 30, 0.1, 0.3, 0.5, 0.7, 0.9], text("Here they\ncome one by one", { fontFamily: OWN, fontSize: 7, ...boxed, "background.shape": shape }, { long: 1, animate: { in: { type: kind, duration: 0.9 } } })))),
 	typed("types-left", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, textAlign: "left", ...place(-400, -600) }, 2, [0.3, 0.7]),
 	typed("types-out", "Typed and gone", { fontFamily: OWN, fontSize: 9, "animation.out": "typewriter", "animation.outDuration": 0.6 }, 2, [0.5, 1.45, 1.6, 1.8, LAST(2)]),
 	typed("types-short", "Hi", { fontSize: 15, "animation.inDuration": 0.4 }, 1, [0, 0.1, 0.25, 0.5]),

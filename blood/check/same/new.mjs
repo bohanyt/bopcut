@@ -10,10 +10,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { laidOut } from "./cases.mjs";
+import { OWN } from "./files.mjs";
 import { apart, heardApart, pointsOf, samplesOf } from "./compare.mjs";
 
 /** How many points of a moment may be another one, and how far two sounds may be apart (see README.md). */
-const SHARE = 0.002;
+const SHARE = { captions: 0.001, titles: 0.001, rest: 0.002 };
 const SOUND = { most: 1.5, mean: 0.4, late: 5 };
 
 const { projects } = await import(process.env.CASES ?? "./cases.mjs");
@@ -49,6 +50,8 @@ async function look(name) {
 	page.on("pageerror", (error) => console.log(`   ${name}: ${String(error).slice(0, 300)}`));
 	await page.goto(`${address}web/?shared=${ids[name]}`);
 	await page.waitForFunction((id) => window.editor?.stats?.drawn > 0 && window.editor.report() && window.editor.projectText()?.includes(id) && "left" in (window.editor.picture() ?? {}), ids[name], { timeout: 60000 });
+	// The files of the project are listed a moment after it opened, and its own font is one of them.
+	await page.waitForFunction((own) => !window.editor.projectText().includes(own) || [...document.fonts].some((font) => font.family.includes(own)), OWN, { timeout: 30000 });
 	const png = (seconds) =>
 		page.evaluate(async (at) => {
 			const notes = [];
@@ -71,7 +74,7 @@ async function look(name) {
 			const [was, now] = [path.join(folder, `old-${i}.png`), path.join(folder, `new-${i}.png`)];
 			fs.writeFileSync(now, Buffer.from(made.png, "base64"));
 			const far = apart(pointsOf(was), pointsOf(now));
-			const isSame = far.share <= (slot.allow?.share ?? SHARE);
+			const isSame = far.share <= (slot.allow?.share ?? SHARE[name] ?? SHARE.rest);
 			const at = `${slot.name}-${time.toFixed(2)}`;
 			if (!isSame || ALL) execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", "-i", was, "-i", now, "-filter_complex", "[0]scale=540:-1[a];[1]scale=540:-1[b];[a][b]hstack", path.join(folder, `${at}.png`)]);
 			tell(isSame, `${name} ${at}: ${(far.share * 100).toFixed(2)} % another${far.box ? ` in ${far.box}` : ""}, mean ${far.mean.toFixed(2)}${slot.allow ? ` (${slot.allow.why})` : ""}`);
@@ -85,7 +88,7 @@ async function look(name) {
 			for (const time of slot.times) {
 				const [was, now] = [path.join(folder, "old.mp4"), file].map((one) => pointsOf(one, slot.from + time));
 				const far = apart(was, now);
-				tell(far.share <= (slot.allow?.share ?? SHARE) * 2, `${name} ${slot.name}-${time.toFixed(2)} in the film: ${(far.share * 100).toFixed(2)} % another${far.box ? ` in ${far.box}` : ""}, mean ${far.mean.toFixed(2)}`);
+				tell(far.share <= (slot.allow?.share ?? SHARE.rest) * 2, `${name} ${slot.name}-${time.toFixed(2)} in the film: ${(far.share * 100).toFixed(2)} % another${far.box ? ` in ${far.box}` : ""}, mean ${far.mean.toFixed(2)}`);
 			}
 	}
 	await page.close();
