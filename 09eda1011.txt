@@ -13,3 +13,5 @@ green frames without a page 0s
 green native media timeline 48s
 green page test 2s
 green subject menu 11s
+green scripts 64s
+green subject daily 28s
