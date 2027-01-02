@@ -144,5 +144,28 @@ async function between(first, check, steps) {
 		equal(clips.map(({ mediaId }) => mediaId).join(" "), "a1 a1", "the files");
 		for (const { page } of [one, two]) page.noErrors();
 	});
+	await check("on a phone a clip of another project is pasted with a finger, and one whose project is gone is refused in the person's words", async () => {
+		const kept = await one.page.tab.evaluate(() => localStorage.getItem("editor.copied"));
+		const phone = await first.another({ project: null, hand: [390, 844], lang: "id-ID" });
+		const clips = () => phone.tab.evaluate(() => editor.report().clips);
+		const had = await (async () => {
+			await phone.tab.evaluate((text) => localStorage.setItem("editor.copied", text), kept);
+			equal(await phone.tab.evaluate((id) => editor.openShared(id), two.id), true, "opened");
+			await phone.settle();
+			return clips();
+		})();
+		const paste = phone.tab.locator('button[data-key="paste"]:visible').first();
+		await paste.scrollIntoViewIfNeeded();
+		await phone.look("phone-paste");
+		await paste.tap();
+		await phone.until((had) => editor.report().clips === had + 1, "the clip", 10000, had);
+		// "a1" is another sound here: it is not what was copied.
+		await phone.tab.evaluate((text) => localStorage.setItem("editor.copied", JSON.stringify({ ...JSON.parse(text), name: "later", from: "gone" })), kept);
+		await phone.tab.evaluate(() => dispatchEvent(new StorageEvent("storage", { key: "editor.copied" })));
+		await phone.key("Control+v");
+		await phone.until(() => /tempel lagi/.test(document.querySelector("#note")?.textContent), "the reason", 10000);
+		equal(await clips(), had + 1, "clips");
+		await phone.close();
+	});
 	await shared.close();
 }
