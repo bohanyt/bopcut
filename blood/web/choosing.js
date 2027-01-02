@@ -59,8 +59,8 @@ export function choosesIn(panel, acts) {
 	panel.after(bar.row);
 	// A press beside the files leaves the keys with them, so that Ctrl+A is theirs.
 	panel.tabIndex = -1;
-	// Another tab of the bin has no files, and other files come and go.
-	new MutationObserver(bar.show).observe(panel, { childList: true });
+	// Another tab of the bin has no files, and other files come and go, in a box that stays.
+	new MutationObserver(bar.show).observe(panel, { childList: true, subtree: true });
 	let opened = -1;
 	onFrame(({ state }) => {
 		if (state.opened === opened) return;
