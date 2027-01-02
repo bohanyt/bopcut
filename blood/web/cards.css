@@ -162,6 +162,7 @@
 .tops #player [data-key="play"] svg { fill: currentColor; }
 .cards #player .time { flex: none; margin-right: -4px; color: var(--quiet); font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .cards #player .time.now { color: var(--accent); }
+.panel button.tile.found .face { box-shadow: 0 0 0 3px var(--accent); }
 .cards #player [data-key="view"] { position: static; }
 .cards #player :is([data-key="sharp"], [data-key="closer"]) { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px var(--letters); }
 .cards #player :is([data-key="sharp"], [data-key="closer"]):hover { background: var(--button-hover); }

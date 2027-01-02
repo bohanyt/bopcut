@@ -6,7 +6,7 @@ namespace editor
 struct Stand { key: str, sign: str, part: u8, group: str = "" }
 
 /// A line that is not here comes after those of "Edit".
-const STANDS: [Stand; 37] = [
+const STANDS: [Stand; 41] = [
     Stand { key: "open", sign: "folder-open", part: 0 }
     Stand { key: "relink", sign: "link", part: 0 }
     Stand { key: "split", sign: "split", part: 1 }
@@ -32,8 +32,11 @@ const STANDS: [Stand; 37] = [
     Stand { key: "paste-settings", sign: "brush", part: 0, group: "Edit" }
     Stand { key: "speed", sign: "speed", part: 1, group: "Edit" }
     Stand { key: "reverse", sign: "reverse", part: 1, group: "Edit" }
+    Stand { key: "slow", sign: "speed", part: 1, group: "Edit" }
     Stand { key: "fine", sign: "", part: 1, group: "Edit" }
+    Stand { key: "count", sign: "captions", part: 2, group: "Edit" }
     Stand { key: "words", sign: "", part: 2, group: "Edit" }
+    Stand { key: "into-space", sign: "ground3d", part: 2, group: "Edit" }
     Stand { key: "nudge-back", sign: "", part: 3, group: "Edit" }
     Stand { key: "nudge-on", sign: "", part: 3, group: "Edit" }
     Stand { key: "face", sign: "face", part: 0, group: "Picture" }
@@ -44,16 +47,56 @@ const STANDS: [Stand; 37] = [
     Stand { key: "aloud", sign: "voice", part: 0, group: "AI" }
     Stand { key: "release", sign: "ai", part: 1, group: "AI" }
     Stand { key: "swap", sign: "transitions", part: 0, group: "File" }
+    Stand { key: "reveal", sign: "search", part: 0, group: "File" }
 ]
+/// Where that program has the lines of its first level: what is copied and deleted first, then a clip's parts, its sound
+/// and its file. The lines that are not here stand as in the other styles.
+const AS_CAPCUT: [Stand; 21] = [
+    Stand { key: "open", sign: "folder-open", part: 0 }
+    Stand { key: "relink", sign: "link", part: 0 }
+    Stand { key: "angles", sign: "camera", part: 0 }
+    Stand { key: "copy", sign: "duplicate", part: 1 }
+    Stand { key: "cut", sign: "cut", part: 1 }
+    Stand { key: "delete", sign: "delete", part: 1 }
+    Stand { key: "paste-settings", sign: "brush", part: 1 }
+    Stand { key: "duplicate", sign: "duplicate", part: 1 }
+    Stand { key: "group", sign: "group", part: 2 }
+    Stand { key: "ungroup", sign: "ungroup", part: 2 }
+    Stand { key: "compound", sign: "scenes", part: 2 }
+    Stand { key: "uncompound", sign: "ungroup", part: 2 }
+    Stand { key: "line up", sign: "line-up", part: 2 }
+    Stand { key: "multicam", sign: "camera", part: 2 }
+    Stand { key: "split", sign: "split", part: 3 }
+    Stand { key: "sound", sign: "wave", part: 3 }
+    Stand { key: "swap", sign: "transitions", part: 3 }
+    Stand { key: "mute", sign: "volume", part: 4 }
+    Stand { key: "hide", sign: "eye-off", part: 4 }
+    Stand { key: "lock", sign: "lock", part: 4 }
+    Stand { key: "transition", sign: "transitions", part: 5 }
+]
+
+/// The places of the lines in this style.
+fn stands_of(kind: shell.Kind) -> Vec<Stand> {
+    let out: Vec<Stand> = []
+    if kind == .CapCut { for one in AS_CAPCUT { out.push(one.clone()) } }
+    for one in STANDS {
+        if out.any({ known => known.key == one.key }) { continue }
+        // The last part of the first level has one more before it there.
+        out.push(Stand { part: if kind == .CapCut && one.group.is_empty() { one.part + 1 } else { one.part }, ..one.clone() })
+    }
+    out
+}
+
 /// The groups, each with its sign. A template stands with the files.
 const MENU_GROUPS: [(str, str); 5] = [("Edit", "edit"), ("Picture", "image"), ("Sound", "sound"), ("AI", "ai"), ("File", "media")]
 
 /// The lines of the menu as the page draws them there. A group stands as a part of the kind "group" before its lines and "end" after them.
 fn Editor.clip_menu(s: Editor, id: str) -> Vec<Part> {
     let items = s.clip_items(id)
+    let stands = stands_of(s.settings.kind)
     let out: Vec<Part> = []
     let part: u8 = 0
-    for st in STANDS {
+    for st in stands {
         if !st.group.is_empty() { continue }
         if items.find_index({ one => one.key == st.key }) is .Some(k) {
             if st.part != part && !out.is_empty() { out.push(line_part("before ${st.key}")) }
@@ -61,9 +104,9 @@ fn Editor.clip_menu(s: Editor, id: str) -> Vec<Part> {
             out.push(s.item_part(items[k], sign_now(items[k], st.sign)))
         }
     }
-    let is_first = part != 4
+    let is_first = part != (if s.settings.kind == .CapCut { 5 } else { 4 })
     for (group, sign) in MENU_GROUPS {
-        let inside = s.group_parts(items, group)
+        let inside = s.group_parts(items, stands, group)
         if inside.is_empty() { continue }
         if is_first { out.push(line_part("before groups")) }
         is_first = false
@@ -71,7 +114,7 @@ fn Editor.clip_menu(s: Editor, id: str) -> Vec<Part> {
         out.append_move(inside)
         out.push(Part { kind: "end", key: "end $group", label: "", side: "", on: true })
     }
-    if items.find_index({ one => one.key == "delete" }) is .Some(k) {
+    if s.settings.kind != .CapCut && items.find_index({ one => one.key == "delete" }) is .Some(k) {
         out.push(line_part("before delete"))
         out.push(s.item_part(items[k], "delete"))
     }
@@ -79,10 +122,10 @@ fn Editor.clip_menu(s: Editor, id: str) -> Vec<Part> {
 }
 
 /// The lines of one group. What stands nowhere is at the end of "Edit".
-priv fn Editor.group_parts(s: Editor, items: Vec<Item>, group: str) -> Vec<Part> {
+priv fn Editor.group_parts(s: Editor, items: Vec<Item>, stands: Vec<Stand>, group: str) -> Vec<Part> {
     let out: Vec<Part> = []
     let part: u8 = 0
-    for st in STANDS {
+    for st in stands {
         if st.group != group { continue }
         if items.find_index({ one => one.key == st.key }) is .Some(k) {
             if st.part != part && !out.is_empty() { out.push(line_part("before ${st.key}")) }

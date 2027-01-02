@@ -9,6 +9,47 @@ fn Page.titles(p: Page) -> str {
 fn Page.ask_name(mut p: Page) { p.right_at(60.0, DOWN + 10.0) }
 fn Page.types(mut p: Page, key: str, text: str) { p.tell("{\"kind\":\"typed\",\"key\":\"$key\",\"text\":\"$text\"}") }
 
+test "two presses on the head of a track ask for its name" {
+    let p = open()
+    for _ in 0..2 {
+        p.at(ui.engine.EV_DOWN, 40.0, DOWN + 10.0)
+        p.at(ui.engine.EV_UP, 40.0, DOWN + 10.0)
+    }
+    assert p.app.dialog is .Some(d) && d.track == "t1" && d.text == "Titles"
+    p.says("dialog", "cancel")
+    assert p.app.dialog is .None
+}
+
+test "a time that is typed for the playhead is gone to, as far as the film goes" {
+    let p = open()
+    let goes = ["0:05", "00:00:02:15", "90:00", " ", "soon"]
+    let to: [i64; 5] = [5000, 2500, 17000, 17000, 17000]
+    for i in 0..5 {
+        p.tell("{\"kind\":\"typed\",\"key\":\"now\",\"text\":\"${goes[i]}\"}")
+        p.tell("{\"kind\":\"done\",\"key\":\"now\"}")
+        assert p.app.playhead == to[i] * 120
+    }
+    assert p.app.note == "Type a time, such as 1:20"
+}
+
+fn words_json(words: str) -> str { "$TEXT,\"params\":{\"content\":\"$words\"}" }
+fn Page.offers_elsewhere(p: Page) -> bool { p.app.panels.any({ one => one.answer.contains("\"key\":\"elsewhere\"") }) }
+
+test "a clip shows its file in the bin, and a word written another way is offered for the other texts" {
+    let p = open()
+    p.tell(FILE_2)
+    p.app.tab = "text"
+    p.choose(clip(1, 2), "reveal")
+    assert p.app.tab == "media" && p.app.lay_out().act == "reveal m2"
+    p.tell_project(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(1, "one", words_json("the rok star"), 0, 2000), clip_json(2, "two", words_json("a rok"), 3000, 2000)])], track_json("m", "", "video", []), [])]))
+    p.press(clip(0, 1))
+    assert !p.offers_elsewhere()
+    p.tell("{\"kind\":\"panel\",\"place\":\"settings\",\"feature\":\"text\",\"does\":\"typed\",\"key\":\"words\",\"text\":\"the rock star\",\"held\":false}")
+    assert p.offers_elsewhere()
+    p.tell("{\"kind\":\"panel\",\"place\":\"settings\",\"feature\":\"text\",\"does\":\"press\",\"key\":\"elsewhere\",\"text\":\"\",\"held\":false}")
+    assert !p.offers_elsewhere() && p.app.scene().clip("c2") is .Some(c) && c.params.text("content") == .Some("a rock")
+}
+
 test "the dialog names a track; Escape and Cancel leave the name alone" {
     let p = open()
     p.press(clip(1, 2))

@@ -407,6 +407,12 @@ export default async function (first, check, { steps }) {
 		await page.key("Space");
 		await page.until(() => !editor.report().playing, "the end", 15000);
 		equal((await page.report()).playhead, 6 * S, "the playhead");
+		// Its last picture stays. Further on there is none.
+		sameColor(await seen("at-the-end"), [0, 0, 255], "at the very end", 24);
+		await page.go(7);
+		await page.wait(300);
+		sameColor(await seen("after-the-end"), [0, 0, 0], "a second later", 8);
+		await page.go(6);
 	});
 
 	await check("the preview goes on after the graphics card went away", async () => {

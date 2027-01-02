@@ -91,15 +91,28 @@ priv fn Editor.stage_parts(s: Editor) -> Vec<Part> {
     match s.settings.kind {
         .Premiere => [text_part("name", "$own: $scene", "title")]
         .AfterEffects => [text_part("name", "$own $scene", "title")]
-        .Resolve => [text_part("whole", time(s.length).text(.Frames, rate), "time"), space_part("left"), text_part("name", scene, "title"), space_part("right"), text_part("now", time(s.playhead).text(.Frames, rate), "time")]
+        .Resolve => [text_part("whole", time(s.length).text(.Frames, rate), "time"), space_part("left"), text_part("name", scene, "title"), space_part("right"), s.now_part(time(s.playhead).text(.Frames, rate))]
         _ => [text_part("name", own, "title")]
     }
+}
+
+/// The time of the playhead, in which another one can be typed.
+const NOW: str = "now"
+
+fn Editor.now_part(s: Editor, shown: str) -> Part { Part { kind: "field", key: NOW, label: s.t("Time of the playhead"), side: shown.clone(), on: true } }
+
+/// Goes to the time that was typed, as far as the film goes. Nothing typed is no time.
+fn Editor.go_to_typed(mut s: Editor) {
+    let text = std.mem.take(mut s.timing)
+    if text.trim().is_empty() { return }
+    let to = tempo.Time.read(text, s.work.project.settings.fps) catch { _ => { s.note = s.t("Type a time, such as 1:20"); return } }
+    s.show_time(std.num.clamp(to.ticks, 0, s.length))
 }
 
 /// The time of the playhead beside the ruler. One program has the number of the frame under it.
 priv fn Editor.time_parts(s: Editor) -> Vec<Part> {
     let rate = s.work.project.settings.fps
-    let out = [text_part("now", time(s.playhead).text(.Frames, rate), "time now")]
+    let out = [s.now_part(time(s.playhead).text(.Frames, rate))]
     if s.settings.kind == .AfterEffects {
         let hundredths = std.f64.round(rate.per_second() * 100.0).to_i64()
         let after = hundredths % 100
@@ -114,7 +127,7 @@ priv fn Editor.card_player(s: Editor) -> Vec<Part> {
     let rate = s.work.project.settings.fps
     let steps = s.style.stands.steps
     let out: Vec<Part> = [
-        text_part("now", time(s.playhead).text(.Frames, rate), "time now")
+        s.now_part(time(s.playhead).text(.Frames, rate))
         text_part("of", "/", "time")
         text_part("whole", time(s.length).text(.Frames, rate), "time")
         space_part("left")
