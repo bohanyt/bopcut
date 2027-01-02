@@ -1054,7 +1054,7 @@ export class Agents {
 		this.links.close();
 		this.sounds.close();
 		this.fonts.close();
-		const ends = [this.small.close(), this.elsewhere.close(), this.templates.idle(), ...running.map(({ done }) => done)];
+		const ends = [this.small.close(), this.elsewhere.close(), this.templates.idle(), this.older.idle(), ...running.map(({ done }) => done)];
 		for (const [key, place] of [...this.#places]) {
 			if (place.busy) ends.push(place.queue);
 			else this.#drop(key);
@@ -1124,14 +1124,17 @@ export class Agents {
 		const asks = '"takeover" takes "id", the id or the folder of a project in the older editor, "newer":true for one that changed there since, and "copy":true to copy files that lie on another disk.';
 		if (!unknown && id === undefined) {
 			const first = await this.older.look();
-			const { projects } = first.seeking ? await this.older.look({ waits: true }) : first;
+			const { projects: open, archived = [] } = first.seeking ? await this.older.look({ waits: true }) : first;
+			const projects = [...open, ...archived];
+			const state = (one) => (one.damaged === "" ? ", damaged there with no earlier version: it can't come" : one.damaged ? ", damaged there: its latest version comes" : "") + (archived.includes(one) ? ", archived there" : "");
 			const nameOf = ({ id, folder }) => (projects.filter((one) => one.id === id).length > 1 ? JSON.stringify(folder) : id);
-			const some = projects.slice(0, 40).map((one) => `${nameOf(one)} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}`);
+			const some = projects.slice(0, 40).map((one) => `${nameOf(one)} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}${state(one)}`);
 			return no([asks, projects.length ? `These are there and not here, the newest first:` : "None is there that is not here.", ...some, ...(projects.length > 40 ? [`and ${projects.length - 40} more`] : [])].join("\n"), { do: "takeover" });
 		}
 		if (unknown || typeof id !== "string" || !id.trim() || [newer, copy].some((one) => typeof one !== "boolean")) return no(asks, { do: "takeover" });
-		const { id: project, made, newer: isNewer, missing = [], fonts = [], unknown: undrawn = [], rules } = await this.older.take(id.trim(), { newer });
+		const { id: project, made, newer: isNewer, missing = [], fonts = [], unknown: undrawn = [], damaged, rules, desk } = await this.older.take(id.trim(), { newer });
 		const lacks = [
+			...(damaged ? [`Its file is damaged in the older editor: this is its latest version, of ${damaged}. What was done after that is lost.`] : []),
 			...(missing.length ? [`Files that are missing there too: ${missing.map((name) => JSON.stringify(name)).join(", ")}.`] : []),
 			...(fonts.length ? [`Fonts that were not found: ${fonts.map((name) => JSON.stringify(name)).join(", ")}. They are looked for at Google Fonts now; until one is here its texts are drawn in another.`] : []),
 			...(undrawn.length ? [`Not drawn here: ${undrawn.join(", ")}.`] : []),
@@ -1151,12 +1154,14 @@ export class Agents {
 			}
 		};
 		const files = await apart();
+		const all = (names, one) => (names.length ? [`${names.length} ${one}${names.length === 1 ? "" : "s"} (${some(names.map((name) => JSON.stringify(name)), 10)})`] : []);
+		if (desk) files.push(`For every project came along: ${[...all(desk.styles, "text style"), ...all(desk.templates, "template"), ...all(desk.packs, "pack")].join(", ")}.`);
 		const how = {
 			new: "It is here now.",
 			over: "The newer one took the place of the one here, which is among its earlier versions.",
 			beside: "The one here was edited, so the newer one came in beside it.",
 		}[made] ?? (isNewer ? 'It was here already and nothing was made. It changed in the older editor since: "newer":true brings that.' : "It was here already and nothing was made.");
-		return { ok: true, do: "takeover", got: { project, made: made || false, ...(isNewer && { newer: true }), ...(missing.length && { missing }), ...(fonts.length && { fonts }) }, text: [how, ...lacks, ...(made && !lacks.length ? ["Nothing is missing."] : []), ...files].join(" ") };
+		return { ok: true, do: "takeover", got: { project, made: made || false, ...(damaged && { damaged }), ...(isNewer && { newer: true }), ...(missing.length && { missing }), ...(fonts.length && { fonts }) }, text: [how, ...lacks, ...(made && !lacks.length ? ["Nothing is missing."] : []), ...files].join(" ") };
 	}
 
 	// An agent's seat at a project
