@@ -238,8 +238,8 @@ const PARTS = {
 				await page.locator(`a[href*="${told.project}"]`).first().click();
 				await isOpen();
 			}
-			// A large one: it still goes on when somebody closes the window.
-			await askExport("1080");
+			// A large one: it still goes on when somebody closes the window, or has answered the uninstaller.
+			await askExport("1440");
 			const again = page.locator("#export").getByRole("button", { name: "Export again", exact: true });
 			if (await again.isVisible()) await again.click();
 			await page.locator("#export .go").click();
