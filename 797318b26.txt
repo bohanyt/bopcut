@@ -207,5 +207,8 @@ red sound effects 7s
     | FAILS  time for a second of sound, all eight: 126.2 ms (0 to 120)
     | 1 of 169 failed
 green sound noise 3s
+green sound loudness 5s
+green sound stretch 7s
+green sound listen 3s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
