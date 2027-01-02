@@ -158,6 +158,9 @@ pub fn Editor.back_to(mut s: Editor, to: u64) {
     if s.scene().find_clip(through_clip).is_some() { let _ = s.picked.insert(through_clip) }
 }
 
+/// Whether Escape has nothing else to let go of in a compound clip.
+fn Editor.leaves_scene(s: Editor) -> bool { s.path.len() > 1 && s.picked.is_empty() && s.noted.is_none() && s.renaming.is_none() }
+
 /// Plays parts of a scene one after another, each as from and to. The scene is opened for it.
 fn Editor.play_parts(mut s: Editor, scene: str, parts: Vec<i64>) {
     if s.work.project.scene(scene).is_none() { return }

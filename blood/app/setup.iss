@@ -599,6 +599,7 @@ begin
 	DeleteFile(Data + '\window-log.txt');
 	DeleteFile(Data + '\window-place.txt');
 	DeleteFile(Data + '\window-saved-in.txt');
+	DeleteFile(Data + '\window-exports.txt');
 	DeleteFile(Data + '\log.txt');
 	DeleteFile(Data + '\log.txt.old');
 	DeleteFile(Data + '\tools-wanted.json');

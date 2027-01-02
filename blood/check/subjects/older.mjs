@@ -1,0 +1,137 @@
+// The projects of the editor before this one on the first page, in the editor as it is started (app/app.js): a place of
+// their own, one press that brings one here and opens it, a line on one that changed there since, and where its folder is.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { start } from "../../app/app.js";
+import { Tools } from "../../app/tools.js";
+import { everything, presentIn } from "../../server/tests/older-kit.mjs";
+import { equal } from "../lib/checks.mjs";
+
+const program = fileURLToPath(new URL("../../", import.meta.url));
+export const seconds = 120;
+
+export default async function (page, check) {
+	if (!process.env.CORE_WASM) {
+		await check("the editor starts", () => {
+			throw Error("CORE_WASM is not set: see check/run.mjs");
+		});
+		return;
+	}
+	const { tab } = page;
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "older-")).replaceAll("\\", "/");
+	const [data, there, film] = [`${folder}/new`, `${folder}/their files`, process.env.FILM || `${folder}/film.mp4`];
+	if (!process.env.FILM) execFileSync(process.env.BLOOD_FFMPEG ?? "ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:d=2", "-pix_fmt", "yuv420p", film]);
+	const NAMES = ["Harbour walk", "Cat on the piano", "Birthday", "A very long name for a small film about a garden in the rain", "Old test"];
+	const day = (n) => new Date(Date.UTC(2026, 2, 20 - n, 12));
+	for (const [n, name] of NAMES.entries()) {
+		const made = await presentIn(there, (project) => Object.assign(project.metadata, { name, duration: (70 + n * 31) * 120000 }), `film-${n}`);
+		fs.copyFileSync(film, `${there}/projects/film-${n}/media/${made.file}.mp4`);
+		fs.utimesSync(`${there}/projects/film-${n}/project.json`, day(n), day(n));
+	}
+	const before = process.env.BOPENCUT_DATA;
+	process.env.BOPENCUT_DATA = there;
+	// No question for a tool stands over the page.
+	const tools = new Tools({ data, get: {}, say() {} });
+	const core = process.env.CORE_WASM;
+	const editor = await start({ data, tools, port: 0, program, modules: { core, editor: path.join(program, "web/editor.wasm") }, packages: path.join(program, "web/node_modules") });
+	const home = `${editor.at}/`;
+	const rows = tab.locator("#older li button");
+	const inEditor = () => page.until(() => window.editor?.seat?.()?.online, "the editor", 30000);
+	const speak = (lang) => tab.evaluate((lang) => localStorage.setItem("editor.settings", JSON.stringify({ style: "", upper: 0, bin: 0, settings: 0, given: [], taken: [], lang })), lang);
+	const fits = () => tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+	try {
+		await check("they stand in a place of their own, the newest first, and a press on its head folds it", async () => {
+			const seen = await everything(there, true);
+			await tab.goto(home);
+			await speak("en");
+			await tab.reload();
+			await rows.first().waitFor();
+			equal(await tab.locator("#older h2").textContent(), "Still in the older editor", "its head");
+			equal((await rows.locator("b").allTextContents()).join("|"), NAMES.slice(0, 4).join("|"), "the first four");
+			equal(await tab.locator("#list li").count(), 0, "projects in the list");
+			equal(await fits(), true, "nothing is wider than the page");
+			await page.look("there");
+			await tab.getByRole("button", { name: "Show all (5)" }).click();
+			equal(await rows.count(), 5, "all of them");
+			await tab.locator("#older summary").click();
+			equal(await rows.first().isVisible(), false, "folded");
+			await tab.reload();
+			await tab.locator("#older summary").waitFor();
+			equal(await rows.first().isVisible(), false, "still folded");
+			await tab.locator("#older summary").press("Enter");
+			equal(JSON.stringify(await everything(there, true)) === JSON.stringify(seen), true, "their folder is as it was");
+		});
+
+		await check("one press brings one here with its video and opens it, and it is no longer among them", async () => {
+			const seen = await everything(there, true);
+			await rows.first().click();
+			await tab.waitForURL(/shared=film-0/, { timeout: 20000 });
+			await inEditor();
+			await page.until(() => editor.report().clips > 0, "its clips", 15000);
+			const files = await (await fetch(`${editor.at}/media/film-0`)).json();
+			equal(files.files.map(({ name, missing }) => `${name} ${!!missing}`).join(), "My film_ part 1.mp4 false", "its files");
+			equal(JSON.stringify(await everything(there, true)) === JSON.stringify(seen), true, "their folder is as it was");
+			await tab.goto(home);
+			await tab.locator('#list [data-id="film-0"]').waitFor();
+			await rows.first().waitFor();
+			equal(await rows.locator("b").first().textContent(), NAMES[1], "the next one is first");
+		});
+
+		const change = (name) => {
+			const at = `${there}/projects/film-0/project.json`;
+			fs.writeFileSync(`${at}.tmp`, fs.readFileSync(at, "utf8").replace(/"name":"Harbour[^"]*"/, `"name":"${name}"`));
+			fs.renameSync(`${at}.tmp`, at);
+		};
+		const line = tab.locator('#list [data-id="film-0"] .changed');
+		await check("one that changed there says so, and its press puts the newer one in its place", async () => {
+			change("Harbour walk, longer");
+			await tab.goto(home);
+			await line.waitFor();
+			equal((await line.locator("*").allTextContents()).join("|"), "Newer in the older editor|Update", "the line");
+			await page.look("changed");
+			await line.getByRole("button").click();
+			await tab.locator("#list .name", { hasText: "Harbour walk, longer" }).waitFor();
+			equal(await line.count(), 0, "the line");
+			equal(await tab.locator("#list li").count(), 1, "projects");
+		});
+
+		await check("one that was edited here stays, and the button says that the newer one comes beside it", async () => {
+			await fetch(`${editor.at}/projects/film-0`, { method: "POST", headers: { origin: editor.at }, body: JSON.stringify({ name: "Mine" }) });
+			change("Harbour walk, the end");
+			await speak("id");
+			await tab.setViewportSize({ width: 390, height: 844 });
+			await tab.goto(home);
+			await line.waitFor();
+			equal((await line.locator("*").allTextContents()).join("|"), "Ada yang lebih baru di editor lama|Tambah di sampingnya", "the line");
+			equal(await tab.locator("#older h2").textContent(), "Masih di editor lama", "its head");
+			equal(await fits(), true, "nothing is wider than the phone");
+			await page.look("phone");
+			await line.getByRole("button").click();
+			await tab.locator('#list [data-id="film-0-again"]').waitFor();
+			equal((await tab.locator("#list .name").allTextContents()).includes("Mine"), true, "the one that was edited");
+			equal(await line.count(), 0, "the line");
+		});
+
+		await check("Setup names the folder and how many lie there", async () => {
+			await tab.setViewportSize({ width: 1280, height: 720 });
+			await speak("en");
+			await tab.goto(`${home}?tab=setup`);
+			const box = tab.locator("#cards .card", { hasText: "The older editor" });
+			await box.waitFor();
+			equal(await box.locator("b").first().textContent(), there, "where it is");
+			equal(await box.locator("small").first().textContent(), "Projects: 5", "how many");
+			await box.scrollIntoViewIfNeeded();
+			await page.look("setup");
+		});
+	} finally {
+		if (before === undefined) delete process.env.BOPENCUT_DATA;
+		else process.env.BOPENCUT_DATA = before;
+		await tab.goto("about:blank");
+		await editor.stop();
+		fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+	}
+}

@@ -77,7 +77,7 @@ export class Sources {
 		this.threeD = space?.({ ...more, exact, flat, standing, soon: this.soon, arrived: (isStill) => (isStill ? this.#stills : this.#arrived) }) ?? null;
 		for (const one of [this.texts, this.graphics, this.emoji, this.videos, this.threeD]) if (one) one.firsts = this.firsts;
 		// The player calls these by themselves.
-		for (const name of ["begin", "layer", "cutout", "plate", "picture", "lut", "space"]) this[name] = this[name].bind(this);
+		for (const name of ["begin", "layer", "cutout", "plate", "picture", "lut", "space", "hasLetters"]) this[name] = this[name].bind(this);
 	}
 
 	#stillCame() {
@@ -121,7 +121,7 @@ export class Sources {
 	/** Whether the fonts of its masks are here. The drawer sets their letters by itself, once: not before that. */
 	hasLetters(read) {
 		const written = (read.look?.masks ?? []).filter((mask) => mask.kind === "text");
-		return !written.map((mask) => mask.settings.all()).filter((settings) => !this.texts.has(settings, settings.content ?? "")).length;
+		return !written.map((mask) => mask.settings.all()).filter((settings) => !this.texts.has(settings, settings.content ?? "", true)).length;
 	}
 
 	/** The picture of a layer of the reader that stands in `frame`. */

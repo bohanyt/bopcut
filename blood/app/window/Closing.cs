@@ -35,6 +35,8 @@ sealed class Closing
 	readonly Func<WebView2> page;
 	readonly Saving saving;
 	bool isAsking, isWaiting, isShuttingDown, mayGo;
+	/// <summary>What was waited for last, for the log.</summary>
+	string waitedFor = "";
 
 	/// <summary>`page` is the view while it shows the editor, else null.</summary>
 	public Closing(Form window, Func<WebView2> page, Saving saving)
@@ -117,6 +119,8 @@ sealed class Closing
 		for (int i = 0; i < 2; i++)
 		{
 			string what = await Going(false);
+			if (what != waitedFor) Program.Log(what == "" ? "Nothing goes on any more" : $"It waits to close: {what}");
+			waitedFor = what;
 			if (what == Lost) return true;
 			if (what != "") return false;
 			await Task.Delay(300);
@@ -167,7 +171,7 @@ sealed class Closing
 		{
 			string[] said = (await asked).Trim('"').Split(' ');
 			if (said.Length < 2) return "";
-			Program.Indonesian = said[0] == "id";
+			Program.Speak(said[0]);
 			// A newer page may know of more than this window.
 			return said[1] == "" || Words.ContainsKey(said[1]) ? said[1] : "busy";
 		}

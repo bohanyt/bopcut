@@ -25,6 +25,7 @@ body.fingers {
 .fingers :is(#tabs, #title) { padding: 0 4px; touch-action: pan-x; }
 .fingers :is(#tabs, #title) button[role="tab"] { min-width: 44px; padding: 0 12px; font-size: var(--text); letter-spacing: 0; }
 .fingers #player button.signed { width: 48px; height: 44px; }
+.fingers :is(#player, #corner, #stage) input.time { height: 42px; }
 .fingers #player svg.sign { width: 20px; height: 20px; }
 .fingers #player .levels .meter { margin-right: 52px; }
 .fingers :is(#bar, #corner) button.signed, .fingers #bar.upright button.signed { width: 44px; height: 44px; }
@@ -133,6 +134,7 @@ body.fingers {
 
 .phone #player { gap: 0; padding: 0 4px 0 12px; }
 .phone #player .time { flex: 1 1 0; min-width: 0; font-size: 12px; letter-spacing: -0.02em; }
+.phone #player input.time { flex: none; margin-right: 4px; }
 .phone #player .space { flex: 1 1 0; display: none; }
 .phone #player [data-key="play"] { position: absolute; left: calc(50% - 24px); }
 .phone #player [data-key="view"] { position: static; }

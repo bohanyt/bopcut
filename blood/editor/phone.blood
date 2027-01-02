@@ -115,7 +115,8 @@ fn Editor.drawer_room(s: Editor) -> Room {
 /// Under the preview: the time, play in the middle, and what is needed all the time.
 fn Editor.phone_player(s: Editor) -> Vec<Part> {
     [
-        text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time")
+        s.now_part(clock_text(s.playhead))
+        text_part("whole", "/ ${clock_text(s.length)}", "time")
         s.tool_part("play")
         space_part("room")
         s.tool_part("undo")

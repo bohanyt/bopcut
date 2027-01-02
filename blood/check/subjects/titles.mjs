@@ -80,8 +80,9 @@ export default async function (first, check) {
 		await tab.mouse.click(...(await middleOf("#preview")));
 		await page.wait(300);
 		const [written] = await texts();
-		// Escape takes back what was typed: written once more, and left by a press beside it.
-		equal(written.params.content, params.content, "the words after Escape");
+		equal(written.params.content, LONG, "the words after Escape");
+		await page.key("Control+z");
+		equal((await texts())[0].params.content, params.content, "the words after undo");
 		await twice(spot);
 		await tab.keyboard.type(LONG);
 		await page.press("Text", "#tabs");

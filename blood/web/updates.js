@@ -1,13 +1,17 @@
 // Newer versions of the editor, as a page has them: a quiet sign, what a press on it says, and what the page does while
 // the editor changes (app/updates-http.js). It asks for nothing in an editor that looks for no newer versions, and says
 // what it does that must not be cut off (`holdUpdate`).
+import { PAGE } from "./before-close.js";
 import { inWords } from "./refusals.js";
 import { styleTools } from "./tools.js";
 import { say } from "./words.js";
 
 const ADDRESS = new URL("../updates", import.meta.url).href;
 /** The editor's server says it in a header of its pages (app/pages.js). */
-export const hasUpdates = !!globalThis.performance?.getEntriesByType?.("navigation")[0]?.serverTiming?.some(({ name }) => name === "updates");
+const serverSays = (what) => !!globalThis.performance?.getEntriesByType?.("navigation")[0]?.serverTiming?.some(({ name }) => name === what);
+export const hasUpdates = serverSays("updates");
+/** Who ends this editor, for an update or with its window, asks there what goes on. A website has nobody to ask. */
+const GOING = serverSays("going") && new URL("../going", import.meta.url).href;
 /** How often is asked how far it is while the editor changes, in milliseconds, and how long it may be away. */
 const OFTEN = 500;
 const PATIENCE = 120000;
@@ -65,12 +69,11 @@ export const lookForUpdate = () => {
 };
 let looking = null;
 
-const PAGE = crypto.randomUUID();
 const held = new Map();
-/** Says that something runs that an update must not cut off. Answers what says that it is over. */
+/** Says that something runs that an update, or the end of the editor, must not cut off. Answers what says that it is over. */
 export function holdUpdate(what) {
-	if (!hasUpdates) return () => {};
-	const tell = (on) => navigator.sendBeacon(ADDRESS, JSON.stringify({ hold: what, page: PAGE, on }));
+	if (!GOING) return () => {};
+	const tell = (on) => navigator.sendBeacon(GOING, JSON.stringify({ hold: what, page: PAGE, on }));
 	const all = held.get(what) ?? { count: 0, timer: null, tell };
 	held.set(what, all);
 	if (!all.count++) {
@@ -92,7 +95,7 @@ export function heldWhile(what, work) {
 	const letGo = holdUpdate(what);
 	return work.finally(letGo);
 }
-if (hasUpdates) addEventListener("pagehide", () => held.forEach(({ tell }) => tell(false)));
+if (GOING) addEventListener("pagehide", () => held.forEach(({ tell }) => tell(false)));
 
 /** Nothing is taken from under a hand that holds something. */
 let isDown = false;

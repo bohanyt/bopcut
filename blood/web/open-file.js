@@ -63,9 +63,52 @@ export async function isCutOff(file) {
 	return file.size > 0;
 }
 
+/** What a file is by its ending, where the computer knows no kind for it, as many do for recordings of a phone or a camera. */
+const ENDINGS = { video: /\.(mp4|m4v|mov|qt|webm|mkv|avi|3gp|3g2|mts|m2ts|ts|mpe?g|wmv|flv)$/i, audio: /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|aiff?)$/i, image: /\.(jpe?g|jfif|png|webp|gif|avif|bmp|svg)$/i };
+function kindOf({ type, name }) {
+	const [kind] = type.split("/");
+	return ENDINGS[kind] ? kind : Object.keys(ENDINGS).find((one) => ENDINGS[one].test(name));
+}
+
+/** How the files begin that hold videos and sounds. Another one is none, whatever it is called. */
+const BEGINNINGS = [/^....(ftyp|wide|mdat|moov|free|skip|pnot)/s, /^\x1aE\xdf\xa3/, /^(RIFF|FORM|OggS|fLaC|ID3|FLV|\.RMF)/, /^0&\xb2u/, /^\0\0\x01[\xb3\xba]/, /^G/, /^....G/s, /^\xff[\xe0-\xff]/];
+const beginsAs = async (file) => String.fromCharCode(...new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+
+/** Whether a video file has pictures in it, where the browser shows none: it plays the sound of a kind it can't draw. */
+async function hasPicture(file) {
+	const read = async (from, to) => new TextDecoder("latin1").decode(await file.slice(from, to).arrayBuffer());
+	if (!BEGINNINGS[0].test(await beginsAs(file))) return /\bV_/.test(await read(0, 1 << 20));
+	for (let at = 0, n = 0; at + 16 <= file.size && n < 10000; n++) {
+		const view = new DataView(await file.slice(at, at + 16).arrayBuffer());
+		const size = view.getUint32(0);
+		const long = size === 1 ? Number(view.getBigUint64(8)) : size || file.size - at;
+		if (String.fromCharCode(...new Uint8Array(view.buffer, 4, 4)) === "moov") return (await read(at, at + Math.min(long, 64 << 20))).includes("vide");
+		if (long < 8) return false;
+		at += long;
+	}
+	return false;
+}
+
+/** As `openFile`, where there is a server: `{ remake: true }` for a video or a sound that only FFmpeg can read (server/playable.js). */
+export async function openOrRemake(file) {
+	const kind = kindOf(file);
+	try {
+		const opened = await openFile(file);
+		if (kind !== "video" || opened.what !== "sound" || !(await hasPicture(file))) return opened;
+		URL.revokeObjectURL(opened.url);
+	} catch (error) {
+		const begins = ["video", "audio"].includes(kind) && (await beginsAs(file));
+		if (!begins || !BEGINNINGS.some((one) => one.test(begins)) || (await isCutOff(file))) throw error;
+	}
+	return { remake: true };
+}
+
+/** What is said while that is made. */
+export const remaking = ({ name }) => say(`${name}: making a copy that plays here`, `${name}: dibuatkan salinan yang bisa diputar di sini`);
+
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
-	const kind = file.type.split("/")[0];
+	const kind = kindOf(file);
 	if (isTable(file)) {
 		if (!/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await file.text())) throw Error(say("it has no table of colors", "tidak ada tabel warna di dalamnya"));
 		return { id: crypto.randomUUID(), name: file.name, what: "lut", url: URL.createObjectURL(file) };
@@ -77,7 +120,7 @@ export async function openFile(file) {
 		if (!facts) throw Error(say("it is no Lottie animation that can be read", "ini bukan animasi Lottie yang bisa dibaca"));
 		return { id: crypto.randomUUID(), name: file.name, what: "image", seconds: PICTURE, url: URL.createObjectURL(file), width: facts.width, height: facts.height };
 	}
-	if (!["image", "video", "audio"].includes(kind))
+	if (!kind)
 		throw Error(say("this kind of file is not supported", "jenis file ini tidak didukung"));
 	const url = URL.createObjectURL(file);
 	const id = crypto.randomUUID();

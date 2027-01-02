@@ -213,6 +213,8 @@ jobs:
             subjects: alone kept kept-list scrub
           - part: website
             subjects: visitor large
+          - part: newcomer
+            subjects: newcomer
           - part: firefox
             subjects: firefox
     steps:
