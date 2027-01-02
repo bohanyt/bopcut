@@ -18,6 +18,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
 | `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
 | `cutout.js` | `Cutouts`: a picture and what is kept of it, always of one moment |
+| `yuv.js` | a picture of a 2D canvas as a frame for the encoder, in the colours of an HD video: without a card the file would have others, and another contrast from one picture to the next |
 | `breaks.js` | Breaks in long work, so that the computer stays usable |
 | `look.js` | `lookThrough`: a finished file beside its timeline |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |

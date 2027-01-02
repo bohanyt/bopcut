@@ -11,6 +11,7 @@ import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
 import { openTarget } from "../web/sources/target.js";
+import { planesOf } from "../web/sources/yuv.js";
 import { scriptLines, withCodes } from "../web/script-lines.js";
 import { TOPS, Tops } from "../web/tops.js";
 
@@ -280,6 +281,17 @@ test("an export that is stopped takes its empty file along, and never the film a
 		await target.giveUp(Error("stopped"));
 		assert.equal(size, left, `${before} bytes before, ${meanwhile} at the end`);
 	}
+});
+
+test("a picture becomes that of an HD video: light from 16 to 235, and one colour for four points", () => {
+	const of = (...points) => [...planesOf({ data: Uint8ClampedArray.from(points.flatMap((point) => [...point, 255])), width: 2, height: points.length / 2 })];
+	const four = (point) => of(point, point, point, point);
+	assert.deepEqual(four([0, 0, 0]), [16, 16, 16, 16, 128, 128]);
+	assert.deepEqual(four([255, 255, 255]), [235, 235, 235, 235, 128, 128]);
+	assert.deepEqual(four([255, 0, 0]), [63, 63, 63, 63, 102, 240]);
+	assert.deepEqual(four([0, 255, 0]), [173, 173, 173, 173, 42, 26]);
+	assert.deepEqual(four([0, 0, 255]), [32, 32, 32, 32, 240, 118]);
+	assert.deepEqual(of([255, 0, 0], [0, 0, 255], [0, 0, 255], [255, 0, 0]), [63, 32, 32, 63, 171, 179]);
 });
 
 test("the window is told before its file is written to, and one that says nothing afterwards keeps no export waiting", async (t) => {

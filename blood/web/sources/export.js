@@ -3,7 +3,8 @@
 //
 //   const made = await exportFilm({ width, height, fps, seconds, picture, mix, writable, signal, progress });
 //
-// `picture(seconds, index)` draws the frame of that moment and answers what holds it: a canvas, or a VideoFrame.
+// `picture(seconds, index)` draws the frame of that moment and answers what holds it: a canvas, or a VideoFrame. Of a 2D
+// canvas the frame is made here, see yuv.js.
 // `mix` is a `Mix` (sound.js), or nothing for a film without sound. The bytes go to `file`, the handle of a
 // file the person chose, or to `writable`, a stream, as they are made; without either the film is kept in
 // memory and comes back as `made.bytes`.
@@ -15,6 +16,7 @@
 
 import { AudioBufferSource, BufferTarget, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, VideoSample, VideoSampleSource, WebMOutputFormat } from "mediabunny";
 import { openTarget } from "./target.js";
+import { frameOf } from "./yuv.js";
 
 /** The kinds of picture and sound each file is asked for, the one every player reads first. */
 const FILES = {
@@ -26,6 +28,9 @@ const KEY_EVERY = 2;
 /** The mix may be this many seconds ahead of the pictures, so that neither waits in memory for the other. */
 const SOUND_AHEAD = 30;
 const NAMES = { avc: "H.264", hevc: "H.265", vp8: "VP8", vp9: "VP9", av1: "AV1", aac: "AAC", opus: "Opus" };
+
+/** The 2D context of a canvas, or null for what is none. */
+const inkOf = (image) => (image instanceof OffscreenCanvas || (typeof HTMLCanvasElement === "function" && image instanceof HTMLCanvasElement) ? image.getContext("2d") : null);
 
 const stopped = (signal) => signal?.reason ?? new DOMException("The export was stopped.", "AbortError");
 
@@ -68,7 +73,7 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 	const [w, h] = [width + (width % 2), height + (height % 2)];
 	let even = null;
 	if (w !== width || h !== height) {
-		even = new OffscreenCanvas(w, h).getContext("2d");
+		even = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
 		notes.push(`The picture is ${w} by ${h} pixels, not ${width} by ${height}: a video needs an even number each way.`);
 	}
 
@@ -132,6 +137,8 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 				image = even.canvas;
 			}
 			// A canvas is copied here, so it may be drawn on again; a VideoFrame becomes the sample's and goes with it.
+			const ink = inkOf(image);
+			if (ink) image = frameOf(ink.getImageData(0, 0, w, h));
 			const sample = new VideoSample(image, { timestamp: time, duration: 1 / fps });
 			try {
 				from = performance.now();

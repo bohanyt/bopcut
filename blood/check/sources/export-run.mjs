@@ -24,7 +24,7 @@ const db = (ratio) => 20 * Math.log10(ratio);
 
 /** What another program says of a file, or null where it is not installed. */
 function probe(name) {
-	const out = spawnSync("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "stream=codec_type,codec_name,nb_read_frames,duration,sample_rate,channels,width,height:format=duration", "-of", "json", path.join(scratch, "out", name)], { encoding: "utf8" });
+	const out = spawnSync("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "stream=codec_type,codec_name,nb_read_frames,color_range,color_space,duration,sample_rate,channels,width,height:format=duration", "-of", "json", path.join(scratch, "out", name)], { encoding: "utf8" });
 	if (out.error || out.status !== 0) return null;
 	return JSON.parse(out.stdout);
 }
@@ -55,6 +55,7 @@ try {
 			const picture = told.streams.find((s) => s.codec_type === "video");
 			const sound = told.streams.find((s) => s.codec_type === "audio");
 			t.check(Number(picture?.nb_read_frames) === 90 && Math.abs(Number(told.format.duration) - 3) < 0.05 && !!sound && Math.abs(Number(sound.duration) - 3) < 0.07, "another program reads 90 frames and 3 seconds of picture and sound", JSON.stringify(told));
+			t.check(picture?.color_range === "tv" && picture.color_space === "bt709", "its light goes from 16 to 235 and its colours are those of an HD video, as every player expects", `${picture?.color_range}, ${picture?.color_space}`);
 		}
 	});
 

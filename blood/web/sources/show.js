@@ -101,7 +101,7 @@ class Exact {
 		this.isClear = transparent;
 		this.canvas = new OffscreenCanvas(width, height);
 		this.isRead = canRead(device);
-		this.context = this.canvas.getContext(this.isRead ? "webgpu" : "2d");
+		this.context = this.canvas.getContext(this.isRead ? "webgpu" : "2d", this.isRead ? undefined : { willReadFrequently: true });
 		if (this.isRead) this.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: transparent ? "premultiplied" : "opaque" });
 		this.sources = new Sources({ address, exact: true, space, photoBytes });
 		this.sources.scale = width / film.width;
@@ -164,6 +164,11 @@ class Exact {
 			spent("reading");
 		}
 		return this.canvas;
+	}
+
+	/** Whether a canvas that `draw` answered lies on the card. */
+	isOnCard(canvas) {
+		return this.isRead && canvas === this.canvas;
 	}
 
 	close() {
@@ -570,10 +575,11 @@ export class Show {
 				seconds,
 				signal,
 				progress: progress && ((part) => progress(done + (1 - done) * part)),
-				// Of the canvas a VideoFrame is made on the card: nothing is copied out and in again.
 				picture: async (at) => {
 					await drawing?.();
-					return new VideoFrame(await exact.draw(from + at), { timestamp: 0, alpha: "discard" });
+					const canvas = await exact.draw(from + at);
+					// Of the card's canvas a VideoFrame is made there: nothing is copied out and in again.
+					return as === "gif" || exact.isOnCard(canvas) ? new VideoFrame(canvas, { timestamp: 0, alpha: "discard" }) : canvas;
 				},
 				mix: heard,
 			};
