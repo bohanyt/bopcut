@@ -162,7 +162,7 @@ test "an agent can take the middle out of a recording that a person moved and tr
     assert (try delete_asked(parts, agent, mut fresh(), [ids[0].clone()])) is .Err(.Persons { .. })
     assert (try delete_asked(parts, agent, mut fresh(), [ids[2].clone()])) is .Err(.Persons { .. })
     assert !has(after(parts, delete_asked(parts, agent, mut fresh(), [ids[1].clone()])?)?, ids[1])
-    // What makes the clip anew, as shorter pauses or another take, is not in the way of itself.
+    // What makes the clip anew, as the faces of a stream, is not in the way of itself.
     assert !has(after(s, delete(s, agent, mut fresh(), ["d"])?)?, "d")
 }
 
