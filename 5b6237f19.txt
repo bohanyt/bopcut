@@ -1,5 +1,13 @@
 try-w5-safe2 5b6237f1985a4f2d1baffb452d7cc71150f36501 running 2027-01-02T05:31:08Z -
+not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 0s
 green packages beside the page 0s
 green native shell editor 44s
 green build server modules 39s
+green build page module 157s
+green pack for a website 0s
+green exports 0s
+green wants 0s
+green layout 0s
+green frames without a page 0s
+green page test 2s
