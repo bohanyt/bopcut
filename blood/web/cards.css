@@ -495,8 +495,7 @@
 .cards #details:has([data-key="nothing"]) { flex: 1; flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: 10px; padding: 16px; border: 0; }
 .cards #details:has([data-key="nothing"]) .empty { opacity: 1; font-size: 12.6px; line-height: 1.4; }
 /* Several clips are selected: what can be set for all of them stands right under how many they are. */
-.cards #details:has([data-key="nothing"]):not(:has(.head)) { flex: none; padding: 10px 12px; }
-.cards #details:not(:has(.head)) .empty { min-height: 0; }
+.cards #details:has([data-key="hint"]) { flex: none; justify-content: flex-start; }
 .cards #details .empty.head { color: var(--ink); font: 500 18px var(--letters); }
 /* Its picture: a card with two sliders. */
 .cards #details .empty.head::before { content: ""; display: block; width: 40px; height: 40px; margin: 0 auto 14px; background: var(--quiet); opacity: 0.75; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='2.5' width='19' height='19' rx='4.5'/%3E%3Ccircle cx='8.5' cy='8.5' r='1.6'/%3E%3Cpath d='M10.1 8.5H17M7 15.5h6.9'/%3E%3Ccircle cx='15.5' cy='15.5' r='1.6'/%3E%3C/svg%3E") center / contain no-repeat; }
