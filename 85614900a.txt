@@ -16,3 +16,4 @@ green subject daily 30s
 green scripts 80s
 green subject daily-film 89s
 green subject keys 23s
+green subject box 116s  (second try; the first: FAIL  with 3,000 clips in view it works too, and what comes after is quick  (525 clips, 121 pictures: work 49.2 / 70.5 / 135.2 ms, between them 50.1 / 83.4 / 149.9 ms (middle / 95% / worst); message 14.5, frame 27.8, drawing 9.3, page 1.1; let go 175 ms, a move of the playhead 102, Delete 194, a mov; 13 checks, 1 failed, 53 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz)
