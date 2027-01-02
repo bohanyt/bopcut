@@ -48,6 +48,7 @@ node check/exports.mjs                            # the module has what the page
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
 PART=1/3 node check/run.mjs                       # the first of three parts of the subjects, as the build server shares them
+node check/frames/run.mjs                         # the preview beside the exported file, picture by picture (see its first lines)
 CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```

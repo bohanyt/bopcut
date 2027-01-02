@@ -1,0 +1,97 @@
+name: Blood frames
+
+# What one sees while editing is what comes out (blood/check/frames): made-up films drawn as the preview does and exported,
+# picture by picture and sound by sound; then a few of them through the whole page.
+on:
+  workflow_dispatch:
+    inputs:
+      names:
+        description: Names of films or groups, such as "effect- sounds", or all; else the 25 that tell most
+        default: ''
+  push:
+    branches: [gpu-drawer, blood-gabung, blood-joined, blood-drawer]
+    paths: ['blood/web/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/web/space/**', 'blood/web/sound/**', 'blood/check/frames/**', '.github/workflows/blood-frames.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-frames-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood
+
+jobs:
+  frames:
+    name: the preview beside the file
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --use-vulkan=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Name the folders
+        run: |
+          echo "SCRATCH=$RUNNER_TEMP/frames" >> "$GITHUB_ENV"
+          echo "BLOOD_DB=$RUNNER_TEMP/blood-db" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT=$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PACKAGES=$RUNNER_TEMP/driver/node_modules" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/frames"
+
+      - name: Install the browser driver, three.js, the readers of files, fonts and a software Vulkan
+        run: |
+          of() { node -p "JSON.parse(fs.readFileSync('web/$1/package.json', 'utf8')).dependencies['$2']"; }
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 "mediabunny@$(of sources mediabunny)" "@lottiefiles/dotlottie-web@$(of sources @lottiefiles/dotlottie-web)" "three@$(of space three)"
+          sh check/packages.sh fonts-liberation fonts-noto-core fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ffmpeg
+          google-chrome --version || true
+
+      - name: Build the module
+        run: |
+          sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
+          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core.wasm"
+
+      - name: Make the media
+        run: sh check/frames/make-media.sh
+
+      - name: Compare
+        run: |
+          set -o pipefail
+          node check/frames/run.mjs $NAMES 2>&1 | tee "$SCRATCH/frames.txt"
+        env:
+          NAMES: ${{ inputs.names }}
+
+      - name: Build the page and its server
+        if: inputs.names == ''
+        run: |
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
+          blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
+          blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/steps.wasm"
+          mkdir -p web/vendor/three/build web/vendor/three/examples web/vendor/dotlottie
+          cp "$PACKAGES/mediabunny/dist/bundles/mediabunny.mjs" web/vendor/
+          cp "$PACKAGES"/three/build/three.module.js "$PACKAGES"/three/build/three.core.js web/vendor/three/build/
+          cp -r "$PACKAGES/three/examples/jsm" web/vendor/three/examples/
+          cp "$PACKAGES"/@lottiefiles/dotlottie-web/dist/index.js "$PACKAGES"/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm web/vendor/dotlottie/
+
+      - name: Compare the window with the file
+        if: inputs.names == ''
+        run: node check/run.mjs seen
+        env:
+          CORE_WASM: ${{ runner.temp }}/steps.wasm
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-frames
+          path: |
+            ${{ runner.temp }}/frames/frames.txt
+            blood/check/pictures
+          retention-days: 3
+          if-no-files-found: ignore

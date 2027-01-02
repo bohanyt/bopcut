@@ -256,3 +256,5 @@ In [`blood/check/sources`](../../check/sources), all in Chrome with made-up medi
   is told. Its edge lies within a pixel of the one in the picture, also cropped, mirrored, kept steady, turned, and in the preview at half size
 - `light`: large pictures without light copies and with them: which one shows when, the same frame in both, memory
 - `hour`: a film of an hour with 600 clips and 2,000 captions beside one of a minute: opening, jumps, playing, an edit, two minutes of its export, memory
+
+In [`blood/check/frames`](../../check/frames), by the workflow `blood-frames`: **what one sees is what comes out**. A program makes films of every effect, mask, blend, transition, text, shape, speed, scene, size and frame rate, and two at a time on the same pixels (600 in all). Each is drawn as the preview does it, large and small, standing and played, and written to a file that ffmpeg reads; `run.mjs` compares pictures and sounds and says which limits it holds them to. Without names it takes the 25 films that tell most. The subject `seen` of `check/run.mjs` does the same once through the whole page.

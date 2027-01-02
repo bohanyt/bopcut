@@ -12,6 +12,7 @@
 //   SITE         for `alone`, `kept`, `kept-list` and `visitor`: the folder of app/pack-web.mjs. Without it the
 //                files as they lie here, and `visitor` fails. SITE_UNDER is one made with `--under try`
 //   BIG          for `large`: a video of about 1 GB and at least 110 seconds
+//   SCRATCH      for `seen`: a folder with the media of check/frames/make-media.sh
 //   THING        for `film`: the same with a small thing going across it
 //   FACE         for `film`: the made-up face that `measure/write-film.mjs` writes
 //   CHROME_ARGS  more switches for Chrome, for example for WebGPU without a graphics card
@@ -38,7 +39,7 @@ const all = fs
 	.readdirSync(path.join(here, "subjects"))
 	.map((file) => path.basename(file, ".mjs"));
 /** Those that need WebGPU. */
-const DRAWN = ["film", "cameras", "hearing", "models", "parts", "motions", "phone-film", "daily-film", "stills", "lottie", "waved", "soundwork", "dropped", "stored", "heard-words", "upright", "together-film", "alone", "kept", "kept-list", "visitor", "large", "firefox", "marks", "from-link", "titles", "fonts", "newcomer"];
+const DRAWN = ["film", "cameras", "hearing", "models", "parts", "motions", "phone-film", "daily-film", "stills", "lottie", "waved", "soundwork", "dropped", "stored", "heard-words", "upright", "together-film", "alone", "kept", "kept-list", "visitor", "large", "firefox", "marks", "from-link", "titles", "fonts", "newcomer", "seen"];
 const asked = process.argv.length > 2 ? process.argv.slice(2) : all.filter((name) => !DRAWN.includes(name));
 const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number);
 if (!(part >= 1 && part <= parts)) stop(`PART=${process.env.PART} is not like 1/3`);
