@@ -27,3 +27,71 @@ green sources pictures 3s
 green sources video 46s
 green sources cutout 106s
 green sources colours 4s
+red sources sound 24s
+    ! FAILS  a tone of 15,000 Hz in a file of 44,100 samples a second: 96000 samples, at most 1.3e-1 from the tone it should be (0.002 allowed), 15 ms This sound cannot be played: Error fetching /scratch/media/high44.wav: 404 Not Found.
+    ! FAILS  clicks.mp3: clicks of a compressed file land within a millisecond:  samples off () This sound cannot be played: Error fetching /scratch/media/clicks.mp3: 404 Not Found.
+    ! FAILS  nine.m4a: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.m4a: 404 Not Found.
+    ! FAILS  nine.mkv: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.mkv: 404 Not Found.
+    ! FAILS  nine.webm: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.webm: 404 Not Found.
+    ! FAILS  nine.mp3: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.mp3: 404 Not Found.
+    ! FAILS  nine.flac: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.flac: 404 Not Found.
+    ! FAILS  six.wav: all but the deep channel are heard: left -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity, right -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity dB
+    ! FAILS  six.m4a: all but the deep channel are heard: left -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity, right -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity dB
+    ! FAILS  page.evaluate: Error: Error fetching /scratch/media/clicks.mp3: 404 Not Found
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! 10 failed
+    ---- log
+    | ok     half as fast: 96000 samples, at most 6.4e-4 from the tone it should be (0.002 allowed), 30 ms 
+    | ok     backwards: 96000 samples, at most 1.5e-5 from the tone it should be (0.002 allowed), 26 ms 
+    | ok     a speed that changes: 96000 samples, at most 6.4e-4 from the tone it should be (0.002 allowed), 41 ms 
+    | ok     a file of 44,100 samples a second: 96000 samples, at most 1.4e-4 from the tone it should be (0.002 allowed), 30 ms 
+    | FAILS  a tone of 15,000 Hz in a file of 44,100 samples a second: 96000 samples, at most 1.3e-1 from the tone it should be (0.002 allowed), 15 ms This sound cannot be played: Error fetching /scratch/media/high44.wav: 404 Not Found.
+    | ok     two sounds at once: 96000 samples, at most 2.3e-5 from the tone it should be (0.0004 allowed), 32 ms 
+    | ok     a sound on the left stays on the left: left 1.5e-5 off, right at most 0
+    | ok     clicks of a plain file land on their samples: 12000 36000 60000 84000
+    | ok     clicks.m4a: clicks of a compressed file land within a millisecond: 0 0 0 0 0 samples off (12000 36000 60000 84000 108000) 
+    | FAILS  clicks.mp3: clicks of a compressed file land within a millisecond:  samples off () This sound cannot be played: Error fetching /scratch/media/clicks.mp3: 404 Not Found.
+    | FAILS  nine.m4a: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.m4a: 404 Not Found.
+    | FAILS  nine.mkv: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.mkv: 404 Not Found.
+    | FAILS  nine.webm: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.webm: 404 Not Found.
+    | FAILS  nine.mp3: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.mp3: 404 Not Found.
+    | FAILS  nine.flac: a tone goes on without a break: at most NaN dB from its level, steps up to 0.00 of its own This sound cannot be played: Error fetching /scratch/media/nine.flac: 404 Not Found.
+    | FAILS  six.wav: all but the deep channel are heard: left -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity, right -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity dB
+    | FAILS  six.m4a: all but the deep channel are heard: left -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity, right -Infinity -Infinity -Infinity -Infinity -Infinity -Infinity dB
+    | ok     a tone of 30,000 Hz in a file of 96,000 samples a second is not folded into what one hears: -Infinity dB
+    | ok     the level of a tone is the level of its file: -21.07 dB of full level, the file has -21.07
+    | ok     a bell of 12 dB at the tone makes it 12 dB louder: 12.00 dB
+    | ok     a low cut is 3 dB down at its frequency: -3.01 dB
+    | ok     a low cut of 48 dB an octave, two octaves above the tone: -79.7 dB
+    | ok     an equalizer that is switched off changes nothing: 0.00 dB
+    | ok     the equalizer of a track works on the clips of the track: -6.00 dB
+    | ok     a compressor turns a loud tone down: -15.47 dB
+    | ok     a file that is measured has each of its samples once, in its place: pieces of 480000, 480000, 480000, 480000, 480000, 480000, 480000, at most 1.5e-5 from the tone it should be
+    | ok     and so has a part of it: 480000, 120000, at most 1.5e-5 off
+    | ok     at the rate of the file: 44100: 176400, at most 1.5e-5 off
+    | ok     clicks.m4a: measured, clicks of a compressed file are within a millisecond of their place: 4803 24000 48000 72000 96000 120000 144000 168000 at 48000
+    | FAILS  page.evaluate: Error: Error fetching /scratch/media/clicks.mp3: 404 Not Found
+    |     at UrlSource._retrieveSize (http://127.0.0.1:5105/packages/mediabunny/dist/bundles/mediabunny.mjs:17669:13)
+    |     at async http://127.0.0.1:5105/packages/mediabunny/dist/bundles/mediabunny.mjs:18524:31
+    |     at async Input.getTracks (http://127.0.0.1:5105/packages/mediabunny/dist/bundles/mediabunny.mjs:18574:21)
+    |     at async Input.getPrimaryAudioTrack (http://127.0.0.1:5105/packages/mediabunny/dist/bundles/mediabunny.mjs:18594:20)
+    |     at async openSound (http://127.0.0.1:5105/web/sources/pieces.js:34:72)
+    |     at async report.pieces (http://127.0.0.1:5105/check/sources/sound-page.js:317:16)
+    |     at async <anonymous>:316:30
+    |     at read (slot1/tree/blood/check/sources/sound-run.mjs:149:34)
+    |     at slot1/tree/blood/check/sources/sound-run.mjs:157:23
+    | Failed to load resource: the server responded with a status of 404 (Not Found)
+green subject notes 6s
+not run (time): sources shapes, sources formats, sources process, sources export, subject dropped, sources show, sources letgo, subject again, subject lines, sources look, subject first, sources long, subject phone, subject shapes, sources light, subject stills, sources keeps, subject film, subject phone-windows, subject cameras, subject phone-film, sources hour, sources server
