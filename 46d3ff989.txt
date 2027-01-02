@@ -22,3 +22,18 @@ green subject phone 64s
 green host and server 612s
 green subject text 6s
 green subject preview 7s
+green subject film 256s
+green subject texts 28s
+red sources text 14s
+    ! FAILS  page.evaluate: TypeError: Cannot destructure property 'words' of 'this.typedIn' as it is null.
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! 1 failed
+    ---- log
+    | fonts: Arial: true, Noto Sans Arabic: true, Noto Sans Devanagari: true, Noto Color Emoji: true
+    | FAILS  page.evaluate: TypeError: Cannot destructure property 'words' of 'this.typedIn' as it is null.
+    |     at Texts.source (http://127.0.0.1:5091/web/sources/text.js:335:11)
+    |     at report.paint (http://127.0.0.1:5091/check/sources/text-page.js:71:23)
+    |     at async <anonymous>:316:30
+    |     at slot1/tree/blood/check/sources/text-run.mjs:24:25
+    | Failed to load resource: the server responded with a status of 404 (Not Found)
+    | 1 failed
