@@ -1,23 +1,27 @@
-/// A lying recording that comes into a standing frame has bars above and under it. Once for each recording a bar under the
-/// preview offers to fill the frame, or to give the game one half and the face the other. It goes when the clip was moved,
-/// sized, cut out or locked by then.
+/// A lying recording or photo that comes into a standing frame has bars above and under it. Once for each of them a bar
+/// under the preview offers to fill the frame, or to give the game one half and the face the other. Several that come
+/// together are one offer, and so is everything on the main track when the frame is turned up, clips that show another
+/// scene too. It goes when the clips were moved, sized, cut out or locked by then.
 namespace editor
 
 pub const OFFER_SLOT: u32 = 21
 const OFFER_H: f32 = 40.0
 
-/// What a scene had when it was looked at last: its recordings, and whether its frame stood.
-struct Had { scene: str, files: Vec<str>, upright: bool }
+/// What a scene had when it was looked at last: its recordings and photos, and whether its frame stood. `fresh` came since,
+/// and nobody was asked about them: a standing photo, which has small bars only.
+struct Had { scene: str, files: Vec<str>, upright: bool, fresh: Vec<str> = [] }
 
-/// The clip that is offered something, with its recording.
-struct Offer { scene: str, clip: str, media: str }
+/// The clip that is offered something, with its file, and all the files and scenes the offer is about.
+struct Offer { scene: str, clip: str, media: Vec<str> }
+
+/// What a clip shows: its file, or another scene.
+priv fn source_of(c: project.Clip) -> Option<str> {
+    match c.content { .Video(id) | .Image(id) => .Some(id.clone()), .Compound { scene, .. } => .Some(scene.clone()), _ => .None }
+}
 
 /// The clip as it came: all of its picture in the frame, and nothing was done to it.
 priv fn is_as_it_came(c: project.Clip) -> bool {
-    if !(c.content is .Video(_)) || c.locked || c.hidden || c.links.attached.is_some() || c.links.transition_of.is_some() || !c.masks.is_empty() || picture.box_of(c).is_some() { return false }
-    if c.animations.any({ a => a.path.starts_with("transform") }) { return false }
-    for (key, usual) in [("transform.scaleX", 1.0f64), ("transform.scaleY", 1.0), ("transform.positionX", 0.0), ("transform.positionY", 0.0), ("transform.rotate", 0.0)] { if (c.params.number(key) ?? usual) != usual { return false } }
-    true
+    source_of(c).is_some() && !c.locked && !c.hidden && c.links.attached.is_none() && c.links.transition_of.is_none() && place.is_as_it_came(c)
 }
 
 priv fn stands(s: Editor) -> bool {
@@ -25,41 +29,71 @@ priv fn stands(s: Editor) -> bool {
     frame.height > frame.width && !s.scene().is_3d()
 }
 
-/// The clips of the scene that show this recording as it came, those of the main track first.
-priv fn Editor.came(s: Editor, media: str) -> Vec<str> {
+priv fn came_of(c: project.Clip, media: Vec<str>) -> bool { is_as_it_came(c) && (if source_of(c) is .Some(id) { media.contains(id) } else { false }) }
+
+/// The clips of the scene that show one of these as it came, those of the main track first. A photo over the film is
+/// there to be small.
+priv fn Editor.came(s: Editor, media: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
-    if !s.scene().tracks.main.locked { for c in s.scene().tracks.main.clips { if c.media() == Option.Some(media) && is_as_it_came(c) { out.push(c.id.clone()) } } }
-    for t in s.scene().tracks.overlay { if !t.locked { for c in t.clips { if c.media() == Option.Some(media) && is_as_it_came(c) { out.push(c.id.clone()) } } } }
+    if !s.scene().tracks.main.locked { for c in s.scene().tracks.main.clips { if came_of(c, media) { out.push(c.id.clone()) } } }
+    for t in s.scene().tracks.overlay { if !t.locked { for c in t.clips { if c.content is .Video(_) && came_of(c, media) { out.push(c.id.clone()) } } } }
     out
 }
 
-/// Looks for a recording that is new here, after the project changed or files came. Those that were there when the scene
-/// was seen first are not new, unless its frame stands since; one whose file is still on its way is looked at later.
+/// Whether the file is wider than it is high, or a clip on the main track or an angle of the scene is. None while a file
+/// is on its way.
+priv fn Editor.is_wide(s: Editor, source: str) -> Option<bool> {
+    if s.files.get_view(source) is .Some(file) { return .Some(file.wide ?? false) }
+    let inner = s.work.project.scene(source)?
+    let wide = false
+    for id in place.filled_inside(inner) {
+        if s.files.get_view(inner.clip(id)?.media()?) is .Some(file) { if file.wide ?? false { wide = true } }
+    }
+    .Some(wide)
+}
+
+/// Looks for a recording or photo that is new here, after the project changed or files came. Those that were there when
+/// the scene was seen first are not new, unless its frame stands since; one whose file is still on its way is looked at
+/// later.
 fn Editor.look_offer(mut s: Editor) {
     let scene = s.scene().id.clone()
     let upright = stands(s)
     // In another scene it waits until they are back.
     if s.offer_here() is .Some(now) { if !upright || !s.came(now.media).contains(now.clip) { s.end_offer() } }
     let files: Vec<str> = []
-    for c in s.scene().tracks.main.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } }
+    for c in s.scene().tracks.main.clips { if source_of(c) is .Some(id) { if !files.contains(id) { files.push(id) } } }
     for t in s.scene().tracks.overlay { for c in t.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } } }
     let at = s.had.find_index({ one => one.scene == scene }) ?? { s.had.push(Had { scene, files, upright }); return }
     let turned = upright && !s.had[at].upright
     s.had[at].upright = upright
-    let found: Option<Offer> = .None
+    let found: Vec<str> = []
+    let any_wide = false
     for id in files {
-        let wide = (s.files.get_view(id) ?? continue).wide ?? false
+        let wide = s.is_wide(id) ?? continue
         let is_new = !s.had[at].files.contains(id)
         if is_new { s.had[at].files.push(id.clone()) }
-        if !upright || !wide || found.is_some() || !(is_new || turned) || s.offered.contains(id) { continue }
-        let clips = s.came(id)
-        if !clips.is_empty() { found = .Some(Offer { scene: scene.clone(), clip: clips[0].clone(), media: id.clone() }) }
+        // A scene that was made here of clips that were asked about is not new.
+        let counts = turned || (is_new && s.files.get_view(id).is_some())
+        if !upright || s.offered.contains(id) || !(counts || s.had[at].fresh.contains(id)) || s.came([id.clone()]).is_empty() { continue }
+        // A standing photo mostly is less high than the frame; a standing recording is as high.
+        if !wide && !s.scene().tracks.main.clips.any({ c => c.content is .Image(x) && x == id }) { continue }
+        found.push(id.clone())
+        if wide && counts { any_wide = true }
     }
-    if found is .Some(new) {
-        s.offered.push(new.media.clone())
-        s.end_offer()
-        s.offers.push(new)
+    if !any_wide {
+        s.had[at].fresh = found
+        return
     }
+    s.had[at].fresh = []
+    for id in found { s.offered.push(id.clone()) }
+    let media = if s.offer_here() is .Some(now) { now.media } else { [] }
+    media.append_move(found)
+    let clips = s.came(media)
+    s.end_offer()
+    // The newest recording is the one for a game and a face.
+    let last = clips[0].clone()
+    for id in clips { if s.scene().clip(id) is .Some(c) { if source_of(c) == Option.Some(media[media.len() - 1].clone()) { last = id.clone() } } }
+    s.offers.push(Offer { scene: scene.clone(), clip: last, media })
 }
 
 /// What is offered in the open scene.
@@ -88,8 +122,9 @@ fn Editor.rows_under(s: Editor, room: f32) -> f32 {
 
 fn Editor.offer_parts(s: Editor) -> Vec<Part> {
     let now = s.offer_here() ?? return []
-    let out: Vec<Part> = [text_part("wider", s.t("This clip is wider than the frame"), "quiet"), press_part("fill", s.t("Fill the frame"), true)]
-    if s.can_halve(now.clip) { out.push(press_part("halves", s.t("Game and face"), true)) }
+    let many = now.media.len() > 1
+    let out: Vec<Part> = [text_part("wider", s.t(if many { "These clips leave bars" } else { "This clip is wider than the frame" }), "quiet"), press_part("fill", s.t("Fill the frame"), true)]
+    if !many && s.can_halve(now.clip) { out.push(press_part("halves", s.t("Game and face"), true)) }
     out.push(press_part("keep", s.t("Keep the bars"), true))
     out
 }

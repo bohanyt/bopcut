@@ -508,7 +508,7 @@ priv fn look_kept(s: project.Scene, gone: Vec<str>, move asked: Asked, frame: pr
     for id in those {
         let c = s.clip(id) ?? continue
         let look = project.Params.new()
-        let is_low = stands_low(c, frame)
+        let is_low = stands_low(c, frame) || stands_on_seam(s, c, frame)
         for e in c.params.entries_view() {
             if e.key == "content" || e.key == WORN || e.key == WRITTEN || e.key == ALONE || (e.key == DOWN && is_low) { continue }
             look.set(e.key, e.value.clone())
@@ -666,12 +666,12 @@ priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cu
         for cue in cues {
             if cue.home.is_some() { if lane == 0 { at_home.push(cue.clone()) }; continue }
             if cue.lane != lane { continue }
-            edits.push(project.Edit.insert_clip(s.id, track, cue_clip(cue, shared, frame, next_name(mut used, "cap-", mut next)), .None))
+            edits.push(project.Edit.insert_clip(s.id, track, cue_clip(cue, shared, s, frame, next_name(mut used, "cap-", mut next)), .None))
         }
     }
     for cue in at_home {
         let home = cue.home.clone() ?? continue
-        edits.push(project.Edit.insert_clip(s.id, home.track, cue_clip(cue, home.look, frame, next_name(mut used, "cap-", mut next)), .None))
+        edits.push(project.Edit.insert_clip(s.id, home.track, cue_clip(cue, home.look, s, frame, next_name(mut used, "cap-", mut next)), .None))
     }
     edits
 }
@@ -710,7 +710,7 @@ priv fn need_room(t: project.Track, title: str, cues: Vec<Cue>, lane: u64, gone:
     }
 }
 
-priv fn cue_clip(cue: Cue, shared: project.Params, frame: project.Size, id: str) -> project.Clip {
+priv fn cue_clip(cue: Cue, shared: project.Params, s: project.Scene, frame: project.Size, id: str) -> project.Clip {
     let start = tempo.Time.seconds(cue.from)
     let c = project.Clip { id: id.clone(), content: .Text(.None), name: short(cue.text), start, agent_id: .Some(id.clone()) }
     c.links.caption_of = cue.of.clone()
@@ -718,7 +718,7 @@ priv fn cue_clip(cue: Cue, shared: project.Params, frame: project.Size, id: str)
     for e in shared.entries_view() { c.params.set(e.key, e.value.clone()) }
     if cue.is_written { c.params.set(WRITTEN, .Flag(true)) }
     set_spoken(mut c, cue.words, start, tempo.Time.seconds(cue.to))
-    if c.params.get_view(DOWN).is_none() { c.params.set(DOWN, .Number(low_place(c, frame))) }
+    if c.params.get_view(DOWN).is_none() { c.params.set(DOWN, .Number(seam_over_face(s, c, frame) ?? low_place(c, frame))) }
     c
 }
 

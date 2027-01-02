@@ -41,6 +41,23 @@ test "captions keep their lower edge, however many lines they have" {
     assert !downs(own.project).contains("4")
 }
 
+test "between a game above and a face below captions lie on the seam, off the eyes" {
+    let c = tall()
+    let face = project.Clip { id: "face", content: .Video("rec"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(10.0) }
+    face.params.set("half.box", .Text("0.02 0.7 0.24 0.3 bottom 60"))
+    let over = project.Track { id: "faces", kind: .Video, clips: [move face] }
+    assert act(mut c, [.In { scene: "s", edit: .InsertTrack { track: Box.new(move over), to: project.TrackSpot { layer: .Overlay } } }])
+    assert send_with(mut c, "caption", r#"{"clip":"take","count":4}"#, SAMPLE).starts_with("ok {\"captions\":3")
+    assert downs(c.project) == "64 128 192"
+    // They stay on it when their words change, and when they are made again.
+    let _ = send(mut c, "count", r#"{"count":1}"#)
+    assert downs(c.project) == "192 192 192 192 192 192 192 192 192"
+    let _ = send(mut c, "count", r#"{"count":4}"#)
+    assert downs(c.project) == "64 128 192"
+    assert send_with(mut c, "caption", r#"{"clip":"take","count":1,"replace":true}"#, SAMPLE).starts_with("ok")
+    assert downs(c.project) == "192 192 192 192 192 192 192 192 192"
+}
+
 test "the lower edge stays when the words or the look change, and a place of its own stays too" {
     let c = tall()
     let _ = send_with(mut c, "caption", r#"{"clip":"take","count":4}"#, SAMPLE)
