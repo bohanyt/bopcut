@@ -125,6 +125,14 @@ if (kind === "cuts")
 		more.push(...all.end());
 		const same = (list) => JSON.stringify(list.filter((one) => one.sure >= 0.5 && !one.lasts));
 		check(same(more) === same(found) && more.every((one) => one.sure > 0.24), `${name}: with the faint ones, the clear cuts stay; faint: ${more.filter((one) => one.sure < 0.5).map((one) => `${Math.round(one.time * FPS)} ${n(one.sure)}`).join(", ") || "none"}`);
+		// Pictures that come unevenly, as of a phone or a recorded screen: one of five is missing, and now and then two more.
+		const uneven = new Cuts();
+		const there = pictures.map((_, i) => i).filter((i) => film.cuts.includes(i) || (i % 5 !== 4 && !(i % 60 > 50 && i % 2)));
+		const apart = there.flatMap((i) => uneven.next(i / FPS, pictures[i]));
+		apart.push(...uneven.end());
+		const off = cutErrors(film, apart.filter((one) => !one.lasts));
+		const sharp = film.cuts.filter((at) => off.missing.includes(at));
+		check(!sharp.length && !off.wrong.length, `${name}, with pictures that come unevenly: missing ${sharp.join(" ") || "none"}; no cut: ${JSON.stringify(off.wrong)}`);
 		check(errors.missing.length + errors.wrong.length === 0, `${name}: ${cutText(errors)}; ${n((performance.now() - began) / film.count, 1)} ms a picture`);
 	}
 if (kind === "behind") {

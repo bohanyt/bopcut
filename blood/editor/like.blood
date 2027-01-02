@@ -7,7 +7,7 @@ namespace editor
 /// goes, the speed, and the sound.
 const GROUPS: [str; 5] = ["look", "place", "keys", "speed", "sound"]
 
-const OWN_SETTINGS: [str; 7] = ["content", "iconName", "svg", "caption.name", "mediaId", "canvasLocked", "d"]
+const OWN_SETTINGS: [str; 9] = ["fadeIn.cut", "fadeOut.cut", "content", "iconName", "svg", "caption.name", "mediaId", "canvasLocked", "d"]
 const OWN_STARTS: [str; 7] = ["place.", "steady.", "cutout.", "transition.", "sound.", "text.", "part."]
 const SOUNDS: [str; 5] = ["volume", "pitch", "fadeIn", "fadeOut", "muted"]
 /// The settings of a sound effect begin with one of these and go on with a capital: "eqLowDb".
