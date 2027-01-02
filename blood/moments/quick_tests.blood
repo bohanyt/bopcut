@@ -63,7 +63,7 @@ test "a song under two clips or more cuts them to its beats with one press" {
     assert !send(mut c, "tools", r#"{"clip":"song"}"#).contains("\"cut\"")
 }
 
-priv fn cam(file: str, start: f64, length: f64) -> project.Clip { clip_from(file, .Video(file), start, length, 0.0) }
+priv fn cam(file: str, start: f64, length: f64) -> project.Clip { clip_from(file, .Video(file.clone()), start, length, 0.0) }
 
 test "recordings of about one length are offered as the cameras of one clip" {
     let c = project.Client.alone(project_with([cam("wide", 0.0, 24.0), cam("close", 24.0, 26.0), cam("short", 50.0, 3.0)], []))

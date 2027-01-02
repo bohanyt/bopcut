@@ -78,7 +78,10 @@ priv fn seam_over_face(s: project.Scene, c: project.Clip, frame: project.Size) -
             let words = std.text.split_whitespace(face.params.text("half.box") ?? continue)
             if words.len() < 5 || words[4] != "bottom" { continue }
             let share = if words.len() > 5 { std.num.parse_f64(words[5]) catch { std.Malformed { .. } => 50.0 } } else { 50.0 }
-            return .Some(std.f64.round((share / 100.0 - 0.5) * frame.height))
+            // Half a line lies below the seam, however many lines there are above it: below come the eyes.
+            let line = (c.params.number("fontSize") ?? 15.0) * frame.height / 90.0 * (c.params.number("lineHeight") ?? 1.2) * (c.params.number("transform.scaleY") ?? 1.0)
+            let y = std.f64.round((share / 100.0 - 0.5) * frame.height + (line - lines_height(c, frame)) / 2.0)
+            return if y.is_finite() { .Some(y) } else { .None }
         }
     }
     .None

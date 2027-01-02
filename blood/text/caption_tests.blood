@@ -48,7 +48,7 @@ test "between a game above and a face below captions lie on the seam, off the ey
     let over = project.Track { id: "faces", kind: .Video, clips: [move face] }
     assert act(mut c, [.In { scene: "s", edit: .InsertTrack { track: Box.new(move over), to: project.TrackSpot { layer: .Overlay } } }])
     assert send_with(mut c, "caption", r#"{"clip":"take","count":4}"#, SAMPLE).starts_with("ok {\"captions\":3")
-    assert downs(c.project) == "192 192 192"
+    assert downs(c.project) == "64 128 192"
 }
 
 test "the lower edge stays when the words or the look change, and a place of its own stays too" {
