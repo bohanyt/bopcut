@@ -189,5 +189,23 @@ green subject preview 7s
 green subject text 5s
 green subject projects 15s
 green subject tracks 10s
+red sound effects 7s
+    ! FAILS  time for a second of sound, all eight: 126.2 ms (0 to 120)
+    ---- log
+    | ok     a curve asked for during a turn comes after it: -269.7 dB (-300 to -60)
+    | ok     without effects not one bit changes
+    | ok     a broken sample leaves nothing stuck
+    | ok     a meter for each that turns down: {"gate":{"level":-7,"down":-5.6},"comp":{"level":-7.7,"down":-5},"sat":{"level":-4.6,"down":0},"deess":{"level":-14.2,"down":-6},"limit":{"level":-11,"down":0}}
+    | ok     time for a second of sound, gate: 1.921 ms (0 to 40)
+    | ok     time for a second of sound, equalizer, seven filters: 2.924 ms (0 to 40)
+    | ok     time for a second of sound, compressor: 4.699 ms (0 to 40)
+    | ok     time for a second of sound, saturation: 41.17 ms (0 to 80)
+    | ok     time for a second of sound, de-esser: 6.015 ms (0 to 40)
+    | ok     time for a second of sound, robot: 3.868 ms (0 to 40)
+    | ok     time for a second of sound, reverb: 12.3 ms (0 to 40)
+    | ok     time for a second of sound, limiter: 1.665 ms (0 to 40)
+    | FAILS  time for a second of sound, all eight: 126.2 ms (0 to 120)
+    | 1 of 169 failed
+green sound noise 3s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
