@@ -19,3 +19,17 @@ green scripts 56s
 green subject daily-film 96s
 green subject arrivals 7s
 green subject both 32s
+red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject phone-windows (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject finish (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject weak (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject newcomer (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject cameras (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject fonts (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject projects (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shared (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject pace (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+not run (time): sources look, sources server, subject texts, sources keeps, space model, subject links, subject like, sources hour, subject copies, subject first, subject heard-words, subject lines, sources light, subject from-link, subject speed, space acted, subject tracks, sources colours, subject graphics, subject start, subject marks, subject scrub, subject again, subject phone-panels, space space, subject clips, subject phone-film, sources show, sources sound, sources video, subject rests, subject together, sources cutout, subject scenes, subject away, subject words, sound, as nodes, sources process, subject notes, sources long, space film, space film3d, subject dropped, space smooth, subject files, sources shapes, subject box, subject kept-list, subject pictures, space answer, subject together-film, subject many, sources pictures, subject film, space letters, sources formats, subject cards, subject captions, subject waves, space joints, subject moments, sound, subject styles, subject shapes, subject long, subject times, subject text, sources text, subject panels, subject keys, subject new-voice, subject stills, sources export, subject parts, subject sounds, subject chrome, subject preview, subject stored, subject editing, subject voices, space building, subject phone, subject kept, space still, space characters, sources letgo
