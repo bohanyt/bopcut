@@ -2,7 +2,7 @@
 //
 //   GET  {prefix}               what takes space, looked at now: { ok: true, projects: [{ id, bytes,
 //                               shared, media, versions, films, loose }], shared, fetching, library, models,
-//                               left, app }, the largest first (bundle.js); `app` only where the host says which folder it is. `bytes` comes free when the project is deleted,
+//                               left, removed, app }, the largest first (bundle.js); `app` only where the host says which folder it is. `bytes` comes free when the project is deleted,
 //                               its `shared` is what other projects have too, and the `shared` beside the
 //                               projects is all of that, each file once
 //   GET  {prefix}?names=1       the list for a page of projects, the one changed last first:
@@ -16,6 +16,11 @@
 //   POST {prefix}               {"merge":true} makes one file with several names of them. The same answer.
 //                               Only when the person asks: it needs the `Origin` a browser sends.
 //                               {"left":true} takes away what was deleted and could not be removed then: { ok: true, bytes }
+//                               {"back":KEY} puts back what was thrown away: { ok: true, what, name, … }, and {"end":[KEY, …]}
+//                               takes these away for good: { ok: true, bytes }. {"back":[KEY, …]} puts files of Media back
+//                               that went together: { ok: true, back: [{ what, project, id }] }
+//   GET  {prefix}?removed=1     what was thrown away and can come back, the last one first (removed.js):
+//                               { ok: true, days, removed: [{ key, what, name, at, until, bytes, project }] }
 //   GET  {prefix}/{project}/file          the project as one file, to download
 //   GET  {prefix}/{project}/file?media=0  the same without its videos, pictures and sounds
 //   PUT  {prefix}/file          opens such a file, sent as it is: { ok: true, id, name, media, missing }.
@@ -32,8 +37,8 @@
 //                               {"name":"Film"} gives it another name, as a step of its own; {"copy":true} makes
 //                               a second one like it: { ok: true, id }; {"archived":true} puts it away, false
 //                               takes it back. These too need the `Origin`
-//   DELETE {prefix}/{project}   deletes the project with all of its folder, for good: the page asks the
-//                               person first. Files in folders the person opened stay. It needs the
+//   DELETE {prefix}/{project}   throws the project away with all of its folder: { ok: true, key }, with which it can be
+//                               put back. Files in folders the person opened stay. It needs the
 //                               `Origin` a browser sends, so no agent's call leads here
 //
 // What is in the file is what the server has: a page waits for `seat.settled()` first.
@@ -44,6 +49,7 @@ import { clear, clearLeft, duplicate, fromBefore, named, packed, putAway, space,
 import { bodyOf, foreign } from "./http.js";
 import { messageOf, refuse, say, sendFile, turnAway } from "./media-http.js";
 import { keepPicture, LARGEST_PICTURE, pictureIn } from "./picture.js";
+import { DAYS } from "../web/removed-lists.js";
 import { repeated } from "./same.js";
 
 /**
@@ -62,13 +68,22 @@ export function projectsHandler(agents, { prefix = "/projects", app, data } = {}
 			const { method } = request;
 			if (notLocal(request)) refuse(response, 403, "call", "Only programs on this computer may ask for this.");
 			else if (foreign(request)) refuse(response, 403, "call", "Only this editor's own pages may ask for this.");
-			else if (!first && method === "GET" && searchParams.has("names")) say(response, 200, { ok: true, projects: await named(root, await rooms.list(), rooms.format) });
+			else if (!first && method === "GET" && searchParams.has("names")) {
+				say(response, 200, { ok: true, projects: await named(root, await rooms.list(), rooms.format) });
+				agents.removed.sweepSoon();
+			} else if (!first && method === "GET" && searchParams.has("removed")) say(response, 200, { ok: true, days: DAYS, removed: await agents.removed.list() });
 			else if (!first && ((method === "GET" && searchParams.has("repeated")) || method === "POST")) {
 				const merge = method === "POST";
 				if (merge && !request.headers.origin) return refuse(response, 403, "call", "Only the person does this, in the editor."), true;
 				const asked = merge ? await messageOf(request, response) : {};
 				if (asked.left === true) return say(response, 200, { ok: true, bytes: await clearLeft(root) }), true;
-				if (merge && asked.merge !== true) return refuse(response, 400, "call", 'Send {"merge":true} or {"left":true}.'), true;
+				if (Array.isArray(asked.back)) return say(response, 200, { ok: true, back: agents.removed.backAll(asked.back) }), true;
+				if (typeof asked.back === "string") return say(response, 200, { ok: true, ...(await agents.removed.back(asked.back)) }), true;
+				if (Array.isArray(asked.end)) {
+					const keys = new Set(asked.end);
+					return say(response, 200, { ok: true, bytes: await agents.removed.end(({ key }) => keys.has(key)) }), true;
+				}
+				if (merge && asked.merge !== true) return refuse(response, 400, "call", 'Send {"merge":true}, {"left":true}, {"back":KEY} or {"end":[KEY]}.'), true;
 				const newer = new Set();
 				for (const id of await rooms.list()) if (await rooms.isNewer(id)) newer.add(id);
 				say(response, 200, { ok: true, ...(await repeated(root, { merge, isOpen: (id) => rooms.isOpen(id) || newer.has(id) })) });
@@ -132,8 +147,7 @@ export function projectsHandler(agents, { prefix = "/projects", app, data } = {}
 			} else if (second === undefined && method === "DELETE") {
 				if (!request.headers.origin) refuse(response, 403, "call", "Only the person deletes a project, in the editor.");
 				else {
-					await agents.remove(first);
-					say(response, 200, { ok: true });
+					say(response, 200, { ok: true, key: await agents.remove(first) });
 				}
 			} else {
 				const allow = { file: "GET", picture: "GET, PUT" }[second] ?? "POST, DELETE";

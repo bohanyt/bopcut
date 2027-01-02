@@ -54,7 +54,7 @@ async function film(t) {
 	);
 	const [id] = await from.rooms.list();
 	const bin = from.outside.kept(id, "media");
-	from.outside.setKept(id, "media", { files: bin.files.map((file) => (file.id === "lost" ? { ...file, path: `${from.footage}/away/lost.mp4` } : file)) });
+	from.outside.setKept(id, "media", { files: bin.files.map((file) => ({ ...file, ...(file.id === "lost" && { path: `${from.footage}/away/lost.mp4` }), ...(file.id === "logo" && { original: `${from.footage}/away/logo.heic` }) })) });
 	return { ...from, id };
 }
 
@@ -253,6 +253,21 @@ test("a project whose list of files is spoilt or gone is duplicated with its fil
 		assert.deepEqual(from.outside.kept(copy, "media").files.map(({ id }) => id).sort(), ["logo", "lost", "take-1"]);
 		assert.ok(from.outside.kept(copy, "media").files.find(({ id }) => id === "logo").path.startsWith(`${from.root}/${copy}/media/`));
 	}
+});
+
+test("what was thrown away stays out of a duplicate also when the list of files was spoilt", TIME, async (t) => {
+	const { root, id, outside } = await film(t);
+	const folder = outside.copies(id);
+	await writeFile(`${folder}/old.png`, "thrown away");
+	const bin = outside.kept(id, "media");
+	outside.setKept(id, "media", { ...bin, files: [...bin.files, { id: "old", name: "old.png", kind: "image", path: `${folder}/old.png`, copied: true }] });
+	outside.setKept(id, "media", bin);
+	assert.deepEqual(outside.away(id), ["old"]);
+	await writeFile(`${root}/${id}/kept/media.json`, '{"files":[{"id"');
+	const next = await duplicate(root, id, Buffer.from(await fileText(root, id)), []);
+	assert.equal(existsSync(`${root}/${next}/media/old.png`), false);
+	assert.deepEqual([outside.away(next), outside.kept(next, "media").files.length], [[], bin.files.length]);
+	assert.ok(existsSync(`${folder}/old.png`), "it can still be put back in the first");
 });
 
 test("files that came while the copy of the list was written are no loose ones after a duplicate, and come along", TIME, async (t) => {

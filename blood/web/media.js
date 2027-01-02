@@ -64,8 +64,6 @@ export const media = {
 	emptied: 0,
 	/** Files of the project that are not where they were, as `{ id, name }`. */
 	gone: [],
-	/** The ids of removed files that are on their way back for a clip (`comesBack` in projects.js). */
-	returning: new Set(),
 	/** The fonts of the packs and the fetched ones, for every project: `{ id, family, weight, italic, stamp, url }`. They are no files of it. */
 	shelf: [],
 	/** A promise while the list of the files is on its way. */
@@ -126,6 +124,18 @@ export const media = {
 	remove(id) {
 		files.get(id)?.film.close();
 		files.delete(id);
+		media.changes++;
+	},
+	/** The files stand as in `ids`: one that came back where it was before. Those that are not in it are the last. */
+	inOrder(ids) {
+		const were = [...files.keys()];
+		const order = [...new Set([...ids.filter((id) => files.has(id)), ...were])];
+		if (order.every((id, i) => id === were[i])) return;
+		for (const id of order) {
+			const file = files.get(id);
+			files.delete(id);
+			files.set(id, file);
+		}
 		media.changes++;
 	},
 	/** What the film has to know of every file (`openFilm` in bridge.js). */

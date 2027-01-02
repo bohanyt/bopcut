@@ -472,7 +472,18 @@ export default async function (first, check) {
 	});
 
 	await check("on a phone one types over the keyboard, and sees the whole text", async () => {
-		const phone = await first.another({ film: true, project: empty("Phone", TALL, [clip("x", "Words", TEXT, 0, 4000, white("Pagi", { fontSize: 7, "transform.positionY": 700 }))]), hand: [390, 844], sharpness: 2 });
+		const phone = await first.another({ film: true, project: empty("Phone", TALL, [clip("x", "Words", TEXT, 0, 4000, white("Pagi", { fontSize: 7, "transform.positionY": 700 }))]), hand: [390, 844], sharpness: 2, prepare: () => {
+			window.backs = new Set();
+			window.CloseWatcher = class {
+				constructor() {
+					backs.add(this);
+				}
+				destroy() {
+					backs.delete(this);
+				}
+			};
+		} });
+		const backs = () => phone.tab.evaluate(() => window.backs.size);
 		try {
 			const hand = new Hand(phone);
 			await phone.go(1);
@@ -486,9 +497,11 @@ export default async function (first, check) {
 			});
 			const { preview } = await where();
 			const spot = [(preview.left + preview.right) / 2, preview.top + preview.height * (0.5 + 700 / 1920)];
+			// A finger comes down a second time near the first place, not on it.
 			await phone.tab.touchscreen.tap(...spot);
-			await phone.tab.touchscreen.tap(...spot);
+			await phone.tab.touchscreen.tap(spot[0] + 12, spot[1] + 3);
 			await phone.until(() => document.activeElement?.id === "typed-in" && document.querySelector("#type-in")?.style.display === "", "typing to begin on the phone");
+			equal(await backs(), 1, "ways back while one types");
 			// The keyboard comes.
 			await phone.tab.setViewportSize({ width: 390, height: 480 });
 			await phone.wait(600);
@@ -510,6 +523,21 @@ export default async function (first, check) {
 			await phone.wait(400);
 			equal(await phone.tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].params.content), "Selamat\npagi", "the words");
 			equal((await where()).preview.height, preview.height, "how high the picture is afterwards");
+			equal(await backs(), 0, "ways back afterwards");
+			// The phone's way back ends it, with what was typed.
+			await phone.tab.touchscreen.tap(...spot);
+			await phone.tab.touchscreen.tap(...spot);
+			await phone.until(() => document.activeElement?.id === "typed-in" && document.querySelector("#type-in")?.style.display === "", "typing to begin once more");
+			await phone.tab.keyboard.type("Malam");
+			await phone.wait(200);
+			await phone.tab.evaluate(() => {
+				const [one] = window.backs;
+				window.backs.delete(one);
+				one.onclose();
+			});
+			await phone.wait(300);
+			equal(await phone.tab.evaluate(() => !!document.getElementById("typed-in")), false, "a field after the way back");
+			equal(await phone.tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].params.content), "Malam", "the words after the way back");
 			await phone.noErrors();
 		} finally {
 			await phone.close();

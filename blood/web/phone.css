@@ -82,10 +82,6 @@ body.fingers {
 #chosen[hidden], #chosen [hidden], .panel[hidden] + #chosen { display: none; }
 #chosen span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chosen button { flex: none; height: 44px; }
-/* The bar lies over the end of the sheet. What it adds is not wanted meanwhile. */
-.phone #bin.choosing { z-index: 2; }
-/* Else the last files can be scrolled out from under it. */
-.phone:not(.sideways) #bin:not(.choosing) > .panel { padding-bottom: 76px; scroll-padding-bottom: 68px; }
 #chosen button.signed { width: 44px; }
 #chosen button.go { padding: 0 18px; background: var(--accent); color: #fff; }
 .fingers .panel .easing .row .keep { height: 40px; padding: 0 14px; }
@@ -162,8 +158,7 @@ body.fingers {
 
 /* The sheet. */
 .phone #sheet { align-items: flex-start; justify-content: flex-end; padding: 15px 0 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; background: var(--panel); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.35); touch-action: none; }
-/* Their boxes come before the bar that they lie over, and the tracks are drawn below them. */
-.phone :is(#sheet, #tabs, #title, #bin, #settings, #script) { z-index: 2; }
+/* The tracks are drawn below it. */
 .phone #script { background: var(--panel); }
 .phone #sheet::before { content: ""; position: absolute; top: 7px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--quiet); opacity: 0.6; }
 .phone #sheet button.signed { width: 44px; height: 44px; }
@@ -194,10 +189,10 @@ body.fingers {
 	overscroll-behavior: contain;
 }
 .phone :is(#menu, #tile-menu) button { height: 48px; padding: 0 12px; font-size: 15px; }
-	/* The styles, the theme and what is about all projects are three things. */
-	.phone #menu :is([data-key="shade system"], [data-key="rules"]) { margin-top: 8px; border-radius: 0; box-shadow: 0 -1px 0 var(--line); }
 /* A long press opens it under the finger, which points at nothing. */
 .phone :is(#menu, #tile-menu) button:hover:not(:active, :focus-visible) { background: none; }
+/* The styles, the theme and what is about all projects are three things. */
+.phone #menu :is([data-key="shade system"], [data-key="rules"]) { margin-top: 8px; border-radius: 0; box-shadow: 0 -1px 0 var(--line); }
 
 /* News over the row at the bottom. What stays longer stands under the header, over the picture: the files in the sheet,
    the timeline and the rows stay in reach. A file that is open there goes first. */

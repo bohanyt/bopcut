@@ -76,6 +76,21 @@ test "on its side a keyboard takes the header and the buttons away, and the shee
     assert p.win.surface(editor.BAR_SLOT) is .Some(_)
 }
 
+test "on its side too the picture that somebody types on gets what the keyboard leaves" {
+    let p = in_hand(844.0, 390.0)
+    p.app.resize(844.0, 190.0)
+    p.send(ui.engine.EV_RESIZE, 0, 844 * 16, 190 * 16)
+    p.tell("{\"kind\":\"hands\",\"fingers\":true,\"phone\":true,\"sideways\":true,\"typing\":true}")
+    p.tell("{\"kind\":\"writes\",\"on\":true}")
+    let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    let .Some(player) = p.win.surface(editor.PLAYER_SLOT) else { assert false; return }
+    // All but the row under it and the edge around it. With the header there it would be 44 points less.
+    assert preview.rect.h > 120.0 && preview.rect.y + preview.rect.h <= player.rect.y && player.rect.y + player.rect.h == 190.0
+    p.tell("{\"kind\":\"writes\",\"on\":false}")
+    p.tell(hands(true, true))
+    assert p.win.surface(editor.BAR_SLOT) is .Some(_)
+}
+
 test "with nothing selected the row adds, and its buttons open the bin in a sheet" {
     let p = in_hand(390.0, 844.0)
     let keys: [str; 7] = ["open media", "open text", "open sound", "open shapes", "open model", "captions", "more"]

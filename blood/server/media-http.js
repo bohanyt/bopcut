@@ -8,9 +8,7 @@
 //                                        "fonts" beside them, when there are any: those of the packs
 //                                        (packs.js) and the fetched ones (fonts.js), [{ id, family, weight,
 //                                        italic, stamp }]. Their bytes are
-//                                        at {prefix}/{project}/{id} too, and "stamp" changes with them.
-//                                        "removed", when there are any: the files that were taken out with `take`
-//                                        and can come back, [{ id, family }]
+//                                        at {prefix}/{project}/{id} too, and "stamp" changes with them
 //   GET, HEAD {prefix}/{project}/{id}    the bytes of one of them, whole (200) or a part (206)
 //             {prefix}/{project}/{id}?light=1   the small copy of a large video, for a preview that
 //                                        moves (small.js). 404 while there is none; asking starts
@@ -45,8 +43,8 @@
 //                                        or {"do":"still","media":ID,"second":6.5}: the picture a
 //                                        video shows then comes into the bin;
 //                                        or {"do":"take","media":[IDs]}: these files leave the bin and can come back:
-//                                        { ok: true, gone: [IDs], stay: [IDs] }, `stay` as clips need them;
-//                                        or {"do":"back","media":[IDs]}: they come back, { ok: true, back: [IDs] };
+//                                        { ok: true, gone: [IDs], stay: [IDs], keys }, `stay` as clips need them, and
+//                                        `keys` those by which the others come back (projects-http.js);
 //                                        or {"do":"full"}: { full: { ID: { is, part, left, bytes, why } } }, what
 //                                        becomes of the full version of each small copy from a link: `is` is
 //                                        "coming", "stopped" or "failed". It waits a moment, and is answered as
@@ -90,7 +88,7 @@
 // longer opened, or a link that was changed since, serves nothing.
 
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { open, rm, stat, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
 import { carry } from "./carry.js";
@@ -347,7 +345,7 @@ async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
 	if (name === "small") return doSmall(response, agents, project, fields);
-	if (!MESSAGES.includes(name) && !["full", "font", "fonts", "carry", "take", "back"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts", "carry", "take", "back"].join(", ")}.`);
+	if (!MESSAGES.includes(name) && !["full", "font", "fonts", "carry", "take"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts", "carry", "take"].join(", ")}.`);
 	let result;
 	if (name === "found") result = await agents.foundFor(project, fields);
 	else if (name === "remade") result = await agents.remade(project, fields);
@@ -357,10 +355,12 @@ async function doMessage(request, response, agents, project) {
 	else if (name === "carry") result = { ok: true, got: await carry(agents, project, fields) };
 	else if (name === "still") result = await agents.still(project, fields.media, fields.second);
 	else if (name === "take") result = await agents.takeFor(project, fields.media);
-	else if (name === "back") result = await agents.backFor(project, fields.media);
 	else {
-		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
+		// What the page brought in for a step that came to nothing was never the person's: it goes for good.
+		const { brought, ...sent } = fields;
+		const answer = await agents.tool("do", { project, ops: [{ ...(name === "remove" ? sent : fields), do: `media.${name}` }] }, "page");
 		result = answer.results?.[0] ?? answer;
+		if (result.ok && name === "remove" && brought === true) await agents.removed.end(({ key }) => key === `file/${project}/${fields.media}`);
 	}
 	answer(response, result);
 }
@@ -402,6 +402,8 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 			// Files that the list lost come back first, as long as that is quick. Else the page hears of each.
 			const back = id === undefined && agents.takeUp?.(project);
 			if (back) await Promise.race([back, new Promise((done) => setTimeout(done, 4000).unref())]);
+			// One that a clip plays again though it was thrown away is back before anybody is told that it is missing.
+			if (id === undefined && outside.away(project).length) await agents.removed.played(project).catch((error) => console.warn(`The files that ${project} plays again were not looked for: ${error.message}`));
 			const bin = outside.kept(project, "media");
 			const all = Array.isArray(bin?.files) ? bin.files : [];
 			if (id === undefined) {
@@ -411,8 +413,7 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				// Other weights of the editor's own families are for a project that was drawn with them before (takeover.js): in
 				// any other a text would be another one as soon as somebody takes such a project over.
 				const fonts = shelfOf(agents).filter(({ family }) => bin?.weights || !COMES.has(family.toLowerCase())).map(({ path: _, pack: _pack, ...font }) => font);
-				const removed = outside.removed(project).filter(({ file }) => existsSync(file.path) && !all.some((one) => one.id === file.id)).map(({ file: { id, family } }) => ({ id, family }));
-				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)), ...(fonts.length && { fonts }), ...(removed.length && { removed }) });
+				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)), ...(fonts.length && { fonts }) });
 				return true;
 			}
 			if (id.startsWith("pack~")) {

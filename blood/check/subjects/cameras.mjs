@@ -361,11 +361,11 @@ export default async function (first, check, { steps }) {
 		const { overlay, main, audio } = JSON.parse(editor.projectText()).scenes.find(({ name }) => name === "From Media").tracks;
 		return [...overlay, main, ...audio].flatMap(({ elements }) => elements).map(({ name, type, startTime, duration }) => ({ name, type, from: startTime / 120000, to: (startTime + duration) / 120000 })).sort((one, other) => one.from - other.from);
 	});
+	const offer = tab.locator("#gone-line");
 	/** They were let go over the start, which is a point wide: a frame beside it is the start too. */
 	const atStart = (clips) => clips.forEach(({ name, from }) => {
 		if (from > 0.05) throw Error(`${name} starts at ${from} s`);
 	});
-	const card = tab.locator('#asides [data-key="removed"]');
 	const files = async (count, what) => {
 		for (let i = 0; i < 100 && (await tiles.count()) !== count; i++) await page.wait(100);
 		equal(await tiles.count(), count, `files ${what} (${await note()})`);
@@ -400,6 +400,8 @@ export default async function (first, check, { steps }) {
 		await face(1).click();
 		await page.key("ArrowRight");
 		equal(await chosen(), all[1], "after an arrow alone");
+		equal((await page.report()).playhead > 0, true, "the arrow moved the playhead");
+		await page.key("ArrowLeft");
 		// From the empty ground to the middle of the first file.
 		const ground = await tab.evaluate(() => {
 			const panel = document.querySelector("#bin .panel");
@@ -484,16 +486,16 @@ export default async function (first, check, { steps }) {
 		await tab.locator("#tile-menu button", { hasText: "Remove 4" }).click();
 		await page.until(() => /^\d+ clips still use 3 files\./.test(document.querySelector("#note")?.textContent), "why three stay", 10000);
 		await files(3, "after the sound was removed");
-		equal(await card.locator(".label, p").allTextContents().then((all) => all.join(": ")), "1 file removed: knocks.wav", "the card");
+		equal(await offer.locator("span").textContent(), "knocks.wav removed. Kept for 30 days.", "the line that offers it back");
 		await page.look("removed");
 		return note();
 	});
 
-	await check("removed files come back: by a key, by the card, and with the clip that plays them", async () => {
+	await check("removed files come back: by a key, by the line, and with the clip that plays them", async () => {
 		// Right after it, with the keys still in Media.
 		await page.key("Control+z");
 		await files(4, "after undo in Media");
-		equal(await card.count(), 0, "the card after undo");
+		await offer.waitFor({ state: "detached", timeout: 5000 });
 		const sound = (await names()).indexOf("knocks.wav");
 		const remove = async () => {
 			await face(sound).click({ button: "right" });
@@ -501,8 +503,8 @@ export default async function (first, check, { steps }) {
 			await files(3, "after Remove");
 		};
 		await remove();
-		await card.locator(".buttons button").click();
-		await files(4, "after Undo on the card");
+		await offer.locator("button").click();
+		await files(4, "after Undo on the line");
 		equal((await names())[sound], "knocks.wav", "the sound is where it was");
 		// What was let go on the timeline is what the next keys are for.
 		await face(sound).click();
@@ -514,11 +516,18 @@ export default async function (first, check, { steps }) {
 		await files(4, "after Delete on the timeline");
 		// Its clip is deleted, then the file goes, then a step back brings the clip.
 		await remove();
-		await tab.evaluate(() => document.querySelector("#surface").focus());
-		await page.key("Control+z");
+		const told = await note();
+		await tab.evaluate(() => editor.seat().undo());
 		await fills(1, "after undo on the timeline");
 		await files(4, "after its clip came back");
-		await page.key("Control+z");
+		await page.wait(1000);
+		equal(await note(), told, "nothing is said of a missing file");
+		equal(await tab.locator('#asides [data-key="gone"]').count(), 0, "cards of missing files");
+		// What the line still offers is there by now.
+		if (await offer.count()) await offer.locator("button").click();
+		await offer.waitFor({ state: "detached", timeout: 15000 });
+		await files(4, "after the line");
+		await tab.evaluate(() => editor.seat().undo());
 		await fills(0, "after another undo");
 	});
 
@@ -572,6 +581,7 @@ export default async function (first, check, { steps }) {
 			await new Promise((resolve) => (go = resolve));
 			return route.fallback();
 		});
+		await offer.waitFor({ state: "detached", timeout: 15000 });
 		await face((await names()).indexOf("knocks.wav")).click({ button: "right" });
 		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
 		for (let i = 0; i < 50 && !asked.length; i++) await page.wait(50);
@@ -581,7 +591,7 @@ export default async function (first, check, { steps }) {
 		await page.wait(1000);
 		equal(asked.join(), id, "where it was asked");
 		equal(await tab.evaluate(async () => (await (await import("./projects.js")).filesThere()).map((one) => one.id).join()), "a1,a2", "the files of the project that is open");
-		equal(await card.count(), 0, "a card about the other project");
+		equal(await offer.count(), 0, "a line about the other project");
 	});
 
 	await check("no errors in the tab", () => page.noErrors());

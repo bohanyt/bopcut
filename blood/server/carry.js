@@ -1,6 +1,7 @@
 // Clips that were copied in one project and are pasted in another (web/carry.js): the files they play come along. What
 // travels is the text that the editor made of them, `copied_text` of editor/copies.blood.
 
+import { removedIn } from "../web/removed-lists.js";
 import { copyOne } from "./same.js";
 import { Refusal } from "./refusal.js";
 import { familyOf, namedIn, renamed } from "./templates.js";
@@ -72,13 +73,15 @@ export async function carry(agents, project, { from, text }) {
 		return id;
 	});
 	// A project that is gone, or a name that is none, has no files.
-	const bin = (await agents.rooms.list()).includes(from) ? (agents.outside.kept(from, "media")?.files ?? []) : [];
+	const kept = (await agents.rooms.list()).includes(from) ? agents.outside.kept(from, "media") : null;
+	// One that was thrown away there since is there all the same.
+	const bin = [...(kept?.files ?? []), ...removedIn(kept).map(({ item }) => item)];
 	const names = new Map();
 	for (const [id, isTake] of played) {
 		const file = bin.find((one) => one.id === id);
 		if (!file) {
 			// A picture of the library or a character is no file of a project. But a file here that only has the same id is another one.
-			if (!isTake && (agents.outside.kept(project, "media")?.files ?? []).some((one) => one.id === id)) throw isGone(id);
+			if (!isTake && ((agents.outside.kept(project, "media")?.files ?? []).some((one) => one.id === id) || agents.outside.away(project).includes(id))) throw isGone(id);
 			continue;
 		}
 		try {
