@@ -1,4 +1,4 @@
-try-w2-convert 09eda101145da279d9348b2ad04268cee294cee2 running 2027-01-02T07:39:25Z -
+try-w2-convert 09eda101145da279d9348b2ad04268cee294cee2 red 2027-01-02T07:39:25Z 2027-01-02T07:51:29Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 21s
 green packages beside the page 0s
@@ -94,4 +94,5 @@ red sources sound 24s
     |     at slot1/tree/blood/check/sources/sound-run.mjs:157:23
     | Failed to load resource: the server responded with a status of 404 (Not Found)
 green subject notes 6s
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
 not run (time): sources shapes, sources formats, sources process, sources export, subject dropped, sources show, sources letgo, subject again, subject lines, sources look, subject first, sources long, subject phone, subject shapes, sources light, subject stills, sources keeps, subject film, subject phone-windows, subject cameras, subject phone-film, sources hour, sources server
