@@ -3,20 +3,74 @@
 
 const flag = (is, word) => (is ? word : "");
 
-/** Whether a model brings the light of a place along, which the materials of everybody in it take. */
-function isPlace({ root }) {
-	let is = false;
-	root?.traverse?.((part) => (is ||= !!part.userData?.bakedAir));
-	return is;
+/** What the file of a model brings along for everybody in a space: the light of a place, which their materials take, and lamps. */
+function broughtBy(model) {
+	let brings = brought.get(model);
+	if (brings) return brings;
+	brings = { isPlace: false, lamps: [] };
+	model.root?.traverse?.((part) => {
+		if (part.userData?.bakedAir) brings.isPlace = true;
+		if (part.isLight) brings.lamps.push({ kind: part.type, isInPlace: !!part.userData?.perBlock, isSun: !!(part.isDirectionalLight || part.isAmbientLight) });
+	});
+	brought.set(model, brings);
+	return brings;
 }
-const places = new WeakMap();
+const brought = new WeakMap();
+
+/** The lamps of files that light a space, in words. A sun that several clips of one file bring lights it once, and in a place its own lamps are in its light: see own-light.js. */
+function lampsOf(models, inPlace) {
+	const suns = new Set();
+	const all = models.flatMap((model) =>
+		broughtBy(model).lamps.filter((lamp) => {
+			if (lamp.isInPlace && inPlace) return false;
+			return !lamp.isSun || (!suns.has(lamp) && suns.add(lamp));
+		}),
+	);
+	return all.map(({ kind }) => kind).sort().join();
+}
+
+/** What nobody sees is not drawn, so nothing is made for it. */
+const isSeen = ({ places }) => places.some(({ opacity }) => opacity > 0);
+/** Whether anything in a space casts a shadow: without it its lights are drawn as lights without shadows. */
+export const hasCaster = (things) => things.some((thing) => thing.casts && thing.blend === "normal" && isSeen(thing));
 
 /** What a model needs by its settings, alone or in a space. `nth` is the number of its file. */
 export function wordsOf(nth, { shading, toon, pixelTextures, softEdge, wetParts, letters }) {
 	const said = [nth, shading, flag(toon?.outline > 0, "line"), flag(pixelTextures, "hard"), flag(softEdge > 0, "soft"), [...(wetParts ?? [])].map(([name]) => name).join()];
-	// The letters of a text are its shapes.
-	if (letters) said.push([...new Set(letters.letters.map(({ shape }) => shape))].join(), letters.depth, letters.edge, letters.round, flag(letters.metal > 0, "metal"));
+	// The letters of a text are its shapes. How thick they are is set in the ones that are there.
+	if (letters) said.push([...new Set(letters.letters.map(({ shape }) => shape))].join(), letters.edge, letters.round, flag(letters.metal > 0, "metal"));
 	return said.join(" ");
+}
+
+/** So many words of what was made are kept. Letters that change all the time are others in each picture. */
+const MOST = 1000;
+
+/** The words of what was made. The ones said longest ago are forgotten when they are many, not those of the last call. */
+export class Made {
+	#all = new Set();
+
+	get size() {
+		return this.#all.size;
+	}
+
+	has(words) {
+		return this.#all.has(words);
+	}
+
+	add(all) {
+		for (const words of all) {
+			this.#all.delete(words);
+			this.#all.add(words);
+		}
+		for (const oldest of this.#all) {
+			if (this.#all.size <= Math.max(MOST, all.length)) break;
+			this.#all.delete(oldest);
+		}
+	}
+
+	clear() {
+		this.#all.clear();
+	}
 }
 
 /**
@@ -25,24 +79,25 @@ export function wordsOf(nth, { shading, toon, pixelTextures, softEdge, wetParts,
  */
 export function kindsOf({ space, width, height }) {
 	const { lights, even, around } = space.lights;
-	const { ground, things, moments } = space;
+	const { ground, moments } = space;
+	const things = space.things.filter(isSeen);
+	const models = things.flatMap(({ model }) => model ?? []);
 	const [{ tone, look }] = space.cameras;
 	const hasShadows = lights.some(({ shadow }) => shadow);
 	const isLitAround = around?.strength > 0;
-	// The programs go by these.
-	const lit = [`${width}x${height}`, lights.map(({ kind, shadow }) => `${kind}${flag(shadow, "+")}`).join(), flag(even.length, "even"), flag(isLitAround, "around"), tone?.kind ?? ""].join(" ");
+	const inPlace = models.some((model) => broughtBy(model).isPlace);
+	const isCast = hasShadows && hasCaster(things);
+	// The programs go by these: by the lights and by what is drawn a second time, for how deep it is or as a wet floor mirrors it.
+	const isDeep = look?.blur > 0 || look?.corners > 0;
+	const isMirrored = (ground?.opacity > 0 && ground.wet) || things.some(({ settings }) => settings?.wetParts?.length);
+	const shown = lights.map(({ kind, shadow }) => `${kind}${flag(shadow && isCast, "+")}`).join();
+	const lit = [`${width}x${height}`, shown, lampsOf(models, inPlace), flag(even.length, "even"), flag(isLitAround, around?.photo ? `around ${around.photo.name}` : "around"), tone?.kind ?? "", flag(isDeep, "deep"), flag(isMirrored, "mirrored")].join(" ");
 	const out = [{ words: `${lit} view ${flag(look?.blur > 0, "blur")} ${flag(look?.glow > 0, "glow")} ${flag(look?.corners > 0, "corners")} ${flag(moments > 1, "moving")}` }];
 	if (isLitAround) out.push({ words: `light ${around.photo ? `${around.photo.name} ${around.photo.isShown}` : `${around.room} ${around.color} ${around.ground}`}` });
 	if (ground?.opacity > 0) out.push({ words: `${lit} ground ${ground.show} ${flag(ground.wet, "wet")} ${ground.wet?.mask ?? ""}` });
 	const copies = new Map();
-	let inPlace = false;
-	for (const { model } of things) {
-		if (!model) continue;
-		if (!places.has(model)) places.set(model, isPlace(model));
-		inPlace ||= places.get(model);
-	}
 	for (const thing of things) {
-		const faded = flag(thing.places.some(({ opacity }) => opacity < 1), "faded");
+		const faded = flag(thing.places.some(({ opacity }) => opacity > 0 && opacity < 1), "faded");
 		const shaded = [flag(hasShadows && thing.casts && thing.blend === "normal", "casts"), flag(hasShadows && thing.receives, "takes")].join(" ");
 		if (thing.model) {
 			const copy = copies.get(thing.model) ?? 0;
@@ -56,9 +111,10 @@ export function kindsOf({ space, width, height }) {
 
 /** The things to draw so that `lacking`, some of `kindsOf`, is made: those themselves, with all clips of the same model. */
 export function thingsFor(lacking, things) {
+	// The lamps and the place that a model brings light all of them, and its wet parts mirror all: nothing is made right without it.
+	const bringsMore = ({ model, settings }) => model && (broughtBy(model).isPlace || broughtBy(model).lamps.length > 0 || settings?.wetParts?.length > 0);
+	if (lacking.length && things.some((thing) => isSeen(thing) && bringsMore(thing))) return things;
 	const wanted = new Set(lacking.map(({ thing }) => thing));
 	const models = new Set([...wanted].map((thing) => thing?.model).filter(Boolean));
-	// What stands in a place is lit by it.
-	if (models.size && things.some(({ model }) => places.get(model))) return things;
 	return things.filter((thing) => wanted.has(thing) || models.has(thing.model));
 }

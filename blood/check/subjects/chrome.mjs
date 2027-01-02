@@ -160,7 +160,7 @@ export default async function (page, check) {
 		"a menu lies over the preview and over the timeline",
 		async () => {
 			// So low that the menu of a clip has to go up, and just high enough that it stays under the head.
-			const low = 698;
+			const low = 783;
 			await tab.setViewportSize({ width: 1100, height: low });
 			await page.wait(300);
 			const clip = await page.clip("Stream start");
@@ -252,6 +252,12 @@ export default async function (page, check) {
 			return `${count} controls with a name, as a dialog: ${named("dialog") ?? "no"}`;
 		},
 	);
+	await check("two presses on the head of a track ask for its name", async () => {
+		await tab.mouse.dblclick(40, TITLES);
+		await page.wait(250);
+		equal(await tab.evaluate(() => document.activeElement.value), "Titles", "the field");
+		await page.key("Escape");
+	});
 	await check("Escape and Cancel leave the name alone", async () => {
 		await askName();
 		await tab.keyboard.type("x");

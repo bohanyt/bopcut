@@ -14,6 +14,21 @@ const { instance } = await WebAssembly.instantiateStreaming(fetch("/scratch/core
 instance.exports._initialize?.();
 
 let [show, film, pictures] = [null, null, []];
+/** What was done to get 3D ready, one thing after the other. */
+let steps = [];
+const watched = (given) => {
+	const made = space3d(given);
+	for (const name of ["soonLayer", "soonSpace"]) {
+		const real = made[name].bind(made);
+		made[name] = (...asked) => {
+			const began = performance.now();
+			const said = real(...asked);
+			if (said === "more") steps.push({ seconds: show.time, at: began, ms: performance.now() - began, what: asked[3].said ?? "" });
+			return said;
+		};
+	}
+	return made;
+};
 report.open = async ({ text, files }) => {
 	show?.close();
 	film?.close();
@@ -22,7 +37,7 @@ report.open = async ({ text, files }) => {
 		canvas,
 		film,
 		address,
-		space: space3d,
+		space: watched,
 		told({ kind, seconds }) {
 			if (kind !== "picture" || !show) return;
 			const { firsts, left } = show.stats;
@@ -42,13 +57,14 @@ report.play = async ({ from, to, speed = 1 }) => {
 	do await pause(300);
 	while ((show.stats.left.sources || show.stats.left.spaces) && performance.now() < until);
 	pictures = [];
+	steps = [];
 	show.measure(8);
 	const { measured } = show;
 	await show.play(from, speed);
 	while (show.playing && show.time < to) await pause(20);
 	show.stop();
 	const played = pictures.filter(({ isPlaying }) => isPlaying);
-	return { pictures: played, slowest: measured.list, count: measured.count, longest: measured.longestStep, notes: show.notes };
+	return { pictures: played, slowest: measured.list, count: measured.count, longest: measured.longestStep, steps, notes: show.notes };
 };
 
 /** A film that stands still: what it does and holds after a while, and after it was stopped short before something new. */

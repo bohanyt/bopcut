@@ -11,7 +11,7 @@ import { binDid, binParts, chooseCaptions, chooseFiles } from "./bin.js";
 import { changesCard, changesSign, onChanges } from "./ai-changes.js";
 import { aiSign } from "./ai-sign.js";
 import { binHead, isList } from "./bin-head.js";
-import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
+import { chrome, inject, keepSettings, onFrame, report, send, wake } from "./bridge.js";
 import { exportDialog, exported, onExport } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
 import { levels } from "./levels.js";
@@ -59,6 +59,7 @@ import { halvesOf } from "./halves.js";
 import { pickNose } from "./nose.js";
 import { findAgain, relink } from "./again.js";
 import { missingFiles, showMissing } from "./missing.js";
+import { typeNext } from "./type-next.js";
 import { onUpdate, showUpdate, updateSign } from "./updates.js";
 import { panelDid } from "./wants.js";
 import { say } from "./words.js";
@@ -170,8 +171,15 @@ export function showPageChrome(surface, player, recordKey) {
 		const guest = guestIn(what.key);
 		if (guest) panelDid({ place, feature: guest, ...what, key: what.key.slice(guest.length + 1) });
 		else if (place === "bin" && open.bin === "media") binDid(what);
+		else if (place === "bin" && open.bin === "text" && what.does === "press") addText(what);
 		else panelDid({ place, feature: open[place], ...what });
 	};
+	/** What is typed after a text came in is for that one. */
+	async function addText(what) {
+		const { clips } = report();
+		await panelDid({ place: "bin", feature: "text", ...what });
+		requestAnimationFrame(() => requestAnimationFrame(() => report().clips === clips + 1 && report().selected === 1 && typeNext()));
+	}
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
 	/** The panels under each other, in a style with cards. */
@@ -189,6 +197,21 @@ export function showPageChrome(surface, player, recordKey) {
 		if (key && document.body.classList.contains("cards")) list.jump(key);
 	});
 	tileMenus(inBin);
+	/** Shows a file in the bin, which the interface has opened: whatever is looked for there gives way to it. */
+	function revealFile(id) {
+		top.showAll();
+		let tries = 60;
+		const look = () => {
+			const tile = inBin.querySelector(`.tile[data-key="${CSS.escape(id)}"]`);
+			if (!tile) return void (tries-- > 0 && requestAnimationFrame(look));
+			tile.scrollIntoView({ block: "center" });
+			tile.focus({ preventScroll: true });
+			tile.classList.add("found");
+			setTimeout(() => tile.classList.remove("found"), 1600);
+		};
+		requestAnimationFrame(look);
+	}
+	boxOf("tabs").addEventListener("click", (event) => places.opens(event.target.closest("button")?.dataset.key) && event.stopImmediatePropagation(), true);
 	const showNews = newsIn(news);
 	const showCut = cutView(surface);
 	const handles = showHandles(surface, player);
@@ -199,7 +222,7 @@ export function showPageChrome(surface, player, recordKey) {
 	openChanges = changes.open;
 	awayCard(surface, versions, changes.open);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, relink: (...id) => findAgain(missingFiles().find((file) => file.id === id.join(" "))), home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
+	const showOver = showOverlays(surface, { space: hands.does, reveal: (...id) => revealFile(id.join(" ")), export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, relink: (...id) => findAgain(missingFiles().find((file) => file.id === id.join(" "))), home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -234,7 +257,7 @@ export function showPageChrome(surface, player, recordKey) {
 			if (room.key === "title") room.box.role = now.parts[0]?.kind === "tab" ? "tablist" : null;
 			if (room.key === "header") showHead = () => room.show(withUpdate(now.parts));
 			if (room.key === "header") showHead();
-			else if (room.key === "tabs") room.show(places.rail(now.parts, laid.cards.length > 0));
+			else if (room.key === "tabs") showTabs(laid);
 			else if (room.key !== "bin" && room.key !== "settings" && room.key !== "script" && room.key !== "space") room.show(now.parts);
 		}
 		angles.show(laid.angles);
@@ -294,13 +317,21 @@ export function showPageChrome(surface, player, recordKey) {
 		}
 		asked = laid.asked;
 	}
+	function showTabs(laid) {
+		const parts = laid.rooms.find(({ key }) => key === "tabs")?.parts;
+		if (parts) rooms.find(({ key }) => key === "tabs").show(places.rail(parts, laid.cards.length > 0, JSON.parse(laid.kept).style === "capcut"));
+	}
 	function showPanels(laid) {
 		const { style, lang } = JSON.parse(laid.kept);
 		const partsOf = (place, feature) => {
 			const found = laid.panels.find((one) => one.place === place && one.feature === feature);
 			return inStyle(style, lang, feature, found ? (JSON.parse(found.answer).got?.parts ?? []) : []);
 		};
-		showAgain = () => showPanels(laid);
+		showAgain = () => {
+			// Another part of a panel can have another tab.
+			showTabs(laid);
+			showPanels(laid);
+		};
 		/** What a guest has to do here; a hint alone is no reason to show it. */
 		const partsOfGuest = (place, guest) => {
 			const parts = partsOf(place, guest).map((part) => ({ ...part, key: `${guest} ${part.key}` }));
@@ -627,7 +658,7 @@ function fill(box, parts, role) {
 			}),
 		);
 	}
-	parts.forEach(({ kind, label, side, on, says, sign: drawn, held, hint }, i) => {
+	parts.forEach(({ kind, key, label, side, on, says, sign: drawn, held, hint }, i) => {
 		const element = box.children[i];
 		if (kind === "field") {
 			if (element.ariaLabel !== label) element.ariaLabel = label;
@@ -635,6 +666,10 @@ function fill(box, parts, role) {
 			// What is being typed is the page's: the interface only hears of it.
 			if (document.activeElement !== element && element.value !== side)
 				element.value = side;
+			if (key === "now") {
+				if (element.className !== "time now") element.className = "time now";
+				if (element.style.width !== `${side.length + 1}ch`) element.style.width = `${side.length + 1}ch`;
+			}
 			return;
 		}
 		if (kind === "range") {
@@ -725,6 +760,9 @@ function strip(box, part, surface) {
 	});
 	box.addEventListener("change", ({ target }) => target.type === "range" && surface.focus({ preventScroll: true }));
 	// Done with a text: what was typed is one step, and others see it from here on.
+	// A time is typed anew, and not changed digit by digit.
+	for (const kind of ["focusin", "click"])
+		box.addEventListener(kind, ({ target }) => target.matches('input[data-key="now"]') && target.selectionStart === target.selectionEnd && target.select());
 	box.addEventListener("focusout", ({ target }) => {
 		if (!(target instanceof HTMLInputElement) || target.type === "range") return;
 		// An answer under a note has a time.
@@ -741,10 +779,11 @@ function strip(box, part, surface) {
 			if (event.isComposing || (key !== "Escape" && key !== "Enter")) return;
 			// Done with the text: the keys are the timeline's again.
 			event.preventDefault();
-			// Leaving an answer sends it: Escape takes its words back first.
-			if (key === "Escape" && target.dataset.key === "answer") send({ kind: "typed", key: "answer", text: "" });
+			// Leaving an answer sends it, and leaving a time goes there: Escape takes back what was typed first.
+			if (key === "Escape" && ["answer", "now"].includes(target.dataset.key)) send({ kind: "typed", key: target.dataset.key, text: "" });
 			surface.focus({ preventScroll: true });
-			if (key === "Escape") inject(EV.key, 0, ESCAPE, 0);
+			// The name of a clip and a note are about what is selected, which goes as well. Other fields are left alone.
+			if (key === "Escape" && box.id !== "head" && target.dataset.key !== "now") inject(EV.key, 0, ESCAPE, 0);
 			return;
 		}
 		const buttons = [...box.querySelectorAll("button")];

@@ -67,7 +67,7 @@ export class SpaceDrawing {
 	/**
 	 * Draws into the renderer's own canvas, `width` by `height`. `scene` is that of `sceneOf`; each of its things is
 	 * drawn with `what`, which the caller adds: a `model` with its `settings` and `clock` (`turns` has both for each moment of a motion blur), or a `picture` for a card with
-	 * the `size` it has on the canvas at a scale of 1. `finish(thing, moment, canvas)` answers the picture of a model
+	 * the `size` it has on the canvas at a scale of 1 (`card` is the name of that card where it is not its own). `finish(thing, moment, canvas)` answers the picture of a model
 	 * with its effects and masks, or null while it is on its way. False when one was. `isSoon`: it is drawn unseen, and of a
 	 * motion blur one moment is enough.
 	 */
@@ -197,7 +197,7 @@ export class SpaceDrawing {
 				const throws = hasShadows && thing.blend === "normal" && thing.casts;
 				const takes = hasShadows && thing.receives;
 				if (thing.picture) {
-					const card = cards.card(thing.name, thing.picture, { opacity, blend: thing.blend, order, isShaded: takes, anisotropy: this.#anisotropy });
+					const card = cards.card(thing.card ?? thing.name, thing.picture, { opacity, blend: thing.blend, order, isShaded: takes, anisotropy: this.#anisotropy });
 					stand(card.holder, place, unit, camera);
 					const now = thing.drawnAt;
 					// Its picture has the scale of the frame's own moment in it; within a motion blur it can be another one.

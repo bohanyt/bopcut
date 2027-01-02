@@ -27,6 +27,63 @@ test "a double click opens a compound clip, and its name leads back" {
     assert p.app.scene().id == "s" && p.app.playhead == 5000 * 120 && p.picked() == "c2" && p.app.lay_out().path.is_empty()
 }
 
+test "Escape lets go of a drag and of what is selected first, and then leaves the compound clip" {
+    let p = open_with(nested("s"))
+    p.app.enter("c2")
+    p.redraw()
+    let r = p.rect(clip(1, 2))
+    p.at(ui.engine.EV_DOWN, r.x + 40.0, r.y + 10.0)
+    p.at(ui.engine.EV_MOVE, r.x + 80.0, r.y + 10.0)
+    p.key(27, 0)
+    assert p.app.drag is .None && p.picked() == "c2" && p.app.scene().id == "inner"
+    p.at(ui.engine.EV_UP, r.x + 80.0, r.y + 10.0)
+    p.key(27, 0)
+    assert p.picked() == "" && p.app.scene().id == "inner"
+    p.app.enter("c1")
+    p.redraw()
+    p.key(27, 0)
+    // One scene at a time. The clip one comes out of is selected, as after a press on the way back.
+    assert p.app.scene().id == "inner" && p.picked() == "c1"
+    p.key(27, 0)
+    p.key(27, 0)
+    assert p.app.scene().id == "s" && p.picked() == "c2"
+    p.key(27, 0)
+    p.key(27, 0)
+    assert p.app.scene().id == "s" && p.picked() == ""
+}
+
+test "clips of any kind share a 3D scene from the menu, whose camera opens with its own settings, and its keys are for the handles there" {
+    let p = open()
+    p.letter('1', 0)
+    assert p.app.lay_out().act == ""
+    p.press(clip(0, 5))
+    p.press_too(clip(1, 1))
+    p.right_click(clip(1, 1))
+    p.command("into-space")
+    assert p.app.clips == 9 && p.app.picked.len() == 1
+    let room = p.picked()
+    assert p.app.scene().clip(room) is .Some(c) && c.content is .Compound { scene, .. } && p.app.work.project.scene(scene) is .Some(inner) && inner.is_3d()
+    p.app.enter(room)
+    p.redraw()
+    let camera = ""
+    for t in p.app.scene().tracks.overlay { for c in t.clips { if c.content is .Graphic(kind) && kind == "camera3d" { camera = c.id.clone() } } }
+    p.app.pick(camera, false)
+    p.tell("{\"kind\":\"note\",\"text\":\"\"}")
+    let tabs = p.app.settings_tabs()
+    assert tabs[0].key == "model" && tabs[0].side == "open"
+    p.letter('2', 0)
+    assert p.app.lay_out().act == "space turn"
+    p.app.back_to(0)
+    p.redraw()
+    // What is in a 3D scene by itself can't go into another one.
+    p.app.menu = .Some(editor.Menu { about: .Clip { id: room.clone() }, x: 0.0, y: 0.0 })
+    p.redraw()
+    assert !p.offers("into-space")
+    p.app.menu = .None
+    p.tool("undo")
+    assert p.app.clips == 10
+}
+
 test "a compound clip opens from the menu and from the button beside its name" {
     let p = open_with(nested("s"))
     p.right_click(clip(0, 2))

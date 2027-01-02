@@ -67,6 +67,7 @@ export class Join {
 	 *   space(frame, layer)  for a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null
 	 *   cutout(layer, settings, source)  for a layer with the effect `cutout`: `{ source, mask }`, its picture and what
 	 *                    is kept of it, of one moment; `mask` null when it cannot be read; nothing while they are not there
+	 *   hasLetters(layer)  whether the fonts of the masks of a compound clip are here: until then it has no picture
 	 *   lut(mediaId)     is told each colour table an effect names
 	 */
 	/** `isClear`: the frame itself gets no background. One inside it, of a compound clip, keeps its own. */
@@ -194,6 +195,10 @@ export class Join {
 				mask = pair?.mask ?? null;
 			}
 			if (!source) this.left.sources++;
+		}
+		if (source && read.source === "scene" && this.#sources.hasLetters?.(read) === false) {
+			source = null;
+			this.left.sources++;
 		}
 		if (!source && !always) return null;
 		layer.source = source ?? NOTHING;

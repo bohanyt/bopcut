@@ -218,6 +218,53 @@ export default async function (page, check) {
 		if (Math.abs(aside) > 2) throw Error(`the play button is ${aside} px beside the middle of the preview`);
 		await tab.setViewportSize({ width: 1100, height: 720 });
 		await page.wait(300);
+		// The time under the picture takes another one.
+		const now = tab.locator('#player [data-key="now"]');
+		const at = async () => (await page.report()).playhead / 120_000;
+		await now.click();
+		await tab.keyboard.type("0:05");
+		await page.key("Enter");
+		equal(`${await at()} ${await now.inputValue()}`, "5 00:00:05:00", "the playhead after a time was typed");
+		await now.click();
+		await tab.keyboard.type("0:01");
+		await page.key("Escape");
+		equal(await at(), 5, "the playhead after Escape in the field");
+		await page.look("capcut-time");
+		// A clip shows its file, whatever is looked for in the bin.
+		await tab.locator("#bin-head .look input").fill("boss");
+		await page.wait(200);
+		const reaction = await page.clip("Reaction");
+		await page.click(reaction.x + 20, reaction.y + reaction.height / 2, { button: "right" });
+		await page.press("Show in Media", "#menu");
+		await tab.locator("#bin .tile.found").waitFor({ timeout: 3000 });
+		equal(`${await tab.locator("#bin .tile.found .label").textContent()} ${await tab.locator("#bin-head .look input").inputValue()}`, "reaction.webm ", "the file, and the search");
+		await page.look("capcut-shown-in-media");
+		// The stickers and the captions have tabs of their own, and the row fits a small laptop.
+		for (const [lang, wanted] of [["id", "Media,Audio,Teks,Stiker,Efek,Transisi,Caption,AI"], ["en", "Media,Audio,Text,Stickers,Effects,Transitions,Captions,AI"]]) {
+			await settle({ style: "capcut", lang });
+			await tab.setViewportSize({ width: 1366, height: 768 });
+			await page.wait(300);
+			const row = await tab.locator("#tabs").evaluate((one) => ({ names: [...one.querySelectorAll("button")].map(({ ariaLabel }) => ariaLabel).join(), over: one.scrollWidth - one.clientWidth }));
+			equal(row.names, wanted, "the tabs");
+			await page.press(wanted.split(",")[6], "#tabs");
+			await page.look(`capcut-tabs-${lang}`);
+			equal(await tab.locator('#tabs [aria-selected="true"]').getAttribute("aria-label"), wanted.split(",")[6], "the open tab");
+			equal(await tab.locator('#bin button[data-key="caption"]').count(), 1, "the button that makes captions");
+			await page.press(wanted.split(",")[2], "#tabs");
+			equal(`${await tab.locator('#tabs [aria-selected="true"]').getAttribute("aria-label")} ${await tab.locator('#bin [data-key="add"]').count()}`, `${wanted.split(",")[2]} 1`, "the tab of the texts after it");
+			if (row.over > 0) throw Error(`the row is ${row.over} px too long, in ${lang}`);
+		}
+		await page.press("Media", "#tabs");
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await page.wait(300);
+		// The menu of a clip has its lines where that program has them.
+		const opening = await page.clip("Opening");
+		await page.click(opening.x + 20, opening.y + opening.height / 2, { button: "right" });
+		const lines = await tab.evaluate(() => [...document.querySelectorAll("#menu button .label")].filter((one) => one.getClientRects().length).map((one) => one.textContent));
+		equal(lines.slice(0, 5).join(), "Copy,Cut,Delete,Paste attributes,Duplicate", "the first lines of the menu of a clip");
+		equal(lines.slice(lines.indexOf("Split"), lines.indexOf("Split") + 4).join(), "Split,Split into shots…,Detach sound,Replace…", "the lines about its file");
+		await page.look("capcut-clip-menu");
+		await page.key("Escape");
 		// S is not CapCut's key for a split.
 		await page.key("s");
 		equal(await clips(), 10, "clips after S");
@@ -225,6 +272,7 @@ export default async function (page, check) {
 		await page.key("Escape");
 		await page.key("Control+b");
 		equal(await clips(), 10, "clips after Ctrl+B with none selected");
+		await page.seek(5500);
 		await page.key("Control+Shift+b");
 		equal(await clips(), 13, "clips after Ctrl+Shift+B");
 		await page.key("Control+z");

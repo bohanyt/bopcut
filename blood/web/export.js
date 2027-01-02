@@ -12,11 +12,12 @@ import { panelIn } from "./panel.js";
 import { givenBy, post, sharedSeat } from "./projects.js";
 import { giving, saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
+import { dropEmpty } from "./sources/target.js";
 import { fileList, fontsHere, keepFonts } from "./wants.js";
 import { pauseCopies } from "./small.js";
 import { clearGround, turnGround } from "./still.js";
 import { ownFile } from "./export-room.js";
-import { asksWhere, chooseInWindow } from "./in-window.js";
+import { asksWhere, chooseInWindow, overInWindow } from "./in-window.js";
 import { holdUpdate } from "./updates.js";
 import { say, sizeOf } from "./words.js";
 
@@ -131,7 +132,7 @@ export function exportDialog(surface, view) {
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
 
-	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, gently: false, sound: true, ...chosenLast() };
+	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, ends: true, gently: false, sound: true, ...chosenLast() };
 	let presets = null;
 	let plan = null;
 	/** While a film is written: what stops it, and how far it is. */
@@ -153,7 +154,7 @@ export function exportDialog(surface, view) {
 		}
 		const wasSilent = isSilent();
 		if (does === "typed") choice[key] = text;
-		else if (["skip", "gently", "sound"].includes(key)) choice[key] = !choice[key];
+		else if (["skip", "ends", "gently", "sound"].includes(key)) choice[key] = !choice[key];
 		else {
 			if (does === "press") EXTRAS[key]?.().catch((error) => (line.textContent = error.message));
 			return;
@@ -161,7 +162,7 @@ export function exportDialog(surface, view) {
 		keepChosen(choice);
 		draw();
 		planning = plans();
-		if (key === "part" || isSilent() !== wasSilent) look();
+		if (key === "part" || key === "ends" || isSilent() !== wasSilent) look();
 	});
 
 	/**
@@ -334,6 +335,8 @@ export function exportDialog(surface, view) {
 		if (HAS_BOTH.includes(choice.as)) parts.push({ kind: "switch", key: "sound", label: say("With sound", "Dengan suara"), side: choice.sound ? "on" : "" });
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
+		if (plan?.emptyEnd)
+			parts.push({ kind: "switch", key: "ends", label: say("End with the picture", "Berhenti saat gambar habis"), side: choice.ends ? "on" : "" });
 		if (!goesOn) parts.push({ kind: "switch", key: "gently", label: say("Keep my computer usable (up to twice as long)", "Komputer tetap ringan (sampai 2x lebih lama)"), side: choice.gently ? "on" : "" });
 		if (choice.as in PICTURE) {
 			parts.push({ kind: "switch", key: "transparent", label: say("Transparent background", "Latar transparan"), side: clearGround() ? "on" : "" });
@@ -472,8 +475,10 @@ export function exportDialog(surface, view) {
 			console.info(`No look at the film: ${error.message}`);
 			return {};
 		});
+		await planning;
 		if (mine !== looked) return;
-		looks.replaceChildren(...findingRows((found.list ?? []).filter(({ kind }) => !isSilent() || !ABOUT_SOUND.includes(kind)), goIn(where().scene)));
+		const isLeftOut = (kind) => (isSilent() && ABOUT_SOUND.includes(kind)) || (kind === "empty-end" && !!plan?.emptyEnd && choice.ends);
+		looks.replaceChildren(...findingRows((found.list ?? []).filter(({ kind }) => !isLeftOut(kind)), goIn(where().scene)));
 		const was = isWorthIt();
 		lights = lightsIn(found.list);
 		if (was !== isWorthIt() && !writing && !isReady()) draw();
@@ -505,17 +510,14 @@ export function exportDialog(surface, view) {
 			line.textContent = why;
 			if (!dialog.open) note(why);
 		}
-		await dropEmpty(was.file);
+		await notWritten(was.file);
 		return was;
 	}
 
 	/** Takes the file away that was chosen for a film that is not written, when it is new. */
-	async function dropEmpty(file) {
-		try {
-			if ((await file?.getFile())?.size === 0) await file.remove?.();
-		} catch {
-			// It stays empty where the person chose it.
-		}
+	async function notWritten(file) {
+		await dropEmpty(file);
+		overInWindow(file, false);
 	}
 
 	async function goOnWhenFull() {
@@ -570,7 +572,9 @@ export function exportDialog(surface, view) {
 			if (isMute()) fields.sound = false;
 			let made = await ask("export.plan", { ...ownFiles(), ...fields });
 			// Chapters and subtitles count from where the file begins.
-			if (made.emptyStart && choice.skip) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, from: made.emptyStart })), emptyStart: made.emptyStart, file: made.file };
+			const { emptyStart, emptyEnd, file } = made;
+			const shown = { ...(emptyStart && choice.skip && { from: emptyStart }), ...(emptyEnd && choice.ends && { to: emptyEnd }) };
+			if (Object.keys(shown).length) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, ...shown })), emptyStart, emptyEnd, file };
 			if (mine !== asked) return;
 			plan = made;
 			plannedAt = report().revision;
@@ -617,8 +621,9 @@ export function exportDialog(surface, view) {
 		if (writing || waiting) return;
 		try {
 			presets = await ask("export.presets", { scene: where().scene });
+			planning = plans();
 			look();
-			await (planning = plans());
+			await planning;
 		} catch (error) {
 			line.textContent = error.message;
 		}
@@ -660,7 +665,7 @@ export function exportDialog(surface, view) {
 			if (!chosen) return;
 			// It waited, and what it waited with is gone from the timeline.
 			if (!dialog.open) note(line.textContent);
-			return dropEmpty(chosen.file);
+			return notWritten(chosen.file);
 		}
 		// The film is the edit at the press, however long the person takes to choose a file.
 		const { scene } = where();
@@ -716,17 +721,21 @@ export function exportDialog(surface, view) {
 				},
 			});
 			console.info(`Export: ${made.frames} pictures, ${made.plainly ?? 0} of them without a shader; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
-			last = { how: { ...how, file: into ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open, own };
+			const { file: kept, name, stays } = await overInWindow(file, true);
+			last = { how: { ...how, file: kept ?? own?.file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open, own };
 			if (own) saveAs(await own.file.getFile(), mine.file);
 			else if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
-			line.textContent = file
-				? say(`Done: ${file.name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${file.name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
+			line.textContent = kept
+				? say(`Done: ${name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
 				: say(`Done: ${mine.file}, ${sizeOf(made.size)}, in your downloads`, `Selesai: ${mine.file}, ${sizeOf(made.size)}, di folder unduhan`);
 			showTexts(mine);
 			const problems = made.notes.map(({ name, problem, instead }) => (instead ? goneFont(name, instead) : name ? `${media.get(name)?.info.name ?? name}: ${problem}` : inWords(problem)));
+			if (stays) problems.unshift(say(`${stays} is open in another program, so it stays as it was`, `${stays} sedang dibuka program lain, jadi tetap yang lama`));
 			line.textContent = [line.textContent, ...new Set(problems.map((problem) => problem.replace(/\.$/, "")))].join(". ");
 			if (!dialog.open) note(line.textContent);
 		} catch (error) {
+			// It may not have got as far as the file.
+			await notWritten(file);
 			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : inWords(error.message);
 			if (!dialog.open) note(line.textContent);
 			if (!last) own?.drop();

@@ -63,6 +63,8 @@ pub enum News {
     /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the
     /// same for files that were dropped together, and 0 for one alone. Left of the window means at the playhead.
     Dropped { ticket: u64, name: str, x: f32, y: f32, drop: u64 }
+    /// A file or a tile is dragged over this point of the window, and nothing is once it left or was let go: see `Editor.hold_over`.
+    Held { what: str, x: f32, y: f32, len: i64 }
     /// Only this part of it goes on the timeline, in ticks of the file. It comes before `Opened`.
     Part { ticket: u64, from: i64, to: i64 }
     /// The 3D model goes in as it was seen before: turned by these degrees around the axes from side to side and from

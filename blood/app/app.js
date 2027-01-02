@@ -30,6 +30,7 @@ import { mediaHandler } from "../server/media-http.js";
 import { modelsHandler } from "../server/models-http.js";
 import { Outside } from "../server/outside.js";
 import { projectsHandler } from "../server/projects-http.js";
+import { olderHandler } from "../server/older-http.js";
 import { startRooms } from "../server/server.js";
 import { soundsHandler } from "../server/sounds-http.js";
 import { briefHandler } from "../server/brief-http.js";
@@ -47,7 +48,7 @@ import { dataFolder, lastPort, NAME, PORTS, running } from "./place.js";
 import { Tools, toolsHandler, usePaths } from "./tools.js";
 import { showIcon, showTrouble } from "./tray.js";
 import { Updates } from "./updates.js";
-import { busyBy, updatesHandler } from "./updates-http.js";
+import { busyBy, goingHandler, holdsOf, updatesHandler } from "./updates-http.js";
 
 const windows = process.platform === "win32";
 /** Without an icon nobody can stop it: it ends by itself when nobody was connected for so long, in milliseconds. */
@@ -135,29 +136,24 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	const models = modelsHandler({ root });
 	const matte = matteHandler(agents);
 	const requests = busyBy();
+	const holds = holdsOf();
 	const offers = !!updates?.source;
-	/** What the server does now that its end would cut off. */
+	/** What the server does now that its end would cut off. Small copies and tools are made anew the next time. */
 	const goesOn = () => [...requests.now(), ...agents.under, ...(matte.busy() ? ["cutout"] : []), ...(agents.films.busy ? ["export"] : [])];
 	const changing = offers && updatesHandler({
 		updates,
 		rooms,
+		holds,
 		change,
 		busy: () => [...goesOn(), ...(tools.busy ? ["file"] : [])],
 		// The copy that is being made is made, and no other one begins.
 		rest: () => agents.small.pause(5, { cut: false }),
 	});
-	/** Before its window closes the page asks for it (web/before-close.js). Small copies and tools are made anew the next time, and a page keeps its recording itself. */
-	const going = async (request, response) => {
-		if (request.url !== "/going") return false;
-		response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-		response.end(JSON.stringify({ going: [...new Set([...goesOn(), ...(offers ? changing.held() : [])])].filter((what) => !["small", "recording"].includes(what)) }));
-		return true;
-	};
 	const also = [
 		alive,
-		going,
+		goingHandler({ holds, goesOn: () => goesOn().filter((what) => what !== "small") }),
 		...(offers ? [changing] : []),
-		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents, { app: program, data }), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), filmsHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers })]),
+		...requests.through([mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents, { app: program, data }), olderHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), filmsHandler(agents), matte, models, toolsHandler(tools), extensionHandler({ mark }), agentHandler(agents), pagesHandler(agents, { program, packages, offers, hears: true })]),
 	];
 	const letGo = async () => {
 		if (offers) changing.close();
@@ -200,15 +196,15 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	throw Error(asked !== undefined ? `Port ${asked} is taken by another program.` : `Every port from ${PORTS[0]} to ${PORTS.at(-1)} is taken by other programs.`);
 }
 
-/** Ends `end()` when nobody was connected for `after` milliseconds. */
-function endWhenIdle(server, end, after = IDLE) {
-	let since = Date.now();
+/** Ends `end()` when nobody was connected for `after` milliseconds. What a laptop sleeps through does not count: its pages come back. */
+function endWhenIdle(server, end, after = IDLE, every = 60000) {
+	let idle = 0;
 	const look = setInterval(() => {
 		server.getConnections((error, count) => {
-			if (error || count) since = Date.now();
-			else if (Date.now() - since >= after) end();
+			idle = error || count ? 0 : idle + every;
+			if (idle >= after) end();
 		});
-	}, 60000);
+	}, every);
 	look.unref();
 }
 

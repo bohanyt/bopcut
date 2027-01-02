@@ -103,7 +103,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		}
 	};
 	b.page = page;
-	b.recorder = new Recorder(page, { keep, open, list: async () => [{ id: "desk", name: "Desk" }, { id: "usb", name: "USB" }], now: () => b.now, wait });
+	b.recorder = new Recorder(page, { keep, open, list: async () => [{ id: "desk", name: "Desk" }, { id: "usb", name: "USB" }], now: () => b.now, steady: () => b.now - (b.steady ?? 0), wait });
 	b.press = async (what, value) => {
 		const going = b.recorder.do({ do: what, value });
 		await settle();
@@ -382,6 +382,67 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	await end(b);
 	await settle();
 	same(`${why}: what was said is kept`, b.is, told);
+}
+{
+	// A laptop sleeps for an hour in the middle of a take, or somebody sets its clock.
+	const b = bench({ steady: 0 });
+	await b.press("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(2);
+	// A piece that was begun before it slept comes when it wakes.
+	const began = b.now;
+	b.now += 3_600_000;
+	b.mic.heard({ frame: b.frame, ms: began, samples: new Int16Array(RATE / 10) });
+	b.frame += RATE / 10;
+	b.now += 100;
+	await b.speak(1);
+	await settle();
+	same("asleep: what was said before is the take, without an hour of silence", [b.is, Math.round(b.sent.length)], ["review slept", 2]);
+	await b.press("keep");
+	for (const by of [3_600_000, -3_600_000]) {
+		await b.push("now");
+		await b.speak(1);
+		b.now += by;
+		b.steady += by;
+		await b.speak(1);
+		const { seconds } = b.recorder.state;
+		await b.press("now");
+		same(`the clock is set by ${by / 3_600_000} h: the take goes on`, [seconds, b.is, Math.round(b.sent.length * 10) / 10], [1, "review", 1.9]);
+		await b.press("keep");
+	}
+}
+{
+	const b = bench();
+	const { upload } = b.page;
+	b.page.upload = async () => { throw Object.assign(new Error("Disk penuh."), { english: "The disk is full." }); };
+	await take(b);
+	same("a full disk is told, and not a server that is away", [b.is, b.recorder.busy], ["recovery full", true]);
+	b.page.upload = upload;
+	await b.speak(5.1);
+	same("with room it goes there by itself", [b.is, b.bin.length], ["review", 1]);
+}
+{
+	// A page that died left a take, and the browser can't read its pieces at once.
+	const first = bench();
+	await first.press("open");
+	await first.press("countIn", "0");
+	await first.push("start");
+	await first.speak(2);
+	const { keep } = first;
+	const read = keep.read.bind(keep);
+	keep.read = async () => {
+		throw new Error("The store can't be read.");
+	};
+	const second = bench({ keep });
+	await second.recorder.look();
+	same("a take that can't be read now is not thrown away", [second.is, (await keep.left("p")).length], ["idle", 1]);
+	keep.read = read;
+	await second.recorder.look();
+	same("and is there the next time", second.is, "recovery before");
+	const broken = { open: () => { const asked = {}; queueMicrotask(() => { asked.result = { transaction() { throw new Error("no"); } }; asked.onsuccess(); }); return asked; } };
+	const other = new Keeper({ store: broken, locks: null });
+	same("a store that fails says so, and not that there is nothing", await other.read("x").then((all) => all.length, () => "failed"), "failed");
 }
 {
 	const b = bench({ told: "busy" });

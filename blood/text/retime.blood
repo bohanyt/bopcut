@@ -241,6 +241,17 @@ priv fn fixes_asked(ask: std.json.DocNode) -> Vec<Fix> fails { Stop } {
     out
 }
 
+/// The word that the person just wrote another way, as the interface tells it: `"heard"` as it was and `"written"` as it is.
+priv fn word_written(ask: std.json.DocNode) -> Option<Fix> fails { Stop } {
+    if !feature.has(ask, "heard") || !feature.has(ask, "written") { return .None }
+    let typed = field_text(ask, "written")? ?? ""
+    // The signs around it belong to its place, and stay as they are in the others.
+    let (before, after) = (signs_before(typed), signs_after(typed))
+    if before.len() + after.len() >= typed.len() { return .None }
+    let fix = Fix { heard: keys_of(field_text(ask, "heard")? ?? ""), written: typed[before.len()..typed.len() - after.len()].clone() }
+    if fix.heard.is_empty() { .None } else { .Some(fix) }
+}
+
 priv fn keys_of(text: str) -> Vec<str> { [key_of(w) for w in std.text.split_whitespace(text)] }
 
 /// Where `keys` are said one after the other in `all`, from `at` on.
