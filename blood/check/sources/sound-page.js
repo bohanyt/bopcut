@@ -143,9 +143,41 @@ report.live = (c) =>
 		(async () => {
 			const context = new AudioContext({ sampleRate: RATE });
 			const [tap, blocks] = await tapOf(context);
-			const mix = mixOf(c, { context, output: () => tap });
+			const list = listOf(c.sounds);
+			let [mix, stale] = [null, 0];
+			/** Asks for sound that is past already. */
+			const sounds = (from, to) => {
+				if (mix?.time > to / 120000 + 0.25) stale++;
+				return list(from, to);
+			};
+			const slowly = (kind, name) => (c.slow?.[name] ? new Promise((done) => setTimeout(() => done(address(kind, name)), c.slow[name])) : address(kind, name));
+			const [Decoder, Beside] = [window.AudioDecoder, window.Worker];
+			let decoders = 0;
+			window.AudioDecoder = class extends Decoder {
+				constructor(how) {
+					super(how);
+					decoders++;
+				}
+			};
+			const Floats = window.Float32Array;
+			// No memory for a block of this many samples.
+			if (c.noRoomFor)
+				window.Float32Array = new Proxy(Floats, {
+					construct(of, [size, ...rest]) {
+						if (size === c.noRoomFor) throw RangeError("Array buffer allocation failed");
+						return new of(size, ...rest);
+					},
+				});
+			if (c.isAlone) window.Worker = class { constructor() { setTimeout(() => this.onerror(new Event("error", { cancelable: true })), 50); } postMessage() {} terminate() {} };
+			mix = mixOf(c, { context, output: () => tap, sounds, address: slowly });
+			const asked = performance.now();
 			await mix.play(c.from);
+			const waited = performance.now() - asked;
 			const started = mix.started;
+			// The page can do nothing else meanwhile, as when a slow computer draws: `[after milliseconds, for so many]`.
+			if (c.stops) setTimeout(() => {
+				for (const end = performance.now() + c.stops[1]; performance.now() < end; );
+			}, c.stops[0]);
 			const clock = [];
 			const until = performance.now() + c.seconds * 1000;
 			while (performance.now() < until) {
@@ -154,6 +186,8 @@ report.live = (c) =>
 			}
 			mix.stop();
 			const late = mix.late;
+			const inPage = decoders;
+			[window.AudioDecoder, window.Worker, window.Float32Array] = [Decoder, Beside, Floats];
 			await new Promise((done) => setTimeout(done, 200));
 			// How loud the very last samples are: one that stops at once is heard as a click.
 			const all = blocks.flatMap((block) => [...block.left]);
@@ -182,7 +216,7 @@ report.live = (c) =>
 				}
 			// The clock of the mix against the clock of the context.
 			const drift = Math.max(...clock.filter(([, time]) => time !== null).map(([now, time]) => Math.abs(time - (c.from + Math.max(0, now - started - (context.outputLatency || 0))))));
-			const out = { ends, coming: loudestComing, apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
+			const out = { ends, coming: loudestComing, apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, stale, waited, inPage, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
 			mix.close();
 			await context.close();
 			return out;

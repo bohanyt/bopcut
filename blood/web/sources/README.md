@@ -13,6 +13,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `pictures.js`, `video.js` | pictures, moving pictures, stickers with a file; frames of videos by time |
 | `lottie.js`, `lottie-facts.js` | a Lottie animation at a moment, as sharp as it is shown (its player loads with the first one); what one is, from its bytes |
 | `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
+| `blocks.js`, `sound-worker.js` | the sound of a file decoded in blocks, in the page and beside it |
 | `files.js` | reads a file in parts, all of them from one version of it |
 | `export.js` | `exportFilm`: pictures and a mix as an MP4 or a WebM |
 | `lead.js` | the silence a browser packs before a sound, measured and left out |
@@ -81,6 +82,10 @@ show.close();
 `show.quality = "full"`, `"half"`, `"quarter"` or `"automatic"`; `QUALITIES` is the list. It is a setting of the page and stands in no project. `half` draws half the width and half the height. **Give the canvas its size on the page with CSS** and tell `resize` the pixels there is room for, as always: `show` sets `canvas.width` and `canvas.height` to its share of them, and the browser stretches the picture. Texts, boxes and `textSizes` stay where they are. `still`, `save` and `export` are full whatever is set. With `weak` given to `open`, for a phone, `automatic` begins at half while it plays, and takes more when that went well for a while.
 
 `automatic` is full while it stands still. While it plays it goes a step down when more than one picture in eight is missing over 0.7 seconds, and a step up again after 4 smooth seconds; when that was too much, it waits twice as long before the next try, up to a minute. A step down that did not bring the pictures at least 15 % sooner is taken back, and none is tried for 5 seconds, then 10, up to a minute; and no step leaves less than 50,000 points, which are never what is slow. The next play begins with the step the last one ended with. `show.share` is what is drawn now: 1, 0.5 or 0.25.
+
+`show.isBehind` says that the computer is too slow for the film and all that moves beside it, whatever the quality is: the same share of missing pictures, over the same time. Who shows the film then lets the rest move seldom; in the editor the playhead on the timeline moves 4 times a second. After 8 smooth seconds it tries all of it again, and after each try in vain twice as late.
+
+**Without a graphics card** WebGPU is a program, and it takes half a second to take over a decoded frame of 1080 by 1920, and some 50 milliseconds for a canvas that a text is painted on. So while the picture moves, frames are read as bytes (`readsBytes` in `video.js`: 9 milliseconds) and texts, shapes and emoji are painted by the processor (`penOf` in `text.js`: 2). Both are a few shades off at some edges. Once the picture stands still all of it is sent and painted anew as ever, and a still and an export never do it.
 
 ### A playhead that moves
 
@@ -202,6 +207,8 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 **What is behind a box.** The effect `erase` with the fill `behind` names a still picture, `plate`, of the file's whole picture without the thing. Until it is there the frame counts as not ready; when it cannot be read, the box is filled from around it.
 
 **Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard, and a sound of more than two channels is put on two sides (`web/sound/sides.js`).
+
+While it plays, the mix is made 0.8 seconds ahead at once, and then up to 4 seconds, a piece at a time: that long a slow page may be busy with something else before anybody hears it. What is past when its turn comes is left out. A file that is slow to come is waited for until its piece has 0.3 seconds left (4 seconds at the start), then the others play without it and it joins in. Files of a mix that plays are decoded in a worker (`sound-worker.js`), since a decoder hands over some fifty pieces for each second and none comes while the page draws; an export, and a page where no worker starts, decode them in the page with the same code (`blocks.js`). A piece waits for no more of a file than it plays. A sound that can't be made, as where the memory is full, is named in `notes`, and the others go on. A second after it stopped the blocks that were decoded go, but for the last two of each file.
 
 ## A source of its own: 3D
 

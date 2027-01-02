@@ -5,6 +5,7 @@
 import { beforeDraw, frozenFilm, insides, onFrame, openFilm, report, send, wake } from "./bridge.js";
 import { pictures } from "./draw/pictures.js";
 import { media } from "./media.js";
+import { isOpen } from "./quiet.js";
 import { copiesRest } from "./small.js";
 import { paintShape } from "./tile-shapes.js";
 
@@ -52,7 +53,7 @@ export const insidesReady = () => !working && !timer && !wishes.length && !shape
 const placeOf = (id) => Math.floor((id - FIRST) / ROOM);
 const now = () => performance.now();
 /** What ends with a frame, or with a hand that lets go. */
-const isAway = () => isHeld || document.hidden || !!report()?.playing || copiesRest();
+const isAway = () => isHeld || !isOpen() || document.hidden || !!report()?.playing || copiesRest();
 const isBusy = () => isAway() || now() - touched < REST;
 
 beforeDraw(() => {
@@ -174,6 +175,12 @@ async function work() {
 	let film = null;
 	let filmOf = "";
 	let open = "";
+	/** Draws the scene that is open: with 3D in it, to begin anew for each picture is most of the work. */
+	let stills = null;
+	const ended = () => {
+		stills?.close();
+		stills = null;
+	};
 	try {
 		await media.coming;
 		for (let left = KEPT; left > 0; ) {
@@ -189,6 +196,7 @@ async function work() {
 			await quiet();
 			const is = stateNow();
 			if (filmOf !== is) {
+				ended();
 				film?.close();
 				film = await frozenFilm(media.facts());
 				filmOf = is;
@@ -199,11 +207,14 @@ async function work() {
 			wishes = wishes.filter((other) => other.place !== wanted.place || other.index !== index);
 			if (!one || index >= one.count || pictures.has(one.first + index)) continue;
 			try {
+				if (open !== one.scene) ended();
 				if (open !== one.scene) film.tell({ kind: "back", scene: (open = one.scene), playhead: 0, scroll: 0, down: 0, zoom: 0, picked: [], marked: "", from: -1, to: -1 });
-				const picture = await pictureOf(film, ((index + 0.5) * one.seconds) / one.count);
+				stills ??= stillsOf(film);
+				const picture = await pictureOf(stills, ((index + 0.5) * one.seconds) / one.count);
 				if (scenes.get(wanted.place)?.scene !== one.scene || stateNow() !== is) continue;
 				keep(one, index, picture);
 			} catch (error) {
+				ended();
 				one.failed++;
 				console.info(`No picture of a compound clip: ${error.message}`);
 			}
@@ -213,18 +224,25 @@ async function work() {
 		for (const one of scenes.values()) one.failed++;
 		wishes = [];
 	} finally {
+		ended();
 		film?.close();
 		working = false;
 		soon();
 	}
 }
 
-/** One moment of a film, as the middle of it fills a small picture. */
-async function pictureOf(film, seconds) {
+/** What draws pictures of a film as large as they have to be to fill a small one, and that size. */
+function stillsOf(film) {
 	const { width, height } = film;
 	const share = Math.max(WIDE / width, HIGH / height);
 	const [wide, high] = [width, height].map((side) => Math.max(1, Math.round(side * share)));
-	const drawn = await still.still({ film, seconds, width: wide, height: high });
+	const { at, close } = still.stills({ film, width: wide, height: high });
+	return { at, close, wide, high };
+}
+
+/** One moment of a film, as the middle of it fills a small picture. */
+async function pictureOf({ at, wide, high }, seconds) {
+	const drawn = await at(seconds);
 	const kept = Object.assign(document.createElement("canvas"), { width: WIDE, height: HIGH });
 	kept.getContext("2d").drawImage(drawn, (WIDE - wide) / 2, (HIGH - high) / 2);
 	drawn.close();
