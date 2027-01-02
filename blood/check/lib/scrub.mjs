@@ -130,7 +130,10 @@ export class Scrubber {
 			"the picture to come to rest",
 			40000,
 			quiet,
-		);
+		).catch(async (error) => {
+			const state = await this.tab.evaluate(() => ({ now: performance.now(), playhead: editor.report().playhead / 120000, drawn: scrub.drawn.length, last: scrub.drawn.slice(-4).map(({ at, done, second }) => [at, done, second].map((x) => Math.round(x * 100) / 100)), ...editor.waits() }));
+			throw Error(`${error.message}: ${JSON.stringify(state)}`);
+		});
 	}
 
 	async go(seconds) {

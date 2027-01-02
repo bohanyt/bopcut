@@ -321,6 +321,12 @@ export class Show {
 		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late, standIns: this.#sources.stood, firsts: [...this.#sources.firsts, ...this.#player.drawer.firsts], photos: pictures.count, photoBytes: pictures.bytes, decoders: videos.stats.open, videoFiles: videos.files, soundFiles: this.#mix.files };
 	}
 
+	/** For who looks into a picture that does not come: what it still waits for, and what each decoder is at. */
+	get waits() {
+		const { pace } = this.#sources.videos;
+		return { time: this.#seconds, shown: this.#shown, isStale: this.#stale, isBrief: this.#isBrief, pace, left: { ...this.#player.left }, isWaiting: this.#sources.waiting, chase: this.#chase.state, videos: this.#sources.videos.state() };
+	}
+
 	/** Writes down the `most` slowest pictures while it plays, and what was made for each, in `measured`: see slowest.js. 0 ends it. */
 	measure(most = 20) {
 		this.#slowest = most > 0 ? new Slowest(most) : null;

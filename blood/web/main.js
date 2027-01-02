@@ -129,6 +129,7 @@ window.editor = {
 	texts: () => [...texts, ...pageTexts()],
 	firstFrameAt,
 	picture: () => player.picture,
+	waits: () => player.waits,
 	still: (how) => player.still(how),
 	sounds: () => player.sounds,
 	// Where a film stops for a moment: `measure()`, play it, then `slowest()`.

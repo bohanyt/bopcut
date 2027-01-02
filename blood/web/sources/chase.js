@@ -31,6 +31,11 @@ export class Chase {
 		return this.#whole > SLOW;
 	}
 
+	/** For the checks. */
+	get state() {
+		return { wants: this.#wants, isBusy: !!this.#busy, hasFrame: !!this.#frame, hasTask: !!this.#task, whole: this.#whole };
+	}
+
 	ask() {
 		this.#wants = true;
 		if (!this.#busy) this.#next();
