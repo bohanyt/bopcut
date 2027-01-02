@@ -385,8 +385,8 @@ export class Show {
 	/** How the picture moves, for the light copies of large videos. */
 	#pace(name) {
 		clearTimeout(this.#calms);
-		this.#sources.pace = name;
-		if (!this.#isClosed && name === "still" && this.#sources.isOtherAtRest) this.#again();
+		const isOther = this.#sources.moves(name);
+		if (!this.#isClosed && name === "still" && isOther) this.#again();
 	}
 
 	/** Plays from a second on, else from where it stands, `speed` times as fast (1, 2 or 4). Resolves when the sound starts. */

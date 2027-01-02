@@ -274,6 +274,8 @@ export class Graphics {
 	painted = 0;
 	/** Whether it is painted with the quick pen: see `penOf` in text.js. */
 	isQuick = false;
+	/** Whether something was, since it began to move. */
+	hasQuick = false;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];
 	/** What could not be drawn and why, in plain words: `{ name, problem }`. Each kind is named once. */
@@ -402,6 +404,7 @@ export class Graphics {
 		const [fullW, fullH] = [w + 2 * reach, h + 2 * reach];
 		const q = Math.min(sharp, MOST / fullW, MOST / fullH);
 		const [cw, ch] = [Math.max(1, Math.ceil(fullW * q)), Math.max(1, Math.ceil(fullH * q))];
+		this.hasQuick ||= this.isQuick;
 		const canvas = canvasFor(entry, this.isQuick, cw, ch);
 		if (canvas.width !== cw || canvas.height !== ch) {
 			canvas.width = cw;

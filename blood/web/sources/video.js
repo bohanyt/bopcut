@@ -135,10 +135,16 @@ export class Videos {
 	/** A picture that showed by its bytes goes to the card as it is now. */
 	#asSent(reader) {
 		const { source } = reader;
+		this.#unready(reader);
 		reader.spare = null;
 		if (!source.bytes) return;
 		source.bytes = null;
 		source.version++;
+	}
+
+	/** Whether a picture shows by its bytes now. */
+	get hasBytes() {
+		return [...this.#readers.values()].some(({ source }) => source.bytes);
 	}
 
 	/** Somebody calls `tidy` between two pictures, now and then: none has to wait for it. */
@@ -374,6 +380,7 @@ export class Videos {
 			if (this.pace === "play" && t !== reader.last) reader.speed += 0.2 * (Math.min(100, Math.max(0, (1000 * (t - reader.last)) / Math.max(1, nowMs() - reader.asked))) - reader.speed);
 		}
 		reader.isWarm = false;
+		reader.step = reader.last === null ? 0 : Math.min(JUMP, Math.max(0, t - reader.last));
 		reader.last = t;
 		reader.want = t;
 		reader.asked = nowMs();
@@ -703,6 +710,7 @@ export class Videos {
 			reader.at = 0;
 			if (!reader.pump && !reader.ended && reader.badUntil === null) this.#pump(reader, newest, newest);
 		}
+		if (this.#pace === "play" && !reader.reading) this.#readNext(reader);
 		// Which stretch of the file the frame that shows stands for, as far as that is known.
 		const next = reader.have[reader.at + 1];
 		if (isShown) Object.assign(reader.source, { from: reader.shown, isFirst: i === 0 && isFirstOfAll, to: next ? next.timestamp : reader.ended ? Infinity : null });
@@ -710,13 +718,11 @@ export class Videos {
 	}
 
 	/**
-	 * Reads the bytes of a frame and shows it then. One at a time: when it is there, the one that is wanted by now is next.
-	 * So a slow computer leaves frames out, and none shows after a later one.
+	 * Reads the bytes of a frame, for when it is wanted. One at a time: when it is there, the one that is wanted by then is
+	 * next. So a slow computer leaves frames out, and none shows after a later one.
 	 */
 	async #read(reader, sample) {
 		if (reader.reading) return;
-		const { epoch, file } = reader;
-		const { timestamp } = sample;
 		const frame = sample.toVideoFrame();
 		reader.reading = true;
 		let bytes = null;
@@ -728,36 +734,69 @@ export class Videos {
 		} catch {
 			// This browser can't: they are sent as ever.
 			this.readsBytes = false;
-			bytes = null;
 		}
 		reader.reading = false;
-		if (reader.isGone || reader.epoch !== epoch) {
+		if (reader.isGone || !this.readsBytes || this.#pace === "still") {
 			frame.close();
-			reader.spare = bytes;
 			if (!reader.isGone) this.#arrived(reader);
 			return;
 		}
-		const { source } = reader;
+		this.#unready(reader);
+		reader.ready = { timestamp: sample.timestamp, frame, bytes };
+		// One that is late already is still nearer than what shows.
+		const { want, shown } = reader;
+		const off = (at) => Math.abs(at - want);
+		if (sample.timestamp <= want + SOON && (shown === null || off(sample.timestamp) < off(shown))) {
+			this.#take(reader);
+			this.#changed();
+		}
+		this.#arrived(reader);
+	}
+
+	/** What was read shows now. */
+	#take(reader) {
+		const { source, ready, have, file, ended } = reader;
+		const { timestamp, frame, bytes } = ready;
+		reader.ready = null;
 		reader.frame?.close();
 		reader.frame = source.image = frame;
 		reader.spare = source.bytes;
-		// The picture came to rest meanwhile.
-		source.bytes = this.#pace === "still" ? null : bytes;
+		source.bytes = bytes;
 		source.version++;
 		reader.shown = timestamp;
-		const next = reader.have.find((one) => one.timestamp > timestamp);
-		Object.assign(source, { from: timestamp, isFirst: timestamp <= file.first + EPS, to: next ? next.timestamp : reader.ended ? Infinity : null });
-		this.#arrived(reader);
-		this.#changed();
+		const next = have.find((one) => one.timestamp > timestamp);
+		Object.assign(source, { from: timestamp, isFirst: timestamp <= file.first + EPS, to: next ? next.timestamp : ended ? Infinity : null });
+	}
+
+	#unready(reader) {
+		if (!reader.ready) return;
+		reader.ready.frame.close();
+		reader.spare = reader.ready.bytes;
+		reader.ready = null;
+	}
+
+	/** Reads what will be wanted next, when it goes on as far as the last time. */
+	#readNext(reader) {
+		const { have, want, step, shown } = reader;
+		const next = have.findLast((one) => one.timestamp <= want + step + SOON);
+		if (next && next.timestamp > want + SOON && next.timestamp !== shown && next.timestamp !== reader.ready?.timestamp && this.#canRead(next)) this.#read(reader, next);
+	}
+
+	/** Whether a frame shows by its bytes now. */
+	#canRead(sample) {
+		return this.readsBytes && this.#pace !== "still" && OPAQUE.includes(sample.format) && isPlain(sample);
 	}
 
 	#show(reader, sample) {
 		if (reader.shown === sample.timestamp && reader.source.image) return;
 		const source = reader.source;
-		const plain = sample.rotation === 0 && sample.squarePixelWidth === sample.visibleRect.width && sample.squarePixelHeight === sample.visibleRect.height;
-		if (plain && this.readsBytes && this.#pace !== "still" && OPAQUE.includes(sample.format)) return void this.#read(reader, sample);
+		if (this.#canRead(sample)) {
+			if (reader.ready?.timestamp === sample.timestamp) this.#take(reader);
+			else this.#read(reader, sample);
+			return;
+		}
 		source.bytes = null;
-		if (plain) {
+		if (isPlain(sample)) {
 			const frame = sample.toVideoFrame();
 			reader.frame?.close();
 			reader.frame = frame;
@@ -1090,6 +1129,7 @@ export class Videos {
 		this.#stop(reader);
 		reader.epoch++;
 		for (const sample of reader.have.splice(0)) sample.close();
+		this.#unready(reader);
 		reader.frame?.close();
 		reader.frame = null;
 		reader.source.image = reader.source.bytes = reader.spare = null;
@@ -1115,6 +1155,9 @@ async function smallAsPlayed(track) {
 	const settings = await track.getDecoderConfig();
 	settings.colorSpace = { primaries: "smpte170m", transfer: "smpte170m", matrix: "smpte170m", fullRange: false, ...settings.colorSpace };
 }
+
+/** Whether a frame is upright, with square pixels. */
+const isPlain = (sample) => sample.rotation === 0 && sample.squarePixelWidth === sample.visibleRect.width && sample.squarePixelHeight === sample.visibleRect.height;
 
 /** Whether a reader has the frame of a time decoded, and knows that it is the one. */
 function holds({ have, ended }, t) {
@@ -1172,8 +1215,11 @@ function newReader(file) {
 		/** Look-ups in a row that came too late while the film played. */
 		lates: 0,
 		frame: null,
-		/** The bytes of a frame are on their way, and the room of the last ones, for the next. */
+		/** The bytes of a frame are on their way, or are there and it does not show yet; and the room of the last ones, for the next. */
 		reading: false,
+		ready: null,
+		/** How far it went on the last time. */
+		step: 0,
 		spare: null,
 		canvas: null,
 		player: null,

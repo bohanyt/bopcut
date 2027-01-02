@@ -95,21 +95,23 @@ export class Sources {
 		this.videos.anew();
 		this.#isQuick = this.videos.readsBytes = !this.#exact && isProgram(device);
 		this.threeD?.use(device);
-		this.pace = this.videos.pace;
+		this.moves(this.videos.pace);
 	}
 
 	/**
-	 * How the picture moves: "still", "jump" while the pointer is dragged along the timeline, or "play". Without a graphics
-	 * card what moves comes to it the quickest way, and what stands still as in an export.
+	 * How the picture moves from now on: "still", "jump" while the pointer is dragged along the timeline, or "play". Without a graphics
+	 * card what moves comes to it the quickest way, and what stands still as in an export. True when the same moment
+	 * looks otherwise now.
 	 */
-	set pace(name) {
+	moves(name) {
+		const painters = [this.texts, this.graphics, this.emoji];
+		const isOther = this.videos.hasLight || this.videos.hasBytes || painters.some((painter) => painter.hasQuick);
 		this.videos.pace = name;
-		for (const painter of [this.texts, this.graphics, this.emoji]) painter.isQuick = this.#isQuick && name !== "still";
-	}
-
-	/** Whether the picture that moves is another one than the same at rest. */
-	get isOtherAtRest() {
-		return this.#isQuick || this.videos.hasLight;
+		for (const painter of painters) {
+			painter.isQuick = this.#isQuick && name !== "still";
+			if (!painter.isQuick) painter.hasQuick = false;
+		}
+		return isOther;
 	}
 
 	/** The picture of a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null. */

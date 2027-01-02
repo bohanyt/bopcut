@@ -217,6 +217,8 @@ export class Texts {
 	firsts = [];
 	/** Whether it is painted with the quick pen: see `penOf`. */
 	isQuick = false;
+	/** Whether something was, since it began to move. */
+	hasQuick = false;
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
 	/** Goes up with each font of a mask that came, or could not come: its letters may look different now. */
@@ -673,6 +675,7 @@ export class Texts {
 		const w = 2 * Math.max(1, Math.min(MOST / 2, Math.ceil(halfW * q)));
 		const h = 2 * Math.max(1, Math.min(MOST / 2, Math.ceil(halfH * q)));
 		const { isQuick } = this;
+		this.hasQuick ||= isQuick;
 		const canvas = canvasFor(entry, isQuick, w, h);
 		if (canvas.width !== w || canvas.height !== h) {
 			canvas.width = w;

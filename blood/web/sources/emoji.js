@@ -47,6 +47,8 @@ export class Emoji {
 	painted = 0;
 	/** Whether it is painted with the quick pen: see `penOf` in text.js. */
 	isQuick = false;
+	/** Whether something was, since it began to move. */
+	hasQuick = false;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];
 	#of = new WeakMap();
@@ -106,6 +108,7 @@ export class Emoji {
 		entry.key = key;
 		const q = Math.min(sharp, MOST / w, MOST / h);
 		const [cw, ch] = [Math.max(1, Math.ceil(w * q)), Math.max(1, Math.ceil(h * q))];
+		this.hasQuick ||= this.isQuick;
 		const canvas = canvasFor(entry, this.isQuick, cw, ch);
 		canvas.width = cw;
 		canvas.height = ch;
