@@ -26,5 +26,6 @@ green subject fonts 18s
 green subject halves 24s
 green subject lottie 13s
 green subject older 6s
+green subject newcomer 49s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
