@@ -441,6 +441,7 @@ const OWN_LIMITS = [
 	["green-screen-mask-2", 45, 28, "a key this tight is all or nothing within a few steps of colour: a pixel of the half-size picture that mixes two colours falls on the other side"],
 	["green-screen-chart", 45, 30, "the chart's patches end between two pixels of the half-size picture, and the key of a mixed colour is not the mix of two keys"],
 	["green-screen-blue", 45, 30, "as green-screen-chart"],
+	["own-cube-begins", 45, 34, "the limit of the other transitions: the edges of the box fall between two pixels of the half-size picture"],
 	["own-steady-after-erase", 45, 35, "the picture is read once for the box and once more for its new place: at half the size both readings soften it"],
 	["mix-pixelize", 45, 24, "reads one point for each block, as the editor before this one: on fine detail that point is another one at another size"],
 	["mix-warp", 45, 30, "squeezes the picture many times over at its edge and reads one point of it"],
