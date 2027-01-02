@@ -55,11 +55,14 @@ priv fn edits_text(edits: Vec<project.Edit>) -> str {
 }
 
 /// Lends the project to the session for one call.
-priv fn Editor.ask(mut s: Editor, call: [u8]) {
+priv fn Editor.ask(mut s: Editor, call: [u8]) { s.ask_with(call, .None) }
+
+/// The same with the edits that are the body of the call, for one that only has those.
+priv fn Editor.ask_with(mut s: Editor, call: [u8], move edits: Option<Vec<project.Edit>>) {
     let rest = std.mem.take(mut s.spare) ?? project.Client.alone(empty_project())
     let mine = std.mem.replace(mut s.work, move rest)
     s.session.writer = .Some(move mine)
-    let _ = s.session.call(call)
+    let _ = if move edits is .Some(list) { s.session.call_edits(call, move list) } else { s.session.call(call) }
     if std.mem.take(mut s.session.writer) is .Some(taken) {
         let empty = std.mem.replace(mut s.work, move taken)
         s.spare = .Some(move empty)
@@ -81,9 +84,11 @@ fn Editor.read(mut s: Editor, call: str) -> str {
 }
 
 /// One call of the editor's own: `first` is its first line without the braces and the format.
-fn Editor.make(mut s: Editor, first: str, body: str) fails { NotDone } {
+fn Editor.make(mut s: Editor, first: str, body: str) fails { NotDone } { s.make_with(first, body, .None)? }
+
+priv fn Editor.make_with(mut s: Editor, first: str, body: str, move edits: Option<Vec<project.Edit>>) fails { NotDone } {
     let call = "{\"v\":${core.FORMAT},${first}}\n${body}"
-    s.ask(call)
+    s.ask_with(call, move edits)
     let answer = s.session.said()
     let ok = went(answer)
     let why = if ok { "" } else { call_text(answer, "why") }
@@ -100,12 +105,12 @@ fn Editor.open_step(mut s: Editor, label: str) {
 }
 
 /// Does `edits` in place of all the open step did so far.
-fn Editor.step_again(mut s: Editor, edits: Vec<project.Edit>) fails { NotDone } { s.make("\"do\":\"again\"", edits_text(edits))? }
+fn Editor.step_again(mut s: Editor, edits: Vec<project.Edit>) fails { NotDone } { s.make_with("\"do\":\"again\"", edits_text(edits), .Some(edits.clone()))? }
 
 /// Does `edits` as more of the open step.
 fn Editor.step_more(mut s: Editor, edits: Vec<project.Edit>) fails { NotDone } {
     if edits.is_empty() { return }
-    s.make("\"do\":\"extend\"", edits_text(edits))?
+    s.make_with("\"do\":\"extend\"", edits_text(edits), .Some(edits.clone()))?
 }
 
 fn Editor.close_step(mut s: Editor) fails { NotDone } { s.make("\"do\":\"end\"", "")? }
