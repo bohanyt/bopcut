@@ -7,6 +7,7 @@
 // After each message nothing is broken (whole.mjs), a refusal changed nothing, and all copies are the same. At
 // the end the steps go back one by one, each by whom made it, and every project before is there again.
 import { readFileSync } from "node:fs";
+import { whoOf } from "../../web/host/host.js";
 import { makeHost } from "../../web/host/tests/setup.mjs";
 import { filesOf, oldProjects } from "./old.mjs";
 import { busy, FILES } from "./project.mjs";
@@ -109,14 +110,15 @@ function round({ text, isWhole }, next, told) {
 			need(!wrong.length, () => wrong.slice(0, 3).join("; "));
 			const taken = mayTake(message.name) ? [] : takenBetween(JSON.parse(now), JSON.parse(after));
 			need(!taken.length, () => `a clip is gone: "${taken.join('", "')}"`);
-			steps.push([message.writer, now]);
+			steps.push([message.writer, now, answer.seq ?? whoOf(answer.send.at(-1)).seq]);
 			now = after;
 		}
 		const again = open({ as: "writer", writer: "again" }, now);
 		need(textOf(again) === now, "saved, loaded and saved again it is another file");
 		while (steps.length) {
-			const [writer, was] = steps.pop();
-			const answer = writers.get(writer).undo("strict");
+			const [writer, was, seq] = steps.pop();
+			// By its number: the person's history has the steps of the agents too, and what these take back themselves.
+			const answer = writers.get(writer).undo("strict", seq);
 			need(answer.ok, () => `undo ${steps.length + 1} is refused: ${answer.why}`);
 			pass(writer, answer);
 			const back = same("after undo");
