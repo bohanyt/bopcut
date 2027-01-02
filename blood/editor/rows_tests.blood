@@ -71,3 +71,17 @@ test "clips are drawn in the order of time, whatever the order in the file" {
     assert p.app.rows[0].order == [1u64, 0, 2] && p.app.length == 1200000
     assert p.rect(clip(0, 2)).x < p.rect(clip(0, 1)).x && p.rect(clip(0, 1)).x < p.rect(clip(0, 3)).x
 }
+
+test "a text out of the bin is seen on its track in a film of many" {
+    let p = open_with(many_tracks(20))
+    p.wheel(500.0, DOWN + 100.0, 0, 5000)
+    let low = p.app.down
+    p.tell("{\"kind\":\"panel\",\"place\":\"bin\",\"feature\":\"text\",\"does\":\"press\",\"key\":\"title\",\"text\":\"\",\"held\":false}")
+    let id = p.picked()
+    assert p.app.note == "" && low > 0.0 && p.app.down < low
+    assert p.app.scene().find_clip(id) is .Some(at) && p.app.rows.find_index({ r => r.place == at.track }) is .Some(k) && p.shows(lane(k))
+    // One that is in view already moves nothing.
+    let stays = p.app.down
+    p.tell("{\"kind\":\"panel\",\"place\":\"bin\",\"feature\":\"text\",\"does\":\"press\",\"key\":\"title\",\"text\":\"\",\"held\":false}")
+    assert p.picked() != id && p.app.down <= stays
+}

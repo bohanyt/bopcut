@@ -86,6 +86,12 @@ priv fn Editor.show_clip(mut s: Editor, id: str) {
     let c = s.scene().clip_at(place) ?? return
     let x = s.x_of(c.start.ticks)
     if x < 0.0 || x >= tracks_w(s) { s.scroll_to(c.start.ticks - s.ticks(tracks_w(s) / 4.0)) }
+    s.show_row(id)
+}
+
+/// Brings the track of a clip into view, no further than it takes.
+fn Editor.show_row(mut s: Editor, id: str) {
+    let place = s.scene().find_clip(id) ?? return
     let k = s.rows.find_index({ r => r.place == place.track }) ?? return
     let r = s.rows[k]
     if r.top < s.down { s.scroll_down(r.top) } else if r.top + r.height > s.down + s.tracks_h() { s.scroll_down(r.top + r.height - s.tracks_h()) }
