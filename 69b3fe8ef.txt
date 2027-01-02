@@ -29,3 +29,4 @@ green subject files 13s
 green server on the real module 262s
 green subject keys 21s
 green host: contracts, crash, tests of the features 214s
+green subject panels 22s
