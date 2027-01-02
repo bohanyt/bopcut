@@ -30,12 +30,14 @@ export const sayOf = (tools, yes) => Object.fromEntries(tools.map(({ id }) => [i
 /** Their names as words: "FFmpeg and yt-dlp". */
 export const namesOf = (tools) => tools.map(({ name }) => name).join(say(" and ", " dan "));
 
+/** What one is for. */
+export const usedFor = ({ id }) => (id === "yt-dlp" ? say("gets videos from links", "mengambil video dari link") : say("opens every kind of video and sound", "membuka semua jenis video dan suara"));
+
 /** What one is for, whose it is and how large. */
-export function aboutOf({ id, from, bytes }) {
+export function aboutOf(tool) {
+	const { id, from, bytes } = tool;
 	const whose = say(`from ${from}, ${sizeOf(bytes)}`, `dari ${from}, ${sizeOf(bytes)}`);
-	return id === "yt-dlp"
-		? say(`gets videos from links (${whose}); newer ones come by themselves`, `mengambil video dari link (${whose}); versi baru datang sendiri`)
-		: say(`opens every kind of video and sound (${whose})`, `membuka semua jenis video dan suara (${whose})`);
+	return `${usedFor(tool)} (${whose})${id === "yt-dlp" ? say("; newer ones come by themselves", "; versi baru datang sendiri") : ""}`;
 }
 
 /** Has them fetched. `tell` hears which part is here. Answers why one did not come, or "". */

@@ -32,7 +32,7 @@ The first guide over HTTP ends with these addresses; `guide topics` names every 
 
 An answer is `{"ok":true,"text":…}`, or `{"ok":false,"why":…}` with one line. `text` is what a model reads; `do` also has `results`, one for each operation. `?agent=NAME` tells two programs apart: each has its own undo.
 
-**As a server of the Model Context Protocol**, with the same four as tools (the first page of the editor shows all of this with its own address, under "Let an AI edit too"):
+**As a server of the Model Context Protocol**, with the same four as tools (the first page of the editor shows all of this with its own address, under "Connect your AI"):
 
 | A chat program that | Give it |
 |---|---|

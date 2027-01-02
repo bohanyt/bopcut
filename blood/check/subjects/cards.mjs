@@ -118,6 +118,91 @@ export default async function (page, check, { steps }) {
 		await tab.locator('#bin-head [data-key="view"]').click();
 	});
 
+	await check("on a small laptop a press on a tab of the settings brings its panel to the top", async () => {
+		await tab.setViewportSize({ width: 1366, height: 768 });
+		await settle({ style: "capcut" });
+		const clip = await page.clip("Reaction");
+		await page.click(clip.x + 20, clip.y + clip.height / 2);
+		await page.wait(300);
+		for (const feature of ["animation", "sound", "place"]) {
+			await tab.locator(`#title [data-key="${feature}"]`).click();
+			const above = () => tab.evaluate((feature) => {
+				const list = document.querySelector("#settings .settings-list");
+				return Math.round(list.querySelector(`[data-feature="${feature}"]`).getBoundingClientRect().top - list.getBoundingClientRect().top);
+			}, feature);
+			// It glides there: wait until it stands.
+			let [before, now] = [null, await above()];
+			while (now !== before) {
+				await page.wait(250);
+				[before, now] = [now, await above()];
+			}
+			// The first one has the quick tools over it, and the list begins with them.
+			const first = feature === "place" ? await tab.evaluate(() => document.querySelector("#settings .quick")?.offsetHeight ?? 0) : 0;
+			if (Math.abs(now - first) > 2) throw Error(`${feature} begins ${now} points under the top of the list, not ${first}`);
+		}
+	});
+
+	await check("a button that stays pressed keeps its size, and is large enough for a finger", async () => {
+		const sizes = async (page) => {
+			const clip = await page.clip("Opening");
+			await page.tab.locator("#settings .settings-list").waitFor({ state: "attached" });
+			await page.click(clip.x + 20, clip.y + clip.height / 2);
+			const button = page.tab.locator("#settings button.pick", { hasText: "Draw a mask" });
+			await button.scrollIntoViewIfNeeded();
+			const look = () => button.evaluate((one) => [one.ariaPressed, one.getBoundingClientRect().height, getComputedStyle(one).borderRadius].join());
+			const free = await look();
+			await button.click();
+			const pressed = await look();
+			await button.click();
+			equal(pressed, free.replace("false", "true"), "pressed, its height, its corners");
+			return Number(free.split(",")[1]);
+		};
+		await sizes(page);
+		const tablet = await page.another({ hand: [1180, 820] });
+		await tablet.setStyle("bopcut", "en");
+		const height = await sizes(tablet);
+		await tablet.close();
+		if (height < 40) throw Error(`${height} points high on a tablet`);
+	});
+
+	await check("buttons that take more than one row are equally wide, each with its name in one line", async () => {
+		const found = [];
+		for (const [lang, width] of [["en", 1366], ["id", 1366], ["en", 1920], ["id", 1920]]) {
+			await tab.setViewportSize({ width, height: 900 });
+			await settle({ style: "capcut", lang });
+			const clip = await page.clip("Opening");
+			await page.click(clip.x + 20, clip.y + clip.height / 2);
+			found.push(...(await tab.evaluate((where) => [...document.querySelectorAll('#settings [data-feature="sound"] .buttons:has(> :nth-child(5))')].filter((row) => row.checkVisibility()).flatMap((row) => {
+				const all = [...row.children].map((one) => one.getBoundingClientRect().width);
+				const tall = [...row.querySelectorAll(".label")].filter((one) => one.getClientRects()[0].height > 20 || one.getClientRects().length > 1);
+				return [...(Math.max(...all) - Math.min(...all) > 1 ? [`${where}: ${all.map(Math.round).join(", ")} wide`] : []), ...tall.map((one) => `${where}: "${one.textContent}" in two lines`), "seen"];
+			}), `${lang}, ${width}`)));
+		}
+		await tab.setViewportSize({ width: 1440, height: 900 });
+		await settle();
+		const wrong = found.filter((one) => one !== "seen");
+		if (wrong.length || found.length < 8) throw Error(wrong.join("; ") || `only ${found.length} rows`);
+	});
+
+	await check("the files reach from one edge of the bin to the other, and every field to search in is as high", async () => {
+		const { bin, first, last, heights } = await tab.evaluate(() => {
+			const edge = (element) => element.getBoundingClientRect();
+			const tiles = document.querySelector("#bin .tiles");
+			const columns = getComputedStyle(tiles).gridTemplateColumns.split(" ").map(Number.parseFloat);
+			const gap = Number.parseFloat(getComputedStyle(tiles).columnGap);
+			return {
+				bin: edge(document.querySelector("#bin")).width,
+				first: edge(tiles).left - edge(document.querySelector("#bin")).left,
+				last: edge(tiles).width - columns.reduce((sum, one) => sum + one + gap, -gap),
+				heights: [...document.querySelectorAll('#bin-head input[type="search"]')].filter((field) => field.checkVisibility()).map((field) => edge(field).height),
+			};
+		});
+		if (Math.abs(last) > 1) throw Error(`${last} points stay empty beside the files, in a bin ${bin} wide that begins at ${first}`);
+		equal(new Set(heights).size, 1, `heights of the fields: ${heights.join()}`);
+		await settle();
+		await tab.setViewportSize({ width: 1440, height: 900 });
+	});
+
 	await check("the zoom follows its slider", async () => {
 		const wide = (await page.clip("Reaction")).width;
 		const { x, y, width, height } = await boxOf('#bar input[type="range"]');
@@ -268,6 +353,15 @@ async function brief(first, check, steps) {
 		await page.press("Export", "#head");
 		await tab.locator("#export[open]").waitFor();
 		equal(await tab.locator("#export select").first().inputValue(), "mp4", "the format of the next export");
+		await page.key("Escape");
+	});
+	await check("every size in the window of the storage stands in one column", async () => {
+		await page.press("Settings", "#head");
+		await page.press("Storage", "#menu");
+		await tab.locator("#storage h3 + ul .side").first().waitFor();
+		await page.look("storage-sizes");
+		const ends = await tab.locator("#storage li .side").evaluateAll((all) => all.filter((one) => one.textContent && one.checkVisibility()).map((one) => Math.round(one.getBoundingClientRect().right)));
+		if (ends.length < 2 || new Set(ends).size > 1) throw Error(`the sizes end at ${ends.join(", ")}`);
 		await page.key("Escape");
 	});
 	await check("the shape in the header has the scenes, the frame and what is behind it", async () => {

@@ -370,3 +370,12 @@ test("the window is told before its file is written to, and one that says nothin
 	whenOver = { over: 7, stays: "", at: "film.wav" };
 	assert.deepEqual(await overInWindow(file, true), { file, name: "film.wav", stays: "" });
 });
+
+test("no reason the server gives speaks of the person to the person", async () => {
+	globalThis.document ??= { documentElement: { lang: "en" } };
+	const { inWords } = await import("../web/refusals.js");
+	// Those that say what to send are answers to an agent alone.
+	const lines = [...readFileSync(new URL("../web/refusals.js", import.meta.url), "utf8").matchAll(/^\t("[^\n]*?(?<!\\)"): "/gm)].map(([, line]) => JSON.parse(line)).filter((line) => /\bthe person\b/i.test(line) && !line.includes('send "'));
+	assert.ok(lines.length > 0);
+	assert.deepEqual(lines.map(inWords).filter((line) => /\bthe person\b/i.test(line)), []);
+});

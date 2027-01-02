@@ -338,8 +338,17 @@ export function indonesianOf(line) {
 	return null;
 }
 
+/** Lines that an agent reads as they are, and that speak of the person: here as one says it to them. */
+const TO_THEM = {
+	"The server can't fetch links: yt-dlp is not installed on this computer. The person can install it, or bring the file in from a folder.": "Links need yt-dlp, which is not on this computer.",
+	"The folder of the older editor is not known. The person chooses it under Setup, on the first page.": "The folder of the older editor is not known. Choose it under Setup, on the first page.",
+};
+
 /** The server's line in the page's language. */
-export const inWords = (line) => (document.documentElement.lang === "id" && typeof line === "string" ? (indonesianOf(line) ?? line) : line);
+export const inWords = (line) => {
+	if (typeof line !== "string") return line;
+	return document.documentElement.lang === "id" ? (indonesianOf(line) ?? line) : (TO_THEM[line] ?? line);
+};
 
 /** A failure with the server's reason. */
 export const refusedFor = (why, more) => Object.assign(Error(inWords(why)), { english: why }, more);
