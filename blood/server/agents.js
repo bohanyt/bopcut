@@ -98,6 +98,8 @@ const OUTSIDE = Symbol("outside");
 const KEEPING = Symbol("keeping");
 /** What `view` draws, once the operations of a list are done. */
 const LANES = Symbol("lanes");
+/** The moments of the film `view` with "at" shows, which are drawn then too. */
+const SHOTS = Symbol("shots");
 /** The film `export.video` asks for, which is made then too. */
 const FILM = Symbol("film");
 /** Seats of the editor itself: what they do, the person did with a button. */
@@ -128,6 +130,7 @@ const TIMES = {
 	freeze: ["at"],
 	ramp: ["at"],
 	angle: ["at"],
+	view: ["at"],
 	note: ["start", "end"],
 	"text.title": ["start", "end"],
 	"text.add": ["start", "end"],
@@ -206,15 +209,15 @@ function withLoudness(name, op) {
 	if (!(typeof loud === "number" && loud > 0 && loud < 1) || op[REFUSED]) return op;
 	return { ...op, [NOTES]: [...(op[NOTES] ?? []), `The volume is in dB, where 0 is as recorded: ${loud} changes nothing. For ${Math.round(loud * 100)} % of it send ${Math.round(20 * Math.log10(loud))}, and behind somebody who talks about -20.`] };
 }
-/** What stands at "x" and "y" pixels from the middle of the frame. A share of it would leave it in the middle, on whatever is there. */
-const PLACED = new Set(["text.add", "text.title", "text.style", "text.caption", "text.template", "place", "place.set", "transform", "shapes.add", "shapes.set", "shapes.emoji"]);
-function inPixels(name, op) {
 /** `text.hear` calls its file "file", and every other operation "media": both are understood. */
 function heardFile(name, op, idOf) {
 	if (name !== "text.hear" || typeof op?.media !== "string" || op.file !== undefined) return op;
 	const { media, ...rest } = op;
 	return { ...rest, file: idOf(media) };
 }
+/** What stands at "x" and "y" pixels from the middle of the frame. A share of it would leave it in the middle, on whatever is there. */
+const PLACED = new Set(["text.add", "text.title", "text.style", "text.caption", "text.template", "place", "place.set", "transform", "shapes.add", "shapes.set", "shapes.emoji"]);
+function inPixels(name, op) {
 	const key = !op?.[REFUSED] && PLACED.has(name) && ["x", "y"].find((one) => typeof op[one] === "number" && op[one] !== 0 && Math.abs(op[one]) < 1);
 	if (!key) return op;
 	return { do: op.do, [REFUSED]: `"${key}" is in pixels from the middle of the frame, not a share of it: ${key === "y" ? "300 is below the middle, -300 above it" : "200 is right of the middle, -200 left of it"}. ${op[key]} would stay in the middle.` };
@@ -342,11 +345,11 @@ function unreadBy(name, sent, given) {
 	if (!left.length) return undefined;
 	const names = reads.filter((one) => !FILLED.has(one) && !one.startsWith("*"));
 	const plain = name.replace(/^agent\./, "");
+	const where = plain === "move" && left.some((key) => ["x", "y", "scale", "turn", "dx", "dy"].includes(key));
+	if (where) return `move is for its time and its track. Where it is in the picture and how large: ${JSON.stringify({ do: "transform", clip: sent.clip ?? "a1", ...Object.fromEntries(left.filter((key) => ["x", "y", "scale", "turn"].includes(key)).map((key) => [key, sent[key]])) })}.`;
 	return `${left.map((key) => `"${key.slice(0, 40)}"`).join(", ")} ${left.length > 1 ? "mean" : "means"} nothing to ${plain}. ${names.length <= 16 ? `It reads: ${names.join(", ")}. ` : ""}guide ${plain} tells what they do.`;
 }
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
-	const where = plain === "move" && left.some((key) => ["x", "y", "scale", "turn", "dx", "dy"].includes(key));
-	if (where) return `move is for its time and its track. Where it is in the picture and how large: ${JSON.stringify({ do: "transform", clip: sent.clip ?? "a1", ...Object.fromEntries(left.filter((key) => ["x", "y", "scale", "turn"].includes(key)).map((key) => [key, sent[key]])) })}.`;
 const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
 const LASTS = new Set(["place", "text.title", "text.add", "text.ticker", "text.template", "shapes.add", "shapes.emoji"]);
@@ -1475,7 +1478,7 @@ export class Agents {
 				if (ready?.[REFUSED]) break;
 			}
 			const late = await this.#runAll(place, project, ops, one, results, label, until);
-			for (const [i, result] of results.entries()) results[i] = await this.#whenMade(project, await this.#whenDrawn(project, await this.#whenKept(result), until), until);
+			for (const [i, result] of results.entries()) results[i] = await this.#whenMade(project, await this.#whenSeen(project, await this.#whenDrawn(project, await this.#whenKept(result), until), until), until);
 			return late;
 		} finally {
 			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
@@ -2194,10 +2197,10 @@ export class Agents {
 		if (name === "habits.gather" || name === "habits.take_over") return { do: name, [REFUSED]: "Only the server does that. habits.list shows what is known." };
 		if (name === "media.full") return { do: name, [REFUSED]: "Only the server does that. Send media.fetch with the same \"url\" for the full version." };
 		if (name === "media.renew") return this.#newer(seat, project, op);
+		if (name === "media.words" && typeof op.path === "string" && op.words === undefined) return this.#fromSubtitles(project, op);
 		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until, before);
 		let may = null;
 		try {
-		if (name === "media.words" && typeof op.path === "string" && op.words === undefined) return this.#fromSubtitles(project, op);
 			// Where a file was fetched from is the server's to say.
 			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, url, ...fields } = op;
 			if (name === "media.add" && fields.ref !== undefined && url === undefined && fields.path === undefined && fields.file === undefined) return await this.#fromCommons(seat, project, fields, until);
@@ -2222,10 +2225,10 @@ export class Agents {
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
 			if (name === "media.found" && ONLY_MADE.some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
+			if (known.kind === null && SUBTITLES.test(file)) throw new Refusal("call", `"${file}" is subtitles. It gives a recording its words: {"do":"media.words","media":"ID","path":${JSON.stringify(fields.path)}}, with the id of the recording.`);
 			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model, file of colors or font.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
-			if (known.kind === null && SUBTITLES.test(file)) throw new Refusal("call", `"${file}" is subtitles. It gives a recording its words: {"do":"media.words","media":"ID","path":${JSON.stringify(fields.path)}}, with the id of the recording.`);
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
 			const own = await this.files.own(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
@@ -2251,9 +2254,6 @@ export class Agents {
 		}
 	}
 
-	/** What the folder of `media.renew` holds, and copies of the newer files whose old one is a copy. One that is not taken goes again. */
-	async #newer(seat, project, op) {
-		try {
 	/** `media.words` with the "path" of a file of subtitles in place of the words. */
 	async #fromSubtitles(project, { path, ...op }) {
 		try {
@@ -2271,6 +2271,9 @@ export class Agents {
 		return beside ? [`"${basename(beside)}" lies beside it. For its words: ${JSON.stringify({ do: "media.words", media: file, path: beside })}`] : [];
 	}
 
+	/** What the folder of `media.renew` holds, and copies of the newer files whose old one is a copy. One that is not taken goes again. */
+	async #newer(seat, project, op) {
+		try {
 			const bin = this.outside.kept(project, "media")?.files ?? [];
 			const renew = op.path === undefined ? undefined : await this.files.newer(project, op.path, bin);
 			const own = await this.files.own(project);
@@ -2997,6 +3000,21 @@ export class Agents {
 		}
 	}
 
+	/** An operation `view` with moments of the film itself (films.js). */
+	async #whenSeen(project, result, until) {
+		const { [SHOTS]: seen, ...plain } = result;
+		if (!seen) return result;
+		const { asked, text, ...what } = seen;
+		const key = `shots ${project} ${createHash("sha256").update(text).update(JSON.stringify(asked)).digest("hex")}`;
+		try {
+			const { image, notes } = await this.#inTime(key, until, (how) => shownShots(this.films, { project, text, ...what }, how), { holds: 60000, says: "being drawn" });
+			return { ...plain, image, text: [plain.text, ...notes].join("\n") };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return no(error.message, { do: result.do, ...(error.fetching && { fetching: error.fetching }) });
+		}
+	}
+
 	/** An operation `view` with its picture (timeline-picture.js). Its text stands by itself where nothing can be drawn. */
 	async #whenDrawn(project, result, until) {
 		const { [LANES]: lanes, ...plain } = result;
@@ -3616,6 +3634,10 @@ export class Agents {
 			if (full === "export.video") {
 				const { do: _, ...asked } = op;
 				return { ok: true, do: name, seq: null, got: {}, [FILM]: { asked, plan: got, words: this.#wordsOf(seat, got), text: Buffer.from(seat.host.save().text) } };
+			}
+			if (full === "agent.view" && got.shots) {
+				const { do: _, ...asked } = op;
+				return { ok: true, do: name, seq: null, got: {}, text: decoder.decode(answer.text), [SHOTS]: { asked, scene: got.scene, shots: got.shots, area: fields.area ?? undefined, grid: got.grid === true, text: Buffer.from(seat.host.save().text) } };
 			}
 			if (full === "agent.view") {
 				const { lanes, ...rest } = got;

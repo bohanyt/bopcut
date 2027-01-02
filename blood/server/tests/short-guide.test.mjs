@@ -27,9 +27,11 @@ function messagesIn(text) {
 		}
 		from = to;
 	}
-	// The files here are only names, with nothing in them to look at.
-	return out.filter((one) => one.do !== "media.look");
+	// The files here are only names, with nothing in them to look at, and nobody draws the film.
+	return out.filter((one) => one.do !== "media.look" && !(one.do === "view" && "at" in one));
 }
+/** Nobody listens here either: the words come from who heard them. */
+const isHeard = (one) => one.do !== "text.hear" && one.do !== "media.said";
 
 const probe = async (path) => (path.endsWith(".jpg") ? { kind: "image", width: 1600, height: 1200 } : path.endsWith(".mp3") ? { kind: "audio", duration: 180, audio: 1 } : { kind: "video", duration: 3600, width: 1920, height: 1080, fps: 30, audio: 1 });
 
@@ -52,7 +54,7 @@ test("the guide of a short is a list that runs from its first line to its last",
 	});
 	const guides = loadGuides();
 	const text = guides.get("short").text;
-	const list = messagesIn(text);
+	const list = messagesIn(text).filter(isHeard);
 	assert.ok(list.length >= 6, text);
 	// The last one begins another short.
 	const another = list.pop();
@@ -159,7 +161,7 @@ test("the guide of a game with a face is one as well: a part told first, a stop 
 		await rooms.close();
 		await rm(folder, { recursive: true, force: true });
 	});
-	const list = messagesIn(loadGuides().get("game").text).flatMap((message) => (message.do === "new" ? [message, ...["stream.mp4", "boom.mp3", "cat.png"].map((path) => ({ do: "media.add", path }))] : [message]));
+	const list = messagesIn(loadGuides().get("game").text).filter(isHeard).flatMap((message) => (message.do === "new" ? [message, ...["stream.mp4", "boom.mp3", "cat.png"].map((path) => ({ do: "media.add", path }))] : [message]));
 	assert.ok(list.length >= 14, `${list.length} operations`);
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
@@ -908,14 +910,14 @@ test("the guide of a narrated video is one as well: one message makes it, and on
 		return one.do === "media.words" ? Object.entries(said).map(([media, words]) => ({ ...one, media, words })) : [one];
 	});
 	const later = messagesIn(guide).slice(ops.length);
-	assert.deepEqual(later.map((one) => one.do), ["text.hear", "sound.speak", "text.mark", "transform", "scenes.new"]);
-	const [, , mark, change, wide] = later;
+	assert.deepEqual(later.map((one) => one.do), ["text.hear", "sound.speak", "animation.zoom", "text.mark", "transform", "scenes.new"]);
+	const [, , closer, mark, change, wide] = later;
 	const story = list.find((message) => message.do === "story.make");
 	const got = await agents.tool("do", { ops: list });
 	assert.equal(got.ok, true, got.text);
 	t.diagnostic(got.text);
 	assert.doesNotMatch(got.text, /did not fit|music stops|a guess/);
-	const changed = await agents.tool("do", { ops: [mark, change] });
+	const changed = await agents.tool("do", { ops: [closer, mark, change] });
 	assert.equal(changed.ok, true, changed.text);
 	// What was heard was a small project of its own with the sounds of the story, before any of it was placed.
 	assert.equal(heard.length, 1);

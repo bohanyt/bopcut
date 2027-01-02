@@ -1,6 +1,6 @@
 == start
 A video is clips on tracks. Times are seconds. Every clip has an id.
-Making one? Ask for the one guide that fits, the whole job as a list, and no other before you sent it:
+Making one? Ask for the one guide that fits, the whole job as a list, and send that first:
 script: a voice tells a text
 short: best of a long video
 talk: people
@@ -13,16 +13,16 @@ catalog: prices
 collage: 2 to 4 at once
 countdown: top 5, timer
 facts: with numbers
-tier: S to D
+tier: S-D
 before: and after
 quote: on a picture
-green: off a green screen
+green: green screen
 shorts: several of one
 versions: shapes, lengths
 reaction: a film
 photos: to a song
 beat: photos on beats
-velocity: a dance, slow on beats
+velocity: slow on beats
 steps: cooking, craft
 fix: dark, noisy
 censor: plate, bad word
@@ -43,44 +43,54 @@ wish: new year, birthday
 trailer: of a film
 tale: typed, on photos
 cast: names on a freeze
+3d: characters act
 any: the rest
 change: a finished one
 joke: a sound at a word
 meme: a turn, a boom
-Changing one: read shows the timeline, do changes it, check says what is wrong, export.video makes a file.
-do runs "ops" in order and stops at the first refusal, which says what to send. "one":true: one undo takes it all back.
+Changing one: read tells the timeline, do changes it, check says what is wrong, export.video makes a file.
+{"do":"view","at":[1,5]} shows the film then: look before you are done.
+do runs "ops" in order up to the first refusal, which says what to send. "one":true is one undo.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
-Not there: guide topics names every operation, guide split,freeze tells of both.
+Else: guide topics names every operation.
+== 3d
+[model] Characters act in a 3D place while a voice talks. In this order, with your names and times:
+[model] 1. {"do":"new","name":"Hello","shape":"tall"}, media.add and {"do":"place","media":"vo","id":"vo"}
+[model] 2. Its words: {"do":"text.hear","media":"vo"}, or if nobody can listen {"do":"media.words","media":"vo","words":[["well",0.5,0.9],["hello",2,2.5]]}. Then {"do":"text.caption","media":"vo"}
+[model] 3. The place, as long as all: {"do":"model.scene","start":0,"duration":8,"id":"stage"} {"do":"model.add","scene":"stage","set":"street","id":"place"} {"do":"model.light","scene":"stage","preset":"sunset"}
+[model] 4. Who is there: {"do":"model.add","scene":"stage","character":"casual","on":"ground","x":-180,"id":"ann"} {"do":"model.add","scene":"stage","look":{"hair":"black","shirt":"red"},"on":"ground","x":180,"id":"ben"}
+[model] 5. What they do, all in one; "when": a second, or words that are said: {"do":"model.act","scene":"stage","actions":[{"who":"ann","do":"wave","at":"ben","when":"hello"},{"who":"ben","do":"jump","when":4,"face":"happy"}]}
+[model] 6. What is seen from when on. wide or two while arms or legs move, close for a face: {"do":"model.shot","scene":"stage","shot":"two","on":["ann","ben"],"at":0,"move":"in"} {"do":"model.shot","scene":"stage","shot":"wide","on":"ben","at":3.5}
+[model] 7. check, and look: {"do":"view","at":[1,2.5,4.5]}. More: guide model.
 == short
-A short from a recording. In this order, with your names and times:
+A short from a recording. In order, your names and times:
 1. {"do":"new","name":"My short","shape":"tall"}
 [media] 2. Files, the answers name their ids: {"do":"media.add","path":"take 1.mp4"} {"do":"media.add","path":"song.mp3"}
 [no media] 2. media.list shows the files.
-3. What plays, in the order of the story, from and to in seconds of the file: {"do":"place","media":"take-1","parts":[[95,101],[103.5,121]],"fill":true,"id":"take"}
-[text] 4. What is said, in seconds of the file: {"do":"media.words","media":"take-1","words":[{"text":"nobody","start":95.5,"end":95.9}]}
-[text] 5. Captions, for all clips of the file: {"do":"text.caption","media":"take-1"}
-[text] 6. Words that matter: {"do":"text.mark","words":["nobody"],"color":"#ffd60a"}
-7. Music: {"do":"place","media":"song","duration":23.5,"id":"song"}
+[text] What is said: {"do":"text.hear","media":"take-1"} {"do":"media.said","media":"take-1"}. Only if nobody can listen: {"do":"media.words","media":"take-1","words":[["nobody",95.5,95.9]]}
+3. What plays, in the order of the story, in seconds of the file: {"do":"place","media":"take-1","parts":[[95,101],[103.5,121]],"fill":true,"id":"take"}
+[text] 4. Captions: {"do":"text.caption","media":"take-1"} {"do":"text.mark","words":["nobody"],"color":"#ffd60a"}
+5. Music: {"do":"place","media":"song","duration":23.5,"id":"song"}
 [sound] Lower, and lower still under words: {"do":"sound.set","clip":"song","volume":-8,"fadeOut":2} {"do":"sound.duck","clip":"song"}
-[text] 8. The hook: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
-[no text] 8. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
-[animation] Closer, at a second of the file: {"do":"animation.zoom","clip":"take-1","from":{"second":97,"of":"take-1"},"seconds":2}
-9. It stands still at a word: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}.
-10. check.
-11. Another short: {"do":"scenes.new","name":"Short 2","size":"9:16","empty":true,"open":true}, then from 3 on.
+[text] 6. The hook: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
+[no text] 6. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
+[animation] Closer: {"do":"animation.zoom","clip":"take-1","from":{"second":97,"of":"take-1"},"seconds":2}
+7. It stands still at a word: {"do":"freeze","clip":"take-1","at":"nobody"}, or {"after":"nobody"}.
+8. check, and look: {"do":"view","at":[1,5]}
+9. Another short: {"do":"scenes.new","name":"Short 2","size":"9:16","empty":true,"open":true}, then from 3 on.
 [place] With your face in a corner: guide game.
 == game
-A short from a stream with your face in a corner. In this order, with your names and times:
+A stream with your face in a corner. In order, your names and times:
 1. {"do":"new","name":"Game","shape":"tall"} and media.add for each file.
-2. The story, each part from and to in seconds of the file: {"do":"place","media":"stream","parts":[[30,32],[4,8],[32,36]],"id":"part"}
-3. What is said, in seconds of it: {"do":"media.words","media":"stream","words":[{"text":"so","start":5.2,"end":5.6},{"text":"easy","start":5.6,"end":6}]}
+2. What is said: {"do":"text.hear","media":"stream"} {"do":"media.said","media":"stream"}. Only if nobody can listen: {"do":"media.words","media":"stream","words":[["so",5.2,5.6],["easy",5.6,6]]}
+3. The story, in seconds of the file: {"do":"place","media":"stream","parts":[[30,32],[4,8],[32,36]],"id":"part"}
 4. It stands still after a word: {"do":"freeze","clip":"part-2","at":{"after":"easy"},"duration":1.5}
-5. The game above and your face below, "face" its box in the picture, [left, top, width, height] as shares: {"do":"place.halves","media":"stream","face":[0.75,0.65,0.23,0.3]}
-6. Captions between them (after a change once more, with "replace":true): {"do":"text.caption","media":"stream","count":2,"size":14,"y":0} {"do":"text.mark","words":["easy"],"color":"#ff3b30"}
+5. The game above, your face below. "face": its box as shares, read from {"do":"media.look","media":"stream","at":5,"grid":true}: {"do":"place.halves","media":"stream","face":[0.75,0.65,0.23,0.3]}
+6. Captions between (after a change again, with "replace":true): {"do":"text.caption","media":"stream","count":2,"size":6,"y":0} {"do":"text.mark","words":["easy"],"color":"#ff3b30"}
 7. {"do":"text.title","text":"EARLIER","start":2,"duration":1.5,"size":7,"y":-600}
-8. Then a sound and a picture (or at {"second":5.8,"of":"stream"}): {"do":"place","media":"boom","start":{"after":"easy"},"track":"new"} {"do":"place","media":"cat","start":{"after":"easy"},"duration":1,"track":"new","scale":0.4}
+8. A sound and a picture: {"do":"place","media":"boom","start":{"after":"easy"},"track":"new"} {"do":"place","media":"cat","start":{"after":"easy"},"duration":1,"track":"new","scale":0.4}
 9. Closer: {"do":"animation.zoom","clip":"part-2-face","from":{"after":"easy"},"seconds":1.5}
-10. check.
+10. check, and look: {"do":"view","at":[1,5]}
 == replay
 A moment, then once more, slowly. Your names and times; here the goal is at 41.5, 5.5 of the video:
 1. {"do":"new","name":"Goal","shape":"tall"} and media.add for each file.
@@ -487,13 +497,14 @@ A tall tutorial from a recording of a screen. In this order, with your names and
 8. {"do":"text.title","text":"A WEBSITE IN 30 SECONDS","start":0,"duration":2}
 9. check.
 == script
-[story] The whole job. Send it as one list, with your files and words:
+[story] Send it as one list, with your files and words:
 [story] do {"ops":[{"do":"new","name":"The heist","shape":"tall"},{"do":"media.add","path":"vo.mp3"},{"do":"media.words","media":"vo","words":[["They",0.5,0.8]]},{"do":"story.make","voice":"vo","music":{"file":"calm","louder":-3,"on":true},"parts":[{"say":"They planned it for weeks. But one of them talked.","show":["map",{"text":"WEEKS","when":"weeks","size":12,"color":"#ffd60a"},{"file":"phone","when":"But one"}]},{"clip":"meeting","from":52.3,"to":55,"said":[{"who":"Ann","says":"we go tonight"}]},{"say":"Nobody came.","show":{"need":"an empty street"}}]},{"do":"check"}]}
-[story] media.add for each file; its id is the name without the ending. Nobody wrote the words down: {"do":"text.hear","file":"vo"}. No recording: {"do":"sound.speak","text":"They planned it."}
-[story] "say": word for word. "show": the first with the line, others at "when", words of it, or evenly. "need": still to find. Captions come by themselves. "pauses":0.4 beside "parts": no silence stays longer.
-[story] A word larger in the captions: {"do":"text.mark","words":["weeks"],"size":1.6,"color":"#ffd60a"}
-[story] A change: story.make again, whole. What was changed on a clip since stays: {"do":"transform","clip":"text-1","y":-400}
-[story] Another shape beside it: {"do":"scenes.new","name":"Wide","size":"16:9","open":true}
+[story] media.add for each file; its id is the name without the ending. Its words: {"do":"text.hear","media":"vo"}. No recording: {"do":"sound.speak","text":"They planned it."}
+[story] "say": word for word. "show": the first with the line, others at "when", words of it, or evenly. "need": still to find. Captions come by themselves. "pauses":0.4 beside "parts": the longest silence.
+[story] Photos come closer: {"do":"animation.zoom","slow":true,"amount":112}. Then view.
+[story] Larger in the captions: {"do":"text.mark","words":["weeks"],"size":1.6,"color":"#ffd60a"}
+[story] A change: story.make again, whole; what was changed since stays: {"do":"transform","clip":"text-1","y":-400}
+[story] Another shape: {"do":"scenes.new","name":"Wide","size":"16:9","open":true}
 == new
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
@@ -544,7 +555,10 @@ Send each alone, not in a list with "one".
 {"do":"undo"}
 {"do":"undo","list":true}
 == view
-A picture of the timeline: a lane for each track, each clip with its id, how loud it is, the cuts and the holes. Its lines say the same. For where a cut, a sound and the words stand to each other.
+With "at": the film itself at some seconds, 1 to 12 on one picture, as a viewer sees it. Look after each larger change:
+{"do":"view","at":[0,2.5,6]}
+"clips":["take"] in place of "at" shows the middle of each. "area":[left,top,width,height] is a part of the frame, "grid":true draws lines to read places from, both in shares from 0 to 1.
+Without "at": the timeline, a lane for each track, how loud it is, the cuts and the holes. For where a cut, a sound and the words stand to each other.
 {"do":"view"}
 {"do":"view","from":0,"to":20}
 == over
