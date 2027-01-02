@@ -10,26 +10,6 @@ green layout 0s
 green page test 2s
 green frames without a page 2s
 green scripts 18s
-red subject daily 30s
-    ! FAIL  no errors in the page of the voice  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4100/elsewhere?project=voice-mydx7iuh, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-)  at daily.mjs:260
-    ---- log
-    | To eliminate this warning, add "type": "module" to slot0/package.json.
-    | (Use `node --trace-warnings ...` to show where the warning was created)
-    | 
-    | daily
-    |   ok    a note goes on for a range, and its end is dragged
-    |   ok    a box is drawn in the picture for the note, seen with it, and taken away
-    |   ok    a note put on a clip moves with it, and stays when it is taken off
-    |   ok    from note to note by the keys: what it says is there to read
-    |   ok    by touch: a note on a range, with a box of the picture
-    |   ok    by touch: no errors in the page
-    |   ok    a voice is recorded, and its pauses are closed when it is kept  (4 parts, 2.6 s of 5)
-    |   ok    the same place is recorded again, and the take before can be chosen again
-    |   FAIL  no errors in the page of the voice  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4100/elsewhere?project=voice-mydx7iuh, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-)  at daily.mjs:260
-    |   ok    no errors in the page
-    |   daily took 29.3 s
-    | 
-    | 10 checks, 1 failed, 30 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 green native interface 54s
 green subject menu 10s
 green host modules 62s
@@ -62,4 +42,24 @@ green subject projects 17s
 green subject words 24s
 green host: contracts, crash, tests of the features 134s
 green server on the real module 242s
+red subject daily 24s  (red twice, the second time alone)
+    ! FAIL  no errors in the page of the voice  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4160/elsewhere?project=voice-mydxdk4p, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-)  at daily.mjs:260
+    ---- log
+    | To eliminate this warning, add "type": "module" to slot3/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | daily
+    |   ok    a note goes on for a range, and its end is dragged
+    |   ok    a box is drawn in the picture for the note, seen with it, and taken away
+    |   ok    a note put on a clip moves with it, and stays when it is taken off
+    |   ok    from note to note by the keys: what it says is there to read
+    |   ok    by touch: a note on a range, with a box of the picture
+    |   ok    by touch: no errors in the page
+    |   ok    a voice is recorded, and its pauses are closed when it is kept  (4 parts, 2.5 s of 5)
+    |   ok    the same place is recorded again, and the take before can be chosen again
+    |   FAIL  no errors in the page of the voice  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4160/elsewhere?project=voice-mydxdk4p, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-)  at daily.mjs:260
+    |   ok    no errors in the page
+    |   daily took 23.5 s
+    | 
+    | 10 checks, 1 failed, 24 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
