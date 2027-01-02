@@ -1,4 +1,4 @@
-try-wtogether a7fd5305a80639a619cbfb517273d02909fae5c2 running 2027-01-02T08:52:21Z -
+try-wtogether a7fd5305a80639a619cbfb517273d02909fae5c2 red 2027-01-02T08:52:21Z 2027-01-02T09:04:25Z
 green check 22s
 green packages beside the page 0s
 green native shell editor 60s
@@ -25,4 +25,5 @@ green subject words 24s
 green sound, as nodes 10s
 green subject clips 6s
 green sound 38s
-not run (time): subject times, subject kept, subject first, subject voices, subject tracks, subject kept-list
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+not run (time): subject times, subject kept, subject first, subject voices, subject tracks, subject kept-list, subject film (cut off)
