@@ -1,6 +1,7 @@
 // Beats, times of speech and sounds nobody hears, on made-up sounds:
 //   node blood/check/sound/listen.mjs
 
+import { clock } from "../lib/clock.mjs";
 import { beats, covered, speech } from "../../web/sound/measure.js";
 import { check, finish, make, noise, RATE, sine, within } from "./lib.mjs";
 
@@ -64,9 +65,9 @@ for (const [what, ...all] of [["a hum", 50, 150], ["a tone", 300], ["a chord tha
 check("silence neither", (await beats(pieces(new Float32Array(10 * RATE)))) === null && (await beats([])) === null);
 check("two seconds are too short", (await beats(pieces(drum(120, 2, 0)))) === null);
 const song = drum(120, 60, 0);
-let began = performance.now();
+let took = clock();
 await beats(pieces(song));
-within("time for a second of a song", (performance.now() - began) / 60, 0, 20, " ms");
+within("time for a second of a song", took() / 60, 0, 20, " ms");
 
 // ── Speech ──────────────────────────────────────────────────────────────────────────────────────────────────
 /** Syllables, four a second, in the stretches given; a room of -60 dB. */

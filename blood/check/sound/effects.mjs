@@ -2,6 +2,7 @@
 //   node blood/check/sound/effects.mjs
 // The numbers are those of docs/agent/audio.md, and where that names none, the ones the old editor was tested with.
 
+import { clock } from "../lib/clock.mjs";
 import fs from "node:fs";
 import { Chain } from "../../web/sound/chain.js";
 import { atWork, CHOICES, delay, FLAGS, lead, NUMBERS, tail, works } from "../../web/sound/settings.js";
@@ -340,9 +341,9 @@ for (const slope of [12, 24, 48]) {
 	const sound = make(10, noise(0.2));
 	for (const [name, settings] of [["gate", { gateOn: true }], ["equalizer, seven filters", { eqLowCut: true, eqLowDb: 2, eqMid1Db: 2, eqMid2Db: 2, eqMid3Db: 2, eqHighDb: 2, eqHighCut: true }], ["compressor", { compOn: true, compThreshold: -30 }], ["saturation", { satOn: true, satTone: 20 }], ["de-esser", { deessOn: true, deessThreshold: -40 }], ["robot", { audioEffect: "robot" }], ["reverb", { revOn: true }], ["limiter", { limitOn: true, limitCeiling: -20 }], ["all eight", all]]) {
 		through(settings, sound.subarray(0, RATE));
-		const began = performance.now();
+		const took = clock();
 		through(settings, sound);
-		within(`time for a second of sound, ${name}`, (performance.now() - began) / 10, 0, name === "all eight" ? 120 : name === "saturation" ? 80 : 40, " ms");
+		within(`time for a second of sound, ${name}`, took() / 10, 0, name === "all eight" ? 120 : name === "saturation" ? 80 : 40, " ms");
 	}
 }
 finish();

@@ -1,6 +1,7 @@
 // How loud a recording is as it goes on: made-up speech with pauses, a shout, a hum, a bumped table, and an hour of it.
 //   node blood/check/sound/loud.mjs
 
+import { clock } from "../lib/clock.mjs";
 import { Loudly, loud, soundless, wave } from "../../web/sound/loud.js";
 import { check, finish, make, noise, RATE } from "./lib.mjs";
 
@@ -48,10 +49,10 @@ const near = (a, b, by) => a.length === b.length && a.every(([from, to], i) => M
 	const rate = 16000;
 	const ten = spoken([[1, 9]], 10, { rate });
 	const ear = new Loudly(rate);
-	const began = performance.now();
+	const clocked = clock();
 	for (let i = 0; i < 360; i++) ear.add(ten);
 	const got = ear.result();
-	const took = (performance.now() - began) / 1000;
+	const took = clocked() / 1000;
 	check("an hour keeps its times", got.levels.length === 7200 && got.quiet.length === 361 && got.quiet[180][0] === 1799, JSON.stringify(got.quiet[180]));
 	check("and takes seconds", took < 20, `${took.toFixed(1)} s`);
 	// A look of 20 ms is no whole number of samples here.

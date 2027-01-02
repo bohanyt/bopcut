@@ -1,6 +1,7 @@
 // The loudness meter against the test tones of ITU-R BS.1770 and EBU Tech 3341:
 //   node blood/check/sound/loudness.mjs
 
+import { clock } from "../lib/clock.mjs";
 import { loudness, Loudness } from "../../web/sound/measure.js";
 import { weighting } from "../../web/sound/loudness.js";
 import { MeterView } from "../../web/sound/meter.js";
@@ -85,7 +86,7 @@ check("played again it begins afresh", view.shown.whole === "–");
 
 const long = make(60, noise(0.2));
 await measure([long.subarray(0, RATE)]);
-const began = performance.now();
+const took = clock();
 await measure([long]);
-within("time for a second of sound", (performance.now() - began) / 60, 0, 15, " ms");
+within("time for a second of sound", took() / 60, 0, 15, " ms");
 finish();

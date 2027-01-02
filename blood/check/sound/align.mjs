@@ -2,6 +2,7 @@
 // clock. A place counts as right within a quarter of a frame at 30 frames a second.
 //   node blood/check/sound/align.mjs
 
+import { clock } from "../lib/clock.mjs";
 import { lineUp, placesOf, printOf } from "../../web/sound/align.js";
 import { check, finish, noise, within } from "./lib.mjs";
 
@@ -84,9 +85,9 @@ check("music that repeats is not sure", !repeats?.sure, JSON.stringify(repeats))
 // Half an hour, and a clock that runs 15 millionths faster: 27 ms at the end.
 const long = moment(6, 1800, { every: 0.4 });
 const [first, second] = [await heard(long, 0, 1800, { rate: 8000 }), await heard(long, 100.5, 1690, { rate: 8000, drift: 1.5e-5 })];
-const began = performance.now();
+const clocked = clock();
 const far = lineUp(first, second);
-const took = performance.now() - began;
+const took = clocked();
 right("half an hour with clocks that are not alike", far, 100.5 - 1.5e-5 * 845, 1000 / 30);
 within("how far they run apart", Math.abs(far.drift) * 1000, 15, 36, " ms");
 within("time to compare them", took, 0, 6000, " ms");

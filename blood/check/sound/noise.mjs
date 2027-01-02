@@ -1,6 +1,7 @@
 // The noise reduction on a made-up voice in a made-up room:
 //   node blood/check/sound/noise.mjs
 
+import { clock } from "../lib/clock.mjs";
 import { Chain } from "../../web/sound/chain.js";
 import { LATE, Listener, readNoise } from "../../web/sound/noise.js";
 import { atWork, delay } from "../../web/sound/settings.js";
@@ -116,7 +117,7 @@ for (const rate of [44100, 96000]) {
 	within(`the level at ${rate} samples a second`, readNoise(its)[55], -44.8 - 10 * Math.log10(rate) - 3, -44.8 - 10 * Math.log10(rate) + 3, " dB");
 }
 
-const began = performance.now();
+const took = clock();
 through(on, make(20, noise(0.1)));
-within("20 seconds take", performance.now() - began, 0, 3000, " ms");
+within("20 seconds take", took(), 0, 3000, " ms");
 finish();

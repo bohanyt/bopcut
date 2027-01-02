@@ -2,6 +2,7 @@
 //   node blood/check/sound/stretch.mjs
 // The levels are those of the old editor's test of its pitch.
 
+import { clock } from "../lib/clock.mjs";
 import { heard, spans, Stretch } from "../../web/sound/stretch.js";
 import { apart, bend, check, db, finish, make, noise, peak, RATE, rms, tone, within } from "./lib.mjs";
 
@@ -148,7 +149,7 @@ for (const keepsPitch of [true, false]) {
 const hiss = make(30, noise(0.2));
 const read = (i) => hiss[i] ?? 0;
 play([[0, 1, 0], [1, 1, 1.5]], { keepsPitch: true }, { sound: read });
-const began = performance.now();
+const took = clock();
 play([[0, 1, 0], [10, 1, 15]], { keepsPitch: true }, { sound: read });
-within("time for a second of sound", (performance.now() - began) / 10, 0, 40, " ms");
+within("time for a second of sound", took() / 10, 0, 40, " ms");
 finish();

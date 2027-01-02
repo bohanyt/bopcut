@@ -1,22 +1,12 @@
 // Memory and time, with the real module only: set CORE_WASM.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { clock } from "../../../check/lib/clock.mjs";
 import { OPEN_FACTOR } from "../module.js";
 import { fullClip, makeProject, makeProjectOfSize, rename } from "./made-up.mjs";
 import { makeHost, REAL, startModule, textOf, trapNext } from "./setup.mjs";
 
 const MB = 1024 * 1024;
-/**
- * Milliseconds since it was made. The time the processor worked counts when the clock says more: other checks that run
- * beside this one do not make it longer.
- */
-const clock = () => {
-	const [from, before] = [performance.now(), process.cpuUsage()];
-	return () => {
-		const { user, system } = process.cpuUsage(before);
-		return Math.min(performance.now() - from, (user + system) / 1000);
-	};
-};
 const skip = REAL ? false : "needs the real module: set CORE_WASM";
 
 test("a 16 MB file opens in under 0.5 s", { skip }, () => {
@@ -86,9 +76,9 @@ test("a log opens a long project and takes its steps as fast when its clips lie 
 		const text = new TextEncoder().encode(makeProject(CLIPS, (i) => ({ ...fullClip(i), duration: 120000 + overlap })));
 		const opens = (options) => {
 			const host = makeHost();
-			const from = performance.now();
+			const took = clock();
 			assert.equal(host.open(text, options).ok, true);
-			return { host, ms: performance.now() - from };
+			return { host, ms: took() };
 		};
 		const writers = [1, 2, 3].map(() => opens({ as: "writer", writer: "tab" }));
 		const logs = [1, 2, 3].map(() => opens({ as: "log" }));
@@ -97,9 +87,9 @@ test("a log opens a long project and takes its steps as fast when its clips lie 
 		for (let i = 0; i < 20; i++) {
 			// It still lies on the next one, or leaves a gap.
 			const made = writer.run("Shorten", [{ do: "setClip", scene: "s", id: `c${5000 + i}`, set: "duration", to: 119990 + overlap }], "forced");
-			const from = performance.now();
+			const took = clock();
 			assert.equal(log.propose(made.send[0]).answer, "accepted");
-			steps.push(performance.now() - from);
+			steps.push(took());
 		}
 		const [asWriter, asLog] = [writers, logs].map((all) => least(all.map((x) => x.ms)));
 		console.log(`${CLIPS} clips, each ${overlap} ticks on the next: a writer opened in ${asWriter.toFixed(0)} ms, a log in ${asLog.toFixed(0)} ms; a step ${least(steps).toFixed(2)} ms at least, ${steps.sort((a, b) => a - b)[10].toFixed(2)} ms in the middle`);
