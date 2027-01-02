@@ -14,7 +14,7 @@ import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
 import { openTarget } from "../web/sources/target.js";
 import { planesOf } from "../web/sources/yuv.js";
-import { scriptLines, withCodes } from "../web/script-lines.js";
+import { endOfLine, scriptLines, withCodes } from "../web/script-lines.js";
 import { TOPS, Tops } from "../web/tops.js";
 
 test("lines of a script that are only written down get codes, and keep them", () => {
@@ -43,6 +43,14 @@ test("lines of a script that are only written down get codes, and keep them", ()
 	assert.equal(withCodes("Notes\nA01. One.\nmore", "Notes\nA01. One."), "Notes\nA01. One.\nmore");
 	const long = scriptLines(withCodes(Array.from({ length: 100 }, (_, i) => `Line ${i}`).join("\n")));
 	assert.equal(`${long[0].code} ${long[99].code}`, "A001 A100");
+});
+
+test("the place where a line of a script ends, for the one who corrects it", () => {
+	const upTo = (text, i) => text.slice(0, endOfLine(text, i));
+	const coded = "Notes\n\nA01. One.\nmore notes\r\nA02. Two.  \r\n\nA03. Three.";
+	assert.deepEqual([0, 1, 2].map((i) => upTo(coded, i).split("\n").at(-1)), ["A01. One.", "A02. Two.", "A03. Three."]);
+	assert.equal(upTo("One.\n\n  Two.\nThree.", 1), "One.\n\n  Two.");
+	assert.equal(upTo("One.", 7), "One.");
 });
 
 test("the settings have the names of the style, and keep their keys", () => {

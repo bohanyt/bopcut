@@ -465,7 +465,7 @@ priv fn cut_parts(mut sheet: animation.Sheet, s: project.Scene, cuts: Vec<str>, 
     kinds.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
     sheet.choice("cut", "Transition", "Transisi", kind, kinds)
     if kind == "none" { return }
-    sheet.number("cutTime", "Transition duration", "Durasi transisi", animation.same_number(s, cuts) { c => if wish_in(s, parts.get(c.id) ?? []) is .Some(now) { now.seconds } else { 0.0 } }, animation.Slider { least: 0.1, most: 3.0, step: 0.1, unit: "s" })
+    sheet.shared("cutTime", "Transition duration", "Durasi transisi", animation.same_number(s, cuts) { c => if wish_in(s, parts.get(c.id) ?? []) is .Some(now) { now.seconds } else { 0.0 } }, animation.Slider { least: 0.1, most: 3.0, step: 0.1, unit: "s" })
     if kind.is_empty() { return }
     sheet.button("cutAll", "Apply to all cuts", "Pasang di semua potongan", true)
     if folds { sheet.fold("cutMore", "Transition settings", "Setelan transisi", false) }

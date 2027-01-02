@@ -21,6 +21,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - `recorder.do({ do: "anew" })` is for a take that can't be kept, as a silent one: it goes, and the same one begins again.
 - `recorder.do({ do: "over" })` is for a line that was misread: what was said so far goes, and the take begins again where it began, with the microphone on all the while. `recorder.goesBack` is true until the film plays again.
 - `recorder.stop()` when the film is paused or the playhead moved while it records. Not when the film just ends: people speak on.
+- `recorder.leave()` when the page is closed while it records: it waits for nothing, and what was said is stored.
 - `recorder.busy` says that something was said which is not in the project yet: ask before the page closes.
 
 `page` is what the recorder needs from the editor. All but `place` may answer later, and throw when they can't. `Refused` is for an answer that will be the same next time, as a refusal of the project. Everything else counts as a server that is away, and is tried again.
@@ -50,19 +51,25 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 | `kept(clip, { project, media, name })` | The take is a clip now. It may be missing |
 | `whole(project, { scene, media, name, length, lines })` | `sound.script` for a take of the whole script; `lines` are `[[code, from, to]]` in seconds of it. `allSaid(got, { scene, media, name, lines, told })` gets the answer once it is in the film. `place()` also has `letters` then: how long the line on screen is |
 | `onward()` | The line on screen was said: the script shows the next one, and calls `mark()` |
+| `found(lines)` | A take from before is there that is not kept yet, and the codes of its lines, or null. It may be missing |
 | `began()`, `ended()`, `over()` | A take begins; it ends; it starts over, so the script goes back to the line it began with. They may be missing |
 
 ## Nothing that was said gets lost
 
-- **While it records,** ten pieces a second go from the thread of the sound (`capture.js`) into the store of the browser (`keep.js`). The server is not needed until the take is ended. A page that dies loses a tenth of a second at most, and `look()` finds the rest. A second page leaves it alone as long as the first one is there: the first holds a Web Lock, and a browser gives both the microphone and Web Locks only to a page that is `https` or `localhost`, so there is no recording without the lock.
+- **While it records,** each piece goes from the thread of the sound (`capture.js`) straight to a thread that stores it in the browser (`keep-worker.js`), fifty times a second as it grows, and waits for the disk once it is whole, ten times a second. So a page that is busy with a long film holds nothing up. The page stores each piece too (`keep.js`), under the same number, its frame. The server is not needed until the take is ended. A browser that dies loses a fiftieth of a second, a computer that falls a tenth, and `look()` finds the rest. A page that is closed asks for what came last (`leave()`) and stays for 0.3 s. The thread of the sound also writes into memory that the page shares (`tail.js`), and when the page goes (`goes()`), what is not stored yet is read from there and written to the browser's quick storage at once. That needs a page that may share memory (`crossOriginIsolated`), as the editor's are. A second page leaves the take alone as long as the first one is there: the first holds a Web Lock, and a browser gives both the microphone and Web Locks only to a page that is `https` or `localhost`, so there is no recording without the lock.
+- **When the store or the microphone does not answer,** as may be after a computer slept, neither is waited for longer than a few seconds: the take goes on from memory.
 - **When the store is full or closed,** as in a private window, the pieces stay in memory until the page closes.
 - **When it is saved,** the browser forgets a take only after the server has the step with its clip. A step that was refused, as when another window put something in that place, is done again. Who keeps a take whose clip is gone since, as after an undo, gets it back.
 - **A server that answers and is not heard:** each step can be done again. The file is looked up by its name and what is in it before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
 - **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Start over", and "Throw away" where it could not be saved, throw it away, and "Record it again" keeps the last one as another take.
 
+## Microphones that come and go
+
+While the microphone is being chosen, `watchMicrophones` tells when one comes or goes and when the browser may use one after all: one that did not open is tried again by itself, the chosen one is taken when it is back, and the list has what is there. During a take nothing changes.
+
 ## In its place in time
 
-Each piece has the frame of the microphone's clock and the time of the computer's clock. `still-there.js` tells whether somebody paused the film or moved it, which ends a take; a computer that was too busy for a moment does not. `track.js` finds the frame at which the film began to be seen, with the delay of the microphone on top, and cuts what is before it. When the computer was too busy to listen, the two clocks move apart by more than 0.15 s for good: the hole becomes silence, so that what follows stays in its place, and the panel says that a little is missing.
+Each piece has the frame of the microphone's clock and the time of the computer's clock. `clocks.js` tells a clock that was set from a computer that slept, which ends a take. `still-there.js` tells whether somebody paused the film or moved it, which ends a take; a computer that was too busy for a moment does not. `track.js` finds the frame at which the film began to be seen, with the delay of the microphone on top, and cuts what is before it. When the computer was too busy to listen, the two clocks move apart by more than 0.15 s for good: the hole becomes silence, so that what follows stays in its place, and the panel says that a little is missing.
 
 ## What it tells (`listen.js`)
 

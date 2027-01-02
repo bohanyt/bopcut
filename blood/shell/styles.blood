@@ -277,7 +277,8 @@ pub fn for_fingers(look: Style) -> Style {
 
 /// A style on a phone: the preview above, the timeline under it and large buttons at the bottom. The bin and the
 /// settings come as a sheet over the timeline. Colours, names and how tracks look stay those of the style.
-pub fn on_phone(look: Style, sideways: bool) -> Style {
+/// `typing`: a keyboard covers most of a phone on its side, so the header and the buttons leave their room to the field.
+pub fn on_phone(look: Style, sideways: bool, typing: bool = false) -> Style {
     let out = for_fingers(look)
     let st = look.stands
     out.stands = Stands {
@@ -291,6 +292,10 @@ pub fn on_phone(look: Style, sideways: bool) -> Style {
     if sideways {
         out.sizes.header_h = FINGER
         out.sizes.player_h = FINGER
+    }
+    if sideways && typing {
+        out.sizes.header_h = 0.0
+        out.sizes.toolbar_h = 0.0
     }
     out
 }

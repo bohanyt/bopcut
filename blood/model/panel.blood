@@ -407,7 +407,7 @@ priv fn sliders(mut sheet: animation.Sheet, p: project.Project, s: project.Scene
 priv fn still(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, key: str) {
     let x = line_of(key) ?? return
     let now = animation.same_number(s, ids) { c => c.params.number(key) ?? (if setting_for(c, key) is .Some(set) { set.rest.number() ?? 0.0 } else { 0.0 }) }
-    sheet.number(key, x.en, x.id, now, x.slider.clone())
+    sheet.shared(key, x.en, x.id, now, x.slider.clone())
 }
 
 priv fn pick(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, key: str) {

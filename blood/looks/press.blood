@@ -31,9 +31,9 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     // At every cut the ones that are locked are left out, so it is the message that looks.
     if key == "cutAll" { return cut_all(sheet, p, s, cuts_in(s, ids))? }
-    sheet.need_free(s, ids)?
     let t = animation.turn_of(p)
-    let own = if clips.is_empty() { layers_in(s, ids) } else { clips }
+    let all = if clips.is_empty() { layers_in(s, ids) } else { clips }
+    let own = sheet.free_ones(s, all)?
     if own.is_empty() { fail sheet.nothing_picked() }
     let v = animation.for_clips(s, own)
     if animation.after_word(key, "keyed ") is .Some(name) {
@@ -96,11 +96,11 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         return put_effect(doc.root(), p, .None)?
     }
     if key == "likeFirst" || key == "likeTrack" {
-        let to: Vec<str> = if key == "likeTrack" { track_mates(s, own[0]) } else { [id.clone() for id in own if id != own[0]] }
+        let to: Vec<str> = if key == "likeTrack" { track_mates(s, own[0]) } else { [id.clone() for id in own if id != all[0]] }
         if to.is_empty() { return .Unknown }
         let one = feature.Values.new()
         one.text("scene", s.id)
-        one.text("clip", own[0])
+        one.text("clip", if key == "likeTrack" { own[0].clone() } else { all[0].clone() })
         one.json("to", animation.names_json(to))
         send_to(mut t, "copy", one)?
         return t.done("Copy look")
@@ -183,17 +183,16 @@ priv fn put_on(sheet: animation.Sheet, p: project.Project, s: project.Scene, key
     let t = animation.turn_of(p)
     if animation.after_word(key, "cut:") is .Some(kind) {
         if cuts.is_empty() { fail sheet.stop("There is no cut here. Put two clips next to each other first.", "Tidak ada potongan di sini. Taruh dua klip bersebelahan dulu.") }
-        sheet.need_free(s, cuts)?
-        let v = animation.for_clips(s, cuts)
+        let v = animation.for_clips(s, sheet.free_ones(s, cuts)?)
         v.text("kind", kind)
         send_to(mut t, "transition", v)?
         // Its settings stand beside the preview then, and Delete takes it away and not the clip.
         t.select_new()
         return t.done("Set transition")
     }
-    sheet.need_free(s, ids)?
+    let free = sheet.free_ones(s, ids)?
     if animation.after_word(key, "effect:") is .Some(kind) {
-        if ids.is_empty() {
+        if free.is_empty() {
             let v = feature.Values.new()
             v.text("scene", s.id)
             v.text("effect", kind)
@@ -203,18 +202,18 @@ priv fn put_on(sheet: animation.Sheet, p: project.Project, s: project.Scene, key
             t.select_new()
             return t.done("Add effect")
         }
-        add_effect(mut t, s, ids, kind)?
+        add_effect(mut t, s, free, kind)?
         return t.done("Add effect")
     }
-    if ids.is_empty() { fail sheet.nothing_picked() }
-    let v = animation.for_clips(s, ids)
+    if free.is_empty() { fail sheet.nothing_picked() }
+    let v = animation.for_clips(s, free)
     if animation.after_word(key, "look:") is .Some(look) {
         v.text("look", look)
         send_to(mut t, "look", v)?
         return t.done("Change look")
     }
     let media = animation.after_word(key, "lut:") ?? return .Unknown
-    put_lut(mut t, s, ids, media)?
+    put_lut(mut t, s, free, media)?
     t.done("Change effect")
 }
 
@@ -327,10 +326,9 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let key = animation.field_text(ask, "key")? ?? ""
     let given = std.text.from_utf8_lossy(body)
     let value = given.trim().clone()
-    let picked = animation.picked(ask, s)?
+    let picked = sheet.free_ones(s, animation.picked(ask, s)?)?
     let at = animation.playhead(ask)?
     let t = animation.turn_of(p)
-    sheet.need_free(s, picked)?
     if key == "cut" || key == "cutTime" || key == "cutEase" || key.starts_with("cut.") {
         let cuts = cuts_in(s, picked)
         if cuts.is_empty() { fail sheet.stop("Select a cut first.", "Pilih potongannya dulu.") }
