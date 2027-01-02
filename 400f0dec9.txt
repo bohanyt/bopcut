@@ -1,4 +1,4 @@
-try-w10-shots 400f0dec92bf2dc598a6ab55fffd6be951bda664 running 2027-01-02T06:32:07Z -
+try-w10-shots 400f0dec92bf2dc598a6ab55fffd6be951bda664 green 2027-01-02T06:32:07Z 2027-01-02T06:44:11Z
 green check 12s
 green packages beside the page 1s
 green native shell editor 62s
@@ -35,4 +35,4 @@ green sources shapes 27s
 green sources look 57s
 green sources server 4s
 green sources letgo 15s
-not run (time): subject start, subject long, sources hour, sources light, subject again, subject clips, subject cards, subject film, sources long, subject parts, sources process, subject files
+not run (time): subject start, subject long, sources hour, sources light, subject again, subject clips, subject cards, subject film, sources long, subject parts, sources process, subject files, sources keeps (cut off), sources show (cut off)
