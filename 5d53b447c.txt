@@ -1,4 +1,5 @@
-try-wstorm 5d53b447c70db4d6afa409e1ae71c349575e7073 red 2027-01-02T12:22:45Z 2027-01-02T12:34:49Z
+try-wstorm 5d53b447c70db4d6afa409e1ae71c349575e7073 running 2027-01-02T12:34:51Z -
+another pass from 2027-01-02T12:34:51Z for what there was no time for before
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 2s
 green packages beside the page 0s
@@ -20,26 +21,4 @@ green subject daily-film 83s
 green subject kept 97s
 green host and server 675s
 green subject finish 19s
-red subject texts (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject left (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject older (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject shared (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject removed (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject kept-list (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject phone (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject agents (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject projects (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject cameras (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject weak (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject motion (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject both (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
-red subject fonts (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 green subject phone-windows 34s
-red subject pace (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
-red subject newcomer (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
-red subject phone-panels (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
-not run (time): subject voices, sources colours, sources shapes, space joints, sources formats, space film, subject halves, subject preview, sources cutout, subject captions, subject box, subject many, sources server, subject pictures, space film3d, subject long, subject phone-film, subject cards, subject shapes, subject parts, sound, as nodes, space answer, subject waves, subject clips, subject times, subject sounds, subject heard-words, subject first, subject stills, subject editing, subject needs, sources look, sources text, sources video, subject upright, sources process, space building, space space, gpu draw, subject words, sources letgo, subject graphics, sound, gpu player, subject start, subject keys, subject together, sources pictures, subject notes, sources long, subject dropped, space still, subject stored, subject speed, sources light, subject panels, space acted, subject film, sources keeps, subject marks, subject scenes, subject together-film, subject away, subject like, space smooth, subject scrub, sources show, sources hour, subject styles, subject files, sources sound, subject new-voice, subject tracks, space model, sources export, subject lines, subject rests, subject chrome, subject again, subject moments, space characters, space letters, subject text
