@@ -13,13 +13,6 @@ const KINDS = { rectangle: 0, ellipse: 1, diamond: 2, star: 3, heart: 4, split: 
 const MODES = { add: 0, subtract: 1, intersect: 2 };
 const ALIGN = { inside: -1, center: 0, outside: 1 };
 
-/**
- * Pixels, where the short side has 1,080, for each step of `feather` and of `strokeWidth`: the width of the
- * soft edge from nothing to all, and the width of the line.
- */
-export const FEATHER = 2;
-export const LINE = 2;
-
 /** A star of five points in a box from -1 to 1: its points touch the box's circle, and the dents lie at `dent` of that. */
 function star(dent) {
 	const out = [];
@@ -60,7 +53,8 @@ const found = new Array(MOST_MASKS).fill(null);
 /**
  * Writes the numbers of a layer's masks for the pass that follows, and answers how many it wrote. `width` and
  * `height` are the picture the pass draws, `layerWidth` and `layerHeight` the layer inside it, all in the same
- * pixels; `unit` is how many of them one "px" is. `drawn` gets the pictures of drawn shapes, in the order of B,
+ * pixels; `unit` is how many of them one pixel of the frame is: `feather`, the width of the soft edge from nothing to
+ * all, and `strokeWidth`, that of the line, are counted in those, whatever the size of the frame (measured). `drawn` gets the pictures of drawn shapes, in the order of B,
  * C and D. `lies` says how the layer lies in the picture when it is not upright in the middle of it: `x`, `y`, `turn`
  * in degrees, and how many of its pixels one of the picture is, `across` and `down`, below 0 where it is mirrored.
  */
@@ -92,8 +86,8 @@ export function setMasks(stage, masks, width, height, layerWidth, layerHeight, u
 		const turn = ((s.rotation ?? 0) * Math.PI) / 180;
 		const at = 4 + 4 * n;
 		stage.set(at, (s.centerX ?? 0) * layerWidth, (s.centerY ?? 0) * layerHeight, halfWidth, halfHeight);
-		stage.set(at + 1, Math.cos(turn), Math.sin(turn), (s.feather ?? 0) * FEATHER * unit, kind);
-		stage.set(at + 2, MODES[m.mode] ?? 0, s.inverted ? 1 : 0, (s.strokeWidth ?? 0) * LINE * unit, ALIGN[s.strokeAlign] ?? 0);
+		stage.set(at + 1, Math.cos(turn), Math.sin(turn), (s.feather ?? 0) * unit, kind);
+		stage.set(at + 2, MODES[m.mode] ?? 0, s.inverted ? 1 : 0, (s.strokeWidth ?? 0) * unit, ALIGN[s.strokeAlign] ?? 0);
 		colorInto(stroke, s.strokeColor);
 		stage.set(at + 3, stroke[0] * stroke[3], stroke[1] * stroke[3], stroke[2] * stroke[3], stroke[3]);
 		n++;

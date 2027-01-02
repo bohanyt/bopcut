@@ -283,7 +283,7 @@ function own(l, canvas, k = l.looks[0], is = {}) {
 		if (!p) return null;
 	}
 	if (k.masks.length) {
-		p = coverOf(p, k.masks, unit, is.framed ? { ...k, width: w, height: h } : null);
+		p = coverOf(p, k.masks, 1, is.framed ? { ...k, width: w, height: h } : null);
 		if (!p) return null;
 	}
 	return p;
@@ -397,7 +397,7 @@ export { blank, between, clamp01, smoothstep, curve, curvePoints, cubeLookup, re
 // ---- Effects, masks and transitions, each from its definition in web/gpu/README.md ----
 
 import { BLUR_SIGMA, KEY_BASE, KEY_BEGIN, KEY_EDGE, KEY_END, KEY_LEAN, KEY_LEAN_MOST, KEY_LEFT, KEY_RAMP, KEY_WEDGE } from "../../web/gpu/effects.js";
-import { FEATHER, HEART, LINE, STAR } from "../../web/gpu/masks.js";
+import { HEART, STAR } from "../../web/gpu/masks.js";
 
 /** What a bell curve spreads when it is read at whole pixels only: the mean of the squared distance. */
 function spreadOf(s) {
@@ -560,8 +560,8 @@ const ALIGN = { inside: -1, center: 0, outside: 1 };
 /**
  * What a layer's masks leave of it. A hard edge without a line is counted from sixteen points a pixel. A soft
  * edge or a line is worked out from the distance to the shape at the middle of the pixel: the soft edge is
- * FEATHER px wide for each step, half on each side of the shape's edge, and rises as "smoothstep" does (a split
- * in a straight line); a line is LINE px wide for each step.
+ * a pixel of the frame wide for each step, half on each side of the shape's edge, and rises as "smoothstep" does (a split
+ * in a straight line); a line is a pixel wide for each step.
  */
 define({}, (p, masks, unit, lies) => {
 	if (masks.some((m) => !INSIDE[m.kind])) return null;
@@ -590,7 +590,7 @@ define({}, (p, masks, unit, lies) => {
 				const s = m.settings;
 				const hw = ((m.kind === "cinematic-bars" ? 1 : (s.width ?? 1)) * width) / 2;
 				const hh = ((s.height ?? 1) * height) / 2;
-				const soft = (s.feather ?? 0) * FEATHER * unit;
+				const soft = (s.feather ?? 0) * unit;
 				const turn = ((s.rotation ?? 0) * Math.PI) / 180;
 				const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
 				const local = (px, py) => {
@@ -617,7 +617,7 @@ define({}, (p, masks, unit, lies) => {
 					if (!(soft > 0)) cover = clamp01(0.5 - d);
 					else if (m.kind === "split") cover = clamp01(0.5 - d / soft);
 					else cover = 1 - smoothstep(-soft / 2, soft / 2, d);
-					const wide = (s.strokeWidth ?? 0) * LINE * unit;
+					const wide = (s.strokeWidth ?? 0) * unit;
 					if (wide > 0) {
 						const along = LINE_FAR[m.kind] ? LINE_FAR[m.kind](lx, ly, hw, hh) : d;
 						const stroke = there * clamp01(wide / 2 + 0.5 - Math.abs(along - ((ALIGN[s.strokeAlign] ?? 0) * wide) / 2));
