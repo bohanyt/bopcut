@@ -1,5 +1,13 @@
 try-wwords 3070b2395b135387945706997ec887b2974ac0c9 running 2027-01-02T11:58:27Z -
+not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 8s
 green packages beside the page 0s
 green native shell editor 73s
 green build page module 163s
+green build server modules 6s
+green media of sources 10s
+green pack for a website 1s
+green wants 0s
+green exports 0s
+green layout 0s
+green frames without a page 0s
