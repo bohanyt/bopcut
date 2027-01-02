@@ -112,6 +112,10 @@ test("what a person did since the agent's last edits is in a version of its own,
 	assert.doesNotMatch((await agents.tool("read")).text, /Since your last call/);
 	assert.match(await ask({ do: "split", clip: "take", at: 3 }), /^1 split: ok [^\n]+$/);
 	assert.equal(kept().length, 2);
+	// After the film, which stands where it always did.
+	assert.equal(tab.message("agent.text", { clip: "hello", text: "MINE TOO", person: true }).ok, true);
+	await soon(tab.settled(), "the step");
+	assert.match((await agents.tool("read")).text, /^project my-film\n[^]*\btake [^]*\nSince your last call the person changed this\. [^\n]+\nhello \(text "MINE TOO"\): content "MINE" -> "MINE TOO"$/);
 });
 
 test("a page keeps the project, reads the versions, and brings one back as the person's step", TIME, async (t) => {
