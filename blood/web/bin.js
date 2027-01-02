@@ -195,6 +195,8 @@ export async function placeFile(id, x, y, drop = 0, part = null, seen = null) {
 	}
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.info.name, x, y, drop });
+	// The others of this drop are told of first.
+	if (drop) await null;
 	if (part) send({ kind: "part", ticket, from: Math.round(part[0] * SECOND), to: Math.round(part[1] * SECOND) });
 	if (seen) send({ kind: "seen", ticket, ...seen });
 	if (file.what === "model") {

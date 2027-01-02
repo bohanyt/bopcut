@@ -23,7 +23,8 @@ export async function takeArrived(asked) {
 	if (!files.length && !link && !hasFonts) return tellMissed();
 	history.replaceState(null, "", `?shared=${encodeURIComponent(asked.get("shared"))}`);
 	const drop = newDrop();
-	for (const id of files) await placeFile(id, 0, 0, drop);
+	// All are told of before the first is open: then they are one step, and seen from the start of the film.
+	await Promise.all(files.map((id) => placeFile(id, 0, 0, drop)));
 	// Last: what is placed says something too, and only one line is seen.
 	const missed = tellMissed();
 	if (link) (isPicture(link) ? bringPicture : takeLink)(link, AT_PLAYHEAD);
