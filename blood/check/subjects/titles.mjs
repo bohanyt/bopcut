@@ -424,7 +424,8 @@ export default async function (first, check) {
 		equal((await texts()).length, 1, "texts");
 		await tab.keyboard.type("Salin");
 		await page.wait(100);
-		await tab.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+		// As a page that the browser sets aside: one that is gone for good shuts its module as well.
+		await tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
 		equal(await tab.locator("#typed-in").count(), 0, "fields over the picture when the page goes");
 		equal(await content(), "Salin", "the words");
 		await page.key("Control+z");
