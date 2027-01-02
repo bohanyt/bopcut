@@ -1,4 +1,4 @@
-try-wgates d2480cdc310eeef3e6b4494a8ded7bc4a857c133 running 2027-01-02T11:34:07Z -
+try-wgates d2480cdc310eeef3e6b4494a8ded7bc4a857c133 red 2027-01-02T11:34:07Z 2027-01-02T11:46:12Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 3s
 green packages beside the page 0s
@@ -32,4 +32,7 @@ red subject projects (not finished in the 12 minutes of the bench: did not begin
 red subject shared (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject pace (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+green subject older 11s
+green subject agents 64s
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
 not run (time): sources look, sources server, subject texts, sources keeps, space model, subject links, subject like, sources hour, subject copies, subject first, subject heard-words, subject lines, sources light, subject from-link, subject speed, space acted, subject tracks, sources colours, subject graphics, subject start, subject marks, subject scrub, subject again, subject phone-panels, space space, subject clips, subject phone-film, sources show, sources sound, sources video, subject rests, subject together, sources cutout, subject scenes, subject away, subject words, sound, as nodes, sources process, subject notes, sources long, space film, space film3d, subject dropped, space smooth, subject files, sources shapes, subject box, subject kept-list, subject pictures, space answer, subject together-film, subject many, sources pictures, subject film, space letters, sources formats, subject cards, subject captions, subject waves, space joints, subject moments, sound, subject styles, subject shapes, subject long, subject times, subject text, sources text, subject panels, subject keys, subject new-voice, subject stills, sources export, subject parts, subject sounds, subject chrome, subject preview, subject stored, subject editing, subject voices, space building, subject phone, subject kept, space still, space characters, sources letgo
