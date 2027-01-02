@@ -361,6 +361,15 @@ export default async function (first, check, { steps }) {
 		const { overlay, main, audio } = JSON.parse(editor.projectText()).scenes.find(({ name }) => name === "From Media").tracks;
 		return [...overlay, main, ...audio].flatMap(({ elements }) => elements).map(({ name, type, startTime, duration }) => ({ name, type, from: startTime / 120000, to: (startTime + duration) / 120000 })).sort((one, other) => one.from - other.from);
 	});
+	/** They were let go over the start, which is a point wide: a frame beside it is the start too. */
+	const atStart = (clips) => clips.forEach(({ name, from }) => {
+		if (from > 0.05) throw Error(`${name} starts at ${from} s`);
+	});
+	const card = tab.locator('#asides [data-key="removed"]');
+	const files = async (count, what) => {
+		for (let i = 0; i < 100 && (await tiles.count()) !== count; i++) await page.wait(100);
+		equal(await tiles.count(), count, `files ${what} (${await note()})`);
+	};
 	const fills = async (count, what) => {
 		for (let i = 0; i < 200 && (await placed()).length !== count; i++) await page.wait(100);
 		equal((await placed()).length, count, `clips ${what} (${await note()})`);
@@ -443,7 +452,8 @@ export default async function (first, check, { steps }) {
 		const sounds = there.filter(({ type }) => type === "audio");
 		equal(films.map(({ name }) => name).join(), all.filter((name) => name.endsWith(".mp4")).join(), "the videos, in the order of the bin");
 		for (const [i, { from }] of films.entries()) if (Math.abs(from - (films[i - 1]?.to ?? 0)) > 0.05) throw Error(`video ${i + 1} starts at ${from} s`);
-		equal(sounds.map(({ name, from }) => `${name} ${from}`).join(), "knocks.wav 0", "the sound");
+		equal(sounds.map(({ name }) => name).join(), "knocks.wav", "the sound");
+		atStart(sounds);
 		await page.look("dropped");
 		await page.key("Control+z");
 		await fills(0, "after one undo");
@@ -472,9 +482,59 @@ export default async function (first, check, { steps }) {
 		await page.key("Control+a");
 		await face(2).click({ button: "right" });
 		await tab.locator("#tile-menu button", { hasText: "Remove 4" }).click();
-		await page.until(() => /^1 file removed\. \d+ clips still use 3 files\./.test(document.querySelector("#note")?.textContent), "what it says", 10000);
-		await page.until(() => document.querySelectorAll("#bin button.tile[data-many]").length === 3, "the sound to be gone");
+		await page.until(() => /^\d+ clips still use 3 files\./.test(document.querySelector("#note")?.textContent), "why three stay", 10000);
+		await files(3, "after the sound was removed");
+		equal(await card.locator(".label, p").allTextContents().then((all) => all.join(": ")), "1 file removed: knocks.wav", "the card");
+		await page.look("removed");
 		return note();
+	});
+
+	await check("removed files come back: by a key, by the card, and with the clip that plays them", async () => {
+		// Right after it, with the keys still in Media.
+		await page.key("Control+z");
+		await files(4, "after undo in Media");
+		equal(await card.count(), 0, "the card after undo");
+		const sound = (await names()).indexOf("knocks.wav");
+		const remove = async () => {
+			await face(sound).click({ button: "right" });
+			await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
+			await files(3, "after Remove");
+		};
+		await remove();
+		await card.locator(".buttons button").click();
+		await files(4, "after Undo on the card");
+		equal((await names())[sound], "knocks.wav", "the sound is where it was");
+		// What was let go on the timeline is what the next keys are for.
+		await face(sound).click();
+		await drop(sound);
+		await fills(1, "after the drop");
+		equal(await chosen(), "", "chosen after the drop");
+		await page.key("Delete");
+		await fills(0, "after Delete");
+		await files(4, "after Delete on the timeline");
+		// Its clip is deleted, then the file goes, then a step back brings the clip.
+		await remove();
+		await tab.evaluate(() => document.querySelector("#surface").focus());
+		await page.key("Control+z");
+		await fills(1, "after undo on the timeline");
+		await files(4, "after its clip came back");
+		await page.key("Control+z");
+		await fills(0, "after another undo");
+	});
+
+	await check("with no file chosen Ctrl+A is the timeline's, and Space never adds a file", async () => {
+		await tab.evaluate(async () => {
+			(await import("./chosen.js")).choose([]);
+			document.querySelector("#bin .panel").focus();
+		});
+		await page.key("Control+a");
+		equal(await chosen(), "", "chosen by Ctrl+A alone");
+		await face(0).click();
+		await page.key("Space");
+		await page.key("Space");
+		await page.wait(500);
+		await fills(0, "after two times Space");
+		equal(await tab.evaluate(() => editor.report().playing), false, "playing after two times Space");
 	});
 
 	await check("files of an opened folder go on the timeline together too", async () => {
@@ -487,7 +547,8 @@ export default async function (first, check, { steps }) {
 		equal(await chosen(), "one.wav,two.wav", "the chosen files");
 		equal(await drop((await names()).lastIndexOf("one.wav")), "2", "how many the picture says");
 		await fills(2, "after the drop");
-		equal((await placed()).map(({ name, from }) => `${name} ${from}`).sort().join(), "one.wav 0,two.wav 0", "the sounds");
+		equal((await placed()).map(({ name }) => name).sort().join(), "one.wav,two.wav", "the sounds");
+		atStart(await placed());
 		await page.key("Control+z");
 		await fills(0, "after one undo");
 		// Folders are open for every project: the other subjects want none.
@@ -495,6 +556,32 @@ export default async function (first, check, { steps }) {
 		await folder.click({ button: "right" });
 		await tab.locator("#tile-menu button", { hasText: "Close folder" }).click();
 		await folder.waitFor({ state: "detached" });
+	});
+
+	await check("a removal goes on in its own project only, whichever is opened meanwhile", async () => {
+		const other = `${id}-other`;
+		await steps.make(other, JSON.stringify(TALK));
+		const sound = { name: "knocks.wav", kind: "audio", duration: 6, bytes: wav(6, knocks) };
+		steps.fill(other, [{ id: "a1", ...sound }, { id: "a2", ...sound, name: "more.wav" }]);
+		let go = () => {};
+		const asked = [];
+		await tab.route(/\/media\/[^/]+$/, async (route) => {
+			const sent = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+			if (sent?.do !== "take") return route.fallback();
+			asked.push(new URL(route.request().url()).pathname.split("/").at(-1));
+			await new Promise((resolve) => (go = resolve));
+			return route.fallback();
+		});
+		await face((await names()).indexOf("knocks.wav")).click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
+		for (let i = 0; i < 50 && !asked.length; i++) await page.wait(50);
+		equal(await tab.evaluate((id) => editor.openShared(id), other), true, "opened");
+		await page.settle();
+		go();
+		await page.wait(1000);
+		equal(asked.join(), id, "where it was asked");
+		equal(await tab.evaluate(async () => (await (await import("./projects.js")).filesThere()).map((one) => one.id).join()), "a1,a2", "the files of the project that is open");
+		equal(await card.count(), 0, "a card about the other project");
 	});
 
 	await check("no errors in the tab", () => page.noErrors());

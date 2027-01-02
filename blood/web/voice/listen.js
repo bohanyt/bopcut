@@ -92,6 +92,38 @@ export class Listener {
 	}
 }
 
+/** Seconds of nothing but exact zeros: of a microphone that never gave anything, and of one that did. */
+const DEAD = 1.5;
+const DEAD_LATER = 3;
+/** One that shuts itself off between words gives shorter ones, and comes back by itself. */
+const SHUTS = 0.3;
+
+/**
+ * Tells of a microphone that is open and lives, and gives nothing, as the browser has one sometimes: after the computer
+ * slept, or from its first moment on. Opened again it hears.
+ */
+export class Pulse {
+	#rate;
+	#zeros = 0;
+	#shuts = false;
+	/** Whether anything came at all. */
+	isAlive = false;
+
+	constructor(rate) {
+		this.#rate = rate;
+	}
+
+	/** Takes a piece (microphone.js). Answers whether it is such a microphone. */
+	isDead({ samples, zeros = 0 }) {
+		if (zeros < samples.length) {
+			if (this.isAlive && this.#zeros >= SHUTS * this.#rate) this.#shuts = true;
+			this.isAlive = true;
+		}
+		this.#zeros = zeros;
+		return !this.#shuts && zeros >= (this.isAlive ? DEAD_LATER : DEAD) * this.#rate;
+	}
+}
+
 /** A silence inside a take this long is offered to be cut, down to what stays (`blood/sound/takes.blood` does the same). */
 const LONG = 0.6;
 const LEAVE = 0.3;

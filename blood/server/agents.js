@@ -46,9 +46,10 @@ import { modelOf } from "./model-file.js";
 import { ownCutout } from "./matte-http.js";
 import { needsOf } from "./needs.js";
 import { cameIn, Outside, read as readKept } from "./outside.js";
+import { toText } from "../web/host/message.js";
 import { Packs } from "./packs.js";
 import { familiesIn, OwnFonts, shelfOf } from "./fonts.js";
-import { People } from "./people.js";
+import { isAgent, People } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
 import { LONGEST as LONGEST_APART, ownSeparate, separated } from "./separate.js";
@@ -108,6 +109,11 @@ const SHOTS = Symbol("shots");
 const FILM = Symbol("film");
 /** Seats of the editor itself: what they do, the person did with a button. */
 const WORKERS = new Set(["page", "sounds"]);
+/** Seats that are no agent of others: what somebody else did is not told there. */
+const OWN_SEATS = new Set([...WORKERS, "habits", "home"]);
+/** What others did since an agent's last call: so many lines of it, and of so many agents that are away the project is kept. */
+const MOST_NEWS = 12;
+const MOST_AWAY = 16;
 /** The picture an operation answers with. */
 const SHEET = Symbol("sheet");
 /** What was said of the fields that were worked out for an operation. */
@@ -612,6 +618,8 @@ export class Agents {
 	again = 0;
 
 	#places = new Map();
+	/** By project and agent: what others changed is told from there when an agent that was let go of calls again. */
+	#away = new Map();
 	#sweep = null;
 	/** By project: the fonts that come for it without a press. */
 	#comingFonts = new Map();
@@ -1365,13 +1373,46 @@ export class Agents {
 		await this.rooms.remove(project);
 		this.#origins.delete(project);
 		this.#pointed.delete(project);
+		for (const key of this.#away.keys()) if (key.startsWith(`${project}\n`)) this.#away.delete(key);
 		for (const key of this.#missed.keys()) if (key.startsWith(`full ${project} `)) this.#missed.delete(key);
 		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
 	}
 
 	#letGo() {
 		const now = Date.now();
-		for (const [key, place] of this.#places) if (!place.busy && now - place.last > this.idleAfter) this.#drop(key);
+		for (const [key, place] of this.#places) {
+			if (place.busy || now - place.last <= this.idleAfter) continue;
+			const who = key.slice(key.indexOf("\n") + 1);
+			// An agent that calls again later is told what others did meanwhile.
+			if (!OWN_SEATS.has(who) && !place.seat.stopped) {
+				this.#away.set(key, place.left ?? { text: toText(place.host.save().text), person: false });
+				if (this.#away.size > MOST_AWAY) this.#away.delete(this.#away.keys().next().value);
+			}
+			this.#drop(key);
+		}
+	}
+
+	/** Somebody else does a step in the project of this seat: the project is kept as its agent left it. */
+	#others(place, who, isPerson) {
+		if (isPerson) place.persons += 1;
+		if (OWN_SEATS.has(who)) return;
+		place.left ??= { text: toText(place.host.save().text), person: false };
+		place.left.person ||= isPerson;
+	}
+
+	/**
+	 * What others did since the last call of the agent at this seat, as lines to read, or "". It is told once, with the
+	 * agent's next call. What came while a call was at work has that call's own changes in it, and says so.
+	 */
+	#news(place) {
+		const { left } = place;
+		if (!left) return "";
+		const { ok, got, text } = place.seat.message("review.compare", { limit: MOST_NEWS }, left.text);
+		if (!ok) return "";
+		place.left = null;
+		if (!got.changes) return "";
+		const head = left.mixed ? "Somebody else changed something while you worked. What is different since, with yours:" : left.person ? "Since your last call the person changed this. Keep it, unless they ask for something else:" : "Since your last call another program changed this:";
+		return `${head}\n${decoder.decode(text).trim()}`;
 	}
 
 	/** Runs `work(place)` at the seat of `who` at the project `id`, after what `who` asked before. */
@@ -1386,14 +1427,19 @@ export class Agents {
 		if (!place) {
 			const tells = [];
 			const host = this.makeHost();
+			const writer = who === "agent" ? "agent" : `agent-${who}`;
 			const seat = new Seat({
 				host,
 				link: directLink(this.rooms, id),
-				writer: who === "agent" ? "agent" : `agent-${who}`,
+				writer,
 				mode: "strict",
 				onTell: (told) => tells.push(told),
+				// Told before the step is done here.
+				// A press that the server does is the person's too.
+				onStep: ({ writer: by }) => by && by !== writer && by !== "agent-sounds" && this.#others(place, who, !isAgent(by) || by === "agent-page" || by === "agent-home"),
 			});
-			place = { seat, host, tells, queue: Promise.resolve(), last: Date.now(), busy: 0, ready: null };
+			place = { seat, host, tells, queue: Promise.resolve(), last: Date.now(), busy: 0, ready: null, persons: 0, left: this.#away.get(key) ?? null };
+			this.#away.delete(key);
 			place.ready = seat.join().then(
 				() => {
 					this.#goOn(id);
@@ -1458,7 +1504,9 @@ export class Agents {
 			// A cut that was opened hides the others from who reads only this.
 			const [open, ...others] = (args.scene === undefined && this.#otherCuts(seat, id)) || [];
 			const cuts = open ? `\nThis is the open cut, "${open[1]}". There are also: ${others.map(([scene, name]) => `${scene} "${name}"`).join(", ")}. scenes.open opens one.` : "";
-			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#sent(id)}${mentioned(briefOf(this, id))}${this.#habits(place, id)}${said}${this.#person(id, answer.got.scene, said)}${cuts}` };
+			// Last, as with "do": what reads the film out of the text finds it where it always was.
+			const news = what === "read" ? this.#news(place) : "";
+			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#sent(id)}${mentioned(briefOf(this, id))}${this.#habits(place, id)}${said}${this.#person(id, answer.got.scene, said)}${cuts}${news && `\n${news}`}` };
 		});
 	}
 
@@ -1587,6 +1635,7 @@ export class Agents {
 			rest = ops.slice(1);
 		}
 		let late = false;
+		let news = "";
 		// An undo alone is a call of its own, whatever stands beside it.
 		const isOne = args.one === true && !(rest.length === 1 && /^(undo|redo)$/.test(rest[0]?.do));
 		const restores = rest.some((op) => op?.do === "review.restore");
@@ -1598,11 +1647,21 @@ export class Agents {
 			try {
 				id ??= await this.#project(args);
 				const project = id;
-				late = await this.#at(id, who, (place) => {
+				late = await this.#at(id, who, async (place) => {
+					const { left } = place;
+					news = OWN_SEATS.has(who) ? "" : this.#news(place);
 					const work = () => this.#run(place, project, rest, isOne, results, args.label, who).finally(() => this.#stage(place, project, results));
 					// What brings an earlier version back keeps what was there itself, and ends the draft.
 					if (restores) place.draft = null;
-					return restores || who === "page" ? work() : this.#draft(place, project, args.label, results, work);
+					try {
+						return await (restores || who === "page" ? work() : this.#draft(place, project, args.label, results, work));
+					} catch (error) {
+						// The caller hears only the error: what others did is told with its next call.
+						if (!results.length && news) place.left = left;
+						throw error;
+					} finally {
+						if (place.left && place.left !== left) place.left.mixed = true;
+					}
 				});
 			} catch (error) {
 				// What was done before this stays told.
@@ -1610,7 +1669,8 @@ export class Agents {
 				results.push(no(error.message, { do: String(rest[0]?.do ?? "") }));
 			}
 		}
-		return this.#told(results, names, id, late);
+		const told = this.#told(results, names, id, late);
+		return news ? { ...told, text: `${told.text}\n${news}` } : told;
 	}
 
 	/** `names` is what each operation is called, from `spread`. */
@@ -1649,9 +1709,13 @@ export class Agents {
 		const { seat } = place;
 		const named = typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "";
 		const start = results.length;
-		const goesOn = !named && place.draft && Date.now() - place.draft.since < this.draftLasts;
+		// What a person did since is in a version of its own: going back to it keeps that.
+		// So is what the agent does once they have left: what they saw already is none of it.
+		const { persons } = place;
+		const isLeft = place.draft && this.rooms.left?.get(project) >= place.draft.since;
+		let draft = !named && place.draft && !isLeft && place.draft.persons === persons && Date.now() - place.draft.since < this.draftLasts ? place.draft : null;
 		let before = null;
-		if (!goesOn) {
+		if (!draft) {
 			this.#gather(seat, project);
 			try {
 				before = this.#version(seat, project, { kind: "draft", ...(named && { label: named }) });
@@ -1667,8 +1731,9 @@ export class Agents {
 			if (changes) {
 				try {
 					if (before?.failed) throw before.failed;
-					if (before) place.draft = { id: before.store(), since: Date.now() };
-					this.versions.change(project, place.draft.id, ({ draft }) => ({ draft: { at: this.now(), changes: (draft?.changes ?? 0) + changes } }));
+					if (before) draft = { id: before.store(), since: Date.now(), persons };
+					place.draft = draft;
+					this.versions.change(project, draft.id, ({ draft }) => ({ draft: { at: this.now(), changes: (draft?.changes ?? 0) + changes } }));
 				} catch (error) {
 					place.draft = null;
 					results.at(-1).unkept = `The project as it was before was not kept as a version: ${error.message}`;
@@ -3448,6 +3513,8 @@ export class Agents {
 		if (things.has("script")) filled.script = scriptOf(this, project) ?? "";
 		if (things.has("tools")) own.tools = this.tools;
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
+		// A new file gets none of their ids: a clip that an undo brings back would play it.
+		if (name === "media.add") own.kept = { ...own.kept, removed: this.outside.removed(project).map(({ file }) => file.id) };
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
 		if (things.has("packs") && name.endsWith(".panel")) this.packs.readForPage();
 		if (things.has("templates")) {
@@ -3639,7 +3706,7 @@ export class Agents {
 		if (got.kept !== undefined && things.has("kept")) {
 			this.outside.setKept(project, pack, got.kept);
 			// The pages show the bin: they ask for it again.
-			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
+			if (pack === "media" && !step?.tellsLater) this.rooms.tell?.(project, { e: "files" });
 		}
 		if (got.library !== undefined && things.has("library")) this.outside.setLibrary(pack, got.library);
 		const template = got.keep_template;
@@ -3681,6 +3748,63 @@ export class Agents {
 			delete got.drops;
 		}
 		return waits;
+	}
+
+	/**
+	 * Takes files out of the bin for the person, all in one go, so that they can come back (`backFor`): what the bin had of
+	 * them is kept, and their copies stay in the project's folder until the person clears it (bundle.js). Answers which
+	 * are `gone`, and which `stay`, as clips need them.
+	 */
+	async takeFor(project, ids) {
+		return this.#forFiles(project, ids, (seat) => {
+			const [gone, stay] = [[], []];
+			for (const id of ids) {
+				const files = this.outside.kept(project, "media")?.files ?? [];
+				const at = files.findIndex((file) => file.id === id);
+				// Another page was faster.
+				if (at < 0) continue;
+				// What would erase its copy is collected in `gone` of this step, and never done.
+				const taken = this.#send(seat, project, { do: "media.remove", media: id }, { back: [], gone: [], tellsLater: true });
+				if (!taken.ok) {
+					stay.push(id);
+					continue;
+				}
+				this.#notFull(project, id);
+				this.outside.keepRemoved(project, { at, file: files[at] });
+				gone.push(id);
+			}
+			if (gone.length) this.rooms.tell?.(project, { e: "files" });
+			return { gone, stay };
+		});
+	}
+
+	/** Puts files that were taken out (`takeFor`) where they stood in the bin. Answers which came `back`: not one whose name another file has by now, or whose copy was cleared. */
+	async backFor(project, ids) {
+		return this.#forFiles(project, ids, () => {
+			const bin = this.outside.kept(project, "media") ?? {};
+			const files = [...(bin.files ?? [])];
+			const back = [];
+			// The last one that went is the first to come, so that each place is right again.
+			for (const { at, file } of this.outside.removed(project).reverse()) {
+				if (!ids.includes(file.id) || files.some((one) => one.id === file.id)) continue;
+				files.splice(Math.min(at, files.length), 0, file);
+				back.push(file.id);
+			}
+			if (back.length) {
+				this.outside.setKept(project, "media", { ...bin, files });
+				this.outside.putBack(project, back);
+				this.rooms.tell?.(project, { e: "files" });
+			}
+			return { back };
+		});
+	}
+
+	async #forFiles(project, ids, does) {
+		if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string")) return no('"media" is a list of ids, as ["take-1","take-2"].');
+		return this.#at(project, "page", ({ seat }) => ({ ok: true, got: does(seat) })).catch((error) => {
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
+		});
 	}
 
 	/** Files as they were in the bin before a step that is taken back. What else came into it meanwhile stays. */

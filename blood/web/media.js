@@ -64,6 +64,8 @@ export const media = {
 	emptied: 0,
 	/** Files of the project that are not where they were, as `{ id, name }`. */
 	gone: [],
+	/** The ids of removed files that are on their way back for a clip (`comesBack` in projects.js). */
+	returning: new Set(),
 	/** The fonts of the packs and the fetched ones, for every project: `{ id, family, weight, italic, stamp, url }`. They are no files of it. */
 	shelf: [],
 	/** A promise while the list of the files is on its way. */

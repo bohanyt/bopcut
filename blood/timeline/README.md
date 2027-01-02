@@ -18,6 +18,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Keys stay on their pictures, also those that are cut off | keys stay on their pictures when the start moves |
 | Both parts of a split share the animations | the parts of a split share the animations: the first comes in, the last goes out |
 | Deleting leaves a gap or closes it | deleting leaves a gap, or closes it on the tracks asked for |
+| An agent that is asked to delete a clip, or cuts one out, leaves what a person changed (`delete_asked`) | an agent can't take away a clip that a person changed, unless it may; an agent can take the middle out of a recording that a person moved and trimmed, and not its ends |
 | A clip deleted or cut together with its caption | a clip that goes with its caption takes no other captions along |
 | Roll, slip and slide, and what stops them | a roll moves the cut, a slip the footage, a slide the clip; it goes as far as it can, and says what stops it; what a fine trim needs |
 | A template stretches in its middle and gets whole again | a template gets longer and shorter in its middle |

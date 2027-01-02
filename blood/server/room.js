@@ -19,6 +19,7 @@ import { failure, idsIn, spokenOf, TAKEN, toBytes, toText } from "../web/host/me
 import { disk as realDisk, renameSoon, whyNotWritten } from "./disk.js";
 import { FORMAT } from "./format.js";
 import { Lock } from "./lock.js";
+import { isAgent } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { isNewer, isProject, makeProject, Store } from "./store.js";
 import { Versions } from "./versions.js";
@@ -316,9 +317,14 @@ export class Room {
 				try {
 					send(head, body);
 				} catch {
-					if (this.listeners.delete(listener)) this.touch();
+					gone();
 				}
 			},
+		};
+		const gone = () => {
+			if (!this.listeners.delete(listener)) return;
+			if (!isAgent(writer)) this.options.left?.set(this.id, Date.now());
+			this.touch();
 		};
 		for (const { number, step } of since.steps) {
 			if (number > this.delivered) break;
@@ -336,10 +342,7 @@ export class Room {
 		this.listeners.add(listener);
 		clearTimeout(this.#closeTimer);
 		this.#closeTimer = null;
-		return () => {
-			if (!this.listeners.delete(listener)) return;
-			this.touch();
-		};
+		return gone;
 	}
 
 	/** Tells every listener something that is no step. */
@@ -646,7 +649,9 @@ export class Rooms {
 		this.versions = new Versions({ root: this.root });
 		this.format = format;
 		this.makeStore = (folder) => new Store(folder, { disk, owner, format });
-		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds, format };
+		/** When a person had each project open last, in milliseconds: what an agent does after it is new to them. */
+		this.left = new Map();
+		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds, format, left: this.left };
 	}
 
 	/** Holds what people do in `people` (people.js). `learn(id)` takes it from there, before a project closes. */

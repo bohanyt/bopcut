@@ -251,6 +251,33 @@ const parts = {
 		for (const how of ["quiet", "drawing"]) console.log(`${how}: lost ${told(lost[how])} ms; the pieces alone would have lost ${told(before[how])} ms`);
 		within("at most a tenth of a second is lost", Math.max(...lost.quiet, ...lost.drawing), -50, 100, " ms");
 	},
+	async "a microphone that lives and gives nothing"() {
+		const one = await open("numb");
+		await one.page.evaluate(() => window.check.numb(1));
+		await begin(one);
+		await one.page.waitForFunction(() => window.check.state().told === "woke", null, { timeout: 6000 });
+		await one.wait(2500);
+		await one.does("stop");
+		check("the take goes on, and says that a part is missing", (await one.until("review")).told === "take-gaps");
+		const [file] = bins.get("numb");
+		const take = samplesIn(file);
+		const rate = rateOf(file);
+		const heard = take.findIndex((one) => one !== 0);
+		within("it was heard again after", heard / rate, 1.3, 3.5, " s");
+		within("and from then on it is what was said", placeIn(take, rate, take.length - 9600).alike, 0.98, 1.001);
+		// What the thread stored by itself is found after a fall too.
+		await one.does("keep");
+		await one.until("idle");
+		await one.page.evaluate(() => window.check.numb(1));
+		await begin(one);
+		await one.page.waitForFunction(() => window.check.state().told === "woke", null, { timeout: 6000 });
+		await one.wait(1500);
+		const until = await one.page.evaluate(async () => (await window.check.stored()).end - Date.now());
+		within("the thread goes on storing it", until, -400, 100, " ms");
+		await one.does("stop");
+		await one.until("review");
+		await one.page.close();
+	},
 	async "the connection ends"() {
 		const one = await open("away");
 		await begin(one);

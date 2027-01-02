@@ -368,6 +368,12 @@ export default async function (page, check, { steps }) {
 		await page.key("Control+z");
 		await page.key("Control+z");
 		equal((await clipNow("c7")).params.content, "LOOK", "the words after two undos");
+		// What is the AI's again is in the list again, but for the one that was kept.
+		await counts("2 AI changes");
+		await page.press("2 AI changes", "#head");
+		equal((await list.locator("li").evaluateAll((all) => all.map((one) => one.dataset.clip))).sort().join(), "c7,c8", "the clips in the list");
+		await page.press("Keep all", "#changes");
+		await counts("");
 	});
 
 	await check("a clip that the person changed too asks before it goes back, a kept one stays kept, and the list outlives a reload", async () => {

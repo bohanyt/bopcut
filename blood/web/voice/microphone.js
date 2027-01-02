@@ -58,10 +58,12 @@ async function streamOf(devices, device, quieter) {
 }
 
 /**
- * Opens a microphone. `heard({ frame, ms, samples })` gets ten pieces a second, `ended()` is called when it was
- * unplugged. `line` is a port that gets every piece too, past this page. Answers `{ rate, latency, device, name, tail, memory, flush, close }`; when it can't, it throws an error with `told`.
+ * Opens a microphone. `heard({ frame, ms, samples, zeros })` gets ten pieces a second, `zeros` is how many samples in a row
+ * were exactly zero at its end. `ended()` is called when it was unplugged. `line` is a port that gets every piece too, past
+ * this page. `after` is `{ rate, memory, piece }` of one that was closed in the middle of a take: this one goes on from its
+ * last piece. Answers `{ rate, latency, device, name, tail, memory, how, flush, close }`; when it can't, it throws an error with `told`.
  */
-export async function openMicrophone({ device = "", quieter = false, heard, line, ended, devices = navigator.mediaDevices }) {
+export async function openMicrophone({ device = "", quieter = false, heard, line, ended, after = null, devices = navigator.mediaDevices }) {
 	let stream = null;
 	let context = null;
 	const shut = async () => {
@@ -74,7 +76,7 @@ export async function openMicrophone({ device = "", quieter = false, heard, line
 	try {
 		if (!devices?.getUserMedia) throw new Error("This page may not use a microphone.");
 		stream = await streamOf(devices, device, quieter);
-		context = new AudioContext({ latencyHint: "interactive" });
+		context = new AudioContext({ latencyHint: "interactive", ...(after && { sampleRate: after.rate }) });
 		await context.audioWorklet.addModule(new URL("./capture.js", import.meta.url).href);
 		await context.resume();
 	} catch (error) {
@@ -82,8 +84,8 @@ export async function openMicrophone({ device = "", quieter = false, heard, line
 		throw Object.assign(new Error(error?.message ?? String(error)), { told: reason(error) });
 	}
 	const [track] = stream.getAudioTracks();
-	const ring = sharedRing(context.sampleRate);
-	const node = new AudioWorkletNode(context, "bopcut-voice", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit", processorOptions: { ring } });
+	const ring = after ? after.memory : sharedRing(context.sampleRate);
+	const node = new AudioWorkletNode(context, "bopcut-voice", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit", processorOptions: { ring, after: after && { frame: after.piece.frame, ms: after.piece.ms } } });
 	const heardSoFar = ring && new Ring(ring);
 	if (line) node.port.postMessage({ line }, [line]);
 	// Without this the browser may take the source away while it still sounds.
@@ -106,6 +108,8 @@ export async function openMicrophone({ device = "", quieter = false, heard, line
 		tail: (from) => heardSoFar?.after(from) ?? null,
 		/** The memory that holds the last seconds (tail.js), or null. */
 		memory: ring,
+		/** What the browser says of it, for the log. */
+		how: () => `Its track is ${track.readyState}${track.muted ? " and muted" : ""}.`,
 		/** Everything that was said until now has gone to `heard` when this is done. */
 		flush() {
 			return new Promise((resolve) => {

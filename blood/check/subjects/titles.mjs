@@ -291,12 +291,12 @@ export default async function (first, check) {
 		await wire.send("Input.imeSetComposition", { text: "\u306B\u307B", selectionStart: 2, selectionEnd: 2 });
 		await page.wait(200);
 		equal((await texts())[0].params.content, "Hai\u306B\u307B", "the words while they are written");
-		if (!(await tab.getAttribute("#type-in .coming", "d"))) throw Error("no line under what is written");
+		if (!(await tab.getAttribute("#type-in .unfinished", "d"))) throw Error("no line under what is written");
 		await page.look("typing-method");
 		await wire.send("Input.insertText", { text: "\u65E5\u672C" });
 		await page.wait(200);
 		equal((await field()).value, "Hai\u65E5\u672C", "the words then");
-		equal(await tab.getAttribute("#type-in .coming", "d"), "", "the line under it");
+		equal(await tab.getAttribute("#type-in .unfinished", "d"), "", "the line under it");
 		await page.key("Escape");
 		equal((await texts())[0].params.content, "Hai\u65E5\u672C", "the words afterwards");
 	});

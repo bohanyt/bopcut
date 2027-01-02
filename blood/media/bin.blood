@@ -49,7 +49,11 @@ priv struct Light { height: f64, stopped: bool, why: str = "" }
 /// What has to be said of somebody else's sound, and the licence it is under.
 priv struct Credit { licence: str, url: str, by: str, title: str, page: str }
 
-priv struct Bin { files: Vec<File> = [] }
+priv struct Bin {
+    files: Vec<File> = []
+    /// The ids of files that were taken out and can come back: no other file gets one. The server says them with a new file.
+    removed: Vec<str> = []
+}
 
 priv fn text_in(n: std.json.DocNode, key: str) -> Option<str> {
     let read = feature.text(n, key) catch { _wrong => return .None }
@@ -157,6 +161,8 @@ priv fn bin_of(ask: std.json.DocNode) -> Bin {
     let out = Bin {}
     let kept = ask.get("kept") ?? return out
     if !kept.is_object() { return out }
+    let removed = feature.texts(kept, "removed") catch { _wrong => .None }
+    out.removed = removed ?? []
     let list = kept.get("files") ?? return out
     if !list.is_array() { return out }
     let items = list.elems()
