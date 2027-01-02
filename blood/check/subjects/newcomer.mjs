@@ -375,8 +375,8 @@ export default async function (_, check) {
 			equal(y + height <= 560, true, "the button of the export is in the window");
 		});
 		await check("no errors in the tab", () => {
-			// The video that needs FFmpeg is refused once.
-			page.errors = page.errors.filter((error) => !/remake=1/.test(error));
+			// The video that needs FFmpeg is refused once, and what was being read when the page is left is cut off: the reader says so in one of two ways.
+			page.errors = page.errors.filter((error) => !/remake=1|Retrying failed fetch|Attempting to resume/.test(error));
 			page.noErrors();
 		});
 	} finally {

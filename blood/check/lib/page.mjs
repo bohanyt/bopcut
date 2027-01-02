@@ -285,10 +285,7 @@ export class EditorPage {
 	}
 
 	noErrors() {
-		// A part of a file that did not come whole, as when the page is left: the reader says that it asks once more. One that
-		// does not come then either is a note of the page.
-		const errors = this.errors.filter((error) => !/^(Retrying failed fetch|Error while reading response stream\. Attempting to resume)\./.test(error));
-		if (errors.length) throw Error(errors[0].slice(0, 200));
+		if (this.errors.length) throw Error(this.errors[0].slice(0, 200));
 	}
 
 	// Looking ------------------------------------------------------------------------------------
@@ -332,6 +329,8 @@ export class EditorPage {
 		const answer = await run();
 		const ms = 1000 * ((await now()) - before);
 		await wire.detach();
+		// A browser that does not count would let every limit pass.
+		if (!(ms > 0)) throw Error(`the browser counts ${ms} ms of work`);
 		return [ms, answer];
 	}
 

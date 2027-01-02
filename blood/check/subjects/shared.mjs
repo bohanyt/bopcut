@@ -454,11 +454,12 @@ export default async function (page, check, { steps }) {
 		await page.until(() => !document.getElementById("link"), "the line to go", 30000);
 		await page.wait(600);
 		const note = await page.tab.evaluate(() => document.querySelector("#note:not([hidden])")?.textContent ?? "");
-		[page, other, third].forEach((tab, i) => tab.errors.splice(since[i]));
+		// As above: what found no server is no error, and anything else is.
+		[page, other, third].forEach((tab, i) => tab.errors.push(...tab.errors.splice(since[i]).filter((text) => !/^(Failed to load resource|WebSocket connection to)/.test(text))));
 		await clips(page, before - 1);
 		await other.key("Control+z");
 		await clips(page, before);
-		equal(note, '"Hide" was taken back. It is not there any more.', "what the page says");
+		equal(note, '"Reaction" was deleted in another window', "what the page says");
 		await wire.detach();
 		return note;
 	});
