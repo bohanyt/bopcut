@@ -1,5 +1,14 @@
 try-wrenew 742e2085069287e77413db55ce477dc75d8d1e08 running 2027-01-02T07:18:10Z -
+not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 7s
 green packages beside the page 0s
 green native shell editor 70s
 green build page module 148s
+green build server modules 7s
+green pack for a website 0s
+green exports 0s
+green wants 0s
+green layout 0s
+green frames without a page 0s
+green page test 2s
+green subject menu 10s
