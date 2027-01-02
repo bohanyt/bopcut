@@ -92,4 +92,5 @@ red sources text 2s
     |     at slot2/blood/check/sources/text-run.mjs:24:25
     | Failed to load resource: the server responded with a status of 404 (Not Found)
     | 1 failed
+green sources pictures 7s
 note not run here, though their files changed: blood-fonts
