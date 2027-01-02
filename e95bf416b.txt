@@ -30,4 +30,5 @@ red subject daily 30s
     |   daily took 29.3 s
     | 
     | 10 checks, 1 failed, 30 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green native interface 54s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
