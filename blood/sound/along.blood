@@ -476,7 +476,7 @@ priv struct Spot {
     from: tempo.Time
     to: tempo.Time
     joined: bool = false
-    /// It comes in before its line.
+    /// It comes in before its line, or moves closer to the others in one that got short.
     early: bool = false
     line: bool = false
     /// Its end has to do with the line that is said again only, so it can be over earlier.
@@ -514,7 +514,7 @@ priv fn spots_on(how: timeline.How, row: project.Track, first: u64, all: Vec<See
             let tied = t.ties[at]
             let (from, to) = new_times(t, tied, all[at].sound)
             x.joined = tied.joined
-            x.early = t.again && tied.from.side == .End && tied.from.at < tempo.Time.ZERO
+            x.early = t.again && ((tied.from.side == .End && tied.from.at < tempo.Time.ZERO) || (tied.from.side == .In && t.squeeze))
             x.inside = tied.to.side == .In
             if all[at].of is .Some(v) {
                 // Cut like its video it stays cut like it, whatever happened to that one.

@@ -785,3 +785,10 @@ test "captions come back with their take" {
     for _i in 0..3 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
 }
+
+test "a picture that is squeezed into a very short take stays behind one that begins with the line" {
+    let c = talked([(0.5, 3.0), (3.0, 4.375), (151.0 / 30.0, 7.5)], [picture_from("p2", 92.0 / 30.0, 18.0 / 30.0), picture_from("p3", 110.0 / 30.0, 41.0 / 30.0)], [])
+    let before = whole_film(c.project)
+    for length in ["5.625", "1", "0.125", "1.375"] { assert said_again(mut c, "w$length", length).starts_with("ok ") }
+    assert whole_film(c.project) == before
+}
