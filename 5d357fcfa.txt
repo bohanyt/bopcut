@@ -57,7 +57,7 @@ green sound typing 0s
 green sound align 15s
 green sound page-run 10s
 green subject long 130s
-red host and server 597s  (red at cloud/next bf1e7a2f1 too, perhaps for the same reason)
+red host and server 597s
     ! not ok 186 - an agent hears where a video would be cut into its shots, leaves a cut out, and has it cut; the pictures are read once
     ! error: |-
     ! --- FAILED: the server on the module of the checks
