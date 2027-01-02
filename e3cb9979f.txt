@@ -1,6 +1,13 @@
 try-wtrash e3cb9979fd35cdd6f3127af3c98898b19b46a578 running 2027-01-02T11:09:51Z -
+not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 19s
 green packages beside the page 0s
 green native shell editor 82s
 green build page module 177s
 green build server modules 11s
+green media of sources 10s
+green pack for a website 1s
+green exports 0s
+green wants 0s
+green layout 0s
+green frames without a page 1s
