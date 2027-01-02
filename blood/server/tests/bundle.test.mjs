@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { savedBy } from "../brief.js";
 import { briefOf } from "../brief-http.js";
-import { packed, space, unpacked } from "../bundle.js";
+import { duplicate, packed, space, unpacked } from "../bundle.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { Outside } from "../outside.js";
@@ -206,11 +206,11 @@ test("a project of somebody else fetches nothing by itself, lies in a folder eve
 test("the file of a project has the names of the files in its brief, and not where they lie", TIME, async (t) => {
 	const from = await film(t);
 	const values = ["C:\\Users\\someone\\plans\\idea.txt", "/home/someone/idea.pdf", "file:///home/someone/a.png", "\\\\disk\\someone\\b.png", "~/someone/c.txt", "https://example.com/someone", "He said /home is a word\n/home/x"];
-	from.outside.setKept(from.id, "brief", { goal: "A film", sources: values.map((value, i) => ({ id: `s${i}`, kind: "file", value })), updated: 1 });
+	from.outside.setKept(from.id, "brief", { goal: "A film", sources: [...values.map((value, i) => ({ id: `s${i}`, kind: "file", value })), { id: "n", kind: "note", value: "/2 of it slower" }], updated: 1 });
 	const to = await server(t);
 	const got = await fetch(`${from.at}/${from.id}/file`);
 	await to.put(Buffer.from(await got.arrayBuffer()));
-	assert.deepEqual(to.outside.kept(from.id, "brief").sources.map(({ value }) => value), ["idea.txt", "idea.pdf", "a.png", "b.png", "c.txt", ...values.slice(-2)]);
+	assert.deepEqual(to.outside.kept(from.id, "brief").sources.map(({ value }) => value), ["idea.txt", "idea.pdf", "a.png", "b.png", "c.txt", ...values.slice(-2), "/2 of it slower"]);
 	assert.equal(from.outside.kept(from.id, "brief").sources[0].value, values[0]);
 	// Here it is the person's own word, and there it is somebody's until the person writes in it.
 	const said = async (one) => (await one.agents.tool("read")).text + (await one.ask({ do: "brief.read" }));
@@ -220,6 +220,9 @@ test("the file of a project has the names of the files in its brief, and not whe
 	const { updated } = briefOf(to.agents, from.id);
 	to.outside.setKept(from.id, "brief", savedBy(briefOf(to.agents, from.id), { goal: "My film", sources: [], base: updated, began: "A film" }).brief);
 	assert.match(await to.ask({ do: "brief.read" }), /^The person wants to make:\nMy film/m);
+	// A copy of the project is no more the person's own than the project is.
+	const copy = await duplicate(to.root, from.id, Buffer.from(await fileText(to.root, from.id)), []);
+	assert.match((await to.agents.tool("read", { project: copy })).text, /This project came as a file/);
 });
 
 test("what takes space, and the copies nothing knows of", TIME, async (t) => {

@@ -34,6 +34,14 @@ test("a goal that was changed elsewhere stays, and the person is told when their
 	assert.deepEqual(save("Theirs", "Before"), ["Theirs", false]);
 });
 
+test("somebody else's goal is theirs until the person writes another", () => {
+	const stored = cleaned({ goal: "Theirs", sources: [link("a")], updated: 5, sent: true });
+	const save = (goal, more = []) => savedBy(stored, { goal, sources: [...stored.sources, ...more], base: 5, began: "Theirs" }).brief.sent;
+	assert.equal(save("Theirs", [link("b")]), true);
+	assert.equal(addedBy(stored, [link("b")]).brief.sent, true);
+	assert.equal(save("Mine"), undefined);
+});
+
 test("a full brief takes nothing more from an agent, and lets the person write and take out", () => {
 	const all = Array.from({ length: MOST_SOURCES }, (_, i) => link(`s${i}`));
 	const full = savedBy(cleaned(null), { goal: "", sources: all, base: 0, began: "" }).brief;

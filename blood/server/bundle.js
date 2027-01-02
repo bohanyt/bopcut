@@ -28,7 +28,7 @@ import { FORMAT as FORMAT_NOW } from "./format.js";
 import { pictureIn } from "./picture.js";
 import { Refusal } from "./refusal.js";
 import { isDevice } from "./names.js";
-import { isNewer, makeProject } from "./store.js";
+import { isNewer, isSent, makeProject } from "./store.js";
 import { examine, shortOf, takeOver } from "./takeover.js";
 import { Versions } from "./versions.js";
 
@@ -98,7 +98,7 @@ function readHead(block) {
 }
 
 /** A brief whose sources are files has only their names: where they lie on this computer is nobody else's. */
-const withoutPlaces = (brief) => (Array.isArray(brief?.sources) ? { ...brief, sources: brief.sources.map((one) => (isPlace(one?.value) ? { ...one, value: one.value.trim().split(/[\\/]/).findLast(Boolean) ?? "" } : one)) } : brief);
+const withoutPlaces = (brief) => (Array.isArray(brief?.sources) ? { ...brief, sources: brief.sources.map((one) => (one?.kind !== "note" && one?.kind !== "document" && isPlace(one?.value) ? { ...one, value: one.value.trim().split(/[\\/]/).findLast(Boolean) ?? "" } : one)) } : brief);
 const isPlace = (value) => typeof value === "string" && !value.includes("\n") && /^\s*(file:\/|[a-z]:[\\/]|\\\\|~?\/)/i.test(value);
 
 /**
@@ -573,7 +573,9 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 				await writeFile(`${beside}/${folder}/${one.name}`, body);
 			}
 		}
-		await makeProject(beside, bytes, { from });
+		// A copy of what somebody else sent is theirs as well.
+		const was = await readFile(`${root}/${id}/owner.json`, "utf8").then(JSON.parse).catch(() => null);
+		await makeProject(beside, bytes, { from: { ...from, ...(isSent(was?.from) && { sent: true }) } });
 		// It looks the same. Its own log begins at 0.
 		const shown = picture && (await pictureIn(`${root}/${id}`));
 		if (shown) await copyFile(`${root}/${id}/${shown.name}`, `${beside}/picture-0${extname(shown.name)}`).catch(() => {});

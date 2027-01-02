@@ -4,7 +4,7 @@
 //   { goal, sources: [{ id, kind, value, note, by, added }], updated, sent }
 //
 // It is kept beside the project (kept/brief.json) and goes along with a project that is saved as a file. Opened from there it
-// is `sent`: somebody else may have written it, and an agent is told so, until the person here changes it.
+// is `sent`: somebody else may have written it, and an agent is told so, until the person here writes another goal.
 import { randomUUID } from "node:crypto";
 import { Refusal } from "./refusal.js";
 
@@ -64,7 +64,9 @@ export function savedBy(stored, { goal, sources, base, began }) {
 	if (mine.some(({ id }) => !known.has(id)) && all.length > MOST_SOURCES + SPARE) throw new Refusal("call", `The brief is full: it has room for ${MOST_SOURCES} sources.`);
 	const text = typeof goal === "string" ? goal.slice(0, LONGEST_GOAL) : "";
 	const isOther = typeof began === "string" && stored.goal !== began && stored.goal !== text;
-	return { brief: { goal: isOther ? stored.goal : text, sources: all, updated: now, ...(isOther && stored.sent && { sent: true }) }, other: isOther && text !== began };
+	// Who only adds a source has not made somebody else's goal their own.
+	const isSent = stored.sent && (isOther || (text !== "" && text === stored.goal));
+	return { brief: { goal: isOther ? stored.goal : text, sources: all, updated: now, ...(isSent && { sent: true }) }, other: isOther && text !== began };
 }
 
 /** What an agent adds: all of it or, when there is no room or nothing is usable, nothing. */
