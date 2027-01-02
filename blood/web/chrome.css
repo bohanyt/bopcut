@@ -652,7 +652,14 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #pauses fieldset label:has(:disabled) { opacity: var(--off); }
 #pauses fieldset span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pauses [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-#pauses [type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+/* Drawn here: beside a light colour the browser's own line is black, also on a light page. */
+:is(#pauses, #halves, .speech) input[type="range"] { appearance: none; height: 20px; margin: 0; background: none; cursor: pointer; }
+:is(#pauses, .speech) input[type="range"] { width: 100%; }
+:is(#pauses, #halves, .speech) input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--button-pressed); }
+:is(#pauses, #halves, .speech) input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--accent); }
+:is(#pauses, #halves, .speech) input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--button-pressed); }
+:is(#pauses, #halves, .speech) input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
+:is(#pauses, #halves, .speech) input[type="range"]:disabled { opacity: var(--off); }
 #pauses output { flex: none; }
 #pauses p { min-height: 1.3em; margin: 0; }
 #pauses p.also { min-height: 0; color: var(--quiet); }
@@ -668,7 +675,6 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 /* The cuts a video has already (shots.js). */
 .speech.shots .settings:not([hidden]) { display: flex; flex-direction: column; gap: 4px; }
 .speech.shots .settings label { display: flex; justify-content: space-between; gap: var(--gap); }
-.speech.shots [type="range"] { width: 100%; margin: 0 0 4px; accent-color: var(--accent); }
 .speech.shots ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .speech.shots li { flex: none; display: flex; align-items: center; gap: var(--gap); min-height: var(--control); content-visibility: auto; contain-intrinsic-size: auto 30px; }
 .speech.shots li label { flex: 1; display: flex; align-items: center; gap: 10px; }
