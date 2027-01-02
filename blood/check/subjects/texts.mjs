@@ -199,6 +199,13 @@ export default async function (page, check) {
 		await tile("style:Mine").hover();
 		await tile("style:Mine").locator(".away").click();
 		await tile("style:Mine").waitFor({ state: "detached", timeout: 5000 });
+		// The line that offers it back does the same.
+		equal(await tab.locator("#gone-line span").textContent(), "Mine deleted. Kept for 30 days.", "the line");
+		await tab.locator("#gone-line button").click();
+		await tile("style:Mine").waitFor({ timeout: 5000 });
+		await tile("style:Mine").hover();
+		await tile("style:Mine").locator(".away").click();
+		await tile("style:Mine").waitFor({ state: "detached", timeout: 5000 });
 	});
 
 	await check("the captions have their style where they are made", async () => {

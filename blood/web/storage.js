@@ -3,6 +3,7 @@
 import { send, wake } from "./bridge.js";
 import { projectLine, serverProjects } from "./project-list.js";
 import { keptHere, projectsAddress } from "./projects.js";
+import { removedList } from "./removed.js";
 import { refusedFor } from "./refusals.js";
 import { sign } from "./signs.js";
 import { say, sizeOf } from "./words.js";
@@ -32,7 +33,14 @@ export function storageDialog(surface) {
 	const projects = make("ul");
 	const heading = make("h3", { className: "quiet" });
 	const others = make("ul");
-	const inside = make("div", { className: "inside" }, projects, heading, others);
+	const thrown = removedList({
+		changed: (bytes) => look().then(() => {
+			line.textContent = bytes === undefined ? "" : freed(bytes);
+			close.focus();
+		}, fails),
+		fails: (error) => fails(error),
+	});
+	const inside = make("div", { className: "inside" }, projects, thrown.element, heading, others);
 	const line = make("p", { className: "line" });
 	line.setAttribute("role", "status");
 	const total = make("span", { className: "total" });
@@ -69,9 +77,10 @@ export function storageDialog(surface) {
 
 	async function look() {
 		const mine = ++turn;
+		thrown.show().catch(fails);
 		if (keptHere()) {
 			const all = await serverProjects();
-			projects.replaceChildren(...all.map((one) => projectLine(one, { side: sizeOf(one.bytes), gone: () => look().then(() => (line.textContent = freed(one.bytes)), fails), opened: () => shut(), fails: (why) => fails({ message: why }) })));
+			projects.replaceChildren(...all.map((one) => projectLine(one, { side: sizeOf(one.bytes), gone: () => look().catch(fails), opened: () => shut(), fails: (why) => fails({ message: why }) })));
 			total.textContent = say(`${sizeOf(all.reduce((sum, { bytes }) => sum + bytes, 0))} in all`, `Total ${sizeOf(all.reduce((sum, { bytes }) => sum + bytes, 0))}`);
 			line.textContent = await keptHere().words();
 			return;
@@ -93,7 +102,7 @@ export function storageDialog(surface) {
 						...(films >= SMALL ? [say(`exported videos ${sizeOf(films)}`, `video jadi ${sizeOf(films)}`)] : []),
 						...(versions >= SMALL ? [say(`earlier versions ${sizeOf(versions)}`, `versi lama ${sizeOf(versions)}`)] : []),
 					],
-					gone: () => look().then(() => (line.textContent = freed(bytes)), fails),
+					gone: () => look().catch(fails),
 					fails: (why) => fails({ message: why }),
 				}),
 			),
@@ -123,7 +132,7 @@ export function storageDialog(surface) {
 		);
 		heading.hidden = !others.children.length;
 		// The loose files are in the folders of the projects already.
-		const all = [...sizes.projects.map(({ bytes }) => bytes), small?.bytes ?? 0, sizes.shared ?? 0, sizes.models, sizes.library, sizes.fetching, sizes.left, sizes.app ?? 0, inBrowser].reduce((sum, bytes) => sum + bytes, 0);
+		const all = [...sizes.projects.map(({ bytes }) => bytes), small?.bytes ?? 0, sizes.shared ?? 0, sizes.models, sizes.library, sizes.fetching, sizes.left, sizes.removed ?? 0, sizes.app ?? 0, inBrowser].reduce((sum, bytes) => sum + bytes, 0);
 		total.textContent = say(`${sizeOf(all)} in all`, `Total ${sizeOf(all)}`);
 		// It reads whole files, so the rest does not wait for it.
 		repeats(mine).catch(fails);
