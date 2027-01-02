@@ -168,4 +168,5 @@ red sources light 258s
     | ok     with light copies: nothing failed unseen
     | 1 failed
 green sources process 218s
+green gpu 335s
 note not run here, though their files changed: blood-beside, blood-fonts
