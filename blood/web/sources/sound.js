@@ -13,15 +13,19 @@
 // its effects and those of its tracks, one node each (`web/sound`): the same graph for playing and for an export.
 
 import { AudioSampleSink } from "mediabunny";
+import { sidesOf } from "../sound/sides.js";
 import * as effects from "../sound/sound.js";
 import { spans, Stretch } from "../sound/stretch.js";
 import { openInput } from "./files.js";
+import { Onward } from "./onward.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
 /** A file is decoded in blocks of this many seconds, and so many of a file are kept. */
 const BLOCK = 4;
 const KEPT = 24;
+/** A block that was not decoded right after the one before it may lie a hair beside that one: each goes on for so many seconds, in which it gives way to the next. */
+const OVER = 0.01;
 /** While it plays, the mix is made in pieces of this many seconds, this far ahead of what is heard. */
 const WINDOW = 0.25;
 const AHEAD = 0.8;
@@ -139,7 +143,7 @@ export class Mix {
 		this.notes = this.notes.filter((n) => n.name !== name);
 		for (const [key, file] of this.#files)
 			if (file.name === name) {
-				file.input?.dispose();
+				shut(file);
 				this.#files.delete(key);
 			}
 	}
@@ -241,7 +245,7 @@ export class Mix {
 		this.#isClosed = true;
 		if (this.#owns) this.#context?.close().catch(() => {});
 		this.#context = null;
-		for (const file of this.#files.values()) file.input?.dispose();
+		for (const file of this.#files.values()) shut(file);
 		this.#files.clear();
 	}
 
@@ -299,7 +303,7 @@ export class Mix {
 					for (let tries = 0; tries < 3; tries++) {
 						if (this.#isClosed) return;
 						file = this.#file(sound.kind, sound.name, sound.track);
-						isThere = await this.#range(file, low - 0.02, high + 0.02);
+						isThere = await this.#range(file, low - 0.02 - OVER, high + 0.02);
 						if (this.#files.get(file.key) === file) break;
 					}
 					if (!isThere) return;
@@ -476,7 +480,7 @@ export class Mix {
 		for (const [key, file] of idle.slice(0, this.#files.size - FILES)) {
 			// What could not be read is remembered: it would only be tried again.
 			if (file.state === "broken" || file.state === "silent") continue;
-			file.input?.dispose();
+			shut(file);
 			this.#files.delete(key);
 		}
 	}
@@ -491,7 +495,7 @@ export class Mix {
 		const key = `${kind}:${number}:${name}`;
 		let file = this.#files.get(key);
 		if (!file) {
-			file = { key, name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0 };
+			file = { key, name, state: "opening", input: null, row: null, rate: 0, channels: 0, seconds: 0, frames: 0, over: 0, blocks: new Map(), opened: null, used: 0 };
 			this.#files.set(key, file);
 			file.opened = (async () => {
 				try {
@@ -519,11 +523,12 @@ export class Mix {
 					file.channels = track.numberOfChannels;
 					file.seconds = await track.computeDuration();
 					file.frames = Math.round(BLOCK * file.rate);
-					file.sink = new AudioSampleSink(track);
+					file.over = Math.round(OVER * file.rate);
+					file.row = new Onward(new AudioSampleSink(track), await track.getFirstTimestamp());
 					file.state = "open";
 				} catch (e) {
 					file.state = "broken";
-					file.input?.dispose();
+					shut(file);
 					file.input = null;
 					if (this.#files.get(key) === file) this.#note(name, `This sound cannot be played: ${e?.message ?? e}.`);
 				}
@@ -552,26 +557,36 @@ export class Mix {
 			file.blocks.set(index, block);
 			return block.ready;
 		}
-		block = { left: new Float32Array(file.frames), right: new Float32Array(file.frames), ready: null };
+		const long = file.frames + file.over;
+		block = { left: new Float32Array(long), right: new Float32Array(long), ready: null };
 		file.blocks.set(index, block);
 		if (file.blocks.size > KEPT) file.blocks.delete(file.blocks.keys().next().value);
+		const before = file.blocks.get(index - 1);
 		block.ready = (async () => {
+			// It goes on from there with the same decoder.
+			await before?.ready;
 			const start = index * BLOCK;
 			let one = new Float32Array(0);
-			try {
-				for await (const sample of file.sink.samples(start, start + BLOCK)) {
-					const count = sample.numberOfFrames;
-					const at = Math.round(sample.timestamp * file.rate) - index * file.frames;
-					if (one.length < count) one = new Float32Array(count);
-					const [from, to] = [Math.max(0, -at), Math.min(count, file.frames - at)];
-					if (to > from) {
-						sample.copyTo(one, { planeIndex: 0, format: "f32-planar" });
-						block.left.set(one.subarray(from, to), at + from);
-						if (sample.numberOfChannels > 1) sample.copyTo(one, { planeIndex: 1, format: "f32-planar" });
-						block.right.set(one.subarray(from, to), at + from);
+			const take = (sample) => {
+				const count = sample.numberOfFrames;
+				const at = Math.round(sample.timestamp * file.rate) - index * file.frames;
+				if (one.length < count) one = new Float32Array(count);
+				const [from, to] = [Math.max(0, -at), Math.min(count, long - at)];
+				if (to <= from) return;
+				block.left.fill(0, at + from, at + to);
+				block.right.fill(0, at + from, at + to);
+				sidesOf(sample.numberOfChannels).forEach(([left, right], planeIndex) => {
+					if (!left && !right) return;
+					sample.copyTo(one, { planeIndex, format: "f32-planar" });
+					for (let i = from; i < to; i++) {
+						block.left[at + i] += left * one[i];
+						block.right[at + i] += right * one[i];
 					}
-					sample.close();
-				}
+				});
+			};
+			try {
+				// What was closed or opened anew meanwhile is not read any more.
+				if (this.#files.get(file.key) === file) await file.row.read(start, start + BLOCK, OVER, take);
 			} catch (e) {
 				// Closed, or opened anew because it changed: that is no damage.
 				if (this.#files.get(file.key) !== file) return;
@@ -588,6 +603,11 @@ function trackOf(settings) {
 	return number > 0 ? number : 0;
 }
 
+function shut(file) {
+	file.row?.close();
+	file.input?.dispose();
+}
+
 /** Takes a strip out of the mix. */
 function take(strip) {
 	strip.input.disconnect();
@@ -600,18 +620,25 @@ function take(strip) {
  * file is the curve through the four around it. False when nothing was written.
  */
 function fill(file, points, seconds, frames, rate, left, right) {
-	const span = file.frames;
+	const { frames: span, over } = file;
 	let wrote = false;
 	let held = -1;
 	let block = null;
+	let before = null;
 	const at = (channel, i) => {
 		if (i < 0) return 0;
 		const b = Math.floor(i / span);
 		if (b !== held) {
 			held = b;
 			block = file.blocks.get(b) ?? null;
+			before = file.blocks.get(b - 1) ?? null;
 		}
-		return block ? (channel ? block.right : block.left)[i - b * span] : 0;
+		if (!block) return 0;
+		const place = i - b * span;
+		const sample = (channel ? block.right : block.left)[place];
+		if (place >= over || !before) return sample;
+		const gone = (channel ? before.right : before.left)[span + place];
+		return gone + ((sample - gone) * (place + 1)) / (over + 1);
 	};
 	const curve = (channel, i, f) => {
 		const [p0, p1, p2, p3] = [at(channel, i - 1), at(channel, i), at(channel, i + 1), at(channel, i + 2)];

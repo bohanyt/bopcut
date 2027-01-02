@@ -43,6 +43,23 @@ try {
 	const off = packed.measures[0].map((at, i) => at - (12000 + 24000 * i));
 	t.check(packed.measures[0].length === 5 && off.every((n) => Math.abs(n) <= 48), "clicks of a compressed file land within a millisecond", `${off.join(" ")} samples off (${packed.measures[0].join(" ")}) ${packed.notes.join(" ")}`);
 
+	// A file is decoded four seconds at a time. A tone that is packed goes on where two of these pieces meet.
+	const nine = await Promise.all(
+		["nine.m4a", "nine.mkv", "nine.webm", "nine.mp3", "nine.flac"].map(async (name) => [name, await offline({ sounds: [{ clip: "c1", name, points: [[0, 1, 0.5], [8, 1, 8.5]] }], from: 0, to: 8, measures: [{ kind: "holes", from: 0.1, to: 7.9 }, { kind: "steps", from: 0.1, to: 7.9 }] })]),
+	);
+	const step = (2 * Math.PI * 440 * AMP) / 48000;
+	for (const [name, { measures: [hole, most], notes }] of nine)
+		t.check(hole < 1.5 && most < 1.3 * step && notes.length === 0, `${name}: a tone goes on without a break`, `at most ${hole.toFixed(2)} dB from its level, steps up to ${(most / step).toFixed(2)} of its own ${notes.join(" ")}`);
+
+	// Six channels on two sides: the voice in the middle is on both, what is behind on its own, 3 dB down.
+	const SIX = [300, 400, 500, 60, 700, 800];
+	for (const name of ["six.wav", "six.m4a"]) {
+		const { measures } = await offline({ sounds: [{ clip: "c1", name, points: [[0, 1, 0], [2, 1, 2]] }], from: 0, to: 2, measures: [false, true].flatMap((right) => SIX.map((hz) => ({ kind: "tone", hz, right, from: 0.5, to: 1.5 }))) });
+		const levels = measures.map((v) => Math.round(db((v * Math.SQRT2) / 0.1) * 10) / 10);
+		const wanted = [0, null, -3, null, -3, null, null, 0, -3, null, null, -3];
+		t.check(levels.every((v, i) => (wanted[i] === null ? v < -40 : Math.abs(v - wanted[i]) < 0.3)), `${name}: all but the deep channel are heard`, `left ${levels.slice(0, 6).join(" ")}, right ${levels.slice(6).join(" ")} dB`);
+	}
+
 	// Effects: one node for all of a clip, and one for all of a track.
 	const level = async (more, sounds = null) => (await offline({ sounds: sounds ?? [tone([[0, 1, 0], [2, 1, 2]], more)], from: 0, to: 2, measures: [{ kind: "rms", from: 1, to: 2 }] })).measures[0];
 	const dry = await level({});

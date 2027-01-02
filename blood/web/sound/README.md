@@ -15,6 +15,7 @@ What makes the settings of the package `sound` heard, and what measures. Plain m
 | `settings.js` | the keys, limits and rests of the package `sound`, and the order of the effects. `check/sound` compares it with `sound/kinds.blood` |
 | `noise.js` | steady noise: `Listener` hears it in the pauses of a recording, `Quieter` is the effect that takes it away. It holds the sound back for 2048 samples (`delay`) |
 | `dynamics.js`, `voice.js`, `saturation.js`, `reverb.js`, `tools.js` | the effects themselves |
+| `sides.js` | what a sound of many channels, as 5.1, is on two sides |
 | `align.js` | where two recordings of one moment belong beside each other |
 | `typing.js` | the clicks of a keyboard for a text that types itself: `typing(keys)` answers one channel, for `sound.typing` |
 | `loud.js` | how loud a recording is as it goes on, and where it is silent, for the package `moments` |

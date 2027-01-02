@@ -39,13 +39,26 @@ function measure(left, right, from, what, sounds) {
 		for (let i = a; i < b; i++) sum += left[i] * left[i];
 		return Math.sqrt(sum / Math.max(1, b - a));
 	}
+	if (what.kind === "holes") {
+		// How far the level of any hundredth of a second is from that of all of it, in decibels: a tone that breaks off or jumps.
+		const power = (from, to) => {
+			let sum = 0;
+			for (let i = from; i < to; i++) sum += left[i] * left[i];
+			return sum / (to - from);
+		};
+		const [whole, size] = [power(a, b), RATE / 100];
+		let worst = 0;
+		for (let i = a; i + size <= b; i += size / 4) worst = Math.max(worst, Math.abs(10 * Math.log10(power(i, i + size) / whole)));
+		return worst;
+	}
 	if (what.kind === "tone") {
 		// How strong a tone of `hz` is in it: its level as the root of its power.
 		let [re, im] = [0, 0];
+		const data = what.right ? right : left;
 		for (let i = a; i < b; i++) {
 			const turn = (2 * Math.PI * what.hz * i) / RATE;
-			re += left[i] * Math.cos(turn);
-			im += left[i] * Math.sin(turn);
+			re += data[i] * Math.cos(turn);
+			im += data[i] * Math.sin(turn);
 		}
 		return (Math.SQRT2 * Math.hypot(re, im)) / (b - a);
 	}
