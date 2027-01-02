@@ -90,7 +90,7 @@ export function voiceCard(recorder, script) {
 	const takeBar = bar();
 	const micName = make("span");
 	const mic = make("p", { className: "mic quiet" }, sign("record"), micName);
-	const takes = make("div", { className: "takes", role: "group" });
+	const takes = make("div", { className: "voices", role: "group" });
 	const line = make("p", { role: "status" });
 	const tighten = tick("tighten");
 	const buttons = make("div", { className: "buttons" });
