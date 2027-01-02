@@ -172,13 +172,23 @@ export function person(page, { tongue, pictures }) {
 		for (const type of ["dragEnter", "dragOver", "drop"]) await session.send("Input.dispatchDragEvent", { type, x, y, data });
 		await session.detach();
 	}
-	const PLACES = { Scenes: ["AI", "AI"], Captions: ["Text", "Teks"], Shapes: ["Media", "Media"], Text: ["Text", "Teks"], Media: ["Media", "Media"] };
-	/** Opens a tab of the bin. */
+	/** Where a part stands that has no tab of its own in every style: the tabs to look in, in this order. */
+	const PLACES = { Scenes: [["AI", "AI"]], Captions: [["Text", "Teks"]], Transitions: [["Effects", "Efek"]], "3D": [["Media", "Media"], ["Stickers", "Stiker"]] };
+	/** Whether something in `inside` that can be seen has exactly these words. */
+	const shows = (words, inside) =>
+		page.evaluate(([words, inside]) => [...document.querySelectorAll(`${inside} button`)].some((one) => one.checkVisibility() && [one.ariaLabel, one.textContent].some((text) => text?.trim() === words)), [words, inside]);
+	/** Opens a tab of the bin, and the part of it with that name where it has parts. */
 	async function openTab(english, indonesian = english) {
-		if (!PLACES[english]) return press(t(english, indonesian), "#tabs");
-		await press(t(...PLACES[english]), "#tabs");
-		await wait(150);
-		await press(t(english, indonesian), "#bin-places");
+		const name = t(english, indonesian);
+		const isTab = await shows(name, "#tabs");
+		for (const place of isTab ? [name] : (PLACES[english] ?? []).map((place) => t(...place))) {
+			if (!(await shows(place, "#tabs"))) continue;
+			await press(place, "#tabs");
+			await wait(150);
+			if (await shows(name, "#bin-places")) return press(name, "#bin-places");
+			if (isTab) return;
+		}
+		throw Error(`no tab of the bin has "${name}"`);
 	}
 	/** Until nothing of the picture is missing. */
 	const whole = (timeout = 40000) =>

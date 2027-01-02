@@ -171,9 +171,7 @@ export function parts(day) {
 		},
 		async three() {
 			await go(between(1, Math.max(1.1, (await length()) - 6)));
-			await press(t("Media", "Media"), "#tabs");
-			await wait(150);
-			await press("3D", "#bin-places");
+			await openTab("3D");
 			const before = await count();
 			await pressAt(`#bin [data-key="character:${any(["casual", "cap", "suit", "plain"])}"]`);
 			await becomes("a character", (_, now) => now.length === before + 1, 30000);
