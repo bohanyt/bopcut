@@ -40,8 +40,9 @@ export function addPreview(surface) {
 	const plain = window.plainPreview;
 	if (!navigator.gpu && !plain) missing = NO_WEBGPU;
 	// Loaded beside the page: it is large, and the page works without it.
+	let started = null;
 	if (navigator.gpu && !plain)
-		import("./screen.js")
+		started = import("./screen.js")
 			.then(({ Screen }) => Screen.open(inside))
 			.then(
 				(screen) => {
@@ -78,6 +79,10 @@ export function addPreview(surface) {
 		/** Nothing of the film can be drawn here, and that stays so. */
 		get blind() {
 			return !!(view.gone || missing || plain);
+		},
+		/** Over when it is known whether the film can be drawn here. */
+		get started() {
+			return started;
 		},
 		/** Why there is no `export` yet. */
 		get missing() {

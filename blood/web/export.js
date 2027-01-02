@@ -183,6 +183,11 @@ export function exportDialog(surface, view) {
 		if (!gone) return;
 		last = null;
 		ready.hidden = true;
+		// One that still reads would look for what is gone.
+		for (const shown of ready.querySelectorAll("video, audio")) {
+			shown.removeAttribute("src");
+			shown.load();
+		}
 		ready.replaceChildren();
 		URL.revokeObjectURL(gone.address);
 		await noLook();
@@ -594,7 +599,11 @@ export function exportDialog(surface, view) {
 	async function open(as) {
 		if (!view.export) {
 			note(view.missing);
-			return;
+			// Who pressed it while the editor still opens does not press twice.
+			if (view.blind || !view.started) return;
+			await view.started;
+			note(view.export ? "" : view.missing);
+			if (!view.export) return;
 		}
 		if (dialog.open) return;
 		// It was not seen yet, or the person went from it to a place of the film.
