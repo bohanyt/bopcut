@@ -295,6 +295,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #corners.draws .handle { cursor: crosshair; }
 #corners .handle:is(.taken, :focus-visible) { fill: var(--accent); stroke: #fff; }
 @media (pointer: coarse) { #corners .handle:not(.arm) { r: 9px; } #corners .edge { stroke-width: 24; } }
+.takes { box-shadow: 0 0 0 2px var(--accent); }
 #drawing { position: fixed; z-index: 1; display: grid; justify-items: center; align-items: start; overflow: hidden; outline: 1px dashed rgb(255 255 255 / 0.7); outline-offset: -1px; cursor: crosshair; touch-action: none; user-select: none; }
 #drawing svg { grid-area: 1 / 1; width: 100%; height: 100%; }
 #drawing svg * { fill: none; stroke: #ff3b30; stroke-linecap: round; }

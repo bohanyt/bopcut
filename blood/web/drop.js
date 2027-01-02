@@ -5,7 +5,8 @@ import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
 import { draggedIn, holdsFiles } from "./drop-parse.js";
 import { bringPicture, takeLink } from "./links.js";
 import { isForServer, isTable, lottieOf } from "./open-file.js";
-import { TILE } from "./panel.js";
+import { media } from "./media.js";
+import { draggedTile, TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
 import { swapFor } from "./swap.js";
 import { bring, isProjectFile, isShared, openProjectFile, sameIn } from "./projects.js";
@@ -24,9 +25,14 @@ export function acceptDrops(surface) {
 		// Files go in wherever they are let go.
 		const over = isOn(surface, event) || (!tile && (onProjects(event) || onBin(event) || holdsFiles(event.dataTransfer)));
 		event.dataTransfer.dropEffect = over ? "copy" : "none";
+		show(surface, event);
 	});
+	// It left the window, or was let go where nothing takes it.
+	window.addEventListener("dragleave", (event) => event.relatedTarget ?? showNothing());
+	window.addEventListener("dragend", showNothing);
 	window.addEventListener("drop", (event) => {
 		event.preventDefault();
+		showNothing();
 		if (!ready()) return;
 		const tile = event.dataTransfer.getData(TILE);
 		if (tile) {
@@ -58,6 +64,47 @@ export function acceptDrops(surface) {
 		// Beside the timeline and the preview they go after the end, as from the bin.
 		putFiles(files, ...(isOn(surface, event) ? positionIn(surface, event) : [0, 0]));
 	});
+}
+
+let shown = "";
+
+/** Shows where what is dragged would go: on the timeline, and around the picture or the bin when it is over one. */
+function show(surface, event) {
+	if (!ready()) return;
+	const what = heldIn(event.dataTransfer);
+	const isInBin = onBin(event) && what?.isFile;
+	const isOver = what && !isInBin && !onProjects(event) && (what.isFile || isOn(surface, event));
+	const [x, y] = isOn(surface, event) ? positionIn(surface, event).map(Math.round) : [0, 0];
+	const { left, right, top, bottom } = document.getElementById("preview").getBoundingClientRect();
+	const isOnPicture = isOver && event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
+	document.getElementById("preview").classList.toggle("takes", !!isOnPicture);
+	document.getElementById("bin").classList.toggle("takes", !!isInBin);
+	const news = isOver ? { kind: "held", what: what.kind, x, y, len: what.len ?? 0 } : { kind: "held", what: "", x: 0, y: 0, len: 0 };
+	if (JSON.stringify(news) === shown) return;
+	shown = JSON.stringify(news);
+	send(news);
+}
+
+function showNothing() {
+	for (const taker of document.querySelectorAll(".takes")) taker.classList.remove("takes");
+	if (!shown || JSON.parse(shown).what === "") return;
+	shown = "";
+	if (ready()) send({ kind: "held", what: "", x: 0, y: 0, len: 0 });
+}
+
+/** What is held, as `{ kind, len?, isFile? }` of `News.Held`. */
+function heldIn(data) {
+	const tile = draggedTile();
+	if (tile?.feature === "media") {
+		const file = media.get(tile.key);
+		return { kind: { image: "image", model: "image", sound: "sound", lut: "effect" }[file?.what] ?? "video", len: file?.info.len };
+	}
+	if (tile) return { kind: tile.key.startsWith("cut:") ? "cut" : tile.feature === "looks" ? "effect" : tile.feature === "sound" ? "sound" : "tile" };
+	if (!holdsFiles(data)) return null;
+	// The first video, as the frame goes by that one too. Of some files the browser knows no kind.
+	const kinds = [...data.items].filter(({ kind }) => kind === "file").map(({ type }) => type.split("/")[0]);
+	const [kind] = ["video", "image", "audio"].filter((one) => kinds.includes(one));
+	return { kind: kind === "audio" ? "sound" : (kind ?? "video"), isFile: true };
 }
 
 /** Puts files on the timeline at this point of the window, or where the playhead is (AT_PLAYHEAD in links.js). */

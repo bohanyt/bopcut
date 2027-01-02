@@ -302,6 +302,8 @@ pub struct Editor {
     offers: Vec<Offer> = []
     /// In and Out. They are the person's, not the project's.
     pub marks: timeline.Marks = timeline.Marks {}
+    /// Where what is dragged over the window will go, see `landing.blood`.
+    pub landing: Option<Landing> = .None
 }
 
 pub fn Editor.open(width: f32, height: f32) -> Editor {
@@ -491,7 +493,8 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Key { key } => s.take_key(key)
         .Closer { by, x, y } => s.come_closer(by, x, y)
         .Pull { dx, dy } => s.pull_picture(dx, dy)
-        .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
+        .Dropped { ticket, name, x, y, drop } => { s.landing = .None; s.wait_for(ticket, move name, x, y, drop) }
+        .Held { what, x, y, len } => s.hold_over(what, x, y, len)
         .Part { ticket, from, to } => { if s.waiting.find_index({ w => w.ticket == ticket }) is .Some(i) { s.waiting[i].part = .Some((from, to)) } }
         .Seen { ticket, x, y, animation, still } => { if s.waiting.find_index({ w => w.ticket == ticket }) is .Some(i) { s.waiting[i].seen = .Some(ModelSide { x, y, animation: move animation, still }) } }
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)

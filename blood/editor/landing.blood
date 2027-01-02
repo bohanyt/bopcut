@@ -1,0 +1,114 @@
+/// Where what is dragged over the timeline will go, shown while it is dragged: the place is worked out as the drop does it.
+namespace editor
+
+/// A picture, and a file of which the browser does not say how long it is, is shown this long.
+const UNKNOWN_LENGTH: i64 = 3 * SECOND
+
+pub enum Landing {
+    /// On this row, for so long. With `is_new` it gets a track of its own right above that row, or below all.
+    Clip { row: u64, is_new: bool, from: i64, to: i64 }
+    /// On this clip, as an effect goes.
+    On { clip: str }
+    /// At this moment, as a transition goes to a cut.
+    At { time: i64 }
+}
+
+/// The clip of the main track at this moment.
+fn Editor.main_at(s: Editor, at: i64) -> Option<str> {
+    for c in s.scene().tracks.main.clips { if c.start.ticks <= at && at < c.end().ticks && c.links.transition_of.is_none() { return .Some(c.id.clone()) } }
+    .None
+}
+
+/// Something is held at this point of the window: `what` is "video", "image", "sound", "effect", "cut" or "tile", or nothing
+/// when it is gone. `len` is how long a file is, in ticks, or 0 when nobody knows.
+fn Editor.hold_over(mut s: Editor, what: str, x: f32, y: f32, len: i64) {
+    s.landing = match what {
+        "" => .None
+        "effect" | "cut" | "tile" => s.lands_on(what, x, y)
+        _ => s.lands(what, x, y, len)
+    }
+}
+
+priv fn Editor.lands_on(s: Editor, what: str, x: f32, y: f32) -> Option<Landing> {
+    let (at, track) = s.spot_at(x, y)
+    let over = if track.is_empty() { s.scene().tracks.main.id.clone() } else { track }
+    let t = s.scene().track(over) ?? return .None
+    if what == "cut" {
+        let near: Option<i64> = .None
+        for c in t.clips {
+            if !t.clips.any({ b => can_join(b) && can_join(c) && b.start < c.start && b.end().sub(c.start).abs().ticks <= 2 }) { continue }
+            let far = tempo.Time { ticks: c.start.ticks - at }.abs().ticks
+            if near is .Some(other) && tempo.Time { ticks: other - at }.abs().ticks <= far { continue }
+            near = .Some(c.start.ticks)
+        }
+        return .Some(.At { time: near? })
+    }
+    if what == "effect" && (!track.is_empty() || s.over_picture(x, y)) {
+        for c in t.clips { if c.start.ticks <= at && at < c.end().ticks && c.links.transition_of.is_none() { return .Some(.On { clip: c.id.clone() }) } }
+    }
+    .Some(.At { time: at })
+}
+
+priv fn Editor.lands(mut s: Editor, what: str, x: f32, y: f32, len: i64) -> Option<Landing> {
+    let how = timeline.How.of(s.work.project)
+    let content: project.Content = match what { "video" => .Video(""), "sound" => .Sound(""), _ => .Image("") }
+    let length = time(std.num.max(s.on_frame(if len > 0 { len } else { UNKNOWN_LENGTH }), how.frame().ticks))
+    let (at, track) = s.spot_for_file(x, y)
+    let clip = project.Clip { id: "", content, name: "", start: time(at), duration: length }
+    // Beside the timeline and the picture files go in one after another.
+    let edits = if x == 0.0 && y == 0.0 { timeline.add_all(s.work.project.scenes[s.here], how, mut s.ids, [move clip], time(s.playhead)) catch { _why => return .None } }
+        else { s.put_on(s.here, how, move clip, track, at) catch { _why => return .None } }
+    let new: Option<(str, Option<str>)> = .None
+    for e in edits {
+        match e {
+            .In { edit: .InsertTrack { track, to }, .. } => new = .Some((track.view().id.clone(), to.before.clone()))
+            .In { edit: .InsertClip { track, clip, .. }, .. } => {
+                let (from, to) = (clip.view().start.ticks, clip.view().end().ticks)
+                if new is .Some(own) && own.0 == track {
+                    // Sounds come below the main track, and the last one below all.
+                    let row = if own.1 is .Some(next) { s.rows.find_index({ r => r.id == next }) ?? 0 } else if what == "sound" { s.rows.len() } else { s.rows.find_index({ r => r.place == .Main }) ?? 0 }
+                    return .Some(.Clip { row, is_new: true, from, to })
+                }
+                return .Some(.Clip { row: s.rows.find_index({ r => r.id == track })?, is_new: false, from, to })
+            }
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// How high the line is that stands for a track that is not there yet.
+const NEW_TRACK: f32 = 5.0
+
+fn draw_landing(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
+    match s.landing {
+        .None => {}
+        .Some(.At { time }) => draw_line("landing", s.x_of(time), w, 2.0, s.theme.ring, mut v)
+        .Some(.On { clip }) => {
+            let place = if s.scene().find_clip(clip) is .Some(found) { found } else { return }
+            let c = s.scene().clip_at(place) ?? return
+            let k = s.rows.find_index({ r => r.place == place.track }) ?? return
+            draw_place_of(s, s.rows[k].top, s.rows[k].base, c.start.ticks, c.end().ticks, w, h, mut v)
+        }
+        .Some(.Clip { row, is_new, from, to }) => {
+            if is_new {
+                let top = if row < s.rows.len() { s.rows[row].top } else { s.rows_h() }
+                draw_place_of(s, std.num.max(top - NEW_TRACK / 2.0, 0.0), NEW_TRACK, from, to, w, h, mut v)
+            } else if row < s.rows.len() { draw_place_of(s, s.rows[row].top, s.rows[row].base, from, to, w, h, mut v) }
+        }
+    }
+}
+
+priv fn draw_place_of(s: Editor, top: f32, high: f32, from: i64, to: i64, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let (a, b) = (std.num.clamp(s.x_of(from), 0.0, w), std.num.clamp(s.x_of(to), 0.0, w))
+    let (c, d) = (std.num.clamp(top - s.down, 0.0, h), std.num.clamp(top + high - s.down, 0.0, h))
+    if b - a < 1.0 || d - c < 1.0 { return }
+    v.col("landing", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("y", .Fill, px(s.theme.ruler_h + c))
+        v.row("row", ui.Box { h: px(d - c) }) { mut v =>
+            v.spacer("x", px(a), .Fill)
+            let ground = if high <= NEW_TRACK { rgb(s.theme.ring) } else { ui.Color.from_rgb(s.theme.ring, 0.35) }
+            v.rect("box", ui.Box { w: px(b - a), h: .Fill, style: v.style(ui.Style { bg: .Some(ground), border: .Some(rgb(s.theme.ring)), border_w: 2.0, radius: 3.0 }) })
+        }
+    }
+}
