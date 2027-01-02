@@ -123,6 +123,8 @@ priv struct Bench {
     /// Many lines get a new take in this step: what each leaves to remember is done by `script.blood`, for all at once.
     waits: bool = false
     went: Option<Along> = .None
+    /// Captions that went with the take before (`own.blood`).
+    captions: Vec<CaptionOf> = []
 }
 
 priv fn use_edits(mut b: Bench, move edits: Vec<project.Edit>) fails { No } {

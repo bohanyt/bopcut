@@ -507,7 +507,7 @@ priv fn left_at(way: Along, now: Moment) -> Left {
     let keys: Vec<Option<KeysLeft>> = [if old[i] == NOWHERE { .None } else { keys_left(way, now.scene, now.seen[i]) } for i in 0..old.len()]
     // What is kept on the clips by now says nothing of whether it still has to be.
     let seen = now.seen.clone()
-    for x in mut seen { x.known = [] }
+    for x in mut seen { x.was = .None }
     Left { scene: now.scene.clone(), seen, old, keys }
 }
 

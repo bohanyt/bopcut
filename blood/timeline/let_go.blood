@@ -3,8 +3,8 @@ namespace timeline
 
 /// Puts in a new clip at its own start, on the track `over` or beside it. A picture or a video for which that track has no
 /// room goes right above it, and over a track for something else right below that: captions and titles stay on top.
-/// Without a track it is the first one for it with room, or a new one right above the other pictures. A sound goes on its
-/// track, or to one with room.
+/// Without a track it is seen: it lies over all pictures of that time, on a track that is there or a new one. A sound goes on
+/// its track, or to one with room.
 pub fn let_go(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, over: str) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let to: Where = .Auto
@@ -33,11 +33,20 @@ priv fn above_row_at(w: Work, k: u64) -> Where { .New { at: .Before { track: w.r
 
 priv fn on_top(s: project.Scene, w: Work, c: project.Clip) -> Where {
     let main = main_row(w)
+    // An empty main track is none to go to: what comes on it first starts at 0.
+    let is_empty = !has_clips(w, main)
     // What begins where the main track ends goes on there.
-    if c.start == row_end(w, main) && has_room(s, w, main, c) { return on_row_at(w, order_of(w, main)) }
+    if !is_empty && c.start == row_end(w, main) && has_room(s, w, main, c) { return on_row_at(w, order_of(w, main)) }
     let all = for_pictures(w)
-    for k in all { if has_room(s, w, w.order[k], c) { return on_row_at(w, k) } }
-    above_row_at(w, all[0])
+    // The topmost picture of that time. A hidden track shows none.
+    let top = all.find_index({ k => !is_unseen(s, w.rows[w.order[k]]) && !is_free(w, w.order[k], c.start, c.end()) })
+    let left = top ?? all.len()
+    while left > 0 {
+        left -= 1
+        if w.order[all[left]] == main && is_empty { continue }
+        if has_room(s, w, w.order[all[left]], c) { return on_row_at(w, all[left]) }
+    }
+    above_row_at(w, all[top ?? 0])
 }
 
 /// For a clip that was let go on the track that is at `held` in the order.
@@ -45,6 +54,7 @@ priv fn beside(s: project.Scene, w: Work, c: project.Clip, held: u64) -> Where {
     let all = for_pictures(w)
     // Over something else it is the next one below. Below the main track there is none.
     let i = all.find_index({ k => k >= held }) ?? all.len() - 1
+    if all[i] != held && w.order[all[i]] == main_row(w) && !has_clips(w, main_row(w)) { return on_top(s, w, c) }
     if has_room(s, w, w.order[all[i]], c) { return on_row_at(w, all[i]) }
     if i > 0 && all[i] == held && all[i - 1] + 1 == held && has_room(s, w, w.order[all[i - 1]], c) { return on_row_at(w, all[i - 1]) }
     above_row_at(w, all[i])

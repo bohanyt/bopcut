@@ -659,13 +659,16 @@ fn Editor.spot_at(s: Editor, x: f32, y: f32) -> (i64, str) {
     (s.on_frame(at), if none { "" } else { s.rows[row].id.clone() })
 }
 
-/// The same for a file. Below all tracks it is the main one: there is nothing to lie over.
+/// The same for a file. Below all tracks it goes on with the main one from its end on. Before that nothing makes way: titles
+/// and music would stay where they are, so it lies over the film.
 fn Editor.spot_for_file(s: Editor, x: f32, y: f32) -> (i64, str) {
     let (at, track) = s.spot_at(x, y)
     let over_picture = s.over_picture(x, y)
     let below = !over_picture && y - s.tracks_y() + s.down >= s.rows_h()
     if !over_picture { if timeline.snap(s.points_near([], false, false), time(at), time(s.ticks(SNAP_PT))) is .Some(point) { at = s.on_frame(point.time.ticks) } }
-    (at, if track.is_empty() && below { s.scene().tracks.main.id.clone() } else { track })
+    let end: i64 = 0
+    for c in s.scene().tracks.main.clips { end = std.num.max(end, c.end().ticks) }
+    (at, if track.is_empty() && below && at >= end { s.scene().tracks.main.id.clone() } else { track })
 }
 
 /// Answers the waiting file with this ticket and forgets it.
@@ -773,11 +776,13 @@ priv fn Editor.put_aimed(mut s: Editor, to: u64, label: str, clips: Vec<project.
     let at = w.at
     let track = w.track.clone()
     let begun = s.begun_with(to, clips)
+    // As it is shown while they are held: by the film as it was then.
+    let sounds_at: Vec<i64> = [s.begins_at(to, c, w.at) for c in clips]
     let _ = s.put(scene, move begun) catch { why => { s.drop_step(); fail why } }
-    for c in clips {
-        let sounds = c.content is .Sound(_)
-        let one = c.clone()
-        one.start = time(if sounds { w.at } else { at })
+    for i in 0..clips.len() {
+        let sounds = clips[i].content is .Sound(_)
+        let one = clips[i].clone()
+        one.start = time(if sounds { sounds_at[i] } else { at })
         let start = one.start.ticks
         let on = if sounds { w.track.clone() } else { track.clone() }
         let edits = s.put_on(to, how, move one, on, start) catch { why => { s.drop_step(); fail NotDone { why: why.message() } } }

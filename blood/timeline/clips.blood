@@ -102,12 +102,13 @@ pub fn name_after_file(p: project.Project, file: str) -> Vec<project.Edit> {
 
 /// The frame for a scene that shows nothing yet, after the picture that comes first, `width` by `height` as it is seen: a
 /// video from a phone stands, and so does the film. A `still` picture gives only its shape, as photos are larger than films and
-/// stickers smaller. Nothing where somebody chose a frame, for a compound clip, and for the main scene while another one
-/// that has the same frame shows something: that one would change too.
+/// stickers smaller. Nothing where somebody chose a frame, which any but the usual one is, where another cut shows something in
+/// it already, and for a compound clip.
 pub fn frame_after_file(p: project.Project, scene: u64, width: f64, height: f64, still: bool) -> Vec<project.Edit> {
     let s = p.scenes[scene]
-    if s.is_main && p.scenes.any({ other => other.canvas.is_none() && other.id != s.id && shows_something(other) }) { return [] }
-    if shows_something(s) || p.settings.canvas_chosen || s.canvas.is_some() || s.is_compound() || s.is_3d() || width < SMALLEST_SIDE || height < SMALLEST_SIDE { return [] }
+    // A cut without a frame of its own has that of the project.
+    let shows = p.scenes.any({ one => (one.id == s.id || (s.is_main && one.canvas.is_none() && !one.is_compound())) && shows_something(one) })
+    if shows || p.settings.canvas != project.DEFAULT_CANVAS || p.settings.canvas_chosen || s.canvas.is_some() || s.is_compound() || s.is_3d() || width < SMALLEST_SIDE || height < SMALLEST_SIDE { return [] }
     if still && std.num.max(width / height, height / width) > WIDEST { return [] }
     let by = if still { STILL_SIDE / std.num.min(width, height) } else { std.num.min(LARGEST_SIDE / std.num.max(width, height), 1.0) }
     let size = project.Size { width: even(width * by), height: even(height * by) }

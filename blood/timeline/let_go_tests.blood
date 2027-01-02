@@ -22,6 +22,20 @@ test "over captions a picture goes below them, and without a track above the oth
     assert let_it_go(.Video("m"), 5.0, 6.0, "")? == "text t: w 0-5\ngraphic g: z 0-5\nvideo v: p 1-2\nmain m: a 0-2, b 2-5, n1 5-6\naudio x: s 0-5"
 }
 
+priv fn photo(from: f64, to: f64) -> project.Clip { project.Clip { id: "", content: .Image("m"), start: sec(from), duration: sec(to - from) } }
+
+test "with an empty main track a picture lies over the others at its time, and not at the start" {
+    let s = scene_of("text t: w 0-20\nvideo u: q 12-14\nvideo v: p 0-20\nmain m:")
+    for over in ["", "t", "x"] {
+        let on = look(after(s, let_go(s, steady(), mut fresh(), photo(10.0, 11.0), over)?)?)
+        assert on == "text t: w 0-20\nvideo u: n1 10-11, q 12-14\nvideo v: p 0-20\nmain m:"
+    }
+    assert look(after(s, let_go(s, steady(), mut fresh(), photo(11.0, 13.0), "")?)?) == "text t: w 0-20\nvideo n2: n1 11-13\nvideo u: q 12-14\nvideo v: p 0-20\nmain m:"
+    // Under a picture of that time it would not be seen.
+    let under = scene_of("video u: q 0-5\nvideo v: p 8-9\nmain m: a 0-20")
+    assert look(after(under, let_go(under, steady(), mut fresh(), photo(1.0, 2.0), "")?)?) == "video n2: n1 1-2\nvideo u: q 0-5\nvideo v: p 8-9\nmain m: a 0-20"
+}
+
 test "a sound goes on the track it is let go on when that has room, else to another" {
     assert let_it_go(.Sound("m"), 5.0, 6.0, "x")? == "text t: w 0-5\ngraphic g: z 0-5\nvideo v: p 1-2\nmain m: a 0-2, b 2-5\naudio x: s 0-5, n1 5-6"
     assert let_it_go(.Sound("m"), 1.0, 2.0, "m")? == "text t: w 0-5\ngraphic g: z 0-5\nvideo v: p 1-2\nmain m: a 0-2, b 2-5\naudio n2: n1 1-2\naudio x: s 0-5"
@@ -40,39 +54,50 @@ priv fn framed(p: project.Project, width: f64, height: f64, still: bool) -> str 
     "${to.settings.canvas.width.to_i64()}x${to.settings.canvas.height.to_i64()}"
 }
 
+priv fn untouched(scene: str) -> project.Project {
+    let p = project_of(scene_of(scene))
+    p.settings.canvas = project.DEFAULT_CANVAS
+    p
+}
+
 test "the first picture of a project gives it its frame, until somebody chooses one" {
-    let p = project_of(scene_of("main m:\naudio x: s 0-5"))
+    let p = untouched("main m:\naudio x: s 0-5")
     assert framed(p, 1080.0, 1920.0, false)? == "1080x1920" && framed(p, 3840.0, 2160.0, false)? == "3840x2160"
     // An odd side can't be written as a video.
     assert framed(p, 887.0, 1919.0, false)? == "886x1918"
     // A photo is larger than a film, a small one smaller, and a banner says nothing of the film.
-    assert framed(p, 3024.0, 4032.0, true)? == "1080x1440" && framed(p, 200.0, 200.0, true)? == "1080x1080" && framed(p, 1000.0, 200.0, true)? == "100x100"
+    assert framed(p, 3024.0, 4032.0, true)? == "1080x1440" && framed(p, 200.0, 200.0, true)? == "1080x1080" && framed(p, 1000.0, 200.0, true)? == "1920x1080"
     p.settings.canvas_chosen = true
-    assert framed(p, 1080.0, 1920.0, false)? == "100x100"
-    p.settings.canvas_chosen = false
-    p.scenes[0] = scene_of("main m: a 0-2")
-    assert framed(p, 1080.0, 1920.0, false)? == "100x100"
+    assert framed(p, 1080.0, 1920.0, false)? == "1920x1080"
+    assert framed(untouched("main m: a 0-2"), 1080.0, 1920.0, false)? == "1920x1080"
+}
+
+test "a frame that stands was chosen, also in a project from before that does not say so" {
+    for scene in ["main m:", "main m:\naudio x: s 0-5"] {
+        let p = untouched(scene)
+        p.settings.canvas = project.Size { width: 1080.0, height: 1920.0 }
+        assert framed(p, 1920.0, 1080.0, false)? == "1080x1920"
+    }
 }
 
 test "a cut of its own takes the frame of its first picture for itself" {
-    let p = project_of(scene_of("main m: a 0-2"))
+    let p = untouched("main m: a 0-2")
     let cut = scene_of("main m:")
     cut.id = "cut"
     cut.is_main = false
     p.scenes.push(move cut)
     let _ = p.apply_all(frame_after_file(p, 1, 1080.0, 1920.0, false))?
-    assert p.settings.canvas.width == 100.0 && p.scenes[1].canvas is .Some(size) && size.width == 1080.0
+    assert p.settings.canvas.width == 1920.0 && p.scenes[1].canvas is .Some(size) && size.width == 1080.0
     assert frame_after_file(p, 1, 640.0, 640.0, false).is_empty()
 }
 
-test "the first picture of the main cut leaves the frame of the other cuts as it is" {
-    let p = project_of(scene_of("main m:"))
+test "the frame of the project stays while another cut shows something in it" {
+    let p = untouched("main m:")
     let cut = scene_of("main m: a 0-2")
     cut.id = "cut"
     cut.is_main = false
     p.scenes.push(move cut)
-    assert frame_after_file(p, 0, 1080.0, 1920.0, false).is_empty()
-    // One that has a frame of its own keeps that.
-    p.scenes[1].canvas = .Some(project.Size { width: 200.0, height: 200.0 })
-    assert !frame_after_file(p, 0, 1080.0, 1920.0, false).is_empty()
+    assert framed(p, 1080.0, 1920.0, false)? == "1920x1080"
+    p.scenes[1].canvas = .Some(project.Size { width: 1080.0, height: 1080.0 })
+    assert framed(p, 1080.0, 1920.0, false)? == "1080x1920"
 }
