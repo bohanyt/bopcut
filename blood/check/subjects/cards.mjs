@@ -142,11 +142,13 @@ export default async function (page, check, { steps }) {
 		}
 	});
 
-	await check("a button that stays pressed keeps its size, and is large enough for a finger", async () => {
+	await check("a button that stays pressed keeps its size, and a tablet has it larger", async () => {
 		const sizes = async (page) => {
 			const clip = await page.clip("Opening");
 			await page.tab.locator("#settings .settings-list").waitFor({ state: "attached" });
 			await page.click(clip.x + 20, clip.y + clip.height / 2);
+			const lefts = await page.tab.evaluate(() => [".quick .buttons", "section:not(.quick) .panel > *"].map((one) => document.querySelector(`#settings ${one}`).getBoundingClientRect().left));
+			equal(lefts[0], lefts[1], "where the quick tools begin, and the settings under them");
 			const button = page.tab.locator("#settings button.pick", { hasText: "Draw a mask" });
 			await button.scrollIntoViewIfNeeded();
 			const look = () => button.evaluate((one) => [one.ariaPressed, one.getBoundingClientRect().height, getComputedStyle(one).borderRadius].join());
@@ -161,6 +163,11 @@ export default async function (page, check, { steps }) {
 		const tablet = await page.another({ hand: [1180, 820] });
 		await tablet.setStyle("bopcut", "en");
 		const height = await sizes(tablet);
+		const ends = await tablet.tab.evaluate(() => {
+			const row = [...document.querySelectorAll("#player :is(button, input)")].filter((one) => one.checkVisibility()).map((one) => one.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+			return row.slice(1).map((one, i) => Math.round(one.left - row[i].right));
+		});
+		if (Math.min(...ends) < 0) throw Error(`what is under the preview lies on each other: ${ends.join(", ")} between them`);
 		await tablet.close();
 		if (height < 40) throw Error(`${height} points high on a tablet`);
 	});

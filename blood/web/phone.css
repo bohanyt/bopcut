@@ -25,6 +25,12 @@ body.fingers {
 .fingers :is(#tabs, #title) { padding: 0 4px; touch-action: pan-x; }
 .fingers :is(#tabs, #title) button[role="tab"] { min-width: 44px; padding: 0 12px; font-size: var(--text); letter-spacing: 0; }
 .fingers #player button.signed { width: 48px; height: 44px; }
+/* The larger buttons reach past the middle of a narrow preview: the one that plays stands before them, not on them. */
+@container (width < 640px) {
+	.fingers.cards:not(.phone) #player:not(:has([data-key="to-start"])) [data-key="play"] { position: static; translate: none; }
+	.fingers.cards:not(.phone) #player button.signed { width: 40px; }
+}
+@container (width < 500px) { .fingers.cards:not(.phone) #player .gap { display: none; } }
 .fingers :is(#player, #corner, #stage) input.time { height: 42px; }
 .fingers #player svg.sign { width: 20px; height: 20px; }
 .fingers #player .levels .meter { margin-right: 52px; }
@@ -35,6 +41,7 @@ body.fingers {
 
 /* The panels. */
 .fingers .panel { padding: 12px; }
+.fingers .settings-list .quick .panel { padding-inline-start: 12px; }
 .fingers .panel > * + *, .fingers .panel .inside > * + * { margin-top: 8px; }
 .fingers .panel .row { min-height: 44px; grid-template-columns: minmax(72px, 30%) minmax(0, 1fr) auto auto; }
 .fingers .panel :is(.row, .text, .search, button) { font-size: var(--text); }
