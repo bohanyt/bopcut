@@ -122,6 +122,26 @@ try {
 	await home.locator(".card .row", { hasText: "Logins for videos" }).getByText("No browser").waitFor();
 	assert.equal(await home.locator("#words-key").count(), 1, "the field for a key");
 	await picture("nothing");
+	const edition = (words) => home.waitForFunction((words) => new RegExp(words).test(document.querySelector("#edition [role=status]").textContent), words);
+	await home.click('#edition button:text("Look now")');
+	await edition("does not answer now");
+	// A switch that can't be kept stands as it was.
+	await home.route("**/updates", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 503, json: { ok: false } }) : route.continue()));
+	await home.click("#looks");
+	await edition("could not be kept");
+	assert.equal(await home.isChecked("#looks"), true);
+	await home.unroute("**/updates");
+	// Another version answers and has no first page: the page waits where it is, until the one before is back.
+	const here = await state();
+	await home.route("**/updates", (route) => route.fulfill({ json: { ...here, run: "another", id: "900009-000000000000" } }));
+	await home.route((url) => url.pathname === "/", (route) => route.fulfill({ status: 503, body: "" }));
+	await home.evaluate(() => ((window.stays = true), window.dispatchEvent(new Event("focus"))));
+	await home.waitForFunction(() => document.getElementById("line").textContent.startsWith("Updating"));
+	await sleep(1500);
+	assert.equal(await home.evaluate(() => window.stays), true, "it did not go where nothing is");
+	await home.unrouteAll();
+	await home.waitForFunction(() => window.stays && !document.getElementById("line").textContent);
+	step("what goes wrong is said, and a page does not go to a version without a first page");
 	site.now = "second";
 	await home.click('#edition button:text("Look now")');
 	await home.waitForSelector("#newer:not([hidden])", { timeout: 120000 });
