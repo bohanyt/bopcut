@@ -6,6 +6,8 @@ const GRIP_PT: f32 = 8.0
 /// A name that does not fit is left out of a box narrower than this many times the size of its
 /// letters: there it would be cut to a letter or two.
 const LEAST_NAME: f32 = 2.5
+/// A text in less room than this many times the size of its letters shows how it begins, without dots.
+const SHORT_NAME: f32 = 4.0
 /// The signs before a name: how far from the edge they begin, so that the edge can still be held, also where the name
 /// lies on the pictures, how large each is, and the least room of a clip for one.
 const SIGN_AT: f32 = 6.0
@@ -197,8 +199,9 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
         let name = if plays.is_empty() { s.clip_title(c) } else { "${s.clip_title(c)}  $plays" }
         v.spacer("edge", px(edge), .Fill)
         if sheets > 0.0 { draw_compound_name(s, c, name, room + signs, w, edge, mut v); return }
+        if c.content is .Text(_) && room < SHORT_NAME * look.size && s.wide(name, look) > room { name = begins(s, name, look, room + edge / 2.0) }
         // A letter or two of a name say nothing. Its signs are there without it.
-        if s.wide(name, look) > room && room < LEAST_NAME * look.size {
+        if name.is_empty() || s.wide(name, look) > room + edge / 2.0 && room < LEAST_NAME * look.size {
             if signs == 0.0 { return }
             name = ""
             room = 0.0
@@ -210,7 +213,7 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
                 v.spacer("after sign", px(5.0), .Fill)
                 room -= 18.0
             }
-            if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
+            if say(s, mut v, "name", name, look, room + edge / 2.0) > 0.0 { v.decorative() }
             return
         }
         let ground = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, th.name_ground)), radius: 3.0 })
@@ -219,6 +222,21 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
             if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
         }
     }
+}
+
+/// The first letters of a text that stand in `room` points, without the dots of a cut name: captions of three words are
+/// narrow, and are told apart by how they begin. Empty for fewer than three letters: they say nothing.
+priv fn begins(s: Editor, text: str, look: TextStyle, room: f32) -> str {
+    let out = ""
+    let count: u64 = 0
+    for c in text.chars() {
+        let more = out.clone()
+        std.text.push_scalar(mut more, c)
+        if s.wide(more, look) > room { break }
+        out = move more
+        count += 1
+    }
+    if count < 3 { "" } else { out }
 }
 
 /// The name of a compound clip: black on amber, with two sheets before it.
@@ -320,6 +338,7 @@ fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, play
         v.spacer("edge", px(2.0), .Fill)
         if c.content is .Compound { .. } { draw_compound_name(s, c, name, w - 33.0, w, 2.0, mut v); return }
         let free = w - draw_clip_signs(s, c, w, 2.0, mut v)
+        if c.content is .Text(_) && free - 12.0 < SHORT_NAME * th.clip_text.size && s.wide(name, th.clip_text) > free - 12.0 { name = begins(s, name, th.clip_text, free - 12.0) }
         // A letter or two of a name say nothing.
         if s.wide(name, th.clip_text) > free - 12.0 && free - 12.0 < LEAST_NAME * th.clip_text.size { return }
         let used = say(s, mut v, "name", name, th.clip_text, free - 12.0)

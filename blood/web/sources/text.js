@@ -25,6 +25,8 @@ const STILL = -1e6;
 const MOST = 4096;
 /** A text that makes itself smaller to fit gets no smaller than this share of its size. */
 const LEAST = 0.05;
+/** A word of a caption that is too wide for the frame, also while it is said and larger, gets this share of it. */
+const LONGEST = 0.92;
 /** A text is painted for the next of these sizes above the one it has on the screen: each is this much larger than the last. */
 const LADDER = Math.SQRT2;
 /**
@@ -173,6 +175,7 @@ const SETTINGS = [
 	["caption.highlightScale", 1],
 	["caption.highlightStays", false],
 	["caption.activeColor", "#ffff00ff"],
+	["caption.activeEnabled", false],
 	["caption.activeScale", 1],
 	["caption.revealPop", 1],
 ];
@@ -594,11 +597,14 @@ export class Texts {
 		};
 		let made = at(fitted);
 		if (isCaption) {
-			// A caption keeps its size, but not one at which words of it lie outside of the frame.
-			const isInside = ({ lines, space, px }) =>
-				lines.every(({ words }) => words.reduce((sum, word, i) => sum + word.width + (i ? space * Math.max(word.scale, words[i - 1].scale) : 0), 0) <= frame.width) &&
-				lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px <= frame.height;
-			if (!isInside(made)) made = at(largest(LEAST, 1, (share) => isInside(at(share))) ?? LEAST);
+			// A caption keeps its size, but not one at which words of it lie outside of the frame. A word that fills a line by itself
+			// counts as large as it gets while it is said, and when that is too wide it gets some room beside it too.
+			const most = style["caption.activeEnabled"] ? Math.max(1, style["caption.activeScale"] || 1) : 1;
+			const isHigh = ({ lines, px }) => lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px > frame.height;
+			const isWide = ({ lines, space }, longest) =>
+				lines.some(({ words }) => words.reduce((sum, word, i) => sum + word.width * (words.length > 1 ? 1 : most) + (i ? space * Math.max(word.scale, words[i - 1].scale) : 0), 0) > (words.length > 1 ? frame.width : longest));
+			const isInside = (made) => !isHigh(made) && !isWide(made, frame.width * LONGEST);
+			if (isHigh(made) || isWide(made, frame.width)) made = at(largest(LEAST, 1, (share) => isInside(at(share))) ?? LEAST);
 		}
 		const { share, px, spacing } = made;
 		const metrics = this.#ink.measureText("Hg");

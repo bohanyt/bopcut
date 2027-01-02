@@ -20,6 +20,10 @@ const TALK = simple(
 	],
 );
 
+/** The same caption, whose words show from the first on. */
+const SAID = structuredClone(TALK);
+Object.assign(SAID.scenes[0].tracks.overlay[0].elements[0], { trimStart: 0, trimEnd: 0 });
+
 const STYLES = [
 	["Bold", (p) => p["caption.activeEnabled"] === true || p.fontWeight === "bold"],
 	["Outline", (p) => p.fontFamily === "Anton" && p["stroke.inner.width"] > 0 && p["stroke.outer.width"] > p["stroke.inner.width"]],
@@ -226,6 +230,31 @@ export default async function (page, check, { steps }) {
 		await page.press("friends.", "#settings");
 		equal(!!(await caption("k1")).caption.words[1].highlight, false, "unmarked");
 		await page.key("Control+z");
+	});
+
+	await check("Cutting a caption alone gives each half of a caption its own words, and one step back joins them", async () => {
+		await page.openProject(SAID);
+		await page.seek(500);
+		await select("Hello friends.");
+		await page.key("w");
+		const halves = async () => (await texts()).filter(({ caption }) => caption).map(({ startTime, duration, params, caption }) => `${startTime / TICKS}+${duration / TICKS} ${params.content} (${caption.words.map(({ text }) => text).join()})`).join(" | ");
+		equal(await halves(), "0+500 Hello (Hello) | 500+1500 friends. (friends.)", `the halves (${await note()})`);
+		await page.key("Control+z");
+		equal(await halves(), "0+2000 Hello friends. (Hello,friends.)", "after undo");
+	});
+
+	await check("a style that is saved from a caption is the one the captions wear", async () => {
+		await page.openProject(TALK);
+		await select("Hello friends.");
+		await tab.locator('#settings .sample[data-key="style:Box"]').click();
+		await page.wait();
+		const field = tab.locator('#settings input[aria-label="Save style as"]').first();
+		await field.fill("Punyaku");
+		await field.press("Enter");
+		await page.wait();
+		equal((await caption("k1")).params["text.style"], "Punyaku", `its style (${await note()})`);
+		await page.key("Control+z");
+		equal((await caption("k1")).params["text.style"], "Box", "its style after undo");
 	});
 
 	await check("Hindi, Arabic and emoji show as typed after the project opens again", async () => {

@@ -94,6 +94,31 @@ test "the same words are not captioned twice, but new captions can take the plac
     assert send_with(mut d, "caption", r#"{"clip":"take","replace":true}"#, TALK).starts_with("A person set caption on the clip \"cap-1\".")
 }
 
+test "captions that a person makes anew keep the words the person put right, as often as they are made" {
+    let c = captioned()
+    assert send(mut c, "fix", r#"{"clip":"cap-1","text":"Hai semuanya, apa","person":true}"#).starts_with("ok")
+    for k in [3u64, 2, 6] {
+        assert send_with(mut c, "caption", "{\"clip\":\"take\",\"count\":$k,\"replace\":true,\"person\":true}", TALK).starts_with("ok")
+        assert texts(c.project).contains("Hai semuanya,") && !texts(c.project).contains("Halo") && texts(c.project).contains("Oke.")
+    }
+}
+
+test "a word that a person took out stays out when captions are made anew, at the ends of a caption too" {
+    for (left, shown) in [("semua, apa", "0.8-1.9 semua, apa kabar | 1.9-2.7 hari ini? | 4-4.8 Oke."), ("Halo semua,", "0.5-1.9 Halo semua, kabar | 1.9-2.7 hari ini? | 4-4.8 Oke.")] {
+        let c = captioned()
+        assert send(mut c, "fix", "{\"clip\":\"cap-1\",\"text\":${std.json.encode(left)},\"person\":true}").starts_with("ok")
+        assert send_with(mut c, "caption", r#"{"clip":"take","replace":true,"person":true}"#, TALK).starts_with("ok")
+        assert texts(c.project) == shown
+    }
+}
+
+test "what a person wrote is a caption also where nothing is heard when captions are made anew" {
+    let c = captioned()
+    assert send(mut c, "fix", r#"{"clip":"cap-3","text":"Baiklah kalau begitu","person":true}"#).starts_with("ok")
+    assert send_with(mut c, "caption", r#"{"clip":"take","replace":true,"person":true}"#, r#"[["Halo",0.5,0.8],["semua,",0.8,1.1],["apa",1.2,1.5]]"#).starts_with("ok")
+    assert texts(c.project) == "0.5-1.5 Halo semua, apa | 4-4.8 Baiklah kalau begitu"
+}
+
 test "two people in one recording: each gets captions of a color, from when they speak" {
     let c = tall()
     let first = send_with(mut c, "caption", r##"{"clip":"take","said":[[0,3]],"color":"#7ec8e3"}"##, TALK)

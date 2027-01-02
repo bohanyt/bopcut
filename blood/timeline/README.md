@@ -99,6 +99,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Groups | groups; a clip brings its whole group into the new one; a locked clip keeps a group from being made or taken apart |
 | Hide, mute and lock clips | switches skip locked clips |
 | Captions follow their clip | a caption moves with its clip, unless it is moved as well or locked; a caption that would land on another clip goes to a track with room; a split clip shares out its caption |
+| A caption cut in two alone: each half says its own words | a split clip shares out its caption |
 | Transitions follow their cut, and a slide goes with its transition, also when only that is deleted | a transition stays at its cut; a slide stops when its transition goes; a transition on the main track goes with its clips, and leaves no gap where gaps close |
 | Sound comes out of a video and goes back | sound comes out of a video and goes back; sound taken out goes to a track with the same effects; sound taken out keeps the pitch and the effects of the clip |
 

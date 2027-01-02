@@ -446,6 +446,52 @@ export default async function (first, check) {
 		}
 	});
 
+	/** A caption that lasts a second for each of its words, one after the other. */
+	const caption = (id, content, start, more = {}) => {
+		const words = content.split(" ").map((text, i) => ({ text, start: i, end: i + 0.9 }));
+		return clip(id, content, TEXT, start, words.length * 1000, { trimStart: 0, trimEnd: 0, caption: { words, approximate: false }, params: { content, color: "#ffffff", fontSize: 5, "caption.maxWidth": 810, "transform.positionY": 448, ...more } });
+	};
+	const places = async () => Object.fromEntries((await texts()).map(({ id, params }) => [id, ["transform.positionX", "transform.positionY", "transform.scaleX"].map((key) => Math.round((params[key] ?? (key.includes("scale") ? 1 : 0)) * 100) / 100)]));
+	const pull = async (from, [dx, dy]) => {
+		await tab.mouse.move(...from);
+		await tab.mouse.down();
+		await tab.mouse.move(from[0] + dx, from[1] + dy, { steps: 6 });
+		await tab.mouse.up();
+		await page.wait(250);
+	};
+
+	await check("a caption that is dragged or sized in the picture takes the others of its track along, in one step, and one that is changed by itself goes alone", async () => {
+		await page.openProject(empty("Captions", TALL, [caption("a", "satu dua", 0), caption("b", "tiga", 2000, { "transform.positionY": 480 }), caption("c", "empat", 3000, { "text.alone": true })]));
+		await page.go(1);
+		await page.wait(300);
+		const before = await places();
+		const preview = await tab.locator("#preview").boundingBox();
+		const [x, y] = [preview.x + preview.width / 2, preview.y + preview.height * (0.5 + 448 / 1920)];
+		await page.click(x, y);
+		await pull([x, y], [0, -60]);
+		const moved = await places();
+		const by = moved.a[1] - before.a[1];
+		if (!(by < -100)) throw Error(`the one in the hand went ${by} (${await note()})`);
+		equal(moved.b[1] - before.b[1], by, "how far the next one went");
+		equal(moved.c[1], before.c[1], "the place of the one that is changed by itself");
+		await pull(await middleOf('#handles [data-handle="bottom-right"]'), [24, 8]);
+		const sized = await places();
+		if (!(sized.a[2] > 1.05)) throw Error(`its size is ${sized.a[2]}`);
+		equal(sized.b[2], sized.a[2], "the size of the next one");
+		equal(sized.c[2], 1, "the size of the one that is changed by itself");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal(JSON.stringify(await places()), JSON.stringify(before), "the places after two steps back");
+	});
+
+	await check("a word of a caption that is too long for the frame has room at both sides", async () => {
+		await page.openProject(empty("Long word", TALL, [caption("a", "ini Donaudampfschifffahrtsgesellschaftskapitän", 0, { "caption.activeEnabled": true, "caption.activeColor": "#ffffff", "caption.activeScale": 1.2 })]));
+		// While it is said it is larger.
+		const { left, right } = await letters(1.5, "long-word");
+		if (left < 0.03 || right > 0.97) throw Error(`the letters go from ${left} to ${right} of the width`);
+		if (right - left < 0.85) throw Error(`they are smaller than they have to be: ${right - left} of the width`);
+	});
+
 	await check("no errors in the tab", () => page.noErrors());
 	await page.close();
 }

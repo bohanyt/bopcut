@@ -87,6 +87,11 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     free_only(s, ids, talk)?
     if rest_after(key, "word:") is .Some(which) { return mark_one(p, s, c, which) }
     if rest_after(key, "place:") is .Some(spot) { return persons_step(p, "Place", stood(p, s, others_of(s, ids), spot)) }
+    if key == "apart" {
+        let (those, _picked) = own_looks(s, ids)
+        if those.is_empty() { return .Unknown }
+        return persons_step(p, "Own look", set_apart(s, those))
+    }
     if key == "solid" { return solid_step(p, s, ids, !is_solid(c)) }
     let look = project.Params.new()
     match key {
@@ -172,7 +177,17 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             v.text("name", value)
             // Without it only this project would have the style.
             hand_on(ask, mut v)
-            return again(p, "save", v)?
+            // The text has that style from now on, and with a caption all those of its track.
+            let worn = timeline.claimed(p, wearing(s, "${first}", others_of(s, ["${first}"]), "${value}"))
+            return match again(p, "save", v)? {
+                .Does { label, edits, values } => {
+                    let all = edits.clone()
+                    all.append_move(worn)
+                    .Does { label: label.clone(), edits: all, values: values.clone() }
+                },
+                .Says { values, text } => if worn.is_empty() { .Says { values: values.clone(), text: text.clone() } } else { .Does { label: "Save style", edits: worn, values: values.clone() } },
+                other => other.clone(),
+            }
         }
         "font" | "otherFont" => {
             if value.is_empty() { return feature.says(feature.Values.new()) }
