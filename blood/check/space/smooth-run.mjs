@@ -35,7 +35,7 @@ const tellSteps = ({ steps }, moment) => {
 		kinds.set(what, [all[0] + 1, all[1] + spent, all[2] + (own[i + 1] ? own[i + 1].at - at - spent : 0)]);
 	}
 	console.log(`       the 3D scene at ${moment} s: ${own.length} steps from ${own[0]?.seconds.toFixed(2)} to ${own.at(-1)?.seconds.toFixed(2)} s: ${[...kinds].map(([what, [count, spent, waited]]) => `${count} x ${what} (${ms(spent)} in the page, ${ms(waited)} until the next)`).join(", ")}`);
-	return own.filter(({ what }) => what === "programs").length;
+	return (what) => kinds.get(what)?.[0] ?? 0;
 };
 
 /** A quarter of the speed: these computers need that long for what a graphics card does between two pictures. */
@@ -74,7 +74,9 @@ try {
 	judge("so does another one, with a picture, a text and the light of a room in it", second.pictures, [TWO]);
 
 	tellSteps(spaces, ONE);
-	const turns = tellSteps(second, TWO);
+	const steps = tellSteps(second, TWO);
+	t.check(steps("light") === 1 && steps("light programs") === 1, "its flat clips are got ready in the same go as the rest, before their files may be opened", `${steps("light")} times the light`);
+	const turns = steps("programs");
 	t.check(turns > 0 && turns <= 7, "programs are asked for once for each thing, and not for a pass that leaves it out", `${turns} turns`);
 
 	// The page opened anew, and the film played from a place in the middle.

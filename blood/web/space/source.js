@@ -369,14 +369,19 @@ export class Space3d {
 		};
 		const flats = (work.flats ??= new Map());
 		const pictureOf = (name, shown, within, sharp, key, hasVideo, thing) => {
-			// Two clips at a cut are put together when they show; what was there before is there.
-			if (!isNear || thing.cut || !soon.isNew(thing.layer)) return null;
-			// Once is enough: a video would be another picture each time.
-			if (!flats.has(name)) {
-				const picture = this.#flats.picture(name, shown, within, sharp, key, hasVideo, flat, EARLY);
-				if (picture) flats.set(name, picture);
+			// Two clips at a cut are put together when they show; the picture of what was there before is there.
+			if (isNear && !thing.cut && soon.isNew(thing.layer)) {
+				// Once is enough: a video would be another picture each time.
+				if (!flats.has(name)) {
+					const picture = this.#flats.picture(name, shown, within, sharp, key, hasVideo, flat, EARLY);
+					if (picture) flats.set(name, picture);
+				}
+				if (flats.has(name)) return flats.get(name);
+				if (isComing || this.#flats.waiting) return null;
 			}
-			return flats.get(name) ?? null;
+			// Its card needs other programs in another light, whatever is on it: a card beside its own is got ready.
+			thing.card = `${name} soon`;
+			return { ...ONE_POINT, size: [frame.width, frame.height] };
 		};
 		const stood = this.#stands(frame, layer, scale, pictureOf);
 		const { space, width, height, isWhole, within } = stood;
@@ -386,7 +391,9 @@ export class Space3d {
 		space.moments = Math.max(space.cameras.length, ...space.things.map(({ places }) => places.length));
 		if (!work.round) {
 			this.#forgetDropped();
-			const lacking = kindsOf(stood).filter(({ words }) => !this.#made.has(words));
+			const met = new Set();
+			// Of cards with the same words one is enough: only their pictures differ.
+			const lacking = kindsOf(stood).filter(({ words, thing }) => !this.#made.has(words) && !(thing?.picture && met.has(words)) && met.add(words));
 			if (!lacking.length) {
 				if (!this.#showing.has(within)) this.#roomFor(`space ${within}`, width, height);
 				return this.#sendCards(work, space);
@@ -418,7 +425,7 @@ export class Space3d {
 	#sendCards(work, space) {
 		const sent = (work.sent ??= new Set());
 		for (const thing of space.things) {
-			if (!thing.picture || sent.has(thing.name)) continue;
+			if (!thing.picture || thing.card || sent.has(thing.name)) continue;
 			sent.add(thing.name);
 			this.#painter.sendCard(thing, space);
 			work.said = "card";
@@ -729,6 +736,9 @@ export class Space3d {
 const aloneOf = ({ nth, settings, width, height }, turns) => `alone ${width}x${height} ${wordsOf(nth, settings)} ${settings.shadow.mode} ${settings.background.mode} ${turns ? "moving" : ""}`;
 
 const newEntry = () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } });
+
+/** The picture of a flat clip for which only its card is got ready. */
+const ONE_POINT = { take: () => ({ data: new Uint8Array(4), width: 1, height: 1 }), version: "one point", used() {} };
 
 /** Settings of a stand-in, which has none. */
 const NONE = { has: () => false, get: (_, otherwise) => otherwise, all: () => ({}), number: (_, otherwise = 0) => otherwise, color: (_, otherwise = 0) => otherwise };
