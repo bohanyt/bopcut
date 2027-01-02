@@ -14,8 +14,7 @@
 //   BIG          for `large`: a video of about 1 GB and at least 110 seconds
 //   THING        for `film`: the same with a small thing going across it
 //   FACE         for `film`: the made-up face that `measure/write-film.mjs` writes
-//   CHROME_ARGS  more switches for Chrome, for example for WebGPU without a graphics card. Where the preview loses
-//                its card at once, as with Chrome for Testing in a container, add --use-vulkan=swiftshader
+//   CHROME_ARGS  more switches for Chrome, for example for WebGPU without a graphics card
 //   CORE_WASM    the module of `core`, for the server of the steps. Without it the subjects that
 //                need a server fail and say so.
 //   PORT=3118    the port of the page while the check runs
