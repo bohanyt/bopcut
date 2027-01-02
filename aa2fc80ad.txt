@@ -20,3 +20,5 @@ green subject preview 7s
 green subject text 6s
 green subject scenes 18s
 green subject texts 29s
+green sources text 3s
+green sources pictures 3s
