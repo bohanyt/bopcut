@@ -57,3 +57,4 @@ green subject keys 22s
 green subject notes 6s
 green subject cards 50s
 green subject panels 24s
+green subject new-voice 54s
