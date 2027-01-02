@@ -266,7 +266,7 @@ Buffer 2 has a row for each sound that plays in the time asked for.
 
 `points`: 0 is the time on the timeline, 1 the gain (1 is unchanged, 0 silent; 20 · log10 gives decibels), 2 the time in the media in ticks. Between two points both run in a straight line. On every whole tick the gain is then within 0.0005 of the exact one and the media time within one tick, also where a volume jumps: that takes one tick. Only a volume that loops in under 1,200 ticks can be further off. The speed is the change of the media time over the change of the time. A sound that doesn't change has two points.
 
-Volume, fades, the volume of compound clips around it and the silence at a jump in speed are all in the gain. A sound from the library that is not on the computer, or a file that has gone, is still listed: who plays it leaves it out.
+Volume, fades, the volume of compound clips around it, the silence at a jump in speed and the 3 ms in which a sound comes or goes where it was cut in the middle are all in the gain. A sound from the library that is not on the computer, or a file that has gone, is still listed: who plays it leaves it out.
 
 ## From a module
 

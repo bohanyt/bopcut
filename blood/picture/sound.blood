@@ -29,6 +29,9 @@ pub struct Sound {
     priv fade_out: f64
     /// Where it is silent since its speed changes, in ticks of its clip.
     priv silences: Vec<Silence>
+    /// It begins, or ends, in the middle of what was recorded, and no other clip has the rest of it there.
+    priv cut_in: bool = false
+    priv cut_out: bool = false
 }
 
 @derive(Eq, Show)
@@ -71,11 +74,23 @@ pub fn Sound.gain_at(s: Sound, time: f64) -> f64 {
     std.f64.pow(10.0, between(volume, QUIETEST, LOUDEST) / 20.0) * fade_at(s, local) * open_at(s.silences, local)
 }
 
+/// How loud it comes out at `time`: as `gain_at`, and where it was cut in the middle of a word or a tone it comes and
+/// goes within three thousandths of a second. A wave that stops at once is heard as a click.
+pub fn Sound.heard_at(s: Sound, time: f64) -> f64 {
+    let gain = s.gain_at(time)
+    if s.cut_in { gain *= between((time - s.start.ticks.to_f64()) / CUT, 0.0, 1.0) }
+    if s.cut_out { gain *= between((s.start.ticks.to_f64() + s.duration.ticks.to_f64() - time) / CUT, 0.0, 1.0) }
+    gain
+}
+
+/// In ticks.
+priv const CUT: f64 = 360.0
+
 /// Whether its speed changes on the way.
 pub fn Sound.is_ramp(s: Sound) -> bool { s.speed.is_ramp() }
 
-/// Whether `gain_at` answers the same at all times.
-pub fn Sound.is_steady(s: Sound) -> bool { s.fade_in <= 0.0 && s.fade_out <= 0.0 && s.silences.is_empty() && !s.levels.any({ level => level.channel is .Some(_) }) }
+/// Whether `heard_at` answers the same at all times.
+pub fn Sound.is_steady(s: Sound) -> bool { !s.cut_in && !s.cut_out && s.fade_in <= 0.0 && s.fade_out <= 0.0 && s.silences.is_empty() && !s.levels.any({ level => level.channel is .Some(_) }) }
 
 /// The next moment after `time` where its gain or its speed may jump or bend sharply, infinite when there is none.
 /// A loop is only followed through its first round.
@@ -90,6 +105,8 @@ pub fn Sound.next_turn(s: Sound, time: f64) -> f64 {
     for q in s.silences {
         for at in [q.from, q.from + SOFTLY, (q.from + q.to) / 2.0, q.to - SOFTLY, q.to] { next = sooner(next, time, begins + at) }
     }
+    if s.cut_in { next = sooner(next, time, s.start.ticks.to_f64() + CUT) }
+    if s.cut_out { next = sooner(next, time, s.start.ticks.to_f64() + s.duration.ticks.to_f64() - CUT) }
     for p in s.speed.points { next = sooner(next, time, begins + p.clip - s.speed.begins) }
     next
 }
@@ -190,10 +207,40 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
             heard.buses = move buses
             heard.begins = begins
             heard.levels = move levels
+            heard.cut_in = opens > begins || (c.trim_start.ticks > 0 && !is_kept_up(ear, s, heard, c.start.ticks, false))
+            heard.cut_out = closes < begins + c.duration.ticks || (c.trim_end.ticks > 0 && !is_kept_up(ear, s, heard, c.start.ticks + c.duration.ticks, true))
             tell_volume(mut heard)
             out.push(move heard)
         }
     }
+}
+
+/// So far apart two places of a file are still one, in ticks: a cut at another speed lies between two of them.
+priv const SAME: f64 = 60.0
+/// And two volumes, in decibels.
+priv const AS_LOUD: f64 = 1.0
+
+/// Whether another clip of the scene goes on with this sound at `at`, where it ends (`after`) or begins: a clip that was
+/// only split, or whose second part lies on another track.
+priv fn is_kept_up(ear: Ear, s: project.Scene, one: Sound, at: i64, after: bool) -> bool {
+    let .Some(index) = index_in(ear.pic, s.id) else { return false }
+    let places = s.track_places()
+    let now = at.to_f64()
+    let mine = one.begins.to_f64() + (if after { one.length.to_f64() } else { 0.0 })
+    for n in 0..places.len() {
+        let t = s.track_at(places[n]) ?? continue
+        if t.muted || hides_sound(s, t) { continue }
+        for i in if after { playing_in(index.tracks[n], t.clips, at, at + 1) } else { playing_in(index.tracks[n], t.clips, at - 1, at) } {
+            let c = t.clips[i]
+            if c.id == one.clip || (if after { c.start.ticks } else { c.end().ticks }) != at { continue }
+            if c.hidden || is_muted(c) || is_off_with_clip(s, c) { continue }
+            let other = sound_alone(c, ear.media) ?? continue
+            if other.source != one.source || (after && other.fade_in > 0.0) || (!after && other.fade_out > 0.0) { continue }
+            if std.f64.abs(other.source_at(now) - one.source_at(mine)) > SAME { continue }
+            if std.f64.abs(level_at(other.levels[0], now) - level_at(one.levels[0], mine)) <= AS_LOUD { return true }
+        }
+    }
+    false
 }
 
 /// The sound of a clip by itself, as if nothing were around it: also of one that is off, or on a track that is.
