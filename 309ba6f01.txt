@@ -24,3 +24,22 @@ green sources cutout 111s
 green sources colours 1s
 green sources sound 20s
 green sources export 4s
+green sources formats 11s
+red subject scrub 244s
+    ! FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest: {"now":62013.5,"playhead":4.633333333333334,"drawn":0,"last":[],"time":4.633333333333334,"shown":4.633333333333334,"isStale":false,"isBrief":false,"pace":"still","left":{"sources":0,"spaces":0},"isWaiting":false,"chase":{"wants":false,"isBusy":false,"h
+    ! FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest: {"now":108134.09999999963,"playhead":8.633333333333333,"drawn":0,"last":[],"time":8.633333333333333,"shown":8.633333333333333,"isStale":false,"isBrief":false,"pace":"still","left":{"sources":0,"spaces":0},"isWaiting":false,"chase":{"wants":false,"isBus
+    ! 6 checks, 2 failed, 121 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   warning: [.WebGL-0x26d404c55600]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: [.WebGL-0x26d404c50e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: [.WebGL-0x26d400db3400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   ok    plain: a held key does not fall behind, and the picture that stays is the one of its place  (2 pictures for 30 presses, one takes 330 ms, the last place was drawn after 859 ms and the number of the time came at most 500 ms after its key)
+    |   FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest: {"now":62013.5,"playhead":4.633333333333334,"drawn":0,"last":[],"time":4.633333333333334,"shown":4.633333333333334,"isStale":false,"isBrief":false,"pace":"still","left":{"sources":0,"spaces":0},"isWaiting":false,"chase":{"wants":false,"isBusy":false,
+    |   warning: [.WebGL-0x26d400373a00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+    |   FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest: {"now":108134.09999999963,"playhead":8.633333333333333,"drawn":0,"last":[],"time":8.633333333333333,"shown":8.633333333333333,"isStale":false,"isBrief":false,"pace":"still","left":{"sources":0,"spaces":0},"isWaiting":false,"chase":{"wants":false,"isB
+    |   ok    a playhead that is pulled, and a press far away, end at a whole picture of their place  (6 pictures for 30 moves)
+    |   ok    no errors in the page
+    |   ok    no errors in the page
+    |   scrub took 120.2 s
+    | 
+    | 6 checks, 2 failed, 121 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
