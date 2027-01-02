@@ -22,5 +22,6 @@ green server on the stand-in 98s
 green server on the real module 204s
 green subject film 269s
 green host 23s
+green subject fonts 18s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
