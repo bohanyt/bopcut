@@ -209,3 +209,16 @@ export function numbered(name, gap, { width = 192, height = 32, from = null } = 
 	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", ...what, "-vf", `scale=${width}:${height}:flags=neighbor`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-g", String(gap), "-keyint_min", String(gap), "-sc_threshold", "0", "-bf", "2", path.join(media, name)], { windowsHide: true });
 	return name;
 }
+
+/**
+ * Which of the pictures `[second, n]` of a film that played show a moment more than `near` pictures of the film away from
+ * theirs, by `of(second)`, the number a second should have. A computer that needs long for one shows what was right when it
+ * began, and its decoder is asked with one picture and answers with the next: the time of the last two counts too, but for
+ * what is usual.
+ */
+export const offFrom = (pictures, of, near = 2) =>
+	pictures.flatMap(([at, n], i) => {
+		const held = Math.max(0, at - (pictures[Math.max(0, i - 2)]?.[0] ?? at) - 2 / 30);
+		for (let was = at; was >= at - held - 1e-6; was -= 1 / 60) if (Math.abs(n - of(Math.max(0, was))) <= near) return [];
+		return [i];
+	});

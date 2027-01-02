@@ -10,6 +10,9 @@
 const LEAST = 512 * 1024;
 const MOST = 8 * 1024 * 1024;
 
+/** For the checks: how many parts were asked for. While that goes up a slow computer is at work, and not stuck. */
+export const parts = { asked: 0 };
+
 /**
  * What a file reader calls to get a part: as `fetch`, for one file. `changed()` is told when the file has other bytes
  * now; `isGone()` says so after that. With `mayGo` one that is not there any more counts as that too.
@@ -30,6 +33,7 @@ export function partsOf(changed, mayGo = false) {
 			begun.set(end, start);
 			headers.set("Range", `bytes=${from}-${end - 1}`);
 		}
+		parts.asked++;
 		const response = await fetch(request, { ...init, headers });
 		if (response.status === 412 || (mayGo && response.status === 404)) {
 			if (!isGone) {

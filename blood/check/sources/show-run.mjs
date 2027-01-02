@@ -3,7 +3,7 @@
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node show-run.mjs
 
-import { LONG, numbered, open, serve, tally } from "./lib.mjs";
+import { LONG, numbered, offFrom, open, serve, tally } from "./lib.mjs";
 import { Quality } from "../../web/sources/quality.js";
 import { momentName } from "../../web/sources/frame.js";
 import { files, place, project, T, text, video } from "./projects.mjs";
@@ -14,18 +14,7 @@ const wanted = (time) => {
 	return k < 30 ? 30 + k : k < 60 ? k - 30 : Math.min(89, 30 + (k - 60) * 2);
 };
 
-/**
- * Which of the pictures `[second, , { n }]` show a moment more than two pictures of the film away. A computer that needs long
- * for one shows what was right when it began, and its decoder is asked with one picture and answers with the next: the time
- * of the last two counts too, but for what is usual.
- */
-const offOf = (pictures, of = wanted) =>
-	pictures.filter(([at, , { n }], i) => {
-		const held = Math.max(0, at - (pictures[Math.max(0, i - 2)]?.[0] ?? at) - 2 / 30);
-		for (let was = at; was >= at - held - 1e-6; was -= 1 / 60) if (Math.abs(n - of(Math.max(0, was))) <= 2) return false;
-		return true;
-	});
-
+const offOf = (pictures, of = wanted) => offFrom(pictures.map(([at, , { n }]) => [at, n]), of).map((i) => pictures[i]);
 const t = tally();
 numbered("fast.mp4", 60, { width: 320, height: 180 });
 const { server } = await serve();

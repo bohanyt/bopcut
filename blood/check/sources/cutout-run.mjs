@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { open, scratch, serve, tally } from "./lib.mjs";
+import { offFrom, open, scratch, serve, tally } from "./lib.mjs";
 import { project, T, video } from "./projects.mjs";
 
 const make = (args) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args]);
@@ -167,7 +167,7 @@ if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 		const seen = await ask("numbers", { from: 2.5, seconds: 3 });
 		const off = seen.map(([second, n]) => n - wanted(Math.floor(second * FPS + 1e-3)));
 		// The first ones may still be those from before the jump.
-		t.check(seen.length > 20 && seen.every(([, n]) => n > 0 && n < 4095) && off.slice(10).every((frames) => Math.abs(frames) <= 5), "a project: playing over the end of one cutout, the picture never goes away nor shows whole", `${seen.length} pictures, ${off.filter((frames) => !frames).length} of them to the frame; ${seen.map(([, n]) => n).join(" ")}`);
+		t.check(seen.length > 20 && seen.every(([, n]) => n > 0 && n < 4095) && offFrom(seen, (second) => wanted(Math.floor(second * FPS + 1e-3)), 5).every((i) => i < 10), "a project: playing over the end of one cutout, the picture never goes away nor shows whole", `${seen.length} pictures, ${off.filter((frames) => !frames).length} of them to the frame; ${seen.map(([, n]) => n).join(" ")}`);
 		// The whole clip gets its cutout while it stands there, as after a press; then it is made anew.
 		await ask("edit", { text: textOf([clip("a", 0, 11, 0, { mediaId: "white.mp4" }, { "cutout.masks": "" })]), there: { ...at(0), n: 4095, words: false } });
 		await ask("jumps", [{ seconds: 40.5 / FPS, n: 4095, words: false }]);

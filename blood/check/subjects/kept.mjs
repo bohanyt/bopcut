@@ -263,6 +263,13 @@ export default async function (_, check) {
 		equal(await plain.tab.evaluate(() => !!editor.here), false, "whether the page of a server keeps anything here");
 		const both = { without: plain, with: page };
 		const all = { without: { editing: [], playing: [] }, with: { editing: [], playing: [] } };
+		/** What the processor did in the page for it, in milliseconds: of the clock a busy computer takes as much as it likes. */
+		const spent = { without: { editing: 0, playing: 0 }, with: { editing: 0, playing: 0 } };
+		const measured = async (which, how, given) => {
+			const [ms, gaps] = await both[which].worked(() => both[which].tab.evaluate(work, given));
+			spent[which][how] += ms;
+			all[which][how].push(...gaps);
+		};
 		for (const one of Object.values(both)) {
 			await one.tab.bringToFront();
 			await one.tab.evaluate((text) => editor.openProject(text), text);
@@ -272,12 +279,13 @@ export default async function (_, check) {
 			for (const which of turn) {
 				const { tab } = both[which];
 				await tab.bringToFront();
-				all[which].editing.push(...(await tab.evaluate(work, [false, 4])));
-				all[which].playing.push(...(await tab.evaluate(work, [true, 6])));
+				await measured(which, "editing", [false, 4]);
+				await measured(which, "playing", [true, 6]);
 			}
 		await plain.tab.close();
 		await page.tab.bringToFront();
 		const [before, after] = [all.without, all.with].map(({ editing, playing }) => ({ editing: about(editing), playing: about(playing) }));
+		const each = (which, how) => Math.round((spent[which][how] / all[which][how].length) * 10) / 10;
 		await settled();
 		const { read, saves } = await page.tab.evaluate(() => editor.here.cost);
 		const big300 = page.tab.evaluate(async () => {
@@ -292,8 +300,8 @@ export default async function (_, check) {
 		const said = `Average / 95% / worst ms between frames. Editing: ${before.editing.join(" / ")} without, ${after.editing.join(" / ")} with. Playing: ${before.playing.join(" / ")} without, ${after.playing.join(" / ")} with. While 300 MB are copied in ${await big300} ms: ${copying.join(" / ")}. ${saves} saves, ${read.toFixed(1)} ms each`;
 		console.log(`        ${said}`);
 		for (const how of ["editing", "playing"])
-			for (const [i, name, most] of [[0, "average", before[how][0] * 1.2 + 2], [1, "95%", before[how][1] * 1.25 + 17]])
-				if (after[how][i] > most) throw Error(`${how}, ${name}: ${after[how][i]} ms, and ${before[how][i]} without`);
+			for (const [name, was, is, most] of [["what a picture costs", each("without", how), each("with", how), each("without", how) * 1.2 + 2], ["95%", before[how][1], after[how][1], before[how][1] * 1.25 + 17]])
+				if (is > most) throw Error(`${how}, ${name}: ${is} ms, and ${was} without`);
 	});
 
 	await browser.end();

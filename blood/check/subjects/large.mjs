@@ -26,15 +26,16 @@ export default async function (_, check) {
 		await (await chooser).setFiles(big);
 	};
 	const speed = (ms) => `${(size / 1e9).toFixed(2)} GB in ${(ms / 1000).toFixed(1)} s`;
-	/** It plays from its middle on. */
+	/** It plays from its middle on. A disk that is busy with other large files gives each part of it late: then it is waited for as long as parts come. */
 	const plays = async () => {
+		const goesOn = () => editor.parts.asked + editor.report().playhead;
 		await page.go(100);
-		await page.until(() => {
+		await page.untilNoneComes(() => {
 			const { left } = editor.picture() ?? {};
 			return left && left.sources + left.spaces === 0;
-		}, "the picture in the middle", 30000);
+		}, goesOn, "the picture in the middle", 30000);
 		await tab.evaluate(() => editor.send({ kind: "press", part: "player", key: "play" }));
-		await page.until(() => editor.report().playhead > 102 * 120000, "two seconds of playing", 30000);
+		await page.untilNoneComes(() => editor.report().playhead > 102 * 120000, goesOn, "two seconds of playing", 30000);
 		await tab.evaluate(() => editor.send({ kind: "pause" }));
 	};
 

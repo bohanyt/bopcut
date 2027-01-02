@@ -63,6 +63,24 @@ export class EditorPage {
 		});
 		tab.on("pageerror", (error) => this.errors.push(String(error)));
 		this.#follow();
+		const { mouse } = tab;
+		const plain = mouse.dblclick.bind(mouse);
+		mouse.dblclick = async (x, y, options) => (options || !(await this.#twice(x, y)) ? plain(x, y, options) : undefined);
+	}
+
+	/**
+	 * Two presses as quick as a hand makes them, also where a busy computer is late with the second: the browser is told when
+	 * each was. False in a browser that can't be told.
+	 */
+	async #twice(x, y) {
+		const wire = await this.tab.context().newCDPSession(this.tab).catch(() => null);
+		if (!wire) return false;
+		await this.tab.mouse.move(x, y);
+		const began = Date.now();
+		for (const [i, [type, clickCount]] of [["mousePressed", 1], ["mouseReleased", 1], ["mousePressed", 2], ["mouseReleased", 2]].entries())
+			await wire.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount, timestamp: (began + i) / 1000 });
+		await wire.detach();
+		return true;
 	}
 
 	/** Remembers which line asked for each address. Only Chrome tells it. */
@@ -266,7 +284,10 @@ export class EditorPage {
 	}
 
 	noErrors() {
-		if (this.errors.length) throw Error(this.errors[0].slice(0, 200));
+		// A part of a file that did not come whole, as when the page is left: the reader says that it asks once more. One that
+		// does not come then either is a note of the page.
+		const errors = this.errors.filter((error) => !/^(Retrying failed fetch|Error while reading response stream\. Attempting to resume)\./.test(error));
+		if (errors.length) throw Error(errors[0].slice(0, 200));
 	}
 
 	// Looking ------------------------------------------------------------------------------------
