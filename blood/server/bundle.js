@@ -571,17 +571,17 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 	return next;
 }
 
-/** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. */
+/** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. Without the list of its files nobody knows which are loose: then none is. */
 function looseIn(outside, id) {
-	const known = new Set((outside.kept(id, "media")?.files ?? []).map((file) => basename(String(file.path ?? ""))));
+	const files = outside.kept(id, "media")?.files;
+	if (!Array.isArray(files)) return () => false;
+	const known = new Set(files.map((file) => basename(String(file.path ?? ""))));
 	return (name) => !known.has(name) && !name.endsWith(".part");
 }
 
 /** Takes the loose copies of a project away. Answers how many bytes that made free. */
 export async function clear(root, id, outside) {
 	const folder = `${root}/${id}/media`;
-	// Without its list nobody knows which of them are loose.
-	if (!Array.isArray(outside.kept(id, "media")?.files)) return 0;
 	const isLoose = looseIn(outside, id);
 	let bytes = 0;
 	for (const one of await readdir(folder, { withFileTypes: true }).catch(() => [])) {

@@ -205,8 +205,16 @@ test("a file that two projects share is said beside what comes free", TIME, asyn
 	assert.deepEqual(await space(), before.map((had) => ({ ...had, shared: 4000 })));
 	// Both have it, and it lies there once.
 	assert.equal((await (await fetch(from.at)).json()).shared, 4000);
+	// The other one has no list of its files yet: none is called loose, and none goes.
 	const clear = await fetch(`${from.at}/tiny-film`, { method: "POST", body: '{"clear":true}' });
 	assert.deepEqual(await clear.json(), { ok: true, bytes: 0 });
+	await writeFile(`${two}/own.mp4`, "x".repeat(100));
+	await utimes(`${two}/own.mp4`, old, old);
+	assert.deepEqual((await space()).map(({ shared, loose }) => [shared, loose]), [[4000, 0], [4000, 0]]);
+	from.outside.setKept("tiny-film", "media", { files: [] });
+	assert.equal((await space())[1].loose, 100);
+	const again = await fetch(`${from.at}/tiny-film`, { method: "POST", body: '{"clear":true}' });
+	assert.deepEqual(await again.json(), { ok: true, bytes: 100 });
 	assert.deepEqual((await space())[0].shared, 0);
 	assert.equal((await (await fetch(from.at)).json()).shared, 0);
 });
