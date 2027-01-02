@@ -140,6 +140,7 @@ pub fn table() -> Vec<Word> {
         word("The camera stops there, so the one before comes back", "Kameranya berhenti di situ, jadi kamera sebelumnya kembali"), word("This camera has no picture here", "Kamera ini tidak merekam di sini")
         word("Not lined up: their sound does not match", "Tidak disejajarkan: suaranya tidak cocok")
         word("Copied {1}", "{1} disalin"), word("Cut {1}", "{1} dipotong")
+        word("Captions", "Caption"), word("hidden", "disembunyikan"), word("locked", "terkunci"), word("missing", "hilang"), word("its point is lost", "titiknya hilang")
         word("1 clip", "1 klip"), word("{1} clips", "{1} klip")
     ]
 }

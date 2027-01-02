@@ -23,7 +23,7 @@ function withNames(value, name) {
 async function bring(agents, project, from, file) {
 	const { files, outside } = agents;
 	const path = await files.find(from, file.path).catch(() => null);
-	if (!path) throw new Refusal("call", `"${file.name}" is not where it was. Find it in the project it was copied from, and copy the clips once more.`);
+	if (!path) throw new Refusal("call", `The file "${file.name}" is not where it was. Find it in the project it was copied from, then paste again.`);
 	const { duration, width, height } = file;
 	const part = await files.place(project);
 	await copyOne(files.root, path, part);

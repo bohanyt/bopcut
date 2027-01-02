@@ -65,7 +65,7 @@ test("a clip whose file is gone is refused, and another take that is gone is lef
 	const takes = [{ media: "take-1", length: 4 }, { media: "take-3", length: 4 }];
 	const { text } = await carry(agents, "two", { from: "one", text: clips({ id: "v", mediaId: "take-1", params: { "voice.takes": takes } }) });
 	assert.equal(played(text)[0].params["voice.takes"].length, 1);
-	await assert.rejects(carry(agents, "two", { from: "one", text: clips({ id: "v", mediaId: "take-3", params: { "voice.takes": takes } }) }), /"take-3.wav" is not where it was/);
+	await assert.rejects(carry(agents, "two", { from: "one", text: clips({ id: "v", mediaId: "take-3", params: { "voice.takes": takes } }) }), /The file "take-3.wav" is not where it was/);
 	assert.equal(bin("two").length, 2);
 	await assert.rejects(carry(agents, "two", { from: "one", text: "[" }), { name: "Refusal" });
 	await assert.rejects(carry(agents, "two", { text: "{}" }), { name: "Refusal" });
