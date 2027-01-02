@@ -720,8 +720,8 @@ priv struct Rest {
     stays: bool = false
     gap: bool = false
     apart: bool = false
-    /// So many captions of the take before went, and none came back.
-    captions: u64 = 0
+    /// The captions of the take that plays now came back.
+    words: bool = false
     /// It went as it was worked out.
     done: bool = true
 }
@@ -1125,8 +1125,21 @@ priv fn ties_of_keys(t: Talk, x: Seen, times: Vec<tempo.Time>) -> Vec<Tie> {
         for i in 0..times.len() { if kept[i].1 != times[i] { same = false } }
         if same { return [one.0 for one in kept] }
     }
-    [time_tie(t, x.from.add(time)) for time in times]
+    read_keys(t, x, times, ties_of(t, x).to)
 }
+
+/// The same as they are read. A key at the end of a picture goes with that end, and `to` is what that is tied to.
+priv fn read_keys(t: Talk, x: Seen, times: Vec<tempo.Time>, to: Tie) -> Vec<Tie> {
+    let out: Vec<Tie> = []
+    for time in times {
+        let after = x.from.add(time).sub(x.to)
+        out.push(if !x.sound && after.abs() <= t.close() { later(to, after, tempo.Time.ZERO) } else { time_tie(t, x.from.add(time)) })
+    }
+    out
+}
+
+/// Whether that is so for a key. Others can lie as near to the end when a take got short.
+priv fn is_last(t: Talk, key: Tie, to: Tie) -> bool { key.side == to.side && key.at.sub(to.at).abs() <= t.close() }
 
 /// The times of the keys of a clip before and after a take. From `fade` on they go with its end.
 priv struct KeysLeft { was: Vec<tempo.Time>, now: Vec<tempo.Time>, fade: u64 }
@@ -1146,19 +1159,16 @@ priv fn keys_left(go: Along, s: project.Scene, x: Seen) -> Option<KeysLeft> {
     .Some(KeysLeft { was, now, fade })
 }
 
-/// A key at the end of a picture is there from take to take.
-priv fn is_last(t: Talk, x: Seen, time: tempo.Time) -> bool { !x.sound && x.to.sub(x.from).sub(time).abs() <= t.close() }
-
 /// What to keep of the keys of a clip for a line. Empty when their ties can be read.
 priv fn lost_keys(before: Talk, t: Talk, was: Seen, x: Seen, all: KeysLeft, line_by: tempo.Time, is_said: bool) -> Vec<(Tie, tempo.Time)> {
     let ties = ties_of_keys(before, was, all.was)
+    let read = read_keys(t, x, all.now, read_ties(t, x).to)
     let same = true
     for i in 0..ties.len() {
         let at = x.from.add(all.now[i])
         if !is_said { ties[i] = later(ties[i], at.sub(was.from).sub(all.was[i]), line_by) }
-        if i >= all.fade || all.now[i] == tempo.Time.ZERO || (is_last(t, was, all.was[i]) && is_last(t, x, all.now[i])) { continue }
-        let read = time_tie(t, at)
-        if !is_same_tie(ties[i], read, t.grid.frame()) || (read.side == .Stay && ties[i].at != read.at) { same = false }
+        if i >= all.fade || all.now[i] == tempo.Time.ZERO { continue }
+        if !is_same_tie(ties[i], read[i], t.grid.frame()) || (read[i].side == .Stay && ties[i].at != read[i].at) { same = false }
     }
     if same { [] } else { [(ties[i], all.now[i]) for i in 0..ties.len()] }
 }
@@ -1175,7 +1185,7 @@ priv fn pictures_along(go: Along, c: project.Clip, place: u64, start: tempo.Time
     let scale = ties.any({ k => k.side == .In && k.at > t.length() })
     let now: Vec<tempo.Time> = []
     for i in 0..times.len() {
-        now.push(if times[i] == tempo.Time.ZERO { times[i] } else if is_last(t, x, times[i]) { times[i].add(end.sub(start)).sub(x.to.sub(x.from)) } else { now_at(t, ties[i], scale).sub(start) })
+        now.push(if times[i] == tempo.Time.ZERO { times[i] } else if is_last(t, ties[i], t.ties[place].to) { end.sub(start).add(ties[i].at.sub(t.ties[place].to.at)) } else { now_at(t, ties[i], scale).sub(start) })
     }
     let first: u64 = 0
     for a in c.animations {

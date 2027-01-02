@@ -120,6 +120,8 @@ priv struct Bench {
     edits: Vec<project.Edit> = []
     /// Clips that only go along with what the step is about.
     along: Vec<str> = []
+    /// Captions that went with the take before (`own.blood`).
+    captions: Vec<CaptionOf> = []
 }
 
 priv fn use_edits(mut b: Bench, move edits: Vec<project.Edit>) fails { No } {

@@ -538,7 +538,7 @@ test "pictures keep their order when one of them was changed after a take" {
     assert trim_by_hand(mut d, "C", -0.3, false) && send(mut d, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ")
     assert spans(d.project, "main") == "A 2-5, B 5-9, C 9-11.7"
     // One that somebody put somewhere else stays there, and keeps no other one from coming back.
-    assert line_again(mut d, "l1", "x", "4").starts_with("ok ") && trim_by_hand(mut d, "B", 0.1, true) && trim_by_hand(mut d, "B", -0.2, false) && spans(d.project, "main") == "A 2-3.2, B 3.3-4.6, C 4.8-6"
+    assert line_again(mut d, "l1", "x", "4").starts_with("ok ") && trim_by_hand(mut d, "B", 0.1, true) && trim_by_hand(mut d, "B", -0.2, false) && spans(d.project, "main") == "A 2-3.2, B 3.3-4.6, C 4.8-5.7"
     assert send(mut d, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && spans(d.project, "main").ends_with("B 3.3-4.6, C 9-11.7")
 }
 
@@ -738,7 +738,7 @@ test "what a picture does over several lines goes with each of them" {
     zoom_of(mut f, [0.0, 1.5, 3.0, 6.0])
     let c = talked([(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)], [f], [])
     assert line_again(mut c, "l1", "w", "5").starts_with("ok ") && spans(c.project, "main") == "f 0-9" && zooms(c.project, "f") == "0 1.5 6 9"
-    assert line_again(mut c, "l1", "x", "1").starts_with("ok ") && spans(c.project, "main") == "f 0-5" && zooms(c.project, "f") == "0 0.767 2 5"
+    assert line_again(mut c, "l1", "x", "1").starts_with("ok ") && spans(c.project, "main") == "f 0-5" && zooms(c.project, "f") == "0 0.3 2 5"
     assert line_again(mut c, "l1", "y", "2").starts_with("ok ") && zooms(c.project, "f") == "0 1.5 3 6" && !project.save(c.project).contains("voice.was")
 }
 

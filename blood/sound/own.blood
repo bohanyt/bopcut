@@ -55,8 +55,8 @@ priv fn owns_value(all: Vec<Own>) -> Option<project.Value> {
     if out.is_empty() { .None } else { .Some(.Json("[${std.text.join(out, ",")}]")) }
 }
 
-/// The captions of these clips, and their times from the start of the clip.
-priv fn captions_of(s: project.Scene, of: Vec<str>) -> Vec<CaptionOf> {
+/// The captions of these clips that can go, and their times from the start of the clip.
+priv fn captions_over(s: project.Scene, of: Vec<str>) -> Vec<CaptionOf> {
     let out: Vec<CaptionOf> = []
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
@@ -74,26 +74,24 @@ priv fn captions_of(s: project.Scene, of: Vec<str>) -> Vec<CaptionOf> {
     out
 }
 
-/// Gives the clip `c` of a voice what belongs to the take that it plays now, and keeps what belongs to `old`, the same clip
-/// with the take before, and its `captions`. Answers the captions that are to come back, or None when nothing was kept of
-/// this take. What a person set stays for an agent.
-priv fn take_own(mut c: project.Clip, old: project.Clip, captions: Vec<CaptionOf>, may_change: bool) -> Option<Vec<CaptionOf>> {
+/// Gives the clip `c` of a voice what belongs to the take `media` that it plays now, and keeps what belongs to `old`, the
+/// same clip with the take `before`, and its `captions`. Answers the captions that are to come back. What a person set stays
+/// for an agent.
+priv fn take_own(mut c: project.Clip, old: project.Clip, media: str, before: str, captions: Vec<CaptionOf>, may_change: bool) -> Vec<CaptionOf> {
     let all = owns_of(old)
-    let media = source_of(c)
-    let before = source_of(old)
     let back = all.find_index({ one => one.media == media })
     let volume = volume_channel(old)
     let own: Option<Own> = .None
     if back is .Some(i) { own = .Some(all[i].clone()) }
     all.retain({ one => one.media != media && one.media != before })
-    all.push(Own { media: before, volume: volume.clone(), captions: captions.clone() })
+    all.push(Own { media: before.clone(), volume: volume.clone(), captions: captions.clone() })
     if owns_value(all) is .Some(value) { c.params.set(OWN, move value) }
     if may_change {
         let new: Option<project.Channel> = .None
         if own is .Some(one) { new = one.volume.clone() } else if volume is .Some(channel) { new = .Some(with_length(old, channel, c.duration)) }
         if new != volume { c = with_volume_keys(c, new ?? project.Channel {}) }
     }
-    if own is .Some(one) { .Some(one.captions.clone()) } else { .None }
+    if own is .Some(one) { one.captions.clone() } else { [] }
 }
 
 /// The volume of a take for another one that is as long as `length`: it fades out at the end of that, and what was drawn
@@ -114,7 +112,7 @@ priv fn with_length(old: project.Clip, channel: project.Channel, length: tempo.T
 }
 
 /// Puts the captions of a take back over its clip, each on its track, or all of a track that is gone or full on a new one.
-priv fn put_captions(mut b: Bench, id: str, all: Vec<CaptionOf>) fails { No } {
+priv fn bring_back(mut b: Bench, id: str, all: Vec<CaptionOf>) fails { No } {
     let start = start_on(b, id)
     let made: Map<str, str> = Map.new()
     for one in all {
