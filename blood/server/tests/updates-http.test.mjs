@@ -68,6 +68,12 @@ test("it waits for what is under way, says for what, and goes on by itself", TIM
 	it.busy = [];
 	endSlow();
 	await call;
+	// A page says where the person is after each press: no AI works then.
+	const where = fetch(`${at}/agent/at`, { method: "POST", body: "{}" });
+	await sleep(60);
+	assert.deepEqual((await ask()).taking.waits, ["export"]);
+	endSlow();
+	await where;
 	await ask({ hold: "export", page: "tab-1", on: false });
 	await until(async () => (await ask()).taking.waits.join() === "export", "the export of the other page");
 	assert.ok(it.rests > 1, "nothing long begins while it waits");

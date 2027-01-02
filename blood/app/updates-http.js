@@ -45,7 +45,8 @@ export function busyBy() {
 			handlers.map((handle) => async (request, response) => {
 				const [, top, ...rest] = new URL(request.url, "http://server").pathname.split("/");
 				// A project that is downloaded as one file is no small thing either.
-				const what = NO_WORK.includes(top) ? null : request.method !== "GET" && request.method !== "HEAD" ? (WORK[top] ?? "work") : rest.at(-1) === "file" ? "file" : null;
+				// Where the person is (agent-http.js) is told after each press, and is no work of an AI.
+				const what = NO_WORK.includes(top) || (top === "agent" && rest[0] === "at") ? null : request.method !== "GET" && request.method !== "HEAD" ? (WORK[top] ?? "work") : rest.at(-1) === "file" ? "file" : null;
 				if (!what) return handle(request, response);
 				under.set(what, (under.get(what) ?? 0) + 1);
 				try {
