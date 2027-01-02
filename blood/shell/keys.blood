@@ -56,6 +56,8 @@ pub fn own_keys() -> Vec<Bind> {
         bind("group", ["ctrl+g"]), bind("ungroup", ["ctrl+shift+g"])
         bind("compound", ["alt+g"]), bind("uncompound", ["alt+shift+g"])
         bind("transition", ["t"]), bind("freeze", []), bind("hide-clips", []), bind("sound-apart", [])
+        // Menus have these. Whoever does them often gives them a key.
+        bind("close-here", []), bind("slow-here", []), bind("into-space", []), bind("cover", [])
         bind("note", ["m"]), bind("next-note", ["shift+m"]), bind("previous-note", ["ctrl+shift+m"])
         bind("record", ["shift+r"]), bind("script", []), bind("lanes", ["u"])
         bind("next-cut", ["down"]), bind("previous-cut", ["up"])
@@ -278,6 +280,7 @@ pub fn tool_name(tool: str) -> str {
         "close-left" => "Delete left and close the gap", "close-right" => "Delete right and close the gap", "clear-marks" => "Clear In and Out"
         "compound" => "Make a compound clip", "uncompound" => "Take the compound clip apart", "transition" => "Transition at the nearest cut"
         "freeze" => "Freeze frame", "hide-clips" => "Hide or show the clips", "sound-apart" => "Detach the sound or put it back"
+        "close-here" => "Close the gap here", "slow-here" => "Slow down here", "into-space" => "Put in a 3D scene", "cover" => "Make a cover"
         "second-back" => "Back one second", "second-on" => "On one second", "seconds-back" => "Back five seconds", "seconds-on" => "On five seconds"
         "select-all" => "Select all", "deselect" => "Select nothing"
         "select-after-here" => "Select from playhead on these tracks", "select-before-here" => "Select up to playhead on these tracks"
