@@ -306,7 +306,7 @@ export function changesCard(surface) {
 		if (what.length > LINES) words.push(say(`and ${what.length - LINES} more`, `dan ${what.length - LINES} lagi`));
 		const buttons =
 			asks === keyOfRow(row)
-				? [answer(say("Leave it", "Biarkan"), () => ask(row)), answer(say("Undo both", "Batalkan semua"), () => undo(row), true)]
+				? [answer(say("Leave it", "Biarkan"), () => ask(row)), answer(say("Undo both", "Batalkan keduanya"), () => undo(row), true)]
 				: [answer(say("Undo", "Batalkan"), () => (row.mine ? ask(row) : undo(row))), answer(say("Keep", "Pakai"), () => keep([row]), true)];
 		if (asks === keyOfRow(row)) words.push(say("You changed it too. Your change goes as well.", "Kamu juga mengubahnya. Perubahanmu ikut hilang."));
 		const made = make("li", {}, see, ...words.map((textContent) => make("p", { textContent })), make("div", { className: "buttons" }, ...buttons));
