@@ -184,6 +184,11 @@ try {
 		t.check(bad.length === 0 && twice(out.reads) && out.notes.length === 0, "so does each of an export", `${bad.length} of ${out.written.length} wrong ${JSON.stringify(bad.slice(0, 3))}, read ${JSON.stringify(out.reads)}`);
 	});
 
+	await part("a text at rest", async () => {
+		const out = await ask("rested", { text: project({ main: [], overlay: [{ id: "t2", name: "Text", type: "text", hidden: false, elements: [text("words", 0, 3, "GREEN")] }] }), files });
+		t.check(out === null || (out.played === true && out.rested === false), "without a graphics card a text is painted as in an export once the film is stopped", out ? JSON.stringify(out) : "this computer has a card");
+	});
+
 	await part("sizes of texts", async () => {
 		// Bold letters of 10 steps are 40 pixels high in a film of 360; they stand twice as large, which does not count.
 		// The room in a box is given for 15 steps: here it is two thirds of that.

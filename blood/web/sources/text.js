@@ -228,7 +228,7 @@ export class Texts {
 	#seen = null;
 	/** Whether it is painted with the quick pen: see `penOf`. */
 	isQuick = false;
-	/** Whether something was, since it began to move. */
+	/** Whether something ever was. */
 	hasQuick = false;
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;

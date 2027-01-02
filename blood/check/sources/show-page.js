@@ -519,6 +519,43 @@ report.sizes = ({ text, files, clip, times, font, content }) =>
 		})(),
 	);
 
+/**
+ * Stopped, and sent to where it stands before anything was drawn, as the window does it: whether the last text that went to the
+ * card was painted with the quick pen while it played, and whether it is once it rests. Null on a computer with a card.
+ */
+report.rested = ({ text, files }) =>
+	limited(
+		(async () => {
+			const info = (await navigator.gpu.requestAdapter())?.info;
+			if (!info?.isFallbackAdapter) return null;
+			const { copyExternalImageToTexture } = GPUQueue.prototype;
+			let isQuick = null;
+			GPUQueue.prototype.copyExternalImageToTexture = function (from, ...rest) {
+				const ink = from.source instanceof OffscreenCanvas || from.source instanceof HTMLCanvasElement ? from.source.getContext("2d") : null;
+				if (ink) isQuick = ink.getContextAttributes().willReadFrequently;
+				return copyExternalImageToTexture.call(this, from, ...rest);
+			};
+			const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
+			const made = openFilm(await module(), text, { files });
+			const second = await Show.open({ canvas, film: made, address });
+			const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+			try {
+				second.at(0);
+				await wait(600);
+				await second.play(0);
+				await wait(500);
+				const played = isQuick;
+				second.at(second.stop());
+				await wait(1200);
+				return { played, rested: isQuick };
+			} finally {
+				GPUQueue.prototype.copyExternalImageToTexture = copyExternalImageToTexture;
+				second.close();
+				made.close();
+			}
+		})(),
+	);
+
 /** Where points of a colour lie in a picture, as shares of it: `[left, top, right, bottom]`. */
 function placeOf({ width, height, data }, isIt) {
 	const box = [width, height, 0, 0];

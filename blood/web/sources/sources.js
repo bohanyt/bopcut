@@ -118,8 +118,8 @@ export class Sources {
 		this.videos.pace = name;
 		if (this.threeD) this.threeD.isQuick = this.#isQuick && name !== "still";
 		for (const painter of painters) {
+			// What was painted quickly is there until the next picture is drawn, and that may be one of another pace: so it stays noted.
 			painter.isQuick = this.#isQuick && name !== "still";
-			if (!painter.isQuick) painter.hasQuick = false;
 		}
 		return isOther;
 	}
