@@ -1,6 +1,13 @@
 try-w1-arrive2 6b3188ba38c7152a6aa98a6c8ac635ca1b532308 running 2027-01-02T08:41:00Z -
+not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 28s
 green packages beside the page 0s
 green native shell editor 60s
 green build page module 148s
 green build server modules 16s
+green pack for a website 1s
+green exports 0s
+green layout 0s
+green wants 0s
+green frames without a page 0s
+green page test 2s
