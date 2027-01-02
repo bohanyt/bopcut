@@ -11,3 +11,4 @@ green frames without a page 1s
 green scripts 68s
 green page test 2s
 green subject daily 30s
+green subject menu 11s
