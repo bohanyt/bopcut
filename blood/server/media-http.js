@@ -305,7 +305,7 @@ async function takeFile(request, response, agents, project, asked) {
 	try {
 		await store(request, part);
 	} catch (error) {
-		await rm(part, { force: true }).catch(() => {});
+		await files.drop(project, part);
 		// A page that left in the middle: what came is gone, and nobody is there to hear it.
 		if (error.left) return response.destroy();
 		return refused(error.code === "ENOSPC" ? 507 : 503, error.code === "ENOSPC" ? "full" : "trouble", whyNotWritten(error));

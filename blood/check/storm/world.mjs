@@ -396,7 +396,7 @@ export class World {
 
 	async filesAgree() {
 		// One that was just dropped may still be on its way.
-		for (let i = 0; i < 40 && readdirSync(`${this.data}/projects/${this.id}/media`).some((name) => name.includes(`-${this.server.pid}-`)); i += 1) await later(100);
+		for (let i = 0; i < 80 && readdirSync(`${this.data}/projects/${this.id}/media`).some((name) => name.includes(`-${this.server.pid}-`)); i += 1) await later(100);
 		const { files = [] } = await (await fetch(`${this.at}/media/${this.id}`)).json();
 		const missing = files.filter((file) => file.missing);
 		if (missing.length) throw new Fault("a file is missing", missing.map(({ id }) => id).join(", "));

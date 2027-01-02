@@ -22,6 +22,8 @@ import { alike, copyOne, shareOne } from "./same.js";
 import { Coming, sentName } from "./unfinished.js";
 
 const FOLDERS = ".folders.json";
+/** How long a file that can't be taken away waits for the next try, in milliseconds. */
+const AGAIN = 2000;
 /** The largest folder of newer files that is looked through. */
 const NEWER = { files: 2000, deep: 8 };
 /** What a file is, by its ending: for a list of a folder. What is brought in is read by ffprobe. */
@@ -522,8 +524,35 @@ export class Files {
 	async drop(project, path) {
 		const real = await realpath(path).catch(() => null);
 		if (!real || !below(await this.own(project), real)) return;
-		await rm(real, { force: true });
-		this.coming.ends(project, basename(real));
+		await this.#away(project, real);
+	}
+
+	/** The files that could not be taken away yet, by their paths, and the timer that tries again: it is set while there are some. */
+	#owed = new Map();
+	#again = null;
+
+	async #away(project, path) {
+		try {
+			await rm(path, { force: true });
+		} catch {
+			// The disk can't be written to now, or another program reads the file.
+			this.#owed.set(path, project);
+			this.#again ??= setTimeout(() => this.#tryAgain(), AGAIN);
+			this.#again.unref?.();
+			return;
+		}
+		this.#owed.delete(path);
+		this.coming.ends(project, basename(path));
+	}
+
+	async #tryAgain() {
+		this.#again = null;
+		for (const [path, project] of [...this.#owed]) {
+			// Somebody took it into the list meanwhile.
+			const isListed = (this.outside.kept(project, "media")?.files ?? []).some((file) => basename(String(file.path)) === basename(path));
+			if (isListed) this.#owed.delete(path);
+			else await this.#away(project, path);
+		}
 	}
 
 	/** The project's own folder for files, where it really is. */

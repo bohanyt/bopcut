@@ -1,7 +1,7 @@
 // A server that is ended hard in the middle of a file: the next one takes away what was half done, and nothing else.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Files } from "../files.js";
@@ -68,4 +68,20 @@ test("drafts of small files and of a save go when the project is opened", async 
 	await clearDrafts(folder);
 	await store.close();
 	assert.deepEqual([...readdirSync(folder), ...readdirSync(`${folder}/kept`)].filter((name) => name.endsWith(".new")), [`media.json.${THERE}-3.new`]);
+});
+
+test("a file that can't be taken away now goes as soon as it can", { timeout: 10000 }, async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	const files = new Files({ root, outside });
+	const part = await files.place("p");
+	// A folder with something in it can't be removed as a file, like one on a disk nobody may write to.
+	mkdirSync(part);
+	writeFileSync(join(part, "x"), "");
+	await files.drop("p", part);
+	assert.ok(existsSync(part));
+	renameSync(part, `${root}/elsewhere`);
+	writeFileSync(part, "x");
+	for (let i = 0; i < 80 && existsSync(part); i += 1) await new Promise((done) => setTimeout(done, 50));
+	assert.ok(!existsSync(part));
 });
