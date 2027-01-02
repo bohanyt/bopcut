@@ -18,4 +18,49 @@ green subject daily-film 74s
 green subject chrome 12s
 green host modules 192s
 green subject titles 49s
+red host 40s
+    ! not ok 24 - a 16 MB file opens in under 0.5 s
+    ! error: 'the best of 6 was 573 ms'
+    ! --- FAILED: the host on the module of the checks
+    ---- log
+    | # Subtest: what is kept of a history has a limit, and makes room for itself where nothing is lost
+    | ok 23 - what is kept of a history has a limit, and makes room for itself where nothing is lost
+    |   ---
+    |   duration_ms: 21.403122
+    |   type: 'test'
+    |   ...
+    | # 15.6 MB opened in 1333, 902, 629, 731, 636, 573 ms; memory 251 MB (16.1 times the file, 16 times reserved); the module grew it 0 times itself
+    | # without: 3516 ms, the module grew its memory 1 time(s) by itself
+    | # new module and 101 calls played in 1438 ms
+    | # 10000 clips, each 0 ticks on the next: a writer opened in 361 ms, a log in 738 ms; a step 0.32 ms at least, 0.47 ms in the middle
+    | # 10000 clips, each 20 ticks on the next: a writer opened in 296 ms, a log in 736 ms; a step 0.79 ms at least, 0.88 ms in the middle
+    | # Subtest: a 16 MB file opens in under 0.5 s
+    | not ok 24 - a 16 MB file opens in under 0.5 s
+    |   ---
+    |   duration_ms: 6003.198628
+    |   type: 'test'
+    |   location: 'host/blood/web/host/tests/memory.test.mjs:11:1'
+    |   failureType: 'testCodeFailure'
+    |   error: 'the best of 6 was 573 ms'
+    |   code: 'ERR_ASSERTION'
+    |   name: 'AssertionError'
+    |   expected: true
+    |   actual: false
+    |   operator: '=='
+    |   stack: |-
+    |     TestContext.<anonymous> (file://host/blood/web/host/tests/memory.test.mjs:31:9)
+    |     Test.runInAsyncScope (node:async_hooks:214:14)
+    |     Test.run (node:internal/test_runner/test:1047:25)
+    |     Test.start (node:internal/test_runner/test:944:17)
+    |     startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+    |   ...
+    | # Subtest: without memory grown ahead the same file opens slower
+    | ok 25 - without memory grown ahead the same file opens slower
+    |   ---
+    |   duration_ms: 4200.482935
+    |   type: 'test'
+    |   ...
+    | # Subtest: a trap on a 16 MB project: the journal plays in under two seconds
+    | ok 26 - a trap on a 16 MB project: the journal plays in under two seconds
+    |   ---
 note not run here, though their files changed: blood-fonts
