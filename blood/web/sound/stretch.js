@@ -61,8 +61,8 @@ export function heard(points) {
  */
 export function spans(points, seconds, frames, rate) {
 	const all = heard(points).map((span) => ({ ...span, ...played(points, Math.max(seconds, span.from), Math.min(seconds + frames / rate, span.to)) }));
-	// Nothing is left out: the window is read as a whole.
-	if (all.length === 1) return [{ ...all[0], first: 0, count: frames }];
+	// Nothing is left out: the window is read as a whole. One that the sound only touches plays nothing of it.
+	if (all.length === 1) return all[0].low <= all[0].high ? [{ ...all[0], first: 0, count: frames }] : [];
 	return all.flatMap((span) => {
 		const first = Math.max(0, Math.ceil((span.from - seconds) * rate - 1e-9));
 		const count = Math.min(frames, Math.ceil((span.to - seconds) * rate - 1e-9)) - first;
