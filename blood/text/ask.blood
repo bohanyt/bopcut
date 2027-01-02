@@ -89,6 +89,30 @@ priv fn in_time(s: project.Scene, wanted: project.Clip -> bool) -> Vec<str> {
     [x.1.clone() for x in found]
 }
 
+/// Those of the clips `ids` for which `wanted` holds, in the order of time. Only they are looked at.
+priv fn among(s: project.Scene, ids: Vec<str>, wanted: project.Clip -> bool) -> Vec<str> {
+    // Two that start together are in the order of the tracks.
+    let found: Vec<(i64, u64, u64, str)> = []
+    let over = s.tracks.overlay.len()
+    for id in ids {
+        let at = s.find_clip(id) ?? continue
+        let c = s.clip_at(at) ?? continue
+        let row = match at.track { .Overlay(i) => i, .Main => over, .Audio(i) => over + 1 + i }
+        if wanted(c) { found.push((c.start.ticks, row, at.index, c.id.clone())) }
+    }
+    found.sort_by({ a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)).then(a.2.cmp(b.2)) })
+    found.dedup_by({ a, b => a.3 == b.3 })
+    [x.3.clone() for x in found]
+}
+
+/// Whether `wanted` holds for any clip.
+priv fn has_clip(s: project.Scene, wanted: project.Clip -> bool) -> bool {
+    for i in 0..s.tracks.overlay.len() { for c in s.tracks.overlay[i].clips { if wanted(c) { return true } } }
+    for c in s.tracks.main.clips { if wanted(c) { return true } }
+    for i in 0..s.tracks.audio.len() { for c in s.tracks.audio[i].clips { if wanted(c) { return true } } }
+    false
+}
+
 priv fn no_text(s: project.Scene, id: str) -> str {
     let ids = ids_of(s, { c => is_text(c) })
     let what = if s.clip(id) is .Some(c) { "The clip \"${id}\" is ${c.content.kind()}, not a text." } else { "There is no clip \"${id}\"." }

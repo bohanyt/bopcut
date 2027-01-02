@@ -30,7 +30,9 @@ pub fn Scene.track_at(s: Scene, place: TrackPlace) -> Option<view Track> {
 }
 
 pub fn Scene.find_track(s: Scene, id: str) -> Option<TrackPlace> {
-    for place in s.track_places() { if s.track_at(place)?.id == id { return .Some(place) } }
+    for i in 0..s.tracks.overlay.len() { if s.tracks.overlay[i].id == id { return .Some(.Overlay(i)) } }
+    if s.tracks.main.id == id { return .Some(.Main) }
+    for i in 0..s.tracks.audio.len() { if s.tracks.audio[i].id == id { return .Some(.Audio(i)) } }
     .None
 }
 

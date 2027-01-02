@@ -164,6 +164,9 @@ priv fn sounding_on(t: project.Track, hides: bool, mut found: Vec<(i64, str)>) {
 /// library are none.
 priv fn sources_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<str>, again: bool) -> Vec<Source> {
     let out: Vec<Source> = []
+    let beats = files_with_beats(p)
+    // Where each file is in the list: a film with one's own voice has a file for every line.
+    let places: Map<str, u64> = Map.new()
     for id in clips {
         let c = s.clip(id) ?? continue
         for v in voices_in(p, c) {
@@ -171,12 +174,13 @@ priv fn sources_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
             if file.is_empty() { continue }
             let part = Stretch { from: std.f64.max(v.part.from, 0.0), to: std.f64.max(v.part.to, 0.0) }
             let alone = v.clip.content is .Sound(_)
-            if out.find_index({ x => x.file == file }) is .Some(i) {
+            if places.lookup(file) is .Some(i) {
                 out[i].plays.push(part)
                 if alone { out[i].alone = true }
             } else {
                 if file_said(ask, file).silent { continue }
-                out.push(Source { file: file.clone(), plays: [part], lacks: [], alone, said: words_known(ask, file), beats: has_beats(p, file) })
+                places.insert(file.clone(), out.len())
+                out.push(Source { file: file.clone(), plays: [part], lacks: [], alone, said: words_known(ask, file), beats: beats.contains(file) })
             }
         }
     }
@@ -193,18 +197,20 @@ priv fn sources_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
     out
 }
 
-/// Whether the song's beats were found, on any clip that plays the file.
-priv fn has_beats(p: project.Project, file: str) -> bool {
+/// The songs whose beats were found, on any clip that plays the file.
+priv fn files_with_beats(p: project.Project) -> Vec<str> {
+    let out: Vec<str> = []
     for s in p.scenes {
         for at in s.clips_where({ c => c.params.get_view("sound.beats").is_some() }) {
             let c = s.clip_at(at) ?? continue
-            if c.media() != .Some(file) { continue }
+            let file = (c.media() ?? continue).clone()
+            if out.contains(file) { continue }
             let .Some(.Json(text)) = c.params.get_view("sound.beats") else { continue }
             let doc = std.json.Doc.parse(text) catch { _bad => continue }
-            if doc.root().get("at") is .Some(list) { if list.is_array() && list.len() > 0 { return true } }
+            if doc.root().get("at") is .Some(list) { if list.is_array() && list.len() > 0 { out.push(file.to_owned()) } }
         }
     }
-    false
+    out
 }
 
 priv fn words_known(ask: std.json.DocNode, file: str) -> u64 {
