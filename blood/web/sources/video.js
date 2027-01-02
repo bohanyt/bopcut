@@ -251,8 +251,11 @@ export class Videos {
 		return this.#files.size;
 	}
 
-	/** The frame of `media` at `ticks` of its own time, for the clip `clip`. */
-	frame(clip, media, ticks) {
+	/**
+	 * The frame of `media` at `ticks` of its own time, for the clip `clip`. `isPaired`: it goes with a frame of another file, of the same
+	 * moment. Read by their bytes the two would come one after the other, so they are sent as ever.
+	 */
+	frame(clip, media, ticks, isPaired = false) {
 		const nth = this.#counts.get(clip) ?? 0;
 		this.#counts.set(clip, nth + 1);
 		const t = Math.max(0, ticks / SECOND);
@@ -260,11 +263,11 @@ export class Videos {
 		const file = this.#file(media);
 		const light = this.#lightFor(file);
 		if (light) {
-			const source = this.#either(key, file, light, t);
+			const source = this.#either(key, file, light, t, isPaired);
 			if (!source && file.state !== "broken") this.late++;
 			return source;
 		}
-		const reader = this.#ask(key, file, t);
+		const reader = this.#ask(key, file, t, isPaired);
 		if (!reader.source.image && file.state !== "broken" && reader.badUntil === null) this.late++;
 		if (this.#exact) {
 			if (reader.exactFor === t) return reader.source.image ? reader.source : null;
@@ -337,22 +340,22 @@ export class Videos {
 	}
 
 	/** The frame of a file with a light copy: of the one that is nearer to the time, and at rest of the file itself. */
-	#either(key, file, light, t) {
+	#either(key, file, light, t, isPaired) {
 		let own = this.#readers.get(key);
 		let small = this.#readers.get(lightOf(key));
 		if (this.pace === "still") {
-			own = this.#ask(key, file, t);
+			own = this.#ask(key, file, t, isPaired);
 			// Until it has its frame, the light copy goes on.
 			own.leans = !!small && own.exactFor !== t;
-			if (own.leans) this.#ask(lightOf(key), light, t);
-		} else if (this.pace === "jump" && own && holds(own, t)) this.#ask(key, file, t);
+			if (own.leans) this.#ask(lightOf(key), light, t, isPaired);
+		} else if (this.pace === "jump" && own && holds(own, t)) this.#ask(key, file, t, isPaired);
 		else {
 			// Where the file was on its way to is left again: it would only take the time of the light copy.
 			if (this.pace === "jump" && own && own.exactFor !== own.want) this.#stop(own);
-			small = this.#ask(lightOf(key), light, t);
+			small = this.#ask(lightOf(key), light, t, isPaired);
 			if (this.pace === "play" && own) {
 				// It goes on until the copy has caught up, and then lets go: of a large picture it holds a lot.
-				if (small.exactFor !== t) this.#ask(key, file, t);
+				if (small.exactFor !== t) this.#ask(key, file, t, isPaired);
 				else {
 					this.#let(own);
 					this.#readers.delete(key);
@@ -365,7 +368,7 @@ export class Videos {
 	}
 
 	/** The reader of `key`, brought to a time. */
-	#ask(key, file, t) {
+	#ask(key, file, t, isPaired) {
 		let reader = this.#readers.get(key);
 		if (!reader) {
 			reader = newReader(file);
@@ -380,6 +383,7 @@ export class Videos {
 			if (this.pace === "play" && t !== reader.last) reader.speed += 0.2 * (Math.min(100, Math.max(0, (1000 * (t - reader.last)) / Math.max(1, nowMs() - reader.asked))) - reader.speed);
 		}
 		reader.isWarm = false;
+		reader.isPaired = isPaired;
 		reader.step = reader.last === null ? 0 : Math.min(JUMP, Math.max(0, t - reader.last));
 		reader.last = t;
 		reader.want = t;
@@ -779,18 +783,18 @@ export class Videos {
 	#readNext(reader) {
 		const { have, want, step, shown } = reader;
 		const next = have.findLast((one) => one.timestamp <= want + step + SOON);
-		if (next && next.timestamp > want + SOON && next.timestamp !== shown && next.timestamp !== reader.ready?.timestamp && this.#canRead(next)) this.#read(reader, next);
+		if (next && next.timestamp > want + SOON && next.timestamp !== shown && next.timestamp !== reader.ready?.timestamp && this.#canRead(reader, next)) this.#read(reader, next);
 	}
 
 	/** Whether a frame shows by its bytes now. */
-	#canRead(sample) {
-		return this.readsBytes && this.#pace !== "still" && OPAQUE.includes(sample.format) && isPlain(sample);
+	#canRead(reader, sample) {
+		return this.readsBytes && !reader.isPaired && this.#pace !== "still" && OPAQUE.includes(sample.format) && isPlain(sample);
 	}
 
 	#show(reader, sample) {
 		if (reader.shown === sample.timestamp && reader.source.image) return;
 		const source = reader.source;
-		if (this.#canRead(sample)) {
+		if (this.#canRead(reader, sample)) {
 			if (reader.ready?.timestamp === sample.timestamp) this.#take(reader);
 			else this.#read(reader, sample);
 			return;
@@ -1218,6 +1222,8 @@ function newReader(file) {
 		/** The bytes of a frame are on their way, or are there and it does not show yet; and the room of the last ones, for the next. */
 		reading: false,
 		ready: null,
+		/** Its frame goes with one of another file. */
+		isPaired: false,
 		/** How far it went on the last time. */
 		step: 0,
 		spare: null,

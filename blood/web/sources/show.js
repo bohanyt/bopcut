@@ -300,6 +300,11 @@ export class Show {
 		return this.#spares.isBehind;
 	}
 
+	/** Whether nothing the last picture asked for is on its way any more. What can't come at all, like a file that is gone, is not waited for. */
+	get isSettled() {
+		return !this.#sources.videos.late && !this.#sources.waiting;
+	}
+
 	/** What is not as it should be, in plain words: `{ name, problem }`. */
 	get notes() {
 		return [...this.#sources.notes, ...this.#mix.notes];

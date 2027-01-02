@@ -152,7 +152,7 @@ export class Sources {
 				return source;
 			}
 			case "video":
-				return this.#whole(read, this.#frame(read.clip, read, read.width !== null && !isCutInTime(read)));
+				return this.#whole(read, this.#frame(read.clip, read, read.width !== null, isCutInTime(read)));
 			case "image":
 				return this.#whole(read, this.pictures.source("media", read.name, read.seconds, this.#exact, read, this.scale));
 			case "sticker":
@@ -167,14 +167,14 @@ export class Sources {
 
 	/**
 	 * The frame of a video. While the film plays and it is late, the picture of the file that is nearest to its time shows
-	 * in its place, of those that are here. `mayStand` is false where that would not do: a cutout that goes with the time
-	 * would cut another picture, and one nobody has said the size of would stand as small as it is.
+	 * in its place, of those that are here. Not where that would not do: a cutout that goes with the time (`isCut`)
+	 * would cut another picture, and one nobody has said the size of (`hasSize`) would stand as small as it is.
 	 */
-	#frame(clip, { name, time }, mayStand = true) {
+	#frame(clip, { name, time }, hasSize = true, isCut = false) {
 		const ticks = time ?? 0;
 		const { late } = this.videos;
-		const frame = this.videos.frame(clip, name, ticks);
-		if (frame || this.#exact || !this.standsIn || !mayStand || this.videos.late === late) return frame;
+		const frame = this.videos.frame(clip, name, ticks, isCut);
+		if (frame || this.#exact || !this.standsIn || !hasSize || isCut || this.videos.late === late) return frame;
 		const shown = this.videos.nearest(name, ticks);
 		const small = this.#near?.(name, ticks / SECOND) ?? null;
 		const off = (one) => (one ? Math.abs(one.seconds - ticks / SECOND) : Infinity);

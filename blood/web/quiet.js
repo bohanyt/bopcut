@@ -22,8 +22,8 @@ export function pictureCame() {
 }
 setTimeout(wakeSoon, OPENS + 100);
 
-/** Whether the preview has what it opened for, or never will. */
-export const isOpen = () => hasPicture || performance.now() > OPENS;
+/** Whether the preview has what it opened for, or never will. With nothing on the timeline there is nothing to wait for. */
+export const isOpen = () => hasPicture || !report()?.clips || performance.now() > OPENS;
 
 /** Waits while `isIn()` says that it would be in the way, and looks again now and then. */
 export async function waitWhile(isIn) {

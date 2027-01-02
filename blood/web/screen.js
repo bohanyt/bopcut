@@ -312,9 +312,8 @@ export class Screen {
 	#hear({ kind }) {
 		if (kind === "picture") {
 			this.#measure();
-			const { left } = (!this.#isSeen && this.#show?.stats) || {};
 			// The page starts with a project in which there is nothing.
-			if (left && left.sources + left.spaces === 0 && this.#film?.seconds > 0) {
+			if (!this.#isSeen && this.#show?.isSettled && this.#film?.seconds > 0) {
 				this.#isSeen = true;
 				pictureCame();
 			}
