@@ -26,6 +26,9 @@ priv fn stretched(old: project.Params, new: project.Params, key: str) -> f64 {
 priv fn with_captions(ask: std.json.DocNode, p: project.Project, reply: feature.Reply) -> feature.Reply {
     let .Does { label, edits, values } = reply else { return reply.clone() }
     let s = feature.scene_of(ask, p) ?? return reply.clone()
+    // Of several that are selected only one may have had to change: it goes alone all the same.
+    let chosen = animation.picked(ask, s) catch { _wrong => return reply.clone() }
+    if chosen.len() > 1 { return reply.clone() }
     let about = ""
     for e in edits {
         let .In { scene, edit: .SetClip { id, change } } = e else { return reply.clone() }

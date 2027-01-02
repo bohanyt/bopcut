@@ -53,3 +53,23 @@ test "a caption with keyframes for its place goes alone" {
     let _ = hand(mut c, "drag", r#"{"clip":"one","at":0.5,"dx":0,"dy":-400,"captions":true}"#)
     assert heights(c).contains("two 498")
 }
+
+/// Types a number into the tab with these clips selected.
+priv fn typed_for(mut c: project.Client, clips: str, key: str, value: str) {
+    let doc = std.json.Doc.parse("{\"place\":\"settings\",\"key\":\"$key\",\"clips\":[$clips],\"at\":0}") catch { _bad => return }
+    let _ = ran(mut c, call("typed", doc.root(), value, c.project))
+}
+
+test "of several captions that are selected only those move, also when one is there already or is locked" {
+    for other in ["own", "shut"] {
+        let c = row_of_captions()
+        // "own" is at 448 before.
+        typed_for(mut c, "\"two\",\"$other\"", "y", "448")
+        assert heights(c) == "one 448, two 448, own 448, shut 448"
+        typed_for(mut c, "\"two\",\"$other\"", "y", "300")
+        assert number(c, "one", "transform.positionY") == 448.0
+    }
+    let c = row_of_captions()
+    typed_for(mut c, "\"two\"", "y", "398")
+    assert heights(c) == "one 348, two 398, own 448, shut 448"
+}
