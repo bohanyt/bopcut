@@ -246,7 +246,7 @@ priv fn own_changes(ask: std.json.DocNode, p: project.Project, after: project.Pr
     c.params = move left
     if old.params.entries_view().any({ e => e.key.starts_with("cutout.") }) { lost.push("its cutout (cutout.make)") }
     if !steadied(old).is_empty() { lost.push("its steadying (place.stabilize)") }
-    if !lost.is_empty() { said.tell("\"${c.id}\" lost ${std.text.join(lost, " and ")}, made for the old file. Send that again for the new one.", "What was measured on the old file is gone: do the cutout, the steadying or the beats again.", "Yang diukur dari file lama hilang: ulangi potong latar, stabilisasi, atau ketukannya.") }
+    if !lost.is_empty() { said.tell("\"${c.id}\" lost ${std.text.join(lost, " and ")}, made for the old file. Send that again for the new one.", "What was measured on the old file is gone: do the cutout, the steadying or the beats again.", "Yang diukur dari file lama hilang: ulangi potong latar, stabilisasi, atau beat-nya.") }
     if animation.field_text(ask, "name")? is .Some(name) { if !name.is_empty() && (c.name.is_empty() || Option.Some(c.name.clone()) == animation.field_text(ask, "was")?) { c.name = name.clone() } } else if c.name == (old.media() ?? "") { c.name = new.media.clone() }
     if old.content is .Image(_) && new.kind == "video" && c.params.flag("muted").is_none() {
         c.params.set("muted", .Flag(true))

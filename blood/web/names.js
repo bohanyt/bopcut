@@ -98,7 +98,7 @@ const NAMES = {
 		"looks is:color-adjust": ["Adjustment", "Penyesuaian"],
 		"looks is:green-screen": ["Chroma key", "Chroma key"],
 		"looks has:green-screen": ["Chroma key", "Chroma key"],
-		"looks mask": ["Mask", "Masker"],
+		"looks mask": ["Mask", "Mask"],
 		"sound volume": ["Volume", "Volume"],
 		"sound clean": ["Enhance voice", ""],
 		"text size": ["Font size", "Ukuran font"],

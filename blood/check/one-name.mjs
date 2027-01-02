@@ -38,6 +38,7 @@ const INDONESIAN = {
 	"duplikat": /\bgandakan/,
 	"update": /\b(perbarui|memperbarui|diperbarui)\b/,
 	"tarik": /\bseret/,
+	"beat": /\bketukan/,
 	"API key": /\bkunci (google|groq|openrouter|untuk|ini|kamu)|\bkuncimu\b/,
 	"bopcut": /\b(server|editor)(nya)?( sedang)? tidak (menjawab|bisa dihubungi)/,
 	"koleksi": /\b(per)?pustaka/,
@@ -110,11 +111,13 @@ const TWO_THINGS = {
 };
 
 /** What a pair stands in: a call that says something, or a row of a table. */
-const SAYS = /\b(?:Say|say|title|hint|button|toggle|field|fold|choice|color|number|curve|easing|shared|setting|item|stop|told|tell|line|share|degrees|tint_line|word|sign_tile|one_of|slider_part|made_slider)\([^"`()]*$|\w"?: \[$|= \[\s*$|(?:=> |= |\[\s*|, |\{ |^\s*)\($/;
+const SAYS = /\b(?:Say|say|title|hint|button|toggle|field|fold|choice|color|number|curve|easing|shared|setting|item|stop|told|tell|line|share|degrees|tint_line|word|sign_tile|one_of|slider_part|made_slider)\([^"`()]*$|\w"?: \[$|^: \[$|= \[\s*$|(?:=> |= |\[\s*|, |\{ |^\s*)\($/;
 /** These have tables of other things. */
 const ELSE = /^(app\/(?!window|setup)|server|feature|core|corecheck|agent|contracts|picture|project|timeline|reel|story)\/|^web\/(space|sources|gpu|host|frame|fonts|player|sound|draw|measure|ui|letters|stickers)\/|^web\/alone\/(store|bundle)\.js|^sound\/(kinds|loudness)\.blood|^editor\/clip_menu\.blood|^shapes\/signs\.blood|^model\/(pose|made|move)\.blood|^app\/tray\.js/;
 
 const LITERAL = /"(?:[^"\\$]|\\.|\$\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\}|\$)*"|`(?:[^`\\$]|\\.|\$\{(?:[^{}]|\{[^{}]*\})*\}|\$)*`/y;
+
+const SINGLE = /'(?:[^'\\\n]|\\.)*'/y;
 
 /** The literals of a source with their places, and what stands between them. Comments are left out. */
 function literalsOf(code) {
@@ -125,6 +128,10 @@ function literalsOf(code) {
 		if (sign === "/" && code[at + 1] === "/" && (at === 0 || /\s/.test(code[at - 1]))) {
 			const end = code.indexOf("\n", at);
 			at = end < 0 ? code.length : end;
+		} else if (sign === "'") {
+			// What stands in these is a sign or a name, never a text, but it may be a quote.
+			SINGLE.lastIndex = at;
+			at += (SINGLE.exec(code)?.[0].length ?? 1) - 1;
 		} else if (sign === '"' || sign === "`") {
 			LITERAL.lastIndex = at;
 			const found = LITERAL.exec(code)?.[0];

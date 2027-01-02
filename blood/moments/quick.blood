@@ -12,8 +12,8 @@ priv const TOOLS: [Tool; 9] = [
     Tool { key: "clean", en: "Clean voice", id: "Jernihkan suara" },
     Tool { key: "captions", en: "Make captions", id: "Buat caption" },
     Tool { key: "duck", en: "Lower music under speech", id: "Kecilkan musik saat bicara" },
-    Tool { key: "beats", en: "Show beats", id: "Tampilkan ketukan" },
-    Tool { key: "cut", en: "Cut to beats", id: "Potong sesuai ketukan" },
+    Tool { key: "beats", en: "Show beats", id: "Tampilkan beat" },
+    Tool { key: "cut", en: "Cut to beats", id: "Potong sesuai beat" },
     Tool { key: "fade", en: "Fade in and out", id: "Fade in dan out" },
 ]
 

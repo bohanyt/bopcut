@@ -224,9 +224,9 @@ async function fill(got) {
 	if (needs.includes("beats")) {
 		note(say("Listening", "Mendengarkan"));
 		const found = await beatsOf(clips[0]);
-		if (!found) throw Error(say("There is no steady beat in it.", "Tidak ada ketukan yang tetap."));
+		if (!found) throw Error(say("There is no steady beat in it.", "Tidak ada beat yang tetap."));
 		Object.assign(fields, { at: found.at, bar: found.bar });
-		if (name === "sound.beats") left = say(`${found.at.length} beats found.`, `${found.at.length} ketukan ditemukan.`);
+		if (name === "sound.beats") left = say(`${found.at.length} beats found.`, `${found.at.length} beat ditemukan.`);
 	}
 	if (needs.includes("wave")) {
 		fields.wave = {};

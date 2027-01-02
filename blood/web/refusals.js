@@ -127,7 +127,7 @@ const LINES = {
 	"The stream can give {1} to {2} s now, not {3} to {4}. Send seconds in that range, or \"last\" for its last seconds.": "Yang bisa diambil dari live ini sekarang detik {1} sampai {2}, bukan {3} sampai {4}.",
 	"A piece of these seconds is missing at the site. Send other seconds.": "Sebagian dari detik ini hilang di situsnya. Pilih detik lain.",
 	"\"{1}\" is no public address: a link has to lead to the open internet.": "\"{1}\" bukan alamat umum: linknya harus ke internet.",
-	"\"url\" is a link that begins with https:// or http://, without a password in it.": "Link harus mulai dengan https:// atau http://, tanpa kata sandi di dalamnya.",
+	"\"url\" is a link that begins with https:// or http://, without a password in it.": "Link harus mulai dengan https:// atau http://, tanpa password di dalamnya.",
 	"{1} answered {2}.": "{1} menjawab {2}.",
 	"{1} sent more than {2} MB.": "{1} mengirim lebih dari {2} MB.",
 	"The link leads from one address to the next without an end.": "Link ini berputar-putar tanpa ujung.",
