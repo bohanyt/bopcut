@@ -3,8 +3,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { appendFile, cp, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 import { test } from "node:test";
 import { Elsewhere } from "../elsewhere.js";
 import { elsewhereHandler } from "../elsewhere-http.js";
@@ -189,6 +192,30 @@ test("files that do not fit are not begun, and one the project lets go of meanwh
 	agents.outside.setKept(id, "media", { files: bin().filter((file) => file.id !== "second") });
 	await over(elsewhere, id);
 	assert.deepEqual([bin().length, (await readdir(own)).length, existsSync(`${media}/second.mp4`)], [1, 1, true]);
+});
+
+test("a file is found as fast when hundreds of projects play theirs from another disk", TIME, async (t) => {
+	const { agents, id, bin, data } = await apart(t, { first: 1000 });
+	const { files } = agents;
+	for (let n = 0; n < 300; n += 1) files.use(`${data}/projects/other-${n}/media`);
+	// The one that came last.
+	const path = `${data}/projects/last/media/film.mp4`;
+	await mkdir(dirname(path), { recursive: true });
+	await writeFile(path, "film");
+	files.use(dirname(path));
+	agents.outside.setKept(id, "media", { files: [...bin(), { id: "last", name: "film.mp4", kind: "video", path }] });
+	const { realpath } = fs;
+	let asked = 0;
+	fs.realpath = (...how) => ((asked += 1), realpath(...how));
+	syncBuiltinESMExports();
+	t.after(() => {
+		fs.realpath = realpath;
+		syncBuiltinESMExports();
+	});
+	assert.equal(await files.find(id, path), path);
+	assert.ok(asked < 10, `${asked} folders were looked up on the disk for one file`);
+	// One project gets no file of another, however it is asked for.
+	await assert.rejects(files.find("another", path), /outside the folders/);
 });
 
 test("a page follows it over HTTP, and nobody else's page begins it", TIME, async (t) => {

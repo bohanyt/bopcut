@@ -346,13 +346,12 @@ export class Files {
 	async find(project, asked, { folder: isFolder = false } = {}) {
 		if (typeof asked !== "string" || !asked.trim() || asked.includes("\0")) throw new Refusal("call", '"path" is where the file is, as "path":"take 1.mp4".');
 		const own = this.outside.copies(project);
-		const places = [...this.#folders, own, ...this.#used];
 		const tried = isAbsolute(asked) ? [asked] : [...this.#folders, own].map((folder) => resolve(folder, asked));
 		let leads = false;
 		for (const path of tried) {
 			const real = await realpath(path).catch(() => null);
 			if (!real) continue;
-			for (const folder of places) {
+			for (const folder of [...this.#folders, own, ...this.#usedFor(path)]) {
 				const at = await realpath(folder).catch(() => null);
 				if (!at || !(real === at || below(at, real))) continue;
 				if (this.#used.includes(folder) && !this.#plays(project, asked, slashes(real))) continue;
@@ -376,6 +375,14 @@ export class Files {
 		const names = (near.length ? near : there).map((one) => `"${one.name}"`);
 		const list = names.length ? ` In them: ${names.slice(0, 12).join(", ")}${names.length > 12 ? ` and ${names.length - 12} more` : ""}.` : "";
 		throw new Refusal("call", `There is no file "${asked}". ${opened}${list}`);
+	}
+
+	/** The folders of `use` that a file can lie in, by its path: each is looked up on a disk that may be slow, and there is one for each project. */
+	#usedFor(path) {
+		const at = slashes(resolve(path));
+		const those = this.#used.filter((folder) => at.startsWith(`${folder}/`));
+		// By another name of the same place.
+		return those.length ? those : this.#used;
 	}
 
 	/** Whether the file `real`, which was asked for as `asked`, is in the bin of this project. */
