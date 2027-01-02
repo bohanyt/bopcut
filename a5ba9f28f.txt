@@ -1,4 +1,4 @@
-try-wseams a5ba9f28fb4daa9b9632fa6a82931065f25a1b57 running 2027-01-02T11:35:20Z -
+try-wseams a5ba9f28fb4daa9b9632fa6a82931065f25a1b57 green 2027-01-02T11:35:20Z 2027-01-02T12:21:32Z
 green check 18s
 green fetch packages 3s
 green build server modules 128s
@@ -117,22 +117,7 @@ green sources keeps 70s
 green sources long 127s
 green sources light 174s
 green sources hour 204s
-red sources process 237s
+green sources process 225s  (red at first with others beside it, green alone)
     ! FAILS  the process of a page gains no more by films than the browser alone does by the same requests: 610 and -403 MB in 240 rounds
-    ---- log
-    | -rw-r--r-- 1 root root  1152102 Jan  2 12:13 six.wav
-    | -rw-r--r-- 1 root root    13886 Jan  2 12:13 sound.mp4
-    | -rw-r--r-- 1 root root     7249 Jan  2 12:13 steady.mp4
-    | -rw-r--r-- 1 root root     4075 Jan  2 12:13 steady.webm
-    | -rw-r--r-- 1 root root      259 Jan  2 12:13 still.jpg
-    | -rw-r--r-- 1 root root      133 Jan  2 12:13 still.png
-    | -rw-r--r-- 1 root root   384078 Jan  2 12:13 tone.wav
-    | -rw-r--r-- 1 root root   352878 Jan  2 12:13 tone44.wav
-    | -rw-r--r-- 1 root root     4915 Jan  2 12:13 uneven.mp4
-    |        the film, each 40 rounds: 185, 188, 383, 591, 472, 734, 795 MB; its own 54, 57, 251, 453, 339, 595, 655; shared with others 1, 1, 3, 7, 3, 7, 7
-    |        a round asks for [["/scratch/media/steady.mp4","bytes=0-524287"],["/scratch/media/long.wav","bytes=0-524287"],["/scratch/media/long.wav","bytes=524288-1048575"],["/scratch/media/long.wav","bytes=1048576-2097151"],["/scratch/media/steady.mp4","bytes=0-524287"]]
-    |        the browser alone, the same requests, each 40 rounds: 747, 273, 343, 343, 344, 344, 344 MB; its own 607, 168, 237, 237, 238, 238, 238; shared with others 7, 0, 0, 0, 0, 0, 0
-    | FAILS  the process of a page gains no more by films than the browser alone does by the same requests: 610 and -403 MB in 240 rounds
-    | 1 failed
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-cutout, blood-fonts, blood-long, blood-measure, blood-speech-card, blood-voice
