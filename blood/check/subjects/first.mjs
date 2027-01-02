@@ -196,6 +196,19 @@ export default async function (page, check) {
 			await page.look("goes-on");
 		});
 
+		await check("on a phone the tabs of the first page stay where they are when one is pressed", async () => {
+			const before = tab.viewportSize();
+			await tab.setViewportSize({ width: 390, height: 844 });
+			await tab.goto(home);
+			const tops = [];
+			for (const name of ["Projects", "From the agent", "Setup"]) {
+				await page.press(name);
+				await page.wait(200);
+				tops.push((await tab.locator('#tabs [role="tab"]').first().boundingBox()).y);
+			}
+			await tab.setViewportSize(before);
+			equal(new Set(tops).size, 1, `places of the tabs: ${tops.join(", ")}`);
+		});
 		await check("the first page says how an AI gets in, with this editor's own address", async () => {
 			await tab.goto(home);
 			await page.press("From the agent");

@@ -202,7 +202,9 @@ body.over::after { content: ""; position: fixed; z-index: 6; inset: 8px; border:
 @media (max-width: 767px) {
 	#top, #tools-row, main { padding-right: 16px; padding-left: 16px; }
 	#line { margin-right: 16px; margin-left: 16px; }
-	#top { gap: 8px; }
+	/* The tabs stay where they are, with one row of it as with two. */
+	#top { gap: 8px; align-content: flex-start; }
+	#tabs { align-self: flex-start; }
 	#top .side { flex-wrap: wrap; gap: 8px; width: 100%; }
 	#top .side:not(:has(#new:not([hidden]))) { width: auto; }
 	#search { flex: 1; }
