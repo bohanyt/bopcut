@@ -255,7 +255,7 @@ priv fn dressed(p: project.Project, s: project.Scene, ids: Vec<str>, look: proje
         // Larger letters go up from the lower edge.
         let new = c.to_owned()
         wear(mut new.params, look, whole)
-        stay_low(c, mut new, frame)
+        stay_low(s, c, mut new, frame)
         if new.params.number(DOWN) is .Some(y) { if c.params.number(DOWN) != .Some(y) { edits.push(project.Edit.set_param(s.id, c.id, DOWN, .Some(.Number(y)))) } }
     }
     edits

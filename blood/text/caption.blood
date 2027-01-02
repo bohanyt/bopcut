@@ -492,7 +492,7 @@ priv fn look_kept(s: project.Scene, gone: Vec<str>, move asked: Asked, frame: pr
         let c = s.clip(id) ?? continue
         if !is_caption(c) { continue }
         let look = project.Params.new()
-        let is_low = stands_low(c, frame)
+        let is_low = stands_low(c, frame) || stands_on_seam(s, c, frame)
         for e in c.params.entries_view() {
             if e.key == "content" || e.key == WORN || (e.key == DOWN && is_low) { continue }
             look.set(e.key, e.value.clone())
