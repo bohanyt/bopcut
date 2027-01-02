@@ -67,6 +67,7 @@ import { Films, shownFilm } from "./films.js";
 import { drawn } from "./timeline-picture.js";
 import { loadWants } from "./wants.js";
 import { Older } from "./older.js";
+import { Elsewhere } from "./elsewhere.js";
 import { fetchPicture } from "./web-picture.js";
 import { LARGEST_LOTTIE, lottieFacts } from "../web/sources/lottie-facts.js";
 
@@ -701,6 +702,8 @@ export class Agents {
 		this.people = new People();
 		// The projects of the editor before this one (older.js).
 		this.older = new Older(this);
+		// What lies on another disk of any project (elsewhere.js).
+		this.elsewhere = new Elsewhere(this);
 		if (wants.of("habits.gather").size) rooms.learnWith?.(this.people, (project) => this.#learn(project));
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
@@ -1021,7 +1024,7 @@ export class Agents {
 		this.links.close();
 		this.sounds.close();
 		this.fonts.close();
-		const ends = [this.small.close(), this.templates.idle(), ...running.map(({ done }) => done)];
+		const ends = [this.small.close(), this.elsewhere.close(), this.templates.idle(), ...running.map(({ done }) => done)];
 		for (const [key, place] of [...this.#places]) {
 			if (place.busy) ends.push(place.queue);
 			else this.#drop(key);
@@ -1086,16 +1089,17 @@ export class Agents {
 
 	/** `takeover`: brings a project of the editor before this one in, and goes on in it. */
 	async #takeover(op) {
-		const { do: _, id, newer = false, ...more } = op;
+		const { do: _, id, newer = false, copy = false, ...more } = op;
 		const unknown = Object.keys(more)[0];
-		const asks = '"takeover" takes "id", the id or the folder of a project in the older editor, and "newer":true for one that changed there since.';
+		const asks = '"takeover" takes "id", the id or the folder of a project in the older editor, "newer":true for one that changed there since, and "copy":true to copy files that lie on another disk.';
 		if (!unknown && id === undefined) {
-			const { projects } = await this.older.look();
+			const first = await this.older.look();
+			const { projects } = first.seeking ? await this.older.look({ waits: true }) : first;
 			const nameOf = ({ id, folder }) => (projects.filter((one) => one.id === id).length > 1 ? JSON.stringify(folder) : id);
 			const some = projects.slice(0, 40).map((one) => `${nameOf(one)} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}`);
 			return no([asks, projects.length ? `These are there and not here, the newest first:` : "None is there that is not here.", ...some, ...(projects.length > 40 ? [`and ${projects.length - 40} more`] : [])].join("\n"), { do: "takeover" });
 		}
-		if (unknown || typeof id !== "string" || !id.trim() || typeof newer !== "boolean") return no(asks, { do: "takeover" });
+		if (unknown || typeof id !== "string" || !id.trim() || [newer, copy].some((one) => typeof one !== "boolean")) return no(asks, { do: "takeover" });
 		const { id: project, made, newer: isNewer, missing = [], fonts = [], unknown: undrawn = [], rules } = await this.older.take(id.trim(), { newer });
 		const lacks = [
 			...(missing.length ? [`Files that are missing there too: ${missing.map((name) => JSON.stringify(name)).join(", ")}.`] : []),
@@ -1103,12 +1107,26 @@ export class Agents {
 			...(undrawn.length ? [`Not drawn here: ${undrawn.join(", ")}.`] : []),
 			...(rules ? [`The rules there were not all taken over: ${rules}`] : []),
 		];
+		// "340 MB in 3 files"
+		const room = ({ bytes, files }) => `${Math.ceil(bytes / 1e6)} MB in ${files} file${files === 1 ? "" : "s"}`;
+		const apart = async () => {
+			try {
+				const now = await (copy ? this.elsewhere.start(project) : this.elsewhere.of(project));
+				if (now.copying) return [`Its files on another disk are copied here now, and it can be edited meanwhile: ${Math.floor((now.copying.copied / (now.copying.bytes || 1)) * 100)}% of ${room(now.copying)}. The same call says how far it is.`];
+				if (!now.files) return copy && !missing.length ? ["All its files are here."] : [];
+				return [`${room(now)} are played from another disk, and are missing when that is gone.${copy ? "" : ' "copy":true copies them here.'}`];
+			} catch (error) {
+				if (error?.name !== "Refusal") throw error;
+				return [`Nothing was copied: ${error.message}`];
+			}
+		};
+		const files = await apart();
 		const how = {
 			new: "It is here now.",
 			over: "The newer one took the place of the one here, which is among its earlier versions.",
 			beside: "The one here was edited, so the newer one came in beside it.",
 		}[made] ?? (isNewer ? 'It was here already and nothing was made. It changed in the older editor since: "newer":true brings that.' : "It was here already and nothing was made.");
-		return { ok: true, do: "takeover", got: { project, made: made || false, ...(isNewer && { newer: true }), ...(missing.length && { missing }), ...(fonts.length && { fonts }) }, text: [how, ...lacks, ...(made && !lacks.length ? ["Nothing is missing."] : [])].join(" ") };
+		return { ok: true, do: "takeover", got: { project, made: made || false, ...(isNewer && { newer: true }), ...(missing.length && { missing }), ...(fonts.length && { fonts }) }, text: [how, ...lacks, ...(made && !lacks.length ? ["Nothing is missing."] : []), ...files].join(" ") };
 	}
 
 	// An agent's seat at a project
@@ -1147,7 +1165,7 @@ export class Agents {
 		const running = [...this.#jobs].filter(([key, { over }]) => !over && (key.startsWith(`fetch ${project} `) || key.startsWith(`full ${project} `))).map(([, job]) => job);
 		for (const { end } of running) end.abort();
 		// What has just arrived would be put into a folder that is gone.
-		await within(Promise.all(running.map(({ done }) => done)), ENDS_WITHIN);
+		await within(Promise.all([this.elsewhere.stop(project), ...running.map(({ done }) => done)]), ENDS_WITHIN);
 		await this.rooms.remove(project);
 		for (const key of this.#missed.keys()) if (key.startsWith(`full ${project} `)) this.#missed.delete(key);
 		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
