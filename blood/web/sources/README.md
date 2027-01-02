@@ -79,7 +79,7 @@ show.close();
 
 A key that is held and a playhead that is pulled ask for more pictures than a slow computer draws. `follow(seconds)` only writes down the newest place (`time` is that at once); `chase.js` draws it with the next frame of the screen, and not before the card is done with the picture before. So nothing queues up, and of the places in between none is begun. A picture that takes the page more than 8 ms is drawn after that frame of the screen, so that the time and the playhead are seen first.
 
-Where a whole picture takes more than 40 ms with the card, those on the way have no motion blur, which can be 32 pictures of a 3D scene for one. 200 ms after the last one it is drawn whole. Everything else is the same, and so is its size: texts and flat clips of a 3D scene are painted for the size they are seen at, and another one would have all of them painted anew. `at` draws at once and whole, as it always did; `still`, `save` and `export` know nothing of this.
+Where a whole picture takes more than 40 ms with the card, those on the way have no motion blur, which can be 32 pictures of a 3D scene for one. The first one is whole, as it may be the only one. 200 ms after the last one it is drawn whole. Everything else is the same, and so is its size: texts and flat clips of a 3D scene are painted for the size they are seen at, and another one would have all of them painted anew. `at` draws at once and whole, as it always did; `still`, `save` and `export` know nothing of this.
 
 ### What is got ready
 

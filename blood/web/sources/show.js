@@ -214,6 +214,8 @@ export class Show {
 	#chase = new Chase({ draw: () => this.#catchUp(), queue: () => this.#device.queue });
 	/** Another moment was asked for, and its picture is not drawn yet. */
 	#isMoved = false;
+	/** It goes on moving: a picture was drawn since it stood last. */
+	#goesOn = false;
 	/** The second whose picture the canvas has, and whether that one is without its motion blur. */
 	#shown = 0;
 	#isBrief = false;
@@ -400,9 +402,11 @@ export class Show {
 		if (this.#isClosed || this.playing) return null;
 		const isMoving = this.#sources.videos.pace === "jump";
 		// Where a whole picture is slow one on the way has no motion blur: that would be seen for a moment, and hold up the next one.
-		this.#player.isBrief = isMoving && this.#chase.isSlow;
+		// The first one is whole, for it can be the only one.
+		this.#player.isBrief = isMoving && this.#goesOn && this.#chase.isSlow;
 		const isDrawn = this.#draw(this.#stale);
 		this.#player.isBrief = false;
+		this.#goesOn = isMoving;
 		if (isMoving && this.#isMoved) this.#calm();
 		this.#isMoved = false;
 		return isDrawn ? (this.#isBrief ? "brief" : "whole") : null;
@@ -422,6 +426,7 @@ export class Show {
 		clearTimeout(this.#calms);
 		const { videos } = this.#sources;
 		videos.pace = name;
+		if (name !== "jump") this.#goesOn = false;
 		if (!this.#isClosed && name === "still" && (videos.hasLight || this.#isBrief)) this.#again();
 	}
 

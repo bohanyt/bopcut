@@ -98,6 +98,8 @@ export function recorder() {
 		return sum;
 	}
 	addEventListener("keydown", ({ timeStamp }) => own.keys.push(timeStamp), true);
+	// Where the pointer is let go of is where it was pulled to last.
+	addEventListener("pointerup", ({ timeStamp }) => (own.letGo = timeStamp), true);
 	const look = (at) => {
 		own.seen.push([at, window.editor?.report?.()?.playhead ?? 0]);
 		if (own.seen.length > 2000) own.seen.splice(0, 1000);
@@ -189,15 +191,13 @@ export class Scrubber {
 		await mouse("mouseMoved", x[0], 0);
 		const before = await this.#clear();
 		const sent = [mouse("mousePressed", x[0])];
-		const last = [];
 		for (let i = 1; i <= moves; i++) {
 			await new Promise((next) => setTimeout(next, 16));
 			sent.push(mouse("mouseMoved", x[0] + ((x[1] - x[0]) * i) / moves));
 		}
-		last.push(await this.tab.evaluate(() => performance.now()));
 		sent.push(mouse("mouseReleased", x[1], 0));
 		await Promise.all(sent);
-		return this.#told(before, last[0]);
+		return this.#told(before, await this.tab.evaluate(() => scrub.letGo));
 	}
 
 	/** One press of a place far away. */
