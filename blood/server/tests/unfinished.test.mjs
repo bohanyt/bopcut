@@ -1,18 +1,22 @@
 // A server that is ended hard in the middle of a file: the next one takes away what was half done, and nothing else.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { hostname } from "node:os";
 import { existsSync, mkdirSync, renameSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Files } from "../files.js";
 import { Outside } from "../outside.js";
 import { Store, makeProject } from "../store.js";
-import { clearDrafts } from "../unfinished.js";
+import { clearDrafts, hostMark } from "../unfinished.js";
 import { tempRoot } from "./setup.mjs";
 
 /** The number of a process that is over, and this one's parent, which goes on. */
 const GONE = spawnSync(process.execPath, ["-e", ""]).pid;
 const THERE = process.ppid;
+/** This computer, and another one that has the same folder. */
+const HERE = hostMark(hostname());
+const ELSEWHERE = hostMark("another-computer");
 const ID = "0c2f1e8a-1111-4222-8333-444455556666";
 
 test("what a server was sending or naming when it ended goes, and a file that only nobody knows stays", async () => {
@@ -23,10 +27,10 @@ test("what a server was sending or naming when it ended goes, and a file that on
 	const put = (...names) => names.forEach((name) => writeFileSync(join(folder, name), "x"));
 	outside.setKept("p", "media", { files: [{ id: "kept", name: "kept.mp4", path: `${folder}/kept.mp4` }, { id: "named", name: "named.mp4", path: `${folder}/named.mp4` }] });
 	put("kept.mp4", "named.mp4", "halfway.mp4", "loose.mp4", "theirs.mp4");
-	put(`.sent-${GONE}-${ID}.part`, `.sent-${THERE}-${ID}.part`, `.coming-${GONE}-named.mp4.part`, `.coming-${GONE}-halfway.mp4.part`, `.coming-${THERE}-theirs.mp4.part`, `.coming-${GONE}-copy.mp4.part`, "copy.mp4.part");
+	put(`.sent-${GONE}-${HERE}-${ID}.part`, `.sent-${THERE}-${HERE}-${ID}.part`, `.coming-${GONE}-${HERE}-named.mp4.part`, `.coming-${GONE}-${HERE}-halfway.mp4.part`, `.coming-${THERE}-${HERE}-theirs.mp4.part`, `.coming-${GONE}-${HERE}-copy.mp4.part`, "copy.mp4.part");
 	const files = new Files({ root, outside });
 	await files.coming.clear("p");
-	assert.deepEqual(readdirSync(folder).sort(), [`.coming-${THERE}-theirs.mp4.part`, `.sent-${THERE}-${ID}.part`, "kept.mp4", "loose.mp4", "named.mp4", "theirs.mp4"].sort());
+	assert.deepEqual(readdirSync(folder).sort(), [`.coming-${THERE}-${HERE}-theirs.mp4.part`, `.sent-${THERE}-${HERE}-${ID}.part`, "kept.mp4", "loose.mp4", "named.mp4", "theirs.mp4"].sort());
 });
 
 test("without a list that can be read, no file goes", async () => {
@@ -36,7 +40,7 @@ test("without a list that can be read, no file goes", async () => {
 	mkdirSync(folder, { recursive: true });
 	mkdirSync(join(root, "p/kept"), { recursive: true });
 	writeFileSync(join(root, "p/kept/media.json"), "{");
-	for (const name of ["a.mp4", `.coming-${GONE}-a.mp4.part`]) writeFileSync(join(folder, name), "x");
+	for (const name of ["a.mp4", `.coming-${GONE}-${HERE}-a.mp4.part`]) writeFileSync(join(folder, name), "x");
 	await new Files({ root, outside }).coming.clear("p");
 	assert.ok(existsSync(join(folder, "a.mp4")));
 });
@@ -84,4 +88,28 @@ test("a file that can't be taken away now goes as soon as it can", { timeout: 10
 	writeFileSync(part, "x");
 	for (let i = 0; i < 80 && existsSync(part); i += 1) await new Promise((done) => setTimeout(done, 50));
 	assert.ok(!existsSync(part));
+});
+
+test("what a server of another computer is still bringing into a shared folder stays", async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	const folder = outside.copies("p");
+	mkdirSync(folder, { recursive: true });
+	outside.setKept("p", "media", { files: [] });
+	const names = [`.sent-${GONE}-${ELSEWHERE}-${ID}.part`, `.coming-${GONE}-${ELSEWHERE}-take.mp4.part`, "take.mp4"];
+	for (const name of names) writeFileSync(join(folder, name), "x");
+	await new Files({ root, outside }).coming.clear("p");
+	assert.deepEqual(readdirSync(folder).sort(), names.sort());
+});
+
+test("two files that want one name in the same moment: one gets it, and the other is told", async () => {
+	const root = await tempRoot();
+	const files = new Files({ root, outside: new Outside({ root }) });
+	const parts = [await files.place("p"), await files.place("p")];
+	for (const [n, part] of parts.entries()) writeFileSync(part, `take ${n}`);
+	const got = await Promise.allSettled(parts.map((part) => files.settle("p", part, "take.mp4")));
+	const lost = got.findIndex(({ status }) => status === "rejected");
+	assert.equal(got.filter(({ status }) => status === "fulfilled").length, 1);
+	assert.equal(got[lost].reason.name, "Refusal");
+	assert.ok(existsSync(parts[lost]));
 });

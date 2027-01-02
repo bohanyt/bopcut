@@ -3,23 +3,29 @@
 // for another reason stays until the person clears it (bundle.js).
 //
 //   kept/media.json.PID-N.new, lock-N.PID-….new    a small file that had not got its name yet
-//   media/.sent-PID-….part                         a file that was being sent or made
-//   media/.coming-PID-NAME.part                    empty. NAME lies in the folder already and is not in the list of the
+//   media/.sent-PID-HOST-….part                    a file that was being sent or made
+//   media/.coming-PID-HOST-NAME.part               empty. NAME lies in the folder already and is not in the list of the
 //                                                  files yet: whoever brought it in had no answer, and brings it again
 //
-// A process number may belong to another program by now. Then it stays until a later start.
+// A process number may belong to another program by now. Then it stays until a later start. HOST stands for the computer:
+// in a folder that two of them share, as on a network drive or in one that is synchronised, nobody here can ask whether
+// a process of the other one is there. What is not of this computer stays.
 
+import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { thisProcess } from "./lock.js";
 
 const DRAFT = /\.(\d+)-[0-9a-z]+\.new$/;
-const SENT = /^\.sent-(\d+)-[0-9a-f-]{36}\.part$/;
-const COMING = /^\.coming-(\d+)-(.+)\.part$/;
+const SENT = /^\.sent-(\d+)-([0-9a-f]{8})-[0-9a-f-]{36}\.part$/;
+const COMING = /^\.coming-(\d+)-([0-9a-f]{8})-(.+)\.part$/;
 /** The folders of a project with small files in them. Those of versions/ go by themselves (versions.js). */
 const SMALL = ["", "kept/", "words/", "loud/", "measured/", "chat/"];
 
+/** A computer in the name of a file. */
+export const hostMark = (host) => createHash("sha256").update(host).digest("hex").slice(0, 8);
 const isGone = (pid, owner) => Number(pid) !== owner.pid && !owner.alive(Number(pid));
+const isGoneHere = (pid, host, owner) => host === hostMark(owner.host) && isGone(pid, owner);
 const away = (path) => rm(path, { force: true }).catch(() => {});
 
 /** Takes away the small files in a project's folder that a server was still writing when it ended. */
@@ -32,7 +38,7 @@ export async function clearDrafts(folder, owner = thisProcess) {
 }
 
 /** The name of a file that is being sent, in the project's folder for files. `id` is another one each time. */
-export const sentName = (id) => `.sent-${process.pid}-${id}.part`;
+export const sentName = (id) => `.sent-${process.pid}-${hostMark(thisProcess.host)}-${id}.part`;
 
 /** The files that have their name and are in no list yet, of this process: marks by the project and the name. */
 export class Coming {
@@ -58,13 +64,18 @@ export class Coming {
 		for (const name of [...this.#marks.get(project)]) if (listed?.has(name)) this.ends(project, name);
 	}
 
-	#markOf = (project, name) => `${this.outside.copies(project)}/.coming-${this.owner.pid}-${name}.part`;
+	#markOf = (project, name) => `${this.outside.copies(project)}/.coming-${this.owner.pid}-${hostMark(this.owner.host)}-${name}.part`;
 
-	/** Before a file gets its name. A disk that takes no mark is no reason to refuse the file. */
+	/** Whether a file is just getting this name. */
+	has(project, name) {
+		return !!this.#marks.get(project)?.has(name);
+	}
+
+	/** Before a file gets its name, which is taken from this call on. A disk that takes no mark is no reason to refuse the file. */
 	async begins(project, name) {
-		await writeFile(this.#markOf(project, name), "").catch(() => {});
 		if (!this.#marks.has(project)) this.#marks.set(project, new Set());
 		this.#marks.get(project).add(name);
+		await writeFile(this.#markOf(project, name), "").catch(() => {});
 	}
 
 	/** It is in the list, or gone again. */
@@ -90,9 +101,9 @@ export class Coming {
 		const names = await readdir(folder).catch(() => []);
 		for (const name of names) {
 			const sent = SENT.exec(name);
-			if (sent && isGone(sent[1], this.owner)) await away(`${folder}/${name}`);
-			const [, pid, file] = COMING.exec(name) ?? [];
-			if (!pid || !isGone(pid, this.owner)) continue;
+			if (sent && isGoneHere(sent[1], sent[2], this.owner)) await away(`${folder}/${name}`);
+			const [, pid, host, file] = COMING.exec(name) ?? [];
+			if (!pid || !isGoneHere(pid, host, this.owner)) continue;
 			// Without a list nobody knows whether it is in it.
 			const listed = this.#listed(project);
 			if (!listed && this.outside.hasKept(project, "media")) continue;

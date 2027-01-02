@@ -492,7 +492,7 @@ export class Files {
 		const folder = this.outside.copies(project);
 		await mkdir(folder, { recursive: true });
 		const to = `${folder}/${name}`;
-		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
+		if (!below(resolve(folder), resolve(to)) || existsSync(to) || this.coming.has(project, name)) throw new Refusal("call", `"${name}" is no name for a copy.`);
 		await this.coming.begins(project, name);
 		await copyOne(this.root, path, to).catch((error) => {
 			this.coming.ends(project, name);
@@ -519,8 +519,9 @@ export class Files {
 	async settle(project, part, name) {
 		const folder = this.outside.copies(project);
 		const to = `${folder}/${name}`;
-		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
 		await mkdir(folder, { recursive: true });
+		// Looked at and taken in one go: of two files that want one name at once, the second is told, and gets another.
+		if (!below(resolve(folder), resolve(to)) || existsSync(to) || this.coming.has(project, name)) throw new Refusal("call", `"${name}" is no name for a copy.`);
 		await this.coming.begins(project, name);
 		await renameSoon(part, to).catch((error) => {
 			this.coming.ends(project, name);
