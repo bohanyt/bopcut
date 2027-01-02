@@ -115,7 +115,7 @@ export async function startSteps(wasm) {
 			},
 		};
 		programs = agentHandler(agents);
-		others = [mediaHandler(agents), givenHandler(agents), templatesHandler(agents), filmsHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), setupHandler(agents), elsewhereHandler(agents)];
+		others = [mediaHandler(agents), givenHandler(agents), templatesHandler(agents), filmsHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents), scriptHandler(agents), briefHandler(agents), speakHandler(agents), elsewhereHandler(agents), setupHandler(agents)];
 	};
 	outside();
 	const put = (files) => {
@@ -144,7 +144,7 @@ export async function startSteps(wasm) {
 		/** For lib/server.mjs. While the server is stopped, who asks is cut off. */
 		handle(request, response) {
 			const { pathname } = new URL(request.url, "http://localhost");
-			const other = ["/media/", "/given/", "/templates", "/films/", "/folders", "/versions/", "/projects", "/script/", "/brief/", "/speak"].findIndex((start) => pathname.startsWith(start));
+			const other = ["/media/", "/given/", "/templates", "/films/", "/folders", "/versions/", "/projects", "/script/", "/brief/", "/speak", "/elsewhere"].findIndex((start) => pathname.startsWith(start));
 			if (other >= 0 && take) return others[other](request, response);
 			if (pathname === "/agent/mcp" && take) return programs(request, response);
 			// The header of the page hears of no program with an AI.
