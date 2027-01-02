@@ -5,7 +5,7 @@
 //   DAYS         how many days the same project is worked on (1)
 //   SHORT        1: a day of a few minutes, as a check for every round
 //   ONLY         names of parts, with spaces: only these, after the cut
-//   TONGUE       en or id. STYLE  capcut or bopcut
+//   TONGUE       en or id. The style is that of CapCut: the parts press its keys
 //   PROGRAM      the folder with app/app.js (blood/), with core.wasm, reel.wasm and web/editor.wasm in it
 //   PLAYWRIGHT, CHROME_ARGS  as for check/run.mjs
 // The first day brings the footage in, cuts it and dresses it, in an order the seed chooses. Every day ends with an export
@@ -30,7 +30,6 @@ const days = Number(process.env.DAYS ?? 1);
 const short = !!process.env.SHORT;
 const only = process.env.ONLY?.split(" ").filter(Boolean);
 const tongue = process.env.TONGUE ?? (seed % 2 ? "id" : "en");
-const style = process.env.STYLE ?? "capcut";
 const program = process.env.PROGRAM ?? fileURLToPath(new URL("../../", import.meta.url));
 mkdirSync(pictures, { recursive: true });
 
@@ -44,7 +43,7 @@ const shuffled = (list) => {
 	}
 	return out;
 };
-console.log(`SEED=${seed} DAYS=${days}${short ? " SHORT=1" : ""} TONGUE=${tongue} STYLE=${style}`);
+console.log(`SEED=${seed} DAYS=${days}${short ? " SHORT=1" : ""} TONGUE=${tongue}`);
 
 // The server ---------------------------------------------------------------------------------------
 
@@ -77,9 +76,9 @@ const { chromium } = await playwright();
 const chrome = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--autoplay-policy=no-user-gesture-required", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)] });
 const context = await chrome.newContext({ viewport: { width: 1440, height: 900 }, locale: tongue === "id" ? "id-ID" : "en-US", colorScheme: "dark", acceptDownloads: true });
 await context.addInitScript(hummer);
-await context.addInitScript((style) => {
-	if (!localStorage.getItem("editor.settings")) localStorage.setItem("editor.settings", JSON.stringify({ style, lang: navigator.language.startsWith("id") ? "id" : "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
-}, style);
+await context.addInitScript(() => {
+	if (!localStorage.getItem("editor.settings")) localStorage.setItem("editor.settings", JSON.stringify({ style: "capcut", lang: navigator.language.startsWith("id") ? "id" : "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+});
 /** What the pages said that is an error. While the server is away they may say that they can't reach it. */
 let wrong = [];
 let isAway = false;
@@ -308,7 +307,7 @@ function samePictures(before, now, moments, what, most = 1) {
 }
 
 /** Undo so many times and redo them: each project on the way back is the one of the way there, and those after each part are met. */
-async function undone(times) {
+async function undone(times, least = 0) {
 	const before = await p.text();
 	const back = [before];
 	// What the server says of the steps meanwhile.
@@ -341,7 +340,7 @@ async function undone(times) {
 	const passed = oldest < 0 ? [] : met.slice(oldest).filter(({ at }) => at < 0);
 	// At least as many as there were other projects since the page was opened.
 	const others = new Set(trail.filter(({ text }) => text).map(({ text }) => plain(text))).size - 1;
-	if (reached < Math.min(times, others)) throw Error(`only ${reached} steps went back. The page says "${await p.note()}"`);
+	if (reached < Math.max(least, Math.min(times, others))) throw Error(`only ${reached} steps went back. The page says "${await p.note()}"`);
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-undone.png` });
 	for (let i = reached - 1; i >= 0; i--) {
 		const now = await pressed("Control+Shift+z");
@@ -353,6 +352,19 @@ async function undone(times) {
 	}
 	if (passed.length) throw Error(`undo does not come by the project as it was after ${passed.map(({ label }) => label).join(", ")}`);
 	return `${reached} steps back and again, past ${met.filter(({ at }) => at > 0).length} parts`;
+}
+
+/** Thirty steps. A page that was just opened has none behind it: there some are made first. */
+async function longUndone() {
+	const last = (await p.report()).length / S;
+	for (let i = 0; i < 12; i++) {
+		const was = await p.text();
+		await p.go(Math.round(last * ((i + 0.3 + 0.4 * chance()) / 12) * 30) / 30);
+		await p.key("m");
+		for (let k = 0; k < 20 && (await p.text()) === was; k++) await p.wait(30);
+		await p.key("Escape");
+	}
+	return undone(30, 12);
 }
 
 /** The editor is gone in the middle of the work, and comes back. */
@@ -516,6 +528,8 @@ async function closedWhileTyping() {
 	await p.openTab("Text", "Teks");
 	await p.go(1);
 	const before = (await p.clips()).length;
+	// A style would go to a text that is still selected.
+	await p.key("Escape");
 	await p.pressAt('#bin [data-key="style:Bold"]');
 	await p.becomes("a text", (_, now) => now.length === before + 1);
 	await p.wait(200);
@@ -612,7 +626,7 @@ async function exported(number) {
 const DRESS = ["titles", "captions", "zoom", "three", "transition", "music", "photos", "phone", "sounds", "voice", "ai", "pieces", "nudges", "transition", "zoom", "titles"];
 const LATER = ["locked", "titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
 const SHORT_DAY = ["locked", "titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
-const beside = { undo: () => undone(30), kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
+const beside = { undo: longUndone, kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
 
 await openPage(`${at}/`);
 const begun = Date.now();

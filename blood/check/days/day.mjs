@@ -121,6 +121,8 @@ export function parts(day) {
 			await openTab("Text", "Teks");
 			const before = await count();
 			await known();
+			// A style would go to a text that is still selected.
+			await key("Escape");
 			await pressAt(`#bin [data-key="${any(["style:Bold", "style:Pop", "style:Box", "title"])}"]`);
 			await becomes("a text", (_, now) => now.length === before + 1);
 			await wait(300);
