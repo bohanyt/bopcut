@@ -64,4 +64,5 @@ red host 40s
     | ok 26 - a trap on a 16 MB project: the journal plays in under two seconds
     |   ---
 green server on the stand-in 121s
+green host: contracts, crash, tests of the features 142s
 note not run here, though their files changed: blood-fonts
