@@ -309,11 +309,6 @@ export class Show {
 		return this.#playing !== 0;
 	}
 
-	/** The second whose picture the canvas has: another one than `time` while a new picture is on its way. */
-	get shown() {
-		return this.#shown;
-	}
-
 	/** Whether the computer is too slow for the film and all that moves beside it: who shows it lets the rest move seldom. */
 	get isBehind() {
 		return this.#spares.isBehind;
@@ -322,6 +317,11 @@ export class Show {
 	/** Whether nothing the last picture asked for is on its way any more. What can't come at all, like a file that is gone, is not waited for. */
 	get isSettled() {
 		return !this.#sources.videos.late && !this.#sources.waiting;
+	}
+
+	/** The second whose picture the canvas has: another one than `time` while a new picture is on its way. */
+	get shown() {
+		return this.#shown;
 	}
 
 	/** What is not as it should be, in plain words: `{ name, problem }`. */
@@ -450,8 +450,8 @@ export class Show {
 	/** How the picture moves, for the light copies of large videos. */
 	#pace(name) {
 		clearTimeout(this.#calms);
-		const isOther = this.#sources.moves(name);
 		if (name !== "jump") this.#goesOn = false;
+		const isOther = this.#sources.moves(name);
 		if (!this.#isClosed && name === "still" && (isOther || this.#isBrief || this.#stale)) this.#again();
 	}
 
