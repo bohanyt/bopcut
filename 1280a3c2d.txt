@@ -16,3 +16,4 @@ green subject daily 29s
 green sources text 4s
 green subject sounds 21s
 green subject words 27s
+green sound, as nodes 12s
