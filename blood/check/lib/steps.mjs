@@ -84,9 +84,9 @@ export async function startSteps(wasm) {
 	let take = handler(rooms, { prefix: PREFIX });
 	let address = "";
 	const seats = [];
-	/** The encoder of a graphics card: none on most machines of the checks, or what BLOOD_FFMPEG stands for (check/encode/card.mjs). */
-	const encodes = new Encodes({ card: cardHere });
-	const encodesUpgrade = encodesHandler(encodes, { may: () => true, say: console.log });
+	/** The encoder of a graphics card: none on most machines of the checks, or what `cardBy` puts there. */
+	let encodes = new Encodes({ card: cardHere });
+	let encodesUpgrade = encodesHandler(encodes, { may: () => true });
 	let agents = null;
 	/** Who answers for the files, and for what a message wants from outside. */
 	let others = [];
@@ -174,6 +174,12 @@ export async function startSteps(wasm) {
 		},
 		/** A new project of the server with this text. */
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),
+		/** The FFmpeg that encodes for an export as if the computer had a graphics card for it (check/encode/card.mjs). Answers how many run. */
+		cardBy(ffmpeg) {
+			const mine = (encodes = new Encodes({ card: () => cardHere({ ffmpeg }), ffmpeg: () => ffmpeg }));
+			encodesUpgrade = encodesHandler(mine, { may: () => true });
+			return () => mine.count;
+		},
 		/** The browser that makes what an agent exports, or none with `[]`: then an open page does. */
 		filmedBy(browser) {
 			agents.films.browser = browser;
@@ -267,6 +273,7 @@ export async function startSteps(wasm) {
 		async close() {
 			for (const seat of seats) seat.leave();
 			if (take) agents.close();
+			await encodes.close();
 			await rooms?.close();
 			google.close();
 			for (const folder of [root, ...apart]) fs.rmSync(folder, { recursive: true, force: true });
