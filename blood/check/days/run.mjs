@@ -600,7 +600,10 @@ async function exported(number) {
 	const took = (Date.now() - began) / 1000;
 	await p.key("Escape");
 	const project = await p.project();
-	const told = filmIs({ file, project, long: (await p.report()).length / S, moments, seen, pictures, number });
+	// Where only a song goes on for three seconds or more, the film ends with what is seen or was said.
+	const long = (await p.report()).length / S;
+	const kept = Math.max(...(await p.clips()).filter(({ type, params }) => type !== "audio" || params?.["voice.takes"]).map(({ startTime, duration }) => (startTime + duration) / S));
+	const told = filmIs({ file, project, long: long - kept >= 3 ? kept : long, moments, seen, pictures, number });
 	return `${told}, in ${took.toFixed(0)} s`;
 }
 
