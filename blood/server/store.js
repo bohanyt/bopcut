@@ -347,6 +347,22 @@ export class Store {
 		return { text, last, answered, at, parts: parts.map((log) => ({ last: log.start.last ?? 0, records: log.records, isNow: log === now, isCut: log.cut > 0 })) };
 	}
 
+	/**
+	 * The newest steps that the text has and the log before this one still holds, as `{ number, step }`, up to the step
+	 * `last`. They are for a window that was away while the text was stored. The log of the disk has a step as it was
+	 * proposed: one that somebody else's came before, unheard, went out with another way back. So they begin after the last of those.
+	 */
+	async earlier() {
+		const { start, records, cut } = readRecords(await this.disk.read(this.#path(BEFORE.log)));
+		if (!start || cut || String(start.line) !== this.line || isAhead(start, this.format)) return [];
+		const before = start.last ?? 0;
+		const steps = records.filter(({ k }) => k === "step").map(({ body }, i) => ({ number: before + 1 + i, step: body, ...JSON.parse(decoder.decode(body)) }));
+		// Some were refused, or the text has others.
+		if (before + steps.length !== this.last) return [];
+		const isAsSent = ({ number, writer, base }) => base >= before && steps.slice(base - before, number - before - 1).every((one) => one.writer === writer);
+		return steps.slice(steps.findLastIndex((one) => !isAsSent(one)) + 1).map(({ number, step }) => ({ number, step }));
+	}
+
 	#start({ last = this.last, answered = this.answered, text = this.#sum } = {}) {
 		return { k: "start", v: LOG_FORMAT, format: this.format, line: this.line, last, answered, text };
 	}

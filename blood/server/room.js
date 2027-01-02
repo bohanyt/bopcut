@@ -26,6 +26,8 @@ import { Versions } from "./versions.js";
 
 const HELD = "Your changes stay in this window and are written as soon as that works again.";
 const REFUSALS_KEPT = 256;
+/** So many of the last steps, and bytes of them, a room keeps when the text is stored. */
+const RECENT = { steps: 512, bytes: 4 << 20 };
 
 const later = (run, after) => {
 	const timer = setTimeout(run, after);
@@ -67,6 +69,9 @@ export class Room {
 	saves = 0;
 
 	#owed = [];
+	/** The last steps that went out, for a window that was away for a moment: the module lets go of those the stored text has. */
+	#recent = [];
+	#recentBytes = 0;
 	/** See `noteClash`. */
 	#clashes;
 	/** The save of a file that was put right or that an older version wrote, until the first step. `old`: what that one wrote. */
@@ -96,6 +101,8 @@ export class Room {
 		this.delivered = state.last;
 		this.heard = new Map(state.answered);
 		this.#sinceSave = opened.records.length;
+		// Those of the log before this one, and those that came since the text was stored: a window may come back to another server.
+		for (const { number, step } of [...opened.earlier, ...(host.since(opened.last).steps ?? [])]) this.#remember(number, step);
 		this.touch();
 	}
 
@@ -120,6 +127,7 @@ export class Room {
 			await store.close();
 			throw new Refusal(at.kind === "damage" ? "damage" : "broken", at.why ?? "This project can't be opened.");
 		}
+		opened.earlier = await store.earlier().catch(() => []);
 		// A file the module put right when it opened it. Its text is not the one on the disk.
 		const first = host.save();
 		const repaired = first.ok && !sameBytes(first.text, opened.text);
@@ -303,7 +311,7 @@ export class Room {
 			return () => {};
 		}
 		this.touch();
-		const since = line === this.line && after <= this.delivered ? this.host.since(after) : null;
+		const since = line === this.line && after <= this.delivered ? this.#since(after) : null;
 		if (!since?.ok || after < since.first) {
 			const changed = line !== this.line && this.notes.find((note) => note.kind === "changedOutside" || note.kind === "recovered");
 			send({ e: "load", why: changed ? changed.why : "This window was away for too long to follow step by step." });
@@ -341,6 +349,21 @@ export class Room {
 			if (!this.listeners.delete(listener)) return;
 			this.touch();
 		};
+	}
+
+	/** The steps after the number `after`, as the module's `since`: also those it let go of, as far as they are here. */
+	#since(after) {
+		const since = this.host.since(after);
+		const first = this.#recent[0]?.number - 1;
+		if (!since.ok || after >= since.first || !(after >= first)) return since;
+		return { ok: true, first, steps: this.#recent.filter(({ number }) => number > after) };
+	}
+
+	#remember(number, step) {
+		this.#recent.push({ number, step: step.slice() });
+		this.#recentBytes += step.length;
+		const { steps, bytes } = this.options.recent;
+		while (this.#recent.length > steps || this.#recentBytes > bytes) this.#recentBytes -= this.#recent.shift().step.length;
 	}
 
 	/** Tells every listener something that is no step. */
@@ -531,6 +554,7 @@ export class Room {
 		this.heard.set(who.writer, Math.max(this.heard.get(who.writer) ?? 0, who.seq));
 		if (answer.answer === "accepted") {
 			this.delivered = answer.number;
+			this.#remember(answer.number, step);
 			this.options.people?.add(this.id, who.writer, step);
 			for (const listener of this.listeners) this.#sendStep(listener, answer.number, step);
 		} else {
@@ -636,7 +660,7 @@ export class Rooms {
 	 * `disk` stands in for the files (disk.js), and `owner` for this process as the holder of the
 	 * folders' locks (lock.js), and `format` for what this version writes (format.js), for checks.
 	 */
-	constructor({ root, makeHost, build, builds = [], disk = realDisk, owner, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000], format = FORMAT }) {
+	constructor({ root, makeHost, build, builds = [], disk = realDisk, owner, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000], format = FORMAT, recent = RECENT }) {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.makeHost = makeHost;
 		this.build = build;
@@ -647,7 +671,7 @@ export class Rooms {
 		this.versions = new Versions({ root: this.root });
 		this.format = format;
 		this.makeStore = (folder) => new Store(folder, { disk, owner, format });
-		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds, format };
+		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds, format, recent };
 	}
 
 	/** Holds what people do in `people` (people.js). `learn(id)` takes it from there, before a project closes. */

@@ -7,7 +7,7 @@ import { disk as realDisk, hasNoLinks } from "../disk.js";
 import { take } from "../../web/host/keep.js";
 import { directLink } from "../link.js";
 import { Seat } from "../seat.js";
-import { adoptProject, originalChanged } from "../store.js";
+import { adoptProject, makeProject as storeProject, originalChanged, Store } from "../store.js";
 import { Versions } from "../versions.js";
 import { Died, faultyDisk } from "./faulty-disk.mjs";
 import {
@@ -266,7 +266,8 @@ test("a page that loads again goes on with its history and the steps it had not 
 test("after steps that a tab never heard of, its own undo is exact or refused, and the history of another state is not used", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	await newProject(root, "p", makeProject(3));
-	const rooms = makeRooms(root);
+	// It keeps none of the steps that the stored text has, as after very many of them.
+	const rooms = makeRooms(root, { recent: { steps: 0, bytes: 0 } });
 	t.after(() => rooms.close());
 	const room = await rooms.open("p");
 	const line = flaky(directLink(rooms, "p"));
@@ -377,6 +378,47 @@ test("a page that loads again has in its history what came meanwhile, and a step
 	assert.equal(textOf(next.host), textOf(room.host));
 	assert.deepEqual(now("c1"), ["other"]);
 	leaveAll([agent, other, next]);
+});
+
+test("a page that loads again can undo what the server took and stored meanwhile, also when the server is another one by then", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(4));
+	let rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	let room = await rooms.open("p");
+	const stored = new Map();
+	const storage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value), removeItem: (key) => void stored.delete(key) };
+	const other = makeSeat(rooms, "p", "tab-2");
+	let page = makeSeat(rooms, "p", "tab-1", { link: flaky(directLink(rooms, "p")) });
+	await joinAll([other, page]);
+	page.run("First", [rename("c0", "first")]);
+	await allSettled(room, [other, page]);
+	for (const isNew of [false, true]) {
+		// The page goes before it hears of these, and the text is stored before it comes again.
+		const before = room.heard.get("tab-1");
+		page.run("Second", [rename("c1", "second")]);
+		page.run("Third", [rename("c2", "third")]);
+		assert.equal(page.keep(storage, "p"), true);
+		await until(() => room.heard.get("tab-1") === before + 2, "the server to take them");
+		page.leave();
+		page.host.dispose();
+		other.run("Theirs", [rename("c3", `theirs ${isNew}`)]);
+		await allSettled(room, [other]);
+		if (isNew) {
+			leaveAll([other]);
+			await rooms.close();
+			rooms = makeRooms(root);
+			room = await rooms.open("p");
+		} else assert.equal((await room.flush()).ok, true);
+		page = makeSeat(rooms, "p", "tab-1", { kept: take(storage, "p") });
+		await joinAll([page]);
+		await allSettled(room, [page]);
+		assert.deepEqual(page.host.past().done.map(({ label }) => label), ["Third", "Second", "First"], `a new server: ${isNew}`);
+		for (let n = 0; n < 2; n += 1) assert.equal(page.undo().ok, true);
+		await allSettled(room, [page]);
+		assert.deepEqual(["c0", "c1", "c2", "c3"].map((id) => name(textOf(room.host), id)), ["first", "clip 1", "clip 2", `theirs ${isNew}`]);
+	}
+	leaveAll([page]);
 });
 
 test("the server stops at every place of a write: nothing it answered is lost, and the file is whole", TIME, async (t) => {
@@ -1259,4 +1301,24 @@ test("a file that is put right when it opens stays as it is until the first step
 	const plain = await second.open("q");
 	assert.equal(plain.saves, 0);
 	leaveAll([a]);
+});
+
+test("the steps of the log before this one, from the last on that went out as it was proposed", async () => {
+	const root = await tempRoot();
+	const encoder = new TextEncoder();
+	const stepOf = (writer, seq, base) => ({ k: "step", body: encoder.encode(JSON.stringify({ writer, seq, base, edits: [] })) });
+	const after = async (name, records, last) => {
+		await storeProject(`${root}/${name}`, encoder.encode("{}"));
+		const store = new Store(`${root}/${name}`);
+		await store.open();
+		await store.append(records);
+		await store.save(encoder.encode('{"a":1}'), { last, answered: [] });
+		const earlier = (await store.earlier()).map(({ number }) => number);
+		await store.close();
+		return earlier;
+	};
+	assert.deepEqual(await after("alone", [stepOf("a", 1, 0), stepOf("a", 2, 0), stepOf("b", 1, 2)], 3), [1, 2, 3]);
+	// Nobody had told "a" of the step of "b" when it made its second.
+	assert.deepEqual(await after("blind", [stepOf("a", 1, 0), stepOf("b", 1, 1), stepOf("a", 2, 1), stepOf("a", 3, 3), stepOf("b", 2, 4)], 5), [4, 5]);
+	assert.deepEqual(await after("refused", [stepOf("a", 1, 0), stepOf("b", 1, 0)], 1), []);
 });
