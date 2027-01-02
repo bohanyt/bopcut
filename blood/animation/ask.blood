@@ -67,7 +67,7 @@ priv fn need_free(p: project.Project, edits: Vec<project.Edit>) fails { Stop } {
         whose = id.clone()
         fields.push(move path)
     }
-    if !fields.is_empty() { fail stop("A person set ${std.text.join(fields, ", ")} on the clip \"${whose}\". Send the same with \"over\":true to change it anyway.") }
+    if !fields.is_empty() { fail stop("A person set ${std.text.join(fields, ", ")} on the clip \"${whose}\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true.") }
 }
 
 /// The clips a message names with "clip" or "clips", each once and by its id. A clip an agent named goes by that name too.
@@ -149,6 +149,30 @@ pub fn is_shown(c: project.Clip) -> bool {
         _ => true,
     }
 }
+
+/// A camera, a light or the ground of a 3D scene. It has a place there and no picture of its own: nothing that changes
+/// a picture does anything to it.
+pub fn is_stage(c: project.Clip) -> bool { c.content is .Graphic(kind) && (kind == "camera3d" || kind == "light3d" || kind == "ground3d") }
+
+pub fn is_camera(c: project.Clip) -> bool { c.content is .Graphic(kind) && kind == "camera3d" }
+
+/// Whether all of these clips are such, so that only what works on them is offered.
+pub fn all_stage(s: project.Scene, ids: Vec<str>) -> bool { !ids.is_empty() && !ids.any({ id => if s.clip(id) is .Some(c) { !is_stage(c) } else { false } }) }
+
+/// Whether a setting of every clip, by its short name, does something to this one. A light and the ground fade with their
+/// opacity. A camera rolls by a setting of its own, and by its turn where it came with one.
+pub fn works_on(c: project.Clip, name: str) -> bool {
+    if !is_stage(c) { return true }
+    match name {
+        "opacity" => !is_camera(c),
+        "turn" => is_camera(c) && ((c.params.number("transform.rotate") ?? 0.0) != 0.0 || c.animations.any({ a => a.path == "transform.rotate" }))
+        "scale" | "scaleX" | "scaleY" | "turnX" | "turnY" | "motionBlur" => false,
+        _ => !name.starts_with("effects.") && !name.starts_with("masks."),
+    }
+}
+
+/// Whether it does something to all of them.
+pub fn works_on_all(s: project.Scene, ids: Vec<str>, name: str) -> bool { !ids.any({ id => if s.clip(id) is .Some(c) { !works_on(c, name) } else { false } }) }
 
 pub fn need_shown(c: project.Clip) fails { Stop } {
     if !is_shown(c) { fail stop("The clip \"${c.id}\" is ${c.content.a_kind()} and has no place in the picture. Send the id of a video, an image, a text or a shape.").told("This clip has no picture. Select a video, an image, a text or a shape.", "Klip ini tidak punya gambar. Pilih video, gambar, teks, atau bentuk.") }

@@ -1,6 +1,6 @@
 Good moments of long videos, no pauses.
 == moments
-Times are seconds of the file, not of the timeline, but for moments.tighten. A long recording: find moments, let the person judge them, then take the good ones.
+Times are seconds of the file, not of the timeline, but for moments.tighten and moments.shots. A long recording: find moments, let the person judge them, then take the good ones.
 == moments.find
 Where something happens in a recording: laughs, shouts, places much louder than before, and many people in the chat of a stream. The best first, with a score to 99 and why. "media" is a file, or "clip" one that plays it. It says so when nothing stands out.
 #{"do":"moments.find","media":"rec"}
@@ -51,6 +51,10 @@ The footage that was proposed, and what the person picked or turned down. Read i
 == moments.pick
 Puts a card on the timeline. The person does that; do it yourself only when they ask. Another card later takes the same place and keeps how the clip looks.
 {"do":"moments.pick","card":"f1"}
+== moments.shots
+A video that was cut already becomes one clip for each shot. "try":true only says where it would cut and how sure that is; "skip" has the seconds that are no cut after all. "sensitivity" 0 to 100, usually 50: higher finds fainter cuts. "shortest": seconds a shot has at least, usually 0.5. Fades and flashes are no cut.
+{"do":"moments.shots","clip":"take","try":true}
+{"do":"moments.shots","clip":"take","skip":[12.4]}
 == moments.tighten
 Cuts the pauses and every "eh" out of the open scene. Everything after a cut moves up, on all tracks. "try":true only says what would go. "music" names clips that play on.
 {"do":"moments.tighten","music":["song"],"try":true}

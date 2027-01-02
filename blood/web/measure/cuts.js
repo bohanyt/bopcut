@@ -14,6 +14,8 @@ const SLOW = [0.3, 0.6, 0.9, 1.3];
 const BLEND = 0.45;
 /** So sure a change must be to be told. */
 const TOLD = 0.5;
+/** Who asks for faint ones too hears of changes at once from this share of `LEAST` and `TIMES` on: 0.24 sure. */
+const FAINT = 0.4;
 
 /** Fields of so many points a side are compared, each with those of the other picture up to so many points away. */
 const FIELD = 4;
@@ -98,6 +100,11 @@ export class Cuts {
 	#slow = [];
 	#told = [];
 	#past = [];
+	#least = 1;
+
+	constructor({ faint = false } = {}) {
+		if (faint) this.#least = FAINT;
+	}
 
 	next(time, picture) {
 		const last = this.#seen.at(-1);
@@ -131,11 +138,11 @@ export class Cuts {
 
 	#cutAt(i) {
 		const { time, picture, step } = this.#seen[i];
-		if (i === 0 || step < LEAST) return null;
+		if (i === 0 || step < this.#least * LEAST) return null;
 		const around = this.#seen.slice(Math.max(1, i - AROUND), i + AROUND + 1).filter((one) => one.time !== time);
 		const usual = middleOf(around.map((one) => one.step));
 		const strong = step / (TIMES * usual + LEAST);
-		if (strong < 1) return null;
+		if (strong < this.#least) return null;
 		// Of a few large steps in a row the largest is the cut.
 		if (this.#seen.slice(Math.max(1, i - 2), i + 3).some((one) => one.step > step)) return null;
 		// A flash: what was before it comes back, or this is where it comes back.
@@ -171,9 +178,15 @@ export class Cuts {
 	/** Those nothing can be added to any more, in their order. Looks that found the same slow change are one. */
 	#hand(now) {
 		const until = now - 2 * SLOW.at(-1) - 0.2;
-		for (const one of this.#slow.filter(({ time }) => time <= until).sort((a, b) => b.sure - a.sure)) if (![...this.#told, ...this.#past].some((other) => Math.abs(other.time - one.time) <= Math.max(0.3, one.lasts, other.lasts))) this.#told.push(one);
+		for (const one of this.#slow.filter(({ time }) => time <= until).sort((a, b) => b.sure - a.sure)) {
+			const isNear = (other) => Math.abs(other.time - one.time) <= Math.max(0.3, one.lasts, other.lasts);
+			// A faint one in the middle of a slow change is a part of that.
+			this.#told = this.#told.filter((other) => other.sure >= TOLD || !isNear(other));
+			if (![...this.#told, ...this.#past].some((other) => other.sure >= TOLD && isNear(other))) this.#told.push(one);
+		}
 		this.#slow = this.#slow.filter(({ time }) => time > until);
-		const out = this.#told.filter(({ time, sure }) => time <= until && sure >= TOLD).sort((a, b) => a.time - b.time);
+		const enough = (one) => one.sure >= (one.lasts ? TOLD : 1 - 0.5 ** this.#least - 1e-9);
+		const out = this.#told.filter((one) => one.time <= until && enough(one)).sort((a, b) => a.time - b.time);
 		this.#told = this.#told.filter(({ time }) => time > until);
 		// The newest that were told stay known for the slow ones that come after them.
 		this.#past = [...this.#past, ...out].slice(-4);

@@ -827,4 +827,58 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("and a pause", ends(paused), paused.length - 1);
 	same("but not the end of the film", ends([...steady(0, 4), [4.02, 4, false], [4.04, 4, false], [6, 4, false]], 7), -1);
 }
+{
+	// The whole script in one go: the film does not play, and each line leaves a mark.
+	const b = bench({ place: { project: "p", scene: "s", at: 4, lines: { first: "A01", last: "A01" }, letters: 16, line: 0 } });
+	const sent = [];
+	const ended = [];
+	b.page.whole = async (project, fields) => {
+		if (b.away) throw new TypeError("Failed to fetch");
+		sent.push(fields);
+		return { lines: fields.lines.length };
+	};
+	b.page.allSaid = (got, more) => ended.push([got, more.told, more.media]);
+	const show = (n) => {
+		b.place = { ...b.place, lines: { first: `A0${n}`, last: `A0${n}` }, line: n - 1 };
+		b.recorder.mark();
+	};
+	b.page.onward = () => b.place.line < 3 && show(b.place.line + 2);
+	await b.press("countIn", "0");
+	await b.push("whole");
+	same("the whole script is read without the film", [b.is, b.recorder.state.whole, b.log], ["recording listening", true, ["mic on"]]);
+	await b.speak(0.3, 0.001);
+	await b.speak(1.5);
+	await b.speak(1, 0.001);
+	same("after a pause it is at the next line by itself", b.place.lines.first, "A02");
+	// Misread, and said once more.
+	await b.speak(1);
+	await b.push("over");
+	await b.speak(0.4, 0.001);
+	await b.speak(2);
+	same("a comma is no end of a line", b.place.lines.first, "A02");
+	await b.speak(1, 0.001);
+	same("the line that began again is over too", b.place.lines.first, "A03");
+	// Nothing is said of it, and the last one is sent on with a key.
+	await b.speak(0.5, 0.001);
+	show(4);
+	await b.speak(1.4);
+	b.away = true;
+	await b.push("whole");
+	await settle();
+	same("the server is away: it is kept and tried again", [b.is, b.recorder.busy], ["recovery away", true]);
+	b.away = false;
+	await b.push("retry");
+	await settle();
+	same("it is one file, and one step", [b.is, b.bin.length, sent.length, sent[0].media], ["idle", 1, 1, "v1"]);
+	same("with the lines that were said", sent[0].lines.map(([code]) => code), ["A01", "A02", "A04"]);
+	const [first, second, last] = sent[0].lines;
+	check("each from its first sound to its last one", Math.abs(first[1] - 0.22) < 0.05 && Math.abs(first[2] - 1.96) < 0.05, JSON.stringify(first));
+	check("one that began again has nothing of what was misread", Math.abs(second[1] - 4.12) < 0.05 && Math.abs(second[2] - 6.36) < 0.05, JSON.stringify(second));
+	check("and the last one ends with the file", last[2] <= sent[0].length && sent[0].length - last[2] < 0.2, JSON.stringify([last, sent[0].length]));
+	same("the page is told once", ended, [[{ lines: 3 }, "", "v1"]]);
+	same("nothing else came into the film", b.log.filter((one) => one === "sound.take" || one === "play"), []);
+	await b.push("now");
+	await b.speak(1);
+	same("the next take is one of a line again", [b.recorder.state.whole, b.log.includes("play")], [undefined, true]);
+}
 finish();

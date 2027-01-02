@@ -115,7 +115,7 @@ function surfaceOf(old) {
 async function packed(bytes) {
 	const json = JSON.parse(textOf(bytes));
 	const uris = [...(json.buffers ?? []), ...(json.images ?? [])].map((each) => each?.uri);
-	if (uris.some((uri) => typeof uri === "string" && !/^data:/i.test(uri))) throw Error("parts of it are in other files; save it as one .glb");
+	if (uris.some((uri) => uri !== undefined && uri !== null && !(typeof uri === "string" && /^data:/i.test(uri)))) throw Error("parts of it are in other files; save it as one .glb");
 	const parts = await Promise.all((json.buffers ?? []).map(async ({ uri }) => new Uint8Array(uri ? await (await fetch(uri)).arrayBuffer() : 0)));
 	const starts = [];
 	let length = 0;

@@ -27,6 +27,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "take" => take(ask, p)?,
         "add" => add(ask, p)?,
         "tighten" => tighten(ask, p)?,
+        "shots" => into_shots(ask, p)?,
         "tools" => tools(ask, p)?,
         "quick" => quick(ask, p)?,
         "panel" => panel(ask, p)?,

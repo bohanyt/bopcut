@@ -6,6 +6,8 @@ const GRIP_PT: f32 = 8.0
 /// A name that does not fit is left out of a box narrower than this many times the size of its
 /// letters: there it would be cut to a letter or two.
 const LEAST_NAME: f32 = 2.5
+/// A text in less room than this many times the size of its letters shows how it begins, without dots.
+const SHORT_NAME: f32 = 4.0
 /// The signs before a name: how far from the edge they begin, so that the edge can still be held, also where the name
 /// lies on the pictures, how large each is, and the least room of a clip for one.
 const SIGN_AT: f32 = 6.0
@@ -54,6 +56,11 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
             v.stack("part", ui.Box { h: px(h) }) { mut v =>
                 v.col("inside", ui.Box { h: px(h) }) { mut v => draw_in_clip(s, t, c, at, h, film, wave, mut v) }
                 draw_slants(w, h, mut v)
+            }
+        } else if s.has_shot_marks(c.id) && !bar {
+            v.stack("marked", ui.Box { h: px(h) }) { mut v =>
+                v.col("inside", ui.Box { h: px(h) }) { mut v => draw_in_clip(s, t, c, at, h, film, wave, mut v) }
+                draw_shot_marks(s, at, h, mut v)
             }
         } else { draw_in_clip(s, t, c, at, h, film, wave, mut v) }
     }
@@ -168,6 +175,7 @@ priv fn draw_clip_over(s: Editor, t: project.Track, c: project.Clip, at: Span, r
             } else { "" }
             let waits = timeline.waits_of(c)
             if !waits.is_empty() { draw_waits(s, c, waits, at, h, mut v) }
+            if s.has_shot_marks(c.id) { draw_shot_marks(s, at, h, mut v) }
             if picked { v.rect("line", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { border: .Some(rgb(th.picked)), border_w: 2.0, radius: th.clip_radius }) }) }
             draw_name_over(s, t, c, w, h, plays, film || wave.is_some(), mut v)
             if picked && w >= 4.0 * GRIP_PT && !(c.locked || t.locked) { draw_grips(at, w, h, mut v) }
@@ -191,20 +199,21 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
         let name = if plays.is_empty() { s.clip_title(c) } else { "${s.clip_title(c)}  $plays" }
         v.spacer("edge", px(edge), .Fill)
         if sheets > 0.0 { draw_compound_name(s, c, name, room + signs, w, edge, mut v); return }
+        if c.content is .Text(_) && room < SHORT_NAME * look.size && s.wide(name, look) > room { name = begins(s, name, look, room + edge / 2.0) }
         // A letter or two of a name say nothing. Its signs are there without it.
-        if s.wide(name, look) > room && room < LEAST_NAME * look.size {
+        if name.is_empty() || s.wide(name, look) > room + edge / 2.0 && room < LEAST_NAME * look.size {
             if signs == 0.0 { return }
             name = ""
             room = 0.0
         }
         if !on_picture {
             let _ = draw_clip_signs(s, c, w, inside, mut v)
-            if c.content is .Graphic(kind) && (kind == "camera3d" || kind == "light3d" || kind == "ground3d") && room > 40.0 {
+            if space_sign(c) is .Some(kind) && room > 40.0 {
                 draw_space_sign(mut v, kind, 13.0, rgb(look.ink))
                 v.spacer("after sign", px(5.0), .Fill)
                 room -= 18.0
             }
-            if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
+            if say(s, mut v, "name", name, look, room + edge / 2.0) > 0.0 { v.decorative() }
             return
         }
         let ground = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, th.name_ground)), radius: 3.0 })
@@ -213,6 +222,21 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
             if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
         }
     }
+}
+
+/// The first letters of a text that stand in `room` points, without the dots of a cut name: captions of three words are
+/// narrow, and are told apart by how they begin. Empty for fewer than three letters: they say nothing.
+priv fn begins(s: Editor, text: str, look: TextStyle, room: f32) -> str {
+    let out = ""
+    let count: u64 = 0
+    for c in text.chars() {
+        let more = out.clone()
+        std.text.push_scalar(mut more, c)
+        if s.wide(more, look) > room { break }
+        out = move more
+        count += 1
+    }
+    if count < 3 { "" } else { out }
 }
 
 /// The name of a compound clip: black on amber, with two sheets before it.
@@ -231,13 +255,13 @@ priv fn draw_compound_name(s: Editor, c: project.Clip, name: str, room: f32, w: 
 
 /// What a clip is called for a screen reader: its name, when it plays, and what is not as usual.
 priv fn Editor.clip_told(s: Editor, t: project.Track, c: project.Clip, plays: str) -> str {
-    let hidden = if c.hidden || t.hidden { ", hidden" } else { "" }
-    let locked = if c.locked || t.locked { ", locked" } else { "" }
-    let lost = if s.lacks(c) { ", missing" } else { "" }
+    let hidden = if c.hidden || t.hidden { ", ${s.t("hidden")}" } else { "" }
+    let locked = if c.locked || t.locked { ", ${s.t("locked")}" } else { "" }
+    let lost = if s.lacks(c) { ", ${s.t("missing")}" } else { "" }
     let audio = if plays.is_empty() { "" } else { ", ${s.fill("Audio {1}", plays)}" }
     let effects = if c.effects.is_empty() { "" } else { ", ${s.t("with effects")}" }
-    let waits = if timeline.waits_of(c).is_empty() { "" } else { ", its point is lost" }
-    "${s.clip_name(c)}, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$lost$audio$effects$waits"
+    let waits = if timeline.waits_of(c).is_empty() { "" } else { ", ${s.t("its point is lost")}" }
+    "${s.clip_name(c)}, ${s.fill_two("{1} to {2}", clock_text(c.start.ticks), clock_text(c.end().ticks))}$hidden$locked$lost$audio$effects$waits"
 }
 
 /// A short white bar at each end that can be held, only for the eye: the end itself takes the press.
@@ -304,6 +328,12 @@ priv fn draw_top(s: Editor, t: project.Track, c: project.Clip, at: Span, h: f32,
     }
 }
 
+/// Which of a 3D scene's own things a clip is: a camera, a light or the ground.
+priv fn space_sign(c: project.Clip) -> Option<str> {
+    let .Graphic(kind) = c.content else { return .None }
+    if kind == "camera3d" || kind == "light3d" || kind == "ground3d" { .Some(kind.clone()) } else { .None }
+}
+
 /// `plays` is which audio track of its file the clip plays, as "1/2", or nothing.
 fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, plays: str, mut v: ui.View<Msg>) {
     let th = s.theme
@@ -314,6 +344,13 @@ fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, play
         v.spacer("edge", px(2.0), .Fill)
         if c.content is .Compound { .. } { draw_compound_name(s, c, name, w - 33.0, w, 2.0, mut v); return }
         let free = w - draw_clip_signs(s, c, w, 2.0, mut v)
+        if space_sign(c) is .Some(kind) && free > 52.0 {
+            v.spacer("before sign", px(2.0), .Fill)
+            draw_space_sign(mut v, kind, 13.0, rgb(th.clip_text.ink))
+            v.spacer("after sign", px(5.0), .Fill)
+            free -= 20.0
+        }
+        if c.content is .Text(_) && free - 12.0 < SHORT_NAME * th.clip_text.size && s.wide(name, th.clip_text) > free - 12.0 { name = begins(s, name, th.clip_text, free - 12.0) }
         // A letter or two of a name say nothing.
         if s.wide(name, th.clip_text) > free - 12.0 && free - 12.0 < LEAST_NAME * th.clip_text.size { return }
         let used = say(s, mut v, "name", name, th.clip_text, free - 12.0)

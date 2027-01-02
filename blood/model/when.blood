@@ -46,7 +46,7 @@ priv fn bare(word: str) -> str {
 /// When the words are said in the scene: the first time.
 priv fn time_said(p: project.Project, scene: str, words: str) -> tempo.Time fails { animation.Stop } {
     let all = heard_in(p, scene)
-    if all.is_empty() { fail animation.stop("\"when\" takes words of the captions, and there are none yet. Send \"at\" with the second, or text.caption first.") }
+    if all.is_empty() { fail animation.stop("\"when\" takes words of the captions, and there are none yet. Send text.caption before this, or say the second.") }
     let wanted: Vec<str> = []
     for x in std.text.split_whitespace(words) { if !bare(x).is_empty() { wanted.push(bare(x)) } }
     if wanted.is_empty() { fail animation.stop("\"when\" is some words that are said, as \"when\":\"but why\".") }

@@ -10,18 +10,22 @@
 //   PUT  {prefix}/JOB    the bytes of the file. They go into the project's folder `exports`, and the subtitles that the
 //                        agent wanted beside them
 //
+// Moments of the film for an agent to look at (`view` with "at") come the same way: `plan` is { as: "shots", at, width,
+// height } then, and "done" has `pictures`, each a PNG in base64. No file is kept.
+//
 // The setting BLOOD_BROWSER names another browser, a path or a command line with quoted parts; BOPENCUT_BROWSER, the
 // name the editor before this one gave it, counts too.
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { link, mkdir, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
 import { ffprobe } from "./files.js";
 import { openHidden } from "./hidden.js";
 import { foreign } from "./http.js";
-import { lookAt } from "./look.js";
+import { lookAt, wantedIn } from "./look.js";
 import { commandOf } from "./matte-http.js";
 import { messageOf, refuse, say, store } from "./media-http.js";
 import { Refusal } from "./refusal.js";
@@ -34,6 +38,8 @@ const TAKES = 8_000;
 /** What stays free on the disk. */
 const SPARE = 256 * 1024 * 1024;
 const NOWHERE = "No Chrome or Edge was found on this computer, and the project is open in no page. Ask the person to open it and press Export, at the top, or to install Chrome.";
+
+const UNSEEN = "No Chrome or Edge was found on this computer, and the project is open in no page, so nobody can draw the film. Ask the person to open the project in the editor, then send this again.";
 
 /** The browser of this computer as a command line, or an empty one. */
 export function ownBrowser(env = process.env, { platform = process.platform, isThere = existsSync } = {}) {
@@ -55,8 +61,9 @@ export function ownBrowser(env = process.env, { platform = process.platform, isT
 
 export class Films {
 	#jobs = new Map();
-	/** One film at a time: each takes all of the graphics card. */
+	/** One film at a time: each takes all of the graphics card. Moments to look at are few, and don't wait for a film. */
 	#line = Promise.resolve();
+	#looks = Promise.resolve();
 
 	/** `tell(project, head)` tells the pages of a project something (room.js). */
 	constructor({ root, tell = () => {}, browser = ownBrowser(), open = openHidden, opens = OPENS, quiet = QUIET, takes = TAKES }) {
@@ -81,6 +88,14 @@ export class Films {
 		return turn;
 	}
 
+	/** The pictures of some seconds of a film, as `{ pictures, notes }`: each picture the bytes of a PNG, `width` wide. */
+	shots({ project, scene, text, at, width, height }, { signal = null } = {}) {
+		if (!this.at) throw new Refusal("call", "No page can be opened from here, and a page draws the film. Start the editor itself.");
+		const turn = this.#looks.then(() => this.#made({ project, scene, plan: { as: "shots", at, width, height }, text, words: null, signal, told: () => {} }));
+		this.#looks = turn.catch(() => {});
+		return turn;
+	}
+
 	async #made({ signal, told, ...asked }) {
 		if (signal?.aborted) throw signal.reason;
 		const id = randomUUID();
@@ -97,7 +112,7 @@ export class Films {
 			const now = performance.now();
 			const still = (job.still += Math.min(now - looked, 2000));
 			looked = now;
-			if (!job.taken && !this.browser.length && still > this.takes) job.fail(new Refusal("call", NOWHERE));
+			if (!job.taken && !this.browser.length && still > this.takes) job.fail(new Refusal("call", job.plan.as === "shots" ? UNSEEN : NOWHERE));
 			else if (!job.taken && still > this.opens) job.fail(new Refusal("call", "The browser did not open the project in time. Send it again, or ask the person to press Export, at the top."));
 			else if (job.taken && still > this.quiet) job.fail(new Refusal("call", "The page that made the film stopped answering. Send it again, or ask the person to press Export, at the top."));
 		}, 1000);
@@ -184,6 +199,11 @@ export class Films {
 		}
 		const { part, failed, done } = await messageOf(request, response);
 		if (typeof failed === "string") job.fail(new Refusal("call", `The film could not be made: ${failed.trim().replace(/\.$/, "")}.`));
+		else if (done && job.plan.as === "shots") {
+			const pictures = Array.isArray(done.pictures) ? done.pictures.map((one) => Buffer.from(String(one), "base64")) : [];
+			if (pictures.length === job.plan.at.length) job.done({ pictures, notes: Array.isArray(done.notes) ? done.notes.map(String) : [] });
+			else job.fail(new Refusal("call", "The film could not be drawn. Send it again."));
+		}
 		else if (done && job.file) job.done({ path: job.file, bytes: (await stat(job.file)).size, ...(job.beside && { beside: job.beside }), found: Array.isArray(done.found) ? done.found : [], notes: Array.isArray(done.notes) ? done.notes : [] });
 		else if (part >= 0 && part <= 1) {
 			const gone = (Date.now() - job.began) / 1000;
@@ -222,6 +242,38 @@ export async function shownFilm({ path, bytes, found, notes, beside = "" }, { pl
 		...(seen?.image ? [`The picture shows second ${seen.shown.map(({ name }) => name).join(", ")} of it.`] : []),
 	].join("\n");
 	return { of, answer: { file: path, seconds: Math.round(seconds * 100) / 100, bytes, problems: wrong.length, ...(beside && { subtitles: beside }), ...(seen?.image && { image: seen.image }), text } };
+}
+
+/** How wide a moment is drawn of which `area` is looked at: the part is as sharp as it can be shown, and no larger than the film. */
+const drawnWide = ({ width, height }, area, count) => {
+	const side = count > 1 ? 700 : 1200;
+	const part = Math.max(width * (area?.[2] ?? 1), height * (area?.[3] ?? 1));
+	return Math.max(64, Math.round(width * Math.min(1, side / part)));
+};
+
+/**
+ * Moments of a film on one sheet, for an agent: `{ image, notes }`. `shots` is `{ width, height, at }`, the frame and the
+ * seconds, `area` the part of it to see and `grid` whether lines lie over it, both as look.js takes them.
+ */
+export async function shownShots(films, { project, scene, text, shots, area, grid }, how = {}, { look = lookAt } = {}) {
+	if (area !== undefined) await wantedIn([{ media: "film", area }], () => ({}));
+	const width = drawnWide(shots, area, shots.at.length);
+	const { pictures, notes } = await films.shots({ project, scene, text, at: shots.at, width, height: Math.round((width * shots.height) / shots.width) }, how);
+	const folder = await mkdtemp(join(tmpdir(), "shots-"));
+	try {
+		const items = [];
+		for (const [i, bytes] of pictures.entries()) {
+			const path = join(folder, `${i}.png`);
+			await writeFile(path, bytes);
+			items.push({ name: plain(shots.at[i]), path, ...(area && { area }) });
+		}
+		const seen = await look(items, { grid });
+		if (!seen) throw new Refusal("call", "The pictures can't be put together: FFmpeg is not installed.");
+		if (!seen.image) throw new Refusal("call", "The film could not be drawn. Send it again.");
+		return { image: seen.image, notes };
+	} finally {
+		await rm(folder, { recursive: true, force: true }).catch(() => {});
+	}
 }
 
 /** Answers a function `(request, response)` that answers true when the request was of a page that makes a film. */

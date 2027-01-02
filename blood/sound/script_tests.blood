@@ -1,0 +1,387 @@
+/// A whole script recorded again: small films with the right answer written by hand, and random ones.
+namespace sound
+
+priv fn codes_of(count: u64) -> Vec<str> { [if k < 9 { "A0${k + 1}" } else { "A${k + 1}" } for k in 0..count] }
+
+/// A script of so many lines, each with words of its own.
+priv fn script_of(count: u64) -> str { std.text.join(["$code. Word$code one two" for code in codes_of(count)], "\\n") }
+
+/// The lines of `talked` under the codes of a script.
+priv fn coded(mut c: project.Client) {
+    for t in mut c.project.scenes[0].tracks.audio {
+        for one in mut t.clips {
+            let all = takes_of(one)
+            if all.is_empty() { continue }
+            let n = whole_in(one.id)
+            all[0].name = "Voice $n · ${codes_of(n)[n - 1]}"
+            one.name = all[0].name.clone()
+            one.params.set(TAKES, .Json(takes_json(all)))
+        }
+    }
+}
+
+/// Lines of these lengths in one file, a second apart, as the recorder sends them.
+priv fn read_in_one(mut c: project.Client, media: str, lengths: Vec<f64>, more: str) -> str {
+    let codes = codes_of(lengths.len())
+    let rows: Vec<str> = []
+    let at = 1.0
+    for k in 0..lengths.len() {
+        rows.push("[\"${codes[k]}\",${num(at)},${num(at + lengths[k])}]")
+        at += lengths[k] + 1.0
+    }
+    say_it(mut c, media, at, script_of(lengths.len()), "\"lines\":[${std.text.join(rows, ",")}]$more")
+}
+
+priv fn say_it(mut c: project.Client, media: str, length: f64, script: str, more: str) -> str {
+    let end = "}"
+    send(mut c, "script", "{\"media\":\"$media\",\"length\":${num(length)},\"script\":\"$script\",\"person\":true,$more$end")
+}
+
+priv fn four_lines() -> project.Client {
+    let c = four()
+    coded(mut c)
+    c
+}
+
+/// The clips of the voice with the part of the file that each plays.
+priv fn said_now(p: project.Project) -> str {
+    let out: Vec<project.Clip> = []
+    for t in p.scenes[0].tracks.audio { for c in t.clips { if is_line(c) { out.push(c.clone()) } } }
+    out.sort_by({ a, b => a.start.cmp(b.start) })
+    std.text.join(["${source_of(c)}@${sec(c.trim_start)} ${sec(c.start)}-${sec(c.end())}" for c in out], ", ")
+}
+
+test "a voice of other lengths in one file takes the place of every line, in one step, and the film follows" {
+    let c = four_lines()
+    let before = project.save(c.project)
+    let said = read_in_one(mut c, "new", [1.0, 5.0, 2.0, 3.0], "")
+    assert said.starts_with("ok {\"lines\":4,\"before\":9,\"after\":11,\"voices\":[{\"line\":\"A01\",\"clip\":\"l1\",\"at\":0,\"end\":1,\"was\":2},")
+    assert said_now(c.project) == "new@1 0-1, new@3 1-6, new@9 6-8, new@12 8-11"
+    assert over_lines(c.project) == "t2 2-3, t3 6-7.5 | p1 0-1, p2 1-6, p3 6-8, p4 8-11 | song 0-11"
+    assert c.project.scenes[0].clip("l2") is .Some(l2) && l2.name == "Voice 5 · A02" && is_whole(l2) && takes_of(l2).len() == 2
+    // The former take of one line, chosen by hand.
+    assert send(mut c, "choose_take", r#"{"clip":"l2","take":1,"person":true}"#).starts_with("ok ") && said_now(c.project) == "new@1 0-1, v2@0 1-4, new@9 4-6, new@12 6-9"
+    let _ = try c.undo(.Strict)
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a voice of the same lengths changes nothing but the voice" {
+    let c = four_lines()
+    let before = whole_film(c.project)
+    assert read_in_one(mut c, "new", [2.0, 3.0, 2.0, 2.0], "").contains("\"before\":9,\"after\":9,")
+    assert whole_film(c.project) == before && said_now(c.project) == "new@1 0-2, new@4 2-5, new@8 5-7, new@11 7-9"
+}
+
+test "a look first changes nothing, and a line can keep its former take" {
+    let c = four_lines()
+    let before = project.save(c.project)
+    let told = read_in_one(mut c, "new", [1.0, 5.0, 2.0, 3.0], ",\"check\":true,\"keep\":[\"a02\"]")
+    assert told.contains("\n3 of 4 lines get the new voice. The film stays 9 s long.\nThese keep their former take, and the new one is among their takes: A02.")
+    assert project.save(c.project) == before
+    assert read_in_one(mut c, "new", [1.0, 5.0, 2.0, 3.0], ",\"keep\":[\"A02\"]").contains("\"kept\":[\"A02\"]")
+    assert said_now(c.project) == "new@1 0-1, v2@0 1-4, new@9 4-6, new@12 6-9"
+    assert send(mut c, "choose_take", r#"{"clip":"l2","take":2,"person":true}"#).starts_with("ok ") && said_now(c.project) == "new@1 0-1, new@3 1-6, new@9 6-8, new@12 8-11"
+}
+
+/// Words of a file, half a second each from `at` on.
+priv fn words_json(media: str, at: f64, text: str) -> str {
+    let out: Vec<str> = []
+    for w in read_out(text) { out.push("[\"${w.key}\",${num(at + w.from)},${num(at + w.to)}]") }
+    "\"$media\":[${std.text.join(out, ",")}]"
+}
+
+test "the words of a file say which line is where; what is left out or added is told" {
+    let c = four_lines()
+    let end = "}"
+    let script = "A01. Cats sleep all day.\\nA02. Why do they do that?\\nA03. Hunting makes them tired.\\nA04. Good night."
+    let words = words_json("new", 1.0, "cats sleep | cats sleep all day | why do they do that | excuse me for a moment | good night")
+    let told = say_it(mut c, "new", 20.0, script, "\"words\":{$words$end")
+    assert told.contains("\"missing\":[\"A03\"]") && told.contains("\"again\":[\"A01\"]") && told.contains("\"besides\":[{\"at\":9.5,\"said\":\"excuse me for a moment\"}]")
+    // From the first word to the last, with a little silence.
+    assert said_now(c.project) == "new@2.94 0-2.08, new@5.94 2.1-4.68, v3@0 4.7-6.7, new@12.94 6.7-7.78"
+}
+
+test "a line that nobody said before goes between the others, and lines alone make the first voice" {
+    let c = four_lines()
+    let script = "A01. One.\\nA02. Two.\\nA02b. New.\\nA03. Three.\\nA04. Four."
+    assert say_it(mut c, "new", 9.0, script, r#""lines":[["A02b",1,2.5]]"#).contains("\"missing\":[\"A01\",\"A02\",\"A03\",\"A04\"],\"added\":[\"A02B\"]")
+    assert said_now(c.project) == "v1@0 0-2, v2@0 2-5, new@1 5-6.5, v3@0 6.5-8.5, v4@0 8.5-10.5" && spans(c.project, "main") == "p1 0-2, p2 2-5, p3 6.5-8.5, p4 8.5-10.5"
+    let d = talk()
+    assert say_it(mut d, "new", 9.0, "A01. One.\\nA02. Two.", r#""lines":[["A01",1,2],["A02",2.2,4]]"#).starts_with("ok ") && said_now(d.project) == "new@1 0-1, new@2.2 1.2-3"
+}
+
+test "a take of several lines is cut into them, by its words or by its letters" {
+    let end = "}"
+    for knows in [true, false] {
+        let c = talked([(0.0, 8.0), (8.0, 10.0)], [picture_from("p1", 0.0, 2.0), picture_from("p2", 2.0, 6.0), picture_from("p3", 8.0, 2.0)], [])
+        for i in 0..2 {
+            let name = if i == 0 { "Voice 1 · A01–A02" } else { "Voice 2 · A03" }
+            c.project.scenes[0].tracks.audio[1].clips[i].params.set(TAKES, .Json(takes_json([Take { media: "v${i + 1}", length: if i == 0 { 8.0 } else { 2.0 }, name }])))
+        }
+        let before = project.save(c.project)
+        // Two words until 1.9 s, then a pause until 2.1 s.
+        let words = if knows { ",\"words\":{\"v1\":[[\"cats\",0,1],[\"sleep\",1,1.9],[\"why\",2.1,3],[\"that\",3,7.5]]$end" } else { "" }
+        let told = say_it(mut c, "new", 20.0, if knows { "A01. Cats sleep.\\nA02. Why that?\\nA03. Bye." } else { "A01. Ab.\\nA02. Abcdefghij.\\nA03. Bye." }, "\"lines\":[[\"A01\",1,4],[\"A02\",5,7],[\"A03\",8,10]]$words")
+        assert told.contains("\"rough\":[\"A01\",\"A02\"]") != knows
+        assert said_now(c.project) == "new@1 0-3, new@5 3-5, new@8 5-7" && spans(c.project, "main") == "p1 0-3, p2 3-5, p3 5-7"
+        let ids = [x.clip.clone() for x in lines_there(c.project.scenes[0])]
+        assert ids.len() == 3
+        for id in ids { assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":1,\"person\":true}").starts_with("ok ") }
+        assert said_now(c.project) == "v1@0 0-2, v1@2 2-8, v2@0 8-10" && spans(c.project, "main") == "p1 0-2, p2 2-8, p3 8-10"
+        for _i in 0..4 { let _ = try c.undo(.Strict) }
+        assert project.save(c.project) == before
+    }
+}
+
+test "a voice that came as a file is found by its words, also where it was cut" {
+    let c = talked([], [picture_from("p1", 0.0, 2.0), picture_from("p2", 2.0, 3.0)], [])
+    let one = clip_from("old1", .Sound("old"), 0.0, 2.5)
+    let two = clip_from("old2", .Sound("old"), 2.5, 2.5)
+    two.trim_start = at(4.0)
+    two.trim_end = at(53.5)
+    c.project.scenes[0].tracks.audio[0].clips.push(move one)
+    c.project.scenes[0].tracks.audio[0].clips.push(move two)
+    let end = "}"
+    let words = words_json("old", 0.0, "cats sleep all day why")
+    let more = words_json("old", 4.0, "do they do that")
+    let all = "${words.replace("]]", "],")}${more.replace("\"old\":[", "")}"
+    let told = say_it(mut c, "new", 20.0, "A01. Cats sleep all day.\\nA02. Why do they do that?", "\"lines\":[[\"A01\",1,4],[\"A02\",5,7]],\"words\":{$all$end")
+    assert told.starts_with("ok {\"lines\":2,") && said_now(c.project) == "new@1 0-3, new@5 3-5" && spans(c.project, "main") == "p1 0-3.033, p2 3.033-5"
+}
+
+test "captions go to the words of the new voice, and come back with the former take" {
+    for knows in [true, false] {
+        let c = four_lines()
+        let words: Vec<project.Word> = [project.Word { text: "Why", start: 0.0, end: 0.5 }, project.Word { text: "that?", start: 0.5, end: 1.0, highlight: true }]
+        let cap = project.Clip { id: "cap", content: .Text(.Some(project.Caption { words })), start: at(2.5), duration: at(1.0) }
+        cap.links.caption_of = .Some("l2")
+        cap.params.set("color", .Text("red"))
+        c.project.scenes[0].tracks.overlay.push(project.Track { id: "caps", kind: .Text, clips: [cap] })
+        let end = "}"
+        let heard = if knows { ",\"words\":{\"new\":[[\"why\",5,6],[\"that\",7,8]]$end" } else { "" }
+        let told = say_it(mut c, "new", 20.0, script_of(4), "\"lines\":[[\"A02\",4,10]]$heard")
+        assert told.contains("\"moved\":1") && told.contains("\"spread\":1") != knows && !told.contains("\"captions\"")
+        let now = c.project.scenes[0].clip("cap") ?? project.Clip { id: "none", content: .Text(.None) }
+        assert spans(c.project, "caps") == (if knows { "cap 3-6" } else { "cap 3-5" })
+        let .Text(.Some(said)) = now.content else { fail std.NotFound {} }
+        assert num(said.words[1].start) == (if knows { "2" } else { "1" }) && said.words[1].highlight && said.approximate != knows
+        assert now.params.text("color") == .Some("red")
+        assert say_it(mut c, "new", 20.0, script_of(4), "\"lines\":[[\"A02\",4,10]]") == SAME
+        assert send(mut c, "choose_take", r#"{"clip":"l2","take":1,"person":true}"#).starts_with("ok ") && spans(c.project, "caps") == "cap 2.5-3.5"
+    }
+}
+
+test "what can't be done is said, with what to send" {
+    let c = four_lines()
+    assert send(mut c, "script", "{}").starts_with("\"media\" is missing")
+    assert say_it(mut c, "new", 9.0, "Only a text.", r#""lines":[["A01",1,2]]"#).starts_with("The script has no lines with a code")
+    assert say_it(mut c, "new", 0.0, script_of(2), r#""lines":[["A01",1,2]]"#).starts_with("It is not known how long \"new\" is")
+    assert say_it(mut c, "new", 9.0, script_of(2), r#""lines":[["B01",1,2]]"#).starts_with("The script has no line \"B01\"")
+    assert say_it(mut c, "new", 9.0, script_of(2), r#""lines":[["A01",2,1]]"#).starts_with("\"lines\" says which seconds")
+    assert say_it(mut c, "new", 9.0, script_of(2), r#""over":true"#).starts_with("No words were heard in this recording")
+    assert send(mut c, "script", "{\"media\":\"new\",\"length\":9,\"script\":\"${script_of(2)}\"}").starts_with("The words of \"new\" are not known")
+    assert say_it(mut c, "new", 9.0, script_of(2), r#""words":{"new":[["hello",1,2]]}"#) == "None of the script's lines is said in this recording. Nothing changes."
+    assert say_it(mut c, "new", 9.0, "A01. One.\\nA01. Two.", r#""lines":[["A01",1,2]]"#).starts_with("Two lines of the script have the code A01")
+}
+
+test "a locked line keeps its voice and one of another speed is played as it was recorded" {
+    let c = four_lines()
+    c.project.scenes[0].tracks.audio[1].clips[0].locked = true
+    c.project.scenes[0].tracks.audio[1].clips[1].retime = .Some(project.Retime { rate: 2.0 })
+    let told = read_in_one(mut c, "new", [2.0, 4.0, 2.0, 2.0], "")
+    assert told.contains("\"locked\":[\"A01\"]") && told.contains("\"speed\":[\"A02\"]")
+    assert said_now(c.project) == "v1@0 0-2, new@4 2-6, new@9 6-8, new@12 8-10"
+}
+
+/// Two captions for each of these lines, which are in seconds, one after the other on one track. The clips of the lines
+/// are `l1`, `l2` and so on, and `voice` is there for a single clip that says all of them.
+priv fn caption_lines(mut c: project.Client, lines: Vec<(f64, f64)>, voice: str) {
+    let caps: Vec<project.Clip> = []
+    for i in 0..lines.len() {
+        let half = (lines[i].1 - lines[i].0) / 2.0
+        for k in 0..2 {
+            let words: Vec<project.Word> = [project.Word { text: "w$i", start: 0.0, end: half }]
+            let one = project.Clip { id: "cap$i-$k", content: .Text(.Some(project.Caption { words })), start: at(lines[i].0 + half * k.to_f64()), duration: at(half) }
+            one.links.caption_of = .Some(if voice.is_empty() { "l${i + 1}" } else { voice.clone() })
+            caps.push(one)
+        }
+    }
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "caps", kind: .Text, clips: caps })
+}
+
+/// The captions, track by track.
+priv fn captions_now(p: project.Project) -> str {
+    let out: Vec<str> = []
+    for t in p.scenes[0].tracks.overlay { if t.clips.any({ c => c.links.caption_of.is_some() }) { out.push("${t.id}: ${spans(p, t.id)}") } }
+    std.text.join(out, " | ")
+}
+
+test "the captions of all lines stay on their track, whatever gets shorter or longer" {
+    let c = four_lines()
+    caption_lines(mut c, [(0.0, 2.0), (2.0, 5.0), (5.0, 7.0), (7.0, 9.0)], "")
+    let before = captions_now(c.project)
+    assert read_in_one(mut c, "new", [1.0, 5.0, 1.0, 3.0], "").contains("\"moved\":8")
+    assert captions_now(c.project) == "caps: cap0-0 0-0.5, cap0-1 0.5-1, cap1-0 1-3.5, cap1-1 3.5-6, cap2-0 6-6.5, cap2-1 6.5-7, cap3-0 7-8.5, cap3-1 8.5-10"
+    for i in 1..5 { assert send(mut c, "choose_take", "{\"clip\":\"l$i\",\"take\":1,\"person\":true}").starts_with("ok ") }
+    assert captions_now(c.project) == before
+    // One clip said two lines, and the last caption of the first one outlasts it a little.
+    let words = words_json("old", 0.0, "cats sleep all day | why do they do that")
+    let d = with_file(1.0)
+    caption_lines(mut d, [(0.0, 2.6), (2.6, 5.0)], "old1")
+    let end = "}"
+    let _ = say_it(mut d, "new", 20.0, "A01. Cats sleep all day.\\nA02. Why do they do that?", "\"lines\":[[\"A01\",1,2],[\"A02\",5,6]],\"words\":{$words$end")
+    let now = captions_now(d.project)
+    assert !now.contains("|")
+    for id in ["cap0-0", "cap0-1", "cap1-0", "cap1-1"] { assert now.contains(id) }
+}
+
+test "captions of any random film are on one track after any voice, none is gone, and the former takes have them back" {
+    for film in FIRST..FIRST + FILMS {
+        let (c, lines, other) = numbered_film(film)
+        coded(mut c)
+        caption_lines(mut c, lines, "")
+        let before = captions_now(c.project)
+        let told = read_in_one(mut c, "other", other, "")
+        let middle = captions_now(c.project)
+        assert told.starts_with("ok ") && !told.contains("\"captions\"") && !middle.contains("|")
+        assert std.text.split(middle, ", ").len() == 2 * lines.len()
+        if told.contains("\"stays\"") { continue }
+        for i in 0..lines.len() { assert send(mut c, "choose_take", "{\"clip\":\"l${i + 1}\",\"take\":1,\"person\":true}").starts_with("ok ") }
+        assert "$film ${captions_now(c.project)}" == "$film $before"
+    }
+}
+
+/// A voice that came as a file and says both lines in 5 s, at this speed.
+priv fn with_file(rate: f64) -> project.Client {
+    let c = talked([], [picture_from("p1", 0.0, 2.0), picture_from("p2", 2.0, 3.0)], [])
+    let one = clip_from("old1", .Sound("old"), 0.0, 5.0)
+    one.name = "other.mp3"
+    if rate != 1.0 {
+        one.retime = .Some(project.Retime { rate })
+        one.trim_end = at(60.0 - 5.0 * rate)
+    }
+    c.project.scenes[0].tracks.audio[0].clips.push(move one)
+    c
+}
+
+priv fn say_both(mut c: project.Client, words: str) -> str {
+    let end = "}"
+    say_it(mut c, "new", 20.0, "A01. Cats sleep all day.\\nA02. Why do they do that?", "\"lines\":[[\"A01\",1,4],[\"A02\",5,7]],\"words\":{$words$end")
+}
+
+test "no line is said by two voices: one that came as a file is replaced, or stays, or is named" {
+    let words = words_json("old", 0.0, "cats sleep all day | why do they do that")
+    // It was made faster.
+    let c = with_file(1.25)
+    let told = say_both(mut c, words)
+    assert told.contains("\"speed\":[\"A01\",\"A02\"]") && !told.contains("\"added\"")
+    assert said_now(c.project) == "new@1 0-3, new@5 3-5"
+    // It is locked: its lines keep it.
+    c = with_file(1.0)
+    c.project.scenes[0].tracks.audio[0].locked = true
+    let before = project.save(c.project)
+    assert say_both(mut c, words).starts_with("Locked, or in a clip that can't be cut, so they keep their former voice: A01, A02.")
+    assert project.save(c.project) == before
+    // Nobody hears it, so the new lines are the only ones.
+    c = with_file(1.0)
+    c.project.scenes[0].tracks.audio[0].muted = true
+    told = say_both(mut c, words)
+    assert told.contains("\"added\":[\"A01\",\"A02\"]") && !told.contains("\"beside\"")
+    // Nobody knows its words.
+    c = with_file(1.0)
+    assert say_both(mut c, "").contains("\"added\":[\"A01\",\"A02\"],\"beside\":[\"other.mp3\"]")
+    // A video says them, and one says something else.
+    for says in ["cats sleep all day", "nothing of that at all"] {
+        c = talked([], [video_from("p1", 0.0, 5.0, 5.0)], [])
+        let media = c.project.scenes[0].tracks.main.clips[0].media() ?? ""
+        assert say_both(mut c, words_json(media, 0.0, says)).contains("\"beside\"") == says.starts_with("cats")
+    }
+}
+
+test "of two parts of one file the clip knows which one it plays, and every take comes back" {
+    let c = four_lines()
+    for part in ["4,10", "4.5,8"] { assert say_it(mut c, "new", 20.0, script_of(4), "\"lines\":[[\"A02\",$part]]").starts_with("ok ") }
+    for (take, says) in [("1", "v2@0 2-5"), ("2", "new@4 2-8"), ("3", "new@4.5 2-5.5"), ("2", "new@4 2-8"), ("1", "v2@0 2-5")] {
+        assert send(mut c, "choose_take", "{\"clip\":\"l2\",\"take\":$take,\"person\":true}").starts_with("ok ")
+        assert said_now(c.project).contains(says)
+    }
+}
+
+test "a voice that was brought in is saved for the lines it says now" {
+    let c = four_lines()
+    assert say_it(mut c, "new", 20.0, script_of(5), r#""lines":[["A02",4,7],["A04",8,10]]"#).starts_with("ok ")
+    let end = "}"
+    let files: Vec<str> = ["{\"id\":\"v$n\",\"name\":\"Voice $n · A0$n.wav\",\"length\":2$end" for n in 1..5]
+    let said = send(mut c, "take_files", "{\"script\":\"${script_of(5)}\",\"media\":[${std.text.join(files, ",")},{\"id\":\"new\",\"name\":\"other.mp3\",\"length\":20}]}")
+    let parts = std.text.split(said, "\"file\":\"")
+    let names: Vec<str> = [std.text.split(parts[i], "\"")[0].clone() for i in 1..parts.len()]
+    assert std.text.join(names, " ") == "A01.wav A02-A04.mp3 A03.wav" && said.contains("\"lines\":[\"A02\",\"A04\"]") && said.contains("\"missing\":[\"A05\"]")
+}
+
+/// A random film with a script of its lines. Another voice of the same lengths changes nothing over them; one of any
+/// lengths and then every former take bring the film back.
+priv fn wrong_script(film: u64) -> str {
+    let (c, lines, other) = numbered_film(film)
+    coded(mut c)
+    let bytes = project.save(c.project)
+    let before = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+    let same: Vec<f64> = [x.1 - x.0 for x in lines]
+    let got = read_in_one(mut c, "same", same, "")
+    if !got.starts_with("ok ") { return "film $film refused: $got\n" }
+    if "${whole_film(c.project)} ${spans(c.project, "voice")}" != before { return "film $film is another one\n$before\n${whole_film(c.project)} ${spans(c.project, "voice")}\n" }
+    let told = read_in_one(mut c, "other", other, "")
+    if !told.starts_with("ok ") { return "film $film refused: $told\n" }
+    let middle = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+    if !told.contains("\"stays\"") {
+        for i in 0..lines.len() { if !send(mut c, "choose_take", "{\"clip\":\"l${i + 1}\",\"take\":1,\"person\":true}").starts_with("ok ") { return "film $film: no former take\n" } }
+        let after = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+        if after != before { return "film $film does not come back\n$before\n$middle\n$after\n" }
+        for _i in 0..lines.len() { let _ = try c.undo(.Strict) }
+    }
+    for _i in 0..2 { let _ = try c.undo(.Strict) }
+    if project.save(c.project) == bytes { "" } else { "film $film after undo\n" }
+}
+
+test "a new voice of any random film: the same lengths change nothing, and the former takes bring nearly all back" {
+    let wrong: Vec<str> = []
+    for film in FIRST..FIRST + FILMS {
+        let one = wrong_script(film)
+        if one.is_empty() { continue }
+        // As with takes of several lines one after the other (`retake_tests`).
+        if !one.contains("does not come back") { assert one == "" }
+        wrong.push(move one)
+    }
+    if wrong.len() * 100 > FILMS { assert told_of(wrong) == "" }
+}
+
+test "the whole script at once is the same film as one line after the other" {
+    let wrong: Vec<str> = []
+    for film in FIRST..FIRST + FILMS {
+        let (c, lines, other) = numbered_film(film)
+        coded(mut c)
+        let d = project.Client.alone(c.project.clone())
+        let told = read_in_one(mut c, "other", other, "")
+        let stays = told.contains("\"stays\"")
+        for i in 0..lines.len() {
+            let one = line_again(mut d, "l${i + 1}", "o$i", num(other[i]))
+            assert one.starts_with("ok ")
+            if one.contains("\"stays\"") { stays = true }
+        }
+        let a = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+        let b = "${whole_film(d.project)} ${spans(d.project, "voice")}"
+        if a != b && !stays { wrong.push("film $film\n$a\n$b\n") }
+    }
+    assert told_of(wrong) == "0 "
+}
+
+/// So many lines in the long film.
+priv const MANY: u64 = 200
+
+test "two hundred lines at once, each with pictures, are one step without waste" {
+    let lines: Vec<(f64, f64)> = [(2.0 * i.to_f64(), 2.0 * i.to_f64() + 2.0) for i in 0..MANY]
+    let c = talked(lines, [picture_from("p$i", i.to_f64(), 1.0) for i in 0..2 * MANY], [clip_from("song", .Sound("tune"), 0.0, 2.0 * MANY.to_f64())])
+    coded(mut c)
+    let said = read_in_one(mut c, "new", [if i % 2 == 0 { 3.0 } else { 1.5 } for i in 0..MANY], "")
+    assert said.starts_with("ok {\"lines\":$MANY,\"before\":${2 * MANY},\"after\":${num(2.25 * MANY.to_f64())},")
+}

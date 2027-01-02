@@ -3,6 +3,7 @@
 import { arrive } from "./arrive.js";
 import { showConnect } from "./connect.js";
 import { draggedIn, holdsFiles, holdsLink, linkIn } from "./drop-parse.js";
+import { elsewhereOn } from "./elsewhere.js";
 import { askNew } from "./home-new.js";
 import { askAway, askName, showAbout, showMenu } from "./home-asks.js";
 import { lengthOf } from "./project-facts.js";
@@ -243,6 +244,8 @@ function card(project, shown) {
 	if (newer && project.before) item.append(openBefore(project, when));
 	const older = there?.lineOf(project);
 	if (older) item.append(older);
+	const apart = elsewhere?.lineOf(project);
+	if (apart) item.append(apart);
 	const more = signed("more", say("Project menu", "Menu proyek"), () => showMenu(more, actionsOf(project)), { className: "of", ariaHasPopup: "menu" });
 	if (picked.size < 2) item.append(more);
 	item.addEventListener("contextmenu", (event) => {
@@ -268,8 +271,12 @@ function openBefore(project, when) {
 /** The projects of the editor before this one (older.js). */
 const there = alone ? null : olderOn(byId("older"), { dayOf, tell, again: (isNew) => (shown && draw(), isNew && show()) });
 
+/** Projects that play files from another disk (elsewhere.js). */
+const elsewhere = alone ? null : elsewhereOn({ tell, nameOf: (id) => projects.find((one) => one.id === id)?.name ?? id, again: () => shown && draw() });
+
 function draw() {
 	const shown = inView();
+	elsewhere?.clear();
 	there?.show(how.query.toLowerCase().trim(), how.away || !!how.mode);
 	const isEmpty = !projects.some(({ archived }) => !archived === !how.away);
 	byId("none").hidden = projects.length > 0;
@@ -347,6 +354,7 @@ let shown = "";
 async function show() {
 	// The list does not wait for them.
 	there?.look();
+	elsewhere?.look();
 	const all = alone ? await alone.projects() : await fetch("projects?names=1", { cache: "no-store" }).then((response) => response.json(), () => ({ why: true })).then((answer) => answer.projects ?? (tell(say("Could not load your projects. Is the editor still running?", "Daftar proyek tidak bisa dimuat. Apa editornya masih jalan?")), null));
 	// Who comes back to the same list keeps the place and the pictures.
 	if (!all || (JSON.stringify(all) === shown && !picked.size)) return;
@@ -451,7 +459,7 @@ async function tellNeeds() {
 
 // By this name, not "localhost": the server listens there and nowhere else.
 const connect = (className) => {
-	const button = make("button", { type: "button", id: "ai", className, textContent: say("Let an AI edit too", "Biar AI ikut mengedit") });
+	const button = make("button", { type: "button", id: "ai", className, textContent: say("Connect your AI", "Hubungkan AI kamu") });
 	button.addEventListener("click", () => showConnect(`http://127.0.0.1:${location.port}`));
 	return button;
 };

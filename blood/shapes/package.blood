@@ -3,5 +3,5 @@
 Package {
     name: "shapes"
     caps: []
-    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }, Dep { name: "place" }]
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }, Dep { name: "place" }, Dep { name: "looks" }]
 }

@@ -66,10 +66,20 @@ body.fingers {
 .fingers .panel .samples { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
 .fingers .panel button.sample { height: 60px; }
 /* No pointer brings the cross out. The room around it is the cross's too. */
-.fingers .panel .sample .away { width: 22px; height: 22px; background: rgb(0 0 0 / 0.45); opacity: 1; }
-.fingers .panel .sample .away::before { content: ""; position: absolute; inset: -4px -4px -12px -12px; }
+.fingers .panel :is(.sample, .ways) .away { width: 22px; height: 22px; background: rgb(0 0 0 / 0.45); opacity: 1; }
+.fingers .panel :is(.sample, .ways) .away::before { content: ""; position: absolute; inset: -4px -4px -12px -12px; }
 .fingers .panel .tiles { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
 .fingers .panel .tile .label { font-size: var(--quiet-text); }
+/* What is chosen by taps, and what to do with it. */
+#chosen { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+#chosen[hidden], #chosen [hidden], .panel[hidden] + #chosen { display: none; }
+#chosen span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chosen button { flex: none; height: 44px; }
+/* The bar lies over the end of the sheet. What it adds is not wanted meanwhile. */
+.phone #bin.choosing { z-index: 2; }
+#chosen button.signed { width: 44px; }
+#chosen button.go { padding: 0 18px; background: var(--accent); color: #fff; }
+.fingers .panel .easing .row .keep { height: 40px; padding: 0 14px; }
 .fingers .panel .channels button { width: 44px; height: 44px; }
 .fingers .panel .channels button::before { width: 16px; height: 16px; }
 .fingers .panel .graph circle { r: 9px; }
@@ -134,7 +144,7 @@ body.fingers {
 
 .phone #player { gap: 0; padding: 0 4px 0 12px; }
 .phone #player .time { flex: 1 1 0; min-width: 0; font-size: 12px; letter-spacing: -0.02em; }
-.phone #player input.time { flex: none; margin-right: 4px; }
+.phone #player input.time { flex: none; margin-right: -6px; }
 .phone #player .space { flex: 1 1 0; display: none; }
 .phone #player [data-key="play"] { position: absolute; left: calc(50% - 24px); }
 .phone #player [data-key="view"] { position: static; }
@@ -174,6 +184,8 @@ body.fingers {
 	overscroll-behavior: contain;
 }
 .phone :is(#menu, #tile-menu) button { height: 48px; padding: 0 12px; font-size: 15px; }
+	/* The styles, the theme and what is about all projects are three things. */
+	.phone #menu :is([data-key="shade system"], [data-key="rules"]) { margin-top: 8px; border-radius: 0; box-shadow: 0 -1px 0 var(--line); }
 
 /* News over the row at the bottom. What stays longer stands under the header, over the picture: the files in the sheet,
    the timeline and the rows stay in reach. A file that is open there goes first. */

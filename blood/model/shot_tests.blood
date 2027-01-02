@@ -24,6 +24,16 @@ test "a shot cuts the camera there is in two, on the same track" {
     assert three.len() == 3 && three[1].start == seconds(1.0) && three[1].duration == seconds(1.0)
 }
 
+test "a close shot of somebody who was turned by acting shows the face" {
+    let c = stage()
+    for s in mut c.project.scenes {
+        for y in mut s.tracks.main.clips { if y.id == "ann" { y.params.set("transform.rotateY", .Number(72.0)) }; if y.id == "car" { y.hidden = true } }
+        for x in mut s.tracks.overlay { for y in mut x.clips { if y.id == "ann" { y.params.set("transform.rotateY", .Number(72.0)) }; if y.id == "car" { y.hidden = true } } }
+    }
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","at":2}"#)
+    assert cameras(c)[1].params.number("cameraOrbit") == .Some(54.0)
+}
+
 test "a closer shot is nearer, and a low one stays above the ground" {
     let c = stage()
     let far: Vec<f64> = []

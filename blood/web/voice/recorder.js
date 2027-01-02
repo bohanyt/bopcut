@@ -4,6 +4,7 @@
 import { Clocks } from "./clocks.js";
 import { zip } from "./files.js";
 import { Keeper } from "./keep.js";
+import { Follower, linesOf } from "./lines.js";
 import { judge, Listener } from "./listen.js";
 import { microphones, nameOf, openMicrophone, watchMicrophones } from "./microphone.js";
 import { frameAt, layOut, samplesOf, wav } from "./track.js";
@@ -66,6 +67,10 @@ export class Recorder {
 	#instead = false;
 	/** Whether the next take is a line among others, which make room for it. */
 	#between = false;
+	/** Whether the next take is the whole script: one file, with a mark for each line. The film does not play then. */
+	#whole = false;
+	/** Hears when a line of the script is over. */
+	#follower = null;
 	/** The turn in which a take began: a second press begins no other. */
 	#begun = 0;
 	/** The choice of another take that is on its way: "Done" waits for it. */
@@ -94,6 +99,7 @@ export class Recorder {
 	get state() {
 		const { device, countIn, quieter, tighten, muted } = this.#choice;
 		const state = { phase: this.#phase, told: this.#told };
+		if (this.isWhole) state.whole = true;
 		if (this.#phase === "setup") Object.assign(state, { ready: !!this.#mic, countIn, quieter, muted, device: this.#mic?.device ?? device, devices: this.#devices });
 		if (["setup", "count", "starting", "recording"].includes(this.#phase) && this.#mic) state.mic = this.#name;
 		if (this.#phase === "count") state.count = this.#count;
@@ -104,6 +110,11 @@ export class Recorder {
 		}
 		if (this.#phase === "recovery") state.retry = this.#made?.problem !== "take-silent";
 		return state;
+	}
+
+	/** Whether the take that is made, or begins, is the whole script. */
+	get isWhole() {
+		return this.#take ? !!this.#take.whole : this.#whole;
 	}
 
 	/** Whether something was said that is not in the project yet: ask before the page closes. */
@@ -138,13 +149,14 @@ export class Recorder {
 			close: () => this.close(),
 			start: () => this.#start(),
 			stop: () => (this.#phase === "count" ? this.close() : this.stop()),
-			over: () => this.#startOver(),
+			over: () => (this.#take?.whole ? this.mark(true) : this.#startOver()),
 			keep: () => this.#done(""),
 			next: () => this.#done("next"),
 			onward: () => this.#done("onward", ticks === undefined ? null : ticks / SECOND),
 			swap: () => (this.#swaps = this.#swap(Number(value))),
 			now: () => this.#rightNow(),
 			line: () => this.#aim(value ?? null, ticks === undefined ? null : ticks / SECOND),
+			whole: () => this.#readAll(),
 			redo: () => this.#rightNow(value, ticks / SECOND),
 			listen: () => this.#play(),
 			muted: () => this.#choose({ muted: !this.#choice.muted }),
@@ -178,9 +190,28 @@ export class Recorder {
 		if (this.#phase !== "idle" && this.#phase !== "setup") return;
 		const isSetUp = this.#phase === "setup";
 		if (isSetUp && !this.#mic && this.#told === "opening") return;
+		this.#whole = false;
 		if (!isSetUp || clip !== null) [this.#again, this.#from, this.#instead] = [clip, from, clip !== null];
 		// A microphone that did not open is asked for again.
 		return isSetUp && this.#mic ? this.#start() : this.#next();
+	}
+
+	/** The whole script in one go: opens the microphone and begins, or ends the take. */
+	async #readAll() {
+		if (["recording", "count"].includes(this.#phase)) return this.do({ do: "stop" });
+		if (!["idle", "setup"].includes(this.#phase)) return;
+		[this.#again, this.#from, this.#instead, this.#whole] = [null, null, false, true];
+		return this.#phase === "setup" && this.#mic ? this.#start() : this.#next();
+	}
+
+	/** The script shows another line while all of it is read. `anew`: this line is said again, and what was said of it goes. */
+	mark(anew = false) {
+		const take = this.#take;
+		if (!take?.whole || take.ends || take.state !== "recording") return;
+		const { lines, letters = 0 } = this.#page.place();
+		take.marks.push({ code: lines?.first ?? null, ms: this.#now() - this.#set(), ...(anew && { anew }) });
+		this.#follower?.begin(letters);
+		void this.#note(take);
 	}
 
 	/**
@@ -188,7 +219,7 @@ export class Recorder {
 	 * and begins at `from`.
 	 */
 	async #aim(clip, from) {
-		if (!["setup", "count"].includes(this.#phase) || (clip !== null && clip === this.#again)) return;
+		if (this.#whole || !["setup", "count"].includes(this.#phase) || (clip !== null && clip === this.#again)) return;
 		[this.#again, this.#from, this.#instead] = [clip, from, clip !== null];
 		if (this.#review?.clip !== clip) this.#review = null;
 		if (this.#phase === "count") await this.#goThere();
@@ -199,6 +230,7 @@ export class Recorder {
 	 * stays. Answers where it went, and with that it goes again only when something moved since.
 	 */
 	async #goThere(before = null) {
+		if (this.#whole) return null;
 		const isNew = this.#again === null;
 		const at = this.#from ?? (isNew ? (this.#page.next?.() ?? null) : null);
 		this.#between = isNew && at !== null;
@@ -333,6 +365,7 @@ export class Recorder {
 			const write = this.#keep.add(take.id, piece).finally(() => this.#writes.delete(write));
 			this.#writes.add(write);
 		}
+		if (take?.whole && take.play && this.#phase === "recording" && this.#follower?.add(given.samples)) this.#page.onward?.();
 		if (!this.#mic || !["setup", "count", "recording"].includes(this.#phase)) return;
 		const told = this.#listener.add(piece.samples);
 		this.#page.heard?.(piece.samples.reduce((most, one) => Math.max(most, Math.abs(one)), 0) / 32768);
@@ -397,6 +430,7 @@ export class Recorder {
 		const said = again === null ? null : this.#page.voice(scene, again);
 		const lines = said ? said.lines : shown;
 		this.#show("starting");
+		if (this.#whole) return this.#roll({ turn, project, scene, at, again: null, instead: false, between: false, lines: shown, line, whole: true, marks: [] });
 		await this.#roll({ turn, project, scene, at: again === null ? at : (this.#from ?? at), again, instead: this.#instead, between: this.#between, lines, line: lines && lines.first === shown?.first ? line : null });
 	}
 
@@ -408,6 +442,13 @@ export class Recorder {
 		this.#made = null;
 		this.#keep.begin(take);
 		await this.#note(take);
+		if (take.whole) {
+			if (take.ends || take.state !== "recording") return;
+			take.play = this.#now() - this.#set();
+			this.#follower = new Follower(take.rate);
+			this.mark();
+			return this.#show("recording", this.#listener.told);
+		}
 		let play = null;
 		try {
 			if (this.#choice.muted && !isOver) await this.#page.mute(true);
@@ -501,7 +542,8 @@ export class Recorder {
 		// What was said until the film began to move is before the clip.
 		const from = take.play ? Math.min(length, Math.max(0, frameAt(pieces, take.rate, take.play + take.late * 1000))) : 0;
 		const { problem, pauses, saves } = judge(samplesOf(parts, from, length), take.rate, lost);
-		return { parts, rate: take.rate, from, to: length, length: (length - from) / take.rate, problem, pauses, saves };
+		const lines = take.whole ? linesOf(take.marks, pieces, { parts, from, to: length, rate: take.rate, late: take.late }) : null;
+		return { parts, rate: take.rate, from, to: length, length: (length - from) / take.rate, problem, pauses, saves, lines };
 	}
 
 	async #forget() {
@@ -517,6 +559,7 @@ export class Recorder {
 		this.#again = null;
 		this.#from = null;
 		this.#instead = false;
+		this.#whole = false;
 		const { media, sounds } = this.#review ?? {};
 		if (media) this.#show("review", sounds.get(media)?.told);
 		else this.#show("idle");
@@ -540,6 +583,7 @@ export class Recorder {
 		await this.#keep.drop(take.id);
 		if (turn !== this.#turn) return;
 		const { again = null, instead = false, at } = take;
+		this.#whole = !!take.whole;
 		[this.#again, this.#from, this.#instead] = [again, again === null ? null : at, instead];
 		// The script goes back to the line it was about.
 		this.#page.over?.();
@@ -574,6 +618,15 @@ export class Recorder {
 			return;
 		}
 		if (turn !== this.#turn) return;
+		if (take.whole) {
+			const { lines, length } = this.#made;
+			this.#take = null;
+			this.#made = null;
+			void this.#letGo(take, length, null, lines);
+			this.#rest();
+			this.#page.allSaid?.(got, { project: take.project, scene: take.scene, media: take.media, name: take.name, lines, told: why });
+			return;
+		}
 		const { length, pauses, saves } = this.#made;
 		const { project, scene, at, instead, between, media } = take;
 		const { clip } = got;
@@ -593,7 +646,7 @@ export class Recorder {
 	 * something in that place at the same moment: then the take is put on the timeline again. What fails here stays in the
 	 * browser, where `look` finds it.
 	 */
-	async #letGo(take, length, clip) {
+	async #letGo(take, length, clip, lines = null) {
 		this.#given.add(take.id);
 		try {
 			const { project, scene, at, media, name, instead, between } = take;
@@ -602,6 +655,11 @@ export class Recorder {
 			for (let tries = 0; !isTaken && tries < 3; tries++) {
 				if (this.#page.place().project !== project) return;
 				if (this.#page.holds(scene, media)) break;
+				if (lines) {
+					await this.#page.whole(project, { scene, media, name, length, lines });
+					isTaken = (await this.#page.settled?.()) ?? true;
+					continue;
+				}
 				// What was done meanwhile may have moved the place: the clip that it is another take of, or the line before it.
 				const now = this.#page.voice(scene, clip)?.at ?? (before === null ? null : this.#page.endOf?.(scene, before)) ?? at;
 				const got = await this.#place({ project, scene, at: now, media, name, again: clip, instead, between }, length);
@@ -737,8 +795,10 @@ export class Recorder {
 
 	/** Answers `{ clip, take, takes }`: the clip of the take, its number there, and how many that clip has. */
 	async #send(take) {
-		const { project, scene, at, again, instead, between, lines } = take;
-		const length = this.#made.length;
+		const { project, scene, at, again, instead, between } = take;
+		const { length, lines: read } = this.#made;
+		// The page was left while all was read: how far it went is in the marks.
+		const lines = take.whole && read?.length && take.lines?.first === take.lines?.last ? { ...take.lines, last: read[read.length - 1][0] } : take.lines;
 		if (!take.name) {
 			({ name: take.name } = await this.#page.send(project, { do: "sound.take_name", ...lines }));
 			await this.#note(take);
@@ -752,6 +812,7 @@ export class Recorder {
 			take.media = (there ?? (await this.#page.upload(project, file, length, this.#blob()))).id;
 			await this.#note(take);
 		}
+		if (take.whole) return this.#page.whole(project, { scene, media: take.media, name: take.name, length, lines: this.#made.lines });
 		return this.#place({ project, scene, at, media: take.media, name: take.name, again, instead, between }, length);
 	}
 

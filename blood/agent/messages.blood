@@ -240,12 +240,41 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
         open += 1
         lines.push(note_line(n))
     }
+    let theirs = changed_by_person(s)
+    if !theirs.is_empty() { lines.push(theirs) }
     let v = feature.Values.new()
     v.text("scene", s.id)
     v.count("clips", count)
     v.number("duration", s.duration().to_seconds())
     if open > 0 { v.count("notes", open) }
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// So many kinds of change are told, and so many clips of each are named.
+priv const MOST_THEIRS: (u64, u64) = (12, 3)
+
+/// What a person changed on the clips of an agent, in a line: an operation that would change it is refused.
+priv fn changed_by_person(s: project.Scene) -> str {
+    let kinds: Vec<(str, Vec<str>)> = []
+    for at in s.clips_where({ c => timeline.is_kept(c) && c.links.transition_of.is_none() }) {
+        let c = s.clip_at(at) ?? continue
+        let what: Vec<str> = []
+        for field in c.human_fields.clone() ?? [] {
+            let plain = field.replace("params.", "").replace("transform.", "")
+            let word = match plain { "content" | "name" | "caption" => "text", "positionX" => "x", "positionY" => "y", "scaleX" | "scaleY" => "size", "trimStart" | "trimEnd" => "duration", "retime" => "speed", _ => plain.clone() }
+            if !what.contains(word) { what.push(word.clone()) }
+        }
+        let words = std.text.join(what, ", ")
+        if kinds.find_index({ k => k.0 == words }) is .Some(i) { kinds[i].1.push(c.id.clone()) } else { kinds.push((words, [c.id.clone()])) }
+    }
+    if kinds.is_empty() { return "" }
+    let out: Vec<str> = []
+    for k in kinds {
+        if out.len() >= MOST_THEIRS.0 { break }
+        let named = std.text.join([k.1[i].clone() for i in 0..std.num.min(k.1.len(), MOST_THEIRS.1)], ", ")
+        out.push("${k.0} of ${named}${if k.1.len() > MOST_THEIRS.1 { " and ${k.1.len() - MOST_THEIRS.1} more" } else { "" }}")
+    }
+    "The person changed: ${std.text.join(out, "; ")}. Leave that as it is."
 }
 
 /// How clips come in from the one before them: the id of each with a transition, and which one in words.
@@ -1319,7 +1348,7 @@ priv fn marked(key: str) -> str {
 }
 
 priv fn persons_line(clip: str, fields: Vec<str>) -> str {
-    "A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Send the same with \"over\":true to change it anyway."
+    "A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true."
 }
 
 /// As `text.add` does: thin white letters are lost on a bright picture.
