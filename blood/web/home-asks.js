@@ -104,6 +104,22 @@ export function askName(name, does) {
 	field.select();
 }
 
+/** Asks for the path of a folder, where this computer has no window to choose one. Answers "" when there was none. */
+export const askFolder = (title) =>
+	new Promise((done) => {
+		const field = make("input", { type: "text", autocomplete: "off", spellcheck: false, ariaLabel: title });
+		const form = make("form", {}, field, make("footer", {}, button(say("Cancel", "Batal"), "plain", () => dialog.close()), make("button", { type: "submit", className: "main", textContent: say("Open", "Buka") })));
+		const dialog = ask(title, form);
+		let path = "";
+		form.addEventListener("submit", (event) => {
+			event.preventDefault();
+			path = field.value.trim();
+			dialog.close();
+		});
+		dialog.addEventListener("close", () => done(path));
+		field.focus();
+	});
+
 /** Asks whether these are to be deleted for good. */
 export function askAway(names, does) {
 	const [title, text] =

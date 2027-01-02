@@ -91,6 +91,13 @@ node app/takeover.js --from FOLDER                # a look, writes nothing
 node app/takeover.js --from FOLDER --do ID        # or --do all
 ```
 
+The first page does the same with one press (`web/older.js`, `server/older.js`). `Older` finds that editor by itself: folders the person chose (`.older.json` beside the projects), `BOPENCUT_DATA`, the folder of its installer (`BOPCUT_DIR`, `~/bopcut`, Windows' list of programs) and what `apps/web/.env*` there says. It looks when the page opens or comes to the front and at no other time. A look reads names, times and the first 16 KB of each project, and that again only when its time is another: 100 projects of 3 MB take about 65 ms the first time and 17 ms after that, and the list of the projects here does not wait for it.
+
+- What was brought here knows its original (`from.of`, `stamp` and `sum` in `owner.json`), so a second press opens the one that is here. Two at once are done one after the other.
+- One that changed there since has a line with a press of its own. Nobody edited the one here (`isEdited`: no step, and the same files, script and brief): the newer one takes its place (`putOver`, with the project shut, `Rooms.within`) and what it was is a version. Otherwise it comes beside it.
+- Files get a second name and take no room twice: when the other editor deletes its own, they stay here. On another disk they are played where they are (`Files.use`), and then a file that is deleted there is missing here.
+- An AI has `takeover`, the first operation of a list (`== takeover` in `agent/guides.txt`). It names a project there by its id or folder, never a folder that the person did not choose.
+
 The packed folder has the editor in versions, each in a folder of its own, because a program that runs can't be replaced on Windows:
 
 - `app/` is the starter: Node.js, `start.js` (`app/starter.js`), and what it goes by. Shortcuts lead there, and an update never changes it.
@@ -551,6 +558,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `same.js` | Media that several projects have is stored once |
 | `people.js` | What people did since a package learnt from it last: the steps of writers that are no agents, in memory only, the latest 500 or 1 MB of a project. `habits.gather` gets them after its first line, one in a line with what each replaced: before a draft of an agent begins, before `habits.list` and `habits.start`, before a project closes and before the server ends. What `habits.start` answers stands above the first `read` of each conversation |
 | `picture.js` | The small picture of a project for the list, `<project>/picture-<step>.webp`: which step it shows is in its name, so it is no part of the project and nothing has to be drawn to know that it is old. `web/project-picture.js` draws it when the page rests |
+| `older.js`, `older-http.js` | Where the editor before this one keeps its projects, which are not here yet or are newer there, and bringing one in. `olderHandler(agents)`: the same for the first page |
 | `takeover.js` | Projects of the editor before this one: what comes along, and the copy (`app/takeover.js`, and its `.bopcut` files in `bundle.js`) |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
