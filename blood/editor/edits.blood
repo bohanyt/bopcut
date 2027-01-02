@@ -8,7 +8,7 @@ namespace editor
 /// A file that is still being opened, and where its clip goes: the scene and the playhead are those of the moment it was
 /// asked for, since a part of a video from a link may take minutes. `aimed`: it was let go at a place, and not beside the
 /// timeline. `missed`: why it can't be opened.
-pub struct Waiting { ticket: u64, name: str, scene: str, track: str, at: i64, playhead: i64, drop: u64 = 0, aimed: bool = false, missed: Option<str> = .None, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None, seen: Option<ModelSide> = .None }
+pub struct Waiting { ticket: u64, name: str, scene: str, track: str, at: i64, playhead: i64, drop: u64 = 0, aimed: bool = false, by_playhead: bool = false, missed: Option<str> = .None, clip: Option<project.Clip> = .None, part: Option<(i64, i64)> = .None, seen: Option<ModelSide> = .None }
 
 /// The side a 3D model was seen from before it was placed, and its animation, see `News.Seen`.
 pub struct ModelSide { x: f64, y: f64, animation: str, still: f64 }
@@ -517,6 +517,7 @@ pub fn Editor.file_text(mut s: Editor) -> str {
 
 /// Holds a selected clip or its edge, and with it the other selected ones.
 fn Editor.grab(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
+    s.twice = .None
     let ids: Vec<str> = [id.clone()]
     for other in s.picked.items_view() { if other != id { ids.push(other.clone()) } }
     let row = if s.scene().find_clip(id) is .Some(at) { s.rows.find_index({ r => r.place == at.track }) ?? 0 } else { 0 }
@@ -657,7 +658,7 @@ fn Editor.cancel_drag(mut s: Editor) {
 fn Editor.wait_for(mut s: Editor, ticket: u64, move name: str, x: f32, y: f32, drop: u64) {
     s.note = s.fill("Opening {1}", name)
     let (at, track) = s.spot_for_file(x, y)
-    s.waiting.push(Waiting { ticket, name, scene: s.scene().id.clone(), track, at, playhead: s.playhead, drop, aimed: x != 0.0 || y != 0.0 })
+    s.waiting.push(Waiting { ticket, name, scene: s.scene().id.clone(), track, at, playhead: s.playhead, drop, aimed: x != 0.0 || y != 0.0, by_playhead: s.over_picture(x, y) })
 }
 
 /// Whether this point of the window is over the picture or beside it, and not over the timeline. Left of the window counts too.
@@ -733,7 +734,7 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
     }
     let w = s.arrived(ticket) ?? return
     let to = s.scene_for(w) ?? return
-    clip.start = time(s.begins_at(to, clip, w.at))
+    clip.start = time(s.begins_at(to, clip, w.at, w.by_playhead))
     w.at = clip.start.ticks
     let started = s.begun_with(to, [clip.clone()])
     let edits = s.put_on(to, how, move clip, w.track, w.at) catch { why => { s.note = why.message(); return } }
@@ -762,12 +763,17 @@ priv fn Editor.begun_with(s: Editor, to: u64, clips: Vec<project.Clip>) -> Vec<p
 }
 
 /// Where a new clip begins that was asked for at `at`. A song that is longer than all of the film belongs under it, also when
-/// the film was just played to its end, or cut a moment before it.
-fn Editor.begins_at(s: Editor, to: u64, c: project.Clip, at: i64) -> i64 {
-    if !(c.content is .Sound(_)) { return at }
-    let end: i64 = 0
-    for one in s.work.project.scenes[to].tracks.main.clips { end = std.num.max(end, one.end().ticks) }
-    if end > 0 && at > end - SECOND && c.duration.ticks > end { 0 } else { at }
+/// the film was just played to its end. `by_playhead`: nobody pointed at that moment. Then it is also enough that the playhead
+/// stands in the last second of the pictures, as after a cut there.
+fn Editor.begins_at(s: Editor, to: u64, c: project.Clip, at: i64, by_playhead: bool) -> i64 {
+    let scene = s.work.project.scenes[to]
+    if !(c.content is .Sound(_)) || scene.tracks.main.clips.is_empty() { return at }
+    let end = scene.duration().ticks
+    if at >= end && c.duration.ticks > end { return 0 }
+    let last: i64 = 0
+    for one in scene.tracks.main.clips { last = std.num.max(last, one.end().ticks) }
+    for t in scene.tracks.overlay { for one in t.clips { last = std.num.max(last, one.end().ticks) } }
+    if by_playhead && at > last - SECOND && at <= last && c.duration.ticks > last { 0 } else { at }
 }
 
 /// The scene a waiting file goes into. Says so when it is gone: the file stays among the media.
@@ -793,7 +799,7 @@ priv fn Editor.put_aimed(mut s: Editor, to: u64, label: str, clips: Vec<project.
     let track = w.track.clone()
     let begun = s.begun_with(to, clips)
     // As it is shown while they are held: by the film as it was then.
-    let sounds_at: Vec<i64> = [s.begins_at(to, c, w.at) for c in clips]
+    let sounds_at: Vec<i64> = [s.begins_at(to, c, w.at, w.by_playhead) for c in clips]
     let _ = s.put(scene, move begun) catch { why => { s.drop_step(); fail why } }
     for i in 0..clips.len() {
         let sounds = clips[i].content is .Sound(_)
@@ -907,7 +913,7 @@ priv fn Editor.place_drop(mut s: Editor, drop: u64) {
         return
     }
     let at = w.playhead
-    for c in clips { at = std.num.min(at, s.begins_at(to, c, at)) }
+    for c in clips { at = std.num.min(at, s.begins_at(to, c, at, true)) }
     let edits = timeline.add_all(s.work.project.scenes[to], timeline.How.of(s.work.project), mut s.ids, clips, time(at)) catch { why => { s.note = why.message(); return } }
     let new = timeline.new_clips(edits)
     let begun = s.begun_with(to, clips)

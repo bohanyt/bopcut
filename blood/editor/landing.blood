@@ -61,7 +61,7 @@ priv fn Editor.lands(mut s: Editor, what: str, x: f32, y: f32, len: i64) -> Opti
     let beside = x == 0.0 && y == 0.0
     if beside { at = s.playhead }
     let clip = project.Clip { id: "", content, name: "", start: time(at), duration: length }
-    at = s.begins_at(s.here, clip, at)
+    at = s.begins_at(s.here, clip, at, s.over_picture(x, y))
     clip.start = time(at)
     // Beside the timeline and the picture files go in one after another.
     let edits = if beside { timeline.add_all(s.work.project.scenes[s.here], how, mut s.ids, [move clip], time(at)) catch { _why => return .None } }

@@ -649,9 +649,10 @@ impl ui.App<Msg> for Editor {
             .Words => s.open_words()
             .LookIn { id, x, y } => {
                 s.note = ""
-                s.pick(id, false)
+                // Several that are selected stay together until it is let go without a drag.
+                s.pick_for_action(id)
                 s.grab(id, .Body, x, y)
-                if s.drag.is_some() { s.twice = .Some(x) } else { s.look_in(id, x) }
+                s.twice = .Some(x)
             }
             .DragTo { x, y, free } => { if !s.rests_on_sign(x, y) { s.drag_to(x, y, free) } }
             .Drop => {
@@ -661,7 +662,7 @@ impl ui.App<Msg> for Editor {
                 let twice = std.mem.take(mut s.twice)
                 s.drop_drag()
                 if sign && !held.is_empty() { s.show_effects(held) }
-                if twice is .Some(x) { s.look_in(held, x) }
+                if twice is .Some(x) && !held.is_empty() { s.pick(held, false); s.look_in(held, x) }
             }
             .CancelDrag => { s.on_sign = false; s.twice = .None; s.cancel_drag() }
             .Lasso { x, y, more } => {

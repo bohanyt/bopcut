@@ -55,3 +55,38 @@ test "a song that comes in the last second of the film lies under all of it, and
         assert p.new_one() == ("song.wav", from)
     }
 }
+
+test "a song stays where the pointer let it go, also in the last second of the film" {
+    let film = project_json("s", [scene_json("s", "Main scene", "\"isMain\":true,", [], track_json("t2", "Video", "video", [clip_json(1, "Trip", video("m1"), 0, 10000)]), [])])
+    let p = open_with(film)
+    let (x, y) = (SIDE + p.app.x_of(9500 * 120), p.rect(lane(0)).bottom() + 30.0)
+    p.drags("sound", x, y, 10800000)
+    assert p.landing().ends_with("9500-99500")
+    p.drop_file(7, "song.wav", x, y)
+    p.opened(7, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":10800000,\"first\":0,\"count\":0}")
+    assert p.new_one() == ("song.wav", 9500)
+}
+
+test "a song that is asked for where another one plays on after the last picture begins there" {
+    let q = open_with(with_song(0))
+    q.app.seek(50000 * 120)
+    q.drop_file(7, "song.wav", -1.0, -1.0)
+    q.opened(7, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":3600000,\"first\":0,\"count\":0}")
+    assert q.new_one() == ("song.wav", 50000)
+}
+
+test "two presses on one of several selected clips keep them together for a drag, and let go of the others without one" {
+    let p = open_with(with_song(0))
+    p.press(clip(0, 5))
+    p.press_too(clip(1, 1))
+    assert p.picked() == "c1 c5"
+    p.now += 1000000000
+    p.press(clip(0, 5))
+    let r = p.rect(clip(0, 5))
+    p.drag(r.x + r.w / 2.0, r.y + r.h / 2.0, 60.0)
+    assert p.picked() == "c1 c5" && p.app.playhead == 0
+    p.tool("undo")
+    p.now += 1000000000
+    for _ in 0..2 { p.press(clip(0, 5)) }
+    assert p.picked() == "c5" && p.app.lay_out().focus == "words"
+}
