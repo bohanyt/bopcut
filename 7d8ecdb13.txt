@@ -13,4 +13,5 @@ green native interface 11s
 green scripts 20s
 green subject menu 11s
 green subject daily 29s
+green host modules 51s
 note not run here, though their files changed: blood-beside, blood-fonts
