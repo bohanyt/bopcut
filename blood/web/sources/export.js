@@ -117,7 +117,12 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 					throw broken ?? Object.assign(Error(e.message, { cause: e }), { name: "EncoderError" });
 				}
 			};
-			card = own ? null : await encoder({ width: w, height: h, fps, bitrate, coded, signal });
+			card = own
+				? null
+				: await encoder({ width: w, height: h, fps, bitrate, coded, signal }).catch((e) => {
+						console.info(`The browser encodes by itself: ${e.message}`);
+						return null;
+					});
 			if (signal?.aborted) throw stopped(signal);
 			const packets = card ? new EncodedVideoPacketSource("avc") : null;
 			const pictures = card ? null : new VideoSampleSource({ codec: kinds.picture, bitrate: bitrate ?? QUALITY_HIGH, keyFrameInterval: KEY_EVERY, latencyMode: "quality" });

@@ -23,7 +23,7 @@ const CARDS = {
 };
 /** The encoders of these cards take no picture outside of this, in pixels on a side. */
 const [LEAST, MOST] = [160, 4096];
-/** A second without a picture that can be shown alone is as long as in the page's own way: two seconds. */
+/** So many seconds lie between two pictures that can be shown without those before them, as in the files of the browser. */
 const KEY_EVERY = 2;
 /** An encoder that failed, or none at all, is asked for again after so many milliseconds. */
 const AGAIN = 10 * 60 * 1000;
