@@ -767,7 +767,7 @@ test("a project of the editor before this one is opened as a copy, and its folde
 	assert.match(await fileText(`${root}/new`, "p1"), /changed in the new editor/);
 	assert.equal(await readFile(`${old}/project.json`, "utf8"), text, "the original is as it was");
 	assert.deepEqual(await readdir(old), ["project.json"]);
-	assert.deepEqual((await readdir(`${root}/new/p1`)).sort(), ["lock-1", "owner.json", "project.json", "steps.log"]);
+	assert.deepEqual((await readdir(`${root}/new/p1`)).sort(), ["lock-1", "owner.json", "project.before.json", "project.json", "steps.before.log", "steps.log"]);
 
 	// The copy knows its original, and whether that changed since.
 	assert.equal(await originalChanged(`${root}/new/p1`, `${old}/project.json`), false);
