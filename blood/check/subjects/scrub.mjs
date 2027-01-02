@@ -34,9 +34,10 @@ export default async function (first, check, { steps }) {
 			const wanted = await hand.sumAt(end);
 			await hand.go(at);
 			await slow(SLOW);
-			// What one picture takes on this computer, with what is added here.
-			const { each } = await hand.far(at + 1 / 30);
-			const one = Math.min(...each);
+			// What one picture takes on this computer from being asked for until it is drawn, with what is added here.
+			const alone = [];
+			for (const nth of [1, 2]) alone.push((await hand.far(at + nth / 30)).last);
+			const one = Math.min(...alone);
 			await hand.go(at);
 			await tab.evaluate(() => (scrub.reads = true));
 			const seen = await hand.hold(HELD);
@@ -46,8 +47,8 @@ export default async function (first, check, { steps }) {
 			const said = `${seen.during} pictures for ${seen.count} presses, one takes ${one.toFixed(0)} ms, the last place was drawn after ${seen.last.toFixed(0)} ms and the number of the time came at most ${Math.max(...seen.lags).toFixed(0)} ms after its key`;
 			if (seen.during > HELD / 2) throw Error(`each press has its picture: ${said}`);
 			// Drawn one after another, the pictures of all presses would take as many times as long as one does.
-			if (seen.last > one * 5) throw Error(`it falls behind: ${said}`);
-			if (Math.max(...seen.lags) > one * 4) throw Error(`the time waits for the pictures: ${said}`);
+			if (seen.last > one * 4) throw Error(`it falls behind: ${said}`);
+			if (Math.max(...seen.lags) > one * 3) throw Error(`the time waits for the pictures: ${said}`);
 			return said;
 		});
 	}
