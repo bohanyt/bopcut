@@ -28,6 +28,7 @@ export function addPreview(surface) {
 	let silent = false;
 	let from = null;
 	let last = null;
+	const drawn = new Set();
 	const line = lineIn(inside);
 	/** Why nothing is drawn: English and Indonesian. */
 	let missing = null;
@@ -47,6 +48,7 @@ export function addPreview(surface) {
 				(screen) => {
 					view.close();
 					view = screen;
+					view.drew = () => drawn.forEach((listener) => listener());
 					view.mute(silent);
 					view.lookFrom(from);
 					if (last) view.show(last, place.size);
@@ -116,6 +118,8 @@ export function addPreview(surface) {
 			}
 		},
 		textSizes: (clips) => view.textSizes?.(clips) ?? {},
+		/** Calls `listener()` after each new picture: what `textSizes` answers can be another one then. */
+		onDrawn: (listener) => void drawn.add(listener),
 		/** The open 3D scene is seen from there, only here; null: through its camera. */
 		lookFrom(camera) {
 			from = camera;
