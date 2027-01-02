@@ -36,7 +36,7 @@ const STEP = 5000;
 /** How often is looked whether something is still under way. */
 const LOOK = 500;
 /** What a page may be doing. */
-const HOLDS = ["export", "recording", "cutout", "speech"];
+const HOLDS = ["export", "recording", "cutout", "speech", "typed"];
 /** What a request to an address does that changes something. The steps are answered at once, and sent again when not. */
 const WORK = { agent: "agent", media: "file", projects: "file", voice: "speech", matte: "cutout", films: "export" };
 const NO_WORK = ["steps", "updates", "tools", "alive"];
@@ -93,7 +93,7 @@ export function holdsOf() {
  * What the end of the editor would cut off, for the page whose window closes (web/before-close.js):
  *   GET  /going?page=NAME   { ok: true, going: ["export", …] }: what the server does and the pages, but for the export of that one
  *   POST /going             {"hold":"export","page":NAME,"on":true}, as above
- * A recording is not among it: its page keeps that itself, and offers it again.
+ * A recording is not among it, and no text that is typed: its page keeps the one, and says the other itself.
  */
 export function goingHandler({ holds, goesOn }) {
 	return async (request, response) => {
@@ -108,7 +108,7 @@ export function goingHandler({ holds, goesOn }) {
 				return refuse(response, error.status ?? 503, error.kind ?? "trouble", error.message), true;
 			}
 		} else if (request.method !== "GET") return refuse(response, 405, "call", "Send GET or POST.", { allow: "GET, POST" }), true;
-		say(response, 200, { ok: true, going: [...new Set([...goesOn(), ...holds.now(url.searchParams.get("page"))])].filter((what) => what !== "recording") });
+		say(response, 200, { ok: true, going: [...new Set([...goesOn(), ...holds.now(url.searchParams.get("page"))])].filter((what) => what !== "recording" && what !== "typed") });
 		return true;
 	};
 }

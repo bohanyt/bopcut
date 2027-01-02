@@ -110,6 +110,16 @@ test("while it waits it can be called off", TIME, async (t) => {
 	assert.deepEqual([it.told, it.changed], [[], []]);
 });
 
+test("it waits for text that somebody typed and did not save, in whichever tab", TIME, async (t) => {
+	const { it, ask } = await button(t);
+	await ask({ hold: "typed", page: "tab", on: true });
+	assert.deepEqual((await ask({ take: B })).taking.waits, ["typed"]);
+	await sleep(60);
+	assert.deepEqual(it.changed, []);
+	await ask({ hold: "typed", page: "tab", on: false });
+	await until(() => it.changed.length, "the change");
+});
+
 test("a page that is gone holds nothing for long, and one that slept with the computer goes on", TIME, async (t) => {
 	t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.now() });
 	const { it, ask } = await button(t);
@@ -169,6 +179,9 @@ test("also where nobody looks for newer versions the window hears what goes on, 
 	for (const hold of ["cutout", "speech"]) assert.equal(await tell({ hold, page: "other", on: true }), 200);
 	assert.deepEqual(await going("other"), ["cutout", "speech"]);
 	for (const hold of ["cutout", "speech"]) assert.equal(await tell({ hold, page: "other", on: false }), 200);
+	// Its page says this one itself, and that it ends with the editor is no reason to keep another window open.
+	assert.equal(await tell({ hold: "typed", page: "other", on: true }), 200);
+	assert.deepEqual(await going("mine"), ["export"]);
 	goes = ["work", "export"];
 	assert.deepEqual(await going("mine"), ["work", "export"]);
 	assert.equal(await tell({ hold: "export", page: "other", on: false }), 200);

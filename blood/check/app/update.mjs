@@ -141,6 +141,18 @@ try {
 	assert.equal(await home.evaluate(() => window.stays), true, "it did not go where nothing is");
 	await home.unrouteAll();
 	await home.waitForFunction(() => window.stays && !document.getElementById("line").textContent);
+	// Who is asked by the browser whether the page may go, and stays, reads what to do.
+	await home.route("**/updates", (route) => route.fulfill({ json: { ...here, run: "another", id: "900009-000000000000" } }));
+	await home.evaluate(() => addEventListener("beforeunload", (window.asks = (event) => event.preventDefault())));
+	const asked = new Promise((done) => home.once("dialog", (one) => one.dismiss().then(done)));
+	await home.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await asked;
+	await home.waitForFunction(() => document.getElementById("line").textContent.startsWith("The editor is another version now"));
+	await home.unrouteAll();
+	await home.evaluate(() => removeEventListener("beforeunload", window.asks));
+	await home.goto("about:blank");
+	await home.goto(`${at}/?tab=setup`);
+	await home.waitForSelector("#edition:not([hidden])");
 	step("what goes wrong is said, and a page does not go to a version without a first page");
 	site.now = "second";
 	await home.click('#edition button:text("Look now")');
@@ -149,6 +161,21 @@ try {
 	await page.waitForSelector('#head [data-key="update"]');
 	assert.equal(await page.textContent('#head [data-key="update"]'), "Update");
 	step(`version ${second} came quietly, and both pages have a button`);
+
+	// It waits, the box that says so is closed, and then it can't begin: the page says why.
+	const there = await state();
+	let isFull = false;
+	await home.route("**/updates", (route) => route.fulfill({ json: { ...there, ...(isFull ? { why: "The disk is full." } : { taking: { id: second, waits: ["export"] } }) } }));
+	await home.bringToFront();
+	await home.click("#newer");
+	await home.click("dialog#update .yes");
+	await home.waitForFunction(() => /an export/.test(document.querySelector("dialog#update .line")?.textContent));
+	await home.keyboard.press("Escape");
+	isFull = true;
+	await home.waitForFunction(() => document.getElementById("line").textContent === "The disk is full.");
+	await home.unrouteAll();
+	await page.bringToFront();
+	step("a change that can't begin after all says why");
 
 	// A place in the film, and a step that the server does not get to hear.
 	await page.evaluate(() => window.editor.send({ kind: "go", scene: window.editor.where().scene, at: 240000 }));
@@ -198,6 +225,19 @@ try {
 	site.now = "third";
 	await say({ look: true });
 	assert.equal((await state()).waits.id, third);
+	// A script that somebody writes and has not saved would be gone with the page: pressed in another one, it waits.
+	await page.bringToFront();
+	await page.click('#bar [data-key="script"]');
+	await page.fill("#script textarea", "Nobody saved this yet.");
+	assert.deepEqual((await say({ take: third })).taking.waits, ["typed"]);
+	await sleep(1500);
+	assert.equal((await state()).id, second);
+	assert.equal(await page.inputValue("#script textarea"), "Nobody saved this yet.");
+	assert.equal((await say({ cancel: true })).taking, null);
+	await page.click("#script form .go");
+	await page.waitForFunction(() => document.querySelector("#script ol")?.textContent.includes("Nobody saved this yet."));
+	await page.click('#script [data-key="close"]');
+	step("it waits for a script that is not saved yet");
 	if (process.env.EXPORT) {
 		await page.click('#head [data-key="export"]');
 		await page.waitForFunction(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), null, { timeout: 60000 });

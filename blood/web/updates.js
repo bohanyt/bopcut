@@ -15,6 +15,8 @@ const GOING = serverSays("going") && new URL("../going", import.meta.url).href;
 /** How often is asked how far it is while the editor changes, in milliseconds, and how long it may be away. */
 const OFTEN = 500;
 const PATIENCE = 120000;
+/** So long may the page take to go, in milliseconds. */
+const GOES = 10000;
 /** How often the page says that it goes on with something. */
 const BEAT = 30000;
 
@@ -124,7 +126,8 @@ export async function changing({ told = false } = {}) {
 		else if (state && state.run !== mine?.run) {
 			while (isDown) await sleep(100);
 			if (!mine || state.id !== mine.id) {
-				if (page.leave()) return;
+				// Who was asked by the browser whether to go may have stayed.
+				if (page.leave()) await sleep(GOES);
 				page.line(say("The editor is another version now. Load this page again.", "Editornya sudah versi lain. Muat ulang halaman ini."));
 				return;
 			}
@@ -156,6 +159,7 @@ const WHAT = {
 	recording: ["a recording", "rekaman"],
 	cutout: ["a cutout", "potong latar"],
 	speech: ["the captions", "caption"],
+	typed: ["text you have not saved", "tulisan yang belum disimpan"],
 	agent: ["an AI's edit", "editan AI"],
 	small: ["a small copy of a video", "salinan kecil video"],
 	file: ["a file on its way", "file yang sedang masuk"],
@@ -254,6 +258,8 @@ async function watch() {
 		if (!state) changing({ told: true });
 		else heard(state);
 	}
+	// It could not be begun after all, and the box that says why was closed while it waited.
+	if (now.why && !now.taking && !isChanging && !box) page.note(inWords(now.why));
 	isWatching = false;
 }
 

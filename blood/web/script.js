@@ -9,6 +9,7 @@ import { newVoice } from "./new-voice.js";
 import { canKeep, chooseLine, countNow, dropTake, endedAt, isWholeScript, listen, markLine, recordAgain, recorderTells, recordingNow, recordLine, recordScript, saveTake, startOver, tryAgain } from "./recording.js";
 import { repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
 import { sign } from "./signs.js";
+import { holdUpdate } from "./updates.js";
 import { isTrouble, lineTip, overTip, toldLine } from "./voice-card.js";
 import { oddLines } from "./voice/lines.js";
 import { say } from "./words.js";
@@ -112,12 +113,20 @@ const named = (element, name) => {
 const leaves = (event) => event.preventDefault();
 const isUnsaved = () => [...typed.values()].some(({ text, from }) => text !== from);
 holdClose("typed", isUnsaved);
+/** Set while it is so: an update of the editor loads the page again, and waits for it. */
+let letGo = null;
 
 function keepTyped(edit, of = script.of) {
 	if (edit) typed.set(of, edit);
 	else typed.delete(of);
-	if (isUnsaved()) addEventListener("beforeunload", leaves);
-	else removeEventListener("beforeunload", leaves);
+	if (isUnsaved()) {
+		addEventListener("beforeunload", leaves);
+		letGo ??= holdUpdate("typed");
+	} else {
+		removeEventListener("beforeunload", leaves);
+		letGo?.();
+		letGo = null;
+	}
 }
 
 export function scriptCard(place, surface) {
