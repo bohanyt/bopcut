@@ -326,7 +326,7 @@ export default async function (first, check) {
 	await check("a caption keeps the times of its words, and a locked text and one in 3D are not typed in there", async () => {
 		const spoken = ["Nobody", "saw", "that."].map((text, i) => ({ text, start: i / 2, end: (i + 1) / 2 }));
 		const made = empty("Kinds", WIDE, [
-			clip("k", "Caption", TEXT, 0, 2000, { ...white("Nobody saw that.", { fontSize: 8, "caption.reveal": true }), caption: { words: spoken } }),
+			clip("k", "Caption", TEXT, 0, 2000, { ...white("Nobody saw that.", { fontSize: 8, "caption.reveal": true }), trimStart: 0, trimEnd: 0, caption: { words: spoken } }),
 			clip("l", "Locked", TEXT, 2000, 2000, { ...white("Tetap"), locked: true }),
 			clip("d", "Deep", TEXT, 4000, 2000, white("Dalam", { "text3d.enabled": true, "text3d.depth": 20 })),
 		]);
