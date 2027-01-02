@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       names:
-        description: Names of films or groups, such as "effect- sounds", or all; else the 25 that tell most
+        description: Names of films or groups, such as "effect- sounds", or all; else the 27 that tell most
         default: ''
   push:
     branches: [gpu-drawer, blood-gabung, blood-joined, blood-drawer]

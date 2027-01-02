@@ -256,8 +256,11 @@ export class Cards {
 	/** Runs `draw`, which draws the solid points for how far away they are. */
 	forDepth(draw) {
 		this.#solidFrom.value = NEAR;
-		draw();
-		this.#solidFrom.value = SOLID;
+		try {
+			draw();
+		} finally {
+			this.#solidFrom.value = SOLID;
+		}
 	}
 
 	/** What the depth of a model that is drawn by itself goes into, for the card that shows it. */
