@@ -76,6 +76,18 @@ export class Hand {
 		await this.page.wait();
 	}
 
+	/** Goes quickly from one point to another and lifts, whether the page keeps up or not: nothing waits for its answers. */
+	async push(from, to) {
+		await this.touch("touchStart", [from]);
+		const steps = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / STEP);
+		const began = Date.now();
+		const sent = [];
+		for (let i = 1; i <= steps; i++) sent.push(this.touch("touchMove", [from.map((v, k) => v + ((to[k] - v) * i) / steps)], began + i * 16));
+		sent.push(this.touch("touchEnd", [], began + (steps + 1) * 16));
+		await Promise.all(sent);
+		await this.page.wait();
+	}
+
 	/** Lies still on a point for a while. */
 	async hold(x, y, ms = 700) {
 		await this.touch("touchStart", [[x, y]]);

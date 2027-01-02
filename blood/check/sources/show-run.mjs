@@ -3,7 +3,7 @@
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node show-run.mjs
 
-import { LONG, numbered, open, serve, tally } from "./lib.mjs";
+import { LONG, numbered, offFrom, open, serve, tally } from "./lib.mjs";
 import { Quality } from "../../web/sources/quality.js";
 import { momentName } from "../../web/sources/frame.js";
 import { files, place, project, T, text, video } from "./projects.mjs";
@@ -14,18 +14,7 @@ const wanted = (time) => {
 	return k < 30 ? 30 + k : k < 60 ? k - 30 : Math.min(89, 30 + (k - 60) * 2);
 };
 
-/**
- * Which of the pictures `[second, , { n }]` show a moment more than two pictures of the film away. A computer that needs long
- * for one shows what was right when it began, and its decoder is asked with one picture and answers with the next: the time
- * of the last two counts too, but for what is usual.
- */
-const offOf = (pictures, of = wanted) =>
-	pictures.filter(([at, , { n }], i) => {
-		const held = Math.max(0, at - (pictures[Math.max(0, i - 2)]?.[0] ?? at) - 2 / 30);
-		for (let was = at; was >= at - held - 1e-6; was -= 1 / 60) if (Math.abs(n - of(Math.max(0, was))) <= 2) return false;
-		return true;
-	});
-
+const offOf = (pictures, of = wanted) => offFrom(pictures.map(([at, , { n }]) => [at, n]), of).map((i) => pictures[i]);
 const t = tally();
 numbered("fast.mp4", 60, { width: 320, height: 180 });
 const { server } = await serve();
@@ -203,7 +192,9 @@ try {
 		const { seen, reads, most } = out.played;
 		const [missing, wrong] = [seen.filter((one) => one[1] > 0), seen.filter((one) => one[1] === 0 && !isRight(one))];
 		const twice = (all) => list.every(({ id }) => all[id] === 2);
-		t.check(most > 24e6 && most <= 75e6 && twice(reads), "with room for two photos of six, the others are thrown out and read again when they come back", `at most ${(most / 1e6).toFixed(0)} MB kept, read ${JSON.stringify(reads)}`);
+		// What the last eight pictures showed stays. Where a photo has so few of them, those of some photos lie in that, and the next one comes on top.
+		const inEight = Math.max(...seen.map((_, i) => new Set(seen.slice(Math.max(0, i - 8), i + 1).map(([seconds]) => Math.floor(seconds + 1e-4))).size));
+		t.check(most > 24e6 && most <= 25e6 * Math.max(3, inEight + 1) && twice(reads), "with room for two photos of six, the others are thrown out and read again when they come back", `at most ${(most / 1e6).toFixed(0)} MB kept, read ${JSON.stringify(reads)}`);
 		const isEach = photos.every((_, i) => seen.some(([seconds, left]) => Math.floor(seconds + 1e-4) % 6 === i && left === 0));
 		t.check(isEach && wrong.length === 0 && missing.length <= seen.length * 0.05, "and each picture that is played has the right one", `${seen.length} pictures, ${wrong.length} wrong ${JSON.stringify(wrong.slice(0, 3))}, ${missing.length} before the photo was there`);
 		const bad = out.written.filter((one) => !isRight(one));

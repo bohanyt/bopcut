@@ -161,6 +161,15 @@ export function feelTimeline(surface) {
 		navigator.vibrate?.(12);
 	}
 
+	/** One step of a finger that goes along. */
+	function goes(event) {
+		const passed = event.timeStamp - follow.time;
+		if (!(passed > 0)) return;
+		const [x] = pointOf(event);
+		speed = 0.6 * speed + (0.4 * (follow.x - x)) / passed;
+		[follow.time, follow.x] = [event.timeStamp, x];
+	}
+
 	const mine = (event) => event.pointerType === "touch" && held().fingers;
 	const quiet = (event) => {
 		event.preventDefault();
@@ -184,6 +193,7 @@ export function feelTimeline(surface) {
 				surface.focus({ preventScroll: true });
 				from = last = at;
 				speed = 0;
+				[follow.time, follow.x] = [event.timeStamp, at[0]];
 				hasMoved = false;
 				does = "";
 				const side = ["start", "end"].find((name) => isIn(rooms[name], at));
@@ -216,6 +226,11 @@ export function feelTimeline(surface) {
 				return void send({ kind: "pinch", closer: ratio > 1 });
 			}
 			if (does === "over" || fingers.size > 1) return;
+			// A page that is held up gets many steps of a quick finger as one: its speed is in all of them.
+			if (does === "" || does === "along") {
+				const steps = event.getCoalescedEvents?.() ?? [];
+				for (const step of steps.length ? steps : [event]) goes(step);
+			}
 			const [dx, dy] = [at[0] - from[0], at[1] - from[1]];
 			if (does === "") {
 				if (Math.hypot(dx, dy) < SLACK) return;
@@ -236,17 +251,7 @@ export function feelTimeline(surface) {
 				does = Math.abs(dx) >= Math.abs(dy) ? "along" : "down";
 				// It begins where it is now, without a jump.
 				last = at;
-				follow.time = event.timeStamp;
-				follow.x = at[0];
 				return;
-			}
-			if (does === "along") {
-				const passed = event.timeStamp - follow.time;
-				if (passed > 0) {
-					speed = 0.6 * speed + (0.4 * (follow.x - at[0])) / passed;
-					follow.time = event.timeStamp;
-					follow.x = at[0];
-				}
 			}
 			if (Math.hypot(dx, dy) >= SLACK) hasMoved = true;
 			// An edge or a clip that is only touched stays where it is.

@@ -392,15 +392,37 @@ async function fingersOnTracks(page, check) {
 		await steady();
 	});
 
+	/** Waits until the film has stood still for a moment. */
+	const atRest = async () => {
+		for (let [was, since] = [null, Date.now()]; Date.now() - since < 600; await phone.wait(50)) {
+			const { playhead } = await report();
+			if (playhead !== was) [was, since] = [playhead, Date.now()];
+		}
+	};
 	await check("a film that is pushed runs on, and comes to rest", async () => {
+		const from = (await report()).playhead;
 		await hand.drag([340, y], [240, y]);
-		const at = (await report()).playhead;
-		await phone.wait(1600);
-		const { playhead } = await report();
-		if (!(playhead > at)) throw Error("it stood still at once");
+		await atRest();
+		// How far the finger went is 100 points: a busy computer says where the film is only when it has run on already.
+		const points = (((await report()).playhead - from) / 120000) * (phone.x(1000) - phone.x(0));
+		if (!(points > 120)) throw Error(`it stood still at once, after ${points.toFixed(0)} points`);
 		const { drawn } = await phone.stats();
 		await phone.wait(800);
 		equal((await phone.stats()).drawn, drawn, "frames drawn after it");
+	});
+
+	await check("pushed while the page is held up it runs on too", async () => {
+		await hand.drag([240, y], [340, y]);
+		await atRest();
+		const before = (await report()).playhead;
+		const busy = phone.tab.evaluate(() => void setTimeout(() => {
+			for (const until = performance.now() + 600; performance.now() < until; );
+		}, 30));
+		await hand.push([340, y], [240, y]);
+		await busy;
+		await atRest();
+		const points = (((await report()).playhead - before) / 120000) * (phone.x(1000) - phone.x(0));
+		if (!(points > 120)) throw Error(`it stood still after ${points.toFixed(0)} points`);
 	});
 
 	await check("a finger that the system takes away leaves the time as it was", async () => {

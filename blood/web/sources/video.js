@@ -506,9 +506,19 @@ export class Videos {
 		return file.state === "open" || file.state === "plain" ? { width: file.width, height: file.height, seconds: file.seconds, turned: file.turned } : null;
 	}
 
-	/** How many videos of the last picture showed another moment than theirs: a frame from before stands in until their own is decoded. */
+	/** How many videos of the last picture are not on the canvas with their own frame: one from before stands in until it is decoded and drawn. */
 	get behind() {
-		return [...this.#readers.values()].filter((reader) => reader.pass === this.#pass && !reader.isWarm && reader.file.state !== "broken" && reader.badUntil === null && reader.exactFor !== reader.want).length;
+		return this.#now().filter((reader) => reader.file.state !== "broken" && reader.badUntil === null && (reader.exactFor !== reader.want || reader.drawn !== reader.shown)).length;
+	}
+
+	/** What the videos show by now is drawn. */
+	drew() {
+		for (const reader of this.#now()) reader.drawn = reader.shown;
+	}
+
+	/** Those the last picture asked for. */
+	#now() {
+		return [...this.#readers.values()].filter((reader) => reader.pass === this.#pass && !reader.isWarm);
 	}
 
 	/** For the checks, and for who looks into a picture that does not come: what each decoder holds and waits for. */
@@ -1208,6 +1218,8 @@ function newReader(file) {
 		pass: 0,
 		shown: null,
 		exactFor: null,
+		/** Which of its frames was drawn last, like `shown`. */
+		drawn: null,
 		waiter: null,
 		/** The light copy shows in its place until its frame is there. */
 		leans: false,

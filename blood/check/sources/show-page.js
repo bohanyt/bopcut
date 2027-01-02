@@ -274,7 +274,9 @@ report.late = ({ text, files, release = null, to = null, stopAt = null, after = 
 				out.at = second.stop();
 				out.played = await read();
 				// It went to its end, where there is no picture any more: the one before it is looked at.
-				if (out.at >= made.seconds) second.at((out.at = made.seconds - 0.1));
+				if (out.at >= made.seconds) out.at = made.seconds - 0.1;
+				// As a page does: the canvas has the last picture before it was stopped.
+				second.at(out.at);
 				await whole(second, out.at);
 				second.resize(320, 180);
 			}
@@ -373,7 +375,8 @@ report.lose = () =>
 			const second = await Show.open({ canvas: other, film: openFilm(await module(), report.text, { files: report.files }), address, told: (one) => one.kind === "picture" && pictures.push(shown(other)) });
 			second.at(0.5);
 			await whole(second, 0.5);
-			const before = await pictures.at(-1);
+			// All that were begun are read before the card goes: what is not would fail with it.
+			const before = (await Promise.all(pictures)).at(-1);
 			pictures.length = 0;
 			device.destroy();
 			while (!pictures.length) await pause(20);

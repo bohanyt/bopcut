@@ -760,6 +760,7 @@ The interface module holds the project itself, so that it reads thousands of cli
 - **A project of the server** opens with `?shared=ID` or `openShared(id)`: a `Seat` of `server/seat.js` over `server/link.js`, mode `forced`. Steps of others arrive through `host.receive` and show after the next frame. A lost connection is a line at the top that stays until the seat is settled; then "Connected again." once. Save writes on the server.
 - **Saving a file.** The length in `metadata.duration` has no edit. `Editor.file_text()` writes it into the text for the person and leaves the project as it is. The text the server stores has the length of the file as it was opened.
 - `check/run.mjs` serves `blood/` with the page at `/web/`, because the page loads `../server/seat.js`. With `CORE_WASM` set it starts the real server of the steps for the subject `shared`.
+- A check holds on a busy computer too: it waits for a state and not for a time. `page.untilNoneComes` goes on as long as something new comes, `page.worked` and `clock` (`check/lib/clock.mjs`) count what the processor did and not the clock, `editor.waits().behind` says how many videos still show a frame from before, `offFrom` (`check/sources/lib.mjs`) judges a film that plays by the pace of its pictures, and the finger and the double press of the checks carry times of their own. A subject fails for its `seconds` when no check of it ends for so long.
 
 Wanted from `core`, `web/host` and `server` (used as they are, with these ways around):
 

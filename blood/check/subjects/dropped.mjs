@@ -115,27 +115,29 @@ export default async function (first, check, { steps }) {
 		throw Error(`${what}. The page says "${await note()}"`);
 	};
 
-	await check("an animated GIF on the timeline shows different pictures at different times", async () => {
-		await dropBytes(page0, SIDE + 80, FILM, "anim.gif", "image/gif", fs.readFileSync(GIF));
-		await settles(async () => (await page0.report()).clips === 1, "the clip");
-		await page0.settle();
-		// Points all over the picture: one that is looked for by its colour may be a stripe that stands still.
-		let moved = [];
-		// On a busy computer its pictures take seconds to be read, and until then the first one stands.
-		for (let round = 0; round < 5 && moved.filter((count) => count > 5).length < 3; round++) {
-			const seen = [];
-			for (const t of [0.05, 0.2, 0.35, 0.5, 0.65]) {
-				await page0.go(t);
-				await page0.wait(400);
-				const pixel = await page0.look(`m-${t}`);
+	await check("an animated GIF on the timeline shows the picture of each moment, and the same one when it comes back", async () => {
+		// Drawn as a person sees it: in the plain preview the browser plays a GIF by its own clock, and not by the film's.
+		const page = await first.another({ project: EMPTY, film: true });
+		try {
+			await dropBytes(page, SIDE + 80, FILM, "anim.gif", "image/gif", fs.readFileSync(GIF));
+			await page.until(() => editor.report().clips === 1, "the clip", 15000);
+			// Points all over the picture: one that is looked for by its colour may be a stripe that stands still.
+			const pointsAt = async (t) => {
+				const pixel = await page.stillAt(t, `gif-${t}`);
 				const points = [];
-				for (let x = 0.05; x < 1; x += 0.05) for (let y = 0.3; y < 0.95; y += 0.05) points.push(await pixel(...(await share(tab, [x, y]))));
-				seen.push(points);
-			}
-			moved = seen.slice(1).map((points, i) => points.filter((rgb, k) => rgb.some((c, n) => Math.abs(c - seen[i][k][n]) > 60)).length);
+				for (let x = 16; x < 320; x += 16) for (let y = 54; y < 171; y += 9) points.push(await pixel(x, y));
+				return points;
+			};
+			const differ = (one, other) => one.filter((rgb, k) => rgb.some((c, n) => Math.abs(c - other[k][n]) > 60)).length;
+			const seen = [];
+			for (const t of [0.05, 0.2, 0.35, 0.5, 0.65]) seen.push(await pointsAt(t));
+			const moved = seen.slice(1).map((points, i) => differ(points, seen[i]));
+			if (moved.some((count) => count <= 5)) throw Error(`the moving picture does not change (${moved.join(", ")} points)`);
+			equal(differ(await pointsAt(0.2), seen[1]), 0, "points that differ when it is at the same moment again");
+			return `${moved.join(", ")} points`;
+		} finally {
+			await page.close();
 		}
-		if (moved.filter((count) => count > 5).length < 3) throw Error(`the moving picture does not change (${moved.join(", ")} points)`);
-		return `${moved.join(", ")} points`;
 	});
 
 	await check("a HEIC photo opens as a clip, or the page names what went wrong", async () => {

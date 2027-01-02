@@ -221,8 +221,6 @@ export class Show {
 	/** The second whose picture the canvas has, and whether that one is without its motion blur. */
 	#shown = 0;
 	#isBrief = false;
-	/** How many videos of the picture on the canvas are not at its moment yet. */
-	#behind = 0;
 	#noted = 0;
 	#isClosed = false;
 	#quality;
@@ -340,7 +338,7 @@ export class Show {
 	/** For who looks into a picture that does not come: what it still waits for, and what each decoder is at. */
 	get waits() {
 		const { pace } = this.#sources.videos;
-		return { time: this.#seconds, shown: this.#shown, isStale: this.#stale, isBrief: this.#isBrief, pace, left: { ...this.#player.left }, behind: this.#behind, isWaiting: this.#sources.waiting, chase: this.#chase.state, videos: this.#sources.videos.state() };
+		return { time: this.#seconds, shown: this.#shown, isStale: this.#stale, isBrief: this.#isBrief, pace, left: { ...this.#player.left }, behind: this.#sources.videos.behind, isWaiting: this.#sources.waiting, chase: this.#chase.state, videos: this.#sources.videos.state() };
 	}
 
 	/** Writes down the `most` slowest pictures while it plays, and what was made for each, in `measured`: see slowest.js. 0 ends it. */
@@ -805,7 +803,7 @@ export class Show {
 		}
 		this.#stale = false;
 		this.#isBrief = this.#player.isBrief;
-		this.#behind = this.#sources.videos.behind;
+		this.#sources.videos.drew();
 		this.#player.again(this.#context.getCurrentTexture());
 		this.#slowest?.drew(performance.now() - began, [...this.#sources.firsts, ...this.#player.drawer.firsts]);
 		this.#told({ kind: "picture", seconds: this.#seconds });

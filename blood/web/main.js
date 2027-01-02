@@ -49,6 +49,7 @@ import { scrollQuick } from "./quick.js";
 import { insidesReady, insidesWith } from "./insides.js";
 import { triesWith } from "./tried.js";
 import { tellFiles } from "./wants.js";
+import { parts } from "./sources/parts.js";
 import { counted, wavesReady } from "./waves.js";
 
 const surface = document.getElementById("surface");
@@ -132,6 +133,7 @@ window.editor = {
 	filmsReady: () => filmsReady() && wavesReady(),
 	insidesReady,
 	filmsCame,
+	parts,
 	waves: counted,
 	showSample,
 	texts: () => [...texts, ...pageTexts()],

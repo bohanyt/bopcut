@@ -117,6 +117,12 @@ export async function open(page, { gpu = false, launch = {} } = {}) {
 	return { chrome, tab, said };
 }
 
+/** Whether a process was begun by this check, also by way of others: another check beside it has a browser too. */
+function isOurs(pid) {
+	for (let one = Number(pid); one > 1; one = Number(/^PPid:\s+(\d+)/m.exec(fs.readFileSync(`/proc/${one}/status`, "utf8"))[1])) if (one === process.pid) return true;
+	return false;
+}
+
 /**
  * What Chrome holds now, in megabytes: `heap` of the page's objects after a clean-up, `bytes` of its arrays, `page` and `card` the whole
  * memory of the page's process (`own` and `shared` are parts of it) and of the one that draws, where the system says so (Linux).
@@ -136,7 +142,7 @@ export async function memoryOf(tab, { purged = false } = {}) {
 	for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
 		try {
 			const kind = /--type=(renderer|gpu-process)/.exec(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8"))?.[1];
-			if (!kind) continue;
+			if (!kind || !isOurs(pid)) continue;
 			const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
 			const of = (name) => Number(new RegExp(`${name}:\\s+(\\d+)`).exec(status)?.[1] ?? 0) / 1000;
 			const size = of("VmRSS");
@@ -209,3 +215,16 @@ export function numbered(name, gap, { width = 192, height = 32, from = null } = 
 	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", ...what, "-vf", `scale=${width}:${height}:flags=neighbor`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p", "-g", String(gap), "-keyint_min", String(gap), "-sc_threshold", "0", "-bf", "2", path.join(media, name)], { windowsHide: true });
 	return name;
 }
+
+/**
+ * Which of the pictures `[second, n]` of a film that played show a moment more than `near` pictures of the film away from
+ * theirs, by `of(second)`, the number a second should have. A computer that needs long for one shows what was right when it
+ * began, and its decoder is asked with one picture and answers with the next: the time of the last two counts too, but for
+ * what is usual.
+ */
+export const offFrom = (pictures, of, near = 2) =>
+	pictures.flatMap(([at, n], i) => {
+		const held = Math.max(0, at - (pictures[Math.max(0, i - 2)]?.[0] ?? at) - 2 / 30);
+		for (let was = at; was >= at - held - 1e-6; was -= 1 / 60) if (Math.abs(n - of(Math.max(0, was))) <= near) return [];
+		return [i];
+	});
