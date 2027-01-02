@@ -20,3 +20,5 @@ green subject titles 54s
 green subject panels 22s
 green subject phone 64s
 green host and server 612s
+green subject text 6s
+green subject preview 7s
