@@ -675,7 +675,7 @@ priv fn Editor.shows_marks(s: Editor, w: f32) -> bool {
 /// The marks, over all rows, so that one at the end of a clip can reach past it. And the frame that is drawn.
 /// The keyframes of the mark on the edge of a clip that was pressed and not dragged: the clip, and their first and last moment.
 fn Editor.mark_on_edge(s: Editor, d: Drag) -> Option<(str, i64, i64)> {
-    if (d.open && !d.done.is_empty()) || d.row >= s.rows.len() { return .None }
+    if (d.open && !d.done.is_empty()) || d.grip == .Body || d.fine.is_some() || d.row >= s.rows.len() { return .None }
     let r = s.rows[d.row]
     if std.f32.abs(d.y + s.down - r.top - r.base / 2.0) > OWN_MARK_H / 2.0 { return .None }
     let c = s.scene().clip(d.id) ?? return .None
