@@ -7,7 +7,7 @@ import net from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { busyBy } from "../../app/updates-http.js";
-import { bodyOf } from "../http.js";
+import { bodyOf, serve } from "../http.js";
 import { store } from "../media-http.js";
 import { sleep, tempRoot, until } from "./setup.mjs";
 
@@ -51,4 +51,35 @@ test("who leaves in the middle of a message or a file is not waited for", { time
 	for (const what of ["message", "file"]) assert.equal(await (await fetch(`http://127.0.0.1:${port}/media/${what}/20`, { method: "POST", body: "abcd" })).text(), "whole");
 	assert.equal(readFileSync(join(folder, "file-7"), "utf8"), "abcd");
 	assert.ok(!existsSync(join(folder, "message-6")));
+});
+
+test("a file may come for as long as it takes, and one that stops coming is let go", { timeout: 30000 }, async (t) => {
+	const folder = await tempRoot();
+	const ended = [];
+	const take = async (request, response) => {
+		const name = request.url.slice(1);
+		const how = await store(request, join(folder, name)).then(() => "whole", (error) => error.message);
+		ended.push(`${name}: ${how}`);
+		response.end(how);
+		return true;
+	};
+	const web = await serve({}, { also: [take], silentAfter: 300 });
+	t.after(() => web.close());
+	// Node's own end of a request is five minutes after its beginning, however well it comes. The head has an end still.
+	assert.deepEqual([web.server.requestTimeout, web.server.headersTimeout], [0, 60000]);
+	const begin = (name, length) => {
+		const line = net.connect(web.port, "127.0.0.1");
+		line.on("error", () => {});
+		line.write(`POST /${name} HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-length: ${length}\r\n\r\na`);
+		return line;
+	};
+	const slow = begin("slow", 15);
+	const silent = begin("silent", 15);
+	for (let n = 1; n < 15; n += 1) {
+		await sleep(100);
+		slow.write("a");
+	}
+	await until(() => ended.length === 2, "the end of both");
+	assert.deepEqual(ended.sort(), ["silent: The caller left.", "slow: whole"]);
+	for (const line of [slow, silent]) line.destroy();
 });
