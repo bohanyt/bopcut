@@ -1,7 +1,7 @@
 // The small pictures of film strips. Each is made when the interface draws it for the first time, one
 // after the other: first the ones that are on the screen now. Until then the closest picture of the
 // same file stands in.
-import { wake } from "./bridge.js";
+import { report, wake } from "./bridge.js";
 import { pictures } from "./draw/pictures.js";
 import { withFrame } from "./frames.js";
 import { modelPicture } from "./model-picture.js";
@@ -16,6 +16,12 @@ const MOST = 2000;
 const TOGETHER = 60;
 /** And is looked for again this long after a model had no picture yet. */
 const LATER = 400;
+
+/** Where a picture takes longer than this, in milliseconds, none is begun this long after something the person did. */
+const SLOW = 80;
+const HAND = 400;
+/** And it looks this often whether the film stands. */
+const LOOK = 150;
 
 let films = [];
 let made = [];
@@ -118,6 +124,20 @@ function wish(film, index) {
 		wishes.push({ film, index });
 }
 
+/** How long the last picture took from a file that was open, and when the person did something last, by the clock of the page. */
+let took = 0;
+let touched = -Infinity;
+for (const kind of ["pointerdown", "pointerup", "keydown", "wheel"]) addEventListener(kind, () => (touched = performance.now()), { capture: true, passive: true });
+addEventListener("pointermove", ({ buttons }) => buttons && (touched = performance.now()), { capture: true, passive: true });
+
+/**
+ * Waits for a moment in which a picture is in nobody's way. To look one up in a large video takes a slow computer as long as
+ * many pictures of the film, and an answer to a press would come after it. A strip without any gets its first one all the same.
+ */
+async function quiet(film) {
+	while (!film.closed && ((film.have.size && report()?.playing) || (took > SLOW && performance.now() - touched < HAND))) await new Promise((done) => setTimeout(done, LOOK));
+}
+
 /** So often a picture may fail before a film counts as one that can't be opened. */
 const TRIES = 3;
 
@@ -126,13 +146,19 @@ async function work() {
 	let open = null;
 	while (wishes.length) {
 		// Opening a file takes longest, so first all of the one that is open.
-		const same = wishes.findIndex(({ film }) => film === open);
-		const [{ film, index }] = wishes.splice(Math.max(same, 0), 1);
+		const next = Math.max(wishes.findIndex(({ film }) => film === open), 0);
+		await quiet(wishes[next].film);
+		// Others may be wanted by now.
+		if (!wishes[next]) continue;
+		const [{ film, index }] = wishes.splice(next, 1);
 		if (film.closed || film.broken || film.have.has(index)) continue;
+		const isOpen = film === open;
 		open = film;
 		try {
+			const began = performance.now();
 			const seconds = ((index + 0.5) * film.file.seconds) / film.count;
 			const picture = await pictured(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)]);
+			if (isOpen) took = performance.now() - began;
 			// The picture of a 3D model waits for a quiet moment, and no other film waits for it.
 			if (!picture && !film.closed) film.waits = setTimeout(() => {
 				film.waits = 0;
