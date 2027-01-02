@@ -37,16 +37,6 @@ green space answer 2s
 green space joints 2s
 green space acted 2s
 green space server 11s
-red sources text 2s
-    ---- log
-    | fonts: Arial: true, Noto Sans Arabic: true, Noto Sans Devanagari: true, Noto Color Emoji: true
-    | FAILS  page.evaluate: TypeError: Cannot destructure property 'words' of 'this.typedIn' as it is null.
-    |     at Texts.source (http://127.0.0.1:4140/web/sources/text.js:335:11)
-    |     at report.paint (http://127.0.0.1:4140/check/sources/text-page.js:71:23)
-    |     at async <anonymous>:316:30
-    |     at slot2/blood/check/sources/text-run.mjs:24:25
-    | Failed to load resource: the server responded with a status of 404 (Not Found)
-    | 1 failed
 green sources pictures 7s
 green space letters 71s
 green sources video 51s
@@ -151,4 +141,14 @@ green host 18s  (red at first with others beside it, green alone)
     ! not ok 24 - a 16 MB file opens in under 0.5 s
     ! error: 'the best of 6 was 573 ms'
     ! --- FAILED: the host on the module of the checks
+red sources text 2s  (red twice, the second time alone)
+    ---- log
+    | fonts: Arial: true, Noto Sans Arabic: true, Noto Sans Devanagari: true, Noto Color Emoji: true
+    | FAILS  page.evaluate: TypeError: Cannot destructure property 'words' of 'this.typedIn' as it is null.
+    |     at Texts.source (http://127.0.0.1:4140/web/sources/text.js:335:11)
+    |     at report.paint (http://127.0.0.1:4140/check/sources/text-page.js:71:23)
+    |     at async <anonymous>:316:30
+    |     at slot2/blood/check/sources/text-run.mjs:24:25
+    | Failed to load resource: the server responded with a status of 404 (Not Found)
+    | 1 failed
 note not run here, though their files changed: blood-fonts
