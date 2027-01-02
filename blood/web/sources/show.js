@@ -423,11 +423,17 @@ export class Show {
 		// Where a whole picture is slow one on the way has no motion blur: that would be seen for a moment, and hold up the next one.
 		// The first one is whole, for it can be the only one.
 		this.#player.isBrief = isMoving && this.#goesOn && this.#chase.isSlow;
-		const isDrawn = this.#draw(this.#stale);
-		this.#player.isBrief = false;
-		this.#goesOn = isMoving;
-		if (isMoving && this.#isMoved) this.#calm();
-		this.#isMoved = false;
+		let isDrawn = null;
+		try {
+			isDrawn = this.#draw(this.#stale);
+		} finally {
+			// After an error the picture before is still there: it is drawn once more when the playhead stands still.
+			if (isDrawn === null) this.#stale = true;
+			this.#player.isBrief = false;
+			this.#goesOn = isMoving;
+			if (isMoving && this.#isMoved) this.#calm();
+			this.#isMoved = false;
+		}
 		return isDrawn ? (this.#isBrief ? "brief" : "whole") : null;
 	}
 
@@ -445,7 +451,7 @@ export class Show {
 		clearTimeout(this.#calms);
 		const isOther = this.#sources.moves(name);
 		if (name !== "jump") this.#goesOn = false;
-		if (!this.#isClosed && name === "still" && (isOther || this.#isBrief)) this.#again();
+		if (!this.#isClosed && name === "still" && (isOther || this.#isBrief || this.#stale)) this.#again();
 	}
 
 	/** Plays from a second on, else from where it stands, `speed` times as fast (1, 2 or 4). Resolves when the sound starts. */

@@ -246,10 +246,10 @@ export class Host {
 	 * text is safely stored: the journal and the log then let go of the steps the text holds.
 	 * `length: true` asks for the text with the length of the project worked out, as the one who
 	 * stores the file wants it: no edit keeps that length, so the text every writer has says the
-	 * one the file was opened with.
+	 * one the file was opened with. `settled: true` is the project without the step that is open.
 	 */
-	save({ length = false } = {}) {
-		const { head, body } = this.#read("save", length ? { length: true } : undefined);
+	save({ length = false, settled = false } = {}) {
+		const { head, body } = this.#read("save", length || settled ? { ...(length && { length }), ...(settled && { settled }) } : undefined);
 		if (!head.ok) return head;
 		return { ...head, text: body, place: this.journal.place };
 	}

@@ -103,6 +103,23 @@ test("a project becomes one file and opens on another computer, with its files a
 	assert.equal((await fetch(`${from.at}/no-such/file`)).status, 404);
 });
 
+test("a large one is sent without a word in the log, and who goes in the middle of it harms nothing", TIME, async (t) => {
+	const from = await film(t);
+	await writeFile(`${from.footage}/take 1.mp4`, Buffer.alloc(40e6, "the take "));
+	const said = [];
+	const hear = (warning) => said.push(warning.message);
+	process.on("warning", hear);
+	t.after(() => process.off("warning", hear));
+	const got = await fetch(`${from.at}/${from.id}/file`);
+	assert.equal((await got.arrayBuffer()).byteLength, Number(got.headers.get("content-length")));
+	const gone = new AbortController();
+	const second = await fetch(`${from.at}/${from.id}/file`, { signal: gone.signal });
+	await second.body.getReader().read();
+	gone.abort();
+	assert.equal((await fetch(`${from.at}/${from.id}/file?media=0`)).status, 200);
+	assert.deepEqual(said, []);
+});
+
 test("a file that is cut off, changed or made up is refused, and leaves nothing behind", TIME, async (t) => {
 	const from = await film(t);
 	const bytes = Buffer.from(await (await fetch(`${from.at}/${from.id}/file`)).arrayBuffer());

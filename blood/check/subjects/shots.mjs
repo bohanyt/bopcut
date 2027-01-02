@@ -117,5 +117,44 @@ export default async function (first, check) {
 		await settles(async () => (await rows()) === 2, "the list follows the clip");
 		await card.getByRole("button", { name: "Cancel", exact: true }).click();
 		await page.key("Control+z");
+		await settles(async () => (await main()).length === 1, "undo");
+	});
+
+	await check("a cut that was taken out stays out when the clip changes under the card, and what the clip did not play before is looked for again", async () => {
+		const names = () => card.locator("li .time").allInnerTexts().then((all) => all.join());
+		await openIt();
+		await settles(async () => (await rows()) > 0, "no cuts");
+		await card.locator("#shots-shortest").evaluate((slider) => {
+			slider.value = "0.5";
+			slider.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await settles(async () => (await rows()) === CUTS.length, "all cuts");
+		await card.locator("li input").nth(2).uncheck();
+		await page.wait(1100);
+		// Its first three seconds go, and the rest comes forward: every cut stands elsewhere.
+		await page.go(3);
+		await tab.evaluate(() => document.getElementById("surface").focus());
+		await page.key("q");
+		await settles(async () => (await rows()) === CUTS.length - 1, `the list after the change, ${await names()}`);
+		const start = (await main())[0][0];
+		const later = CUTS.slice(1).map((at) => at - 3 * 120000 + start);
+		equal(await names(), later.map((at) => `0:${(at / 120000).toFixed(2).padStart(5, "0")}`).join(), "where they are now");
+		equal(JSON.stringify(await card.locator("li input").evaluateAll((all) => all.map((one) => one.checked))), "[true,false,true]", "which of them are ticked");
+		await card.locator(".go").click();
+		await settles(async () => (await main()).length === 3, "the clips");
+		equal(JSON.stringify((await main()).map(([, trim]) => trim)), JSON.stringify([3 * 120000, CUTS[1], CUTS[3]]), "where in the file they begin");
+		await tab.evaluate(() => document.getElementById("surface").focus());
+		await page.key("Control+z");
+		await settles(async () => (await main()).length === 1, "undo");
+		// Looked at while it is short; then the trim is taken back, and it plays more than was seen.
+		await openIt();
+		await settles(async () => (await rows()) === CUTS.length - 1, "no cuts");
+		await page.wait(1100);
+		await tab.evaluate(() => document.getElementById("surface").focus());
+		await page.key("Control+z");
+		await settles(async () => /longer now/.test(await card.locator("p").innerText()), "that it is longer");
+		await card.getByRole("button", { name: "Look again", exact: true }).click();
+		await settles(async () => (await rows()) === CUTS.length, "the cuts of all of it");
+		await card.getByRole("button", { name: "Cancel", exact: true }).click();
 	});
 }

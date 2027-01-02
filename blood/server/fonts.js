@@ -251,7 +251,7 @@ export class OwnFonts {
 			for (const [file, bytes] of fresh) put(`${this.folder}/${folder}/${file}`, bytes);
 			put(`${this.folder}/${folder}/${licence.name}`, licence.text);
 			// Last: without it the files count for nothing.
-			put(`${this.folder}/${folder}/about.json`, JSON.stringify({ family, asked, faces: kept }));
+			put(`${this.folder}/${folder}/about.json`, JSON.stringify({ family, asked, faces: kept }), { copy: true });
 		} catch (error) {
 			throw new Refusal("call", `"${family}" can't be kept on the disk (${error.code ?? "unknown"}).`, { status: 422 });
 		}

@@ -128,8 +128,23 @@ export default async function (_, check) {
 				for await (const [name, file] of folder.entries()) there.push([name, (await file.getFile()).size]);
 				return there;
 			}, from);
+		// Left by a page that was closed in the middle, two days ago; it goes before the room is measured.
+		await tab.evaluate(async () => {
+			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("exports", { create: true });
+			const writer = await (await folder.getFileHandle(`${Date.now() - 2 * 24 * 3600e3}-old.mp4`, { create: true })).createWritable();
+			await writer.write(new Uint8Array(1e6));
+			await writer.close();
+			const { estimate } = navigator.storage;
+			window.estimated = [];
+			navigator.storage.estimate = async () => {
+				const names = [];
+				for await (const name of folder.keys()) names.push(name);
+				window.estimated.push(names.length);
+				return estimate.call(navigator.storage);
+			};
+		});
 		// Any film is a long one now.
-		equal((await room(0)).length, 0, "files before");
+		equal((await room(0)).length, 1, "files before");
 		await page.press("Export again", "#export");
 		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
 		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 40000);
@@ -138,7 +153,8 @@ export default async function (_, check) {
 		const codecs = plays(await (await download).path());
 		await page.until(() => /^Done: .+\.mp4, .+, in your downloads/.test(document.querySelector("#export footer .line").textContent), "where it is", 10000);
 		const there = await room(150e6);
-		equal(there.length === 1 && there[0][1] > 10000, true, `${JSON.stringify(there)}: the file on the disk`);
+		equal(there.length === 1 && there[0][1] > 10000 && !there[0][0].includes("old"), true, `${JSON.stringify(there)}: the file on the disk`);
+		equal(await tab.evaluate(() => window.estimated.includes(0)), true, "no file is left when the room is measured");
 		return codecs;
 	});
 	await check("where the browser asks for a place, the file goes there and the page says so", async () => {

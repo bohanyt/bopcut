@@ -39,6 +39,18 @@ function isOpen(id) {
 	}
 }
 
+/** What an AI wrote to the person after the date `since`: its answers under their notes, and notes of its own that are open. */
+const saidSince = (project, since) =>
+	project.scenes
+		.flatMap(({ bookmarks = [] }) => bookmarks)
+		.flatMap(({ note, author, review, resolved, createdAt, replies = [] }) => [
+			...(author === "agent" && !review && !resolved && note ? [{ text: note, createdAt }] : []),
+			...replies.filter((one) => one.author === "agent"),
+		])
+		.filter(({ createdAt }) => createdAt > since)
+		.map(({ text }) => text);
+const short = (text) => (text.length > 90 ? `${text.slice(0, 88).trimEnd()}…` : text);
+
 /** Tells what happened since the last time, each time a project of the server is opened. `versions()` opens their
  * window, `changes()` the list of what is different, clip by clip. */
 export function awayCard(surface, versions, changes) {
@@ -94,6 +106,11 @@ export function awayCard(surface, versions, changes) {
 		line.textContent = count
 			? say(`The AI changed ${count === 1 ? "1 place" : `${count} places`} while you were away`, `AI mengubah ${count} bagian selama kamu pergi`)
 			: say("The AI was here while you were away. No clip is different", "AI bekerja selama kamu pergi. Tidak ada klip yang berubah");
+		const said = saidSince(JSON.parse(projectText()), since);
+		if (said.length) {
+			const words = said.length === 1 ? `"${short(said[0])}"` : say(`${said.length} notes`, `${said.length} catatan`);
+			line.textContent = count ? `${line.textContent}. ${say("It wrote", "Katanya")}: ${words}` : say(`The AI wrote to you: ${words}`, `AI menulis untukmu: ${words}`);
+		}
 		play.hidden = !count;
 		each.hidden = !changedSince(before.text);
 		each.textContent = say("Clip by clip", "Per klip");

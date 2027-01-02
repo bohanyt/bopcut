@@ -8,32 +8,15 @@
 //
 // A list of them comes with what the page asks of /given, and there one goes away too: text.forget_template.
 
-import { emptyProject } from "./agents.js";
 import { notLocal } from "./agent-http.js";
 import { bodyOf, foreign } from "./http.js";
 import { messageOf, refuse, say, turnAway } from "./media-http.js";
-import { Refusal } from "./refusal.js";
+import { templateReader } from "./older-desk.js";
 import { addFile, asFile, LARGEST_FILE, renameTemplate } from "./template-file.js";
 
 /** Answers a function `(request, response)` that answers true when the request was one of these. */
 export function templatesHandler({ templates, rooms }, { prefix = "/templates" } = {}) {
 	const base = prefix.replace(/\/+$/, "");
-
-	/** The module reads the template of a file and writes it anew. */
-	const reader = async () => {
-		const host = rooms.makeHost();
-		if (host.ready) await host.ready;
-		const at = host.open(emptyProject({ id: "template", name: "template", width: 1920, height: 1080 }), { as: "writer", writer: "nobody", seen: 0 });
-		if (!at.ok) throw Error(at.why);
-		return {
-			read(file) {
-				const answer = host.message("text.read_template", { template_file: file });
-				if (!answer.ok) throw new Refusal("call", answer.why);
-				return { about: answer.got.about, project: answer.got.project };
-			},
-			close: () => host.close(),
-		};
-	};
 
 	const give = async (response, id) => {
 		const { name, text } = await asFile(templates, id);
@@ -50,7 +33,7 @@ export function templatesHandler({ templates, rooms }, { prefix = "/templates" }
 
 	const take = async (request, response, how) => {
 		const body = await bodyOf(request, response, LARGEST_FILE, "This file is too large for a template.");
-		const module = await reader();
+		const module = await templateReader(rooms.makeHost);
 		try {
 			say(response, 200, { ok: true, ...(await addFile(templates, Buffer.from(body).toString("utf8"), module.read, how)) });
 		} finally {
