@@ -403,6 +403,21 @@ async function fingersOnTracks(page, check) {
 		equal((await phone.stats()).drawn, drawn, "frames drawn after it");
 	});
 
+	await check("pushed while the page is held up it runs on too", async () => {
+		await hand.drag([240, y], [340, y], { rests: 0 });
+		await phone.wait(1600);
+		const before = (await report()).playhead;
+		const busy = phone.tab.evaluate(() => void setTimeout(() => {
+			for (const until = performance.now() + 600; performance.now() < until; );
+		}, 30));
+		await hand.push([340, y], [240, y]);
+		await busy;
+		const at = (await report()).playhead;
+		await phone.wait(1600);
+		const { playhead } = await report();
+		if (!(at > before && playhead > at)) throw Error(`it went from ${before} to ${at} and stood still at ${playhead}`);
+	});
+
 	await check("a finger that the system takes away leaves the time as it was", async () => {
 		const { playhead } = await report();
 		await hand.drag([330, y], [180, y], { ends: "cancel" });
