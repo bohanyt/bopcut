@@ -142,24 +142,32 @@ pub fn attach(s: project.Scene, clip: str, link: project.Attachment) -> Vec<proj
 pub fn leaders_for(s: project.Scene, clips: Vec<str>) -> Vec<str> {
     if clips.is_empty() { return [] }
     let first = s.clip(clips[0]) ?? return []
+    // What stops one of them from going with anything, asked once and not for every clip there is.
+    for id in clips {
+        let at = s.find_clip(id) ?? return []
+        let t = s.track_at(at.track) ?? return []
+        let c = t.clips.get_view(at.index) ?? return []
+        if t.locked || c.locked || has_no_picture(c) { return [] }
+    }
     let out: Vec<str> = []
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         for c in t.clips {
-            if clips.contains(c.id) || c.links.transition_of.is_some() || c.start >= first.end() || first.start >= c.end() { continue }
-            let refused = clips.any({ id => (try can_follow(s, id, [c.id.clone()])) is .Err(_) })
-            if !refused { out.push(c.id.clone()) }
+            if c.start >= first.end() || first.start >= c.end() || c.links.transition_of.is_some() || clips.contains(c.id) { continue }
+            if !has_no_picture(c) && !clips.any({ id => is_behind(s, c.id, id, 0) }) { out.push(c.id.clone()) }
         }
     }
     out
 }
+
+priv fn has_no_picture(c: project.Clip) -> bool { c.content is .Sound(_) | .LibrarySound(_) | .Effect(_) }
 
 priv fn can_follow(s: project.Scene, clip: str, to: Vec<str>) fails { Refusal } {
     let _ = unlocked(s, [clip.clone()])?
     need_clips(s, to)?
     let both = to.clone()
     both.push(clip.clone())
-    for id in both { if s.clip(id) is .Some(c) { if c.content is .Sound(_) | .LibrarySound(_) | .Effect(_) { fail .NoPicture } } }
+    for id in both { if s.clip(id) is .Some(c) { if has_no_picture(c) { fail .NoPicture } } }
     if to.any({ id => is_behind(s, id, clip, 0) }) { fail .FollowsItself }
 }
 

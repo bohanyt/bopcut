@@ -233,6 +233,7 @@ fn Editor.look(mut s: Editor) {
     while s.path.len() > 1 && s.work.project.scene(s.path[s.path.len() - 1].scene).is_none() { s.path.truncate(s.path.len() - 1) }
     s.here = s.work.project.scene_index(s.path[s.path.len() - 1].scene) ?? 0
     look_again(s.work.project, s.here, s.files, s.theme, s.lanes.open, s.draws, s.stale, mut s.rows)
+    if s.stale { s.looks += 1 }
     s.stale = false
     s.seen = s.work.project.revision
     s.length = 0

@@ -53,6 +53,10 @@ priv fn wanted_by(message: str) -> Vec<str> {
     out
 }
 
+/// Whether what is typed under this key needs nothing of it. The words, the sizes and the colors of a text are about the text
+/// alone, and each letter and each step of a slider is a message: a film with hundreds of files would go along with every one.
+fn needs_nothing(message: str, key: str) -> bool { message == "text.typed" && !(key == "font" || key == "otherFont" || key == "save" || key.starts_with("field:")) }
+
 /// Those fields as JSON that goes on after others, as far as the page told them.
 fn Editor.given(s: Editor, message: str) -> str {
     let out = ""
@@ -73,5 +77,6 @@ fn Editor.learn(mut s: Editor, field: str, json: str) {
     if field == "media" {
         s.heard_for = ""
         s.missing = missing_in(doc.root())
+        s.looks += 1
     }
 }

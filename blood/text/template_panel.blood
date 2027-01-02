@@ -4,8 +4,8 @@ namespace text
 /// The selected clips that show a template.
 priv fn picked_templates(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> Vec<str> fails { Stop } {
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
-    let ids = feature.set_of(read ?? [])
-    in_time(s, { c => ids.contains(c.id) && inside_of(p, c).is_some() })
+    let ids = read ?? []
+    among(s, ids, { c => inside_of(p, c).is_some() })
 }
 
 /// The scenes these clips show, the first one first.

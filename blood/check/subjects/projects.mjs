@@ -145,6 +145,34 @@ export default async function (page, check, { steps }) {
 			return found.join(", ");
 		});
 
+	await check("a window that grows while a project is on its way is filled when the project is there", async () => {
+		await steps.make("grown", JSON.stringify(SAMPLE));
+		const lowest = () => tab.evaluate(() => Math.max(...[...document.querySelectorAll("#access button")].map((button) => button.getBoundingClientRect().bottom)));
+		let grown = false;
+		await tab.route("**/steps/grown**", async (route) => {
+			if (!grown) {
+				grown = true;
+				await tab.setViewportSize({ width: 1100, height: 1100 });
+				await page.wait(300);
+			}
+			await route.continue();
+		});
+		await page.openShared("grown");
+		await tab.unroute("**/steps/grown**");
+		const there = await lowest();
+		// Small, and as large again while nothing else goes on.
+		const sizes = [];
+		for (const height of [720, 1100]) {
+			await tab.setViewportSize({ width: 1100, height });
+			await page.wait(300);
+			sizes.push(await lowest());
+		}
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await page.settle();
+		equal(grown && sizes[0] < sizes[1], true, "a larger window shows more of the timeline");
+		equal(there, sizes[1], "how far down the timeline goes");
+	});
+
 	await check("the list of projects shows each by its picture, its length and its shape", async () => {
 		for (const [i, [name, width, height, has]] of LISTED.entries()) {
 			const id = `listed-${i}`;
