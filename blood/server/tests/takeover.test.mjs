@@ -10,9 +10,10 @@ import { named, unpacked } from "../bundle.js";
 import { renameSoon } from "../disk.js";
 import { briefIn, calledByFile, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver, timeOf } from "../takeover.js";
 import { savedBefore } from "./old-file.mjs";
-import { everything, presentIn } from "./older-kit.mjs";
+import { everything, keepVersions, presentIn } from "./older-kit.mjs";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
+import { Versions } from "../versions.js";
 
 const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 const facts = async (path) => ({ kind: path.endsWith(".wav") ? "audio" : "video", duration: 12, width: 1280, height: 720, bytes: 4 });
@@ -50,7 +51,7 @@ test("a project comes over with its files, and the original is as it was", TIME,
 	const one = await examine({ data, id, root, makeHost });
 	assert.deepEqual([one.refused, one.here, one.missing, one.unknown, one.changes], [null, null, [], [], []], said(one).join("\n"));
 	assert.deepEqual(one.files.map(({ name, words, fps }) => [name, words, fps]), [["My film_ part 1.mp4", [{ text: "Good evening", start: 0.5, end: 0.9 }], 30]]);
-	assert.match(said(one).join("\n"), /1 file\(s\), 0\.0 MB, 1 with their words\n {2}1 clip\(s\) are called by their file, as they were shown there\n {2}stays there only: 2 earlier versions\n {2}nothing is lost or changed/);
+	assert.match(said(one).join("\n"), /1 file\(s\), 0\.0 MB, 1 with their words\n {2}1 clip\(s\) are called by their file, as they were shown there\n {2}nothing is lost or changed/);
 	assert.deepEqual(await readdir(root), [], "a look writes nothing");
 	await takeOver(one, { root, facts });
 	assert.deepEqual(await readdir(root), [id]);
@@ -216,7 +217,7 @@ test("what would be lost is said before: a missing file, an effect nobody draws 
 	assert.match(lines, /NOT DRAWN here, but kept in the file: the effect "wobble"/);
 	await writeFile(`${data}/projects/${id}/project.json`, "{ half");
 	const broken = await examine({ data, id, root, makeHost });
-	assert.equal(broken.refused, "its file is damaged");
+	assert.equal(broken.refused, "its file is damaged there, and there is no earlier version of it");
 	await assert.rejects(takeOver(broken, { root, facts }), /can't come over: its file is damaged/);
 	assert.deepEqual(await readdir(root), []);
 });
@@ -285,9 +286,11 @@ test("the file the other editor saves of a project opens here", TIME, async (t) 
 	const root = (await tempRoot(t)).replaceAll("\\", "/");
 	const folder = `${data}/projects/${id}`;
 	await writeFile(`${folder}/thumbnail`, smallWebp(180, 320, { more: 2000 }));
+	await keepVersions(folder, [{ name: "Day one", label: "Before the music" }]);
 	assert.deepEqual(await unpacked(await saved(folder, id), { root, makeHost, facts }), { id, name: 'A day: "one"', media: 1, missing: [] });
 	assert.deepEqual(await readdir(root), [id]);
-	assert.deepEqual((await readdir(`${root}/${id}`)).sort(), ["kept", "media", "owner.json", "picture-0.webp", "project.json", "words"]);
+	assert.deepEqual((await readdir(`${root}/${id}`)).sort(), ["kept", "media", "owner.json", "picture-0.webp", "project.json", "versions", "words"]);
+	assert.deepEqual(new Versions({ root }).list(id).map(({ kind, label }) => [kind, label]), [["saved", "Before the music"]]);
 	assert.equal(await readFile(`${root}/${id}/media/My film_ part 1.mp4`, "utf8"), "film");
 	const [kept] = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8")).files;
 	assert.deepEqual([kept.id, kept.path, kept.words, kept.copied], [file, `${root}/${id}/media/My film_ part 1.mp4`, 1, true]);

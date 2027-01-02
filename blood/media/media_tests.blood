@@ -72,6 +72,18 @@ test "a name Windows refuses becomes one it takes" {
     assert send("name", "{}") == r#""name" is missing: the name the file has, as "name":"take 1.mp4"."#
 }
 
+test "a name that is too long for a disk is cut, and keeps its ending" {
+    let long = ""
+    for _i in 0..100 { long = "${long}é漢a" }
+    let open = "{"
+    let close = "}"
+    let got = send("name", "${open}\"name\":\"${long}.MP4\"${close}")
+    assert got.ends_with(r#"a.mp4"}"#) || got.ends_with(r#"é.mp4"}"#) || got.ends_with(r#"漢.mp4"}"#)
+    assert got.len() > 190 && got.len() <= 211
+    // Words after a point are no ending.
+    assert send("name", "${open}\"name\":\"a. ${long}\"${close}").len() <= 211
+}
+
 test "the list says what a file is, and names what is missing with the clips that play it" {
     assert ask_of(empty(), "list", "{}") == "{\"files\":0}\nThe project has no files yet. Add one with media.add and its \"path\"."
     assert send("list", r#"{"opened":[{"folder":"D:/in","files":["take 1.mp4","b/song.mp3"],"more":true},{"folder":"E:/x"}]}"#).ends_with("\nIn the folders the person opened, for the \"path\" of media.add:\nD:/in: \"take 1.mp4\", \"b/song.mp3\" and more\nE:/x: nothing new")

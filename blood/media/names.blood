@@ -41,6 +41,25 @@ priv fn stem_of(name: str) -> str {
     std.text.join(out, ".")
 }
 
+/// The most bytes of a name: a disk takes 255, and "(2)" or the mark of a file that is being written comes after it.
+priv const LONGEST_NAME: u64 = 200
+/// A longer ending is no ending but words after a point.
+priv const LONGEST_TAIL: u64 = 20
+
+/// A name that is not too long for a disk, with the ending it had.
+priv fn short_name(name: str) -> str {
+    if name.len() <= LONGEST_NAME { return name.clone() }
+    let ending = ending_of(name)
+    let tail = if ending.is_empty() || ending.len() > LONGEST_TAIL { "" } else { ".${ending}" }
+    let out = ""
+    for c in (if tail.is_empty() { name.clone() } else { stem_of(name) }).chars() {
+        // No letter takes more than 4.
+        if out.len() + tail.len() + 4 > LONGEST_NAME { break }
+        std.text.push_char(mut out, c)
+    }
+    "${out.trim()}${tail}"
+}
+
 /// A name every system takes for a file. A letter Windows refuses becomes a line below, points and spaces at
 /// the end go, and a name Windows keeps for itself gets a line below before it.
 priv fn safe_name(wanted: str) -> str {
@@ -51,8 +70,8 @@ priv fn safe_name(wanted: str) -> str {
     if plain.is_empty() { return "file" }
     let first = parts_of(plain)
     let device = if first.is_empty() { "" } else { first[0].trim().lower() }
-    if DEVICES.any({ d => d == device }) { return "_${plain}" }
-    plain.clone()
+    if DEVICES.any({ d => d == device }) { return short_name("_${plain}") }
+    short_name(plain)
 }
 
 /// A name none of `taken` has, whatever the case of its letters: "take.mp4", then "take (2).mp4".

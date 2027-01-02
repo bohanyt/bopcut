@@ -219,6 +219,7 @@ const LINES = {
 	"This project was deleted.": "Proyek ini sudah dihapus.",
 	"There are no projects of the older editor in this folder, and no fonts.": "Di folder ini tidak ada proyek editor lama, dan tidak ada font.",
 	"This project is being changed in the older editor right now. Try again in a moment.": "Proyek ini sedang diubah di editor lama. Coba lagi sebentar lagi.",
+	"The file of this project is damaged in the older editor, and there is no earlier version of it.": "File proyek ini rusak di editor lama, dan tidak ada versi sebelumnya.",
 	"The newer one of the older editor took the place of this project.": "Proyek ini sudah diganti dengan yang lebih baru dari editor lama.",
 	"There are {1} projects \"{2}\" in the older editor. Name one by its folder: {3}.": "Ada {1} proyek \"{2}\" di editor lama. Sebut foldernya: {3}.",
 	"There is no project \"{1}\" in the older editor.": "Proyek itu sudah tidak ada di editor lama.",

@@ -48,8 +48,8 @@ const ID_BEFORE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const PLACES = /^project\/(project\.json|kept\/[a-z][a-z0-9]*\.json|words\/[\p{L}\p{N}_-]{1,60}\.json|media\/\d{1,6}\.[a-z0-9]{1,5})$/u;
 
 /** What is read of a file of the editor before this one: the text, the files, and what is known of them. */
-const PLACES_BEFORE = /^project\/(project\.json|thumbnail|media\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.[A-Za-z0-9]{1,5}|media\/_metadata\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json)$/;
-/** What else it holds, as its undo and its earlier versions, is left where it is. */
+const PLACES_BEFORE = /^project\/(project\.json|thumbnail|media\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.[A-Za-z0-9]{1,5}|media\/_metadata\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json|versions\/(index\.json|\d{13,15}-[a-z]{1,9}\.json\.gz))$/;
+/** What else it holds, as its undo, is left where it is. */
 const LEFT_BEFORE = /^project\/[\w.-]+(\/[\w.-]+)?$/;
 
 const encoder = new TextEncoder();
@@ -317,7 +317,7 @@ async function before(id, of, got, { root, beside, makeHost, facts, has }) {
 	const folder = `${beside}/projects/${id}`;
 	await mkdir(folder, { recursive: true });
 	await renameSoon(`${beside}/media`, `${folder}/media`);
-	await mkdir(`${folder}/media/_metadata`);
+	for (const name of ["media/_metadata", "versions"]) await mkdir(`${folder}/${name}`);
 	for (const [path, { body }] of got) if (body) await writeFile(`${folder}/${path.slice(8)}`, body);
 	const one = await examine({ data: beside, id, root, makeHost, has });
 	if (one.refused) throw damaged(one.refused);
