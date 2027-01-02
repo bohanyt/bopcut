@@ -866,6 +866,51 @@ test("a folder that lies elsewhere by a link, a text with a mark in front, one t
 	assert.equal((await older.look()).archived, undefined);
 });
 
+test("the person's text styles, templates and packs come along once, and nothing that is here is replaced", TIME, async (t) => {
+	const data = await tempRoot();
+	const desk = `${data}/workspace`;
+	const [{ id }] = [await presentIn(data), await presentIn(data, () => {}, "second")];
+	const json = async (path, value) => {
+		await mkdir(`${desk}/${path}`.replace(/\/[^/]*$/, ""), { recursive: true });
+		await writeFile(`${desk}/${path}`, JSON.stringify(value));
+	};
+	await json("presets/Loud-1.json", { name: "Loud", style: { color: "#ff0000", fontSize: 9 }, animation: { in: { type: "pop", duration: 0.3 } } });
+	await json("presets/Mine-2.json", { name: "Mine", style: { color: "#00ff00" } });
+	await json("presets/broken.json", { name: "Nothing" });
+	await writeFile(`${desk}/presets/half.json`, '{"name":');
+	await writeFile(`${desk}/presets/default-text-preset.txt`, "Mine\n");
+	const words = (id, content) => ({ id, type: "text", name: id, startTime: 0, duration: 240000, trimStart: 0, trimEnd: 0, params: { content } });
+	const template = (name, content) => ({
+		format: "bopcut-template", v: 1, project: 31, id: name.toLowerCase(), name, group: "titles", frame: { width: 1080, height: 1920 }, duration: 2, in: 0.3, out: 0.3, fonts: [],
+		fields: [{ id: "title", name: "Title", set: [{ element: "words", param: "content" }] }],
+		tracks: { overlay: [{ id: "t", type: "text", name: "Words", hidden: false, elements: [words("words", content)] }], main: { id: "m", type: "video", name: "Main", hidden: false, muted: false, elements: [] }, audio: [] },
+	});
+	await json("templates/price.bopcut-template.json", template("Price", "9 euro"));
+	await json("packs/short-form/pack.json", { name: "Short form" });
+	await json("packs/short-form/presets/quiet.json", { name: "Quiet", style: { color: "#cccccc" } });
+	await json("packs/short-form/templates/opener.bopcut-template.json", template("Opener", "It begins here"));
+	await json("packs/short-form/skills/hook/SKILL.md", "Begin with the end");
+	await json("packs/taken/pack.json", { name: "Theirs" });
+	const before = await everything(data, true);
+	const { older, agents, outside = agents.outside, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	outside.setLibrary("text", { styles: { mine: { color: "#0000ff" } } });
+	await mkdir(`${root}/packs/taken`, { recursive: true });
+	await writeFile(`${root}/packs/taken/pack.json`, '{"name":"Here"}');
+	const said = await say(agents, [{ do: "takeover", id }]);
+	assert.match(said.text, /For every project came along: 2 text styles \("Loud", "Mine 2"\), 1 template \("Price"\), 1 pack \("short-form"\)\./);
+	assert.deepEqual(outside.library("text"), { styles: { mine: { color: "#0000ff" }, Loud: { color: "#ff0000", fontSize: 9, "animation.in": "pop", "animation.inDuration": 0.3 }, "Mine 2": { color: "#00ff00" } }, default: "Mine 2" });
+	assert.deepEqual(outside.templates().map(({ name, group }) => [name, group]), [["Price", "titles"]]);
+	assert.match((await say(agents, [{ do: "agent.packs" }], { project: id })).text, /short-form:opener/);
+	assert.equal(await readFile(`${root}/packs/taken/pack.json`, "utf8"), '{"name":"Here"}');
+	assert.deepEqual(await everything(data, true), before, "nothing changes there");
+	// What is taken away here stays away.
+	outside.setLibrary("text", { styles: {} });
+	outside.setTemplate(outside.templates()[0].id, null);
+	await rm(`${root}/packs/short-form`, { recursive: true });
+	assert.equal((await older.take("second")).desk, undefined);
+	assert.deepEqual([outside.library("text").styles, outside.templates(), existsSync(`${root}/packs/short-form`)], [{}, [], false]);
+});
+
 test("a hundred projects of three megabytes do not hold up the first page", { timeout: 180000 }, async (t) => {
 	const data = await tempRoot();
 	const { older, root } = await editor(t, { env: { BOPENCUT_DATA: data } });

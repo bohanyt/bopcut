@@ -560,7 +560,7 @@ packs: skills, styles, templates, fonts and sounds that others made.
 brief: what the person wants to make, their sources, and the script they record.
 takeover: a project of the older editor comes here.
 == takeover
-Brings a project of the older editor here with its files, fonts, script and rules. Nothing changes there. It is the first of a list, without "project": {"do":"takeover","id":"ID"}. "id": its id there, or its folder; without it the answer lists those that are not here.
+Brings a project of the older editor here with its files, versions, fonts, script and rules, and once all text styles, templates and packs. Nothing changes there. It is the first of a list, without "project": {"do":"takeover","id":"ID"}. "id": its id there, or its folder; without it the answer lists those that are not here.
 The answer has its id here and what was missing. If it is here already and changed there since, it says so, and "newer":true brings that: in the place of the one here, or beside it when that was edited.
 Videos on another disk are played from there: "copy":true copies them here meanwhile, and the same call says how far it is.
 == roll

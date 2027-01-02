@@ -2,7 +2,7 @@
 // (takeover.js). Nothing in a folder of that editor is ever written.
 //
 //   <projects>/.older.json   { "folders": [what the person chose], "used": [whose files are played where they are],
-//                            "rules": [which texts of rules were taken over],
+//                            "rules": [which texts of rules were taken over], "desk": [which styles, templates and packs (older-desk.js)],
 //                            "found": [where it was found by itself (older-near.js)], "not": [of those, what the person took away] }
 //
 // Its folders are looked at when somebody asks, and at no other time: the names and times of the files, and the small
@@ -14,6 +14,7 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { nearby } from "./older-near.js";
+import { takeDesk } from "./older-desk.js";
 import { put, read } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { hashOf } from "./store.js";
@@ -25,6 +26,8 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const SETTINGS = [".env.production.local", ".env.development.local", ".env.local", ".env.production", ".env.development", ".env"];
 /** So many milliseconds after folders were looked through for one that was known once they may be again. */
 const AGAIN = 600000;
+/** Who brings a project in waits so many milliseconds for the styles, templates and packs that come with the first one. */
+const DESK = 3000;
 /** So much of a project without a summary is read for its name. */
 const HEAD = 16384;
 /** A picture, or a sound with one track, is known well enough by what the other editor kept of it. */
@@ -129,6 +132,8 @@ export class Older {
 	#searched = 0;
 	/** One is brought in after the other: two presses on the same one make one project. */
 	#line = Promise.resolve();
+	/** The end of what `#takeDesk` does now. */
+	#desk = Promise.resolve();
 
 	/** `near` is `nearby` (older-near.js), or null for nobody who looks by themselves. */
 	constructor(agents, { env = process.env, home = homedir(), program = installed, near = nearby } = {}) {
@@ -145,9 +150,9 @@ export class Older {
 	}
 
 	#kept() {
-		const { folders, used, rules, found, not } = read(`${this.#root}/${KEPT}`) ?? {};
+		const { folders, used, rules, desk, found, not } = read(`${this.#root}/${KEPT}`) ?? {};
 		const texts = (list) => (Array.isArray(list) ? list.filter((one) => typeof one === "string") : []);
-		return { folders: texts(folders), used: texts(used), rules: texts(rules), found: texts(found), not: texts(not) };
+		return { folders: texts(folders), used: texts(used), rules: texts(rules), desk: texts(desk), found: texts(found), not: texts(not) };
 	}
 
 	/** Changes one of those lists. */
@@ -504,8 +509,9 @@ export class Older {
 			}
 		}
 		const rules = await this.#takeRules(data, more);
+		const desk = await this.#takeDesk(data, more);
 		if (came.wanted.length) this.#agents.fetchFonts(as.id, came.wanted);
-		return { id: as.id, name: as.name, made, ...(came.damaged && { damaged: came.damaged }), missing: came.lost.filter((file) => !as.still.includes(file.id)).map(({ name }) => name), fonts: came.unfound, unknown: came.unknown, wanted: came.wanted.length > 0, ...(rules && { rules }) };
+		return { id: as.id, name: as.name, made, ...(came.damaged && { damaged: came.damaged }), missing: came.lost.filter((file) => !as.still.includes(file.id)).map(({ name }) => name), fonts: came.unfound, unknown: came.unknown, wanted: came.wanted.length > 0, ...(rules && { rules }), ...(desk && { desk }) };
 	}
 
 	/** A name that no project here has. */
@@ -522,6 +528,28 @@ export class Older {
 			for (const e of ["files", "versions", "script", "brief"]) this.#agents.rooms.tell(id, { e });
 		};
 		setTimeout(tell, 2000).unref();
+	}
+
+	/**
+	 * The person's styles and templates and the packs there come along too, each once. A large pack is copied while the
+	 * project is open already. Answers the names of what came in the meantime, or null.
+	 */
+	#takeDesk(data, more) {
+		const { outside, templates, makeHost } = this.#agents;
+		if (!templates) return null;
+		const folders = [...new Set([data, `${data}/workspace`, ...more].map(slashes))];
+		const how = { root: this.#root, outside, templates, makeHost, before: (sum) => this.#kept().desk.includes(sum), done: (sums) => this.#keep("desk", (all) => [...all, ...sums]) };
+		// What goes wrong here keeps no project back, and is tried again with the next one.
+		this.#desk = this.#desk.then(() => takeDesk(folders, how)).catch((error) => void console.warn(`Styles and packs of the older editor: ${error.message}`));
+		const some = (came) => (came && (came.styles.length || came.templates.length || came.packs.length) ? came : null);
+		let timer;
+		const late = new Promise((done) => (timer = setTimeout(done, DESK, null)));
+		return Promise.race([this.#desk.then(some), late]).finally(() => clearTimeout(timer));
+	}
+
+	/** Waits until nothing is copied any more. */
+	idle() {
+		return Promise.all([this.#line, this.#desk]);
 	}
 
 	/** What the person wrote for agents there becomes rules here, each text once. Answers why one did not, or "". */

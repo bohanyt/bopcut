@@ -1024,7 +1024,7 @@ export class Agents {
 		this.links.close();
 		this.sounds.close();
 		this.fonts.close();
-		const ends = [this.small.close(), this.elsewhere.close(), this.templates.idle(), ...running.map(({ done }) => done)];
+		const ends = [this.small.close(), this.elsewhere.close(), this.templates.idle(), this.older.idle(), ...running.map(({ done }) => done)];
 		for (const [key, place] of [...this.#places]) {
 			if (place.busy) ends.push(place.queue);
 			else this.#drop(key);
@@ -1102,7 +1102,7 @@ export class Agents {
 			return no([asks, projects.length ? `These are there and not here, the newest first:` : "None is there that is not here.", ...some, ...(projects.length > 40 ? [`and ${projects.length - 40} more`] : [])].join("\n"), { do: "takeover" });
 		}
 		if (unknown || typeof id !== "string" || !id.trim() || [newer, copy].some((one) => typeof one !== "boolean")) return no(asks, { do: "takeover" });
-		const { id: project, made, newer: isNewer, missing = [], fonts = [], unknown: undrawn = [], damaged, rules } = await this.older.take(id.trim(), { newer });
+		const { id: project, made, newer: isNewer, missing = [], fonts = [], unknown: undrawn = [], damaged, rules, desk } = await this.older.take(id.trim(), { newer });
 		const lacks = [
 			...(damaged ? [`Its file is damaged in the older editor: this is its latest version, of ${damaged}. What was done after that is lost.`] : []),
 			...(missing.length ? [`Files that are missing there too: ${missing.map((name) => JSON.stringify(name)).join(", ")}.`] : []),
@@ -1124,6 +1124,8 @@ export class Agents {
 			}
 		};
 		const files = await apart();
+		const all = (names, one) => (names.length ? [`${names.length} ${one}${names.length === 1 ? "" : "s"} (${some(names.map((name) => JSON.stringify(name)), 10)})`] : []);
+		if (desk) files.push(`For every project came along: ${[...all(desk.styles, "text style"), ...all(desk.templates, "template"), ...all(desk.packs, "pack")].join(", ")}.`);
 		const how = {
 			new: "It is here now.",
 			over: "The newer one took the place of the one here, which is among its earlier versions.",

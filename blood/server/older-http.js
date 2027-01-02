@@ -1,6 +1,7 @@
 // The projects of the editor before this one (older.js) over HTTP, for the pages of this same server on this computer.
 //
 //   GET  {prefix}                what `Older.look` answers: { ok: true, folders, others, gone, projects, newer }
+//                                 with `archived` when the person put some away there, and
 //                                 with `seeking` while that editor is looked for on this computer: then it can be asked once
 //                                 more, with ?waits=1, which is answered when that is done
 //   GET  {prefix}?picture=FOLDER the small picture of one that is not here, or 204 with nothing
