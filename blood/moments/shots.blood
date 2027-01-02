@@ -172,10 +172,10 @@ priv fn into_shots(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
 /// The clips that a clip became, in the order of time.
 priv fn shot_parts(s: project.Scene, edits: Vec<project.Edit>, c: project.Clip) -> Vec<str> {
     let own = "${s.track_of(c.id) ?? ""}"
-    let after: Vec<project.Clip> = []
-    for e in edits { if e is .In { edit: .InsertClip { track, clip, .. }, .. } && track == own { if clip.view().start > c.start && clip.view().start < c.end() { after.push(clip.view().clone()) } } }
-    after.sort_by({ a, b => a.start.cmp(b.start) })
+    let after: Vec<(tempo.Time, str)> = []
+    for e in edits { if e is .In { edit: .InsertClip { track, clip, .. }, .. } && track == own { if clip.view().start > c.start && clip.view().start < c.end() { after.push((clip.view().start, clip.view().id.clone())) } } }
+    after.sort_by({ a, b => a.0.cmp(b.0) })
     let out: Vec<str> = [c.id.clone()]
-    for x in after { out.push(x.id.clone()) }
+    for x in after { out.push(x.1.clone()) }
     out
 }
