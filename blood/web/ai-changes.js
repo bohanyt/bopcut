@@ -177,7 +177,10 @@ const isNew = (step) => !known.has(idOf(step)) && !!known.add(idOf(step));
 function byPerson(step) {
 	if (!isNew(step)) return;
 	// Undo took back what an AI did: redo has its changes again, and they are to be answered as before.
-	if (/^agent[-#]/.test(step.undo ?? "")) return void listsOf.set(step.undo, { before: "", after: open.list.written() });
+	if (/^agent[-#]/.test(step.undo ?? "")) {
+		listsOf.set(step.undo, { before: "", after: open.list.written() });
+		return open.list.undone(step);
+	}
 	const lists = listsOf.get(step.undo ?? step.redo);
 	if (lists) {
 		if (step.undo) lists.after = open.list.written();

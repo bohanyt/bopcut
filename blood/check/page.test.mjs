@@ -237,6 +237,12 @@ test("a clip that an AI changed goes back to what the person had, and asks when 
 	person("a", "AI and mine");
 	person("b", "AI", "start");
 	assert.equal(says(), "a too,b");
+	// Moved by hand it has a mark, and it is theirs; taken back, it is not.
+	const marked_ = (to) => ({ edits: [{ do: "setClip", scene: "s", id: "b", set: "start", to: 1 }, { do: "setClip", scene: "s", id: "b", set: "humanFields", to }] });
+	list.person(marked_(["start"]));
+	assert.equal(says(), "a too,b too");
+	list.person(marked_(null));
+	assert.equal(says(), "a too,b");
 	// It is all there in a page that loads again.
 	list = ChangeList.read(list.written());
 	assert.equal(says(), "a too,b");
@@ -249,6 +255,10 @@ test("a clip that an AI changed goes back to what the person had, and asks when 
 	agent("a", "AI over mine");
 	assert.equal(says().split(",").sort().join(), "a,b");
 	assert.equal(before("a"), before_);
+	// What goes because they took the AI's step back is none to answer either.
+	const held = ChangeList.read(list.written());
+	held.undone({ edits: [{ do: "removeClip", scene: "s", id: "a" }], undo: "agent-x#1" });
+	assert.deepEqual(held.rows(changesOf).map(({ clip }) => clip), ["b"]);
 	// Kept is kept, whatever the person does to it, until the AI changes it again.
 	list.answered(["s\na"]);
 	person("a", "only mine");

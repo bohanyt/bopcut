@@ -111,12 +111,18 @@ test("what a person made of a clip of the AI stays when all else goes, also when
 	const words = () => Object.values(clipsIn(toText(host.save().text))).map(({ id, params }) => `${id} ${params.content ?? ""}`.trim()).sort().join(", ");
 	ai(...FILM);
 	person({ do: "text", clip: "t3", text: "MINE" }, { do: "text", clip: "t2", text: "MINE TOO" });
-	// Along with the film, and taken away.
+	// As the editor moves it: with the mark of a person.
+	const moved = host.run("Move", [{ do: "setClip", scene: "s", id: "t1", set: "start", to: 1.5 * 120000 }, { do: "setClip", scene: "s", id: "t1", set: "humanFields", to: ["start"] }]);
+	assert.equal(moved.ok, true, moved.why);
+	for (const step of moved.send) list.person(JSON.parse(toText(step)));
+	// Each of the three is asked about by itself.
+	assert.deepEqual(list.rows(changesOf).filter((row) => row.mine).map(({ clip }) => clip).sort(), ["t1", "t2", "t3"]);
+	// Cut short, along with the film, and taken away.
 	ai({ do: "cut", from: 0, to: 2, keep: ["a1"] }, { ...gone("t2"), over: true });
 	const rows = list.rows(changesOf);
-	assert.deepEqual(rows.filter(({ clip }) => /^t/.test(clip)).map(({ clip, how, name }) => `${clip} ${how} ${name}`), ["t2 gone MINE TOO"]);
+	assert.deepEqual(rows.filter(({ clip }) => /^t/.test(clip)).map(({ clip, how, name }) => `${clip} ${how} ${name}`), ["t1 changed HOOK", "t2 gone MINE TOO"]);
 	const [fields, text] = list.all(rows.filter((row) => row.mine));
 	assert.equal(host.message("review.back_all", { ...fields, person: true }, text, "forced").ok, true);
-	assert.equal(words(), "t2 MINE TOO, t3 MINE");
+	assert.equal(words(), "t1 HOOK, t2 MINE TOO, t3 MINE");
 	host.dispose?.();
 });

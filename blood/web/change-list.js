@@ -88,6 +88,18 @@ export class ChangeList {
 			const one = this.#open.get(key);
 			if (one && (what !== "place" || !one.mine)) one.mine = what;
 		}
+		// A clip they moved or trimmed themselves gets a mark for it, and one that only made way for another gets none.
+		for (const { do: does, set, scene, id, to } of step.edits ?? []) {
+			const one = does === "setClip" && set === "humanFields" && this.#open.get(keyOf(scene, id));
+			if (!one) continue;
+			if (!to?.length) one.mine = one.mine === "moved" ? "" : one.mine;
+			else if (!one.mine || one.mine === "place") one.mine = "moved";
+		}
+	}
+
+	/** A step of the person that takes back what an AI did: a clip that goes with it is none to answer. */
+	undone(step) {
+		this.#drop([...touchedBy(step)].filter(([, what]) => what === "gone").map(([key]) => key));
 	}
 
 	/** A step that has clips go back: no change of the person's own, but what they do after it is done on it. */
