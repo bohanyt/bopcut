@@ -461,8 +461,8 @@ priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if rest_after(key, "found:") is .Some(tile) { return use_tile(ask, s, tile)? }
     let file = rest_after(key, "file:") ?? return .Unknown
     let files = sound_files(ask, p)
-    let i = files.find_index({ f => f.id == file }) ?? fail no(in_words("This file is gone.", id))
-    if files[i].missing { fail no(in_words("This file is gone.", id)) }
+    let i = files.find_index({ f => f.id == file }) ?? fail no(in_words("This file is gone. Import it again in Media.", id))
+    if files[i].missing { fail no(in_words("This file is gone. Import it again in Media.", id)) }
     let length = files[i].length ?? fail no(in_words("It is not known how long this file is.", id))
     let start = playhead(ask)?
     let whole = tempo.Time.seconds(length)
@@ -511,7 +511,7 @@ priv fn written(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
 priv fn typed_number(ask: std.json.DocNode, value: str) -> f64 fails { No } {
     let line = feature.Values.new()
     line.text("value", value)
-    let wrong = in_words("This is no number.", in_indonesian(ask)?)
+    let wrong = in_words("Type a number here.", in_indonesian(ask)?)
     let doc = std.json.Doc.parse(line.done()) catch { _bad => fail no(wrong) }
     let read = feature.number(doc.root(), "value") catch { _wrong => .None }
     read ?? fail no(wrong)

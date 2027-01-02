@@ -419,9 +419,10 @@ test("a film that is too slow for the computer has the rest move seldom, until i
 });
 
 test("each thing has one name, in English and in Indonesian", async () => {
-	const { everyPair, wrongNames } = await import("./one-name.mjs");
+	const { everyPair, notInTable, wrongNames } = await import("./one-name.mjs");
 	const pairs = everyPair();
 	assert.deepEqual(wrongNames(pairs), []);
+	assert.deepEqual(notInTable(), []);
 	// It reads all of them: the window, the installer, the packages, what the server refuses and the page.
 	for (const [file, least] of [["app/window/Closing.cs", 11], ["app/setup.iss", 20], ["app/setup-id.isl", 30], ["shell/words.blood", 400], ["model/panel.blood", 150], ["web/refusals.js", 250], ["web/export.js", 70], ["web/script.js", 35]])
 		assert.ok(pairs.filter((one) => one.file === file).length >= least, `${file} is read`);

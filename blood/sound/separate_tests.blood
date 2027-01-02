@@ -137,8 +137,8 @@ test "the button asks for it as a person, and a library sound has none" {
     assert shown(c, r#"{"place":"settings","clips":["a"]}"#).contains("|button separate=|")
     // The words are needed first, unless a program of the person's own does without them.
     let press = r#""place":"settings","clips":["a"],"key":"separate","lang":"id","media":[{"id":"rec","name":"rec.mp4","kind":"video","width":9,"height":16"#
-    assert send(mut c, "press", "{$press}]}").starts_with("Buat dulu teks")
-    assert send(mut c, "press", "{$press,\"words\":false}]}").starts_with("Buat dulu teks") && send(mut c, "press", "{$press,\"words\":true}]}").contains("\"needs\":[\"parts\"]")
+    assert send(mut c, "press", "{$press}]}").starts_with("Buat caption rekaman ini dulu")
+    assert send(mut c, "press", "{$press,\"words\":false}]}").starts_with("Buat caption rekaman ini dulu") && send(mut c, "press", "{$press,\"words\":true}]}").contains("\"needs\":[\"parts\"]")
     assert send(mut c, "press", "{$press}],\"tools\":{\"separate\":true}}").contains("\"needs\":[\"parts\"]")
     c.project.scenes[0].tracks.audio[0].clips[0].content = .LibrarySound("boom")
     assert !shown(c, r#"{"place":"settings","clips":["song"]}"#).contains("separate")

@@ -245,10 +245,22 @@ export function wrongNames(pairs = everyPair()) {
 	return [...out];
 }
 
+/** Texts that the interface or the sounds ask their table for, and that are not in it: they stay English. */
+export function notInTable() {
+	const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+	const out = [];
+	for (const [folder, table, asks] of [["editor", "shell/words.blood", /\bs\.(?:t|fill|fill_two)\((?:if [^"]* \{ )?("(?:[^"\\]|\\.)*")(?: \} else \{ ("(?:[^"\\]|\\.)*"))?/g], ["sound", "sound/labels.blood", /\bin_words\((?:if [^"]* \{ )?("(?:[^"\\]|\\.)*")(?: \} else \{ ("(?:[^"\\]|\\.)*"))?/g]]) {
+		const known = read(table);
+		for (const name of fs.readdirSync(path.join(root, folder)).filter((name) => /(?<!_tests?)\.blood$/.test(name)))
+			for (const found of read(`${folder}/${name}`).matchAll(asks)) for (const text of found.slice(1)) if (text && /\p{L}{2}/u.test(text) && !text.includes("$") && !known.includes(`word(${text}, `)) out.push(`${folder}/${name}: ${text} is not in ${table}`);
+	}
+	return out;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const pairs = everyPair();
 	if (process.argv[2] === "list") for (const { file, line, english, indonesian } of pairs) console.log(`${file}:${line}\t${english}\t${indonesian}`);
-	const wrong = wrongNames(pairs);
+	const wrong = [...wrongNames(pairs), ...notInTable()];
 	if (process.argv[2] !== "list") for (const line of wrong) console.log(`FAIL ${line}`);
 	console.log(`${pairs.length} texts in two languages, ${wrong.length} names that are not the same everywhere`);
 	process.exitCode = wrong.length ? 1 : 0;

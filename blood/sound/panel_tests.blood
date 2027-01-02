@@ -229,7 +229,7 @@ test "the bin has the sounds of the project, and puts one on the timeline" {
     assert clip.len() == 1
     let new = c.project.scenes[0].clip_at(clip[0]) ?? return
     assert new.start == at(2.0) && new.duration == at(2.5) && new.source_duration == .Some(at(2.5))
-    assert send(mut c, "press", "{\"key\":\"file:lost\",\"lang\":\"id\",\"at\":0,${files}${end}") == "File ini tidak ada."
+    assert send(mut c, "press", "{\"key\":\"file:lost\",\"lang\":\"id\",\"at\":0,${files}${end}") == "File ini sudah tidak ada. Import lagi di Media."
     let none = project.Client.alone(project_with([], []))
     assert shown(none, r#"{"place":"bin"}"#) == "|button speak=|field find:effect=|field find:music=|space found=|text none=quiet|"
 }
