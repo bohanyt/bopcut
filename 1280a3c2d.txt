@@ -58,3 +58,4 @@ green sources shapes 30s
 green sources cutout 242s  (second try; the first: FAILS  playing, 30 a second: the cutout goes with its picture: 218 of 242 pictures, 119 different ones, at most 0.033 s apart and 0.032 s late, 27 frames open; 1 failed)
 green sources server 5s
 green sources letgo 15s
+not run (time): subject film, sources hour, sources light, subject copies, subject start, subject words, space acted, space building, space joints, subject projects, subject again, sources process, space answer, space characters, subject cameras, space film3d, subject notes, subject keys, subject lines, subject texts, space letters, space film, space still, subject models, space space, space smooth, subject heard-words, subject long, space model, subject stills, subject text, subject times, subject cards
