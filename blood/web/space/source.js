@@ -8,7 +8,7 @@
 import { Flats, Shelf, contentOf } from "./flats.js";
 import { lettersOf } from "./letters/place.js";
 import { aboveAndBelow, pointsOf } from "./photo.js";
-import { kindsOf, thingsFor, wordsOf } from "./kinds.js";
+import { Made, hasCaster, kindsOf, thingsFor, wordsOf } from "./kinds.js";
 import { atMoment, depthOf, isTool, nearness, sceneOf, unitsPerPixel, withPictures } from "./scene.js";
 import { animationClock, animationTime, isModel, modelOf, shownOf, sizeOf } from "./settings.js";
 
@@ -61,13 +61,15 @@ export class Space3d {
 	/** Frames that what is taken now stays longer: for a picture to come. */
 	#longer = 0;
 	/** The words (kinds.js) of what was made for this painter: nothing of it has to be got ready again. */
-	#made = new Set();
+	#made = new Made();
 	/** What the painter had let go of when that was true. */
 	#dropped = 0;
 	/** The words of each space that shows, by its name, and in which frame it was asked for last. */
 	#showing = new Map();
 	#pointed = new Map();
 	#nth = 0;
+	/** The number of each model that is a text: two with the same words are two models. */
+	#texts = new WeakMap();
 	#waits = new Set();
 	#painter = null;
 	#starting = null;
@@ -141,7 +143,7 @@ export class Space3d {
 				const isDrawn = this.#drawn(name, isModel(layer) ? "This 3D model" : "This text", () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas, turns }));
 				if (!isDrawn) return null;
 				this.drawn.models += turns?.length ?? 1;
-				this.#made.add(aloneOf(alone, turns));
+				this.#made.add([aloneOf(alone, turns)]);
 				return { canvas, size };
 			});
 		};
@@ -210,7 +212,9 @@ export class Space3d {
 		const values = layer.settings.all();
 		// It stands in the frame as the flat text does: the camera sees just the frame.
 		const settings = { ...modelOf(values), placement: "file", letters: lettersOf(values, standing, frame.height) };
-		return { model: this.#painter.text(own, this.#frames, settings), nth: 0, name, settings };
+		const model = this.#painter.text(own, this.#frames, settings);
+		if (!this.#texts.has(model)) this.#texts.set(model, ++this.#nth);
+		return { model, nth: this.#texts.get(model), name, settings };
 	}
 
 	/** Has something drawn, and answers what it did; null when it cannot be, or the card is gone. */
@@ -390,8 +394,14 @@ export class Space3d {
 			work.round = { words: lacking.map(({ words }) => words), names: new Set(thingsFor(lacking, space.things).map(({ name }) => name)), state: {} };
 		}
 		const { round } = work;
-		space.hasCaster = space.things.some(({ casts, blend, model, picture }) => casts && blend === "normal" && (model || picture));
+		space.hasCaster = hasCaster(space.things);
 		space.things = space.things.filter(({ name }) => round.names.has(name));
+		// Of a motion blur one moment is drawn: one at which the thing is there, and fades if it does.
+		for (const thing of space.things) {
+			const { places } = thing;
+			const place = places.find(({ opacity }) => opacity > 0 && opacity < 1) ?? places.find(({ opacity }) => opacity > 0);
+			if (place) thing.places = [place];
+		}
 		const finished = space.things.filter(({ hasFinish, model }) => hasFinish && model);
 		if (!round.hasEffects) {
 			// All of them are asked for at once.
@@ -431,7 +441,7 @@ export class Space3d {
 		const said = this.#getReady(state, ...given);
 		[work.isReady, work.said] = [state.isReady, state.said];
 		if (state.step !== "done") return said;
-		for (const each of words) this.#made.add(each);
+		this.#made.add(words);
 		work.round = work.isReady = null;
 		return "more";
 	}
@@ -439,7 +449,7 @@ export class Space3d {
 	/** A space is drawn whole: all that it needs was made. */
 	#shows(within, kinds) {
 		const words = kinds.map((each) => each.words);
-		for (const each of words) this.#made.add(each);
+		this.#made.add(words);
 		this.#showing.set(within, { words, frame: this.#frames });
 	}
 
@@ -449,7 +459,8 @@ export class Space3d {
 		const { dropped } = this.#painter;
 		if (dropped === this.#dropped) return;
 		this.#dropped = dropped;
-		this.#made = new Set([...this.#showing.values()].flatMap(({ words }) => words));
+		this.#made.clear();
+		this.#made.add([...this.#showing.values()].flatMap(({ words }) => words));
 	}
 
 	#forgetMade() {
