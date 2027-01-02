@@ -82,7 +82,8 @@ async function run(page, check, { steps }) {
 		await page.key("Enter");
 		equal(await window.isVisible(), false, "the window is still open");
 		await arrived("Big_ day_ 95-115");
-		equal(await tab.locator(".coming").count(), 0, "lines at the edge");
+		// The file is there a moment before the page has heard that nothing comes any more.
+		await page.until(() => !document.querySelector(".coming"), "the line at the edge to go");
 	});
 
 	await check("it says how far a slow one is, and stops when it is told to", async () => {
