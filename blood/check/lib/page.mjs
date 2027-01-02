@@ -227,7 +227,8 @@ export class EditorPage {
 	async settle() {
 		await this.wait(100);
 		// However many there are and however slow the computer is: only when no other one comes they are late.
-		await this.untilNoneComes(() => editor.filmsReady(), () => editor.filmsCame() + editor.waves.heard + editor.waves.kept, "the film strips");
+		// The editor itself tries three times to open a file, for eight seconds each (film.js), and that is no fault yet.
+		await this.untilNoneComes(() => editor.filmsReady(), () => editor.filmsCame() + editor.waves.heard + editor.waves.kept, "the film strips", 30000);
 		await this.wait();
 	}
 
