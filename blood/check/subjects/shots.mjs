@@ -107,7 +107,8 @@ export default async function (first, check) {
 			slider.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await settles(async () => (await rows()) === CUTS.length - 1, "the cut that is too near stays");
-		// Cut by hand meanwhile: the clip is shorter, and so is the list.
+		// Cut by hand meanwhile: the clip is shorter, and so is the list. Right after a press on a clip the card would make room for its settings.
+		await page.wait(1100);
 		await page.go(6);
 		await tab.evaluate(() => document.getElementById("surface").focus());
 		await page.key("s");
