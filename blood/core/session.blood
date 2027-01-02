@@ -109,6 +109,8 @@ priv struct Ask {
     step: u64
     /// `save`: the text with the length of the project worked out, for the one who stores the file.
     length: bool
+    /// `save`: without the step that is open, as a drag that is not let go of.
+    settled: bool
     /// A message says that a person asked for it, or does it.
     person: bool
     /// `setHistory`: the project has steps that the history knows nothing of.
@@ -138,7 +140,7 @@ priv fn read_ask(line: [u8]) -> Ask fails { Wrong } {
         why: text_or(n, "why", ""), mode
         number: count_or(n, "number", 0), seq: count_or(n, "seq", 0), seen: count_or(n, "seen", 0), next: count_or(n, "next", 1)
         last: count_or(n, "last", 0), answered: pairs_of(n, "answered")
-        step: count_or(n, "step", 0), length: flag_or(n, "length"), person: is_person(n), gap: flag_or(n, "gap")
+        step: count_or(n, "step", 0), length: flag_or(n, "length"), settled: flag_or(n, "settled"), person: is_person(n), gap: flag_or(n, "gap")
     }
 }
 
@@ -307,7 +309,7 @@ priv fn Session.act_with(mut s: Session, mut c: project.Client, ask: Ask, line: 
         "save" => {
             let h = head(true)
             put_writer(mut h, c)
-            let text = text_of(c.project, ask)
+            let text = writers_text(c, ask)
             s.put_with(move h, text)
         }
         "propose" => s.put(failed("closed", "no project is open here as the log")),
@@ -392,6 +394,12 @@ priv fn Session.message_to(mut s: Session, mut c: project.Client, ask: Ask, pref
             s.put(move h)
         }
     }
+}
+
+/// The text of a writer's project, with `"settled":true` without the step that is open.
+priv fn writers_text(c: project.Client, ask: Ask) -> str {
+    if ask.settled { if c.before_open() is .Some(p) { return text_of(p, ask) } }
+    text_of(c.project, ask)
 }
 
 /// What goes along with the edits of a message, so that no package has to think of it: a new clip plays the audio
@@ -621,7 +629,7 @@ priv fn Session.save(mut s: Session, ask: Ask) {
     if s.writer is .Some(c) {
         let h = head(true)
         put_writer(mut h, c)
-        let text = text_of(c.project, ask)
+        let text = writers_text(c, ask)
         s.put_with(move h, text)
         return
     }

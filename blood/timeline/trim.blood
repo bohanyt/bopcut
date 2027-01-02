@@ -444,6 +444,16 @@ pub fn delete(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<
     finish(s, how, mut ids, move w)?
 }
 
+/// As `delete`, for one who was asked for just that: an agent is refused where a person changed one of the clips. What
+/// puts something else in the place of a clip, or makes one clip of its parts again, calls `delete`.
+pub fn delete_asked(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    for i in picked { w.pieces[i].gone = true }
+    need_stay(s, how, w, picked)?
+    delete(s, how, mut ids, clips)?
+}
+
 priv fn take_away(how: How, mut w: Work, i: u64) {
     w.pieces[i].gone = true
     let row = w.pieces[i].row

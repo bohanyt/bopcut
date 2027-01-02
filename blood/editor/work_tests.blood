@@ -90,6 +90,29 @@ test "a drag is one open step, and each move stands in the place of the one befo
     assert p.calls().ends_with("again cancel") && p.spot(6).0 == 7000 && !p.app.work.is_open()
 }
 
+test "an edge that is held is let go when somebody else cuts the clip, and a clip that only moved stays in the hand" {
+    for cuts in [true, false] {
+        let p = open()
+        assert p.host("${AS_A}\n${sample()}").starts_with("{\"v\":1,\"ok\":true")
+        let r = p.rect(clip(1, 2))
+        p.press(clip(1, 2))
+        p.at(ui.engine.EV_DOWN, r.x + r.w - 2.0, r.y + 10.0)
+        p.at(ui.engine.EV_MOVE, r.x + r.w - 42.0, r.y + 10.0)
+        let long = p.spot(2).1
+        assert p.app.work.is_open() && long < 4200
+        // Another writer makes it shorter, or moves it.
+        let other = project.Client.new(project.open_first(sample())?, "agent", 0, 1)
+        let edit = if cuts { project.Edit.set_clip("s", "c2", .Duration(tempo.Time.of(120000))) } else { project.Edit.set_clip("s", "c2", .Start(tempo.Time.of(396000))) }
+        assert (try other.run("Cut", [edit], .Strict)) is .Ok(_)
+        assert p.host("{\"v\":1,\"do\":\"receive\",\"number\":1}\n${other.unanswered()[0]}").contains("\"ok\":true")
+        assert p.app.note.starts_with("This clip was changed while you trimmed it") == cuts
+        p.at(ui.engine.EV_MOVE, r.x + r.w - 52.0, r.y + 10.0)
+        p.let_go()
+        assert !p.app.work.is_open()
+        assert if cuts { p.spot(2).1 == 1000 } else { p.spot(2).0 == 3300 && p.spot(2).1 < long }
+    }
+}
+
 test "the calls of a session played into a new editor give the same project and the same history" {
     let p = open()
     p.press(clip(1, 2))

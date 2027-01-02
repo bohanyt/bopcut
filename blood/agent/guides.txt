@@ -562,7 +562,7 @@ Without "at": the timeline, a lane for each track, how loud it is, the cuts and 
 {"do":"view"}
 {"do":"view","from":0,"to":20}
 == over
-What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change. The person can also allow it themselves, in the menu of the clip: "Let the AI change this again".
+What a person changed on a clip is theirs: an operation that would change it, or take the clip away, is refused and names it. Work around it. Send the same with "over":true only when the person asked for the change. The person can also allow it themselves, in the menu of the clip: "Let the AI change this again".
 == more
 Needed less often. guide NAME explains one.
 roll, slip, slide: move a cut, or what a clip shows, and leave no gap.

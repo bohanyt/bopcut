@@ -89,6 +89,19 @@ priv fn all_paired(c: project.Client) -> bool {
     true
 }
 
+test "the faces of an agent can be laid again after a person moved one of them" {
+    let c = alone()
+    let _ = send(mut c, "halves", STREAM)
+    for t in mut c.project.scenes[0].tracks.overlay { for one in mut t.clips { if one.id == "next-face" {
+        one.agent_id = .Some("next-face")
+        one.params.set("opacity", .Number(0.5))
+        one.human_fields = .Some(["params.opacity"])
+    } } }
+    shorten(mut c, "clip")
+    assert send(mut c, "halves", STREAM).contains(r#""faces":["clip-face","next-face"]"#)
+    assert near(number(c, "next-face", "opacity"), 0.5)
+}
+
 test "clips that were cut, stand still or are gone have one face each, also with a box of the game" {
     let c = alone()
     let line = r#"{"media":"film","face":[0.75,0.6,0.25,0.4],"game":[0.2,0.2,0.4,0.4]}"#

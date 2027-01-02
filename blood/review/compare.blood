@@ -188,6 +188,11 @@ priv fn clip_differences(move old: project.Clip, move new: project.Clip) -> Vec<
         } else if !is_usual(x.json) { out.push(different(x.name, "none", x.say)) }
     }
     for x in was { if !is.any({ y => y.name == x.name }) && !is_usual(x.json) { out.push(different(x.name, x.say, "none")) } }
+    // A text is called what it says: that is told once.
+    if out.find_index({ x => x.name == "content" }) is .Some(i) {
+        let words = out[i].clone()
+        out.retain({ x => x.name != "name" || x.from != words.from || x.to != words.to })
+    }
     out
 }
 
