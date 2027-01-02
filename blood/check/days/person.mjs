@@ -122,21 +122,22 @@ export function person(page, { tongue, pictures }) {
 					if (!one.ariaLabel.startsWith(`${clip.name}, `)) continue;
 					const span = /, ([\d:.]+) \D+ ([\d:.]+)/.exec(one.ariaLabel);
 					const { x, y, width, height } = one.getBoundingClientRect();
-					const off = span ? Math.abs(at(span[1]) - clip.from) : 1e9;
+					// The label has tenths, cut off.
+					const off = span ? Math.abs(at(span[1]) + 0.05 - clip.from) : 1e9;
 					if (!best || off < best.off) best = { x, y, width, height, off, says: one.ariaLabel };
 				}
 				return best;
 			}, { name: clip.name, from: clip.startTime / S });
 			// Its middle has to be seen: below the ruler and above the lower edge.
 			const middle = found ? found.y + found.height / 2 : 0;
-			const hides = !found || found.off >= 0.2 ? null : middle < bar.y + bar.height + 46 ? -60 : middle > page.viewportSize().height - 26 ? 60 : 0;
+			const hides = !found || found.off >= 0.06 ? null : middle < bar.y + bar.height + 46 ? -60 : middle > page.viewportSize().height - 26 ? 60 : 0;
 			if (hides) {
 				await page.mouse.move(...over);
 				await page.mouse.wheel(0, hides);
 				await wait(150);
 				continue;
 			}
-			if (found && found.off < 0.2 && found.width >= 14) {
+			if (found && found.off < 0.06 && found.width >= 14) {
 				const from = await page.evaluate(() => document.querySelector("#bar").getBoundingClientRect().x + 146);
 				const [left, right] = [Math.max(found.x, from), Math.min(found.x + found.width, page.viewportSize().width)];
 				const place = [left + Math.min(40, (right - left) / 2), found.y + found.height / 2];
@@ -144,7 +145,7 @@ export function person(page, { tongue, pictures }) {
 				await wait(80);
 				return { ...found, place };
 			}
-			if (!found || found.off >= 0.2) {
+			if (!found || found.off >= 0.06) {
 				// On a track that is scrolled out of view: from the top one down.
 				await page.mouse.move(...over);
 				await page.mouse.wheel(0, down++ ? 100 : -3000);

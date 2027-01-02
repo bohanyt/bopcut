@@ -311,6 +311,13 @@ function samePictures(before, now, moments, what, most = 1) {
 async function undone(times) {
 	const before = await p.text();
 	const back = [before];
+	// What the server says of the steps meanwhile.
+	await p.page.evaluate(() => {
+		const seat = window.editor.seat();
+		window.told = [];
+		const hears = seat.onTell;
+		seat.onTell = (one) => (window.told.push({ ...one, at: Date.now() }), hears?.(one));
+	});
 	/** Presses, and answers the project once it is another one, or after a while. The page works in its next frame. */
 	const pressed = async (keys) => {
 		const was = plain(await p.text());
@@ -339,7 +346,8 @@ async function undone(times) {
 	for (let i = reached - 1; i >= 0; i--) {
 		const now = await pressed("Control+Shift+z");
 		if (plain(back[i]) !== plain(now)) {
-			writeFileSync(`${pictures}/${String(steps).padStart(2, "0")}-undone.json`, JSON.stringify({ redone: reached - i, now, back }));
+			writeFileSync(`${pictures}/${String(steps).padStart(2, "0")}-undone.json`, JSON.stringify({ redone: reached - i, now, back, told: await p.page.evaluate(() => window.told) }));
+			cpSync(`${data}/projects/${day.id}`, `${pictures}/undone-${String(steps).padStart(2, "0")}`, { recursive: true });
 			same(back[i], now, `redo ${reached - i} of ${reached} does not give what was there`);
 		}
 	}
@@ -381,7 +389,8 @@ async function killed() {
 	same(while_, await p.text(), "after the server came back");
 	if (!says) throw Error("nothing says that the server is gone");
 	if (english.length) throw Error(english.join("; "));
-	return `the page said "${says}"`;
+	// The server knows the project from its file now, and the page as it was made: undo has to fit all the same.
+	return `the page said "${says}"; ${await undone(12)}`;
 }
 
 /** The server is away while the person looks at places that nothing was fetched for yet. Later they look as in a new page. */

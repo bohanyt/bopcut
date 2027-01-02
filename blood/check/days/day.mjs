@@ -370,7 +370,9 @@ export function parts(day) {
 		/** An AI works through its tools while the person goes on. */
 		async ai() {
 			const list = await main();
-			const [mine, theirs] = [list[1], list.at(-2)];
+			// The person's is long enough to be hit, and the one of the AI to be cut.
+			const theirs = list.slice(3).toSorted((a, b) => b.duration - a.duration)[0];
+			const mine = list.slice(1).find(({ id, duration }) => id !== theirs.id && duration > S / 2);
 			const middle = (theirs.startTime + theirs.duration / 2) / S;
 			const text = `AI ${Math.floor(chance() * 1000)}`;
 			const last = await length();
