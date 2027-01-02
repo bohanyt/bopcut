@@ -308,7 +308,7 @@ function samePictures(before, now, moments, what, most = 1) {
 }
 
 /** Undo so many times and redo them: each project on the way back is the one of the way there, and those after each part are met. */
-async function undone(times) {
+async function undone(times, least = 0) {
 	const before = await p.text();
 	const back = [before];
 	// What the server says of the steps meanwhile.
@@ -341,7 +341,7 @@ async function undone(times) {
 	const passed = oldest < 0 ? [] : met.slice(oldest).filter(({ at }) => at < 0);
 	// At least as many as there were other projects since the page was opened.
 	const others = new Set(trail.filter(({ text }) => text).map(({ text }) => plain(text))).size - 1;
-	if (reached < Math.min(times, others)) throw Error(`only ${reached} steps went back. The page says "${await p.note()}"`);
+	if (reached < Math.max(least, Math.min(times, others))) throw Error(`only ${reached} steps went back. The page says "${await p.note()}"`);
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-undone.png` });
 	for (let i = reached - 1; i >= 0; i--) {
 		const now = await pressed("Control+Shift+z");
@@ -353,6 +353,19 @@ async function undone(times) {
 	}
 	if (passed.length) throw Error(`undo does not come by the project as it was after ${passed.map(({ label }) => label).join(", ")}`);
 	return `${reached} steps back and again, past ${met.filter(({ at }) => at > 0).length} parts`;
+}
+
+/** Thirty steps. A page that was just opened has none behind it: there some are made first. */
+async function longUndone() {
+	const last = (await p.report()).length / S;
+	for (let i = 0; i < 12; i++) {
+		const was = await p.text();
+		await p.go(Math.round(last * ((i + 0.3 + 0.4 * chance()) / 12) * 30) / 30);
+		await p.key("m");
+		for (let k = 0; k < 20 && (await p.text()) === was; k++) await p.wait(30);
+		await p.key("Escape");
+	}
+	return undone(30, 12);
 }
 
 /** The editor is gone in the middle of the work, and comes back. */
@@ -516,6 +529,8 @@ async function closedWhileTyping() {
 	await p.openTab("Text", "Teks");
 	await p.go(1);
 	const before = (await p.clips()).length;
+	// A style would go to a text that is still selected.
+	await p.key("Escape");
 	await p.pressAt('#bin [data-key="style:Bold"]');
 	await p.becomes("a text", (_, now) => now.length === before + 1);
 	await p.wait(200);
@@ -612,7 +627,7 @@ async function exported(number) {
 const DRESS = ["titles", "captions", "zoom", "three", "transition", "music", "photos", "phone", "sounds", "voice", "ai", "pieces", "nudges", "transition", "zoom", "titles"];
 const LATER = ["locked", "titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
 const SHORT_DAY = ["locked", "titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
-const beside = { undo: () => undone(30), kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
+const beside = { undo: longUndone, kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
 
 await openPage(`${at}/`);
 const begun = Date.now();
