@@ -10,3 +10,4 @@ green layout 0s
 green page test 2s
 green frames without a page 2s
 green scripts 17s
+green subject daily 31s
