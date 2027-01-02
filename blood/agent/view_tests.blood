@@ -52,3 +52,23 @@ test "a view that can't be says what to send" {
     assert send(mut d, "view", r#"{"from":12}"#) == "\"from\" and \"to\" are seconds of the timeline, which goes from 0 to 10. Send a \"from\" that is before \"to\"."
     assert send(mut d, "view", r#"{"from":"soon"}"#).contains("\"from\"")
 }
+
+test "the film is seen at seconds, or in the middle of clips, and each says what is in it" {
+    let c = three_parts()
+    let _ = send(mut c, "place", r#"{"text":"HELLO","duration":2,"id":"hook"}"#)
+    let all = send(mut c, "view", r#"{"at":[1,5.5,10],"grid":true}"#)
+    assert all.contains("\"shots\":{\"width\":1080,\"height\":1920,\"at\":[1,5.5,9.98]}") && all.contains("\"grid\":true")
+    assert all.ends_with("}\n1: 1 s, hook \"HELLO\", take\n2: 5.5 s, a1\n3: 9.98 s, a2")
+    assert send(mut c, "view", r#"{"clips":["hook","a1"]}"#).contains("\"at\":[1,5.5]}")
+    assert send(mut c, "view", r#"{"at":4}"#).contains("\"at\":[4]}")
+    assert send(mut c, "view", r#"{"at":[1,20]}"#) == "There is nothing at 20 s: the timeline goes from 0 to 10."
+    assert send(mut c, "view", r#"{"at":["soon"]}"#).starts_with("\"at\" is 1 to 12 seconds of the timeline")
+    assert send(mut c, "view", r#"{"area":[0,0,1,0.5]}"#).contains("send \"at\" too")
+    assert send(mut c, "view", r#"{"clips":["nobody"]}"#) == "There is no clip \"nobody\". read names them."
+}
+
+test "cuts are told in their order, also after a freeze put new clips behind the others" {
+    let c = three_parts()
+    let _ = send(mut c, "split", r#"{"clip":"take","at":2}"#)
+    assert send(mut c, "view", "{}").contains("Cuts on the main track: 2, 4, 7.")
+}

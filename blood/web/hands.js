@@ -18,6 +18,12 @@ let height = 0;
 /** `{ fingers, phone, sideways }`, as the interface hears it. */
 export const held = () => now;
 
+/** Whether the keyboard of a phone takes a part of its screen. */
+export function hasKeyboard() {
+	const seen = window.visualViewport;
+	return now.phone && height - Math.min(innerHeight, seen?.scale === 1 ? seen.height : innerHeight) > KEYBOARD;
+}
+
 /** Calls `listener(held)` when it is held another way. */
 export const onHeld = (listener) => listeners.add(listener);
 

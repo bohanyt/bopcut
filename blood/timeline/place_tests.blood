@@ -256,3 +256,14 @@ test "a clip can't go where time ends" {
     for i in 0..2 { s.tracks.overlay[0].clips[i].links.caption_of = .Some("b") }
     assert (try move_clips(s, steady(), mut fresh(), ["b"], tempo.Time.MOST, .None)) is .Err(.TooLate)
 }
+
+test "in a 3D scene a new clip begins where it is put, beside what is there" {
+    let s = scene_of("main m:")
+    s.space = .Some("3d")
+    assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Video("m"), 3.0, 5.0), .Auto)?)?) == "video n2: n1 3-5\nmain m:"
+    assert look(after(s, add_all(s, closing(.Main), mut fresh(), [new_clip(.Image("m"), 0.0, 2.0), new_clip(.Image("m"), 0.0, 1.0)], sec(1.0))?)?) == "video n3: n1 1-3, n2 3-4\nmain m:"
+    // Also where its main track has something, as in a scene made by hand.
+    let t = scene_of("main m: a 0-4")
+    t.space = .Some("3d")
+    assert look(after(t, add_all(t, closing(.Main), mut fresh(), [new_clip(.Image("m"), 0.0, 2.0)], sec(1.0))?)?) == "video n2: n1 1-3\nmain m: a 0-4"
+}

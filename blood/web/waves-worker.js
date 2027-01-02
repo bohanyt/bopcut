@@ -1,5 +1,6 @@
 // The worker of waves.js: hears files beside the page, and keeps what it heard in this browser, so that a file is heard
 // once and not each time its project opens.
+import { mp3Front } from "./sources/mp3-front.js";
 import { partsOf } from "./sources/parts.js";
 import { Tops } from "./tops.js";
 
@@ -9,7 +10,7 @@ const EVERY = 200;
 /** So many files are kept. Those that were not looked at for longest go. */
 const MOST = 400;
 /** Goes up when the tops are made in another way. */
-const FORM = 1;
+const FORM = 2;
 
 const done = (request) =>
 	new Promise((resolve, reject) => {
@@ -84,12 +85,13 @@ async function hear({ key, address, track: number, reader }) {
 			all.push(next);
 			postMessage({ key, tops: next, whole });
 		};
+		const front = track.codec === "mp3" ? (await mp3Front(address)) / track.sampleRate : 0;
 		let channels = [];
 		for await (const sample of new AudioSampleSink(track).samples()) {
 			const { numberOfFrames: count, numberOfChannels: many } = sample;
 			if (channels.length !== many || channels[0].length < count) channels = Array.from({ length: many }, () => new Float32Array(count));
 			channels.forEach((channel, planeIndex) => sample.copyTo(channel, { planeIndex, format: "f32-planar" }));
-			tops.add(channels[0].length === count ? channels : channels.map((channel) => channel.subarray(0, count)), sample.timestamp, sample.sampleRate);
+			tops.add(channels[0].length === count ? channels : channels.map((channel) => channel.subarray(0, count)), sample.timestamp - front, sample.sampleRate);
 			sample.close();
 			if (performance.now() - told > EVERY) tell(false);
 		}

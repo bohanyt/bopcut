@@ -9,6 +9,7 @@ import { covered, loudness } from "../web/sound/measure.js";
 import { Listener } from "../web/sound/noise.js";
 import { openFilm } from "../web/sources/film.js";
 import { apart, decoded, only, RATE, SECOND, soundsOf } from "./mix.js";
+import { ONLY_MEDIA } from "./only-media.js";
 
 const { what, ffmpeg } = workerData;
 let hearing = null;
@@ -18,12 +19,14 @@ parentPort.on("message", () => {
 	parentPort.close();
 });
 
-/** Hours of sound pass through here, a piece at a time. */
-async function loud(path, ear, track = 0) {
-	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", `0:a:${track}`, "-ac", "2", "-ar", String(RATE), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+/** Hours of sound pass through here, a piece at a time. `seconds` is how long the file is, where somebody knows. */
+async function loud(path, ear, track = 0, seconds = 0) {
+	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", ...ONLY_MEDIA, "-i", path, "-map", `0:a:${track}`, "-ac", "2", "-ar", String(RATE), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 	hearing = child;
 	await new Promise((done, fail) => child.once("spawn", done).once("error", fail));
 	let rest = Buffer.alloc(0);
+	let done = 0;
+	let told = Date.now();
 	for await (const part of child.stdout) {
 		const all = rest.length ? Buffer.concat([rest, part]) : part;
 		const count = Math.floor(all.length / 8);
@@ -33,6 +36,11 @@ async function loud(path, ear, track = 0) {
 		const [left, right] = [new Float32Array(count), new Float32Array(count)];
 		for (let i = 0; i < count; i++) [left[i], right[i]] = [both[i * 2], both[i * 2 + 1]];
 		ear.add(left, right);
+		done += count;
+		if (seconds > 0 && Date.now() - told > 250) {
+			told = Date.now();
+			parentPort.postMessage({ share: Math.min(1, done / RATE / seconds) });
+		}
 	}
 	return ear.result();
 }
@@ -49,7 +57,7 @@ async function floor(path, track, parts) {
 
 /** The first 20 minutes count, as in the page (`web/sound/measure.js`). */
 async function beats(path, track) {
-	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-i", path, "-map", `0:a:${track}`, "-ac", "1", "-ar", String(BEAT_RATE), "-t", "1200", "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+	const child = spawn(ffmpeg, ["-v", "error", "-nostdin", ...ONLY_MEDIA, "-i", path, "-map", `0:a:${track}`, "-ac", "1", "-ar", String(BEAT_RATE), "-t", "1200", "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 	hearing = child;
 	await new Promise((done, fail) => child.once("spawn", done).once("error", fail));
 	const parts = [];
@@ -105,8 +113,8 @@ async function coveredOnes({ sounds, ...rest }) {
 }
 
 try {
-	const { path, track } = workerData;
-	parentPort.postMessage(what === "loud" ? { loud: await loud(path, new Loudly(RATE)) } : what === "wave" ? { wave: await loud(path, new Waving(RATE), track) } : what === "floor" ? { floor: await floor(path, track, workerData.parts) } : what === "beats" ? { beats: await beats(path, track) } : what === "clips" ? { measured: await clipsMeasured(workerData) } : { covered: await coveredOnes(workerData) });
+	const { path, track, seconds } = workerData;
+	parentPort.postMessage(what === "loud" ? { loud: await loud(path, new Loudly(RATE), 0, seconds) } : what === "wave" ? { wave: await loud(path, new Waving(RATE), track) } : what === "floor" ? { floor: await floor(path, track, workerData.parts) } : what === "beats" ? { beats: await beats(path, track) } : what === "clips" ? { measured: await clipsMeasured(workerData) } : { covered: await coveredOnes(workerData) });
 } catch (error) {
 	parentPort.postMessage({ why: error.code === "ENOENT" ? "Nothing can be heard here: FFmpeg is not installed." : `Nothing can be heard: ${error.message}` });
 }

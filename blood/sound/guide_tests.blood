@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace sound
 
-priv const GUIDE: [str; 35] = [
+priv const GUIDE: [str; 36] = [
     r#"{"do":"sound.set","clip":"take","louder":6}"#,
     r#"{"do":"sound.set","clip":"song","volume":-18,"fadeIn":1,"fadeOut":2}"#,
     r#"{"do":"sound.duck","clip":"song","speech":[[0.5,3.2],[4,7.1]],"amount":-12}"#,
@@ -29,6 +29,7 @@ priv const GUIDE: [str; 35] = [
     r#"{"do":"sound.separate","clip":"take"}"#,
     r#"{"do":"sound.speak","clip":"title","voice":"Sulafat"}"#,
     r#"{"do":"sound.takes"}"#,
+    r#"{"do":"sound.script","media":"voice-3","check":true}"#,
     r#"{"do":"sound.choose_take","clip":"voice","take":1}"#,
     r#"{"do":"sound.tighten","clip":"take","pauses":[[0.9,2.1]]}"#,
     r#"{"do":"sound.typing","clip":"title","volume":-4}"#,
@@ -42,7 +43,7 @@ priv const GUIDE: [str; 35] = [
 /// Sends a line as the server does: "do" names the message.
 priv fn follow_guide(mut c: project.Client, line: str) -> str {
     // What the server fills in.
-    let given = if line.contains("sound.find") { r#","found":{"results":[]}}"# } else if line.contains("sound.beep") { r#","typing":[{"media":"tone-1","length":0.5},{"media":"tone-2","length":0.6}]}"# } else if line.contains("sound.typing") { r#","typing":[{"media":"keys","length":1.03}]}"# } else if line.contains("sound.separate") { r#","parts":{"media":"recording","number":1,"from":0,"to":2.5,"by":"words","voice":{"media":"said","length":2.5},"background":{"media":"rest","length":2.5}}}"# } else if line.contains("sound.speak") { r#","voiced":[{"clip":"title","text":"0123456789","start":2160000,"duration":360000,"trim":0,"media":"spoken","length":2,"words":[["0123456789",0,1.8]]}]}"# } else if line.contains("sound.use") { r#","fetched":{"id":"boom","name":"boom","length":1.5}}"# } else { "}" }
+    let given = if line.contains("sound.script") { r#","length":9,"script":"A01. So it begins.","words":{"voice-3":[["so",0.5,0.7],["it",0.7,0.8],["begins",0.8,1.4]]}}"# } else if line.contains("sound.find") { r#","found":{"results":[]}}"# } else if line.contains("sound.beep") { r#","typing":[{"media":"tone-1","length":0.5},{"media":"tone-2","length":0.6}]}"# } else if line.contains("sound.typing") { r#","typing":[{"media":"keys","length":1.03}]}"# } else if line.contains("sound.separate") { r#","parts":{"media":"recording","number":1,"from":0,"to":2.5,"by":"words","voice":{"media":"said","length":2.5},"background":{"media":"rest","length":2.5}}}"# } else if line.contains("sound.speak") { r#","voiced":[{"clip":"title","text":"0123456789","start":2160000,"duration":360000,"trim":0,"media":"spoken","length":2,"words":[["0123456789",0,1.8]]}]}"# } else if line.contains("sound.use") { r#","fetched":{"id":"boom","name":"boom","length":1.5}}"# } else { "}" }
     let doc = std.json.Doc.parse("${line[0..line.len() - 1]}$given") catch { _bad => return "no JSON" }
     let name = doc.root().get("do") ?? return "no \"do\""
     let sent = name.as_str() ?? return "no \"do\""
@@ -67,7 +68,7 @@ test "every line of the guides runs" {
     for line in GUIDE {
         let said = follow_guide(mut c, line)
         // A read answers its values, everything else a step.
-        let reads = line.contains("sound.kinds") || line.contains("sound.read") || line.contains("sound.snap") || line.contains("sound.takes") || line.contains("sound.find") || line.contains("sound.credits") || line.contains("sound.unheard") || line == r#"{"do":"sound.beats","clip":"song"}"# || line.contains("sound.normalize")
+        let reads = line.contains("sound.kinds") || line.contains("sound.read") || line.contains("sound.snap") || line.contains("sound.takes") || line.contains("sound.script") || line.contains("sound.find") || line.contains("sound.credits") || line.contains("sound.unheard") || line == r#"{"do":"sound.beats","clip":"song"}"# || line.contains("sound.normalize")
         assert said.starts_with(if reads { "{" } else { "ok " })
     }
 }

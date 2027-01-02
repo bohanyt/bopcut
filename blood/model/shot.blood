@@ -11,7 +11,8 @@ priv fn body_of(p: project.Project, s: project.Scene, c: project.Clip, time: tem
     let t = time.sub(c.start).clamp(tempo.Time.ZERO, c.duration)
     let at = point_of(c, t)
     let up = now_of(c, "transform.scaleY", t)
-    let turn = if is_model(c) { now_of(c, "rotationY", t) } else { now_of(c, "transform.rotateY", t) }
+    // Who acts is turned as a clip, on top of how the model stands.
+    let turn = now_of(c, "transform.rotateY", t) + if is_model(c) { now_of(c, "rotationY", t) } else { 0.0 }
     let person = if file_of(c) is .Some(f) { is_character(f) } else { false }
     if is_model(c) && (c.params.text("modelPlacement") ?? "fit") == "file" {
         let height = if file_of(c) is .Some(f) && f.height > 0.0 { f.height } else { 1.9 }

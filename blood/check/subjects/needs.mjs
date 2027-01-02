@@ -158,6 +158,14 @@ export default async function (first, check, { steps }) {
 		await tile.locator(".face").click();
 		await page.wait(200);
 		equal(await drawing(), still, "the tile after a second press");
+		// One that can't be heard first is only taken hold of: a press fetches nothing, its plus does.
+		const wants = [];
+		const hear = (request) => request.method() === "POST" && wants.push(request.url());
+		tab.on("request", hear);
+		await tab.locator('#bin .tile[data-key="found:openverse:b2"] .face').click({ position: { x: 8, y: 8 } });
+		await page.wait(500);
+		tab.off("request", hear);
+		equal(wants.join(), "", "what a press on a sound without a preview asked for");
 		await tab.locator('#bin [data-key="found:close"]').click();
 		await page.wait(200);
 		equal(await tile.count(), 0, "what was found, after the search was closed");

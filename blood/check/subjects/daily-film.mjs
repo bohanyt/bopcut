@@ -275,13 +275,29 @@ export default async function (first, check, { steps }) {
 	});
 	if (await tab.locator("#export").evaluate((dialog) => dialog.open)) await page.key("Escape");
 	const film = `${id}-4`;
-	const exported = async (fields) => {
+	const exported = async (fields, of = film) => {
 		for (;;) {
-			const answer = await steps.edit(film, [{ do: "export.video", ...fields }]).catch((error) => error.message);
+			const answer = await steps.edit(of, [{ do: "export.video", ...fields }]).catch((error) => error.message);
 			if (typeof answer !== "string") return answer.results[0];
 			if (!/still being made/.test(answer)) throw Error(answer);
 		}
 	};
+	await check("plain pictures and those of a shader have the same colors in one film, and it says which they are", async () => {
+		// Without a graphics card the first two seconds are drawn plainly, and the next two can't be.
+		const both = day("Both", []);
+		const [, green] = both.scenes[0].tracks.main.elements;
+		green.effects = [{ id: "g", type: "pixelate", enabled: true, params: { size: 4 } }];
+		const name = `${id}-5`;
+		await steps.make(name, JSON.stringify(both));
+		steps.fill(name, filesOfDay());
+		const { file } = (await exported({ from: 1.5, to: 2.5 }, name)).got;
+		const { color_range: range } = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-select_streams", "v:0", "-show_entries", "stream=color_range", file])).streams[0];
+		equal(range, "tv", "the range the film says it has");
+		const at = (second) => [...execFileSync("ffmpeg", ["-v", "error", "-ss", String(second), "-i", file, "-frames:v", "1", "-vf", "crop=2:2:iw/2:ih/2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])].slice(0, 3);
+		const [plain, shaded] = [at(0.2), at(0.8)];
+		if (!(plain[0] > 244 && plain[1] < 12 && plain[2] < 12)) throw Error(`the red of the plain part is ${plain}`);
+		if (!(shaded[1] > 244 && shaded[0] < 12 && shaded[2] < 12)) throw Error(`the green of the other part is ${shaded}`);
+	});
 	await check("an agent exports without a person: a browser nobody sees makes the file, and it is looked through", async () => {
 		await steps.make(film, JSON.stringify(day("Made alone", [HELLO])));
 		steps.fill(film, filesOfDay());

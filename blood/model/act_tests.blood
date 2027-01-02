@@ -164,3 +164,9 @@ test "what is carried says which part of it can't be" {
     assert send(mut c, "act", "${start}{\"name\":\"Cup\",\"media\":\"m8\",\"start\":1,\"seconds\":1,\"params\":{\"wheels\":4}}]}") == "carried[0]: a model has no setting \"wheels\"."
     assert send(mut c, "act", "${start}{\"name\":\"Cup\",\"media\":\"m8\",\"start\":1,\"seconds\":1,\"params\":{\"transform.scaleX\":\"big\"}}]}") == "carried[0]: \"transform.scaleX\" can't be \"big\"."
 }
+
+test "somebody acts towards the camera, also where the clip that films the scene is called camera" {
+    let c = stage()
+    let said = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"look","at":"camera","when":1},{"who":"ann","do":"point","at":"Left","when":2}]}"#)
+    assert said.contains(r#""at":"camera""#) && said.contains(r#""at":"left""#) && !said.contains("stage-camera")
+}

@@ -456,6 +456,12 @@ export async function makeProject(folder, text, { disk = realDisk, from = null, 
 	await disk.syncFolder(at);
 }
 
+/**
+ * Whether a project came in a file, by what its owner.json says it is `from`: somebody else may have written it. So may a
+ * copy of one (`sent`). One of the editor before this one that came so says no folder (`before` in bundle.js).
+ */
+export const isSent = (from) => from?.what === "file" || from?.sent === true || (from?.what === "copy" && !!from.kept && !from.folder);
+
 /** Whether `folder` holds a project that this server keeps. */
 export async function isProject(folder, { disk = realDisk } = {}) {
 	return Boolean(await disk.read(`${folder.replace(/[\\/]+$/, "")}/${OWNER}`));

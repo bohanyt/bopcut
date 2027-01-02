@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { renameSoon } from "./disk.js";
 import { stop } from "./links.js";
 import { commandOf, run } from "./matte-http.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { Refusal } from "./refusal.js";
 
 /** The most characters at once. */
@@ -301,7 +302,7 @@ export class Speaker {
 	#smaller(sound, signal) {
 		return new Promise((done) => {
 			const as = (data, type) => done({ data, type, format: type === "audio/mpeg" ? "mp3" : "wav" });
-			const child = spawn(this.ffmpeg, ["-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", "pipe:1"], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"], signal });
+			const child = spawn(this.ffmpeg, ["-v", "error", ...ONLY_MEDIA, "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", "pipe:1"], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"], signal });
 			const parts = [];
 			child.stdout.on("data", (part) => parts.push(part));
 			child.stdin.on("error", () => {});

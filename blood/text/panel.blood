@@ -119,14 +119,14 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 /// The selected clips that are texts, in the order of time.
 priv fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
-    let ids = read ?? []
+    let ids = feature.set_of(read ?? [])
     in_time(s, { c => is_text(c) && ids.contains(c.id) })
 }
 
 /// Whether clips are selected that a template can be made of.
 priv fn can_be_template(ask: std.json.DocNode, s: project.Scene) -> bool fails { Stop } {
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
-    let ids = read ?? []
+    let ids = feature.set_of(read ?? [])
     !in_time(s, { c => ids.contains(c.id) && (goes_in(c) || c.content is .Compound { .. }) }).is_empty()
 }
 
@@ -423,13 +423,19 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         let label = sheet.say("Text", "Teks")
         let v = feature.Values.new()
         v.text("side", words_text(c))
+        if is_shut(s, c) { v.flag("on", false) }
         sheet.put("lines", "words", label, move v)
         if other is .Some(fix) { elsewhere_part(mut sheet, s, c, fix) }
         word_parts(mut sheet, c)
     }
     if spoken && !is_alone(c) && others_of(s, ids).len() > ids.len() {
-        let hint = sheet.say("The look counts for all captions", "Tampilan berlaku untuk semua caption")
+        let hint = sheet.say("Look and place count for all captions", "Tampilan dan posisi berlaku untuk semua caption")
         sheet.put("text", "reach", hint, with_side("quiet"))
+        let (apart, are_picked) = own_looks(s, ids)
+        if !apart.is_empty() {
+            let own = if are_picked { sheet.say("Give the selected ones their own look", "Beri yang dipilih tampilan sendiri") } else { sheet.say("Give this speaker an own look", "Beri pembicara ini tampilan sendiri") }
+            sheet.button("apart", own, true)
+        }
     }
     let font = word_of(c, "fontFamily")
     let names = shelf_names(shelf)
@@ -573,7 +579,43 @@ priv fn is_alone(c: project.Clip) -> bool { c.params.flag(ALONE) ?? false }
 priv fn others_of(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     let rows: Vec<str> = []
     for id in ids { if s.clip(id) is .Some(c) { if is_caption(c) && !is_alone(c) { rows.push("${s.track_of(id) ?? ""}") } } }
-    in_time(s, { c => ids.contains(c.id) || (is_caption(c) && !is_alone(c) && !is_shut(s, c) && rows.contains(s.track_of(c.id) ?? "-")) })
+    let own = feature.set_of(ids)
+    in_time(s, { c => own.contains(c.id) || (is_caption(c) && !is_alone(c) && !is_shut(s, c) && rows.contains(s.track_of(c.id) ?? "-")) })
+}
+
+/// The captions that could have a look of their own, apart from the others of their track: the selected ones, or with one
+/// selected all that its speaker says, when another one speaks on that track too. The second value tells which.
+priv fn own_looks(s: project.Scene, ids: Vec<str>) -> (Vec<str>, bool) {
+    let first = ids.get_view(0) ?? return ([], false)
+    let row = s.track_of(first) ?? return ([], false)
+    let all = in_time(s, { c => is_caption(c) && !is_shut(s, c) && s.track_of(c.id) == Option.Some(row) })
+    let those: Vec<str> = []
+    if ids.len() > 1 { those = [id.clone() for id in all if ids.contains(id)] } else {
+        let who = speaker_of(s, first) ?? return ([], false)
+        those = [id.clone() for id in all if speaker_of(s, id) == Option.Some(who.clone())]
+    }
+    if those.len() == all.len() { return ([], false) }
+    (those, ids.len() > 1)
+}
+
+/// The recording that says a caption.
+priv fn speaker_of(s: project.Scene, id: str) -> Option<str> {
+    let of = s.clip(id)?.links.caption_of?
+    let voice = s.clip(of)?
+    if voice.media() is .Some(file) { .Some("${file}") } else { .Some("${voice.id}") }
+}
+
+/// Puts these captions on a track of their own, right above the one they are on: a look counts for a track.
+priv fn set_apart(s: project.Scene, ids: Vec<str>) -> Vec<project.Edit> {
+    let edits: Vec<project.Edit> = []
+    let row = s.track_of(ids[0]) ?? return edits
+    let track = s.track(row) ?? return edits
+    let n: u64 = 2
+    while named_track(s, "${track.name} $n").is_some() { n += 1 }
+    let id = free_track(s, "captions-")
+    edits.push(.In { scene: s.id.clone(), edit: .InsertTrack { track: Box.new(project.Track { id: id.clone(), kind: .Text, name: "${track.name} $n" }), to: project.TrackSpot { layer: .Overlay, before: .Some("$row") } } })
+    for one in ids { edits.push(project.Edit.move_clip(s.id, one, id, .None)) }
+    edits
 }
 
 priv const SPOTS: [Item; 3] = [Item { key: "top", en: "Top", id: "Atas" }, Item { key: "middle", en: "Middle", id: "Tengah" }, Item { key: "bottom", en: "Bottom", id: "Bawah" }]

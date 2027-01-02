@@ -115,7 +115,7 @@ function sketch() {
 	const [left, top] = [Math.min(from[0], to[0]), Math.min(from[1], to[1])];
 	const [wide, high] = [Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])];
 	let one;
-	if (waits.shape === "box") one = draw("rect", { x: left - line / 2, y: top - line / 2, width: wide + line, height: high + line });
+	if (waits.shape === "box" || waits.shape === "blur") one = draw("rect", { x: left - line / 2, y: top - line / 2, width: wide + line, height: high + line });
 	else if (waits.shape === "circle") one = draw("ellipse", { cx: left + wide / 2, cy: top + high / 2, rx: (wide + line) / 2, ry: (high + line) / 2 });
 	else {
 		let d = `M${from}L${to}`;
