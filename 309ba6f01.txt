@@ -1,4 +1,4 @@
-try-w11-scrub 309ba6f0142203c7bfab153ce8f32322b97e6780 running 2027-01-02T04:45:40Z -
+try-w11-scrub 309ba6f0142203c7bfab153ce8f32322b97e6780 red 2027-01-02T04:45:40Z 2027-01-02T04:57:44Z
 green check 8s
 green packages beside the page 0s
 green native shell editor 65s
@@ -66,4 +66,4 @@ red sources light 62s
     |   syscall: 'link',
     |   path: 'slot1/sources/media/large-0.mp4',
     |   dest: 'slot1/sources/media/large-1.mp4'
-not run (time): space letters, gpu player, space answer, subject kept, space smooth, gpu draw, space building, space still, subject stills, subject pictures, subject scenes, subject panels, space film, space acted, sources process, subject times, subject files, subject first, space characters, space space, subject fonts, subject texts, space film3d, subject text, subject again, space model, space joints, subject parts
+not run (time): space letters, gpu player, space answer, subject kept, space smooth, gpu draw, space building, space still, subject stills, subject pictures, subject scenes, subject panels, space film, space acted, sources process, subject times, subject files, subject first, space characters, space space, subject fonts, subject texts, space film3d, subject text, subject again, space model, space joints, subject parts, sources hour, sources long (cut off)
