@@ -102,6 +102,11 @@ export function choosesIn(panel, acts) {
 		setTimeout(() => count.remove());
 	});
 
+	// Once the keys were somewhere else, as in the window that the press opened, they come back to the tile as keys.
+	panel.addEventListener("focusout", ({ target, relatedTarget }) => {
+		if (target === pointed && relatedTarget) pointed = null;
+	});
+
 	const pulled = pullsBox(panel);
 	keysFirst((event) => pulled(event) || takesKey(event, panel, acts));
 }
