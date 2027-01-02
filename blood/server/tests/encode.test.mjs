@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { standIn } from "../../check/encode/card.mjs";
@@ -77,7 +78,8 @@ async function sends(one, count, from = 0) {
 
 test("a mask comes off wherever a piece begins and however long it is", () => {
 	const mask = Uint8Array.of(7, 99, 180, 255);
-	for (const [offset, at, length] of [[0, 0, 64], [1, 0, 17], [2, 3, 3], [3, 5, 1], [5, 2, 30], [0, 1, 0]]) {
+	const few = [0, 1, 2, 3].flatMap((offset) => [0, 1, 2, 3, 4, 5, 6, 7].map((length) => [offset, offset + length, length]));
+	for (const [offset, at, length] of [[0, 0, 64], [1, 0, 17], [5, 2, 30], ...few]) {
 		const part = Buffer.from(new ArrayBuffer(96), offset, length);
 		for (let i = 0; i < length; i++) part[i] = (i * 5) ^ mask[(at + i) & 3];
 		unmask(part, mask, at);
@@ -202,6 +204,18 @@ test("no card, no FFmpeg, and pictures no card takes are refused at once", ELSEW
 	assert.match(one.said.at(-1).why, /did not start \(ENOENT\)/);
 	const { at } = await site(t);
 	for (const how of [{ width: 321 }, { width: 100 }, { height: 4320 }, { fps: 0 }, { bitrate: "x" }, { width: "320;rm" }]) assert.ok((await page(at, how).hello).why, JSON.stringify(how));
+});
+
+test("an address that is none ends nothing but its own connection", async (t) => {
+	const { at } = await site(t);
+	const { port } = new URL(at);
+	for (const path of ["//", "///encode", "http://[", "/%"]) {
+		const socket = connect(Number(port), "127.0.0.1");
+		socket.on("error", () => {});
+		socket.write(`GET ${path} HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\norigin: https://elsewhere.example\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-version: 13\r\nsec-websocket-key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n`);
+		await soon(new Promise((done) => socket.resume().once("close", done)), `the end of ${path}`);
+	}
+	assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 404);
 });
 
 test("only pages of this server may ask", FFMPEG, async (t) => {

@@ -32,6 +32,8 @@ function headOf(kind, length) {
 export function unmask(part, mask, at) {
 	let i = 0;
 	for (; i < part.length && (part.byteOffset + i) % 4; i++) part[i] ^= mask[(at + i) & 3];
+	// A piece can end before the next four begin.
+	if (i === part.length) return;
 	const word = new Uint32Array(Uint8Array.of(...[0, 1, 2, 3].map((k) => mask[(at + i + k) & 3])).buffer)[0];
 	const words = new Uint32Array(part.buffer, part.byteOffset + i, (part.length - i) >> 2);
 	for (let k = 0; k < words.length; k++) words[k] ^= word;

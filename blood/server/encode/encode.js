@@ -186,13 +186,15 @@ export class Encodes {
  */
 export function encodesHandler(encodes, { prefix = "/encode", may, say = () => {} }) {
 	return function upgrade(request, socket) {
-		const { pathname, searchParams } = new URL(request.url, "http://server");
+		// Any site can have a browser ask for any address, also for one that `URL` throws at.
+		const [pathname, asked = ""] = request.url.split("?");
 		if (pathname !== prefix) return false;
 		if (!may(request)) {
 			socket.on("error", () => {});
 			socket.end("HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n", () => socket.destroy());
 			return true;
 		}
+		const searchParams = new URLSearchParams(asked);
 		const how = Object.fromEntries(["width", "height", "fps", "bitrate"].map((name) => [name, Number(searchParams.get(name))]));
 		let work = null;
 		let isOver = false;
