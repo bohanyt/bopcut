@@ -7,20 +7,21 @@
 //   full      the disk is full: an edit, a file, a recording, an export
 //   together  two tabs, a copy of a tab, the window and an AI edit one project at once
 //   sleep     everything stands still for a while and the clock is ahead then, as after a laptop slept
+//   cut       the browser is ended hard again and again while somebody records, in the editor itself
 //   away      the folder can't be written to, the disk is pulled out, the browser forgets, the clock goes back
 //   update    it is ended hard while it updates itself (HOME and RELEASES of update-make.mjs)
 // A program that is ended is no power cut: Windows still writes what it holds in memory. So "kill" and "update" say nothing
 // of files that are not waited for; what a power cut leaves is made by hand in "broken". Each part stands alone. It changes the clock and the disks of the computer: only for a machine that is thrown away.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { adds, ask, browser, Editor, failed, familyOf, fill, fillers, idOfBrowser, inPage, looksWhole, now, openProject, says, sceneOf, sendFile, sleep, textsOf, title, told, tone, until } from "./safe-kit.mjs";
 
 const [, , part, home, work, releases] = process.argv;
 mkdirSync(work, { recursive: true });
-const PORT = { kill: 4871, broken: 4872, full: 4873, together: 4874, sleep: 4875, away: 4876, update: 4877, stick: 4878 }[part];
+const PORT = { kill: 4871, broken: 4872, full: 4873, together: 4874, sleep: 4875, away: 4876, update: 4877, stick: 4878, cut: 4879 }[part];
 const between = (from, to) => from + Math.random() * (to - from);
 const middle = (all) => all.toSorted((a, b) => a - b)[all.length >> 1];
 const named = (what, n) => Array.from({ length: n }, (_, i) => `${what} ${String(i + 1).padStart(3, "0")}`);
@@ -176,6 +177,7 @@ const PARTS = {
 		const scene = sceneOf(await editor.project(id));
 		const sent = await sendFile(editor, id, "tone.wav", tone(2), "&duration=2");
 		assert.ok(sent.ok, JSON.stringify(sent));
+		await editor.agent("do", { project: id, ops: [{ do: "place", media: sent.media, duration: 2, id: "tone" }] });
 		// An AI's list: the project is kept as it was before it.
 		await editor.agent("do", { project: id, ops: [{ do: "text.title", text: "Edit 01", start: 1, duration: 0.9 }] });
 		const seat = await editor.seat(id, "somebody");
@@ -211,6 +213,7 @@ const PARTS = {
 			"owner.json is zeros": [zeros("owner.json"), 12],
 			"half of the bin": [half("kept/media.json"), 12],
 			"the bin is zeros": [zeros("kept/media.json"), 12],
+			"the bin is zeros, and its copy is from before the file came": [(folder) => { zeros("kept/media.json")(folder); writeFileSync(join(folder, "kept/media.json.copy"), '{"files":[]}'); utimesSync(join(folder, "kept/media.json.copy"), new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000)); }, 12],
 			"the bin is gone": [(folder) => rmSync(join(folder, "kept/media.json")), 12],
 			"the list of versions is zeros": [zeros("versions/list.json"), 12],
 			"the list of versions is gone": [(folder) => rmSync(join(folder, "versions/list.json")), 12],
@@ -563,6 +566,52 @@ const PARTS = {
 			console.log(chrome.heard.slice(-12).join("\n"));
 			await chrome.close();
 		}
+	},
+
+	async cut(editor) {
+		const folder = join(work, "browser");
+		for (const half of ["", ", and 5 times more"]) await says(`the browser is ended hard 5 times while somebody records: at most a tenth of a second is lost${half}`, async () => {
+			const lost = [];
+			const before = [];
+			for (let round = 0; round < 5; round += 1) {
+				const id = await editor.make(`Cut ${round}`);
+				const first = await browser(folder, { mic: true });
+				const page = await openProject(first, editor, id);
+				await record(page);
+				const all = idOfBrowser(folder);
+				await sleep(between(300, 1300));
+				const at = Date.now();
+				for (const one of all) try { process.kill(one, "SIGKILL"); } catch {}
+				await first.close().catch(() => {});
+				await sleep(500);
+				const second = await browser(folder, { mic: true });
+				const again = await second.newPage();
+				// What the pieces alone would give, before the page takes them.
+				await again.goto(`${editor.at}/alive`);
+				const { play, late, end } = await again.evaluate(async () => {
+					const ask = (request) => new Promise((done, fail) => Object.assign(request, { onsuccess: () => done(request.result), onerror: () => fail(request.error) }));
+					const store = await ask(indexedDB.open("bopcut-voice"));
+					const takes = await ask(store.transaction("takes").objectStore("takes").getAll());
+					const pieces = await ask(store.transaction("pieces").objectStore("pieces").getAll());
+					store.close();
+					const last = pieces.at(-1);
+					// The one from before may still be there: a browser that is shut right after it was kept forgets it the next time.
+					const { play, late, rate } = takes.find(({ id }) => id === last.take);
+					return { play, late, end: last.ms + (last.samples.length / rate) * 1000 };
+				});
+				const opened = await openProject(second, editor, id);
+				await until(async () => (await recorderOf(opened)) === "recovery", "the take to be found");
+				await opened.evaluate(() => import("/web/recording.js").then(({ tryAgain }) => tryAgain()));
+				await until(async () => voices(await editor.project(id)).length === 1, "the take in the project");
+				lost.push(at - play - late * 1000 - voices(await editor.project(id))[0] * 1000);
+				before.push(at - end);
+				await second.close();
+			}
+			const told = (all) => all.map((ms) => Math.round(ms)).sort((a, b) => a - b).join(" ");
+			const line = `lost ${told(lost)} ms; the pieces alone would have lost ${told(before)} ms`;
+			assert.ok(Math.max(...lost) <= 100, line);
+			return line;
+		});
 	},
 
 	async away(editor, disk) {

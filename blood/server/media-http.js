@@ -402,6 +402,9 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				else await doMessage(request, response, agents, project);
 				return true;
 			}
+			// Files that the list lost come back first, as long as that is quick. Else the page hears of each.
+			const back = id === undefined && agents.takeUp?.(project);
+			if (back) await Promise.race([back, new Promise((done) => setTimeout(done, 4000).unref())]);
 			const bin = outside.kept(project, "media");
 			const all = Array.isArray(bin?.files) ? bin.files : [];
 			if (id === undefined) {

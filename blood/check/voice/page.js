@@ -97,6 +97,24 @@ window.check = {
 	click: (inSeconds) => wired.click(inSeconds),
 	unplug: () => wired.unplug(),
 	deaf: () => (isDeaf = true),
+	/** When the film began, by the clock of the computer. */
+	played: () => played,
+	/** The page draws: it does nothing else for most of the time. */
+	draws() {
+		setInterval(() => {
+			for (const until = performance.now() + 250; performance.now() < until; );
+		}, 260);
+	},
+	/** When the last piece that is stored ends, by the same clock: all there would be without the file of the thread. */
+	async stored() {
+		const ask = (request) => new Promise((done, fail) => Object.assign(request, { onsuccess: () => done(request.result), onerror: () => fail(request.error) }));
+		const store = await ask(indexedDB.open("bopcut-voice"));
+		const pieces = await ask(store.transaction("pieces").objectStore("pieces").getAll());
+		const [take] = await ask(store.transaction("takes").objectStore("takes").getAll());
+		store.close();
+		const last = pieces.at(-1);
+		return { play: take?.play ?? 0, end: last ? last.ms + (last.samples.length / take.rate) * 1000 : 0 };
+	},
 	/** When the click was heard, in seconds after the film began. */
 	clicked: () => (Math.min(...made) + clickAfter - played) / 1000,
 	/** How much the two clocks wandered while it was recorded, in milliseconds. */

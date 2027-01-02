@@ -2,7 +2,8 @@
 // a page reaches them (versions-http.js):
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/versions.test.mjs
 import assert from "node:assert/strict";
-import { readdir, rm, writeFile } from "node:fs/promises";
+import fs from "node:fs";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { serve } from "../http.js";
@@ -42,6 +43,22 @@ test("the files of the versions: the newest first, and what is let go of leaves 
 	assert.deepEqual(versions.list("p").map((one) => one.id), ["v9", "v8", "v7", "v2"]);
 	assert.equal(String(versions.text("p", "v2")), "two");
 	assert.equal(String(versions.text("p", "v7")), "cut short", "the list was made anew from the texts, so this one can be had too");
+	// A copy from before the last version, as an older editor leaves it: the text is there, so it is in the list again.
+	const older = await readFile(`${folder}/list.json`);
+	assert.equal(versions.add("p", { at: "2026-01-02T03:04:09.000Z", kind: "saved" }, '{"five":5}'), "v10");
+	await writeFile(`${folder}/list.json.copy`, older);
+	await writeFile(`${folder}/list.json`, Buffer.alloc(40));
+	assert.deepEqual(versions.list("p").map((one) => one.id), ["v10", "v9", "v8", "v7", "v2"]);
+	assert.equal(JSON.parse(await readFile(`${folder}/list.json`, "utf8")).length, 5);
+	// A text of a server that stopped before it wrote the list: the next one that is kept brings it along.
+	await writeFile(`${folder}/v11.json`, '{"stopped":11}');
+	assert.equal(versions.add("p", { at: "2026-01-02T03:04:09.500Z", kind: "saved" }, '{"twelve":12}'), "v12");
+	assert.deepEqual(versions.list("p").map((one) => one.id), ["v12", "v11", "v10", "v9", "v8", "v7", "v2"]);
+	// The disk is waited for with the list only: everybody waits along, and a text can be large.
+	const waits = t.mock.method(fs, "fsyncSync");
+	versions.add("p", { at: "2026-01-02T03:04:10.000Z", kind: "saved" }, '{"six":6}');
+	assert.equal(waits.mock.callCount(), 1);
+	waits.mock.restore();
 	for (const id of ["v1", "list", "../../p/project", "", undefined]) assert.throws(() => versions.text("p", id), /There is no version/);
 	assert.throws(() => versions.list("../p"), /is no project/);
 });

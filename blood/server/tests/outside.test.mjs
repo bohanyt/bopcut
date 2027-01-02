@@ -34,6 +34,19 @@ test("a bin that can't be read comes back from its copy, and the spoilt one stay
 	assert.equal(readFileSync(`${root}/p/kept/media.json`, "utf8"), "{");
 });
 
+test("words, templates and what the editor remembers come back from their copies", async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	const words = [["hello", 0, 0.4]];
+	outside.setWords("p", "v1", words);
+	outside.setTemplate("mine", { about: { name: "Mine" } });
+	outside.setLibrary("text", { styles: ["big"] });
+	for (const file of ["p/words/v1.json", ".library/templates/mine.json", ".library/text.json"]) writeFileSync(`${root}/${file}`, "\0".repeat(30));
+	assert.deepEqual([outside.words("p", "v1"), outside.templates().map(({ name }) => name), outside.library("text")], [words, ["Mine"], { styles: ["big"] }]);
+	outside.setWords("p", "v1", null);
+	assert.equal(outside.words("p", "v1"), null);
+});
+
 test("no file is taken for a loose one while the list of them can't be read", async () => {
 	const root = await tempRoot();
 	const outside = new Outside({ root });

@@ -95,6 +95,8 @@ export class Listener {
 /** A silence inside a take this long is offered to be cut, down to what stays (`blood/sound/takes.blood` does the same). */
 const LONG = 0.6;
 const LEAVE = 0.3;
+/** As many steps as a short word has. */
+const WORD = 10;
 
 /** The level between the room and the voice. Null where the room is nearly as loud, and nobody can tell them apart. */
 export function lineBetween(levels) {
@@ -114,7 +116,8 @@ export function judge(samples, rate, lost = 0) {
 		if (one.broken) broken++;
 	});
 	for (const some of samples) cut.add(some);
-	const voice = share(levels, 0.95);
+	// One word after a long wait is a small part of the take, and no silence.
+	const voice = share(levels, Math.max(0.95, 1 - WORD / levels.length));
 	const problem = () => {
 		if (voice < -60) return "take-silent";
 		if (broken >= 3 && broken > levels.length * 0.005) return "take-loud";

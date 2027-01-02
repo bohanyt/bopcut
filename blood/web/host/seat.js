@@ -75,7 +75,10 @@ export class Seat {
 	#kept = null;
 	/** The kept steps the server answered while no page was there, as `{ seq, step, isOut }`: with `isOut` the history has none of its own. */
 	#answeredAway = [];
-	/** What this writer put in under an id that somebody else gave first: its id now, by that one. */
+	/**
+	 * What this writer put in under an id that somebody else gave first, by that one: `{ name, until }`, its id now and the
+	 * step of the log up to which this writer meant its own by the old one. From then on that id is the other's.
+	 */
 	#names = new Map();
 
 	/**
@@ -320,9 +323,9 @@ export class Seat {
 				for (const { seq, step, isOut } of this.#answeredAway) {
 					const kept = head.refused?.find((told) => told.seq === seq);
 					if (!kept || this.host.pending.has(seq)) continue;
-					const { label, edits, undo, redo } = JSON.parse(toText(step));
+					const { label, edits, base, undo, redo } = JSON.parse(toText(step));
 					if (isOut && !undo && !redo) {
-						if (this.mode === "forced" && this.#again({ label, edits }, kept.why)) continue;
+						if (this.mode === "forced" && this.#again({ label, edits, base }, kept.why)) continue;
 						this.#tell({ kind: "refused", seq, label, why: kept.why ?? AWAY });
 						continue;
 					}
@@ -369,6 +372,9 @@ export class Seat {
 			case "newer":
 				this.#tell({ kind: head.e });
 				break;
+			case "note":
+				this.#tell({ kind: "note", why: head.why });
+				break;
 			case "asks":
 				this.#tell({ kind: "asks", got: head.got });
 				break;
@@ -399,19 +405,23 @@ export class Seat {
 	 * done again under ids of this writer, and so are its steps after that, which the log refuses for the same reason
 	 * (room.js): else they would change what the other one put in. Answers whether it was that, and is done.
 	 */
-	#again({ label, edits }, why) {
+	#again({ label, edits, base = 0 }, why) {
 		const [, other] = TAKEN.exec(why ?? "") ?? [];
 		if (!Array.isArray(edits) || !other) return false;
-		for (const id of idsIn(edits)) this.#names.set(id, `${id}-${this.writer}`);
+		const until = this.host.seen;
+		const own = new Set(idsIn(edits));
+		for (const id of own) this.#names.set(id, { name: `${id}-${this.writer}`, until });
 		// A page that loaded again has not heard of it: the name is the same.
-		if (!this.#names.has(other)) this.#names.set(other, `${other}-${this.writer}`);
+		if (!own.has(other) && !(base < this.#names.get(other)?.until)) this.#names.set(other, { name: `${other}-${this.writer}`, until });
+		own.add(other);
 		for (let tries = 0; tries < AGAIN; tries += 1) {
-			const done = this.run(label, renamed(edits, this.#names));
+			const meant = [...this.#names].filter(([id, one]) => own.has(id) || base < one.until);
+			const done = this.run(label, renamed(edits, new Map(meant.map(([id, { name }]) => [id, name]))));
 			if (done.ok) return true;
 			const [, taken] = TAKEN.exec(done.why ?? "") ?? [];
-			const mine = [...this.#names].filter(([, name]) => name === taken);
+			const mine = meant.filter(([, { name }]) => name === taken);
 			if (!mine.length) return false;
-			for (const [id, name] of mine) this.#names.set(id, `${name}-${this.writer}`);
+			for (const [id, one] of mine) this.#names.set(id, { ...one, name: `${one.name}-${this.writer}` });
 		}
 		return false;
 	}
