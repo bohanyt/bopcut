@@ -98,5 +98,6 @@ green sources sound 56s
 green sources cutout 107s
 green sources export 11s
 green sources formats 26s
+green sources look 86s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-long, blood-measure, blood-voice
