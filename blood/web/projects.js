@@ -216,6 +216,8 @@ export const onFiles = (listener) => void hearers.push(listener);
 
 /** What the server's list said of each file, for the open project (`of`): `{ stamp, isLight, version }` by id. */
 const stamped = { of: null, files: new Map() };
+/** How often the list was asked for, and the question whose answer counts now: an older one that comes late lacks what came since. */
+let [lists, newest] = [0, 0];
 
 /**
  * Takes the files of the server's project that this tab does not have yet, and those that are others now: their names and lengths.
@@ -224,6 +226,7 @@ const stamped = { of: null, files: new Map() };
 async function takeFiles() {
 	const from = shared;
 	if (!from) return;
+	const mine = ++lists;
 	const address = addressAt("media");
 	let files = [];
 	let shelf = [];
@@ -235,7 +238,8 @@ async function takeFiles() {
 	} catch {
 		// The seat says that the server can't be reached.
 	}
-	if (from !== shared) return;
+	if (from !== shared || mine < newest) return;
+	newest = mine;
 	const gone = [...files.filter((file) => file.missing), ...(isListed ? lostAmong(files) : [])];
 	const at = (id) => new URL(`${address}/${encodeURIComponent(id)}`, location.href).href;
 	const others = new Set();
@@ -369,6 +373,14 @@ async function askOnce(fields, { tell = tellFar, goesOn = () => true } = {}) {
 	}
 }
 
+/** The server makes one file at a time into another kind: each takes minutes of the whole computer, and a connection of the few a browser has. */
+let remade = Promise.resolve();
+const inTurn = (work) => {
+	const now = remade.then(work);
+	remade = now.catch(() => {});
+	return now;
+};
+
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
  * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
@@ -391,7 +403,8 @@ export async function takeIn(given, role, once = false) {
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
 	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0, remake: opened.remake ? 1 : 0 }).filter(([, value]) => value);
-	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file, opened.remake && remaking(file));
+	const address = `${addressAt("media")}?${new URLSearchParams(facts)}`;
+	const made = await (opened.remake ? inTurn(() => (isSame() ? sendFile(address, file, remaking(file)) : null)) : sendFile(address, file));
 	if (!isSame()) return null;
 	await takeFiles();
 	const taken = media.get(made.media) ?? null;
