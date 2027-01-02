@@ -35,7 +35,7 @@ try {
 
 	// Two presses at once on the first. An AI brings the others.
 	const [first, ...others] = there.projects;
-	const [one, two] = await Promise.all([ask({ take: first.id }), ask({ take: first.id })]);
+	const [one, two] = await Promise.all([ask({ take: first.folder }), ask({ take: first.folder })]);
 	assert.deepEqual([one.ok, one.made, two.made, two.id], [true, "new", false, one.id], JSON.stringify([one, two]));
 	for (const { id, name } of others) {
 		const { text } = await (await fetch(`${at}/agent/do`, { method: "POST", body: JSON.stringify({ ops: [{ do: "takeover", id }] }) })).json();

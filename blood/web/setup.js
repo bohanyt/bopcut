@@ -154,7 +154,7 @@ function wordsCard(state, again) {
 }
 
 /** Where the editor before this one keeps its projects, for who has them in a place that is not found. */
-function olderCard({ folders, others }, again) {
+function olderCard({ folders, others, gone }, again) {
 	const { line, tell } = lineOf();
 	const change = async (from, asked) => {
 		from.disabled = true;
@@ -169,6 +169,7 @@ function olderCard({ folders, others }, again) {
 		say("The older editor", "Editor lama"),
 		folders.length ? "" : say("Where is it? Its projects then show under Projects. Nothing changes there.", "Ada di mana? Nanti proyeknya muncul di Proyek. Di sana tidak ada yang berubah."),
 		...folders.map(({ path, projects, chosen }) => one(path, say(`Projects: ${projects}`, `Proyek: ${projects}`), chosen)),
+		...gone.map((path) => one(path, say("Not there now", "Sekarang tidak ada"), path)),
 		...others.map((path) => one(path, say("Fonts, scripts and rules", "Font, naskah, dan aturan"), path)),
 		button(say("Choose folder", "Pilih folder"), (from) => change(from, chooseOlder), { id: "older-folder" }),
 		line,
@@ -187,10 +188,10 @@ export async function showSetup(place, { alone, connect, own }) {
 		await showSetup(place, { alone, connect, own });
 		if (focus) document.getElementById(focus)?.focus();
 	};
-	if (!alone) Object.assign(mine, Object.fromEntries(await Promise.all([["tools", toolsNow()], ["setup", orNull("setup")], ["words", orNull("speak/words")], ["agent", orNull("agent/now")], ["older", orNull("older")]].map(async ([name, asked]) => [name, await asked]))));
+	if (!alone) Object.assign(mine, Object.fromEntries(await Promise.all([["tools", toolsNow()], ["setup", orNull("setup")], ["words", orNull("speak/words")], ["agent", orNull("agent/now")]].map(async ([name, asked]) => [name, await asked]))));
 	// Asked again meanwhile: that answer is newer.
 	if (place.dataset.turn !== turn) return;
-	const { tools, setup, words, agent, older } = mine;
+	const { tools, setup, words, agent } = mine;
 	const all = [];
 	if (!alone) {
 		const check = button(say("Check again", "Cek lagi"), () => {
@@ -209,8 +210,11 @@ export async function showSetup(place, { alone, connect, own }) {
 		all.push(list);
 		if (setup) all.push(loginCard(setup, again));
 		if (words) all.push(wordsCard(words, again));
-		if (older) all.push(olderCard(older, again));
 	}
 	if (own) all.push(card(say("Its own window", "Jendela sendiri"), say("The editor as a program of its own, without the bars of the browser.", "Editornya jadi program sendiri, tanpa bilah browser."), own));
 	place.replaceChildren(...all);
+	if (alone) return;
+	// It looks into folders that may lie on a network that is away: everything else is there before.
+	const older = await orNull("older");
+	if (older && place.dataset.turn === turn) place.append(olderCard(older, again));
 }

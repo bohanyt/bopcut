@@ -40,11 +40,11 @@ export async function chooseOlder() {
 /** `place` is the section on the page, `dayOf` writes a day, `tell` says a line on top, and `again` brings the list of projects anew. */
 export function olderOn(place, { dayOf, tell, again }) {
 	let there = { folders: [], projects: [], newer: {} };
-	let [seen, query, isHidden, isAll, isBusy] = ["", "", false, false, false];
+	let [seen, query, isHidden, isAll, isBusy, isLooking] = ["", "", false, false, false, false];
 	const line = make("p", { className: "line" });
 	line.setAttribute("role", "status");
 
-	const bring = async (id, from) => {
+	const bring = async (folder, from) => {
 		if (isBusy) return;
 		isBusy = true;
 		place.ariaBusy = "true";
@@ -52,7 +52,7 @@ export function olderOn(place, { dayOf, tell, again }) {
 		const was = label.textContent;
 		label.textContent = say("Bringing it here…", "Dibawa ke sini…");
 		line.textContent = "";
-		const answer = await askOlder({ take: id });
+		const answer = await askOlder({ take: folder });
 		isBusy = false;
 		place.ariaBusy = "false";
 		label.textContent = was;
@@ -60,15 +60,15 @@ export function olderOn(place, { dayOf, tell, again }) {
 		else location.href = `web/?shared=${encodeURIComponent(answer.id)}${answer.wanted ? "&fonts=1" : ""}`;
 	};
 
-	function row({ id, name, changed, seconds }) {
+	function row({ folder, name, changed, seconds }) {
 		const room = make("span", { className: "room" }, sign("film"));
 		const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
 		image.addEventListener("error", () => image.remove());
-		image.src = `older?picture=${encodeURIComponent(id)}&v=${Date.parse(changed)}`;
+		image.src = `older?picture=${encodeURIComponent(folder)}&v=${Date.parse(changed)}`;
 		room.append(image);
 		const about = [dayOf(changed), ...(seconds > 0 ? [lengthOf(seconds)] : [])].join(" · ");
 		const one = make("button", { type: "button", title: name }, room, make("span", { className: "what" }, make("b", { textContent: name }), make("small", { textContent: about })), make("span", { className: "bring", textContent: say("Bring here", "Bawa ke sini") }));
-		one.addEventListener("click", () => bring(id, one));
+		one.addEventListener("click", () => bring(folder, one));
 		return make("li", {}, one);
 	}
 
@@ -114,7 +114,11 @@ export function olderOn(place, { dayOf, tell, again }) {
 
 	return {
 		async look() {
+			// A folder on a network that is away answers late: one look at a time.
+			if (isLooking) return;
+			isLooking = true;
 			const answer = await askOlder();
+			isLooking = false;
 			if (!answer.why && !isBusy) take(answer);
 		},
 		/** What the search and the views of the page leave of it. */

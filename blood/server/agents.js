@@ -1088,7 +1088,8 @@ export class Agents {
 		const asks = '"takeover" takes "id", the id or the folder of a project in the older editor, and "newer":true for one that changed there since.';
 		if (!unknown && id === undefined) {
 			const { projects } = await this.older.look();
-			const some = projects.slice(0, 40).map((one) => `${one.id} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}`);
+			const nameOf = ({ id, folder }) => (projects.filter((one) => one.id === id).length > 1 ? JSON.stringify(folder) : id);
+			const some = projects.slice(0, 40).map((one) => `${nameOf(one)} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}`);
 			return no([asks, projects.length ? `These are there and not here, the newest first:` : "None is there that is not here.", ...some, ...(projects.length > 40 ? [`and ${projects.length - 40} more`] : [])].join("\n"), { do: "takeover" });
 		}
 		if (unknown || typeof id !== "string" || !id.trim() || typeof newer !== "boolean") return no(asks, { do: "takeover" });

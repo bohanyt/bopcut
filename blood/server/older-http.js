@@ -1,10 +1,10 @@
 // The projects of the editor before this one (older.js) over HTTP, for the pages of this same server on this computer.
 //
-//   GET  {prefix}                what `Older.look` answers: { ok: true, folders, others, projects, newer }
-//   GET  {prefix}?picture=ID     the small picture of one that is not here, or 204 with nothing
-//   POST {prefix}                {"take":ID}              brings it in: { ok: true, id, made, … } (`Older.take`). One that
+//   GET  {prefix}                what `Older.look` answers: { ok: true, folders, others, gone, projects, newer }
+//   GET  {prefix}?picture=FOLDER the small picture of one that is not here, or 204 with nothing
+//   POST {prefix}                {"take":FOLDER}          brings it in, by its folder there or its id: { ok: true, id, made, … } (`Older.take`). One that
 //                                                         is here already is answered, and nothing is made
-//                                {"take":ID,"newer":true,"label":"…"}   the same for one that changed there since
+//                                {"take":FOLDER,"newer":true,"label":"…"}   the same for one that changed there since
 //                                {"choose":true,"title":"…"}   this computer's own window to choose a folder: what GET
 //                                                         answers, with `chosen`: false when it was closed
 //                                {"open":PATH}            remembers this folder, {"close":PATH} forgets it
@@ -30,7 +30,7 @@ export function olderHandler({ older }, { prefix = "/older", choose = chooseFold
 		if (typeof asked.take === "string") return say(response, 200, { ok: true, ...(await older.take(asked.take, { newer: asked.newer === true, ...(typeof asked.label === "string" && { label: asked.label.slice(0, 200) }) })) });
 		if (typeof asked.open === "string") return await older.choose(asked.open), now();
 		if (typeof asked.close === "string") return older.forget(asked.close), now();
-		if (asked.choose !== true) return refuse(response, 400, "call", 'Send {"take":ID}, {"choose":true}, {"open":PATH} or {"close":PATH}.');
+		if (asked.choose !== true) return refuse(response, 400, "call", 'Send {"take":FOLDER}, {"choose":true}, {"open":PATH} or {"close":PATH}.');
 		if (choosing) return refuse(response, 409, "again", "A window to choose a folder is open already.");
 		choosing = true;
 		// The window closes with the page that asked for it.
