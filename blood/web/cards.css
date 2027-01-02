@@ -80,6 +80,7 @@
 	.tops:is([data-style="capcut"], [data-style="filmora"]) #tabs { gap: 0; }
 	.tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed { padding: 0 3px; }
 }
+@media (max-width: 1250px) { .tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed { padding: 0 1px; font-size: 10px; letter-spacing: -0.02em; } }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed svg { width: 18px; height: 18px; }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #title button[role="tab"].signed { font-size: 12.6px; box-shadow: none; }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #title button[role="tab"].signed svg { display: none; }
