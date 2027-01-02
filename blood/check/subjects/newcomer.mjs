@@ -39,7 +39,7 @@ function makeFiles(folder) {
 	ffmpeg(...made("testsrc=s=720x1280:r=30:d=2"), ...phone, "-x265-params", "log-level=none", "-pix_fmt", "yuv420p", `${folder}/IMG_0002.MOV`);
 	ffmpeg("-stream_loop", "89", "-i", `${folder}/IMG_0002.MOV`, "-c", "copy", `${folder}/IMG_0004.MOV`);
 	// As a phone writes bright light: HLG in ten bits. Four colours stand above each other.
-	const light = "zscale=tin=iec61966-2-1:pin=bt709:min=gbr:rin=pc:t=linear:m=gbr:npl=203,format=gbrpf32le,zscale=tin=linear:t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le";
+	const light = "zscale=tin=iec61966-2-1:pin=bt709:min=gbr:rin=pc:p=bt709:t=linear:m=gbr:npl=203,format=gbrpf32le,zscale=tin=linear:t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le";
 	const colours = COLOURS.flatMap((rgb) => made(`color=0x${Buffer.from(rgb).toString("hex")}:s=720x320:r=30:d=2,format=gbrp`));
 	const named = ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-color_range", "tv"];
 	ffmpeg(...colours, "-filter_complex", `vstack=${COLOURS.length},${light}`, ...phone, "-x265-params", "log-level=none:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", ...named, `${folder}/IMG_0003.MOV`);

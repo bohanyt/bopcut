@@ -940,7 +940,8 @@ export class Agents {
 				this.#send(seat, project, old ? { ...known, do: "media.full", media: old.id, path } : { ...known, do: "media.add", path, name: basename(path), copied: true, origin: `remake ${of}`, ...(original && { original }) }, false),
 			);
 			if (!result.ok) throw new Refusal("call", result.why);
-			if (old) await this.files.drop(project, old.path).catch(() => {});
+			// Where the one before was gone already, the new one has its name.
+			if (old && old.path !== path) await this.files.drop(project, old.path).catch(() => {});
 			return result.got.media;
 		} catch (error) {
 			await this.#dropUnused(project, path).catch(() => {});

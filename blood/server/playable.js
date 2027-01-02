@@ -23,7 +23,7 @@ const BRIGHT = new Set(["arib-std-b67", "smpte2084"]);
  */
 const forScreen = (light) =>
 	[
-		`zscale=tin=${light}:pin=bt2020:min=bt2020nc:t=linear:npl=203`,
+		`zscale=tin=${light}:pin=bt2020:min=bt2020nc:p=bt2020:t=linear:npl=203`,
 		"format=gbrpf32le",
 		"zscale=p=bt709",
 		"tonemap=mobius:param=0.7:desat=0:peak=5",

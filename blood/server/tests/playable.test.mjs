@@ -33,7 +33,7 @@ async function folder(t) {
 /** The colours as a phone records them: bright light written as `light`, in ten bits. */
 function bright(path, light) {
 	const sources = COLOURS.flatMap((rgb) => ["-f", "lavfi", "-i", `color=${hex(rgb)}:s=128x256:r=30:d=1,format=gbrp`]);
-	const linear = "zscale=tin=iec61966-2-1:pin=bt709:min=gbr:rin=pc:t=linear:m=gbr:npl=203,format=gbrpf32le";
+	const linear = "zscale=tin=iec61966-2-1:pin=bt709:min=gbr:rin=pc:p=bt709:t=linear:m=gbr:npl=203,format=gbrpf32le";
 	const filter = `hstack=${COLOURS.length},${linear},zscale=tin=linear:t=${light}:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le`;
 	ffmpeg(...sources, "-filter_complex", filter, ...HEVC, "-x265-params", `log-level=none:colorprim=bt2020:transfer=${light}:colormatrix=bt2020nc`, "-color_primaries", "bt2020", "-color_trc", light, "-colorspace", "bt2020nc", "-color_range", "tv", "-f", "mp4", path);
 }
