@@ -190,8 +190,9 @@ export default async function (first, check) {
 	});
 
 	await check("a word of a caption that is too long for the frame has room at both sides", async () => {
-		await page.openProject(empty("Long word", TALL, [caption("a", "ini Donaudampfschifffahrtsgesellschaftskapitän", 0)]));
-		const { left, right } = await letters(1, "long-word");
+		await page.openProject(empty("Long word", TALL, [caption("a", "ini Donaudampfschifffahrtsgesellschaftskapitän", 0, { "caption.activeEnabled": true, "caption.activeColor": "#ffffff", "caption.activeScale": 1.2 })]));
+		// While it is said it is larger.
+		const { left, right } = await letters(1.5, "long-word");
 		if (left < 0.03 || right > 0.97) throw Error(`the letters go from ${left} to ${right} of the width`);
 		if (right - left < 0.85) throw Error(`they are smaller than they have to be: ${right - left} of the width`);
 	});

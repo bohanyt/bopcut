@@ -24,7 +24,7 @@ const STILL = -1e6;
 const MOST = 4096;
 /** A text that makes itself smaller to fit gets no smaller than this share of its size. */
 const LEAST = 0.05;
-/** A word of a caption that fills a line by itself gets no wider than this share of the frame. */
+/** A word of a caption that fills a line by itself gets no wider than this share of the frame, also while it is said and larger. */
 const LONGEST = 0.92;
 /** A text is painted for the next of these sizes above the one it has on the screen: each is this much larger than the last. */
 const LADDER = Math.SQRT2;
@@ -548,8 +548,9 @@ export class Texts {
 		if (isCaption) {
 			// A caption keeps its size, but not one at which words of it lie outside of the frame. A word that is too long for a line
 			// has some room beside it too: its outline would be cut off at the edges.
+			const longest = (frame.width * LONGEST) / Math.max(1, style["caption.activeScale"] || 1);
 			const isInside = ({ lines, space, px }) =>
-				lines.every(({ words }) => words.reduce((sum, word, i) => sum + word.width + (i ? space * Math.max(word.scale, words[i - 1].scale) : 0), 0) <= frame.width * (words.length > 1 ? 1 : LONGEST)) &&
+				lines.every(({ words }) => words.reduce((sum, word, i) => sum + word.width + (i ? space * Math.max(word.scale, words[i - 1].scale) : 0), 0) <= (words.length > 1 ? frame.width : longest)) &&
 				lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px <= frame.height;
 			if (!isInside(made)) made = at(largest(LEAST, 1, (share) => isInside(at(share))) ?? LEAST);
 		}
