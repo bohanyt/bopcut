@@ -470,9 +470,13 @@ async function voices(first, check, steps) {
 		await button("#voice-before", "Record").click();
 		await button("#voice-during", "Stop recording").waitFor({ timeout: 8000 });
 		// Enter opens the words of a selected text, but not while a take is made: the film would stop, and the take with it.
+		// Once it is under way: until then the button that stops it takes the keys.
+		await tab.locator('#voice-during[data-phase="recording"]').waitFor({ timeout: 8000 });
+		await page.wait(300);
 		const text = await page.clip("Words");
 		await page.click(text.x + text.width / 2, text.y + text.height / 2);
 		equal((await page.report()).playing, true, "whether the film plays once the text is selected");
+		equal(await tab.evaluate(() => [editor.where().picked.join(), !!document.activeElement.closest("#surface")].join()), "w1,true", "what is selected, and whether the timeline has the keys");
 		await tab.keyboard.press("Enter");
 		await page.wait(1500);
 		equal([(await page.report()).playing, await tab.locator("#typed-in").count()].join(), "true,0", "whether the film plays, and fields for typing");
