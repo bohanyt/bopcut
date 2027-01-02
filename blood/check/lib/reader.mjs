@@ -10,6 +10,8 @@ const FILM = () => JSON.stringify(project("Script", [scene("s", "Main scene", []
 
 /** Runs in the page before anything else: a microphone in which somebody speaks until `speaks(false)`. */
 export function speaker() {
+	// When the page ended, before anything of it does what it does then.
+	addEventListener("pagehide", () => localStorage.setItem("left", String(Date.now())), true);
 	let level = 0.3;
 	/** How long the microphone needs to open, in milliseconds. */
 	window.opensAfter = 0;

@@ -46,9 +46,9 @@ async function streamOf(devices, device, quieter) {
 
 /**
  * Opens a microphone. `heard({ frame, ms, samples })` gets ten pieces a second, `ended()` is called when it was
- * unplugged. Answers `{ rate, latency, device, name, flush, close }`; when it can't, it throws an error with `told`.
+ * unplugged. `line` is a port that gets every piece too, past this page. Answers `{ rate, latency, device, name, flush, close }`; when it can't, it throws an error with `told`.
  */
-export async function openMicrophone({ device = "", quieter = false, heard, ended, devices = navigator.mediaDevices }) {
+export async function openMicrophone({ device = "", quieter = false, heard, line, ended, devices = navigator.mediaDevices }) {
 	let stream = null;
 	let context = null;
 	const shut = async () => {
@@ -70,6 +70,7 @@ export async function openMicrophone({ device = "", quieter = false, heard, ende
 	}
 	const [track] = stream.getAudioTracks();
 	const node = new AudioWorkletNode(context, "bopcut-voice", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+	if (line) node.port.postMessage({ line }, [line]);
 	// Without this the browser may take the source away while it still sounds.
 	const source = context.createMediaStreamSource(stream);
 	source.connect(node);
