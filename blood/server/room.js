@@ -99,14 +99,15 @@ export class Room {
 	}
 
 	/** Reads the folder, opens its text in a new module, and plays the steps the log has since. */
-	static async open({ id, store, makeHost, build, options, onClose, versions, recovered }) {
+	static async open({ id, store, makeHost, build, options, onClose, versions, recovered, replaced }) {
 		const opened = await store.open();
 		if (opened.damaged) {
 			const why = recovered ? "" : await Room.#putTogether({ id, store, makeHost, versions }, opened.damaged);
-			if (why) return Room.open({ id, store, makeHost, build, options, onClose, versions, recovered: { kind: "recovered", why } });
+			if (why) return Room.open({ id, store, makeHost, build, options, onClose, versions, replaced, recovered: { kind: "recovered", why } });
 			await store.close();
 			throw opened.damaged.length ? new Refusal("damage", "This project's file is damaged, and there is no copy of it that opens.") : new Refusal("gone", "There is no project in this folder.");
 		}
+		if (replaced) opened.notes.push({ kind: "changedOutside", why: replaced });
 		if (recovered) opened.notes = [recovered];
 		const host = makeHost();
 		if (host.ready) await host.ready;
@@ -615,6 +616,10 @@ export class Rooms {
 	#rooms = new Map();
 	/** The projects that are being deleted right now. */
 	#going = new Set();
+	/** Those that lie closed for a moment, each with the promise of its end (`within`). */
+	#shut = new Map();
+	/** What a window that had a project open is told once it was replaced by another text. */
+	#replaced = new Map();
 
 	/**
 	 * `makeHost()` answers a new host for one project (web/host/host.js); `build` is the hash of
@@ -662,6 +667,7 @@ export class Rooms {
 		const folder = this.folderOf(id);
 		for (;;) {
 			if (this.#going.has(id)) throw new Refusal("gone", "This project was deleted.");
+			while (this.#shut.has(id)) await this.#shut.get(id);
 			let pending = this.#rooms.get(id);
 			if (!pending) {
 				const forget = () => {
@@ -675,7 +681,9 @@ export class Rooms {
 					options: this.options,
 					onClose: forget,
 					versions: this.versions,
+					replaced: this.#replaced.get(id),
 				});
+				this.#replaced.delete(id);
 				pending = made;
 				this.#rooms.set(id, made);
 				made.catch(forget);
@@ -744,6 +752,31 @@ export class Rooms {
 			await rm(away, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
 		} finally {
 			this.#going.delete(id);
+		}
+	}
+
+	/**
+	 * Closes a project, has `work(folder)` change what lies in its folder, and answers what that answers. Who asks for the
+	 * project meanwhile waits, and who listened to it comes again by itself. When the work answers something, they hear `why`.
+	 */
+	async within(id, work, why) {
+		const folder = this.folderOf(id);
+		while (this.#shut.has(id)) await this.#shut.get(id);
+		let open;
+		this.#shut.set(id, new Promise((done) => (open = done)));
+		try {
+			await (await this.#rooms.get(id)?.catch(() => null))?.close();
+			const lock = await Lock.take(folder, { disk: this.disk, owner: this.owner });
+			try {
+				const answer = await work(folder);
+				if (answer && why) this.#replaced.set(id, why);
+				return answer;
+			} finally {
+				await lock.free();
+			}
+		} finally {
+			this.#shut.delete(id);
+			open();
 		}
 	}
 

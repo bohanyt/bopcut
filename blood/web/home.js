@@ -6,6 +6,7 @@ import { draggedIn, holdsFiles, holdsLink, linkIn } from "./drop-parse.js";
 import { askNew } from "./home-new.js";
 import { askAway, askName, showAbout, showMenu } from "./home-asks.js";
 import { lengthOf } from "./project-facts.js";
+import { olderOn } from "./older.js";
 import { inWords } from "./refusals.js";
 import { hasServer } from "./server-there.js";
 import { download } from "./save-as.js";
@@ -240,6 +241,8 @@ function card(project, shown) {
 	item.classList.toggle("on", picked.has(id));
 	item.append(...(isGrid ? [body, box] : [box, body]));
 	if (newer && project.before) item.append(openBefore(project, when));
+	const older = there?.lineOf(project);
+	if (older) item.append(older);
 	const more = signed("more", say("Project menu", "Menu proyek"), () => showMenu(more, actionsOf(project)), { className: "of", ariaHasPopup: "menu" });
 	if (picked.size < 2) item.append(more);
 	item.addEventListener("contextmenu", (event) => {
@@ -262,8 +265,12 @@ function openBefore(project, when) {
 	return open;
 }
 
+/** The projects of the editor before this one (older.js). */
+const there = alone ? null : olderOn(byId("older"), { dayOf, tell, again: (isNew) => (shown && draw(), isNew && show()) });
+
 function draw() {
 	const shown = inView();
+	there?.show(how.query.toLowerCase().trim(), how.away || !!how.mode);
 	const isEmpty = !projects.some(({ archived }) => !archived === !how.away);
 	byId("none").hidden = projects.length > 0;
 	byId("views").querySelectorAll("button").forEach((button) => (button.ariaPressed = String(button.value === how.view)));
@@ -337,6 +344,8 @@ function drawRow(shown) {
 
 let shown = "";
 async function show() {
+	// The list does not wait for them.
+	there?.look();
 	const all = alone ? await alone.projects() : await fetch("projects?names=1", { cache: "no-store" }).then((response) => response.json(), () => ({ why: true })).then((answer) => answer.projects ?? (tell(say("Could not load your projects. Is the editor still running?", "Daftar proyek tidak bisa dimuat. Apa editornya masih jalan?")), null));
 	// Who comes back to the same list keeps the place and the pictures.
 	if (!all || (JSON.stringify(all) === shown && !picked.size)) return;

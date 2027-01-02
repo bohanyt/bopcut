@@ -10,7 +10,7 @@ on:
         description: only these jobs, such as "setup newcomer" (linux, windows, window, safe, setup, newcomer, takeover), or nothing for all
         default: ''
   push:
-    branches: ['blood-host', 'blood-host-*', 'blood-gabung', 'blood-w5-safe']
+    branches: ['blood-host', 'blood-host-*', 'blood-gabung']
 
 permissions:
   contents: read
@@ -494,3 +494,35 @@ jobs:
           tar -xzf bopcut-next-linux-x64/bopcut-next-linux-x64.tar.gz
           tar -xzf present-projects/data.tar.gz
           node "$GITHUB_WORKSPACE/blood/check/app/takeover.mjs" "$PWD/bopcut-next" "$PWD/data" "$PWD/new" "$PWD/present-projects/holiday.bopcut"
+
+  # The same from the first page and with one call of an AI, on Windows: the editor finds their folder by its settings.
+  older:
+    name: bring them here with one press, on Windows
+    needs: [pack, present]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the packed editor
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      - name: Take the projects
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: present-projects
+          path: ${{ runner.temp }}/given
+
+      - name: Bring them here
+        shell: powershell
+        run: |
+          tar -xzf "$env:RUNNER_TEMP\given\data.tar.gz" -C "$env:RUNNER_TEMP\given"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node blood\check\app\older.mjs "$env:RUNNER_TEMP\packed\bopcut-next" "$env:RUNNER_TEMP\given\data" "$env:RUNNER_TEMP\older"
+          exit $LASTEXITCODE

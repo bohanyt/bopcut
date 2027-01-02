@@ -29,6 +29,9 @@ const PROJECT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 /** An id of a file: letters and digits of any writing, dashes and lines below. */
 const FILE = /^[\p{L}\p{N}_-]{1,60}$/u;
 
+/** Whether something may be kept under this id of a file. One that comes from a project of somebody else can be anything, also a way into another folder. */
+export const isFileId = (id) => typeof id === "string" && FILE.test(id) && !isDevice(id);
+
 const isTemplate = (id) => /^[a-z0-9-]{1,60}$/.test(String(id)) && !isDevice(id);
 /** It travels with the call that places it, into the journal: so large it may be, in bytes. */
 export const LARGEST_TEMPLATE = 256 << 10;
