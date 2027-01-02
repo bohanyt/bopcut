@@ -153,6 +153,23 @@ function Wait-Save($title) {
 	Test-That "Windows shows `"$title`"" (Wait-For 20 { [Seen]::Now() -match "\| $title" })
 	Start-Sleep 1
 }
+# Answers the window to save in, over a film from before when `$isOver`.
+function Save-To($to, $isOver) {
+	Wait-Save "Save the export"
+	[Windows.Forms.SendKeys]::SendWait("^a")
+	[Windows.Forms.SendKeys]::SendWait($to)
+	Start-Sleep -Milliseconds 500
+	[Windows.Forms.SendKeys]::SendWait("{ENTER}")
+	if ($isOver) {
+		Wait-Save "Confirm Save As"
+		[Windows.Forms.SendKeys]::SendWait("%y")
+	}
+}
+function Close-Window {
+	if (-not $first -or $first.HasExited) { return }
+	[void]$first.CloseMainWindow()
+	Test-That "the window closes" ($first.WaitForExit(30000))
+}
 function Get-Media { @(Get-ChildItem "$data\projects" -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -like "*\media" } | ForEach-Object Name) }
 # The window with the first project, when it is not there.
 function Open-Window {
@@ -304,18 +321,11 @@ Step "an export is saved" {
 	Use-Page cancelled
 	foreach ($time in 1, 2) {
 		Use-Page export
-		Wait-Save "Save the export"
-		[Windows.Forms.SendKeys]::SendWait("^a")
-		[Windows.Forms.SendKeys]::SendWait($film)
-		Start-Sleep -Milliseconds 500
 		$asked = Get-Date
-		[Windows.Forms.SendKeys]::SendWait("{ENTER}")
-		if ($time -eq 2) {
-			Wait-Save "Confirm Save As"
-			[Windows.Forms.SendKeys]::SendWait("%y")
-		}
+		Save-To $film ($time -eq 2)
 		Use-Page picked
 		$is = Get-Item $film
+		Test-That "nothing else is in its folder" (@(Get-ChildItem -Force (Split-Path $film)).Count -eq 1)
 		Test-That "the film is where it was chosen, $($is.Length) bytes" ($is.Length -gt 100000 -and $is.LastWriteTime -ge $asked.AddSeconds(-2))
 	}
 	$script:old = @(Get-ChildItem $downloads)
@@ -327,6 +337,96 @@ Step "an export is saved" {
 	$got = @(Get-ChildItem $downloads | Where-Object { $old.Name -notcontains $_.Name })
 	Test-That "without that window it is in the downloads, each time: $(@($got | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')" (@($got | Where-Object { $_.Length -gt 100000 }).Count -eq 2)
 	$null = Save-Window $handle "window-downloaded"
+}
+
+Step "a player has the film from before open" {
+	Open-Window
+	Show-Front
+	$folder = Split-Path $film
+	$long = (Get-Item $film).Length
+	Set-Content $film "the film of last year"
+	$player = [IO.File]::Open($film, "Open", "Read", "Read")
+	try {
+		Use-Page export
+		Save-To $film $true
+		Use-Page beside
+		$null = Save-Window $handle "window-beside"
+	} finally { $player.Dispose() }
+	"in the folder: $(@(Get-ChildItem -Force $folder | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
+	Test-That "the new film is beside it, and that one as it was" ((Get-Item "$folder\first one (2).wav").Length -eq $long -and (Get-Content $film) -eq "the film of last year" -and @(Get-ChildItem -Force $folder).Count -eq 2)
+	Remove-Item "$folder\first one (2).wav"
+}
+
+Step "a browser exports to the same name after the window did" {
+	Open-Window
+	Show-Front
+	$to = Join-Path $env:RUNNER_TEMP "my films\twice.wav"
+	Use-Page export
+	Save-To $to $false
+	Use-Page picked
+	# Where a browser writes until its film is whole.
+	Set-Content "$to.crswap" "half a film of the browser"
+	Close-Window
+	Test-That "what the browser writes stays when the window closes" (Test-Path "$to.crswap")
+	Test-That "and the window's film" ((Get-Item $to).Length -gt 100000)
+}
+
+Step "captions or a cutout that the page makes are not cut off" {
+	Open-Window
+	Use-Page own-on
+	[void]$first.CloseMainWindow()
+	Push-Button "Close when it is done"
+	Start-Sleep 3
+	Test-That "the window waits for them" (-not $first.HasExited)
+	Use-Page own-off
+	Test-That "and closes when they are done" ($first.WaitForExit(20000))
+}
+
+# The window starts with a list of exports of the time before; answers how many seconds it took to come.
+function Start-With($lines) {
+	Close-Window
+	Set-Content "$data\window-exports.txt" $lines
+	$clock.Restart()
+	$script:first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	$isThere = Wait-For 90 { $first.HasExited -or (Get-Window $first) -ne [IntPtr]::Zero }
+	$seconds = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
+	"the window came after $seconds s: $($isThere -and -not $first.HasExited)"
+	Test-That "the window comes at once" ($isThere -and -not $first.HasExited -and $seconds -lt 8)
+	Use-Page open
+	$script:handle = Get-Window $first
+}
+Step "an export went to a folder of the network that is away" {
+	# Nobody has this address.
+	Start-With "1|1|\\10.255.255.1\films\away.mp4"
+	$clock.Restart()
+	$null = Test-Path "\\10.255.255.1\films"
+	"the folder takes $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s more to say that it is not there"
+	Test-That "it is tried again another time" (Test-Path "$data\window-exports.txt")
+	Close-Window
+}
+
+Step "the list of exports is damaged" {
+	$month = [DateTime]::UtcNow.AddDays(-31).Ticks
+	Start-With "5|1|C:\films\a`"b<.mp4", "what", "9|1||", "5|1|Q:\films\old.mp4|$month"
+	Test-That "what says nothing, or is too old, is forgotten" (Wait-For 15 { -not (Test-Path "$data\window-exports.txt") })
+	Close-Window
+}
+
+Step "an export was cut off on a disk that is not plugged in" {
+	$stick = Join-Path $env:RUNNER_TEMP "stick"
+	New-Item -ItemType Directory -Force $stick | Out-Null
+	New-Item -ItemType File "$stick\gone.mp4" | Out-Null
+	Set-Content "$stick\gone.mp4.crswap" "half a film"
+	$made = (Get-Item "$stick\gone.mp4").CreationTimeUtc.Ticks
+	subst Q: /D | Out-Null
+	Start-With "$made|1|Q:\gone.mp4"
+	Start-Sleep 2
+	Test-That "nothing can be done yet" (Test-Path "$stick\gone.mp4")
+	subst Q: $stick
+	try { Close-Window } finally { subst Q: /D }
+	"on it: $(@(Get-ChildItem -Force $stick | ForEach-Object Name) -join ', ')"
+	Test-That "what it left goes when the disk is there again" (@(Get-ChildItem -Force $stick).Count -eq 0)
 }
 
 Step "closing asks" {
@@ -520,10 +620,22 @@ Step "an export that is cut off leaves no empty file" {
 		"after the fall: $(Get-Films)"
 		$null = $first.WaitForExit(5000)
 		Open-Window
+		$null = Wait-For 10 { (Get-Films) -eq $right }
 		Test-That "after the next start, over $one.mp4: $(Get-Films)" ((Get-Films) -eq $right -and (Get-Content "$films\old.mp4") -eq "the film of last year")
 	}
 	[void]$first.CloseMainWindow()
 	$null = $first.WaitForExit(30000)
+}
+
+Step "another page was first at the same file" {
+	$script:first = $null
+	Open-Window
+	Show-Front
+	Start-Long "$films\both.mp4"
+	Set-Content "$films\both.mp4" "the film of the other page"
+	Use-Page stopped
+	Close-Window
+	Test-That "its film stays when this one is stopped: $(Get-Films)" ((Test-Path "$films\both.mp4") -and (Get-Content "$films\both.mp4") -eq "the film of the other page")
 }
 
 Step "the window is ended hard" {

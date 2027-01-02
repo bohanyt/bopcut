@@ -7,6 +7,8 @@
 //   filmed    the film is ready to be downloaded, and press-now presses it and looks away
 //   large     a large file is downloaded
 //   film      the whole film is, in the project from before
+//   beside    what it says when another program has the film from before open
+//   own-on    captions or a cutout are made in this page, and own-off no more
 //   picked    what the window says then          without   it is ready where the page has no such window, and press presses it
 //   refusing  or has one that refuses           downloaded  what the window says then
 //   full      the preview takes the whole screen  small     and gives it back
@@ -222,6 +224,21 @@ const DOES = {
 	},
 	async picked(page) {
 		assert.match(await exported(page), /in the folder you chose/);
+	},
+	async beside(page) {
+		assert.match(await exported(page), /^Done: first one \(2\)\.wav, .*in the folder you chose\. first one\.wav is open in another program/);
+	},
+	async "own-on"(page) {
+		await page.evaluate(async () => {
+			const { holdUpdate } = await import("/web/updates.js");
+			window.ownWork = ["cutout", "speech"].map((what) => holdUpdate(what));
+		});
+		await page.waitForFunction(() => window.beforeClose() === "cutout", null, { timeout: 5000, polling: 200 }).catch(async () => {
+			throw Error(`the page that makes a cutout says "${await page.evaluate(() => window.beforeClose())}" when it is asked what goes on`);
+		});
+	},
+	async "own-off"(page) {
+		await page.evaluate(() => window.ownWork.forEach((letGo) => letGo()));
 	},
 	async without(page) {
 		await page.evaluate(() => {

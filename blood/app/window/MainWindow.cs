@@ -247,7 +247,8 @@ sealed class MainWindow : Form
 		{
 			// It is gone.
 		}
-		saving.Clean();
+		// One on a disk that does not answer is tried again at the next start.
+		saving.Clean().Wait(5000);
 	}
 
 	void KeepAwake()
@@ -319,7 +320,7 @@ sealed class MainWindow : Form
 			return;
 		}
 		// The page that was there before writes no film any more.
-		saving.Clean();
+		_ = saving.Clean();
 		try
 		{
 			Program.Speak((await web.CoreWebView2.ExecuteScriptAsync("document.documentElement.lang")).Trim('"'));
