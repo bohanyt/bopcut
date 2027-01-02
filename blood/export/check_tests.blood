@@ -643,6 +643,7 @@ test "a font that is not here is named once, with what is drawn instead" {
     let p = film(640.0, 360.0, [video("a", 0.0, 4.0)], [move odd, move again, move fine], [])
     assert told(p, "{}") == "The text \"t\" at 1 s is in \"Roboto\", which does not come with the editor. Unless the project or the computer has it, it is drawn in Arial. Send {\"do\":\"text.style\",\"clip\":\"t\",\"font\":\"Montserrat\"}, or bring the font's file."
     assert found(p, r#"{"fonts":["Roboto"]}"#) == "nothing"
+    assert send(p, "check", r#"{"list":true}"#).contains(r#""kind":"font","clip":"t","name":"Roboto""#)
 }
 
 test "a text that no other place helps gets a size to send" {

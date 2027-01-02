@@ -240,7 +240,7 @@ priv fn find_fonts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
             if family.is_empty() || look.fonts.contains(key) || told.contains(key) { continue }
             told.push(key)
             out.push(Finding {
-                kind: "font", from: c.start.max(look.part.from), to: c.end().min(look.part.to), clip: c.id.clone()
+                kind: "font", from: c.start.max(look.part.from), to: c.end().min(look.part.to), clip: c.id.clone(), name: family.clone()
                 say: "The text \"${c.id}\" at ${sec(c.start)} s is in \"${family}\", which does not come with the editor. Unless the project or the computer has it, it is drawn in ${PLAIN}. Send {\"do\":\"text.style\",\"clip\":\"${c.id}\",\"font\":\"Montserrat\"}, or bring the font's file."
             })
         }

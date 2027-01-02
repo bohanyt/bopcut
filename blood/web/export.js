@@ -4,6 +4,7 @@
 import { holdClose } from "./before-close.js";
 import { frozenFilm, projectHost, projectText, report, send, wake, where } from "./bridge.js";
 import { fullOf, onFull } from "./full.js";
+import { goneFont } from "./get-font.js";
 import { findingRows, firstOf } from "./look-first.js";
 import { keepVersion } from "./versions.js";
 import { media, SECOND } from "./media.js";
@@ -11,7 +12,7 @@ import { panelIn } from "./panel.js";
 import { givenBy, post, sharedSeat } from "./projects.js";
 import { giving, saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
-import { fileList } from "./wants.js";
+import { fileList, fontsHere, keepFonts } from "./wants.js";
 import { pauseCopies } from "./small.js";
 import { clearGround, turnGround } from "./still.js";
 import { asksWhere, chooseInWindow } from "./in-window.js";
@@ -464,7 +465,7 @@ export function exportDialog(surface, view) {
 	let looked = 0;
 	async function look() {
 		const mine = ++looked;
-		const found = await ask("export.check", { ...ownFiles(), ...partOf(), list: true }).catch((error) => {
+		const found = await ask("export.check", { ...ownFiles(), fonts: fontsHere(), ...partOf(), list: true }).catch((error) => {
 			console.info(`No look at the film: ${error.message}`);
 			return {};
 		});
@@ -680,6 +681,7 @@ export function exportDialog(surface, view) {
 		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
 		const goOn = pauseCopies();
+		const release = keepFonts(text);
 		try {
 			film = await frozenFilm(media.facts(), { text, scene });
 			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
@@ -714,7 +716,7 @@ export function exportDialog(surface, view) {
 				? say(`Done: ${file.name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${file.name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
 				: say(`Done: ${mine.file}, ${sizeOf(made.size)}, in your downloads`, `Selesai: ${mine.file}, ${sizeOf(made.size)}, di folder unduhan`);
 			showTexts(mine);
-			const problems = made.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : inWords(problem)));
+			const problems = made.notes.map(({ name, problem, instead }) => (instead ? goneFont(name, instead) : name ? `${media.get(name)?.info.name ?? name}: ${problem}` : inWords(problem)));
 			line.textContent = [line.textContent, ...new Set(problems.map((problem) => problem.replace(/\.$/, "")))].join(". ");
 			if (!dialog.open) note(line.textContent);
 		} catch (error) {
@@ -733,6 +735,7 @@ export function exportDialog(surface, view) {
 			if (dialog.open) ready.querySelector("button").focus({ preventScroll: true });
 			await lookThrough();
 		}
+		release();
 		goOn();
 	}
 

@@ -146,6 +146,44 @@ export function fontOf(bytes, told) {
 	}
 }
 
+/** What a browser sets by itself in a variable font besides its weight: the size that the letters are drawn for, and how wide and leaning they are. */
+const BY_ITSELF = ["opsz", "wdth", "slnt", "ital"];
+const sumOf = (bytes) => {
+	const whole = Buffer.concat([bytes, Buffer.alloc(-bytes.length & 3)]);
+	let sum = 0;
+	for (let at = 0; at < whole.length; at += 4) sum = (sum + whole.readUInt32BE(at)) >>> 0;
+	return sum;
+};
+
+/**
+ * The same variable font with nothing but its weight for a browser to set: the other axes stay where the font has them,
+ * as in the files that the service gives to a page that asks for weights alone. Else large letters come out narrower, and
+ * lines break elsewhere. A canvas can't be told so, hence these axes get names that no browser knows (.ttf and .otf).
+ */
+export function onlyWeight(given) {
+	if (given.readUInt32BE(0) !== 0x00010000 && tagAt(given, 0) !== "OTTO") return given;
+	const bytes = Buffer.from(given);
+	const rows = Array.from({ length: bytes.readUInt16BE(4) }, (_, i) => 12 + i * 16);
+	const row = rows.find((at) => tagAt(bytes, at) === "fvar");
+	if (row === undefined) return given;
+	const table = part(bytes, bytes.readUInt32BE(row + 8), bytes.readUInt32BE(row + 12));
+	const before = sumOf(table);
+	const [from, count, size] = [4, 8, 10].map((at) => table.readUInt16BE(at));
+	for (let i = 0; i < count; i++) {
+		const tag = tagAt(table, from + i * size);
+		if (BY_ITSELF.includes(tag)) table.write(tag.toUpperCase(), from + i * size, "latin1");
+	}
+	// The sum of the table stands in the list of the tables, and that of the whole file in "head": both changed by as much.
+	const more = sumOf(table) - before;
+	bytes.writeUInt32BE((bytes.readUInt32BE(row + 4) + more) >>> 0, row + 4);
+	const head = rows.find((at) => tagAt(bytes, at) === "head");
+	if (head !== undefined) {
+		const at = bytes.readUInt32BE(head + 8) + 8;
+		bytes.writeUInt32BE((bytes.readUInt32BE(at) - 2 * more) >>> 0, at);
+	}
+	return bytes;
+}
+
 /** From where to where a variable font can be bold, or null. */
 function weightsOf(table) {
 	if (!table) return null;

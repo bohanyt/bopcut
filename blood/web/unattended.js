@@ -1,10 +1,11 @@
 // Makes a film that an agent asked for while no person is there (server/films.js): in a browser nobody sees, or in a page
 // that has the project open. It is the same film a person gets with Export, of the project as it was when the agent
 // asked. Then the page looks through it as after an export, and sends the file and what it found to the server.
-import { frozenFilm } from "./bridge.js";
+import { frozenFilm, projectText } from "./bridge.js";
 import { media } from "./media.js";
 import { pauseCopies } from "./small.js";
 import { heldWhile } from "./updates.js";
+import { keepFonts } from "./wants.js";
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 /** The preview draws the film, and is loaded after the page. A hot computer, or one without a card, takes long for it. */
@@ -60,6 +61,7 @@ async function made(id, player) {
 	const goOn = pauseCopies();
 	let film = null;
 	let room = null;
+	let release = () => {};
 	try {
 		for (const until = Date.now() + STARTS; !(player.export && player.draws); await wait(100)) {
 			stop.signal.throwIfAborted();
@@ -67,6 +69,7 @@ async function made(id, player) {
 		}
 		await media.coming;
 		const { plan, scene, text } = asked;
+		release = keepFonts(text ?? projectText());
 		const [top, under] = plan.fps ?? [30, 1];
 		film = await frozenFilm(media.facts(), { text, scene });
 		room = await roomFor(`film-${id}`);
@@ -101,6 +104,7 @@ async function made(id, player) {
 	} finally {
 		clearInterval(beats);
 		goOn();
+		release();
 		film?.close();
 		await room?.clear();
 	}

@@ -9,6 +9,7 @@ import { run } from "../../app/takeover.js";
 import { named, unpacked } from "../bundle.js";
 import { renameSoon } from "../disk.js";
 import { briefIn, calledByFile, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver, timeOf } from "../takeover.js";
+import { savedBefore } from "./old-file.mjs";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
 
@@ -284,26 +285,7 @@ test("the person's own fonts come along with the projects that use them", TIME, 
 	assert.deepEqual(without.unfound, ["Lost Pen"], "the editor has the other one itself");
 });
 
-/** A folder as the file the other editor saves of it: a tar archive with its list last. */
-async function saved(folder, id, change = (list) => list) {
-	const parts = [];
-	const files = [];
-	const put = (path, body) => {
-		const head = Buffer.alloc(512);
-		for (const [at, text] of [[0, path], [100, "0000644\0"], [124, `${body.length.toString(8).padStart(11, "0")}\0`], [148, "        "], [156, "0"], [257, "ustar\0" + "00"]]) head.write(text, at);
-		head.write(`${head.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0")}\0 `, 148);
-		parts.push(head, body, Buffer.alloc((512 - (body.length % 512)) % 512));
-	};
-	for (const one of (await readdir(folder, { recursive: true, withFileTypes: true })).filter((one) => one.isFile())) {
-		const path = `${one.parentPath}/${one.name}`.replaceAll("\\", "/");
-		const body = await readFile(path);
-		const inside = `project${path.slice(folder.length)}`;
-		put(inside, body);
-		files.push({ path: inside, size: body.length, sha256: createHash("sha256").update(body).digest("hex") });
-	}
-	put("bopcut-project.json", Buffer.from(JSON.stringify(change({ format: "bopcut-project", version: 1, id, name: "A day", media: true, savedAt: "2026-01-02T03:04:05.000Z", files }))));
-	return Readable.from([Buffer.concat([...parts, Buffer.alloc(1024)])]);
-}
+const saved = async (...given) => Readable.from([await savedBefore(...given)]);
 
 test("a rename waits for a program that reads there for a moment, and only on Windows", async () => {
 	const busy = (times, code) => {

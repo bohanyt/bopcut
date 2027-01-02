@@ -36,6 +36,8 @@ assert.ok(many > 0);
 assert.match(take("--do", "all"), new RegExp(`${many} copied, 0 not`));
 assert.match(take("--do", "all"), /0 copied, 0 not/);
 assert.deepEqual(everything(), before, "the other editor's folder is as it was");
+// Nobody outside is asked for fonts here.
+assert.equal(process.env.BLOOD_FONTS, "none");
 
 const editor = spawn(node, [starter, "--here"], { env, stdio: ["ignore", "pipe", "inherit"] });
 try {

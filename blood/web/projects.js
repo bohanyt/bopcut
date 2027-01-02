@@ -85,8 +85,8 @@ export async function openProjectFile(file) {
 	if (!/\.bopcut$/i.test(file.name)) return openProject(await file.text());
 	if (keeper) return keeper.openFile(file);
 	try {
-		const { id } = await sendFile(`${projectsAddress()}/file`, file);
-		location.search = `?shared=${encodeURIComponent(id)}`;
+		const { id, fonts } = await sendFile(`${projectsAddress()}/file`, file);
+		location.search = `?shared=${encodeURIComponent(id)}${fonts ? "&fonts=1" : ""}`;
 		return true;
 	} catch (error) {
 		send({ kind: "note", text: cannotOpen(file.name, error) });

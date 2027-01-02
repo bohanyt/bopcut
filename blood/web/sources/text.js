@@ -247,12 +247,12 @@ export class Texts {
 		this.#ends();
 	}
 
-	/** The fonts of texts that are not here, and what those texts are drawn in: `{ name, problem }`. */
+	/** The fonts of texts that are not here, and what those texts are drawn in: `{ name, problem, instead }`. */
 	get notes() {
 		const out = [];
 		for (const family of this.#families) {
 			const other = fonts.instead(family);
-			if (other) out.push({ name: family, problem: `The font "${family}" is not here: its texts are drawn in ${other}.` });
+			if (other) out.push({ name: family, problem: `The font "${family}" is not here: its texts are drawn in ${other}.`, instead: other });
 		}
 		return out;
 	}

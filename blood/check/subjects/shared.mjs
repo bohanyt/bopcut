@@ -2,7 +2,7 @@
 // every change is a step that goes to the server and comes to everybody else.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
+import { ANTON, antonAs } from "../lib/anton.mjs";
 import { equal } from "../lib/checks.mjs";
 import { FILM, RULER, SOUND, TITLES } from "../lib/page.mjs";
 import { SAMPLE } from "../lib/project.mjs";
@@ -41,31 +41,6 @@ function plainPicture([red, green, blue]) {
 	bmp.writeUInt16LE(32, 28);
 	for (let i = 54; i < bmp.length; i += 4) bmp.set([blue, green, red, 255], i);
 	return bmp;
-}
-
-const ANTON = new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url);
-
-/** The editor's Anton as a font of another name with as many letters, as somebody else's file would come (.woff2). */
-function antonAs(name) {
-	const font = fs.readFileSync(ANTON);
-	const size = font.readUInt32BE(20);
-	// The tables are packed as one piece, after a list whose length nobody says.
-	let [at, tables] = [47, Buffer.alloc(0)];
-	while (tables.length <= size) {
-		at += 1;
-		try {
-			tables = brotliDecompressSync(font.subarray(at, at + size));
-		} catch {
-			// It begins later.
-		}
-	}
-	for (const written of [(text) => Buffer.from(text, "latin1"), (text) => Buffer.from(text, "utf16le").swap16()]) for (let i = 0; (i = tables.indexOf(written("Anton"), i)) >= 0; ) written(name).copy(tables, i);
-	const packed = brotliCompressSync(tables);
-	const rest = Buffer.alloc(-(at + packed.length) & 3);
-	const out = Buffer.concat([font.subarray(0, at), packed, rest]);
-	out.writeUInt32BE(out.length, 8);
-	out.writeUInt32BE(packed.length, 20);
-	return out;
 }
 
 /** Three tabs, and a server that stops and starts. */

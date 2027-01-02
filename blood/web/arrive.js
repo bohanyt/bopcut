@@ -46,6 +46,7 @@ export async function arrive({ files = [], link }, tell) {
 		const there = [];
 		const missed = [];
 		let hasWhole = false;
+		let hasFonts = false;
 		for (const given of files) {
 			let file = given;
 			try {
@@ -53,8 +54,8 @@ export async function arrive({ files = [], link }, tell) {
 				const far = (part) => tell(`${file.name}: ${Math.floor(part * 100)}%`);
 				if (isWhole(file)) {
 					far(0);
-					const { id } = await sendFile(new URL("projects/file", AT), file, { far });
-					project ??= id;
+					const { id, fonts } = await sendFile(new URL("projects/file", AT), file, { far });
+					if (!project) [project, hasFonts] = [id, !!fonts];
 					hasWhole = true;
 					continue;
 				}
@@ -71,7 +72,7 @@ export async function arrive({ files = [], link }, tell) {
 		if (!there.length && !hasWhole) return false;
 		if (missed.length) sessionStorage.setItem(MISSED, missed.join(". "));
 		else tell("");
-		return go(project, there);
+		return go(project, [...there, ...(hasFonts ? [["fonts", "1"]] : [])]);
 	} catch (error) {
 		tell(error.message);
 		return false;

@@ -198,9 +198,10 @@ class Reader {
 /**
  * Opens the file of a project that comes in as `stream`, and makes a project of it under `root`. `makeHost()`
  * answers a host to look at its text with, and `facts(path)` what a file is (files.js). Answers
- * `{ id, name, media, missing }`.
+ * `{ id, name, media, missing }`, and for one of the editor before this one `wanted`, the fonts it lacks: `has` and what it
+ * means are in takeover.js.
  */
-export async function unpacked(stream, { root, makeHost, facts = async () => ({}) }) {
+export async function unpacked(stream, { root, makeHost, facts = async () => ({}), has }) {
 	const beside = `${root}/.opened-${randomUUID()}`;
 	const reader = new Reader(stream);
 	const got = new Map();
@@ -244,7 +245,7 @@ export async function unpacked(stream, { root, makeHost, facts = async () => ({}
 			}
 			await reader.whole(padded(size) - size);
 		}
-		return await checked(list, got, { root, beside, makeHost, facts });
+		return await checked(list, got, { root, beside, makeHost, facts, has });
 	} catch (error) {
 		if (error instanceof SyntaxError || error?.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw damaged("what it says of itself can't be read");
 		throw error;
@@ -254,7 +255,7 @@ export async function unpacked(stream, { root, makeHost, facts = async () => ({}
 	}
 }
 
-async function checked(list, got, { root, beside, makeHost, facts }) {
+async function checked(list, got, { root, beside, makeHost, facts, has }) {
 	const isBefore = list?.format === BEFORE;
 	if (list?.format !== FORMAT && !isBefore) throw damaged(list ? "another program made it" : "its list is missing");
 	const strange = isBefore ? undefined : [...got.keys()].find((path) => !PLACES.test(path));
@@ -271,7 +272,7 @@ async function checked(list, got, { root, beside, makeHost, facts }) {
 	const isTaken = (id) => stat(`${root}/${id}`).then(() => true, () => false);
 	let id = list.id;
 	for (let next = 2; await isTaken(id); next++) id = `${list.id.slice(0, 70)}-${next}`;
-	if (isBefore) return await before(id, got, { root, beside, makeHost, facts });
+	if (isBefore) return await before(id, got, { root, beside, makeHost, facts, has });
 	const host = makeHost();
 	const names = [];
 	const told = new Map();
@@ -308,20 +309,20 @@ async function checked(list, got, { root, beside, makeHost, facts }) {
 }
 
 /** Lays the folder of the editor before this one out again, and takes the project over from there. */
-async function before(id, got, { root, beside, makeHost, facts }) {
+async function before(id, got, { root, beside, makeHost, facts, has }) {
 	const folder = `${beside}/projects/${id}`;
 	await mkdir(folder, { recursive: true });
 	await renameSoon(`${beside}/media`, `${folder}/media`);
 	await mkdir(`${folder}/media/_metadata`);
 	for (const [path, { body }] of got) if (body) await writeFile(`${folder}/${path.slice(8)}`, body);
-	const one = await examine({ data: beside, id, root, makeHost });
+	const one = await examine({ data: beside, id, root, makeHost, has });
 	if (one.refused) throw damaged(one.refused);
 	const known = async (path) => ({ ...(await facts(path)), unread: undefined });
 	await takeOver(one, { root, how: "link", facts: known }).catch((error) => {
 		if (error?.kind !== "drive") throw error;
 		return takeOver(one, { root, how: "copy", facts: known });
 	});
-	return { id, name: one.name, media: one.files.length, missing: one.missing };
+	return { id, name: one.name, media: one.files.length, missing: one.missing, ...(one.wanted.length && { wanted: one.wanted }) };
 }
 
 /** The bytes of all files in a folder and the folders in it, without the folder `but`. */

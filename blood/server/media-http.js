@@ -6,7 +6,8 @@
 //                                        No paths: where a file lies is the server's alone. "for" says of a
 //                                        mask or of what is behind a box that it is no material of the person
 //                                        "fonts" beside them, when there are any: those of the packs
-//                                        (packs.js), [{ id, family, weight, italic, stamp }]. Their bytes are
+//                                        (packs.js) and the fetched ones (fonts.js), [{ id, family, weight,
+//                                        italic, stamp }]. Their bytes are
 //                                        at {prefix}/{project}/{id} too, and "stamp" changes with them
 //   GET, HEAD {prefix}/{project}/{id}    the bytes of one of them, whole (200) or a part (206)
 //             {prefix}/{project}/{id}?light=1   the small copy of a large video, for a preview that
@@ -41,6 +42,10 @@
 //                                        a `fetch` is while one is coming. With "media":ID that one is begun,
 //                                        also when it failed or was stopped, and with "stop":true as well the
 //                                        small copy stays;
+//                                        or {"do":"font","family":"Open Sans"}: fetches a font that a text
+//                                        of the project names and that is not here (fonts.js);
+//                                        {"do":"fonts"}: waits for those that come by themselves for a
+//                                        project that was just opened from a file, and names them;
 //                                        or {"do":"small"}: { on, chosen, files, bytes, left, why } of
 //                                        the small copies of all projects, and `here`: { files, seconds,
 //                                        bytes }, how many videos of this one have none yet, how long
@@ -75,6 +80,7 @@ import { createWriteStream } from "node:fs";
 import { open, rm, stat, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
+import { shelfOf } from "./fonts.js";
 import { bodyOf, foreign } from "./http.js";
 import { isLarge } from "./small.js";
 
@@ -318,10 +324,12 @@ async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
 	if (name === "small") return doSmall(response, agents, project, fields);
-	if (!MESSAGES.includes(name) && name !== "full") return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small"].join(", ")}.`);
+	if (!MESSAGES.includes(name) && !["full", "font", "fonts"].includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "full", "small", "font", "fonts"].join(", ")}.`);
 	let result;
 	if (name === "found") result = await agents.foundFor(project, fields);
 	else if (name === "full") result = await agents.fullFor(project, fields);
+	else if (name === "font") result = await agents.fontFor(project, fields.family);
+	else if (name === "fonts") result = await agents.fetchedFonts(project);
 	else if (name === "still") result = await agents.still(project, fields.media, fields.second);
 	else {
 		const answer = await agents.tool("do", { project, ops: [{ ...fields, do: `media.${name}` }] }, "page");
@@ -370,7 +378,7 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				const gone = new Set(files.gone(bin));
 				const small = await smallOf(agents, project, all.filter(({ id }) => !gone.has(id)));
 				agents.packs?.readForPage();
-				const fonts = (agents.packs?.fonts() ?? []).map(({ path: _, pack: _pack, ...font }) => font);
+				const fonts = shelfOf(agents).map(({ path: _, pack: _pack, ...font }) => font);
 				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)), ...(fonts.length && { fonts }) });
 				return true;
 			}
@@ -378,6 +386,12 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				const font = agents.packs?.fonts().find((one) => one.id === id);
 				const path = font && agents.packs.still(font);
 				if (!path) return no(404, "gone", "There is no such font in the packs.");
+				await sendFile(request, response, path);
+				return true;
+			}
+			if (id.startsWith("font~")) {
+				const { path } = agents.fonts?.fonts().find((one) => one.id === id) ?? {};
+				if (!path) return no(404, "gone", "This font is not here any more.");
 				await sendFile(request, response, path);
 				return true;
 			}

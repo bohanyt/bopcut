@@ -142,6 +142,7 @@ test("three findings of a kind are one row, at the first", () => {
 	// Of files that are missing each has its name.
 	const gone = ["a.mp4", "b.mp4", "c.mp4"].map((name, from) => ({ kind: "offline", from, name }));
 	assert.deepEqual(folded(gone), gone.map((one) => ({ ...one, count: 1 })));
+	assert.deepEqual(folded([{ kind: "font", from: 1, name: "Lost Pen" }]), [{ kind: "font", from: 1, count: 1, name: "Lost Pen" }]);
 });
 
 test("the corners of a mask: where they are in the picture, and one more on a curve", () => {

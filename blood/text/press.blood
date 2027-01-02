@@ -71,6 +71,12 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
     let c = s.clip(first) ?? fail stop(NO_SCENE)
+    if key == "fontGet" || key == "fontOther" {
+        // The page fetches it, or opens its list (web/get-font.js).
+        v.json("needs", "[\"font\"]")
+        if key == "fontGet" { v.text("font", word_of(c, "fontFamily")) }
+        return feature.says(v)
+    }
     free_only(s, ids, talk)?
     if rest_after(key, "word:") is .Some(which) { return mark_one(p, s, c, which) }
     if rest_after(key, "place:") is .Some(spot) { return persons_step(p, "Place", stood(p, s, others_of(s, ids), spot)) }
