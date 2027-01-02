@@ -1,4 +1,4 @@
-try-w5-safe2 5b6237f1985a4f2d1baffb452d7cc71150f36501 running 2027-01-02T05:31:08Z -
+try-w5-safe2 5b6237f1985a4f2d1baffb452d7cc71150f36501 green 2027-01-02T05:31:08Z 2027-01-02T05:39:46Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 0s
 green packages beside the page 0s
@@ -17,3 +17,4 @@ green scripts 54s
 green subject times 39s
 green subject daily-film 68s
 green subject words 24s
+green host and server 515s
