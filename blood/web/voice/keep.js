@@ -36,6 +36,8 @@ export class Keeper {
 	#pieces = new Map();
 	/** Which of the pieces are in memory only. */
 	#loose = new Set();
+	/** The takes of which memory let go of a part. */
+	#parted = new Set();
 	#held = new Map();
 
 	constructor({ store = globalThis.indexedDB, locks = globalThis.navigator?.locks } = {}) {
@@ -50,13 +52,9 @@ export class Keeper {
 		this.#locks = locks;
 	}
 
-	/** What the store answers to `ask(transaction)`, or an empty list when it can't. */
+	/** What the store answers to `ask(store)`. It throws when the store can't be read: that is not the same as nothing. */
 	async #all(name, ask = (one) => one.getAll()) {
-		try {
-			return await done(ask((await this.#store).transaction(name).objectStore(name)));
-		} catch {
-			return [];
-		}
+		return done(ask((await this.#store).transaction(name).objectStore(name)));
 	}
 
 	async #write(names, work) {
@@ -105,21 +103,29 @@ export class Keeper {
 		this.#loose.add(name);
 		if (!(await this.#write(["pieces"], (all) => all.objectStore("pieces").put({ take: id, n, ...piece })))) return;
 		this.#loose.delete(name);
-		if (n * piece.samples.byteLength > MEMORY) mine.delete(n);
+		if (n * piece.samples.byteLength <= MEMORY) return;
+		mine.delete(n);
+		this.#parted.add(id);
 	}
 
-	/** All pieces of a take in their order. */
+	/** All pieces of a take in their order. Throws when they can't be read now: who took that for an empty take would throw it away. */
 	async read(id) {
 		// First what is in memory: a piece that gets stored meanwhile is then in both, not in neither.
-		const all = new Map(this.#pieces.get(id));
-		const stored = await this.#all("pieces", (pieces) => pieces.getAll(IDBKeyRange.bound([id, 0], [id, Infinity])));
-		for (const { n, frame, ms, samples } of stored) all.set(n, { frame, ms, samples });
+		const mine = this.#pieces.get(id);
+		const all = new Map(mine);
+		try {
+			const stored = await this.#all("pieces", (pieces) => pieces.getAll(IDBKeyRange.bound([id, 0], [id, Infinity])));
+			for (const { n, frame, ms, samples } of stored) all.set(n, { frame, ms, samples });
+		} catch (error) {
+			// This page recorded it, and has all of it.
+			if (!mine || this.#parted.has(id)) throw error;
+		}
 		return [...all].sort(([a], [b]) => a - b).map(([, piece]) => piece);
 	}
 
 	/** The takes of a project that no page is working on, the oldest first. */
 	async left(project) {
-		const stored = await this.#all("takes");
+		const stored = await this.#all("takes").catch(() => []);
 		const all = new Map([...stored.map((take) => [take.id, take]), ...this.#takes]);
 		const used = new Set(((await this.#locks?.query())?.held ?? []).map((lock) => lock.name));
 		return [...all.values()]
@@ -135,6 +141,7 @@ export class Keeper {
 		});
 		this.#takes.delete(id);
 		this.#pieces.delete(id);
+		this.#parted.delete(id);
 		for (const name of this.#loose) if (name.startsWith(`${id} `)) this.#loose.delete(name);
 		this.#held.get(id)?.();
 		this.#held.delete(id);

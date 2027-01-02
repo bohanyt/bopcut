@@ -480,7 +480,13 @@ export class Recorder {
 
 	/** Puts the pieces together, looks at what they are, and gives them to the project. */
 	async #finish(take, why) {
-		const made = await this.#build(take);
+		let made;
+		try {
+			made = await this.#build(take);
+		} catch {
+			// The browser can't read what it stored: it stays there, and is looked for again.
+			return this.#leave();
+		}
 		if (made.length < NOTHING) return this.#forget();
 		this.#made = made;
 		if (made.problem === "take-silent") return this.#show("recovery", "take-silent");
@@ -792,7 +798,13 @@ export class Recorder {
 				continue;
 			}
 			const take = { ...kept, state: "done" };
-			const made = await this.#build(take);
+			let made;
+			try {
+				made = await this.#build(take);
+			} catch {
+				// It can't be read now. That is no empty take: it stays for the next time.
+				continue;
+			}
 			if (turn !== this.#turn || this.#phase !== "idle") return;
 			if (made.length < NOTHING || made.problem === "take-silent") {
 				await this.#keep.drop(kept.id);

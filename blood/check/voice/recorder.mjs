@@ -423,6 +423,28 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	same("with room it goes there by itself", [b.is, b.bin.length], ["review", 1]);
 }
 {
+	// A page that died left a take, and the browser can't read its pieces at once.
+	const first = bench();
+	await first.press("open");
+	await first.press("countIn", "0");
+	await first.push("start");
+	await first.speak(2);
+	const { keep } = first;
+	const read = keep.read.bind(keep);
+	keep.read = async () => {
+		throw new Error("The store can't be read.");
+	};
+	const second = bench({ keep });
+	await second.recorder.look();
+	same("a take that can't be read now is not thrown away", [second.is, (await keep.left("p")).length], ["idle", 1]);
+	keep.read = read;
+	await second.recorder.look();
+	same("and is there the next time", second.is, "recovery before");
+	const broken = { open: () => { const asked = {}; queueMicrotask(() => { asked.result = { transaction() { throw new Error("no"); } }; asked.onsuccess(); }); return asked; } };
+	const other = new Keeper({ store: broken, locks: null });
+	same("a store that fails says so, and not that there is nothing", await other.read("x").then((all) => all.length, () => "failed"), "failed");
+}
+{
 	const b = bench({ told: "busy" });
 	await b.push("open");
 	same("one that is busy leaves the others", [b.is, b.recorder.state.ready, b.recorder.state.devices.length], ["setup busy", false, 2]);
