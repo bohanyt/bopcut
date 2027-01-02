@@ -206,6 +206,15 @@ export function passKeys() {
 				inject(EV.key, 0, CODES.enter, 0);
 				return;
 			}
+			// Who came to a clip or a button of the timeline by Tab presses that one, also while a text is selected elsewhere. After a
+			// press of the pointer (ui/host.js) Enter is for what is selected.
+			const held = key === "enter" && !event.repeat && target.closest?.("#access:not(.pointer-focus) button");
+			if (held) {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				held.click();
+				return;
+			}
 			if (!tool) return;
 			const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
 			if (typesIn(target) && tool !== "save") return;

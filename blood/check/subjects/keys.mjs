@@ -43,6 +43,7 @@ export default async function (page, check) {
 		equal((await tab.evaluate(() => editor.where().picked)).join(), "c2", "what is selected");
 		equal(await tab.locator("#typed-in").count(), 0, "fields for typing");
 		await page.key("Escape");
+		await tab.evaluate(() => document.getElementById("surface").focus());
 	});
 	await check("Left and Right go by frames, Home and End to the ends", async () => {
 		await page.seek(1000);
