@@ -9,6 +9,7 @@ import { ChangeList } from "../web/change-list.js";
 import { partsBetween } from "../web/changes.js";
 import { cornersOf, pathOf, withCorner, written } from "../web/corner-path.js";
 import { chooseInWindow, overInWindow } from "../web/in-window.js";
+import { openDropped } from "../web/dropped-folders.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
@@ -416,4 +417,25 @@ test("a film that is too slow for the computer has the rest move seldom, until i
 	other.begin();
 	for (const at of [0, 33, 66, 9000, 9033, 9066, 9100]) other.tick(at, 30);
 	assert.equal(other.isBehind, false, "after the page was hidden");
+});
+
+test("a dropped folder gives what lies in it: all of a hundred files without a word, and a file that can't be read costs only itself", async () => {
+	const file = (name, isBroken) => ({ name, isDirectory: false, file: (done, fail) => (isBroken ? fail(Error("gone")) : done({ name })) });
+	const folder = (name, entries) => ({ name, isDirectory: true, createReader: () => ({ readEntries: (done) => done(entries.splice(0, 40)) }) });
+	const dropped = (...all) => openDropped({ items: all.map((entry) => ({ kind: "file", webkitGetAsEntry: () => entry, getAsFile: () => ({ name: entry.name }) })) });
+	const many = (n) => Array.from({ length: n }, (_, i) => file(`${i + 1}.mp4`));
+
+	const all = await dropped(folder("Trip", many(100)));
+	assert.deepEqual([all.files.length, all.files[1].name, all.why], [100, "2.mp4", ""]);
+	const more = await dropped(folder("Trip", many(101)));
+	assert.equal(more.files.length, 100);
+	assert.match(more.why, /100.*Trip/);
+	// What was dropped beside a large folder is not part of it, and comes too.
+	const beside = await dropped(folder("Trip", many(101)), file("song.mp3"));
+	assert.equal(beside.files.at(-1).name, "song.mp3");
+
+	const some = await dropped(folder("Trip", [file("a.mp4"), file("b.mp4", true), file("notes.txt"), folder("more", [file("c.jpg")])]));
+	assert.deepEqual(some.files.map(({ name }) => name), ["a.mp4", "c.jpg"]);
+	assert.match(some.why, /b\.mp4/);
+	assert.equal(dropped(file("a.mp4")), null);
 });

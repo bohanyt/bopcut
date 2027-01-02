@@ -431,6 +431,39 @@ export default async function (_, check) {
 			await key("Escape");
 		});
 
+		await check("Enter pressed twice starts one export and does not stop it, and two presses ask once where it goes", async () => {
+			await page.wait(600);
+			await click(await middle('#head [data-key="export"]'));
+			await page.until(() => document.activeElement.matches("#export[open] .go"), "the button that exports has the keys", 20000);
+			// The window of the system, where nobody chooses a file.
+			await tab.evaluate(() => {
+				window.asked = 0;
+				window.picker = window.showSaveFilePicker;
+				window.showSaveFilePicker = async () => {
+					window.asked++;
+					await new Promise((done) => setTimeout(done, 700));
+					throw new DOMException("closed", "AbortError");
+				};
+			});
+			await twice(await middle("#export .go"));
+			await page.wait(900);
+			equal(await tab.evaluate(() => window.asked), 1, "windows after two presses");
+			await tab.keyboard.press("Enter");
+			await tab.keyboard.press("Enter");
+			await page.wait(900);
+			equal(await tab.evaluate(() => window.asked), 2, "windows after Enter twice");
+			await tab.evaluate(() => void (window.showSaveFilePicker = window.picker));
+			await tab.keyboard.press("Enter");
+			await page.until(() => document.querySelector("#export .go").textContent === "Stop", "the writing", 10000);
+			await tab.keyboard.press("Enter");
+			await page.wait(200);
+			equal(await tab.evaluate(() => document.querySelector("#export footer .line").textContent === "Stopped"), false, "stopped by the second Enter");
+			await page.wait(600);
+			await tab.keyboard.press("Enter");
+			await page.until(() => document.querySelector("#export footer .line").textContent === "Stopped", "the end of it", 10000);
+			await key("Escape");
+		});
+
 		await check("the music has a button for a song of one's own, and two presses open one window", async () => {
 			const sounds = async () => (await film()).sounds.length;
 			const before = await sounds();

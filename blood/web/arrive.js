@@ -32,9 +32,9 @@ const isWhole = ({ name }) => /\.bopcut$/i.test(name);
 /**
  * Opens the editor with these files on the timeline, or with the window for this link. The first project file is the
  * project they go into, and each other one gets its own. Files that are added to `files` meanwhile come too. `tell`
- * hears what happens in a line. Answers false when nothing could be used; the line says why then.
+ * hears what happens in a line, and `why` is what was left out already. Answers false when nothing could be used; the line says why then.
  */
-export async function arrive({ files = [], link }, tell) {
+export async function arrive({ files = [], link, why }, tell) {
 	const go = (id, more = []) => {
 		location.assign(new URL(`web/?${new URLSearchParams([["shared", id], ...more])}`, AT));
 		return true;
@@ -45,7 +45,7 @@ export async function arrive({ files = [], link }, tell) {
 		files.sort((one, other) => isWhole(other) - isWhole(one));
 		let project = null;
 		const there = [];
-		const missed = [];
+		const missed = why ? [why] : [];
 		let hasWhole = false;
 		let hasFonts = false;
 		for (const given of files) {

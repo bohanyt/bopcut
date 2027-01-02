@@ -401,7 +401,7 @@ window.addEventListener("drop", (event) => {
 	event.preventDefault();
 	document.body.classList.remove("over");
 	const inside = openDropped(event.dataTransfer);
-	if (inside) return void inside.then(({ files, why }) => (tell(why), files.length && take({ files })));
+	if (inside) return void inside.then(({ files, why }) => (files.length ? take({ files, why }) : tell(why)));
 	const { files = [], picture, link } = draggedIn(event.dataTransfer);
 	if (files.length || picture || link) take({ files, link: picture ?? link });
 });

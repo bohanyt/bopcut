@@ -52,12 +52,12 @@ async function projectIn(file, tell) {
  * Keeps these files as a new project and opens the editor with it. `tell` hears what happens in a line. Answers false
  * when nothing could be used; the line says why then.
  */
-export async function arrive({ files = [], link }, tell) {
+export async function arrive({ files = [], link, why }, tell) {
 	if (link) {
 		tell(onlyInstalled("Links work", "Link"));
 		return false;
 	}
-	const missed = [];
+	const missed = why ? [why] : [];
 	const cannot = (file, why) => tell(missed[missed.push(`${say(`Can't open ${file.name}`, `${file.name} tidak bisa dibuka`)}: ${why}`) - 1]);
 	const id = newId();
 	const far = (file) => (bytes) => tell(`${file.name}: ${Math.floor((file.size ? bytes / file.size : 1) * 100)}%`);

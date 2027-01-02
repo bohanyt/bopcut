@@ -50,9 +50,10 @@ export function acceptDrops(surface) {
 		}
 		const inside = openDropped(event.dataTransfer);
 		if (!inside) return takeFiles(files);
-		inside.then(({ files, why }) => {
+		// Last what was left out: the news that the others were added would take its place.
+		inside.then(async ({ files, why }) => {
+			if (files.length && ready()) await takeFiles(files);
 			if (why) note(why);
-			if (files.length && ready()) takeFiles(files);
 		});
 
 		function takeFiles(files) {
@@ -60,8 +61,7 @@ export function acceptDrops(surface) {
 				// They are seen there, whichever tab was open. Captions and fonts are for the texts, which may be the open one.
 				const isForTexts = (file) => isSubtitles(file) || /\.(ttf|otf|woff2?)$/i.test(file.name);
 				if (!files.every(isForTexts)) send({ kind: "press", part: "tabs", key: "media" });
-				bringIn(files);
-				return;
+				return bringIn(files);
 			}
 			const projects = files.filter(isProjectFile);
 			// The page of projects takes a project file, and closes over it. Other files get a new project there.
@@ -74,7 +74,7 @@ export function acceptDrops(surface) {
 			}
 			if (!files.length) return;
 			// Beside the timeline and the preview they go after the end, as from the bin.
-			putFiles(files, ...(isOn(surface, event) ? positionIn(surface, event) : [0, 0]));
+			return putFiles(files, ...(isOn(surface, event) ? positionIn(surface, event) : [0, 0]));
 		}
 	});
 }
@@ -136,7 +136,7 @@ export function putFiles(files, x, y) {
 		return how;
 	});
 	// After the news that they were added. What could not be opened is the more important one.
-	Promise.all(all).then((each) => same.length && !each.includes("missed") && note(sameIn(same)));
+	return Promise.all(all).then((each) => same.length && !each.includes("missed") && note(sameIn(same)));
 }
 
 /** A tile of a panel was let go over the timeline: `keys` when it is one of several files. A file with Alt held goes into the clip under it, in place of its own. */

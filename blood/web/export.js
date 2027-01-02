@@ -61,7 +61,7 @@ function keepChosen(choice) {
 	}
 }
 
-/** A second tap on the button so soon after the first, in milliseconds, is no wish to stop. */
+/** A second tap or Enter so soon after the first, in milliseconds, is no wish to stop. The mouse tells it itself (one-press.js). */
 const TWICE = 500;
 
 /** How much of the film is written, in hundredths, or null while none is. */
@@ -144,6 +144,8 @@ export function exportDialog(surface, view) {
 	let writing = null;
 	/** When that began. */
 	let begun = 0;
+	/** From the press until a film is written, as while the person chooses a file: another press asks for nothing more. */
+	let beginning = null;
 	/** While a full version is waited for: `{ opened, scene, file, letGo }`, the project, the scene, and the file that was chosen. */
 	let waiting = null;
 	/** The files that clips of the scene play and that are only here as a small copy yet. */
@@ -694,6 +696,7 @@ export function exportDialog(surface, view) {
 		const file = chosen ? chosen.file : await chooseFile(mine);
 		if (file === undefined) return;
 		await forget();
+		beginning = null;
 		writing = new AbortController();
 		begun = performance.now();
 		setWritten(0);
@@ -774,7 +777,13 @@ export function exportDialog(surface, view) {
 	}
 
 	close.addEventListener("click", shut);
-	go.addEventListener("click", ({ pointerType }) => (writing ? (pointerType !== "touch" || performance.now() - begun > TWICE) && writing.abort() : waiting ? waitNoMore("").then(() => plans()) : write()));
+	go.addEventListener("click", ({ pointerType }) => {
+		if (writing) return void ((pointerType === "mouse" || performance.now() - begun > TWICE) && writing.abort());
+		if (waiting) return void waitNoMore("").then(() => plans());
+		if (beginning) return;
+		const mine = write().finally(() => beginning === mine && (beginning = null));
+		beginning = mine;
+	});
 	later.addEventListener("click", async () => (waiting ? write(await waitNoMore()) : wait()));
 	// Escape. What is being written goes on.
 	dialog.addEventListener("cancel", (event) => {

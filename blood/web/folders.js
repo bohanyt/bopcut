@@ -1,7 +1,5 @@
 // The folders of this computer that the person opened, in the bin: what lies in them goes into the project with a press
 // or a drag. The server has them (server/folders-http.js); a project that is edited alone has none.
-import { bringIn } from "./bin.js";
-import { chooseFolderHere } from "./dropped-folders.js";
 import { isChosen } from "./chosen.js";
 import { media } from "./media.js";
 import { askMedia, folderAddress } from "./projects.js";
@@ -69,11 +67,7 @@ export const canOpenFolders = () => can && !!folderAddress();
 
 /** Shows this computer's window to choose a folder, and answers the path of the one that is open then. */
 export async function openFolderHere() {
-	const { opened: path } = await ask("", { choose: true }).catch((error) => {
-		// This computer shows no window for it: the browser has one, which gives the files without their place.
-		if (error.status !== 501) throw error;
-		return chooseFolderHere().then((files) => files.length && bringIn(files)).then(() => ({}));
-	});
+	const { opened: path } = await ask("", { choose: true });
 	if (path) await lookInFolders();
 	return path;
 }

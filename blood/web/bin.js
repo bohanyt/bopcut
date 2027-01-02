@@ -7,6 +7,7 @@ import { media, SECOND } from "./media.js";
 import { howMany, missingFiles, RELINK } from "./missing.js";
 import { bringPicture, openLinks } from "./links.js";
 import { isPicture } from "./drop-parse.js";
+import { chooseFolderHere } from "./dropped-folders.js";
 import { openModel } from "./model-view.js";
 import { FOR_SERVER, lottieOf, OTHER_MODELS } from "./open-file.js";
 import { cannotOpen, isProjectFile, bring, isShared, openProjectFile, sameIn } from "./projects.js";
@@ -107,7 +108,7 @@ export async function binDid({ does, key, text }) {
 	if (key === "relink") relink();
 	else if (key === "import") chooseFiles();
 	else if (key === "from link") openLinks("");
-	else if (key === "folder") openFolderHere().catch((error) => note(error.message));
+	else if (key === "folder") openFolder().catch((error) => note(error.message));
 	else if (key === ONLY_3D) {
 		only3d = !only3d;
 		media.changes++;
@@ -132,6 +133,18 @@ async function add(key) {
 async function lookAt(key) {
 	const id = isInFolder(key) ? await bringFromFolder(key) : key;
 	return media.get(id)?.what === "model" ? openModel(id) : openTrimmer(id);
+}
+
+/** Where this computer shows no window for folders the browser has one, which gives the files without their place. */
+async function openFolder() {
+	try {
+		await openFolderHere();
+	} catch (error) {
+		if (error.status !== 501) throw error;
+		const { files, why } = await chooseFolderHere();
+		if (files.length) await bringIn(files);
+		if (why) note(why);
+	}
 }
 
 /** Opens the browser's window to choose files, `only` with these endings if it says so, and gives them to `take`. */
