@@ -251,6 +251,8 @@ tried("outline", image("c", 0, 0.5, { media: "soft.png", effects: [effect("outli
 // video may be a picture behind on a slow computer.
 const still = [image("v", 0, 1, { media: "photo.jpg" })];
 const play = (name, what) => add(`play-${name}`, { main: still, ...what }, { group: "plays", plays: true });
+// Without a card what moves reaches the picture another way than what stands still: in the same colours.
+for (const [name, media] of [["no-card", "tall.mp4"], ["no-card-sd", "small-sd.mp4"]]) add(`play-${name}`, { ...(media === "small-sd.mp4" && { width: 640, height: 360 }), main: [video("v", 0, 1, { media, long: 3 })] }, { group: "plays", plays: true, isPlain: true });
 play("letters", { over: [text("t", 0.1, 1, "One two three", { "animation.in": "letters-blur", "animation.inDuration": 0.7 }), text("u", 0.3, 0.9, "Wait what was that", { "caption.reveal": true, "caption.revealPop": 1.6, "caption.maxWidth": 300, "transform.positionY": 150 }, { caption: { words } })] });
 play("moves", { over: [image("c", 0.1, 1, { media: "soft.png", params: { motionBlur: true, blendMode: "screen" }, animations: { "transform.positionX": keys([0, -150], [0.9, 200]), "transform.rotate": keys([0, 0], [0.9, 180]) } }), graphic("g", 0.2, 0.9, "sparkles"), adjust("x", 0.4, 0.8, "grain", { intensity: 50 })] });
 play("space", { main: room.main, over: room.over, space: "3d" });

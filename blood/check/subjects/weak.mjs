@@ -54,6 +54,12 @@ const counts = () => {
 		window.sent.push(source instanceof VideoFrame ? "frame" : attributes ? (attributes.willReadFrequently ? "quick canvas" : "canvas") : "other");
 		return copy.call(this, from, ...rest);
 	};
+	// Without a card a frame that is made as in an export goes over a 2D canvas.
+	const drawFrame = OffscreenCanvasRenderingContext2D.prototype.drawImage;
+	OffscreenCanvasRenderingContext2D.prototype.drawImage = function (image, ...rest) {
+		if (image instanceof VideoFrame) window.sent.push("frame");
+		return drawFrame.call(this, image, ...rest);
+	};
 	// Who draws pictures of a film beside the preview has a canvas of its own.
 	window.drawers = 0;
 	const context = OffscreenCanvas.prototype.getContext;
@@ -116,7 +122,8 @@ export default async function (first, check, { steps }) {
 		const playing = await sentNow();
 		await clear();
 		await page.key("Space");
-		await page.wait(1200);
+		// What does not come is told below, by what came.
+		await page.until(() => sent.includes("frame") && sent.includes("canvas"), "the picture at rest", 10000).catch(() => {});
 		const resting = await sentNow();
 		equal([playing.frame ?? 0, playing.canvas ?? 0].join(), "0,0", "frames and canvases that take long, while it plays");
 		// What stands still is made as an export is.
