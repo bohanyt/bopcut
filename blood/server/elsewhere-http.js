@@ -3,7 +3,8 @@
 //   GET  {prefix}                 { ok: true, projects: { ID: { files, bytes, came, copying, why } } } (`Elsewhere.all`)
 //   GET  {prefix}?project=ID      { ok: true, files, bytes, … } of one (`Elsewhere.of`)
 //   GET  {prefix}?follow=ID       a line of JSON, { files, bytes, done, copied }, as often as something was copied, and in the
-//                                 end one with { ok: true, files, bytes, … }, what lies there still
+//                                 end one with { ok: true, files, bytes, … }, what lies there still. With "waits":true another
+//                                 project is copied first. It keeps a connection, of which a browser has six for all its pages
 //   POST {prefix}                 {"copy":ID} begins to copy them into the project, {"stop":ID} ends that: what GET answers
 //                                 of this one
 //
