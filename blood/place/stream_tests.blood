@@ -172,3 +172,17 @@ test "after a cut, a trim or a freeze the faces follow, and nothing has to be se
         assert s.clips_where({ x => face_of(x).is_some() }).len() == s.tracks.main.clips.len()
     }
 }
+
+test "the game goes a little aside where the camera in the corner would be cut in two" {
+    let c = alone()
+    let _ = send(mut c, "halves", STREAM)
+    // The upper half shows 0.633 of the width. From the middle that is up to 0.816, and the camera begins at 0.75.
+    assert near(number(c, "clip", "transform.positionX"), 113.33) && half_at(c, "clip") == .Top
+    // A small one in the corner is out of view already, and for one that reaches far in the middle counts.
+    let small = alone()
+    let _ = send(mut small, "halves", r#"{"media":"film","face":[0.85,0.6,0.15,0.4]}"#)
+    assert near(number(small, "clip", "transform.positionX"), 0.0)
+    let large = alone()
+    let _ = send(mut large, "halves", r#"{"media":"film","face":[0.5,0.2,0.5,0.8]}"#)
+    assert near(number(large, "clip", "transform.positionX"), 0.0)
+}
