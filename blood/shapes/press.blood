@@ -42,6 +42,7 @@ priv fn put_drawn(ask: std.json.DocNode, p: project.Project, s: project.Scene, n
         if !x.is_finite() { return .Unknown }
         ends.push(std.f64.clamp(x, 0.0, 1.0))
     }
+    if ends.len() == 4 && name == "blur" { return put_blur(ask, p, s, ends, at)? }
     if ends.len() != 4 || !DRAWN.any({ x => x.0 == name }) { return .Unknown }
     let frame = frame_of(p, s)
     let (wide, high) = ((ends[2] - ends[0]) * frame.width, (ends[3] - ends[1]) * frame.height)
@@ -74,6 +75,39 @@ priv fn put_drawn(ask: std.json.DocNode, p: project.Project, s: project.Scene, n
     send_to(mut t, "add", v)?
     t.select_new()
     t.done("Add shape")
+}
+
+/// Blurs what lies under a box: a name, a number, a face. It is a part of the picture under the middle of the box, so it
+/// stays on it for as long as that clip goes, and when the clip is moved, made larger or cut.
+priv fn put_blur(ask: std.json.DocNode, p: project.Project, s: project.Scene, ends: Vec<f64>, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    let sheet = animation.sheet_of(ask)?
+    let frame = frame_of(p, s)
+    let place_of = [((ends[i % 2 * 2] - 0.5) * frame.width, (ends[i / 2 * 2 + 1] - 0.5) * frame.height) for i in 0..4]
+    let (x, y) = ((place_of[0].0 + place_of[3].0) / 2.0, (place_of[0].1 + place_of[3].1) / 2.0)
+    let id = place.under(ask, p, s, x, y, at) ?? fail sheet.stop("Draw the box on a video or a photo.", "Gambar kotaknya di atas video atau foto.")
+    let on = place.lying(ask, p, s, id, at)?
+    let (left, top, right, bottom) = (1.0f64, 1.0f64, 0.0f64, 0.0f64)
+    for one in place_of {
+        let own = picture.within(on.plane, picture.Place { x: one.0, y: one.1 })
+        let across = std.f64.clamp(own.x / on.width + 0.5, 0.0, 1.0)
+        let down = std.f64.clamp(own.y / on.height + 0.5, 0.0, 1.0)
+        left = std.f64.min(left, across)
+        top = std.f64.min(top, down)
+        right = std.f64.max(right, across)
+        bottom = std.f64.max(bottom, down)
+    }
+    let v = animation.for_clips(s, [id.clone()])
+    v.flag("new", true)
+    v.text("fill", "blur")
+    v.json("area", "[${animation.exact(left)},${animation.exact(top)},${animation.exact(right - left)},${animation.exact(bottom - top)}]")
+    let line = animation.as_person(v)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    let t = animation.turn_of(p)
+    t.take(looks.call("erase", doc.root(), "", p))?
+    let chosen = feature.Values.new()
+    chosen.json("select", animation.names_json([id]))
+    t.values = chosen.done()
+    t.done("Blur")
 }
 
 priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
