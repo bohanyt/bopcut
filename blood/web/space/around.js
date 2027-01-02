@@ -103,7 +103,7 @@ void main() {
 	}
 
 	#photo(picture) {
-		const kept = this.#photos.get(picture) ?? { light: null, seen: null };
+		const kept = this.#photos.get(picture) ?? { light: null, seen: null, laid: null };
 		this.#photos.delete(picture);
 		this.#photos.set(picture, kept);
 		for (const [oldest, { light, seen }] of this.#photos) {
@@ -134,7 +134,7 @@ void main() {
 		const { photo, room, color, ground } = around;
 		const key = `${room}|${color}|${ground}`;
 		if (photo ? this.#photo(photo.picture).light : this.#kept.has(key)) return;
-		this.light(gl, scene, around);
+		this.light(gl, scene, around, true);
 		if (photo) {
 			const kept = this.#photo(photo.picture);
 			kept.light.dispose();
@@ -145,14 +145,18 @@ void main() {
 		}
 	}
 
-	/** Lights `scene` with what is around it; `scene.environment` and its turn have to be taken away again. */
-	light(gl, scene, { color, ground, room, strength, photo }) {
+	/**
+	 * Lights `scene` with what is around it; `scene.environment` and its turn have to be taken away again. `comesAgain`: the
+	 * points of a photo are kept for the next time, since working them out is most of the work.
+	 */
+	light(gl, scene, { color, ground, room, strength, photo }, comesAgain = false) {
 		if (photo) {
 			const kept = this.#photo(photo.picture);
 			if (!kept.light) {
-				const texture = laid(photo.picture, LIGHT_WIDE);
+				const texture = kept.laid ?? laid(photo.picture, LIGHT_WIDE);
 				kept.light = (this.#generator ??= new THREE.PMREMGenerator(gl)).fromEquirectangular(texture);
 				texture.dispose();
+				kept.laid = comesAgain ? texture : null;
 			}
 			scene.environment = kept.light.texture;
 			scene.environmentRotation.set(0, THREE.MathUtils.degToRad(photo.turn), 0);
