@@ -87,6 +87,8 @@ export function offerBack(text, keys, { after = () => {} } = {}) {
 	const undo = make("button", { type: "button", textContent: say("Undo", "Urungkan") });
 	const line = make("div", { id: "gone-line" }, words, undo);
 	line.setAttribute("role", "status");
+	// It lies beside the window it stands in: a press on it is none beside that, which would shut the window.
+	for (const what of ["pointerdown", "mousedown", "click"]) line.addEventListener(what, (event) => event.stopPropagation());
 	const step = stepNow();
 	const take = async () => {
 		undo.disabled = true;
@@ -156,6 +158,8 @@ export function removedList({ changed = () => {}, fails = () => {} } = {}) {
 		element.inert = true;
 		try {
 			const bytes = await work();
+			// What the line offers is done, or can't be done any more.
+			shut();
 			await show();
 			changed(bytes);
 		} catch (error) {

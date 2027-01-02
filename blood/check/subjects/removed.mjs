@@ -98,6 +98,7 @@ export default async function (first, check, { steps }) {
 		await page.look("removed-sure");
 		await clear.click();
 		await tab.locator("#storage .removed").waitFor({ state: "hidden" });
+		equal(await offer.count(), 0, "lines that offer what is gone for good");
 		await page.key("Escape");
 		await names("door,knock", "what is left");
 		equal(away().length, 0, "what lies aside");
@@ -111,7 +112,7 @@ export default async function (first, check, { steps }) {
 		await line.locator(".signed").click();
 		equal(await tab.locator("#storage li.project .label", { hasText: "Delete Second try?" }).count(), 1, "the question");
 		await line.locator(".bad").click();
-		await tab.locator("#storage #gone-line").waitFor();
+		await tab.locator("#storage #gone-line", { hasText: "Second try deleted" }).waitFor();
 		equal(fs.existsSync(`${steps.root}/${id}-b`), false, "its folder");
 		await page.look("offer-in-window");
 		await tab.locator("#storage #gone-line button").click();

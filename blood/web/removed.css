@@ -33,4 +33,7 @@
 .asks .removed ul { max-height: 50vh; margin-bottom: 16px; overflow-y: auto; }
 .asks .removed li { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 .asks .removed li .facts { font-size: 12.6px; }
+.asks .removed button { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: none; font-weight: 500; }
+.asks .removed button:hover { background: var(--soft); }
 .asks .removed .bad { color: var(--bad); }
+@media (pointer: coarse) { .asks .removed button { min-height: 44px; } }
