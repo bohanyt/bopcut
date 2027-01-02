@@ -1,4 +1,4 @@
-try-w10-shots 63e44a4bc4ccf54c80d79ae3c57737ebfb8cb6d7 running 2027-01-02T03:48:39Z -
+try-w10-shots 63e44a4bc4ccf54c80d79ae3c57737ebfb8cb6d7 red 2027-01-02T03:48:39Z 2027-01-02T04:00:43Z
 green check 0s
 green packages beside the page 0s
 green native moments timeline 49s
@@ -93,4 +93,4 @@ red host and server 694s (ran into its time limit)
     | 
     | === the tests of core, project and the feature packages
     | warning: BLOOD_DB 'slot1/db-host' belongs to workspace 'slot1/tree/blood' (running in 'slot1/host/blood'); using its checkout root
-not run (time): space letters, space space, gpu draw, gpu player, sources letgo, sources server, sources process, sources light, sources hour, sources long, space building, space model, sources keeps, space still, space answer, space film, space film3d, space smooth, space joints, space acted, space characters
+not run (time): space letters, space space, gpu draw, gpu player, sources letgo, sources server, sources process, sources light, sources hour, sources long, space building, space model, sources keeps, space still, space answer, space film, space film3d, space smooth, space joints, space acted, space characters, sources show (cut off), sources shapes (cut off), sources look (cut off)
