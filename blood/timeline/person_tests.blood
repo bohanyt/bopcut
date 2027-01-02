@@ -129,25 +129,41 @@ test "an agent can't take away a clip that a person changed, unless it may" {
     let s = agents()
     s.tracks.main.clips[2].human_fields = .Some(["params.volume"])
     let agent = How { by: .Agent, ..closing(.Main) }
-    let gone = try delete(s, agent, mut fresh(), ["b", "d"])
+    let gone = try delete_asked(s, agent, mut fresh(), ["b", "d"])
     assert gone.err() == .Some(.Persons { clip: "d", fields: ["params.volume"] })
     let cut = try cut_range(s, agent, mut fresh(), sec(4.0), sec(8.0))
     assert cut.err() == .Some(.Persons { clip: "d", fields: ["params.volume"] })
-    assert !has(after(s, delete(s, How { over: true, ..agent }, mut fresh(), ["d"])?)?, "d")
+    assert !has(after(s, delete_asked(s, How { over: true, ..agent }, mut fresh(), ["d"])?)?, "d")
     assert !has(after(s, cut_range(s, How { over: true, ..agent }, mut fresh(), sec(4.0), sec(8.0))?)?, "d")
-    assert !has(after(s, delete(s, closing(.Main), mut fresh(), ["d"])?)?, "d")
+    assert !has(after(s, delete_asked(s, closing(.Main), mut fresh(), ["d"])?)?, "d")
     // Others can go, and a part of it can, as long as the rest has what the person set.
-    assert !has(after(s, delete(s, agent, mut fresh(), ["b"])?)?, "b")
+    assert !has(after(s, delete_asked(s, agent, mut fresh(), ["b"])?)?, "b")
     assert span_of(after(s, cut_range(s, agent, mut fresh(), sec(5.0), sec(6.0))?)?, "d") == "4-5"
     let parts = after(s, split(s, agent, mut fresh(), ["d"], sec(5.5), .Both)?)?
-    let left = after(parts, delete(parts, agent, mut fresh(), ["d"])?)?
+    let left = after(parts, delete_asked(parts, agent, mut fresh(), ["d"])?)?
     assert !has(left, "d") && marks(left) == "n1: params.volume"
-    let last = try delete(left, agent, mut fresh(), ["n1"])
+    let last = try delete_asked(left, agent, mut fresh(), ["n1"])
     assert last.err() == .Some(.Persons { clip: "n1", fields: ["params.volume"] })
     // An end that a person chose is that of one part alone.
     s.tracks.main.clips[2].human_fields = .Some(["duration"])
     let ends = after(s, split(s, agent, mut fresh(), ["d"], sec(5.5), .Both)?)?
-    assert (try delete(ends, agent, mut fresh(), ["n1"])) is .Err(.Persons { .. })
+    assert (try delete_asked(ends, agent, mut fresh(), ["n1"])) is .Err(.Persons { .. })
+    assert !has(after(ends, delete_asked(ends, agent, mut fresh(), ["d"])?)?, "d")
+}
+
+test "an agent can take the middle out of a recording that a person moved and trimmed, and not its ends" {
+    let s = agents()
+    s.tracks.main.clips[2].human_fields = .Some(["duration", "start", "trimStart"])
+    let agent = How { by: .Agent, ..closing(.Main) }
+    let two = after(s, split(s, agent, mut fresh(), ["d"], sec(5.0), .Both)?)?
+    let parts = after(two, split(two, agent, mut fresh(), ["n1"], sec(6.0), .Both)?)?
+    let ids = [c.id.clone() for c in parts.tracks.main.clips if c.start >= sec(4.0)]
+    assert ids.len() == 3
+    assert (try delete_asked(parts, agent, mut fresh(), [ids[0].clone()])) is .Err(.Persons { .. })
+    assert (try delete_asked(parts, agent, mut fresh(), [ids[2].clone()])) is .Err(.Persons { .. })
+    assert !has(after(parts, delete_asked(parts, agent, mut fresh(), [ids[1].clone()])?)?, ids[1])
+    // What makes the clip anew, as shorter pauses or another take, is not in the way of itself.
+    assert !has(after(s, delete(s, agent, mut fresh(), ["d"])?)?, "d")
 }
 
 /// Where the clips of the main track start.

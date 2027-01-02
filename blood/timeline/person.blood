@@ -213,12 +213,17 @@ priv fn need_stay(s: project.Scene, how: How, w: Work, going: Vec<u64>) fails { 
     }
 }
 
-/// Whether a clip that touches this one goes on with the same recording and has the same marks, and stays. A start, a length
-/// and what was cut off belong to one clip alone.
+/// Whether a clip that touches this one goes on with the same recording and has the same marks, and stays. The start that
+/// a person chose is that of the first part, and the end that of the last one: what lies between was cut by somebody else.
 priv fn lives_on(s: project.Scene, w: Work, i: u64) -> bool {
     let c = old_clip(s, w, i)
     let marks = c.human_fields.clone() ?? []
-    if marks.any({ f => f == "start" || f == "duration" || f == "trimStart" }) || c.media().is_none() || c.retime.is_some() { return false }
+    if c.media().is_none() || c.retime.is_some() { return false }
+    let of_start = marks.contains("start") || marks.contains("trimStart")
+    let of_end = marks.contains("duration")
+    marks.retain({ f => f != "start" && f != "trimStart" && f != "duration" })
+    let goes_on = false
+    let came_from = false
     for k in 0..w.old {
         if k == i || w.pieces[k].gone || w.pieces[k].was != w.pieces[i].was { continue }
         let other = old_clip(s, w, k)
@@ -226,7 +231,9 @@ priv fn lives_on(s: project.Scene, w: Work, i: u64) -> bool {
         let after = other.start == c.end() && other.trim_start == c.trim_start.add(c.duration)
         let before = c.start == other.end() && c.trim_start == other.trim_start.add(other.duration)
         let had = other.human_fields.clone() ?? []
-        if (after || before) && marks.all({ f => had.contains(f) }) { return true }
+        if !marks.all({ f => had.contains(f) }) { continue }
+        if after { goes_on = true }
+        if before { came_from = true }
     }
-    false
+    (goes_on || came_from) && (came_from || !of_start) && (goes_on || !of_end)
 }

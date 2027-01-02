@@ -1276,7 +1276,7 @@ priv fn delete(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     if s.clip(id).is_none() { return feature.refuses(no_clip(s, id)) }
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
-    let edits = timeline.delete(s, how, mut ids, [id.clone()]) catch { why => return refused(why, s) }
+    let edits = timeline.delete_asked(s, how, mut ids, [id.clone()]) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("deleted", id)
     step(p, "Delete", move edits, v)
