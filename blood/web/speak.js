@@ -63,7 +63,7 @@ function remember(chosen) {
 /** Asks who can speak, or changes the key. Fails with the reason. */
 async function ask(message) {
 	const response = await fetch(ADDRESS, message && { method: "POST", body: JSON.stringify(message) });
-	const answer = await response.json().catch(() => ({ why: say("The server doesn't answer.", "Server tidak menjawab.") }));
+	const answer = await response.json().catch(() => ({ why: say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?") }));
 	if (!answer.ok) throw refusedFor(answer.why);
 	return answer;
 }
@@ -90,7 +90,7 @@ function theCard() {
 	const voice = make("select", { id: "speak-voice" });
 	const style = make("input", { type: "text", maxLength: 500, id: "speak-style", placeholder: say("excited, a little fast", "bersemangat, agak cepat") });
 	const speed = make("input", { type: "range", min: 0.5, max: 2, step: 0.05, value: 1, id: "speak-speed" });
-	const [styled, paced] = [labelled(say("How it sounds", "Gayanya"), style), labelled(say("Speed", "Kecepatan"), speed)];
+	const [styled, paced] = [labelled(say("How it is said", "Cara bicaranya"), style), labelled(say("Speed", "Kecepatan"), speed)];
 	const go = button(say("Speak", "Ucapkan"), speak, "go");
 	const form = make("div", { className: "form" }, labelled(say("What to say", "Yang diucapkan"), words), labelled(say("Voice", "Suara"), voice), styled, paced, go);
 	const key = make("input", { type: "password", autocomplete: "off", spellcheck: false, id: "speak-key" });
@@ -132,9 +132,9 @@ function theCard() {
 			const whose = state.by === "google" ? "Google" : "OpenRouter";
 			keyed.append(
 				make("p", { className: "quiet", textContent: say(`The text goes to ${whose}, and the voice back there once to find when each word is said.`, `Teksnya dikirim ke ${whose}, lalu suaranya sekali lagi untuk mencari waktu tiap kata.`) }),
-				...(state.by === "google" ? [make("p", { className: "quiet", textContent: say("With a free key Google may use it to improve its products.", "Dengan kunci gratis, Google boleh memakainya untuk memperbaiki produknya.") })] : []),
-				make("p", { textContent: say(`${whose} key, ends in ${state.hint}`, `Kunci ${whose}, berakhiran ${state.hint}`) }),
-				make("div", { className: "row" }, button(say("Test", "Tes"), () => change({ test: true }, say("The key works.", "Kuncinya berfungsi."))), button(say("Remove", "Hapus"), () => change({ key: "" }, say("The key is gone.", "Kuncinya sudah dihapus.")))),
+				...(state.by === "google" ? [make("p", { className: "quiet", textContent: say("With a free key Google may use it to improve its products.", "Dengan API key gratis, Google boleh memakainya untuk memperbaiki produknya.") })] : []),
+				make("p", { textContent: say(`${whose} key, ends in ${state.hint}`, `API key ${whose}, berakhiran ${state.hint}`) }),
+				make("div", { className: "row" }, button(say("Test", "Tes"), () => change({ test: true }, say("The key works.", "API key-nya jalan."))), button(say("Remove", "Hapus"), () => change({ key: "" }, say("The key is gone.", "API key-nya sudah dihapus.")))),
 			);
 			return;
 		}
@@ -145,10 +145,10 @@ function theCard() {
 			change({ key: text }, say("Saved.", "Tersimpan."));
 		}, "go");
 		keyed.append(
-			make("p", { textContent: say("Paste a key of Google or OpenRouter. Google has a free one.", "Tempel kunci Google atau OpenRouter. Google punya yang gratis.") }),
-			labelled(say("Your key", "Kuncimu"), key),
+			make("p", { textContent: say("Paste a key of Google or OpenRouter. Google has a free one.", "Tempel API key Google atau OpenRouter. Google punya yang gratis.") }),
+			labelled(say("Your key", "API key kamu"), key),
 			save,
-			make("p", { className: "quiet", textContent: say("It stays on this computer.", "Kuncinya tetap di komputer ini.") }),
+			make("p", { className: "quiet", textContent: say("It stays on this computer.", "API key-nya tetap di komputer ini.") }),
 		);
 	}
 	key.addEventListener("keydown", ({ key: pressed }) => pressed === "Enter" && keyed.querySelector(".go")?.click());
@@ -187,7 +187,7 @@ export async function speakFor(got) {
 	if (!state.by) {
 		card.show(state);
 		card.runs.room.open();
-		return note(say("This needs a key of Google or OpenRouter.", "Ini perlu kunci Google atau OpenRouter."));
+		return note(say("This needs a key of Google or OpenRouter.", "Ini butuh API key Google atau OpenRouter."));
 	}
 	// A text of the timeline is read as the card was set last.
 	const how = got.texts.some(({ clip }) => clip) ? chosenFor(state) : {};
@@ -200,6 +200,6 @@ export async function speakFor(got) {
 	if (stopped) note(say("Stopped.", "Dihentikan."));
 	if (!more) return;
 	const done = await post(name, { ...fields, ...how, voiced: more.voiced });
-	if (done?.left) return note(say("Some texts changed meanwhile. Their voices are only in the media.", "Sebagian teks sudah berubah. Suaranya hanya ada di media."));
+	if (done?.left) return note(say("Some texts changed meanwhile. Their voices are only in the media.", "Sebagian teks sudah berubah. Suaranya cuma ada di media."));
 	note(notes[0] ?? say("The voice is on the timeline.", "Suaranya ada di timeline."));
 }

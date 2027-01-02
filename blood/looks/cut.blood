@@ -171,7 +171,7 @@ priv fn made(p: project.Project, s: project.Scene, clip: str, wish: Wish) -> Mad
     let at = s.find_clip(clip) ?? fail animation.stop("There is no clip \"${clip}\".").told("This clip is gone. Select another one.", "Klip ini sudah tidak ada. Pilih klip lain.")
     let track = s.track_at(at.track) ?? fail animation.stop("There is no clip \"${clip}\".").told("This clip is gone. Select another one.", "Klip ini sudah tidak ada. Pilih klip lain.")
     animation.need_shown(c)?
-    if c.links.transition_of.is_some() { fail animation.stop("\"${clip}\" is itself the part of a transition. Send the clip after the cut.").told("This is a part of a transition. Select the clip after the cut.", "Ini bagian dari transisi. Pilih klip sesudah potongannya.") }
+    if c.links.transition_of.is_some() { fail animation.stop("\"${clip}\" is itself the part of a transition. Send the clip after the cut.").told("This is a part of a transition. Select the clip after the cut.", "Ini bagian dari transisi. Pilih klip sesudahnya.") }
     if c.hidden || track.hidden { fail animation.stop("\"${clip}\" is hidden, so nothing would be seen. Send a clip that shows.").told("This clip is hidden. Show it first.", "Klip ini disembunyikan. Tampilkan dulu.") }
     let grid = p.settings.fps.grid()
     let asked = std.num.max(std.f64.round(std.f64.min(wish.seconds, 5.0) * p.settings.fps.per_second()).to_i64(), 2)

@@ -30,7 +30,7 @@ const codes = (all) => (all.length > 12 ? `${all.slice(0, 12).join(", ")} ${say(
 /** What the person is told of a change, a line each. `isDone`: it was made. */
 function tells(got, { isDone, odd = [], told = "" }) {
 	const by = got.after - got.before;
-	const length = Math.abs(by) < 0.05 ? say(`The film stays ${clock(got.after)} long.`, `Panjang film tetap ${clock(got.after)}.`) : by > 0 ? say(`The film ${isDone ? "is" : "gets"} ${long(by)} longer: ${clock(got.after)}.`, `Filmnya ${long(by)} lebih panjang: ${clock(got.after)}.`) : say(`The film ${isDone ? "is" : "gets"} ${long(-by)} shorter: ${clock(got.after)}.`, `Filmnya ${long(-by)} lebih pendek: ${clock(got.after)}.`);
+	const length = Math.abs(by) < 0.05 ? say(`The video stays ${clock(got.after)} long.`, `Durasi video tetap ${clock(got.after)}.`) : by > 0 ? say(`The video ${isDone ? "is" : "gets"} ${long(by)} longer: ${clock(got.after)}.`, `Videonya ${long(by)} lebih panjang: ${clock(got.after)}.`) : say(`The video ${isDone ? "is" : "gets"} ${long(-by)} shorter: ${clock(got.after)}.`, `Videonya ${long(-by)} lebih pendek: ${clock(got.after)}.`);
 	const list = (key, english, indonesian) => got[key]?.length && say(`${english}: ${codes(got[key])}`, `${indonesian}: ${codes(got[key])}`);
 	return [
 		length,
@@ -44,8 +44,8 @@ function tells(got, { isDone, odd = [], told = "" }) {
 		list("rough", "Were one take, so where one ends is only near", "Tadinya satu take, jadi batas barisnya kira-kira"),
 		...(got.differs ?? []).map(({ line, said }) => say(`${line} was read as: ${said}`, `${line} terbaca: ${said}`)),
 		...(got.besides ?? []).map(({ at, said }) => say(`In no line, left out (${clock(at)}): ${said}`, `Tidak ada di naskah, tidak dipakai (${clock(at)}): ${said}`)),
-		got.spread && say("The captions are spread over the new lines. Make them anew to have each word in time.", "Teks otomatis dibagi rata ke baris baru. Buat ulang supaya tiap kata pas."),
-		got.captions && say(`Captions without room are gone: ${got.captions}`, `Teks otomatis yang tidak muat dihapus: ${got.captions}`),
+		got.spread && say("The captions are spread over the new lines. Make them anew to have each word in time.", "Caption dibagi rata ke baris baru. Buat ulang supaya tiap kata pas."),
+		got.captions && say(`Captions without room are gone: ${got.captions}`, `Caption yang tidak muat dihapus: ${got.captions}`),
 		got.stays && say("Something over the lines could not move with them and stays where it was.", "Ada yang tidak bisa ikut bergeser dengan barisnya, jadi tetap di tempatnya."),
 		got.gap && say("Something is too short for the lines now, so there is a gap.", "Ada yang kurang panjang untuk barisnya, jadi ada celah."),
 		got.apart && say("A transition does not show, because its two clips no longer touch.", "Ada transisi yang tidak tampil karena kedua klipnya tidak lagi bersentuhan."),
@@ -183,7 +183,7 @@ export function newVoice(script) {
 		play(Math.max(0, before.to - BESIDE, before.from), Math.min(next.to, next.from + BESIDE), () => seam === from && hearSeams(from + 1));
 	}
 	function mark() {
-		hear.textContent = seam < 0 ? say("Hear the joins", "Dengar sambungannya") : say("Stop", "Berhenti");
+		hear.textContent = seam < 0 ? say("Hear the joins", "Dengar sambungannya") : say("Stop", "Stop");
 		const all = seam < 0 || !now ? [] : rows().slice(seam, seam + 2).map(({ code }) => code);
 		for (const row of list.children) row.classList.toggle("heard", all.includes(row.dataset.code));
 		if (seam >= 0) list.querySelector(".heard")?.scrollIntoView({ block: "nearest" });
@@ -196,7 +196,7 @@ export function newVoice(script) {
 		title.textContent = isDone ? say(`${count} ${count === 1 ? "line has" : "lines have"} the new voice`, `${count} baris memakai suara baru`) : say(`${count} ${count === 1 ? "line gets" : "lines get"} the new voice`, `${count} baris akan memakai suara baru`);
 		about.replaceChildren(...tells(got, now).map((text) => make("p", { textContent: text })));
 		hear.hidden = !isDone || count < 2;
-		back.textContent = isDone ? say("Undo all", "Batalkan semua") : say("Cancel", "Batal");
+		back.textContent = isDone ? say("Undo all", "Undo semua") : say("Cancel", "Batal");
 		// Every line is locked, say.
 		done.hidden = !isDone && !count;
 		done.textContent = isDone ? say("Done", "Selesai") : say("Use this voice", "Pakai suara ini");
@@ -246,7 +246,7 @@ export function newVoice(script) {
 		if (!now?.isDone || !isHere()) return shut();
 		void during(async () => {
 			stopHearing();
-			if (!(await undo())) return note(say("The film was changed since. Use undo to go back step by step.", "Filmnya sudah diubah lagi. Pakai undo untuk mundur satu per satu."));
+			if (!(await undo())) return note(say("The video was changed since. Use undo to go back step by step.", "Videonya sudah diubah lagi. Pakai undo untuk mundur satu per satu."));
 			shut();
 		});
 	});

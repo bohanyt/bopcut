@@ -478,7 +478,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
     sheet.choice("in", comes, word_of(c, "animation.in"), ways("animation.in"), false)
     let goes = sheet.say("Out", "Keluar")
     sheet.choice("out", goes, word_of(c, "animation.out"), ways("animation.out"), false)
-    let more = sheet.say("More settings", "Setelan lainnya")
+    let more = sheet.say("More settings", "Pengaturan lain")
     sheet.put("more", "more", more, feature.Values.new())
     more_parts(mut sheet, s, ids, c, spoken, frame)
     sheet.put("end", "end", "", feature.Values.new())
@@ -504,7 +504,7 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
     if flat { sheet.toggle("underline", line, word_of(c, "textDecoration") == "underline") }
     sheet.toggle("upper", upper, word_of(c, "textCase") == "upper")
     let align = sheet.say("Alignment", "Perataan")
-    sheet.choice("align", align, word_of(c, "textAlign"), [Item { key: "left", en: "Left", id: "Rata kiri" }, Item { key: "center", en: "Center", id: "Rata tengah" }, Item { key: "right", en: "Right", id: "Rata kanan" }], false)
+    sheet.choice("align", align, word_of(c, "textAlign"), [Item { key: "left", en: "Left", id: "Kiri" }, Item { key: "center", en: "Center", id: "Tengah" }, Item { key: "right", en: "Right", id: "Kanan" }], false)
     if flat { flat_parts(mut sheet, s, ids, c, frame) }
     if spoken {
         let voiced = sheet.say("Word being said", "Kata yang diucapkan")
@@ -513,14 +513,14 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
         slider_part(mut sheet, s, ids, "importantSize", "Size of important words", "Ukuran kata penting")
         let reveal = sheet.say("Words come in one by one", "Kata muncul satu per satu")
         sheet.toggle("reveal", reveal, is_set(c, "caption.reveal"))
-        let pop = sheet.say("Words pop in", "Kata muncul membal")
+        let pop = sheet.say("Words pop in", "Kata muncul dengan pop")
         sheet.toggle("popIn", pop, pops(c))
         slider_part(mut sheet, s, ids, "wordSpacing", "Space between words", "Jarak antarkata")
     }
     made_slider(mut sheet, WIDEST, s, ids, "Widest line", "Lebar baris maksimal", { one => widest_of(one, frame) })
     slider_part(mut sheet, s, ids, "spacing", "Letter spacing", "Jarak huruf")
     slider_part(mut sheet, s, ids, "lineHeight", "Line height", "Tinggi baris")
-    slider_part(mut sheet, s, ids, "opacity", "Opacity", "Opasitas")
+    slider_part(mut sheet, s, ids, "opacity", "Opacity", "Opacity")
     slider_part(mut sheet, s, ids, "x", "Position X", "Posisi X")
     slider_part(mut sheet, s, ids, "y", "Position Y", "Posisi Y")
     if word_of(c, "animation.in") != "none" { slider_part(mut sheet, s, ids, "inTime", "In duration", "Durasi masuk") }
@@ -561,7 +561,7 @@ priv fn flat_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
     let has_second = second_of(c, frame) > 0.0
     sheet.color("second", second, if has_second { word_of(c, "stroke.outer.color") } else { "" }, true)
     if has_second { made_slider(mut sheet, SECOND, s, ids, "Second outline width", "Tebal garis kedua", { one => second_of(one, frame) }) }
-    let behind = sheet.say("Background", "Latar belakang")
+    let behind = sheet.say("Background", "Latar")
     sheet.color("background", behind, if is_set(c, "background.enabled") { word_of(c, "background.color") } else { "" }, true)
     if is_set(c, "background.enabled") {
         let boxes: Vec<Item> = [Item { key: "block", en: "Around all of it", id: "Satu kotak" }, Item { key: "line", en: "Around each line", id: "Tiap baris" }, Item { key: "word", en: "Around each word", id: "Tiap kata" }]
@@ -570,7 +570,7 @@ priv fn flat_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
     slider_part(mut sheet, s, ids, "radius", "Corner radius", "Radius sudut")
     let shadow = sheet.say("Shadow", "Bayangan")
     sheet.color("shadow", shadow, if has_shadow(c, true) { word_of(c, "shadow.color") } else { "" }, true)
-    let glow = sheet.say("Glow", "Cahaya")
+    let glow = sheet.say("Glow", "Glow")
     sheet.color("glow", glow, if has_shadow(c, false) { word_of(c, "shadow.color") } else { "" }, true)
 }
 
@@ -632,8 +632,8 @@ priv fn spot_down(c: project.Clip, spot: str, frame: project.Size) -> f64 {
 /// The ways to come and go, by the names people know.
 priv fn ways(key: str) -> Vec<Item> {
     let names: Vec<(str, str, str)> = [
-        ("none", "No animation", "Tanpa animasi"), ("fade", "Fade", "Memudar"), ("pop", "Pop up", "Membal"), ("impact", "Impact", "Hentakan"), ("push", "Slow zoom", "Zoom pelan")
-        ("blur", "Out of a blur", "Dari blur"), ("fall", "Fall", "Jatuh"), ("dissolve", "Dissolve", "Larut"), ("typewriter", "Typewriter", "Mesin ketik"), ("letters", "Letters rise", "Huruf naik")
+        ("none", "No animation", "Tanpa animasi"), ("fade", "Fade", "Fade"), ("pop", "Pop up", "Pop"), ("impact", "Impact", "Hentakan"), ("push", "Slow zoom", "Zoom pelan")
+        ("blur", "Out of a blur", "Dari blur"), ("fall", "Fall", "Jatuh"), ("dissolve", "Dissolve", "Dissolve"), ("typewriter", "Typewriter", "Mesin ketik"), ("letters", "Letters rise", "Huruf naik")
         ("letters-pop", "Letters pop", "Huruf pop"), ("letters-blur", "Letters blur", "Huruf blur"), ("scramble", "Scramble", "Huruf acak"), ("words", "Words rise", "Kata naik")
         ("words-pop", "Words pop", "Kata pop"), ("words-blur", "Words blur", "Kata blur"), ("write-on", "Handwriting", "Tulisan tangan")
     ]

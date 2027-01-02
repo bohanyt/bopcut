@@ -192,7 +192,7 @@ export default async function (first, check, { steps }) {
 		equal(await tab.locator("#trimmer-words input").isVisible(), false, "the field to search without words");
 		await page.look("no-words");
 		await tab.evaluate(() => (navigator.clipboard.writeText = async (text) => void (window.copied = text)));
-		await page.press("Copy request for AI", "#trimmer-words");
+		await page.press("Copy prompt for AI", "#trimmer-words");
 		const text = await tab.evaluate(() => window.copied);
 		if (!/^Find moments in "unheard\.mp4" \(file v2, 0:10\) of my project "Heard" \(heard-words\)/.test(text)) throw Error(`copied: ${text}`);
 		await page.press("Get words", "#trimmer-words");

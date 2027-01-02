@@ -445,11 +445,11 @@ async function heldWhileKilled() {
 /** The page is closed in the middle of an export. */
 async function closedWhileExporting() {
 	const text = await p.text();
-	await p.press(p.t("Export", "Ekspor"), "#head");
+	await p.press(p.t("Export", "Export"), "#head");
 	await p.until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
-	const again = p.page.locator("#export").getByRole("button", { name: p.t("Export again", "Ekspor lagi"), exact: true });
+	const again = p.page.locator("#export").getByRole("button", { name: p.t("Export again", "Export lagi"), exact: true });
 	if (await again.isVisible()) await again.click();
-	await p.press(p.t("Export", "Ekspor"), "#export footer");
+	await p.press(p.t("Export", "Export"), "#export footer");
 	await p.wait(1500);
 	await p.page.evaluate(() => window.editor.seat().settled());
 	await reopened();
@@ -593,9 +593,9 @@ async function second() {
 async function exported(number) {
 	const moments = await momentsOf();
 	const seen = await stillsAt(moments, `day-${number}-preview`);
-	await p.press(p.t("Export", "Ekspor"), "#head");
+	await p.press(p.t("Export", "Export"), "#head");
 	await p.wait(500);
-	const again = p.page.locator("#export").getByRole("button", { name: p.t("Export again", "Ekspor lagi"), exact: true });
+	const again = p.page.locator("#export").getByRole("button", { name: p.t("Export again", "Export lagi"), exact: true });
 	if (await again.isVisible()) await again.click();
 	await p.until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
 	const sizes = p.page.locator('#export [data-key="size"] select, #export select[data-key="size"]').first();
@@ -605,7 +605,7 @@ async function exported(number) {
 	const began = Date.now();
 	const coming = p.page.waitForEvent("download", { timeout: 1200000 });
 	coming.catch(() => {});
-	await p.press(p.t("Export", "Ekspor"), "#export footer");
+	await p.press(p.t("Export", "Export"), "#export footer");
 	await p.wait(3000);
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-exporting.png` }).catch(() => {});
 	const download = await coming;

@@ -295,9 +295,9 @@ async function answers(times, does, done) {
 async function exportFilm(size, part = "") {
 	let file = "";
 	await step(`exported in ${size}`, async () => {
-		await press(t("Export", "Ekspor"), "#head");
+		await press(t("Export", "Export"), "#head");
 		// The one before it is shown once more when the window was shut early.
-		const again = page.locator("#export").getByRole("button", { name: t("Export again", "Ekspor lagi"), exact: true });
+		const again = page.locator("#export").getByRole("button", { name: t("Export again", "Export lagi"), exact: true });
 		await page.waitForTimeout(300);
 		if (await again.isVisible()) await again.click();
 		await until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
@@ -310,7 +310,7 @@ async function exportFilm(size, part = "") {
 		const began = Date.now();
 		const coming = page.waitForEvent("download", { timeout: 1500000 });
 		coming.catch(() => {});
-		await press(t("Export", "Ekspor"), "#export footer");
+		await press(t("Export", "Export"), "#export footer");
 		const download = await coming;
 		const path = `${pictures}/${size}-${download.suggestedFilename()}`;
 		await download.saveAs(path);
@@ -908,7 +908,7 @@ await step("a second window with the same project", async () => {
 let file = "";
 await step("the window for the export", async () => {
 	await page.bringToFront();
-	await press(t("Export", "Ekspor"), "#head");
+	await press(t("Export", "Export"), "#head");
 	await until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
 	return page.locator("#export").innerText().then((text) => text.replace(/\s+/g, " ").slice(0, 400));
 });
@@ -924,7 +924,7 @@ await step("the video is exported", async () => {
 	const began = Date.now();
 	const coming = page.waitForEvent("download", { timeout: 1500000 });
 	coming.catch(() => {});
-	await press(t("Export", "Ekspor"), "#export footer");
+	await press(t("Export", "Export"), "#export footer");
 	await page.waitForTimeout(8000);
 	await page.screenshot({ path: `${pictures}/exporting.png` });
 	const download = await coming;

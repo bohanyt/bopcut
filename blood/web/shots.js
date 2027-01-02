@@ -97,7 +97,7 @@ export async function openShots(got) {
 	card.close.focus({ preventScroll: true });
 	try {
 		const file = media.get(got.media);
-		if (!file?.url) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
+		if (!file?.url) throw Error(say("This file is gone. Import it again in Media.", "File ini sudah tidak ada. Import lagi di Media."));
 		const { cutsOf, findCuts } = await import("./measure/measure.js");
 		// A small copy has the same pictures at the same times, and is read sooner.
 		const found = await findCuts(addressOf("light", got.media) ?? file.url, {
@@ -146,7 +146,7 @@ function count() {
 function show() {
 	const { cuts, off, fields } = now;
 	const kept = cuts.filter((at) => !off.has(at));
-	card.line.textContent = now.why || (cuts.length ? say(`${cuts.length} ${cuts.length === 1 ? "cut" : "cuts"} found`, `${cuts.length} potongan ditemukan`) : say("No other shot in it. Fainter cuts come with more sensitivity.", "Tidak ada shot lain. Naikkan kepekaan untuk yang lebih samar."));
+	card.line.textContent = now.why || (cuts.length ? say(`${cuts.length} ${cuts.length === 1 ? "cut" : "cuts"} found`, `${cuts.length} titik potong ditemukan`) : say("No other shot in it. Fainter cuts come with more sensitivity.", "Tidak ada shot lain. Naikkan kepekaan untuk yang lebih samar."));
 	card.go.disabled = !kept.length;
 	card.go.textContent = kept.length ? into(kept.length + 1) : title();
 	card.list.replaceChildren(
@@ -180,7 +180,7 @@ async function divide() {
 		// Each by itself, and none twice: that would take it out again, as one of a group that is chosen already.
 		tell({ kind: "pickIn", clips: parts, more: false });
 		for (const part of parts) if (!where().picked.includes(part)) tell({ kind: "pickIn", clips: [part], more: true });
-		send({ kind: "note", text: say(`Split into ${parts.length} clips`, `Dibagi jadi ${parts.length} klip`) });
+		send({ kind: "note", text: say(`Now it is ${parts.length} clips`, `Sekarang jadi ${parts.length} klip`) });
 	} catch (error) {
 		if (now !== mine) return;
 		card.line.textContent = error.message;

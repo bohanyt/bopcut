@@ -230,8 +230,8 @@ priv fn faced(s: project.Scene, ids: Vec<str>) -> Option<Vec<str>> {
 priv fn face_fields(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
     let parts = faced(s, ids) ?? return
     let c = s.clip(ids[0]) ?? return
-    sheet.fold("face", "Face", "Wajah", false)
-    sheet.hint("faceHint", "Goes on at the playhead and stays until the face changes next.", "Dipakai mulai dari playhead sampai wajahnya berubah lagi.")
+    sheet.fold("face", "Face", "Muka", false)
+    sheet.hint("faceHint", "Goes on at the playhead and stays until the face changes next.", "Dipakai mulai dari playhead sampai mukanya berubah lagi.")
     for x in FEELING_NAMES { sheet.button("face:${x.0}", x.1, x.2, true) }
     let time = at.sub(c.start).clamp(tempo.Time.ZERO, c.duration)
     for slot in slots_of(parts) {
@@ -245,7 +245,7 @@ priv fn face_fields(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>,
             sheet.toggle("extra:${name}", one.en, one.id, now == "on")
         }
     }
-    if !has_stickers(parts) && parts.contains("Head") { sheet.button("stickers", "Use a face of stickers", "Pakai wajah dari stiker", true) }
+    if !has_stickers(parts) && parts.contains("Head") { sheet.button("stickers", "Use a face of stickers", "Pakai muka dari stiker", true) }
 }
 
 /// The face was changed in the tab: a feeling, the sticker of one place, or something extra.

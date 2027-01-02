@@ -460,7 +460,7 @@ async function sendFile(address, file, after = "") {
 		said = true;
 		send({ kind: "note", text: `${file.name}: ${Math.floor(part * 100)}%` });
 	};
-	const away = say("the server can't be reached", "server tidak bisa dihubungi");
+	const away = say("bopcut doesn't answer", "bopcut tidak menjawab");
 	try {
 		return await withTool(() => sendTo(address, file, { far, away }));
 	} finally {
@@ -768,13 +768,13 @@ export async function saveAsOne(what) {
 	if (!shared) return withMedia && keeper ? keeper.saveFile() : save();
 	await seat?.settled().catch(() => {});
 	download(`${projectsAddress()}/${encodeURIComponent(shared.id)}/file${withMedia ? "" : "?media=0"}`);
-	send({ kind: "note", text: withMedia ? say("The project file is on its way to your downloads", "File proyek sedang diunduh") : say("The project file is on its way to your downloads. The media stay out.", "File proyek sedang diunduh, tanpa medianya") });
+	send({ kind: "note", text: withMedia ? say("The project file is on its way to your downloads", "File proyek sedang di-download") : say("The project file is on its way to your downloads. The media stay out.", "File proyek sedang di-download, tanpa medianya") });
 }
 
 /** Asks the server to store the project now. It stores it by itself too. */
 async function saveShared() {
 	const address = `${shared.base}/${encodeURIComponent(shared.id)}/save`;
-	let why = say("The server can't be reached.", "Server tidak bisa dihubungi.");
+	let why = say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?");
 	try {
 		const response = await fetch(address, { method: "POST", cache: "no-store" });
 		const line = (await response.text()).split("\n", 1)[0];

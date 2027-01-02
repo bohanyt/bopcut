@@ -44,7 +44,7 @@ function wantsFile() {
 		made.append(...inside);
 		return made;
 	};
-	const words = make("p", { id: "save-it-words", textContent: say("The browser doesn't let this page copy pictures. Save it as a file?", "Browser tidak mengizinkan halaman ini menyalin gambar. Simpan sebagai file?") });
+	const words = make("p", { id: "save-it-words", textContent: say("The browser doesn't let this page copy pictures. Save it as a file?", "Browser tidak mengizinkan halaman ini menyalin gambar. Simpan jadi file?") });
 	const no = make("button", { type: "button", textContent: say("Cancel", "Batal") });
 	const yes = make("button", { type: "button", className: "go", textContent: say("Save", "Simpan") });
 	const dialog = make("dialog", { id: "save-it" }, make("form", { method: "dialog" }, words, make("div", { className: "buttons" }, no, yes)));

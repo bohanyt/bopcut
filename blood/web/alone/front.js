@@ -25,7 +25,7 @@ export async function dress() {
 	document.getElementById("new").search = `?lang=${lang()}`;
 	document.querySelector("#none span").textContent = say("Drop a video here", "Taruh video di sini");
 	const [about, where, whose] = ["about", "where", "whose"].map((id) => document.getElementById(id));
-	about.textContent = say("A video editor that runs in this browser. Your files stay on this device.", "Editor video yang jalan di browser ini. File-mu tetap di perangkat ini.");
+	about.textContent = say("A video editor that runs in this browser. Your files stay on this device.", "Editor video yang jalan di browser ini. Filemu tetap di perangkat ini.");
 	about.hidden = whose.hidden = false;
 	whose.textContent = say("Licenses", "Lisensi");
 	where.textContent = await whereTheyAre();
@@ -92,7 +92,7 @@ export async function arrive({ files = [], link }, tell) {
 	} catch (error) {
 		// Nothing of it stays behind. In the editor the same file can be used without being kept.
 		await ask("remove", [id]).catch(() => {});
-		tell(`${whyNot(error)} ${say("You can put the file in a new project, but it is gone when you close that tab.", "File-nya bisa ditaruh di proyek baru, tapi hilang kalau tab-nya ditutup.")}`);
+		tell(`${whyNot(error)} ${say("You can put the file in a new project, but it is gone when you close that tab.", "Filenya bisa ditaruh di proyek baru, tapi hilang kalau tab-nya ditutup.")}`);
 		return false;
 	}
 	if (missed.length) sessionStorage.setItem(MISSED, missed.join(". "));

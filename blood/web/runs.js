@@ -40,7 +40,7 @@ export function makeRuns(id, title, { stays = false } = {}) {
 		if (!seat) throw Error(serverOnly());
 		const line = element("p", { textContent: `${named}: 0%` });
 		line.setAttribute("role", "status");
-		const stop = element("button", { type: "button", className: "stop", textContent: say("Stop", "Hentikan") });
+		const stop = element("button", { type: "button", className: "stop", textContent: say("Stop", "Stop") });
 		const run = { share: 0, stopped: false };
 		stop.addEventListener("click", () => {
 			run.stopped = true;

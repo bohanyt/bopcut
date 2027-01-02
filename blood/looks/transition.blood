@@ -96,7 +96,7 @@ priv fn cuts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { ani
         for t in s.tracks.overlay { if t.kind == .Video && !t.locked && !t.hidden { let more = cuts_on(s, t); if !more.is_empty() { out = more } } }
     }
     if out.is_empty() && track.locked { fail animation.stop("The track \"${id}\" is locked, and only a person unlocks it.").told("This track is locked. Unlock it first.", "Track ini dikunci. Buka kuncinya dulu.") }
-    if out.is_empty() { fail animation.stop("The track \"${id}\" has no cut: no clip starts where another one ends.").told("There is no cut here. Put two clips next to each other first.", "Tidak ada potongan di sini. Taruh dua klip bersebelahan dulu.") }
+    if out.is_empty() { fail animation.stop("The track \"${id}\" has no cut: no clip starts where another one ends.").told("There is no cut here. Put two clips next to each other first.", "Tidak ada titik potong di sini. Taruh dua klip bersebelahan dulu.") }
     out
 }
 

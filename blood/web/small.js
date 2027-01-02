@@ -133,7 +133,7 @@ export function smallCard(surface) {
 	return () =>
 		ask().then(
 			(now) => {
-				if (!now) return note(say("The files of this project are only in this browser.", "File proyek ini hanya ada di browser ini."));
+				if (!now) return note(say("The files of this project are only in this browser.", "File proyek ini cuma ada di browser ini."));
 				show(now);
 				buttons.lastElementChild?.focus();
 			},

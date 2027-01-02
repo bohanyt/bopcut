@@ -95,7 +95,7 @@ export function projectLine(project, { side, more = [], gone, opened = () => {},
 		gone();
 	};
 	const ask = button("delete", say("Delete", "Hapus"), () => {
-		const keep = make("button", { type: "button", textContent: say("Keep", "Batal") });
+		const keep = make("button", { type: "button", textContent: say("Cancel", "Batal") });
 		const sure = make("button", { type: "button", className: "bad", textContent: say("Delete", "Hapus") });
 		keep.addEventListener("click", () => {
 			line.replaceChildren(...shown);

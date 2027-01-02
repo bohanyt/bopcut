@@ -26,7 +26,7 @@ export async function getFont(family, told) {
 	let line;
 	try {
 		await askMedia({ do: "font", family });
-		line = fonts.isKept(family) ? say(`${family} comes when the export is done`, `${family} dipakai setelah ekspor selesai`) : say(`${family} is here now`, `${family} sudah ada`);
+		line = fonts.isKept(family) ? say(`${family} comes when the export is done`, `${family} dipakai setelah export selesai`) : say(`${family} is here now`, `${family} sudah ada`);
 	} catch (error) {
 		line = error.message;
 		if (/^Google Fonts has no /.test(error.english ?? line)) never.add(key);

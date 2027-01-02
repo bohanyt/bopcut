@@ -264,7 +264,7 @@ export default async function (first, check, { steps }) {
 		// of a second, in which the word may end anywhere, and a cut goes up to the next frame.
 		if (silent.some((one) => one > 0.15 + 1 / 50 + 1 / 30 + 0.001)) throw Error(`silent at their ends: ${silent.map((one) => one.toFixed(2)).join(" and ")} s`);
 		const texts = (await page.texts()).join("\n");
-		if (!texts.includes("Trek utama")) throw Error(`no "Trek utama" among ${JSON.stringify(texts.slice(0, 600))}`);
+		if (!texts.includes("Track utama")) throw Error(`no "Track utama" among ${JSON.stringify(texts.slice(0, 600))}`);
 		await page.look("indonesian");
 		page.noErrors();
 		await page.close();

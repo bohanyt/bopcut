@@ -606,7 +606,7 @@ Step "an AI's export is not cut off" {
 # Answers the window to save in, for an export that takes minutes, and waits until that goes on.
 function Start-Long($to, $isThere) {
 	Use-Page long
-	Wait-Save "Simpan hasil ekspor"
+	Wait-Save "Simpan hasil export"
 	[Windows.Forms.SendKeys]::SendWait("^a")
 	[Windows.Forms.SendKeys]::SendWait($to)
 	Start-Sleep -Milliseconds 500

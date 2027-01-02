@@ -42,7 +42,7 @@ priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: 
             let grid = p.settings.fps.grid()
             time = grid.floor(left)
             shortened = true
-            if time < frame.times(2) { fail animation.stop("\"${from}\" has nothing left after the cut to go on with. Send \"kind\":\"flash\" or \"dip\", or trim its end first.").told("Nothing is left of the clip before the cut. Shorten its end, or pick Flash or Dip to black.", "Klip sebelum potongan sudah habis. Pendekkan ujungnya, atau pilih Flash atau Dip ke hitam.") }
+            if time < frame.times(2) { fail animation.stop("\"${from}\" has nothing left after the cut to go on with. Send \"kind\":\"flash\" or \"dip\", or trim its end first.").told("Nothing is left of the clip before the cut. Shorten its end, or pick Flash or Dip to black.", "Rekaman klip sebelumnya sudah habis. Pendekkan ujungnya, atau pilih Flash atau Dip ke hitam.") }
         }
     }
     let canvas = s.canvas ?? p.settings.canvas

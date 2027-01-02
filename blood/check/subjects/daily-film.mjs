@@ -365,7 +365,7 @@ export default async function (first, check, { steps }) {
 
 	await check("in Indonesian a project without a name says so, and a 3D model shows itself in the bin", async () => {
 		await open(`${id}-3`, "capcut", "id");
-		await page.press("Ekspor", "#head");
+		await page.press("Export", "#head");
 		equal(await tab.locator("#head input").inputValue(), "Tanpa judul", "the name above");
 		await settles(async () => /^Tanpa judul/.test(await tab.locator('#export input[aria-label="Nama"]').inputValue()), "another name", 200);
 		await page.look("export-indonesian");

@@ -261,7 +261,7 @@ export default async function (page, check) {
 				await button.hover();
 				await page.wait(800);
 				const tip = await tab.textContent("#tip");
-				if (!tip.includes(lang === "id" ? "Celah di trek utama" : "Gaps on the main track")) throw Error(`the tip says "${tip}"`);
+				if (!tip.includes(lang === "id" ? "Celah di track utama" : "Gaps on the main track")) throw Error(`the tip says "${tip}"`);
 				await page.look(`switches-${style}-${lang}`);
 				await tab.mouse.move(5, 300);
 				await page.key("Control+z");

@@ -101,7 +101,7 @@ priv fn fill_typed(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
             "switch" => if field_value(inner, t.fields[k]) == .Some("true") { "false" } else { "true" },
             _ => feature.quoted(value),
         }
-        if kind == "color" && picture.Color.read(value).is_none() { fail stop(talk.say("This is no color. Write one as #ffd60a.", "Ini bukan warna. Tulis seperti #ffd60a.")) }
+        if kind == "color" && picture.Color.read(value).is_none() { fail stop(talk.say("This is no color. Write one as #ffd60a.", "Ini bukan warna. Ketik seperti #ffd60a.")) }
         let fields = feature.Values.new()
         fields.json(id, json)
         let v = feature.Values.new()

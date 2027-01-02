@@ -196,7 +196,7 @@ async function run(page, check, steps, { FAKE_GO }) {
 		await page.key("Delete");
 		await page.until(() => editor.report().clips === 0, "no clip", 5000);
 		fs.writeFileSync(FAKE_GO, "");
-		await page.until(() => document.querySelector("#note")?.textContent === "There is nothing here to export", "why nothing is written", 20000);
+		await page.until(() => document.querySelector("#note")?.textContent === "There is nothing to export yet. Put a clip on the timeline first", "why nothing is written", 20000);
 		await page.until(() => window.chosen.length === 1 && window.chosen[0].isGone, "the empty file to go", 5000);
 	});
 

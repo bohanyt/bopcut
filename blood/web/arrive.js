@@ -14,7 +14,7 @@ const AT = new URL("../", import.meta.url);
 async function newProject() {
 	const response = await fetch(new URL(`web/?lang=${document.documentElement.lang}`, AT));
 	const id = new URL(response.url).searchParams.get("shared");
-	if (!response.ok || !id) throw Error(say("The editor does not answer", "Editornya tidak menjawab"));
+	if (!response.ok || !id) throw Error(say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?"));
 	return id;
 }
 

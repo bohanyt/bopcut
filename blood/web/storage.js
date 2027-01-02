@@ -152,7 +152,7 @@ export function storageDialog(surface) {
 
 	return async () => {
 		if (dialog.open) return;
-		if (!(await serverProjects())) return send({ kind: "note", text: say("The files of this project are only in this browser.", "File proyek ini hanya ada di browser ini.") });
+		if (!(await serverProjects())) return send({ kind: "note", text: say("The files of this project are only in this browser.", "File proyek ini cuma ada di browser ini.") });
 		title.textContent = say("Storage", "Penyimpanan");
 		close.ariaLabel = say("Close", "Tutup");
 		heading.textContent = say("Besides the projects", "Selain proyek");

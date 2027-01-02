@@ -128,7 +128,7 @@ function onTheWeb() {
 			field.ariaLabel = name.slice(0, -1);
 			named(go, say("Search on Google Images", "Cari di Google Images"));
 			filters.ariaLabel = say("Filters for the Google search", "Filter pencarian Google");
-			hint.textContent = say("Enter opens Google Images in a new tab. Drag a picture back here.", "Enter membuka Google Images di tab baru. Seret gambarnya ke sini.");
+			hint.textContent = say("Enter opens Google Images in a new tab. Drag a picture back here.", "Enter membuka Google Images di tab baru. Tarik gambarnya ke sini.");
 		}
 		const shape = `${chosen().join()} ${name}`;
 		if (filters.dataset.shape !== shape) {
@@ -200,9 +200,9 @@ export function binHead(does, can) {
 			view.replaceChildren(sign(how.view === "grid" ? "list" : "grid"));
 		}
 		named(order, say("Order", "Urutan"));
-		named(link, say("Add from a link", "Tambah dari tautan"));
+		named(link, say("Add from a link", "Tambah dari link"));
 		named(folder, say("Open folder", "Buka folder"));
-		word.textContent = say("Import", "Impor");
+		word.textContent = say("Import", "Import");
 		link.hidden = !can.link();
 		folder.hidden = !can.folder();
 		menu.replaceChildren(

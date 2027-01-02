@@ -141,7 +141,7 @@ function itemsOfMany(keys) {
 	if (cameras) items.push(cameras);
 	if (keys.some((key) => missingFiles().some(({ id }) => id === key) && !media.get(key))) items.push([say(...RELINK), relink]);
 	const unheard = keys.filter(canGetWords);
-	if (unheard.length) items.push([unheard.length < keys.length ? say(`Get words of ${unheard.length}`, `Ambil kata dari ${unheard.length}`) : say("Get words", "Ambil kata"), () => hearAll(unheard)]);
+	if (unheard.length) items.push([unheard.length < keys.length ? say(`Get words of ${unheard.length}`, `Buat transkrip ${unheard.length} file`) : say("Get words", "Buat transkrip"), () => hearAll(unheard)]);
 	const files = filesOf(keys);
 	if (files.length) items.push([say(`Remove ${files.length} from the project`, `Keluarkan ${files.length} dari proyek`), () => removeAll(files)]);
 	return items;
@@ -197,7 +197,7 @@ function itemsOf(tile, key) {
 	const picks = there?.url && ["video", "sound"].includes(there.what) ? [[say("Pick a part", "Ambil sebagian"), () => openTrimmer(key).catch((error) => note(error.message))]] : [];
 	if (picks.length && canHear()) {
 		picks.push([say("Find moments", "Cari momen"), () => openTrimmer(key, { reads: true }).catch((error) => note(error.message))]);
-		if (there.unheard !== false && !there.silent) picks.push([say("Get words", "Ambil kata"), () => hearFile(key)]);
+		if (there.unheard !== false && !there.silent) picks.push([say("Get words", "Buat transkrip"), () => hearFile(key)]);
 	}
 	const cameras = camerasItem(key);
 	if (cameras) picks.push(cameras);
@@ -220,7 +220,7 @@ function itemsOf(tile, key) {
 		...picks,
 		...(["stopped", "failed"].includes(fullOf(key)) ? [[say("Get full quality", "Ambil kualitas penuh"), () => getFull(key)]] : []),
 		[say("Rename", "Ganti nama"), () => rename(tile, file)],
-		[say("Remove", "Keluarkan"), () => remove(file)],
+		[say("Remove from the project", "Keluarkan dari proyek"), () => remove(file)],
 	];
 }
 

@@ -57,7 +57,7 @@ test("the settings have the names of the style, and keep their keys", () => {
 	const parts = [{ kind: "number", key: "opacity", label: "How solid" }, { kind: "text", key: "scale", label: "Size" }, { kind: "number", key: "speed", label: "Speed" }];
 	const labels = (style, lang) => inStyle(style, lang, "place", parts).map(({ key, label }) => `${key} ${label}`).join();
 	assert.equal(labels("capcut", "en"), "opacity Opacity,scale Size,speed Speed");
-	assert.equal(labels("capcut", "id"), "opacity Opasitas,scale Size,speed Speed");
+	assert.equal(labels("capcut", "id"), "opacity Opacity,scale Size,speed Speed");
 	assert.equal(labels("bopcut", "en"), "opacity How solid,scale Size,speed Speed");
 	// One piece of a key can be anything, and a list has names for its items.
 	const [soft, cut] = inStyle("premiere-pro", "id", "looks", [
@@ -416,4 +416,18 @@ test("a film that is too slow for the computer has the rest move seldom, until i
 	other.begin();
 	for (const at of [0, 33, 66, 9000, 9033, 9066, 9100]) other.tick(at, 30);
 	assert.equal(other.isBehind, false, "after the page was hidden");
+});
+
+test("each thing has one name, in English and in Indonesian", async () => {
+	const { everyPair, wrongNames } = await import("./one-name.mjs");
+	const pairs = everyPair();
+	assert.deepEqual(wrongNames(pairs), []);
+	// It reads all of them: the window, the installer, the packages, what the server refuses and the page.
+	for (const [file, least] of [["app/window/Closing.cs", 10], ["app/setup.iss", 20], ["app/setup-id.isl", 30], ["shell/words.blood", 400], ["model/panel.blood", 150], ["web/refusals.js", 250], ["web/export.js", 70], ["web/script.js", 35]])
+		assert.ok(pairs.filter((one) => one.file === file).length >= least, `${file} is read`);
+	const pair = (english, indonesian, line) => ({ file: "a.js", line, english, indonesian });
+	assert.equal(wrongNames([...pairs, pair("Split", "Belah", 1)]).length, 1);
+	assert.equal(wrongNames([...pairs, pair("Another one", "Adegan lain", 1)]).length, 1);
+	assert.equal(wrongNames([...pairs, pair("Pick an image", "Pilih gambar", 1)]).length, 1);
+	assert.equal(wrongNames([...pairs, pair("Split…", "Bagi…", 1)]).length, 0);
 });

@@ -25,7 +25,7 @@ const FOLDED = "editor.older-folded";
 export async function askOlder(message, waits = false) {
 	const asked = fetch(new URL(`../older${waits ? "?waits=1" : ""}`, import.meta.url), message ? { method: "POST", body: JSON.stringify(message) } : { cache: "no-store" });
 	const answer = await asked.then((response) => response.json()).catch(() => ({ ok: false }));
-	return answer.ok ? answer : { code: answer.code, why: inWords(answer.why) ?? say("The editor does not answer", "Editornya tidak menjawab") };
+	return answer.ok ? answer : { code: answer.code, why: inWords(answer.why) ?? say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?") };
 }
 
 /** Lets the person say where the older editor keeps its things. Answers as `askOlder`, and null when they did not. */
@@ -146,7 +146,7 @@ export function olderOn(place, { dayOf, tell, again }) {
 				seen = "";
 				again(true);
 			};
-			return make("div", { className: "changed" }, make("span", { textContent: say("Newer in the older editor", "Ada yang lebih baru di editor lama") }), button(newer.edited ? say("Add it beside this", "Tambah di sampingnya") : say("Update", "Perbarui"), does));
+			return make("div", { className: "changed" }, make("span", { textContent: say("Newer in the older editor", "Ada yang lebih baru di editor lama") }), button(newer.edited ? say("Add it beside this", "Tambah di sampingnya") : say("Update", "Update"), does));
 		},
 	};
 }

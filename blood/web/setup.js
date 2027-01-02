@@ -26,7 +26,7 @@ async function ask(path, message) {
 	const answer = await fetch(new URL(`../${path}`, import.meta.url), message ? { method: "POST", body: JSON.stringify(message) } : { cache: "no-store" })
 		.then((response) => response.json())
 		.catch(() => ({ why: "" }));
-	if (!answer.ok) throw Object.assign(Error(inWords(answer.why) || say("The editor does not answer", "Editornya tidak menjawab")), { english: answer.why });
+	if (!answer.ok) throw Object.assign(Error(inWords(answer.why) || say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?")), { english: answer.why });
 	return answer;
 }
 const orNull = (path) => ask(path).catch(() => null);
@@ -126,16 +126,16 @@ function wordsCard(state, again) {
 		from.disabled = false;
 	};
 	if (state.by) {
-		const test = button(say("Test", "Tes"), () => tries(test, { test: true }, () => tell(say("The key works.", "Kuncinya berfungsi."))));
+		const test = button(say("Test", "Tes"), () => tries(test, { test: true }, () => tell(say("The key works.", "API key-nya jalan."))));
 		const away = button(say("Remove", "Hapus"), () => tries(away, { key: "" }, () => again("words-key")));
 		return card(
 			title,
 			say(`Captions come from ${state.name}: the sound of a recording goes there.`, `Caption dibuat ${state.name}: suara rekamannya dikirim ke sana.`),
-			make("div", { className: "row" }, make("span", { className: "what", textContent: say(`Key ends in ${state.hint}`, `Kunci berakhiran ${state.hint}`) }), test, ...(state.from === "here" ? [away] : [])),
+			make("div", { className: "row" }, make("span", { className: "what", textContent: say(`Key ends in ${state.hint}`, `API key berakhiran ${state.hint}`) }), test, ...(state.from === "here" ? [away] : [])),
 			line,
 		);
 	}
-	const key = make("input", { type: "password", id: "words-key", autocomplete: "off", spellcheck: false, ariaLabel: say("Your key", "Kuncimu"), placeholder: say("Your key", "Kuncimu") });
+	const key = make("input", { type: "password", id: "words-key", autocomplete: "off", spellcheck: false, ariaLabel: say("Your key", "API key kamu"), placeholder: say("Your key", "API key kamu") });
 	const save = make("button", { type: "submit", className: "plain", textContent: say("Save", "Simpan") });
 	const form = make("form", { className: "row" }, key, save);
 	form.addEventListener("submit", (event) => {
@@ -146,7 +146,7 @@ function wordsCard(state, again) {
 	});
 	return card(
 		title,
-		say("This computer listens by itself. With a key of one of these it is quicker, and the sound of a recording goes there.", "Komputer ini mendengarkan sendiri. Dengan kunci dari salah satu layanan ini lebih cepat, dan suara rekamannya dikirim ke sana."),
+		say("This computer listens by itself. With a key of one of these it is quicker, and the sound of a recording goes there.", "Komputer ini mendengarkan sendiri. Dengan API key salah satu layanan ini lebih cepat, tapi suara rekamannya dikirim ke sana."),
 		form,
 		line,
 		whereKeys(say),
@@ -203,7 +203,7 @@ export async function showSetup(place, { alone, connect, own }) {
 			say("On this computer", "Di komputer ini"), "",
 			...(tools ?? []).map((one) => toolRow(one, () => again())),
 			...(setup ? [row(!!setup.cookies.browser, say("Logins for videos", "Login buat video"), setup.cookies.browser ? nameOf(setup.cookies.browser) : say("No browser. Most videos need none.", "Tanpa browser. Kebanyakan video tidak butuh."))] : []),
-			row(!!ai, say("An AI", "AI"), ai ? say(`${ai.name || "An AI app"}, last heard ${ago(ai.at, agent.now)}`, `${ai.name || "Aplikasi AI"}, terakhir terdengar ${ago(ai.at, agent.now)}`) : say("None connected. It edits your projects while you watch.", "Belum terhubung. AI mengedit proyekmu sambil kamu lihat."), connect("plain")),
+			row(!!ai, say("An AI", "AI"), ai ? say(`${ai.name || "An AI app"}, last active ${ago(ai.at, agent.now)}`, `${ai.name || "Aplikasi AI"}, terakhir aktif ${ago(ai.at, agent.now)}`) : say("None connected. It edits your projects while you watch.", "Belum terhubung. AI mengedit proyekmu sambil kamu lihat."), connect("plain")),
 			...(words ? [row(true, say("Words from sound", "Suara jadi teks"), words.by ? say(`${words.name} listens`, `${words.name} yang mendengarkan`) : say("This computer listens", "Komputer ini yang mendengarkan"))] : []),
 		);
 		list.firstChild.replaceWith(make("div", { className: "row" }, make("h2", { className: "what", textContent: list.firstChild.textContent }), check));

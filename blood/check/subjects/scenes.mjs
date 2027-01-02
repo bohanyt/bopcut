@@ -81,7 +81,7 @@ export default async function (page, check) {
 		);
 	});
 	await check("a picture and a text share a 3D scene from the menu, in both languages, and its camera opens with its own settings", async () => {
-		for (const [lang, name, back] of [["en", "Put in a 3D scene", "3D"], ["id", "Gabungkan ke adegan 3D", "3D"]]) {
+		for (const [lang, name, back] of [["en", "Put in a 3D scene", "3D"], ["id", "Gabungkan ke scene 3D", "3D"]]) {
 			await page.openProject(SAMPLE);
 			await page.setStyle("capcut", lang);
 			await page.readZoom();

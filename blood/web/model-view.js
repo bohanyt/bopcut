@@ -203,10 +203,10 @@ export async function openModel(key) {
 	reset.textContent = say("From the front", "Dari depan");
 	add.textContent = say("Add", "Tambah");
 	names.ariaLabel = say("Animation", "Animasi");
-	canvas.ariaLabel = `${file.info.name}. ${say("Drag or use the arrow keys to turn it, scroll or press + and - to zoom", "Seret atau tekan panah untuk memutar, scroll atau tekan + dan - untuk zoom")}`;
+	canvas.ariaLabel = `${file.info.name}. ${say("Drag or use the arrow keys to turn it, scroll or press + and - to zoom", "Tarik atau tekan panah untuk memutar, scroll atau tekan + dan - untuk zoom")}`;
 	box.ariaLabel = `${say("View 3D model", "Lihat model 3D")}: ${file.info.name}`;
 	play.hidden = names.hidden = true;
-	why(say("Opening", "Sedang dibuka"));
+	why(say("Opening", "Membuka"));
 	openOver(box, true);
 	standOver(box);
 	box.focus({ preventScroll: true });

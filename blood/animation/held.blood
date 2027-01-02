@@ -25,7 +25,7 @@ priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     for id in ids {
         let old = s.clip(id) ?? continue
         need_shown(old)?
-        if old.content is .Graphic(kind) { if kind == "camera3d" { fail stop("\"${id}\" is a camera of a 3D scene. Send model.camera with \"held\".").told("This is a camera of the 3D scene. Hold it in the 3D tab.", "Ini kamera adegan 3D. Aturnya di tab 3D.") } }
+        if old.content is .Graphic(kind) { if kind == "camera3d" { fail stop("\"${id}\" is a camera of a 3D scene. Send model.camera with \"held\".").told("This is a camera of the 3D scene. Hold it in the 3D tab.", "Ini kamera scene 3D. Aturnya di tab 3D.") } }
         let now = if from_video { "video" } else { like.clone() ?? held_now(old) }
         if now == "none" && like.is_none() && !from_video { fail stop("\"${id}\" isn't held by hand yet. Send \"like\" with calm, walk, run or jolt.") }
         if when.is_some() && now != "jolt" { fail stop("\"at\" is the second of the clip a jolt comes at. Send it with \"like\":\"jolt\".") }
@@ -42,7 +42,7 @@ priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             if strength is .Some(x) { new.params.set("held.strength", .Number(x)) }
             if smooth is .Some(x) { new.params.set("held.smooth", .Number(x)) }
             if fill {
-                if has_scale_keys(old) { fail stop("The size of \"${id}\" has keyframes. Make those larger with animation.keys, or clear them first.").told("The size of this clip has keyframes. Clear them first.", "Ukuran klip ini punya keyframe. Hapus dulu.") }
+                if has_scale_keys(old) { fail stop("The size of \"${id}\" has keyframes. Make those larger with animation.keys, or clear them first.").told("The size of this clip has keyframes. Clear them first.", "Ukuran klip ini punya keyframe. Hapus keyframe-nya dulu.") }
                 let zoom = picture.zoom_for_hand(new, frame_of(p, s))
                 for key in SCALES {
                     let size = new.params.number(key) ?? 1.0

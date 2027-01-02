@@ -9,7 +9,7 @@ const at = (query = "") => new URL(`../elsewhere${query}`, import.meta.url);
 export async function askElsewhere(query, message) {
 	const asked = fetch(at(query), message ? { method: "POST", body: JSON.stringify(message) } : { cache: "no-store" });
 	const answer = await asked.then((response) => response.json()).catch(() => ({ ok: false }));
-	return answer.why ? { ...answer, why: inWords(answer.why) } : answer.ok ? answer : { why: say("The editor does not answer", "Editornya tidak menjawab") };
+	return answer.why ? { ...answer, why: inWords(answer.why) } : answer.ok ? answer : { why: say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?") };
 }
 
 /** Hears how far the copying of a project is, `hear({ files, bytes, done, copied })`, until it is over. Answers what lies there still. */
@@ -35,7 +35,7 @@ async function follow(id, hear) {
 const shareOf = ({ copied, bytes }) => `${bytes ? Math.min(99, Math.floor((copied / bytes) * 100)) : 0}%`;
 /** What a line says, and what its button does next. */
 export const textOf = ({ bytes, copying }) => (copying ? say(`Copying… ${shareOf(copying)}`, `Menyalin… ${shareOf(copying)}`) : say(`On another disk: ${sizeOf(bytes)}`, `Di disk lain: ${sizeOf(bytes)}`));
-export const pressOf = ({ copying }) => (copying ? say("Stop", "Berhenti") : say("Copy the files here", "Salin filenya ke sini"));
+export const pressOf = ({ copying }) => (copying ? say("Stop", "Stop") : say("Copy the files here", "Salin filenya ke sini"));
 
 /**
  * What is known of projects, by their ids. `changed(id)` is called when it is another, `over(id, why)` when a copying ended:

@@ -88,7 +88,7 @@ test "a tile let go over the timeline goes on the clip under it" {
     assert done(mut c, cut) == "ok Set transition" && parts_of(c.project.scenes[0], "you").len() == 1
     // Beside the clips a look has nothing to go on, and an effect is a layer.
     let beside = message(c.project, "drop", r#"{"key":"look:warm","at":2280000,"track":"main","lang":"id"}"#)
-    assert done(mut c, beside) == "Pilih klipnya dulu."
+    assert done(mut c, beside) == "Pilih klip dulu."
     let layer = message(c.project, "drop", r#"{"key":"effect:grain","at":2280000,"track":""}"#)
     assert done(mut c, layer) == "ok Add effect"
     let none = message(c.project, "drop", r#"{"key":"cut:wipe","at":0,"track":"boxes"}"#)

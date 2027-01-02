@@ -120,10 +120,10 @@ priv fn unswapped(why: timeline.Refusal, s: project.Scene) -> animation.Stop {
 priv fn new_file(ask: std.json.DocNode) -> NewFile fails { animation.Stop } {
     let media = animation.field_text(ask, "media")? ?? ""
     if media.is_empty() { fail animation.stop("Send \"media\" with the id of the new file, as {\"clip\":\"a1\",\"media\":\"m2\"}: media.list has the ids.") }
-    let kind = animation.field_text(ask, "kind")? ?? fail animation.stop("There is no file \"${media}\". media.list has the ids, and media.add brings a file in by its \"path\".").told("This file isn't in the project. Import it first.", "File ini tidak ada di proyek. Impor dulu.")
+    let kind = animation.field_text(ask, "kind")? ?? fail animation.stop("There is no file \"${media}\". media.list has the ids, and media.add brings a file in by its \"path\".").told("This file isn't in the project. Import it first.", "File ini tidak ada di proyek. Import dulu.")
     if kind == "sound" { kind = "audio" }
-    if kind == "model" { fail animation.stop("\"${media}\" is a 3D model, which can't take the place of another file: model.add puts it on the timeline.").told("A 3D model can't replace a clip. Drag it onto the timeline.", "Model 3D tidak bisa menggantikan klip. Seret ke timeline.") }
-    if kind != "video" && kind != "image" && kind != "audio" { fail animation.stop("\"${media}\" is of the kind ${kind}, which no clip shows. Send a video, an image or a sound.").told("Only a video, a picture or a sound can replace a clip.", "Hanya video, gambar, atau suara yang bisa menggantikan klip.") }
+    if kind == "model" { fail animation.stop("\"${media}\" is a 3D model, which can't take the place of another file: model.add puts it on the timeline.").told("A 3D model can't replace a clip. Drag it onto the timeline.", "Model 3D tidak bisa menggantikan klip. Tarik ke timeline.") }
+    if kind != "video" && kind != "image" && kind != "audio" { fail animation.stop("\"${media}\" is of the kind ${kind}, which no clip shows. Send a video, an image or a sound.").told("Only a video, a picture or a sound can replace a clip.", "Cuma video, gambar, atau suara yang bisa menggantikan klip.") }
     let length: Option<tempo.Time> = .None
     if kind != "image" {
         let x = animation.number_in(ask, "length", 0.0, 1000000.0)? ?? fail animation.stop("How long \"${media}\" is isn't known. Send its \"length\" in seconds along.").told("The length of this file isn't known yet. Wait until it has loaded, then try again.", "Panjang file ini belum diketahui. Tunggu sampai termuat, lalu coba lagi.")
@@ -207,13 +207,13 @@ priv fn need_fitting(c: project.Clip, new: NewFile) fails { animation.Stop } {
     let is_model = c.params.entries_view().any({ e => e.key.starts_with("model") })
     if !(c.content is .Video(_) | .Image(_) | .Sound(_)) || is_model {
         let what = if is_model { "a 3D model" } else { c.content.a_kind() }
-        fail animation.stop("\"${c.id}\" is ${what}, and only a video, an image or a sound shows a file that can be another one. Delete it and place the file there.").told("Only a video, a picture or a sound can be replaced. Select one of those.", "Hanya video, gambar, atau suara yang bisa diganti. Pilih salah satunya.")
+        fail animation.stop("\"${c.id}\" is ${what}, and only a video, an image or a sound shows a file that can be another one. Delete it and place the file there.").told("Only a video, a picture or a sound can be replaced. Select one of those.", "Cuma video, gambar, atau suara yang bisa diganti. Pilih salah satunya.")
     }
     if c.content is .Sound(_) {
         if new.kind == "image" { fail animation.stop("\"${c.id}\" is a sound and \"${new.media}\" is an image, which nobody hears. Send a sound or a video, or the id of a clip in the picture.").told("A picture can't replace a sound. Pick a sound or a video.", "Gambar tidak bisa menggantikan suara. Pilih suara atau video.") }
         return
     }
-    if new.kind == "audio" { fail animation.stop("\"${new.media}\" is a sound and \"${c.id}\" is ${c.content.a_kind()}, so nothing would be seen. To hear it there too send {\"do\":\"place\",\"media\":\"${new.media}\",\"start\":${animation.sec(c.start)}}, or send the id of a sound clip.").told("A sound can't replace a picture. Drag it onto a sound track.", "Suara tidak bisa menggantikan gambar. Seret ke trek suara.") }
+    if new.kind == "audio" { fail animation.stop("\"${new.media}\" is a sound and \"${c.id}\" is ${c.content.a_kind()}, so nothing would be seen. To hear it there too send {\"do\":\"place\",\"media\":\"${new.media}\",\"start\":${animation.sec(c.start)}}, or send the id of a sound clip.").told("A sound can't replace a picture. Drag it onto a sound track.", "Suara tidak bisa menggantikan gambar. Tarik ke track suara.") }
 }
 
 /// A file that has less than the clip shows, and what works.

@@ -143,7 +143,7 @@ export function templateItems(key) {
 	if (!one) return [];
 	return [
 		// Who gives the file to somebody gives these too.
-		[one.plays ? say("Download with its files", "Unduh beserta filenya") : say("Download", "Unduh"), () => giving(give(one))],
+		[one.plays ? say("Download with its files", "Download beserta filenya") : say("Download", "Download"), () => giving(give(one))],
 		[say("Rename", "Ganti nama"), () => rename(one)],
 		[say("Delete", "Hapus"), () => remove(one)],
 	];
@@ -169,7 +169,7 @@ function rename({ id, name: was }) {
 	if (isOpen()) return;
 	const name = make("input", { type: "text", id: "template-name", maxLength: 80, value: was, autocomplete: "off", ariaLabel: say("Name", "Nama") });
 	const why = make("p", { className: "why", role: "status" });
-	const { form, shut } = windowOf(surface, say("Rename template", "Ganti nama template"), [name, why], [buttonOf(say("Cancel", "Batal"), () => shut()), buttonOf(say("Rename", "Ganti"), null, "submit")]);
+	const { form, shut } = windowOf(surface, say("Rename template", "Ganti nama template"), [name, why], [buttonOf(say("Cancel", "Batal"), () => shut()), buttonOf(say("Rename", "Ganti nama"), null, "submit")]);
 	form.addEventListener("submit", async (event) => {
 		event.preventDefault();
 		try {

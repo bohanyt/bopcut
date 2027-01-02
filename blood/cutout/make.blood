@@ -17,7 +17,7 @@ priv const SPARE: f64 = 0.5
 priv fn need_picture(c: project.Clip) fails { animation.Stop } {
     if c.content is .Video(_) | .Image(_) { return }
     let say = if c.content is .Compound { .. } { "\"${c.id}\" is a compound clip. Cut out the clip in it: send \"scene\" with the scene it shows, and that clip's id." } else { "\"${c.id}\" is ${c.content.a_kind()} and has no background. Send the id of a video or an image." }
-    fail animation.stop(say).told("Only a video or a picture has a background to cut away. Select one.", "Hanya video atau gambar yang latarnya bisa dihapus. Pilih salah satunya.")
+    fail animation.stop(say).told("Only a video or a picture has a background to cut away. Select one.", "Cuma video atau gambar yang latarnya bisa dipotong. Pilih salah satunya.")
 }
 
 priv fn numbers_in(ask: std.json.DocNode, key: str) -> Vec<f64> fails { animation.Stop } {
@@ -102,7 +102,7 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     // To show again what is there takes no waiting, also when a part is missing.
     let is_back = on == .Some(true) && !picture.masks_kept(new).is_empty()
     if given.is_none() && !is_back && is_people(new) && left.is_some() && !has_people(ask) {
-        fail animation.stop("No program that finds people is installed here. A box around the person does it too: {\"do\":\"cutout.make\",\"clip\":\"${old.id}\",\"box\":[0.3,0.1,0.2,0.8],\"at\":${animation.sec(old.start)}}.").told("No program that finds people is installed here. Draw a box around the person.", "Belum ada program yang bisa mencari orang di sini. Gambar kotak di sekeliling orangnya.")
+        fail animation.stop("No program that finds people is installed here. A box around the person does it too: {\"do\":\"cutout.make\",\"clip\":\"${old.id}\",\"box\":[0.3,0.1,0.2,0.8],\"at\":${animation.sec(old.start)}}.").told("Nothing here finds people by itself yet. Draw a box around them.", "Di sini belum bisa mencari orang otomatis. Gambar kotak di sekeliling orangnya.")
     }
     if given.is_none() && !is_back && left is .Some(gap) { return wanted(ask, s, new, gap)? }
     let v = feature.Values.new()
@@ -177,7 +177,7 @@ priv fn wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, gap: (f
         let most = if box.is_some() { LONGEST_PICK } else if is_people(c) { LONGEST_PEOPLE } else { LONGEST }
         if long > most {
             let minutes = animation.num(most / 60.0)
-            fail animation.stop("That is ${animation.num(long)} s of the file, and at most ${animation.num(most)} s are cut out at a time. Split \"${c.id}\" first and send each part.").told("At most ${minutes} minutes at a time. Split the clip first.", "Paling lama ${minutes} menit sekali jalan. Potong klipnya dulu.")
+            fail animation.stop("That is ${animation.num(long)} s of the file, and at most ${animation.num(most)} s are cut out at a time. Split \"${c.id}\" first and send each part.").told("At most ${minutes} minutes at a time. Split the clip first.", "Paling lama ${minutes} menit sekali jalan. Bagi klipnya dulu.")
         }
     }
     let send = feature.Values.new()

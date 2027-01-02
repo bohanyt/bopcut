@@ -288,7 +288,7 @@ export default async function (first, check, { steps }) {
 			if (x < 0 || x + width > 390) throw Error(`"${await one.textContent()}" is not on the screen`);
 		}
 		follows(await clips(phone));
-		await press("Batalkan semua");
+		await press("Undo semua");
 		await isAgain(phone, old);
 		phone.noErrors();
 		await phone.close();

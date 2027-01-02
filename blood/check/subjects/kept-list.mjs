@@ -101,7 +101,7 @@ export default async function (_, check, { steps }) {
 		await line("From a file").getByRole("button", { name: "Delete: From a file" }).click();
 		equal(await tab.locator("#projects li .label", { hasText: "for good?" }).textContent(), "Delete From a file for good?", "the question");
 		await page.look("question");
-		await tab.locator("#projects li").getByRole("button", { name: "Keep", exact: true }).click();
+		await tab.locator("#projects li").getByRole("button", { name: "Cancel", exact: true }).click();
 		equal((await names()).length, 2, "projects after Keep");
 		await line("From a file").hover();
 		await line("From a file").getByRole("button", { name: "Delete: From a file" }).click();

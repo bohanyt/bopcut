@@ -107,7 +107,7 @@ export function briefPanel() {
 		other.firstChild.textContent = say("This was changed elsewhere while you were typing. What is saved now:", "Isian ini diubah di tempat lain saat kamu mengetik. Yang tersimpan sekarang:");
 		theirs.textContent = here.theirs || say("(empty)", "(kosong)");
 		take.textContent = say("Use the saved one", "Pakai yang tersimpan");
-		mine.textContent = say("Keep mine", "Tetap pakai punyaku");
+		mine.textContent = say("Keep mine", "Pakai punyaku");
 		heading.textContent = say("Sources", "Sumber");
 		none.textContent = say("No sources yet: add links, documents or notes your AI should use.", "Belum ada sumber: tambahkan link, dokumen, atau catatan yang perlu dipakai AI kamu.");
 		none.hidden = here.sources.length > 0;
@@ -151,7 +151,7 @@ export function briefPanel() {
 		full.textContent = say("The brief is full. Remove some sources to add more.", "Brief sudah penuh. Hapus beberapa sumber untuk menambah.");
 		add.disabled = isFull || !here.there || !value.value?.trim();
 		remark.ariaLabel = say("Remark", "Keterangan");
-		remark.placeholder = say("Remark, for example: only 12:30–14:00", "Keterangan, contoh: hanya 12:30–14:00");
+		remark.placeholder = say("Remark, for example: only 12:30–14:00", "Keterangan, contoh: cuma 12:30–14:00");
 		more.textContent = say("+ remark", "+ keterangan");
 		more.hidden = !remark.hidden;
 	}
@@ -159,7 +159,7 @@ export function briefPanel() {
 	function fieldFor(kind) {
 		if (kind === "file") {
 			const names = [...new Set(media.all().map(({ info }) => info.name))];
-			if (!names.length) return make("p", { className: "quiet", textContent: say("This project has no files yet: import some under Media first.", "Proyek ini belum punya file: impor dulu di Media.") });
+			if (!names.length) return make("p", { className: "quiet", textContent: say("This project has no files yet: import some under Media first.", "Proyek ini belum punya file: import dulu di Media.") });
 			return make("select", {}, make("option", { value: "", textContent: say("Choose a file of this project", "Pilih file dari proyek ini") }), ...names.map((name) => make("option", { value: name, textContent: name })));
 		}
 		if (kind === "document") return make("textarea", { rows: 3, maxLength: 50000, placeholder: say("Paste the text of an article, a transcript or your notes.", "Tempel teks artikel, transkrip, atau catatanmu.") });

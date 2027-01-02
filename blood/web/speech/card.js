@@ -104,11 +104,11 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 		const before = models.find(({ id, ready }) => ready && id === recall());
 		if (before) return before.id;
 		const names = {
-			small: [say("Better", "Lebih teliti"), ""],
-			base: [say("Smaller download", "Unduhan lebih kecil"), say("Much weaker in Indonesian", "Jauh lebih lemah untuk bahasa Indonesia")],
+			small: [say("Better", "Lebih bagus"), ""],
+			base: [say("Smaller download", "Download lebih kecil"), say("Much weaker in Indonesian", "Jauh lebih lemah untuk bahasa Indonesia")],
 		};
 		const can = models.filter(({ ready, offered }) => ready || offered);
-		if (!can.length) throw Error(say("There is no speech model to fetch yet.", "Model ucapan belum bisa diunduh."));
+		if (!can.length) throw Error(say("There is no speech model to fetch yet.", "Model ucapan belum bisa di-download."));
 		return new Promise((done) => {
 			open(say("Captions from speech", "Caption dari ucapan"), () => done(null));
 			gives = () => done(null);
@@ -121,7 +121,7 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 				const size = ready ? say("here already", "sudah ada") : megabytes(bytes);
 				group.append(make("label", {}, pick, make("span", {}, `${name}, ${size}`), ...(but ? [make("span", { className: "quiet", textContent: but })] : [])));
 			}
-			body.append(make("p", { textContent: say("The speech model is fetched once. After that everything runs on this computer.", "Model ucapan diunduh sekali. Setelah itu semuanya jalan di komputer ini.") }), group);
+			body.append(make("p", { textContent: say("The speech model is fetched once. After that everything runs on this computer.", "Model ucapan di-download sekali. Setelah itu semuanya jalan di komputer ini.") }), group);
 			const picked = () => group.querySelector("input:checked").value;
 			if (keys)
 				body.append(
@@ -143,7 +143,7 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 			}, true);
 			const name = () => {
 				const { bytes, ready, site } = can.find(({ id }) => id === picked());
-				go.textContent = ready ? say("Listen now", "Dengarkan sekarang") : say(`Fetch ${megabytes(bytes)} from ${site}`, `Unduh ${megabytes(bytes)} dari ${site}`);
+				go.textContent = ready ? say("Listen now", "Dengarkan sekarang") : say(`Fetch ${megabytes(bytes)} from ${site}`, `Download ${megabytes(bytes)} dari ${site}`);
 			};
 			group.addEventListener("change", name);
 			name();
@@ -155,13 +155,13 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 	async function listen({ hear, language, names }, model) {
 		const run = {};
 		open(say("Listening", "Mendengarkan"), () => run.stop?.());
-		const line = make("p", { className: "line", textContent: say("Getting ready", "Bersiap") });
+		const line = make("p", { className: "line", textContent: say("Getting ready", "Menyiapkan") });
 		line.setAttribute("role", "status");
 		const time = make("p", { className: "quiet" });
 		const bar = make("progress", { max: 1, value: 0, ariaLabel: say("Listening", "Mendengarkan") });
 		const words = make("p", { className: "words" });
 		body.append(line, bar, time, words);
-		foot.append(button(say("Stop", "Hentikan"), () => run.stop?.()));
+		foot.append(button(say("Stop", "Stop"), () => run.stop?.()));
 		const about = speech.about(hear, model);
 		const minutes = (seconds) =>
 			seconds < 50 ? say("Less than a minute left", "Kurang dari semenit lagi") : say(`About ${Math.round(seconds / 60) || 1} min left`, `Sekitar ${Math.round(seconds / 60) || 1} menit lagi`);
@@ -172,7 +172,7 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 		const told = (state) => {
 			if (state.stage === "model") {
 				share(state.part ?? 0);
-				line.textContent = say(`Fetching the speech model: ${Math.floor((state.part ?? 0) * 100)}%`, `Mengunduh model ucapan: ${Math.floor((state.part ?? 0) * 100)}%`);
+				line.textContent = say(`Fetching the speech model: ${Math.floor((state.part ?? 0) * 100)}%`, `Download model ucapan: ${Math.floor((state.part ?? 0) * 100)}%`);
 				time.textContent = state.left > 0 ? minutes(state.left) : "";
 			} else if (state.stage === "start") {
 				share(0);

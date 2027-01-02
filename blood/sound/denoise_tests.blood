@@ -23,7 +23,7 @@ test "the noise of each file is listened to once, and then it is one step" {
 test "a file without a steady noise stays as it is, and says so" {
     let c = talk()
     assert send(mut c, "denoise", r#"{"clip":"song","floor":{"tune":null}}"#) == "No steady noise is heard under it, so nothing changes."
-    assert send(mut c, "denoise", r#"{"clip":"song","lang":"id","floor":{"tune":null}}"#).starts_with("Tidak terdengar derau")
+    assert send(mut c, "denoise", r#"{"clip":"song","lang":"id","floor":{"tune":null}}"#).starts_with("Tidak ada noise yang terdengar")
     assert send(mut c, "denoise", "{\"clips\":\"all\",\"amount\":9,\"floor\":{\"rec\":\"$ROOM\",\"tune\":null}}") == r#"ok {"clips":["a","b","song"],"quiet":["song"]}"#
     assert settings(c.project, "a", "noiseA") == "noiseAmount 9" && settings(c.project, "song", "") == ""
 }

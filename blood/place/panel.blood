@@ -69,16 +69,16 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
         sheet.title("lines", "Align", "Ratakan")
         for x in LINES_UP { sheet.button("align:${x.0}", x.1, x.2, sized || is_middle(x.0)) }
     }
-    sheet.title("mirrors", "Mirror", "Cerminkan")
+    sheet.title("mirrors", "Mirror", "Cermin")
     sheet.toggle("mirror", "Left to right", "Kiri-kanan", all_mirrored(s, ids, true))
     sheet.toggle("flip", "Top to bottom", "Atas-bawah", all_mirrored(s, ids, false))
     // In a 3D scene what is nearer covers what is behind it, whichever track it is on.
     if !s.is_3d() {
         let (up, down) = room_around(s, ids)
-        sheet.title("layers", "Layer", "Lapisan")
+        sheet.title("layers", "Layer", "Layer")
         sheet.button("layer:front", "Bring to front", "Ke paling depan", up)
-        sheet.button("layer:forward", "Bring forward", "Maju selapis", up)
-        sheet.button("layer:backward", "Send backward", "Mundur selapis", down)
+        sheet.button("layer:forward", "Bring forward", "Maju satu layer", up)
+        sheet.button("layer:backward", "Send backward", "Mundur satu layer", down)
         sheet.button("layer:back", "Send to back", "Ke paling belakang", down)
     }
     sheet.put("space", "room", "", feature.Values.new())

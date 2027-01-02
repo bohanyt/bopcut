@@ -54,7 +54,7 @@ test "a slider sets every selected clip as a person does, and undo gives the byt
     assert send(mut c, "set", r#"{"clip":"a","volume":-8}"#).starts_with("A person set ")
     // Let go where it was: no step, and no refusal.
     assert wrote(mut c, "a", "volume", "-7.5") == "same" && wrote(mut c, "a", "pitch", "3") == "same"
-    assert wrote(mut c, "a", "volume", "loud") == "This is no number." && wrote(mut c, "a", "volume", "99") == "ok" && settings(c.project, "a", "volume") == "volume 20"
+    assert wrote(mut c, "a", "volume", "loud") == "Type a number here." && wrote(mut c, "a", "volume", "99") == "ok" && settings(c.project, "a", "volume") == "volume 20"
     for _i in 0..5 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
 }
@@ -207,7 +207,7 @@ test "the volume gets keyframes at the playhead" {
     assert wrote_there(mut c, song, "volumeHere", 4.01, "-20") == "ok" && keys_line(c.project, "song") == "2:0 4:-20"
     // A new key on the way changes nothing that is heard.
     assert send(mut c, "press", there(song, "keyed volumeHere", 3.0)).starts_with("ok") && keys_line(c.project, "song") == "2:0 3:-10 4:-20"
-    assert wrote_there(mut c, song, "volumeHere", 3.0, "loud") == "This is no number." && wrote_there(mut c, song, "volumeHere", 20.0, "-3") == "The playhead is not on this clip."
+    assert wrote_there(mut c, song, "volumeHere", 3.0, "loud") == "Type a number here." && wrote_there(mut c, song, "volumeHere", 20.0, "-3") == "The playhead is not on this clip."
     for t in [2.0f64, 3.0] { assert send(mut c, "press", there(song, "keyed volumeHere", t)).starts_with("ok") }
     // The last one that goes leaves its volume.
     assert send(mut c, "press", there(song, "keyed volumeHere", 4.0)).starts_with("ok") && settings(c.project, "song", "volume") == "volume -20" && keys_line(c.project, "song") == "no keys"

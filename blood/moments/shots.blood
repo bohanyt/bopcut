@@ -16,9 +16,9 @@ priv struct Shot { at: tempo.Time, sure: f64 }
 /// The video "clip" names, when it may be cut.
 priv fn video_to_cut(s: project.Scene, id: str, is_id: bool) -> project.Clip fails { No } {
     let c = s.clip(id) ?? fail no(if is_id { "Klip ini sudah tidak ada." } else { "There is no clip \"${id}\". Send the \"clip\" of a video." })
-    if !(c.content is .Video(_)) { fail no(if is_id { "Hanya video yang bisa dibagi per shot." } else { "\"${id}\" is ${c.content.a_kind()}: only a video has shots." }) }
+    if !(c.content is .Video(_)) { fail no(if is_id { "Cuma video yang bisa dibagi per shot." } else { "\"${id}\" is ${c.content.a_kind()}: only a video has shots." }) }
     if c.links.transition_of.is_some() { fail no(if is_id { "Ini bagian dari transisi. Pilih klipnya." } else { "\"${id}\" is the part of a transition. Name the clip it belongs to." }) }
-    if is_locked(s, id) { fail no(if is_id { "Klip ini terkunci." } else { "Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is." }) }
+    if is_locked(s, id) { fail no(if is_id { "Klip ini dikunci." } else { "Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is." }) }
     c.to_owned()
 }
 

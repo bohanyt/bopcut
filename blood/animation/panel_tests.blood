@@ -53,7 +53,7 @@ test "the settings show what the selected clip can, and nothing without one" {
     let said = match message(c.project, "panel", asked(r#""hook""#, 120000, "")) { .Says { values, .. } => values.clone(), _ => "" }
     assert said.contains("typewriter") && said.contains("\"Masuk\"") == false
     let id = match message(c.project, "panel", r#"{"place":"settings","clips":["hook"],"at":0,"lang":"id"}"#) { .Says { values, .. } => values.clone(), _ => "" }
-    assert id.contains("\"Masuk\"") && id.contains("Mesin tik")
+    assert id.contains("\"Masuk\"") && id.contains("Mesin ketik")
 }
 
 /// The panel of the dot at its first keyframe, for a person who kept these curves.

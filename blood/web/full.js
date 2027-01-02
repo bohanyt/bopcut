@@ -43,7 +43,7 @@ async function begin(one) {
 	try {
 		await tell(one);
 	} catch (error) {
-		if (of && all.get(one.id) === one) missed(one, error.name === "TypeError" ? say("The server can't be reached.", "Server tidak bisa dihubungi.") : error.message);
+		if (of && all.get(one.id) === one) missed(one, error.name === "TypeError" ? say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?") : error.message);
 		return;
 	}
 	follow();

@@ -42,7 +42,7 @@ export function showConnect(at, now = "") {
 		part(server, copied(address, server), copied(JSON.stringify({ mcpServers: { bopcut: { type: "http", url: address } } }), say("settings", "pengaturan"))),
 		part(
 			say("If it is a chat app on the desktop", "Kalau itu aplikasi chat di desktop"),
-			make("p", {}, make("a", { href: new URL("../bopcut.mcpb", import.meta.url).href, download: "bopcut.mcpb", textContent: say("Download the extension", "Unduh ekstensinya") }), say(", then open the file with that app.", ", lalu buka filenya dengan aplikasi itu.")),
+			make("p", {}, make("a", { href: new URL("../bopcut.mcpb", import.meta.url).href, download: "bopcut.mcpb", textContent: say("Download the extension", "Download ekstensinya") }), say(", then open the file with that app.", ", lalu buka filenya dengan aplikasi itu.")),
 		),
 		make("footer", {}, close),
 	);

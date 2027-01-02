@@ -48,7 +48,7 @@ priv fn stabilize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     for id in ids {
         let old = s.clip(id) ?? continue
         if old.content is .Sound(_) { fail animation.stop("\"${id}\" is a sound and has no picture to keep steady. Send the id of a video.").told("A sound has no picture to keep steady. Select a video.", "Suara tidak punya gambar. Pilih video.") }
-        if !(old.content is .Video(_)) { fail animation.stop("\"${id}\" is ${old.content.a_kind()} and plays no file. Send the id of a video.").told("Only a video can be kept steady. Select one.", "Hanya video yang bisa distabilkan. Pilih videonya.") }
+        if !(old.content is .Video(_)) { fail animation.stop("\"${id}\" is ${old.content.a_kind()} and plays no file. Send the id of a video.").told("Only a video can be kept steady. Select one.", "Cuma video yang bisa distabilkan. Pilih videonya.") }
         let new = old.to_owned()
         if !on {
             for key in [STEADY, EDGES, WAY, WAY_OF, ENLARGED, MOVES] { animation.drop_param(mut new, key) }
@@ -148,7 +148,7 @@ priv fn steady_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>
     sheet.choice("steady", "Stabilize", "Stabilkan", now, [animation.item(x.0, x.1, x.2) for x in STRENGTHS])
     if now == "none" { return }
     let hides = animation.same_of(s, ids) { c => if c.params.flag(EDGES) ?? true { "on" } else { "off" } }
-    sheet.toggle("steadyEdges", "Zoom in to hide the edges", "Perbesar supaya tepinya tidak terlihat", hides == "on")
+    sheet.toggle("steadyEdges", "Zoom in to hide the edges", "Perbesar supaya tepinya hilang", hides == "on")
 }
 
 /// A strength that was chosen, "none" for off, or "" for the other way with the edges. A video that was not measured

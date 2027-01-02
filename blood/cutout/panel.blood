@@ -19,7 +19,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if ids.is_empty() { return sheet.reply() }
     sheet.title("background", "Background", "Latar")
     if ids.len() > 1 {
-        if ids.any({ id => if s.clip(id) is .Some(c) { picture.masks_kept(c).is_empty() } else { true } }) { sheet.hint("one", "Select one clip to cut it out", "Pilih satu klip untuk memotongnya") } else {
+        if ids.any({ id => if s.clip(id) is .Some(c) { picture.masks_kept(c).is_empty() } else { true } }) { sheet.hint("one", "Select one clip to cut it out", "Pilih satu klip untuk memotong latarnya") } else {
             sheet.toggle("away", "Cut away", "Dihapus", ids.all({ id => if s.clip(id) is .Some(c) { is_away(c) } else { false } }))
             outline_panel(mut sheet, p, s, ids, animation.playhead(ask)?)
         }
@@ -32,7 +32,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         outline_panel(mut sheet, p, s, ids, animation.playhead(ask)?)
         if picture.unmasked(c) is .Some(gap) {
             let seconds = std.f64.ceil(gap.1 - gap.0).to_u64()
-            sheet.hint("left", "${seconds} s of this clip are not cut out yet", "${seconds} dtk klip ini belum dipotong")
+            sheet.hint("left", "${seconds} s of this clip are not cut out yet", "Latar ${seconds} dtk klip ini belum dipotong")
             sheet.button("cut", "Cut out the rest", "Potong sisanya", true)
         }
         sheet.button("under", "Text behind it", "Teks di belakangnya", picture.unmasked(c).is_none())
@@ -46,12 +46,12 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         area.text("side", said_box(b, " "))
         let label = sheet.say("Drag the box around one whole character, person or thing", "Geser kotaknya mengelilingi satu karakter, orang, atau benda utuh")
         sheet.put("area", "area", label, area)
-        sheet.button("cut", "Cut out", "Potong", true)
+        sheet.button("cut", "Cut out", "Potong latar", true)
         sheet.button("unpick", "Remove the box", "Hapus kotaknya", true)
         return sheet.reply()
     }
-    sheet.button("cut", "Cut out characters", "Potong karakter", true)
-    if has_people(ask) { sheet.button("people", "Cut out people", "Potong orang", true) }
+    sheet.button("cut", "Cut out characters", "Potong latar di belakang karakter", true)
+    if has_people(ask) { sheet.button("people", "Cut out people", "Potong latar di belakang orang", true) }
     sheet.hint("characters", "Anime characters and VTubers. For a person or a thing, draw a box.", "Karakter anime dan VTuber. Untuk orang atau benda, gambar kotak.")
     sheet.button("pick", "Draw a box", "Gambar kotak", true)
     sheet.reply()

@@ -36,9 +36,9 @@ export const whyNot = ({ kind, message }) =>
 /** Why a project file can't be opened, by what `unpack` says. */
 export const whyNoProject = ({ kind, message }) =>
 	message === "cut"
-		? say("it ends too early, so it was not copied or downloaded whole", "file-nya terpotong, jadi belum tersalin atau terunduh utuh")
+		? say("it ends too early, so it was not copied or downloaded whole", "filenya terpotong, jadi belum tersalin atau ter-download utuh")
 		: ({
-				damage: say("it is no project file, or it is damaged", "ini bukan file proyek, atau file-nya rusak"),
+				damage: say("it is no project file, or it is damaged", "ini bukan file proyek, atau filenya rusak"),
 				before: say("an older version made it. Open it in the installed version", "ini dari versi lama. Buka di versi yang dipasang"),
 				newer: say("a newer version made it", "ini dari versi yang lebih baru"),
 			}[kind] ?? message);

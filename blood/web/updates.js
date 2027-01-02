@@ -108,7 +108,7 @@ export async function changing({ told = false } = {}) {
 	if (isChanging || !hasUpdates) return;
 	isChanging = true;
 	box?.close();
-	page.line(say("Updating. Your changes stay.", "Memperbarui. Perubahanmu tetap ada."));
+	page.line(say("Updating. Your changes stay.", "Meng-update. Perubahanmu tetap ada."));
 	for (const until = Date.now() + PATIENCE; ; ) {
 		const state = await ask();
 		if (state?.taking) mine ??= state;
@@ -131,7 +131,7 @@ export async function changing({ told = false } = {}) {
 			break;
 		}
 		if (Date.now() > until) {
-			page.line(say("The editor does not answer. Open it again.", "Editornya tidak menjawab. Buka lagi editornya."));
+			page.line(say("bopcut doesn't answer. Open it again.", "bopcut tidak menjawab. Buka lagi."));
 			await sleep(5000);
 		}
 		await sleep(OFTEN);
@@ -141,7 +141,7 @@ export async function changing({ told = false } = {}) {
 }
 
 const WHAT = {
-	export: ["an export", "ekspor"],
+	export: ["an export", "export"],
 	recording: ["a recording", "rekaman"],
 	cutout: ["a cutout", "potong latar"],
 	speech: ["the captions", "caption"],
@@ -172,14 +172,14 @@ export function showUpdate({ back = false } = {}) {
 		textContent: isOlder
 			? say(
 					"This takes about ten seconds. A project that only this version can open stays as it is, and the list offers it as it was before the update.",
-					"Butuh sekitar sepuluh detik. Proyek yang cuma bisa dibuka versi ini tetap utuh, dan daftar proyek menawarkan isinya sebelum diperbarui.",
+					"Butuh sekitar sepuluh detik. Proyek yang cuma bisa dibuka versi ini tetap utuh, dan daftar proyek menawarkan isinya sebelum di-update.",
 				)
 			: say("This takes about ten seconds. Your project opens again where you were.", "Butuh sekitar sepuluh detik. Proyekmu terbuka lagi di tempat yang sama."),
 	});
 	const line = make("p", { className: "line" });
 	line.setAttribute("role", "status");
 	const later = make("button", { type: "button", className: "later" });
-	const yes = make("button", { type: "button", className: "yes", textContent: isOlder ? say("Use the one before", "Pakai yang sebelumnya") : say("Update", "Perbarui") });
+	const yes = make("button", { type: "button", className: "yes", textContent: isOlder ? say("Use the one before", "Pakai yang sebelumnya") : say("Update", "Update") });
 	const dialog = (box = make("dialog", { id: "update" }, title, ...news, about, line, make("footer", {}, later, yes)));
 	dialog.setAttribute("aria-labelledby", title.id);
 	const show = () => {
@@ -195,7 +195,7 @@ export function showUpdate({ back = false } = {}) {
 		if (!state) {
 			// Another page may have changed the editor since this one asked: then this one comes along.
 			const there = await ask();
-			if (!there) return void (line.textContent = say("The editor does not answer. Try again.", "Editornya tidak menjawab. Coba lagi."));
+			if (!there) return void (line.textContent = say("bopcut doesn't answer. Try again.", "bopcut tidak menjawab. Coba lagi."));
 			dialog.close();
 			return heard(there);
 		}
@@ -245,8 +245,8 @@ async function watch() {
 /** The sign for the head of a page: a part as the header has them, or none. */
 export function updateSign() {
 	if (!now?.waits && !now?.taking) return [];
-	const label = now.taking ? say("Waiting", "Menunggu") : say("Update", "Perbarui");
-	return [{ kind: "button", key: "update", label, says: say("Update the editor", "Perbarui editornya"), side: "", on: true }];
+	const label = now.taking ? say("Waiting", "Menunggu") : say("Update", "Update");
+	return [{ kind: "button", key: "update", label, says: say("Update the editor", "Update editornya"), side: "", on: true }];
 }
 
 /** What stands at the foot of the first page: which version this is, whether it looks for newer ones, and the way back. */
@@ -264,7 +264,7 @@ export function showEdition(place) {
 		line.textContent = say("Looking", "Mencari");
 		const state = await ask({ look: true });
 		again.disabled = false;
-		if (!state) return void (line.textContent = say("The editor does not answer.", "Editornya tidak menjawab."));
+		if (!state) return void (line.textContent = say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?"));
 		line.textContent = state.why ? `${say("Could not look", "Belum bisa mencari")}: ${inWords(state.why)}` : state.waits ? "" : say("This is the newest.", "Ini sudah yang terbaru.");
 		heard(state);
 	});

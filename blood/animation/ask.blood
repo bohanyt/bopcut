@@ -175,7 +175,7 @@ pub fn works_on(c: project.Clip, name: str) -> bool {
 pub fn works_on_all(s: project.Scene, ids: Vec<str>, name: str) -> bool { !ids.any({ id => if s.clip(id) is .Some(c) { !works_on(c, name) } else { false } }) }
 
 pub fn need_shown(c: project.Clip) fails { Stop } {
-    if !is_shown(c) { fail stop("The clip \"${c.id}\" is ${c.content.a_kind()} and has no place in the picture. Send the id of a video, an image, a text or a shape.").told("This clip has no picture. Select a video, an image, a text or a shape.", "Klip ini tidak punya gambar. Pilih video, gambar, teks, atau bentuk.") }
+    if !is_shown(c) { fail stop("The clip \"${c.id}\" is ${c.content.a_kind()} and has no place in the picture. Send the id of a video, an image, a text or a shape.").told("This clip has no picture. Select a video, a picture, a text or a shape.", "Klip ini tidak punya gambar. Pilih video, gambar, teks, atau bentuk.") }
 }
 
 pub fn is_text(c: project.Clip) -> bool { c.content is .Text(_) }

@@ -30,7 +30,7 @@ sealed class Waiting : Panel
 			Program.Log($"No sign: {error.Message}");
 		}
 		again = Made(Program.Say("Try again", "Coba lagi"), () => Again?.Invoke());
-		log = Made(Program.Say("Open the log", "Buka catatan"), OpenLog);
+		log = Made(Program.Say("Open the log", "Buka log"), OpenLog);
 	}
 
 	Button Made(string text, Action does)

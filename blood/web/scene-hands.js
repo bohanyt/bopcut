@@ -148,7 +148,7 @@ export function sceneHands(surface, player, place) {
 		told.hidden = !view;
 		showBar();
 		if (view) {
-			const lines = [bar.untold(), say("The export shows what the camera sees", "Hasil ekspor tetap dari kamera")].filter(Boolean);
+			const lines = [bar.untold(), say("The export shows what the camera sees", "Hasil export tetap dari kamera")].filter(Boolean);
 			if (told.dataset.lines !== lines.join("\n")) told.replaceChildren(...lines.map((line) => Object.assign(document.createElement("span"), { textContent: line })));
 			told.dataset.lines = lines.join("\n");
 		}

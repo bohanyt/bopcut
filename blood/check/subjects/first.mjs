@@ -201,7 +201,7 @@ export default async function (page, check) {
 			await tab.setViewportSize({ width: 390, height: 844 });
 			await tab.goto(home);
 			const tops = [];
-			for (const name of ["Projects", "From the agent", "Setup"]) {
+			for (const name of ["Projects", "From an AI", "Setup"]) {
 				await page.press(name);
 				await page.wait(200);
 				tops.push((await tab.locator('#tabs [role="tab"]').first().boundingBox()).y);
@@ -211,7 +211,7 @@ export default async function (page, check) {
 		});
 		await check("the first page says how an AI gets in, with this editor's own address", async () => {
 			await tab.goto(home);
-			await page.press("From the agent");
+			await page.press("From an AI");
 			await page.press("Connect your AI");
 			await tab.locator("#connect").waitFor();
 			const address = `${editor.at}/agent/mcp`;

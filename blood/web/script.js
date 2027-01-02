@@ -301,7 +301,7 @@ export function scriptCard(place, surface) {
 		card.ariaLabel = say("Script", "Naskah");
 		tools.hidden = types || isTold || !lines.length;
 		edit.hidden = types || isTold || !lines.length || (isWholeScript() && recordingNow() === "recording");
-		edit.textContent = say("Edit", "Ubah");
+		edit.textContent = say("Edit", "Edit");
 		edit.dataset.tip = say("Begins at this line. So does a double click on a line, and F2.", "Mulai dari baris ini. Klik dua kali di barisnya atau F2 juga bisa.");
 		back.hidden = types || isTold || !script.before;
 		back.textContent = say("Other script", "Naskah lain");
@@ -341,7 +341,7 @@ export function scriptCard(place, surface) {
 		const canAll = phase === "idle" && canReadAll();
 		all.hidden = !canAll && !(reads && !isLast);
 		all.textContent = reads ? say("Stop here", "Berhenti di sini") : said.size ? say("Record all again", "Rekam ulang semua") : say("Record all", "Rekam semua");
-		all.dataset.tip = reads ? say("Lines you did not read keep the voice they have.", "Baris yang belum dibaca tetap memakai suara yang ada.") : say("You read the whole script in one go, and the film follows.", "Kamu baca seluruh naskah sekaligus, dan filmnya mengikuti.");
+		all.dataset.tip = reads ? say("Lines you did not read keep the voice they have.", "Baris yang belum dibaca tetap memakai suara yang ada.") : say("You read the whole script in one go, and the video follows.", "Kamu baca seluruh naskah sekaligus, dan videonya mengikuti.");
 		file.hidden = !canAll;
 		file.textContent = say("Voice from a file", "Suara dari file");
 		file.dataset.tip = say("A recording of this script, by you or somebody else. You see what changes before it does.", "Rekaman naskah ini, suaramu atau orang lain. Perubahannya kamu lihat dulu.");
@@ -380,7 +380,7 @@ export function scriptCard(place, surface) {
 		cancel.textContent = say("Cancel", "Batal");
 		theirs.hidden = !isOther();
 		theirs.textContent = say("Open the new one", "Buka yang baru");
-		done.textContent = isOther() ? say("Keep mine", "Simpan punyaku") : say("Save", "Simpan");
+		done.textContent = isOther() ? say("Keep mine", "Pakai punyaku") : say("Save", "Simpan");
 		done.dataset.tip = "Ctrl+Enter";
 		done.disabled = !now?.text.trim() || repeated.length > 0;
 		card.style.setProperty("--letters", `${how.size}px`);

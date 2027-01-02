@@ -17,10 +17,10 @@ const WORDS = {
 	"reads-script": () => say("reading the script", "membaca naskah"),
 	looks: () => say("looking at frames", "melihat frame"),
 	files: () => say("searching your files", "mencari file kamu"),
-	words: () => say("reading what is said", "membaca ucapan"),
+	words: () => say("reading what is said", "membaca yang diucapkan"),
 	notes: () => say("reading your notes", "membaca catatanmu"),
 	voice: () => say("making narration", "membuat narasi"),
-	export: () => say("exporting", "mengekspor"),
+	export: () => say("exporting", "meng-export"),
 	guide: () => say("reading the guide", "membaca panduan"),
 	edits: () => say("editing the timeline", "mengedit timeline"),
 };
@@ -48,7 +48,7 @@ export function signOf({ ai, work }, now) {
 		const does = work.done === undefined ? (WORDS[work.what] ?? WORDS.edits)() : work.done ? say("changed the timeline", "mengubah timeline") : say("changes refused", "perubahan ditolak");
 		return [work.done === undefined ? "busy" : work.done ? "done" : "refused", `${nameOf(work)} · ${does}`, say(`Last on this video: ${nameOf(work)}, ${does}, ${ago(work.at)}.`, `Terakhir di video ini: ${nameOf(work)}, ${does}, ${ago(work.at)}.`)];
 	}
-	if (ai && now - ai.at < HERE) return ["connected", say(`${nameOf(ai)} connected`, `${nameOf(ai)} terhubung`), say(`${nameOf(ai)} is connected (last heard ${ago(ai.at)}).`, `${nameOf(ai)} terhubung (terakhir terdengar ${ago(ai.at)}).`)];
+	if (ai && now - ai.at < HERE) return ["connected", say(`${nameOf(ai)} connected`, `${nameOf(ai)} terhubung`), say(`${nameOf(ai)} is connected (last active ${ago(ai.at)}).`, `${nameOf(ai)} terhubung (terakhir aktif ${ago(ai.at)}).`)];
 	return ["none", say("Connect your AI", "Hubungkan AI kamu"), ""];
 }
 

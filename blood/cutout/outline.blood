@@ -35,7 +35,7 @@ priv fn cutout_on(c: project.Clip) -> bool { !picture.masks_kept(c).is_empty() &
 
 priv fn need_cutout(c: project.Clip) fails { animation.Stop } {
     if cutout_on(c) { return }
-    fail animation.stop("Outline needs a cut-out clip. Send cutout.make with this clip's id first, or cut it out in the same message with a mask.").told("Cut the background away before you add an outline.", "Hapus latar dulu sebelum menambah garis tepi.")
+    fail animation.stop("Outline needs a cut-out clip. Send cutout.make with this clip's id first, or cut it out in the same message with a mask.").told("Cut the background away before you add an outline.", "Potong latarnya dulu, baru tambah garis tepi.")
 }
 
 priv fn want_in(ask: std.json.DocNode) -> Option<Want> fails { animation.Stop } {

@@ -186,7 +186,7 @@ priv fn named_few(names: Vec<str>, is_id: bool) -> str {
     first.truncate(NAMED)
     let all = std.text.join(first, ", ")
     if names.len() <= NAMED { return all }
-    if is_id { "$all, dan ${names.len() - NAMED} lagi" } else { "$all and ${names.len() - NAMED} more" }
+    if is_id { "$all dan ${names.len() - NAMED} lagi" } else { "$all and ${names.len() - NAMED} more" }
 }
 
 /// How long a file is that was measured, where nothing is heard in it, and which parts of it were heard:

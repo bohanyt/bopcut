@@ -23,8 +23,8 @@ const clock = (ticks) => {
 /** Why the edits that were rejected here are still in the film, by their note. */
 const stays = new Map();
 const STAYS = {
-	changed: () => say("Still in the film: the same was changed after it", "Masih ada di film: bagian yang sama sudah diubah setelahnya"),
-	unknown: () => say("Still in the film until the AI takes it back", "Masih ada di film sampai AI membatalkannya"),
+	changed: () => say("Still in the video: the same was changed after it", "Masih ada di video: bagian yang sama sudah diubah setelahnya"),
+	unknown: () => say("Still in the video until the AI takes it back", "Masih ada di video sampai AI membatalkannya"),
 };
 
 /** The person's answer to the edit of this note. */
@@ -32,7 +32,7 @@ export async function answerEdit(keep, scene, id) {
 	try {
 		if (keep) return void (await post("review.keep", { scene, note: id, person: true }));
 		const how = await rejectEdit(scene, id);
-		if (how === "back") return void note(say("Rejected and taken out of the film", "Ditolak dan dikeluarkan dari film"));
+		if (how === "back") return void note(say("Rejected and taken out of the video", "Ditolak dan dikeluarkan dari video"));
 		stays.set(id, how);
 		note(`${say("Rejected", "Ditolak")}. ${STAYS[how]()}`);
 	} catch (error) {

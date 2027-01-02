@@ -93,7 +93,7 @@ const NAMES = {
 		turn: ["Rotate", "Putar"],
 		turnX: ["Rotate X", "Putar X"],
 		turnY: ["Rotate Y", "Putar Y"],
-		opacity: ["Opacity", "Opasitas"],
+		opacity: ["Opacity", "Opacity"],
 		"place ramp": ["Curve", "Kurva"],
 		"looks is:color-adjust": ["Adjustment", "Penyesuaian"],
 		"looks is:green-screen": ["Chroma key", "Chroma key"],
@@ -104,7 +104,7 @@ const NAMES = {
 		"text size": ["Font size", "Ukuran font"],
 		"text font": ["Font", "Font"],
 		outline: ["Stroke", ""],
-		background: ["Background", "Latar belakang"],
+		background: ["Background", "Latar"],
 		align: ["Alignment", "Perataan"],
 	},
 };

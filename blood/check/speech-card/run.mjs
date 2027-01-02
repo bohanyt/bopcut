@@ -147,7 +147,7 @@ await step("the second time it knows the model and how long it takes; Stop ends 
 	await trial("begin", 60);
 	await card.getByText("take 1.mp4").waitFor();
 	await seen("listening-id");
-	await card.getByRole("button", { name: "Hentikan" }).click();
+	await card.getByRole("button", { name: "Stop" }).click();
 	await page.waitForFunction(() => window.trial.over);
 	assert.match((await trial("notes")).at(-1), /^Dihentikan/);
 	assert.equal((await trial("places")).at(-1), "closed");
@@ -155,17 +155,17 @@ await step("the second time it knows the model and how long it takes; Stop ends 
 await step("without internet it says so and tries again", async () => {
 	await trial("serve", [502, 200]);
 	await trial("begin", 20);
-	await card.getByRole("button", { name: "Unduh 249 MB dari models.example" }).click();
-	await card.getByRole("alert").getByText("Model ucapan tidak bisa diunduh. Cek internetnya").waitFor();
+	await card.getByRole("button", { name: "Download 249 MB dari models.example" }).click();
+	await card.getByRole("alert").getByText("Model ucapan tidak bisa di-download. Cek internetnya").waitFor();
 	await seen("away");
 	await card.getByRole("button", { name: "Coba lagi" }).click();
-	await card.getByRole("button", { name: "Unduh 249 MB dari models.example" }).click();
+	await card.getByRole("button", { name: "Download 249 MB dari models.example" }).click();
 	await card.getByText(/kata mungkin salah/).waitFor();
 });
 await step("a server that does not answer is said in the language of the page", async () => {
 	await trial("gone", true);
 	await trial("begin", 20);
-	await card.getByRole("alert").getByText("Server editor tidak menjawab.").waitFor();
+	await card.getByRole("alert").getByText("bopcut tidak menjawab. Masih jalan?").waitFor();
 	await trial("gone", false);
 	await card.getByRole("button", { name: "Coba lagi" }).click();
 	await card.getByText(/kata mungkin salah|Belum ada caption/).waitFor();

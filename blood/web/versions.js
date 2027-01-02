@@ -7,11 +7,11 @@ import { sign } from "./signs.js";
 import { say } from "./words.js";
 
 const KINDS = {
-	draft: ["Before an agent's edit", "Sebelum diedit agent"],
-	export: ["At an export", "Saat ekspor"],
-	saved: ["Saved", "Disimpan"],
+	draft: ["Before an AI's edit", "Sebelum diedit AI"],
+	export: ["At an export", "Saat export"],
+	saved: ["Saved", "Tersimpan"],
 	restore: ["Before going back", "Sebelum dikembalikan"],
-	update: ["Before an update of the editor", "Sebelum editor diperbarui"],
+	update: ["Before an update of the editor", "Sebelum editor di-update"],
 };
 const note = (text) => send({ kind: "note", text });
 const make = (tag, properties = {}, ...inside) => {

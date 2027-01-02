@@ -41,7 +41,7 @@ export function askNew(lang) {
 		}
 	};
 	const usual = kept();
-	const frames = make("fieldset", { className: "shapes" }, make("legend", { textContent: say("Frame", "Bingkai") }));
+	const frames = make("fieldset", { className: "shapes" }, make("legend", { textContent: say("Frame", "Frame") }));
 	for (const [key] of shapes) {
 		const input = make("input", { type: "radio", name: "shape", value: key });
 		input.addEventListener("change", () => {

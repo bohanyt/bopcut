@@ -467,8 +467,8 @@ priv fn cut_parts(mut sheet: animation.Sheet, s: project.Scene, cuts: Vec<str>, 
     if kind == "none" { return }
     sheet.shared("cutTime", "Transition duration", "Durasi transisi", animation.same_number(s, cuts) { c => if wish_in(s, parts.get(c.id) ?? []) is .Some(now) { now.seconds } else { 0.0 } }, animation.Slider { least: 0.1, most: 3.0, step: 0.1, unit: "s" })
     if kind.is_empty() { return }
-    sheet.button("cutAll", "Apply to all cuts", "Pasang di semua potongan", true)
-    if folds { sheet.fold("cutMore", "Transition settings", "Setelan transisi", false) }
+    sheet.button("cutAll", "Apply to all cuts", "Pasang di semua titik potong", true)
+    if folds { sheet.fold("cutMore", "Transition settings", "Pengaturan transisi", false) }
     for x in cut_settings(kind) {
         let now = animation.same_of(s, cuts) { c => if wish_in(s, parts.get(c.id) ?? []) is .Some(wish) { if wish.settings.get_view(x.key) is .Some(set) { value_said(set.to_owned()) } else { value_said(x.rest) } } else { "" } }
         let (en, id) = animation.label_for(x.key)

@@ -78,7 +78,7 @@ test("what the server refuses is said in Indonesian too", () => {
 
 test("a reason inside a reason, what is filled in, and a line nobody knows", () => {
 	assert.equal(indonesianOf('"clip.mp4" has no sound.'), '"clip.mp4" tidak ada suaranya.');
-	assert.equal(indonesianOf("The disk is full. Your changes stay in this window and are written as soon as that works again."), "Disk penuh. Perubahanmu tetap ada di jendela ini dan disimpan begitu bisa lagi.");
+	assert.equal(indonesianOf("The disk is full. Your changes stay in this window and are written as soon as that works again."), "Disk penuh. Hapus file yang tidak dipakai. Perubahanmu tetap ada di jendela ini dan disimpan begitu bisa lagi.");
 	assert.equal(indonesianOf('"{2}.heic": It is larger than 60 MB.'), '"{2}.heic": Lebih besar dari 60 MB.');
 	assert.equal(indonesianOf("Something else happened."), null);
 });

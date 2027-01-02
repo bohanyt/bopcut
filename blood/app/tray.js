@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT = fileURLToPath(new URL("./tray.ps1", import.meta.url));
 const POWERSHELL = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const indonesian = /^id\b/i.test(Intl.DateTimeFormat().resolvedOptions().locale);
-const WORDS = indonesian ? { open: "Buka editor", log: "Catatan", stop: "Berhenti" } : { open: "Open the editor", log: "Log", stop: "Stop" };
+const WORDS = indonesian ? { open: "Buka editor", log: "Log", stop: "Stop" } : { open: "Open the editor", log: "Log", stop: "Stop" };
 
 function run(told) {
 	const child = spawn(POWERSHELL, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });

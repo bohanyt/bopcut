@@ -233,7 +233,7 @@ export function exportDialog(surface, view) {
 				{ className: "row" },
 				button(["Play", "Putar"], play),
 				button(how.as === "wav" ? ["Check the sound", "Cek suaranya"] : ["Check the video", "Cek videonya"], () => lookThrough(true)),
-				button(["Export again", "Ekspor lagi"], again),
+				button(["Export again", "Export lagi"], again),
 				button(["Make another clip", "Buat klip lain"], another),
 			),
 		);
@@ -257,7 +257,7 @@ export function exportDialog(surface, view) {
 		const { scene: made, name } = await post("scenes.new", { from: scene, empty: true, person: true });
 		send({ kind: "openCut", scene: made });
 		shut();
-		note(say(`${name}: empty, and your files are in the bin`, `${name}: masih kosong, file-filemu ada di bin`));
+		note(say(`${name}: empty, and your files are in Media`, `${name}: masih kosong, filemu ada di Media`));
 	}
 
 	/** Waiting for full quality helps only when all that the scene plays is on its way. */
@@ -265,19 +265,19 @@ export function exportDialog(surface, view) {
 	const lightsIn = (list = []) => list.filter(({ kind }) => kind === "light").map(({ media }) => media);
 
 	function draw() {
-		title.textContent = say("Export", "Ekspor");
+		title.textContent = say("Export", "Export");
 		close.ariaLabel = say("Close", "Tutup");
 		const canWait = !writing && !!plan && !(plan.as in PLANLESS) && isWorthIt();
-		go.firstChild.textContent = writing ? say("Stop", "Hentikan") : waiting ? say("Cancel", "Batal") : canWait ? say("Export anyway", "Ekspor saja") : say("Export", "Ekspor");
+		go.firstChild.textContent = writing ? say("Stop", "Stop") : waiting ? say("Cancel", "Batal") : canWait ? say("Export anyway", "Export saja") : say("Export", "Export");
 		go.classList.toggle("stops", !!writing || !!waiting);
 		go.disabled = !writing && !waiting && !plan;
 		go.hidden = isReady();
-		later.textContent = waiting ? say("Export now", "Ekspor sekarang") : say("Export when full quality is in", "Ekspor setelah kualitas penuh masuk");
+		later.textContent = waiting ? say("Export now", "Export sekarang") : say("Export when full quality is in", "Export setelah kualitas penuh masuk");
 		later.hidden = isReady() || !(waiting || canWait);
 		form.hidden = isReady();
 		form.inert = !!writing || !!waiting;
 		bar.hidden = !writing;
-		bar.ariaLabel = say("Export", "Ekspor");
+		bar.ariaLabel = say("Export", "Export");
 		if (!presets) return;
 		const [own] = presets.sizes;
 		const { fps } = report();
@@ -328,7 +328,7 @@ export function exportDialog(surface, view) {
 			loudness: () => ({
 				kind: "choice",
 				key: "loudness",
-				label: say("Loudness", "Keras suara"),
+				label: say("Loudness", "Loudness"),
 				side: choice.loudness,
 				items: [{ key: "", label: say("As it is", "Apa adanya") }, { key: "-14", label: "-14 LUFS (YouTube, TikTok)" }, { key: "-16", label: "-16 LUFS (podcast)" }],
 			}),
@@ -351,13 +351,13 @@ export function exportDialog(surface, view) {
 		];
 		for (const [there, key, label] of extras) if (there) parts.push({ kind: "button", key, label });
 		panel.show("export", parts);
-		if (waiting) line.textContent = say("The export starts once full quality is in", "Ekspor mulai begitu kualitas penuh masuk");
+		if (waiting) line.textContent = say("The export starts once full quality is in", "Export mulai begitu kualitas penuh masuk");
 		else if (!writing && plan?.bytes) line.textContent = say(`About ${sizeOf(plan.bytes)}`, `Sekitar ${sizeOf(plan.bytes)}`);
 	}
 
 	/** What goes along to another editor, what does not, and what to do there. */
 	async function handOver(as) {
-		line.textContent = say("Getting ready", "Bersiap");
+		line.textContent = say("Getting ready", "Menyiapkan");
 		try {
 			const { text, got } = await answerOf("handover.write", { ...ownFiles(), for: as, lang: document.documentElement.lang });
 			saveAs(new Blob([text], { type: "application/xml" }), got.save);
@@ -382,7 +382,7 @@ export function exportDialog(surface, view) {
 				copy.addEventListener("click", async () => {
 					try {
 						await navigator.clipboard.writeText(text);
-						line.textContent = say("Copied", "Disalin");
+						line.textContent = say("Copied", "Tersalin");
 					} catch (error) {
 						line.textContent = error.message;
 					}
@@ -438,7 +438,7 @@ export function exportDialog(surface, view) {
 			if (!stop.signal.aborted) console.info(`No look through the file: ${error.message}`);
 			why = error.message;
 		}
-		if (!seen && !why) why = say("The preview has to start first", "Pratinjaunya harus jalan dulu");
+		if (!seen && !why) why = say("The preview has to start first", "Preview-nya harus jalan dulu");
 		checking = null;
 		isOver();
 		if (line.textContent.startsWith(looking)) line.textContent = whole ? "" : said;
@@ -526,17 +526,17 @@ export function exportDialog(surface, view) {
 	async function goOnWhenFull() {
 		const mine = waiting;
 		if (!mine) return;
-		if (report().opened !== mine.opened) return waitNoMore(say("Another project was opened, so nothing was exported", "Proyek lain dibuka, jadi tidak ada yang diekspor"));
+		if (report().opened !== mine.opened) return waitNoMore(say("Another project was opened, so nothing was exported", "Proyek lain dibuka, jadi tidak ada yang di-export"));
 		// One that failed or was stopped is enough: the film would not be the one that was asked for.
 		const isMissed = () => lights.some((id) => ["failed", "stopped"].includes(fullOf(id)));
 		const found = await ask("export.check", { ...ownFiles(), scene: mine.scene, ...partOf(), list: true }).catch(() => null);
 		if (waiting !== mine) return;
 		lights = found ? lightsIn(found.list) : lights.filter(fullOf);
 		if (lights.length) {
-			if (isMissed()) await waitNoMore(say("Full quality did not come, so nothing was exported", "Kualitas penuh tidak masuk, jadi tidak ada yang diekspor"));
+			if (isMissed()) await waitNoMore(say("Full quality did not come, so nothing was exported", "Kualitas penuh tidak masuk, jadi tidak ada yang di-export"));
 			return;
 		}
-		if (where().scene !== mine.scene) return waitNoMore(say("Full quality is in: you can export now", "Kualitas penuh sudah masuk: bisa diekspor sekarang"));
+		if (where().scene !== mine.scene) return waitNoMore(say("Full quality is in: you can export now", "Kualitas penuh sudah masuk: bisa di-export sekarang"));
 		await waitNoMore();
 		write(mine);
 	}
@@ -590,7 +590,7 @@ export function exportDialog(surface, view) {
 			if (mine !== asked) return;
 			plan = null;
 			// That line is for an agent.
-			line.textContent = /^(Nothing (shows|is heard)|The timeline is empty)/.test(error.message) ? say("There is nothing here to export", "Tidak ada yang bisa diekspor di sini") : error.message;
+			line.textContent = /^(Nothing (shows|is heard)|The timeline is empty)/.test(error.message) ? say("There is nothing to export yet. Put a clip on the timeline first", "Belum ada yang bisa di-export. Taruh klip di timeline dulu") : error.message;
 		}
 		draw();
 	}
@@ -692,7 +692,7 @@ export function exportDialog(surface, view) {
 		const { opened } = report();
 		bar.value = 0;
 		texts.replaceChildren();
-		line.textContent = say("Getting ready", "Bersiap");
+		line.textContent = say("Getting ready", "Menyiapkan");
 		draw();
 		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
@@ -735,7 +735,7 @@ export function exportDialog(surface, view) {
 			else if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = kept
 				? say(`Done: ${name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
-				: say(`Done: ${mine.file}, ${sizeOf(made.size)}, in your downloads`, `Selesai: ${mine.file}, ${sizeOf(made.size)}, di folder unduhan`);
+				: say(`Done: ${mine.file}, ${sizeOf(made.size)}, in your downloads`, `Selesai: ${mine.file}, ${sizeOf(made.size)}, di folder Download`);
 			showTexts(mine);
 			const problems = made.notes.map(({ name, problem, instead }) => (instead ? goneFont(name, instead) : name ? `${media.get(name)?.info.name ?? name}: ${problem}` : inWords(problem)));
 			if (stays) problems.unshift(say(`${stays} is open in another program, so it stays as it was`, `${stays} sedang dibuka program lain, jadi tetap yang lama`));

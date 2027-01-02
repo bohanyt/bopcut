@@ -264,7 +264,7 @@ export function showPageChrome(surface, player, recordKey) {
 			// Who listens to the frames was told of this one before: their words come with the next.
 			setTimeout(wake);
 			bar.ariaLabel = say("Tools", "Alat");
-			path.ariaLabel = say("Scenes", "Daftar scene");
+			path.ariaLabel = say("Scenes", "Scene");
 		}
 		setKeys(laid.keys);
 		keepSettings(laid.kept);

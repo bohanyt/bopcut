@@ -189,7 +189,7 @@ export default async function (page, check, { steps }) {
 		await tab.keyboard.press("Tab");
 		equal(await at(), remove, "after that");
 		await tab.keyboard.press("Enter");
-		equal(await at(), "Keep", "what the question offers first");
+		equal(await at(), "Cancel", "what the question offers first");
 		equal(await tab.evaluate(() => document.activeElement.closest("li").getBoundingClientRect().height), 56, "the height of the line with the question");
 		await page.look("list-question");
 		await tab.keyboard.press("Enter");

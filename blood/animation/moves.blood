@@ -73,7 +73,7 @@ fn Sheet.moves_of(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<s
         }
         "loop" => own.toggle("$pre mirror", "Back and forth", "Bolak-balik", same_of(s, ids) { c => "${movement_of(s, c, name).rule.text("mode") ?? ""}" } == "mirror"),
         "follow" => {
-            own.choice("$pre to", "Goes with", "Ikut", same_of(s, ids) { c => if movement_of(s, c, name).follow is .Some(link) && !link.to.is_empty() { link.to[0].clone() } else { "" } }, leaders(s, ids))
+            own.choice("$pre to", "Goes with", "Ikut klip", same_of(s, ids) { c => if movement_of(s, c, name).follow is .Some(link) && !link.to.is_empty() { link.to[0].clone() } else { "" } }, leaders(s, ids))
             own.shared("$pre delay", "Delay", "Jeda", same_number(s, ids) { c => if movement_of(s, c, name).follow is .Some(link) { link.delay } else { 0.0 } }, LATER)
         }
         _ => {}

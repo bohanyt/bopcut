@@ -102,7 +102,7 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let high = sheet.say("How high", "Tinggi")
     sheet.pixels("height", high, frame.height)
     let has = s.tracks.main.clips.any({ c => c.content is .Video(_) | .Image(_) })
-    let fill_label = sheet.say("Fill the frame", "Penuhi layar")
+    let fill_label = sheet.say("Fill the frame", "Penuhi frame")
     sheet.button("fill", fill_label, "", has)
     let whole = sheet.say("Show all of the picture", "Tampilkan seluruh gambar")
     sheet.button("whole", whole, "", has)
@@ -119,11 +119,11 @@ priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
 }
 
 priv fn background_parts(mut sheet: Sheet, p: project.Project) {
-    sheet.title("back", "Background", "Latar belakang")
+    sheet.title("back", "Background", "Latar")
     let blur = back_blur(p)
     let dark = sheet.say("Black", "Hitam")
     sheet.button("back:black", dark, if blur.is_none() && back_color(p) == "#000000" { "now" } else { "" }, true)
-    let soft = sheet.say("Blurred video", "Video diburamkan")
+    let soft = sheet.say("Blurred video", "Video blur")
     sheet.button("back:blur", soft, if blur.is_some() { "now" } else { "" }, true)
     if blur is .Some(x) {
         let v = feature.Values.new()
@@ -131,7 +131,7 @@ priv fn background_parts(mut sheet: Sheet, p: project.Project) {
         v.number("least", 1.0)
         v.number("most", SOFTEST)
         v.number("step", 1.0)
-        let much = sheet.say("How blurred", "Seberapa buram")
+        let much = sheet.say("How blurred", "Seberapa blur")
         sheet.put("number", "back_blur", much, move v)
     }
     let v = feature.Values.new()

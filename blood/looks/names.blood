@@ -37,13 +37,13 @@ priv const LOOK_NAMES: [Named; 8] = [
 
 priv const SHAPE_NAMES: [Named; 9] = [
     Named { key: "rectangle", en: "Rectangle", id: "Kotak", does: "" },
-    Named { key: "ellipse", en: "Ellipse", id: "Elips", does: "" },
-    Named { key: "split", en: "Dividing line", id: "Garis belah", does: "" },
+    Named { key: "ellipse", en: "Ellipse", id: "Oval", does: "" },
+    Named { key: "split", en: "Dividing line", id: "Garis pembagi", does: "" },
     Named { key: "cinematic-bars", en: "Film bars", id: "Bar film", does: "" },
     Named { key: "heart", en: "Heart", id: "Hati", does: "" },
     Named { key: "diamond", en: "Diamond", id: "Belah ketupat", does: "" },
     Named { key: "star", en: "Star", id: "Bintang", does: "" },
-    Named { key: "text", en: "Text", id: "Tulisan", does: "" },
+    Named { key: "text", en: "Text", id: "Teks", does: "" },
     Named { key: "freeform", en: "Own shape", id: "Bentuk sendiri", does: "" },
 ]
 
@@ -88,7 +88,7 @@ priv const HOW_NAMES: [Named; 4] = [
 
 priv const WAY_NAMES: [Named; 9] = [
     Named { key: "left", en: "To the left", id: "Ke kiri", does: "" }, Named { key: "right", en: "To the right", id: "Ke kanan", does: "" },
-    Named { key: "up", en: "Up", id: "Atas", does: "" }, Named { key: "down", en: "Down", id: "Bawah", does: "" },
+    Named { key: "up", en: "Up", id: "Ke atas", does: "" }, Named { key: "down", en: "Down", id: "Ke bawah", does: "" },
     Named { key: "top", en: "Top", id: "Atas", does: "" }, Named { key: "bottom", en: "Bottom", id: "Bawah", does: "" },
     Named { key: "open", en: "Opens", id: "Membuka", does: "" }, Named { key: "close", en: "Closes", id: "Menutup", does: "" },
     Named { key: "quarter", en: "A quarter", id: "Seperempat", does: "" },

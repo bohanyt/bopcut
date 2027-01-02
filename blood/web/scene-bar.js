@@ -13,7 +13,7 @@ const make = (tag, given = {}, ...inside) => {
 	return made;
 };
 
-const howTo = () => (inHand().fingers ? say("One finger looks around, two fingers move and zoom", "Satu jari melihat sekeliling, dua jari menggeser dan zoom") : say("Drag to look around, Shift+drag to move, scroll to come closer", "Seret untuk melihat sekeliling, Shift+seret untuk menggeser, scroll untuk mendekat"));
+const howTo = () => (inHand().fingers ? say("One finger looks around, two fingers move and zoom", "Satu jari melihat sekeliling, dua jari menggeser dan zoom") : say("Drag to look around, Shift+drag to move, scroll to come closer", "Tarik untuk melihat sekeliling, Shift+tarik untuk menggeser, scroll untuk mendekat"));
 
 /** `did(what)` is told "move", "turn", "scale", "frame", "key", "give" or "free", and `left()` that a pointer pressed a button. */
 export function sceneBar(did, left = () => {}) {

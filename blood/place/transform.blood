@@ -224,7 +224,7 @@ priv fn covers(w: Work, named: Option<str>, points: Vec<(f64, f64)>, area: Optio
     for i in 0..w.ids.len() {
         let c = nth_clip(w, i)
         let (fx, fy) = points[i]
-        if !(c.content is .Video(_) | .Image(_)) { fail animation.stop("Only a photo or a video fills the frame, and \"${c.id}\" is ${c.content.a_kind()}. Send place.set with \"width\" for it.").told("Only a photo or a video fills the frame. Select one of those.", "Hanya foto atau video yang bisa memenuhi frame. Pilih salah satunya.") }
+        if !(c.content is .Video(_) | .Image(_)) { fail animation.stop("Only a photo or a video fills the frame, and \"${c.id}\" is ${c.content.a_kind()}. Send place.set with \"width\" for it.").told("Only a photo or a video fills the frame. Select one of those.", "Cuma foto atau video yang bisa memenuhi frame. Pilih salah satunya.") }
         if c.links.attached is .Some(_) { fail animation.stop("\"${c.id}\" goes with another clip. Send place.detach first, or fill the frame with that clip.").told("This clip goes along with another one. Select that one, or let this one go first.", "Klip ini ikut klip lain. Pilih klip itu, atau lepaskan dulu yang ini.") }
         if timeline.stilled(c).animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)).told("This clip turns by keyframes, which would show a bar. Remove those of Turn first.", "Klip ini berputar dengan keyframe, jadi pinggirnya akan kosong. Hapus keyframe Putar dulu.") }
         let body = need_body(w, c)?

@@ -159,7 +159,7 @@ priv fn one_part(mut sheet: animation.Sheet, p: project.Project, s: project.Scen
 priv fn named(key: str) -> (str, str) {
     match key {
         "color" => ("Color", "Warna"),
-        "style" => ("Look", "Gaya"),
+        "style" => ("Look", "Tampilan"),
         "thickness" => ("Thickness", "Tebal"),
         "dash" => ("Dashes", "Putus-putus"),
         "sides" => ("Number of sides", "Jumlah sisi"),
@@ -174,8 +174,8 @@ priv fn named(key: str) -> (str, str) {
         "kind" => ("Lines", "Garis"),
         "lineCap" => ("Line ends", "Ujung garis"),
         "lineJoin" => ("Corners", "Sudut"),
-        "headStyle" => ("Arrow head", "Kepala panah"),
-        "headSize" => ("Size of the head", "Ukuran kepala"),
+        "headStyle" => ("Arrow head", "Ujung panah"),
+        "headSize" => ("Size of the head", "Ukuran ujung panah"),
         "morphTo" => ("Turn into", "Berubah jadi"),
         _ => animation.label_for(key),
     }

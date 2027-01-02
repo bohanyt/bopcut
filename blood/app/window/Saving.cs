@@ -395,7 +395,7 @@ sealed class Saving
 			string name = string.Concat((wish.name ?? "").Split(Path.GetInvalidFileNameChars()));
 			using (var box = new SaveFileDialog
 			{
-				Title = Program.Say("Save the export", "Simpan hasil ekspor"),
+				Title = Program.Say("Save the export", "Simpan hasil export"),
 				FileName = name,
 				DefaultExt = ending,
 				AddExtension = true,

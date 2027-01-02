@@ -44,11 +44,11 @@ export function aboutOf(tool) {
 export async function bringTools(tools, tell) {
 	const all = tools.reduce((sum, { bytes }) => sum + bytes, 0);
 	for (let now = await toolsNow(sayOf(tools, true)); ; now = await toolsNow()) {
-		if (!now) return say("The editor does not answer", "Editornya tidak menjawab");
+		if (!now) return say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?");
 		const mine = now.filter(({ id }) => tools.some((one) => one.id === id));
 		if (mine.every(({ part }) => part === undefined)) {
 			const gone = mine.find(({ here }) => !here);
-			return gone ? (inWords(gone.why) ?? say(`${gone.name} did not come`, `${gone.name} tidak datang`)) : "";
+			return gone ? (inWords(gone.why) ?? say(`${gone.name} could not be fetched`, `${gone.name} gagal di-download`)) : "";
 		}
 		tell(mine.reduce((sum, { here, part = here ? 1 : 0, bytes }) => sum + part * bytes, 0) / all);
 		await new Promise((done) => setTimeout(done, OFTEN));

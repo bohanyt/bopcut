@@ -15,11 +15,11 @@ import { say } from "./words.js";
 const SLOT = 1;
 const NO_CARD = [
 	"No graphics card for this browser: texts and effects don't show, and export is off. Turn on graphics acceleration in the browser's settings, then restart it.",
-	"Browser ini tidak mendapat kartu grafis: teks dan efek tidak terlihat, dan ekspor tidak bisa. Nyalakan akselerasi grafis di setelan browser, lalu buka ulang.",
+	"Browser ini tidak mendapat kartu grafis: teks dan efek tidak terlihat, dan export tidak bisa. Nyalakan akselerasi grafis di pengaturan browser, lalu buka ulang.",
 ];
 const NO_WEBGPU = [
 	"This browser has no WebGPU: texts and effects don't show, and export is off. Try a current Chrome or Edge.",
-	"Tidak ada WebGPU di browser ini: teks dan efek tidak terlihat, dan ekspor tidak bisa. Coba Chrome atau Edge terbaru.",
+	"Tidak ada WebGPU di browser ini: teks dan efek tidak terlihat, dan export tidak bisa. Coba Chrome atau Edge terbaru.",
 ];
 
 export function addPreview(surface) {
@@ -56,7 +56,7 @@ export function addPreview(surface) {
 				async (error) => {
 					console.info(`The preview plays the files as they are: ${error.message}`);
 					const card = await navigator.gpu.requestAdapter().catch(() => null);
-					missing = card ? [`The preview didn't start: ${error.message}`, `Pratinjau gagal dimulai: ${error.message}`] : NO_CARD;
+					missing = card ? [`The preview didn't start: ${error.message}`, `Preview gagal dimulai: ${error.message}`] : NO_CARD;
 					pictureCame();
 					wake();
 				},
@@ -70,7 +70,7 @@ export function addPreview(surface) {
 	const note = (text) => send({ kind: "note", text });
 	/** The picture at the playhead, as `still.js` takes it. */
 	const png = async () => {
-		if (!view.draws) throw Error(view.gone || say(...(missing ?? ["The preview is still starting.", "Pratinjau masih disiapkan."])));
+		if (!view.draws) throw Error(view.gone || say(...(missing ?? ["The preview is still starting.", "Preview masih disiapkan."])));
 		return view.png(clearGround());
 	};
 	return {
@@ -84,7 +84,7 @@ export function addPreview(surface) {
 		},
 		/** Why there is no `export` yet. */
 		get missing() {
-			return view.gone || say(...(missing ?? ["The preview is still starting.", "Pratinjau masih disiapkan."]));
+			return view.gone || say(...(missing ?? ["The preview is still starting.", "Preview masih disiapkan."]));
 		},
 		look: async (how) => view.look?.(how),
 		/** The kinds of file it writes. */

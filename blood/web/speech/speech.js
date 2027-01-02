@@ -30,8 +30,8 @@ export class Unheard extends Error {
 function refused({ kind, why = "The speech model can't be fetched." }) {
 	const room = /\d+ MB/.exec(why)?.[0];
 	if (kind === "full") return new Unheard("full", why, `Ruang di disk tidak cukup untuk model ucapan${room ? `: perlu ${room}` : ""}.`);
-	if (kind === "away") return new Unheard("away", why, "Model ucapan tidak bisa diunduh. Cek internetnya, lalu coba lagi. Yang sudah terunduh tetap disimpan.");
-	return new Unheard("model", why, "Model ucapan tidak bisa diunduh. Coba lagi nanti.");
+	if (kind === "away") return new Unheard("away", why, "Model ucapan tidak bisa di-download. Cek internetnya, lalu coba lagi. Yang sudah ter-download tetap disimpan.");
+	return new Unheard("model", why, "Model ucapan tidak bisa di-download. Coba lagi nanti.");
 }
 
 export class Speech {
@@ -53,7 +53,7 @@ export class Speech {
 
 	/** The models the server has: `[{ id, bytes, here, ready, offered, site }]`. */
 	async known() {
-		const gone = () => new Unheard("away", "The editor's server does not answer.", "Server editor tidak menjawab.");
+		const gone = () => new Unheard("away", "The editor's server does not answer.", "bopcut tidak menjawab. Masih jalan?");
 		const answer = await this.fetch(this.models).catch(() => {
 			throw gone();
 		});
@@ -190,7 +190,7 @@ class Run {
 				answer = await speech.fetch(`${speech.models}/${encodeURIComponent(model)}`, { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify(first ? { go: true } : {}) });
 			} catch (error) {
 				signal.throwIfAborted();
-				throw new Unheard("away", `The editor's server does not answer: ${error.message}`, "Server editor tidak menjawab.");
+				throw new Unheard("away", `The editor's server does not answer: ${error.message}`, "bopcut tidak menjawab. Masih jalan?");
 			}
 			const said = await answer.json().catch(() => ({}));
 			if (answer.status === 200) return;

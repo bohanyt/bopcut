@@ -6,17 +6,17 @@ namespace animation
 priv const WAYS: [(str, str, str); 17] = [
     ("none", "None", "Tidak ada"), ("fade", "Fade", "Fade"), ("pop", "Pop", "Pop"), ("impact", "Impact", "Hentakan"),
     ("push", "Slow zoom", "Zoom pelan"), ("blur", "Blur", "Blur"), ("fall", "Fall", "Jatuh"), ("dissolve", "Dissolve", "Dissolve"),
-    ("typewriter", "Typewriter", "Mesin tik"), ("letters", "Letters rise", "Huruf naik"), ("letters-pop", "Letters pop", "Huruf pop"),
+    ("typewriter", "Typewriter", "Mesin ketik"), ("letters", "Letters rise", "Huruf naik"), ("letters-pop", "Letters pop", "Huruf pop"),
     ("letters-blur", "Letters blur", "Huruf blur"), ("words", "Words rise", "Kata naik"), ("words-pop", "Words pop", "Kata pop"),
-    ("words-blur", "Words blur", "Kata blur"), ("scramble", "Scramble", "Huruf acak"), ("write-on", "Handwriting", "Tulis tangan"),
+    ("words-blur", "Words blur", "Kata blur"), ("scramble", "Scramble", "Huruf acak"), ("write-on", "Handwriting", "Tulisan tangan"),
 ]
 
 /// An in and an out animation that go well together, chosen as one.
 priv struct Combo { key: str, comes: str, goes: str, texts: bool, en: str, id: str }
 
 priv const COMBOS: [Combo; 6] = [
-    Combo { key: "fades", comes: "fade", goes: "fade", texts: false, en: "Fade in and out", id: "Memudar masuk dan keluar" },
-    Combo { key: "pop-fade", comes: "pop", goes: "fade", texts: false, en: "Pop up, then fade", id: "Membal lalu memudar" },
+    Combo { key: "fades", comes: "fade", goes: "fade", texts: false, en: "Fade in and out", id: "Fade in dan out" },
+    Combo { key: "pop-fade", comes: "pop", goes: "fade", texts: false, en: "Pop up, then fade", id: "Pop lalu fade" },
     Combo { key: "land-fall", comes: "impact", goes: "fall", texts: false, en: "Land, then fall", id: "Menghentak lalu jatuh" },
     Combo { key: "blurs", comes: "blur", goes: "dissolve", texts: false, en: "Blur in and out", id: "Blur masuk dan keluar" },
     Combo { key: "typed", comes: "typewriter", goes: "typewriter", texts: true, en: "Typed and taken back", id: "Diketik lalu dihapus" },
@@ -400,7 +400,7 @@ priv fn follow_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids
     if all.len() < 2 { return }
     sheet.choice("follow", "Follow", "Ikuti", now, all)
     if now == "none" || now.is_empty() { return }
-    for (name, en, id) in [("x", "Position X", "Posisi X"), ("y", "Position Y", "Posisi Y"), ("scale", "Scale", "Skala"), ("turn", "Rotation", "Putaran"), ("opacity", "Opacity", "Opasitas")] {
+    for (name, en, id) in [("x", "Position X", "Posisi X"), ("y", "Position Y", "Posisi Y"), ("scale", "Scale", "Skala"), ("turn", "Rotation", "Putaran"), ("opacity", "Opacity", "Opacity")] {
         sheet.toggle("follow:${name}", en, id, same_of(s, ids) { c => if link_now(s, c, name).is_some() { "on" } else { "off" } } == "on")
     }
     sheet.shared("followLate", "Delay", "Jeda", same_number(s, ids) { c => late_now(s, c) }, Slider { least: 0.0, most: 3.0, step: 0.05, unit: "s" })

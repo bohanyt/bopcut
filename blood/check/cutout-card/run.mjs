@@ -100,9 +100,9 @@ await step("Stop ends it, and the clip stays as it was", async () => {
 	await trial("begin", {});
 	await card.getByText("Sekitar 3 menit").waitFor();
 	await seen("look-id");
-	await press("Potong seluruh klip");
+	await press("Potong latar seluruh klip");
 	await card.getByText(/Memotong latar: [1-9]\d%/).waitFor();
-	await press("Hentikan");
+	await press("Stop");
 	await isOver();
 	assert.equal((await trial("posts")).length, 1);
 	assert.equal((await trial("places")).at(-1), "closed");
@@ -117,11 +117,11 @@ await step("where nothing is found it leads to the box", async () => {
 await step("without internet it says so and tries again", async () => {
 	await trial("serve", [502, 200]);
 	await trial("begin", { kind: "image", from: undefined, to: undefined, look: undefined });
-	await press("Unduh 203 MB dari library.example, models.example");
+	await press("Download 203 MB dari library.example, models.example");
 	await card.getByRole("alert").getByText("There is no internet.").waitFor();
 	await seen("away");
 	await press("Coba lagi");
-	await press("Unduh 203 MB dari library.example, models.example");
+	await press("Download 203 MB dari library.example, models.example");
 	await press("Pakai");
 	await isOver();
 	assert.deepEqual((await trial("posts")).at(-1).mask, { media: "take-mask" });

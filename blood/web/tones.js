@@ -9,7 +9,7 @@ import { say } from "./words.js";
 
 export async function colorsIn({ media: id, time, size }) {
 	const file = media.get(id);
-	if (!file) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
+	if (!file) throw Error(say("This file is gone. Import it again in Media.", "File ini sudah tidak ada. Import lagi di Media."));
 	const { colorsOf } = await import("./measure/colors.js");
 	// A project from a folder may not say how large its files are.
 	const { width = 640, height = 360 } = file;

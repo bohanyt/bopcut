@@ -240,7 +240,7 @@ async function fill(got) {
 		}
 	}
 	if (needs.includes("floor")) {
-		fields.floor = await stoppable(goOn, say("Listening to the noise", "Mendengarkan deraunya"), (more) => floorsOf(got.rooms, more));
+		fields.floor = await stoppable(goOn, say("Listening to the noise", "Mendengarkan noise-nya"), (more) => floorsOf(got.rooms, more));
 		if (!fields.floor) return;
 	}
 	if (needs.includes("places")) {
@@ -492,7 +492,7 @@ async function wholeFile(clip, hear, more = {}) {
 /** As `soundOfFile`, for what only measures: the samples as the file has them, at its own rate, and hours of them in a fourth of the time. */
 async function plainSound(source, name, hear, more, settings = {}, [from, to] = [0, Infinity], silent = null) {
 	const address = await addressOf(source === "library" ? "sound" : "media", name);
-	if (!address) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
+	if (!address) throw Error(say("This file is gone. Import it again in Media.", "File ini sudah tidak ada. Import lagi di Media."));
 	const { openSound } = await import("./sources/pieces.js");
 	const sound = await openSound(address, { number: Number(settings["sound.track"]) || 0 }).catch(() => undefined);
 	// The player says in its words what is wrong with it.
@@ -592,7 +592,7 @@ async function soundOfFile(source, name, hear, more, settings = {}, [from, to] =
 	try {
 		const seconds = (await mix.describe(source === "library" ? "sound" : "media", name))?.seconds;
 		if (!seconds && silent && !mix.notes.length) return silent();
-		if (!seconds) throw Error(mix.notes[0]?.problem ?? say("It can't be read.", "Filenya tidak bisa dibaca."));
+		if (!seconds) throw Error(mix.notes[0]?.problem ?? say("It can't be read. Try another file.", "Filenya tidak terbaca. Coba file lain."));
 		whole.duration = seconds * SECOND;
 		whole.points = { count: 2, time: (i) => i * whole.duration, gain: () => 1, media: (i) => i * whole.duration };
 		return await hear(mix.render(Math.min(from, seconds), Math.min(to, seconds), more), { rate: mix.rate, faults: () => mix.notes });
@@ -629,7 +629,7 @@ async function whatCovers(list, { signal, progress }) {
 /** What `measure` finds in the pictures of a file (measure/README.md). */
 function watched(id, goOn, doing, measure) {
 	const url = media.get(id)?.url;
-	if (!url) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
+	if (!url) throw Error(say("This file is gone. Import it again in Media.", "File ini sudah tidak ada. Import lagi di Media."));
 	return stoppable(goOn, doing, async (more) => measure(url, more, await import("./measure/measure.js")));
 }
 
@@ -665,7 +665,7 @@ async function stoppable(goOn, doing, work) {
 /** The picture a video shows at a second of the file, as a new file of the project. */
 async function pictureOf(id, seconds) {
 	const file = media.get(id);
-	if (!file) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
+	if (!file) throw Error(say("This file is gone. Import it again in Media.", "File ini sudah tidak ada. Import lagi di Media."));
 	const { width, height } = file;
 	const canvas = new OffscreenCanvas(width, height);
 	await withFrame(file, seconds, (paint) => paint(canvas.getContext("2d"), width, height));

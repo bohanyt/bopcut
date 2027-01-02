@@ -318,7 +318,7 @@ async function openNow(id, isLost, wait) {
 		return false;
 	}
 	history.replaceState(null, "", `${location.pathname}?here=${id}`);
-	if (there.cut) send({ kind: "note", text: say("The last save was cut off. This is the one before it.", "Simpanan terakhir terputus. Ini yang sebelumnya.") });
+	if (there.cut) send({ kind: "note", text: say("The last save was cut off. This is the one before it.", "Penyimpanan terakhir terputus. Ini yang sebelumnya.") });
 	return true;
 }
 
@@ -382,7 +382,7 @@ async function makeFile(id = at.id) {
 	const isOpen = id === at.id;
 	if (isOpen) await save(at);
 	const files = isOpen ? filesOf(at).map((one) => ({ ...one, blob: at.files.get(one.id)?.file ?? null })) : [];
-	const line = workLine(say("Making the file", "Membuat file-nya"), files.reduce((sum, { blob }) => sum + (blob?.size ?? 0), 0));
+	const line = workLine(say("Making the file", "Membuat filenya"), files.reduce((sum, { blob }) => sum + (blob?.size ?? 0), 0));
 	try {
 		// The page has the open one, also when the store has no room for it. A file that was moved since is in the store.
 		const { blob, name, missing } = await ask("pack", [isOpen ? { text: projectBytes(), files, beside: at.beside } : id], { tell: line.tell }).catch((error) => {
@@ -393,7 +393,7 @@ async function makeFile(id = at.id) {
 		saveAs(blob, file);
 		send({ kind: "note", text: missing.length ? say(`Saved ${file} without ${missing.join(", ")}`, `${file} tersimpan tanpa ${missing.join(", ")}`) : say(`Saved ${file}`, `${file} tersimpan`) });
 	} catch (error) {
-		send({ kind: "note", text: say(`The file could not be made: ${error.message}`, `File-nya gagal dibuat: ${error.message}`) });
+		send({ kind: "note", text: say(`The file could not be made: ${error.message}`, `Filenya gagal dibuat: ${error.message}`) });
 	} finally {
 		line.end();
 	}

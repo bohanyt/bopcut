@@ -66,7 +66,7 @@ export default async function (page, check, { steps }) {
 		await heard("1 rejected edit left");
 		await page.look("rejected");
 		const why = await card.locator("li p").textContent();
-		if (!why.includes("Still in the film until the AI takes it back")) throw Error(`the list says "${why}"`);
+		if (!why.includes("Still in the video until the AI takes it back")) throw Error(`the list says "${why}"`);
 		await card.locator("li").getByText("Off the list", { exact: true }).click();
 		await heard("");
 		equal(await card.isVisible(), false, "the list");
@@ -90,7 +90,7 @@ export default async function (page, check, { steps }) {
 		await card.locator("li").getByText("Reject", { exact: true }).click();
 		await heard("");
 		equal(await words(), before, `the words after Reject (${await note()})`);
-		equal(await note(), "Rejected and taken out of the film", "the page");
+		equal(await note(), "Rejected and taken out of the video", "the page");
 		await page.look("taken-out");
 		await page.click(1000, 650);
 		await page.key("Control+z");

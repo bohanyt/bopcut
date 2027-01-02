@@ -26,7 +26,7 @@ export function coming(title, stopped) {
 		title = text;
 		label.textContent = text;
 		row.ariaLabel = text;
-		stop.ariaLabel = `${isOver ? say("Close", "Tutup") : say("Stop", "Berhenti")}: ${text}`;
+		stop.ariaLabel = `${isOver ? say("Close", "Tutup") : say("Stop", "Stop")}: ${text}`;
 	};
 	named(title);
 	stop.addEventListener("click", () => {

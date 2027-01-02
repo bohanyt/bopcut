@@ -36,7 +36,7 @@ priv fn kind_name(kind: str, id: bool) -> str {
         "picture" => ("The pictures", "Gambar"),
         "sticker" => ("The stickers", "Stiker"),
         "shape" => ("The shapes", "Bentuk"),
-        "effect" => ("The effect layers", "Lapisan efek"),
+        "effect" => ("The effect layers", "Layer efek"),
         "sound" => ("The sounds", "Suara"),
         _ => ("The compound clips", "Klip gabungan"),
     }

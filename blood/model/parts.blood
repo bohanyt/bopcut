@@ -19,7 +19,7 @@ priv const MOST_LINES: u64 = 60
 /// The three turns of a part. Tip is to the front and back, as a nod.
 priv const TURNS: [(str, str, str); 3] = [("rotationX", "Tip", "Angguk"), ("rotationY", "Turn", "Toleh"), ("rotationZ", "Lean", "Miring")]
 
-priv const PART_MOVES: [(str, str, str); 3] = [("positionX", "Right", "Ke kanan"), ("positionY", "Up", "Ke atas"), ("positionZ", "Forward", "Ke depan")]
+priv const PART_MOVES: [(str, str, str); 3] = [("positionX", "Right", "Kanan"), ("positionY", "Up", "Ke atas"), ("positionZ", "Forward", "Ke depan")]
 
 priv fn is_limb(name: str) -> bool { BODY_PARTS.any({ x => x.0 == name }) }
 
@@ -87,7 +87,7 @@ priv fn part_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
     let busy: Vec<str> = []
     if ids.len() == 1 { if s.clip(ids[0]) is .Some(c) { busy = arms_that_hold(c, at) } }
     if ids.len() == 1 {
-        let label = sheet.say("Drag a part in the preview to turn it. With Shift it tips toward you or away.", "Seret bagiannya di pratinjau untuk memutarnya. Dengan Shift, bagiannya miring ke arahmu atau menjauh.")
+        let label = sheet.say("Drag a part in the preview to turn it. With Shift it tips toward you or away.", "Tarik bagiannya di preview untuk memutarnya. Dengan Shift, bagiannya miring ke arahmu atau menjauh.")
         let rows: Vec<str> = []
         for name in parts_to_turn(s, ids[0], names) {
             let x = part_item(name)

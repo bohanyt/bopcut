@@ -59,7 +59,7 @@ const tell = (text) => (line.textContent = text);
 
 // The head
 
-const TABS = [["projects", say("Projects", "Proyek")], ...(alone ? [] : [["agent", say("From the agent", "Dari AI")]]), ["setup", say("Setup", "Persiapan")]];
+const TABS = [["projects", say("Projects", "Proyek")], ...(alone ? [] : [["agent", say("From an AI", "Dari AI")]]), ["setup", say("Setup", "Persiapan")]];
 const isTab = (name) => TABS.some(([key]) => key === name);
 let tab = new URLSearchParams(location.search).get("tab");
 if (!isTab(tab)) tab = "projects";
@@ -171,7 +171,7 @@ const addressOf = ({ id }) => `projects/${encodeURIComponent(id)}`;
 async function ask(project, method, body) {
 	const answer = await fetch(addressOf(project), { method, ...(body && { body: JSON.stringify(body) }) }).then((response) => response.json(), () => ({}));
 	if (answer.ok) return answer;
-	tell(`${project.name}: ${inWords(answer.why) ?? say("The editor does not answer", "Editornya tidak menjawab")}`);
+	tell(`${project.name}: ${inWords(answer.why) ?? say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?")}`);
 	return null;
 }
 /** The same for each of them, then the list as it is now. */
@@ -188,7 +188,7 @@ const removeAll = (some) => askAway(some.map(({ name }) => name), () => withAll(
 function actionsOf(project) {
 	const one = [project];
 	const remove = { label: say("Delete", "Hapus"), sign: "delete", bad: true, does: () => removeAll(one) };
-	const about = { label: say("Details", "Rincian"), sign: "info", does: () => showAbout(project, dayOf) };
+	const about = { label: say("Details", "Detail"), sign: "info", does: () => showAbout(project, dayOf) };
 	if (alone) return [about, null, remove];
 	const save = { label: say("Save as one file", "Simpan jadi satu file"), sign: "save-file", does: () => download(`${addressOf(project)}/file`) };
 	const away = { label: project.archived ? say("Restore", "Kembalikan") : say("Archive", "Arsipkan"), sign: project.archived ? "restore" : "archive", does: () => putAway(one) };
@@ -196,7 +196,7 @@ function actionsOf(project) {
 	if (project.newer) return [away, about, null, remove];
 	return [
 		{ label: say("Rename", "Ganti nama"), sign: "edit", does: () => askName(project.name, (name) => ask(project, "POST", { name }).then((did) => did && show())) },
-		{ label: say("Duplicate", "Gandakan"), sign: "duplicate", does: () => copyAll(one) },
+		{ label: say("Duplicate", "Duplikat"), sign: "duplicate", does: () => copyAll(one) },
 		save, away, about, null, remove,
 	];
 }
@@ -233,7 +233,7 @@ function card(project, shown) {
 	const label = make("span", { className: "name", textContent: name });
 	const when = make("span", { className: "when" }, sign("calendar"), isGrid && day ? (how.sort === "made" ? say(`Created ${day}`, `Dibuat ${day}`) : say(`Modified ${day}`, `Diubah ${day}`)) : day);
 	if (newer) when.replaceChildren(say("Changed in a newer version of the editor", "Diubah di versi editor yang lebih baru"));
-	const parts = [room, label, ...(MODES[mode] || project.deep ? [make("span", { className: "marks" }, ...(MODES[mode] ? [make("span", { className: "mode", textContent: MODES[mode] })] : []), ...(project.deep ? [make("span", { className: "mode", title: say("It has a 3D scene", "Ada adegan 3D di dalamnya"), textContent: "3D" })] : []))] : []), ...(long && !isGrid ? [long] : []), when];
+	const parts = [room, label, ...(MODES[mode] || project.deep ? [make("span", { className: "marks" }, ...(MODES[mode] ? [make("span", { className: "mode", textContent: MODES[mode] })] : []), ...(project.deep ? [make("span", { className: "mode", title: say("It has a 3D scene", "Ada scene 3D di dalamnya"), textContent: "3D" })] : []))] : []), ...(long && !isGrid ? [long] : []), when];
 	const item = make("li", {});
 	item.dataset.id = id;
 	const body = newer ? make("span", { className: "shut", title: name }, ...parts) : make("a", { href: alone?.addressOf(id) ?? `web/?shared=${encodeURIComponent(id)}`, title: name }, ...parts);
@@ -260,7 +260,7 @@ function openBefore(project, when) {
 	const open = make("button", { type: "button", className: "plain before", textContent: say("Open what it had before", "Buka isi sebelumnya") });
 	open.addEventListener("click", async () => {
 		open.disabled = true;
-		const answer = await ask(project, "POST", { before: true, name: say(`${project.name} (before the update)`, `${project.name} (sebelum diperbarui)`) });
+		const answer = await ask(project, "POST", { before: true, name: say(`${project.name} (before the update)`, `${project.name} (sebelum di-update)`) });
 		if (answer) location.href = `web/?shared=${encodeURIComponent(answer.id)}`;
 		else when.textContent = line.textContent;
 		open.disabled = false;
@@ -342,7 +342,7 @@ function drawRow(shown) {
 	}
 	if (mine.length) {
 		const tools = make("span", { id: "picked" });
-		if (!alone) tools.append(signed(how.away ? "restore" : "archive", how.away ? say("Restore", "Kembalikan") : say("Archive", "Arsipkan"), () => putAway(mine)), signed("duplicate", say("Duplicate", "Gandakan"), () => copyAll(mine)));
+		if (!alone) tools.append(signed(how.away ? "restore" : "archive", how.away ? say("Restore", "Kembalikan") : say("Archive", "Arsipkan"), () => putAway(mine)), signed("duplicate", say("Duplicate", "Duplikat"), () => copyAll(mine)));
 		tools.append(signed("delete", say("Delete", "Hapus"), () => removeAll(mine), { className: "bad" }));
 		parts.push(tools);
 	}
@@ -377,7 +377,7 @@ async function take(what) {
 	// What is put here meanwhile comes along.
 	if (coming) {
 		coming.push(...what.files);
-		if (what.link) tell(say("Paste the link again in a moment", "Tempel link-nya lagi sebentar lagi"));
+		if (what.link) tell(say("Paste the link again in a moment", "Tempel linknya lagi sebentar lagi"));
 		return;
 	}
 	coming = [...what.files];
@@ -466,8 +466,8 @@ const connect = (className) => {
 function showAgent() {
 	const did = projects.filter(({ agent }) => agent).sort((a, b) => (a.agent < b.agent ? 1 : -1));
 	if (!did.length) {
-		const text = make("p", { textContent: say("When an AI edits a project, you find it here.", "Kalau AI mengedit proyek, kamu menemukannya di sini.") });
-		return byId("agent").replaceChildren(make("div", { className: "empty" }, sign("looks"), make("h2", { textContent: say("Nothing from the agent yet", "Belum ada apa-apa dari AI") }), text, connect("main")));
+		const text = make("p", { textContent: say("When an AI edits a project, you find it here.", "Proyek yang diedit AI muncul di sini.") });
+		return byId("agent").replaceChildren(make("div", { className: "empty" }, sign("looks"), make("h2", { textContent: say("Nothing from an AI yet", "Belum ada apa-apa dari AI") }), text, connect("main")));
 	}
 	const all = did.map((project) => {
 		const open = make("a", { className: "plain", href: `web/?shared=${encodeURIComponent(project.id)}`, textContent: say("Open project", "Buka proyek") });

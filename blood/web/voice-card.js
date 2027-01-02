@@ -39,7 +39,7 @@ export function toldLine(told) {
 		case "take-quiet": return say("This take is very soft.", "Suara di take ini pelan sekali.");
 		case "take-gaps": return say("A little of this take is missing. Listen to it before you keep it.", "Ada sedikit bagian yang hilang. Dengarkan dulu sebelum disimpan.");
 		case "take-silent": return say("This take is silent.", "Take ini tidak ada suaranya.");
-		case "filed": return say("The file is in your downloads. Here the take stays until you close this.", "Filenya ada di unduhanmu. Di sini rekamannya tetap ada sampai ini ditutup.");
+		case "filed": return say("The file is in your downloads. Here the take stays until you close this.", "Filenya ada di folder Download. Di sini rekamannya tetap ada sampai ini ditutup.");
 		case "before": return say("A take from before was not kept yet.", "Ada rekaman sebelumnya yang belum tersimpan.");
 		default: return told ? say("This take could not be kept.", "Take ini tidak bisa disimpan.") : "";
 	}
@@ -150,15 +150,15 @@ export function voiceCard(recorder, script) {
 		turnScript.textContent = script.isOpen() ? say("Hide the script", "Sembunyikan naskah") : say("Show the script", "Tampilkan naskah");
 		whole.hidden = !script.canWhole();
 		whole.textContent = say("Record the whole script", "Rekam seluruh naskah");
-		files.textContent = say("Save all takes as files", "Simpan semua take sebagai file");
+		files.textContent = say("Save all takes as files", "Simpan semua take jadi file");
 		muted.words.textContent = say("Mute the video while recording", "Bisukan video saat merekam");
 		muted.box.checked = isMuted;
-		quieter.words.textContent = say("Noise reduction", "Reduksi bising");
+		quieter.words.textContent = say("Reduce noise", "Kurangi noise");
 		quieter.box.checked = isQuieter;
 		countName.textContent = say("Count-in", "Hitung mundur");
 		if (!count.children.length || count.dataset.lang !== document.documentElement.lang) {
 			count.dataset.lang = document.documentElement.lang;
-			count.replaceChildren(...COUNTS.map((seconds) => make("option", { value: String(seconds), textContent: seconds ? say(`${seconds} s`, `${seconds} dtk`) : say("None", "Tanpa") })));
+			count.replaceChildren(...COUNTS.map((seconds) => make("option", { value: String(seconds), textContent: seconds ? say(`${seconds} s`, `${seconds} dtk`) : say("None", "Tidak ada") })));
 		}
 		count.value = String(countIn);
 		const fails = ["denied", "none", "busy"].includes(what);
@@ -196,7 +196,7 @@ export function voiceCard(recorder, script) {
 		during.ariaLabel = say("Record a voice", "Rekam suara");
 		during.dataset.phase = phase;
 		title.textContent = {
-			count: say(`Recording in ${left}`, `Mulai merekam dalam ${left}`), starting: say("Starting…", "Memulai…"), recording: isWhole ? say("Recording the script", "Merekam naskah") : say("Recording", "Sedang merekam"),
+			count: say(`Recording in ${left}`, `Mulai dalam ${left}`), starting: say("Starting…", "Memulai…"), recording: isWhole ? say("Recording the script", "Merekam naskah") : say("Recording", "Merekam"),
 			saving: say("Keeping it…", "Menyimpan…"), review: say("Voice takes", "Take suara"), recovery: say("Not kept yet", "Belum tersimpan"),
 		}[phase] ?? "";
 		time.textContent = phase === "recording" ? `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}` : "";

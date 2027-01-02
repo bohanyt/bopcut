@@ -75,7 +75,7 @@ priv fn give_rule(ask: std.json.DocNode, p: project.Project, label: str, names: 
         for name in names {
             for f in settings_of(s, old, name)? {
                 if f.is_choice { fail jumps(f) }
-                if f.is_color && kind != "loop" { fail stop("\"${name}\" is a color, and only animation.loop works on one. Send another \"set\".").told("A color can only repeat its keyframes. Pick another movement.", "Warna hanya bisa mengulang keyframe. Pilih gerakan lain.") }
+                if f.is_color && kind != "loop" { fail stop("\"${name}\" is a color, and only animation.loop works on one. Send another \"set\".").told("A color can only repeat its keyframes. Pick another movement.", "Warna cuma bisa mengulang keyframe. Pilih gerakan lain.") }
                 let lanes = take_lanes(mut new, f)
                 need_own(old, f, lanes)?
                 if (kind == "loop" || kind == "spring") && lanes[0].channel.keys.len() < 2 {

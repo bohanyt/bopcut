@@ -37,8 +37,8 @@ priv fn letter_lines(how: str) -> Vec<Slide> {
 priv fn camera_lines(own: bool) -> Vec<Slide> {
     let out: Vec<Slide> = [
         line("cameraDistance", "Camera distance", "Jarak kamera", 0.1, 20.0, 0.1, "")
-        degrees("cameraOrbit", "Camera orbit", "Orbit kamera")
-        line("cameraElevation", "Camera elevation", "Elevasi kamera", -89.0, 89.0, 1.0, "°")
+        degrees("cameraOrbit", "Camera orbit", "Kamera keliling")
+        line("cameraElevation", "Camera elevation", "Kamera naik-turun", -89.0, 89.0, 1.0, "°")
         degrees("cameraRoll", "Camera roll", "Kemiringan kamera")
         line("cameraFov", "Camera FOV", "FOV kamera", 15.0, 120.0, 1.0, "°")
     ]
@@ -49,8 +49,8 @@ priv fn camera_lines(own: bool) -> Vec<Slide> {
 
 priv fn look_lines() -> Vec<Slide> {
     [
-        line("cameraBlur", "Background blur", "Buram latar", 0.0, 100.0, 1.0, "")
-        line("cameraGlow", "Glow", "Pendar cahaya", 0.0, 100.0, 1.0, "")
+        line("cameraBlur", "Background blur", "Blur latar", 0.0, 100.0, 1.0, "")
+        line("cameraGlow", "Glow", "Glow", 0.0, 100.0, 1.0, "")
         line("cameraCorners", "Soft corner shadows", "Bayangan sudut halus", 0.0, 100.0, 1.0, "")
         line("cameraExposure", "Exposure", "Terang-gelap", -3.0, 3.0, 0.1, "")
     ]
@@ -80,7 +80,7 @@ priv fn light_lines(kind: str, around: str) -> Vec<Slide> {
     out
 }
 
-priv fn shadow_lines() -> Vec<Slide> { [share("shadowOpacity", "Shadow opacity", "Opasitas bayangan", 100.0), line("shadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, "")] }
+priv fn shadow_lines() -> Vec<Slide> { [share("shadowOpacity", "Shadow opacity", "Opacity bayangan", 100.0), line("shadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, "")] }
 
 priv fn ground_lines(colored: bool) -> Vec<Slide> {
     let size = line("groundSize", "Size", "Ukuran", 100.0, 20000.0, 10.0, "px")
@@ -91,13 +91,13 @@ priv fn ground_lines(colored: bool) -> Vec<Slide> {
 priv fn shading_lines(how: str) -> Vec<Slide> {
     match how {
         "flat" => [share("flatAmbient", "Shade floor", "Dasar bayangan", 200.0), share("flatDiffuse", "Light strength", "Kuat cahaya", 200.0), share("flatGain", "Brightness", "Kecerahan", 300.0), tint_line("flatTint", "Shadow tint", "Warna bayangan"), share("flatTintAmount", "Shadow tint amount", "Kadar warna bayangan", 200.0)],
-        "toon" => [line("toonSteps", "Light bands", "Tingkat cahaya", 2.0, 5.0, 1.0, ""), share("toonSoftness", "Band edge softness", "Kelembutan batas", 100.0), tint_line("toonShade", "Shade color", "Warna sisi gelap"), share("toonHighlight", "Highlight", "Kilap", 100.0), line("toonOutline", "Outline", "Garis luar", 0.0, 12.0, 0.1, "px"), tint_line("toonOutlineColor", "Outline color", "Warna garis luar")],
+        "toon" => [line("toonSteps", "Light bands", "Tingkat cahaya", 2.0, 5.0, 1.0, ""), share("toonSoftness", "Band edge softness", "Kelembutan batas", 100.0), tint_line("toonShade", "Shade color", "Warna sisi gelap"), share("toonHighlight", "Highlight", "Kilap", 100.0), line("toonOutline", "Outline", "Garis tepi", 0.0, 12.0, 0.1, "px"), tint_line("toonOutlineColor", "Outline color", "Warna garis tepi")],
         _ => [],
     }
 }
 
 priv fn own_shadow_lines() -> Vec<Slide> {
-    [share("modelShadowOpacity", "Shadow opacity", "Opasitas bayangan", 100.0), line("modelShadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, ""), tint_line("modelShadowColor", "Shadow color", "Warna bayangan"), line("modelGround", "Ground height", "Tinggi tanah", -2.0, 2.0, 0.01, "")]
+    [share("modelShadowOpacity", "Shadow opacity", "Opacity bayangan", 100.0), line("modelShadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, ""), tint_line("modelShadowColor", "Shadow color", "Warna bayangan"), line("modelGround", "Ground height", "Tinggi tanah", -2.0, 2.0, 0.01, "")]
 }
 
 priv fn background_lines(how: str) -> Vec<Slide> {
@@ -136,26 +136,26 @@ priv fn word(key: str, en: str, id: str) -> animation.Item { animation.item(key,
 /// The lists: what each setting of a few words is called.
 priv fn list_of(key: str) -> Option<(str, str, Vec<animation.Item>)> {
     .Some(match key {
-        "modelPlacement" => ("Placement", "Penempatan", [word("fit", "Fit to the frame", "Pas di layar"), word("file", "As in the file", "Sesuai file")]),
+        "modelPlacement" => ("Placement", "Penempatan", [word("fit", "Fit to the frame", "Pas di frame"), word("file", "As in the file", "Sesuai file")]),
         "text3d.edgeShape" => ("Edge shape", "Bentuk tepi", [word("round", "Rounded edge", "Tepi membulat"), word("straight", "Straight edge", "Tepi lurus")]),
         "modelTexture" => ("Textures", "Tekstur", [word("smooth", "Smooth", "Halus"), word("pixel", "Pixel (crisp)", "Pixel (tajam)")]),
-        "modelShading" => ("Shading", "Pencahayaan", [word("file", "As in the file", "Sesuai file"), word("flat", "Flat light", "Cahaya datar"), word("toon", "Toon (cel shading)", "Toon (cel shading)")]),
+        "modelShading" => ("Shading", "Shading", [word("file", "As in the file", "Sesuai file"), word("flat", "Flat light", "Cahaya datar"), word("toon", "Toon (cel shading)", "Toon (cel shading)")]),
         "modelAnimation" => ("File animation", "Animasi file", [word("play", "Play", "Putar"), word("still", "Hold one frame", "Tahan satu frame")]),
         "modelAnimationLoop" => ("After its end", "Setelah selesai", [word("once", "Hold the last frame", "Tahan frame terakhir"), word("loop", "Loop", "Ulang"), word("pingpong", "Back and forth", "Bolak-balik")]),
         "modelShadow" => ("Shadow", "Bayangan", [word("off", "Off", "Mati"), word("ground", "On the ground", "Di tanah"), word("all", "On the ground and the model", "Di tanah dan model")]),
-        "modelBackground" => ("Background", "Latar belakang", [word("none", "None", "Tidak ada"), word("color", "Color", "Warna"), word("gradient", "Gradient", "Gradasi"), word("sky", "Sky", "Langit")]),
+        "modelBackground" => ("Background", "Latar", [word("none", "None", "Tidak ada"), word("color", "Color", "Warna"), word("gradient", "Gradient", "Gradasi"), word("sky", "Sky", "Langit")]),
         "cameraTone" => ("Color of light", "Warna cahaya", [word("none", "As it is", "Apa adanya"), word("natural", "Natural", "Alami"), word("film", "Film", "Film")]),
         "lightKind" => ("Kind of light", "Jenis lampu", [word("directional", "Directional light", "Lampu searah"), word("point", "Point light", "Lampu titik"), word("spot", "Spot light", "Lampu sorot"), word("ambient", "Ambient light", "Cahaya sekitar"), word("surroundings", "Surroundings", "Pantulan sekitar")]),
-        "lightRoom" => ("Around the scene", "Di sekitar adegan", [word("sky", "Open sky", "Langit terbuka"), word("studio", "Studio with lamps", "Studio berlampu"), word("photo", "360° photo", "Foto 360°")]),
+        "lightRoom" => ("Around the scene", "Di sekitar scene", [word("sky", "Open sky", "Langit terbuka"), word("studio", "Studio with lamps", "Studio berlampu"), word("photo", "360° photo", "Foto 360°")]),
         "groundShow" => ("Show", "Tampilkan", [word("shadow", "Only its shadows", "Bayangannya saja"), word("color", "A color", "Warna")]),
-        "held.like" => ("Movement", "Gerakan", [word("none", "None", "Tidak ada"), word("calm", "Calm hands", "Tangan tenang"), word("walk", "Walking", "Berjalan"), word("run", "Running", "Berlari"), word("jolt", "A jolt", "Sentakan")]),
+        "held.like" => ("Movement", "Gerakan", [word("none", "None", "Tidak ada"), word("calm", "Calm hands", "Tangan tenang"), word("walk", "Walking", "Sambil jalan"), word("run", "Running", "Sambil lari"), word("jolt", "A jolt", "Sentakan")]),
         _ => return .None,
     })
 }
 
 priv const FLAGS: [(str, str, str); 6] = [
     ("transform.castShadow", "Casts a shadow", "Menghasilkan bayangan"), ("transform.receiveShadow", "Shadows fall on it", "Menerima bayangan"), ("transform.faceCamera", "Face the camera", "Selalu hadap kamera"),
-    ("lightShadow", "Casts shadows", "Menghasilkan bayangan"), ("lightShown", "Show behind the scene", "Tampilkan di belakang adegan"), ("motionBlur", "Motion blur", "Motion blur"),
+    ("lightShadow", "Casts shadows", "Menghasilkan bayangan"), ("lightShown", "Show behind the scene", "Tampilkan di belakang scene"), ("motionBlur", "Motion blur", "Motion blur"),
 ]
 
 priv const MOTIONS: [(str, str, str); 10] = [
@@ -227,12 +227,12 @@ priv fn model_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
         for x in MOTIONS { sheet.button("move:${x.0}", x.1, x.2, true) }
         if ids.any({ id => if s.clip(id) is .Some(c) { !moving_parts(c).is_empty() } else { false } }) {
             sheet.button("still", "Remove motions", "Hapus gerakan", true)
-            sheet.hint("stillHint", "Removing takes all keyframes of its parts, also those you made by hand.", "Menghapus membuang semua keyframe di bagian-bagiannya, termasuk yang kamu buat sendiri.")
+            sheet.hint("stillHint", "All keyframes of its parts go with them, also those you made by hand.", "Semua keyframe di bagian-bagiannya ikut terhapus, termasuk yang kamu buat sendiri.")
         }
     }
     face_fields(mut sheet, s, ids, at)
     part_parts(mut sheet, ask, p, s, ids, at)
-    sheet.fold("shading", "Shading", "Pencahayaan", false)
+    sheet.fold("shading", "Shading", "Shading", false)
     pick(mut sheet, s, ids, "modelShading")
     sliders(mut sheet, p, s, ids, at, shading_lines(word_of_all(s, ids, "modelShading")))
     pick(mut sheet, s, ids, "modelTexture")
@@ -254,18 +254,18 @@ priv fn model_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
 /// What one can do about the space a clip stands in, or could.
 priv fn room_or_into(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, alone: bool) {
     if alone {
-        sheet.button("into", "Put in a 3D scene", "Gabungkan ke adegan 3D", true)
+        sheet.button("into", "Put in a 3D scene", "Gabungkan ke scene 3D", true)
         return
     }
     for key in ["transform.castShadow", "transform.receiveShadow"] { flag(mut sheet, s, ids, key) }
-    sheet.hint("room", "This clip uses the 3D scene's camera and lights.", "Klip ini memakai kamera dan lampu adegan 3D.")
+    sheet.hint("room", "This clip uses the 3D scene's camera and lights.", "Klip ini memakai kamera dan lampu scene 3D.")
 }
 
 /// The camera, the light and the background that a model or a text alone has for itself.
 priv fn stage_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
     sheet.fold("camera", "Camera", "Kamera", false)
     sliders(mut sheet, p, s, ids, at, camera_lines(true))
-    sheet.fold("light", "Light", "Cahaya", false)
+    sheet.fold("light", "Light", "Lampu", false)
     sliders(mut sheet, p, s, ids, at, own_light_lines())
     sheet.fold("stage", "Shadow & background", "Bayangan & latar", false)
     pick(mut sheet, s, ids, "modelShadow")
@@ -285,12 +285,12 @@ priv fn letter_parts(mut sheet: animation.Sheet, p: project.Project, s: project.
     pick(mut sheet, s, ids, "text3d.edgeShape")
     sliders(mut sheet, p, s, ids, at, placing_lines())
     room_or_into(mut sheet, s, ids, !s.is_3d())
-    sheet.fold("shading", "Shading", "Pencahayaan", false)
+    sheet.fold("shading", "Shading", "Shading", false)
     pick(mut sheet, s, ids, "modelShading")
     sliders(mut sheet, p, s, ids, at, shading_lines(how))
     if !s.is_3d() { stage_parts(mut sheet, p, s, ids, at) }
     sheet.fold_ends()
-    sheet.hint("flatParts", "3D text has no outline, glow, background box or underline. For an outline, pick the Toon look.", "Teks 3D tidak punya garis tepi, pendar, kotak latar, atau garis bawah. Untuk garis luar, pilih tampilan Toon.")
+    sheet.hint("flatParts", "3D text has no outline, glow, background box or underline. For an outline, pick the Toon look.", "Teks 3D tidak punya garis tepi, glow, kotak latar, atau garis bawah. Untuk garis tepi, pilih tampilan Toon.")
 }
 
 /// Whether the ready-made motions have limbs to move. Of a file nobody has read yet it is not known: they are offered.
@@ -346,19 +346,19 @@ priv fn light_parts(mut sheet: animation.Sheet, p: project.Project, s: project.S
 
 /// With nothing selected inside a 3D scene: what every scene can have more of, and its light.
 priv fn inside_parts(mut sheet: animation.Sheet, s: project.Scene) {
-    sheet.title("scene", "3D scene", "Adegan 3D")
+    sheet.title("scene", "3D scene", "Scene 3D")
     sheet.hint("sceneHint", "The clips inside share one space, one camera and the same lights.", "Klip di dalamnya berbagi satu ruang, satu kamera, dan lampu yang sama.")
-    sheet.title("add", "Add to scene", "Tambah ke adegan")
+    sheet.title("add", "Add to scene", "Tambah ke scene")
     sheet.button("add:camera", "Camera", "Kamera", shown_of(s, CAMERA, tempo.Time.ZERO).is_none())
-    sheet.button("add:light", "Light", "Cahaya", true)
+    sheet.button("add:light", "Light", "Lampu", true)
     sheet.button("add:ground", "Ground", "Lantai", shown_of(s, GROUND, tempo.Time.ZERO).is_none())
     sheet.title("lighting", "Lighting", "Pencahayaan")
     for x in LIGHTINGS { sheet.button("light:${x.0}", x.1, x.2, true) }
-    sheet.hint("lightingHint", "Takes the place of the scene's lights. You can change each light afterwards.", "Menggantikan lampu di adegan. Tiap lampu masih bisa kamu ubah.")
+    sheet.hint("lightingHint", "Takes the place of the scene's lights. You can change each light afterwards.", "Menggantikan lampu di scene. Tiap lampu masih bisa kamu ubah.")
 }
 
 priv fn room_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>) {
-    sheet.title("scene", "3D scene", "Adegan 3D")
+    sheet.title("scene", "3D scene", "Scene 3D")
     sheet.hint("sceneHint", "The clips inside share one space, one camera and the same lights.", "Klip di dalamnya berbagi satu ruang, satu kamera, dan lampu yang sama.")
     sheet.title("lighting", "Lighting", "Pencahayaan")
     for x in LIGHTINGS { sheet.button("light:${x.0}", x.1, x.2, true) }

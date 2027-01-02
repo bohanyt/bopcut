@@ -182,7 +182,7 @@ priv fn near_cut(s: project.Scene, track: str, at: tempo.Time) -> Option<str> {
 priv fn put_on(sheet: animation.Sheet, p: project.Project, s: project.Scene, key: str, ids: Vec<str>, cuts: Vec<str>, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
     let t = animation.turn_of(p)
     if animation.after_word(key, "cut:") is .Some(kind) {
-        if cuts.is_empty() { fail sheet.stop("There is no cut here. Put two clips next to each other first.", "Tidak ada potongan di sini. Taruh dua klip bersebelahan dulu.") }
+        if cuts.is_empty() { fail sheet.stop("There is no cut here. Put two clips next to each other first.", "Tidak ada titik potong di sini. Taruh dua klip bersebelahan dulu.") }
         let v = animation.for_clips(s, sheet.free_ones(s, cuts)?)
         v.text("kind", kind)
         send_to(mut t, "transition", v)?
@@ -249,8 +249,8 @@ priv fn put_lut(mut t: animation.Turn, s: project.Scene, ids: Vec<str>, media: s
 
 /// The transition of the first of these cuts at every cut of its track.
 priv fn cut_all(sheet: animation.Sheet, p: project.Project, s: project.Scene, cuts: Vec<str>) -> feature.Reply fails { animation.Stop } {
-    let first = cuts.get_view(0) ?? fail sheet.stop("Select a cut with a transition first.", "Pilih potongan yang ada transisinya dulu.")
-    let now = wish_now(s, first) ?? fail sheet.stop("Give this cut a transition first.", "Beri potongan ini transisi dulu.")
+    let first = cuts.get_view(0) ?? fail sheet.stop("Select a cut with a transition first.", "Pilih titik potong yang ada transisinya dulu.")
+    let now = wish_now(s, first) ?? fail sheet.stop("Give this cut a transition first.", "Beri titik potong ini transisi dulu.")
     let t = animation.turn_of(p)
     let v = feature.Values.new()
     v.text("scene", s.id)
@@ -277,7 +277,7 @@ priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let ids: Vec<str> = if clip_at(s, track, at) is .Some(id) { [id] } else { [] }
     let cuts: Vec<str> = if near_cut(s, if track.is_empty() { s.tracks.main.id.clone() } else { track }, at) is .Some(id) { [id] } else { [] }
     if animation.after_word(key, "cut:") is .Some(kind) { if cuts.get_view(0) is .Some(cut) { if wish_now(s, cut) is .Some(now) { if now.kind == kind {
-        fail sheet.stop("This cut has that transition already.", "Potongan ini sudah punya transisi itu.")
+        fail sheet.stop("This cut has that transition already.", "Titik potong ini sudah punya transisi itu.")
     } } } }
     put_on(sheet, p, s, key, ids, cuts, at)?
 }
@@ -331,7 +331,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let t = animation.turn_of(p)
     if key == "cut" || key == "cutTime" || key == "cutEase" || key.starts_with("cut.") {
         let cuts = cuts_in(s, picked)
-        if cuts.is_empty() { fail sheet.stop("Select a cut first.", "Pilih potongannya dulu.") }
+        if cuts.is_empty() { fail sheet.stop("Select a cut first.", "Pilih titik potongnya dulu.") }
         let v = animation.for_clips(s, cuts)
         match key {
             "cut" => v.text("kind", value),

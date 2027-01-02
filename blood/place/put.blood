@@ -101,7 +101,7 @@ priv fn put_by_point(ask: std.json.DocNode, w: Work, c: project.Clip, other: Opt
     let is_pair = points.len() == 2 || its.len() == 2
     if is_pair && (points.len() != 2 || its.len() != 2) { fail animation.stop("Send two points in \"point\" and two in \"its\", as \"point\":[[0.4,0.3],[0.6,0.3]]: the first goes on the first.") }
     if is_pair && feature.has(ask, "width") { fail animation.stop("Two points say how large the clip is. Leave \"width\" out, or send one point.") }
-    if w.s.is_3d() && other.is_none() { fail animation.stop("In a 3D scene the frame is what the camera sees. Send \"on\" with a clip, or place.set with \"x\", \"y\" and \"z\".").told("In a 3D scene the camera decides this. Move the camera or the thing itself.", "Di adegan 3D ini diatur oleh kamera. Gerakkan kamera atau bendanya.") }
+    if w.s.is_3d() && other.is_none() { fail animation.stop("In a 3D scene the frame is what the camera sees. Send \"on\" with a clip, or place.set with \"x\", \"y\" and \"z\".").told("In a 3D scene the camera decides this. Move the camera or the thing itself.", "Di scene 3D ini diatur oleh kamera. Gerakkan kamera atau bendanya.") }
     let ground = ground_of(w, other, time)?
     let now = place_now(w, at_largest(timeline.stilled(c), time.sub(c.start).ticks.to_f64()))
     // How it lies on the ground.

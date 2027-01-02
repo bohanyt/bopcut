@@ -43,7 +43,7 @@ const NAMES = [
 	[/^start$/, () => say("Start", "Mulai")],
 	[/^length$/, () => say("Length", "Durasi")],
 	[/^from$/, () => say("Plays from", "Diputar dari")],
-	[/^track$/, () => say("Track", "Trek")],
+	[/^track$/, () => say("Track", "Track")],
 	[/^(content|words)$/, () => say("Text", "Teks")],
 	[/^name$/, () => say("Name", "Nama")],
 	[/^media$/, () => say("File", "File")],
@@ -54,7 +54,7 @@ const NAMES = [
 	[/^locked$/, () => say("Locked", "Dikunci")],
 	[/^effects/, () => say("Effects", "Efek")],
 	[/^masks/, () => say("Mask", "Mask")],
-	[/^opacity$/, () => say("Opacity", "Opasitas")],
+	[/^opacity$/, () => say("Opacity", "Opacity")],
 	[/^transform\.position/, () => say("Position", "Posisi")],
 	[/^(transform\.scale|width$|height$)/, () => say("Size", "Ukuran")],
 	[/^transform\.rotate/, () => say("Rotation", "Putaran")],
@@ -211,7 +211,7 @@ export function changesCard(surface) {
 		const { scene, clip } = row;
 		const answer = open.seat.message("review.back", { scene, clip, person: true }, open.list.before(row));
 		wake();
-		if (!answer.ok) return note(/locked/i.test(answer.why) ? say("Unlock this clip or its track first", "Buka dulu kunci klip atau treknya") : say("This clip can't go back now", "Klip ini belum bisa dikembalikan"));
+		if (!answer.ok) return note(/locked/i.test(answer.why) ? say("Unlock this clip or its track first", "Buka dulu kunci klip atau track-nya") : say("This clip can't go back now", "Klip ini belum bisa dikembalikan"));
 		open.list.answered([keyOfRow(row)]);
 		look();
 	}
@@ -242,9 +242,9 @@ export function changesCard(surface) {
 		if (what.length > LINES) words.push(say(`and ${what.length - LINES} more`, `dan ${what.length - LINES} lagi`));
 		const buttons =
 			asks === keyOfRow(row)
-				? [answer(say("Leave it", "Biarkan"), () => ask(row)), answer(say("Undo both", "Batalkan semua"), () => undo(row), true)]
-				: [answer(say("Undo", "Batalkan"), () => (row.mine ? ask(row) : undo(row))), answer(say("Keep", "Pakai"), () => keep([row]), true)];
-		if (asks === keyOfRow(row)) words.push(say("You changed it too. Your change goes as well.", "Kamu juga mengubahnya. Perubahanmu ikut hilang."));
+				? [answer(say("Leave it", "Biarkan"), () => ask(row)), answer(say("Undo both", "Undo semua"), () => undo(row), true)]
+				: [answer(say("Undo", "Undo"), () => (row.mine ? ask(row) : undo(row))), answer(say("Keep", "Pakai"), () => keep([row]), true)];
+		if (asks === keyOfRow(row)) words.push(say("You changed it too. Your change goes as well.", "Ini juga sudah kamu ubah. Perubahanmu ikut hilang."));
 		const made = make("li", {}, see, ...words.map((textContent) => make("p", { textContent })), make("div", { className: "buttons" }, ...buttons));
 		made.dataset.clip = clip;
 		return made;

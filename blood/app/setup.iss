@@ -100,9 +100,9 @@ en.CloseIt=Close it and go on
 en.StillRuns=bopcut did not close. Close its window yourself, then try again.
 en.Projects=Your projects stay on this computer: %1, in%n%2%n%nInstall bopcut again and they are all there.
 en.Keys=The keys for speech that you put in stay too, in%n%1
-id.What=Editor video yang jalan di laptop kamu sendiri
+id.What=Editor video yang jalan di komputermu sendiri
 id.Stay=Video kamu tetap di sini.
-id.Tools=Alat dari pembuat lain. Diunduh setelah editornya terbuka:
+id.Tools=Alat dari pembuat lain. Di-download setelah editornya terbuka:
 id.Ffmpeg=FFmpeg, membuka semua jenis video dan suara (sekitar 105 MB)
 id.Ytdlp=yt-dlp, mengambil video dari link (24 MB)
 id.HasFfmpeg=FFmpeg sudah ada di komputer ini
@@ -112,17 +112,17 @@ id.Space=Butuh ruang sekitar %1 MB.
 id.More=Pilihan lain
 id.Less=Tutup pilihan
 id.Where=Dipasang di
-id.Change=Ganti
+id.Change=Ubah
 id.PickFolder=bopcut mau ditaruh di mana? Nanti dapat folder sendiri di situ.
-id.Icon=Pintasan di desktop
+id.Icon=Shortcut di desktop
 id.Open=Buka bopcut
 id.Runs=bopcut lagi terbuka
-id.RunsNote=Harus ditutup dulu. Yang sudah kamu kerjakan tersimpan. Kalau ekspor masih jalan, kamu ditanya dulu.
-id.RunsAlone=Editornya terbuka di browser, dan harus ditutup dulu. Yang sudah kamu kerjakan tersimpan, tapi ekspor yang masih jalan berhenti.
+id.RunsNote=Harus ditutup dulu. Yang sudah kamu kerjakan tersimpan. Kalau export masih jalan, kamu ditanya dulu.
+id.RunsAlone=Editornya terbuka di browser, dan harus ditutup dulu. Yang sudah kamu kerjakan tersimpan, tapi export yang masih jalan berhenti.
 id.CloseIt=Tutup dan lanjut
 id.StillRuns=bopcut belum tertutup. Tutup sendiri jendelanya, lalu coba lagi.
 id.Projects=Proyek kamu tetap ada di komputer ini: %1, di%n%2%n%nPasang bopcut lagi, semuanya ada di situ.
-id.Keys=Kunci untuk suara yang kamu masukkan juga tetap ada, di%n%1
+id.Keys=API key untuk suara yang kamu masukkan juga tetap ada, di%n%1
 
 [InstallDelete]
 ; The editor of an older copy, where the versions had no folders of their own. Its shortcut leads there: one that is

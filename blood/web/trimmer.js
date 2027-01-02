@@ -269,7 +269,7 @@ function drawReading() {
 	why.textContent = there.words
 		? say("Loading the words", "Memuat kata-katanya")
 		: can
-			? say("Get the words first, to read and search what is said.", "Ambil dulu kata-katanya, supaya bisa dibaca dan dicari.")
+			? say("Get the words first, to read and search what is said.", "Buat transkrip dulu, supaya yang diucapkan bisa dibaca dan dicari.")
 			: say("Nothing is said in this file.", "Tidak ada yang bicara di file ini.");
 	ask.hidden = !canHear();
 }
@@ -305,8 +305,8 @@ export async function openTrimmer(key, { reads = false } = {}) {
 	markOut.textContent = say("Out", "Akhir");
 	keep.textContent = say("Keep for later", "Simpan dulu");
 	keep.title = "Shift+Enter";
-	get.textContent = getHere.textContent = say("Get words", "Ambil kata");
-	ask.textContent = say("Copy request for AI", "Salin permintaan buat AI");
+	get.textContent = getHere.textContent = say("Get words", "Buat transkrip");
+	ask.textContent = say("Copy prompt for AI", "Salin prompt untuk AI");
 	bar.ariaLabel = say("Time", "Waktu");
 	box.ariaLabel = `${say("Pick a part", "Ambil sebagian")}: ${file.info.name}`;
 	search.placeholder = search.ariaLabel = say("Find words", "Cari kata");
@@ -619,7 +619,7 @@ function draw() {
 	play.ariaLabel = screen.paused ? say("Play", "Putar") : say("Pause", "Jeda");
 	time.textContent = `${clock(at)} / ${clock(now.length)}`;
 	length.textContent = clock(now.to - now.from);
-	length.ariaLabel = say("Length", "Panjang");
+	length.ariaLabel = say("Length", "Durasi");
 	const all = say("Add all", "Tambah semua");
 	made.addAll.textContent = all;
 	made.addAll.hidden = isWhole();

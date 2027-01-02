@@ -19,7 +19,7 @@ const SPLITS = {
 		{ part: "captions", name: () => say("Captions", "Caption"), from: ["captions"], keys: /^fillers$/, folds: ["listen", "looks"] },
 	],
 	sound: [
-		{ part: "", name: () => say("Library", "Pustaka") },
+		{ part: "", name: () => say("Library", "Koleksi") },
 		{ part: "music", name: () => say("Music", "Musik"), keys: /^find:music$/ },
 		{ part: "voice", name: () => say("Voice", "Suara"), keys: /^speak$/ },
 	],
@@ -55,8 +55,8 @@ const HINTS = {
 };
 /** What stands under a field until something was looked for: where it looks. */
 const WHERE = {
-	"find:effect": () => say("Search your own sound folders, Myinstants and Openverse (only sounds free for commercial use). Added sounds are kept with your own.", "Cari di folder suaramu, Myinstants, dan Openverse (hanya suara yang boleh dipakai komersial). Suara yang ditambahkan disimpan di foldermu."),
-	"find:music": () => say("Search your own music folders, online (sound only) or Openverse (only songs free for commercial use). Fetched songs are evened out in loudness and kept with your own.", "Cari di folder musikmu, secara online (audio saja), atau di Openverse (hanya lagu yang boleh dipakai komersial). Volume lagu yang diunduh diratakan dan lagunya disimpan di foldermu."),
+	"find:effect": () => say("Search your own sound folders, Myinstants and Openverse (only sounds free for commercial use). Added sounds are kept with your own.", "Cari di folder suaramu, Myinstants, dan Openverse (cuma suara yang boleh dipakai komersial). Suara yang ditambahkan disimpan di foldermu."),
+	"find:music": () => say("Search your own music folders, online (sound only) or Openverse (only songs free for commercial use). Fetched songs are evened out in loudness and kept with your own.", "Cari di folder musikmu, secara online (audio saja), atau di Openverse (cuma lagu yang boleh dipakai komersial). Volume lagu yang di-download diratakan dan lagunya disimpan di foldermu."),
 };
 const withWhere = (parts) => {
 	const isFound = parts.some(({ key }) => key.startsWith("found:"));
@@ -92,7 +92,7 @@ function asForm(parts) {
 	const samples = take(({ kind }) => kind === "sample").map((one) => ({ ...one, shows: one.key.slice("wear:".length) }));
 	const count = take(({ key }) => key === "count").map((one) => ({ kind: "choice", key: one.key, label: one.label, side: one.side, items: WORDS }));
 	return [
-		{ kind: "button", key: BRING_CAPTIONS, label: say("Import", "Impor"), sign: "import" },
+		{ kind: "button", key: BRING_CAPTIONS, label: say("Import", "Import"), sign: "import" },
 		...take(({ key }) => key === "language"),
 		...count,
 		...(samples.length ? styles : []),

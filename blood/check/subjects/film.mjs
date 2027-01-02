@@ -460,7 +460,7 @@ export default async function (first, check, { steps }) {
 			await settle(style, lang);
 			await page.wait(400);
 			await page.look(name);
-			await page.press(lang === "id" ? "Ekspor" : "Export", "#head");
+			await page.press(lang === "id" ? "Export" : "Export", "#head");
 			await page.until(() => document.querySelectorAll("#export .inside select").length > 3 && /\d/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
 			const out = await tab.evaluate(() => {
 				const box = document.querySelector("#export").getBoundingClientRect();
@@ -1197,7 +1197,7 @@ export default async function (first, check, { steps }) {
 		if (!srt.startsWith("1\n00:00:00,000 --> ") || !srt.includes("Off we go")) throw Error(`the .srt is "${srt}"`);
 		if (!vtt.startsWith("WEBVTT\n") || !vtt.includes("00:00:02.000 --> ") || !vtt.includes("Good morning")) throw Error(`the .vtt is "${vtt}"`);
 		await page.pictures("subtitles", "#export", async (say) => {
-			await page.press(say("Export", "Ekspor"), "#head");
+			await page.press(say("Export", "Export"), "#head");
 			await button(say("Subtitles (VTT)", "Subtitle (VTT)")).waitFor({ timeout: 20000 });
 			await button(say("Subtitles (VTT)", "Subtitle (VTT)")).scrollIntoViewIfNeeded();
 		});

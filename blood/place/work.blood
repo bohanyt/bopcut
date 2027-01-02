@@ -88,7 +88,7 @@ priv fn no_size(id: str, sample: str, what: str) -> str {
 }
 
 priv fn need_flat(w: Work, instead: str) fails { animation.Stop } {
-    if w.s.is_3d() { fail animation.stop("In a 3D scene the frame is what the camera sees. ${instead}").told("In a 3D scene the camera decides this. Move the camera or the thing itself.", "Di adegan 3D ini diatur oleh kamera. Gerakkan kamera atau bendanya.") }
+    if w.s.is_3d() { fail animation.stop("In a 3D scene the frame is what the camera sees. ${instead}").told("In a 3D scene the camera decides this. Move the camera or the thing itself.", "Di scene 3D ini diatur oleh kamera. Gerakkan kamera atau bendanya.") }
 }
 
 /// A clip and where it has to be seen.

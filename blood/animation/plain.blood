@@ -10,7 +10,7 @@ pub fn Stop.told(s: Stop, en: str, id: str) -> Stop { Stop { why: s.why.clone(),
 /// The words of a panel itself, which only a person meets.
 pub fn Sheet.stop(sheet: Sheet, en: str, id: str) -> Stop { stop(sheet.say(en, id)).told(en, id) }
 
-pub fn Sheet.nothing_picked(sheet: Sheet) -> Stop { sheet.stop("Select a clip first.", "Pilih klipnya dulu.") }
+pub fn Sheet.nothing_picked(sheet: Sheet) -> Stop { sheet.stop("Select a clip first.", "Pilih klip dulu.") }
 
 /// Whether the message comes from a panel: the page sends its language along, an agent doesn't.
 priv fn is_from_panel(name: str, ask: std.json.DocNode) -> bool { name == "panel" || name == "press" || name == "typed" || name == "drop" || feature.has(ask, "lang") }
@@ -39,20 +39,20 @@ priv fn plain_refusal(why: timeline.Refusal) -> Option<Plain> {
         .Locked => ("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu."),
         .ClipLocked { .. } => ("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu."),
         .TrackLocked => ("This track is locked. Unlock it first.", "Track ini dikunci. Buka kuncinya dulu."),
-        .LockedInTheWay => ("A locked clip is in the way. Unlock it first.", "Ada klip terkunci yang menghalangi. Buka kuncinya dulu."),
+        .LockedInTheWay => ("A locked clip is in the way. Unlock it first.", "Terhalang klip yang dikunci. Buka kuncinya dulu."),
         .NoRoom => ("There is no room here: another clip is in the way. Move it first.", "Tidak ada tempat di sini: ada klip lain. Pindahkan dulu."),
         .MainStays => ("The main track stays where it is. Move the clip instead.", "Track utama tidak bisa dipindah. Pindahkan klipnya saja."),
         .TooShort => ("This would be shorter than one frame. Make the clip longer first.", "Hasilnya lebih pendek dari satu frame. Panjangkan klipnya dulu."),
         .TooLate => ("This is too far along the timeline. Move the clip closer to the start.", "Ini terlalu jauh di timeline. Pindahkan klipnya lebih dekat ke awal."),
-        .SpeedNeedsRoom => ("This speed would overlap the next clip. Turn on Ripple or make room on the track.", "Kecepatan ini menimpa klip berikutnya. Nyalakan Ripple atau beri ruang di track."),
-        .SpeedMeetsLocked => ("A locked clip is in the way of this speed. Unlock it or make room on the track.", "Ada klip terkunci yang menghalangi kecepatan ini. Buka kuncinya atau beri ruang di track."),
+        .SpeedNeedsRoom => ("This speed would overlap the next clip. Turn on Ripple or make room on the track.", "Kecepatan ini menimpa klip berikutnya. Nyalakan tutup celah atau beri tempat di track."),
+        .SpeedMeetsLocked => ("A locked clip is in the way of this speed. Unlock it or make room on the track.", "Ada klip dikunci yang menghalangi kecepatan ini. Buka kuncinya atau beri ruang di track."),
         .HeldByAnother => ("The clip after it goes along with another clip. Let it go first.", "Klip sesudahnya ikut klip lain. Lepaskan dulu."),
-        .NoSpeed => ("Only a video or a sound has a speed. Select one of those.", "Hanya video dan suara yang punya kecepatan. Pilih salah satunya."),
+        .NoSpeed => ("Only a video or a sound has a speed. Select one of those.", "Cuma video dan suara yang punya kecepatan. Pilih salah satunya."),
         .NoLength => ("The length of this file isn't known. Put the file in from Media again.", "Panjang file ini tidak diketahui. Masukkan lagi filenya dari Media."),
         .NotThere => ("Put the playhead over the clip.", "Taruh playhead di atas klipnya."),
         .NoPoint => ("There is no speed point here. Pick a ramp first.", "Tidak ada titik kecepatan di sini. Pilih ramp dulu."),
         .NoVideo => ("This needs a video. Select one.", "Ini butuh video. Pilih videonya."),
-        .NoPicture => ("Only something in the picture can go along with another clip.", "Hanya yang terlihat di gambar yang bisa ikut klip lain."),
+        .NoPicture => ("Only something in the picture can go along with another clip.", "Cuma yang terlihat di gambar yang bisa ikut klip lain."),
         .NothingToSee => ("The other clip is too small to see here. Move the playhead to where it shows.", "Klip satunya terlalu kecil di sini. Geser playhead ke saat klip itu terlihat."),
         .FollowsItself => ("These clips would go along with each other. Pick another clip.", "Klip-klip ini jadi saling mengikuti. Pilih klip lain."),
         .LayerOrder => ("Another clip lies between these. Move that one first.", "Ada klip lain di antaranya. Pindahkan dulu yang itu."),

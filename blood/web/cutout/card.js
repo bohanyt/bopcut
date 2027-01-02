@@ -81,15 +81,15 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 	/** Shows how far it is while something runs. Answers what to call with each state. */
 	function runs(got, stop) {
 		open(stop);
-		const line = make("p", { className: "line", textContent: say("Getting ready", "Bersiap") });
+		const line = make("p", { className: "line", textContent: say("Getting ready", "Menyiapkan") });
 		line.setAttribute("role", "status");
 		const bar = make("progress", { max: 1, value: 0, ariaLabel: say("Cutting out", "Memotong latar") });
 		const time = make("p", { className: "quiet" });
 		body.append(line, bar, time);
-		foot.append(button(say("Stop", "Hentikan"), () => shut()));
+		foot.append(button(say("Stop", "Stop"), () => shut()));
 		const lines = {
-			model: (part) => say(`Fetching the cutout model: ${part}%`, `Mengunduh model potong latar: ${part}%`),
-			start: () => (got.what === "people" ? say("The program for people is working", "Program pemotong orang sedang bekerja") : say("Starting", "Memulai")),
+			model: (part) => say(`Fetching the cutout model: ${part}%`, `Download model potong latar: ${part}%`),
+			start: () => (got.what === "people" ? say("Cutting out the people", "Memotong latar di belakang orangnya") : say("Starting", "Memulai")),
 			find: (part) => say(`Looking for characters: ${part}%`, `Mencari karakter: ${part}%`),
 			follow: (part) => say(`Following it: ${part}%`, `Mengikutinya: ${part}%`),
 			cut: (part) => say(`Cutting out: ${part}%`, `Memotong latar: ${part}%`),
@@ -112,7 +112,7 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 			return await asks(
 				[seen, make("p", { className: "quiet", textContent: about > 0 ? long(about) : "" })],
 				[
-					[isPicture ? say("Use it", "Pakai") : say("Cut out the whole clip", "Potong seluruh klip"), "cut"],
+					[isPicture ? say("Use it", "Pakai") : say("Cut out the whole clip", "Potong latar seluruh klip"), "cut"],
 					[isBox ? say("Move the box", "Geser kotaknya") : say("Draw a box", "Gambar kotak"), "box"],
 				],
 			);
@@ -125,8 +125,8 @@ export function cutoutCard({ room, cutouts, post, box, say, note }) {
 	async function mayFetch(got) {
 		const { bytes, ready, site } = await cutouts.wanted(got);
 		if (ready) return true;
-		const about = make("p", { textContent: say("The cutout model is fetched once. After that everything runs on this computer.", "Model potong latar diunduh sekali. Setelah itu semuanya jalan di komputer ini.") });
-		return asks([about], [[say(`Fetch ${megabytes(bytes)} from ${site}`, `Unduh ${megabytes(bytes)} dari ${site}`), true]]);
+		const about = make("p", { textContent: say("The cutout model is fetched once. After that everything runs on this computer.", "Model potong latar di-download sekali. Setelah itu semuanya jalan di komputer ini.") });
+		return asks([about], [[say(`Fetch ${megabytes(bytes)} from ${site}`, `Download ${megabytes(bytes)} dari ${site}`), true]]);
 	}
 
 	/** The person goes on to the box: the card makes room for it. */

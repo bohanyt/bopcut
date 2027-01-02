@@ -85,7 +85,7 @@ test "only a video that is not locked is cut" {
     assert send(mut c, "shots", with(r#"{"clip":"take"}"#, cuts("[[23]]"))).starts_with("\"cuts\" is a list of")
     c.project.scenes[0].tracks.main.clips[1].locked = true
     assert send(mut c, "shots", with(r#"{"clip":"take"}"#, rows)).starts_with("Locked: take.")
-    assert send(mut c, "shots", with(r#"{"clip":"take","person":true,"lang":"id"}"#, rows)) == "Klip ini terkunci."
+    assert send(mut c, "shots", with(r#"{"clip":"take","person":true,"lang":"id"}"#, rows)) == "Klip ini dikunci."
 }
 
 priv fn rows_alone(rows: str) -> str { with("{}", rows) }

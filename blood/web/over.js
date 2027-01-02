@@ -249,7 +249,7 @@ async function take(event) {
 /** The colour of a file at a place, as its neighbours have it on average: a single dot is mostly noise. */
 async function colorAt({ name, time }, [x, y]) {
 	const file = media.get(name);
-	if (!file) throw Error(say("the file is gone", "filenya tidak ada"));
+	if (!file) throw Error(say("the file is gone", "filenya hilang"));
 	// A project from a folder may not say how large its files are.
 	const { width = 640, height = 360 } = file;
 	const ink = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });

@@ -39,7 +39,7 @@ const noLinks = () => (keptHere() ? onlyInstalled("Links work", "Link") : say("L
 const momentIn = (link) => secondsIn(/[?&#](?:t|start)=([^&#]+)/.exec(link)?.[1] ?? "");
 
 /** What failed, for the person: the server's reason, or that nobody answered. */
-const reasonOf = (error) => (error.refused || error.name !== "TypeError" ? error.message : say("The server can't be reached.", "Server tidak bisa dihubungi."));
+const reasonOf = (error) => (error.refused || error.name !== "TypeError" ? error.message : say("bopcut doesn't answer. Is it still running?", "bopcut tidak menjawab. Masih jalan?"));
 
 const toSetup = () => make("a", { href: "../?tab=setup", target: "_blank", rel: "noopener", textContent: say("Open Setup", "Buka Persiapan") });
 /** Some sites want to know who asks: Setup lets the server use the sign-in of a browser. */
@@ -91,7 +91,7 @@ async function fetchLink(fields, title, at, instead = null, isWhole = false) {
 	const missed = (why) => at && isSame() && send({ kind: "failed", ticket, why });
 	try {
 		if (isWhole) {
-			row.far(say("Looking", "Sedang dicari"));
+			row.far(say("Looking", "Mencari"));
 			const about = await askMedia({ do: "link", url: fields.url, person: true }, { goesOn: () => !stopped, tell() {} });
 			if (about && !stopped && isSame() && (about.live || about.duration > LONGEST)) {
 				row.gone();
@@ -117,7 +117,7 @@ async function fetchLink(fields, title, at, instead = null, isWhole = false) {
 		const file = got && isSame() ? media.get(got.media) : null;
 		if (at && file && !stopped) send({ kind: "opened", ticket, what: file.what, media: file.info });
 		else if (at) missed(say("it was stopped", "dihentikan"));
-		else if (file) note(say(`In the media bin: ${file.info.name}`, `Sudah di media: ${file.info.name}`));
+		else if (file) note(say(`In Media: ${file.info.name}`, `Sudah di Media: ${file.info.name}`));
 	} catch (error) {
 		if (stopped) {
 			missed(say("it was stopped", "dihentikan"));
@@ -174,7 +174,7 @@ async function fetchParts(parts, title, isPlaced) {
 	if (isPlaced) for (const ticket of tickets.slice(i)) send({ kind: "failed", ticket, why: "" });
 	if (failed) return row.failed(i ? say(`${i} of ${parts.length} came. ${failed}`, `${i} dari ${parts.length} sudah masuk. ${failed}`) : failed, () => isSame() && fetchParts(parts.slice(i), title, isPlaced), help);
 	row.gone();
-	if (!isPlaced && i) note(i > 1 ? say(`${i} parts are in the media bin`, `${i} bagian sudah di media`) : say("In the media bin", "Sudah di media"));
+	if (!isPlaced && i) note(i > 1 ? say(`${i} parts are in Media`, `${i} bagian sudah di Media`) : say("In Media", "Sudah di Media"));
 }
 
 /** Brings in the whole video behind this link, at once: a small copy first. A long one, and a stream, open the window. */
@@ -254,7 +254,7 @@ function linksWindow() {
 		const mine = ++turn;
 		const goesOn = () => mine === turn;
 		looked = text;
-		line.textContent = say("Looking", "Sedang dicari");
+		line.textContent = say("Looking", "Mencari");
 		try {
 			const got = await askMedia(url ? { do: "link", url, person: true } : { do: "search", query: text, person: true }, { goesOn, tell() {} });
 			if (!goesOn() || !got) return;
@@ -351,7 +351,7 @@ function linksWindow() {
 		if (!live && !whole) line.textContent = say("30 minutes at most", "Paling lama 30 menit");
 		if (captions) ways.append(way(say("Read what is said", "Baca yang diucapkan"), { do: "said", url, person: true }, ({ said }) => saidList(said, takePart)));
 		else if (hears && isTimed) listens();
-		else if (isTimed) ways.append(quiet(`${live ? "" : say("No captions. ", "Tidak ada caption. ")}${say("To read what is said, add a key for captions.", "Untuk membaca yang diucapkan, tambah kunci untuk caption.")}`), toSetup());
+		else if (isTimed) ways.append(quiet(`${live ? "" : say("No captions. ", "Tidak ada caption. ")}${say("To read what is said, add a key for captions.", "Untuk membaca yang diucapkan, tambah API key untuk caption.")}`), toSetup());
 		if (chat) ways.append(way(say("Busiest chat moments", "Momen chat teramai"), { do: "chat", url, person: true }, ({ busy }) => chatList(busy, takePart)));
 		go.hidden = !isTimed;
 		if (moves) (live ? choices.querySelector("button") : go).focus();
@@ -380,7 +380,7 @@ function linksWindow() {
 
 	/** The end of a stream that runs, fetched with one press. */
 	function lasts(long) {
-		const named = (seconds) => (seconds < 60 ? say(`${seconds} s`, `${seconds} detik`) : say(`${seconds / 60} min`, `${seconds / 60} menit`));
+		const named = (seconds) => (seconds < 60 ? say(`${seconds} s`, `${seconds} dtk`) : say(`${seconds / 60} min`, `${seconds / 60} menit`));
 		const all = LASTS.filter((seconds) => seconds <= long);
 		const buttons = (all.length ? all : [Math.max(1, Math.floor(long))]).map((seconds) => {
 			const button = make("button", { type: "button", textContent: named(seconds), ariaLabel: say(`The last ${named(seconds)}`, `${named(seconds)} terakhir`) });
@@ -425,7 +425,7 @@ function linksWindow() {
 		});
 		const back = button(say("10 min earlier", "10 menit sebelumnya"), () => read(Math.max(begin(), heard[0] - HEARS), heard[1], heard[0]));
 		const on = button(live ? say("Up to now", "Sampai sekarang") : say("10 min later", "10 menit sesudahnya"), () => read(heard[0], live ? end() : Math.min(end(), heard[1] + HEARS), heard[1]));
-		const stop = button(say("Stop", "Berhenti"), () => stops());
+		const stop = button(say("Stop", "Stop"), () => stops());
 		const draw = () => {
 			first.hidden = !!heard || !!stops;
 			const long = heard ? heard[1] - heard[0] : 0;
@@ -448,7 +448,7 @@ function linksWindow() {
 			};
 			draw();
 			stop.focus();
-			const tell = ({ part } = {}) => goesOn() && (line.textContent = `${say("Listening", "Sedang didengarkan")}${part > 0 ? ` ${Math.floor(part * 100)}%` : ""}`);
+			const tell = ({ part } = {}) => goesOn() && (line.textContent = `${say("Listening", "Mendengarkan")}${part > 0 ? ` ${Math.floor(part * 100)}%` : ""}`);
 			tell();
 			try {
 				const got = await askMedia(fields, { goesOn, tell });
@@ -557,7 +557,7 @@ function linksWindow() {
 		close.ariaLabel = say("Close", "Tutup");
 		field.placeholder = say("A link, or words to look for", "Link, atau kata yang dicari");
 		field.ariaLabel = field.placeholder;
-		seek.ariaLabel = say("Look", "Cari");
+		seek.ariaLabel = say("Find", "Cari");
 		go.textContent = say("Fetch", "Ambil");
 		clear();
 		const isMeant = !!text;

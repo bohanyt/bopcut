@@ -19,7 +19,7 @@ export function watch(given) {
 	stop();
 	const file = media.get(given.media);
 	if (same) return;
-	if (!file?.url) return note(say("This file is gone.", "File ini sudah tidak ada."));
+	if (!file?.url) return note(say("This file is gone. Import it again in Media.", "File ini sudah tidak ada. Import lagi di Media."));
 	if (report()?.playing) send({ kind: "pause" });
 	const mine = { key: keyOf(given), parts: given.parts?.length ? given.parts : [[0, Infinity]], at: 0 };
 	now = mine;

@@ -300,7 +300,7 @@ export class Screen {
 		this.#losses = [...this.#losses.filter((at) => now - at < 60000), now];
 		let why = "it was lost again and again";
 		for (const wait of this.#losses.length > MOST_LOSSES ? [] : WAITS) {
-			if (wait === 8) send({ kind: "note", text: say("The preview waits for the graphics card.", "Pratinjau menunggu kartu grafis.") });
+			if (wait === 8) send({ kind: "note", text: say("The preview waits for the graphics card.", "Preview menunggu kartu grafis.") });
 			await new Promise((done) => setTimeout(done, wait * 1000));
 			try {
 				this.#take(await newDevice());
@@ -311,7 +311,7 @@ export class Screen {
 			}
 		}
 		console.info(`No other graphics card: ${why}`);
-		this.gone = say("The preview lost the graphics card. Restart the browser.", "Pratinjau kehilangan kartu grafis. Buka ulang browsernya.");
+		this.gone = say("The preview lost the graphics card. Restart the browser.", "Preview kehilangan kartu grafis. Buka ulang browsernya.");
 		send({ kind: "note", text: this.gone });
 	}
 

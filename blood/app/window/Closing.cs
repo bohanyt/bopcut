@@ -19,14 +19,14 @@ sealed class Closing
 
 	static readonly Dictionary<string, (string, string)> Words = new Dictionary<string, (string, string)>
 	{
-		["export"] = ("An export is still going on.", "Ekspornya belum selesai."),
+		["export"] = ("An export is still going on.", "Export-nya belum selesai."),
 		["recording"] = ("The recording is not kept yet.", "Rekamannya belum tersimpan."),
-		["download"] = ("A file is still being saved.", "File-nya masih disimpan."),
+		["download"] = ("A file is still being saved.", "Filenya masih disimpan."),
 		["file"] = ("A file is still on its way.", "Masih ada file yang sedang masuk."),
 		["typed"] = ("What you typed is not saved yet.", "Tulisanmu belum tersimpan."),
 		["steps"] = ("Your last steps are not saved yet.", "Langkah terakhirmu belum tersimpan."),
 		["busy"] = ("Something is still going on.", "Masih ada yang berjalan."),
-		["silent"] = ("The editor doesn't answer.", "Editornya tidak menjawab."),
+		["silent"] = ("bopcut doesn't answer.", "bopcut tidak menjawab."),
 	};
 	/// <summary>These end by themselves, so the window can wait for them out of sight.</summary>
 	static readonly string[] EndsAlone = { "export", "download", "file", "busy" };

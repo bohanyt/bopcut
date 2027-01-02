@@ -124,8 +124,8 @@ export const askFolder = (title) =>
 export function askAway(names, does) {
 	const [title, text] =
 		names.length === 1
-			? [say(`Delete "${names[0]}"?`, `Hapus "${names[0]}"?`), say("The project and its files in the editor's folder are gone for good, also the videos an AI exported there. Your own files stay.", "Proyek dan file-nya di folder editor hilang selamanya, termasuk video yang diekspor AI di situ. File aslimu tetap ada.")]
-			: [say(`Delete these ${names.length} projects?`, `Hapus ${names.length} proyek?`), say("The projects and their files in the editor's folder are gone for good, also the videos an AI exported there. Your own files stay.", "Semua proyek itu dan file-nya di folder editor hilang selamanya, termasuk video yang diekspor AI di situ. File aslimu tetap ada.")];
+			? [say(`Delete "${names[0]}"?`, `Hapus "${names[0]}"?`), say("The project and its files in the editor's folder are gone for good, also the videos an AI exported there. Your own files stay.", "Proyek dan filenya di folder editor hilang selamanya, termasuk video yang di-export AI di situ. File aslimu tetap ada.")]
+			: [say(`Delete these ${names.length} projects?`, `Hapus ${names.length} proyek?`), say("The projects and their files in the editor's folder are gone for good, also the videos an AI exported there. Your own files stay.", "Semua proyek itu dan filenya di folder editor hilang selamanya, termasuk video yang di-export AI di situ. File aslimu tetap ada.")];
 	const stay = button(say("Cancel", "Batal"), "plain", () => dialog.close());
 	const dialog = ask(title, make("p", { textContent: text }), make("footer", {}, stay, button(say("Delete", "Hapus"), "main bad", () => (dialog.close(), does()))));
 	stay.focus();
@@ -135,7 +135,7 @@ export function askAway(names, does) {
 export function showAbout({ id, name, seconds, width, height, made, changed }, dayOf) {
 	const facts = [
 		[say("Duration", "Durasi"), lengthOf(seconds ?? 0)],
-		...(width > 0 && height > 0 ? [[say("Frame", "Bingkai"), `${shapeOf(width, height)}, ${width} × ${height}`]] : []),
+		...(width > 0 && height > 0 ? [[say("Frame", "Frame"), `${shapeOf(width, height)}, ${width} × ${height}`]] : []),
 		...(dayOf(made) ? [[say("Created", "Dibuat"), dayOf(made)]] : []),
 		[say("Modified", "Diubah"), dayOf(changed)],
 		[say("Folder", "Folder"), id],
