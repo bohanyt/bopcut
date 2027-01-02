@@ -288,17 +288,18 @@ export default async function (first, check, { steps }) {
 		await tab.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
 		await page.wait(200);
 		await tab.keyboard.type("-");
+		// The box of before would not fit what is there now. How soon the field opens is up to the computer.
+		const boxed = (count, when) => page.until((count) => document.querySelectorAll("#handles polygon.box").length === count, `${count} boxes ${when}`, 5000, count);
+		await boxed(0, "while it is typed");
 		await page.wait(400);
 		await page.look("written");
-		// The box of before would not fit what is there now.
-		const boxes = () => tab.locator("#handles polygon.box").count();
-		equal(await boxes(), 0, "boxes while it is typed");
+		await boxed(0, "while it is typed on");
 		const typed = await wide("written-typed");
 		// Escape leaves the field, and the words that are seen stay. One undo takes them back.
 		await page.key("Escape");
 		await page.wait(400);
 		const left = await wide("written-left");
-		equal(await boxes(), 1, "boxes afterwards");
+		await boxed(1, "afterwards");
 		await page.key("Control+z");
 		await page.wait(400);
 		const after = await wide("written-back");
