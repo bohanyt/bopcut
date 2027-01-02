@@ -17,6 +17,7 @@ import { sidesOf } from "../sound/sides.js";
 import * as effects from "../sound/sound.js";
 import { spans, Stretch } from "../sound/stretch.js";
 import { openInput } from "./files.js";
+import { mp3Front } from "./mp3-front.js";
 import { Onward } from "./onward.js";
 
 /** A second, in the ticks of the timeline. */
@@ -495,7 +496,7 @@ export class Mix {
 		const key = `${kind}:${number}:${name}`;
 		let file = this.#files.get(key);
 		if (!file) {
-			file = { key, name, state: "opening", input: null, row: null, rate: 0, channels: 0, seconds: 0, frames: 0, over: 0, blocks: new Map(), opened: null, used: 0 };
+			file = { key, name, state: "opening", input: null, row: null, rate: 0, channels: 0, seconds: 0, front: 0, frames: 0, over: 0, blocks: new Map(), opened: null, used: 0 };
 			this.#files.set(key, file);
 			file.opened = (async () => {
 				try {
@@ -524,6 +525,7 @@ export class Mix {
 					file.seconds = await track.computeDuration();
 					file.frames = Math.round(BLOCK * file.rate);
 					file.over = Math.round(OVER * file.rate);
+					if (track.codec === "mp3") file.front = (await mp3Front(address)) / file.rate;
 					file.row = new Onward(new AudioSampleSink(track), await track.getFirstTimestamp());
 					file.state = "open";
 				} catch (e) {
@@ -569,7 +571,7 @@ export class Mix {
 			let one = new Float32Array(0);
 			const take = (sample) => {
 				const count = sample.numberOfFrames;
-				const at = Math.round(sample.timestamp * file.rate) - index * file.frames;
+				const at = Math.round((sample.timestamp - file.front) * file.rate) - index * file.frames;
 				if (one.length < count) one = new Float32Array(count);
 				const [from, to] = [Math.max(0, -at), Math.min(count, long - at)];
 				if (to <= from) return;
@@ -586,7 +588,7 @@ export class Mix {
 			};
 			try {
 				// What was closed or opened anew meanwhile is not read any more.
-				if (this.#files.get(file.key) === file) await file.row.read(start, start + BLOCK, OVER, take);
+				if (this.#files.get(file.key) === file) await file.row.read(start + file.front, start + BLOCK + file.front, OVER, take);
 			} catch (e) {
 				// Closed, or opened anew because it changed: that is no damage.
 				if (this.#files.get(file.key) !== file) return;

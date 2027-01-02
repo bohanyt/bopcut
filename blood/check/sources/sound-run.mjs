@@ -39,9 +39,11 @@ try {
 	const exact = await clicks("clicks.wav");
 	t.check(exact.measures[0].join(" ") === "12000 36000 60000 84000" && exact.measures[1] === 0, "clicks of a plain file land on their samples", exact.measures[0].join(" "));
 	// A compressed file cannot hold a click in its very first samples, so that one is left out of the stretch.
-	const packed = await offline({ sounds: [{ clip: "c1", name: "clicks.m4a", points: [[0, 1, 0.25], [2.5, 1, 2.75]] }], from: 0, to: 2.5, measures: [{ kind: "clicks", from: 0, to: 2.5, level: 0.4 }] });
-	const off = packed.measures[0].map((at, i) => at - (12000 + 24000 * i));
-	t.check(packed.measures[0].length === 5 && off.every((n) => Math.abs(n) <= 48), "clicks of a compressed file land within a millisecond", `${off.join(" ")} samples off (${packed.measures[0].join(" ")}) ${packed.notes.join(" ")}`);
+	for (const name of ["clicks.m4a", "clicks.mp3"]) {
+		const packed = await offline({ sounds: [{ clip: "c1", name, points: [[0, 1, 0.25], [2.5, 1, 2.75]] }], from: 0, to: 2.5, measures: [{ kind: "clicks", from: 0, to: 2.5, level: 0.4 }] });
+		const off = packed.measures[0].map((at, i) => at - (12000 + 24000 * i));
+		t.check(packed.measures[0].length === 5 && off.every((n) => Math.abs(n) <= 48), `${name}: clicks of a compressed file land within a millisecond`, `${off.join(" ")} samples off (${packed.measures[0].join(" ")}) ${packed.notes.join(" ")}`);
+	}
 
 	// A file is decoded four seconds at a time. A tone that is packed goes on where two of these pieces meet.
 	const nine = await Promise.all(
