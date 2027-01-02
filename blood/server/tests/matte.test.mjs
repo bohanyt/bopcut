@@ -40,8 +40,8 @@ test("the setting is a path or a command line with quoted parts", () => {
 
 test("the program gets the seconds that are asked for, by the clock of the file", () => {
 	const words = inputFor("a.mp4", "in.mp4", { kind: "video", from: 5.1995, until: 7, rate: 25 }).join(" ");
-	assert.match(words, /-seek_timestamp 1 -ss 5\.199500 -t 1\.800500 -i a\.mp4 .*fps=25:start_time=0/);
-	assert.match(inputFor("a.png", "in.mp4", { kind: "image" }).join(" "), /-loop 1 -framerate 25 -t 1 -i a\.png/);
+	assert.match(words, /-seek_timestamp 1 -ss 5\.199500 -t 1\.800500 .*-i a\.mp4 .*fps=25:start_time=0/);
+	assert.match(inputFor("a.png", "in.mp4", { kind: "image" }).join(" "), /-loop 1 -framerate 25 -t 1 .*-i a\.png/);
 });
 
 test("what makes no sense is refused before anything runs", async (t) => {
