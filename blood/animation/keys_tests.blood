@@ -144,7 +144,7 @@ test "what a person set stays, unless the message says over, and a person's own 
     let c = project.Client.alone(p)
     // An agent's own name for the clip works too.
     assert send(mut c, "keys", r#"{"clip":"title","set":"x","to":5,"person":true}"#) == r#"ok {"clip":"hook","keys":1}"#
-    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","to":9}"#) == "A person set transform.positionX on the clip \"hook\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","to":9}"#) == "A person set transform.positionX on the clip \"hook\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true."
     assert send(mut c, "keys", r#"{"clip":"hook","set":"y","to":9}"#) == r#"ok {"clip":"hook","keys":1}"#
     assert send(mut c, "keys", r#"{"clip":"hook","set":"x","to":9,"over":true}"#) == r#"ok {"clip":"hook","keys":1}"#
 }

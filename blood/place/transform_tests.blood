@@ -208,7 +208,7 @@ test "a locked clip, and what a person set on an agent's clip" {
     let _ = try c.run("mark", edits, .Strict)
     assert send(mut c, "set", r#"{"clip":"head","x":4}"#) == "The clip \"head\" is locked, and only a person unlocks it. Leave it out."
     let _ = send(mut c, "set", r#"{"clip":"box","x":40,"person":true}"#)
-    assert send(mut c, "set", r#"{"clip":"square","x":4}"#) == "A person set transform.positionX on the clip \"box\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "set", r#"{"clip":"square","x":4}"#) == "A person set transform.positionX on the clip \"box\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true."
     let _ = send(mut c, "set", r#"{"clip":"square","x":4,"over":true}"#)
     assert number(c, "box", "transform.positionX") == 4.0
 }
