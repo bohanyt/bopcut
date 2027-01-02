@@ -387,7 +387,8 @@ export default async function (first, check, { steps }) {
 		await page.seek(500);
 		/** The seconds of film within one of the clock, from when it moves. */
 		const speed = async () => {
-			const at = () => tab.evaluate(() => [editor.report().playhead / 120_000, performance.now() / 1000]);
+			// The clock of the film: the playhead on the timeline goes by seldom on a computer that is too slow for both.
+			const at = () => tab.evaluate(() => [editor.picture().seconds, performance.now() / 1000]);
 			await page.wait(500);
 			const [from, began] = await at();
 			await page.wait(700);
