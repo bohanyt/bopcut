@@ -41,3 +41,4 @@ red native agent core place review scenes sound story timeline 114s
     | listed=0 picked=870 executed=830 passed=868 failed=2 skipped=0 refused=0 cached=40
 green subject agents 62s
 green subject daily-film 90s
+green subject again 16s
