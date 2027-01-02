@@ -237,10 +237,11 @@ export function sceneCard(surface) {
 						make(
 							"section",
 							{},
-							choice("purposes", say("Project mode", "Mode proyek"), [...purposes.map(({ key }) => [key, key === "for:editing" ? "Editing" : "Creating"]), ["", say("No mode", "Tanpa mode")]], purposes.find(({ side }) => side === "now")?.key ?? "", (key) =>
-								// The one that is on is pressed once more to be without any.
-								press(key || purposes.find(({ side }) => side === "now").key),
-							),
+							choice("purposes", say("Project mode", "Mode proyek"), [...purposes.map(({ key }) => [key, key === "for:editing" ? "Editing" : "Creating"]), ["", say("No mode", "Tanpa mode")]], purposes.find(({ side }) => side === "now")?.key ?? "", (key) => {
+								// The one that is on is pressed once more to be without any. Somebody else may have done that just now.
+								const pressed = key || purposes.find(({ side }) => side === "now")?.key;
+								if (pressed) press(pressed);
+							}),
 						),
 					]
 				: []),
