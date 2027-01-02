@@ -25,3 +25,5 @@ green subject finish 19s
 green subject phone-windows 34s
 green subject weak 58s
 green subject pace 58s
+green subject projects 17s
+green subject removed 21s
