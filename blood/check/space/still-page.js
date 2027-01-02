@@ -14,6 +14,15 @@ instance.exports._initialize?.();
 
 // Each step of getting 3D ready ends with a mark for the card, and nothing else makes one.
 let [steps, pipelines] = [0, 0];
+// The light of a photo is worked out in such an array, 128 by 64 points.
+let photos = 0;
+window.Uint16Array = new Proxy(window.Uint16Array, {
+	construct(of, given) {
+		if (given[0] === 128 * 64 * 4) photos++;
+		return Reflect.construct(of, given);
+	},
+});
+window.Uint16Array.prototype.constructor = window.Uint16Array;
 const counted = (of, name, count) => {
 	const made = of[name];
 	of[name] = function (...given) {
@@ -81,7 +90,7 @@ report.play = async ({ from, to, speed = 1 }) => {
 	do await pause(400);
 	while ((show.stats.left.sources || show.stats.left.spaces) && performance.now() < until);
 	const [pictures, gaps] = [[], []];
-	const began = [steps, pipelines];
+	const began = [steps, pipelines, photos];
 	told = ({ kind, seconds }) => kind === "picture" && show.playing && pictures.push({ seconds, steps: steps - began[0], pipelines: pipelines - began[1], firsts: show.stats.firsts ?? [] });
 	let last = null;
 	let isOver = false;
@@ -97,7 +106,7 @@ report.play = async ({ from, to, speed = 1 }) => {
 	isOver = true;
 	told = () => {};
 	gaps.sort((a, b) => b[0] - a[0]);
-	return { pictures, gaps: gaps.slice(0, 5), over: gaps.reduce((sum, [ms]) => sum + Math.max(0, ms - 50), 0), count: gaps.length, notes: show.notes };
+	return { pictures, gaps: gaps.slice(0, 5), over: gaps.reduce((sum, [ms]) => sum + Math.max(0, ms - 50), 0), count: gaps.length, photos: photos - began[2], notes: show.notes };
 };
 
 /** Plays at half the speed towards texts of masks whose fonts come late, and holds the preview beside the exact picture there. */
@@ -120,6 +129,50 @@ report.letters = async ({ tree, text, files, fonts: list, from, to }) => {
 	const exact = flatOf(image);
 	image.close();
 	return { ...apart(preview, exact), notes: show.notes };
+};
+
+/** Goes to a second and waits until its picture is whole. */
+report.goes = async ({ to }) => {
+	show.at(to);
+	const until = performance.now() + 20000;
+	do await pause(300);
+	while ((show.stats.left.sources || show.stats.left.spaces) && performance.now() < until);
+};
+
+/** How often the letters of masks are drawn while a film stands still and the fonts of `list` come, for so many milliseconds. */
+report.shapes = async ({ tree, text, files, fonts: list, ms }) => {
+	const [{ fonts }, { Shapes }] = await Promise.all([of(tree, "fonts/fonts.js"), of(tree, "gpu/masks.js")]);
+	const { make } = Shapes.prototype;
+	let made = 0;
+	Shapes.prototype.make = function (...given) {
+		made++;
+		return make.apply(this, given);
+	};
+	try {
+		fonts.own(list);
+		await report.open({ tree, text, files });
+		show.at(0);
+		await pause(ms);
+		return { made, fonts: list.filter(({ family }) => document.fonts.check(`16px "${family}"`)).length, notes: show.notes };
+	} finally {
+		Shapes.prototype.make = make;
+	}
+};
+
+/** A still whose font is asked for by nobody else, beside the same still when that font is here. */
+report.stills = async ({ tree, text, files, font, seconds }) => {
+	const { fonts } = await of(tree, "fonts/fonts.js");
+	fonts.own([font]);
+	await report.open({ tree, text, files });
+	const still = async () => {
+		const image = await show.still({ seconds });
+		const points = flatOf(image);
+		image.close();
+		return points;
+	};
+	const first = await still();
+	await document.fonts.load(`16px "${font.family}"`, "MiHg");
+	return { ...apart(first, await still()), notes: show.notes };
 };
 
 const written = new Map();
