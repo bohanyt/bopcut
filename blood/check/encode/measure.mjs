@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { dataFolder } from "../../app/place.js";
 import { usePaths } from "../../app/tools.js";
+import { ownBrowser } from "../../server/films.js";
 
 const windows = process.platform === "win32";
 const env = process.env;
@@ -41,6 +42,15 @@ for (const named of process.argv.slice(2).map((one) => resolve(one))) {
 }
 // The same FFmpeg is found as by the editor.
 usePaths(dataFolder());
+const ffmpeg = () => env.BLOOD_FFMPEG || "ffmpeg";
+let version = "";
+try {
+	[, version] = /version (\S+)/.exec(execFileSync(ffmpeg(), ["-version"], { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })) ?? ["", "of no known version"];
+} catch {
+	stop("no FFmpeg was found. Name one behind this command");
+}
+const browser = ownBrowser();
+if (!browser.length) stop("no Chrome or Edge was found. Name one in BLOOD_BROWSER");
 env.PACKAGES ||= packagesHere() ?? stop("mediabunny is nowhere. Name the folder of a packed editor behind this command");
 
 /** A `node_modules` with mediabunny: of an editor, packed or installed, or of this repository, also from a worktree of it. */
@@ -76,13 +86,11 @@ const { serve } = await import("../sources/lib.mjs");
 const { Encodes } = await import("../../server/encode/encode.js");
 const { cardHere } = await import("../../server/small.js");
 const { openHidden } = await import("../../server/hidden.js");
-const { ownBrowser } = await import("../../server/films.js");
 const { upgradeWith } = await import("./lib.mjs");
 
 const [width, height] = (env.SIZE ?? "1440x2560").split("x").map(Number);
 const [fps, seconds, turns] = [Number(env.FPS ?? 60), Number(env.SECONDS ?? 8), Number(env.TURNS ?? 2)];
 const film = { width, height, fps, seconds, bitrate: Number(env.MBIT ?? 40) * 1e6 };
-const ffmpeg = () => env.BLOOD_FFMPEG || "ffmpeg";
 
 /** Milliseconds of processor time that FFmpeg says it took: it is over before anybody could look. */
 let encoder = 0;
@@ -152,8 +160,6 @@ const { server, address } = await serve({
 });
 const said = [];
 server.on("upgrade", upgradeWith(encodes, { folder: join(scratch, "out"), ffmpeg, say: (line) => said.push(line) }));
-const browser = ownBrowser();
-if (!browser.length) throw Error("No Chrome or Edge was found. Name one in BLOOD_BROWSER.");
 const page = await openHidden([...browser, ...(env.BROWSER_ARGS ?? "").split(" ").filter(Boolean)], `${address}/check/encode/film.html?asks`);
 const gone = page.over.then((why) => {
 	throw Error(`The browser ended (${why}).`);
@@ -188,7 +194,7 @@ async function looked(name) {
 const number = (value, places = 1) => value.toFixed(places);
 let code = 0;
 try {
-	console.log(`${width}x${height}, ${fps} pictures a second, ${seconds} s, ${film.bitrate / 1e6} Mbit/s asked for; ${cpus().length} threads of ${cpus()[0].model.trim()}`);
+	console.log(`${width}x${height}, ${fps} pictures a second, ${seconds} s, ${film.bitrate / 1e6} Mbit/s asked for; ${cpus().length} threads of ${cpus()[0].model.trim()}; FFmpeg ${version}`);
 	// Everything is loaded and tried once before it counts.
 	const first = await does("film", { ...film, seconds: 1, way: "card", name: "first.mp4" });
 	if (first.failure) throw Error(first.failure);
