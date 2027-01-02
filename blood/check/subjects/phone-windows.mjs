@@ -201,6 +201,7 @@ export default async function (computer, check, { steps }) {
 		// A finger that goes over the files scrolls, and chooses nothing.
 		const [x, y] = await hand.where(tile(0));
 		await hand.drag([x, y], [x, y - 60]);
+		await hand.rests();
 		equal(await said(), "2 dipilih", "after scrolling");
 		await page.look("files-chosen");
 		await hand.press(key("chosen", "chosen menu"));

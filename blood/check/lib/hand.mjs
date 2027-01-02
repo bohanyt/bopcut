@@ -76,6 +76,24 @@ export class Hand {
 		await this.page.wait();
 	}
 
+	/** Waits until nothing scrolls any more. A list runs on after a quick finger, and a tap meanwhile only stops it: whoever wants to press looks until it rests. */
+	rests() {
+		return this.page.tab.evaluate(async () => {
+			let quiet = 0;
+			const runs = () => (quiet = 0);
+			addEventListener("scroll", runs, true);
+			try {
+				// Counted in frames, as each of them tells once that it scrolls: a busy computer has fewer.
+				for (let i = 0; quiet < 10; i++, quiet++) {
+					if (i > 400) throw Error("it never stops scrolling");
+					await new Promise((done) => requestAnimationFrame(done));
+				}
+			} finally {
+				removeEventListener("scroll", runs, true);
+			}
+		});
+	}
+
 	/** Goes quickly from one point to another and lifts, whether the page keeps up or not: nothing waits for its answers. */
 	async push(from, to) {
 		await this.touch("touchStart", [from]);
