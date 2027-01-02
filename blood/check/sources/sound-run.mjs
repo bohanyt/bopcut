@@ -132,6 +132,9 @@ try {
 	const begins = await tab.evaluate((x) => window.check.live(x), { sounds: [four, { clip: "c1", name: "clicks.wav", points: [[0.4, 0.001, 1], [3, 0.001, 3.6]] }], from: 0, seconds: 1, slow: { "clicks.wav": 2500 } });
 	t.check(begins.waited < 1200, "a film goes on as soon as its first sound is there, whatever comes later", `after ${begins.waited.toFixed(0)} ms`);
 
+	const full = await tab.evaluate((x) => window.check.live(x), { sounds: [four, { clip: "c1", name: "tone44.wav", points: [[1, 0.5, 0], [3, 0.5, 2]] }], from: 0, seconds: 2.5, noRoomFor: 4 * 44100 });
+	t.check(full.compared > 80000 && full.worst < 0.07 && full.notes.length === 1 && full.notes[0].startsWith("This sound is not heard here"), "where there is no memory for a sound it is named, and the others go on", `at most ${full.worst.toExponential(1)} apart (at ${full.worstAt.toFixed(2)} s), ${full.notes.join(" ")}`);
+
 	// The clicks would begin at 1 s; their file comes a second later than that.
 	const alone = await tab.evaluate((x) => window.check.live(x), { sounds: [four, { clip: "c1", name: "clicks.wav", points: [[1, 0.001, 1], [4, 0.001, 4]] }], from: 0, seconds: 3, slow: { "clicks.wav": 2200 } });
 	t.check(alone.worst < 0.0011 && alone.compared > 100000, "a file that is slow to come holds no other sound up", `at most ${alone.worst.toExponential(1)} apart (at ${alone.worstAt.toFixed(2)} s)`);

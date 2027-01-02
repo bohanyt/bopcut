@@ -145,6 +145,15 @@ report.live = (c) =>
 					decoders++;
 				}
 			};
+			const Floats = window.Float32Array;
+			// No memory for a block of this many samples.
+			if (c.noRoomFor)
+				window.Float32Array = new Proxy(Floats, {
+					construct(of, [size, ...rest]) {
+						if (size === c.noRoomFor) throw RangeError("Array buffer allocation failed");
+						return new of(size, ...rest);
+					},
+				});
 			if (c.isAlone) window.Worker = class { constructor() { setTimeout(() => this.onerror(new Event("error", { cancelable: true })), 50); } postMessage() {} terminate() {} };
 			mix = mixOf(c, { context, output: () => tap, sounds, address: slowly });
 			const asked = performance.now();
@@ -164,7 +173,7 @@ report.live = (c) =>
 			mix.stop();
 			const late = mix.late;
 			const inPage = decoders;
-			[window.AudioDecoder, window.Worker] = [Decoder, Beside];
+			[window.AudioDecoder, window.Worker, window.Float32Array] = [Decoder, Beside, Floats];
 			const want = await offline(mixOf(c), c.from, c.from + c.seconds);
 			// A caught sample is the sample of the mix that many frames after the start.
 			const first = Math.round(started * RATE);

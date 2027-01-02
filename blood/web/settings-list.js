@@ -66,9 +66,9 @@ export function settingsList(place, surface, actFor, opened) {
 			}
 			const order = shown.map(({ feature }) => feature);
 			if (order.join() === before) return;
-			box.replaceChildren(...order.map((feature) => made.get(feature).section));
-			// Something else is selected: from its beginning.
+			// Something else is selected: from its beginning. Said afterwards, the browser would have to lay all of it out at once.
 			box.scrollTop = 0;
+			box.replaceChildren(...order.map((feature) => made.get(feature).section));
 		},
 		/** Brings the panel of a feature into view. */
 		jump(feature) {

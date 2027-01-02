@@ -21,6 +21,8 @@ import { BLOCK, Decoding, openSound } from "./blocks.js";
 const SECOND = 120000;
 /** So many blocks of a file are kept. */
 const KEPT = 24;
+/** And so many, the last ones, a while after it stopped: a second of them takes as much memory as a picture of the preview. */
+const KEPT_AT_REST = 2;
 /** What comes after so many seconds is asked for, so that the first sound of a cut is on its way long before its piece. */
 const SOON = 1;
 /** While it plays, the mix is made in pieces of this many seconds, this far ahead of what is heard. */
@@ -194,6 +196,16 @@ export class Mix {
 		for (const strip of run.strips.values()) take(strip);
 	}
 
+	/** It stopped a while ago: most of what was decoded goes. */
+	rest() {
+		if (this.#run) return;
+		for (const { blocks } of this.#files.values())
+			for (const [index, block] of [...blocks].slice(0, -KEPT_AT_REST)) {
+				block.leave();
+				blocks.delete(index);
+			}
+	}
+
 	/**
 	 * The mix from `from` to `to` seconds as AudioBuffers, one after the other; together they are as long as the
 	 * stretch, to the sample. `signal` stops it; `progress(share)` is told how far it is.
@@ -322,37 +334,44 @@ export class Mix {
 		this.#pieces++;
 		if (this.#files.size > FILES) this.#closeFiles();
 		const parts = [];
-		await Promise.all(
-			taken.map(async (sound) => {
-				const { points, stretch } = sound;
-				const left = new Float32Array(frames);
-				const right = new Float32Array(frames);
-				let wrote = false;
-				// One after the other: of each file only so many blocks are kept.
-				for (const { first, count, low: from, high: to } of spans(points, seconds, frames, rate)) {
-					const begins = seconds + first / rate;
-					const [low, high] = stretch ? stretch.reach(begins, count) : [from, to];
-					// A file that changes while it is read is opened anew, and read once more.
-					let file;
-					let isThere;
-					for (let tries = 0; tries < 3; tries++) {
-						if (this.#isClosed) return;
-						file = this.#file(sound.kind, sound.name, sound.track);
-						isThere = await this.#range(file, low - 0.02, high + 0.02, !!came);
-						if (this.#files.get(file.key) === file) break;
-					}
-					if (!isThere) return;
-					const [l, r] = [left.subarray(first, first + count), right.subarray(first, first + count)];
-					if (stretch) {
-						stretch.fill(begins, count, (from, many, a, b) => copied(file, from, many, rate, a, b), l, r);
-						wrote = true;
-					} else wrote = fill(file, points, begins, count, rate, l, r) || wrote;
+		const make = async (sound) => {
+			const { points, stretch } = sound;
+			const left = new Float32Array(frames);
+			const right = new Float32Array(frames);
+			let wrote = false;
+			// One after the other: of each file only so many blocks are kept.
+			for (const { first, count, low: from, high: to } of spans(points, seconds, frames, rate)) {
+				const begins = seconds + first / rate;
+				const [low, high] = stretch ? stretch.reach(begins, count) : [from, to];
+				// A file that changes while it is read is opened anew, and read once more.
+				let file;
+				let isThere;
+				for (let tries = 0; tries < 3; tries++) {
+					if (this.#isClosed) return;
+					file = this.#file(sound.kind, sound.name, sound.track);
+					isThere = await this.#range(file, low - 0.02, high + 0.02, !!came);
+					if (this.#files.get(file.key) === file) break;
 				}
-				if (!wrote) return;
-				const part = { sound, left, right };
-				parts.push(part);
-				came?.(part);
-			}),
+				if (!isThere) return;
+				const [l, r] = [left.subarray(first, first + count), right.subarray(first, first + count)];
+				if (stretch) {
+					stretch.fill(begins, count, (from, many, a, b) => copied(file, from, many, rate, a, b), l, r);
+					wrote = true;
+				} else wrote = fill(file, points, begins, count, rate, l, r) || wrote;
+			}
+			if (!wrote) return;
+			const part = { sound, left, right };
+			parts.push(part);
+			came?.(part);
+		};
+		await Promise.all(
+			taken.map((sound) =>
+				make(sound).catch((error) => {
+					// While it plays one that fails, as where the memory is full, is left out and named. An export fails with it.
+					if (!came) throw error;
+					if (!this.#isClosed) this.#note(sound.name, `This sound is not heard here: ${error?.message ?? error}.`);
+				}),
+			),
 		);
 		return parts;
 	}

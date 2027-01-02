@@ -129,11 +129,13 @@ export class Videos {
 
 	set pace(name) {
 		this.#pace = name;
-		if (name === "still") for (const { source } of this.#readers.values()) this.#asSent(source);
+		if (name === "still") for (const reader of this.#readers.values()) this.#asSent(reader);
 	}
 
 	/** A picture that showed by its bytes goes to the card as it is now. */
-	#asSent(source) {
+	#asSent(reader) {
+		const { source } = reader;
+		reader.spare = null;
 		if (!source.bytes) return;
 		source.bytes = null;
 		source.version++;

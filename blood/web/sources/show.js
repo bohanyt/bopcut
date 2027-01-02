@@ -719,6 +719,7 @@ export class Show {
 			this.#ahead.anew();
 			this.#ahead.letGo();
 			this.#sources.cool();
+			this.#mix.rest();
 			if (this.#sources.rest()) this.#rest();
 		}, REST);
 	}
