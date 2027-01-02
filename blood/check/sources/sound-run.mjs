@@ -116,6 +116,18 @@ try {
 	const worked = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]], settings: { compOn: true, compThreshold: -30, satOn: true } }, { ...tone([[0, 0.5, 0], [4, 0.5, 6]], { keepsPitch: true }), clip: "c2" }], from: 0, seconds: 1.6 });
 	t.check(worked.worst < 1e-3 && worked.compared > 40000 && worked.late === 0 && worked.notes.length === 0, "played with effects and at another speed, it is the mix of an export too", `at most ${worked.worst.toExponential(1)} apart (at ${worked.worstAt.toFixed(4)} s), ${worked.late} pieces late, ready ${(worked.lead * 1000).toFixed(0)} ms ahead at least ${JSON.stringify(worked.apart)} ${worked.notes.join(" ")}`);
 
+	const four = { ...tone([[0, 0.5, 0], [4, 0.5, 4]]), clip: "c2" };
+	const through = await tab.evaluate((x) => window.check.live(x), { sounds: [four], from: 0, seconds: 3.9, stops: [1400, 2000] });
+	t.check(through.worst < 1e-4 && through.late === 0 && through.compared > 150000, "a page that can do nothing for 2 seconds in the middle has made enough sound before", `${through.compared} samples compared, at most ${through.worst.toExponential(1)} apart (at ${through.worstAt.toFixed(2)} s), ${through.late} pieces late`);
+
+	const behind = await tab.evaluate((x) => window.check.live(x), { sounds: [four], from: 0, seconds: 3.9, stops: [0, 2800] });
+	const last = Math.max(0, ...behind.apart.map(({ to }) => to / 48000));
+	t.check(behind.stale <= 1 && last < 3.3, "after a longer stop at the start it goes on with what plays now, and makes nothing that is past", `${behind.stale} pieces made in vain, silent until ${last.toFixed(2)} s`);
+
+	// The clicks would begin at 1 s; their file comes a second later than that.
+	const alone = await tab.evaluate((x) => window.check.live(x), { sounds: [four, { clip: "c1", name: "clicks.wav", points: [[1, 0.001, 1], [4, 0.001, 4]] }], from: 0, seconds: 3, slow: { "clicks.wav": 2200 } });
+	t.check(alone.worst < 0.0011 && alone.compared > 100000, "a file that is slow to come holds no other sound up", `at most ${alone.worst.toExponential(1)} apart (at ${alone.worstAt.toFixed(2)} s)`);
+
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));
 } catch (e) {

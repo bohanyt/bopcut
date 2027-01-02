@@ -25,6 +25,15 @@ const KEPT = 24;
 /** While it plays, the mix is made in pieces of this many seconds, this far ahead of what is heard. */
 const WINDOW = 0.25;
 const AHEAD = 0.8;
+/**
+ * What is this near is made at once. After that it gets further ahead a piece at a time, up to so many seconds: a slow
+ * computer draws some pictures for a second and more, and nothing is made ready meanwhile.
+ */
+const FURTHEST = 4;
+/** A piece waits for a sound that is slow to come until it has to play in so many seconds. Then the others go without it. */
+const WAITS = 0.3;
+/** And the start waits so many seconds for all of them. */
+const WAITS_FIRST = 4;
 /** After a change, what plays within this many seconds stays as it was. */
 const SETTLED = 0.1;
 /** An export is mixed in pieces of this many seconds. Behind effects each starts earlier, so that they have their past. */
@@ -100,7 +109,13 @@ export class Mix {
 		let first;
 		for (let epoch = -1; epoch !== run.epoch; ) {
 			epoch = run.epoch;
-			first = await this.#window(seconds, frames * speed);
+			const parts = (first = []);
+			const until = performance.now() + WAITS_FIRST * 1000;
+			const came = (part) => {
+				if (run.base === null) parts.push(part);
+				else if (this.#run === run && run.epoch === epoch) this.#schedule(run, [part], 0, frames);
+			};
+			await inTime(this.#window(seconds, frames * speed, came), () => (until - performance.now()) / 1000);
 			if (this.#run !== run) return;
 		}
 		// The clock starts now: this moment of the context, on a whole sample, is `seconds` of the timeline.
@@ -253,15 +268,24 @@ export class Mix {
 		if (run.feeding || this.#run !== run) return;
 		run.feeding = true;
 		const frames = Math.round(WINDOW * this.rate);
+		const passed = () => run.context.currentTime - run.base;
 		try {
-			while (this.#run === run && run.next * WINDOW < run.context.currentTime - run.base + AHEAD) {
+			for (let more = 1; this.#run === run && run.next * WINDOW < passed() + (more > 0 ? FURTHEST : AHEAD); ) {
+				// What is past by now nobody hears any more: made all the same, it would hold up every piece after it.
+				const now = Math.floor(passed() / WINDOW);
+				if (run.next < now) {
+					this.late += now - run.next;
+					run.next = now;
+				}
+				if (run.next * WINDOW >= passed() + AHEAD) more--;
 				const index = run.next++;
 				const { epoch } = run;
-				const parts = await this.#window(run.from + index * WINDOW * run.speed, frames * run.speed);
+				const isSame = () => this.#run === run && run.epoch === epoch;
+				const made = this.#window(run.from + index * WINDOW * run.speed, frames * run.speed, (part) => isSame() && this.#schedule(run, [part], index * WINDOW, frames, index));
+				await inTime(made, () => index * WINDOW - passed() - WAITS);
 				if (this.#run !== run) return;
 				// Changed meanwhile: this piece is on the list once more.
-				if (run.epoch === epoch) this.#schedule(run, parts, index * WINDOW, frames, index);
-				else if (run.next === index + 1) run.next = index;
+				if (run.epoch !== epoch && run.next === index + 1) run.next = index;
 			}
 			// Tracks and clips that fell silent let go of their nodes.
 			const now = run.context.currentTime;
@@ -275,8 +299,8 @@ export class Mix {
 		}
 	}
 
-	/** The sounds of `frames` samples from `seconds` on: for each its samples, with speed and gain in them. */
-	async #window(seconds, frames) {
+	/** The sounds of `frames` samples from `seconds` on: for each its samples, with speed and gain in them. `came` is told each when it is there. */
+	async #window(seconds, frames, came = null) {
 		const rate = this.rate;
 		const taken = this.#taken(Math.floor(seconds * SECOND), Math.ceil((seconds + frames / rate) * SECOND));
 		for (const sound of taken) sound.stretch = this.#stretch(sound);
@@ -309,7 +333,10 @@ export class Mix {
 						wrote = true;
 					} else wrote = fill(file, points, begins, count, rate, l, r) || wrote;
 				}
-				if (wrote) parts.push({ sound, left, right });
+				if (!wrote) return;
+				const part = { sound, left, right };
+				parts.push(part);
+				came?.(part);
 			}),
 		);
 		return parts;
@@ -579,6 +606,27 @@ export class Mix {
 			}
 		})();
 		return block.ready;
+	}
+}
+
+/** Waits for `made`, but no longer than `left()` says, in seconds: asked again when that is over, as the clock may stand. */
+async function inTime(made, left) {
+	let timer = 0;
+	let isOver = false;
+	const late = new Promise((done) => {
+		const look = () => {
+			const rest = left();
+			if (isOver || rest <= 0) done();
+			else timer = setTimeout(look, rest * 1000 + 1);
+		};
+		look();
+	});
+	try {
+		await Promise.race([made, late]);
+	} finally {
+		isOver = true;
+		clearTimeout(timer);
+		made.catch(() => {});
 	}
 }
 

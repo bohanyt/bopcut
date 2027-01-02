@@ -187,6 +187,8 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
 
+While it plays, the mix is made 0.8 seconds ahead at once, and then up to 4 seconds, a piece at a time: that long a slow page may be busy with something else before anybody hears it. What is past when its turn comes is left out. A file that is slow to come is waited for until its piece has 0.3 seconds left (4 seconds at the start), then the others play without it and it joins in.
+
 ## A source of its own: 3D
 
 `Show.open({ …, space })` takes a function `(given) => source`. It is called once for the preview, and once more for each still and export: each has a source of its own. `given` is
