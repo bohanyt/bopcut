@@ -169,6 +169,7 @@ priv fn slower(b: Bench, s: project.Scene, c: project.Clip, long: tempo.Time) ->
     v.whole("was", c.duration.ticks)
     let out = c.clone()
     speed.rate = timeline.media_length(c).ticks.to_f64() / now.ticks.to_f64()
+    if speed.rate < picture.SLOWEST { return .None }
     speed.ends = .None
     if speed.keeps_pitch.is_none() { speed.keeps_pitch = .Some(true) }
     v.json("rate", "${speed.rate}")
