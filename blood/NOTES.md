@@ -563,6 +563,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `needs.js`, `needs-worker.js` | What a 3D operation asks for before it can be done (`"needs"` in its answer): how people act, where a hand is, how a camera shook. `agents.js` works it out and sends the operation once more, so an agent never sees it; `three` has to be where `web/space` finds it, and `reel.wasm` beside |
 | `hdr.js`, `hdr-worker.js` | A photo with real light (`.hdr`) as the picture a 3D scene reads |
 | `heic.js` | A photo as a phone writes it, as a JPEG |
+| `only-media.js` | What FFmpeg and ffprobe may take a file for. `ONLY_MEDIA` stands before every `-i` and every path for ffprobe: a file called "film.mp4" can be a list that names other files of the computer. `tests/only-media.test.mjs` looks at every line that starts one |
 | `buildings.js`, `buildings-worker.js`, `blocks/`, `thread.js` | A building saved in Minecraft as a 3D model; `thread.js` runs what takes long beside the server |
 | `made-models.js`, `made-models-worker.js` | Models made from a few words or a picture, with what is in `blocks/`: a skin that is drawn (`skin.js`) or read and the character it is for (`person.js`), six places to stand in (`sets.js`), a face of stickers (`stickers.js`) that is drawn (`drawn-face.js`) or comes from a folder (`face-pack.js`) |
 | `same.js` | Media that several projects have is stored once |
@@ -692,7 +693,8 @@ Code in the server that changes a project (an agent's operations) takes a seat w
 | `POST {prefix}/{project}/save` | Stores the text now |
 
 - `?build=` names the caller's build of the module. Another one than the server's answers 409 and does nothing.
-- A request with an `Origin` that is not the server's own, or `Sec-Fetch-Site` other than `same-origin` or `none`, is refused: another site can't make a browser send steps.
+- A request with an `Origin` that is not the server's own, or `Sec-Fetch-Site` other than `same-origin` or `none`, is refused: another site can't make a browser send steps. So is one that calls the server by another name than this computer's (`notLocal`), as a site does whose name points here. Every new address asks both.
+- What came in a project file is not the person's own word: nothing is fetched from its links before a press, its brief is marked `sent` (`brief.js`), and an agent that reads the project hears so.
 - A failure is a line of JSON with `ok: false`, a `kind` and a `why`: `call` 400, `gone` 404, `notOurs`, `build` 409, `damage` 422, `trouble`, `again` 503.
 
 ### Older projects, and the editor before this one

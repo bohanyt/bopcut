@@ -84,6 +84,14 @@ test "a name that is too long for a disk is cut, and keeps its ending" {
     assert send("name", "${open}\"name\":\"a. ${long}\"${close}").len() <= 211
 }
 
+test "a name has no sign that does something and shows nothing, and is no device by another spelling" {
+    assert send("name", r#"{"name":"a\u001b[31m\u0000b.mp4"}"#) == r#"{"name":"a_[31m_b.mp4"}"#
+    assert send("name", r#"{"name":"photo\u202e4pm.mov"}"#) == r#"{"name":"photo4pm.mov"}"#
+    assert send("name", r#"{"name":"COM¹.mp4"}"#) == r#"{"name":"_COM¹.mp4"}"#
+    assert send("name", r#"{"name":"conin$.mp4"}"#) == r#"{"name":"_conin$.mp4"}"#
+    assert send("name", r#"{"name":"Ngày 1 👩‍🎤.mp4"}"#) == r#"{"name":"Ngày 1 👩‍🎤.mp4"}"#
+}
+
 test "the list says what a file is, and names what is missing with the clips that play it" {
     assert ask_of(empty(), "list", "{}") == "{\"files\":0}\nThe project has no files yet. Add one with media.add and its \"path\"."
     assert send("list", r#"{"opened":[{"folder":"D:/in","files":["take 1.mp4","b/song.mp3"],"more":true},{"folder":"E:/x"}]}"#).ends_with("\nIn the folders the person opened, for the \"path\" of media.add:\nD:/in: \"take 1.mp4\", \"b/song.mp3\" and more\nE:/x: nothing new")

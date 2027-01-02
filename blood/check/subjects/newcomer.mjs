@@ -207,10 +207,18 @@ export default async function (_, check) {
 			await key("Home");
 			// The second sign of the column is a T.
 			await click(await middle("#tabs button:nth-of-type(2)"));
+			// On a busy computer the text is not there yet when the first letters are typed.
+			const slow = async (route) => {
+				if (route.request().postData()?.includes('"text.press"')) await page.wait(700);
+				await route.continue();
+			};
+			await tab.route("**/given/*", slow);
 			await click(await middle("#bin .sample"));
 			await page.wait(200);
 			await type("Hello my best friends");
+			await page.until(() => document.querySelector("#settings textarea")?.value.length >= 21, "the words in their field", 8000);
 			await key("Escape");
+			await tab.unroute("**/given/*", slow);
 			const now = await film();
 			equal(now.texts[0]?.[0], "Hello my best friends", `the words (${await note()})`);
 			equal(now.texts.length, 1, "texts");

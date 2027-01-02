@@ -40,6 +40,8 @@ export function speakHandler({ speaker }, { prefix = "/speak" } = {}) {
 			else if (request.method !== "POST") refuse(response, 405, "call", "Send GET or POST.", { allow: "GET, POST" });
 			else {
 				const { key, test } = await messageOf(request, response);
+				// With another key the person's recordings would go to somebody else's account.
+				if (typeof key === "string" && !request.headers.origin) return refuse(response, 403, "call", "Only the person gives a key, in the editor's own page."), true;
 				if (typeof key === "string") await (what === "voice" ? speaker.setKey(key) : speaker.setWordsKey(key));
 				else if (test === true) await speaker.test({ words: what === "words" });
 				else return refuse(response, 400, "call", 'Send {"key":"…"} or {"test":true}.'), true;

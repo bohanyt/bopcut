@@ -12,8 +12,8 @@ priv const SPARSE: f64 = 0.6
 /// So much stays beside a voice that was found by how loud it is: its first and last sounds are soft.
 priv const PAD_HEARD: f64 = 0.12
 priv const BESIDE: f64 = 0.03
-/// The cuts of one message. More would keep the page waiting; the answer says that some are left.
-priv const MOST_CUTS: u64 = 400
+/// So many cuts are told one by one.
+priv const MOST_TOLD: u64 = 400
 
 /// A word on the timeline.
 priv struct Spoken { text: str, from: f64, to: f64, filler: bool }
@@ -313,14 +313,13 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let frames: Vec<(tempo.Time, tempo.Time)> = []
     let lines: Vec<str> = []
     let removed = tempo.Time.ZERO
-    let more: u64 = 0
     for c in cuts {
         let first = grid.ceil(tempo.Time.seconds(c.from))
         let last = grid.floor(tempo.Time.seconds(c.to))
         if last <= first { continue }
-        if frames.len() >= MOST_CUTS { more += 1; continue }
         frames.push((first, last))
         removed = removed.add(last.sub(first))
+        if lines.len() >= MOST_TOLD { continue }
         let after = if c.after.is_empty() { "" } else { " after \"${c.after}\"" }
         let before = if c.before.is_empty() { "" } else { " before \"${c.before}\"" }
         lines.push("${num(first.to_seconds())}-${num(last.to_seconds())} ${c.kind}$after$before")
@@ -328,7 +327,6 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let v = feature.Values.new()
     v.count("cuts", frames.len())
     v.number("removed", removed.to_seconds())
-    if more > 0 { v.count("left", more) }
     if !h.music.is_empty() { v.json("music", list_json(h.music)) }
     if !skipped.is_empty() {
         v.json("skipped", list_json(skipped))
@@ -345,40 +343,16 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     }
 
     let how = how_of(ask, p)?
-    let work = project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.to_owned()] }
-    let ids = timeline.Ids.new("part")
-    // The last one first, so that the times of the others stay right.
-    for i in 0..frames.len() {
-        let from = frames[frames.len() - 1 - i].0
-        let to = frames[frames.len() - 1 - i].1
-        let now = work.scenes.get_view(0) ?? fail no(NO_SCENE)
-        let edits = timeline.cut_beside(now, how, mut ids, from, to, h.keep) catch { why => fail said(why, s) }
-        let _ = work.apply_all(move edits) catch { why => fail no(why.message()) }
-    }
-    let edits = difference(s, work.scenes[0])
+    let ids = timeline.Ids.unused(s, "part")
+    let now = timeline.cut_spans(s, p.settings, how, mut ids, frames, h.keep) catch { why => fail said(why, s) }
+    let edits = difference(s, now)
     if edits.is_empty() { fail no(SAME) }
-    let gone = gone_from(s, work.scenes[0])
+    let gone = gone_from(s, now)
     if !gone.is_empty() { v.json("gone", list_json(gone)) }
+    if frames.len() > lines.len() { lines.push("and ${frames.len() - lines.len()} more") }
     if only_tries { return .Says { values: v.done(), text: std.text.join(lines, "\n") } }
-    // One more press goes on where this one stopped.
-    if person && more > 0 { v.json("select", list_json(pieces_after(s, work.scenes[0], clips, frames[frames.len() - 1].1.sub(removed)))) }
     if person { edits = timeline.claimed(p, move edits) }
     .Does { label: "Tighten pauses", edits, values: v.done() }
-}
-
-/// What is left of these clips after a moment of the new scene. A clip that was cut lives on in pieces under other ids.
-priv fn pieces_after(old: project.Scene, new: project.Scene, clips: Vec<str>, at: tempo.Time) -> Vec<str> {
-    let out: Vec<str> = []
-    for place in old.track_places() {
-        let t = old.track_at(place) ?? continue
-        let files: Vec<str> = [file_of(c) for c in t.clips if clips.contains(c.id)]
-        if files.is_empty() { continue }
-        let now = new.track(t.id) ?? continue
-        for c in now.clips {
-            if c.end() > at && (clips.contains(c.id) || (old.clip(c.id).is_none() && files.contains(file_of(c)))) { out.push(c.id.clone()) }
-        }
-    }
-    out
 }
 
 /// What plays on as it is from the first of these ranges on, a row for each track:
