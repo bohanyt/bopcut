@@ -14,3 +14,5 @@ green frames without a page 0s
 green native agent animation core cutout habits handover looks media model moments picture place project review scenes shapes sound story text timeline 230s
 green page test 2s
 green subject daily 28s
+green subject menu 10s
+green scripts 52s
