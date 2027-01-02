@@ -1,6 +1,7 @@
 // Exports the open scene. The package `export` says how large and how good the file gets (`export.presets`,
 // `export.plan`) and what is worth a look before (`export.check`), and the drawer of the preview writes it
 // (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
+import { stayAwake } from "./awake.js";
 import { holdClose } from "./before-close.js";
 import { frozenFilm, projectHost, projectText, report, send, wake, where } from "./bridge.js";
 import { fullOf, onFull } from "./full.js";
@@ -70,6 +71,7 @@ export function onExport(does) {
 function setWritten(share) {
 	const now = share === null ? null : Math.floor(share * 100);
 	if (now === written) return;
+	if ((now === null) !== (written === null)) stayAwake(now !== null);
 	written = now;
 	tellWritten();
 }
