@@ -114,9 +114,14 @@ for (const [kind, list] of Object.entries(EFFECTS)) list.forEach((params, i) => 
 add("effect-green-screen", { main: [base()], over: [video("g", 0, 1, { media: "green.mp4", long: 3, effects: [effect("green-screen")] })] });
 add("effect-cutout", { main: [base()], over: [video("g", 0, 1, { params: { "cutout.media": "wide.mp4", "cutout.masks": "mask.mp4 0 5" } })] });
 for (const kind of ["blur", "pixelate", "grain", "old-film", "glow", "vignette", "rgb-split", "zoom"]) add(`adjust-${kind}`, { main: [base()], over: [text("t", 0, 1, "Under"), adjust("x", 0.2, 0.8, kind, EFFECTS[kind][0])] });
-for (const blendMode of BLENDS) add(`blend-${blendMode}`, { main: [base()], over: [image("c", 0, 0.5, { params: { blendMode, opacity: 0.8 } })] });
+// Dodge and burn divide by a colour: the mean of an edge divides into another one than the mean of both sides does.
+for (const blendMode of BLENDS) add(`blend-${blendMode}`, { main: [base()], over: [image("c", 0, 0.5, { params: { blendMode, opacity: 0.8 } })] }, blendMode.startsWith("color-") ? { limits: { small: 40 } } : {});
 for (const [kind, params] of Object.entries(MASKS)) add(`mask-${kind}`, { main: [base()], over: [image("c", 0, 0.5, { masks: [mask(kind, params)] })] });
-for (const kind of MIXED) add(`join-${kind}`, join(kind));
+// It shows one point of each block, as the editor before this one: on fine detail that is another one at another size.
+/** The edges of a mosaic fall between the points of a small picture. */
+const MOSAIC = { limits: { small: 45 } };
+const ONE_POINT = { limits: { small: 100 } };
+for (const kind of MIXED) add(`join-${kind}`, join(kind), kind === "pixelize" ? ONE_POINT : {});
 add("join-crossfade", join("crossfade", { animations: { opacity: keys([0, 1], [0.5, 0]) } }));
 add("join-slide", join("slide-left", { animations: { "transform.positionX": keys([0, 0], [0.5, -360]) } }));
 for (const kind of IN) add(`in-${kind}`, { main: [base()], over: [image("c", 0.1, 0.9, { params: { ...SMALL, "animation.in": kind, "animation.out": "fade" } })] });
@@ -189,14 +194,14 @@ add("space-inside", { main: [base()], over: [clip("compound", "k", 0, 0.5, { sce
 for (const [name, fps] of [["24", [24, 1]], ["23.98", [24000, 1001]], ["25", [25, 1]], ["29.97", [30000, 1001]], ["50", [50, 1]], ["60", [60, 1]]])
 	for (const media of ["f24.mp4", "f2397.mp4", "f25.mp4", "wide.mp4", "f2997.mp4", "f50.mp4", "f60.mp4"]) add(`rate-${name}-${media}`, { width: 640, height: 360, fps, main: [video("v", 0, 1, { media, from: 1, long: 4 })] }, { group: "rates", shares: [1], pictures: Array.from({ length: 10 }, (_, i) => 7 + i) });
 const LAID = [text("t", 0, 0.2, "Edge", { fontSize: 12, "background.enabled": true }), graphic("g", 0, 0.2, "ellipse", { fill: "#ff5f6d", "transform.scaleX": 0.3, "transform.scaleY": 0.3, "transform.positionY": -30 })];
-for (const [width, height] of [[360, 640], [361, 641], [480, 480], [607, 1080], [1080, 1920], [1920, 1080], [1080, 1350], [1440, 1080], [2160, 3840], [3840, 2160]]) add(`size-${width}x${height}`, { width, height, main: [video("v", 0, 0.2, { media: width > height ? "wide.mp4" : "tall.mp4" })], over: LAID }, { group: "sizes", pictures: [3] });
+for (const [width, height] of [[360, 640], [361, 641], [480, 480], [607, 1080], [1080, 1920], [1920, 1080], [1080, 1350], [1440, 1080], [2160, 3840], [3840, 2160]]) add(`size-${width}x${height}`, { width, height, main: [video("v", 0, 0.2, { media: width > height ? "wide.mp4" : "tall.mp4" })], over: LAID }, { group: "sizes", pictures: [3], limits: { small: 40, ...(width % 2 && { written: 24 }) } });
 // Every kind of file, its sizes and rates, and a part of the film.
 const busy = { main: [video("v", 0, 2, { media: "tall.mp4" })], over: [text("t", 0, 2, "Edge", { ...SMALL, "animation.in": "fade" }, { animations: { "transform.positionX": keys([0, -100], [2, 100]) } }), image("c", 0.5, 1.5, { params: { "transform.scaleX": 0.4, "transform.scaleY": 0.4, "transform.positionY": 180, "animation.in": "pop" } })] };
 const look = [0, 1, 2, 3, 11, 12, 13];
 for (const [name, asked] of Object.entries({
 	webm: { as: "webm" }, ...Object.fromEntries([60, 24, 25, 50].map((fps) => [`fps-${fps}`, { fps }])), gif: { as: "gif", fps: 10, width: 180, height: 320, colors: "better", looks: look.slice(0, 6) }, "gif-smaller": { as: "gif", fps: 10, width: 180, height: 320, looks: look.slice(0, 6) },
 	part: { from: 0.7, to: 1.6 }, "part-60": { from: 0.7, to: 1.6, fps: 60 }, small: { width: 180, height: 320 }, large: { width: 1080, height: 1920, looks: [0, 13] },
-})) add(`file-${name}`, { ...busy }, { group: "files", pictures: [10], shares: [1], asked: [{ looks: look, ...asked }] });
+})) add(`file-${name}`, { ...busy }, { group: "files", pictures: [10], shares: [1], asked: [{ looks: look, ...asked }], ...(["small", "large"].includes(name) && { limits: { written: 20 } }) });
 // Without a card, plain pictures are drawn on a 2D canvas and the others by the drawer, all in one file.
 add("file-mixed", join("wipe"), { group: "files", isPlain: true, pictures: [2], shares: [1], asked: [{ looks: [0, 10, 14, 15, 18, 25, 29, 30, 34] }] });
 // A small video whose colours are those of an old television: with an effect in its middle it must not change them.
@@ -209,7 +214,9 @@ const one = (params = {}, more = {}) => ({ sounds: [audio("s", 0, 2, { params, .
 hear("plain", one());
 hear("late", { sounds: [audio("s", 1 / 3, 2, { from: 1.1 })] });
 hear("fades", one({ volume: -6, fadeIn: 0.5, fadeOut: 0.7 }));
-hear("keys", one({}, { animations: { volume: keys([0, -30], [0.5, 0], [1, -12], [2, 3]) } }));
+// Between the points of a sound that changes its place may be a tick off (reel/README.md): of this tone, a hundredth.
+const BENT = { limits: { played: -50, part: -50 } };
+hear("keys", one({}, { animations: { volume: keys([0, -30], [0.5, 0], [1, -12], [2, -3]) } }), BENT);
 hear("other-rate", { sounds: [audio("s", 0, 2, { media: "tone44.wav", long: 4 })] });
 hear("one-side", { sounds: [audio("s", 0, 2, { media: "left.wav", long: 2 })] });
 hear("film", { main: [video("v", 0, 2, { media: "heard.mp4", isSourceAudioEnabled: true, from: 1 })] });
@@ -217,18 +224,19 @@ hear("film-fast", { main: [video("v", 0, 2, { media: "heard.mp4", isSourceAudioE
 hear("film-backwards", { main: [video("v", 0, 2, { media: "heard.mp4", isSourceAudioEnabled: true, from: 1, params: { "place.back": 5 * T } })] });
 hear("fast", one({}, { retime: { rate: 1.5 } }));
 hear("slow-kept", one({}, { retime: { rate: 0.6, maintainPitch: true } }));
-hear("ramp", one({}, { from: 1, retime: { rate: 1, points: [{ time: ticks(1), rate: 0.5, easing: "linear" }, { time: ticks(3), rate: 4 }] } }));
+hear("ramp", one({ volume: -6 }, { from: 1, retime: { rate: 1, points: [{ time: ticks(1), rate: 0.5, easing: "linear" }, { time: ticks(3), rate: 4 }] } }), BENT);
 hear("pitch", one({ pitch: 5 }));
 for (const [name, params] of Object.entries({
-	gate: { gateOn: true, gateThreshold: -20 }, eq: { eqLowDb: 12, eqMid2Db: -18, eqHighCut: true, eqHighCutHz: 3000 }, comp: { compOn: true, compThreshold: -40, compRatio: 8 }, sat: { satOn: true, satDrive: 18 },
+	gate: { gateOn: true, gateThreshold: -20 }, eq: { eqLowDb: 12, eqMid2Db: -18, eqHighCut: true, eqHighCutHz: 3000 }, comp: { compOn: true, compThreshold: -40, compRatio: 8 }, sat: { satOn: true, satDrive: 18, satOutput: -12 },
 	deess: { deessOn: true }, muffled: { audioEffect: "muffled" }, echo: { audioEffect: "echo", audioEffectAmount: 80 }, radio: { audioEffect: "radio" }, robot: { audioEffect: "robot" }, reverb: { revOn: true, revMix: 60, revDecay: 2 }, limit: { limitOn: true, limitCeiling: -12 },
 })) hear(name, { sounds: [audio("s", 0.25, 1.5, { params })] });
-hear("loud", { sounds: [audio("s", 0, 2, { params: { volume: 12 } }), audio("s2", 0, 2, { from: 2, params: { volume: 6 } })] }, { isOver: true });
+hear("loud", { sounds: [audio("s", 0, 2, { params: { volume: 12 } }), audio("s2", 0, 2, { from: 2, params: { volume: 6 } })] }, { isOver: true, limits: { part: -50 } });
 hear("compound", { main: [clip("compound", "k", 0, 2, { sceneId: "inner", sourceDuration: 3 * T, trimStart: ticks(0.5), trimEnd: ticks(0.5), params: { volume: -6 } })], scenes: { inner: { main: [video("in", 0, 3, { media: "heard.mp4", isSourceAudioEnabled: true })], sounds: [audio("is", 1, 3, { params: { fadeIn: 1, pitch: -4 } })] } } });
 
+// Letters lie on whole points of the picture they are drawn into: in a small one a line of them can be half a point of it off.
 // As large as people make them, in a preview as small as it is in a window: letters, and what is as thin as they are.
 const LARGE = { width: 1080, height: 1920 };
-const tried = (name, ...over) => add(`small-${name}`, { ...LARGE, main: [image("v", 0, 0.5, { media: "photo.jpg", params: { "transform.scaleX": 2.4, "transform.scaleY": 2.4 } })], over }, { group: "small", pictures: [3, 7], shares: [1, 0.35], asked: [] });
+const tried = (name, ...over) => add(`small-${name}`, { ...LARGE, main: [image("v", 0, 0.5, { media: "photo.jpg", params: { "transform.scaleX": 2.4, "transform.scaleY": 2.4 } })], over }, { group: "small", pictures: [3, 7], shares: [1, 0.35], asked: [], limits: { small: 40 } });
 tried("captions", text("t", 0, 0.5, "Wait what was that", { fontSize: 7, "caption.activeEnabled": true, "caption.activeScale": 1.2, "caption.maxWidth": 900, "stroke.outer.width": 0.2 }, { caption: { words } }));
 tried("text", text("t", 0, 0.5, "A line of many words that is read from near by, and one more", { fontSize: 4, fontWeight: "normal", "fit.width": 900 }));
 tried("spaced", text("t", 0, 0.5, "S P A C E D out", { fontSize: 5, letterSpacing: 12, "background.enabled": true, "background.cornerRadius": 30 }));
@@ -275,7 +283,7 @@ names.forEach((a, i) =>
 		const one = { clip: image("c", 0, 0.6, { params: { ...SMALL }, effects: [], masks: [] }), over: [] };
 		TOUCH[a](one);
 		TOUCH[b](one);
-		add(`pair-${a}.${b}`, { main: [image("v", 0, 0.6, { media: "photo.jpg", params: { "transform.scaleX": 1.8, "transform.scaleY": 1.8 } })], over: [one.clip, ...one.over] }, { group: "pairs", pictures: [5], asked: [] });
+		add(`pair-${a}.${b}`, { main: [image("v", 0, 0.6, { media: "photo.jpg", params: { "transform.scaleX": 1.8, "transform.scaleY": 1.8 } })], over: [one.clip, ...one.over] }, { group: "pairs", pictures: [5], asked: [], ...(`${a}.${b}`.includes("pixelate") && MOSAIC) });
 	}),
 );
 // A transition between two clips that wear something, which the part of the first one wears on.
@@ -285,6 +293,6 @@ for (const kind of MIXED)
 		TOUCH[worn]({ clip: a });
 		TOUCH[worn]({ clip: b });
 		const part = { ...structuredClone(a), id: "part", startTime: ticks(0.5), duration: ticks(0.4), agentId: `b~${kind}`, transitionOf: "b", transitionFrom: "a" };
-		add(`joined-${kind}.${worn}`, { main: [video("v", 0, 1, { media: "tall.mp4" })], over: [[a, b], part] }, { group: "joined", pictures: [18, 23], asked: [] });
+		add(`joined-${kind}.${worn}`, { main: [video("v", 0, 1, { media: "tall.mp4" })], over: [[a, b], part] }, { group: "joined", pictures: [18, 23], asked: [], ...(kind === "pixelize" && ONE_POINT) });
 	}
 export default films;

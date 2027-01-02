@@ -20,7 +20,7 @@ import films, { FILES } from "./films.mjs";
 import { apart, behind, heardIn, RATE, rawSound } from "./sounds.mjs";
 
 const DAILY = `plain media-turned.mp4 media-clear.webm effect-cutout captions compound-half speed-ramp speed-backwards model-turns space lens-blur lens-glow
-	size-361x641 rate-29.97-f60.mp4 file-part-29.97 file-fps-24 file-gif file-mixed file-no-card play-letters play-moves play-space sound-film-fast sound-reverb sound-robot sound-compound`.split(/\s+/);
+	size-361x641 rate-29.97-f60.mp4 file-part-29.97 file-fps-24 file-gif file-mixed file-no-card play-letters play-moves play-space sound-film-fast sound-reverb sound-robot sound-sat sound-compound`.split(/\s+/);
 
 /** What a person may be asked not to see: levels of 255, as the mean of 8 by 8 points. */
 const LIMITS = {
@@ -79,7 +79,8 @@ function told(name, began, lines, wrong) {
 }
 
 /** What is heard while it plays and what a video has, beside the sound alone without loss. */
-async function sounds({ name, text, isOver = false }) {
+async function sounds({ name, text, isOver = false, limits = {} }) {
+	const allowed = { ...LIMITS.heard, ...limits };
 	const [lines, wrong] = [[], []];
 	const tab = await pageOf(false);
 	const made = await tab.evaluate((x) => window.check.sounds(x), { id: name, text, files: FILES, asked: [{ as: "wav" }, { as: "mp4" }, { as: "webm" }, { as: "wav", from: 0.7, to: 1.3 }] });
@@ -89,14 +90,14 @@ async function sounds({ name, text, isOver = false }) {
 		if (!(db <= most) || missing) wrong.push(`${what} is another sound: ${f(db)} dB, ${most} allowed${missing ? `, ${missing} samples missing` : ""}`);
 	};
 	const live = rawSound(path.join(out, `${name}-h.f32`));
-	// Over full level the loudspeaker cuts off what the file has cut off already.
-	if (!isOver) say("what plays", apart(whole, live, behind(whole, live, live.length / 2, -2400)), LIMITS.heard.played);
+	// Over full level a file is held below it, which begins anew with a part; the loudspeaker just cuts off.
+	if (!isOver) say("what plays", apart(whole, live, behind(whole, live, live.length / 2, -2400)), allowed.played);
 	for (const [what, sound] of [["the mp4", mp4], ["the webm", webm]]) {
 		const late = behind(whole, sound, 3000);
-		say(what, apart(whole, sound, late, 960), LIMITS.heard.packed, `, ${late} samples late`);
+		say(what, apart(whole, sound, late, 960), allowed.packed, `, ${late} samples late`);
 		if (Math.abs(late) > 48) wrong.push(`the sound of ${what} is ${late} samples late`);
 	}
-	say("a part", apart(part, whole.subarray(Math.round(0.7 * RATE) * 2), 0), LIMITS.heard.part);
+	say("a part", apart(part, whole.subarray(Math.round(0.7 * RATE) * 2), 0), allowed.part);
 	for (const { name: of, problem } of made.notes) wrong.push(`${of}: ${problem}`);
 	return [lines, wrong];
 }
@@ -110,9 +111,10 @@ async function pictures(film) {
 	const count = Math.round((JSON.parse(text).metadata.duration / 120000) * fps);
 	const middle = Math.floor(count / 2);
 	const numbers = (film.pictures ?? [...new Set([0, Math.floor(count / 3), middle, middle + 1, count - 1])]).filter((n) => n < count);
-	// Four pictures of the middle are written, unless the film asks for other files. As many bits as the export window gives.
-	const usual = Math.round(Math.max(100000, 12e6 * ((width * height) / (1920 * 1080)) ** 0.95 * Math.max(fps / 30, 1)));
-	const files = sizes || film.plays ? [] : (film.asked ?? [{ from: middle / fps, to: Math.min(count, middle + 4) / fps, looks: [0, 1] }]).map((one) => ({ ...(one.as !== "gif" && { bitrate: usual }), ...one }));
+	// As many bits as the export window gives a file of that size.
+	const bitsOf = ({ width: w = width, height: h = height, fps: rate = fps }) => Math.round(Math.max(100000, 12e6 * ((w * h) / (1920 * 1080)) ** 0.95 * Math.max(rate / 30, 1)));
+	// Four pictures of the middle are written, unless the film asks for other files.
+	const files = sizes || film.plays ? [] : (film.asked ?? [{ from: middle / fps, to: Math.min(count, middle + 4) / fps, looks: [0, 1] }]).map((one) => ({ ...(one.as !== "gif" && { bitrate: bitsOf(one) }), ...one }));
 	const made = await tab.evaluate((x) => window.check.film(x), { id: name, text, files: FILES, pictures: numbers, shares, asked: files, isStill: !!sizes, plays: film.plays });
 	for (const fault of made.faults) wrong.push(`the card says: ${fault}`);
 	for (const { name: of, problem } of made.notes) wrong.push(`${of}: ${problem}`);

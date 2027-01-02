@@ -24,7 +24,7 @@ export function behind(a, b, most, from = -most) {
 		return out;
 	};
 	const least = (x, y, low, high) => {
-		let best = [Infinity, 0];
+		const all = [];
 		for (let off = low; off <= high; off++) {
 			let sum = 0;
 			let count = 0;
@@ -33,9 +33,12 @@ export function behind(a, b, most, from = -most) {
 				sum += d * d;
 				count++;
 			}
-			if (count > x.length * 0.6 && sum / count < best[0]) best = [sum / count, off];
+			if (count > x.length * 0.6) all.push([sum / count, off]);
 		}
-		return best[1];
+		// A tone lies on itself again after some of its waves: of those that are as good, the nearest.
+		const good = Math.min(...all.map(([left]) => left)) * 1.2 + 1e-9;
+		const [[, best]] = all.filter(([left]) => left <= good).sort(([, p], [, q]) => Math.abs(p) - Math.abs(q));
+		return best;
 	};
 	const coarse = least(soft(a, 16), soft(b, 16), Math.floor(from / 16), Math.ceil(most / 16)) * 16;
 	return least(soft(a, 1), soft(b, 1), coarse - 24, coarse + 24);
