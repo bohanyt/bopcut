@@ -178,7 +178,7 @@ priv fn write_fields(mut w: Writer, layout: Layout, names: [str], field: (mut Wr
 
 /// Writes a record to compare it with another: its fields in the order of `names`, and not as a file had them.
 /// The log holds a clip as the writer who made it sent it; a page that opened the project later holds it as the
-/// file has it. The clip is the same, and so has to be this text.
+/// file has it. The clip is the same, and so has to be this text. What says nothing is left out, whoever wrote it.
 priv fn write_bare(mut w: Writer, layout: Layout, names: [str], field: (mut Writer, str) -> ()) {
     w.out.push_byte('{')
     for i in 0..names.len() {
@@ -192,8 +192,9 @@ priv fn write_bare(mut w: Writer, layout: Layout, names: [str], field: (mut Writ
         let plain = layout.order.contains(name)
         let at = w.out.len()
         let start = open_field(mut w, names[i])
-        w.listed = if odd is .Some(k) { !layout.extras[k].usual.is_empty() } else { plain }
-        w.fresh = !plain && odd.is_none() && !layout.opened
+        // A switch that was on when the file was written and is off now says so there, and not where it was never on.
+        w.listed = if odd is .Some(k) { !layout.extras[k].usual.is_empty() } else { false }
+        w.fresh = false
         field(mut w, names[i])
         if odd is .Some(k) {
             let written: [u8] = layout.extras[k].usual
