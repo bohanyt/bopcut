@@ -63,5 +63,6 @@ green subject long 124s
 green subject film 300s
 green subject pictures 4s
 green subject preview 6s
+green subject parts 29s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-cutout, blood-fonts, blood-long, blood-measure, blood-speech-card, blood-voice
