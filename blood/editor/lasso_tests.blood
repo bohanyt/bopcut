@@ -85,7 +85,7 @@ test "Escape and a window that loses the focus give back what was selected" {
 
 test "the tracks go along while the pointer rests at an edge, and the box keeps where it began" {
     let p = open_with(big_project(PER_TRACK))
-    p.app.zoom = 28 // 40 points a second
+    p.app.zoom = 40 // 40 points a second
     p.redraw()
     let low = DOWN + p.app.rows_h() + 20.0
     p.at(ui.engine.EV_DOWN, SIDE + 100.0, low)
