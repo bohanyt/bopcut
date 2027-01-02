@@ -85,7 +85,7 @@ let wrong = [];
 let isAway = false;
 const AWAY = /ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_INCOMPLETE_CHUNKED|ERR_SOCKET_NOT_CONNECTED|ERR_ABORTED|WebSocket connection|Failed to fetch|NetworkError/;
 function listenTo(page) {
-	page.on("pageerror", (error) => wrong.push(String(error.stack ?? error).split("\n").slice(0, 3).join(" ")));
+	page.on("pageerror", (error) => (isAway && AWAY.test(String(error))) || wrong.push(String(error.stack ?? error).split("\n").slice(0, 3).join(" ")));
 	page.on("console", (line) => {
 		const text = `${line.text()} ${line.location().url ?? ""}`.slice(0, 300);
 		if (line.type() === "error" && !(isAway && AWAY.test(text))) wrong.push(text);
@@ -357,6 +357,9 @@ async function killed() {
 	});
 	await p.page.evaluate(() => window.editor.seat().settled());
 	await p.wait(300);
+	// A read that was cut off goes on by itself: the picture at another place gets whole again.
+	await p.go(last * 0.9);
+	await p.whole();
 	isAway = false;
 	same(while_, await p.text(), "after the server came back");
 	return `the page said "${says}"`;

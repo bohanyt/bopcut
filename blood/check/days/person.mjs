@@ -111,7 +111,10 @@ export function person(page, { tongue, pictures }) {
 		await key("Shift+z");
 		await wait(150);
 		await go((clip.startTime + clip.duration / 2) / S);
-		for (let i = 0; i < 12; i++) {
+		const bar = await page.locator("#bar").boundingBox();
+		const over = [bar.x + bar.width / 2, page.viewportSize().height - 60];
+		let down = 0;
+		for (let i = 0; i < 30; i++) {
 			const found = await page.evaluate((clip) => {
 				const at = (text) => text.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
 				let best = null;
@@ -131,6 +134,13 @@ export function person(page, { tongue, pictures }) {
 				await page.mouse.click(...place, how);
 				await wait(80);
 				return { ...found, place };
+			}
+			if (!found || found.off >= 0.2) {
+				// On a track that is scrolled out of view: from the top one down.
+				await page.mouse.move(...over);
+				await page.mouse.wheel(0, down++ ? 100 : -3000);
+				await wait(150);
+				continue;
 			}
 			// Too small to be hit: closer, around the playhead.
 			await key("=");
