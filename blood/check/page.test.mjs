@@ -10,6 +10,7 @@ import { chooseInWindow, overInWindow } from "../web/in-window.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
+import { Spares } from "../web/sources/quality.js";
 import { openTarget } from "../web/sources/target.js";
 import { scriptLines, withCodes } from "../web/script-lines.js";
 import { TOPS, Tops } from "../web/tops.js";
@@ -312,4 +313,33 @@ test("the window is told before its file is written to, and one that says nothin
 	await exported();
 	whenOver = { over: 7, stays: "", at: "film.wav" };
 	assert.deepEqual(await overInWindow(file, true), { file, name: "film.wav", stays: "" });
+});
+
+test("a film that is too slow for the computer has the rest move seldom, until it was smooth for a good while", () => {
+	const spares = new Spares();
+	let now = 0;
+	/** Pictures that come every `each` milliseconds for so many of them. Answers how long the film was behind. */
+	const plays = (each, long) => {
+		let behind = 0;
+		for (const end = now + long; now < end; now += each) {
+			spares.tick(now, 30);
+			if (spares.isBehind) behind += each;
+		}
+		return behind;
+	};
+	spares.begin();
+	assert.equal(plays(33, 5000), 0, "a smooth film");
+	plays(100, 2000);
+	assert.equal(spares.isBehind, true, "after two seconds with a third of the pictures");
+	// Sparing the rest made it smooth: that alone is no reason to go back at once, or it would jump to and fro.
+	assert.equal(plays(33, 5000) > 4900, true, "five smooth seconds later");
+	plays(33, 6000);
+	assert.equal(spares.isBehind, false, "after a good while");
+	plays(100, 2000);
+	assert.equal(plays(33, 12000) > 11900, true, "the second time it waits longer");
+	// A page that was hidden is no slow computer.
+	const other = new Spares();
+	other.begin();
+	for (const at of [0, 33, 66, 9000, 9033, 9066, 9100]) other.tick(at, 30);
+	assert.equal(other.isBehind, false, "after the page was hidden");
 });

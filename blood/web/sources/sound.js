@@ -560,7 +560,11 @@ export class Mix {
 			this.#beside = false;
 			const gone = [...this.#files.values()];
 			this.#files.clear();
-			for (const file of gone) if (file.tell) file.tell({ is: "broken", why: "" });
+			// Who waits for one of them goes on.
+			for (const file of gone) {
+				file.tell?.({ is: "broken", why: "" });
+				file.close();
+			}
 			this.changed();
 		};
 		this.#beside = worker;
