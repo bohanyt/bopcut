@@ -758,7 +758,7 @@ export function exportDialog(surface, view) {
 	}
 
 	close.addEventListener("click", shut);
-	go.addEventListener("click", () => (writing ? performance.now() - begun > TWICE && writing.abort() : waiting ? waitNoMore("").then(() => plans()) : write()));
+	go.addEventListener("click", ({ pointerType }) => (writing ? (pointerType !== "touch" || performance.now() - begun > TWICE) && writing.abort() : waiting ? waitNoMore("").then(() => plans()) : write()));
 	later.addEventListener("click", async () => (waiting ? write(await waitNoMore()) : wait()));
 	// Escape. What is being written goes on.
 	dialog.addEventListener("cancel", (event) => {

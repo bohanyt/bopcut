@@ -50,8 +50,8 @@ window.addEventListener(
 		const isSoon = first && event.timeStamp - first.at < SOON && Math.hypot(event.clientX - first.x, event.clientY - first.y) < near;
 		if (!isSoon) return void begin(event, control);
 		first.at = event.timeStamp;
-		// A finger goes quickly from one button to the next, which may have come to the same place.
-		isOver = !isSame(control) && (event.pointerType !== "touch" || !control || windowOver() !== first.over);
+		// Another button in the same window is another wish: who clears a list presses where the next row moves up.
+		isOver = !isSame(control) && (!control || windowOver() !== first.over);
 		if (isOver) drop(event);
 	},
 	true,
