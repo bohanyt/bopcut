@@ -5,17 +5,19 @@ import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
 import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { Readable } from "node:stream";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
-import { named } from "../bundle.js";
+import { named, unpacked } from "../bundle.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
 import { Older } from "../older.js";
 import { olderHandler } from "../older-http.js";
-import { Outside } from "../outside.js";
+import { isFileId, Outside } from "../outside.js";
 import { OwnFonts } from "../fonts.js";
 import { fakeGoogle } from "./fake-google-fonts.mjs";
+import { savedBefore } from "./old-file.mjs";
 import { everything, presentIn } from "./older-kit.mjs";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, makeRooms, makeSeat, REAL, tempRoot } from "./setup.mjs";
@@ -51,7 +53,7 @@ test("the folder of the other editor is found at its usual places, by its settin
 	const home = await tempRoot();
 	const elsewhere = await tempRoot();
 	const { older, root } = await editor(t, { home });
-	assert.deepEqual(await older.look(), { folders: [], others: [], projects: [], newer: {} });
+	assert.deepEqual(await older.look(), { folders: [], others: [], gone: [], projects: [], newer: {} });
 	// As its installer leaves it.
 	await mkdir(`${home}/bopcut/apps/web`, { recursive: true });
 	await presentIn(`${home}/bopcut/workspace`);
@@ -78,7 +80,12 @@ test("the folder of the other editor is found at its usual places, by its settin
 	// Several at once. The own folder, and one with nothing of it, are refused.
 	await older.choose(`${home}/bopcut/workspace`);
 	assert.equal((await older.look()).folders.length, 2);
-	assert.deepEqual(names(await older.look()), ["Elsewhere"], "one that lies in both is the newer of the two");
+	assert.deepEqual(names(await older.look()).sort(), ['A day: "one"', "Elsewhere"], "two of one name are two");
+	// One that is gone is named, so that it can be taken out.
+	await rename(`${home}/bopcut/workspace/projects`, `${home}/bopcut/workspace/away`);
+	assert.deepEqual([(await older.look()).gone, names(await older.look())], [[`${home}/bopcut/workspace`], ["Elsewhere"]]);
+	older.forget(`${home}/bopcut/workspace`);
+	assert.deepEqual((await older.look()).gone, []);
 	await assert.rejects(older.choose(await tempRoot()), { name: "Refusal", message: /no projects of the older editor in this folder/ });
 	await assert.rejects(older.choose(root), /no projects of the older editor/);
 });
@@ -110,7 +117,7 @@ test("the list has the newest first, and no project that is not whole", async (t
 	const before = await everything(data, true);
 	const seen = await older.look();
 	assert.deepEqual(names(seen), ['A day: "one"', "Film g", "By its summary", "Film b"]);
-	assert.deepEqual(seen.projects[2], { id: "f", name: "By its summary", seconds: 3, deep: true, changed: at(5).toISOString() });
+	assert.deepEqual(seen.projects[2], { id: "f", folder: `${data}/projects/f`, name: "By its summary", seconds: 3, deep: true, changed: at(5).toISOString() });
 	assert.deepEqual(await everything(data, true), before, "a look writes nothing there");
 	// The half one is whole now: the next look has it.
 	await writeFile(`${data}/projects/c/project.json`, text.replace('A day: \\"one\\"', "Film c"));
@@ -132,8 +139,8 @@ test("one press brings a project in with its files, its fonts, its script and th
 	const before = await everything(home, true);
 	const { older, agents, root, rooms, google } = await editor(t, { home });
 	assert.equal((await older.look()).projects.length, 1);
-	assert.deepEqual(await older.picture(id), smallWebp(320, 180, { more: 2000 }));
-	assert.equal(await older.picture("../nothing"), null);
+	assert.deepEqual(await older.picture(`${data}/projects/${id}`), smallWebp(320, 180, { more: 2000 }));
+	assert.equal(await older.picture(`${data}/projects/../projects/${id}`), null);
 
 	// Two presses at the same moment, and one later.
 	const [one, two] = await Promise.all([older.take(id), older.take(id)]);
@@ -175,12 +182,19 @@ test("one that changed there since takes the place of the one here, and comes be
 	await change("Day two");
 	await writeFile(`${data}/projects/${id}/media/second.mp4`, "another film");
 	const before = await everything(data, true);
-	assert.deepEqual([(await older.look()).newer, (await older.look()).projects], [{ [id]: { of: id, edited: false } }, []]);
+	assert.deepEqual([(await older.look()).newer, (await older.look()).projects], [{ [id]: { of: `${data}/projects/${id}`, edited: false } }, []]);
 	const quiet = await older.take(id);
 	assert.deepEqual([quiet.id, quiet.made, quiet.newer], [id, false, true], "a press alone opens the one that is here");
 	// Who has it open then gets the new text.
 	const tab = makeSeat(rooms, id, "tab");
 	await tab.join();
+	let why = "";
+	const listened = rooms.open.bind(rooms);
+	rooms.open = async (...given) => {
+		const room = await listened(...given);
+		why ||= room.notes.map((note) => note.why).join();
+		return room;
+	};
 	const [one, two] = await Promise.all([1, 2].map(() => older.take(id, { newer: true, label: "Before" })));
 	assert.deepEqual([one.id, one.made, two.made, two.newer], [id, "over", false, undefined]);
 	assert.deepEqual(await rooms.list(), [id]);
@@ -191,6 +205,7 @@ test("one that changed there since takes the place of the one here, and comes be
 		await new Promise((next) => setTimeout(next, 20));
 	}
 	tab.leave();
+	assert.match(why, /took the place of this project/, "and why");
 	assert.deepEqual((await older.look()).newer, {});
 	assert.deepEqual(await everything(data, true), before);
 	const { files } = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8"));
@@ -202,7 +217,7 @@ test("one that changed there since takes the place of the one here, and comes be
 	const edited = await say(agents, [{ do: "place", text: "Mine", duration: 2, id: "mine" }], { project: id });
 	assert.match(edited.text, /ok/);
 	await change("Day three");
-	assert.deepEqual((await older.look()).newer, { [id]: { of: id, edited: true } });
+	assert.deepEqual((await older.look()).newer, { [id]: { of: `${data}/projects/${id}`, edited: true } });
 	const mine = await fileText(root, id);
 	const beside = await older.take(id, { newer: true });
 	assert.deepEqual([beside.id, beside.made], [`${id}-again`, "beside"]);
@@ -228,6 +243,11 @@ test("from another disk the files are played where they are, also after a start,
 	assert.deepEqual([(await first.older.take(id)).made, await readdir(`${first.root}/${id}/media`).catch(() => [])], ["new", []]);
 	assert.deepEqual(JSON.parse(await readFile(`${first.root}/${id}/kept/media.json`, "utf8")).files.map(({ path, copied }) => [path, copied]), [[film, undefined]]);
 	assert.deepEqual(await everything(data, true), before);
+	// An agent reaches the files of this project, and no others there.
+	await mkdir(`${data}/projects/other/media`, { recursive: true });
+	await writeFile(`${data}/projects/other/media/secret.mp4`, "film");
+	assert.equal(await first.agents.files.find(id, film), film);
+	await assert.rejects(first.agents.files.find(id, `${data}/projects/other/media/secret.mp4`));
 	assert.deepEqual(first.agents.files.folders, [], "it is no folder that the person opened");
 	const status = async ({ agents, rooms }) => {
 		const web = await serve(rooms, { port: 0, also: [mediaHandler(agents)] });
@@ -270,14 +290,14 @@ test("the page asks over HTTP, and nobody else's page may", TIME, async (t) => {
 		const answer = await fetch(`${at}/older${path}`, message && { method: "POST", headers: origin ? { origin } : {}, body: JSON.stringify(message) });
 		return [answer.status, answer.headers.get("content-type")?.startsWith("image/") ? answer.headers.get("content-type") : await answer.json()];
 	};
-	assert.deepEqual(await ask(""), [200, { ok: true, folders: [], others: [], projects: [], newer: {} }]);
+	assert.deepEqual(await ask(""), [200, { ok: true, folders: [], others: [], gone: [], projects: [], newer: {} }]);
 	assert.equal((await ask("", { choose: true }))[1].chosen, false);
 	chosen = undefined;
 	assert.equal((await ask("", { choose: true }))[0], 501);
 	chosen = data;
 	const [status, seen] = await ask("", { choose: true });
 	assert.deepEqual([status, seen.chosen, seen.projects.length, seen.folders[0].chosen], [200, true, 1, data]);
-	assert.deepEqual(await ask(`?picture=${id}`), [200, "image/webp"]);
+	assert.deepEqual(await ask(`?picture=${encodeURIComponent(seen.projects[0].folder)}`), [200, "image/webp"]);
 	assert.equal((await fetch(`${at}/older?picture=none`)).status, 204);
 	assert.equal((await ask("", { take: id }, null))[0], 403);
 	assert.equal((await ask("", { take: id }, "http://elsewhere.test"))[0], 403);
@@ -315,6 +335,169 @@ test("an agent brings one in with one call, and goes on in it", TIME, async (t) 
 	const beside = await say(agents, [{ do: "takeover", id, newer: true }]);
 	assert.match(beside.text, new RegExp(`project=${id}-again[^]*came in beside it`));
 	assert.deepEqual((await readdir(root)).filter((name) => !name.startsWith(".")).sort(), [id, `${id}-again`]);
+});
+
+test("what somebody did with the files here is an edit: the newer one comes beside it", TIME, async (t) => {
+	const data = await tempRoot();
+	const { id, file } = await presentIn(data);
+	const path = `${data}/projects/${id}/project.json`;
+	const text = await readFile(path, "utf8");
+	const { older, root, agents } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	const bin = `${root}/${id}/kept/media.json`;
+	await older.take(id);
+	const kept = JSON.parse(await readFile(bin, "utf8"));
+	const edited = async () => (await older.look()).newer[id]?.edited;
+	await save(path, text.replace('A day: \\"one\\"', "Day two"));
+	// To look at it is none.
+	await agents.tool("do", { project: id, ops: [{ do: "media.list" }] });
+	assert.equal(await edited(), false);
+	for (const [what, change] of [["another name", { name: "mine.mp4" }], ["another place", { path: `${root}/elsewhere.mp4` }], ["a newer render", { bytes: 5 }], ["its words", { words: 7 }]]) {
+		await writeFile(bin, JSON.stringify({ files: kept.files.map((one) => (one.id === file ? { ...one, ...change } : one)) }));
+		assert.equal(await edited(), true, what);
+	}
+	await writeFile(bin, JSON.stringify(kept));
+	assert.equal(await edited(), false);
+	// Steps that were put aside are work too.
+	await writeFile(`${root}/${id}/steps.aside-1.log`, "steps");
+	assert.equal(await edited(), true);
+	assert.equal((await older.take(id, { newer: true })).made, "beside");
+});
+
+test("a file that is gone there and lies here still is not missing after the newer one came", TIME, async (t) => {
+	const data = await tempRoot();
+	const { id, file } = await presentIn(data);
+	const path = `${data}/projects/${id}/project.json`;
+	const { older, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	await older.take(id);
+	const bin = async () => JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8")).files;
+	const [before] = await bin();
+	await rm(`${data}/projects/${id}/media/${file}.mp4`);
+	await save(path, (await readFile(path, "utf8")).replace('A day: \\"one\\"', "Day two"));
+	const came = await older.take(id, { newer: true });
+	assert.deepEqual([came.made, came.missing], ["over", []]);
+	assert.deepEqual(await bin(), [before]);
+	assert.equal(await readFile(before.path, "utf8"), "film");
+	assert.equal(JSON.parse(await fileText(root, id)).metadata.name, "Day two");
+	assert.deepEqual((await older.look()).newer, {});
+});
+
+test("only a later one is newer, and two projects of one name are two", TIME, async (t) => {
+	const [one, other] = [await tempRoot(), await tempRoot()];
+	const { id } = await presentIn(one, (project) => (project.metadata.name = "The newer copy"));
+	await presentIn(other, (project) => (project.metadata.name = "The older copy"));
+	// Another film of the same name: an agent names them so.
+	const odd = (made, name) => (project) => Object.assign(project.metadata, { name, createdAt: made });
+	await presentIn(one, odd("2026-02-01T00:00:00.000Z", "Cats"), "film");
+	await presentIn(other, odd("2026-03-01T00:00:00.000Z", "Dogs"), "film");
+	const day = (n) => new Date(Date.UTC(2026, 4, n));
+	for (const [data, name, n] of [[one, id, 9], [other, id, 2], [one, "film", 3], [other, "film", 4]]) await utimes(`${data}/projects/${name}/project.json`, day(n), day(n));
+	const { older, root, rooms, agents } = await editor(t);
+	await older.choose(one);
+	await older.choose(other);
+	const at = (data, name) => `${data}/projects/${name}`;
+	assert.deepEqual(names(await older.look()), ["The newer copy", "Dogs", "Cats", "The older copy"]);
+	await assert.rejects(older.take("film"), /There are 2 projects "film".*Name one by its folder/);
+	const listed = await say(agents, [{ do: "takeover" }]);
+	assert.ok((listed.text ?? listed.why).includes(JSON.stringify(at(one, "film"))), listed.why);
+	assert.equal((await older.take(at(one, id))).id, id);
+	const cats = await older.take(at(one, "film"));
+	const dogs = await older.take(at(other, "film"));
+	assert.deepEqual([cats.id, cats.made, dogs.id, dogs.made], ["film", "new", "film-2", "new"]);
+	assert.deepEqual([JSON.parse(await fileText(root, "film")).metadata.name, JSON.parse(await fileText(root, "film-2")).metadata.name], ["Cats", "Dogs"]);
+	assert.deepEqual([(await older.take(at(one, "film"))).id, (await older.take(at(other, "film"))).id, (await rooms.list()).length], ["film", "film-2", 3]);
+	// The folder with the newer copy is not there now: what the other one has is no news.
+	await rename(`${one}/projects`, `${one}/away`);
+	const seen = await older.look();
+	assert.deepEqual([names(seen), seen.newer], [[], {}]);
+	const quiet = await older.take(at(other, id), { newer: true });
+	assert.deepEqual([quiet.id, quiet.made, quiet.newer], [id, false, undefined]);
+	assert.equal(JSON.parse(await fileText(root, id)).metadata.name, "The newer copy");
+	// It goes on in the other folder: then it is.
+	await utimes(`${other}/projects/${id}/project.json`, day(20), day(20));
+	assert.deepEqual(Object.keys((await older.look()).newer), [id]);
+});
+
+test("one of a file that was opened here is known there, by when it was written and not by when it was opened", TIME, async (t) => {
+	const data = await tempRoot();
+	const { id } = await presentIn(data);
+	const path = `${data}/projects/${id}/project.json`;
+	const { older, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	const facts = async () => ({ kind: "video", duration: 12 });
+	assert.equal((await unpacked(Readable.from([await savedBefore(`${data}/projects/${id}`, id)]), { root, makeHost, facts })).id, id);
+	assert.deepEqual([(await older.look()).projects, (await older.look()).newer], [[], {}]);
+	// It went on there after the file was made, and before that file was opened here.
+	const text = JSON.parse(await readFile(path, "utf8"));
+	await save(path, JSON.stringify({ ...text, metadata: { ...text.metadata, name: "Day two" } }));
+	const then = new Date(Date.parse(text.metadata.updatedAt) + 60000);
+	await utimes(path, then, then);
+	assert.deepEqual(Object.keys((await older.look()).newer), [id]);
+	assert.equal((await older.take(id, { newer: true })).made, "over");
+	assert.deepEqual((await older.look()).newer, {});
+});
+
+test("a long id is a shorter one here, and the project opens", TIME, async (t) => {
+	const data = await tempRoot();
+	const long = ["a", "b"].map((end) => `${"film-".repeat(24)}${end}`);
+	for (const id of long) await presentIn(data, (project) => (project.metadata.name = id.slice(-1)), id);
+	const { older, rooms, agents, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	const came = [await older.take(long[0]), await older.take(long[1])];
+	assert.ok(came.every(({ id, made }) => made === "new" && id.length <= 80), JSON.stringify(came));
+	assert.deepEqual((await rooms.list()).sort(), came.map(({ id }) => id).sort());
+	for (const { id } of came) assert.match((await agents.tool("read", { project: id })).text, /./);
+	assert.deepEqual([(await older.look()).projects, (await older.take(long[1])).id], [[], came[1].id]);
+	// The same out of a file.
+	const facts = async () => ({ kind: "video", duration: 12 });
+	const opened = await unpacked(Readable.from([await savedBefore(`${data}/projects/${long[0]}`, long[0])]), { root, makeHost, facts });
+	assert.ok(opened.id.length <= 80 && (await rooms.list()).includes(opened.id));
+});
+
+test("its script, its brief and its words count too", TIME, async (t) => {
+	const data = await tempRoot();
+	const { id, file } = await presentIn(data);
+	const { older, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	await older.take(id);
+	const newer = async () => Object.keys((await older.look()).newer);
+	const about = `${data}/projects/${id}/media/_metadata/${file}.json`;
+	// The same words with another time are no news.
+	await save(about, await readFile(about, "utf8"));
+	assert.deepEqual(await newer(), []);
+	await mkdir(`${data}/workspace/scripts`, { recursive: true });
+	await writeFile(`${data}/workspace/scripts/${id}.md`, "A01. Hello there");
+	assert.deepEqual(await newer(), [id]);
+	assert.equal((await older.take(id, { newer: true })).made, "over");
+	assert.equal(JSON.parse(await readFile(`${root}/${id}/kept/script.json`, "utf8")).text, "A01. Hello there");
+	assert.deepEqual(await newer(), []);
+	await save(about, (await readFile(about, "utf8")).replace("Good evening", "Good morning"));
+	assert.deepEqual(await newer(), [id]);
+	assert.equal((await older.take(id, { newer: true })).made, "over");
+	assert.match(await readFile(`${root}/${id}/words/${file}.json`, "utf8"), /Good morning/);
+	assert.deepEqual(await newer(), []);
+});
+
+test("an id that leads into another folder writes nothing there", TIME, async (t) => {
+	const data = await tempRoot();
+	const bad = "../../victim/project";
+	const { id } = await presentIn(data, (project, files) => {
+		project.scenes[0].tracks.main.elements[0].mediaId = bad;
+		for (const key of Object.keys(files).slice(1)) delete files[key];
+	});
+	const about = { id: bad, name: "film.mp4", diskFile: "film.mp4", type: "video", duration: 12, words: [{ text: "Gone", start: 0, end: 1 }] };
+	await writeFile(`${data}/projects/${id}/media/_metadata/bad.json`, JSON.stringify(about));
+	const { older, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+	await mkdir(`${root}/victim`);
+	for (const name of ["project.json", "owner.json"]) await writeFile(`${root}/victim/${name}`, "{}");
+	const before = await everything(`${root}/victim`, true);
+	const came = await older.take(id);
+	assert.deepEqual([came.made, came.missing.includes("film.mp4")], ["new", true], JSON.stringify(came));
+	const facts = async () => ({ kind: "video", duration: 12 });
+	const opened = await unpacked(Readable.from([await savedBefore(`${data}/projects/${id}`, id)]), { root, makeHost, facts });
+	assert.ok(opened.missing.includes("film.mp4"));
+	assert.deepEqual(await everything(`${root}/victim`, true), before);
+	assert.deepEqual((await readdir(root)).filter((name) => !name.startsWith(".")).sort(), [id, `${id}-2`, "victim"].sort());
+	// Nor is a file called as a device of Windows.
+	await writeFile(`${data}/projects/${id}/media/con.mp4`, "film");
+	await assert.rejects(async () => unpacked(Readable.from([await savedBefore(`${data}/projects/${id}`, id)]), { root, makeHost, facts }), /has no place in it/);
+	assert.deepEqual([isFileId(bad), isFileId("con"), isFileId("a b"), isFileId(id)], [false, false, false, true]);
 });
 
 test("a hundred projects of three megabytes do not hold up the first page", { timeout: 180000 }, async (t) => {
