@@ -14,6 +14,7 @@
 // middle never closes the stream either.
 
 import { AudioBufferSource, BufferTarget, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, VideoSample, VideoSampleSource, WebMOutputFormat } from "mediabunny";
+import { leadOf, withoutLead } from "./lead.js";
 import { openTarget } from "./target.js";
 
 /** The kinds of picture and sound each file is asked for, the one every player reads first. */
@@ -96,6 +97,7 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 	const began = performance.now();
 	try {
 		if (file || writable) out = await openTarget({ file, writable });
+		const lead = hasSound && kinds.sound === "aac" ? await leadOf(mix.rate, soundBitrate) : 0;
 		target = out ? new StreamTarget(new WritableStream({ write: ({ position, data }) => out.write(position, data) }), { chunked: true }) : new BufferTarget();
 		output = new Output({ format: FILES[as].format({ fastStart: out ? false : "in-memory" }), target });
 		const pictures = new VideoSampleSource({ codec: kinds.picture, bitrate: bitrate ?? QUALITY_HIGH, keyFrameInterval: KEY_EVERY, latencyMode: "quality" });
@@ -105,6 +107,8 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 		await output.start();
 		sounding = sounds
 			? (async () => {
+					const silence = lead ? withoutLead(output, lead, mix.rate) : null;
+					if (silence) await sounds.add(silence);
 					let at = 0;
 					for await (const piece of mix.render(0, length, { signal: halt.signal, progress: (share) => ((mixed = share), told()) })) {
 						while (at > drawn / fps + SOUND_AHEAD && !failure) await new Promise((done) => (step = done));
