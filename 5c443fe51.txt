@@ -50,3 +50,4 @@ green subject clips 7s
 green server on the real module 255s
 green host: contracts, crash, tests of the features 157s
 green subject first 20s
+green subject kept 91s
