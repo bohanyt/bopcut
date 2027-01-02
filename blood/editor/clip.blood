@@ -7,7 +7,7 @@ const GRIP_PT: f32 = 8.0
 /// letters: there it would be cut to a letter or two.
 const LEAST_NAME: f32 = 2.5
 /// A text in less room than this many times the size of its letters shows how it begins, without dots.
-const SHORT_NAME: f32 = 6.0
+const SHORT_NAME: f32 = 4.0
 /// The signs before a name: how far from the edge they begin, so that the edge can still be held, also where the name
 /// lies on the pictures, how large each is, and the least room of a clip for one.
 const SIGN_AT: f32 = 6.0
@@ -219,7 +219,7 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
 }
 
 /// The first letters of a text that stand in `room` points, without the dots of a cut name: captions of three words are
-/// narrow, and are told apart by how they begin. Empty for a single letter.
+/// narrow, and are told apart by how they begin. Empty for fewer than three letters: they say nothing.
 priv fn begins(s: Editor, text: str, look: TextStyle, room: f32) -> str {
     let out = ""
     let count: u64 = 0
@@ -230,7 +230,7 @@ priv fn begins(s: Editor, text: str, look: TextStyle, room: f32) -> str {
         out = move more
         count += 1
     }
-    if count < 2 { "" } else { out }
+    if count < 3 { "" } else { out }
 }
 
 /// The name of a compound clip: black on amber, with two sheets before it.
