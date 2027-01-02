@@ -76,7 +76,7 @@ for (const closes of [false, true])
 				const changesOf = (text) => host.message("review.changes", {}, text).got.changes;
 				const rows = list.rows(changesOf);
 				assert.ok(rows.length, `${what}: nothing in the list`);
-				const [fields, text] = list.all(rows.filter((row) => row.mine));
+				const [fields, text] = list.all(rows);
 				const answer = host.message("review.back_all", { ...fields, person: true }, text, "forced");
 				assert.equal(answer.ok, true, `${what}: ${answer.why}`);
 				const after = clipsIn(toText(now()));
@@ -121,8 +121,43 @@ test("what a person made of a clip of the AI stays when all else goes, also when
 	ai({ do: "cut", from: 0, to: 2, keep: ["a1"] }, { ...gone("t2"), over: true });
 	const rows = list.rows(changesOf);
 	assert.deepEqual(rows.filter(({ clip }) => /^t/.test(clip)).map(({ clip, how, name }) => `${clip} ${how} ${name}`), ["t1 changed HOOK", "t2 gone MINE TOO"]);
-	const [fields, text] = list.all(rows.filter((row) => row.mine));
+	const [fields, text] = list.all(rows);
 	assert.equal(host.message("review.back_all", { ...fields, person: true }, text, "forced").ok, true);
 	assert.equal(words(), "t1 HOOK, t2 MINE TOO, t3 MINE");
+	host.dispose?.();
+});
+
+test("what the page did not see a person do stays, and so does a compound clip of the AI that they changed something in", TIME, async () => {
+	const host = makeHost();
+	if (host.ready) await host.ready;
+	assert.equal(host.open(JSON.stringify(project("Short", [scene("s", "Main scene", [], track("m", "Main track", "video", []), [], { isMain: true })])), { as: "writer", writer: "agent", seen: 0, next: 1 }).ok, true);
+	const list = new ChangeList();
+	const send = ({ do: name, ...fields }, by) => {
+		const before = host.save().text.slice();
+		const answer = host.message(name.includes(".") ? name : `agent.${name}`, fields, undefined, "strict");
+		assert.equal(answer.ok, true, `${name}: ${answer.why}`);
+		for (const step of answer.send ?? []) by?.(JSON.parse(toText(step)), () => before);
+	};
+	const film = () => JSON.parse(toText(host.save().text));
+	for (const op of FILM) send(op);
+	const ai = (op) => send(op, (...step) => list.agent(...step));
+	ai({ do: "text", clip: "t1", text: "LOOK" });
+	ai({ do: "text.add", text: "INSIDE", start: 6.5, duration: 1, id: "n" });
+	ai({ do: "compound", clips: ["n"], name: "In" });
+	const inner = film().scenes.find(({ id }) => id !== "s");
+	const inside = [...inner.tracks.overlay, inner.tracks.main, ...inner.tracks.audio].flatMap(({ elements }) => elements)[0].id;
+	send({ do: "text", scene: inner.id, clip: inside, text: "MINE", person: true }, (step) => list.person(step));
+	// In another window, or before this page was loaded again.
+	send({ do: "text.add", text: "ELSEWHERE", start: 12, duration: 1, id: "e", person: true });
+	send({ do: "text", clip: "t2", text: "THERE", person: true });
+	send({ do: "delete", clip: "t3", person: true });
+	const rows = list.rows((text) => host.message("review.changes", {}, text).got.changes);
+	const [fields, text] = list.all(rows);
+	const answer = host.message("review.back_all", { ...fields, person: true }, text, "forced");
+	assert.equal(answer.ok, true, answer.why);
+	const after = film();
+	const all = Object.values(clipsIn(JSON.stringify(after)));
+	assert.deepEqual(all.map(({ params }) => params.content).filter(Boolean).sort(), ["ELSEWHERE", "HOOK", "MINE", "THERE"]);
+	assert.ok(JSON.stringify(after.scenes.find(({ id }) => id === "s")).includes(`"${inner.id}"`), "the compound clip still shows it");
 	host.dispose?.();
 });

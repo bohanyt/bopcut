@@ -17,6 +17,8 @@ pub struct Changed {
     pub fields: Vec<Difference>
     /// "waits" while a note asks the person about it, "kept" when they said yes to one.
     pub asked: str
+    /// The scene that a compound clip shows, or "".
+    pub shows: str
 }
 
 /// A setting that is different: its name, and both values in few letters. The same twice: only its insides changed.
@@ -45,13 +47,13 @@ priv fn changed_clips(old: project.Project, new: project.Project) -> Vec<Changed
                 // Another clip went by it, and it can only go back with that one.
                 if closes && fields.len() == 1 && fields[0].name == "start" && stands_still(new, before, s.id, id) { continue }
             }
-            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how, kind: c.content.kind().to_owned(), name: called(c), from: c.start.ticks, to: c.end().ticks, fields: move fields, asked: asked_about(s, id) })
+            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how, kind: c.content.kind().to_owned(), name: called(c), from: c.start.ticks, to: c.end().ticks, fields: move fields, asked: asked_about(s, id), shows: shown_by(c) })
         }
         for id in clips_of(before) {
             if s.clip(id).is_some() { continue }
             let .Some(c) = before.clip(id) else { continue }
             let from = timeline.stands_at(before, s, c.start)
-            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how: "gone", kind: c.content.kind().to_owned(), name: called(c), from: from.ticks, to: from.add(c.duration).ticks, fields: [], asked: asked_about(s, id) })
+            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how: "gone", kind: c.content.kind().to_owned(), name: called(c), from: from.ticks, to: from.add(c.duration).ticks, fields: [], asked: asked_about(s, id), shows: shown_by(c) })
         }
     }
     out
@@ -62,6 +64,8 @@ priv fn stands_still(p: project.Project, before: project.Scene, scene: str, id: 
     let how = timeline.How { by: .Person, ..timeline.How.of(p) }
     match try way_back(p, how, before, scene, id) { .Ok(edits) => edits.is_empty(), .Err(_) => false }
 }
+
+priv fn shown_by(c: project.Clip) -> str { if c.content is .Compound { scene, .. } { scene.clone() } else { "" } }
 
 /// The words of a clip, or else its name.
 priv fn called(c: project.Clip) -> str {

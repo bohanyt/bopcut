@@ -9,8 +9,9 @@ priv struct Whose { scene: str, clip: str }
 /// What follows the first line is `{"from":PROJECT,"edits":[…]}`: that project, and the edits of the person since, in their
 /// order. `keep` lists the clips that stay as they are now. `"then":[{"from":PROJECT,"clips":[{"scene","clip"}]}]` has clips
 /// that go back to what they were in a later project: a person had changed them before the agent came to them again.
+/// `back` lists the clips that the person was told of. With it nothing else is lost: see `only_listed`.
 priv fn take_all_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "keep")?
+    check_names(ask, "keep back")?
     if !is_person(ask)? && !(flag_in(ask, "over")? ?? false) { fail stop("This takes back all that an agent did since. Send it with \"over\":true when the person asked for it.") }
     let doc = std.json.Doc.parse_bytes(body) catch { _bad => fail stop("What follows the first line is {\"from\":PROJECT,\"edits\":[...]}.") }
     let root = doc.root()
@@ -27,12 +28,9 @@ priv fn take_all_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
             let _ = try out.apply_all([move edit])
         }
     }
-    let asked: Vec<Whose> = []
+    let asked = whose_in(ask, "keep")
+    let listed = whose_in(ask, "back")
     let theirs: Vec<Whose> = []
-    if ask.get("keep") is .Some(list) && list.is_array() {
-        let items = list.elems()
-        while items.next(list) is .Some(n) { add_whose(mut asked, text_at(n, "scene"), text_at(n, "clip")) }
-    }
     if root.get("then") is .Some(list) && list.is_array() {
         let items = list.elems()
         while items.next(list) is .Some(n) {
@@ -50,11 +48,55 @@ priv fn take_all_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     for x in asked { stay_as_now(mut out, p, x) }
     // What a person put on a track of the agent had no place to go.
     for x in own { if !theirs.contains(x) && clip_of(p, x).is_some() && clip_of(out, x).is_none() { stay_as_now(mut out, p, x) } }
-    if out.settings.ripples_main && !(own.is_empty() && asked.is_empty() && theirs.is_empty()) { for s in mut out.scenes { close_up(mut s.tracks.main) } }
+    let done = asked.clone()
+    for x in theirs { done.push(x.clone()) }
+    // In a compound clip that stays because of the person, what is the agent's goes.
+    for x in listed { if old.scene(x.scene).is_none() && !done.contains(x) { take_out(mut out, x) } }
+    let stayed = ask.get("back").is_some() && only_listed(mut out, p, listed, done)
+    if out.settings.ripples_main && (stayed || !(own.is_empty() && done.is_empty())) { for s in mut out.scenes { close_up(mut s.tracks.main) } }
     for s in out.scenes { if clash(s, old, p) is .Some(two) { fail stop("\"${two.0}\" and \"${two.1}\" would lie on each other. Take the clips back one by one.") } }
     // Notes are what the two say to each other, and stay.
     for s in mut out.scenes { if p.scene(s.id) is .Some(now) { s.notes = now.notes.clone() } }
     bring(p, out, "Undo the AI's changes")?
+}
+
+/// The clips of a list of the message.
+priv fn whose_in(ask: std.json.DocNode, key: str) -> Vec<Whose> {
+    let out: Vec<Whose> = []
+    let list = ask.get(key) ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) { add_whose(mut out, text_at(n, "scene"), text_at(n, "clip")) }
+    out
+}
+
+/// A clip that would be another one though nobody was told of it stays as it is: somebody did that in another window, or
+/// before the page was loaded again. Only its place may change, as it goes along with the others. Answers whether one stayed.
+priv fn only_listed(mut out: project.Project, now: project.Project, listed: Vec<Whose>, done: Vec<Whose>) -> bool {
+    let all: Vec<Whose> = []
+    for s in now.scenes {
+        // What a compound clip showed goes with it.
+        if s.is_compound() && out.scene(s.id).is_none() { continue }
+        for id in clips_of(s) { add_whose(mut all, s.id, id) }
+    }
+    for s in out.scenes { if now.scene(s.id).is_some() { for id in clips_of(s) { add_whose(mut all, s.id, id) } } }
+    let any = false
+    for x in all {
+        if listed.contains(x) || done.contains(x) { continue }
+        let here = clip_of(now, x)
+        let there = clip_of(out, x)
+        if here is .Some(c) { if there is .Some(o) { if !is_more(o, c) { continue } } }
+        stay_as_now(mut out, now, x)
+        any = true
+    }
+    any
+}
+
+/// Whether a clip is different in more than its place, or has a mark of a person that it had not.
+priv fn is_more(old: project.Clip, new: project.Clip) -> bool {
+    let had = old.human_fields.clone() ?? []
+    if (new.human_fields.clone() ?? []).any({ f => !had.contains(f) }) { return true }
+    clip_differences(old.clone(), new.clone()).any({ x => x.name != "start" })
 }
 
 priv fn add_whose(mut all: Vec<Whose>, scene: str, clip: str) {
@@ -80,14 +122,21 @@ priv fn stay_as_now(mut out: project.Project, now: project.Project, x: Whose) {
         // What it shows comes along.
         if out.scene(scene).is_none() { if now.scene(scene) is .Some(inner) { out.scenes.push(inner.to_owned()) } }
     }
+    take_out(mut out, x)
+    for t in mut out.scenes {
+        if t.id != x.scene { continue }
+        let .Some(clip) = c.clone() else { return }
+        put_in(mut t, s, move clip)
+        return
+    }
+}
+
+priv fn take_out(mut out: project.Project, x: Whose) {
     for t in mut out.scenes {
         if t.id != x.scene { continue }
         for row in mut t.tracks.overlay { row.clips.retain({ k => k.id != x.clip }) }
         for row in mut t.tracks.audio { row.clips.retain({ k => k.id != x.clip }) }
         t.tracks.main.clips.retain({ k => k.id != x.clip })
-        let .Some(clip) = c.clone() else { return }
-        put_in(mut t, s, move clip)
-        return
     }
 }
 

@@ -283,6 +283,34 @@ test("a clip that an AI changed goes back to what the person had, and asks when 
 	assert.deepEqual(marked.rows(() => ["c", "d"].map((clip) => ({ scene: "s", clip, how: "changed", fields: [], asked: "" }))).map(({ clip, mine }) => [clip, mine]), [["c", true], ["d", false]]);
 	assert.equal(ChangeList.read("no list").size, 0);
 	assert.equal(ChangeList.read(null).size, 0);
+	// The list of the version before this one is no less to answer.
+	assert.equal(ChangeList.read(JSON.stringify({ v: 1, bases: [{ text: "{}", mine: [], since: false }], open: [["s\na", 0, ""]] })).size, 1);
+});
+
+test("what an AI changed before and while the person was away goes back to before both, without what they did elsewhere or inside", () => {
+	const film = (words, marks = {}) => new TextEncoder().encode(JSON.stringify({ words, scenes: [{ id: "s", tracks: { overlay: [], audio: [], main: { elements: Object.keys(words).map((id) => ({ id, humanFields: marks[id] })) } } }] }));
+	const row = (clip, more) => ({ scene: "s", clip, how: "changed", fields: [], asked: "", ...more });
+	const change = (scene, id) => ({ edits: [{ do: "setClip", scene, id, set: "params" }] });
+	const mine = (rows) => rows.map((one) => `${one.clip}${one.mine ? " too" : ""}`).join();
+	let list = new ChangeList();
+	list.agent(change("s", "a"), () => film({ a: "1", b: "1", c: "1" }));
+	list.agent(change("s", "c"), () => film({ a: "2", b: "1", c: "1" }));
+	// The page goes. The AI changes b meanwhile, and the person a, in another window.
+	list = ChangeList.read(list.written());
+	list.since(film({ a: "2", b: "1", c: "2" }), () => [row("b")], film({ a: "3", b: "2", c: "2" }, { a: ["params.content"] }));
+	const rows = list.rows(() => [row("a"), row("b"), row("c")]);
+	assert.equal(mine(rows).split(",").sort().join(), "a too,b,c");
+	const [fields, text] = list.all(rows);
+	assert.deepEqual(fields.keep, [{ scene: "s", clip: "a" }]);
+	assert.deepEqual(fields.back.map(({ clip }) => clip).sort(), ["b", "c"]);
+	assert.deepEqual(JSON.parse(text).from.words, { a: "1", b: "1", c: "1" }, "the project from before the first of them");
+	// A compound clip that the AI made goes with all that is in it: it asks once the person was in there.
+	list = new ChangeList();
+	list.agent({ edits: [{ do: "insertScene", value: { id: "in", tracks: { main: { elements: [{ id: "x" }] } } } }, { do: "insertClip", scene: "s", value: { id: "c" } }] }, () => film({}));
+	const made = () => [row("c", { how: "new", shows: "in" }), row("x", { how: "new", scene: "in" })];
+	assert.equal(mine(list.rows(made)), "c,x");
+	list.person(change("in", "x"));
+	assert.equal(mine(list.rows(made)), "c too,x too");
 });
 
 // A text as sources/text.js lays it out, where every letter is 10 wide, and one that joins the next one 6.

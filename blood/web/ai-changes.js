@@ -125,7 +125,7 @@ function listNow() {
 	if (seat !== open.seat) {
 		keepList();
 		const id = seat ? openId() : "";
-		open = { seat, id, list: id ? listOf(id) : new ChangeList() };
+		open = { seat, id, list: id ? listOf(id) : new ChangeList(), isSeen: false };
 		forget();
 		known.clear();
 		rows = [];
@@ -148,6 +148,9 @@ function look() {
 	timer = 0;
 	const had = rows.length;
 	const list = listNow();
+	// What was done while this page was gone.
+	if (list.size && !open.isSeen) list.seen(projectBytes());
+	open.isSeen = true;
 	rows = list.size ? list.rows(changesOf) : [];
 	if (rows.length || had) for (const listener of heard) listener();
 }
@@ -271,7 +274,7 @@ export function changesCard(surface) {
 	/** The film without what the AI did, in one step. What the person changed too stays as it is, and is asked about here. */
 	function undoAll() {
 		const back = rows.filter((row) => !row.mine);
-		const [fields, text] = open.list.all(rows.filter((row) => row.mine));
+		const [fields, text] = open.list.all(rows);
 		const answer = goesBack(() => open.seat.message("review.back_all", { ...fields, person: true }, text), () => open.list.answered(back.map(keyOfRow)));
 		wake();
 		if (!answer.ok) note(say("They can't go back all at once. Undo them one by one", "Belum bisa dikembalikan sekaligus. Batalkan satu per satu"));

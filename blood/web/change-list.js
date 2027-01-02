@@ -49,8 +49,8 @@ function marksIn(bytes) {
 }
 
 export class ChangeList {
-	/** Projects to go back to, `{ text, mine, since, edits }`: its bytes, and what the person did after it, by clip and as
-	 * edits in their order. The last one serves the next clip too, as long as nobody but an AI changed that one. */
+	/** Projects to go back to, the oldest first, `{ text, mine, since, edits, stored }`: its bytes, and what the person did after
+	 * it, by clip and as edits in their order. `stored`: from before this page. The last one serves the next clip too, as long as nobody but an AI changed that one. */
 	#bases = [];
 	/** The clips that the person kept as the AI made them, by key. */
 	#kept = new Set();
@@ -107,16 +107,25 @@ export class ChangeList {
 		this.#bases.at(-1)?.edits.push(...(step.edits ?? []));
 	}
 
-	/**
-	 * Every clip that is another one than in this project, which is older than what is known here. `now` is the project as it
-	 * is: what a person set on a clip since, here or elsewhere, is marked on it.
-	 */
+	/** Every clip that is another one than in this project, from when the person left: after what the list had then, and
+	 * before all that this page saw itself. `now`: see `seen`. */
 	since(text, changesOf, now = null) {
-		const base = { text, mine: new Set(), since: true, edits: [] };
-		this.#bases.unshift(base);
-		const [were, are] = now ? [marksIn(text), marksIn(now)] : [new Map(), new Map()];
-		const isTheirs = (key) => (are.get(key) ?? []).some((mark) => !were.get(key)?.includes(mark));
-		for (const row of changesOf(text) ?? []) if (!this.#open.has(keyOfRow(row))) this.#open.set(keyOfRow(row), { base, mine: isTheirs(keyOfRow(row)) ? "more" : "" });
+		const base = { text, mine: new Set(), since: true, edits: [], stored: true };
+		this.#bases.splice(this.#bases.findLastIndex(({ stored }) => stored) + 1, 0, base);
+		for (const row of changesOf(text) ?? []) if (!this.#open.has(keyOfRow(row))) this.#open.set(keyOfRow(row), { base, mine: "" });
+		if (now) this.seen(now);
+	}
+
+	/** What a person set on a clip where this page did not see it, in another window or before it loaded, is marked on the
+	 * clip: `now` is the project as it is. */
+	seen(now) {
+		const are = marksIn(now);
+		const were = new Map();
+		for (const [key, one] of this.#open) {
+			if (!are.has(key) || (one.mine && one.mine !== "place")) continue;
+			if (!were.has(one.base)) were.set(one.base, marksIn(one.base.text));
+			if (are.get(key).some((mark) => !were.get(one.base).get(key)?.includes(mark))) one.mine = "more";
+		}
 	}
 
 	/**
@@ -140,6 +149,12 @@ export class ChangeList {
 				else rows.push({ ...row, mine: one.mine === "place" ? row.fields.some(({ name }) => name === "start" || name === "track") : !!one.mine });
 			}
 		}
+		// A new compound clip is the person's too when they did something in it: it would go with that.
+		for (let more = true; more; ) {
+			const inside = rows.find((row) => !row.mine && row.how === "new" && row.shows && this.#isTheirs(row.shows, rows));
+			if (inside) inside.mine = true;
+			more = !!inside;
+		}
 		const nothing = [...this.#open].filter(([key]) => !there.has(key));
 		// What a person had made of one that is not in the list stays when the others go.
 		for (const [key, { mine, theirs }] of nothing) if (theirs || (mine && mine !== "place")) this.#kept.add(key);
@@ -147,14 +162,19 @@ export class ChangeList {
 		return rows;
 	}
 
+	/** Whether the person did something to a clip of this scene, or keeps one. */
+	#isTheirs(scene, rows) {
+		return rows.some((row) => row.scene === scene && row.mine) || [...this.#kept, ...this.#waits, ...this.#bases.flatMap(({ mine }) => [...mine])].some((key) => key.startsWith(`${scene}\n`));
+	}
+
 	/**
-	 * What `review.back_all` needs to take back all but `stay`, rows that stay as they are: `[fields, text]`. The project is
+	 * What `review.back_all` needs to take back these rows, but for those that the person changed too: `[fields, text]`. The project is
 	 * the one from before the first change that is still open, with the person's edits since. Clips that they had changed
 	 * before the AI came to them again are as in `then`, a later one.
 	 */
-	all(stay) {
-		const keep = new Set([...stay.map(keyOfRow), ...this.#waits, ...this.#kept]);
-		const fields = { keep: [...keep].map((key) => key.split("\n")).map(([scene, clip]) => ({ scene, clip })) };
+	all(rows) {
+		const keep = new Set([...rows.filter((row) => row.mine).map(keyOfRow), ...this.#waits, ...this.#kept]);
+		const fields = { keep: [...keep].map((key) => key.split("\n")).map(([scene, clip]) => ({ scene, clip })), back: rows.filter((row) => !row.mine).map(({ scene, clip }) => ({ scene, clip })) };
 		const then = this.#bases.flatMap((base) => {
 			const clips = [...this.#open].filter(([key, one]) => one.base === base && one.theirs && !keep.has(key)).map(([key]) => key.split("\n")).map(([scene, clip]) => ({ scene, clip }));
 			return clips.length ? [`{"from":${decoder.decode(base.text)},"clips":${JSON.stringify(clips)}}`] : [];
@@ -204,9 +224,10 @@ export class ChangeList {
 		const list = new ChangeList();
 		try {
 			const { v, bases, open, kept } = JSON.parse(text);
-			if (v !== FORMAT) return list;
-			list.#bases = bases.map(({ text, mine, since, edits }) => ({ text: encoder.encode(text), mine: new Set(mine), since, edits }));
-			list.#kept = new Set(kept);
+			// The one of the version before has no edits: what they did stays all the same, as nothing tells of it.
+			if (v !== FORMAT && v !== 1) return list;
+			list.#bases = bases.map(({ text, mine, since, edits = [] }) => ({ text: encoder.encode(text), mine: new Set(mine), since, edits, stored: true }));
+			list.#kept = new Set(kept ?? []);
 			for (const [key, at, mine, theirs] of open) if (list.#bases[at]) list.#open.set(key, { base: list.#bases[at], mine, ...(theirs && { theirs }) });
 			return list;
 		} catch {
