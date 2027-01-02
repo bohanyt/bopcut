@@ -13,11 +13,12 @@
 //
 // A file is written whole beside its place, waited for until it is on the disk, and renamed into it, so a reader never
 // sees half of one. What nobody could make again (the bin above all) has a copy beside it, `<name>.copy`: when a bad
-// disk or a power cut spoilt the file all the same, the copy takes its place, and the spoilt one stays as
+// disk or a power cut spoilt the file all the same, or it is gone, the copy takes its place, and the spoilt one stays as
 // `<name>.damaged-<time>`. They are read and written in one go, without waiting: they are small, and a call that is
 // given one is made in the same breath (agents.js).
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isDevice, line, safeName } from "./names.js";
 import { Refusal } from "./refusal.js";
@@ -38,45 +39,64 @@ let writes = 0;
 
 /** The value in a small JSON file, or null. */
 export function read(file) {
-	if (!existsSync(file)) return null;
-	const bytes = readFileSync(file);
-	try {
-		return JSON.parse(bytes.toString("utf8"));
-	} catch {
-		return fromCopy(file);
-	}
+	const bytes = existsSync(file) ? readFileSync(file) : null;
+	if (bytes)
+		try {
+			return JSON.parse(bytes.toString("utf8"));
+		} catch {
+			// Its copy, below.
+		}
+	return existsSync(`${file}${COPY}`) ? fromCopy(file, bytes) : null;
 }
 
-/** What the copy of a spoilt file says, which takes its place. Null without one: then it counts as none. */
-function fromCopy(file) {
-	let value = null;
+/** What the copy of a file says that is spoilt (`bytes`) or gone. It takes its place. Null when it can't be read either. */
+function fromCopy(file, bytes) {
+	let text;
+	let value;
 	try {
-		const text = readFileSync(`${file}${COPY}`, "utf8");
+		text = readFileSync(`${file}${COPY}`, "utf8");
 		value = JSON.parse(text);
-		renameSync(file, `${file}.damaged-${Date.now()}`);
-		put(file, text);
+	} catch {
+		return null;
+	}
+	// The spoilt one gets a second name first, and its own goes over to the good one in one go: at no moment is there none.
+	const aside = `${file}.damaged-${Date.now()}`;
+	try {
+		if (bytes)
+			try {
+				linkSync(file, aside);
+			} catch {
+				writeFileSync(aside, bytes);
+			}
+		put(file, text, { flush: true });
 		console.warn(`${file} could not be read. Its copy took its place.`);
 	} catch {
-		// What could be read counts, also where nothing can be written.
+		// Nothing can be written now. What was read counts all the same, and the next look tries again.
+		if (bytes) rmSync(aside, { force: true });
 	}
 	return value;
 }
 
 function write(file, value, has = {}) {
 	if (value === null || value === undefined) {
-		for (const one of [file, `${file}${COPY}`]) rmSync(one, { force: true });
+		// The copy first: one that is left alone would come back.
+		for (const one of [`${file}${COPY}`, file]) rmSync(one, { force: true });
 		return;
 	}
 	put(file, JSON.stringify(value), has);
 }
 
-/** Writes a file whole beside its place and renames it into it. With `copy` the same is written once more, for `read`. */
-export function put(file, text, { copy = false } = {}) {
+/**
+ * Writes a file whole beside its place and renames it into it. With `copy` the same is written once more, for `read`.
+ * `flush` waits for the disk, and everybody waits along: for what is small and nobody could make again. Another one is
+ * given to the disk right after, and nobody waits.
+ */
+export function put(file, text, { copy = false, flush = copy } = {}) {
 	mkdirSync(dirname(file), { recursive: true });
 	writes += 1;
 	const beside = `${file}.${process.pid}-${writes}.new`;
 	try {
-		writeFileSync(beside, text, { flush: true });
+		writeFileSync(beside, text, { flush });
 		for (let i = 0; ; i++) {
 			try {
 				renameSync(beside, file);
@@ -92,11 +112,24 @@ export function put(file, text, { copy = false } = {}) {
 		rmSync(beside, { force: true });
 		throw error;
 	}
+	if (!flush) void toDisk(file);
 	if (!copy) return;
 	try {
 		writeFileSync(`${file}${COPY}`, text);
 	} catch {
 		// The file itself is there.
+	}
+}
+
+async function toDisk(file) {
+	let one = null;
+	try {
+		one = await open(file, "r+");
+		await one.sync();
+	} catch {
+		// It is gone again, or another one.
+	} finally {
+		await one?.close().catch(() => {});
 	}
 }
 
@@ -209,7 +242,7 @@ export class Outside {
 	setTemplate(id, file) {
 		if (typeof id !== "string" || !isTemplate(id)) throw new Refusal("call", `A template can't be kept as "${String(id).slice(0, 60)}". Send another name.`);
 		if (file && Buffer.byteLength(JSON.stringify(file)) > LARGEST_TEMPLATE) throw new Refusal("call", `This template is larger than ${LARGEST_TEMPLATE >> 10} kB. Save fewer clips.`);
-		write(`${this.root}/.library/templates/${id}.json`, file);
+		write(`${this.root}/.library/templates/${id}.json`, file, { flush: true });
 	}
 
 	/** The words of a file, or null. */

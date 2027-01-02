@@ -1,7 +1,8 @@
 // What is kept beside a project (outside.js) when its file is spoilt, and on a disk that takes nothing.
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { clear } from "../bundle.js";
 import { Outside, put } from "../outside.js";
 import { tempRoot } from "./setup.mjs";
 
@@ -18,6 +19,12 @@ test("a bin that can't be read comes back from its copy, and the spoilt one stay
 		assert.equal(readdirSync(`${root}/p/kept`).filter((name) => name.startsWith("media.json.damaged-")).length, 1);
 		rmSync(`${root}/p/kept`, { recursive: true });
 	}
+	// Gone, as after a power cut in the middle of putting it right: the copy counts, and the next file goes beside the others.
+	outside.setKept("p", "media", bin);
+	rmSync(`${root}/p/kept/media.json`);
+	assert.deepEqual(outside.kept("p", "media"), bin);
+	assert.deepEqual(JSON.parse(readFileSync(`${root}/p/kept/media.json`, "utf8")), bin);
+	rmSync(`${root}/p/kept`, { recursive: true });
 	// What was taken away does not come back, and without a copy there is none.
 	outside.setKept("p", "media", bin);
 	outside.setKept("p", "media", null);
@@ -25,6 +32,20 @@ test("a bin that can't be read comes back from its copy, and the spoilt one stay
 	writeFileSync(`${root}/p/kept/media.json`, "{");
 	assert.equal(outside.kept("p", "media"), null);
 	assert.equal(readFileSync(`${root}/p/kept/media.json`, "utf8"), "{");
+});
+
+test("no file is taken for a loose one while the list of them can't be read", async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	mkdirSync(`${root}/p/media`, { recursive: true });
+	writeFileSync(`${root}/p/media/one.mp4`, "film");
+	const old = new Date(Date.now() - 3600_000);
+	utimesSync(`${root}/p/media/one.mp4`, old, old);
+	assert.equal(await clear(root, "p", outside), 0);
+	assert.deepEqual(readdirSync(`${root}/p/media`), ["one.mp4"]);
+	outside.setKept("p", "media", { files: [] });
+	assert.equal(await clear(root, "p", outside), 4);
+	assert.deepEqual(readdirSync(`${root}/p/media`), []);
 });
 
 test("a file that can't be put in its place leaves the one before and nothing else", async () => {

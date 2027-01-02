@@ -7,8 +7,8 @@
 //
 // Which are kept, and for how long, are the rules of the package `review` (review/versions.blood);
 // agents.js asks it. A text is written before the list that names it, and goes after it: a list never
-// names a version that is not there, whenever the server stops. A list that can't be read, nor its copy (outside.js), is
-// made anew from the texts: nothing is taken away for that the list does not name it.
+// names a version that is not there, whenever the server stops. A list that is gone or can't be read, nor its copy
+// (outside.js), is made anew from the texts. No text is ever taken away for that a list does not name it.
 
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { put, read } from "./outside.js";
@@ -34,10 +34,10 @@ export class Versions {
 		return Array.isArray(all) ? all.filter((one) => ID.test(one?.id)) : this.#found(folder);
 	}
 
-	/** The texts that are there, for a list that can't be read: when each was written is what is known of it. */
+	/** The texts that are there, for a list that is gone or can't be read: when each was written is what is known of it. */
 	#found(folder) {
-		if (!existsSync(`${folder}/list.json`)) return [];
-		const ids = readdirSync(folder).map((name) => name.replace(/\.json$/, "")).filter((id) => ID.test(id));
+		if (!existsSync(folder)) return [];
+		const ids = readdirSync(folder).flatMap((name) => /^(v[1-9][0-9]{0,8})\.json$/.exec(name)?.[1] ?? []);
 		return ids.sort((a, b) => Number(b.slice(1)) - Number(a.slice(1))).map((id) => ({ id, at: statSync(`${folder}/${id}.json`).mtime.toISOString(), kind: "saved" }));
 	}
 
@@ -58,10 +58,9 @@ export class Versions {
 		put(`${folder}/${id}.json`, text);
 		const stay = [{ id, ...facts }, ...all.filter((one) => !gone.includes(one.id))];
 		put(`${folder}/list.json`, JSON.stringify(stay), { copy: true });
-		// What a server that stopped left behind goes too.
-		for (const name of readdirSync(folder)) {
-			if ((name.endsWith(".new") || ID.test(name.replace(/\.json$/, ""))) && !stay.some((one) => name === `${one.id}.json`)) rmSync(`${folder}/${name}`, { force: true });
-		}
+		// What a server that stopped left half written goes too.
+		const old = gone.filter((one) => ID.test(String(one)) && one !== id).map((one) => `${one}.json`);
+		for (const name of readdirSync(folder)) if (name.endsWith(".new") || old.includes(name)) rmSync(`${folder}/${name}`, { force: true });
 		return id;
 	}
 
