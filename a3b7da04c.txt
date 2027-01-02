@@ -1,4 +1,4 @@
-try-w2-convert a3b7da04c83a39eed831e70bccb47a72543ffc9c running 2027-01-02T10:19:12Z -
+try-w2-convert a3b7da04c83a39eed831e70bccb47a72543ffc9c green 2027-01-02T10:19:12Z 2027-01-02T10:59:50Z
 green check 9s
 green fetch packages 2s
 green build server modules 106s
@@ -107,5 +107,6 @@ green sources keeps 73s
 green sources long 134s
 green sources light 173s
 green sources hour 178s
+green sources process 230s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-long, blood-measure, blood-voice
