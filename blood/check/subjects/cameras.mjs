@@ -432,6 +432,7 @@ export default async function (first, check, { steps }) {
 	await check("chosen files are dragged to the timeline together, one after another, as one step", async () => {
 		const all = await names();
 		await fills(0, "before");
+		await page.go(0);
 		await face(0).click();
 		await page.key("Control+a");
 		equal(await drop(1), "4", "how many the picture says");

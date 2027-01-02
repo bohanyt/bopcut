@@ -333,7 +333,7 @@ export class Texts {
 	 * clip had before, or null when it had none.
 	 */
 	source(layer, frame, scale = 1) {
-		if (layer.clip !== this.typedIn?.clip) return this.#source(layer, layer, frame, scale);
+		if (!this.typedIn || layer.clip !== this.typedIn.clip) return this.#source(layer, layer, frame, scale);
 		const { words } = this.typedIn;
 		const source = this.#source(layer, words === null ? layer : saying(layer, words), frame, scale);
 		const { x, y, turn, turnX, turnY, scaleX, scaleY } = layer.look;
@@ -596,14 +596,21 @@ export class Texts {
 		};
 		let made = at(fitted, limit);
 		if (isCaption) {
-			// A caption keeps its size, but not one at which words of it lie outside of the frame. A word that fills a line by itself
-			// counts as large as it gets while it is said, and when that is too wide it gets some room beside it too.
+			// A caption keeps its size, but not one at which words of it lie outside of the frame. One that its clip makes smaller has more
+			// room. A word that fills a line by itself counts as large as it gets while it is said, and when that is too wide it gets
+			// some room beside it too.
+			const room = Math.max(1, style["caption.room"]);
+			const [wide, high] = [frame.width * room, frame.height * room];
 			const most = style["caption.activeEnabled"] ? Math.max(1, style["caption.activeScale"] || 1) : 1;
-			const isHigh = ({ lines, px }) => lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px > frame.height;
+			const isHigh = ({ lines, px }) => lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px > high;
 			const isWide = ({ lines, space }, longest) =>
-				lines.some(({ words }) => words.reduce((sum, word, i) => sum + word.width * (words.length > 1 ? 1 : most) + (i ? space * Math.max(word.scale, words[i - 1].scale) : 0), 0) > (words.length > 1 ? frame.width : longest));
-			const isInside = (made) => !isHigh(made) && !isWide(made, frame.width * LONGEST);
-			if (isHigh(made) || isWide(made, frame.width)) made = at(largest(LEAST, 1, (share) => isInside(at(share))) ?? LEAST);
+				lines.some(({ words }) => words.reduce((sum, word, i) => sum + word.width * (words.length > 1 ? 1 : most) + (i ? space : 0), 0) > (words.length > 1 ? wide : longest));
+			const isInside = (made) => !isHigh(made) && !isWide(made, wide * LONGEST);
+			// Its lines break inside of the frame first: then it loses less of its size.
+			if (isHigh(made) || isWide(made, wide)) {
+				const inFrame = Math.min(limit, wide);
+				made = at(largest(LEAST, 1, (share) => isInside(at(share, inFrame))) ?? LEAST, inFrame);
+			}
 		}
 		const { share, px, spacing } = made;
 		const metrics = this.#ink.measureText("Hg");

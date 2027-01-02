@@ -158,7 +158,25 @@ export default async function (computer, check, { steps }) {
 		await hand.press(key("sheet", "close"));
 	});
 
+	await check("several files that are gone have a menu that looks for them", async () => {
+		await tab.evaluate(async () => (await import("./projects.js")).lookAgain());
+		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
+		await page.wait(250);
+		await hand.hold(...(await hand.where("#bin .tile[data-many] .face")), 650);
+		await page.wait(300);
+		await hand.press("#tile-menu button");
+		await hand.press("#bin .tile[data-many]:not([aria-pressed]) .face");
+		await hand.press(key("chosen", "chosen menu"));
+		await fits("#tile-menu");
+		await tab.locator("#tile-menu button", { hasText: "Sambungkan lagi" }).waitFor({ timeout: 3000 });
+		await page.look("menu-of-gone-files");
+		await tab.keyboard.press("Escape");
+		await hand.press(key("chosen", "chosen none"));
+		await gone("#chosen");
+	});
+
 	await check("after a long press each tap chooses one more file, and they go on the timeline as one step", async () => {
+		await page.haveFiles();
 		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
 		await page.wait(250);
 		const files = await tab.evaluate(() => [...document.querySelectorAll("#bin .tile[data-many]")].map((one) => one.dataset.key));

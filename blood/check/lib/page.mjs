@@ -123,6 +123,12 @@ export class EditorPage {
 		await this.readZoom();
 	}
 
+	/** Gives the page the made-up files again. The server has none of them, so any news of its files takes them away. */
+	async haveFiles() {
+		await this.tab.evaluate((files) => editor.addFiles(madeUpFiles(files)), FILES);
+		await this.settle();
+	}
+
 	/** Waits until the server has every step of this tab, and this tab every step of the server. */
 	async settled() {
 		await this.tab.evaluate(() => editor.seat().settled());
