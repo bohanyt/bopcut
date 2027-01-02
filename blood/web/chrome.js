@@ -14,9 +14,11 @@ import { binHead, isList } from "./bin-head.js";
 import { chrome, inject, keepSettings, onFrame, report, send, wake } from "./bridge.js";
 import { exportDialog, exported, onExport } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
+import { goesQuick } from "./quick.js";
 import { levels } from "./levels.js";
 import { awayCard } from "./away.js";
 import { likeDialog } from "./like.js";
+import { bringCopied, keepCopied, tellCopied } from "./carry.js";
 import { clipsCopied, openLinks } from "./links.js";
 import { showCards } from "./dock.js";
 import { drawNoteBox, showNoteBox } from "./note-box.js";
@@ -29,12 +31,12 @@ import { panelIn } from "./panel.js";
 import { turnSoundPlace } from "./finding.js";
 import { showHandles } from "./handles.js";
 import { sceneHands } from "./scene-hands.js";
-import { pullSheet } from "./sheet.js";
+import { goBack, pullSheet } from "./sheet.js";
 import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { saved } from "./saved.js";
 import { hearLine } from "./recording.js";
-import { focusRecord, isScriptOpen, keepCodes, lineInView, placeOfLine, pressRecord, scriptLine, scriptText, showLine, scriptCard, turnScript } from "./script.js";
+import { allSaid, canReadAll, findLine, focusRecord, isScriptOpen, keepCodes, lettersNow, lineInView, nextLine, placeOfLine, pressRecord, readAll, scriptLine, scriptMeter, scriptText, showLine, scriptCard, turnScript } from "./script.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
@@ -105,6 +107,12 @@ export function showSample(given) {
 	drawOver();
 }
 
+/** The parts of the settings of the text that is selected, or of the template. */
+function textParts({ panels }) {
+	const found = panels.find(({ place, feature }) => place === "settings" && feature === "text");
+	return found ? (JSON.parse(found.answer).got?.parts ?? []) : [];
+}
+
 /** The head with the sign for a newer version of the editor, before the button for the export, which says how far one is. */
 function withUpdate(given) {
 	const done = exported();
@@ -152,7 +160,7 @@ export function showPageChrome(surface, player, recordKey) {
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
 	scriptCard(boxOf("script"), surface);
-	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine, text: scriptText, focus: focusRecord, press: pressRecord, place: placeOfLine, keep: keepCodes });
+	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine, find: findLine, text: scriptText, focus: focusRecord, press: pressRecord, place: placeOfLine, keep: keepCodes, next: nextLine, letters: lettersNow, allSaid, whole: readAll, canWhole: canReadAll, meter: scriptMeter });
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
@@ -175,10 +183,14 @@ export function showPageChrome(surface, player, recordKey) {
 		else panelDid({ place, feature: open[place], ...what });
 	};
 	/** What is typed after a text came in is for that one. */
-	async function addText(what) {
+	function addText(what) {
 		const { clips } = report();
-		await panelDid({ place: "bin", feature: "text", ...what });
-		requestAnimationFrame(() => requestAnimationFrame(() => report().clips === clips + 1 && report().selected === 1 && typeNext()));
+		const comes = async () => {
+			await panelDid({ place: "bin", feature: "text", ...what });
+			for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+			return report().clips === clips + 1 && report().selected === 1;
+		};
+		typeNext(comes());
 	}
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
@@ -222,7 +234,7 @@ export function showPageChrome(surface, player, recordKey) {
 	openChanges = changes.open;
 	awayCard(surface, versions, changes.open);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { space: hands.does, reveal: (...id) => revealFile(id.join(" ")), export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, relink: (...id) => findAgain(missingFiles().find((file) => file.id === id.join(" "))), home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
+	const showOver = showOverlays(surface, { space: hands.does, reveal: (...id) => revealFile(id.join(" ")), export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: () => (clipsCopied(), keepCopied()), bring: bringCopied, begun: tellCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, relink: (...id) => findAgain(missingFiles().find((file) => file.id === id.join(" "))), home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -238,12 +250,19 @@ export function showPageChrome(surface, player, recordKey) {
 	let asked = null;
 	/** What lies over the timeline of a phone: "bin", "settings" or nothing. */
 	let drawer = "";
-	pullSheet(["sheet", "tabs", "title"].map(boxOf), () => drawer !== "", () => press("sheet", "close"));
+	const shutSheet = () => press("sheet", "close");
+	pullSheet(["sheet", "tabs", "title"].map(boxOf), () => drawer !== "", shutSheet);
+	const wayBack = goBack(shutSheet);
+	/** What the settings of a phone are about. */
+	let about = "";
 	function show(laid) {
 		drawer = laid.drawer;
+		wayBack(drawer !== "");
 		setLook(laid.look);
 		if (document.documentElement.lang !== laid.lang) {
 			document.documentElement.lang = laid.lang;
+			// Who listens to the frames was told of this one before: their words come with the next.
+			setTimeout(wake);
 			bar.ariaLabel = say("Tools", "Alat");
 			path.ariaLabel = say("Scenes", "Daftar scene");
 		}
@@ -272,7 +291,7 @@ export function showPageChrome(surface, player, recordKey) {
 		document.body.classList.toggle("tops", laid.cards.length > 0 && !inColumn);
 		document.body.dataset.style = style;
 		for (const key of ["tabs", "title"]) boxOf(key).ariaOrientation = inColumn ? "vertical" : null;
-		handles.show(laid.placed, laid.in_scene !== "");
+		handles.show(laid.placed, laid.in_scene !== "", () => textParts(laid));
 		hands.show(laid.in_scene);
 		showNoteBox(laid.boxed);
 		showNews(showCut(laid.cut_views[0], laid.note));
@@ -298,6 +317,10 @@ export function showPageChrome(surface, player, recordKey) {
 		if (waiting !== staged) changes.look();
 		staged = waiting;
 		showOver(laid);
+		// On a phone the settings roll as one: those of another clip or another tab begin at their top. A part that is asked for comes after it.
+		const now = drawer === "settings" ? `${laid.open_settings} ${laid.details.find(({ kind }) => kind === "field")?.key}` : "";
+		if (now && now !== about) requestAnimationFrame(() => (boxOf("settings").scrollTop = 0));
+		about = now;
 		// A command asked for a field, for example Rename.
 		if (asked !== null && laid.asked !== asked) {
 			const field = [...details.querySelectorAll("input")].find(
@@ -415,11 +438,12 @@ export function showPageChrome(surface, player, recordKey) {
 	onFrame(({ state, surfaces }) => {
 		corner = surface.getBoundingClientRect();
 		let changed = state.chrome !== seen;
-		if (!state.playing) rest = "";
+		const runs = state.playing || goesQuick();
+		if (!runs) rest = "";
 		if (changed) {
 			seen = state.chrome;
 			const laid = chrome();
-			if (laid && state.playing && onlyTime(laid)) changed = false;
+			if (laid && runs && onlyTime(laid)) changed = false;
 			else if (laid) show(laid);
 		}
 		const slot = (id) => surfaces.find((slot) => slot.slotId === id);
@@ -749,7 +773,9 @@ function strip(box, part, surface) {
 		if (part === "title" && !button.dataset.key.includes(":")) document.querySelector("#settings > .panel")?.scrollTo(0, 0);
 		press(part, button.dataset.key);
 		// A press with the pointer leaves the keys with the timeline. In the script they stay with its one button (script.js).
-		if (event.detail > 0 && part !== "script") surface.focus({ preventScroll: true });
+		// A file that can be chosen with others has kept them (panel.js).
+		const isKept = button.dataset.many !== undefined && document.activeElement === button;
+		if (event.detail > 0 && part !== "script" && !isKept) surface.focus({ preventScroll: true });
 	});
 	box.addEventListener("input",({ target }) => {
 		if (target.type === "range") {

@@ -13,6 +13,8 @@ const SEEN = { rotationX: 12, rotationY: -28, cameraDistance: 4.6 };
 
 /** By the address of the file: its picture, or null where there is none. */
 const made = new Map();
+/** Those that could not be read. */
+const failed = new Set();
 const waiting = [];
 let working = false;
 
@@ -23,6 +25,12 @@ export function modelPicture({ url }) {
 	if (!waiting.includes(url)) waiting.push(url);
 	if (!working) work();
 	return undefined;
+}
+
+/** The server is heard again: those that could not be read meanwhile are tried once more. */
+export function modelsAgain() {
+	for (const url of failed) made.delete(url);
+	failed.clear();
 }
 
 /** Milliseconds without a hand on the page before one is drawn. */
@@ -51,6 +59,7 @@ async function work() {
 			} catch (error) {
 				// The sign of a model stays on the tile.
 				console.info(`No picture of a model: ${error.message}`);
+				failed.add(url);
 			}
 			made.set(url, picture);
 			waiting.shift();

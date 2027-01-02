@@ -99,7 +99,9 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
     let was = was_of(s.back)
     let things: Vec<str> = [e.thing() for e in s.edits]
     let placed: Vec<Placed> = if l.keep_apart { placed_by(s.edits) } else { [] }
-    let before: Vec<Vec<str>> = [lying_on(l.project, x.scene, x.clip) for x in placed]
+    let lanes = Lanes {}
+    let before: Vec<Vec<str>> = []
+    for x in placed { before.push(lying_on(l.project, mut lanes, x.scene, x.clip)) }
     // Without any such clips there is nothing to look at.
     let rows: Vec<Row> = if l.laps.is_empty() { [] } else { rows_of(l.project, s.edits) }
     let shared = shared_on(l.project, rows)
@@ -120,7 +122,8 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
             } else {
                 let overwrote: Vec<Overwrote> = [Overwrote { what: m.what.clone(), by: l.who(m.thing, s.base, s.writer) } for m in over]
                 if is_whole { add_laps(mut l.laps, l.project) } else if !l.laps.is_empty() {
-                    for x in placed { for other in lying_on(l.project, x.scene, x.clip) { let _ = l.laps.insert(lap_key(x.scene, x.clip, other)) } }
+                    let now = Lanes {}
+                    for x in placed { for other in lying_on(l.project, mut now, x.scene, x.clip) { let _ = l.laps.insert(lap_key(x.scene, x.clip, other)) } }
                 }
                 l.last += 1
                 l.refused.insert(s.writer.clone(), refused_before)
@@ -169,18 +172,58 @@ priv fn placed_of(e: Edit, at: u64) -> Option<Placed> {
     }
 }
 
+/// A clip of a track in the order of time.
+@derive(Copy)
+priv struct Spell { from: i64, to: i64, index: u64 }
+
+/// The clips of a track by when they start, and how long the longest of them is: what plays at a time is found without
+/// looking at all of them.
+priv struct Lane { key: str, spells: Vec<Spell>, longest: i64 }
+
+/// The tracks that were looked at, as they are in a project that does not change meanwhile.
+priv struct Lanes { all: Vec<Lane> = [] }
+
+priv fn lane_of(mut lanes: Lanes, scene: str, t: Track) -> u64 {
+    let key = "$scene\n${t.id}"
+    if lanes.all.find_index({ x => x.key == key }) is .Some(at) { return at }
+    let lane = Lane { key, spells: [], longest: 0 }
+    for i in 0..t.clips.len() {
+        let c = t.clips[i]
+        lane.spells.push(Spell { from: c.start.ticks, to: c.end().ticks, index: i })
+        lane.longest = std.num.max(lane.longest, c.end().ticks - c.start.ticks)
+    }
+    lane.spells.sort_by_key { x => x.from }
+    lanes.all.push(move lane)
+    lanes.all.len() - 1
+}
+
 /// The ids of the clips on the track of the clip `id` that play while it plays. None when the clip is not there.
-priv fn lying_on(p: Project, scene: str, id: str) -> Vec<str> {
+/// A step can move every clip of a film, so each is looked up in the lane of its track.
+priv fn lying_on(p: Project, mut lanes: Lanes, scene: str, id: str) -> Vec<str> {
     let out: Vec<str> = []
     let s = p.scene(scene) ?? return out
     let place = s.find_clip(id) ?? return out
     let t = s.track_at(place.track) ?? return out
     let c = t.clips.get_view(place.index) ?? return out
-    let from = c.start
-    let to = c.end()
-    for d in t.clips {
-        if d.id != id && from < d.end() && d.start < to { out.push(d.id.clone()) }
+    let from = c.start.ticks
+    let to = c.end().ticks
+    let at = lane_of(mut lanes, scene, t)
+    let least = from - lanes.all[at].longest
+    let low: u64 = 0
+    let high = lanes.all[at].spells.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if lanes.all[at].spells[middle].from < least { low = middle + 1 } else { high = middle }
     }
+    let found: Vec<u64> = []
+    while low < lanes.all[at].spells.len() && lanes.all[at].spells[low].from < to {
+        let x = lanes.all[at].spells[low]
+        if from < x.to && x.index != place.index { found.push(x.index) }
+        low += 1
+    }
+    // In the order of the track, as it is told which one is in the way.
+    found.sort_by({ a, b => a.cmp(b) })
+    for i in found { out.push(t.clips[i].id.clone()) }
     out
 }
 
@@ -295,9 +338,10 @@ priv fn Log.may_lie(l: Log, scene: str, clip: str, other: str, rows: Vec<Row>, s
 /// The first placed clip that now lies on a clip it did not lie on before: `before[i]` is `lying_on` of
 /// `placed[i]` as it was.
 priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>, rows: Vec<Row>, shared: Vec<Shared>) -> Option<Lies> {
+    let lanes = Lanes {}
     for i in 0..placed.len() {
         let x = placed[i]
-        for other in lying_on(l.project, x.scene, x.clip) {
+        for other in lying_on(l.project, mut lanes, x.scene, x.clip) {
             if !before[i].contains(other) && !l.may_lie(x.scene, x.clip, other, rows, shared) { return .Some(Lies { at: x.at, scene: x.scene.clone(), clip: x.clip.clone(), other: other.clone() }) }
         }
     }

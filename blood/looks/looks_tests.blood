@@ -249,3 +249,9 @@ test "the look of a clip goes to others" {
     let _ = send(mut c, "switch", r#"{"clip":"box","effect":"blur","on":false}"#)
     assert panel_of(c, r#""one","box""#).contains("|button likeFirst=|") && pressed(mut c, r#""one","box""#, "likeFirst") == "ok Copy look" && look_now(clip(c, "box")) == "noir"
 }
+
+test "an effect may be named as a transition is, by its kind" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "effect", r#"{"clip":"one","kind":"vignette","intensity":30}"#) == r#"ok {"clip":"one","effect":"one:vignette"}"#
+    assert clip(c, "one").effects[0].params.number("intensity") == .Some(30.0)
+}

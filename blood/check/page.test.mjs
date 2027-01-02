@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { goes, marksOf, nearest, rowAt, spotOf, wordAt } from "../web/caret.js";
+import { rowsOf } from "../web/sources/rows-of.js";
 import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
 import { ChangeList } from "../web/change-list.js";
 import { partsBetween } from "../web/changes.js";
@@ -12,7 +14,7 @@ import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
 import { Spares } from "../web/sources/quality.js";
 import { openTarget } from "../web/sources/target.js";
-import { scriptLines, withCodes } from "../web/script-lines.js";
+import { endOfLine, scriptLines, withCodes } from "../web/script-lines.js";
 import { TOPS, Tops } from "../web/tops.js";
 
 test("lines of a script that are only written down get codes, and keep them", () => {
@@ -41,6 +43,14 @@ test("lines of a script that are only written down get codes, and keep them", ()
 	assert.equal(withCodes("Notes\nA01. One.\nmore", "Notes\nA01. One."), "Notes\nA01. One.\nmore");
 	const long = scriptLines(withCodes(Array.from({ length: 100 }, (_, i) => `Line ${i}`).join("\n")));
 	assert.equal(`${long[0].code} ${long[99].code}`, "A001 A100");
+});
+
+test("the place where a line of a script ends, for the one who corrects it", () => {
+	const upTo = (text, i) => text.slice(0, endOfLine(text, i));
+	const coded = "Notes\n\nA01. One.\nmore notes\r\nA02. Two.  \r\n\nA03. Three.";
+	assert.deepEqual([0, 1, 2].map((i) => upTo(coded, i).split("\n").at(-1)), ["A01. One.", "A02. Two.", "A03. Three."]);
+	assert.equal(upTo("One.\n\n  Two.\nThree.", 1), "One.\n\n  Two.");
+	assert.equal(upTo("One.", 7), "One.");
 });
 
 test("the settings have the names of the style, and keep their keys", () => {
@@ -264,6 +274,61 @@ test("a clip that an AI changed goes back to what the person had, and asks when 
 	assert.equal(ChangeList.read(null).size, 0);
 });
 
+// A text as sources/text.js lays it out, where every letter is 10 wide, and one that joins the next one 6.
+const lettersOf = (text) => Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text), ({ segment }) => segment);
+const widthOf = (text) => lettersOf(text.replace("\u200D", "")).reduce((sum, _, i, all) => sum + (i + 1 === all.length && !text.endsWith("\u200D") ? 10 : /[\u0600-\u06FF]/.test(all[i]) ? 6 : 10), 0);
+const laidOut = (says, lines, more = {}) => {
+	const made = { says, shift: 0, bump: 1, caseOf: (text) => text, lines: lines.map(({ words, ...line }, i) => ({ isRight: false, isMixed: false, up: 8, down: 2, base: 12 * i, left: 0, ...line, words: words.map(([raw, from, x]) => ({ text: raw, raw, from, x, width: widthOf(raw), scale: 1 })) })), ...more };
+	return { rows: rowsOf(made, widthOf, lettersOf), space: 10 };
+};
+
+test("the caret stands between the letters of a text on the picture, and goes from line to line", () => {
+	// A long line that broke by itself after "two".
+	const text = laidOut("one two more\nend", [{ words: [["one", 0, -35], ["two", 4, 5]] }, { words: [["more", 8, -20]] }, { words: [["end", 13, -15]] }]);
+	assert.deepEqual(spotOf(text, 0), { row: 0, x: -35 });
+	assert.deepEqual(spotOf(text, 5), { row: 0, x: 15 });
+	assert.deepEqual(spotOf(text, 7), { row: 0, x: 35 });
+	assert.deepEqual(spotOf(text, 8), { row: 1, x: -20 });
+	assert.deepEqual(spotOf(text, 16), { row: 2, x: 15 });
+	assert.equal(rowAt(text, -50), 0);
+	assert.equal(rowAt(text, 11), 1);
+	assert.equal(rowAt(text, 99), 2);
+	assert.deepEqual(nearest(text, 7, 0), { index: 4, letter: 4 });
+	assert.deepEqual(nearest(text, 999, 1), { index: 12, letter: 11 });
+	assert.deepEqual(marksOf(text, 5, 9), [{ row: 0, left: 15, right: 45 }, { row: 1, left: -20, right: -10 }]);
+	// The place across is kept through a shorter line.
+	const down = goes(text, "ArrowDown", 7);
+	assert.deepEqual(down, { index: 12, goal: 35 });
+	assert.deepEqual(goes(text, "ArrowUp", down.index, down.goal), { index: 7, goal: 35 });
+	assert.equal(goes(text, "ArrowUp", 2).index, 0);
+	assert.equal(goes(text, "ArrowDown", 14).index, 16);
+	assert.equal(goes(text, "Home", 10).index, 8);
+	assert.equal(goes(text, "End", 4).index, 7);
+	assert.equal(goes(text, "ArrowLeft", 4), null);
+});
+
+test("an emoji is one letter, two spaces are two places, and an empty line has one", () => {
+	const text = laidOut("a \u{1F44D}\u{1F3FD}b  c\n", [{ words: [["a", 0, 0], ["\u{1F44D}\u{1F3FD}b", 2, 20], ["", 8, 50], ["c", 9, 60]] }, { words: [["", 11, 0]] }]);
+	assert.deepEqual(text.rows[0].pieces[2].map(([at]) => at), [2, 6, 7]);
+	assert.deepEqual([7, 8, 9, 10].map((at) => spotOf(text, at).x), [40, 50, 60, 70]);
+	assert.deepEqual(spotOf(text, 11), { row: 1, x: 0 });
+	// A caption has no words on such a line.
+	const caption = laidOut("a\n\nb", [{ words: [["a", 0, 0]] }, { words: [] }, { words: [["b", 3, 0]] }]);
+	assert.deepEqual([1, 2, 3].map((at) => spotOf(caption, at).row), [0, 1, 2]);
+});
+
+test("the caret goes from right to left in Arabic, by the width of letters that join", () => {
+	const text = laidOut("\u0645\u0631\u062D\u0628 \u0623", [{ isRight: true, words: [["\u0645\u0631\u062D\u0628", 0, 20], ["\u0623", 5, 0]] }]);
+	assert.deepEqual([0, 1, 2, 4, 5, 6].map((at) => spotOf(text, at).x), [48, 42, 36, 20, 10, 0]);
+	assert.deepEqual(marksOf(text, 0, 4), [{ row: 0, left: 20, right: 48 }]);
+});
+
+test("two presses take a word, in any script", () => {
+	assert.deepEqual(wordAt("Look, there", 7), [6, 11]);
+	assert.deepEqual(wordAt("Look, there", 4), [4, 5]);
+	assert.deepEqual(wordAt("", 0), [0, 0]);
+});
+
 test("an export that is stopped takes its empty file along, and never the film another page wrote there meanwhile", async () => {
 	for (const [before, meanwhile, left] of [[0, 0, null], [0, 500, 500], [70, 70, 70]]) {
 		let size = before;
@@ -342,4 +407,13 @@ test("a film that is too slow for the computer has the rest move seldom, until i
 	other.begin();
 	for (const at of [0, 33, 66, 9000, 9033, 9066, 9100]) other.tick(at, 30);
 	assert.equal(other.isBehind, false, "after the page was hidden");
+});
+
+test("no reason the server gives speaks of the person to the person", async () => {
+	globalThis.document ??= { documentElement: { lang: "en" } };
+	const { inWords } = await import("../web/refusals.js");
+	// Those that say what to send are answers to an agent alone.
+	const lines = [...readFileSync(new URL("../web/refusals.js", import.meta.url), "utf8").matchAll(/^\t("[^\n]*?(?<!\\)"): "/gm)].map(([, line]) => JSON.parse(line)).filter((line) => /\bthe person\b/i.test(line) && !line.includes('send "'));
+	assert.ok(lines.length > 0);
+	assert.deepEqual(lines.map(inWords).filter((line) => /\bthe person\b/i.test(line)), []);
 });

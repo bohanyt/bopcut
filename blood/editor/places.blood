@@ -24,7 +24,7 @@ fn Editor.stand_cards(mut s: Editor) {
     // preview: with less than this there is a single line to read, and hardly a picture.
     s.style.stands.upper_part = if s.settings.script { 0.66 } else { 0.55 }
     let frame = s.scene().canvas ?? s.work.project.settings.canvas
-    let room = s.settings.dock(s.settings.kind, s.style.stands).without_script().boxes(s.dock_area(), s.theme.dock_gap)
+    let room = s.settings.dock_alone(s.settings.kind, s.style.stands).boxes(s.dock_area(), s.theme.dock_gap)
     for (place, a) in room { if place == .Preview { s.style.stands.script_above = shell.script_above(a, frame.width.to_f32() / std.num.max(frame.height.to_f32(), 1.0)) } }
     s.cards = s.settings.dock(s.settings.kind, s.style.stands).boxes(s.dock_area(), s.theme.dock_gap)
 }
@@ -46,7 +46,7 @@ fn Editor.path_h(s: Editor) -> f32 { if s.path.len() > 1 || !(s.style.stands.sce
 fn Editor.bar_h(s: Editor) -> f32 { if s.style.stands.tools == .Above { s.theme.toolbar_h } else { 0.0 } }
 
 /// The row of large buttons at the bottom of a phone.
-fn Editor.foot_h(s: Editor) -> f32 { if s.style.stands.tools == .Below { s.theme.toolbar_h } else { 0.0 } }
+fn Editor.foot_h(s: Editor) -> f32 { if s.style.stands.tools == .Below && !s.writes { s.theme.toolbar_h } else { 0.0 } }
 
 /// How wide the preview is where it stands left of the timeline: on a phone that lies on its side.
 fn Editor.stage_beside(s: Editor) -> f32 { if s.style.stands.sideways { std.f32.round(s.width * 0.42) } else { 0.0 } }
@@ -63,6 +63,7 @@ priv fn Editor.shared_h(s: Editor) -> f32 {
 fn Editor.upper_h(s: Editor) -> f32 {
     // Over a timeline beside the preview there is only the header.
     if s.style.stands.sideways { return s.theme.header_h }
+    if s.writes { return std.f32.round(std.num.max(s.shared_h(), 0.0)) }
     let most = std.num.max(s.shared_h() - s.theme.tracks_min, 0.0)
     let part = shell.upper_part(s.style.stands, s.shares_kept())
     std.f32.round(std.num.min(std.num.max(s.height * part, s.theme.preview_min), most))

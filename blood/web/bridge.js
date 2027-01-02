@@ -37,6 +37,7 @@ const REPORT = [
 	"cut",
 	"pace",
 	"seen",
+	"box",
 ];
 const BUFFER_BYTES = 256;
 /** Ticks of the timeline in a second. */
@@ -569,6 +570,9 @@ export function report() {
 /** Where the person is, as the news `Back` has it: the open scene, the playhead, the selected clips. */
 export const where = () => JSON.parse(guarded(() => readText(wasm.back_surface)) || "{}");
 
+/** The clips that were copied last, as another window of the editor can bring them in. */
+export const copied = () => guarded(() => readText(wasm.copied_surface)) || "";
+
 /** What can be seen and heard at the playhead, see `Play` in editor/plays.blood. */
 export function plays() {
 	return JSON.parse(guarded(() => readText(wasm.plays_surface)) ?? "[]");
@@ -669,6 +673,17 @@ function filmIn(window, own, id, ask, now) {
 		/** The drawings of sound on the timeline that are new, as sounds (editor/waves.blood). */
 		waves: (at, cells) => ask(() => own.waves_surface(id, at, cells)),
 		again: () => ask(() => own.again_surface(id)),
+		/** This text of the open scene is shown whole while somebody types in it on the picture; "" for none. */
+		typedIn(clip) {
+			const data = encoder.encode(clip);
+			ask(() => {
+				const at = own.blood_alloc(data.length || 1, 16) >>> 0;
+				if (!at) throw Error("No room in the memory of the editor");
+				new Uint8Array(own.memory.buffer, at, data.length).set(data);
+				own.typed_in_surface(id, at, data.length);
+				own.blood_free(at, data.length || 1);
+			});
+		},
 		/** What the project does not know of its files, see `FileFacts` in editor/film.blood. */
 		files(list) {
 			const data = encoder.encode(JSON.stringify(list));

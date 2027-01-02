@@ -15,7 +15,7 @@ fn Editor.bar_parts(s: Editor) -> Vec<Part> {
         } else if tool == "levels" {
             out.push(levels_part())
         } else if tool == "zoom" {
-            out.push(Part { kind: "range", key: "zoom", label: s.t("Timeline zoom"), side: "${(s.zoom * 100) / (ZOOM.len() - 1)}", on: true })
+            out.push(Part { kind: "range", key: "zoom", label: s.t("Timeline zoom"), side: "${(std.num.max(s.zoom, s.least_zoom()) - s.least_zoom()) * 100 / (ZOOM.len() - 1 - s.least_zoom())}", on: true })
         } else if tool == "cuts" {
             out.push(Part { kind: "button", key: "cuts", label: s.t("More ways to cut"), side: "", on: true, sign: "open" })
         } else if tool == "fine" {
@@ -42,12 +42,11 @@ fn bar_msg(key: str) -> Option<Msg> {
     match key { "view" => .Some(Msg.OpenView), "cuts" => .Some(Msg.OpenCuts), "fine" => .Some(Msg.OpenHands), "notes" => .Some(Msg.OpenNotes), "graph" => .Some(Msg.OpenGraph), _ => tool_msg(key) }
 }
 
-/// The step of the zoom at a place of its slider, from 0 to 100. Nothing for a key that is another one's.
+/// The zoom at a place of its slider, from 0 to 100. Nothing for a key that is another one's.
 fn zoom_msg(key: str) -> Option<Msg> {
     let at = std.text.strip_prefix(key, "zoom ") ?? return .None
     let part = std.num.parse_f64(at) catch { std.Malformed { .. } => return .None }
-    let most = (ZOOM.len() - 1).to_f64()
-    .Some(Msg.ZoomTo(std.f64.round(std.num.clamp(part, 0.0, 100.0) * most / 100.0).to_u64()))
+    .Some(Msg.ZoomTo(part.to_f32()))
 }
 
 /// What a tool does, by its name in `shell`.
@@ -124,6 +123,7 @@ fn tool_msg(tool: str) -> Option<Msg> {
         "space-move" => .Some(Msg.Choose(Command.InSpace { does: .Move }))
         "space-turn" => .Some(Msg.Choose(Command.InSpace { does: .Turn }))
         "space-scale" => .Some(Msg.Choose(Command.InSpace { does: .Scale }))
+        "space-key" => .Some(Msg.Choose(Command.InSpace { does: .Key }))
         "space-frame" => .Some(Msg.Choose(Command.InSpace { does: .Frame }))
         "space-free" => .Some(Msg.Choose(Command.InSpace { does: .Free }))
         _ => .None

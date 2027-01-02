@@ -5,6 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { parentPort, workerData } from "node:worker_threads";
 import { Behind, momentsIn, plateSize } from "../web/measure/behind.js";
 import { pngOf } from "./hdr.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { shownOf } from "./shown.js";
 
 const { path, from, to, out, ffmpeg, ffprobe } = workerData;
@@ -18,7 +19,7 @@ parentPort.on("message", () => {
 
 /** The picture at a second of the file, four bytes a point, or null when there is none. */
 function pictureAt(time, [width, height], filter) {
-	const args = ["-v", "error", "-nostdin", "-seek_timestamp", "1", "-ss", Math.max(0, time).toFixed(6), "-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf", filter, "-f", "rawvideo", "-"];
+	const args = ["-v", "error", "-nostdin", "-seek_timestamp", "1", "-ss", Math.max(0, time).toFixed(6), ...ONLY_MEDIA, "-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf", filter, "-f", "rawvideo", "-"];
 	return new Promise((done, fail) => {
 		const child = (reading = spawn(ffmpeg, args, { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }));
 		const parts = [];

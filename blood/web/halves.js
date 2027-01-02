@@ -21,6 +21,8 @@ const MOST = 1280;
 const GAME = [30, 80, 60];
 /** The box of who has no pointer. */
 const FIRST = [0.35, 0.35, 0.3, 0.3];
+/** How large the box is that comes with a click: about what the camera in a corner takes. */
+const CAMERA = [0.28, 0.28];
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -103,9 +105,18 @@ function build() {
 		}
 		show();
 	});
+	layer.addEventListener("pointerup", () => {
+		// A click beside the box is meant as "here it is": the box goes there, or comes, as large as a camera usually is.
+		if (!drag?.isNew || drag.drawn || !now) return;
+		now.rect = around(drag.start, now.rect?.slice(2) ?? CAMERA);
+		show();
+	});
 	layer.addEventListener("lostpointercapture", () => (drag = null));
 	return { card, title, close, canvas, ask, layer, shade, box, handles, whole, picture, sides, done, choice, tall, told };
 }
+
+/** A box of this size with a point in its middle, as far as it lies within the picture. */
+const around = (point, size) => [...point.map((at, i) => Math.min(1 - size[i], Math.max(0, at - size[i] / 2))), ...size];
 
 /** The box between two corners, never too small to take hold of. */
 function between(a, b) {

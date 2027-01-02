@@ -17,6 +17,7 @@ import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { comeCloser } from "./closer.js";
 import { acceptDrops, putFiles } from "./drop.js";
 import "./clip-waves.js";
+import "./pointed.js";
 import { filmsReady } from "./film.js";
 import { onHeld } from "./hands.js";
 import { hasServer } from "./server-there.js";
@@ -27,6 +28,7 @@ import { showTips } from "./tips.js";
 import { hearTyping } from "./type-next.js";
 import { feelTimeline } from "./touch.js";
 import { passRightClicks } from "./pointer.js";
+import { pullBoxes } from "./lasso.js";
 import { keepFound } from "./finding.js";
 import { keepPart } from "./posing.js";
 import { fillNeeds } from "./needs.js";
@@ -94,6 +96,7 @@ passRightClicks(surface);
 scrollQuick(surface);
 comeCloser(surface);
 feelTimeline(surface);
+pullBoxes(surface);
 acceptDrops(surface);
 
 // The host looks at the size of the window only, and not whether it moved to a finer screen.
@@ -133,6 +136,7 @@ window.editor = {
 	texts: () => [...texts, ...pageTexts()],
 	firstFrameAt,
 	picture: () => player.picture,
+	waits: () => player.waits,
 	still: (how) => player.still(how),
 	sounds: () => player.sounds,
 	// Where a film stops for a moment: `measure()`, play it, then `slowest()`.

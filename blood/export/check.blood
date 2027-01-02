@@ -3,7 +3,7 @@
 namespace export
 
 /// `name` is that of the file it is about, for a person who has to find it.
-priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str, name: str = "", file: str = "" }
+priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str, name: str = "", file: str = "", send: str = "", word: str = "", theirs: bool = false }
 
 /// All that a check looks at.
 priv struct Look {
@@ -86,20 +86,44 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
 /// The answer lists so many findings. `"findings"` counts them all.
 priv const MOST_LISTED: u64 = 200
 
-/// A line each. Three or more of a kind are one line, where the first of them is.
+/// A line each. Three or more of a kind are one line, where the first of them is, and two that one list puts right.
 priv fn folded(all: Vec<Finding>) -> Vec<str> {
     let out: Vec<str> = []
     let told: Vec<str> = []
     for f in all {
         let alike: u64 = 0
         for g in all { if g.kind == f.kind { alike += 1 } }
-        if alike < 3 { out.push(f.say.clone()); continue }
         if told.contains(f.kind) { continue }
+        if alike > 1 && in_one(all, f.kind) is .Some(line) { told.push(f.kind.clone()); out.push(line.clone()); continue }
+        if alike < 3 { out.push(f.say.clone()); continue }
         told.push(f.kind.clone())
         out.push("${alike} like this, the first: ${f.say}${others(all, f)}")
     }
     out
 }
+
+/// Findings of a kind that one list puts right, or none. Each operation moves what comes after it, so the last is the first
+/// to be sent: the seconds of the others still hold then.
+priv fn in_one(all: Vec<Finding>, kind: str) -> Option<str> {
+    let same: Vec<u64> = [i for i in 0..all.len() if all[i].kind == kind]
+    if same.len() > MOST_NAMED || same.any({ i => all[i].send.is_empty() }) { return .None }
+    // Where one clip ends and the next begins, the start is sent first: the other end moves it.
+    same.sort_by({ a, b => if all[a].from != all[b].from { all[a].from.cmp(all[b].from) } else { starts(all[a]).cmp(starts(all[b])) } })
+    let ops: Vec<str> = []
+    let names: Vec<str> = []
+    for n in 0..same.len() {
+        let f = all[same[n]]
+        names.push(if f.theirs { "${f.word} where the person cut it" } else { f.word.clone() })
+        // An agent's list would stop at what a person set.
+        let later = all[same[same.len() - 1 - n]]
+        if !later.theirs { ops.push(later.send.clone()) }
+    }
+    if ops.is_empty() { return .None }
+    .Some("${same.len()} words are cut off where their clips begin or end: ${std.text.join(names, ", ")}. To have them whole send these in this order, or leave out what is meant so: ${std.text.join(ops, " ")}")
+}
+
+/// 1 for a finding at the start of its clip, 0 for one at its end.
+priv fn starts(f: Finding) -> u64 { if f.send.contains("\"start\":") { 1 } else { 0 } }
 
 /// So many of the clips that have the same are named.
 priv const MOST_NAMED: u64 = 12
@@ -530,6 +554,13 @@ priv fn is_same_sound(a: picture.Sound, b: picture.Sound, from: tempo.Time, to: 
     heard * 2 > MOMENTS
 }
 
+/// The operation that a line says to send, when it is one trim.
+priv fn op_in(line: str) -> str {
+    let from = line.find("{\"do\":\"agent.trim\"") ?? return ""
+    let to = line.find("}") ?? return ""
+    line[from..to + 1].clone()
+}
+
 /// Words that an edit cut in two. Clips that go on from each other in the file cut nothing.
 priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     if look.recorded.is_empty() { return }
@@ -562,12 +593,12 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                         // No room for the whole word: it is the first clip, or one is right before it.
                         "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(later)}} to begin after it"
                     } else if start < tempo.Time.ZERO { "Move it later first, then make its start earlier with agent.trim, or start after the word" } else { "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(start)}}, or start after the word" }
-                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}." })
+                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), theirs: timeline.is_persons(c, "duration") || timeline.is_persons(c, "trimStart") || timeline.is_persons(c, "trimEnd"), word: "\"${w.text}\" at ${sec(c.start)} s", send: op_in(fix), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}." })
                 }
                 // Where a picture stands still in the word, the clip after it says so.
                 if from < closes && closes < to && !goes_on(s, file, c.end(), closes, true) && !is_held(t, file, c.end(), closes) && c.end() <= look.part.to {
                     let end = c.end().add(speed.time_between(closes, tempo.Time.seconds(w.end)))
-                    out.push(Finding { kind: "cut-word", from: c.end(), to: c.end(), clip: c.id.clone(), say: "The word \"${w.text}\" is cut off at ${sec(c.end())} s, where the clip \"${c.id}\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}, or end before the word." })
+                    out.push(Finding { kind: "cut-word", from: c.end(), to: c.end(), clip: c.id.clone(), theirs: timeline.is_persons(c, "duration") || timeline.is_persons(c, "trimStart") || timeline.is_persons(c, "trimEnd"), word: "\"${w.text}\" at ${sec(c.end())} s", send: "{\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}", say: "The word \"${w.text}\" is cut off at ${sec(c.end())} s, where the clip \"${c.id}\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}, or end before the word." })
                 }
             }
         }

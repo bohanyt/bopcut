@@ -96,7 +96,7 @@ priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
         }
         "recovery" => {
             add_hint(mut sheet, "record:told", told_line(told))
-            if flag_in(now, "retry") { add_button(mut sheet, "record:retry", "Try again", "", true) }
+            if flag_in(now, "retry") { add_button(mut sheet, "record:retry", if told == "before" { "Keep" } else { "Try again" }, "", true) }
             add_button(mut sheet, "record:file", "Save as a file", "", true)
             add_button(mut sheet, "record:discard", "Throw away", "", true)
         }

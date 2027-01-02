@@ -7,6 +7,7 @@
 //   sink.stop();                               // when it is left before its end
 
 import { VideoSampleSink } from "mediabunny";
+import { after } from "./clock.js";
 
 /** So many frames are on their way or wait to be taken. Decoders work on some at once, and hold some back that lean on later ones. */
 export const WAITING = 8;
@@ -89,12 +90,12 @@ export class LeanSink extends VideoSampleSink {
 				while (!this.#isOver && this.#ready + this.#inside >= WAITING) {
 					// Nothing to take, and the decoder has begun with all it has: it needs more before it answers.
 					if (!this.#ready && !this.#decoder.getDecodeQueueSize()) break;
-					let timer = 0;
+					let callOff = null;
 					await new Promise((done) => {
 						this.#wake = done;
-						if (!this.#ready) timer = setTimeout(done, LOOK);
+						if (!this.#ready) callOff = after(LOOK, done);
 					});
-					clearTimeout(timer);
+					callOff?.();
 				}
 				if (this.#isOver) return;
 				this.#inside++;

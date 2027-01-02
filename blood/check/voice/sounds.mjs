@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check, finish, noise, within } from "../sound/lib.mjs";
 import { zip } from "../../web/voice/files.js";
+import { linesOf, oddLines } from "../../web/voice/lines.js";
 import { judge, Listener } from "../../web/voice/listen.js";
 import { frameAt, layOut, samplesOf, wav } from "../../web/voice/track.js";
 
@@ -35,6 +36,10 @@ same("an hour of clocks that are not alike is no hole", layOut(pieces(36000, (n)
 const skipped = pieces(30);
 skipped.splice(10, 2);
 same("frames that never came are a hole", [layOut(skipped, 8000).lost, layOut(skipped, 8000).parts[10].at], [1600, 9600]);
+const kept = pieces(30);
+kept[28].samples = new Int16Array(2000).fill(29);
+kept[29].samples = new Int16Array(160).fill(30);
+same("what was kept when a page was closed reaches further than a shorter piece after it", layOut(kept, 8000).length, 24400);
 same("no pieces at all", layOut([], 8000), { parts: [], length: 0, lost: 0 });
 
 within("the frame of a moment", frameAt(pieces(30, (n) => (n % 3 ? 30 : 0)), 8000, 5e11 + 120 + 500), 3999, 4001);
@@ -97,4 +102,22 @@ try {
 	check("another program reads the zip", false, String(error.message).slice(0, 300));
 }
 check("the first file in it begins as a WAV", readFileSync(join(folder, "takes.zip")).includes("RIFF"));
+// ---- the lines of a script that is read in one go
+
+{
+	/** A take of these sounds with marks at these seconds, as `linesOf` cuts it. */
+	const lines = (parts, marks) => {
+		const samples = sound(parts);
+		const tenth = RATE / 10;
+		const all = Array.from({ length: Math.floor(samples.length / tenth) }, (_, n) => ({ frame: n * tenth, ms: 1000 + n * 100, samples: samples.subarray(n * tenth, (n + 1) * tenth) }));
+		const { parts: laid, length } = layOut(all, RATE);
+		return linesOf(marks.map(([code, at, anew]) => ({ code, ms: 1000 + at * 1000, anew })), all, { parts: laid, from: 0, to: length, rate: RATE }).map(([code, from, to]) => `${code} ${from.toFixed(1)}-${to.toFixed(1)}`);
+	};
+	const three = [[0.5, -70], [1, -20], [0.6, -70], [1, -20], [0.6, -70], [1, -20], [0.5, -70]];
+	same("a mark in each pause", lines(three, [["A01", 0], ["A02", 1.8], ["A03", 3.4]]), ["A01 0.4-1.7", "A02 2.0-3.3", "A03 3.6-4.9"]);
+	same("a key that came a little late or early takes no part of the line beside it", lines(three, [["A01", 0], ["A02", 2.4], ["A03", 2.9]]), ["A01 0.4-1.7", "A02 2.0-3.3", "A03 3.6-4.9"]);
+	same("a line in which nothing was said, and one that began anew", lines(three, [["A01", 0], ["A01", 1.8, true], ["A02", 3.4], ["A03", 5]]), ["A01 2.0-3.3", "A02 3.6-4.9"]);
+	same("lines without a pause are cut at the key", lines([[3, -20]], [["A01", 0], ["A02", 1.5]]).length, 2);
+	same("a line that took far too long or short is odd", oddLines([["A01", 0, 2], ["A02", 2, 4], ["A03", 4, 4.5], ["A04", 5, 7], ["A05", 7, 12]], () => 30), ["A03", "A05"]);
+}
 finish();

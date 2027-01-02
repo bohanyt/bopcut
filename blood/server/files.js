@@ -12,6 +12,7 @@ import { mkdir, open, readdir, readFile, realpath, rm, stat, writeFile } from "n
 import { basename, dirname, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { renameSoon } from "./disk.js";
 import { modelOf } from "./model-file.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { Refusal } from "./refusal.js";
 import { isBuilding, LARGEST } from "./buildings.js";
 import { isOtherModel, LARGEST_MODEL } from "./other-models.js";
@@ -93,7 +94,7 @@ export function tracksOf(probe) {
 export function ffprobe(path, command = process.env.BLOOD_FFPROBE || "ffprobe", read = factsOf) {
 	return new Promise((done, fail) => {
 		// No window opens for it, and one that hangs is ended.
-		execFile(command, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], { windowsHide: true, timeout: 20000, maxBuffer: 8 << 20 }, (error, out) => {
+		execFile(command, ["-v", "error", ...ONLY_MEDIA, "-print_format", "json", "-show_format", "-show_streams", path], { windowsHide: true, timeout: 20000, maxBuffer: 8 << 20 }, (error, out) => {
 			if (error?.code === "ENOENT") return done(null);
 			if (error) return fail(new Refusal("call", `"${basename(path)}" can't be read as a video, a picture or a sound.`));
 			try {
@@ -157,7 +158,7 @@ const BACK = [0, 5, 60, Infinity];
 export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD_FFMPEG || "ffmpeg", asked = process.env.BLOOD_FFPROBE || "ffprobe") {
 	const none = () => new Refusal("call", `No picture could be taken out of "${basename(path)}" at ${seconds} s.`);
 	try {
-		const read = await ran(asked, ["-v", "error", "-of", "json", "-select_streams", "v:0", "-show_entries", "format=start_time:stream=color_space,height", path], 20000);
+		const read = await ran(asked, ["-v", "error", ...ONLY_MEDIA, "-of", "json", "-select_streams", "v:0", "-show_entries", "format=start_time:stream=color_space,height", path], 20000);
 		if (read === null) return false;
 		const file = JSON.parse(read);
 		// Without a word of how its colours were written, FFmpeg takes a video for Rec. 601. The preview does
@@ -171,7 +172,7 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
 		for (const back of BACK) {
 			const from = at - back > 0 ? (at - back).toFixed(6) : "";
 			// To a second after it: pictures lie in another order in a file than they are shown in.
-			const args = ["-v", "error", "-of", "json", "-select_streams", "v:0", "-read_intervals", `${from}%${(at + 1).toFixed(6)}`];
+			const args = ["-v", "error", ...ONLY_MEDIA, "-of", "json", "-select_streams", "v:0", "-read_intervals", `${from}%${(at + 1).toFixed(6)}`];
 			args.push("-show_entries", "packet=pts_time,dts_time,flags:format=start_time,duration", path);
 			shown = pictureAt(JSON.parse(await ran(asked, args, 60000)), seconds);
 			// A jump in some files (.ts) ends between two pictures that can be read without others.
@@ -184,7 +185,7 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
 		// And by the file's own clock: older ones count wrong after a jump in some files (.ts).
 		const on = shown.after === undefined ? [] : [`select=gte(t\\,${((shown.after + shown.start) / 2 + startOf(file)).toFixed(6)})`];
 		const looks = [...on, ...colours].join();
-		const args = ["-v", "error", "-nostdin", "-y", "-copyts", "-ss", (jump + early).toFixed(6), "-i", path, ...(looks ? ["-vf", looks] : [])];
+		const args = ["-v", "error", "-nostdin", "-y", "-copyts", "-ss", (jump + early).toFixed(6), ...ONLY_MEDIA, "-i", path, ...(looks ? ["-vf", looks] : [])];
 		args.push("-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", to);
 		if ((await ran(command, args, 60000)) === null) return false;
 	} catch {
@@ -201,16 +202,16 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
  */
 export async function ffmpegVideo(path, to, command = process.env.BLOOD_FFMPEG || "ffmpeg", asked = process.env.BLOOD_FFPROBE || "ffprobe") {
 	try {
-		const read = await ran(asked, ["-v", "error", "-of", "json", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets,r_frame_rate", path], 20000);
+		const read = await ran(asked, ["-v", "error", ...ONLY_MEDIA, "-of", "json", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets,r_frame_rate", path], 20000);
 		const { nb_read_packets: frames, r_frame_rate: rate } = JSON.parse(read ?? "{}").streams?.[0] ?? {};
 		if (!(Number(frames) > 1)) return false;
 		// Its list of colours may name a clear one only to say "as before": what counts is what is seen.
 		const lowest = "format=rgba,alphaextract,signalstats,metadata=print:key=lavfi.signalstats.YMIN:file=-";
-		const seen = [...String(await ran(command, ["-v", "error", "-nostdin", "-i", path, "-vf", lowest, "-f", "null", "-"], 60000)).matchAll(/YMIN=(\d+)/g)];
+		const seen = [...String(await ran(command, ["-v", "error", "-nostdin", ...ONLY_MEDIA, "-i", path, "-vf", lowest, "-f", "null", "-"], 60000)).matchAll(/YMIN=(\d+)/g)];
 		if (!seen.length || seen.some(([, least]) => Number(least) < 255)) return false;
 		const look = `fps=${rateOf(rate) <= 50 ? rate : 50},crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`;
 		const colours = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
-		await ran(command, ["-v", "error", "-nostdin", "-y", "-i", path, "-vf", look, "-c:v", "libx264", "-crf", "14", ...colours, "-movflags", "+faststart", "-f", "mp4", to], 120000);
+		await ran(command, ["-v", "error", "-nostdin", "-y", ...ONLY_MEDIA, "-i", path, "-vf", look, "-c:v", "libx264", "-crf", "14", ...colours, "-movflags", "+faststart", "-f", "mp4", to], 120000);
 		return (await stat(to)).size > 0;
 	} catch {
 		await rm(to, { force: true }).catch(() => {});
@@ -239,7 +240,7 @@ export function kindOf(name) {
 
 export class Files {
 	#folders = [];
-	/** Folders whose files projects play, though the person did not open them here: they are in no list (older.js). */
+	/** Folders whose files projects play, though the person did not open them here: they are in no list (older.js). A project gets those of its own bin only. */
 	#used = [];
 
 	/**
@@ -271,10 +272,18 @@ export class Files {
 		return [...this.#folders];
 	}
 
-	/** Lets the files below `folder` be read where they are. */
+	/** Lets the files below `folder` be read where they are, by the projects that have them in their bin. */
 	use(folder) {
 		const path = slashes(resolve(String(folder)));
 		if (!this.#used.includes(path)) this.#used.push(path);
+	}
+
+	/** Whether there are such folders, and whether a file lies in one. */
+	get hasUsed() {
+		return this.#used.length > 0;
+	}
+	isUsed(path) {
+		return this.#used.some((folder) => below(folder, resolve(path)));
 	}
 
 	/** Opens a folder, for good. Only the person does this: no agent's call leads here. */
@@ -346,6 +355,7 @@ export class Files {
 			for (const folder of places) {
 				const at = await realpath(folder).catch(() => null);
 				if (!at || !(real === at || below(at, real))) continue;
+				if (this.#used.includes(folder) && !this.#plays(project, asked, slashes(real))) continue;
 				const about = await stat(real);
 				if (isFolder ? about.isDirectory() : about.isFile()) return slashes(real);
 				if (isFolder) throw new Refusal("call", `"${asked}" is a file. Send the folder it is in.`);
@@ -353,7 +363,7 @@ export class Files {
 			}
 			leads = true;
 		}
-		const opened = this.#folders.length ? `The opened folders are: ${this.#folders.join(", ")}.` : "No folder is opened yet: the person opens one in the editor.";
+		const opened = this.#folders.length ? `The opened folders are: ${this.#folders.join(", ")}.` : 'No folder is opened yet. Ask the person to press "Open folder" in the editor, under Media.';
 		if (leads) throw new Refusal("call", `"${asked}" is outside the folders the person opened. ${opened}`);
 		if (isFolder || isAbsolute(asked) || /[\\/]/.test(asked)) throw new Refusal("call", `There is no ${isFolder ? "folder" : "file"} "${asked}". ${opened}`);
 		// People leave the ending out, or write large what is small on the disk.
@@ -366,6 +376,11 @@ export class Files {
 		const names = (near.length ? near : there).map((one) => `"${one.name}"`);
 		const list = names.length ? ` In them: ${names.slice(0, 12).join(", ")}${names.length > 12 ? ` and ${names.length - 12} more` : ""}.` : "";
 		throw new Refusal("call", `There is no file "${asked}". ${opened}${list}`);
+	}
+
+	/** Whether the file `real`, which was asked for as `asked`, is in the bin of this project. */
+	#plays(project, asked, real) {
+		return (this.outside.kept(project, "media")?.files ?? []).some(({ path }) => path === asked || path === real);
 	}
 
 	/**

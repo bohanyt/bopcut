@@ -6,9 +6,10 @@ import { equal } from "../lib/checks.mjs";
 import { RULER } from "../lib/page.mjs";
 import { clip, simple, video } from "../lib/project.mjs";
 import { person } from "../space/made-up.mjs";
+import { camera, ground, scene } from "../space/scenes.mjs";
 import { MADE_GAME, madeJar, madeLitematic } from "../../server/tests/made-blocks.mjs";
 
-export const seconds = 320;
+export const seconds = 380;
 
 const BASE = simple([clip("v0", "Walk", video("m1"), 0, 8000)], []);
 
@@ -163,6 +164,15 @@ export default async function (page, check, { steps }) {
 			const lines = await tab.locator("#scene-hands .told").evaluate((one) => one.getClientRects()[0].height / Number.parseFloat(getComputedStyle(one).lineHeight));
 			if (lines > 2.6) throw Error(`the note has ${lines.toFixed(1)} lines`);
 			await page.look(`free-view-${style}`);
+			// Also with the longer words.
+			for (const lang of ["id", "en"]) {
+				await page.setStyle(style, lang);
+				const out = await tab.evaluate(() => {
+					const { left, right } = document.querySelector(".scene-bar").getBoundingClientRect();
+					return [...document.querySelectorAll(".scene-bar button")].filter((one) => one.checkVisibility() && (one.getBoundingClientRect().right > right + 1 || one.getBoundingClientRect().left < left - 1)).map((one) => one.ariaLabel);
+				});
+				equal(out.join(), "", `buttons that go out of the bar, ${lang}`);
+			}
 			await inBar("frame");
 			await page.wait(300);
 			equal(await arrows(), before, "arrows after the look at the clip");
@@ -254,6 +264,91 @@ export default async function (page, check, { steps }) {
 		if (!(await grabs()).includes(`aim:${at.id}`)) throw Error(`the camera is not selected: ${await grabs()}`);
 		await inBar("free");
 		await page.setStyle("plain", "en");
+	});
+
+	await check("the camera gets a keyframe of all of where it stands by one press, and one view more leaves the others", async () => {
+		const camera = () => the((one) => one.type === "graphic" && one.id.endsWith("-camera"), "the camera");
+		const value = (key) => tab.locator(`#settings .row:has(.name:text-is("${key}")) input:not([type="range"])`).first().inputValue().then(Number);
+		await select(await camera());
+		await inTab("3D");
+		await page.go(0);
+		await page.wait(200);
+		const first = await value("Camera elevation");
+		await inBar("key");
+		await page.wait(300);
+		const keyed = Object.keys((await camera()).animations ?? {});
+		equal(keyed.filter((path) => /^(transform\.position[XYZ]|params\.camera(Orbit|Elevation|Roll|Distance))$/.test(path)).length, 7, "settings with a keyframe");
+		await page.go(2);
+		await page.wait(200);
+		await page.key("Shift+F");
+		await page.wait(400);
+		const picture = await boxOf("#preview");
+		await page.drag([picture.x + picture.width * 0.5, picture.y + picture.height * 0.5], [picture.x + picture.width * 0.5 + 60, picture.y + picture.height * 0.5 + 70]);
+		await page.key("4");
+		await page.wait(500);
+		equal(await tab.locator("#scene-hands .told").isVisible(), false, "the free view after the keyframe");
+		const second = await value("Camera elevation");
+		if (Math.abs(second - first) < 3) throw Error(`it stands as before: ${first} and ${second}`);
+		await page.go(0);
+		await page.wait(200);
+		near(await value("Camera elevation"), first, "how high it stands at the first keyframe");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal(Object.keys((await camera()).animations ?? {}).length, 0, "settings with keyframes after two undos");
+	});
+
+	await check("a camera and a lamp show no settings that do nothing to them", async () => {
+		const shown = () => tab.evaluate(() => [...document.querySelectorAll("#settings .name")].filter((one) => one.checkVisibility()).map((one) => one.textContent));
+		for (const [what, one] of [["camera", await the(({ type, id }) => type === "graphic" && id.endsWith("-camera"), "the camera")], ["lamp", (await clips()).find(({ params }) => params?.lightKind === "directional" || params?.lightKind === "spot")]]) {
+			await select(one);
+			const tabs = await tab.evaluate(() => [...document.querySelectorAll("#title [role=tab]")].map((one) => one.textContent.trim()));
+			if (tabs.some((name) => /Effects|Mask/.test(name))) throw Error(`the ${what} has the tabs ${tabs}`);
+			for (const name of tabs) {
+				await inTab(name);
+				const names = await shown();
+				const useless = names.filter((name) => ["Scale", "Rotate", "Blend mode", "Mask", ...(what === "camera" ? ["Opacity"] : [])].includes(name));
+				if (useless.length) throw Error(`the ${what} has ${useless} under ${name}`);
+			}
+		}
+	});
+
+	await check("what is put into an open 3D scene begins at the playhead, and is typed further away than its slider goes", async () => {
+		const before = (await clips()).map(({ id }) => id);
+		await page.go(1);
+		await bringIn("figure.glb", person());
+		const added = (await clips()).filter(({ id }) => !before.includes(id));
+		equal(added.map(({ startTime }) => startTime).join(), "120000", "where it begins");
+		await inTab("Transform");
+		await field("Position Z", -6000);
+		near((await clips()).find(({ id }) => id === added[0].id).params["transform.positionZ"], -6000, "how far back it stands");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal((await clips()).length, before.length, "clips after two undos");
+	});
+
+	await check("on a phone that lies on its side no button of the free view covers what is said there", async () => {
+		const phone = await page.another({ hand: [844, 390], project: JSON.parse(scene([ground({ y: 110 }), camera({})], { size: [360, 640] })) });
+		try {
+			for (const lang of ["en", "id"]) {
+				await phone.setStyle("capcut", lang);
+				await phone.tab.locator('.scene-bar [data-key="free"]').tap();
+				await phone.wait(400);
+				await phone.look(`scene-bar-side-${lang}`);
+				const over = await phone.tab.evaluate(() => {
+					const box = (one) => one.getBoundingClientRect();
+					const meet = (one, other) => one.left < other.right - 1 && other.left < one.right - 1 && one.top < other.bottom - 1 && other.top < one.bottom - 1;
+					const said = ["#scene-hands .told", ".scene-bar .how"].map((one) => document.querySelector(one)).filter((one) => one.checkVisibility({ visibilityProperty: true }));
+					const buttons = [...document.querySelectorAll(".scene-bar button")].filter((one) => one.checkVisibility());
+					return { buttons: buttons.length, covered: buttons.filter((one) => said.some((text) => meet(box(one), box(text)))).map((one) => one.ariaLabel) };
+				});
+				equal(over.buttons, 7, "buttons of the free view");
+				equal(over.covered.join(), "", `buttons over what is said, ${lang}`);
+				await phone.tab.locator('.scene-bar [data-key="free"]').tap();
+				await phone.wait(300);
+			}
+		} finally {
+			await phone.close();
+		}
 	});
 
 	await check("a title gets letters in 3D with a depth, and is flat again", async () => {

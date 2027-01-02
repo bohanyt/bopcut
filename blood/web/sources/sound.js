@@ -13,9 +13,10 @@
 // its effects and those of its tracks, one node each (`web/sound`): the same graph for playing and for an export.
 
 import * as reader from "mediabunny";
+import { between, rowOf } from "../sound/between.js";
 import * as effects from "../sound/sound.js";
 import { spans, Stretch } from "../sound/stretch.js";
-import { BLOCK, Decoding, openSound } from "./blocks.js";
+import { BLOCK, Decoding, openSound, OVER } from "./blocks.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
@@ -39,6 +40,8 @@ const WAITS = 0.3;
 const WAITS_FIRST = 4;
 /** After a change, what plays within this many seconds stays as it was. */
 const SETTLED = 0.1;
+/** So many seconds the sound takes to come and to go when it is played from the middle and stopped: at once it would click. */
+const SOFTLY = 0.005;
 /** An export is mixed in pieces of this many seconds. Behind effects each starts earlier, so that they have their past. */
 const PIECE = 30;
 /** No effect remembers longer than this, in seconds. */
@@ -95,7 +98,8 @@ export class Mix {
 		this.#context ??= new AudioContext({ sampleRate: this.rate, latencyHint: "interactive" });
 		const context = this.#context;
 		if (this.#beside === null) this.#startBeside();
-		const run = { context, from: seconds, speed, base: null, next: 0, epoch: 0, feeding: false, strips: new Map(), nodes: new Set(), timer: null, out: this.#output(context) };
+		const run = { context, from: seconds, speed, base: null, next: 0, epoch: 0, feeding: false, strips: new Map(), nodes: new Set(), parts: new Map(), turn: null, timer: null, out: context.createGain() };
+		run.out.connect(this.#output(context));
 		this.#run = run;
 		if (context.state !== "running") {
 			// Without a click before it, this waits for one as long as it takes.
@@ -117,8 +121,9 @@ export class Mix {
 			const parts = (first = []);
 			const until = performance.now() + WAITS_FIRST * 1000;
 			const came = (part) => {
-				if (run.base === null) parts.push(part);
-				else if (this.#run === run && run.epoch === epoch) this.#schedule(run, [part], 0, frames);
+				const isSame = this.#run === run && run.epoch === epoch;
+				if (isSame || run.base === null) parts.push(part);
+				if (isSame && run.base !== null) this.#schedule(run, [part], 0, frames);
 			};
 			await inTime(this.#window(seconds, frames * speed, came), () => (until - performance.now()) / 1000);
 			if (this.#run !== run) return;
@@ -126,6 +131,11 @@ export class Mix {
 		// The clock starts now: this moment of the context, on a whole sample, is `seconds` of the timeline.
 		const late = Math.max(0, ...first.map(({ sound }) => [sound, ...sound.buses].reduce((sum, { settings }) => sum + effects.delay(settings), 0)));
 		run.base = Math.ceil((context.currentTime + 0.06) * this.rate + late) / this.rate;
+		if (seconds > 0) {
+			run.out.gain.setValueAtTime(0, run.base);
+			run.out.gain.linearRampToValueAtTime(1, run.base + SOFTLY);
+		}
+		run.parts.set(0, first);
 		this.#schedule(run, first, 0, frames);
 		run.next = 1;
 		run.timer = setInterval(() => this.#feed(run), 80);
@@ -151,6 +161,8 @@ export class Mix {
 				run.nodes.delete(node);
 				node.strip.filled = Math.min(node.strip.filled, node.begins);
 			}
+		// What was going to play there fades into what comes now.
+		if (run.turn?.index !== first) run.turn = { index: first, parts: run.parts.get(first) ?? [] };
 		run.next = first;
 		this.#feed(run);
 	}
@@ -187,23 +199,32 @@ export class Mix {
 		if (!run) return;
 		this.#run = null;
 		clearInterval(run.timer);
-		for (const node of run.nodes) {
+		const { currentTime } = run.context;
+		const { gain } = run.out;
+		gain.cancelScheduledValues(currentTime);
+		gain.setValueAtTime(currentTime < run.base + SOFTLY && run.from > 0 ? 0 : 1, currentTime);
+		gain.linearRampToValueAtTime(0, currentTime + SOFTLY);
+		for (const node of run.nodes)
 			try {
-				node.stop();
+				node.stop(currentTime + 2 * SOFTLY);
 			} catch {}
-			node.disconnect();
-		}
-		for (const strip of run.strips.values()) take(strip);
+		setTimeout(() => {
+			for (const node of run.nodes) node.disconnect();
+			for (const strip of run.strips.values()) take(strip);
+			run.out.disconnect();
+		}, 50);
 	}
 
 	/** It stopped a while ago: most of what was decoded goes. */
 	rest() {
 		if (this.#run) return;
-		for (const { blocks } of this.#files.values())
+		for (const { blocks, rest } of this.#files.values()) {
+			rest();
 			for (const [index, block] of [...blocks].slice(0, -KEPT_AT_REST)) {
 				block.leave();
 				blocks.delete(index);
 			}
+		}
 	}
 
 	/**
@@ -299,11 +320,30 @@ export class Mix {
 				const { epoch } = run;
 				const isSame = () => this.#run === run && run.epoch === epoch;
 				this.#foresee(run.from + (index * WINDOW + SOON) * run.speed, frames * run.speed);
-				const made = this.#window(run.from + index * WINDOW * run.speed, frames * run.speed, (part) => isSame() && this.#schedule(run, [part], index * WINDOW, frames, index));
+				const turn = run.turn?.index === index ? run.turn : null;
+				const soft = Math.round(SOFTLY * this.rate);
+				const parts = [];
+				run.parts.set(index, parts);
+				for (const old of run.parts.keys()) if (old < now - 1) run.parts.delete(old);
+				const made = this.#window(run.from + index * WINDOW * run.speed, frames * run.speed, (part) => {
+					if (!isSame()) return;
+					parts.push(part);
+					this.#schedule(run, [turn ? turned(part, ofSame(turn.parts, part), soft * run.speed) : part], index * WINDOW, frames, index);
+				});
+				if (turn)
+					made.then(() => {
+						if (!isSame()) return;
+						const gone = turn.parts.filter((part) => !ofSame(parts, part));
+						this.#schedule(run, gone.map((part) => faded(part, soft * run.speed)), index * WINDOW, frames, index);
+					});
 				await inTime(made, () => index * WINDOW - passed() - WAITS);
 				if (this.#run !== run) return;
 				// Changed meanwhile: this piece is on the list once more.
-				if (run.epoch !== epoch && run.next === index + 1) run.next = index;
+				if (isSame()) continue;
+				if (run.next === index + 1) {
+					run.next = index;
+					run.turn = turn ?? run.turn;
+				}
 			}
 			// Tracks and clips that fell silent let go of their nodes.
 			const now = run.context.currentTime;
@@ -349,7 +389,7 @@ export class Mix {
 				for (let tries = 0; tries < 3; tries++) {
 					if (this.#isClosed) return;
 					file = this.#file(sound.kind, sound.name, sound.track);
-					isThere = await this.#range(file, low - 0.02, high + 0.02, !!came);
+					isThere = await this.#range(file, low - 0.02 - OVER, high + 0.02, !!came);
 					if (this.#files.get(file.key) === file) break;
 				}
 				if (!isThere) return;
@@ -571,10 +611,12 @@ export class Mix {
 	}
 
 	/** What the worker says of a file. */
-	#heard({ key, is, index, at, left, right, why, ...facts }) {
+	#heard({ key, is, block: id, index, at, left, right, why, ...facts }) {
 		const file = [...this.#files.values()].find((one) => one.id === key);
 		if (!file) return;
-		const block = file.blocks.get(index);
+		const kept = file.blocks.get(index);
+		// Another one of that place may have been left meanwhile.
+		const block = kept?.id === id ? kept : null;
 		if (is === "part") block?.put(at, left, right ?? left);
 		else if (is === "end") block?.ends(why);
 		else if (is === "changed") this.#isOther(file);
@@ -595,12 +637,13 @@ export class Mix {
 		let file = this.#files.get(key);
 		if (!file) {
 			const worker = this.#beside || null;
-			file = { key, name, id: ++ids, worker, state: "opening", sound: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0, tell: null };
+			file = { key, name, id: ++ids, worker, state: "opening", sound: null, rate: 0, channels: 0, seconds: 0, frames: 0, over: 0, blocks: new Map(), opened: null, used: 0, tell: null };
 			file.close = () => {
 				for (const block of file.blocks.values()) block.leave();
 				if (worker) worker.postMessage({ key: file.id, does: "close" });
-				else file.sound?.input.dispose();
+				else file.sound?.close();
 			};
+			file.rest = () => (worker ? worker.postMessage({ key: file.id, does: "rest" }) : file.sound?.rest());
 			this.#files.set(key, file);
 			file.opened = (async () => {
 				try {
@@ -620,8 +663,8 @@ export class Mix {
 						file.sound = await openSound(reader, address, number, () => this.#isOther(file));
 						// A video without sound is no fault.
 						if (!file.sound) return void (file.state = "silent");
-						const { rate, channels, seconds, frames } = file.sound;
-						Object.assign(file, { rate, channels, seconds, frames });
+						const { rate, channels, seconds, frames, over } = file.sound;
+						Object.assign(file, { rate, channels, seconds, frames, over });
 					}
 					file.state = "open";
 				} catch (e) {
@@ -640,7 +683,8 @@ export class Mix {
 		if (file.state !== "open" || !(to >= from)) return false;
 		const [first, last] = [Math.max(0, Math.floor(from / BLOCK)), Math.max(0, Math.floor(to / BLOCK))];
 		const waits = [];
-		for (let i = first; i <= last; i++) waits.push(this.#block(file, i, isLive ? Math.min(file.frames, Math.ceil((to - i * BLOCK) * file.rate) + 2) : file.frames));
+		const all = file.frames + file.over;
+		for (let i = first; i <= last; i++) waits.push(this.#block(file, i, isLive ? Math.min(all, Math.ceil((to - i * BLOCK) * file.rate) + 2) : all));
 		await Promise.all(waits);
 		return true;
 	}
@@ -666,7 +710,8 @@ export class Mix {
 	}
 
 	#newBlock(file, index) {
-		const block = { left: new Float32Array(file.frames), right: new Float32Array(file.frames), there: 0, isWhole: false, waits: [] };
+		const long = file.frames + file.over;
+		const block = { id: ++ids, left: new Float32Array(long), right: new Float32Array(long), there: 0, isWhole: false, waits: [] };
 		const tell = () => (block.waits = block.waits.filter(({ count, done }) => (block.isWhole || block.there >= count ? done() : true)));
 		block.put = (at, left, right) => {
 			block.left.set(left, at);
@@ -682,11 +727,11 @@ export class Mix {
 			tell();
 		};
 		const decoding = file.worker ? null : new Decoding(file.sound, index, block);
-		block.want = (count) => (decoding ? decoding.want(count) : file.worker.postMessage({ key: file.id, does: "want", index, count }));
+		block.want = (count) => (decoding ? decoding.want(count) : file.worker.postMessage({ key: file.id, does: "want", block: block.id, index, count }));
 		// Who still waits for it gets what there is.
 		block.leave = () => {
 			if (decoding) decoding.leave();
-			else file.worker.postMessage({ key: file.id, does: "leave", index });
+			else file.worker.postMessage({ key: file.id, does: "leave", block: block.id });
 			block.isWhole = true;
 			tell();
 		};
@@ -694,7 +739,7 @@ export class Mix {
 	}
 }
 
-/** The files a worker has open are told apart by these. */
+/** The files a worker has open, and their blocks, are told apart by these. */
 let ids = 0;
 
 /** Waits for `made`, but no longer than `left()` says, in seconds: asked again when that is over, as the clock may stand. */
@@ -724,6 +769,22 @@ function trackOf(settings) {
 	return number > 0 ? number : 0;
 }
 
+/** The one of `parts` that is of the same sound. */
+const ofSame = (parts, { sound }) => parts.find((one) => one.sound.key === sound.key);
+
+/** A sound after a change, which begins as `was`, the same sound before it or nothing, and turns into itself within `count` samples. */
+function turned(part, was, count) {
+	const side = (name) => {
+		const out = part[name].slice();
+		for (let i = 0; i < count; i++) out[i] = (out[i] * i + (was?.[name][i] ?? 0) * (count - i)) / count;
+		return out;
+	};
+	return { sound: part.sound, left: side("left"), right: side("right") };
+}
+
+/** A sound that is gone after a change: it falls silent within `count` samples. */
+const faded = (part, count) => turned({ sound: part.sound, left: new Float32Array(part.left.length), right: new Float32Array(part.left.length) }, part, count);
+
 /** Takes a strip out of the mix. */
 function take(strip) {
 	strip.input.disconnect();
@@ -732,26 +793,41 @@ function take(strip) {
 
 /**
  * Writes a sound into `left` and `right`: `frames` samples from `seconds` of the timeline on, `rate` a second.
- * Between two points the place in the file and the gain run in a straight line. A sample between two of the
- * file is the curve through the four around it. False when nothing was written.
+ * Between two points the place in the file and the gain run in a straight line. What lies between two samples of the
+ * file is worked out from those around it (`between`). False when nothing was written.
  */
 function fill(file, points, seconds, frames, rate, left, right) {
-	const span = file.frames;
+	const { frames: span, over } = file;
 	let wrote = false;
 	let held = -1;
 	let block = null;
+	let before = null;
 	const at = (channel, i) => {
 		if (i < 0) return 0;
 		const b = Math.floor(i / span);
 		if (b !== held) {
 			held = b;
 			block = file.blocks.get(b) ?? null;
+			before = file.blocks.get(b - 1) ?? null;
 		}
-		return block ? (channel ? block.right : block.left)[i - b * span] : 0;
+		if (!block) return 0;
+		const place = i - b * span;
+		const sample = (channel ? block.right : block.left)[place];
+		if (place >= over || !before) return sample;
+		const gone = (channel ? before.right : before.left)[span + place];
+		return gone + ((sample - gone) * (place + 1)) / (over + 1);
 	};
-	const curve = (channel, i, f) => {
-		const [p0, p1, p2, p3] = [at(channel, i - 1), at(channel, i), at(channel, i + 1), at(channel, i + 2)];
-		return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+	const sum = (channel, first, shares, row, count) => {
+		let all = 0;
+		const inside = first - Math.floor(first / span) * span;
+		// Nearly always all of them lie in one block, away from where the one before it ends.
+		if (first >= 0 && inside >= over && inside + count <= span) {
+			at(channel, first);
+			if (!block) return 0;
+			const side = channel ? block.right : block.left;
+			for (let k = 0; k < count; k++) all += side[inside + k] * shares[row + k];
+		} else for (let k = 0; k < count; k++) all += at(channel, first + k) * shares[row + k];
+		return all;
 	};
 	for (let p = 3; p < points.length; p += 3) {
 		const [t0, g0, m0, t1, g1, m1] = [points[p - 3], points[p - 2], points[p - 1], points[p], points[p + 1], points[p + 2]];
@@ -759,14 +835,23 @@ function fill(file, points, seconds, frames, rate, left, right) {
 		const first = Math.max(0, Math.ceil((t0 - seconds) * rate - 1e-9));
 		const last = Math.min(frames, Math.ceil((t1 - seconds) * rate - 1e-9));
 		if (g0 === 0 && g1 === 0) continue;
+		const every = Math.abs((m1 - m0) / (t1 - t0)) * (file.rate / rate);
+		const isWhole = every < 1.001;
+		const { half, shares } = between(every);
 		for (let k = first; k < last; k++) {
 			const share = (seconds + k / rate - t0) / (t1 - t0);
 			const place = (m0 + (m1 - m0) * share) * file.rate;
 			const whole = Math.floor(place + 1e-7);
 			const part = Math.max(0, place - whole);
 			const gain = g0 + (g1 - g0) * share;
-			left[k] = gain * (part < 1e-6 ? at(0, whole) : curve(0, whole, part));
-			right[k] = gain * (part < 1e-6 ? at(1, whole) : curve(1, whole, part));
+			if (isWhole && part < 1e-6) {
+				left[k] = gain * at(0, whole);
+				right[k] = gain * at(1, whole);
+			} else {
+				const row = rowOf(part, half);
+				left[k] = gain * sum(0, whole - half + 1, shares, row, 2 * half);
+				right[k] = gain * sum(1, whole - half + 1, shares, row, 2 * half);
+			}
 			wrote = true;
 		}
 	}

@@ -106,6 +106,7 @@ priv fn Editor.arrive(mut s: Editor, playhead: i64) {
     s.tour = []
     s.tour_back = .None
     s.picked.clear()
+    s.lasso = .None
     s.noted = .None
     s.stale = true
     s.look()

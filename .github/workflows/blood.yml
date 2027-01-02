@@ -117,6 +117,10 @@ jobs:
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
 
+      # It compares a film with one four times as long, so the speed of the machine does not matter.
+      - name: Compare how the work of an edit grows with the film
+        run: CORE_WASM="$RUNNER_TEMP/steps.wasm" node check/long/growth.mjs
+
       - name: Keep the module
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -204,13 +208,13 @@ jobs:
           - part: server
             subjects: film cameras hearing models parts motions phone-film
           - part: daily
-            subjects: daily-film stills lottie waved marks fonts
+            subjects: daily-film stills lottie waved marks fonts away
           - part: soundwork
             subjects: soundwork dropped stored heard-words weak
           - part: upright
-            subjects: upright together-film from-link titles
+            subjects: upright together-film from-link titles shortest
           - part: alone
-            subjects: alone kept kept-list
+            subjects: alone kept kept-list scrub
           - part: website
             subjects: visitor large
           - part: newcomer

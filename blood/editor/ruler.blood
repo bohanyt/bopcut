@@ -2,7 +2,7 @@
 namespace editor
 
 /// What two times on the ruler can be apart, in tenths of a second.
-const TICKS: [i64; 15] = [1, 2, 5, 10, 20, 50, 100, 150, 300, 600, 1200, 3000, 6000, 18000, 36000]
+const TICKS: [i64; 17] = [1, 2, 5, 10, 20, 50, 100, 150, 300, 600, 1200, 3000, 6000, 18000, 36000, 72000, 144000]
 /// The least room for one time, in points.
 const LABEL_W: f32 = 76.0
 
@@ -15,6 +15,8 @@ fn Editor.ruler_step(s: Editor) -> i64 {
 /// The least room for a time and for a mark between two, on a ruler that has marks.
 const FAR_LABEL: f32 = 120.0
 const NEAR_MARK: f32 = 18.0
+/// A time stands beside its mark: the grip of the playhead there leaves it in view.
+const OFF_MARK: f32 = 8.0
 /// How many of something two of them can be apart: of frames, then of seconds, then of minutes. After that it is an hour.
 const APART: [i64; 7] = [1, 2, 3, 5, 10, 15, 30]
 const MINUTE: i64 = 60 * SECOND
@@ -22,7 +24,7 @@ const MINUTE: i64 = 60 * SECOND
 /// How wide a stretch of time is, in points.
 fn Editor.points(s: Editor, ticks: i64) -> f32 { ticks.to_f32() / SECOND.to_f32() * s.pps() }
 
-/// The time between two labels and between two marks. Every label stands where a mark would.
+/// The time between two labels and between two marks. Every label stands beside a mark.
 fn Editor.fine_steps(s: Editor) -> (i64, i64) {
     let frame = std.num.max(s.work.project.settings.fps.grid().frame().ticks, 1)
     // A time at every single frame says too much.
@@ -31,7 +33,7 @@ fn Editor.fine_steps(s: Editor) -> (i64, i64) {
 }
 
 /// The shortest step from `least` on that is so many points wide and goes into `whole`, or that itself. 0 is no whole: then
-/// it is an hour at most.
+/// it is an hour, or two where an hour has no room for a time.
 priv fn Editor.step_of(s: Editor, room: f32, frame: i64, whole: i64, least: i64) -> i64 {
     for unit in [frame, SECOND, MINUTE] {
         for n in APART {
@@ -41,7 +43,8 @@ priv fn Editor.step_of(s: Editor, room: f32, frame: i64, whole: i64, least: i64)
             if step >= least && whole % step == 0 && s.points(step) >= room { return step }
         }
     }
-    if whole == 0 { 60 * MINUTE } else { whole }
+    if whole != 0 { return whole }
+    if s.points(60 * MINUTE) >= LABEL_W { 60 * MINUTE } else { 120 * MINUTE }
 }
 
 priv fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
@@ -52,6 +55,12 @@ fn Editor.label_at(s: Editor, at: i64) -> str {
     let all = at / SECOND
     let rest = "${two_digits(all / 60 % 60)}:${two_digits(all % 60)}"
     if all >= 3600 { "${two_digits(all / 3600)}:$rest" } else { rest }
+}
+
+/// Whether a mark at this time would run through the time that stands beside the mark before it.
+priv fn Editor.under_time(s: Editor, at: i64, label: i64) -> bool {
+    let past = at % label
+    past > 0 && s.points(past) < OFF_MARK + s.wide_time(s.label_at(at - past), s.theme.tick_text) + 2.0
 }
 
 /// Times with short marks between them. Below them is the row of the notes.
@@ -65,7 +74,7 @@ priv fn draw_fine_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
             let k = std.num.max((s.scroll + mark - 1) / mark, 0)
             v.spacer("lead", px(s.x_of(k * mark)), .Fill)
             while s.x_of(k * mark) < w {
-                v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: px(6.0) }) { mut v => if k * mark % label != 0 { v.rect("mark", ui.Box { w: px(1.0), h: .Fill, style: line }) } }
+                v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: px(6.0) }) { mut v => if !s.under_time(k * mark, label) { v.rect("mark", ui.Box { w: px(1.0), h: .Fill, style: line }) } }
                 k += 1
             }
         }
@@ -76,7 +85,10 @@ priv fn draw_fine_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
             if s.x_of(k * label) < 0.0 { k += 1 }
             v.spacer("lead", px(s.x_of(k * label)), .Fill)
             while s.x_of(k * label) < w {
-                v.row_ix(k.to_u64(), ui.Box { w: px(gap), h: px(th.tick_text.size + 5.0) }) { mut v => say_time(s, mut v, "at", s.label_at(k * label), th.tick_text, gap - 6.0) }
+                v.row_ix(k.to_u64(), ui.Box { w: px(gap), h: px(th.tick_text.size + 5.0) }) { mut v =>
+                    v.spacer("beside", px(OFF_MARK), .Fill)
+                    say_time(s, mut v, "at", s.label_at(k * label), th.tick_text, gap - 6.0 - OFF_MARK)
+                }
                 k += 1
             }
         }

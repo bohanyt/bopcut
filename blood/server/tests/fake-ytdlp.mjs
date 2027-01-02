@@ -11,6 +11,7 @@ const fail = (why) => {
 	process.exit(1);
 };
 const what = url.pathname.slice(1);
+if (Object.keys(process.env).some((name) => /^no_proxy$/i.test(name))) fail("it may go around the proxy");
 if (args.includes("--simulate")) {
 	// As yt-dlp does: it reads the cookies first, and then looks at the link.
 	const has = { firefox: "Extracted 1234 cookies from firefox", chrome: "Extracted 9 cookies from chrome (9 could not be decrypted)" }[after("--cookies-from-browser")];

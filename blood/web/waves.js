@@ -44,6 +44,13 @@ class Wave {
 		this.count = size;
 	}
 
+	/** Nothing is known of it any more. */
+	empty() {
+		this.#tops.fill(0);
+		this.#few.fill(0);
+		Object.assign(this, { count: 0, whole: false, error: "" });
+	}
+
 	/** Whether all there is to know up to a second is known. */
 	reaches(second) {
 		return this.whole || second * TOPS < this.count;
@@ -100,6 +107,16 @@ export function waveOf(source, name, track = 0) {
 	waiting.push(wave);
 	next();
 	return wave;
+}
+
+/** The server is heard again: what could not be listened to meanwhile is listened to now. */
+export function wavesAgain() {
+	for (const wave of waves.values()) {
+		if (!wave.error) continue;
+		wave.empty();
+		waiting.push(wave);
+	}
+	next();
 }
 
 /** Calls `listener(wave)` when more of one is known. */

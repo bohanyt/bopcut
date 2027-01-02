@@ -1,6 +1,10 @@
 # What the server gives with a message of this package: see server/wants.js.
 # When somebody speaks, for music that makes way without captions.
 duck, tighten: spoken
+# Which line of the script is said where: in the new recording, and in the voice that is there.
+script: spoken, script, facts
+# A caption finds its words again when another take plays.
+choose_take: spoken
 # The sounds of the project, for the bin.
 # Whether the person has a program of their own that takes a voice apart.
 press: tools

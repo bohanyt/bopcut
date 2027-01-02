@@ -206,6 +206,11 @@ export default async function (page, check) {
 		await settle("bopcut");
 		await page.press("Text", "#tabs");
 		await page.press("Captions", "#bin-places");
+		const inView = (button) => {
+			const { x, y, width, height } = button.getBoundingClientRect();
+			return document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button") === button;
+		};
+		equal(await tab.locator('#bin [data-key="caption"]').evaluate(inView), true, "the button that makes them is in view");
 		const tile = tab.locator('#bin .sample[data-key="wear:Box"]');
 		await tile.scrollIntoViewIfNeeded();
 		await tile.click();

@@ -74,6 +74,13 @@ export class Shelf {
 	}
 }
 
+/** Whether two lists of points are the same. */
+function areEqual(one, other) {
+	const [a, b] = [one, other].map(({ buffer }) => new Uint32Array(buffer));
+	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+	return true;
+}
+
 let made = 0;
 
 export class Flats {
@@ -117,9 +124,11 @@ export class Flats {
 	 * `flat` draws it in place of the player, and it stays `longer` frames.
 	 */
 	picture(name, layer, frame, scale, key, isLive, flat = this.#given.flat, longer = 0) {
-		const { exact, arrived } = this.#given;
+		const { exact } = this.#given;
+		// A picture or a text by itself is the same one whatever frames of videos come: in a scene with a video that is each time.
+		const came = this.#given.arrived(!isLive && layer.source !== "scene");
 		const entry = this.#shelf.take(name, key, () => ({ id: ++made, key: null, stamp: 0, arrived: -1, keep: null, context: null, bytes: null, read: null, isStale: false, isUsed: false, isSet: false, picture: { take: () => this.#image(entry), version: "", size: [0, 0], used: () => (entry.isUsed = true) }, versions: 0, isGone: false }), longer);
-		const isSame = entry.key === key && entry.arrived === arrived();
+		const isSame = entry.key === key && entry.arrived === came;
 		const isFresh = isSame && !(isLive && (!exact || entry.isUsed));
 		if (isFresh && (!this.#isRead || entry.bytes)) return entry.picture;
 		if (isFresh && entry.read) return null;
@@ -130,7 +139,7 @@ export class Flats {
 		}
 		entry.keep = drawn;
 		entry.key = key;
-		entry.arrived = arrived();
+		entry.arrived = came;
 		entry.isUsed = false;
 		if (!this.#isRead) {
 			this.#renew(entry, drawn.width, drawn.height);
@@ -189,7 +198,7 @@ export class Flats {
 				const data = new Uint8Array(width * height * 4);
 				for (let y = 0; y < height; y++) data.set(from.subarray(y * row, y * row + width * 4), y * width * 4);
 				const { bytes } = entry;
-				const isSame = bytes && bytes.width === width && bytes.height === height && bytes.data.every((x, i) => x === data[i]);
+				const isSame = bytes && bytes.width === width && bytes.height === height && areEqual(bytes.data, data);
 				if (!isSame) {
 					entry.bytes = { data, width, height };
 					this.#renew(entry, across, down);

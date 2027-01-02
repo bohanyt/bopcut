@@ -1,0 +1,80 @@
+/// Which words of a recording say which line: written by hand, with the right answer.
+namespace sound
+
+/// A recording of these words, half a second each, with a second of silence for a "|".
+priv fn read_out(text: str) -> Vec<FileWord> {
+    let out: Vec<FileWord> = []
+    let at: f64 = 0.0
+    for word in std.text.split(text, " ") {
+        if word == "|" { at += 1.0 } else {
+            let text = word.clone()
+            for key in words_in(word) {
+                out.push(FileWord { key: key.clone(), text, from: at, to: at + 0.4 })
+                text = ""
+            }
+            at += 0.5
+        }
+    }
+    out
+}
+
+/// What is found, as "line: its words", then what was said again and what was said besides.
+priv fn matched(lines: Vec<str>, text: str) -> str {
+    let heard = read_out(text)
+    let found = try match_lines(lines, heard)
+    let .Ok(m) = found else { return "refused" }
+    let out: Vec<str> = ["${r.line + 1}: ${said_between(heard, r.first, r.last)}" for r in m.readings]
+    if !m.again.is_empty() { out.push("again ${std.text.join(["${k + 1}" for k in m.again], " ")}") }
+    for x in m.besides { out.push("besides: ${said_between(heard, x.first, x.last)}") }
+    std.text.join(out, "; ")
+}
+
+priv const CATS: [str; 3] = ["Cats sleep all day long.", "Why do they do that?", "Because hunting makes them tired."]
+priv fn cat_lines() -> Vec<str> { [CATS[0].clone(), CATS[1].clone(), CATS[2].clone()] }
+
+test "each line gets its words, also when some are heard otherwise" {
+    assert matched(cat_lines(), "cats sleep all day long | why do they do that | because hunting makes them tired") == "1: cats sleep all day long; 2: why do they do that; 3: because hunting makes them tired"
+    assert matched(cat_lines(), "gets sleep all day long why do they do this because huntin makes them tired") == "1: gets sleep all day long; 2: why do they do this; 3: because huntin makes them tired"
+    assert matched(["Website-nya siap.", "Éclair, s'il vous plaît!"], "website nya siap | éclair s'il vous plaît") == "1: website nya siap; 2: éclair s'il vous plaît"
+}
+
+test "the last whole reading of a line counts" {
+    assert matched(cat_lines(), "cats sleep all | cats sleep all day long | why do they do that | because hunting makes them tired") == "1: cats sleep all day long; 2: why do they do that; 3: because hunting makes them tired; again 1"
+    assert matched(cat_lines(), "cats sleep all day long | cats sleep all day long | why do they do that | because hunting makes them tired | why do they do that") == "1: cats sleep all day long; 2: why do they do that; 3: because hunting makes them tired; again 1 2"
+    // The second one broke off.
+    assert matched(cat_lines(), "cats sleep all day long | why do they do that | because hunting makes them tired | because hunting") == "1: cats sleep all day long; 2: why do they do that; 3: because hunting makes them tired; again 3"
+    let heard = read_out("why do they do that | why do they do that")
+    let m = match_lines(["Why do they do that?"], heard)?
+    assert m.readings.len() == 1 && m.readings[0].first == 5
+}
+
+test "what is left out, added, or in another order is told and not guessed" {
+    assert matched(cat_lines(), "cats sleep all day long | because hunting makes them tired") == "1: cats sleep all day long; 3: because hunting makes them tired"
+    assert matched(cat_lines(), "cats sleep all day long | wait somebody is at the door | why do they do that") == "1: cats sleep all day long; 2: why do they do that; besides: wait somebody is at the door"
+    assert matched(cat_lines(), "because hunting makes them tired | cats sleep all day long | why do they do that") == "1: cats sleep all day long; 2: why do they do that; 3: because hunting makes them tired"
+    assert matched(cat_lines(), "this is about something else entirely and nobody knows what") == "besides: this is about something else entirely and nobody knows what"
+    assert matched(cat_lines(), "") == ""
+    assert matched([], "cats sleep") == "besides: cats sleep"
+}
+
+test "a line that lacks its last word is told, however long it is" {
+    for (text, is_told) in [("the old cat sleeps all day long under the tree", false), ("the old cat sleeps all day long under the | tree", false), ("the old cat sleeps all day long under the", true), ("the old cat sleeps all long under the tree", false)] {
+        let m = match_lines(["The old cat sleeps all day long under the tree."], read_out(text))?
+        assert m.readings.len() == 1 && m.readings[0].misread == is_told
+    }
+}
+
+test "a line takes the silence around its words, and no part of another word" {
+    let heard: Vec<FileWord> = [FileWord { key: "so", text: "so", from: 1.0, to: 1.4 }, FileWord { key: "yes", text: "yes", from: 1.45, to: 2.0 }]
+    assert span_of(Reading { line: 0, first: 0, last: 0, cover: 1.0 }, heard, 2.05) == (0.94, 1.45)
+    assert span_of(Reading { line: 0, first: 1, last: 1, cover: 1.0 }, heard, 2.05) == (1.4, 2.05)
+}
+
+test "a script of two hundred lines is found in one recording" {
+    let words: [str; 12] = ["river", "stone", "garden", "window", "yellow", "never", "morning", "bridge", "silver", "winter", "market", "candle"]
+    let lines: Vec<str> = [std.text.join([words[(k * 7 + i * i * 5 + k / 12 * i) % 12].clone() for i in 0..8], " ") for k in 0..200]
+    let heard = read_out(std.text.join(lines, " | "))
+    let m = match_lines(lines, heard)?
+    assert m.readings.len() == 200 && m.besides.is_empty()
+    for k in 0..200 { assert m.readings[k].line == k && m.readings[k].first == k * 8 && m.readings[k].last == k * 8 + 7 }
+}

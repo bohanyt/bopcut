@@ -127,7 +127,7 @@ priv fn draw_to(mut r: Reel, mut line: Line, now: Point) {
     line.last = now
 }
 
-priv fn point_of(s: picture.Sound, time: f64) -> Point { Point { time, gain: s.gain_at(time), media: s.source_at(time) } }
+priv fn point_of(s: picture.Sound, time: f64) -> Point { Point { time, gain: s.heard_at(time), media: s.source_at(time) } }
 
 priv fn write_point(mut r: Reel, p: Point) {
     let row = rows(mut r, POINTS, 1)

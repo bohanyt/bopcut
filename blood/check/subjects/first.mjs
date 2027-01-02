@@ -196,10 +196,23 @@ export default async function (page, check) {
 			await page.look("goes-on");
 		});
 
+		await check("on a phone the tabs of the first page stay where they are when one is pressed", async () => {
+			const before = tab.viewportSize();
+			await tab.setViewportSize({ width: 390, height: 844 });
+			await tab.goto(home);
+			const tops = [];
+			for (const name of ["Projects", "From the agent", "Setup"]) {
+				await page.press(name);
+				await page.wait(200);
+				tops.push((await tab.locator('#tabs [role="tab"]').first().boundingBox()).y);
+			}
+			await tab.setViewportSize(before);
+			equal(new Set(tops).size, 1, `places of the tabs: ${tops.join(", ")}`);
+		});
 		await check("the first page says how an AI gets in, with this editor's own address", async () => {
 			await tab.goto(home);
 			await page.press("From the agent");
-			await page.press("Let an AI edit too");
+			await page.press("Connect your AI");
 			await tab.locator("#connect").waitFor();
 			const address = `${editor.at}/agent/mcp`;
 			await tab.locator("#connect .copy button").nth(1).click();
@@ -222,7 +235,7 @@ export default async function (page, check) {
 			await tab.evaluate(() => localStorage.setItem("editor.settings", '{"lang":"id"}'));
 			await tab.reload();
 			await page.press("Dari AI");
-			equal(await tab.locator("#ai").textContent(), "Biar AI ikut mengedit", "a button");
+			equal(await tab.locator("#ai").textContent(), "Hubungkan AI kamu", "a button");
 			await tab.evaluate(() => {
 				const dataTransfer = new DataTransfer();
 				dataTransfer.items.add(new File(["no model at all"], "cat.glb"));
