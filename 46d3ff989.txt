@@ -13,3 +13,4 @@ green native picture text 13s
 green page test 2s
 green subject menu 10s
 green subject daily 27s
+green scripts 54s
