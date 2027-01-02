@@ -24,5 +24,6 @@ green host 26s
 green subject finish 19s
 green subject fonts 52s
 green host: contracts, crash, tests of the features 151s
+green server on the real module 299s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-long, blood-measure, blood-voice
