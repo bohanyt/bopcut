@@ -1,4 +1,4 @@
-try-w10-shots 588a6c38b979c879d656f1222b5c1d156901fe46 running 2027-01-02T05:51:59Z -
+try-w10-shots 588a6c38b979c879d656f1222b5c1d156901fe46 red 2027-01-02T05:51:59Z 2027-01-02T06:04:03Z
 green check 7s
 green packages beside the page 0s
 green native moments timeline 49s
@@ -56,4 +56,5 @@ red sources long 162s
     | ok     its sound is as long and as loud as the project says: 180.020 s, level 0.0892, 36 clicks
     | ok     nothing failed unseen
     | 1 failed
-not run (time): subject cards, space smooth, subject lines, subject files, subject sounds, gpu draw, subject start, space film, space model, space letters, space answer, space acted, subject film, space characters, space joints, subject fonts, subject long, subject graphics, subject pictures, gpu player, space film3d, subject first, space still, space building, subject like, space space, sources process
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+not run (time): subject cards, space smooth, subject lines, subject files, subject sounds, gpu draw, subject start, space film, space model, space letters, space answer, space acted, subject film, space characters, space joints, subject fonts, subject long, subject graphics, subject pictures, gpu player, space film3d, subject first, space still, space building, subject like, space space, sources process, sources hour, sources light (cut off)
