@@ -216,9 +216,11 @@ export class Mix {
 			const run = { context, from: (begin - lead) / rate, speed: 1, strips: new Map(), nodes: new Set(), out: context.destination, base: EARLY / rate };
 			if (past > 0) await this.#ready(run);
 			// A second at a time is taken from the files and put on its place in the piece.
-			for (let at = begin - lead; at < end; at += rate) {
+			// Effects that come late hear what follows the piece, or its last samples would not fit the first of the next.
+			const until = end + (run.hasEffects ? EARLY : 0);
+			for (let at = begin - lead; at < until; at += rate) {
 				if (signal?.aborted) throw signal.reason ?? new DOMException("Stopped", "AbortError");
-				const frames = Math.min(rate, end - at);
+				const frames = Math.min(rate, until - at);
 				const parts = await this.#window(at / rate, frames);
 				this.#schedule(run, parts, (at - (begin - lead)) / rate, frames);
 			}

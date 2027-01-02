@@ -125,7 +125,7 @@ report.offline = (c) =>
 report.middle = (c) =>
 	limited(
 		(async () => {
-			const whole = await offline(mixOf(c), 0, c.to);
+			const whole = await offline(mixOf(c), 0, c.wholeTo ?? c.to);
 			const part = await offline(mixOf(c), c.from, c.to);
 			const skip = Math.round(c.from * RATE);
 			let [worst, loudest] = [0, 0];

@@ -129,6 +129,10 @@ try {
 	const part = await offline({ sounds: [{ clip: "c1", name: "long.wav", amp: AMP, points: [[0, 1, 0], [65, 1, 65]] }], from: 40.5, to: 42, measures: [{ kind: "tones", from: 40.5, to: 42 }] });
 	t.check(part.frames === 72000 && part.measures[0] < 3e-4, "a stretch from the middle is that stretch", `${part.frames} samples, ${part.measures[0].toExponential(1)} off`);
 
+	// Saturation comes late: its last samples need what follows them. The part ends where the tone is high.
+	const ending = await tab.evaluate((x) => window.check.middle(x), { sounds: [tone([[0, 1, 0], [2, 1, 2]], { settings: { satOn: true, satDrive: 18 } })], from: 0.3, to: 0.3 + 48027 / 48000, wholeTo: 2 });
+	t.check(ending.worst < 1e-5 && ending.loudest > 0.05, "a part that ends in the middle of a tone is right to its last sample, also behind saturation", `at most ${ending.worst.toExponential(1)} apart`);
+
 	// Playing for real: what goes to the loudspeaker is the mix an export gets, and the clock is the sound's.
 	// Six times, since it runs by the clock: each must be right.
 	for (let round = 0; round < 6; round++) {
