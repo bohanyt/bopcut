@@ -89,7 +89,7 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
     if !ids.any({ id => if s.clip(id) is .Some(c) { animation.is_text(c) } else { true } }) {
         for x in CUTS {
             let side = x.0.clone()
-            sheet.number("crop:${side}", x.1, x.2, animation.same_number(s, ids) { c => cut_now(c, side) }, SHARE)
+            sheet.shared("crop:${side}", x.1, x.2, animation.same_number(s, ids) { c => cut_now(c, side) }, SHARE)
         }
         if ids.any({ id => if s.clip(id) is .Some(c) { crop_of(c).is_some() } else { false } }) { sheet.button("uncrop", "Reset crop", "Lepas crop", true) }
     }
@@ -254,7 +254,7 @@ priv fn cut_now(c: project.Clip, side: str) -> f64 {
 }
 
 priv fn pace_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
-    sheet.number("speed", "Speed", "Kecepatan", animation.same_number(s, ids) { c => retime_of(c).rate }, RATE)
+    sheet.shared("speed", "Speed", "Kecepatan", animation.same_number(s, ids) { c => retime_of(c).rate }, RATE)
     if ids.any({ id => if s.clip(id) is .Some(c) { picture.is_too_fast_to_hear(c) } else { false } }) { sheet.hint("speedSound", "No sound where it is faster than 6x", "Tanpa suara di bagian yang lebih cepat dari 6x") }
     let has_ramp = ids.any({ id => if s.clip(id) is .Some(c) { !retime_of(c).points.is_empty() } else { false } })
     let list: Vec<animation.Item> = [animation.item(x.0, x.1, x.2) for x in RAMPS]

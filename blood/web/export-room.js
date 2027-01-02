@@ -17,12 +17,13 @@ const COPIED = 10 * 60e3;
 export async function ownFile(bytes, ending) {
 	if (!(bytes >= large.from)) return null;
 	try {
-		const { quota = 0, usage = 0 } = await navigator.storage.estimate();
-		if (quota - usage < 1.5 * bytes) return null;
 		const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create: true });
 		const there = [];
 		for await (const name of folder.keys()) there.push(name);
 		for (const name of there) if (Date.now() - Number.parseInt(name, 10) > OLD) await folder.removeEntry(name).catch(() => {});
+		// Only now is it known how much room there is: those could have been what fills it.
+		const { quota = 0, usage = 0 } = await navigator.storage.estimate();
+		if (quota - usage < 1.5 * bytes) return null;
 		const name = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ending}`;
 		const file = await folder.getFileHandle(name, { create: true });
 		const drop = () => folder.removeEntry(name).catch(() => {});

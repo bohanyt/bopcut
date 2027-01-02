@@ -17,6 +17,8 @@ pub struct Changed {
     pub fields: Vec<Difference>
     /// "waits" while a note asks the person about it, "kept" when they said yes to one.
     pub asked: str
+    /// The scene that a compound clip shows, or "".
+    pub shows: str
 }
 
 /// A setting that is different: its name, and both values in few letters. The same twice: only its insides changed.
@@ -42,18 +44,28 @@ priv fn changed_clips(old: project.Project, new: project.Project) -> Vec<Changed
                 let along = went_with(before, s, closes, was.to_owned(), c.to_owned())
                 for x in clip_differences(was.to_owned(), c.to_owned()) { if x.name != "start" || !along { fields.push(x.clone()) } }
                 if fields.is_empty() { continue }
+                // Another clip went by it, and it can only go back with that one.
+                if closes && fields.len() == 1 && fields[0].name == "start" && stands_still(new, before, s.id, id) { continue }
             }
-            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how, kind: c.content.kind().to_owned(), name: called(c), from: c.start.ticks, to: c.end().ticks, fields: move fields, asked: asked_about(s, id) })
+            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how, kind: c.content.kind().to_owned(), name: called(c), from: c.start.ticks, to: c.end().ticks, fields: move fields, asked: asked_about(s, id), shows: shown_by(c) })
         }
         for id in clips_of(before) {
             if s.clip(id).is_some() { continue }
             let .Some(c) = before.clip(id) else { continue }
             let from = timeline.stands_at(before, s, c.start)
-            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how: "gone", kind: c.content.kind().to_owned(), name: called(c), from: from.ticks, to: from.add(c.duration).ticks, fields: [], asked: asked_about(s, id) })
+            out.push(Changed { scene: s.id.clone(), clip: id.clone(), how: "gone", kind: c.content.kind().to_owned(), name: called(c), from: from.ticks, to: from.add(c.duration).ticks, fields: [], asked: asked_about(s, id), shows: shown_by(c) })
         }
     }
     out
 }
+
+/// Whether nothing is left to do to have the clip where it was among the others.
+priv fn stands_still(p: project.Project, before: project.Scene, scene: str, id: str) -> bool {
+    let how = timeline.How { by: .Person, ..timeline.How.of(p) }
+    match try way_back(p, how, before, scene, id) { .Ok(edits) => edits.is_empty(), .Err(_) => false }
+}
+
+priv fn shown_by(c: project.Clip) -> str { if c.content is .Compound { scene, .. } { scene.clone() } else { "" } }
 
 /// The words of a clip, or else its name.
 priv fn called(c: project.Clip) -> str {
@@ -115,8 +127,17 @@ priv fn put_clip_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     if how.by == .Agent && !how.over {
         if s.clip(id) is .Some(c) { if timeline.is_kept(c) { fail stop("A person changed \"${id}\" too. Leave it, or send \"over\":true when they asked for it.") } }
     }
+    let edits = way_back(p, how, before, scene, id)?
+    let v = feature.Values.new()
+    v.text("clip", id)
+    step("Undo one change", move edits, v)?
+}
+
+/// What makes the clip `id` of `scene` what it is in `before`. Nothing when it is so already.
+priv fn way_back(p: project.Project, how: timeline.How, before: project.Scene, scene: str, id: str) -> Vec<project.Edit> fails { Stop } {
     let work = Chain { c: project.Client.alone(p.clone()) }
     let ids = timeline.Ids.new("back")
+    let s = p.scene(scene) ?? fail stop(NO_SCENE)
     let first = timeline.put_back(s, how, mut ids, before, id) catch { why => fail stop(why.message()) }
     chain_on(mut work, first)?
     if before.clip(id) is .Some(was) {
@@ -132,9 +153,7 @@ priv fn put_clip_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
         whole.masks = was.masks.clone()
         if clip_text(whole.clone()) != clip_text(now.to_owned()) { chain_on(mut work, [.In { scene: scene.clone(), edit: .ReplaceClip { id: id.clone(), clip: Box.new(move whole) } }])? }
     }
-    let v = feature.Values.new()
-    v.text("clip", id)
-    step("Undo one change", work.edits.clone(), v)?
+    work.edits.clone()
 }
 
 /// Edits one after another, each worked out from what the ones before it leave.

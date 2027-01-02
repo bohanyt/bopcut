@@ -84,7 +84,8 @@ test "on its side too the picture that somebody types on gets what the keyboard 
     p.tell("{\"kind\":\"writes\",\"on\":true}")
     let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
     let .Some(player) = p.win.surface(editor.PLAYER_SLOT) else { assert false; return }
-    assert preview.rect.h > 130.0 && preview.rect.y + preview.rect.h <= player.rect.y && player.rect.y + player.rect.h == 190.0
+    // All but the row under it and the edge around it. With the header there it would be 44 points less.
+    assert preview.rect.h > 120.0 && preview.rect.y + preview.rect.h <= player.rect.y && player.rect.y + player.rect.h == 190.0
     p.tell("{\"kind\":\"writes\",\"on\":false}")
     p.tell(hands(true, true))
     assert p.win.surface(editor.BAR_SLOT) is .Some(_)

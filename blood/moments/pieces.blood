@@ -27,7 +27,7 @@ priv fn clip_for(s: project.Scene, g: Goal) -> Option<project.Clip> {
 }
 
 /// What a cut sets anew at the ends of both parts: that differs between them without anybody having changed it.
-priv fn is_of_an_end(key: str) -> bool { key == "fadeIn" || key == "fadeOut" || key.starts_with("animation.") || key.starts_with("steady.") }
+priv fn is_of_an_end(key: str) -> bool { key.starts_with("fadeIn") || key.starts_with("fadeOut") || key.starts_with("animation.") || key.starts_with("steady.") }
 
 priv fn has_all(a: project.Params, b: project.Params) -> bool {
     for e in a.entries_view() {
@@ -102,8 +102,13 @@ priv fn place_of(s: project.Scene, old: project.Clip) -> Place {
     out.whole.trim_start = first.trim_start
     out.whole.trim_end = last.trim_end
     // How it comes and goes is on the parts at its ends.
-    for e in first.params.entries_view() { if e.key == "fadeIn" || e.key.starts_with("animation.in") { out.whole.params.set(e.key, e.value.clone()) } }
-    for e in last.params.entries_view() { if e.key == "fadeOut" || e.key.starts_with("animation.out") { out.whole.params.set(e.key, e.value.clone()) } }
+    for e in first.params.entries_view() { if e.key.starts_with("fadeIn") || e.key.starts_with("animation.in") { out.whole.params.set(e.key, e.value.clone()) } }
+    for e in last.params.entries_view() { if e.key.starts_with("fadeOut") || e.key.starts_with("animation.out") { out.whole.params.set(e.key, e.value.clone()) } }
+    // What a cut left of a fade goes with the cut.
+    for key in ["fadeIn.cut", "fadeOut.cut"] {
+        let own = if key == "fadeIn.cut" { first.params.get_view(key).is_some() } else { last.params.get_view(key).is_some() }
+        if !own && out.whole.params.get_view(key).is_some() { out.whole.params.set(key, .Text("")) }
+    }
     out
 }
 

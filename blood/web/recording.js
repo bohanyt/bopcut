@@ -26,6 +26,13 @@ const LOOKS = /^(play|save$|record$|script$|copy$|snap$|zoom|show-all|to-|frame-
 
 let recorder = null;
 
+/** What a key does with the take that was just made, beside Enter and Space: R says it again, a digit takes another one, Escape is done. */
+function reviewKey(key) {
+	const digit = /^[1-9]$/.exec(key)?.[0];
+	if (digit) return Number(digit) <= recorder.state.takes ? () => void recorder.do({ do: "swap", value: Number(digit) }) : null;
+	return { r: recordAgain, R: recordAgain, Escape: () => void recorder.do({ do: "keep" }) }[key] ?? null;
+}
+
 let card = null;
 /** The button of the script began this take: nothing is asked before. */
 let isQuick = false;
@@ -120,11 +127,13 @@ export const recordingNow = () => recorder?.state.phase ?? "idle";
 
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
-/** And its card: `{ isOpen(), turn(), line(), show(line), text(), focus(), press(), place(), keep() }`. */
-let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, text: () => "", focus() {}, press() {}, place: () => null, keep() {}, next() {}, letters: () => 0, allSaid() {}, whole() {}, canWhole: () => false };
+/** And its card: `{ isOpen(), turn(), line(), show(line), find(code), text(), focus(), press(), place(), keep(), meter }`, which shows how loud the microphone is. */
+let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, find() {}, text: () => "", focus() {}, press() {}, place: () => null, keep() {}, next() {}, letters: () => 0, allSaid() {}, whole() {}, canWhole: () => false, meter: document.createElement("i") };
 /** The places in the script where the take began and ended. */
 let begunAt = 0;
 let endsAt = 0;
+/** A take from before the page was opened is not kept yet: where it ended is where the script stands when it is. */
+let isFound = false;
 /** What a take is called after its number: the codes of its lines. */
 const CODES = /^\S+ \d+ · (.+?)(?:–(.+?))?(?:\.wav)?$/;
 /** The clips of recorded voices. */
@@ -234,6 +243,8 @@ export function recordVoices(view) {
 		},
 		async whole(project, fields) {
 			own(project);
+			// It was about all lines, and the script stays where it is.
+			isFound = false;
 			try {
 				return await post("sound.script", { ...fields, script: scriptOf.text(), lang: document.documentElement.lang, person: true });
 			} catch (error) {
@@ -281,7 +292,13 @@ export function recordVoices(view) {
 		},
 		say: (text) => void send({ kind: "note", text }),
 		other: (name) => void send({ kind: "note", text: say(`The microphone you chose is not here. This one is on: ${name}.`, `Mikrofon pilihanmu tidak ada. Yang dipakai sekarang: ${name}.`) }),
+		found(lines) {
+			isFound = true;
+			if (lines) scriptOf.find(lines.last);
+		},
 		kept(clip, { project, media: id, name }) {
+			if (isFound) endsAt = scriptOf.line();
+			isFound = false;
 			send({ kind: "pickIn", clips: [clip], more: false });
 			if (project === openId()) wordsOfTake(id, name);
 		},
@@ -290,11 +307,14 @@ export function recordVoices(view) {
 			begunAt = scriptOf.line();
 			if (lineNow()) void scriptOf.keep();
 		},
-		ended: () => void (endsAt = scriptOf.line()),
+		ended() {
+			isFound = false;
+			endsAt = scriptOf.line();
+		},
 		over: () => scriptOf.show(begunAt),
 	});
 
-	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus(), whole: () => scriptOf.whole(), canWhole: () => scriptOf.canWhole() });
+	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus(), whole: () => scriptOf.whole(), canWhole: () => scriptOf.canWhole(), meter: () => scriptOf.meter });
 
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.
@@ -313,6 +333,13 @@ export function recordVoices(view) {
 		if (isField(target)) return false;
 		const { phase } = recorder.state;
 		const isPlain = !ctrlKey && !metaKey && !altKey && !shiftKey;
+		// A window over the editor has keys of its own, and Escape ends the full screen.
+		const isFree = !document.fullscreenElement && !document.querySelector("dialog:modal");
+		const isHere = isFree && (target === document.body || !!target.closest?.("#script, #voice-during"));
+		if (phase === "review" && isPlain && isHere && reviewKey(key)) {
+			if (!repeat) reviewKey(key)();
+			return true;
+		}
 		// The window of the microphone has an Escape of its own.
 		if (key === "Escape" && isPlain && (phase === "count" || (phase === "setup" && isQuick))) {
 			void recorder.close();

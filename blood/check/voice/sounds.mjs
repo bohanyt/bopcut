@@ -36,6 +36,10 @@ same("an hour of clocks that are not alike is no hole", layOut(pieces(36000, (n)
 const skipped = pieces(30);
 skipped.splice(10, 2);
 same("frames that never came are a hole", [layOut(skipped, 8000).lost, layOut(skipped, 8000).parts[10].at], [1600, 9600]);
+const kept = pieces(30);
+kept[28].samples = new Int16Array(2000).fill(29);
+kept[29].samples = new Int16Array(160).fill(30);
+same("what was kept when a page was closed reaches further than a shorter piece after it", layOut(kept, 8000).length, 24400);
 same("no pieces at all", layOut([], 8000), { parts: [], length: 0, lost: 0 });
 
 within("the frame of a moment", frameAt(pieces(30, (n) => (n % 3 ? 30 : 0)), 8000, 5e11 + 120 + 500), 3999, 4001);
@@ -78,6 +82,7 @@ const judged = (parts, lost) => judge([sound(parts)], RATE, lost);
 same("a good take", judged([[0.5, -65], [2, -20], [0.3, -65], [2, -22], [0.5, -65]]).problem, "");
 same("too loud", judged([[0.5, -65], [1, 8], [2, -20]]).problem, "take-loud");
 same("hard to hear", judged([[0.5, -75], [2, -50], [0.5, -75]]).problem, "take-quiet");
+same("one word after a long wait", judged([[40, -75], [0.6, -20], [5, -75]]).problem, "");
 same("silent", [judged([[3, null]]).problem, judged([[3, -75]]).problem], ["take-silent", "take-silent"]);
 same("with holes", [judged([[3, -20]], 0.05 * RATE).problem, judged([[3, -20]], 0.3 * RATE).problem], ["", "take-gaps"]);
 const talk = judged([[0.8, -65], [1, -20], [1.5, -65], [1, -22], [0.4, -65], [1, -20], [0.9, -65]]);

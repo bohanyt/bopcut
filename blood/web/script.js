@@ -7,9 +7,10 @@ import { onFrame, projectHost, projectText, send, where } from "./bridge.js";
 import { isShared, onScript, openId, serverRoot, sharedSeat } from "./projects.js";
 import { newVoice } from "./new-voice.js";
 import { canKeep, chooseLine, countNow, dropTake, endedAt, isWholeScript, listen, markLine, recordAgain, recorderTells, recordingNow, recordLine, recordScript, saveTake, startOver, tryAgain } from "./recording.js";
-import { repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
+import { endOfLine, repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
 import { sign } from "./signs.js";
-import { isTrouble, lineTip, overTip, toldLine } from "./voice-card.js";
+import { holdUpdate } from "./updates.js";
+import { againTip, isLow, isTrouble, lineTip, listenTip, overTip, retryName, toldLine } from "./voice-card.js";
 import { oddLines } from "./voice/lines.js";
 import { say } from "./words.js";
 
@@ -54,6 +55,13 @@ export const isScriptOpen = () => isOpen;
 /** The place of that line, and the way back to one, also while it rolls by itself. */
 export const scriptLine = () => at;
 export const showLine = (line) => goTo(line);
+/** The line with this code, also when the text is not there yet. */
+export function findLine(code) {
+	const line = script.of === openId() ? lines.findIndex((one) => one.code === code) : -1;
+	sought = line < 0 ? { of: openId(), code } : null;
+	if (line >= 0) goTo(line);
+}
+let sought = null;
 export const scriptText = () => script.coded ?? "";
 /**
  * Where the line goes that is shown, in ticks: after all that are above it in the script, or before those below it. Null
@@ -64,6 +72,8 @@ export const placeOfLine = () => (lineInView() ? findPlace() : null);
 export const keepCodes = () => saveCodes();
 /** The button for the next thing to do gets the focus, unless somebody types. */
 export const focusRecord = () => takeFocus();
+/** How loud the microphone is, under the buttons: who reads looks there. The recorder moves it. */
+export const scriptMeter = document.createElement("i");
 /** And is pressed. */
 export const pressRecord = () => pressIt();
 /** While all of it is read: the line was said, and the next one is due. Nothing after the last one. */
@@ -112,12 +122,20 @@ const named = (element, name) => {
 const leaves = (event) => event.preventDefault();
 const isUnsaved = () => [...typed.values()].some(({ text, from }) => text !== from);
 holdClose("typed", isUnsaved);
+/** Set while it is so: an update of the editor loads the page again, and waits for it. */
+let letGo = null;
 
 function keepTyped(edit, of = script.of) {
 	if (edit) typed.set(of, edit);
 	else typed.delete(of);
-	if (isUnsaved()) addEventListener("beforeunload", leaves);
-	else removeEventListener("beforeunload", leaves);
+	if (isUnsaved()) {
+		addEventListener("beforeunload", leaves);
+		letGo ??= holdUpdate("typed");
+	} else {
+		removeEventListener("beforeunload", leaves);
+		letGo?.();
+		letGo = null;
+	}
 }
 
 export function scriptCard(place, surface) {
@@ -224,7 +242,7 @@ export function scriptCard(place, surface) {
 	const smaller = tool("smaller", "A−", () => size(-STEP));
 	const larger = tool("larger", "A+", () => size(STEP));
 	const edit = make("button", { type: "button", className: "edit" });
-	edit.addEventListener("click", () => type(script.coded ?? ""));
+	edit.addEventListener("click", () => correct());
 	const back = make("button", { type: "button", className: "edit" });
 	back.addEventListener("click", async () => {
 		const { of } = script;
@@ -257,7 +275,8 @@ export function scriptCard(place, surface) {
 	tools.addEventListener("click", ({ detail }) => detail && takeFocus());
 	/** What is wrong with the microphone or the take, where the recorder has no window of its own. */
 	const trouble = make("p", { className: "told", role: "status", hidden: true });
-	const head = make("header", {}, make("div", { className: "top" }, title, back, edit, again, close), tools, trouble);
+	const heard = make("div", { className: "level", ariaHidden: "true" }, scriptMeter);
+	const head = make("header", {}, make("div", { className: "top" }, title, back, edit, again, close), tools, trouble, heard);
 	const list = make("ol");
 	const hint = make("p", { className: "hint" });
 	const copy = make("button", { type: "button", className: "ask" });
@@ -292,6 +311,7 @@ export function scriptCard(place, surface) {
 		tools.hidden = types || isTold || !lines.length;
 		edit.hidden = types || isTold || !lines.length || (isWholeScript() && recordingNow() === "recording");
 		edit.textContent = say("Edit", "Ubah");
+		edit.dataset.tip = say("Begins at this line. So does a double click on a line, and F2.", "Mulai dari baris ini. Klik dua kali di barisnya atau F2 juga bisa.");
 		back.hidden = types || isTold || !script.before;
 		back.textContent = say("Other script", "Naskah lain");
 		back.dataset.tip = say("An AI wrote this script in place of another one. This changes the two.", "Naskah ini ditulis AI, menggantikan naskah lain. Ini menukar keduanya.");
@@ -323,7 +343,7 @@ export function scriptCard(place, surface) {
 		record.classList.toggle("keeps", isKept || (reads && !isLast));
 		record.ariaDisabled = ["starting", "saving"].includes(phase) ? "true" : null;
 		record.disabled = phase === "recovery" && !isStuck;
-		record.lastChild.textContent = isStuck ? say("Try again", "Coba lagi") : isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : reads ? (isLast ? say("Done", "Selesai") : say("Next line", "Baris berikutnya")) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
+		record.lastChild.textContent = isStuck ? say(...retryName(tells)) : isKept ? say("Keep and next", "Simpan dan lanjut") : phase === "saving" ? say("Keeping it…", "Menyimpan…") : phase === "count" ? say(`Recording in ${countNow()}`, `Mulai dalam ${countNow()}`) : reads ? (isLast ? say("Done", "Selesai") : say("Next line", "Baris berikutnya")) : isOn ? say("Stop recording", "Berhenti merekam") : said.has(at) && phase === "idle" ? say("Record again", "Rekam lagi") : say("Record", "Rekam");
 		if (isKept) record.dataset.tip = say("Keeps this take and goes to the next line. Enter records it.", "Simpan take ini, lalu ke baris berikutnya. Enter untuk merekamnya.");
 		else if (reads && !isLast) record.dataset.tip = say("It goes on by itself when you pause after a line. Enter goes on at once, the arrow keys go back.", "Lanjut sendiri begitu kamu berhenti setelah satu baris. Enter untuk lanjut saat itu juga, tombol panah untuk mundur.");
 		else delete record.dataset.tip;
@@ -338,18 +358,21 @@ export function scriptCard(place, surface) {
 		drop.textContent = say("Discard", "Buang");
 		save.hidden = !isStuck || !canKeep();
 		save.textContent = say("Save WAV", "Simpan WAV");
-		over.hidden = phase !== "recording";
+		over.hidden = heard.hidden = phase !== "recording";
 		over.textContent = reads ? say("This line again", "Ulangi baris ini") : say("Start over", "Ulang dari awal");
 		over.dataset.tip = reads ? lineTip() : overTip();
 		retake.hidden = !isKept;
 		retake.textContent = say("Retake", "Rekam ulang");
+		retake.dataset.tip = againTip();
 		hearIt.hidden = !isKept && !(phase === "idle" && said.has(at));
 		hearIt.textContent = say("Listen", "Dengarkan");
+		if (isKept) hearIt.dataset.tip = listenTip();
+		else delete hearIt.dataset.tip;
 		// There is room for what is done with a take.
 		roll.hidden = smaller.hidden = larger.hidden = isKept || isStuck || reads;
 		// The large button does the same.
 		down.hidden = reads;
-		trouble.textContent = isTrouble(tells) || (tells && phase === "recovery") ? toldLine(tells) : "";
+		trouble.textContent = isTrouble(tells) || isLow(phase, tells) || (tells && phase === "recovery") ? toldLine(tells) : "";
 		trouble.hidden = !trouble.textContent;
 		hint.hidden = !!now;
 		hint.textContent = !isShared() ? say("A script needs a project on the server.", "Naskah cuma bisa untuk proyek di server.") : say("No script yet. Write it here, a line for each thing you say, as \"A01. Hello\", or let an AI write it.", "Belum ada naskah. Tulis di sini, satu baris untuk tiap kalimat, misalnya \"A01. Halo\", atau minta AI menulisnya.");
@@ -367,6 +390,7 @@ export function scriptCard(place, surface) {
 		theirs.hidden = !isOther();
 		theirs.textContent = say("Open the new one", "Buka yang baru");
 		done.textContent = isOther() ? say("Keep mine", "Simpan punyaku") : say("Save", "Simpan");
+		done.dataset.tip = "Ctrl+Enter";
 		done.disabled = !now?.text.trim() || repeated.length > 0;
 		card.style.setProperty("--letters", `${how.size}px`);
 	}
@@ -381,6 +405,7 @@ export function scriptCard(place, surface) {
 					go(i);
 					takeFocus();
 				});
+				button.addEventListener("dblclick", () => canCorrect() && correct());
 				return make("li", {}, button);
 			}),
 			make("li", { ariaHidden: "true", className: "apart" }),
@@ -513,6 +538,7 @@ export function scriptCard(place, surface) {
 		script.coded = text && !scriptLines(text).some(({ code }) => code) ? withCodes(text, script.coded ?? "", takenCodes()) : text;
 		script.isThere = true;
 		const code = lines[at]?.code;
+		const isFirst = !lines.length;
 		lines = text ? scriptLines(script.coded) : [];
 		// The line that was read is found again by its code.
 		const same = code ? lines.findIndex((one) => one.code === code) : -1;
@@ -520,10 +546,20 @@ export function scriptCard(place, surface) {
 		said = new Map();
 		lay();
 		look();
+		if (isFirst) goOn();
 		draw();
 		requestAnimationFrame(center);
 		// A take keeps its line by them, also after a reload.
 		void saveCodes();
+	}
+
+	/** The text was just opened: it stands at the line of a take that waits, or behind the last one that was said. */
+	function goOn() {
+		const waits = sought?.of === script.of ? lines.findIndex(({ code }) => code === sought.code) : -1;
+		sought = null;
+		const next = Math.max(-1, ...said.keys()) + 1;
+		at = waits >= 0 ? waits : next < lines.length ? next : 0;
+		mark();
 	}
 
 	async function read() {
@@ -563,6 +599,18 @@ export function scriptCard(place, surface) {
 		keepTyped({ text, from: text, base: script.etag });
 		draw();
 		field.focus();
+	}
+	const canCorrect = () => !edit.hidden && recordingNow() === "idle";
+	/** The text to type in, at the end of the line that is shown, which stands in the middle. */
+	function correct() {
+		const text = script.coded ?? "";
+		type(text);
+		// How far down it is: as high as the text before it. A field counts the end of a line as one letter, also in a file from Windows.
+		field.value = text.slice(0, endOfLine(text, at));
+		const [down, end] = [field.scrollHeight, field.value.length];
+		field.value = text;
+		field.setSelectionRange(end, end);
+		field.scrollTop = down - field.clientHeight / 2;
 	}
 	field.addEventListener("focus", () => editing() || type(""));
 	field.addEventListener("input", () => {
@@ -606,7 +654,20 @@ export function scriptCard(place, surface) {
 	card.addEventListener("keydown", (event) => {
 		if (event.target === field) {
 			event.stopPropagation();
+			const now = editing();
+			if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+				event.preventDefault();
+				if (!done.disabled) form.requestSubmit();
+			} else if (event.key === "Escape" && !cancel.hidden && now?.text === now?.from) {
+				event.preventDefault();
+				cancel.click();
+			}
 			return;
+		}
+		if (event.key === "F2" && canCorrect() && lines.length) {
+			event.preventDefault();
+			event.stopPropagation();
+			return correct();
 		}
 		const by = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 }[event.key];
 		if (by && lines.length && !editing()) {

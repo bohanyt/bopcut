@@ -1,6 +1,6 @@
 import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
-import { SAMPLE } from "../lib/project.mjs";
+import { FILES, SAMPLE } from "../lib/project.mjs";
 
 export const seconds = 150;
 
@@ -195,8 +195,10 @@ export default async function (page, check) {
 	const upright = structuredClone(SAMPLE);
 	upright.settings.canvasSize = { width: 1080, height: 1920 };
 	const phone = await page.another({ project: upright, hand: [390, 844], sharpness: 2 });
-	await phone.haveFiles();
 	const { tab } = phone;
+	// Without the size of its file a clip has no box.
+	await tab.evaluate((files) => editor.addFiles(madeUpFiles(files)), FILES.map((file) => (file.what === "video" ? { ...file, width: 1920, height: 1080 } : file)));
+	await phone.settle();
 	const hand = new Hand(phone);
 	const box = () =>
 		tab.evaluate(() => {

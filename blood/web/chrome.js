@@ -36,7 +36,7 @@ import { drawPose } from "./posing.js";
 import { rulesDialog } from "./rules.js";
 import { saved } from "./saved.js";
 import { hearLine } from "./recording.js";
-import { allSaid, canReadAll, focusRecord, isScriptOpen, keepCodes, lettersNow, lineInView, nextLine, placeOfLine, pressRecord, readAll, scriptLine, scriptText, showLine, scriptCard, turnScript } from "./script.js";
+import { allSaid, canReadAll, findLine, focusRecord, isScriptOpen, keepCodes, lettersNow, lineInView, nextLine, placeOfLine, pressRecord, readAll, scriptLine, scriptMeter, scriptText, showLine, scriptCard, turnScript } from "./script.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
@@ -160,7 +160,7 @@ export function showPageChrome(surface, player, recordKey) {
 	boxOf("settings").append(details, inSettings);
 	boxOf("player").before(angles.box);
 	scriptCard(boxOf("script"), surface);
-	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine, text: scriptText, focus: focusRecord, press: pressRecord, place: placeOfLine, keep: keepCodes, next: nextLine, letters: lettersNow, allSaid, whole: readAll, canWhole: canReadAll });
+	hearLine(lineInView, { isOpen: isScriptOpen, turn: turnScript, line: scriptLine, show: showLine, find: findLine, text: scriptText, focus: focusRecord, press: pressRecord, place: placeOfLine, keep: keepCodes, next: nextLine, letters: lettersNow, allSaid, whole: readAll, canWhole: canReadAll, meter: scriptMeter });
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
@@ -781,9 +781,8 @@ function strip(box, part, surface) {
 		if (part === "title" && !button.dataset.key.includes(":")) document.querySelector("#settings > .panel")?.scrollTo(0, 0);
 		press(part, button.dataset.key);
 		// A press with the pointer leaves the keys with the timeline. In the script they stay with its one button (script.js).
-		// A file that can be chosen with others has kept them (panel.js).
-		const isKept = button.dataset.many !== undefined && document.activeElement === button;
-		if (event.detail > 0 && part !== "script" && !isKept) surface.focus({ preventScroll: true });
+		// Nor do they leave a file that can be chosen with others (panel.js).
+		if (event.detail > 0 && part !== "script" && button.dataset.many === undefined) surface.focus({ preventScroll: true });
 	});
 	box.addEventListener("input",({ target }) => {
 		if (target.type === "range") {

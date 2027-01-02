@@ -3,7 +3,7 @@
 // it does everywhere else on that computer. README.md says which names are read.
 
 import { Early } from "./early.js";
-import { makeCanvas } from "./text.js";
+import { canvasFor, makeCanvas, penOf } from "./text.js";
 import { silhouette } from "./graphics.js";
 
 const MOST = 4096;
@@ -45,6 +45,10 @@ export class Emoji {
 	notes = [];
 	/** How many were painted so far. */
 	painted = 0;
+	/** Whether it is painted with the quick pen: see `penOf` in text.js. */
+	isQuick = false;
+	/** Whether something was, since it began to move. */
+	hasQuick = false;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];
 	#of = new WeakMap();
@@ -82,7 +86,7 @@ export class Emoji {
 		const shown = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
 		const sharp = LADDER ** Math.ceil(Math.log(shown) / Math.log(LADDER) - 1e-9);
 		const [w, h] = [layer.width ?? USUAL, layer.height ?? USUAL];
-		const key = `${name}|${w}|${h}|${sharp}`;
+		const key = `${name}|${w}|${h}|${sharp}|${this.isQuick}`;
 		let entry = this.#of.get(layer);
 		if (isEarly) {
 			const found = this.#early.find(key);
@@ -104,10 +108,11 @@ export class Emoji {
 		entry.key = key;
 		const q = Math.min(sharp, MOST / w, MOST / h);
 		const [cw, ch] = [Math.max(1, Math.ceil(w * q)), Math.max(1, Math.ceil(h * q))];
-		const canvas = entry.source.image ?? makeCanvas(cw, ch);
+		this.hasQuick ||= this.isQuick;
+		const canvas = canvasFor(entry, this.isQuick, cw, ch);
 		canvas.width = cw;
 		canvas.height = ch;
-		const ink = canvas.getContext("2d");
+		const ink = penOf(canvas, this.isQuick);
 		ink.setTransform(cw / w, 0, 0, ch / h, 0, 0);
 		if (shape) {
 			ink.fillStyle = "#ffffff";
@@ -123,7 +128,7 @@ export class Emoji {
 			ink.fillStyle = "#ffffff";
 			ink.fillText(box.text, (w - box.width * k) / 2 + box.left * k, (h - box.height * k) / 2 + box.top * k);
 		}
-		entry.source.image = entry.canvas = canvas;
+		entry.source.image = canvas;
 		entry.source.version++;
 		entry.source.size[0] = w;
 		entry.source.size[1] = h;

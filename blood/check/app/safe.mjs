@@ -7,20 +7,21 @@
 //   full      the disk is full: an edit, a file, a recording, an export
 //   together  two tabs, a copy of a tab, the window and an AI edit one project at once
 //   sleep     everything stands still for a while and the clock is ahead then, as after a laptop slept
+//   cut       the browser is ended hard again and again while somebody records, in the editor itself
 //   away      the folder can't be written to, the disk is pulled out, the browser forgets, the clock goes back
 //   update    it is ended hard while it updates itself (HOME and RELEASES of update-make.mjs)
 // A program that is ended is no power cut: Windows still writes what it holds in memory. So "kill" and "update" say nothing
 // of files that are not waited for; what a power cut leaves is made by hand in "broken". Each part stands alone. It changes the clock and the disks of the computer: only for a machine that is thrown away.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { adds, ask, browser, Editor, failed, familyOf, fill, fillers, idOfBrowser, inPage, looksWhole, now, openProject, says, sceneOf, sendFile, sleep, textsOf, title, told, tone, until } from "./safe-kit.mjs";
 
 const [, , part, home, work, releases] = process.argv;
 mkdirSync(work, { recursive: true });
-const PORT = { kill: 4871, broken: 4872, full: 4873, together: 4874, sleep: 4875, away: 4876, update: 4877, stick: 4878 }[part];
+const PORT = { kill: 4871, broken: 4872, full: 4873, together: 4874, sleep: 4875, away: 4876, update: 4877, stick: 4878, cut: 4879 }[part];
 const between = (from, to) => from + Math.random() * (to - from);
 const middle = (all) => all.toSorted((a, b) => a - b)[all.length >> 1];
 const named = (what, n) => Array.from({ length: n }, (_, i) => `${what} ${String(i + 1).padStart(3, "0")}`);
@@ -38,6 +39,61 @@ async function record(page) {
 }
 const endRecord = (page) => page.evaluate(() => void import("/web/recording.js").then(({ recordKey }) => recordKey()));
 const recorderOf = (page) => page.evaluate(() => import("/web/recording.js").then((one) => one.recordingNow()));
+/** What the browser stored of the takes that are not in a project: how long each is, where time jumps in it, how loud its pieces are. */
+const storedOf = (page) =>
+	page.evaluate(async () => {
+		const ask = (request) => new Promise((done, fail) => Object.assign(request, { onsuccess: () => done(request.result), onerror: () => fail(request.error) }));
+		const store = await ask(indexedDB.open("bopcut-voice"));
+		const pieces = await ask(store.transaction("pieces").objectStore("pieces").getAll());
+		store.close();
+		return Object.entries(Object.groupBy(pieces, ({ take }) => take)).map(([, all]) => {
+			const jumps = all.flatMap(({ ms, frame }, i) => (i && Math.abs(ms - all[i - 1].ms) > 1000 ? [`${Math.round(ms - all[i - 1].ms)} ms and ${frame - all[i - 1].frame} frames before piece ${i}`] : []));
+			const loud = all.map(({ samples }) => samples.reduce((most, one) => Math.max(most, Math.abs(one)), 0));
+			return `${all.length} pieces, ${loud.filter((one) => one > 100).length} with a voice, ${loud.filter((one) => !one).length} of zeros; jumps: ${jumps.join(", ") || "none"}`;
+		});
+	});
+/**
+ * Opens the browser's microphone so many times, without anything of the editor. Answers what was heard of those that gave
+ * nothing: in the first half second, two seconds later, and from another one that was opened after it.
+ */
+const plainMicrophones = (page, many) =>
+	page.evaluate(async (many) => {
+		const open = async () => {
+			const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, autoGainControl: false, noiseSuppression: false } });
+			const context = new AudioContext();
+			const meter = new AnalyserNode(context, { fftSize: 16384 });
+			context.createMediaStreamSource(stream).connect(meter);
+			const heard = new Float32Array(meter.fftSize);
+			return {
+				async loud(ms) {
+					await new Promise((done) => setTimeout(done, ms));
+					meter.getFloatTimeDomainData(heard);
+					return Math.round(heard.reduce((most, one) => Math.max(most, Math.abs(one)), 0) * 1000) / 1000;
+				},
+				async close() {
+					const [track] = stream.getTracks();
+					const how = `${track.readyState}${track.muted ? ", muted" : ""}, ${context.state}`;
+					track.stop();
+					await context.close();
+					return how;
+				},
+			};
+		};
+		const silent = [];
+		for (let i = 0; i < many; i += 1) {
+			const one = await open();
+			if (await one.loud(450)) {
+				await one.close();
+				continue;
+			}
+			const later = await one.loud(2000);
+			const how = await one.close();
+			const next = await open();
+			silent.push(`number ${i + 1} (${how}): ${later} later, ${await next.loud(450)} from the next one`);
+			await next.close();
+		}
+		return silent;
+	}, many);
 const voiceSays = (page) => page.evaluate(() => [...document.querySelectorAll("#voice-before, #voice-during, #voice-after, #note")].filter((one) => one.checkVisibility()).map((one) => one.textContent).join(" | "));
 
 /** Opens the export of a film for a file in the browser's own folder, and presses it. */
@@ -176,6 +232,7 @@ const PARTS = {
 		const scene = sceneOf(await editor.project(id));
 		const sent = await sendFile(editor, id, "tone.wav", tone(2), "&duration=2");
 		assert.ok(sent.ok, JSON.stringify(sent));
+		await editor.agent("do", { project: id, ops: [{ do: "place", media: sent.media, duration: 2, id: "tone" }] });
 		// An AI's list: the project is kept as it was before it.
 		await editor.agent("do", { project: id, ops: [{ do: "text.title", text: "Edit 01", start: 1, duration: 0.9 }] });
 		const seat = await editor.seat(id, "somebody");
@@ -211,6 +268,7 @@ const PARTS = {
 			"owner.json is zeros": [zeros("owner.json"), 12],
 			"half of the bin": [half("kept/media.json"), 12],
 			"the bin is zeros": [zeros("kept/media.json"), 12],
+			"the bin is zeros, and its copy is from before the file came": [(folder) => { zeros("kept/media.json")(folder); writeFileSync(join(folder, "kept/media.json.copy"), '{"files":[]}'); utimesSync(join(folder, "kept/media.json.copy"), new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000)); }, 12],
 			"the bin is gone": [(folder) => rmSync(join(folder, "kept/media.json")), 12],
 			"the list of versions is zeros": [zeros("versions/list.json"), 12],
 			"the list of versions is gone": [(folder) => rmSync(join(folder, "versions/list.json")), 12],
@@ -250,6 +308,20 @@ const PARTS = {
 			});
 		}
 		await editor.kill();
+		await says("a spare copy that can't get its name holds nothing up, and leaves nothing", async () => {
+			const { now: version } = JSON.parse(readFileSync(join(editor.home, "versions", "current.json"), "utf8"));
+			const { disk } = await import(pathToFileURL(join(editor.home, "versions", version, "blood/server/disk.js")).href);
+			const [text, spare] = [join(editor.data, "text"), join(editor.data, "spare")];
+			writeFileSync(text, "text");
+			// Windows says the same of a folder there as of a file that a virus scanner reads.
+			mkdirSync(join(spare, "in it"), { recursive: true });
+			const from = now();
+			await assert.rejects(disk.keepAs(text, spare));
+			const took = now() - from;
+			assert.ok(took < 300, `${took.toFixed(0)} ms`);
+			assert.equal(existsSync(`${spare}.new`), false);
+			return `${took.toFixed(0)} ms`;
+		});
 		await says("the file that says which version starts is zeros", async () => {
 			const at = join(editor.home, "versions", "current.json");
 			writeFileSync(at, Buffer.alloc(readFileSync(at).length));
@@ -472,9 +544,10 @@ const PARTS = {
 			for (let i = 0; i < 20; i += 1) await adds(page, `Text ${i}`, i);
 			await page.evaluate(() => window.editor.seat().settled());
 			await says("asleep while it is saved", async () => {
+				// A fast computer makes more of them: close together, so that the film they are exported in below stays short.
 				await page.evaluate(() => {
 					let n = 0;
-					window.editing = setInterval(() => window.editor.seat().message("text.title", { scene: window.editor.where().scene, text: `Night ${(n += 1)}`, start: 20 + n / 2, duration: 0.4 }), 60);
+					window.editing = setInterval(() => window.editor.seat().message("text.title", { scene: window.editor.where().scene, text: `Night ${(n += 1)}`, start: 20 + n / 5, duration: 0.16 }), 60);
 				});
 				await sleep(700);
 				const still = ask("-Freeze", everybody().join(","), "-Seconds 4 -Ahead 600");
@@ -484,19 +557,39 @@ const PARTS = {
 				ask("-Ahead -600");
 				return `${still}, ${textsOf(JSON.parse(made)).length} texts`;
 			});
-			await says("asleep during a recording: what was said until then is kept, and no hour of silence", async () => {
-				await record(page);
-				await sleep(3000);
-				ask("-Freeze", everybody().join(","), "-Seconds 5 -Ahead 600");
-				await sleep(3000);
-				const said = await voiceSays(page);
-				if ((await recorderOf(page)) === "recording") await endRecord(page);
-				await until(async () => voices(await editor.project(id)).length === 1, "the take");
-				ask("-Ahead -600");
-				const [long] = voices(await editor.project(id));
-				await page.keyboard.press("Escape");
-				assert.ok(long > 2 && long < 20, `it is ${long} s long`);
-				return `${long.toFixed(1)} s. It says "${said}"`;
+			// Once is luck: what hangs after a sleep hangs only sometimes. ROUNDS of the workflow looks more often.
+			const rounds = Number(process.env.ROUNDS) || 4;
+			for (let begin = 0; begin < rounds; begin += 4) await says(`asleep during a recording${rounds > 4 ? `, from round ${begin + 1}` : ""}: what was said until then is kept, and no hour of silence`, async () => {
+				const all = [];
+				for (let round = begin; round < Math.min(rounds, begin + 4); round += 1) {
+					const other = await editor.make(`Sleep ${round}`);
+					const page = await openProject(chrome, editor, other);
+					await record(page);
+					await sleep(2500);
+					ask("-Freeze", everybody().join(","), "-Seconds 5 -Ahead 600");
+					await sleep(3000);
+					const said = await voiceSays(page);
+					ask("-Ahead -600");
+					await until(async () => voices(await editor.project(other)).length === 1, "the take").catch(async (error) => {
+						throw Error(`${error.message}, round ${round + 1}. The recorder: ${await recorderOf(page)}, "${await voiceSays(page)}", ${JSON.stringify(await told(page))}. Stored: ${(await storedOf(page)).join("; ")}`);
+					});
+					const [long] = voices(await editor.project(other));
+					assert.match(said, /computer slept/, said);
+					assert.ok(long > 2 && long < 20, `it is ${long} s long`);
+					all.push(long.toFixed(1));
+					await page.close();
+				}
+				return `${all.join(", ")} s`;
+			});
+			// Whether it is the made-up microphone of this check that gives nothing now and then.
+			for (let some = 0; rounds > 4 && some < 4; some += 1) await says(`the browser's own microphone, opened 100 times (${some + 1})`, async () => {
+				const plain = await chrome.newPage();
+				await plain.goto(`${editor.at}/alive`);
+				// A page that nobody touched makes no sound, and hears none.
+				await plain.mouse.click(5, 5);
+				const silent = await plainMicrophones(plain, 100);
+				await plain.close();
+				return `${silent.length} gave nothing. ${silent.join("; ")}`;
 			});
 			await says("the clock goes back during a recording", async () => {
 				const other = await editor.make("Clock");
@@ -540,6 +633,52 @@ const PARTS = {
 			console.log(chrome.heard.slice(-12).join("\n"));
 			await chrome.close();
 		}
+	},
+
+	async cut(editor) {
+		const folder = join(work, "browser");
+		for (const half of ["", ", and 5 times more"]) await says(`the browser is ended hard 5 times while somebody records: at most a tenth of a second is lost${half}`, async () => {
+			const lost = [];
+			const before = [];
+			for (let round = 0; round < 5; round += 1) {
+				const id = await editor.make(`Cut ${round}`);
+				const first = await browser(folder, { mic: true });
+				const page = await openProject(first, editor, id);
+				await record(page);
+				const all = idOfBrowser(folder);
+				await sleep(between(300, 1300));
+				const at = Date.now();
+				for (const one of all) try { process.kill(one, "SIGKILL"); } catch {}
+				await first.close().catch(() => {});
+				await sleep(500);
+				const second = await browser(folder, { mic: true });
+				const again = await second.newPage();
+				// What the pieces alone would give, before the page takes them.
+				await again.goto(`${editor.at}/alive`);
+				const { play, late, end } = await again.evaluate(async () => {
+					const ask = (request) => new Promise((done, fail) => Object.assign(request, { onsuccess: () => done(request.result), onerror: () => fail(request.error) }));
+					const store = await ask(indexedDB.open("bopcut-voice"));
+					const takes = await ask(store.transaction("takes").objectStore("takes").getAll());
+					const pieces = await ask(store.transaction("pieces").objectStore("pieces").getAll());
+					store.close();
+					const last = pieces.at(-1);
+					// The one from before may still be there: a browser that is shut right after it was kept forgets it the next time.
+					const { play, late, rate } = takes.find(({ id }) => id === last.take);
+					return { play, late, end: last.ms + (last.samples.length / rate) * 1000 };
+				});
+				const opened = await openProject(second, editor, id);
+				await until(async () => (await recorderOf(opened)) === "recovery", "the take to be found");
+				await opened.evaluate(() => import("/web/recording.js").then(({ tryAgain }) => tryAgain()));
+				await until(async () => voices(await editor.project(id)).length === 1, "the take in the project");
+				lost.push(at - play - late * 1000 - voices(await editor.project(id))[0] * 1000);
+				before.push(at - end);
+				await second.close();
+			}
+			const told = (all) => all.map((ms) => Math.round(ms)).sort((a, b) => a - b).join(" ");
+			const line = `lost ${told(lost)} ms; the pieces alone would have lost ${told(before)} ms`;
+			assert.ok(Math.max(...lost) <= 100, line);
+			return line;
+		});
 	},
 
 	async away(editor, disk) {
@@ -671,7 +810,7 @@ const PARTS = {
 					const { process } = await (await fetch(`${editor.at}/alive`, { signal: AbortSignal.timeout(1500) })).json();
 					return process !== was && (await state()).id === waits.id && process;
 				}, "the new version", 60000);
-				// The page may be loaded once more for the new version: the person presses "Try again" where it offers the take.
+				// The page may be loaded once more for the new version: the person presses "Keep it" where it offers the take.
 				await until(async () => {
 					if ((await page.evaluate(() => window.editor?.seat?.()?.online)) && (await recorderOf(page)) === "recovery") await page.evaluate(() => import("/web/recording.js").then(({ tryAgain }) => tryAgain()));
 					return voices(await editor.project(id)).length === 1;

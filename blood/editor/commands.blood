@@ -494,7 +494,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Multicam => s.press_sound("multicam")
         .ReturnSound => s.move_sound(false)
         .Speeds | .Counts | .Fines | .Leaders | .GoWith => {}
-        .SlowHere => s.panel_did(Did { place: "settings", feature: "place", does: "typed", key: "ramp", text: "slow-moment", held: false })
+        .SlowHere => s.slow_here()
         .Count { words } => { s.pick(clip, false); s.panel_did(Did { place: "settings", feature: "text", does: "typed", key: "count", text: "$words", held: false }) }
         .IntoSpace => s.panel_did(Did { place: "settings", feature: "model", does: "press", key: "into", text: "", held: false })
         .Take { hand, once } => {

@@ -291,6 +291,12 @@ priv fn delete(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         timeline.Refusal.SceneInUse => fail no("A compound clip still shows \"${id}\". Delete that clip first."),
         why => fail said(why, s),
     }
+    // What a person did in it would go too.
+    if !is_person(ask)? && !may_change_all(ask)? {
+        for at in s.clips_where({ c => timeline.is_kept(c) }) {
+            if s.clip_at(at) is .Some(c) { fail no(persons_line(c.id, c.human_fields.clone() ?? [])) }
+        }
+    }
     let gone: Vec<str> = [id.clone()]
     for at in 0..p.scenes.len() {
         if at >= gone.len() { break }

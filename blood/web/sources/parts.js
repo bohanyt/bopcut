@@ -45,3 +45,10 @@ export function partsOf(changed, mayGo = false) {
 	};
 	return { fetchFn, isGone: () => isGone };
 }
+
+/** Opens a file with the parts of the file reader. `cache` is how many bytes of it are kept in memory. For the rest see `partsOf`. */
+export function inputOf({ ALL_FORMATS, Input, UrlSource }, address, { cache, changed, mayGo = false }) {
+	const { fetchFn, isGone } = partsOf(changed, mayGo);
+	const source = new UrlSource(address, { maxCacheSize: cache, fetchFn, getRetryDelay: (tries) => (tries < 2 && !isGone() ? 0.3 : null) });
+	return new Input({ formats: ALL_FORMATS, source });
+}

@@ -6,6 +6,7 @@ import { keepQuality, onFrame, plays, report, send, wake } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
+import { pictureCame } from "./quiet.js";
 import { giving } from "./save-as.js";
 import { clearGround, copyPicture, savePicture } from "./still.js";
 import { cutPreview, cutsOf } from "./stand.js";
@@ -28,6 +29,7 @@ export function addPreview(surface) {
 	let silent = false;
 	let from = null;
 	let last = null;
+	const drawn = new Set();
 	const line = lineIn(inside);
 	/** Why nothing is drawn: English and Indonesian. */
 	let missing = null;
@@ -39,14 +41,17 @@ export function addPreview(surface) {
 	});
 	const plain = window.plainPreview;
 	if (!navigator.gpu && !plain) missing = NO_WEBGPU;
+	if (!navigator.gpu || plain) pictureCame();
 	// Loaded beside the page: it is large, and the page works without it.
+	let started = null;
 	if (navigator.gpu && !plain)
-		import("./screen.js")
+		started = import("./screen.js")
 			.then(({ Screen }) => Screen.open(inside))
 			.then(
 				(screen) => {
 					view.close();
 					view = screen;
+					view.drew = () => drawn.forEach((listener) => listener());
 					view.mute(silent);
 					view.lookFrom(from);
 					if (last) view.show(last, place.size);
@@ -55,6 +60,7 @@ export function addPreview(surface) {
 					console.info(`The preview plays the files as they are: ${error.message}`);
 					const card = await navigator.gpu.requestAdapter().catch(() => null);
 					missing = card ? [`The preview didn't start: ${error.message}`, `Pratinjau gagal dimulai: ${error.message}`] : NO_CARD;
+					pictureCame();
 					wake();
 				},
 			);
@@ -78,6 +84,10 @@ export function addPreview(surface) {
 		/** Nothing of the film can be drawn here, and that stays so. */
 		get blind() {
 			return !!(view.gone || missing || plain);
+		},
+		/** Over when it is known whether the film can be drawn here. */
+		get started() {
+			return started;
 		},
 		/** Why there is no `export` yet. */
 		get missing() {
@@ -126,6 +136,8 @@ export function addPreview(surface) {
 		get written() {
 			return view.written ?? null;
 		},
+		/** Calls `listener()` after each new picture: what `textSizes` answers can be another one then. */
+		onDrawn: (listener) => void drawn.add(listener),
 		/** The open 3D scene is seen from there, only here; null: through its camera. */
 		lookFrom(camera) {
 			from = camera;
@@ -134,6 +146,7 @@ export function addPreview(surface) {
 		/** The picture at the playhead as a PNG. */
 		snapshot: async () => (await png()).blob,
 		still: (how) => view.still(how),
+		stills: (how) => view.stills(how),
 		/** Whether `still` has something to draw with by now. */
 		get draws() {
 			return !!view.draws;

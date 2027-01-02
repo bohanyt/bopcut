@@ -48,7 +48,7 @@ test("a family is fetched once, with its licence beside it, and only its name is
 	assert.deepEqual(google.asked, ["/download/list?family=Market Pen", "/s/Market Pen/MarketPen-Regular.ttf", "/s/Market Pen/MarketPen-Bold.ttf"]);
 	for (const head of google.heads) assert.deepEqual(Object.keys(head).sort(), ["connection", "host", "user-agent"]);
 	assert.equal(await readFile(`${kept}/market-pen/UFL.txt`, "utf8"), "UBUNTU FONT LICENCE");
-	assert.deepEqual((await readdir(`${kept}/market-pen`)).sort(), ["UFL.txt", "about.json", "market-pen-400.ttf", "market-pen-700.ttf"]);
+	assert.deepEqual((await readdir(`${kept}/market-pen`)).sort(), ["UFL.txt", "about.json", "about.json.copy", "market-pen-400.ttf", "market-pen-700.ttf"]);
 	// Another program asks the folder and not the site. In small letters it is the same one.
 	const again = new OwnFonts({ root, sites: google.sites, anywhere: true });
 	await again.get("market pen", [NORMAL, BOLD]);

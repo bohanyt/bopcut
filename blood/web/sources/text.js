@@ -87,6 +87,18 @@ export function makeCanvas(width, height) {
 	return canvas;
 }
 
+/**
+ * The pen of a canvas that goes to the card. `isQuick`: the processor paints it. Without a graphics card that goes over
+ * in a tenth of the time, but edges can be a few shades off: only for what moves.
+ */
+export const penOf = (canvas, isQuick) => canvas.getContext("2d", isQuick ? { willReadFrequently: true } : undefined);
+
+/** What an entry is painted on: another canvas where the last one has the other pen. */
+export function canvasFor(entry, isQuick, width, height) {
+	if (!entry.canvas || entry.isQuick !== isQuick) [entry.canvas, entry.isQuick] = [makeCanvas(width, height), isQuick];
+	return entry.canvas;
+}
+
 /** A number for a text, the same each time: for the signature of what a text shows. */
 const hashes = new Map();
 function hashOf(text) {
@@ -209,6 +221,10 @@ export class Texts {
 	typedIn = null;
 	/** That text as it was asked for last: see `written`. */
 	#seen = null;
+	/** Whether it is painted with the quick pen: see `penOf`. */
+	isQuick = false;
+	/** Whether something was, since it began to move. */
+	hasQuick = false;
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
 	/** Goes up with each font of a mask that came, or could not come: its letters may look different now. */
@@ -216,8 +232,10 @@ export class Texts {
 	#of = new WeakMap();
 	#early = new Early();
 	#standing = new WeakMap();
+	#blocks = new WeakMap();
 	#ink = makeCanvas(8, 8).getContext("2d");
-	#scratch = null;
+	/** The canvas beside each pen. */
+	#scratches = new Map();
 	#widths = new Map();
 	#font = "";
 	#sign = new Signature();
@@ -338,7 +356,7 @@ export class Texts {
 		const source = this.#source(layer, words === null ? layer : saying(layer, words), frame, scale);
 		const { x, y, turn, turnX, turnY, scaleX, scaleY } = layer.look;
 		const entry = this.#of.get(layer);
-		if (source && entry.made && !turnX && !turnY) this.#seen = { entry, frame: [frame.width, frame.height], look: { x, y, turn, scaleX, scaleY } };
+		if (source && entry.made) this.#seen = { entry, isFlat: !turnX && !turnY, frame: [frame.width, frame.height], look: { x, y, turn, scaleX, scaleY } };
 		return source;
 	}
 
@@ -349,13 +367,14 @@ export class Texts {
 
 	/**
 	 * Where the letters of the text that somebody types in stood in the last frame: `{ says, rows, space, block, look, frame, version }`, or
-	 * null when it was not in it, or runs along the frame. `rows` and `space` are those of rows-of.js and count, as `block`, from
+	 * null when it was not in it. `rows` is null for one that runs along the frame or is turned in 3D. `rows` and `space` are those of rows-of.js and count, as `block`, from
 	 * the place of the clip before its scale and its turn, which are in `look`. `version` is another one after each painting.
 	 */
 	get written() {
-		const { entry, frame, look } = this.#seen ?? {};
-		if (!entry || entry.style["ticker.at"] > STILL) return null;
+		const { entry, isFlat, frame, look } = this.#seen ?? {};
+		if (!entry) return null;
 		const { made, source } = entry;
+		if (!isFlat || entry.style["ticker.at"] > STILL) return { says: made.says, rows: null };
 		if (!made.rows) {
 			this.#use(made.font, made.spacing, made.kerning);
 			made.rows = rowsOf(made, (text) => this.#width(text), lettersOf);
@@ -437,6 +456,9 @@ export class Texts {
 		sign.number(frame.height);
 		sign.number(sharp);
 		sign.number(this.fontsSeen);
+		sign.number(this.isQuick ? 1 : 0);
+		// Painted for who types in it, it knows where each word stands in all it says.
+		sign.number(this.typedIn?.clip === layer.clip ? 1 : 0);
 		sign.number(layer.typed);
 		const now = layer.letters;
 		if (now) {
@@ -687,6 +709,21 @@ export class Texts {
 		return { ...inked, lines: made.lines, px, spacing, space: made.space, ascent, descent, box, left: -width * from, width, height, shift, isCaption, count: index };
 	}
 
+	/** `block` of the source of a text, without painting it: the same one while the text shows the same, null while its font is on its way. */
+	block(layer, frame) {
+		let entry = this.#blocks.get(layer);
+		if (!entry) this.#blocks.set(layer, (entry = { a: -1, b: -1, style: {}, block: null }));
+		const { a, b } = this.#signOf(layer, frame, 1);
+		if (a === entry.a && b === entry.b && entry.block) return entry.block;
+		const style = this.#styleOf(entry, layer);
+		if (!this.#hasLetters(style, layer)) return null;
+		const made = this.#layout(style, layer, frame);
+		if (style["ticker.at"] > STILL) running(made, frame.width, style["ticker.at"], this.#width(GAP));
+		Object.assign(entry, { a, b, block: [0, 0, 0, 0] });
+		blockOf(made, made.box.padX, made.box.padY, entry.block);
+		return entry.block;
+	}
+
 	#paint(entry, style, layer, frame, sharp) {
 		const made = this.#layout(style, layer, frame);
 		const { px, lines } = made;
@@ -727,20 +764,20 @@ export class Texts {
 		// Even, so that the place of the clip lies between two pixels and an edge at it is sharp.
 		const w = 2 * Math.max(1, Math.min(MOST / 2, Math.ceil(halfW * q)));
 		const h = 2 * Math.max(1, Math.min(MOST / 2, Math.ceil(halfH * q)));
-		if (!entry.canvas) entry.canvas = makeCanvas(w, h);
-		const canvas = entry.canvas;
+		const { isQuick } = this;
+		this.hasQuick ||= isQuick;
+		const canvas = canvasFor(entry, isQuick, w, h);
 		if (canvas.width !== w || canvas.height !== h) {
 			canvas.width = w;
 			canvas.height = h;
 		}
-		if (!this.#scratch) this.#scratch = makeCanvas(w, h);
-		const scratch = this.#scratch;
+		if (!this.#scratches.has(isQuick)) this.#scratches.set(isQuick, makeCanvas(w, h));
+		const scratch = this.#scratches.get(isQuick);
 		if (scratch.width < w || scratch.height < h) {
 			scratch.width = Math.max(scratch.width, w);
 			scratch.height = Math.max(scratch.height, h);
 		}
-		const main = canvas.getContext("2d");
-		const ink = scratch.getContext("2d");
+		const [main, ink] = [canvas, scratch].map((one) => penOf(one, isQuick));
 		main.setTransform(1, 0, 0, 1, 0, 0);
 		main.clearRect(0, 0, w, h);
 		ink.setTransform(1, 0, 0, 1, 0, 0);

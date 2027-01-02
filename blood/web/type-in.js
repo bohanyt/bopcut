@@ -22,6 +22,8 @@ const BESIDE = 6;
 const NEAR = 24;
 /** So many pictures of the screen it waits for the text and its panel, and for a text that is out of the picture to come back. */
 const WAITS = 40;
+/** So many times what is drawn may say something else than the panel: it is keyframes that change the words then. */
+const OFF = 4;
 const GONE = 6;
 /** The caret goes on and off in this time, in milliseconds. */
 const BLINK = 1060;
@@ -51,6 +53,8 @@ const wayBack = goBack(() => endTyping());
 /** The text that is typed in: see `typeIn`. */
 let now = null;
 let next = 0;
+/** Half as wide and high as the field is under the right button. */
+const UNDER = 20;
 /** The press on the text that is held, and the last one: `{ x, y, at, count }`. */
 let press = null;
 let last = null;
@@ -61,7 +65,8 @@ const placeIn = ({ opened, path, cut, playhead, playing }) => [opened, path, cut
  * Types in the text `clip` of the open scene, which is the one that is selected, with all of it marked.
  * `words()` is the part with its words in the panel beside the preview, or null while that has not come.
  * `second` is the press that opened it, so that a third one counts on; `elsewhere(event)` gets a press beside it.
- * `then(field)` is called once one can type; `otherwise(typed)` when this text can't be typed in here, with what was typed meanwhile.
+ * `then(field)` is called once one can type, or when it ends before: what it writes into the field counts. `otherwise(typed)`
+ * when this text can't be typed in here, with what was typed meanwhile.
  */
 export function typeIn(clip, { player, surface, words, second = null, elsewhere, then, otherwise }) {
 	endTyping();
@@ -70,13 +75,14 @@ export function typeIn(clip, { player, surface, words, second = null, elsewhere,
 	// Now, as a part of the press: a phone opens its keyboard for nothing else.
 	document.body.append(field);
 	field.focus({ preventScroll: true });
-	const mine = { clip, player, surface, elsewhere, field, isOpen: false, kept: "", told: "", isHeld: false, isLow: false, composing: null, goal: null, moved: 0, gone: 0, seen: "" };
+	const mine = { clip, player, surface, words, elsewhere, then, field, isOpen: false, isStale: false, underButton: false, kept: "", told: "", isHeld: false, isLow: false, composing: null, goal: null, moved: 0, gone: 0, seen: "" };
 	now = mine;
 	wayBack(true);
 	press = null;
 	last = second && { ...second, count: 2 };
 	hearField(mine);
 	let left = WAITS;
+	let off = OFF;
 	const look = () => {
 		if (now !== mine) return;
 		const part = where().picked?.join() === clip ? words() : null;
@@ -88,18 +94,21 @@ export function typeIn(clip, { player, surface, words, second = null, elsewhere,
 			mine.isAsked = true;
 			player.typeIn(clip);
 		}
-		// Not where keyframes change what it says: what one types would not show.
-		if (part && player.written?.says === part.side) return open(mine, part.side, then);
-		if (left-- > 0) return void requestAnimationFrame(look);
+		const written = part && player.written;
+		if (written?.rows && written.says === part.side) return open(mine, part.side);
+		// Not where keyframes change what it says: what one types would not show. Nor where it stands in space.
+		const can = !written || (written.rows && off-- > 0);
+		if (can && left-- > 0) return void requestAnimationFrame(look);
 		const typed = field.value;
+		mine.then = null;
 		endTyping();
 		otherwise(typed);
 	};
 	requestAnimationFrame(look);
 }
 
-function open(mine, text, then) {
-	const { field } = mine;
+function open(mine, text) {
+	const { field, then } = mine;
 	const early = field.value;
 	field.value = mine.kept = mine.told = text;
 	field.select();
@@ -120,15 +129,21 @@ export function endTyping() {
 	now = press = null;
 	wayBack(false);
 	cancelAnimationFrame(next);
-	const { clip, player, surface, field, isOpen, kept, isHeld } = mine;
+	const { clip, player, surface, words, field, isOpen, kept, isHeld } = mine;
+	// Ended before one could type: letters may wait for the field all the same.
+	if (!isOpen) mine.then?.(field);
 	const { value } = field;
+	const isPicked = () => where().picked?.join() === clip;
 	const hadKeys = document.activeElement === field;
 	field.remove();
 	layer.style.display = "none";
 	if (hadKeys) surface.focus({ preventScroll: true });
 	player.typeIn(null);
 	forgetPlaces();
-	if (!isOpen) return;
+	if (!isOpen) {
+		if (value.trim() && isPicked() && (words()?.on ?? null) !== false) tell("typed", value);
+		return;
+	}
 	cover(layer, false);
 	if (mine.isLow) send({ kind: "writes", on: false });
 	// Another project is open by now: what was typed stayed in the one before, or is gone with it.
@@ -139,7 +154,6 @@ export function endTyping() {
 	if (isHeld && (isBlank || value === kept)) tell("leave", "");
 	if (isBlank) send({ kind: "takeAway", clip });
 	else if (value !== kept) {
-		const isPicked = () => where().picked?.join() === clip;
 		if (!isPicked()) send({ kind: "pickIn", clips: [clip], more: false });
 		// Somebody else may have taken the clip away meanwhile.
 		if (isPicked()) tell("typed", value);
@@ -154,6 +168,22 @@ const tell = (does, text, held = false) => panelDid({ place: "settings", feature
 function mirror(text) {
 	const beside = document.querySelector('#settings [data-key="words"] textarea');
 	if (beside && beside !== document.activeElement && beside.value !== text) beside.value = text;
+}
+
+/** What somebody else writes in it meanwhile is taken over, as long as nothing was typed here. */
+function takeOver(mine) {
+	if (!mine.isStale || mine.isHeld || mine.composing) return;
+	mine.isStale = false;
+	const { field, clip, told } = mine;
+	const side = where().picked?.join() === clip ? mine.words()?.side : undefined;
+	if (side === undefined || side === mine.kept || field.value !== told) return;
+	mine.kept = side;
+	// All of it was deleted here: that stays.
+	if (!told.trim()) return;
+	const { selectionStart: from, selectionEnd: to } = field;
+	field.value = mine.told = side;
+	if (to - from === told.length) field.select();
+	else field.setSelectionRange(Math.min(to, side.length), Math.min(to, side.length));
 }
 
 /** Tells the project and the picture what the field has. */
@@ -185,6 +215,7 @@ function tick() {
 	// Between the head and a keyboard there is room for the picture or for the tracks.
 	const isLow = hasKeyboard();
 	if (isLow !== mine.isLow) send({ kind: "writes", on: (mine.isLow = isLow) });
+	takeOver(mine);
 	follow(mine);
 	mirror(mine.field.value);
 	lay(mine);
@@ -216,7 +247,7 @@ const pathOf = (points) => `M${points.map((point) => point.map((v) => v.toFixed(
 function lay(mine) {
 	const { field, player, clip } = mine;
 	const { written } = player;
-	if (!written) return void (++mine.gone > GONE && endTyping());
+	if (!written?.rows) return void (++mine.gone > GONE && endTyping());
 	mine.gone = 0;
 	const preview = document.getElementById("preview").getBoundingClientRect();
 	if (!preview.width) return;
@@ -249,16 +280,18 @@ function lay(mine) {
 	const { row, x } = spotOf(written, at);
 	const stand = [rows[row].top, rows[row].bottom].map((y) => on([x, y]));
 	for (const one of [edge, caret]) one.setAttribute("d", isLit ? pathOf(stand) : "");
+	if (mine.underButton) return;
 	// The field goes with the caret, but not out of the preview: a page would be scrolled for that.
 	const inside = (value, low, high) => Math.max(low, Math.min(high, value));
 	const [upper, lower] = [Math.min(stand[0][1], stand[1][1]), Math.max(stand[0][1], stand[1][1])].map((y) => inside(top + y, Math.max(0, top), Math.min(innerHeight, top + height) - 4));
 	const tall = Math.max(4, lower - upper);
-	Object.assign(field.style, { left: `${inside(left + (stand[0][0] + stand[1][0]) / 2, Math.max(0, left), Math.min(innerWidth, left + width) - 2)}px`, top: `${upper}px`, height: `${tall}px`, lineHeight: `${tall}px` });
+	Object.assign(field.style, { left: `${inside(left + (stand[0][0] + stand[1][0]) / 2, Math.max(0, left), Math.min(innerWidth, left + width) - 2)}px`, top: `${upper}px`, width: "", height: `${tall}px`, lineHeight: `${tall}px`, zIndex: "", pointerEvents: "" });
 }
 
 function hearField(mine) {
 	const { field } = mine;
-	field.addEventListener("blur", () => now === mine && endTyping());
+	// Another window has the keys for a while, as to copy something there: the field has them again afterwards.
+	field.addEventListener("blur", () => now === mine && document.activeElement !== field && endTyping());
 	// What one writes is underlined until the input method is done with it.
 	field.addEventListener("compositionstart", () => (mine.composing = [field.selectionStart, field.selectionStart]));
 	field.addEventListener("compositionupdate", ({ data }) => mine.composing && (mine.composing = [mine.composing[0], mine.composing[0] + data.length]));
@@ -276,7 +309,7 @@ function hearField(mine) {
 		const { written } = mine.player;
 		const { selectionStart: from, selectionEnd: to, selectionDirection: way } = field;
 		const isBack = way === "backward";
-		const gone = mine.isOpen && written && !isWith && !event.altKey ? goes(written, key, isBack ? from : to, mine.goal) : null;
+		const gone = mine.isOpen && written?.rows && !isWith && !event.altKey ? goes(written, key, isBack ? from : to, mine.goal) : null;
 		mine.goal = gone?.goal ?? null;
 		// The lines are those of the picture, which breaks a long text by itself. The field knows nothing of that.
 		if (!gone) return;
@@ -296,14 +329,35 @@ function choose(began, here) {
 function under(event, count) {
 	const { player, clip, field } = now;
 	const { written } = player;
-	if (!written) return [0, 0];
+	if (!written?.rows) return [0, 0];
 	const preview = layer.getBoundingClientRect();
 	const [x, y] = wayOf({ written, clip }, preview).back([event.clientX - preview.left, event.clientY - preview.top]);
 	const { index, letter } = nearest(written, x, rowAt(written, y));
 	return count === 3 ? [0, field.value.length] : count === 2 ? wordAt(field.value, letter) : [index, index];
 }
 
+/** The browser's own menu, with Paste, is that of a field: for the right button it lies under the pointer. */
+function offerMenu(event) {
+	const mine = now;
+	const { field } = mine;
+	// Else the keys would go to the page, and that ends it.
+	event.preventDefault();
+	const here = under(event, 1);
+	if (here[0] < field.selectionStart || here[0] > field.selectionEnd) choose(here, here);
+	mine.underButton = true;
+	Object.assign(field.style, { left: `${event.clientX - UNDER}px`, top: `${event.clientY - UNDER}px`, width: `${2 * UNDER}px`, height: `${2 * UNDER}px`, zIndex: 2, pointerEvents: "auto" });
+	const over = new AbortController();
+	const back = ({ buttons }) => {
+		if (buttons) return;
+		over.abort();
+		mine.underButton = false;
+		mine.seen = "";
+	};
+	for (const kind of ["pointermove", "keydown"]) window.addEventListener(kind, back, { capture: true, signal: over.signal });
+}
+
 layer.addEventListener("pointerdown", (event) => {
+	if (now?.isOpen && event.button === 2 && event.target === reach) return offerMenu(event);
 	if (!now || event.button !== 0 || press) return;
 	event.preventDefault();
 	if (event.target !== reach) {
@@ -341,8 +395,12 @@ window.addEventListener(
 	true,
 );
 
+// Before the page is kept (projects.js). A field of a window without the keys hears nothing of it.
+window.addEventListener("pagehide", endTyping, true);
+
 // The film goes on, or another moment, scene or project is there.
 onFrame(({ state }) => {
 	const mine = now;
+	if (mine) mine.isStale = true;
 	if (mine?.isOpen && placeIn(state) !== mine.at) setTimeout(() => now === mine && endTyping());
 });
