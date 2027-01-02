@@ -332,13 +332,17 @@ fn Editor.show_time(mut s: Editor, at: i64) {
     if x < 0.0 || x >= tracks_w(s) { s.scroll_to(s.playhead - s.ticks(tracks_w(s) / 4.0)) }
 }
 
-/// Two presses on a clip at this point of the window: the moment under it shows, and a text has its words open.
+/// Two presses on a clip at this point of the window: the moment under it shows, and a text has its words open. A playhead
+/// that stands on the clip already stays: it may have been put there for the next cut.
 fn Editor.look_in(mut s: Editor, id: str, x: f32) {
     let c = s.scene().clip(id) ?? return
     let is_text = c.content is .Text(_)
     let (from, last) = (c.start.ticks, c.end().ticks - s.work.project.settings.fps.grid().length(1).ticks)
-    s.seek(std.num.clamp(s.scroll + s.ticks(x - s.tracks_x()), from, std.num.max(last, from)))
-    if is_text { s.open_words() }
+    if s.playhead < from || s.playhead > last { s.seek(std.num.clamp(s.scroll + s.ticks(x - s.tracks_x()), from, std.num.max(last, from))) }
+    if !is_text { return }
+    // One of a group is meant alone, as in the picture: what is typed goes to the first that is selected.
+    s.pick_alone(id)
+    s.open_words()
 }
 
 fn Editor.open_words(mut s: Editor) {

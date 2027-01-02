@@ -15,17 +15,43 @@ test "a project opens as near as its pictures allow, however long the song under
 
 test "two presses on a clip show the moment under the pointer, and those on a text open its words" {
     let p = open_with(with_song(0))
+    p.app.seek(50000 * 120)
     p.press(clip(1, 1))
-    assert p.app.playhead == 0 && p.app.lay_out().focus.is_empty()
+    assert p.app.playhead == 50000 * 120 && p.app.lay_out().focus.is_empty()
     p.press(clip(1, 1))
     assert p.picked() == "c1" && (p.app.playhead - 5000 * 120).abs() < 6000
     assert p.app.lay_out().focus.is_empty() && !p.app.work.is_open()
     p.now += 1000000000
+    p.app.seek(0)
     for _ in 0..2 { p.press(clip(0, 5)) }
+    assert (p.app.playhead - 5000 * 120).abs() < 6000
     let laid = p.app.lay_out()
     assert p.picked() == "c5" && laid.focus == "words" && laid.asked == 1
     // Nothing of it is a step of the project.
     assert p.app.work.undo_label() is .None && p.spot(5) == (4000, 2000)
+}
+
+test "a playhead that was put on a clip for a cut stays there when the clip is pressed twice" {
+    let p = open_with(with_song(0))
+    p.app.seek(3000 * 120)
+    for _ in 0..2 { p.press(clip(1, 1)) }
+    assert p.picked() == "c1" && p.app.playhead == 3000 * 120
+    p.now += 1000000000
+    p.app.seek(4500 * 120)
+    for _ in 0..2 { p.press(clip(0, 5)) }
+    assert p.app.lay_out().focus == "words" && p.app.playhead == 4500 * 120
+}
+
+test "two presses on a text of a group open its own words, and not those of the first one" {
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "one", TEXT, 0, 4000), clip_json(4, "two", TEXT, 5000, 4000)])], track_json("m", "", "video", [clip_json(1, "film", video("m1"), 0, 9000)]), [])]))
+    p.press(clip(0, 3))
+    p.press_too(clip(0, 4))
+    p.letter('g', CTRL)
+    p.now += 1000000000
+    p.press(clip(0, 4))
+    assert p.picked() == "c3 c4"
+    p.press(clip(0, 4))
+    assert p.picked() == "c4" && p.app.lay_out().focus == "words"
 }
 
 test "a clip that was just selected can be dragged at once" {
