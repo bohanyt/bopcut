@@ -36,3 +36,5 @@ green subject preview 7s
 green subject projects 15s
 green subject scenes 18s
 green subject new-voice 54s
+green subject sounds 18s
+green subject text 7s
