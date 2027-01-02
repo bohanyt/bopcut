@@ -119,12 +119,10 @@ export class Sources {
 	 * looks otherwise now.
 	 */
 	moves(name) {
-		const hasQuick = this.#painters.some((painter) => painter.hasQuick);
-		const isOther = this.videos.hasLight || this.videos.hasBytes || hasQuick;
+		const isOther = this.videos.hasLight || this.videos.hasBytes || this.#painters.some((painter) => painter.hasQuick);
 		this.videos.pace = name;
 		for (const painter of this.#painters) painter.isQuick = this.#isQuick && name !== "still";
-		// What stands in a 3D scene is kept until something comes: it is asked for once more.
-		if (name === "still" && hasQuick) this.#stills++;
+		if (this.threeD) this.threeD.isQuick = this.#isQuick && name !== "still";
 		return isOther;
 	}
 

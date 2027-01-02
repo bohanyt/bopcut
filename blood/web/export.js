@@ -39,7 +39,7 @@ const ABOUT_SOUND = ["music-low", "cut-word"];
 const ASKED = { mp4: ["size", "fps", "quality", "loudness"], webm: ["size", "fps", "quality", "loudness"], gif: ["width", "colors"], wav: ["loudness"] };
 
 /** What stays chosen for the next export, also after the page was loaded again: what each choice can be. The rest belongs to one project. */
-const STAYS = { as: Object.keys(FORMATS), quality: Object.keys(QUALITIES), loudness: ["", "-14", "-16"], colors: ["smaller", "better"], sound: [true, false], gently: [true, false] };
+const STAYS = { as: Object.keys(FORMATS), quality: Object.keys(QUALITIES), loudness: ["", "-14", "-16"], colors: ["smaller", "better"], sound: [true, false], gently: [true, false], ends: [false] };
 const CHOSEN = "editor.export";
 
 function chosenLast() {
@@ -134,7 +134,7 @@ export function exportDialog(surface, view) {
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
 
-	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, ends: true, gently: false, sound: true, ...chosenLast() };
+	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, ends: null, gently: false, sound: true, ...chosenLast() };
 	let presets = null;
 	let plan = null;
 	/** While a film is written: what stops it, and how far it is. */
@@ -156,7 +156,8 @@ export function exportDialog(surface, view) {
 		}
 		const wasSilent = isSilent();
 		if (does === "typed") choice[key] = text;
-		else if (["skip", "ends", "gently", "sound"].includes(key)) choice[key] = !choice[key];
+		else if (key === "ends") choice.ends = !endsNow();
+		else if (["skip", "gently", "sound"].includes(key)) choice[key] = !choice[key];
 		else {
 			if (does === "press") EXTRAS[key]?.().catch((error) => (line.textContent = error.message));
 			return;
@@ -338,7 +339,7 @@ export function exportDialog(surface, view) {
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
 		if (plan?.emptyEnd)
-			parts.push({ kind: "switch", key: "ends", label: say("End with the picture", "Berhenti saat gambar habis"), side: choice.ends ? "on" : "" });
+			parts.push({ kind: "switch", key: "ends", label: say("End with the picture", "Berhenti saat gambar habis"), side: endsNow() ? "on" : "" });
 		if (!goesOn) parts.push({ kind: "switch", key: "gently", label: say("Keep my computer usable (up to twice as long)", "Komputer tetap ringan (sampai 2x lebih lama)"), side: choice.gently ? "on" : "" });
 		if (choice.as in PICTURE) {
 			parts.push({ kind: "switch", key: "transparent", label: say("Transparent background", "Latar transparan"), side: clearGround() ? "on" : "" });
@@ -479,7 +480,7 @@ export function exportDialog(surface, view) {
 		});
 		await planning;
 		if (mine !== looked) return;
-		const isLeftOut = (kind) => (isSilent() && ABOUT_SOUND.includes(kind)) || (kind === "empty-end" && !!plan?.emptyEnd && choice.ends);
+		const isLeftOut = (kind) => (isSilent() && ABOUT_SOUND.includes(kind)) || (kind === "empty-end" && endsNow());
 		looks.replaceChildren(...findingRows((found.list ?? []).filter(({ kind }) => !isLeftOut(kind)), goIn(where().scene)));
 		const was = isWorthIt();
 		lights = lightsIn(found.list);
@@ -551,6 +552,11 @@ export function exportDialog(surface, view) {
 	const ownFiles = () => ({ scene: where().scene, ...(!sharedSeat() && { media: fileList() }) });
 	const partOf = () => (choice.part === "marks" && marked()) || {};
 
+	/**
+	 * Whether the film ends with its last picture: where only a whole song goes on, unless the person turned it off, which is
+	 * kept. Anything else that goes on is heard to its end until they turn it on, for this project.
+	 */
+	const endsNow = (made = plan) => !!made?.emptyEnd && (choice.ends ?? !!made.songGoesOn);
 	/** Whether the film is to be written without its sound. */
 	const isMute = () => HAS_BOTH.includes(choice.as) && !choice.sound;
 	/** Whether the file will have no sound, as a GIF never has. */
@@ -574,9 +580,9 @@ export function exportDialog(surface, view) {
 			if (isMute()) fields.sound = false;
 			let made = await ask("export.plan", { ...ownFiles(), ...fields });
 			// Chapters and subtitles count from where the file begins.
-			const { emptyStart, emptyEnd, file } = made;
-			const shown = { ...(emptyStart && choice.skip && { from: emptyStart }), ...(emptyEnd && choice.ends && { to: emptyEnd }) };
-			if (Object.keys(shown).length) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, ...shown })), emptyStart, emptyEnd, file };
+			const { emptyStart, emptyEnd, songGoesOn, file } = made;
+			const shown = { ...(emptyStart && choice.skip && { from: emptyStart }), ...(endsNow(made) && { to: emptyEnd }) };
+			if (Object.keys(shown).length) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, ...shown })), emptyStart, emptyEnd, songGoesOn, file };
 			if (mine !== asked) return;
 			plan = made;
 			plannedAt = report().revision;
@@ -608,7 +614,7 @@ export function exportDialog(surface, view) {
 			plan = null;
 			lights = [];
 			line.textContent = "";
-			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
+			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all", ends: choice.ends === false ? false : null };
 			if (beforeOther) [choice.as, beforeOther] = [beforeOther, ""];
 			if (as in EDITORS) [beforeOther, choice.as] = [choice.as, as];
 			// A cover is a picture, and what comes after it is a film again.
