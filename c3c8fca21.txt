@@ -1,4 +1,4 @@
-try-w9-type c3c8fca21bbda862feb5acaee543738d6d8405da running 2027-01-02T04:44:51Z -
+try-w9-type c3c8fca21bbda862feb5acaee543738d6d8405da red 2027-01-02T04:44:51Z 2027-01-02T05:11:42Z
 green check 8s
 green fetch packages 2s
 green build server modules 94s
@@ -52,48 +52,6 @@ green sources server 8s
 green sources letgo 19s
 green sources keeps 74s
 green sources hour 148s
-red sources light 265s
-    ---- log
-    | -rw-r--r-- 1 root root      470 Jan  2 05:03 moving.webp
-    | -rw-r--r-- 1 root root     2432 Jan  2 05:03 side.mp4
-    | -rw-r--r-- 1 root root    13886 Jan  2 05:03 sound.mp4
-    | -rw-r--r-- 1 root root     7249 Jan  2 05:03 steady.mp4
-    | -rw-r--r-- 1 root root     4075 Jan  2 05:03 steady.webm
-    | -rw-r--r-- 1 root root      259 Jan  2 05:03 still.jpg
-    | -rw-r--r-- 1 root root      133 Jan  2 05:03 still.png
-    | -rw-r--r-- 1 root root   384078 Jan  2 05:03 tone.wav
-    | -rw-r--r-- 1 root root   352878 Jan  2 05:03 tone44.wav
-    | -rw-r--r-- 1 root root     4915 Jan  2 05:03 uneven.mp4
-    | ok     without light copies: each jump shows its frame: 112.8 ms in the middle, 174.7 at most
-    | ok     without light copies: jumping about leaves few frames: at most 1 decoders and 9 frames of 112 MB; page and card 1092 MB, empty 243, at rest 1083; empty: 0/0, jump 1: 1/9, jump 2: 1/9, jump 3: 1/9, jump 4: 1/9, jump 5: 1/9, jump 6: 1/9, jump 7: 1/9, jump 8: 1/9, jump 9: 1/9, jump 10: 1/9, jump
-    |        without light copies, at most: when at rest, textures 27, textureMB 434.7, buffers 1, frames 9, sounds 0, bitmaps 0, decoders 1, clocks 0, frameMB 112, moduleMB 1.5, heap 4.3, bytes 18.1, page 434, own 295, shared 14, card 649
-    | FAILS  without light copies: page.evaluate: Error: no answer after 90 s
-    |     at http://127.0.0.1:4120/check/sources/readers.js:11:115
-    |     at ask (slot1/blood/check/sources/light-run.mjs:46:32)
-    |     at run (slot1/blood/check/sources/light-run.mjs:68:20)
-    |     at async file://slot1/blood/check/sources/light-run.mjs:138:17
-    | Failed to load resource: the server responded with a status of 404 (Not Found)
-    | ok     with light copies: each jump shows its frame: 75.8 ms in the middle, 962.1 at most
-    | ok     with light copies: jumping about leaves few frames: at most 5 decoders and 49 frames of 178.3 MB; page and card 2138 MB, empty 1267, at rest 1259; empty: 0/0, jump 1: 4/35, jump 2: 3/35, jump 3: 2/22, jump 4: 4/36, jump 5: 3/35, jump 6: 4/48, jump 7: 3/35, jump 8: 5/48, jump 9: 3/35, jump 10:
-    |        with light copies, at most: when jump 11, textures 45, textureMB 413.8, buffers 1, frames 35, sounds 0, bitmaps 0, decoders 3, clocks 0, frameMB 147.9, moduleMB 1.5, heap 4.5, bytes 18.6, page 923, own 786, shared 6, card 1129
-    | ok     with light copies: dragged along the timeline: 116 pictures in 18.6 s, 115 of 120 from a light copy, 0 from the file, 0 frames of it decoded; 129.9 MB of frames in 2 decoders
-    | ok     with light copies: at rest the file itself shows, and the right frame of it: light after 79.1 ms, itself after 409.1; light after 12 ms, itself after 335.4; light after 9.4 ms, itself after 360.5; light after 42.4 ms, itself after 333.7; light after 51.7 ms, itself after 317; itself after 4.7
-    | ok     a step to the next frame shows the file at once
-    | ok     dragged where one picture takes 0.25 seconds to draw: it is not taken for being at rest: 39 pictures in 8.9 s, 38 of 40 from a light copy, 0 from the file, 0 frames of it decoded; 147.9 MB of frames in 3 decoders
-    | ok     with light copies: played: 6.7 pictures a second, 14 of 14 from a light copy, 35.9 MB of frames in 2 decoders at most
-    | ok     the file lets go of its frames when its light copy plays
-    | ok     with light copies: a still and an export take the file: {"isLight":false,"asked":0}
-    | ok     a light copy that is missing, not a video or no smaller changes nothing and is no note: 200.9, 101.2, 118.2, 117.6 ms []
-    | ok     and is not asked for over and over: 6 times so far
-    | ok     one that is there later is used from then on: 101 of 109
-    | ok     a file that begins at 5 seconds and its copy show the same frames: [[0,0],[15,15],[66,66],[180,180],[357,357]]
-    | ok     a copy that the server made of a .mp4 that begins at 5 seconds shows the same frames: [[6,6],[21,21],[36,36],[81,81]]
-    | ok     a copy that the server made of a .mkv that begins at 5 seconds shows the same frames: [[6,6],[21,21],[36,36],[81,81]]
-    | ok     a copy that the server made of a .ts that begins at 5 seconds shows the same frames: [[6,6],[21,21],[36,36],[81,81]]
-    | ok     copies that go away while they play: the files go on: fff, then 783, 189.5, 171.8, 33.8 ms; at rest the file after 154.3
-    | ok     with light copies: nothing is left when it is closed: {"textures":0,"textureMB":0,"buffers":0,"frames":0,"sounds":0,"bitmaps":1,"decoders":0,"clocks":0,"frameMB":0,"moduleMB":1.507328}
-    | ok     with light copies: nothing failed unseen
-    | 1 failed
 green sources process 218s
 green host 18s  (red at first with others beside it, green alone)
     ! not ok 24 - a 16 MB file opens in under 0.5 s
@@ -110,4 +68,31 @@ red sources text 2s  (red twice, the second time alone)
     | Failed to load resource: the server responded with a status of 404 (Not Found)
     | 1 failed
 green sources long 61s  (red at first with others beside it, green alone)
+red sources light 19s  (red twice, the second time alone)
+    ! Error: EEXIST: file already exists, link 'run/sources-light/media/large-0.mp4' -> 'run/sources-light/media/large-1.mp4'
+    ---- log
+    | -rw-r--r-- 1 root root    13886 Jan  2 05:11 sound.mp4
+    | -rw-r--r-- 1 root root     7249 Jan  2 05:11 steady.mp4
+    | -rw-r--r-- 1 root root     4075 Jan  2 05:11 steady.webm
+    | -rw-r--r-- 1 root root      259 Jan  2 05:11 still.jpg
+    | -rw-r--r-- 1 root root      133 Jan  2 05:11 still.png
+    | -rw-r--r-- 1 root root   384078 Jan  2 05:11 tone.wav
+    | -rw-r--r-- 1 root root   352878 Jan  2 05:11 tone44.wav
+    | -rw-r--r-- 1 root root     4915 Jan  2 05:11 uneven.mp4
+    | node:fs:1923
+    |   binding.link(
+    |           ^
+    | 
+    | Error: EEXIST: file already exists, link 'run/sources-light/media/large-0.mp4' -> 'run/sources-light/media/large-1.mp4'
+    |     at Object.linkSync (node:fs:1923:11)
+    |     at file://slot1/blood/check/sources/light-run.mjs:32:67
+    |     at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
+    |   errno: -17,
+    |   code: 'EEXIST',
+    |   syscall: 'link',
+    |   path: 'run/sources-light/media/large-0.mp4',
+    |   dest: 'run/sources-light/media/large-1.mp4'
+    | }
+    | 
+    | Node.js v22.24.0
 note not run here, though their files changed: blood-fonts
