@@ -29,7 +29,6 @@ const inDb = (power) => Math.max(LEAST, 10 * Math.log10(power + 1e-12));
 
 /** Takes the sound piece by piece, as `add(left, right)`, and answers `result()` at the end. */
 export class Loudly {
-	#size;
 	#keeps;
 	#was = [0, 0];
 	#out = [0, 0];
@@ -44,7 +43,6 @@ export class Loudly {
 
 	constructor(rate) {
 		this.#rate = rate;
-		this.#size = Math.round(LOOK * rate);
 		this.#keeps = Math.exp((-2 * Math.PI * RUMBLE) / rate);
 	}
 
@@ -61,6 +59,8 @@ export class Loudly {
 
 	add(left, right = left) {
 		const sides = [left, right];
+		const part = this.#parts.at(-1);
+		let next = this.#end(part);
 		for (let i = 0; i < left.length; i++) {
 			for (let side = 0; side < 2; side++) {
 				const now = Number.isFinite(sides[side][i]) ? sides[side][i] : 0;
@@ -68,9 +68,18 @@ export class Loudly {
 				this.#was[side] = now;
 				this.#sum += this.#out[side] * this.#out[side];
 			}
-			if (++this.#count === this.#size) this.#look();
+			// By the samples of the whole stretch: a look need not be a whole number of them (11025 a second), and hours add up.
+			this.#count++;
+			if (++part.samples >= next) {
+				this.#look();
+				next = this.#end(part);
+			}
 		}
-		this.#parts.at(-1).samples += left.length;
+	}
+
+	/** The sample of a stretch with which the look that is being taken ends. */
+	#end({ look }) {
+		return Math.round((this.#looks.length - look + 1) * LOOK * this.#rate);
 	}
 
 	#look() {

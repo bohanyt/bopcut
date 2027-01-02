@@ -23,7 +23,7 @@ export const MAIN_FLOOR = [0x22, 0x26, 0x2e];
 export const MENU = [0x2a, 0x2d, 0x34];
 /** Where the commands of an open menu are. */
 export const MENUS = "#menu";
-/** Points per second for every zoom step, from editor/app.blood. */
+/** Points per second for every zoom step from editor/app.blood that a film of less than an hour has. */
 const ZOOM = [0.2, 0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560];
 const TICKS = 120;
 

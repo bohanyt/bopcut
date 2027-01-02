@@ -34,6 +34,14 @@ test("a goal that was changed elsewhere stays, and the person is told when their
 	assert.deepEqual(save("Theirs", "Before"), ["Theirs", false]);
 });
 
+test("somebody else's goal is theirs until the person writes another", () => {
+	const stored = cleaned({ goal: "Theirs", sources: [link("a")], updated: 5, sent: true });
+	const save = (goal, more = []) => savedBy(stored, { goal, sources: [...stored.sources, ...more], base: 5, began: "Theirs" }).brief.sent;
+	assert.equal(save("Theirs", [link("b")]), true);
+	assert.equal(addedBy(stored, [link("b")]).brief.sent, true);
+	assert.equal(save("Mine"), undefined);
+});
+
 test("a full brief takes nothing more from an agent, and lets the person write and take out", () => {
 	const all = Array.from({ length: MOST_SOURCES }, (_, i) => link(`s${i}`));
 	const full = savedBy(cleaned(null), { goal: "", sources: all, base: 0, began: "" }).brief;
@@ -58,8 +66,9 @@ test("a page and an agent write to one brief", { skip: process.env.CORE_WASM ? f
 	const at = `${web.at}/brief/${project}`;
 	assert.deepEqual(await (await fetch(at)).json(), { ok: true, goal: "", sources: [], updated: 0 });
 	assert.match((await send({ do: "brief.read" })).text, /has not written/);
+	assert.equal((await fetch(at, { method: "PUT", body: '{"goal":"An agent\'s wish"}' })).status, 403);
 	assert.doesNotMatch((await agents.tool("read", { project })).text, /Their whole brief/);
-	const put = (body, headers = {}) => fetch(at, { method: "PUT", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+	const put = (body, headers = {}) => fetch(at, { method: "PUT", headers: { "content-type": "application/json", origin: web.at, ...headers }, body: JSON.stringify(body) });
 	const kept = await (await put({ goal: "Part 3,\nabout a minute", sources: [link("a", { note: "only the end" })], base: 0, began: "" })).json();
 	assert.equal(kept.other, undefined);
 	assert.equal(kept.sources.length, 1);

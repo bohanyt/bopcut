@@ -62,7 +62,6 @@ text Enter
 text Home
 text End
 text Escape
-text Shift
 
 # The track that parts of a transition go on. docs/agent/visuals.md gives it this name, and saved projects have it.
 text Captions

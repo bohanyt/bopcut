@@ -14,7 +14,8 @@
 // `?build=` on any of them names the caller's build of the module; one the server does not know is
 // told so (409) and nothing is done: the two would not apply a step the same way.
 //
-// Only pages of this same server may call: a request another site made a browser send is refused.
+// Only pages of this same server on this computer may call: a request another site made a browser send is refused, also
+// when that site has a name that points to this computer.
 //
 // Two limits keep one caller from filling the server's memory. A step larger than `largestStep` is
 // refused at once (413): the reason goes out, what the caller still sends is thrown away as it
@@ -38,6 +39,8 @@ const SLOW_AFTER = 15000;
 const LINGER = 10000;
 /** A caller that stops in the middle of what it sends, as a phone that left the network, is let go after so long. */
 const SILENT = 120000;
+const HERE = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const HERE_NAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 /** Whether a browser sent this for a page of another site. */
 export function foreign(request) {
@@ -51,6 +54,16 @@ export function foreign(request) {
 	}
 	const site = request.headers["sec-fetch-site"];
 	return site !== undefined && site !== "same-origin" && site !== "none";
+}
+
+/** Whether the request does not come from this computer, to this computer by its own name. */
+export function notLocal(request) {
+	if (!HERE.has(request.socket?.remoteAddress ?? "")) return true;
+	try {
+		return !HERE_NAMES.has(new URL(`http://${request.headers.host}`).hostname);
+	} catch {
+		return true;
+	}
 }
 
 function answer(response, status, head, body) {
@@ -126,7 +139,7 @@ export function handler(rooms, { prefix = "/steps", largestStep = LARGEST_STEP, 
 		try {
 			const [id, what, ...more] = url.pathname.slice(base.length + 1).split("/").map(decodeURIComponent);
 			const call = `${request.method} ${what ?? ""}`;
-			if (foreign(request)) answer(response, 403, failure("call", "Only this server's own pages may ask for this."));
+			if (notLocal(request) || foreign(request)) answer(response, 403, failure("call", "Only this server's own pages may ask for this."));
 			else if (!id || more.length || !["GET ", "GET steps", "POST steps", "POST save"].includes(call))
 				answer(response, 404, failure("call", "There is nothing at this address."));
 			else if (isOther(rooms, url))
@@ -171,7 +184,7 @@ export function upgrader(rooms, { prefix = "/steps", slowLimit = SLOW_LIMIT, slo
 		try {
 			const url = new URL(request.url, "http://server");
 			const [id, what, ...more] = url.pathname.slice(base.length + 1).split("/").map(decodeURIComponent);
-			if (foreign(request)) return turnedAway(socket, 403);
+			if (notLocal(request) || foreign(request)) return turnedAway(socket, 403);
 			if (!url.pathname.startsWith(`${base}/`) || !id || what !== "steps" || more.length) return turnedAway(socket, 404);
 			out = taken(request, socket);
 			if (!out) return;

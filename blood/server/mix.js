@@ -7,6 +7,7 @@ import { Reader, Room } from "../web/frame/read.js";
 import { Chain } from "../web/sound/chain.js";
 import { delay } from "../web/sound/settings.js";
 import { spans, Stretch } from "../web/sound/stretch.js";
+import { ONLY_MEDIA } from "./only-media.js";
 
 /** A second, in the ticks of the timeline. */
 export const SECOND = 120000;
@@ -51,7 +52,7 @@ export function decoded(ffmpeg, path, from, to, { rate = RATE, track = 0, exact 
 	const first = Math.max(0, Math.floor(from * rate));
 	const long = Math.max(0.01, to - first / rate);
 	return new Promise((done, fail) => {
-		const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-ss", (first / rate).toFixed(6), "-t", long.toFixed(6), "-i", path, "-map", `0:a:${track}`, ...(exact ? ["-af", AS_IN_A_PAGE] : []), "-ac", "2", "-ar", String(rate), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+		const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-ss", (first / rate).toFixed(6), "-t", long.toFixed(6), ...ONLY_MEDIA, "-i", path, "-map", `0:a:${track}`, ...(exact ? ["-af", AS_IN_A_PAGE] : []), "-ac", "2", "-ar", String(rate), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 		const parts = [];
 		child.stdout.on("data", (part) => parts.push(part));
 		child.once("error", fail);
