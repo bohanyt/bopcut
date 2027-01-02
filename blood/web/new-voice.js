@@ -47,6 +47,7 @@ function tells(got, { isDone, odd = [], told = "" }) {
 		got.spread && say("The captions are spread over the new lines. Make them anew to have each word in time.", "Teks otomatis dibagi rata ke baris baru. Buat ulang supaya tiap kata pas."),
 		got.captions && say(`Captions without room are gone: ${got.captions}`, `Teks otomatis yang tidak muat dihapus: ${got.captions}`),
 		got.stays && say("Something over the lines could not move with them and stays where it was.", "Ada yang tidak bisa ikut bergeser dengan barisnya, jadi tetap di tempatnya."),
+		got.still && say(`The video is too short, so its last picture stands still: ${codes(got.still.map(({ line }) => line))}`, `Videonya kurang panjang, jadi gambar terakhirnya diam: ${codes(got.still.map(({ line }) => line))}`),
 		got.gap && say("Something is too short for the lines now, so there is a gap.", "Ada yang kurang panjang untuk barisnya, jadi ada celah."),
 		got.apart && say("A transition does not show, because its two clips no longer touch.", "Ada transisi yang tidak tampil karena kedua klipnya tidak lagi bersentuhan."),
 		odd.length && say(`Listen to these, their length is unusual: ${codes(odd)}`, `Dengarkan yang ini, panjangnya tidak biasa: ${codes(odd)}`),

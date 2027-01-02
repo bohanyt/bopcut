@@ -375,6 +375,9 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         return feature.says(take_answer(id, takes_of(c), playing(c) ?? 0))
     }
     let b = bench_for(ask, p, s, "take")?
+    let is_line = field_flag(ask, "between")? == Option.Some(true) && field_text(ask, "again")?.is_none()
+    let holds: Option<Holds> = .None
+    if is_line || field_text(ask, "again")?.is_some() { holds = .Some(lift_holds(mut b)?) }
     let all: Vec<Take> = []
     let start = tempo.Time.seconds(at ?? 0.0)
     if field_text(ask, "again")? is .Some(id) {
@@ -386,8 +389,10 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let i = all.len() - 1
             let captions = drop_captions(mut b, [id.clone()])?
             let rest = swap_take(mut b, id, all, i, c.end())?
+            if holds is .Some(h) { rest = hold_ends(mut b, h, rest)? }
             let v = take_answer(id, all, i)
             tell_rest(mut v, rest, captions)
+            tell_stills(mut v, b)
             return take_step(ask, p, "Another take", mut b, v)?
         }
         let pieces = pieces_of(s, c)
@@ -402,8 +407,10 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let i = all.len() - 1
             let first = pieces[0].id.clone()
             let rest = swap_take(mut b, first, all, i, voice_end(s, pieces))?
+            if holds is .Some(h) { rest = hold_ends(mut b, h, rest)? }
             let v = take_answer(first, all, i)
             tell_rest(mut v, rest, captions)
+            tell_stills(mut v, b)
             return take_step(ask, p, "Another take", mut b, v)?
         }
     } else if at.is_none() { fail no("\"at\" is missing: where the recording starts on the timeline, in seconds, as \"at\":12.5.") }
@@ -412,13 +419,14 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let whole = tempo.Time.seconds(length)
     let c = project.Clip { id: "", name, content: .Sound(media.clone()), start, duration: whole, source_duration: .Some(whole) }
     c.params.set(TAKES, .Json(takes_json(all)))
-    let is_line = field_flag(ask, "between")? == Option.Some(true) && field_text(ask, "again")?.is_none()
     let wanted = field_text(ask, "track")? ?? ""
     let rest = Rest {}
     if is_line { rest = put_between(mut b, c, wanted)? } else { put_voice(mut b, move c, wanted)? }
     let made = timeline.new_clips(b.edits)
+    if holds is .Some(h) { rest = hold_ends(mut b, h, rest)? }
     let v = take_answer(if made.is_empty() { "" } else { made[0] }, all, all.len() - 1)
     tell_rest(mut v, rest, 0)
+    tell_stills(mut v, b)
     take_step(ask, p, "Record a voice", mut b, v)?
 }
 
@@ -437,10 +445,13 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
     if !is_whole(c) { fail no("\"${id}\" was cut, trimmed or turned round since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
     let b = bench_for(ask, p, s, "take")?
+    let holds = lift_holds(mut b)?
     let (rest, captions) = swap_back(mut b, ask, id, all, i)?
+    rest = hold_ends(mut b, holds, rest)?
     let v = take_answer(id, all, i)
     v.number("length", all[i].length)
     tell_rest(mut v, rest, captions)
+    tell_stills(mut v, b)
     take_step(ask, p, "Choose a take", mut b, v)?
 }
 
@@ -576,6 +587,8 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let b = bench_for(ask, p, s, "part")?
     let cuts = cuts_for(b.how, c, pauses_in(ask, c)?, longest, leave, whole)
     if cuts.is_empty() { fail no("No silence inside \"${id}\" is as long as ${num(longest)} s. Nothing changes.") }
+    let holds: Option<Holds> = .None
+    if whole { holds = .Some(lift_holds(mut b)?) }
     let parts: Vec<str> = []
     let removed = tempo.Time.ZERO
     // From the last one on, so that the times of the others stay right.
@@ -601,11 +614,13 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             remember(mut b, go, rest)?
         }
     }
+    if holds is .Some(h) { rest = hold_ends(mut b, h, rest)? }
     let v = feature.Values.new()
     v.text("clip", id)
     v.json("parts", list_json(parts))
     v.number("removed", removed.to_seconds())
     v.number("end", end_on(b, parts[parts.len() - 1]).to_seconds())
     tell_rest(mut v, rest, 0)
+    tell_stills(mut v, b)
     take_step(ask, p, "Tighten pauses", mut b, v)?
 }

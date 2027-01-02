@@ -720,6 +720,8 @@ priv fn go_along(s: project.Scene, how: timeline.How, line: str, c: project.Clip
 priv struct Rest {
     stays: bool = false
     gap: bool = false
+    /// There is a gap on the main track, which `hold.blood` may close.
+    hole: bool = false
     apart: bool = false
     /// The captions of the take that plays now came back.
     words: bool = false
@@ -727,15 +729,16 @@ priv struct Rest {
     done: bool = true
 }
 
-/// Whether two pictures of the main track touched and don't any more, whatever the reason is: nobody is to find black there
-/// without a word.
+/// Whether two pictures of the main track touched and have nothing between them now, whatever the reason is: nobody is to
+/// find black there without a word.
 priv fn has_opened(was: project.Scene, now: project.Scene, frame: tempo.Time) -> bool {
     for a in was.tracks.main.clips {
         for b in was.tracks.main.clips {
             if a.id == b.id || b.start.sub(a.end()).abs() >= frame { continue }
             let first = now.clip(a.id) ?? continue
             let second = now.clip(b.id) ?? continue
-            if second.start.sub(first.end()) >= frame { return true }
+            if second.start.sub(first.end()) < frame { continue }
+            if !now.tracks.main.clips.any({ x => x.start >= first.end() && x.start.sub(first.end()) < frame && second.start.sub(x.end()) < frame }) { return true }
         }
     }
     false
@@ -766,6 +769,7 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
             }
         }
     }
+    let main = go.scene.tracks.overlay.len() + 1
     let ends: Map<str, tempo.Time> = Map.new()
     for x in go.places { ends.insert(x.clip.clone(), x.end) }
     let more: Vec<project.Edit> = []
@@ -775,7 +779,7 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
         let old = go.scene.clip(x.id) ?? continue
         let start = start_on(b, x.id)
         let end = end_on(b, x.id)
-        if ends.get_cloned(x.id) is .Some(wished) { if wished.sub(end) >= go.talk.grid.frame() { out.gap = true } }
+        if ends.get_cloned(x.id) is .Some(wished) { if wished.sub(end) >= go.talk.grid.frame() { if x.row == main { out.hole = true } else { out.gap = true } } }
         // A film under all lines stays as long as it is. More of them can go on after it now.
         if x.film && !x.joined && is_film(go.talk, x, x.to) && end == x.to && last_end(go.talk, true) > last_end(go.talk, false) && last_end(go.talk, true).sub(end) >= go.talk.grid.frame() { out.gap = true }
         if old.links.transition_of.is_some() {
@@ -805,7 +809,7 @@ priv fn carry_all(mut b: Bench, go: Along) -> Rest fails { No } {
         if new.time != old.time || new.duration != old.duration { more.push(.In { scene: s.id.clone(), edit: .ReplaceNote { id: x.key.clone(), note: Box.new(move new), only_place: true } }) }
     }
     use_edits(mut b, move more)?
-    if !b.waits && has_opened(go.scene, b.p.scenes[0], go.talk.grid.frame()) { out.gap = true }
+    if !b.waits && has_opened(go.scene, b.p.scenes[0], go.talk.grid.frame()) { out.hole = true }
     out
 }
 

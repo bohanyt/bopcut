@@ -39,7 +39,7 @@ priv struct Changes {
     rest: Rest = Rest {}
 }
 
-priv fn both_rests(a: Rest, b: Rest) -> Rest { Rest { stays: a.stays || b.stays, gap: a.gap || b.gap, apart: a.apart || b.apart, done: a.done && b.done } }
+priv fn both_rests(a: Rest, b: Rest) -> Rest { Rest { stays: a.stays || b.stays, gap: a.gap || b.gap, hole: a.hole || b.hole, apart: a.apart || b.apart, done: a.done && b.done } }
 
 // ---- the lines that are in the film
 
@@ -817,6 +817,7 @@ priv fn say_script(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     if numbered(name) is .Some(found) { number = whole_in(found.0) }
     let voice = if in_indonesian(ask)? || name.starts_with("${VOICE_NAMES[1]} ") { VOICE_NAMES[1] } else { VOICE_NAMES[0] }
     let b = bench_for(ask, p, s, "take")?
+    let holds = lift_holds(mut b)?
     let told = Changes {}
     let wanted: Vec<u64> = [x.line for x in new]
     let old = lines_in_film(mut b, ask, script, wanted, mut told)?
@@ -852,7 +853,8 @@ priv fn say_script(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     if !told.put_in.is_empty() { told.beside = may_say_same(ask, s, script, told.put_in, was_empty)? }
     remember_all(mut b, m)?
     // Two pictures can part with one line and meet again with the next.
-    if has_opened(s, b.p.scenes[0], b.how.frame()) { told.rest.gap = true }
+    if has_opened(holds.bare, b.p.scenes[0], b.how.frame()) { told.rest.hole = true }
+    told.rest = hold_ends(mut b, holds, told.rest)?
     b.edits = slim(std.mem.take(mut b.edits))
     if b.edits.is_empty() && !told.locked.is_empty() && field_flag(ask, "check")? != Option.Some(true) { fail no("Locked, or in a clip that can't be cut, so they keep their former voice: ${codes_said(script, told.locked)}. Nothing else is said in \"$media\", and nothing changes.") }
     answer_script(ask, p, s, script, told, again, besides, changed, mut b)?
@@ -938,8 +940,10 @@ priv fn answer_script(ask: std.json.DocNode, p: project.Project, s: project.Scen
         }
     }
     tell_rest(mut v, told.rest, told.lost)
+    tell_stills(mut v, b)
     if told.lost > 0 { says.push("${told.lost} captions had no room any more and go.") }
     if told.rest.stays { says.push("Something over the lines can't go along and stays where it is.") }
+    if !b.stills.is_empty() { says.push("A video is too short for its line, so its last picture stands still: ${some_of([x.line.clone() for x in b.stills])}.") }
     if told.rest.gap { says.push("Something is too short for the lines now, so there is a gap.") }
     if told.rest.apart { says.push("A transition does not show, for its two clips no longer touch.") }
     if field_flag(ask, "check")? == Option.Some(true) { return .Says { values: v.done(), text: std.text.join(says, "\n") } }

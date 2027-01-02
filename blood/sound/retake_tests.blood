@@ -144,9 +144,9 @@ priv fn wrong_with(film: u64, is_moved: bool) -> str {
         if !got.starts_with("ok ") { return "refused: $said\n" }
         // What can't go along is told, and then it is for the person to see to.
         if got.contains("stays") { return "" }
-        // One that was told before is there still after a take of the same length.
+        // No take opens one, whatever is told.
         let now = hole_in(c.project)
-        if !got.contains("gap") && !now.is_empty() && now != hole { return "a hole $now: $said\n" }
+        if !now.is_empty() && now != hole { return "a hole $now: $said\n" }
         hole = now
         if is_moved && i == 0 && !move_all(mut c, 2.0) { return "not moved: $said\n" }
     }
@@ -226,7 +226,7 @@ priv fn broken_law(was: project.Scene, now: project.Scene, is_told: bool) -> str
         let t = was.track_at(place) ?? continue
         let row = in_time(t)
         for i in 0..row.len() {
-            if is_line(row[i]) { continue }
+            if is_line(row[i]) || row[i].params.get_view(STANDS).is_some() { continue }
             let a = now.clip(row[i].id) ?? return "${row[i].id} is gone"
             if a.start.sub(row[i].start).abs() > at(20.0) { return "${row[i].id} went far away" }
             if i + 1 == row.len() || is_line(row[i + 1]) { continue }

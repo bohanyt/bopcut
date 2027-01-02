@@ -127,9 +127,10 @@ test "a video finds its end again when a line is as long as its file lets it" {
         let c = five([], [])
         instead_of(mut c, 4, video_from("b", 7.0, 3.0, 4.0))
         let before = over_lines(c.project)
-        assert line_again(mut c, "l4", "w", length).ends_with(r#","gap":true}"#) && spans(c.project, "main").contains("b 7-11, ")
+        let still = if length == "30" { "26" } else { "1" }
+        assert line_again(mut c, "l4", "w", length).ends_with(",\"still\":[{\"line\":\"Take w\",\"at\":11,\"long\":$still}]}") && spans(c.project, "main").contains("b 7-11, b-still 11-")
         // Once more too long: it is known still.
-        assert line_again(mut c, "l4", "v", "20").ends_with(r#","gap":true}"#)
+        assert line_again(mut c, "l4", "v", "20").ends_with(r#","still":[{"line":"Take v","at":11,"long":16}]}"#)
         assert line_again(mut c, "l4", "x", "2").ends_with(r#""takes":4}"#) && spans(c.project, "main").ends_with("b 7-9, p5 9-12")
         assert line_again(mut c, "l4", "y", "3").ends_with(r#""takes":5}"#) && over_lines(c.project) == before
         assert !project.save(c.project).contains("voice.was")
@@ -183,7 +184,7 @@ test "a transition waits while the video before it is too short, and shows when 
     part.links.transition_from = .Some("b")
     part.agent_id = .Some("e~fade")
     c.project.scenes[0].tracks.overlay.push(project.Track { id: "over", kind: .Video, clips: [part] })
-    assert line_again(mut c, "l4", "w", "6").ends_with(r#","gap":true,"apart":true}"#) && over_lines(c.project) == "x 13-13.5 | p1 0-2, p2 2-5, p3 5-7, b 7-11, e 13-16 | "
+    assert line_again(mut c, "l4", "w", "6").ends_with(r#","apart":true,"still":[{"line":"Take w","at":11,"long":2}]}"#) && over_lines(c.project) == "x 13-13.5 | p1 0-2, p2 2-5, p3 5-7, b 7-11, b-still 11-13, e 13-16 | "
     assert c.project.scenes[0].tracks.overlay[0].clips[0].hidden
     // Its pauses are closed when it is kept, and the file is long enough then.
     assert send(mut c, "tighten", r#"{"clip":"l4","person":true,"whole":true,"at":7,"pauses":[[2,5]]}"#).starts_with("ok ")
@@ -238,13 +239,13 @@ test "what is locked stays, and so does what would lie on it" {
     assert spans(d.project, "voice") == "l1 0-2, l2 2-7, l3 7-9, l4 9-11" && spans(d.project, "texts") == "t2 3-4, t3 7-8.5"
 }
 
-test "a video goes on as far as its file, and then there is a gap" {
+test "a video goes on as far as its file, and then its last picture stands still" {
     let c = four()
     let short = clip_from("p2", .Video("rec"), 2.0, 3.0)
     short.source_duration = .Some(at(4.0))
     short.trim_end = at(1.0)
     c.project.scenes[0].tracks.main.clips[1] = move short
-    assert said_again(mut c, "w", "5").ends_with(r#","gap":true}"#) && spans(c.project, "main") == "p1 0-2, p2 2-6, p3 7-9, p4 9-11"
+    assert said_again(mut c, "w", "5").ends_with(r#","still":[{"line":"Take w","at":6,"long":1}]}"#) && spans(c.project, "main") == "p1 0-2, p2 2-6, p2-still 6-7, p3 7-9, p4 9-11"
     // A film under all of them stays, and nothing is cut off it.
     let d = talked([(0.0, 2.0), (2.0, 5.0), (5.0, 7.0)], [clip_from("all", .Video("rec"), 0.0, 20.0)], [])
     for length in ["5", "1"] { assert said_again(mut d, "w$length", length).starts_with("ok ") && spans(d.project, "main") == "all 0-20" }
@@ -401,7 +402,7 @@ test "what was cut after a take is cut still when the line is longer" {
     assert spans(c.project, "main").starts_with("a 7-8.5, b 8.5-9.75, cut") && spans(c.project, "main").ends_with(" 9.75-10, p5 10-13")
     // A video that was too short, and is slower now, is long enough.
     let d = talked([(0.0, 10.0), (10.0, 14.0)], [video_from("v", 10.0, 4.0, 4.0)], [])
-    assert said_again(mut d, "w", "5").ends_with(r#","gap":true}"#) && spans(d.project, "main") == "v 10-14"
+    assert said_again(mut d, "w", "5").ends_with(r#","still":[{"line":"Take w","at":14,"long":1}]}"#) && spans(d.project, "main") == "v 10-14, v-still 14-15" && delete_by_hand(mut d, "v-still")
     d.project.scenes[0].tracks.main.clips[0].duration = at(5.0)
     d.project.scenes[0].tracks.main.clips[0].retime = .Some(project.Retime { rate: 0.8 })
     assert said_again(mut d, "x", "3").starts_with("ok ") && spans(d.project, "main") == "v 10-13"
@@ -443,7 +444,7 @@ test "a transition that waits shows when the person closes the gap" {
     part.links.transition_of = .Some("e")
     part.links.transition_from = .Some("b")
     c.project.scenes[0].tracks.overlay.push(project.Track { id: "over", kind: .Video, clips: [part] })
-    assert line_again(mut c, "l4", "w", "6").starts_with("ok ") && c.project.scenes[0].tracks.overlay[0].clips[0].hidden
+    assert line_again(mut c, "l4", "w", "6").starts_with("ok ") && c.project.scenes[0].tracks.overlay[0].clips[0].hidden && delete_by_hand(mut c, "b-still")
     let how = timeline.How { fps: c.project.settings.fps }
     for by in [-1.0f64, -1.0] {
         let ids = timeline.Ids.new("moved")

@@ -125,6 +125,8 @@ priv struct Bench {
     went: Option<Along> = .None
     /// Captions that went with the take before (`own.blood`).
     captions: Vec<CaptionOf> = []
+    /// Pictures that stand still since the take, for their videos are too short (`hold.blood`).
+    stills: Vec<Still> = []
 }
 
 priv fn use_edits(mut b: Bench, move edits: Vec<project.Edit>) fails { No } {

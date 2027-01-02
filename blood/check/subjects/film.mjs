@@ -1332,6 +1332,24 @@ export default async function (first, check, { steps }) {
 		equal(said, "|Another thing|Another thing|false|true|Another thing||It stops there", "what is left to say");
 	});
 
+	await check("a video that is too short for a longer take stands still on its last picture", async () => {
+		const held = "held";
+		const takes = JSON.stringify([6, 8].map((length, i) => ({ media: `say-${i + 1}`, length, name: `Voice ${i + 1} · A01` })));
+		const line = { id: "l1", name: "Voice 1 · A01", type: "audio", sourceType: "upload", mediaId: "say-1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, ...whole, params: { "voice.takes": takes } };
+		const shot = { id: "shot", name: "Colors", type: "video", mediaId: "v1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, ...whole };
+		await steps.make(held, JSON.stringify(project("Held", [scene("s", "Main scene", [], track("t2", "Video", "video", [shot]), [track("t3", "Voice", "audio", [line])], { isMain: true })])));
+		steps.fill(held, [{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) }]);
+		const call = await steps.tools("A reader");
+		const { text } = await call("do", { project: held, ops: [{ do: "sound.choose_take", clip: "l1", take: 2 }] });
+		if (!/"still":\[\{"line":"A01","at":6,"long":2\}\]/.test(text)) throw Error(`nobody says which line has it: ${text.slice(0, 400)}`);
+		equal(await tab.evaluate((id) => editor.openShared(id), held), true, "opened");
+		await page.settle();
+		for (const second of [5.9, 6.1, 7, 7.9]) {
+			await page.go(second);
+			sameColor(await seen(`held-${second}`), [0, 0, 255], `at ${second} s`, 24);
+		}
+	});
+
 	await page.noErrors();
 	await page.close();
 }

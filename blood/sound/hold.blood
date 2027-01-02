@@ -1,0 +1,209 @@
+/// A video that is too short for its line once that gets longer. Nobody is to see black while somebody speaks, and the videos
+/// after it belong to other lines. So it plays a little slower, or its last picture stands still to the end of the line.
+///
+/// Both are put in when a take is done and taken out before the next one, so what goes along with the lines (`along.blood`)
+/// never sees them, and a take of the first length leaves the film as it was. What somebody changed by hand stays as it is.
+namespace sound
+
+/// On a video that plays slower: its speed before, as an edit, and its length then (`was`), and both as they are now.
+priv const SLOWED: str = "voice.slowed"
+
+/// On the picture that stands still: `of` which video, for how `long`, and from where in the file (`trim`).
+priv const STANDS: str = "voice.stands"
+
+/// Nobody sees that a video plays this much longer.
+priv const SLOWER: f64 = 1.15
+
+/// A video that had something put in, and the picture that stood still after it.
+priv struct Hold { of: str, still: Option<project.Clip> = .None }
+
+/// The film before a take, as it is and without what was put in.
+priv struct Holds { was: project.Scene, bare: project.Scene, all: Vec<Hold> = [] }
+
+/// A picture that stands still from now on, in which line, and when.
+priv struct Still { line: str, at: tempo.Time, long: tempo.Time }
+
+/// The film without what earlier takes put in, where nobody changed it since. What somebody changed is a clip like any other.
+priv fn lift_holds(mut b: Bench) -> Holds fails { No } {
+    let s = b.p.scenes[0].clone()
+    let all: Vec<Hold> = []
+    let edits: Vec<project.Edit> = []
+    for c in s.tracks.main.clips {
+        if is_locked(s, c.id) { continue }
+        if c.params.get_view(STANDS).is_some() {
+            b.along.push(c.id.clone())
+            if stands_for(s, c) is .Some(of) {
+                edits.push(project.Edit.remove_clip(s.id, c.id))
+                all.push(Hold { of, still: .Some(c.clone()) })
+            } else { edits.push(project.Edit.set_param(s.id, c.id, STANDS, .None)) }
+        }
+        if c.params.get_view(SLOWED).is_some() {
+            b.along.push(c.id.clone())
+            let new = c.clone()
+            if speed_before(c) is .Some((speed, length)) {
+                new.retime = speed.clone()
+                new.duration = length
+                all.push(Hold { of: c.id.clone() })
+            }
+            new.params = params_without(new.params, SLOWED)
+            edits.push(.In { scene: s.id.clone(), edit: .ReplaceClip { id: c.id.clone(), clip: Box.new(move new) } })
+        }
+    }
+    if !edits.is_empty() { use_edits(mut b, move edits)? }
+    Holds { was: s, bare: b.p.scenes[0].clone(), all }
+}
+
+/// The video whose last picture this is, while it is as it was put there.
+priv fn stands_for(s: project.Scene, c: project.Clip) -> Option<str> {
+    let .Some(.Json(text)) = c.params.get_view(STANDS) else { return .None }
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    let it = doc.root()
+    let of = word_in(it, "of")
+    let v = s.clip(of)?
+    let same = c.start == v.end() && c.media() == v.media() && ticks_in(it, "long")? == c.duration && ticks_in(it, "trim")? == c.trim_start
+    if same { .Some(of) } else { .None }
+}
+
+/// How fast a video played, and how long, before it got slower, while it is as it was made then.
+priv fn speed_before(c: project.Clip) -> Option<(Option<project.Retime>, tempo.Time)> {
+    let .Some(.Json(text)) = c.params.get_view(SLOWED) else { return .None }
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    let it = doc.root()
+    let now = c.retime.clone()?
+    if ticks_in(it, "long")? != c.duration || ticks_in(it, "trim")? != c.trim_start || std.f64.abs(it.get("rate")?.as_f64()? - now.rate) > 0.0001 || !now.points.is_empty() { return .None }
+    let edit = project.Edit.parse(word_in(it, "speed")) catch { _bad => return .None }
+    let .In { scene: _, edit: .SetClip { id: _, change: .Retime(speed) } } = edit else { return .None }
+    .Some((speed.clone(), ticks_in(it, "was")?))
+}
+
+priv fn params_without(p: project.Params, prefix: str) -> project.Params {
+    let out = project.Params.new()
+    for x in p.entries_view() { if !x.key.starts_with(prefix) { out.set(x.key, x.value.clone()) } }
+    out
+}
+
+/// Helps the videos of the main track that are too short since the take. Where one was before, and nothing was put in, it stays:
+/// somebody saw that gap. Answers what is to be told of the film now.
+priv fn hold_ends(mut b: Bench, h: Holds, rest: Rest) -> Rest fails { No } {
+    let s = b.p.scenes[0].clone()
+    let frame = b.how.frame()
+    let out = rest
+    let is_open = false
+    let edits: Vec<project.Edit> = []
+    for c in s.tracks.main.clips {
+        let k = recall(c) ?? continue
+        if k.short < frame { continue }
+        let to = c.end().add(k.short)
+        for x in s.tracks.main.clips { if x.id != c.id && x.start >= c.end() && x.start < to { to = x.start } }
+        let long = to.sub(c.end())
+        if long < frame { continue }
+        let had = h.all.find_index({ x => x.of == c.id })
+        let was_short = if h.was.clip(c.id) is .Some(old) { if recall(old) is .Some(r) { r.short >= frame } else { false } } else { false }
+        if !(c.content is .Video(_)) || is_locked(s, c.id) || (was_short && had.is_none()) {
+            is_open = true
+            continue
+        }
+        if slower(b, s, c, long) is .Some(new) {
+            b.along.push(c.id.clone())
+            edits.push(.In { scene: s.id.clone(), edit: .ReplaceClip { id: c.id.clone(), clip: Box.new(move new) } })
+            continue
+        }
+        let still = timeline.last_picture(s, b.how, c, long) ?? continue
+        still.id = free_id(s, "${c.id}-still")
+        let is_new = true
+        if had is .Some(i) {
+            // What somebody did to the picture since is still done to it.
+            if h.all[i].still is .Some(old) {
+                let new = old.clone()
+                is_new = old.duration != still.duration
+                new.start = still.start
+                new.duration = still.duration
+                new.trim_start = still.trim_start
+                new.trim_end = still.trim_end
+                still = new
+            }
+        }
+        still.params = params_without(still.params, "voice.")
+        let v = feature.Values.new()
+        v.text("of", c.id)
+        v.whole("long", still.duration.ticks)
+        v.whole("trim", still.trim_start.ticks)
+        still.params.set(STANDS, .Json(v.done()))
+        b.along.push(still.id.clone())
+        if is_new { b.stills.push(Still { line: line_at(s, c.end(), to), at: c.end(), long }) }
+        edits.push(project.Edit.insert_clip(s.id, s.tracks.main.id, move still, .None))
+    }
+    if !edits.is_empty() { use_edits(mut b, move edits)? }
+    if rest.hole && (is_open || has_opened(h.bare, b.p.scenes[0], frame)) { out.gap = true }
+    out
+}
+
+priv fn free_id(s: project.Scene, wanted: str) -> str {
+    let out = wanted.clone()
+    let n: u64 = 2
+    while s.find_clip(out).is_some() {
+        out = "$wanted$n"
+        n += 1
+    }
+    out
+}
+
+/// The video `long` longer, when it need not play much slower for that. Not one whose sound lies on a track of its own, that
+/// has a ramp or goes over into the next one, and for an agent none whose speed or length a person set.
+priv fn slower(b: Bench, s: project.Scene, c: project.Clip, long: tempo.Time) -> Option<project.Clip> {
+    let now = c.duration.add(long)
+    if now.ticks.to_f64() > c.duration.ticks.to_f64() * SLOWER { return .None }
+    let speed = c.retime.clone() ?? project.Retime {}
+    if !speed.points.is_empty() || (!b.how.over && (timeline.is_persons(c, "retime") || timeline.is_persons(c, "duration"))) { return .None }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for x in t.clips {
+            if x.links.transition_from is .Some(id) { if id == c.id { return .None } }
+            if !c.source_audio && is_only_sound(x) && x.media() == c.media() && x.start < c.end() && c.start < x.end() { return .None }
+        }
+    }
+    let v = feature.Values.new()
+    v.text("speed", project.Edit.set_clip("", "", .Retime(c.retime.clone())).json())
+    v.whole("was", c.duration.ticks)
+    let out = c.clone()
+    speed.rate = timeline.media_length(c).ticks.to_f64() / now.ticks.to_f64()
+    speed.ends = .None
+    if speed.keeps_pitch.is_none() { speed.keeps_pitch = .Some(true) }
+    v.json("rate", "${speed.rate}")
+    v.whole("long", now.ticks)
+    v.whole("trim", c.trim_start.ticks)
+    out.retime = .Some(speed)
+    out.duration = now
+    out.params.set(SLOWED, .Json(v.done()))
+    .Some(out)
+}
+
+/// The line that is said then, by its code in the script, or else by the name of its take.
+priv fn line_at(s: project.Scene, from: tempo.Time, to: tempo.Time) -> str {
+    let out = ""
+    let best = tempo.Time.LEAST
+    for t in s.tracks.audio {
+        for c in t.clips {
+            // The last one that began before it, or the first one in it.
+            if c.start >= to || (c.start > from && best > tempo.Time.LEAST) || c.start <= best || !is_line(c) { continue }
+            best = c.start
+            out = "${c.name.trim()}"
+            if numbered(c.name) is .Some((_, code)) { if rest_after(code, " · ") is .Some(own) { out = "${own.trim()}" } }
+        }
+    }
+    out
+}
+
+/// Tells which lines have a picture that stands still: `"still":[{"line":"A01","at":6,"long":1}]`.
+priv fn tell_stills(mut v: feature.Values, b: Bench) {
+    if b.stills.is_empty() { return }
+    let out: Vec<str> = []
+    for x in b.stills {
+        let one = feature.Values.new()
+        one.text("line", x.line)
+        one.number("at", x.at.to_seconds())
+        one.number("long", x.long.to_seconds())
+        out.push(one.done())
+    }
+    v.json("still", "[${std.text.join(out, ",")}]")
+}

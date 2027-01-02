@@ -46,6 +46,27 @@ pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: tempo.Tim
     Frozen { edits: finish(s, how, mut ids, move w)?, still: id, after: rest }
 }
 
+/// The last picture of a video, standing still for `length` right after it, as the clip looks at its end and without sound.
+/// It is the same file, so slow that it hardly moves. Nothing is put in. None for what is no video.
+pub fn last_picture(s: project.Scene, how: How, c: project.Clip, length: tempo.Time) -> Option<project.Clip> {
+    if !(c.content is .Video(_)) || length <= tempo.Time.ZERO { return .None }
+    let shown = c.end().sub(how.frame()).max(c.start)
+    let deep = s.is_3d()
+    let out = still_of(c, shown, "")
+    shift_place(mut out, deep, own_place(out, deep, 0.0), shown_place(poses_of(s, c), c, c.start.ticks.to_f64(), shown.sub(c.start).ticks.to_f64(), 0))
+    out.content = c.content.clone()
+    set_back(mut out, back_of(c))
+    out.start = c.end()
+    out.duration = length
+    let ends = media_time(c, c.end())
+    out.trim_start = ends.sub(length.scale(picture.SLOWEST).max(tempo.Time.TICK)).max(tempo.Time.ZERO)
+    out.trim_end = c.trim_end
+    out.source_duration = c.source_duration
+    out.retime = .Some(project.Retime { rate: picture.SLOWEST })
+    out.source_audio = false
+    .Some(out)
+}
+
 /// The clip `c` as a picture, with every setting as it is at `time` of the timeline.
 priv fn still_of(c: project.Clip, time: tempo.Time, image: str) -> project.Clip {
     let local = time.sub(c.start).ticks.to_f64()

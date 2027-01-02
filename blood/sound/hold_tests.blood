@@ -1,0 +1,63 @@
+/// What stands in for a video that is too short for its line.
+namespace sound
+
+/// Two lines, each with a video over it. The first one has `more` seconds in its file after its end.
+priv fn two_shots(more: f64) -> project.Client { talked([(0.0, 2.0), (2.0, 4.0)], [video_from("a", 0.0, 2.0, 2.0 + more), video_from("b", 2.0, 2.0, 30.0)], []) }
+
+priv fn former_take(mut c: project.Client, line: str) -> str { send(mut c, "choose_take", "{\"clip\":\"$line\",\"take\":1,\"person\":true}") }
+
+test "a video that is used to its very end stands still for the rest of a longer line, and the former take has nothing of it" {
+    let c = two_shots(0.0)
+    let before = project.save(c.project)
+    assert line_again(mut c, "l1", "w", "3") == r#"ok {"clip":"l1","take":2,"takes":2,"still":[{"line":"Take w","at":2,"long":1}]}"#
+    assert spans(c.project, "main") == "a 0-2, a-still 2-3, b 3-5" && spans(c.project, "voice") == "l1 0-3, l2 3-5"
+    let still = c.project.scenes[0].clip("a-still") ?? { assert false; return }
+    // The last hundredth of a second of the same file, without its sound.
+    assert (still.media() ?? "") == "rec-a" && !still.source_audio && still.trim_start == at(1.99) && timeline.media_time(still, still.end()) == at(2.0)
+    // A take of another line has nothing new to tell.
+    assert line_again(mut c, "l2", "x", "1") == r#"ok {"clip":"l2","take":2,"takes":2}"# && spans(c.project, "main") == "a 0-2, a-still 2-3, b 3-4"
+    for _i in 0..2 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+    assert line_again(mut c, "l1", "w", "3").starts_with("ok ") && former_take(mut c, "l1").starts_with("ok ") && spans(c.project, "main") == "a 0-2, b 2-4"
+    assert !project.save(c.project).contains("voice.stands") && !project.save(c.project).contains("voice.was")
+}
+
+test "a video that is hardly too short plays a little slower" {
+    let c = two_shots(0.0)
+    let was = c.project.scenes[0].tracks.main.clips[0].clone()
+    assert line_again(mut c, "l1", "w", "2.2").ends_with(r#""takes":2}"#) && spans(c.project, "main") == "a 0-2.2, b 2.2-4.2"
+    let slow = c.project.scenes[0].clip("a") ?? { assert false; return }
+    assert timeline.media_time(slow, slow.end()).sub(at(2.0)).abs() <= tempo.Time.TICK.times(2)
+    // From there on it is too short for that, and then long enough.
+    assert line_again(mut c, "l1", "x", "4").contains("still") && spans(c.project, "main") == "a 0-2, a-still 2-4, b 4-6"
+    assert line_again(mut c, "l1", "y", "2.2").starts_with("ok ") && former_take(mut c, "l1").starts_with("ok ")
+    let now = c.project.scenes[0].clip("a") ?? { assert false; return }
+    assert now.retime.is_none() && now.duration == was.duration && !project.save(c.project).contains("voice.slowed")
+}
+
+test "a gap that somebody saw and left stays one" {
+    let c = two_shots(0.0)
+    assert line_again(mut c, "l1", "w", "3").starts_with("ok ") && delete_by_hand(mut c, "a-still")
+    assert line_again(mut c, "l1", "x", "4").ends_with(r#","gap":true}"#) && spans(c.project, "main") == "a 0-2, b 4-6"
+    assert former_take(mut c, "l1").starts_with("ok ") && spans(c.project, "main") == "a 0-2, b 2-4"
+}
+
+test "what somebody puts in place of the still picture, or does to it, is theirs" {
+    let c = two_shots(0.0)
+    assert line_again(mut c, "l1", "w", "3").starts_with("ok ")
+    let d = project.Client.alone(c.project.clone())
+    for i in 0..c.project.scenes[0].tracks.main.clips.len() { if c.project.scenes[0].tracks.main.clips[i].id == "a-still" {
+        c.project.scenes[0].tracks.main.clips[i].content = .Image("photo")
+        c.project.scenes[0].tracks.main.clips[i].retime = .None
+    } }
+    assert line_again(mut c, "l1", "x", "4").starts_with("ok ") && spans(c.project, "main") == "a 0-2, a-still 2-4, b 4-6"
+    if c.project.scenes[0].clip("a-still") is .Some(x) { assert (x.media() ?? "") == "photo" } else { assert false }
+    assert by_hand(mut d, .Some([project.Edit.set_param("s", "a-still", "opacity", .Some(.Number(0.5)))]))
+    assert line_again(mut d, "l1", "x", "4").contains("still") && spans(d.project, "main") == "a 0-2, a-still 2-4, b 4-6"
+    if d.project.scenes[0].clip("a-still") is .Some(x) { assert (x.params.number("opacity") ?? 0.0) == 0.5 } else { assert false }
+}
+
+test "the last video of the film stands still under the end of its line too" {
+    let c = talked([(0.0, 2.0), (2.0, 4.0)], [picture_from("a", 0.0, 2.0), video_from("b", 2.0, 2.0, 2.0)], [])
+    assert said_again(mut c, "w", "5") == r#"ok {"clip":"l2","take":2,"takes":2,"still":[{"line":"Take w","at":4,"long":3}]}"# && spans(c.project, "main") == "a 0-2, b 2-4, b-still 4-7"
+}
