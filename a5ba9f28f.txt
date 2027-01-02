@@ -116,5 +116,6 @@ green sources server 12s
 green sources keeps 70s
 green sources long 127s
 green sources light 174s
+green sources hour 204s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-cutout, blood-fonts, blood-long, blood-measure, blood-speech-card, blood-voice
