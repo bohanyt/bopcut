@@ -96,6 +96,20 @@ const next = (kind, seconds = 10) =>
 		};
 	});
 
+/**
+ * Waits until a film that stands still shows a second of it whole, each video with its own frame, and says what is missing
+ * when nothing comes for a minute. `ms`: and has done so for a moment, as another picture may follow.
+ */
+const whole = async (film, seconds, ms = 60) => {
+	const began = performance.now();
+	for (let since = null; since === null || performance.now() - since < ms; await pause(20)) {
+		if (performance.now() - began > 60000) throw Error(`second ${seconds} never gets whole: ${JSON.stringify(film.waits)}`);
+		const { shown, behind, left, isWaiting } = film.waits;
+		const isThere = Math.abs(shown - seconds) < 1 / 30 && !behind && !isWaiting && left.sources + left.spaces === 0;
+		since = isThere ? (since ?? performance.now()) : null;
+	}
+};
+
 /** `own`: the canvas gets the size of the film, as on the page, so that places on it can be compared with a still. */
 report.open = ({ text, files, own = false }) =>
 	limited(
@@ -133,8 +147,7 @@ report.at = (times) =>
 				let last = null;
 				listen = (one) => one.kind === "picture" && (last = shown(canvas));
 				show.at(seconds);
-				const until = performance.now() + 400;
-				while (performance.now() < until) await new Promise((done) => setTimeout(done, 20));
+				await whole(show, seconds);
 				out.push(await last);
 			}
 			listen = () => {};
@@ -143,7 +156,8 @@ report.at = (times) =>
 	);
 
 /** Plays from one second to the end or to another: what each picture showed, when. `edit` changes the project in the middle. */
-report.play = ({ from, to = null, edit = null, editAt = 0 }) =>
+/** Plays from a second to its end or to `to`. `enough`: `{ after, count, most }`, a busy computer that has not shown so many pictures after that second by then plays on, until `most`. */
+report.play = ({ from, to = null, edit = null, editAt = 0, enough = null }) =>
 	limited(
 		(async () => {
 			const pictures = [];
@@ -160,7 +174,7 @@ report.play = ({ from, to = null, edit = null, editAt = 0 }) =>
 			let edited = !edit;
 			if (ended) await ended;
 			else
-				while (show.time < to) {
+				while (show.time < to || (enough && show.time < enough.most && pictures.filter(([at]) => at > enough.after).length < enough.count)) {
 					await new Promise((done) => setTimeout(done, 10));
 					if (!edited && show.time >= editAt) {
 						edited = true;
@@ -218,15 +232,15 @@ report.late = ({ text, files, release = null, to = null, stopAt = null, after = 
 			const near = (_, seconds) => (asks++, { image, seconds: seconds + 0.4 });
 			let seen = [];
 			let second = null;
-			second = await Show.open({ canvas, film: made, address, near: small ? near : undefined, told: ({ kind, seconds }) => kind === "picture" && second && seen.push([seconds, second.stats.standIns, pixels(canvas)]) });
+			second = await Show.open({ canvas, film: made, address, near: small ? near : undefined, told: ({ kind, seconds }) => kind === "picture" && second && seen.push([seconds, second.stats.standIns, pixels(canvas), performance.now()]) });
 			const read = async () => {
 				const list = seen;
 				seen = [];
 				const out = [];
-				for (const [seconds, standIns, picture] of list) {
+				for (const [seconds, standIns, picture, clock] of list) {
 					const shot = await picture;
 					const { width, height, data } = shot;
-					out.push({ seconds, standIns, n: judged(shot).n, colors: points.map(([u, v]) => [...data.subarray((Math.floor(v * height) * width + Math.floor(u * width)) * 4).subarray(0, 3)]) });
+					out.push({ seconds, standIns, clock, n: judged(shot).n, colors: points.map(([u, v]) => [...data.subarray((Math.floor(v * height) * width + Math.floor(u * width)) * 4).subarray(0, 3)]) });
 				}
 				return out;
 			};
@@ -251,12 +265,17 @@ report.late = ({ text, files, release = null, to = null, stopAt = null, after = 
 				letGo();
 				await pause(900);
 			} else {
-				while (second.time < release) await pause(10);
+				// A busy computer has not drawn enough by then: the video comes when it has.
+				const most = made.seconds - 0.7;
+				while (second.time < release || (second.time < most && seen.filter(([at]) => at >= release - 0.6).length < 3)) await pause(10);
+				out.released = second.time;
 				letGo();
-				while (second.time < to) await pause(10);
+				while (second.playing && second.time < out.released + to - release) await pause(10);
 				out.at = second.stop();
-				await pause(600);
 				out.played = await read();
+				// It went to its end, where there is no picture any more: the one before it is looked at.
+				if (out.at >= made.seconds) second.at((out.at = made.seconds - 0.1));
+				await whole(second, out.at);
 				second.resize(320, 180);
 			}
 			out.end = (await read()).at(-1);
@@ -279,6 +298,24 @@ report.late = ({ text, files, release = null, to = null, stopAt = null, after = 
 			made.close();
 			return out;
 		})().finally(letGo),
+	);
+
+/** Plays over its end while the browser asks for no picture, as on a page that is held up, and stops before the next one: where it stands then. */
+report.overrun = ({ from }) =>
+	limited(
+		(async () => {
+			const own = window.requestAnimationFrame;
+			window.requestAnimationFrame = () => 0;
+			try {
+				await show.play(from);
+				while (show.time < film.seconds) await pause(20);
+				await pause(200);
+				const at = show.time;
+				return { at, stopped: show.stop(), seconds: film.seconds };
+			} finally {
+				window.requestAnimationFrame = own;
+			}
+		})(),
 	);
 
 /** Another text of the project, shown at once. */
@@ -335,11 +372,12 @@ report.lose = () =>
 			const pictures = [];
 			const second = await Show.open({ canvas: other, film: openFilm(await module(), report.text, { files: report.files }), address, told: (one) => one.kind === "picture" && pictures.push(shown(other)) });
 			second.at(0.5);
-			await new Promise((done) => setTimeout(done, 600));
+			await whole(second, 0.5);
 			const before = await pictures.at(-1);
 			pictures.length = 0;
 			device.destroy();
-			await new Promise((done) => setTimeout(done, 1500));
+			while (!pictures.length) await pause(20);
+			await whole(second, 0.5);
 			const after = await pictures.at(-1);
 			second.close();
 			GPUAdapter.prototype.requestDevice = ask;
