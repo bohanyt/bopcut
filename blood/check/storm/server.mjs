@@ -5,6 +5,7 @@
 //   { killAfter: N }    the process is killed when it has written N more bytes to files, in the middle of that write
 //   { failFor: MS }     every write fails for so long, as on a disk that is full
 //   { stop: true }      it ends as when the person ends it
+// STORM_CLOCK and STORM_KILL say the first two before it starts.
 // Every write goes through here, those that wait for the disk and those that don't.
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -31,7 +32,7 @@ globalThis.Date = class Date extends RealDate {
 // The writes --------------------------------------------------------------------------------------
 
 /** How many bytes may still be written before the process dies. */
-let left = Number.POSITIVE_INFINITY;
+let left = Number(process.env.STORM_KILL ?? Number.POSITIVE_INFINITY);
 /** Until when every write fails. */
 let failing = 0;
 const die = () => {

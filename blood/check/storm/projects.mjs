@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { big, clip, compound, project, scene, simple, sound, TEXT, track, video } from "../lib/project.mjs";
 import { wav } from "../lib/sounds.mjs";
+import { oldProjects } from "../random/old.mjs";
 import { busy } from "../random/project.mjs";
 
 /** The files of every project: their names give the ids `film`, `phone`, `photo`, `song`. */
@@ -53,10 +54,14 @@ const many = () => JSON.stringify(big(150)).replaceAll(/"m[13]"/g, '"film"').rep
 /** One with every kind of clip. Nothing is asked of another computer. */
 const every = (random) => busy(random).replaceAll("https://example.com/", "http://127.0.0.1:9/");
 
-const KINDS = { small, busy: every, nested, many, empty: () => JSON.stringify(simple([])) };
+/** One that older versions of the editor wrote, in any of their ways. Its own files are not here. */
+let olds = null;
+const old = (random) => random.pick((olds ??= oldProjects())).text.replaceAll(/https?:\/\/[^/"]+\//g, "http://127.0.0.1:9/");
+
+const KINDS = { small, busy: every, nested, many, old, empty: () => JSON.stringify(simple([])) };
 
 /** A project by chance: `{ kind, text }`. */
 export function anyProject(random) {
-	const kind = random.pick(["small", "small", "busy", "busy", "busy", "nested", "many", "empty"]);
+	const kind = random.pick(["small", "small", "busy", "busy", "busy", "nested", "many", "old", "empty"]);
 	return { kind, text: KINDS[kind](random) };
 }

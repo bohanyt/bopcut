@@ -57,6 +57,14 @@ async function another(world, random) {
 	return () => {};
 }
 
+/** The program of a tab ends without a word. */
+async function ended(tab) {
+	const wire = await tab.context().newCDPSession(tab);
+	wire.send("Page.crash").catch(() => {});
+	await Promise.race([new Promise((done) => tab.once("crash", done)), later(3000)]);
+	await tab.close().catch(() => {});
+}
+
 export const FALLS = {
 	/** The page is loaded again. */
 	async reload(world) {
@@ -82,10 +90,7 @@ export const FALLS = {
 	async crash(world) {
 		const [tab] = world.tabs;
 		const fell = Date.now();
-		const wire = await tab.context().newCDPSession(tab);
-		wire.send("Page.crash").catch(() => {});
-		await Promise.race([new Promise((done) => tab.once("crash", done)), later(3000)]);
-		await tab.close().catch(() => {});
+		await ended(tab);
 		await world.openTab(0);
 		await hasAll(world, fell);
 	},
@@ -104,6 +109,28 @@ export const FALLS = {
 		await world.startServer();
 		if (random.below(3) === 0) await FALLS.reload(world);
 	},
+	/** The server is away or the disk full, and then the page ends too: what waited is there when the project is opened again. */
+	async both(world, random, go) {
+		const isFull = world.isMounted && random.below(2) === 0;
+		world.isRough = true;
+		if (isFull) world.fill(true);
+		else await world.killServer();
+		for (let n = 1 + random.below(5); n > 0; n -= 1) await go();
+		await later(random.pick([0, 400, 1200]));
+		const fell = Date.now();
+		const how = random.pick(["close", "crash", "browser"]);
+		const [tab] = world.tabs;
+		if (how === "close") await tab.close({ runBeforeUnload: false });
+		if (how === "crash") await ended(tab);
+		if (how === "browser") await world.killBrowser();
+		if (isFull) world.fill(false);
+		else await world.startServer();
+		if (how === "browser") await world.startBrowser();
+		await world.openTab(0);
+		await world.tabs[0].evaluate(() => editor.seat().settled());
+		// Chrome itself writes what a page keeps to the disk five seconds later.
+		await hasAll(world, fell, how === "browser" ? 8000 : 2000);
+	},
 	async end(world, random) {
 		await world.stopServer();
 		await later(random.pick([0, 500]));
@@ -117,6 +144,11 @@ export const FALLS = {
 		await Promise.race([world.server.gone, later(2000)]);
 		if (!world.server.isGone) await world.killServer();
 		await later(random.pick([0, 300]));
+		// The next one may die too, while it puts things right.
+		if (random.below(3)) return world.startServer();
+		await world.startServer({ killAfter: random.below(random.pick([5, 300, 3000])) });
+		await Promise.race([world.server.gone, later(1500)]);
+		if (!world.server.isGone) await world.killServer();
 		await world.startServer();
 	},
 	/** The disk is full for a while. */
@@ -159,7 +191,7 @@ export const FALLS = {
 	},
 };
 
-const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, server: 3, end: 1, write: 5, full: 2, locked: 1, clock: 1, second: 2 };
+const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, full: 2, locked: 1, clock: 1, second: 2 };
 const ALL = Object.entries(OFTEN).flatMap(([name, often]) => Array(often).fill(name));
 export const anyFall = (random) => random.pick(ALL);
 

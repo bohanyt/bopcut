@@ -204,6 +204,15 @@ export const HANDS = {
 		await tab.mouse.up();
 		return "";
 	},
+	/** What the menu of a file in the bin offers: another name, taken out of the project, used in another place. */
+	async tileMenu({ tab, random }) {
+		const tiles = await tab.evaluate(() => [...document.querySelectorAll("[draggable=true]")].filter((one) => one.checkVisibility()).map((one) => one.getBoundingClientRect().toJSON()).filter(({ bottom, top }) => top > 0 && bottom < innerHeight));
+		if (!tiles.length) return "";
+		await tab.mouse.click(...middle(random.pick(tiles)), { button: "right" });
+		await frames(tab, 4);
+		const list = await controlsOf(tab, "#tile-menu");
+		return list.length ? use(tab, random, list, random.below(list.length)) : "";
+	},
 	/** A file of the computer is dropped on the timeline or the bin. */
 	async file({ tab, random, world }) {
 		const name = random.pick(["later.mp4", "extra.png", "boom.wav"]);
@@ -244,7 +253,7 @@ export const HANDS = {
 };
 
 /** How often each of them comes. */
-const OFTEN = { key: 30, press: 14, drag: 16, menu: 12, control: 8, setting: 14, seek: 8, inside: 3, picture: 3, tile: 4, file: 1, record: 1, undo: 6, redo: 4, rest: 3 };
+const OFTEN = { key: 30, press: 14, drag: 16, menu: 12, control: 8, setting: 14, seek: 8, inside: 3, picture: 3, tile: 4, tileMenu: 2, file: 2, record: 2, undo: 6, redo: 4, rest: 3 };
 const ALL = Object.entries(OFTEN).flatMap(([name, often]) => Array(often).fill(name));
 export const anyHand = (random) => random.pick(ALL);
 

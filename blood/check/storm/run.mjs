@@ -81,7 +81,10 @@ async function backAndForth(world) {
 			if (!stand[what]) break;
 			await tab.keyboard.press(key);
 			const moved = await tab.waitForFunction(([next, label, what]) => { const now = editor.host().state(); return now.next !== next || (now[what] ?? "") !== label; }, [stand.next, stand[what], what], { timeout: 4000, polling: 15 }).then(() => true, () => false);
-			if (!moved) throw new Fault(`${what} by the key does nothing`, `"${stand[what]}" stays the next one, the page says "${(await world.stand(tab)).note}"`);
+			if (moved) continue;
+			// Somebody else changed the same, and nothing else is left: that is said.
+			if (world.hadOthers && (await world.stand(tab)).note) break;
+			throw new Fault(`${what} by the key does nothing`, `"${stand[what]}" stays the next one, the page says "${(await world.stand(tab)).note}"`);
 		}
 		return pressed;
 	};

@@ -112,9 +112,10 @@ export class World {
 		return `http://127.0.0.1:${this.port}`;
 	}
 
-	async startServer() {
+	/** With `killAfter` it dies when it has written so many bytes, maybe while it starts, and is started once more. */
+	async startServer({ killAfter } = {}) {
 		for (let tries = 0; ; tries += 1) {
-			const child = fork(fileURLToPath(new URL("./server.mjs", import.meta.url)), [this.data, String(this.port), this.modules], { env: { ...process.env, PACKAGES: this.packages, STORM_CLOCK: String(this.clock) }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+			const child = fork(fileURLToPath(new URL("./server.mjs", import.meta.url)), [this.data, String(this.port), this.modules], { env: { ...process.env, PACKAGES: this.packages, STORM_CLOCK: String(this.clock), ...(killAfter !== undefined && !tries && { STORM_KILL: String(killAfter) }) }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
 			let said = "";
 			for (const out of [child.stdout, child.stderr]) out.on("data", (text) => (said = (said + text).slice(-3000)));
 			child.said = () => said;
@@ -123,7 +124,7 @@ export class World {
 			if (up) return void (this.server = child);
 			if (child.isGone && /EADDRINUSE|runs already|is taken/.test(said)) await later(300);
 			child.kill("SIGKILL");
-			if (tries === 2) throw new Fault("the server does not start", said.slice(-600));
+			if (tries === 3) throw new Fault("the server does not start", said.slice(-600));
 		}
 	}
 
@@ -315,14 +316,15 @@ export class World {
 				.evaluate(async (patience) => {
 					// What is being typed is done now.
 					document.activeElement?.blur();
-					// And what is being recorded is kept.
-					const { recordingNow, recordKey, recorderTells } = await import("/web/recording.js");
-					for (let i = 0; i < 60 && recordingNow() !== "idle"; i += 1) {
+					// And what is being recorded ends: the take is on the timeline then, whether somebody keeps it or not.
+					const { recordingNow, recordKey } = await import("/web/recording.js");
+					const isOn = () => ["count", "starting", "recording", "saving"].includes(recordingNow());
+					for (let i = 0; i < 60 && isOn(); i += 1) {
 						// Pressed like a person does: once, and again when a second later it is still the same.
-						if (i % 10 === 0 && ["setup", "recording", "review"].includes(recordingNow())) recordKey();
+						if (i % 10 === 0 && recordingNow() === "recording") recordKey();
 						await new Promise((done) => setTimeout(done, 100));
 					}
-					if (recordingNow() !== "idle") return `the recorder does not end: ${recordingNow()}, ${JSON.stringify(recorderTells())}, ${document.querySelector("#note")?.textContent}, ${document.querySelector("#voice-during")?.textContent}`;
+					if (isOn()) return `the recorder does not end: ${recordingNow()}, the page says "${document.querySelector("#note")?.textContent}"`;
 					const seat = editor.seat();
 					if (!seat) return "there is no seat";
 					const late = new Promise((done) => setTimeout(done, patience, "late"));
@@ -404,7 +406,10 @@ export class World {
 		const there = existsSync(`${folder}/media`) ? readdirSync(`${folder}/media`) : [];
 		const loose = there.filter((name) => !known.has(name));
 		if (loose.length) throw new Fault("a file is left over", loose.join(", "));
-		const halves = [folder, `${folder}/kept`].flatMap((at) => readdirSync(at)).filter((name) => /\.new$/.test(name));
+		const drafts = () => [folder, `${folder}/kept`].flatMap((at) => readdirSync(at)).filter((name) => /\.new$/.test(name));
+		let halves = drafts();
+		// Or it saves right now.
+		for (let i = 0; i < 30 && halves.length; i += 1) await later(100).then(() => (halves = drafts()));
 		if (halves.length) throw new Fault("half a file is left over", halves.join(", "));
 	}
 
