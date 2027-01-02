@@ -411,6 +411,7 @@ export class Recorder {
 		this.#n = 0;
 		this.#made = null;
 		await this.#note(take);
+		this.#keep.follow(id, this.#mic?.memory);
 		let play = null;
 		try {
 			if (this.#choice.muted && !isOver) await this.#page.mute(true);
@@ -507,8 +508,8 @@ export class Recorder {
 		await this.#put(why || made.problem);
 	}
 
-	async #build(take) {
-		const pieces = await this.#keep.read(take.id);
+	async #build(take, how) {
+		const pieces = await this.#keep.read(take.id, how);
 		const { parts, length, lost } = layOut(pieces, take.rate);
 		// What was said until the film began to move is before the clip.
 		const from = take.play ? Math.min(length, Math.max(0, frameAt(pieces, take.rate, take.play + take.late * 1000))) : 0;
@@ -814,7 +815,7 @@ export class Recorder {
 			const take = { ...kept, state: "done" };
 			let made;
 			try {
-				made = await this.#build(take);
+				made = await this.#build(take, { isCut: kept.state === "recording" });
 			} catch {
 				// It can't be read now. That is no empty take: it stays for the next time.
 				continue;

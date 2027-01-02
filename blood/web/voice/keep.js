@@ -2,6 +2,8 @@
 // closed page or a server that went away they are still here. The page has the first hour or so of a take in its memory too: a
 // person may have the browser forget what it stored in the middle of it.
 
+import { FOLDER, Ring } from "./tail.js";
+
 const NAME = "bopcut-voice";
 /** Where the end of a take is that the page had no time to store: by the name of the take, in what a browser writes at once. */
 const QUICK = `${NAME}:end:`;
@@ -67,6 +69,8 @@ export class Keeper {
 	/** The takes of which memory let go of a part. */
 	#parted = new Set();
 	#held = new Map();
+	/** The threads that write the ends of takes into files, by the names of the takes. */
+	#followers = new Map();
 
 	constructor({ store = globalThis.indexedDB, locks = globalThis.navigator?.locks, quick = quickStore() } = {}) {
 		this.#quick = quick;
@@ -116,6 +120,45 @@ export class Keeper {
 		};
 		// There is room for half a minute or so.
 		return put(tail ? [...loose, tail] : loose) || put(tail ? [tail] : []);
+	}
+
+	/**
+	 * Has a thread of its own write down what the microphone hears (`memory`, tail.js), for a browser that is ended hard: the
+	 * pieces come later, and much later from a page that draws. Where that can't be, the pieces are all there is.
+	 */
+	follow(id, memory) {
+		if (!memory || typeof Worker !== "function" || !globalThis.navigator?.storage?.getDirectory) return;
+		try {
+			const worker = new Worker(new URL("./tail-worker.js", import.meta.url), { type: "module" });
+			worker.addEventListener("error", () => this.#followers.delete(id));
+			worker.postMessage({ memory, name: id });
+			this.#followers.set(id, worker);
+		} catch {
+			// As above.
+		}
+	}
+
+	/** What such a thread wrote, after the frame `from`: a piece, or null. */
+	async #followed(id, from) {
+		try {
+			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER);
+			const file = await (await folder.getFileHandle(id)).getFile();
+			return new Ring(await file.arrayBuffer()).after(from);
+		} catch {
+			return null;
+		}
+	}
+
+	async #unfollow(id) {
+		const worker = this.#followers.get(id);
+		this.#followers.delete(id);
+		if (worker) return worker.postMessage("forget");
+		try {
+			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER);
+			await folder.removeEntry(id);
+		} catch {
+			// There is none.
+		}
 	}
 
 	#forgetHurried(id) {
@@ -186,8 +229,11 @@ export class Keeper {
 		this.#parted.add(id);
 	}
 
-	/** All pieces of a take in their order. Throws when they can't be read now: who took that for an empty take would throw it away. */
-	async read(id) {
+	/**
+	 * All pieces of a take in their order. `isCut`: nobody ended it, so its end may be in the file of its thread. Throws when
+	 * they can't be read now: who took that for an empty take would throw it away.
+	 */
+	async read(id, { isCut = false } = {}) {
 		// First what is in memory: a piece that gets stored meanwhile is then in both, not in neither.
 		const mine = this.#pieces.get(id);
 		const all = new Map(mine);
@@ -199,7 +245,10 @@ export class Keeper {
 			if (!mine || this.#parted.has(id)) throw error;
 		}
 		for (const { n, ...piece } of this.#hurried(id)?.pieces ?? []) if (!all.has(n)) all.set(n, piece);
-		return [...all].sort(([a], [b]) => a - b).map(([, piece]) => piece);
+		const pieces = [...all].sort(([a], [b]) => a - b).map(([, piece]) => piece);
+		const last = pieces.at(-1);
+		const rest = isCut && last ? await inTime(this.#followed(id, last.frame + last.samples.length)).catch(() => null) : null;
+		return rest ? [...pieces, rest] : pieces;
 	}
 
 	/** The takes of a project that no page is working on, the oldest first. */
@@ -225,6 +274,7 @@ export class Keeper {
 		).catch(() => false);
 		// Without its end a take that is still stored would be found again, and shorter.
 		if (isGone || !(await this.#store)) this.#forgetHurried(id);
+		void this.#unfollow(id);
 		this.#takes.delete(id);
 		this.#pieces.delete(id);
 		this.#parted.delete(id);
