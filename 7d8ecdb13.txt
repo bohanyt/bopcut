@@ -7,4 +7,6 @@ green pack for a website 2s
 green wants 0s
 green exports 0s
 green layout 0s
+green page test 2s
+green frames without a page 2s
 note not run here, though their files changed: blood-beside, blood-fonts
