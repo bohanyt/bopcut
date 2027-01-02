@@ -12,3 +12,30 @@ green frames without a page 0s
 green scripts 60s
 green page test 1s
 green subject daily 28s
+green subject menu 11s
+red native agent core place review scenes sound story timeline 114s
+    ! fail cases=1: blood failure: assert failed in scenes:scenes.an agent can't delete a cut with something a person changed in it, unless it may (scenes/cuts_tests.blood:135)
+    ! fail cases=1: blood failure: assert failed in sound:sound.an agent makes the pauses of a voice shorter also when a person moved and trimmed it (sound/takes_tests.blood:368)
+    ! listed=0 picked=870 executed=830 passed=868 failed=2 skipped=0 refused=0 cached=40
+    ---- log
+    | query-v2 test scope=reaching
+    | scenes.an agent can't delete a cut with something a person changed in it, unless it may (depth 0, Direct) native
+    |   fail cases=1: blood failure: assert failed in scenes:scenes.an agent can't delete a cut with something a person changed in it, unless it may (scenes/cuts_tests.blood:135)
+    | "A person set params.volume on the clip "theirs". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with "over":true." != "A person set params.volume on the clip "theirs". Send the same with "over":true to change it anyway."
+    | 
+    |   rerun: blood test 'scenes.an agent can'\''t delete a cut with something a person changed in it, unless it may' --engine native
+    | sound.an agent makes the pauses of a voice shorter also when a person moved and trimmed it (depth 0, Direct) native
+    |   fail cases=1: blood failure: assert failed in sound:sound.an agent makes the pauses of a voice shorter also when a person moved and trimmed it (sound/takes_tests.blood:368)
+    | 
+    |   rerun: blood test 'sound.an agent makes the pauses of a voice shorter also when a person moved and trimmed it' --engine native
+    | timeline.any actions leave the timeline in order, and undo gives the first file (depth 0, Direct) vm
+    |   pass cases=8
+    | timeline.any actions with compound clips leave every timeline in order, and undo gives the first file (depth 0, Direct) vm
+    |   pass cases=8
+    | timeline.in a file with clips that overlap, no action makes that worse (depth 0, Direct) vm
+    |   pass cases=8
+    | timeline.spans cut in groups leave the scene that they leave one by one (depth 0, Direct) vm
+    |   pass cases=8
+    | timeline.whatever it followed, a clip keeps its way without it (depth 0, Direct) vm
+    |   pass cases=8
+    | listed=0 picked=870 executed=830 passed=868 failed=2 skipped=0 refused=0 cached=40
