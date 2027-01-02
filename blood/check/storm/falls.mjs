@@ -18,7 +18,7 @@ async function hasAll(world, fell, last = LAST) {
 	const mark = world.marks.findLast(({ at }) => at <= fell - last);
 	if (!mark) return;
 	const { head } = await world.load();
-	const answered = head.answered.find(([name]) => name === mark.writer)?.[1] ?? 0;
+	const answered = Math.max(head.answered.find(([name]) => name === mark.writer)?.[1] ?? 0, world.counted.get(mark.writer) ?? 0);
 	if (answered < mark.next - 1) throw new Fault("steps are lost", `the page had made ${mark.next - 1} steps ${last} ms before it fell, the project has ${answered}`);
 }
 
@@ -156,6 +156,9 @@ export const FALLS = {
 		await world.tabs[0].reload({ timeout: 20000 });
 		await world.isOpen(world.tabs[0]);
 		const after = await world.agree();
+		// A project that was put together again counts the steps of everybody from the beginning.
+		const { writer, next } = await world.stand();
+		world.counted.set(writer, next - 1);
 		if (isThere && plain(before) !== plain(after)) throw new Fault(`a spoilt ${name} took something along`, apart(plain(before), plain(after)));
 	},
 	/** The folder with all projects lies somewhere else when the server comes again: it was moved, or copied. */

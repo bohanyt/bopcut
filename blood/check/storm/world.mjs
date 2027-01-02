@@ -56,6 +56,8 @@ export class World {
 	/** How often the power failed. */
 	cuts = 0;
 	moves = 0;
+	/** How many steps a writer had made when the project began to count anew. */
+	counted = new Map();
 
 	/** `modules` has core.wasm, reel.wasm and editor.wasm, `packages` mediabunny and three, `files` what makeFiles made. */
 	constructor({ modules, packages, files, port = 4970, megabytes = 700, pictures, say = () => {} }) {
