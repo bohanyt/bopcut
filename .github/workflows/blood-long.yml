@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [blood-joined, blood-w10-shots]
-    paths: ['blood/web/sources/export.js', 'blood/web/sources/show.js', 'blood/web/sources/video.js', 'blood/web/sources/lean.js', 'blood/web/sources/sound.js', 'blood/web/sources/clock*.js', 'blood/web/sources/breaks.js', 'blood/check/sources/ten-run.mjs', 'blood/check/sources/unseen-run.mjs', '.github/workflows/blood-long.yml']
+    paths: ['blood/web/sources/export.js', 'blood/web/sources/show.js', 'blood/web/sources/video.js', 'blood/web/sources/lean.js', 'blood/web/sources/sound.js', 'blood/web/sources/clock*.js', 'blood/web/sources/breaks.js', 'blood/check/sources/ten-run.mjs', 'blood/check/sources/unseen-run.mjs', 'blood/check/sources/sync-run.mjs', 'blood/web/gpu/stage.js', '.github/workflows/blood-long.yml']
 
 permissions:
   contents: read
@@ -21,6 +21,52 @@ defaults:
     working-directory: blood/check/sources
 
 jobs:
+  # Chrome on Linux packs no AAC: what people on Windows and a Mac get is written there, and ffmpeg reads it here.
+  written:
+    name: a film with clicks on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, macos-15]
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Write it
+        shell: bash
+        run: |
+          npm install --silent --ignore-scripts --prefix driver playwright-core@1.57.0 mediabunny@1.41.0
+          here=$(pwd -W 2>/dev/null || pwd)
+          export SCRATCH="$here/sync" PLAYWRIGHT="$here/driver/node_modules/playwright-core/index.mjs" PACKAGES="$here/driver/node_modules"
+          node sync-run.mjs make
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: blood-long-sync-${{ matrix.system }}
+          path: blood/check/sources/sync/out
+          retention-days: 3
+
+  heard:
+    name: its sound is where its picture is
+    needs: written
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: blood-long-sync-*
+          path: ${{ runner.temp }}/written
+      - name: Listen
+        run: |
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" ffmpeg
+          SCRATCH="$RUNNER_TEMP/sync" node sync-run.mjs hear "$RUNNER_TEMP"/written/*/sync.mp4
+
   long:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
