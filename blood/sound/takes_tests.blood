@@ -357,13 +357,13 @@ test "long silences get short in one step, and so does the one after the last wo
     assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[2,1]]}").starts_with("\"pauses\" is when it is quiet")
 }
 
-test "an agent makes the pauses of a voice shorter also when a person moved and trimmed it" {
+test "an agent makes the pauses of a voice shorter also when a person set its end and its volume" {
     let c = talk()
     let _ = recorded(mut c, "v1", "6", "\"at\":0")
     let id = voice_id(c.project, "v1")
     for t in mut c.project.scenes[0].tracks.audio { for one in mut t.clips { if one.id == id {
         one.agent_id = .Some(id.clone())
-        one.human_fields = .Some(["duration", "start", "trimStart"])
+        one.human_fields = .Some(["duration", "params.volume"])
     } } }
     assert send(mut c, "tighten", "{\"clip\":\"$id\",\"pauses\":[[1,2],[3,4.5]]}").starts_with("ok ")
 }
