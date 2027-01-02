@@ -20,4 +20,5 @@ green subject menu 11s
 green subject daily-film 76s
 green server on the real module 246s
 green subject again 18s
+green host: contracts, crash, tests of the features 116s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
