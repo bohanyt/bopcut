@@ -171,9 +171,29 @@ pub fn Project.apply(mut p: Project, move edit: Edit) -> Edit fails { Refused } 
     back.try_pop() ?? fail .NoWas
 }
 
-/// The edits as another writer reads them.
-priv fn as_read(edits: Vec<Edit>) -> Vec<Edit> fails { Refused } {
-    read_edits_text(edits_text(edits)) catch { damage => fail .Unwritable { why: damage.message() } }
+/// The edits as another writer reads them. A new time of a clip comes back as it was, so it is not written down for that:
+/// when a track closes up there is one for every clip after the cut, again and again while a hand drags.
+priv fn as_read(move edits: Vec<Edit>) -> Vec<Edit> fails { Refused } {
+    let others: Vec<Edit> = [e.clone() for e in edits if !is_plain_time(e)]
+    if others.is_empty() { return edits }
+    if others.len() == edits.len() { return read_edits_text(edits_text(edits)) catch { damage => fail .Unwritable { why: damage.message() } } }
+    // What is wrong is told by its place among all of them.
+    let read = read_edits_text(edits_text(others)) catch { _some => return read_edits_text(edits_text(edits)) catch { damage => fail .Unwritable { why: damage.message() } } }
+    read.reverse()
+    let out: Vec<Edit> = []
+    for e in move edits { if is_plain_time(e) { out.push(move e) } else if read.try_pop() is .Some(next) { out.push(move next) } }
+    out
+}
+
+/// The largest whole number a file can hold.
+priv const MOST_IN_FILE: i64 = 9_007_199_254_740_991
+
+/// Whether the edit only gives a clip another time, and one that a file can hold.
+priv fn is_plain_time(e: Edit) -> bool {
+    let .In { edit, .. } = e else { return false }
+    let .SetClip { change, .. } = edit else { return false }
+    let to = match change { .Start(to) => to.ticks, .Duration(to) => to.ticks, .TrimStart(to) => to.ticks, .TrimEnd(to) => to.ticks, _ => return false }
+    to <= MOST_IN_FILE && to >= -MOST_IN_FILE
 }
 
 /// `apply_all` for edits that were read from their JSON, or that an edit gave back to undo it.
@@ -189,11 +209,14 @@ priv fn apply_all_read(mut p: Project, move edits: Vec<Edit>) -> Vec<Edit> fails
         for undo in move back { let _ = apply_read(mut p, move undo)? }
         fail why
     }
+    mend_spots(mut p)
     back
 }
 
 priv fn apply_read(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
     let now = p.revision + 1
+    // Another frame comes only with the settings or with a scene.
+    let same_frames = edit is .In { edit: inner, .. } && !(inner is .SetScene { .. })
     let back: Edit = match move edit {
         .InsertScene { scene, before } => {
             let new = scene.take()
@@ -230,11 +253,12 @@ priv fn apply_read(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
             let index = p.scene_index(scene) ?? fail .NoScene { id: scene }
             let undo = apply_in(mut p.scenes[index], move inner, now)?
             p.scenes[index].changed = now
+            if p.scenes[index].spots.off > MOST_OFF { remember_spots(mut p.scenes[index]) }
             .In { scene, edit: move undo }
         }
     }
     p.revision = now
-    remember_frames(mut p)
+    if !same_frames { remember_frames(mut p) }
     back
 }
 
@@ -405,23 +429,25 @@ priv fn put_clip(mut s: Scene, track: TrackPlace, hint: Option<u64>, move clip: 
     clip.changed = now
     let id = clip.id.clone()
     let row = match track {
-        .Overlay(i) => put_on(mut s.tracks.overlay[i], hint, move clip, now),
-        .Main => put_on(mut s.tracks.main, hint, move clip, now),
-        .Audio(i) => put_on(mut s.tracks.audio[i], hint, move clip, now),
+        .Overlay(i) => put_on(mut s.tracks.overlay[i], track, hint, move clip, now),
+        .Main => put_on(mut s.tracks.main, track, hint, move clip, now),
+        .Audio(i) => put_on(mut s.tracks.audio[i], track, hint, move clip, now),
     }
+    s.spots.off += 1
     s.spots.by_id.insert(id, move row)
 }
 
-priv fn put_on(mut t: Track, hint: Option<u64>, move clip: Clip, now: u64) -> Spot {
+priv fn put_on(mut t: Track, at: TrackPlace, hint: Option<u64>, move clip: Clip, now: u64) -> Spot {
     let index = std.num.min(hint ?? t.clips.len(), t.clips.len())
     t.changed = now
     insert_at(mut t.clips, index, move clip)
-    Spot { track: t.id.clone(), index }
+    Spot { track: t.id.clone(), at, index }
 }
 
 priv fn take_clip(mut s: Scene, id: str, now: u64) -> (ClipPlace, Clip) fails { Refused } {
     let at = s.find_clip(id) ?? fail .NoClip { id: id.clone() }
     let _ = s.spots.by_id.remove(id)
+    s.spots.off += 1
     let clip = match at.track {
         .Overlay(i) => take_from(mut s.tracks.overlay[i], at.index, now),
         .Main => take_from(mut s.tracks.main, at.index, now),
@@ -475,7 +501,7 @@ priv fn adopt_track(mut spots: Spots, mut t: Track, now: u64) {
     t.changed = now
     for i in 0..t.clips.len() {
         t.clips[i].changed = now
-        spots.by_id.insert(t.clips[i].id.clone(), Spot { track: t.id.clone(), index: i })
+        spots.by_id.insert(t.clips[i].id.clone(), Spot { track: t.id.clone(), at: .Main, index: i })
     }
 }
 

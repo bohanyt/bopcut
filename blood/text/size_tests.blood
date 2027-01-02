@@ -1,0 +1,35 @@
+/// The work of the panel of texts in a long film, counted in steps of the VM: 1,200 captions, and a recording of its own for
+/// each of 60 lines. It looks at each clip a few times, and never at all of them for each caption or each recording.
+namespace text
+
+priv const CAPTIONS: u64 = 1200
+priv const LINES: u64 = 60
+
+priv fn long_film() -> project.Project {
+    let c = tall()
+    let p = c.project.clone()
+    let words = project.Track { id: "words", kind: .Text }
+    for i in 0..CAPTIONS {
+        let said = project.Caption { words: [project.Word { text: "so", start: 0.0, end: 0.4 }, project.Word { text: "it", start: 0.4, end: 0.8 }] }
+        words.clips.push(project.Clip { id: "w$i", content: .Text(.Some(move said)), start: tempo.Time.seconds(i.to_f64()), duration: tempo.Time.seconds(0.9) })
+    }
+    let lines = project.Track { id: "lines", kind: .Audio }
+    for i in 0..LINES { lines.clips.push(project.Clip { id: "l$i", name: "Line $i", content: .Sound("v$i"), start: tempo.Time.seconds(i.to_f64() * 10.0), duration: tempo.Time.seconds(8.0) }) }
+    p.scenes[0].tracks.overlay.push(move words)
+    p.scenes[0].tracks.audio.push(move lines)
+    project.open(project.save(p)) catch { _bad => p.clone() }
+}
+
+@budget(max_steps: 4_000_000)
+priv fn beside(p: project.Project) -> feature.Reply { reply_of(p, "panel", r#"{"place":"settings","clips":["w300"],"at":0}"#, "") }
+@budget(max_steps: 4_000_000)
+priv fn in_bin(p: project.Project) -> feature.Reply { reply_of(p, "panel", r#"{"place":"bin","clips":[],"at":0}"#, "") }
+
+test "the settings of one caption of a long film" {
+    let p = long_film()
+    assert beside(p) is .Says { .. }
+}
+test "the bin of texts in a long film" {
+    let p = long_film()
+    assert in_bin(p) is .Says { .. }
+}

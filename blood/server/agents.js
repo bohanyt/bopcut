@@ -40,6 +40,7 @@ import { keep, known, MEASURES, rowsOf } from "./measure.js";
 import { listenTo, soundOf } from "./listen.js";
 import { beatsOf, clicksOf, clipsLoud, coveredIn, floorOf, loudOf, waveOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
+import { inTurn, needFFmpeg, playableOf } from "./playable.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
 import { ownCutout } from "./matte-http.js";
@@ -920,6 +921,103 @@ export class Agents {
 		}
 	}
 
+	/** The file of a project that was made of the one with this mark (`remade`), when it is where it was. */
+	#madeOf(project, of) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find(({ origin }) => origin === `remake ${of}`);
+		return file && !this.files.gone({ files: [file] }).length ? file : null;
+	}
+
+	/**
+	 * For a page, about a file that only FFmpeg can read: `of` is the mark by which it is known again (web/remake.js). One
+	 * that was made before, in any project, is taken; else `part`, the bytes the page sent, is made into one that plays, and
+	 * without them the answer is `wanted`. `original` is where the person has it, when the window knows. With `media` and `again` a file
+	 * of the project is made anew of that. It waits a moment; while it works `fetching` says how far it is, and `stop` ends it.
+	 */
+	async remade(project, { of, name, original, media, again, stop }, part = null) {
+		const files = () => this.outside.kept(project, "media")?.files ?? [];
+		const old = again ? files().find((one) => one.id === media && one.original) : null;
+		const key = `remake ${project} ${again ? media : of}`;
+		// A page asks again and again, and hears soon how far it is.
+		const until = Date.now() + Math.min(this.patience, FOR_PAGE);
+		try {
+			if (again ? !old : typeof of !== "string" || !/^[\w-]{8,80}$/.test(of)) throw new Refusal("call", "There is nothing to make it of.");
+			const job = this.#jobs.get(key);
+			if (stop) {
+				job?.end.abort();
+				await job?.done;
+				return no("It was stopped.");
+			}
+			const there = !again && this.#madeOf(project, of);
+			if (there) return { ok: true, got: { media: there.id, same: true } };
+			if (!again && !part && (!job || job.end.signal.aborted)) {
+				const shared = await this.#fromElsewhere(project, of, original);
+				if (!shared) await needFFmpeg();
+				return { ok: true, got: shared ? { media: shared } : { wanted: true } };
+			}
+			if (old && !(await stat(old.original).catch(() => null))) throw new Refusal("call", `"${basename(old.original)}" is not where it was.`);
+			// It was sent twice at once.
+			if (part && job && !job.end.signal.aborted) await rm(part, { force: true }).catch(() => {});
+			const id = await this.#inTime(key, until, (how) => this.#remake(project, old ? { from: old.original, name: basename(old.original), old } : { from: part, name, of, original, isSent: true }, how), { says: "being made" });
+			return { ok: true, got: { media: id } };
+		} catch (error) {
+			if (error?.fetching) return { ok: false, fetching: error.fetching };
+			if (error?.name === "Refusal") return no(error.message);
+			throw error;
+		}
+	}
+
+	async #remake(project, { from, name, of, original, old, isSent }, { signal, told }) {
+		const made = await this.files.place(project);
+		let path = made;
+		try {
+			told({ waits: true });
+			const ending = await inTurn(async () => {
+				told({ waits: false });
+				return playableOf(from, made, name, { signal, told });
+			}, signal);
+			if (!ending) throw new Refusal("call", "It was stopped.");
+			path = await this.#settled(project, made, name.replace(/(\.\w+)?$/, ending), "page");
+			const { unread: _, ...known } = await this.files.facts(path);
+			const result = await this.#at(project, "page", ({ seat }) =>
+				this.#send(seat, project, old ? { ...known, do: "media.full", media: old.id, path } : { ...known, do: "media.add", path, name: basename(path), copied: true, origin: `remake ${of}`, ...(original && { original }) }, false),
+			);
+			if (!result.ok) throw new Refusal("call", result.why);
+			// Where the one before was gone already, the new one has its name.
+			if (old && old.path !== path) await this.files.drop(project, old.path).catch(() => {});
+			return result.got.media;
+		} catch (error) {
+			await this.#dropUnused(project, path).catch(() => {});
+			throw error;
+		} finally {
+			// Windows lets go of a file a moment after the program that had it.
+			for (const one of [made, ...(isSent ? [from] : [])]) await rm(one, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+		}
+	}
+
+	/** The one another project has, under a second name or as a copy. Answers its id here, or null. */
+	async #fromElsewhere(project, of, original) {
+		for (const other of await this.rooms.list()) {
+			const file = other !== project && this.#madeOf(other, of);
+			const real = file && (await this.files.find(other, file.path).catch(() => null));
+			if (!real) continue;
+			const part = await this.files.place(project);
+			let path = part;
+			try {
+				await copyFile(real, part);
+				path = await this.#settled(project, part, file.name, "page");
+				const { unread: _, ...known } = await this.files.facts(path);
+				const at = original ?? file.original;
+				const result = await this.#at(project, "page", ({ seat }) => this.#send(seat, project, { ...known, do: "media.add", path, name: basename(path), copied: true, origin: file.origin, ...(at && { original: at }) }, false));
+				if (result.ok) return result.got.media;
+			} catch (error) {
+				// It is made anew then.
+				if (error?.name !== "Refusal" && !error?.code) throw error;
+			}
+			await this.#dropUnused(project, path).catch(() => {});
+		}
+		return null;
+	}
+
 	/**
 	 * Files that lie in the project's folder and are not in its list any more, because that was spoilt and came back from an
 	 * older copy, or from nothing: they are looked at and come into it again, under the ids that the clips play. Answers a
@@ -986,7 +1084,9 @@ export class Agents {
 
 	/** Takes a file that was sent away again, unless the project has it in its bin by now. */
 	async #dropUnused(project, path) {
-		if (!(this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path)) await this.files.drop(project, path);
+		const bin = this.outside.kept(project, "media") ?? {};
+		// One that was thrown away is somebody's too (removed.js).
+		if (![...(bin.files ?? []), ...removedIn(bin).map(({ item }) => item)].some((one) => one?.path === path)) await this.files.drop(project, path);
 	}
 
 	/** The id of the file of the project that has this name, or had it when it came, and the same bytes. */
@@ -1164,7 +1264,7 @@ export class Agents {
 
 	async #new(op, mode) {
 		const { do: _, name = "Untitled", auto = op.name === undefined, shape = "wide", width, height, fps = 30, ...more } = op;
-		const chosen = [op.shape, width, height].some((one) => one !== undefined);
+		const chosen = [op.shape, width, height, op.fps].some((one) => one !== undefined);
 		const unknown = Object.keys(more);
 		if (unknown.length) return no(`"new" takes "name", "shape", "width", "height" and "fps", not "${unknown[0]}".`, { do: "new" });
 		if (typeof name !== "string" || !name.trim() || name.length > 200) return no('"name" is the name of the project, as {"do":"new","name":"My short","shape":"tall"}.', { do: "new" });
@@ -2443,7 +2543,7 @@ export class Agents {
 		let may = null;
 		try {
 			// Where a file was fetched from is the server's to say.
-			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, url, ...fields } = op;
+			const { copy, area, sun, copied: _, origin: _o, original: _g, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, url, ...fields } = op;
 			if (name === "media.add" && fields.ref !== undefined && url === undefined && fields.path === undefined && fields.file === undefined) return await this.#fromCommons(seat, project, fields, until);
 			if (name === "media.add" && url !== undefined && fields.path === undefined && fields.file === undefined) return await this.#fromWeb(seat, project, url, fields, until);
 			// "file" is what other programs call it.

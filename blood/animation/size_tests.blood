@@ -1,0 +1,24 @@
+/// The work of a panel with everything of a long film selected, counted in steps of the VM: each clip is asked for itself,
+/// and never looked for among all the others that are selected.
+namespace animation
+
+priv const MANY: u64 = 1500
+
+priv fn many() -> project.Scene {
+    let s = project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "m", kind: .Video } } }
+    for i in 0..MANY { s.tracks.main.clips.push(project.Clip { id: "c$i", content: .Video("film"), start: tempo.Time.seconds(i.to_f64()), duration: tempo.Time.seconds(1.0) }) }
+    let p = project.Project { metadata: project.Metadata { id: "p" }, settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }, scenes: [move s] }
+    let opened = project.open(project.save(p)) catch { _bad => p.clone() }
+    opened.scenes[0].clone()
+}
+
+@budget(max_steps: 3_000_000)
+priv fn take(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } { picked(ask, s)? }
+
+test "1,500 selected clips are each found once, in their order" {
+    let s = many()
+    let ids = std.text.join(["\"c$i\"" for i in 0..MANY], ",")
+    let doc = std.json.Doc.parse("{\"clips\":[${ids},\"c3\",\"gone\"]}")?
+    let got = take(doc.root(), s)?
+    assert got.len() == MANY && got[0] == "c0" && got[3] == "c3" && got[1499] == "c1499"
+}

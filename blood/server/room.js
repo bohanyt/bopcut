@@ -12,7 +12,7 @@
 // while a write failed until it works again, one while nobody listens until the project is closed.
 // A project that is open and quiet has none, and nothing is asked again and again.
 
-import { whoOf } from "../web/host/host.js";
+import { whoOf, whoSent } from "../web/host/host.js";
 import { failure, idsIn, spokenOf, TAKEN, toBytes, toText } from "../web/host/message.js";
 import { disk as realDisk, renameSoon, whyNotWritten } from "./disk.js";
 import { FORMAT } from "./format.js";
@@ -224,7 +224,7 @@ export class Room {
 			return Promise.resolve(failure("again", "The project is loaded again here: ask again."));
 		}
 		if (!answer.ok || answer.answer === "known" || answer.answer === "gap") return Promise.resolve(answer);
-		const who = whoOf(bytes);
+		const who = answer.answer === "accepted" ? whoSent(bytes) : whoOf(bytes);
 		// A step nobody could read changed nothing.
 		if (!who) return Promise.resolve(answer);
 		// A step that made the module fail was left out there, and counts as answered.
