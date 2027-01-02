@@ -119,7 +119,14 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         let w = work_on(ask, p, s, some, [])?
         w.at = .None
         need_flat(w, "Send place.set with \"scale\".")?
-        let made = covers(w, .Some(name_of_part(for_game)), [(0.5, 0.5) for _ in some], game, 1.0)?
+        let (_, _, across, down) = span_of_part(for_game)
+        let points: Vec<(f64, f64)> = []
+        for id in some {
+            let body = need_body(all, known_clip(all, id))?
+            let wide = (all.canvas.width * across) / (all.canvas.height * down) / (body.whole_width / body.whole_height)
+            points.push((beside_face(face, wide), 0.5))
+        }
+        let made = covers(w, .Some(name_of_part(for_game)), points, game, 1.0)?
         edits.append_move(changes(w, made.clips))
         for note in made.notes { if !notes.contains(note) { notes.push(note.clone()) } }
     }
@@ -131,6 +138,20 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     notes.push("After a cut, a trim or a move the faces follow. A clip that comes in later gets its face when you send this again.${if !shares.any({ x => x != 50 }) { " Captions with \"y\":0 are between the halves." } else { "" }}")
     put_notes(mut v, notes)
     animation.step(ask, p, "Game and face", move edits, v)?
+}
+
+/// The middle of what the game's part shows of the picture, which is `wide` of its width: as near to the middle of the
+/// picture as it can be without the face in it, which is seen in the other part. Where that has no room it is the middle.
+priv fn beside_face(face: Area, wide: f64) -> f64 {
+    if wide >= 1.0 { return 0.5 }
+    let (from, to) = (face.point.0 - face.only.0 / 2.0, face.point.0 + face.only.0 / 2.0)
+    let half = wide / 2.0
+    if from >= 0.5 + half || to <= 0.5 - half { return 0.5 }
+    // A hair more, so that its edge does not show either.
+    let right_of = to + half + 0.005
+    let left_of = from - half - 0.005
+    let (is_right, is_left) = (right_of <= 1.0 - half, left_of >= half)
+    if is_right && (!is_left || right_of - 0.5 <= 0.5 - left_of) { right_of } else if is_left { left_of } else { 0.5 }
 }
 
 /// What the faces of this file that are there already left for the game, in hundredths.

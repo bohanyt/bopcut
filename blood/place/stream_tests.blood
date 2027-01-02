@@ -172,3 +172,17 @@ test "after a cut, a trim or a freeze the faces follow, and nothing has to be se
         assert s.clips_where({ x => face_of(x).is_some() }).len() == s.tracks.main.clips.len()
     }
 }
+
+test "the game's half leaves out the corner with the face where there is room beside it" {
+    let c = alone()
+    let _ = send(mut c, "halves", r#"{"media":"film","face":[0.02,0.65,0.25,0.32]}"#)
+    // The film is 3413 wide there and the frame 1080: what is seen begins right of the face.
+    let (x, scale) = (number(c, "next", "transform.positionX"), number(c, "next", "transform.scaleX"))
+    let wide = 1080.0 * scale
+    let left = (wide / 2.0 - x - 540.0) / wide
+    assert left > 0.27 && left < 0.29
+    // One given for the game counts, and a face too wide to leave out changes nothing.
+    let other = alone()
+    let _ = send(mut other, "halves", r#"{"media":"film","face":[0,0.5,0.45,0.5]}"#)
+    assert near(number(other, "next", "transform.positionX"), 0.0)
+}
