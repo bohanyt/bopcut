@@ -124,4 +124,5 @@ red sources long 77s
     | ok     its sound is as long and as loud as the project says: 180.020 s, level 0.0892, 36 clicks
     | ok     nothing failed unseen
     | 1 failed
+green sources hour 146s
 note not run here, though their files changed: blood-beside, blood-fonts
