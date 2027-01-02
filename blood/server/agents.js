@@ -1054,7 +1054,7 @@ export class Agents {
 
 	async #new(op, mode) {
 		const { do: _, name = "Untitled", auto = op.name === undefined, shape = "wide", width, height, fps = 30, ...more } = op;
-		const chosen = [op.shape, width, height].some((one) => one !== undefined);
+		const chosen = [op.shape, width, height, op.fps].some((one) => one !== undefined);
 		const unknown = Object.keys(more);
 		if (unknown.length) return no(`"new" takes "name", "shape", "width", "height" and "fps", not "${unknown[0]}".`, { do: "new" });
 		if (typeof name !== "string" || !name.trim() || name.length > 200) return no('"name" is the name of the project, as {"do":"new","name":"My short","shape":"tall"}.', { do: "new" });

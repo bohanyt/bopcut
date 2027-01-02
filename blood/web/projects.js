@@ -277,13 +277,14 @@ async function takeFiles() {
 		files
 			.filter((file) => !file.missing && (others.has(file.id) || !media.get(file.id)))
 			.map((file) => ({ ...file, ...saysIn(file) }))
-			.map(({ id, name, kind, duration, width, height, audio, credit, words, unheard, small, family, weight, italic, for: role }) => ({
+			.map(({ id, name, kind, duration, width, height, fps, audio, credit, words, unheard, small, family, weight, italic, for: role }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
 				seconds: duration,
 				width,
 				height,
+				fps,
 				silent: kind === "video" && audio === 0,
 				sounds: audio,
 				credit,
