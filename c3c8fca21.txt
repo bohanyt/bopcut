@@ -11,4 +11,5 @@ green page test 3s
 green frames without a page 3s
 green scripts 22s
 green subject daily 31s
+green subject menu 12s
 note not run here, though their files changed: blood-fonts
