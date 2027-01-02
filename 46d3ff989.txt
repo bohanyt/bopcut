@@ -40,3 +40,24 @@ red sources text 14s
 green sources pictures 3s
 green subject phone-film 52s
 green sources colours 3s
+red sources sound 26s
+    ---- log
+    | file://slot1/tree/blood/check/sources/sound-run.mjs:121
+    | 	const long = await read("long.wav");
+    | 	      ^
+    | 
+    | SyntaxError: Identifier 'long' has already been declared
+    |     at compileSourceTextModule (node:internal/modules/esm/utils:346:16)
+    |     at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:110:18)
+    |     at #translate (node:internal/modules/esm/loader:559:20)
+    |     at afterLoad (node:internal/modules/esm/loader:612:29)
+    |     at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:617:12)
+    |     at #createModuleJob (node:internal/modules/esm/loader:640:36)
+    |     at #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+    |     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:321:41)
+    |     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:680:25)
+    | 
+    | Node.js v22.24.0
+green sources video 48s
+green sources export 3s
+not run (time): space still, space film, space letters, space film3d, space model, sources formats, subject clips, sources long, space characters, sources shapes, space joints, sources show, subject captions, space smooth, sources process, space space, sources keeps, space acted, sources look, sources hour, space building, sources light, space answer, sources server, subject fonts, subject words, sources letgo, subject keys, subject files, subject pictures, subject phone-windows
