@@ -160,8 +160,9 @@ body.fingers {
 
 /* The sheet. */
 .phone #sheet { align-items: flex-start; justify-content: flex-end; padding: 15px 0 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; background: var(--panel); box-shadow: 0 -6px 18px rgb(0 0 0 / 0.35); touch-action: none; }
-/* Its box comes before the bar that it lies over, and the tracks are drawn below it. */
-.phone #script { z-index: 2; background: var(--panel); }
+/* Their boxes come before the bar that they lie over, and the tracks are drawn below them. */
+.phone :is(#sheet, #tabs, #title, #bin, #settings, #script) { z-index: 2; }
+.phone #script { background: var(--panel); }
 .phone #sheet::before { content: ""; position: absolute; top: 7px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--quiet); opacity: 0.6; }
 .phone #sheet button.signed { width: 44px; height: 44px; }
 .phone #sheet svg.sign { width: 18px; height: 18px; }
@@ -193,6 +194,8 @@ body.fingers {
 .phone :is(#menu, #tile-menu) button { height: 48px; padding: 0 12px; font-size: 15px; }
 	/* The styles, the theme and what is about all projects are three things. */
 	.phone #menu :is([data-key="shade system"], [data-key="rules"]) { margin-top: 8px; border-radius: 0; box-shadow: 0 -1px 0 var(--line); }
+/* A long press opens it under the finger, which points at nothing. */
+.phone :is(#menu, #tile-menu) button:hover:not(:active, :focus-visible) { background: none; }
 
 /* News over the row at the bottom. What stays longer stands under the header, over the picture: the files in the sheet,
    the timeline and the rows stay in reach. A file that is open there goes first. */
@@ -219,6 +222,42 @@ body.fingers {
 .fingers :is(.aside, .speech) :is(button:not(.word), select, input:not([type="range"], [type="checkbox"], [type="radio"])) { min-height: 44px; }
 .fingers .aside-small { min-height: 44px; }
 .fingers #tile-name { height: 44px; }
+.fingers .script :is(button.signed, .edit, .record:not(.signed), .ask:not(.signed), .buttons button:not(.signed)) { min-width: 44px; height: 44px; }
+
+/* What the cards make small for a pointer (cards.css). */
+.fingers.cards #head :is(button, .ai) { min-width: 44px; height: 44px; }
+.fingers.cards #player :is([data-key="sharp"], [data-key="closer"]) { height: 44px; }
+.fingers.cards:not(.tops) :is(#tabs, #title) button[role="tab"].signed { width: 40px; height: 44px; }
+.fingers #bin-places button { height: 44px; }
+.fingers #bin-head .tools { gap: 0; height: 48px; padding: 0 4px; }
+.fingers #bin-head .tools button.signed { width: 40px; height: 44px; }
+.fingers #bin-head .import { height: 44px; margin-left: 2px; }
+.fingers #bin-head .import svg { display: none; }
+.fingers #bin-head :is(.orders, .kinds, .filters) button, .fingers #bin-head .web button.signed { min-width: 40px; height: 44px; }
+.fingers #bin-head :is(input, .web input) { height: 44px; }
+.fingers #bin-head label svg { top: 15px; }
+
+.fingers .settings-list > .quick { position: static; }
+.fingers .settings-list .panel .halves { grid-template-columns: minmax(0, 1fr); }
+.fingers .settings-list .panel .number .box { box-sizing: border-box; height: 40px; }
+.fingers .settings-list .panel .halves .box input { width: 100%; max-width: none; }
+.fingers .settings-list .panel .signs { flex-wrap: wrap; justify-content: flex-start; }
+.fingers .settings-list .panel .signs button { width: 44px; height: 44px; }
+.fingers .settings-list .panel :is(.small button.pick, .buttons button) { height: 44px; }
+.fingers #bar input[type="range"] { height: 44px; }
+
+/* The cards of a tablet: play stands in the middle only where it has room beside the rest. */
+@container (width < 820px) { .fingers.cards #player:not(:has([data-key="to-start"])) [data-key="play"] { position: static; translate: none; } }
+@container (width < 1100px) {
+	.fingers.cards #player:has([data-key="to-start"]) :is([data-key="to-start"], [data-key="frame-back"], [data-key="play"], [data-key="frame-on"], [data-key="to-end"])[data-key] { position: static; translate: none; }
+	.fingers.cards #player:has([data-key="to-start"]) .time:not(.now) { display: none; }
+}
+@container (width >= 1100px) {
+	.fingers.cards #player [data-key="to-start"][data-key] { translate: calc(-50% - 96px) 0; }
+	.fingers.cards #player [data-key="frame-back"][data-key] { translate: calc(-50% - 48px) 0; }
+	.fingers.cards #player [data-key="frame-on"][data-key] { translate: calc(-50% + 48px) 0; }
+	.fingers.cards #player [data-key="to-end"][data-key] { translate: calc(-50% + 96px) 0; }
+}
 
 .phone :is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again, #projects, #export, #versions, #rules, #storage, #links) {
 	width: 100%;

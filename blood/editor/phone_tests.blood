@@ -62,6 +62,20 @@ test "on its side the preview stands left of the timeline" {
     assert bin.rect.x >= preview.rect.x + preview.rect.w && bin.rect.y + bin.rect.h == 390.0
 }
 
+test "on its side a keyboard takes the header and the buttons away, and the sheet keeps room for a field" {
+    let p = in_hand(800.0, 360.0)
+    p.says("bar", "open text")
+    p.app.resize(800.0, 170.0)
+    p.send(ui.engine.EV_RESIZE, 0, 800 * 16, 170 * 16)
+    p.tell("{\"kind\":\"hands\",\"fingers\":true,\"phone\":true,\"sideways\":true,\"typing\":true}")
+    let .Some(bin) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
+    assert bin.rect.h >= 100.0 && bin.rect.y + bin.rect.h == 170.0
+    assert p.win.surface(editor.BAR_SLOT) is .None
+    // Without the word of it, as a page before this one says it, all is as it was.
+    p.tell(hands(true, true))
+    assert p.win.surface(editor.BAR_SLOT) is .Some(_)
+}
+
 test "with nothing selected the row adds, and its buttons open the bin in a sheet" {
     let p = in_hand(390.0, 844.0)
     let keys: [str; 7] = ["open media", "open text", "open sound", "open shapes", "open model", "captions", "more"]
