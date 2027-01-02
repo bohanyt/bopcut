@@ -153,7 +153,7 @@ With `from` there is also `"known":{"at":4.9,"x":0.31,"y":0.22}`: where the thin
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
 | The tab for place and size: what it shows, and each press | `panel_tests` |
-| Of a camera, a light and the ground of a 3D scene only what does something to them; no layers in a 3D scene | `panel_tests` "a camera, a light and a ground show only" |
+| Of a camera, a light and the ground of a 3D scene only what does something to them, a camera's turn where it came with one; no layers in a 3D scene | `panel_tests` "a camera, a light and a ground show only" |
 | The speed drawn as a line: x is the part of the file that plays, y 0 is 0.1x, 0.5 is 1x, 1 is 10x | the speed is a line that is drawn |
 | The line where a clip is faster than that | a clip faster than the line can show stays as fast where the line is not touched |
 | The slider of the speed: 0.1 to 100, 1 to 10 in its middle third, and from where on there is no sound | the slider of the speed goes by factors to a hundred |

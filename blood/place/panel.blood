@@ -47,9 +47,9 @@ priv fn playing_of(s: project.Scene, ids: Vec<str>) -> Vec<str> {
 
 priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
     if animation.all_stage(s, ids) {
-        // Where a camera looks stands with what it sees, in the tab 3D.
+        // Where a camera looks stands with what it sees, in the tab 3D. What tilts it is said wherever it is.
         let films = ids.any({ id => if s.clip(id) is .Some(c) { animation.is_camera(c) } else { false } })
-        if !films { for name in FIRST { if animation.works_on_all(s, ids, name) { slider(mut sheet, p, s, ids, name, at) } } }
+        for name in FIRST { if (!films || name == "turn") && animation.works_on_all(s, ids, name) { slider(mut sheet, p, s, ids, name, at) } }
         attached_parts(mut sheet, s, ids)
         return
     }
