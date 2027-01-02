@@ -16,3 +16,6 @@ green scripts 64s
 green subject daily-film 72s
 green subject chrome 11s
 green subject preview 6s
+green subject keys 20s
+green sources text 3s
+green sources pictures 3s
