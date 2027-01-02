@@ -107,6 +107,12 @@ export function toEditor(event) {
 /** The tool of this key, as the person set it. */
 export const toolOf = (event) => tools.get(keyText(event));
 
+/** The first key of a tool as a person reads it: "Shift+F". Nothing without one. */
+export function keyOf(tool) {
+	const key = [...tools].find(([, one]) => one === tool)?.[0] ?? "";
+	return key.replace(/^.|(?<=\+)./g, (letter) => letter.toUpperCase());
+}
+
 /** Takes the list of shortcuts in use. */
 export function setKeys(list) {
 	tools = new Map(list.map(({ key, tool }) => [key, tool]));
@@ -175,6 +181,8 @@ export function passKeys() {
 				return;
 			}
 			if (event.isComposing || !ready()) return;
+			// It ends the full screen, which the browser does itself, and nothing more.
+			if (event.key === "Escape" && document.fullscreenElement) return void event.stopImmediatePropagation();
 			const target = event.target;
 			// The list of shortcuts hears every key itself.
 			if (target.closest?.("#keys")) return;

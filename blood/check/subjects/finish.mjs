@@ -160,7 +160,24 @@ export default async function (page, check, { steps }) {
 		await tab.locator('#bin [data-key="saveTemplate"]').click();
 		const name = tab.locator("#template-name");
 		await name.fill("My joke");
+		// The window came back a moment before: what was asked then is answered last, and with the older list.
+		let held = 0;
+		await tab.route("**/given/*", async (route) => {
+			if (held || !route.request().postData()?.includes('"text.panel"')) return route.continue();
+			held = 1;
+			const response = await route.fetch();
+			await new Promise((done) => setTimeout(done, 1500));
+			await route.fulfill({ response });
+			held = 2;
+		});
+		await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
 		await name.press("Enter");
-		await tab.locator('#bin [data-key^="template:own:"]', { hasText: "My joke" }).first().waitFor({ timeout: 8000 });
+		const tile = tab.locator('#bin [data-key^="template:own:"]', { hasText: "My joke" }).first();
+		await tile.waitFor({ timeout: 8000 });
+		for (let i = 0; i < 100 && held < 2; i++) await page.wait(50);
+		equal(held, 2, "the late answer");
+		await page.wait(300);
+		await tile.waitFor({ timeout: 1000 });
+		await tab.unroute("**/given/*");
 	});
 }

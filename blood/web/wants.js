@@ -83,17 +83,24 @@ function tellLibrary(pack, given) {
 	const library = given ?? (isShared() ? null : (keeping.get(`library.${pack}`) ?? libraryHere(pack)));
 	if (library) keepFor(`library.${pack}`, library);
 }
+/** How often it was asked, and the question whose answer counts now: an older answer that comes late has an older list. */
+let asks = 0;
+let counts = 0;
 async function askKept() {
+	const mine = ++asks;
 	const { fields } = await givenBy("text.panel");
+	if (mine < counts) return;
+	counts = mine;
 	tellLibrary("text", fields.library);
 	// The styles of packs. When the last one is gone, that is said too.
 	if (fields.packs || packs) packs = fields.packs ?? {};
 	tellPacks();
 	if (fields.templates) keepFor("templates", fields.templates);
 	// The curves the person kept.
-	tellLibrary("animation", (await givenBy("animation.kinds")).fields.library);
+	const { fields: curves } = await givenBy("animation.kinds");
+	if (mine === counts) tellLibrary("animation", curves.library);
 	const { fields: more } = await givenBy("cutout.panel");
-	if (more.tools) keepFor("tools", more.tools);
+	if (more.tools && mine === counts) keepFor("tools", more.tools);
 }
 /** What is kept under this name, as a list. */
 export const keptList = (field) => keeping.get(field) ?? [];

@@ -19,6 +19,8 @@
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe);
 //                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box.
+//                                        `remake=1`: the page can't play it, so it is kept as
+//                                        an MP4 that every browser plays (playable.js);
 //                                        `found=ID` takes it for the missing file ID, as the message `found` does:
 //                                        what is answered is the same, and `over=1` says "over":true
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
@@ -82,6 +84,7 @@ import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
 import { shelfOf } from "./fonts.js";
 import { bodyOf, foreign } from "./http.js";
+import { playableOf } from "./playable.js";
 import { isLarge } from "./small.js";
 
 const encoder = new TextEncoder();
@@ -264,29 +267,31 @@ export async function sendFile(request, response, path, tagged = tagOf) {
 	}
 }
 
-/** Writes what the caller sends to a new file, as it comes: a file of any length takes no memory. */
+/** Writes what the caller sends to a new file, as it comes: a file of any length takes no memory. It is on the disk then: a page lets go of a recording after this. */
 export function store(request, path) {
 	return new Promise((resolve, reject) => {
-		const out = createWriteStream(path, { flags: "wx" });
+		const out = createWriteStream(path, { flags: "wx", flush: true });
 		let failed = null;
 		out.on("error", (error) => {
 			failed ??= error;
 		});
 		// Only after this is the file free to be moved or taken away.
 		out.on("close", () => (failed ? reject(failed) : resolve()));
-		request.on("close", () => {
-			if (request.complete) return;
+		const left = () => {
+			if (request.readableEnded) return;
 			failed ??= Object.assign(Error("The caller left."), { left: true });
 			out.destroy();
-		});
-		request.pipe(out);
+		};
+		request.on("close", left);
+		if (request.destroyed) left();
+		else request.pipe(out);
 	});
 }
 
 /** Takes a file the page sends into the project's folder, and into the bin. */
 async function takeFile(request, response, agents, project, asked) {
 	const { files } = agents;
-	const name = asked.get("name") ?? "";
+	let name = asked.get("name") ?? "";
 	const refused = (status, kind, why) => {
 		refuse(response, status, kind, why);
 		turnAway(request);
@@ -296,7 +301,7 @@ async function takeFile(request, response, agents, project, asked) {
 	if (length === 0) return refused(400, "call", "The file is empty.");
 	const { bavail, bsize } = await statfs(files.root);
 	if (length !== null && length > bavail * bsize - SPARE) return refused(507, "full", "There is not enough room on the disk for this file.");
-	const part = await files.place(project);
+	let part = await files.place(project);
 	try {
 		await store(request, part);
 	} catch (error) {
@@ -304,6 +309,22 @@ async function takeFile(request, response, agents, project, asked) {
 		// A page that left in the middle: what came is gone, and nobody is there to hear it.
 		if (error.left) return response.destroy();
 		return refused(error.code === "ENOSPC" ? 507 : 503, error.code === "ENOSPC" ? "full" : "trouble", whyNotWritten(error));
+	}
+	if (asked.get("remake") === "1") {
+		const made = await files.place(project);
+		// Who leaves does not want it any more.
+		const gone = new AbortController();
+		response.once("close", () => gone.abort());
+		try {
+			name = name.replace(/(\.\w+)?$/, await playableOf(part, made, name, { signal: gone.signal }));
+			await rm(part, { force: true }).catch(() => {});
+			part = made;
+		} catch (error) {
+			for (const one of [part, made]) await rm(one, { force: true }).catch(() => {});
+			if (gone.signal.aborted) return;
+			if (error?.name === "Refusal") return refuse(response, 422, "call", error.message);
+			throw error;
+		}
 	}
 	const known = {};
 	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));

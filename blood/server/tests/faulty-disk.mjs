@@ -94,6 +94,17 @@ export function faultyDisk(real) {
 				return real.rename(from, to);
 			});
 		},
+		keepAs(from, to) {
+			return op("keep", to, () => real.keepAs(from, to));
+		},
+		async changed(path) {
+			alive();
+			return real.changed(path);
+		},
+		async isThere(path) {
+			alive();
+			return real.isThere(path);
+		},
 		async remove(path) {
 			alive();
 			return real.remove(path);

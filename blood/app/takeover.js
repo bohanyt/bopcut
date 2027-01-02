@@ -104,7 +104,8 @@ export async function run({ from, data, rules = [], ids = [], all = false, again
 		if (!write || (all && (one.refused || one.here === "same" || (one.here && !again)))) return;
 		try {
 			mkdirSync(root, { recursive: true });
-			const { name } = await takeOver(one, { root, how, again, facts: async (path) => ({ ...(await files.facts(path)), unread: undefined }) });
+			// Its script may be one that only this call named: the first page does not compare it.
+			const { name } = await takeOver(one, { root, how, again, origin: { rest: undefined }, facts: async (path) => ({ ...(await files.facts(path)), unread: undefined }) });
 			if (how === "use" && one.files.length) await files.open(`${from}/projects/${id}/media`);
 			lines.push(name === one.name ? "  DONE: it is here now" : `  DONE: it is here as "${name}", beside the one from before`);
 			count.done += 1;

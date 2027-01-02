@@ -1,0 +1,92 @@
+/// Files that are dragged over the window: where they will go is shown, and there they go.
+namespace editor.window_tests
+
+const PHONE: str = "{\"id\":\"ph\",\"name\":\"phone.mp4\",\"len\":480000,\"first\":50,\"count\":4,\"width\":1080,\"height\":1920}"
+
+fn Page.drags(mut p: Page, what: str, x: f32, y: f32, len: i64) { p.tell("{\"kind\":\"held\",\"what\":\"$what\",\"x\":$x,\"y\":$y,\"len\":$len}") }
+
+/// What is shown: the row, whether it is a new track above that, and from when to when in milliseconds.
+fn Page.landing(p: Page) -> str {
+    match p.app.landing {
+        .Some(.Clip { row, is_new, from, to }) => "${if is_new { "new above " } else { "" }}$row ${from / 120}-${to / 120}"
+        .Some(.On { clip }) => "on $clip"
+        .Some(.At { time }) => "at ${time / 120}"
+        .None => ""
+    }
+}
+
+/// A caption track above two clips that follow each other, in a project whose main track closes gaps or not.
+fn captioned(closes: bool) -> str {
+    let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000), clip_json(2, "two", video("m1"), 4000, 4000)])
+    let text = project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "words", TEXT, 0, 8000)])], main, [])])
+    if closes { closing_gaps(text) } else { text }
+}
+
+test "a file that is held over the picture goes in at the playhead, below the captions" {
+    let p = open_with(captioned(true))
+    p.seek(2000)
+    p.drags("video", 600.0, 100.0, 480000)
+    assert p.landing() == "new above 1 2000-6000"
+    p.drop_file(7, "trip.webm", 600.0, 100.0)
+    assert p.landing() == ""
+    p.opened(7, "video", TRIP)
+    assert p.new_one() == ("trip.webm", 2000) && p.app.scene().tracks.overlay.len() == 2 && p.app.scene().tracks.overlay[0].id == "t"
+}
+
+test "a file that is held over a clip shows the track it gets next to that one" {
+    let p = open_with(captioned(false))
+    let (x, y) = (SIDE + p.app.x_of(120000), p.rect(lane(1)).y + 10.0)
+    p.drags("image", x, y, 0)
+    assert p.landing() == "new above 1 1000-4000"
+    p.drop_file(7, "trip.webm", x, y)
+    p.opened(7, "video", TRIP)
+    assert p.app.scene().tracks.overlay.len() == 2 && p.app.scene().tracks.overlay[0].id == "t" && p.new_one().1 == 1000
+    // It left the window.
+    p.drags("sound", x, y, 0)
+    assert p.landing().ends_with("1000-4000")
+    p.drags("", 0.0, 0.0, 0)
+    assert p.landing() == ""
+}
+
+test "below all tracks a picture goes on with the main one" {
+    let p = open_with(captioned(true))
+    let y = p.rect(lane(1)).bottom() + 60.0
+    p.drags("video", SIDE + p.app.x_of(960000) + 40.0, y, 480000)
+    assert p.landing() == "1 8000-12000"
+    p.drop_file(7, "trip.webm", SIDE + p.app.x_of(960000) + 40.0, y)
+    p.opened(7, "video", TRIP)
+    assert p.app.scene().tracks.overlay.len() == 1 && p.new_one() == ("trip.webm", 8000)
+}
+
+test "an effect shows the clip it goes on, and a transition its cut" {
+    let p = open_with(captioned(true))
+    let y = p.rect(lane(1)).y + 10.0
+    p.drags("effect", SIDE + p.app.x_of(600000), y, 0)
+    assert p.landing() == "on c2"
+    p.drags("cut", SIDE + p.app.x_of(600000), y, 0)
+    assert p.landing() == "at 4000"
+    p.seek(1000)
+    p.drags("effect", 600.0, 100.0, 0)
+    assert p.landing() == "on c1"
+}
+
+test "the first video gives the project its frame, in the step that brings it in" {
+    let p = open_empty()
+    p.drop_file(1, "phone.mp4", 500.0, 100.0)
+    p.opened(1, "video", PHONE)
+    assert p.app.work.project.settings.canvas.height == 1920.0 && p.app.work.project.settings.canvas.width == 1080.0
+    p.tool("undo")
+    assert p.app.clips == 0 && p.app.work.project.settings.canvas.width == 1920.0
+}
+
+test "of files that come together the video gives the frame, and a later one changes nothing" {
+    let p = open_empty()
+    for (ticket, name) in [(1u64, "song.wav"), (2u64, "photo.jpg"), (3u64, "phone.mp4")] { p.drop_with(ticket, name, 0.0, 0.0, 9) }
+    p.opened(1, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":480000,\"first\":0,\"count\":0}")
+    p.opened(2, "image", "{\"id\":\"i9\",\"name\":\"photo.jpg\",\"len\":360000,\"first\":40,\"count\":1,\"width\":4000,\"height\":3000}")
+    p.opened(3, "video", PHONE)
+    assert p.app.clips == 3 && p.app.work.project.settings.canvas.height == 1920.0
+    p.drop_file(4, "wide.mp4", 500.0, 100.0)
+    p.opened(4, "video", "{\"id\":\"w9\",\"name\":\"wide.mp4\",\"len\":480000,\"first\":60,\"count\":4,\"width\":1280,\"height\":720}")
+    assert p.app.clips == 4 && p.app.work.project.settings.canvas.height == 1920.0
+}

@@ -14,7 +14,7 @@
 // name the editor before this one gave it, counts too.
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { link, mkdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
@@ -84,14 +84,19 @@ export class Films {
 	async #made({ signal, told, ...asked }) {
 		if (signal?.aborted) throw signal.reason;
 		const id = randomUUID();
-		const job = { ...asked, id, told, began: Date.now(), heard: Date.now(), taken: false, file: null };
+		// `still`: how long nothing was heard, in milliseconds. Only while this program runs: a laptop that slept wakes with the
+		// page in the middle of its work.
+		const job = { ...asked, id, told, began: Date.now(), still: 0, taken: false, file: null };
 		const over = new Promise((done, fail) => Object.assign(job, { done, fail }));
 		// It may fail before anybody waits for it.
 		over.catch(() => {});
 		const halt = () => job.fail(signal.reason);
 		signal?.addEventListener("abort", halt, { once: true });
+		let looked = performance.now();
 		const watch = setInterval(() => {
-			const still = Date.now() - job.heard;
+			const now = performance.now();
+			const still = (job.still += Math.min(now - looked, 2000));
+			looked = now;
 			if (!job.taken && !this.browser.length && still > this.takes) job.fail(new Refusal("call", NOWHERE));
 			else if (!job.taken && still > this.opens) job.fail(new Refusal("call", "The browser did not open the project in time. Send it again, or ask the person to press Export, at the top."));
 			else if (job.taken && still > this.quiet) job.fail(new Refusal("call", "The page that made the film stopped answering. Send it again, or ask the person to press Export, at the top."));
@@ -122,6 +127,8 @@ export class Films {
 			if (error.code === "ENOENT") throw new Refusal("gone", "The project was deleted while its film was made.");
 			if (error.code !== "EEXIST") throw error;
 		});
+		// What a film left that was cut off a day ago, when the editor ended hard.
+		for (const name of (await readdir(folder)).filter((one) => /^\.film-.*\.part$/.test(one))) if (Date.now() - ((await stat(`${folder}/${name}`).catch(() => null))?.mtimeMs ?? Infinity) > 86400000) await rm(`${folder}/${name}`, { force: true }).catch(() => {});
 		const { bavail, bsize } = await statfs(folder);
 		if (Number(request.headers["content-length"] ?? 0) > bavail * bsize - SPARE) throw new Refusal("call", "There is not enough room on the disk for this file.");
 		job.part = `${folder}/.film-${job.id}.part`;
@@ -160,14 +167,14 @@ export class Films {
 		if (!job) return refuse(response, 410, "gone", "Nobody waits for this film any more.");
 		if (request.method === "GET") {
 			if (job.taken) return refuse(response, 409, "call", "Another page makes this film.");
-			Object.assign(job, { taken: true, heard: Date.now() });
+			Object.assign(job, { taken: true, still: 0 });
 			const { project, scene, plan, text } = job;
 			return say(response, 200, { ok: true, project, scene, plan, text: Buffer.from(text).toString("utf8") });
 		}
-		job.heard = Date.now();
+		job.still = 0;
 		if (request.method === "PUT") {
 			// A large file says nothing else while it comes.
-			const beat = setInterval(() => (job.heard = Date.now()), 5000);
+			const beat = setInterval(() => (job.still = 0), 5000);
 			try {
 				job.file = await this.#take(request, job);
 			} finally {

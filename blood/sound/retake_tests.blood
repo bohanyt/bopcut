@@ -116,7 +116,8 @@ priv const FIRST: u64 = 0
 priv const FILMS: u64 = 300
 
 /// What is wrong with a film after any takes of one of its lines and one as long as the first. Empty when all is right.
-priv fn wrong_with(film: u64) -> str {
+/// With `is_moved` somebody moves the whole film after the first take.
+priv fn wrong_with(film: u64, is_moved: bool) -> str {
     let t = Dice.of(film)
     let (c, lines) = any_film(mut t)
     let before = "${whole_film(c.project)} ${spans(c.project, "voice")}"
@@ -135,15 +136,17 @@ priv fn wrong_with(film: u64) -> str {
         let now = hole_in(c.project)
         if !got.contains("gap") && !now.is_empty() && now != hole { return "a hole $now: $said\n" }
         hole = now
+        if is_moved && i == 0 && !move_all(mut c, 2.0) { return "not moved: $said\n" }
     }
     let length = num(lines[k].1 - lines[k].0)
     let got = line_again(mut c, line, "last", length)
+    if is_moved && !move_all(mut c, -2.0) { return "not moved back: $said\n" }
     let after = "${whole_film(c.project)} ${spans(c.project, "voice")}"
     if got.contains("stays") || after == before { "" } else { "not as before: $said\n$line $length s: $got\n$after\n" }
 }
 
 /// The same when several lines are said again, one after the other, and then each is as long as it was.
-priv fn wrong_among(film: u64) -> str {
+priv fn wrong_among(film: u64, is_moved: bool) -> str {
     let t = Dice.of(film)
     let (c, lines) = any_film(mut t)
     let before = "${whole_film(c.project)} ${spans(c.project, "voice")}"
@@ -162,28 +165,37 @@ priv fn wrong_among(film: u64) -> str {
         said = "$said\n$line $length s: $got\n${whole_film(c.project)} ${spans(c.project, "voice")}"
         if !got.starts_with("ok ") { return "refused: $said\n" }
         if got.contains("stays") { return "" }
+        if is_moved && i == 0 && !move_all(mut c, 2.0) { return "not moved: $said\n" }
     }
+    if is_moved && !move_all(mut c, -2.0) { return "not moved back: $said\n" }
     if "${whole_film(c.project)} ${spans(c.project, "voice")}" == before { "" } else { "not as before: $said\n" }
 }
 
-test "after any takes of a line, one as long as the first brings all back" {
-    let wrong: Vec<str> = []
-    let told: u64 = 0
-    for film in FIRST..FIRST + FILMS {
-        let one = wrong_with(film)
-        if one.is_empty() { continue }
-        told += 1
-        if wrong.len() < 6 { wrong.push(one) }
+/// How many films are not as before, and the first few of them.
+priv fn told_of(wrong: Vec<str>) -> str { "${wrong.len()} ${std.text.join([wrong[i].clone() for i in 0..std.num.min(wrong.len(), 4)], "\n")}" }
+
+test "after any takes of a line, one as long as the first brings all back, also when the film was moved" {
+    for is_moved in [false, true] {
+        let wrong: Vec<str> = []
+        for film in FIRST..FIRST + FILMS {
+            let one = wrong_with(film, is_moved)
+            if !one.is_empty() { wrong.push(one) }
+        }
+        assert told_of(wrong) == "0 "
     }
-    assert "$told ${std.text.join(wrong, "\n")}" == "0 "
 }
 
 test "after takes of several lines, one of each as long as the first brings nearly all back" {
-    // What is left is mostly a picture over several lines that ends in the middle of one: which line that end belongs to
-    // can look different after a take of another one.
-    let told: u64 = 0
-    for film in FIRST..FIRST + FILMS { if !wrong_among(film).is_empty() { told += 1 } }
-    assert told * 25 <= FILMS
+    // One in 300 is left. Mostly that is a song that is over before the lines are: its keys are pressed together before it
+    // fades out, and how far each of them was to go is not known any more.
+    for is_moved in [false, true] {
+        let wrong: Vec<str> = []
+        for film in FIRST..FIRST + FILMS {
+            let one = wrong_among(film, is_moved)
+            if !one.is_empty() { wrong.push(one) }
+        }
+        if wrong.len() * 100 > FILMS { assert told_of(wrong) == "" }
+    }
 }
 
 /// The clips of a track in the order of time.
