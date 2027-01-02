@@ -14,6 +14,14 @@ export async function microphones(devices = navigator.mediaDevices) {
 	return all.filter((one) => one.kind === "audioinput" && one.deviceId).map((one, i) => ({ id: one.deviceId, name: one.label || `${i + 1}` }));
 }
 
+/** Calls `changed()` when a microphone comes or goes, and when the browser may use one that it might not before. */
+export async function watchMicrophones(changed, { mediaDevices, permissions } = globalThis.navigator ?? {}) {
+	mediaDevices?.addEventListener?.("devicechange", changed);
+	// Not every browser tells this of a microphone.
+	const may = await permissions?.query?.({ name: "microphone" }).catch(() => null);
+	may?.addEventListener?.("change", changed);
+}
+
 /**
  * What a microphone is called. The browser names the one of the system "Default - Headset (USB)", in the language of the
  * browser: the one meant is that whose name this ends with, the longest when there are several.

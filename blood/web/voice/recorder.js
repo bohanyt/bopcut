@@ -5,7 +5,7 @@ import { Clocks } from "./clocks.js";
 import { zip } from "./files.js";
 import { Keeper } from "./keep.js";
 import { judge, Listener } from "./listen.js";
-import { microphones, nameOf, openMicrophone } from "./microphone.js";
+import { microphones, nameOf, openMicrophone, watchMicrophones } from "./microphone.js";
 import { frameAt, layOut, samplesOf, wav } from "./track.js";
 
 /** Milliseconds between two tries to reach a server that is away. */
@@ -74,7 +74,7 @@ export class Recorder {
 	#given = new Set();
 	#choice = { device: "", countIn: 3, quieter: false, tighten: false, muted: true };
 
-	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, steady = now === Date.now ? () => performance.now() : now, wait = pause } = {}) {
+	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, watch = watchMicrophones, now = Date.now, steady = now === Date.now ? () => performance.now() : now, wait = pause } = {}) {
 		this.#page = page;
 		this.#keep = keep;
 		this.#open = open;
@@ -87,6 +87,7 @@ export class Recorder {
 		} catch {
 			// It asks again.
 		}
+		void watch(() => this.#others());
 	}
 
 	/** What `sound.panel`, `sound.press` and `sound.typed` want as `"recorder"`. */
@@ -291,6 +292,19 @@ export class Recorder {
 			this.#page.other?.(this.#name);
 		}
 		return true;
+	}
+
+	/** Another microphone is there, or one may be used now. One that did not open is tried again, and so is the chosen one that was away. */
+	async #others() {
+		if (this.#phase !== "setup" || this.#told === "opening") return;
+		const turn = this.#turn;
+		const all = await this.#list();
+		if (turn !== this.#turn || this.#phase !== "setup") return;
+		const { device } = this.#choice;
+		const isBack = !!device && this.#mic?.device !== device && all.some(({ id }) => id === device);
+		if (!this.#mic || isBack) return this.#setup(this.#again, this.#from, this.#instead);
+		this.#devices = all;
+		this.#page.changed?.();
 	}
 
 	async #release() {
@@ -801,6 +815,7 @@ export class Recorder {
 			this.#take = take;
 			this.#made = made;
 			this.#turn++;
+			this.#page.found?.(take.lines ?? null);
 			return this.#show("recovery", "before");
 		}
 	}

@@ -47,6 +47,12 @@ export function toldLine(told) {
 /** What the button does that begins a take anew. */
 export const overTip = () => say("Misread? The take begins again where it began, and what was said so far is dropped.", "Salah baca? Rekamannya mulai lagi dari titik awal, dan yang tadi diucapkan dibuang.");
 export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "slept", "full", "away", "failed", "tighten", "gone", "take-loud", "take-gaps", "take-silent"].includes(told);
+/** What the button does that says a take once more. */
+export const againTip = () => say("Says it once more, and the other takes stay. R does the same.", "Ucapkan sekali lagi, take lainnya tetap ada. Tombol R juga bisa.");
+/** What the button does that plays it. */
+export const listenTip = () => say("Space does the same.", "Tombol Spasi juga bisa.");
+/** What the button is called that puts a take on the timeline which is not there yet. */
+export const retryName = (told) => (told === "before" ? ["Keep it", "Simpan"] : ["Try again", "Coba lagi"]);
 
 /** `recorder` is the recorder, and `script` `{ isOpen(), turn(), focus() }` its neighbour, the card of the script. */
 export function voiceCard(recorder, script) {
@@ -174,6 +180,7 @@ export function voiceCard(recorder, script) {
 			const number = takes.children.length + 1;
 			const one = button(does("swap", number));
 			one.textContent = `Take ${number}`;
+			if (number < 10) one.dataset.tip = say(`Key ${number}`, `Tombol ${number}`);
 			takes.append(one);
 		}
 		[...takes.children].forEach((one, i) => (one.ariaPressed = String(i + 1 === now)));
@@ -194,21 +201,25 @@ export function voiceCard(recorder, script) {
 		}
 		drawTakes(phase === "review" ? many : 0, take);
 		// Its text is read meanwhile: only what is wrong.
-		line.textContent = ["review", "recovery"].includes(phase) || isTrouble(what) ? toldLine(what) : "";
-		line.classList.toggle("trouble", isTrouble(what));
+		const isLow = phase === "recording" && what === "quiet";
+		line.textContent = ["review", "recovery"].includes(phase) || isTrouble(what) || isLow ? toldLine(what) : "";
+		line.classList.toggle("trouble", isTrouble(what) || isLow);
 		const shorter = Math.round(saves * 10) / 10;
 		tighten.row.hidden = phase !== "review" || !shorter;
 		tighten.box.checked = !!tightens;
 		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
 		const under = (what === "filed" ? UNDER.filed : (UNDER[phase] ?? [])).filter(([key]) => (key === "retry" ? retry : key !== "anew" || !retry));
-		const wanted = under.map(([, english]) => english).join() + document.documentElement.lang;
+		const [keeps] = retryName(what);
+		const wanted = under.map(([, english]) => english).join() + keeps + document.documentElement.lang;
 		if (buttons.dataset.has === wanted) return;
 		buttons.dataset.has = wanted;
 		buttons.replaceChildren(
 			...under.map(([key, english, indonesian, isFirst]) => {
 				const one = button(does(key), isFirst ? "first" : "");
 				one.dataset.key = key;
-				one.textContent = say(english, indonesian);
+				one.textContent = key === "retry" ? say(...retryName(what)) : say(english, indonesian);
+				if (key === "again") one.dataset.tip = againTip();
+				if (key === "listen") one.dataset.tip = listenTip();
 				if (key === "stop" && isFirst) one.prepend(make("i"));
 				if (key === "keep") one.dataset.tip = say("Keeps this take and stops here", "Simpan take ini dan berhenti di sini");
 				if (key === "over") {
