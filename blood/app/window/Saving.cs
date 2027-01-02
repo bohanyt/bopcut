@@ -20,6 +20,9 @@ sealed class Saving
 	readonly Form window;
 	readonly Func<string, bool> isOurs;
 	readonly List<CoreWebView2DownloadOperation> going = new List<CoreWebView2DownloadOperation>();
+	/// <summary>How far each is, since when, and whether the log has that it stands still.</summary>
+	readonly Dictionary<CoreWebView2DownloadOperation, (long Bytes, DateTime Since, bool IsTold)> far = new Dictionary<CoreWebView2DownloadOperation, (long, DateTime, bool)>();
+	readonly Timer look = new Timer { Interval = 1000 };
 	CoreWebView2Environment environment;
 
 	/// <summary>Those that did not come, in words for the person, since they were asked for last.</summary>
@@ -40,12 +43,14 @@ sealed class Saving
 	{
 		this.window = window;
 		this.isOurs = isOurs;
+		look.Tick += (_, __) => Look();
 	}
 
 	public async Task Serve(CoreWebView2 core, CoreWebView2Environment environment)
 	{
 		this.environment = environment;
 		going.Clear();
+		far.Clear();
 		core.DownloadStarting += Begins;
 		core.WebMessageReceived += Asked;
 		await core.AddScriptToExecuteOnDocumentCreatedAsync(Can);
@@ -55,6 +60,8 @@ sealed class Saving
 	{
 		CoreWebView2DownloadOperation one = e.DownloadOperation;
 		going.Add(one);
+		far[one] = (-1, DateTime.UtcNow, false);
+		look.Start();
 		Program.Log($"Download to {one.ResultFilePath} begins, {one.TotalBytesToReceive} bytes");
 		one.StateChanged += (_, __) => Changed(one);
 		Changed(one);
@@ -62,9 +69,26 @@ sealed class Saving
 		((CoreWebView2)from).PostWebMessageAsString("download begins");
 	}
 
+	/// <summary>Says in the log of one that stands still how far it came.</summary>
+	void Look()
+	{
+		if (!IsGoing) look.Stop();
+		foreach (CoreWebView2DownloadOperation one in going)
+		{
+			(long bytes, DateTime since, bool isTold) = far[one];
+			if (one.BytesReceived != bytes) far[one] = (one.BytesReceived, DateTime.UtcNow, false);
+			else if (!isTold && DateTime.UtcNow - since > TimeSpan.FromSeconds(5))
+			{
+				far[one] = (bytes, since, true);
+				Program.Log($"Download to {one.ResultFilePath} stands still at {bytes} of {one.TotalBytesToReceive} bytes");
+			}
+		}
+	}
+
 	void Changed(CoreWebView2DownloadOperation one)
 	{
 		if (one.State == CoreWebView2DownloadState.InProgress || !going.Remove(one)) return;
+		far.Remove(one);
 		Program.Log($"Download to {one.ResultFilePath}: {one.State}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
 		if (one.State != CoreWebView2DownloadState.Interrupted || one.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled) return;
 		string name = Path.GetFileName(one.ResultFilePath);

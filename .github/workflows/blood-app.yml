@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: only these jobs, such as "setup newcomer" (linux, windows, window, setup, newcomer, takeover), or nothing for all
+        description: only these jobs, such as "setup newcomer" (linux, windows, window, downloads, setup, newcomer, takeover), or nothing for all
         default: ''
   push:
-    branches: ['blood-host', 'blood-host-*', 'blood-gabung', 'blood-w1-window', 'blood-w1-arrive']
+    branches: ['blood-host', 'blood-host-*', 'blood-gabung', 'blood-w1-window', 'blood-w1-arrive2']
 
 permissions:
   contents: read
@@ -266,6 +266,45 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blood-app-pictures-window
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+  # One large download after the other in that window: one in some stood still.
+  downloads:
+    name: large downloads
+    needs: pack
+    if: ${{ !inputs.part || contains(inputs.part, 'downloads') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [zip, film, stays, served]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      - name: Download them
+        shell: powershell
+        run: |
+          npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
+          $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
+          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures" -Times 30 -Kind ${{ matrix.kind }}
+
+      - name: Keep the pictures and the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-app-downloads-${{ matrix.kind }}
           path: ${{ runner.temp }}/pictures
           retention-days: 3
           if-no-files-found: ignore

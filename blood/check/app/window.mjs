@@ -5,7 +5,8 @@
 //   project   a new project is opened            listen    hears the keys that are pressed from now on
 //   sound     a sound is on the timeline        export    its sound is exported, up to the window to save in
 //   filmed    the film is ready to be downloaded, and press-now presses it and looks away
-//   large     a large file is downloaded
+//   large     a large file is downloaded; large-zip, large-film, large-stays and large-served are the kinds of window.ps1
+//   given     the project gets a large file      going     what the page says goes on
 //   film      the whole film is, in the project from before
 //   picked    what the window says then          without   it is ready where the page has no such window, and press presses it
 //   refusing  or has one that refuses           downloaded  what the window says then
@@ -217,6 +218,21 @@ const DOES = {
 		await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 40000 });
 		await page.evaluate(() => window.editor.seat().settled());
 	},
+	// A quiet sound of 250 MB.
+	async given(page) {
+		const sound = Buffer.alloc(250e6);
+		wav(1, () => 0).copy(sound, 0, 0, 44);
+		sound.writeUInt32LE(sound.length - 8, 4);
+		sound.writeUInt32LE(sound.length - 44, 40);
+		const { origin, searchParams } = new URL(page.url());
+		const answer = await fetch(`${origin}/media/${searchParams.get("shared")}?name=large.wav&duration=1400`, { method: "PUT", headers: { origin }, body: sound });
+		const { ok, why } = await answer.json();
+		assert.ok(ok, `the large file was refused: ${why}`);
+	},
+	async going(page) {
+		const said = await Promise.race([page.evaluate(() => `the page says "${window.beforeClose()}" goes on, of "${document.title}"`), sleep(10000).then(() => "the page does not answer")]);
+		console.log(said);
+	},
 	async listen(page) {
 		await page.evaluate(() => {
 			window.heardKeys = [];
@@ -232,12 +248,18 @@ const DOES = {
 };
 
 /** What is done alone, and how long is looked on: a film is written and handed over meanwhile, or is not done yet. */
+const LARGE = (name) => `import("./save-as.js").then(({ saveAs }) => saveAs(new Blob(Array.from({ length: 5 }, () => new Uint8Array(5e7))), "${name}"))`;
 const PRESS = 'document.querySelector("#export .go").click()';
 const ALONE = {
 	press: [PRESS, 4000],
 	"press-now": [PRESS, 300],
 	// A large file of the page, as it gives all of them to the person: it takes its time to be on the disk.
-	large: ['import("./save-as.js").then(({ saveAs }) => saveAs(new Blob(Array.from({ length: 5 }, () => new Uint8Array(5e7))), "large.zip"))', 0],
+	large: [LARGE("large.zip"), 0],
+	"large-zip": [LARGE("large.zip"), 0],
+	"large-stays": [LARGE("large.zip"), 0],
+	"large-film": [LARGE("large.mp4"), 0],
+	// One that the server sends: the project as one file.
+	"large-served": ['import("./save-as.js").then(({ download }) => download(new URL("../projects/" + new URLSearchParams(location.search).get("shared") + "/file", location.href).href))', 0],
 };
 if (ALONE[what]) {
 	await doAlone(...ALONE[what]);

@@ -1,7 +1,8 @@
 # Opens the packed editor by bopcut.exe, as a double press on it does, and looks at its window:
-#   window.ps1 -Folder <bopcut-next> -Out <folder for pictures and logs>
+#   window.ps1 -Folder <bopcut-next> -Out <folder for pictures and logs> [-Times <many> -Kind <zip, film, stays or served>]
+# With -Times it only has a large file downloaded so often, and says of each one how long it took.
 # What is in the page is looked at by window.mjs, through the port for that of WebView2.
-param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out)
+param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out, [int]$Times = 0, [string]$Kind = "zip")
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null
 
@@ -161,6 +162,59 @@ function Open-Window {
 	Use-Page again
 	$script:handle = Get-Window $first
 }
+# One large file after the other: as zip or film the page has it and the window is closed at once, one stays open, and one
+# comes from the editor.
+if ($Times) {
+	$log = "$data\window-log.txt"
+	function Get-Ends { @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -match "Download to .*: \w+" }) }
+	$stood = 0
+	for ($n = 1; $n -le $Times; $n++) {
+		try {
+			if (-not $first -or $first.HasExited) {
+				$first = Start-Process $exe -PassThru
+				$null = $first.Handle
+				Use-Page open | Out-Null
+				Use-Page project | Out-Null
+				if ($Kind -eq "served") { Use-Page given }
+			}
+			$handle = Get-Window $first
+			$ends = (Get-Ends).Count
+			$clock = [Diagnostics.Stopwatch]::StartNew()
+			Use-Page "large-$Kind"
+			$closes = $Kind -ne "stays"
+			if ($closes) { [void]$first.CloseMainWindow() }
+			$isOver = Wait-For 60 { if ($closes) { $first.HasExited } else { (Get-Ends).Count -gt $ends } }
+			"$n  $Kind  $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s  $(if (-not $isOver) { "STANDS" })  $((Get-Ends | Select-Object -Last 1) -replace "^.*Downloads.", '')"
+			if (-not $isOver) {
+				$stood++
+				foreach ($wait in 0, 10, 40) {
+					Start-Sleep $wait
+					Get-ChildItem $downloads -Force | ForEach-Object { "    $(Get-Date -Format HH:mm:ss) $($_.Name) $($_.Length)" }
+					Get-Views | ForEach-Object { "    $($_.ProcessId) $(([regex]"--type=\S+|--utility-sub-type=\S+").Matches($_.CommandLine) -join ' ') $([Math]::Round(($_.KernelModeTime + $_.UserModeTime) / 1e7, 1)) s $([Math]::Round($_.WorkingSetSize / 1e6)) MB" }
+				}
+				node "$PSScriptRoot\window.mjs" going $port $Out
+				Show-Trouble "$Kind $n"
+			}
+		} catch {
+			"$n  $Kind  $_"
+			$stood++
+			Show-Trouble "$Kind $n"
+			$isOver = $false
+		}
+		if (-not $isOver) {
+			Get-Process bopcut -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+			Start-Sleep 2
+			@(Get-Nodes) + @(Get-Views) | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+			$first = $null
+			Start-Sleep 2
+		}
+		Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 -or $_.Name -match "crdownload|\.tmp$" } | Remove-Item -Force -ErrorAction SilentlyContinue
+	}
+	if (Test-Path $log) { Copy-Item $log $Out }
+	"$stood of $Times stood still"
+	exit [int]($stood -gt 0)
+}
+
 Step "it opens" {
 	$script:before = [Seen]::Now()
 	$script:clock = [Diagnostics.Stopwatch]::StartNew()
