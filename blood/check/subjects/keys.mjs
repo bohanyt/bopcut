@@ -33,6 +33,17 @@ export default async function (page, check) {
 		await page.key("ArrowUp");
 		equal(await playhead(), 1000, "playhead after Up");
 	});
+	await check("Enter on a clip that has the keys selects that one, also while a text is selected", async () => {
+		const { x, y, width, height } = await page.clip("Title");
+		await page.click(x + width / 2, y + height / 2);
+		await page.key("Tab");
+		await tab.evaluate(() => [...document.querySelectorAll("#access button")].find((one) => one.ariaLabel.startsWith("Stream start, ")).focus());
+		await page.key("Enter");
+		await page.wait(300);
+		equal((await tab.evaluate(() => editor.where().picked)).join(), "c2", "what is selected");
+		equal(await tab.locator("#typed-in").count(), 0, "fields for typing");
+		await page.key("Escape");
+	});
 	await check("Left and Right go by frames, Home and End to the ends", async () => {
 		await page.seek(1000);
 		await page.key("ArrowRight");
