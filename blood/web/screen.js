@@ -351,6 +351,16 @@ export class Screen {
 		return Object.fromEntries(Object.entries(sizes).map(([clip, size]) => [clip, [...size, ...(middles[clip] ?? [0, 0])]]));
 	}
 
+	/** Somebody types in this text on the picture, or in none any more: `Show.typeIn`. */
+	typeIn(clip, words) {
+		this.#show?.typeIn?.(clip, words);
+	}
+
+	/** Where its letters stand now, or null: `Show.written`. */
+	get written() {
+		return this.#show?.written ?? null;
+	}
+
 	get draws() {
 		return !!this.#show;
 	}

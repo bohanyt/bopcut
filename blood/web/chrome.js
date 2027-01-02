@@ -105,6 +105,12 @@ export function showSample(given) {
 	drawOver();
 }
 
+/** The parts of the settings of the text that is selected, or of the template. */
+function textParts({ panels }) {
+	const found = panels.find(({ place, feature }) => place === "settings" && feature === "text");
+	return found ? (JSON.parse(found.answer).got?.parts ?? []) : [];
+}
+
 /** The head with the sign for a newer version of the editor, before the button for the export, which says how far one is. */
 function withUpdate(given) {
 	const done = exported();
@@ -278,7 +284,7 @@ export function showPageChrome(surface, player, recordKey) {
 		document.body.classList.toggle("tops", laid.cards.length > 0 && !inColumn);
 		document.body.dataset.style = style;
 		for (const key of ["tabs", "title"]) boxOf(key).ariaOrientation = inColumn ? "vertical" : null;
-		handles.show(laid.placed, laid.in_scene !== "");
+		handles.show(laid.placed, laid.in_scene !== "", () => textParts(laid));
 		hands.show(laid.in_scene);
 		showNoteBox(laid.boxed);
 		showNews(showCut(laid.cut_views[0], laid.note));

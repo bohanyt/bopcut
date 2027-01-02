@@ -654,6 +654,17 @@ function filmIn(window, own, id, ask, now) {
 		/** The drawings of sound on the timeline that are new, as sounds (editor/waves.blood). */
 		waves: (at, cells) => ask(() => own.waves_surface(id, at, cells)),
 		again: () => ask(() => own.again_surface(id)),
+		/** This text of the open scene is shown whole while somebody types in it on the picture; "" for none. */
+		typedIn(clip) {
+			const data = encoder.encode(clip);
+			ask(() => {
+				const at = own.blood_alloc(data.length || 1, 16) >>> 0;
+				if (!at) throw Error("No room in the memory of the editor");
+				new Uint8Array(own.memory.buffer, at, data.length).set(data);
+				own.typed_in_surface(id, at, data.length);
+				own.blood_free(at, data.length || 1);
+			});
+		},
 		/** What the project does not know of its files, see `FileFacts` in editor/film.blood. */
 		files(list) {
 			const data = encoder.encode(JSON.stringify(list));

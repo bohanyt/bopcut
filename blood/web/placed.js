@@ -12,7 +12,7 @@ let seen = "";
 let places = new Map();
 
 /**
- * `{ at(x, y), of(left, top), name, time, size }`, or null when the clip is not in the picture: `at` answers where a place of
+ * `{ at(x, y), of(left, top), name, time, size, texts }`, or null when the clip is not in the picture: `at` answers where a place of
  * the clip's picture is, as shares of the preview, and `of` the other way round. `from(left, top)` is `of` for what is seen there,
  * with the zooms that the picture went through; what lies on the box of the clip, as a crop, goes through none. `name` is its file, `time` in ticks, `size` in pixels of the film.
  */
@@ -40,6 +40,9 @@ export function clipsAt([x, y], textSizes) {
 	const texts = textSizes(all.filter(([, one]) => one.kind === "text").map(([id]) => id));
 	return all.filter(([id, one]) => one.kind !== "other" && one.has(x, y, texts[id])).map(([id]) => id);
 }
+
+/** What is known of their places is asked anew: the picture is another one without a change of the project. */
+export const forgetPlaces = () => void (seen = "");
 
 function fresh() {
 	const { opened, revision, path, seen: playhead } = report() ?? {};
@@ -79,7 +82,7 @@ function closerOf({ settings, seconds }) {
 	return { x: settings.get("centerX", 50) / 100, y: settings.get("centerY", 50) / 100, times };
 }
 
-function placed({ name, time, width, height, look, source, settings }, frame) {
+function placed({ name, time, width, height, look, source, settings, frame: within }, frame) {
 	const file = media.get(name);
 	const wide = (width ?? file?.width ?? frame.width) * look.scaleX;
 	const high = (height ?? file?.height ?? frame.height) * look.scaleY;
@@ -88,12 +91,15 @@ function placed({ name, time, width, height, look, source, settings }, frame) {
 	const [frameWide, frameHigh] = [frame.width, frame.height];
 	const [scaleX, scaleY] = [Math.abs(look.scaleX), Math.abs(look.scaleY)];
 	const [lookX, lookY] = [look.x, look.y];
+	/** The texts in a compound clip, and where in its picture each has its place. */
+	const texts = (within?.items ?? []).flatMap(({ layer: one }) => (one?.source === "text" ? [{ says: String(one.settings.get("content", "")), at: [0.5 + one.look.x / within.width, 0.5 + one.look.y / within.height] }] : []));
 	// In a scene with depth the frame of a zoom is around the clip.
 	const closer = frame.isSpace ? [] : look.effects.filter((effect) => effect.kind === "zoom").map(closerOf);
 	return {
 		name,
 		time,
 		closer,
+		texts,
 		kind: source,
 		isDeep: file?.what === "model" || (source === "text" && settings.get("text3d.enabled", false) === true),
 		size: [Math.abs(wide), Math.abs(high)],

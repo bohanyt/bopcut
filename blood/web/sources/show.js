@@ -513,6 +513,19 @@ export class Show {
 		return out;
 	}
 
+	/** Somebody types in this text on the picture, or in none any more: see README.md. */
+	typeIn(clip, words = null) {
+		this.#sources.texts.typedIn = clip ? { clip, words } : null;
+		this.#film.typedIn?.(clip ?? "");
+		if (clip) this.#draw(true);
+		else this.#again();
+	}
+
+	/** Where its letters stand in the picture that is shown now, or null: see README.md. */
+	get written() {
+		return this.#sources.texts.written;
+	}
+
 	/** A moment as the bytes of a PNG or a JPEG, with a name for the file: see README.md. */
 	async save(options = {}) {
 		return savedFrame(this, this.#film, options, this.#device.limits.maxTextureDimension2D);

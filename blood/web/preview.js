@@ -116,6 +116,16 @@ export function addPreview(surface) {
 			}
 		},
 		textSizes: (clips) => view.textSizes?.(clips) ?? {},
+		/** Whether one can type in a text on the picture here. */
+		get takesTyping() {
+			return !!view.typeIn;
+		},
+		/** Somebody types in this text on the picture, or in none any more (null). `words` is what it says where the project can't, as nothing. */
+		typeIn: (clip, words) => view.typeIn?.(clip, words),
+		/** Where the letters of that text stand in the picture that is shown (`Texts.written`), or null. */
+		get written() {
+			return view.written ?? null;
+		},
 		/** The open 3D scene is seen from there, only here; null: through its camera. */
 		lookFrom(camera) {
 			from = camera;
