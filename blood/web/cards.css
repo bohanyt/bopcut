@@ -480,8 +480,8 @@
 .script textarea:focus-visible { outline: none; border-color: var(--accent); }
 .script .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .script .buttons button:not(.signed) { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
-.script .buttons .go { border: 0; background: var(--ink); color: var(--panel); font-weight: 500; }
-.script .buttons .go:disabled { opacity: 0.5; }
+.script .buttons :is(.go, .lead):not(.signed) { border: 0; background: var(--ink); color: var(--panel); font-weight: 500; }
+.script .buttons :is(.go, .lead):disabled { opacity: 0.5; }
 
 /* A line that is recorded already. */
 .script .said small::after { content: " ✓"; color: #42c768; }

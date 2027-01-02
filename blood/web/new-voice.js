@@ -62,7 +62,7 @@ export function newVoice(script) {
 	const list = make("ul");
 	const hear = make("button", { type: "button" });
 	const back = make("button", { type: "button" });
-	const done = make("button", { type: "button", className: "go" });
+	const done = make("button", { type: "button", className: "lead" });
 	const element = make("section", { className: "new-voice", hidden: true }, make("div", { className: "all" }, title, about, list), make("div", { className: "buttons" }, hear, back, done));
 
 	/**
