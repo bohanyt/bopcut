@@ -25,6 +25,7 @@ try {
 		["backwards", [tone([[0, 1, 2], [2, 1, 0]])], 2e-3],
 		["a speed that changes", [tone([[0, 1, 0], [1, 1, 0.5], [2, 1, 2.5]])], 2e-3],
 		["a file of 44,100 samples a second", [{ ...tone([[0, 1, 0], [2, 1, 2]]), name: "tone44.wav" }], 2e-3],
+		["a tone of 15,000 Hz in a file of 44,100 samples a second", [{ ...tone([[0.1, 1, 0.1], [2, 1, 2]]), name: "high44.wav", hz: 15000 }], 2e-3],
 		["two sounds at once", [tone([[0, 0.5, 0], [2, 0.5, 2]]), { ...tone([[0.25, 0.5, 1], [2, 1, 2.75]]), clip: "c2" }], 4e-4],
 	];
 	for (const [name, sounds, most] of plain) {
@@ -61,6 +62,9 @@ try {
 		const wanted = [0, null, -3, null, -3, null, null, 0, -3, null, null, -3];
 		t.check(levels.every((v, i) => (wanted[i] === null ? v < -40 : Math.abs(v - wanted[i]) < 0.3)), `${name}: all but the deep channel are heard`, `left ${levels.slice(0, 6).join(" ")}, right ${levels.slice(6).join(" ")} dB`);
 	}
+
+	const above = await offline({ sounds: [{ clip: "c1", name: "above96.wav", points: [[0, 1, 0.1], [2, 1, 2.1]] }], from: 0, to: 2, measures: [{ kind: "rms", from: 0.5, to: 1.5 }] });
+	t.check(db(above.measures[0] / RMS) < -50, "a tone of 30,000 Hz in a file of 96,000 samples a second is not folded into what one hears", `${db(above.measures[0] / RMS).toFixed(1)} dB`);
 
 	// Effects: one node for all of a clip, and one for all of a track.
 	const level = async (more, sounds = null) => (await offline({ sounds: sounds ?? [tone([[0, 1, 0], [2, 1, 2]], more)], from: 0, to: 2, measures: [{ kind: "rms", from: 1, to: 2 }] })).measures[0];

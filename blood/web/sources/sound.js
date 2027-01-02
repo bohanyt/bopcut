@@ -13,6 +13,7 @@
 // its effects and those of its tracks, one node each (`web/sound`): the same graph for playing and for an export.
 
 import { AudioSampleSink } from "mediabunny";
+import { between, rowOf } from "../sound/between.js";
 import { sidesOf } from "../sound/sides.js";
 import * as effects from "../sound/sound.js";
 import { spans, Stretch } from "../sound/stretch.js";
@@ -654,8 +655,8 @@ function take(strip) {
 
 /**
  * Writes a sound into `left` and `right`: `frames` samples from `seconds` of the timeline on, `rate` a second.
- * Between two points the place in the file and the gain run in a straight line. A sample between two of the
- * file is the curve through the four around it. False when nothing was written.
+ * Between two points the place in the file and the gain run in a straight line. What lies between two samples of the
+ * file is worked out from those around it (`between`). False when nothing was written.
  */
 function fill(file, points, seconds, frames, rate, left, right) {
 	const { frames: span, over } = file;
@@ -678,9 +679,17 @@ function fill(file, points, seconds, frames, rate, left, right) {
 		const gone = (channel ? before.right : before.left)[span + place];
 		return gone + ((sample - gone) * (place + 1)) / (over + 1);
 	};
-	const curve = (channel, i, f) => {
-		const [p0, p1, p2, p3] = [at(channel, i - 1), at(channel, i), at(channel, i + 1), at(channel, i + 2)];
-		return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+	const sum = (channel, first, shares, row, count) => {
+		let all = 0;
+		const inside = first - Math.floor(first / span) * span;
+		// Nearly always all of them lie in one block, away from where the one before it ends.
+		if (first >= 0 && inside >= over && inside + count <= span) {
+			at(channel, first);
+			if (!block) return 0;
+			const side = channel ? block.right : block.left;
+			for (let k = 0; k < count; k++) all += side[inside + k] * shares[row + k];
+		} else for (let k = 0; k < count; k++) all += at(channel, first + k) * shares[row + k];
+		return all;
 	};
 	for (let p = 3; p < points.length; p += 3) {
 		const [t0, g0, m0, t1, g1, m1] = [points[p - 3], points[p - 2], points[p - 1], points[p], points[p + 1], points[p + 2]];
@@ -688,14 +697,23 @@ function fill(file, points, seconds, frames, rate, left, right) {
 		const first = Math.max(0, Math.ceil((t0 - seconds) * rate - 1e-9));
 		const last = Math.min(frames, Math.ceil((t1 - seconds) * rate - 1e-9));
 		if (g0 === 0 && g1 === 0) continue;
+		const every = Math.abs((m1 - m0) / (t1 - t0)) * (file.rate / rate);
+		const isWhole = every < 1.001;
+		const { half, shares } = between(every);
 		for (let k = first; k < last; k++) {
 			const share = (seconds + k / rate - t0) / (t1 - t0);
 			const place = (m0 + (m1 - m0) * share) * file.rate;
 			const whole = Math.floor(place + 1e-7);
 			const part = Math.max(0, place - whole);
 			const gain = g0 + (g1 - g0) * share;
-			left[k] = gain * (part < 1e-6 ? at(0, whole) : curve(0, whole, part));
-			right[k] = gain * (part < 1e-6 ? at(1, whole) : curve(1, whole, part));
+			if (isWhole && part < 1e-6) {
+				left[k] = gain * at(0, whole);
+				right[k] = gain * at(1, whole);
+			} else {
+				const row = rowOf(part, half);
+				left[k] = gain * sum(0, whole - half + 1, shares, row, 2 * half);
+				right[k] = gain * sum(1, whole - half + 1, shares, row, 2 * half);
+			}
 			wrote = true;
 		}
 	}
