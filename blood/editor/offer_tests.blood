@@ -107,7 +107,15 @@ test "several lying recordings that come one after the other are one offer" {
     let p = open_with(framed([], true))
     p.brings(1, "m8", true)
     p.brings(2, "m9", true)
-    assert p.offered() == "wider fill keep"
+    assert p.offered() == "wider fill halves keep"
     p.says("offer", "fill")
     assert p.app.picked.len() == 2
+}
+
+test "of several recordings the newest one is offered a game and a face" {
+    let p = open_with(framed([], true))
+    p.brings(1, "m8", true)
+    p.brings(2, "m9", true)
+    p.says("offer", "halves")
+    assert p.app.lay_out().act.contains(" m9 ") && p.offered() == ""
 }
