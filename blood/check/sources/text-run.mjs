@@ -59,11 +59,14 @@ try {
 	const wide = early.box[2] - early.box[0];
 	t.check(wide > early.width * 0.7 && late.box[0] > early.box[0] + wide * 0.3 && Math.abs(late.box[2] - early.box[2]) < wide * 0.05, "letters that leave go from the first on", `from ${early.box[0]} to ${early.box[2]}, late from ${late.box[0]} to ${late.box[2]}`);
 	// Inter has round dots that are smaller than its outline is wide: there the browser leaves holes.
-	const ringed = (color) => tab.evaluate(([x, scales]) => window.check.holes(x, scales), [{ frame: { width: 1080, height: 1920 }, settings: { content: "Wait! Jij?", fontFamily: "Inter", fontWeight: "bold", fontSize: 6, color: "#ffffffff", "stroke.outer.color": color, "stroke.outer.width": 0.2 }, words: [], typed: 1, letters: null, look: 1 }, [0.2, 0.27, 0.35, 0.5, 0.7, 1]]);
+	const ringed = (color, more = {}) => tab.evaluate(([x, scales]) => window.check.holes(x, scales), [{ frame: { width: 1080, height: 1920 }, settings: { content: "Wait! Jij?", fontFamily: "Inter", fontWeight: "bold", fontSize: 6, color: "#ffffffff", "stroke.outer.color": color, "stroke.outer.width": 0.2, ...more }, words: [], typed: 1, letters: null, look: 1 }, [0.2, 0.27, 0.35, 0.5, 0.7, 1]]);
 	const [solid, half] = [await ringed("#000000ff"), await ringed("#00000080")];
 	t.check(solid.every(({ holes }) => holes === 0), "a wide outline has no holes at any size", `${solid.map(({ holes }) => holes).join(", ")} points`);
 	// The outlines of two letters lie on each other where they meet: twice a half is three quarters.
 	t.check(half.every(({ most }) => most >= 126 && most <= 193), "one that is half see-through gets no darker by that", `at most ${half.map(({ most }) => most).join(", ")} of 255`);
+	// The letters are left out: only the line counts. The browser itself draws one of less than a point too strong, so the two smallest do not count.
+	const thin = (await ringed("#000000ff", { color: "#00000000", "stroke.outer.widthPx": 3 })).slice(2).map(({ ink }) => ink);
+	t.check(thin.every((ink) => Math.abs(ink / thin.at(-1) - 1) < 0.04), "a thin outline is no heavier in a small picture", `${thin.map((ink) => Math.round(ink)).join(", ")} points`);
 	// As the editor before this one has them, measured from its pictures (check/same).
 	const own = (content, settings = {}, more = {}) => tab.evaluate((x) => window.check.paint(x), { frame: { width: 1080, height: 1920 }, settings: { content, fontSize: 8, ...settings }, words: [], typed: 1, letters: null, scale: 1, look: 1, ...more });
 	const middleOf = ({ box, height, size }) => (((box[1] + box[3]) / 2 - height / 2) * size[1]) / height;

@@ -91,13 +91,8 @@ report.paint = async (c) => {
 };
 
 /**
- * The same text painted for half the size on the screen, against the one painted for the whole size and made
- * half as large by the browser. Both have the middle of the text in their own middle, so they are laid middle
- * on middle. Also answers how far the sizes they say for the frame are apart.
- */
-/**
- * Of an outlined text at each of these scales: the points inside the outline through which one sees what lies behind, and the
- * most and the least opacity of the outline itself.
+ * Of an outlined text at each of these scales: the points inside the outline through which one sees what lies behind, the
+ * most opacity of the outline itself, and how much of it there is, as on a picture of the whole size.
  */
 report.holes = async (c, scales) => {
 	await texts.ready([c.settings]);
@@ -121,15 +116,22 @@ report.holes = async (c, scales) => {
 		}
 		let holes = 0;
 		let most = 0;
+		let ink = 0;
 		for (let at = 0; at < outside.length; at++) {
+			ink += opacity(at);
 			if (!outside[at] && opacity(at) < 64) holes++;
 			// The outline is black, the letters are not.
 			if (data[at * 4] < 8 && data[at * 4 + 1] < 8 && data[at * 4 + 2] < 8) most = Math.max(most, opacity(at));
 		}
-		return { holes, most };
+		return { holes, most, ink: ink / 255 / scale ** 2 };
 	});
 };
 
+/**
+ * The same text painted for half the size on the screen, against the one painted for the whole size and made
+ * half as large by the browser. Both have the middle of the text in their own middle, so they are laid middle
+ * on middle. Also answers how far the sizes they say for the frame are apart.
+ */
 report.half = (c) => {
 	const whole = new Texts().source(layerOf(c), c.frame, 1);
 	const small = new Texts().source(layerOf(c), c.frame, 0.5);

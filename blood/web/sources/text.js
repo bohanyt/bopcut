@@ -844,6 +844,8 @@ export class Texts {
 					const isSolid = ink.strokeStyle.startsWith("#");
 					if (ink.globalAlpha >= 1 && (isSolid || pass === "outer"))
 						for (const share of WITHIN) {
+							// Nearer to its edge than a point it would make the edge itself darker, and a thin line in a small picture wider.
+							if (((1 - share) * whole * p.grow * q) / 2 < 1) continue;
 							if (!isSolid) {
 								// What is there is taken away first, so that the ring stays as see-through as it is.
 								ink.globalCompositeOperation = "destination-out";
