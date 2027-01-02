@@ -72,6 +72,15 @@ test "a split clip shares out its caption" {
     assert early.clips.len() == 2 && early.clips[0].params.text("content") == early.clips[1].params.text("content")
 }
 
+test "a caption that loses words keeps the line breaks between those that are left" {
+    let s = spoken()
+    s.tracks.overlay[0].clips[0].params.set("content", .Text("one two\nthree\nfour"))
+    let right = after(s, trim_end(s, steady(), mut fresh(), ["a"], sec(-2.0))?)?
+    assert right.tracks.overlay[0].clips[0].params.text("content") == .Some("one two\nthree")
+    let left = after(s, trim_start(s, steady(), mut fresh(), ["a"], sec(2.0))?)?
+    assert left.tracks.overlay[0].clips[0].params.text("content") == .Some("two\nthree\nfour")
+}
+
 /// Two clips with a crossfade of a second over the cut at 4 s.
 priv fn faded() -> project.Scene {
     let s = scene_of("video v: x 4-5 +4\nmain m: a 0-4, b 4-8")

@@ -114,10 +114,36 @@ priv fn follow_words(s: project.Scene, how: How, mut ids: Ids, mut w: Work, i: u
     let _ = how
 }
 
+/// The words that are left of a text, with its line breaks between them.
+priv fn typed_lines(typed: str, old: Vec<project.Word>, words: Vec<project.Word>) -> str {
+    let plain = std.text.join([x.text.clone() for x in words], " ")
+    if !typed.contains("\n") { return plain }
+    let breaks: Vec<u64> = []
+    let count: u64 = 0
+    for line in std.text.split(typed, "\n") {
+        count += std.text.split_whitespace(line).len()
+        breaks.push(count)
+    }
+    // A word with a space in it: nobody knows where the lines end.
+    if count != old.len() || words.len() > old.len() { return plain }
+    for first in 0..old.len() - words.len() + 1 {
+        let is_here = true
+        for i in 0..words.len() { if old[first + i].text != words[i].text { is_here = false; break } }
+        if !is_here { continue }
+        let out = ""
+        for i in 0..words.len() {
+            if i > 0 { out.push(if breaks.contains(first + i) { "\n" } else { " " }) }
+            out.push(words[i].text)
+        }
+        return out
+    }
+    plain
+}
+
 priv fn set_words(mut c: project.Clip, words: Vec<project.Word>) {
     let .Text(.Some(old)) = c.content else { return }
     let caption = project.Caption { words: words.clone(), approximate: old.approximate, layout: old.layout.clone() }
-    let text = std.text.join([x.text.clone() for x in words], " ")
+    let text = typed_lines(c.params.text("content") ?? "", old.words, words)
     if words.len() != old.words.len() { c.params.set("content", .Text(move text)) }
     c.content = .Text(.Some(move caption))
 }
