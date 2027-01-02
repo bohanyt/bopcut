@@ -44,8 +44,6 @@ function rowBelow({ add, goes, menu, offers }) {
 		row,
 		show() {
 			row.hidden = !nowChosen().taps || !hasTiles();
-			// It stands where the bar of a phone is else (phone.css).
-			row.parentNode.classList.toggle("choosing", !row.hidden);
 			if (row.hidden) return;
 			const all = allChosen();
 			// They are gone, as after they were removed.
