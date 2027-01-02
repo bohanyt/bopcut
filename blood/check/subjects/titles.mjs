@@ -356,6 +356,121 @@ export default async function (first, check) {
 		equal(await inHand(), "Dalam", "what is marked beside the picture");
 	});
 
+	const content = async (at = 0) => (await texts())[at]?.params.content;
+
+	await check("an ordinary caption is typed in where one presses", async () => {
+		const words = ["Nobody", "saw", "that."].map((text, i) => ({ text, start: i / 2, end: (i + 1) / 2 }));
+		await page.openProject(empty("Plain", WIDE, [clip("k", "Caption", TEXT, 0, 2000, { ...white("Nobody saw that.", { fontSize: 8 }), trimStart: 0, trimEnd: 0, caption: { words } })]));
+		await page.go(1);
+		await page.wait(300);
+		await twice(await taken("Caption"));
+		await typing("typing in the caption");
+		await fits("the caption", [[0, 6], [7, 10], [11, 16]], [6, 7]);
+		await marked(7, 10);
+		const { x, y, width, height } = await tab.locator("#type-in .marks").boundingBox();
+		await page.wait(600);
+		await tab.mouse.click(x + width - 1, y + height / 2);
+		await tab.keyboard.type("n");
+		await page.key("Escape");
+		equal(await content(), "Nobody sawn that.", "the words");
+	});
+
+	await check("a letter that was typed before one can type is not lost, and frees the keys", async () => {
+		await page.openProject(empty("Early", WIDE));
+		await page.go(0);
+		await page.press("Text", "#tabs");
+		await page.press("Add text", "#bin");
+		await page.wait(400);
+		// All of it before the next picture of the screen.
+		const opened = await tab.evaluate(() => {
+			const press = (key) => {
+				const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+				(document.activeElement ?? document.body).dispatchEvent(event);
+				return event.defaultPrevented;
+			};
+			press("H");
+			press("i");
+			const isOpen = document.querySelector("#type-in")?.style.display === "";
+			press("Escape");
+			return isOpen;
+		});
+		equal(opened, false, "whether one could type already");
+		await page.wait(300);
+		equal(await content(), "Hi", `the words (${await note()})`);
+		// A letter is the field's in which it is typed.
+		const lines = tab.locator('#settings [data-key="words"] textarea');
+		await lines.click();
+		await tab.keyboard.press("Control+End");
+		await tab.keyboard.type(" s d");
+		equal(await lines.inputValue(), "Hi s d", "a field afterwards");
+		await page.key("Escape");
+	});
+
+	await check("another window does not end it, and the page that goes keeps the words", async () => {
+		await page.openProject(empty("Away", WIDE, [clip("x", "Words", TEXT, 0, 4000, white("Judul", { fontSize: 14 }))]));
+		await page.go(1);
+		await page.wait(300);
+		await twice(await taken("Words"));
+		await typing("typing to begin");
+		await page.key("Backspace");
+		// What a field hears when its window loses the keys.
+		await tab.evaluate(() => {
+			const field = document.querySelector("#typed-in");
+			field.dispatchEvent(new FocusEvent("blur"));
+			window.dispatchEvent(new Event("blur"));
+		});
+		await page.wait(200);
+		equal(await tab.locator("#typed-in").count(), 1, "fields over the picture");
+		equal((await texts()).length, 1, "texts");
+		await tab.keyboard.type("Salin");
+		await page.wait(100);
+		// As a page that the browser sets aside: one that is gone for good shuts its module as well.
+		await tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+		equal(await tab.locator("#typed-in").count(), 0, "fields over the picture when the page goes");
+		equal(await content(), "Salin", "the words");
+		await page.key("Control+z");
+		equal(await content(), "Judul", "the words after one undo");
+	});
+
+	await check("words that somebody else writes meanwhile are taken over, until one types", async () => {
+		await page.openProject(empty("Others", WIDE, [clip("x", "Words", TEXT, 0, 4000, white("Lama", { fontSize: 12 }))]));
+		await page.go(1);
+		await page.wait(300);
+		await twice(await taken("Words"));
+		await typing("typing to begin");
+		await page.key("End");
+		// A change of the project that does not come from this field.
+		await tab.evaluate(() => editor.send({ kind: "panel", place: "settings", feature: "text", does: "typed", key: "words", text: "Baru sekali", held: false }));
+		await page.wait(200);
+		equal((await field()).value, "Baru sekali", "what one types in");
+		await page.key("End");
+		await tab.keyboard.type("!");
+		await page.key("Escape");
+		equal(await content(), "Baru sekali!", "the words");
+	});
+
+	await check("the right button offers the menu of a field, and a text of a group is typed in alone", async () => {
+		await page.openProject(empty("Group", WIDE, [clip("x", "One", TEXT, 0, 4000, white("Satu", { fontSize: 14 })), clip("y", "Two", TEXT, 4000, 2000, white("Dua"))].map((one) => ({ ...one, groupId: "g" }))));
+		await page.go(1);
+		await page.wait(300);
+		const at = await middleOf("#preview");
+		await page.click(...at);
+		equal((await page.report()).selected, 2, "selected clips after one press");
+		await page.wait(600);
+		await twice(at);
+		await typing("typing to begin");
+		equal((await page.report()).selected, 1, "selected clips while one types");
+		await tab.evaluate(() => window.addEventListener("contextmenu", ({ target, defaultPrevented }) => (window.menuOf = `${target.id} ${defaultPrevented}`), { once: true }));
+		await tab.mouse.click(...at, { button: "right" });
+		equal(await tab.evaluate(() => window.menuOf), "typed-in false", "whose menu came, and whether it was kept away");
+		await tab.mouse.move(at[0] + 3, at[1]);
+		await page.wait(100);
+		equal((await field()).taken, "Satu", "what is marked then");
+		await tab.keyboard.type("Tiga");
+		await page.key("Escape");
+		equal(`${await content()} ${await content(1)}`, "Tiga Dua", "the words of both");
+	});
+
 	await check("on a phone one types over the keyboard, and sees the whole text", async () => {
 		const phone = await first.another({ film: true, project: empty("Phone", TALL, [clip("x", "Words", TEXT, 0, 4000, white("Pagi", { fontSize: 7, "transform.positionY": 700 }))]), hand: [390, 844], sharpness: 2 });
 		try {

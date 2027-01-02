@@ -355,7 +355,7 @@ export class Texts {
 		const source = this.#source(layer, words === null ? layer : saying(layer, words), frame, scale);
 		const { x, y, turn, turnX, turnY, scaleX, scaleY } = layer.look;
 		const entry = this.#of.get(layer);
-		if (source && entry.made && !turnX && !turnY) this.#seen = { entry, frame: [frame.width, frame.height], look: { x, y, turn, scaleX, scaleY } };
+		if (source && entry.made) this.#seen = { entry, isFlat: !turnX && !turnY, frame: [frame.width, frame.height], look: { x, y, turn, scaleX, scaleY } };
 		return source;
 	}
 
@@ -366,13 +366,14 @@ export class Texts {
 
 	/**
 	 * Where the letters of the text that somebody types in stood in the last frame: `{ says, rows, space, block, look, frame, version }`, or
-	 * null when it was not in it, or runs along the frame. `rows` and `space` are those of rows-of.js and count, as `block`, from
+	 * null when it was not in it. `rows` is null for one that runs along the frame or is turned in 3D. `rows` and `space` are those of rows-of.js and count, as `block`, from
 	 * the place of the clip before its scale and its turn, which are in `look`. `version` is another one after each painting.
 	 */
 	get written() {
-		const { entry, frame, look } = this.#seen ?? {};
-		if (!entry || entry.style["ticker.at"] > STILL) return null;
+		const { entry, isFlat, frame, look } = this.#seen ?? {};
+		if (!entry) return null;
 		const { made, source } = entry;
+		if (!isFlat || entry.style["ticker.at"] > STILL) return { says: made.says, rows: null };
 		if (!made.rows) {
 			this.#use(made.font, made.spacing, made.kerning);
 			made.rows = rowsOf(made, (text) => this.#width(text), lettersOf);
@@ -455,6 +456,8 @@ export class Texts {
 		sign.number(sharp);
 		sign.number(this.fontsSeen);
 		sign.number(this.isQuick ? 1 : 0);
+		// Painted for who types in it, it knows where each word stands in all it says.
+		sign.number(this.typedIn?.clip === layer.clip ? 1 : 0);
 		sign.number(layer.typed);
 		const now = layer.letters;
 		if (now) {

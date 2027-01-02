@@ -39,6 +39,8 @@ pub enum News {
     /// The selected clips are dragged in the picture, or one of these is pressed there: see `handles.blood`.
     Hold { does: str, fields: str, held: bool }
     PickIn { clips: Vec<str>, more: bool }
+    /// Only this clip is selected, without the rest of its group: two presses on a text, which is typed in then.
+    Alone { clip: str }
     /// Somebody types in a text on the picture while the keyboard of a phone is up, or that is over: see `Editor.writes`.
     Writes { on: bool }
     /// This clip goes, whatever else is selected: a text that was left without a letter.
