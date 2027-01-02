@@ -169,7 +169,7 @@ pub fn table() -> Vec<Word> {
         word("This is not a compound clip.", "Ini bukan klip gabungan.")
         word("These clips use media that isn't in this project. Import it here first.", "Klip ini memakai media yang tidak ada di proyek ini. Impor dulu ke sini.")
         word("The cameras and what is heard never play at the same time.", "Kamera dan suaranya tidak pernah main di waktu yang sama.")
-        word("Captions", "Caption"), word("hidden", "disembunyikan"), word("locked", "terkunci"), word("missing", "hilang"), word("its point is lost", "titiknya hilang")
+        word("Captions", "Caption"), word("Transition flashes", "Kilatan transisi"), word("hidden", "disembunyikan"), word("locked", "terkunci"), word("missing", "hilang"), word("its point is lost", "titiknya hilang")
         word("1 clip", "1 klip"), word("{1} clips", "{1} klip")
     ]
 }
