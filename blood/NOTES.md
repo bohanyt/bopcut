@@ -54,7 +54,7 @@ CORE_WASM=core.wasm node check/long/growth.mjs    # how the work of an edit grow
 node check/long/media.mjs FOLDER 120              # two cameras and two microphones of a talk of two hours, made up, with the faults of real recorders
 ```
 
-Whole working days on the real server, which is killed in between, with footage made up by `media.sh` (`core.wasm` and `reel.wasm` in `blood/`, `web/editor.wasm` built, the packages in `node_modules/`, or `PROGRAM` naming a folder that has them):
+Whole working days on the real server, which is killed in between, with footage made up by `media.sh` (`core.wasm` and `reel.wasm` in `blood/`, `web/editor.wasm` built, the packages in `node_modules/`, or `PROGRAM` naming a folder that has them). What a person does is in `day.mjs`, and other habits (going back and another way, F5, work without the server, a second tab, a phone) in `habits.mjs`:
 
 ```sh
 sh check/days/media.sh FOOTAGE short && SHORT=1 SEED=2 node check/days/run.mjs FOOTAGE PICTURES   # one day in under five minutes

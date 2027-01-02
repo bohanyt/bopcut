@@ -1,0 +1,360 @@
+// More that a person does on a working day, and the ways of others who edit: what day.mjs has not. Each is a part as there.
+import { clipsOf, S } from "./person.mjs";
+
+const end = (clip) => clip.startTime + clip.duration;
+const sorted = (clips) => clips.toSorted((a, b) => a.startTime - b.startTime);
+
+/** `day` as in day.mjs, and `same(before, now, what)` and `plain(text)` of run.mjs. */
+export function habits(day) {
+	const { p, chance, same, plain } = day;
+	const { page, t, key, wait, go, main, clips, becomes, press, pressAt, pick, drag, openTab, text } = p;
+	const any = (list) => list[Math.floor(chance() * list.length)];
+	const length = async () => end((await main()).at(-1)) / S;
+	/** Presses a key and waits until the project is another one. */
+	async function does(keys, what = keys) {
+		const was = plain(await text());
+		await key(keys);
+		for (let i = 0; i < 60; i++) {
+			await wait(40);
+			const now = await text();
+			if (plain(now) !== was) return now;
+		}
+		throw Error(`${what} changed nothing. The page says "${await p.note()}"`);
+	}
+	/** One step back is the project from before it, and one on the one after it. */
+	async function oneStep(before, what) {
+		const after = await text();
+		same(before, await does("Control+z", `undo of ${what}`), `one undo after ${what}`);
+		same(after, await does("Control+Shift+z", `redo of ${what}`), `redo of ${what}`);
+	}
+	/** A line of the menu of a clip. */
+	async function choose(clip, ...lines) {
+		const { place } = await pick(clip);
+		await page.mouse.click(...place, { button: "right" });
+		for (const line of lines) {
+			await press(line, "#menu");
+			await wait(120);
+		}
+	}
+	/** A caption is called by the words of it that are still heard. */
+	const seen = (clip) => {
+		const [from, to] = [clip.trimStart / S, (clip.trimStart + clip.duration) / S];
+		return { ...clip, name: clip.caption.words.filter((one) => one.end > from && one.start < to).map((one) => one.text).join(" ") };
+	};
+	const long = async () => (await main()).filter(({ duration, locked, type }) => duration > S && !locked && type === "video");
+
+	return {
+		/** Many like to go back some steps and try something else. What they went back from is gone then, and the rest stays. */
+		async branch() {
+			const steps = 3 + Math.floor(chance() * 5);
+			const last = await length();
+			for (let i = 0; i < steps; i++) {
+				await go(last * ((i + 0.5) / steps));
+				await does("m", "a note");
+				await key("Escape");
+			}
+			const trail = [await text()];
+			for (let i = 0; i < steps; i++) trail.push(await does("Control+z"));
+			const before = trail.at(-1);
+			await go(last * 0.37);
+			const other = await does("Control+Shift+b", "another cut");
+			await key("Control+Shift+z");
+			await wait(300);
+			same(other, await text(), "redo after something else was done");
+			same(before, await does("Control+z"), "undo of what was done instead");
+			return `${steps} steps back and another way`;
+		},
+		/** F5 right after a press, without waiting for anything. */
+		async reload() {
+			const last = await length();
+			for (let i = 0; i < 4; i++) {
+				await go(last * (0.1 + 0.2 * i) + 0.07);
+				await does("m", "a note");
+				await key("Escape");
+			}
+			const was = await text();
+			await page.reload();
+			await day.isOpen();
+			day.forget();
+			same(was, await text(), "after the page was loaded again");
+		},
+		/** The server is away for long, and the person goes on with real work. */
+		async offline() {
+			const last = await length();
+			await day.server.away();
+			const list = (await long()).slice(0, 3);
+			for (const clip of list) {
+				await go((clip.startTime + clip.duration / 2) / S);
+				await does("Control+Shift+b", "a cut");
+			}
+			await go(last * 0.3);
+			await does("m", "a note");
+			await key("Escape");
+			await pick((await main()).at(-1));
+			await does("Control+d", "a copy");
+			await does("Control+z");
+			const was = await text();
+			await day.server.back();
+			same(was, await text(), "after work without the server");
+			return `${list.length} cuts without the server`;
+		},
+		/** A second tab with the same project: both work, and undo takes back what was done in its own tab. */
+		async tabs() {
+			const other = await day.another();
+			try {
+				const [a, b] = [await length(), 0.21];
+				await go(a * 0.63);
+				await does("m", "a note");
+				await key("Escape");
+				await p.page.evaluate(() => window.editor.seat().settled());
+				await wait(400);
+				same(await text(), await other.text(), "the second tab after the first one worked");
+				await other.page.bringToFront();
+				await other.go(a * b);
+				const was = plain(await other.text());
+				await other.key("m");
+				for (let i = 0; i < 40 && plain(await other.text()) === was; i++) await wait(40);
+				await other.key("Escape");
+				await other.page.evaluate(() => window.editor.seat().settled());
+				await wait(500);
+				same(await other.text(), await text(), "the first tab after the second one worked");
+				await page.bringToFront();
+				await key("Control+z");
+				await wait(500);
+				const notes = (await p.scene()).bookmarks ?? [];
+				if (!notes.some(({ time }) => Math.abs(time / S - a * b) < 0.05)) throw Error("undo in one tab took back the note of the other one");
+				if (notes.some(({ time }) => Math.abs(time / S - a * 0.63) < 0.02)) throw Error("undo did not take back the note of its own tab");
+				await p.page.evaluate(() => window.editor.seat().settled());
+				await wait(400);
+				same(await text(), await other.text(), "both tabs after undo");
+			} finally {
+				await other.page.close();
+				await page.bringToFront();
+			}
+		},
+		async speed() {
+			const list = await long();
+			if (!list.length) return "no long piece";
+			const clip = any(list);
+			const before = await text();
+			const rate = any(["0.5x", "1.5x", "2x"]);
+			await choose(clip, t("Edit", "Edit"), t("Speed", "Kecepatan"), rate);
+			const now = await becomes("another speed", (_, all) => all.find(({ id }) => id === clip.id).duration !== clip.duration);
+			const is = clipsOf(now).find(({ id }) => id === clip.id);
+			const wanted = clip.duration / ((Number.parseFloat(rate) || 1) / (clip.retime?.rate ?? 1));
+			if (Math.abs(is.duration - wanted) > S / 10) throw Error(`${clip.duration / S} s at ${rate} is ${is.duration / S} s`);
+			await oneStep(before, `speed ${rate}`);
+			return `${rate} at ${(clip.startTime / S).toFixed(2)}`;
+		},
+		async freeze() {
+			const clip = any(await long());
+			const before = await text();
+			await key("Escape");
+			await go((clip.startTime + clip.duration * 0.4) / S);
+			const all = (await clips()).length;
+			await pressAt('#bar [data-key="cuts"], #bar [aria-label="Cuts"]').catch(() => {});
+			await wait(150);
+			const line = page.locator("#menu button", { hasText: t("Freeze frame", "Bekukan") }).first();
+			if (!(await line.isVisible())) return (await key("Escape"), "its button is elsewhere");
+			await line.click();
+			await becomes("a frozen frame", (_, now) => now.length > all, 20000);
+			await oneStep(before, "a frozen frame");
+		},
+		/** Some clips become one, and it is taken apart again. */
+		async compound() {
+			const list = await main();
+			const from = Math.floor(chance() * (list.length - 3));
+			const two = list.slice(from, from + 2);
+			const before = await text();
+			const { place } = await pick(two[0]);
+			const next = (await p.inView(two[1].name)).filter(({ x }) => x > place[0]).at(0);
+			if (!next) return "the next one is out of view";
+			await page.keyboard.down("Shift");
+			await page.mouse.click(next.x + Math.min(20, next.width / 2), next.y + next.height / 2);
+			await page.keyboard.up("Shift");
+			await does("Alt+g", "a compound clip");
+			await becomes("a compound clip", ({ tracks }) => tracks.main.elements.some(({ type }) => type === "compound"));
+			await oneStep(before, "a compound clip");
+			await p.whole();
+			await pick((await main()).find(({ type }) => type === "compound"));
+			if (chance() < 0.5) {
+				await does("Alt+Shift+g", "taking it apart");
+				const now = await main();
+				if (now.length !== list.length) throw Error(`${now.length} pieces after it was taken apart, and ${list.length} before`);
+				return "made and taken apart";
+			}
+			return "made";
+		},
+		/** Several clips are cut out and pasted elsewhere. */
+		async carry() {
+			const loose = (await clips()).filter(({ type, caption, locked }) => ["text", "image"].includes(type) && !caption && !locked);
+			if (!loose.length) return "nothing to carry";
+			const one = any(loose);
+			const before = await text();
+			await pick(one);
+			await does("Control+x", "cutting it out");
+			await go(((await length()) - one.duration / S) * chance());
+			await does("Control+v", "pasting it");
+			const now = await clips();
+			const there = now.find(({ name, duration, type }) => name === one.name && type === one.type && duration === one.duration);
+			if (!there) throw Error(`${one.name} did not come back as it was`);
+			await does("Control+z");
+			same(before, await does("Control+z"), "two undos after cutting and pasting");
+			await does("Control+Shift+z");
+			await does("Control+Shift+z");
+			return one.name;
+		},
+		/** The part between In and Out goes, and all tracks close up. */
+		async range() {
+			const last = await length();
+			const a = last * (0.2 + 0.5 * chance());
+			const before = await text();
+			const cuts = (await main()).length;
+			await key("Escape");
+			await go(a);
+			await key("i");
+			await wait(100);
+			await go(a + 0.5);
+			await key("o");
+			await wait(100);
+			await does("Shift+Delete", "cutting out the part");
+			const now = await length();
+			if (now > last - 0.4) throw Error(`the film is ${now} s after half a second was cut out of ${last} s`);
+			await key("Alt+x");
+			await wait(200);
+			for (let i = 0; i < 4 && plain(await text()) !== plain(before); i++) await key("Control+z"), await wait(250);
+			same(before, await text(), "undo after cutting out a part");
+			for (let i = 0; i < 4; i++) await key("Control+Shift+z"), await wait(200);
+			return `${cuts} pieces, ${(last - now).toFixed(2)} s gone`;
+		},
+		/** The words of a caption are put right, and one goes. */
+		async recaption() {
+			const all = sorted((await clips()).filter(({ caption }) => caption));
+			if (all.length < 3) return "no captions";
+			const one = any(all.slice(0, -1));
+			await pick(seen(one));
+			const area = page.locator("#settings textarea").first();
+			if (!(await area.isVisible())) throw Error("the words of the caption are not there to change");
+			const words = `yang benar ${Math.floor(chance() * 100)}`;
+			await area.click();
+			await key("Control+a");
+			await page.keyboard.type(words, { delay: 12 });
+			await key("Escape");
+			await becomes("other words of the caption", (_, now) => JSON.stringify(now.find(({ id }) => id === one.id) ?? "").includes(words.split(" ").at(-1)));
+			const left = (await clips()).filter(({ caption }) => caption);
+			const gone = left.find(({ id }) => id !== one.id);
+			await pick(seen(gone));
+			await does("Delete", "deleting a caption");
+			const now = await clips();
+			if (now.some(({ id }) => id === gone.id) || now.filter(({ caption }) => caption).length !== left.length - 1) throw Error("not that one caption is gone");
+			return words;
+		},
+		async sound() {
+			const clip = any(await long());
+			const before = await text();
+			const all = (await clips()).length;
+			await pick(clip);
+			await does("Control+Shift+s", "detaching the sound");
+			if ((await clips()).length !== all + 1) throw Error(`${(await clips()).length} clips after the sound was detached, ${all} before`);
+			await oneStep(before, "detaching the sound");
+			return `${clip.name} at ${(clip.startTime / S).toFixed(2)}`;
+		},
+		/** A file that clips play is not taken out of the bin, and one without clips is. */
+		async bin() {
+			const used = (await main())[0].name;
+			await openTab("Media");
+			const tile = page.locator("#bin .tile", { has: page.locator(".label", { hasText: used }) }).first();
+			await tile.evaluate((one) => one.scrollIntoView({ block: "center" }));
+			const before = await text();
+			await tile.click({ button: "right" });
+			await press(t("Remove", "Keluarkan"), "#tile-menu");
+			await wait(500);
+			const told = await p.note();
+			// The browser writes down each answer that is a no.
+			day.expected(/status of 422/);
+			if (!told.includes(used)) throw Error(`nothing says why ${used} stays: "${told}"`);
+			same(before, await text(), "a file that is used stays");
+			await key("Escape");
+			return told;
+		},
+		/** It plays while the person cuts. */
+		async playing() {
+			await go(0);
+			await key("Escape");
+			const before = (await main()).length;
+			await key("Space");
+			let cuts = 0;
+			for (let i = 0; i < 3; i++) {
+				await wait(700 + chance() * 500);
+				const was = (await main()).length;
+				await key("Control+Shift+b");
+				await wait(200);
+				if ((await main()).length > was) cuts++;
+			}
+			const { playhead } = await p.report();
+			await key("Space");
+			if (!(playhead > S / 2)) throw Error(`the film stands at ${playhead / S} s`);
+			if (!cuts) throw Error("no cut was made while it played");
+			for (let i = 0; i < cuts; i++) await does("Control+z");
+			if ((await main()).length !== before) throw Error("the cuts are not taken back");
+			return `${cuts} cuts while it played`;
+		},
+		/** Everything after the playhead is taken and moved on by frames. */
+		async shove() {
+			const before = await text();
+			const loose = (await clips()).filter(({ type, caption, locked }) => type === "text" && !caption && !locked);
+			if (!loose.length) return "no text";
+			const one = any(loose);
+			await pick(one);
+			await page.keyboard.down("Alt");
+			for (let i = 0; i < 12; i++) await page.keyboard.down("ArrowRight"), await wait(30);
+			await page.keyboard.up("ArrowRight");
+			await page.keyboard.up("Alt");
+			await becomes("the text later", (_, now) => now.find(({ id }) => id === one.id)?.startTime > one.startTime);
+			await wait(200);
+			same(before, await does("Control+z"), "one undo after a held key");
+			await does("Control+Shift+z");
+			return one.name;
+		},
+		/** The same project goes on a phone, and then here again. */
+		async onPhone() {
+			const other = await day.another({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+			try {
+				await other.wait(800);
+				await other.page.screenshot({ path: `${day.pictures}/${day.label()}-phone.png` });
+				same(await text(), await other.text(), "the phone has another project");
+				await other.go((await length()) * 0.44);
+				const was = (await main()).length;
+				const now = await other.report();
+				// The piece under the playhead is tapped, and then the button.
+				const piece = (await main()).find((one) => one.startTime <= (now.playhead ?? 0) && end(one) > now.playhead);
+				const at = await other.page.evaluate((name) => {
+					const middle = document.querySelector("#surface").getBoundingClientRect().left + innerWidth / 2;
+					const all = [...document.querySelectorAll("#access button")].filter((one) => one.ariaLabel.startsWith(`${name}, `)).map((one) => one.getBoundingClientRect());
+					const { x, y, width, height } = all.toSorted((a, b) => Math.abs(a.x + a.width / 2 - middle) - Math.abs(b.x + b.width / 2 - middle))[0];
+					return [x + width / 2, y + height / 2];
+				}, piece.name);
+				await other.page.touchscreen.tap(...at);
+				await other.wait(300);
+				await other.page.locator('#bar [data-key="split-picked"]').tap({ timeout: 5000 });
+				await becomes("the cut of the phone", ({ tracks }) => tracks.main.elements.length === was + 1);
+				await other.page.evaluate(() => window.editor.seat().settled());
+				await other.page.screenshot({ path: `${day.pictures}/${day.label()}-phone-cut.png` });
+				same(await other.text(), await text(), "after a cut on the phone");
+			} finally {
+				await other.page.context().close();
+			}
+		},
+		/** The wrong text, dragged by its end and back, with Escape in the middle. */
+		async regret() {
+			const clip = any(await long());
+			const { x, y, width, height } = await pick(clip);
+			const before = await text();
+			await drag([x + width - 2, y + height / 2], [x + width - 40, y + height / 2], { drop: false });
+			await key("Escape");
+			await page.mouse.up();
+			await wait(300);
+			same(before, await text(), "a drag that ended with Escape");
+		},
+	};
+}

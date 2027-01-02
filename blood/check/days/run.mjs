@@ -22,6 +22,7 @@ import { startRooms } from "../../server/server.js";
 import { wrongIn } from "../random/whole.mjs";
 import { parts } from "./day.mjs";
 import { filmIs } from "./film.mjs";
+import { habits } from "./habits.mjs";
 import { apart, clipsOf, hummer, person, S } from "./person.mjs";
 
 const [, , media, pictures] = process.argv;
@@ -74,11 +75,16 @@ const memoryOf = (pid) => Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid
 await startServer();
 const { chromium } = await playwright();
 const chrome = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--autoplay-policy=no-user-gesture-required", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)] });
-const context = await chrome.newContext({ viewport: { width: 1440, height: 900 }, locale: tongue === "id" ? "id-ID" : "en-US", colorScheme: "dark", acceptDownloads: true });
-await context.addInitScript(hummer);
-await context.addInitScript(() => {
-	if (!localStorage.getItem("editor.settings")) localStorage.setItem("editor.settings", JSON.stringify({ style: "capcut", lang: navigator.language.startsWith("id") ? "id" : "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
-});
+/** A browser of a person, as large as `how` says. */
+async function browserOf(how = {}) {
+	const made = await chrome.newContext({ viewport: { width: 1440, height: 900 }, locale: tongue === "id" ? "id-ID" : "en-US", colorScheme: "dark", acceptDownloads: true, ...how });
+	await made.addInitScript(hummer);
+	await made.addInitScript(() => {
+		if (!localStorage.getItem("editor.settings")) localStorage.setItem("editor.settings", JSON.stringify({ style: "capcut", lang: navigator.language.startsWith("id") ? "id" : "en", upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+	});
+	return made;
+}
+const context = await browserOf();
 /** What the pages said that is an error. While the server is away they may say that they can't reach it. */
 let wrong = [];
 let isAway = false;
@@ -86,6 +92,8 @@ const AWAY = /ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR
 function listenTo(page) {
 	page.on("pageerror", (error) => (isAway && AWAY.test(String(error))) || wrong.push(String(error.stack ?? error).split("\n").slice(0, 3).join(" ")));
 	page.on("console", (line) => {
+		// Without a card nothing is drawn, and no picture of such a day proves anything.
+		if (line.text().startsWith("No other graphics card")) wrong.push(line.text());
 		const text = `${line.text()} ${line.location().url ?? ""}`.slice(0, 300);
 		if (line.type() === "error" && !(isAway && AWAY.test(text))) wrong.push(text);
 	});
@@ -119,7 +127,7 @@ async function openPage(where) {
 	await page.goto(where, { timeout: 60000 });
 	p = person(page, { tongue, pictures });
 	day.p = p;
-	does = parts(day);
+	does = { ...parts(day), ...habits(day) };
 	return page;
 }
 const isOpen = () => p.until(() => window.editor?.seat()?.online && window.editor.report() && !document.querySelector("#opening[open]"), null, 60000);
@@ -164,6 +172,42 @@ async function onDisk() {
 	await room.close();
 	return read;
 }
+
+// What the habits need of this program.
+Object.assign(day, {
+	same,
+	plain,
+	pictures,
+	isOpen,
+	label: () => String(steps).padStart(2, "0"),
+	/** What the page said that a part wanted to hear. */
+	expected: (words) => (wrong = wrong.filter((text) => !words.test(text))),
+	/** Undo has nothing from before: the page was opened anew. */
+	forget: () => (trail = []),
+	/** The project in one more tab, or with `how` in a browser of its own. */
+	async another(how) {
+		const own = how ? await browserOf(how) : context;
+		const page = await own.newPage();
+		listenTo(page);
+		page.setDefaultTimeout(10000);
+		await page.goto(address(), { timeout: 60000 });
+		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report() && !document.querySelector("#opening[open]"), null, { timeout: 60000, polling: 50 });
+		return person(page, { tongue, pictures });
+	},
+	server: {
+		async away() {
+			isAway = true;
+			await killServer();
+		},
+		async back() {
+			await startServer();
+			await p.until(() => window.editor.seat().online, null, 30000);
+			await p.page.evaluate(() => window.editor.seat().settled());
+			await p.wait(300);
+			isAway = false;
+		},
+	},
+});
 
 const knownFaults = new Set();
 async function truth() {
@@ -584,7 +628,7 @@ async function second() {
 		await other.close();
 		p = first;
 		day.p = p;
-		does = parts(day);
+		does = { ...parts(day), ...habits(day) };
 	}
 	return clip.name;
 }
@@ -625,6 +669,7 @@ async function exported(number) {
 
 const DRESS = ["titles", "captions", "zoom", "three", "transition", "music", "photos", "phone", "sounds", "voice", "ai", "pieces", "nudges", "transition", "zoom", "titles"];
 const LATER = ["locked", "titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
+const HABITS = ["branch", "reload", "offline", "tabs", "speed", "freeze", "compound", "carry", "range", "recaption", "sound", "bin", "playing", "shove", "onPhone", "regret"];
 const SHORT_DAY = ["locked", "titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
 const beside = { undo: longUndone, kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
 
@@ -645,7 +690,8 @@ try {
 	first = await measure();
 	console.log(`        ${show(first)}`);
 	for (let number = 1; number <= days; number++) {
-		const own = only ?? (number > 1 ? LATER : short ? SHORT_DAY : DRESS);
+		// A long day has all the habits, a short one some of them.
+		const own = only ?? [...(number > 1 ? LATER : short ? SHORT_DAY : DRESS), ...(short ? shuffled(HABITS).slice(0, 4) : HABITS)];
 		const order = only ? own.filter((name) => name !== "again") : shuffled(own);
 		if (!only) for (const name of short ? ["undo", "kill", "second", "typing", "away"] : Object.keys(beside)) order.splice(Math.floor(order.length * (0.4 + 0.6 * chance())), 0, name);
 		console.log(`\nDay ${number}: ${order.join(" ")}`);
