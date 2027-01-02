@@ -356,6 +356,9 @@ for (const [kind, name, params, numbers] of mixes) {
 	});
 }
 
+// At their start the picture that goes is as it was: the cube shows no side that faces away, the rings swell from nothing.
+for (const [kind, numbers] of [["cube", []], ["ripple", [0.5]]]) for (const frames of [0, 1, 3]) add(`own-${kind}-begins-${frames}`, "own", [{ transition: { kind, numbers, share: frames / 29, from: layer("scene"), to: layer("scene-2") } }], { own: true });
+
 // What the editor before this one is not asked for: `own` cases are only compared with the worked-out answer.
 const moments = [-60, -40, -20, 0, 20, 40, 60].map((x) => look({ x, y: x / 3, turn: x / 6, scaleX: 0.5, scaleY: 0.5 }));
 add("own-motion", "own", [{ layer: layer("under") }, { layer: { ...layer("card"), looks: [look({ scaleX: 0.5, scaleY: 0.5 }), ...moments] } }], { own: true });
@@ -438,6 +441,7 @@ const OWN_LIMITS = [
 	["green-screen-mask-2", 45, 28, "a key this tight is all or nothing within a few steps of colour: a pixel of the half-size picture that mixes two colours falls on the other side"],
 	["green-screen-chart", 45, 30, "the chart's patches end between two pixels of the half-size picture, and the key of a mixed colour is not the mix of two keys"],
 	["green-screen-blue", 45, 30, "as green-screen-chart"],
+	["own-cube-begins", 45, 34, "the limit of the other transitions: the edges of the box fall between two pixels of the half-size picture"],
 	["own-steady-after-erase", 45, 35, "the picture is read once for the box and once more for its new place: at half the size both readings soften it"],
 	["mix-pixelize", 45, 24, "reads one point for each block, as the editor before this one: on fine detail that point is another one at another size"],
 	["mix-warp", 45, 30, "squeezes the picture many times over at its edge and reads one point of it"],

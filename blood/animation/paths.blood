@@ -250,7 +250,20 @@ pub fn held(f: Found, x: f64) -> f64 { std.f64.min(std.f64.max(x, f.limits.min),
 /// The keyframes of a setting and what else moves it: one channel for a number, four for a colour.
 pub struct Lane { pub part: str, pub channel: project.Channel }
 
-/// Takes the lanes of the setting out of the clip. They are empty when nothing moves it.
+/// The lanes of the setting. They are empty when nothing moves it. Nothing of the clip is copied but these: a panel asks for
+/// each of its settings of each selected clip, and those can be hundreds.
+priv fn lanes_of(c: project.Clip, f: Found) -> Vec<Lane> {
+    let out: Vec<Lane> = if f.is_color { [Lane { part: part.clone(), channel: project.Channel {} } for part in ["r", "g", "b", "a"]] } else { [Lane { part: "", channel: project.Channel {} }] }
+    let at = c.animations.find_index({ a => a.path == f.path }) ?? return out
+    match c.animations[at].channels {
+        .One(channel) => if !f.is_color { out[0].channel = channel.clone() },
+        .Parts(parts) => for lane in mut out { for part in parts { if part.name == lane.part { lane.channel = part.channel.clone() } } },
+        .Json(_) => {}
+    }
+    out
+}
+
+/// The same, and takes them out of the clip.
 priv fn take_lanes(mut c: project.Clip, f: Found) -> Vec<Lane> {
     let out = lanes_of(c, f)
     if c.animations.find_index({ a => a.path == f.path }) is .Some(at) { let _ = c.animations.try_remove(at) }
@@ -266,18 +279,6 @@ priv fn put_lanes(mut c: project.Clip, f: Found, move lanes: Vec<Lane>) {
         .One(lanes[0].channel.clone())
     }
     c.animations.push(project.Animation { path: f.path.clone(), channels: move channels })
-}
-
-/// The same without taking them out, to look at.
-priv fn lanes_of(c: project.Clip, f: Found) -> Vec<Lane> {
-    let out: Vec<Lane> = if f.is_color { [Lane { part: part.clone(), channel: project.Channel {} } for part in ["r", "g", "b", "a"]] } else { [Lane { part: "", channel: project.Channel {} }] }
-    let at = c.animations.find_index({ a => a.path == f.path }) ?? return out
-    match c.animations[at].channels {
-        .One(channel) => if !f.is_color { out[0].channel = channel.clone() },
-        .Parts(parts) => for lane in mut out { for part in parts { if part.name == lane.part { lane.channel = part.channel.clone() } } },
-        .Json(_) => {}
-    }
-    out
 }
 
 /// What each lane of the setting is for the value `x`.

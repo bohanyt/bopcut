@@ -107,7 +107,7 @@ A transition draws both layers to pictures as large as the canvas, each with its
 | 8, 9 | looks | list in `looks`, at least one row: the first is the look now. With motion blur the others follow: draw the layer once for each of them and take the average, **in place of** the first |
 | 10, 11 | settings | of a text, graphic or 3D model; of an image only its box, see "Boxes" |
 | 12, 13 | seconds, duration | of what moves by itself, such as sparkles or a 3D model: seconds since its clip began, for a file with the trim of the clip added, and how many the clip lasts; else none |
-| 14 | typed | how much of a text is typed, 0 to 1: a share of its letters in reading order. 1 is all of it. The settings `typewriter` and the preset are both in it. Below 1, and with the setting `typewriterCaret`, a caret stands after the last letter |
+| 14 | typed | how much of a text is typed, 0 to 1: a share of its letters and spaces in reading order. 1 is all of it. The settings `typewriter` and the preset are both in it. Below 1, and with the setting `typewriterCaret`, a caret stands after the last letter |
 | 15 | letters | how letters come one by one, a text: `letters`, `words`, `scramble` or `write-on`; else none |
 | 16 | motion | `pop` or `blur` in place of rising; else none |
 | 17 | share | how much of the text is there, 0 to 1. When the letters leave it goes from 1 to 0 |
@@ -266,7 +266,7 @@ Buffer 2 has a row for each sound that plays in the time asked for.
 
 `points`: 0 is the time on the timeline, 1 the gain (1 is unchanged, 0 silent; 20 · log10 gives decibels), 2 the time in the media in ticks. Between two points both run in a straight line. On every whole tick the gain is then within 0.0005 of the exact one and the media time within one tick, also where a volume jumps: that takes one tick. Only a volume that loops in under 1,200 ticks can be further off. The speed is the change of the media time over the change of the time. A sound that doesn't change has two points.
 
-Volume, fades, the volume of compound clips around it and the silence at a jump in speed are all in the gain. A sound from the library that is not on the computer, or a file that has gone, is still listed: who plays it leaves it out.
+Volume, fades, the volume of compound clips around it, the silence at a jump in speed and the 3 ms in which a sound comes or goes where it was cut in the middle are all in the gain. A sound from the library that is not on the computer, or a file that has gone, is still listed: who plays it leaves it out.
 
 ## From a module
 

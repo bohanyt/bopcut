@@ -318,7 +318,8 @@ pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: temp
         if leader(s, w, i) is .Some(j) && cut.contains(j) && old_clip(s, w, i).links.caption_of.is_some() { continue }
         match keep {
             .Both => {
-                let _ = cut_in_two(s, mut w, mut ids, i, at)
+                let right = cut_in_two(s, mut w, mut ids, i, at)
+                share_said(s, mut w, i, right, at)
             }
             .Left => cut_end(s, how, mut w, i, at.sub(end_of(w.pieces[i]))),
             .Right => cut_start(s, how, mut w, i, at.sub(w.pieces[i].start)),
@@ -331,6 +332,21 @@ pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: temp
                 }
             }
         }
+    }
+    finish(s, how, mut ids, move w)?
+}
+
+/// Cuts the clips at each of these times, as `split` with `Keep.Both` does at one: the first part keeps the id.
+pub fn split_at_all(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, times: Vec<tempo.Time>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    let order = times.clone()
+    order.sort_by({ a, b => a.cmp(b) })
+    for i in picked {
+        // The words of a clip that is cut as well are shared out with it.
+        if leader(s, w, i) is .Some(j) && picked.contains(j) && old_clip(s, w, i).links.caption_of.is_some() { continue }
+        let part = i
+        for at in order { if can_cut(how, w.pieces[part], at) { part = cut_in_two(s, mut w, mut ids, part, at) } }
     }
     finish(s, how, mut ids, move w)?
 }
@@ -359,7 +375,8 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     w.pieces[new].asked = true
     w.pieces[new].cut_from = .Some(w.pieces[i].cut_from ?? i)
     w.pieces[i].duration = by
-    w.pieces[i].trim_end = w.pieces[i].trim_end.add(end.sub(middle))
+    // Cut after its file has ended there is nothing more to take off.
+    w.pieces[i].trim_end = w.pieces[i].trim_end.add(end.sub(middle).max(tempo.Time.ZERO))
     forget_end(s, mut w, i)
     w.pieces[i].touched = true
     w.pieces[i].asked = true

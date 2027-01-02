@@ -84,10 +84,9 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let sheet = animation.sheet_of(ask)?
     let key = animation.field_text(ask, "key")? ?? ""
-    let ids = clips_in(s, animation.picked(ask, s)?)
+    let ids = sheet.free_ones(s, clips_in(s, animation.picked(ask, s)?))?
     let at = animation.playhead(ask)?
     if ids.is_empty() { fail sheet.nothing_picked() }
-    sheet.need_free(s, ids)?
     if key == "outline" { return outline_press(ask, p, s, ids)? }
     if is_outline_key(key) { return outline_delegate("press", ask, [], p) }
     if key == "away" {

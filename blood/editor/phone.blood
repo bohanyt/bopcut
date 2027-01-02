@@ -21,13 +21,14 @@ const OPENS: str = "open "
 const BESIDE: str = "beside "
 
 /// The page tells how the editor is held: with fingers in place of a mouse, on a screen as small as a phone's, and
-/// lying on its side.
-fn Editor.take_in_hands(mut s: Editor, fingers: bool, phone: bool, sideways: bool) {
-    if s.fingers == fingers && s.phone == phone && s.sideways == sideways { return }
+/// lying on its side, where a keyboard may leave room for one field only.
+fn Editor.take_in_hands(mut s: Editor, fingers: bool, phone: bool, sideways: bool, typing: bool) {
+    if s.fingers == fingers && s.phone == phone && s.sideways == sideways && s.typing == typing { return }
     let first = s.fingers != fingers
     s.fingers = fingers
     s.phone = phone
     s.sideways = sideways
+    s.typing = typing
     if !phone { s.drawer = .Shut }
     let same = s.settings.clone()
     s.settle_in(move same)
@@ -162,7 +163,7 @@ priv fn Editor.foot_to_add(s: Editor) -> Vec<Part> {
     out.push(s.large("record", "Record a voice", "record", true))
     out.push(s.large("script", "Script", "script", true))
     out.push(s.large_tool("note"))
-    if s.copied.is_some() { out.push(s.large("paste", "Paste", "paste", true)) }
+    if s.copied.is_some() || s.elsewhere { out.push(s.large("paste", "Paste", "paste", true)) }
     out.push(s.large_tool("snap"))
     out.push(s.large_tool("close-gaps"))
     out.push(s.large("more", "More tools", "more", true))

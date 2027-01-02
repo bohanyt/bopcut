@@ -1,6 +1,7 @@
 // Exports the open scene. The package `export` says how large and how good the file gets (`export.presets`,
 // `export.plan`) and what is worth a look before (`export.check`), and the drawer of the preview writes it
 // (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
+import { stayAwake } from "./awake.js";
 import { holdClose } from "./before-close.js";
 import { frozenFilm, projectHost, projectText, report, send, wake, where } from "./bridge.js";
 import { fullOf, onFull } from "./full.js";
@@ -16,6 +17,7 @@ import { dropEmpty } from "./sources/target.js";
 import { fileList, fontsHere, keepFonts } from "./wants.js";
 import { pauseCopies } from "./small.js";
 import { clearGround, turnGround } from "./still.js";
+import { ownFile } from "./export-room.js";
 import { asksWhere, chooseInWindow, overInWindow } from "./in-window.js";
 import { holdUpdate } from "./updates.js";
 import { say, sizeOf } from "./words.js";
@@ -37,7 +39,7 @@ const ABOUT_SOUND = ["music-low", "cut-word"];
 const ASKED = { mp4: ["size", "fps", "quality", "loudness"], webm: ["size", "fps", "quality", "loudness"], gif: ["width", "colors"], wav: ["loudness"] };
 
 /** What stays chosen for the next export, also after the page was loaded again: what each choice can be. The rest belongs to one project. */
-const STAYS = { as: Object.keys(FORMATS), quality: Object.keys(QUALITIES), loudness: ["", "-14", "-16"], colors: ["smaller", "better"], sound: [true, false], gently: [true, false] };
+const STAYS = { as: Object.keys(FORMATS), quality: Object.keys(QUALITIES), loudness: ["", "-14", "-16"], colors: ["smaller", "better"], sound: [true, false], gently: [true, false], ends: [false] };
 const CHOSEN = "editor.export";
 
 function chosenLast() {
@@ -70,6 +72,7 @@ export function onExport(does) {
 function setWritten(share) {
 	const now = share === null ? null : Math.floor(share * 100);
 	if (now === written) return;
+	if ((now === null) !== (written === null)) stayAwake(now !== null);
 	written = now;
 	tellWritten();
 }
@@ -131,7 +134,7 @@ export function exportDialog(surface, view) {
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
 
-	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, ends: true, gently: false, sound: true, ...chosenLast() };
+	let choice = { as: "mp4", part: "all", size: "", fps: "", quality: "very_high", width: "", colors: "smaller", loudness: "", name: "", skip: true, ends: null, gently: false, sound: true, ...chosenLast() };
 	let presets = null;
 	let plan = null;
 	/** While a film is written: what stops it, and how far it is. */
@@ -153,7 +156,8 @@ export function exportDialog(surface, view) {
 		}
 		const wasSilent = isSilent();
 		if (does === "typed") choice[key] = text;
-		else if (["skip", "ends", "gently", "sound"].includes(key)) choice[key] = !choice[key];
+		else if (key === "ends") choice.ends = !endsNow();
+		else if (["skip", "gently", "sound"].includes(key)) choice[key] = !choice[key];
 		else {
 			if (does === "press") EXTRAS[key]?.().catch((error) => (line.textContent = error.message));
 			return;
@@ -167,6 +171,7 @@ export function exportDialog(surface, view) {
 	/**
 	 * What was exported last: `{ how, scene, name, opened, address, comesBack }`. `how` is what `view.look` takes, `opened`
 	 * says in which project, `address` is for playing it, and with `comesBack` the window shows it once more when it is opened.
+	 * `own` is the file of the browser it lies in until it is among the downloads (export-room.js), if it was long.
 	 */
 	let last = null;
 	/** The format that was chosen before a cover was opened here, or nothing. */
@@ -186,6 +191,7 @@ export function exportDialog(surface, view) {
 		URL.revokeObjectURL(gone.address);
 		await noLook();
 		gone.how.film.close();
+		gone.own?.dropLater();
 	}
 
 	/** Stops the look through the last file, and waits until it is over: it reads the film. */
@@ -333,7 +339,7 @@ export function exportDialog(surface, view) {
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
 		if (plan?.emptyEnd)
-			parts.push({ kind: "switch", key: "ends", label: say("End with the picture", "Berhenti saat gambar habis"), side: choice.ends ? "on" : "" });
+			parts.push({ kind: "switch", key: "ends", label: say("End with the picture", "Berhenti saat gambar habis"), side: endsNow() ? "on" : "" });
 		if (!goesOn) parts.push({ kind: "switch", key: "gently", label: say("Keep my computer usable (up to twice as long)", "Komputer tetap ringan (sampai 2x lebih lama)"), side: choice.gently ? "on" : "" });
 		if (choice.as in PICTURE) {
 			parts.push({ kind: "switch", key: "transparent", label: say("Transparent background", "Latar transparan"), side: clearGround() ? "on" : "" });
@@ -474,7 +480,7 @@ export function exportDialog(surface, view) {
 		});
 		await planning;
 		if (mine !== looked) return;
-		const isLeftOut = (kind) => (isSilent() && ABOUT_SOUND.includes(kind)) || (kind === "empty-end" && !!plan?.emptyEnd && choice.ends);
+		const isLeftOut = (kind) => (isSilent() && ABOUT_SOUND.includes(kind)) || (kind === "empty-end" && endsNow());
 		looks.replaceChildren(...findingRows((found.list ?? []).filter(({ kind }) => !isLeftOut(kind)), goIn(where().scene)));
 		const was = isWorthIt();
 		lights = lightsIn(found.list);
@@ -546,6 +552,11 @@ export function exportDialog(surface, view) {
 	const ownFiles = () => ({ scene: where().scene, ...(!sharedSeat() && { media: fileList() }) });
 	const partOf = () => (choice.part === "marks" && marked()) || {};
 
+	/**
+	 * Whether the film ends with its last picture: where only a whole song goes on, unless the person turned it off, which is
+	 * kept. Anything else that goes on is heard to its end until they turn it on, for this project.
+	 */
+	const endsNow = (made = plan) => !!made?.emptyEnd && (choice.ends ?? !!made.songGoesOn);
 	/** Whether the film is to be written without its sound. */
 	const isMute = () => HAS_BOTH.includes(choice.as) && !choice.sound;
 	/** Whether the file will have no sound, as a GIF never has. */
@@ -569,9 +580,9 @@ export function exportDialog(surface, view) {
 			if (isMute()) fields.sound = false;
 			let made = await ask("export.plan", { ...ownFiles(), ...fields });
 			// Chapters and subtitles count from where the file begins.
-			const { emptyStart, emptyEnd, file } = made;
-			const shown = { ...(emptyStart && choice.skip && { from: emptyStart }), ...(emptyEnd && choice.ends && { to: emptyEnd }) };
-			if (Object.keys(shown).length) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, ...shown })), emptyStart, emptyEnd, file };
+			const { emptyStart, emptyEnd, songGoesOn, file } = made;
+			const shown = { ...(emptyStart && choice.skip && { from: emptyStart }), ...(endsNow(made) && { to: emptyEnd }) };
+			if (Object.keys(shown).length) made = { ...(await ask("export.plan", { ...ownFiles(), ...fields, ...shown })), emptyStart, emptyEnd, songGoesOn, file };
 			if (mine !== asked) return;
 			plan = made;
 			plannedAt = report().revision;
@@ -603,7 +614,7 @@ export function exportDialog(surface, view) {
 			plan = null;
 			lights = [];
 			line.textContent = "";
-			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all" };
+			choice = { ...choice, name: "", size: "", fps: "", width: "", part: "all", ends: choice.ends === false ? false : null };
 			if (beforeOther) [choice.as, beforeOther] = [beforeOther, ""];
 			if (as in EDITORS) [beforeOther, choice.as] = [choice.as, as];
 			// A cover is a picture, and what comes after it is a film again.
@@ -685,10 +696,13 @@ export function exportDialog(surface, view) {
 		draw();
 		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
+		let own = null;
 		const goOn = pauseCopies();
 		const release = keepFonts(text);
 		try {
 			film = await frozenFilm(media.facts(), { text, scene });
+			own = file ? null : await ownFile(mine.bytes, mine.as);
+			const into = file ?? own?.file;
 			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
 			const how = {
 				film,
@@ -706,7 +720,7 @@ export function exportDialog(surface, view) {
 			};
 			const made = await view.export({
 				...how,
-				...(file && { file }),
+				...(into && { file: into }),
 				signal: writing.signal,
 				progress(share) {
 					bar.value = share;
@@ -716,8 +730,9 @@ export function exportDialog(surface, view) {
 			});
 			console.info(`Export: ${made.frames} pictures, ${made.plainly ?? 0} of them without a shader; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
 			const { file: kept, name, stays } = await overInWindow(file, true);
-			last = { how: { ...how, file: kept ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open };
-			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
+			last = { how: { ...how, file: kept ?? own?.file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open, own };
+			if (own) saveAs(await own.file.getFile(), mine.file);
+			else if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = kept
 				? say(`Done: ${name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
 				: say(`Done: ${mine.file}, ${sizeOf(made.size)}, in your downloads`, `Selesai: ${mine.file}, ${sizeOf(made.size)}, di folder unduhan`);
@@ -731,6 +746,7 @@ export function exportDialog(surface, view) {
 			await notWritten(file);
 			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : inWords(error.message);
 			if (!dialog.open) note(line.textContent);
+			if (!last) own?.drop();
 		}
 		writing = null;
 		setWritten(null);

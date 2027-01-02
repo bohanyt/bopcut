@@ -464,3 +464,19 @@ test "a clip is held by hand" {
     assert send(mut c, "held", r#"{"clip":"take","like":"none"}"#).starts_with("ok ") && project.save(c.project) == before
     assert send(mut c, "held", r#"{"clip":"take","strength":1}"#).contains("isn't held by hand yet")
 }
+
+test "a slow zoom that names no clip is on all photos of the main track, and on nothing else" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "zoom", r#"{"slow":true}"#).starts_with("There is no photo on the main track to go closer to.")
+    for t in mut c.project.scenes[0].tracks.main.clips { if t.id == "take" { t.content = .Image("photo") } }
+    let before = project.save(c.project)
+    assert send(mut c, "zoom", r#"{"slow":true,"amount":115}"#).contains("\"take\"")
+    for t in c.project.scenes[0].tracks.main.clips { assert t.effects.any({ e => e.kind == "zoom" }) == (t.id == "take") }
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // One that somebody put there by hand stays, and is named.
+    let _ = send(mut c, "zoom", r#"{"clip":"take","amount":180}"#)
+    let by_hand = project.save(c.project)
+    assert send(mut c, "zoom", r#"{"slow":true}"#) == "All photos have a zoom already. To change them name them: \"clips\":[\"take\"]." && project.save(c.project) == by_hand
+    assert send(mut c, "zoom", r#"{"clip":"take","slow":true}"#).starts_with("ok ")
+}

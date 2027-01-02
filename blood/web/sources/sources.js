@@ -7,6 +7,7 @@
 // With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
 
 import { cutoutOf, Cutouts } from "./cutout.js";
+import { isProgram } from "../player/plain.js";
 import { Emoji } from "./emoji.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
@@ -36,10 +37,14 @@ export class Sources {
 	#exact;
 	/** Goes up when something has arrived. */
 	#arrived = 0;
+	/** The same without frames of videos and what 3D waits for: what is painted once goes by it. */
+	#stills = 0;
 	#luts = new Map();
 	#blocks = new Map();
 	#waits = new Set();
 	#notes = [];
+	/** The card is a program, which is slow to take a picture from elsewhere. */
+	#isQuick = false;
 	/** What had to be made for the last picture in the middle of it, in words: for who looks for slow pictures. */
 	firsts = [];
 
@@ -61,26 +66,33 @@ export class Sources {
 		this.#exact = exact;
 		this.#near = near;
 		const more = { address: this.#address, changed: this.#changed };
-		this.texts = new Texts(more);
-		this.graphics = new Graphics(more);
+		const still = { address: this.#address, changed: () => this.#stillCame() };
+		this.texts = new Texts(still);
+		this.graphics = new Graphics(still);
 		this.emoji = new Emoji();
-		this.pictures = new Pictures({ ...more, most: photoBytes });
+		this.pictures = new Pictures({ ...still, most: photoBytes });
 		this.videos = new Videos({ ...more, exact, small: (source, most, keep) => this.player?.small(source, most, keep) ?? null });
 		this.cutouts = new Cutouts({ videos: this.videos, pictures: this.pictures, exact });
 		/** The sources of a frame that shows soon. */
 		this.soon = new Soon(this, isSolid);
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
 		const standing = (read, frame) => this.texts.standing(read, frame);
-		this.threeD = space?.({ ...more, exact, flat, standing, soon: this.soon, arrived: () => this.#arrived }) ?? null;
+		this.threeD = space?.({ ...more, exact, flat, standing, soon: this.soon, arrived: (isStill) => (isStill ? this.#stills : this.#arrived) }) ?? null;
 		for (const one of [this.texts, this.graphics, this.emoji, this.videos, this.threeD]) if (one) one.firsts = this.firsts;
 		// The player calls these by themselves.
 		for (const name of ["begin", "layer", "cutout", "plate", "picture", "lut", "space", "hasLetters"]) this[name] = this[name].bind(this);
+	}
+
+	#stillCame() {
+		this.#stills++;
+		this.#changed();
 	}
 
 	begin() {
 		this.#blocks.clear();
 		this.firsts.length = 0;
 		this.stood = 0;
+		this.texts.begin();
 		this.videos.begin();
 		this.pictures.begin();
 		this.cutouts.begin();
@@ -90,7 +102,26 @@ export class Sources {
 	/** The device to draw 3D with: at the start, and another one after that was lost. */
 	use(device) {
 		this.videos.anew();
+		this.#isQuick = this.videos.readsBytes = !this.#exact && isProgram(device);
 		this.threeD?.use(device);
+		this.moves(this.videos.pace);
+	}
+
+	/**
+	 * How the picture moves from now on: "still", "jump" while the pointer is dragged along the timeline, or "play". Without a graphics
+	 * card what moves comes to it the quickest way, and what stands still as in an export. True when the same moment
+	 * looks otherwise now.
+	 */
+	moves(name) {
+		const painters = [this.texts, this.graphics, this.emoji];
+		const isOther = this.videos.hasLight || this.videos.hasBytes || painters.some((painter) => painter.hasQuick);
+		this.videos.pace = name;
+		if (this.threeD) this.threeD.isQuick = this.#isQuick && name !== "still";
+		for (const painter of painters) {
+			painter.isQuick = this.#isQuick && name !== "still";
+			if (!painter.isQuick) painter.hasQuick = false;
+		}
+		return isOther;
 	}
 
 	/** The picture of a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null. */
@@ -131,7 +162,7 @@ export class Sources {
 				return source;
 			}
 			case "video":
-				return this.#whole(read, this.#frame(read.clip, read, read.width !== null && !isCutInTime(read)));
+				return this.#whole(read, this.#frame(read.clip, read, read.width !== null, isCutInTime(read)));
 			case "image":
 				return this.#whole(read, this.pictures.source("media", read.name, read.seconds, this.#exact, read, this.scale));
 			case "sticker":
@@ -146,14 +177,14 @@ export class Sources {
 
 	/**
 	 * The frame of a video. While the film plays and it is late, the picture of the file that is nearest to its time shows
-	 * in its place, of those that are here. `mayStand` is false where that would not do: a cutout that goes with the time
-	 * would cut another picture, and one nobody has said the size of would stand as small as it is.
+	 * in its place, of those that are here. Not where that would not do: a cutout that goes with the time (`isCut`)
+	 * would cut another picture, and one nobody has said the size of (`hasSize`) would stand as small as it is.
 	 */
-	#frame(clip, { name, time }, mayStand = true) {
+	#frame(clip, { name, time }, hasSize = true, isCut = false) {
 		const ticks = time ?? 0;
 		const { late } = this.videos;
-		const frame = this.videos.frame(clip, name, ticks);
-		if (frame || this.#exact || !this.standsIn || !mayStand || this.videos.late === late) return frame;
+		const frame = this.videos.frame(clip, name, ticks, isCut);
+		if (frame || this.#exact || !this.standsIn || !hasSize || isCut || this.videos.late === late) return frame;
 		const shown = this.videos.nearest(name, ticks);
 		const small = this.#near?.(name, ticks / SECOND) ?? null;
 		const off = (one) => (one ? Math.abs(one.seconds - ticks / SECOND) : Infinity);
@@ -201,7 +232,7 @@ export class Sources {
 				const response = await fetch(address);
 				if (!response.ok) throw Error(`the server answers ${response.status}`);
 				this.#luts.set(name, await response.text());
-				this.#changed();
+				this.#stillCame();
 			} catch (e) {
 				this.#note(name, `This colour table cannot be read: ${e?.message ?? e}.`);
 			}

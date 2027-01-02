@@ -119,7 +119,7 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         let w = work_on(ask, p, s, some, [])?
         w.at = .None
         need_flat(w, "Send place.set with \"scale\".")?
-        let made = covers(w, .Some(name_of_part(for_game)), [(0.5, 0.5) for _ in some], game, 1.0)?
+        let made = covers(w, .Some(name_of_part(for_game)), [off_face(nth_clip(w, i), need_body(w, nth_clip(w, i))?, w.canvas, for_game, face) for i in 0..some.len()], game, 1.0)?
         edits.append_move(changes(w, made.clips))
         for note in made.notes { if !notes.contains(note) { notes.push(note.clone()) } }
     }
@@ -131,6 +131,24 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     notes.push("After a cut, a trim or a move the faces follow. A clip that comes in later gets its face when you send this again.${if !shares.any({ x => x != 50 }) { " Captions with \"y\":0 are between the halves." } else { "" }}")
     put_notes(mut v, notes)
     animation.step(ask, p, "Game and face", move edits, v)?
+}
+
+/// The farthest the game goes off its middle for the face, as a share of the picture: what happens is in the middle.
+priv const ASIDE: f64 = 0.15
+
+/// The point of the picture that the game has in its middle. That is the middle of the picture, or as little beside it as
+/// leaves out the camera in the corner, and a hair more so that its edge does not show either: half a face at the edge of
+/// the game looks like a mistake.
+priv fn off_face(c: project.Clip, body: Body, canvas: project.Size, part: Part, face: Area) -> (f64, f64) {
+    let (_, _, wide, high) = span_of_part(part)
+    if facing(c) != Option.Some((1.0, 0.0)) { return (0.5, 0.5) }
+    let seen = (wide * canvas.width) / (high * canvas.height) * body.whole_height / body.whole_width
+    if seen >= 1.0 { return (0.5, 0.5) }
+    let (left, right) = (face.point.0 - face.only.0 / 2.0, face.point.0 + face.only.0 / 2.0)
+    if right <= 0.5 - seen / 2.0 || left >= 0.5 + seen / 2.0 { return (0.5, 0.5) }
+    let x = if face.point.0 < 0.5 { right + seen / 2.0 + 0.005 } else { left - seen / 2.0 - 0.005 }
+    if (x - 0.5).abs() > ASIDE || x - seen / 2.0 < 0.0 || x + seen / 2.0 > 1.0 { return (0.5, 0.5) }
+    (x, 0.5)
 }
 
 /// What the faces of this file that are there already left for the game, in hundredths.

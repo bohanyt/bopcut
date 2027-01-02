@@ -51,7 +51,8 @@ function operationsIn(text) {
 		out.push(JSON.parse(text.slice(from, to)));
 		from = to;
 	}
-	return out;
+	// Nobody listens here: the words come from who heard them.
+	return out.filter((one) => one.do !== "text.hear");
 }
 
 /** The second of its file, or of the scene it shows, that a clip plays at `at`. */

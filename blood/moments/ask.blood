@@ -146,9 +146,10 @@ priv fn clips_in(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No
     let named = field_texts(ask, "clips")?
     for id in field_texts(ask, "clip")? { named.push(id.clone()) }
     let out: Vec<str> = []
+    let met: Set<str> = Set.new()
     for id in named {
         if s.clip(id).is_none() { fail no_clip(s, id) }
-        if !out.contains(id) { out.push(id.clone()) }
+        if met.insert(id.clone()) { out.push(id.clone()) }
     }
     out
 }
@@ -157,7 +158,7 @@ priv fn clips_in(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No
 priv fn said(why: timeline.Refusal, s: project.Scene) -> No {
     match why {
         .NoClip(id) => no_clip(s, id),
-        .Persons { clip, fields } => no("A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Send the same with \"over\":true to change it anyway."),
+        .Persons { clip, fields } => no("A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true."),
         _ => no(why.message()),
     }
 }

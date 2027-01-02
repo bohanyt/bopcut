@@ -76,6 +76,8 @@ export class Space3d {
 	#lost = 0;
 	/** Stand-ins for layers: a model in a space by itself, for its effects; two clips at a cut. Each is made once. */
 	#standIns = new Map();
+	/** Whether texts, shapes and emoji are painted with the quick pen now (`moves` in sources.js): what was painted so does not stay in a scene that stands still. */
+	isQuick = false;
 	/** The picture of each stand-in that is a model by itself. */
 	#pictures = new WeakMap();
 	#isClosed = false;
@@ -204,7 +206,7 @@ export class Space3d {
 	#textIn(layer, frame, own) {
 		const name = "3D text";
 		if (!this.#painter) {
-			this.#start().catch((e) => this.#note(name, `Text in 3D cannot be shown: ${e?.message ?? e}.`));
+			this.#start().catch((e) => this.#note(name, `${NO_LETTERS}: ${e?.message ?? e}.`));
 			return { model: null };
 		}
 		const standing = this.#given.standing(layer, frame);
@@ -242,7 +244,7 @@ export class Space3d {
 	/** The picture of a whole space: `layer` is the compound clip it is, or null. */
 	space(frame, layer, scale = 1) {
 		if (!this.#painter || !this.#device) {
-			this.#start().catch((e) => this.#note("3D", `3D scenes cannot be shown: ${e?.message ?? e}.`));
+			this.#start().catch((e) => this.#note("3D", `${NOT_SHOWN}: ${e?.message ?? e}.`));
 			return null;
 		}
 		const stood = this.#stands(frame, layer, scale, (name, shown, within, sharp, key, hasVideo) => this.#flats.picture(name, shown, within, sharp, key, hasVideo));
@@ -317,7 +319,7 @@ export class Space3d {
 			const most = Math.max(1, Math.floor(MOST_FLAT / (Math.max(read.width ?? frame.width, read.height ?? frame.height) * Math.max(Math.abs(read.look.scaleX), Math.abs(read.look.scaleY), 1) * scale)));
 			const { key, hasVideo } = contentOf(shown);
 			const sharp = scale * Math.min(near, most);
-			const picture = pictureOf(thing.name, shown, frame, sharp, `${sharp} ${key}`, hasVideo, thing);
+			const picture = pictureOf(thing.name, shown, frame, sharp, `${sharp} ${this.isQuick ? "quick " : ""}${key}`, hasVideo, thing);
 			if (!picture) {
 				isWhole = false;
 				continue;
@@ -702,6 +704,8 @@ export class Space3d {
 			const { Painter } = await import("./draw.js");
 			if (this.#isClosed) throw Error("the film was closed");
 			this.#painter = new Painter({ onLost: () => this.#again() });
+			// It could not be loaded before, while the server was away.
+			this.notes = this.notes.filter(({ problem }) => ![NOT_SHOWN, NO_LETTERS].some((why) => problem.startsWith(why)));
 			if (this.#device) this.#flats.use(this.#device, !this.#painter.takes(this.#device));
 			return this.#painter;
 		})();
@@ -734,6 +738,9 @@ export class Space3d {
 		if (!this.notes.some((n) => n.name === name && n.problem === problem)) this.notes.push({ name, problem });
 	}
 }
+
+const NOT_SHOWN = "3D scenes cannot be shown";
+const NO_LETTERS = "Text in 3D cannot be shown";
 
 /** The words of a layer that stands alone. */
 const aloneOf = ({ nth, settings, width, height }, turns) => `alone ${width}x${height} ${wordsOf(nth, settings)} ${settings.shadow.mode} ${settings.background.mode} ${turns ? "moving" : ""}`;

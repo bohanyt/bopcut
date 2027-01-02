@@ -85,9 +85,25 @@ priv fn parts_of(s: project.Scene, clip: str) -> Vec<str> {
     out
 }
 
+/// `parts_of` of every clip that has some: one look at the scene, for who asks of many.
+priv fn all_parts(s: project.Scene) -> Map<str, Vec<str>> {
+    let out: Map<str, Vec<str>> = Map.new()
+    for at in s.clips_where({ c => c.links.transition_of.is_some() }) {
+        let c = s.clip_at(at) ?? continue
+        let of = c.links.transition_of ?? continue
+        let own = out.remove(of) ?? []
+        own.push(c.id.clone())
+        out.insert(of.clone(), move own)
+    }
+    out
+}
+
 /// The transition into the clip as it is now.
-priv fn wish_now(s: project.Scene, clip: str) -> Option<Wish> {
-    for id in parts_of(s, clip) {
+priv fn wish_now(s: project.Scene, clip: str) -> Option<Wish> { wish_in(s, parts_of(s, clip)) }
+
+/// The transition that these parts are.
+priv fn wish_in(s: project.Scene, parts: Vec<str>) -> Option<Wish> {
+    for id in parts {
         let part = s.clip(id) ?? continue
         let name = part.agent_id.clone() ?? continue
         let names = name.rsplit_once("~") catch { std.NotFound { .. } => continue }
@@ -121,6 +137,33 @@ priv fn clip_before(s: project.Scene, c: project.Clip) -> Option<str> {
     }
     .None
 }
+
+/// `clip_before` of every clip that has one.
+priv fn clips_before(s: project.Scene) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let starts = [(t.clips[i].start.ticks, i) for i in 0..t.clips.len()]
+        let ends = [(t.clips[i].end().ticks, i) for i in 0..t.clips.len() if !t.clips[i].hidden]
+        starts.sort_by_key { x => x.0 }
+        ends.sort_by_key { x => x.0 }
+        let from: u64 = 0
+        for (start, i) in starts {
+            while from < ends.len() && ends[from].0 < start - 2 { from += 1 }
+            let found: Option<u64> = .None
+            let k = from
+            while k < ends.len() && ends[k].0 <= start + 2 {
+                let j = ends[k].1
+                if j != i { found = .Some(std.num.min(found ?? j, j)) }
+                k += 1
+            }
+            if found is .Some(j) { out.insert(t.clips[i].id.clone(), t.clips[j].id.clone()) }
+        }
+    }
+    out
+}
+
+priv fn before_in(all: Map<str, str>, id: str) -> Option<str> { .Some((all.get_view_str(id)?).to_owned()) }
 
 /// The edits that put the transition into the clip `clip`. There must be none yet.
 priv fn made(p: project.Project, s: project.Scene, clip: str, wish: Wish) -> Made fails { animation.Stop } {

@@ -23,7 +23,7 @@ export const MAIN_FLOOR = [0x22, 0x26, 0x2e];
 export const MENU = [0x2a, 0x2d, 0x34];
 /** Where the commands of an open menu are. */
 export const MENUS = "#menu";
-/** Points per second for every zoom step, from editor/app.blood. */
+/** Points per second for every zoom step from editor/app.blood that a film of less than an hour has. */
 const ZOOM = [0.2, 0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560];
 const TICKS = 120;
 
@@ -121,6 +121,12 @@ export class EditorPage {
 		equal(opened, true, "the server's project opened");
 		await this.settle();
 		await this.readZoom();
+	}
+
+	/** Gives the page the made-up files again. The server has none of them, so any news of its files takes them away. */
+	async haveFiles() {
+		await this.tab.evaluate((files) => editor.addFiles(madeUpFiles(files)), FILES);
+		await this.settle();
 	}
 
 	/** Waits until the server has every step of this tab, and this tab every step of the server. */

@@ -1,0 +1,34 @@
+/// Where the card for the shots of a clip would cut it: marks on the clip while the card is open (web/shots.js).
+namespace editor
+
+/// `at` are ticks of the timeline, and `off` says which of them the person took out again.
+@derive(Eq, Show)
+pub struct ShotMarks { pub clip: str = "", pub at: Vec<i64> = [], pub off: Vec<bool> = [] }
+
+const SHOT_MARK: f32 = 2.0
+
+/// Asks for the shots of a video: the page looks through it, and cuts it when the person says so.
+fn Editor.ask_shots(mut s: Editor, id: str) {
+    s.note = ""
+    s.panel_did(Did { place: "settings", feature: "moments", does: "press", key: "shots:$id", text: "", held: false })
+}
+
+fn Editor.has_shot_marks(s: Editor, id: str) -> bool { s.shots.clip == id && !s.shots.at.is_empty() }
+
+/// A line over the clip for each cut, and a pale one for a cut that stays out.
+fn draw_shot_marks(s: Editor, at: Span, h: f32, mut v: ui.View<Msg>) {
+    let w = at.b - at.a
+    let cut = v.style(ui.Style { bg: .Some(rgb(0xffffff)) })
+    let out = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffff, 0.3)) })
+    v.row("shots", ui.Box { h: px(h) }) { mut v =>
+        let x: f32 = 0.0
+        for i in 0..s.shots.at.len() {
+            let to = s.x_of(s.shots.at[i]) - at.a - SHOT_MARK / 2.0
+            if to < x { continue }
+            if to + SHOT_MARK >= w { break }
+            if to > x { v.spacer("to $i", px(to - x), .Fill) }
+            v.rect("shot $i", ui.Box { w: px(SHOT_MARK), h: px(h), style: if i < s.shots.off.len() && s.shots.off[i] { out } else { cut } })
+            x = to + SHOT_MARK
+        }
+    }
+}

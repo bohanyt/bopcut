@@ -50,17 +50,20 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if ids.is_empty() { return sheet.reply() }
     let at = playhead(ask)?
     let all_shown = !ids.any({ id => if s.clip(id) is .Some(c) { !is_shown(c) } else { true } })
-    if all_shown {
+    let films = ids.any({ id => if s.clip(id) is .Some(c) { is_camera(c) } else { false } })
+    if all_shown && !films {
         come_and_go(mut sheet, s, ids)
         loop_parts(mut sheet, s, ids)
     }
     if ids.any({ id => if s.clip(id) is .Some(c) { !self_moving(s, c).is_empty() } else { false } }) { sheet.button("bake", "Turn into keyframes", "Jadikan keyframe", true) }
     key_parts(mut sheet, p, s, ids, at)
     if all_shown {
-        shake_parts(mut sheet, s, ids)
-        held_parts(mut sheet, ask, p, s, ids)
+        // A lamp that shakes is no camera that does, and how a camera is held stands with its other settings.
+        let stage = all_stage(s, ids)
+        if !stage || films { shake_parts(mut sheet, s, ids) }
+        if !stage { held_parts(mut sheet, ask, p, s, ids) }
     }
-    more_keys(mut sheet, p, s, ids, at)
+    more_keys(mut sheet, ask, p, s, ids, at)
     if all_shown { follow_parts(mut sheet, p, s, ids) }
     sheet.fold_ends()
     sheet.reply()
@@ -100,9 +103,9 @@ priv fn come_and_go(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     let first = way_now(s, ids, "in")
     let last = way_now(s, ids, "out")
     sheet.choice("in", "In", "Masuk", first, comes)
-    if first != "none" { sheet.number("inTime", "In duration", "Durasi masuk", same_number(s, ids) { c => length_of(c, "in", false) }, LENGTH) }
+    if first != "none" { sheet.shared("inTime", "In duration", "Durasi masuk", same_number(s, ids) { c => length_of(c, "in", false) }, LENGTH) }
     sheet.choice("out", "Out", "Keluar", last, goes)
-    if last != "none" { sheet.number("outTime", "Out duration", "Durasi keluar", same_number(s, ids) { c => length_of(c, "out", true) }, LENGTH) }
+    if last != "none" { sheet.shared("outTime", "Out duration", "Durasi keluar", same_number(s, ids) { c => length_of(c, "out", true) }, LENGTH) }
     let types = !ids.any({ id => if s.clip(id) is .Some(c) { !types_itself(c) } else { true } })
     if !ids.any({ id => if s.clip(id) is .Some(c) { stands_up(c) || !(types_itself(c) || is_half_typed(c)) } else { true } }) { sheet.toggle("cursor", "Typing cursor", "Kursor ketik", has_cursor(s, ids)) }
     // It is made by the package of the sounds: the editor sends the press there.
@@ -155,8 +158,8 @@ priv fn loop_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     let now = same_of(s, ids) { c => if loop_now(s, c) is .Some(x) { x.0 } else { "none" } }
     sheet.choice("loop", "While it shows", "Selama tampil", now, items_of(LOOPS))
     if now == "none" || now.is_empty() { return }
-    sheet.number("loopTime", "Loop duration", "Durasi satu putaran", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.2 } else { 0.0 } }, ROUND)
-    sheet.number("loopFar", "Loop strength", "Kekuatan gerakan", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.1 } else { 0.0 } }, sway_slider(now))
+    sheet.shared("loopTime", "Loop duration", "Durasi satu putaran", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.2 } else { 0.0 } }, ROUND)
+    sheet.shared("loopFar", "Loop strength", "Kekuatan gerakan", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.1 } else { 0.0 } }, sway_slider(now))
 }
 
 /// Whether the playhead is over all of these clips.
@@ -204,6 +207,7 @@ priv fn key_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: V
 /// What has a line at once: the place and size of a picture, the loudness of a sound.
 priv fn first_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     let c = s.clip(ids[0]) ?? return []
+    if all_stage(s, ids) { return [x.clone() for x in ["x", "y", "z", "opacity"] if works_on_all(s, ids, x)] }
     if is_shown(c) { return [x.clone() for x in FIRST] }
     names_of(s, c)
 }
@@ -216,6 +220,7 @@ priv fn more_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     for name in names_of(s, c) {
         if first.contains(name) || out.contains(name) || name.starts_with("effects.") || name.starts_with("masks.") { continue }
         if name == "content" || name == "shake" || name == "scaleX" || name == "scaleY" || name == "seed" { continue }
+        if !works_on_all(s, ids, name) { continue }
         // Of the many settings of a text only those a person knows by a name.
         if is_text(c) && label_of(name).is_none() { continue }
         out.push(name.clone())
@@ -223,13 +228,22 @@ priv fn more_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     out
 }
 
-priv fn more_keys(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+priv fn more_keys(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
     let has_keys = !key_times(s, ids).is_empty()
     let names = more_names(s, ids)
     if names.is_empty() && !has_keys { return }
     sheet.fold("keysMore", "More keyframes", "Keyframe lainnya", false)
     if has_keys {
-        if curve_now(p, s, ids, at) is .Some(ease) { sheet.easing("curve", "Easing", "Easing", ease_key(ease), handles_text(ease), items_of(CURVES)) }
+        if curve_now(p, s, ids, at) is .Some(ease) {
+            let own = kept_curves(ask)
+            let now = ease_key(ease)
+            let items = items_of(CURVES)
+            for i in 0..own.len() {
+                if now.is_empty() && is_kept_as(ease, own[i]) { now = own[i].clone() }
+                items.push(item(own[i], "Yours ${i + 1}", "Punyamu ${i + 1}"))
+            }
+            sheet.easing("curve", "Easing", "Easing", now, handles_text(ease), items, ask.get("library").is_some())
+        }
         if ids.any({ id => if s.clip(id) is .Some(c) { !loopable(s, c).is_empty() } else { false } }) {
             sheet.choice("repeat", "Repeat keyframes", "Ulang keyframe", same_of(s, ids) { c => repeat_now(s, c) }, items_of(REPEATS))
         }
@@ -285,8 +299,12 @@ priv fn handles_text(ease: Ease) -> str {
 /// Whether the curve is the one of this name. Handles lie on whole ticks, so they are a little off.
 pub fn is_ease(ease: Ease, name: str) -> bool {
     let .Some(named) = ease_named(name) else { return false }
-    let .Curve { x1: a, y1: b, x2: c, y2: d } = ease else { return ease == named }
-    let .Curve { x1, y1, x2, y2 } = named else { return false }
+    same_ease(ease, named)
+}
+
+priv fn same_ease(ease: Ease, other: Ease) -> bool {
+    let .Curve { x1: a, y1: b, x2: c, y2: d } = ease else { return ease == other }
+    let .Curve { x1, y1, x2, y2 } = other else { return false }
     std.f64.abs(a - x1) < 0.005 && std.f64.abs(b - y1) < 0.005 && std.f64.abs(c - x2) < 0.005 && std.f64.abs(d - y2) < 0.005
 }
 
@@ -342,8 +360,8 @@ priv fn shake_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     sheet.choice("shake", "Camera shake", "Camera shake", now, items_of(SHAKE_KINDS))
     if now == "off" || now.is_empty() { return }
     if now == "hit" { sheet.button("hitHere", "One more at the playhead", "Tambah lagi di playhead", true) }
-    sheet.number("shakeFar", "Shake strength", "Kekuatan guncangan", same_number(s, ids) { c => shake_now(c).1 }, Slider { least: 0.0, most: 100.0, step: 1.0, unit: "px" })
-    sheet.number("shakeOften", "Shake speed", "Kecepatan guncangan", same_number(s, ids) { c => c.params.number("shake.frequency") ?? 12.0 }, Slider { least: 0.5, most: 30.0, step: 0.5 })
+    sheet.shared("shakeFar", "Shake strength", "Kekuatan guncangan", same_number(s, ids) { c => shake_now(c).1 }, Slider { least: 0.0, most: 100.0, step: 1.0, unit: "px" })
+    sheet.shared("shakeOften", "Shake speed", "Kecepatan guncangan", same_number(s, ids) { c => c.params.number("shake.frequency") ?? 12.0 }, Slider { least: 0.5, most: 30.0, step: 0.5 })
 }
 
 /// The link of a setting to another clip.
@@ -385,7 +403,7 @@ priv fn follow_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids
     for (name, en, id) in [("x", "Position X", "Posisi X"), ("y", "Position Y", "Posisi Y"), ("scale", "Scale", "Skala"), ("turn", "Rotation", "Putaran"), ("opacity", "Opacity", "Opasitas")] {
         sheet.toggle("follow:${name}", en, id, same_of(s, ids) { c => if link_now(s, c, name).is_some() { "on" } else { "off" } } == "on")
     }
-    sheet.number("followLate", "Delay", "Jeda", same_number(s, ids) { c => late_now(s, c) }, Slider { least: 0.0, most: 3.0, step: 0.05, unit: "s" })
+    sheet.shared("followLate", "Delay", "Jeda", same_number(s, ids) { c => late_now(s, c) }, Slider { least: 0.0, most: 3.0, step: 0.05, unit: "s" })
 }
 
 priv fn late_now(s: project.Scene, c: project.Clip) -> f64 {

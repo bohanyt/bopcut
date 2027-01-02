@@ -53,7 +53,9 @@ priv fn look_at(p: project.Project, t: project.Track, at: project.TrackPlace, fi
         }
     }
     let shown: Vec<str> = []
-    if !(at is .Audio(_)) { for c in t.clips { if c.content is .Video(id) { if !shown.contains(id) { shown.push(id.clone()) } } } }
+    if at == .Main {
+        for c in t.clips { if source_of(c) is .Some(id) { if !shown.contains(id) { shown.push(id) } } }
+    } else if !(at is .Audio(_)) { for c in t.clips { if c.content is .Video(id) { if !shown.contains(id) { shown.push(id.clone()) } } } }
     let faces: Vec<(str, str)> = []
     for c in t.clips { if !(c.content is .Text(_)) && place.face_of(c) is .Some(of) { faces.push((of.clone(), c.id.clone())) } }
     let base = if films { th.film_row_h } else if sounds { th.sound_row_h } else { th.row_h }

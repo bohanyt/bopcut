@@ -119,12 +119,23 @@ export default async function (first, check, { steps }) {
 		await dropBytes(page0, SIDE + 80, FILM, "anim.gif", "image/gif", fs.readFileSync(GIF));
 		await settles(async () => (await page0.report()).clips === 1, "the clip");
 		await page0.settle();
-		let best = 0;
-		const marks = [];
-		for (const t of [0.05, 0.2, 0.35, 0.5, 0.65]) marks.push(await markerAt(page0, tab, t));
-		for (let i = 1; i < marks.length; i++) best = Math.max(best, Math.abs(marks[i] - marks[0]));
-		if (best < 0.04) throw Error(`the moving picture does not change (${marks.map((x) => x.toFixed(2)).join(", ")})`);
-		return `Δx ${best.toFixed(2)}`;
+		// Points all over the picture: one that is looked for by its colour may be a stripe that stands still.
+		let moved = [];
+		// On a busy computer its pictures take seconds to be read, and until then the first one stands.
+		for (let round = 0; round < 5 && moved.filter((count) => count > 5).length < 3; round++) {
+			const seen = [];
+			for (const t of [0.05, 0.2, 0.35, 0.5, 0.65]) {
+				await page0.go(t);
+				await page0.wait(400);
+				const pixel = await page0.look(`m-${t}`);
+				const points = [];
+				for (let x = 0.05; x < 1; x += 0.05) for (let y = 0.3; y < 0.95; y += 0.05) points.push(await pixel(...(await share(tab, [x, y]))));
+				seen.push(points);
+			}
+			moved = seen.slice(1).map((points, i) => points.filter((rgb, k) => rgb.some((c, n) => Math.abs(c - seen[i][k][n]) > 60)).length);
+		}
+		if (moved.filter((count) => count > 5).length < 3) throw Error(`the moving picture does not change (${moved.join(", ")} points)`);
+		return `${moved.join(", ")} points`;
 	});
 
 	await check("a HEIC photo opens as a clip, or the page names what went wrong", async () => {

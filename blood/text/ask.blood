@@ -239,7 +239,7 @@ priv fn allowed(ask: std.json.DocNode, p: project.Project, move edits: Vec<proje
 }
 
 priv fn persons_line(clip: str, fields: Vec<str>) -> str {
-    "A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Send the same with \"over\":true to change it anyway."
+    "A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true."
 }
 
 /// The first words of a text, on one line: what a clip is called.

@@ -68,6 +68,25 @@ export default async function (page, check) {
 			throw Error("nothing says that the file is in");
 		return `${seconds.toFixed(1)} s`;
 	});
+	await check("a file that was looked at is not read any further", async () => {
+		const left = await tab.evaluate(async () => {
+			const { openFile } = await import("./open-file.js");
+			const [make, made] = [document.createElement, []];
+			document.createElement = function (...given) {
+				const one = make.apply(this, given);
+				if (given[0] === "video") made.push(one);
+				return one;
+			};
+			try {
+				const { url, what } = await openFile(window.recording);
+				URL.revokeObjectURL(url);
+				return [what, made.length, made.filter((one) => one.hasAttribute("src")).length].join(" ");
+			} finally {
+				document.createElement = make;
+			}
+		});
+		equal(left, "video 1 0", "what it is, the videos made for it, and those that still read");
+	});
 	await check("its film strip shows what is in it", async () => {
 		// A picture that isn't there yet shows the one beside it for a moment.
 		for (const until = Date.now() + 8000; ; await page.wait(250)) {

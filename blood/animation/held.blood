@@ -90,6 +90,6 @@ priv fn held_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, 
     let videos = videos_in_media(ask)
     if !videos.is_empty() { sheet.choice("held.video", "Take it from a video", "Ambil dari video", "", videos) }
     if now == "none" || now.is_empty() { return }
-    sheet.number("heldFar", "Handheld strength", "Kekuatan goyangan", same_number(s, ids) { c => c.params.number("held.strength") ?? 1.0 }, HELD_STRENGTH)
+    sheet.shared("heldFar", "Handheld strength", "Kekuatan goyangan", same_number(s, ids) { c => c.params.number("held.strength") ?? 1.0 }, HELD_STRENGTH)
     if ids.any({ id => if s.clip(id) is .Some(c) { shows_edges(p, s, c) } else { false } }) { sheet.button("heldFill", "Zoom in to hide the edges", "Perbesar supaya tepinya hilang", true) }
 }

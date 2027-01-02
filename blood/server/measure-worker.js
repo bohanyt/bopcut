@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { parentPort, workerData } from "node:worker_threads";
 import { isWanted, measure, SOON } from "../web/measure/jobs.js";
 import { smallSize } from "../web/measure/small.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { shownOf } from "./shown.js";
 
 const { kind, path, wishes, ffmpeg, ffprobe } = workerData;
@@ -50,7 +51,7 @@ class Film {
 		// FFmpeg says the time of each picture beside them, in millionths of a second of the file's own clock.
 		const filter = [`scale=${width}:${height}:flags=area`, `format=${isColour ? "yuv444p16le" : "yuv420p16le,extractplanes=y"}`, "settb=1/1000000", "showinfo=checksum=0"].join();
 		const seek = Math.max(0, from - EARLIER);
-		const child = spawn(ffmpeg, ["-hide_banner", "-nostdin", "-nostats", "-seek_timestamp", "1", "-noaccurate_seek", "-ss", seek.toFixed(6), "-copyts", "-i", path, "-map", "0:v:0", "-vf", filter, "-fps_mode", "passthrough", "-f", "rawvideo", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+		const child = spawn(ffmpeg, ["-hide_banner", "-nostdin", "-nostats", "-seek_timestamp", "1", "-noaccurate_seek", "-ss", seek.toFixed(6), "-copyts", ...ONLY_MEDIA, "-i", path, "-map", "0:v:0", "-vf", filter, "-fps_mode", "passthrough", "-f", "rawvideo", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 		reading.add(child);
 		const times = [];
 		let line = "";

@@ -13,6 +13,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { faultsOf } from "../lib/faults.mjs";
 
 const [, , at, media, pictures] = process.argv;
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
@@ -86,49 +87,7 @@ const becomes = async (what, condition, given = null, timeout = 15000) =>
 		throw Error(`waited for: ${what}. The page says "${await note()}"`);
 	});
 
-/** What is wrong with the controls that are in view, as far as it can be counted. */
-const faults = () =>
-	page.evaluate((tongue) => {
-		const out = [];
-		const shown = [...document.querySelectorAll("button, input, select, textarea, .label, .name, .text, .side, h2, h3, p, a, li")].filter((one) => {
-			if (one.closest("#access") || !one.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-			const { width, height } = one.getBoundingClientRect();
-			return width > 1 && height > 1;
-		});
-		const named = (one) => (one.ariaLabel || one.textContent || one.placeholder || one.localName).trim().replace(/\s+/g, " ").slice(0, 50);
-		const inPanel = (one) => one.closest(".panel, .list, .lines, #tabs, #title, .inside, ul");
-		for (const one of shown) {
-			const box = one.getBoundingClientRect();
-			const words = one.matches(".label, .name, .text, .side, h2, h3, p, a") && !one.children.length;
-			if (words && one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== "inline") out.push(`cut off: "${named(one)}"`);
-			if (!inPanel(one) && (box.left < -1 || box.top < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1)) out.push(`outside the window: "${named(one)}"`);
-		}
-		// Two controls that lie on one place.
-		const controls = shown.filter((one) => one.matches("button, input, select") && !one.closest("#menu, dialog, [popover]"));
-		const topmost = document.querySelector("dialog[open], #menu:not([hidden]), #trimmer:not([hidden]), .aside:not([hidden])");
-		if (!topmost)
-			for (const one of controls) {
-				const { x, y, width, height } = one.getBoundingClientRect();
-				const holder = inPanel(one)?.getBoundingClientRect();
-				const [px, py] = [x + width / 2, y + height / 2];
-				if (holder && (py < holder.top || py > holder.bottom || px < holder.left || px > holder.right)) continue;
-				const over = document.elementFromPoint(px, py);
-				if (over && over !== one && !one.contains(over) && !over.contains(one) && !(over.closest("label") && over.closest("label").contains(one))) out.push(`covered: "${named(one)}" by ${over.id || over.className || over.localName} "${named(over)}"`);
-			}
-		if (tongue === "id") {
-			// Words that are English beyond doubt.
-			const english = /\b(the|and|with|your|this|that|from|here|file|files|add|open|close|delete|sound|sounds|speed|text|keep|show|more|settings|none|size|name|search|voice|not|quality|animation|position|nothing)\b/i;
-			const same = /^(file|speed|text|Text styles|Drop shadow|Position|Sound effects?)$/i;
-			// Files and what is in the film have their own names.
-			const own = /\.(mp4|mp3|jpg|gif)\b|MY FIRST SHORT/;
-			for (const one of shown) {
-				if (one.children.length || one.closest(".tile, #stage, #projects li, #settings #details")) continue;
-				const words = named(one);
-				if (english.test(words) && !same.test(words) && !own.test(words) && !/[a-z]\.(mp4|mp3)/.test(words)) out.push(`English: "${words}"`);
-			}
-		}
-		return [...new Set(out)];
-	}, tongue);
+const faults = () => faultsOf(page, tongue);
 
 // What a person does --------------------------------------------------------------------------------
 
@@ -165,12 +124,16 @@ const key = (name) => page.keyboard.press(name);
 const isOwn = process.env.STYLE === "bopcut";
 const [SPLIT, CUT_RIGHT] = isOwn ? ["s", "e"] : ["Control+Shift+b", "w"];
 const PLACES = { Scenes: ["AI", "AI"], Captions: ["Text", "Teks"], Transitions: ["Effects", "Efek"], Shapes: ["Media", "Media"], Text: ["Text", "Teks"], Media: ["Media", "Media"] };
+/** CapCut's style has these as tabs of their own. */
+const AS_CAPCUT = { Captions: ["Captions", "Caption"], Shapes: ["Stickers", "Stiker"] };
 /** Opens a tab of the bin. */
 async function openTab(english, indonesian = english) {
 	// Two styles have the transitions as a tab of their own.
 	if (!isOwn && english === "Transitions") return press(t(english, indonesian), "#tabs");
-	await press(t(...PLACES[english]), "#tabs");
+	await press(t(...((!isOwn && AS_CAPCUT[english]) || PLACES[english])), "#tabs");
 	await page.waitForTimeout(150);
+	// A place with one part has no names over it.
+	if (!isOwn && !(await page.locator("#bin-places").isVisible())) return;
 	await press(t(english, indonesian), "#bin-places");
 }
 
