@@ -50,7 +50,8 @@ export function cutter(each) {
 	let rest = Buffer.alloc(0);
 	let looked = 0;
 	const give = (bytes) => {
-		// The mark itself is no part of the picture.
+		// What begins with no mark is no picture, and the mark itself is no part of one.
+		if (![0, 1].includes(bytes.indexOf(BEGINS))) return;
 		const from = bytes.indexOf(START, 4);
 		if (from < 0) return;
 		const picture = bytes.subarray(bytes[from - 1] === 0 && from > 5 ? from - 1 : from);

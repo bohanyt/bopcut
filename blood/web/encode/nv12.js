@@ -28,7 +28,7 @@ fn byteAt(at: u32) -> u32 {
 fn main(@builtin(global_invocation_id) id: vec3u) {
 	let at = id.x * 4;
 	if (id.x >= arrayLength(&bytes)) { return; }
-	bytes[id.x] = byteAt(at) | byteAt(at + 1) << 8 | byteAt(at + 2) << 16 | byteAt(at + 3) << 24;
+	bytes[id.x] = byteAt(at) | (byteAt(at + 1) << 8) | (byteAt(at + 2) << 16) | (byteAt(at + 3) << 24);
 }
 `;
 

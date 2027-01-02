@@ -218,7 +218,7 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 		throw signal?.aborted ? stopped(signal) : e;
 	}
 	await out?.close();
-	progress?.(1);
+	progress?.(1, card?.by ?? "");
 	const bytes = out ? null : new Uint8Array(whole.target.buffer);
 	return { bytes, type: whole.type, size: out?.size ?? bytes.byteLength, frames: total, seconds: total / fps, picture: kinds.picture, sound: hasSound ? kinds.sound : null, by: card?.by ?? "", times, notes };
 }
