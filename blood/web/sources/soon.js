@@ -31,7 +31,7 @@ export class Soon {
 
 	/**
 	 * Before a look at a frame: `said` is its `castOf`, `plan` has `fresh`, the words of what is new in it, `isNear`, whether
-	 * its files may be opened, and `works`, what was begun for it. `early`: ticks its clips may have run by then.
+	 * its files may be opened, `works`, what was begun for it, and `isBehind(words)`, whether a plan before it makes these. `early`: ticks its clips may have run by then.
 	 */
 	look(said, plan, early) {
 		[this.#said, this.#plan, this.#early] = [said, plan, early];
@@ -69,7 +69,7 @@ export class Soon {
 		if (this.did) return;
 		const name = this.#said.get(read);
 		const { works } = this.#plan;
-		if (!works.has(name)) works.set(name, {});
+		if (!works.has(name)) works.set(name, { isBehind: this.#plan.isBehind });
 		const work = works.get(name);
 		const said = make(work);
 		if (said === "more") [this.did, this.what] = [true, `3D ${work.said ?? ""}`];

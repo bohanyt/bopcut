@@ -331,8 +331,8 @@ export class Space3d {
 	}
 
 	/**
-	 * Gets a layer ready that stands alone and shows soon, one step for each call. `work` is an empty object at first, kept by
-	 * who calls. Answers "more" when a step was done, "waits" when it waits for something (`work.isReady()` says when it is
+	 * Gets a layer ready that stands alone and shows soon, one step for each call. `work` is kept by who calls, and has nothing at first but
+	 * `isBehind(words)`, which may be missing: whether these words of 3D are made for an earlier moment now. Answers "more" when a step was done, "waits" when it waits for something (`work.isReady()` says when it is
 	 * there, or `changed` is called), or "done".
 	 */
 	soonLayer(layer, frame, scale, work) {
@@ -347,6 +347,7 @@ export class Space3d {
 			this.#roomFor(`model ${layer.clip}`, width, height);
 			return "done";
 		}
+		if (!work.round && isMadeBefore(work, [words])) return "waits";
 		work.round ??= { words: [words], state: {} };
 		return this.#goOn(work, `model ${layer.clip}`, [width, height], [model], () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: null, turns }));
 	}
@@ -398,7 +399,9 @@ export class Space3d {
 				if (!this.#showing.has(within)) this.#roomFor(`space ${within}`, width, height);
 				return this.#sendCards(work, space);
 			}
-			work.round = { words: lacking.map(({ words }) => words), names: new Set(thingsFor(lacking, space.things).map(({ name }) => name)), state: {} };
+			const words = lacking.map((each) => each.words);
+			if (isMadeBefore(work, words)) return "waits";
+			work.round = { words, names: new Set(thingsFor(lacking, space.things).map(({ name }) => name)), state: {} };
 		}
 		const { round } = work;
 		space.hasCaster = hasCaster(space.things);
@@ -736,6 +739,13 @@ export class Space3d {
 const aloneOf = ({ nth, settings, width, height }, turns) => `alone ${width}x${height} ${wordsOf(nth, settings)} ${settings.shadow.mode} ${settings.background.mode} ${turns ? "moving" : ""}`;
 
 const newEntry = () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } });
+
+/** Whether all these words are made for a moment before that of `work`, which waits for it then. */
+function isMadeBefore(work, words) {
+	if (!work.isBehind?.(words)) return false;
+	work.isReady = () => !work.isBehind(words);
+	return true;
+}
 
 /** The picture of a flat clip for which only its card is got ready. */
 const ONE_POINT = { take: () => ({ data: new Uint8Array(4), width: 1, height: 1 }), version: "one point", used() {} };
