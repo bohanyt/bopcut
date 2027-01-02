@@ -127,6 +127,15 @@ export function person(page, { tongue, pictures }) {
 				}
 				return best;
 			}, { name: clip.name, from: clip.startTime / S });
+			// Its middle has to be seen: below the ruler and above the lower edge.
+			const middle = found ? found.y + found.height / 2 : 0;
+			const hides = !found || found.off >= 0.2 ? null : middle < bar.y + bar.height + 46 ? -60 : middle > page.viewportSize().height - 26 ? 60 : 0;
+			if (hides) {
+				await page.mouse.move(...over);
+				await page.mouse.wheel(0, hides);
+				await wait(150);
+				continue;
+			}
 			if (found && found.off < 0.2 && found.width >= 14) {
 				const from = await page.evaluate(() => document.querySelector("#bar").getBoundingClientRect().x + 146);
 				const [left, right] = [Math.max(found.x, from), Math.min(found.x + found.width, page.viewportSize().width)];

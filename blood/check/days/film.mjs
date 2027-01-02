@@ -2,8 +2,7 @@
 // and picture from the same second of the recording.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { clipsOf, S, sceneOf } from "./person.mjs";
-import { apart } from "./person.mjs";
+import { apart, clipsOf, S, sceneOf } from "./person.mjs";
 import { colourAt, speaksAt, strength, toneAt, tones } from "./signs.mjs";
 
 const run = (program, args) => execFileSync(program, args, { maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"] });
@@ -46,7 +45,7 @@ export function filmIs({ file, project, long, moments, seen, pictures, number })
 		if (found[0][1] < 0.002) silent++;
 		if (found[0][0] !== toneAt(second)) wrong.push(`at ${at.toFixed(2)} s one hears ${found[0][0]} Hz, and second ${second} of the recording has ${toneAt(second)}`);
 		else heard++;
-		if (all.some((one) => one.id !== clip.id && one.type !== "audio" && one.type !== "text" && one.startTime < (at + 0.3) * S && one.startTime + one.duration > at * S)) continue;
+		if (all.some((one) => one.id !== clip.id && one.type !== "audio" && !one.caption && one.startTime < (at + 0.3) * S && one.startTime + one.duration > at * S)) continue;
 		if (clip.effects?.length || clip.animations?.["transform.positionX"] || (clip.params.opacity ?? 1) < 1) continue;
 		const [r, g, b] = run("ffmpeg", ["-v", "error", "-nostdin", "-ss", String(at), "-i", file, "-frames:v", "1", "-vf", "crop=8:8,scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
 		const wanted = colourAt(second);
