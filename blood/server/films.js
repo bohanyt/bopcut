@@ -72,8 +72,9 @@ export class Films {
 		this.at = "";
 	}
 
+	/** Whether a film is made. Moments to look at are none: nobody waits for a file of theirs. */
 	get busy() {
-		return this.#jobs.size > 0;
+		return [...this.#jobs.values()].some(({ plan }) => plan.as !== "shots");
 	}
 
 	/**

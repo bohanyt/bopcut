@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Agents } from "../agents.js";
 import { Films, filmsHandler, ownBrowser, shownFilm } from "../films.js";
 import { clearHidden, openHidden } from "../hidden.js";
-import { makeHost, makeRooms, REAL, soon, tempRoot } from "./setup.mjs";
+import { makeHost, makeRooms, REAL, sleep, soon, tempRoot } from "./setup.mjs";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const PLAN = { as: "mp4", file: "Trip.mp4", scene: "s", from: 0, to: 4, fps: [30, 1], width: 1080, height: 1920, sound: {} };
@@ -96,7 +96,11 @@ test("what goes wrong is told, with what to do", async (t) => {
 	assert.match(await fails((ask) => ask(), { quiet: 10 }), /^The page that made the film stopped answering/);
 	assert.match(await fails(() => {}, { browser: [], takes: 10 }), /^No Chrome or Edge was found on this computer, and the project is open in no page\. Ask the person/);
 	const { films } = await site(t, () => {}, { browser: [], takes: 10 });
-	await assert.rejects(films.shots({ ...ASKED, at: [1], width: 100, height: 200 }), /nobody can draw the film\. Ask the person to open the project in the editor, then send this again\.$/);
+	// Moments to look at are no export, and who closes the window is not told of one.
+	const looked = films.shots({ ...ASKED, at: [1], width: 100, height: 200 });
+	await sleep(20);
+	assert.equal(films.busy, false);
+	await assert.rejects(looked, /nobody can draw the film\. Ask the person to open the project in the editor, then send this again\.$/);
 	// A server without pages has nobody to make one.
 	assert.throws(() => new Films({ root: "x", browser: ["a"] }).make(ASKED), /No page can be opened from here/);
 });
