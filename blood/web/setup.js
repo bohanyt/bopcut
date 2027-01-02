@@ -4,7 +4,7 @@ import { askOlder, chooseOlder } from "./older.js";
 import { inWords } from "./refusals.js";
 import { whereKeys } from "./speech/key.js";
 import { sign } from "./signs.js";
-import { aboutOf, bringTools, toolsNow, withTool } from "./tools.js";
+import { aboutOf, bringTools, toolsNow, usedFor, withTool } from "./tools.js";
 import { say } from "./words.js";
 
 const make = (tag, properties = {}, ...inside) => {
@@ -48,7 +48,7 @@ function row(isThere, name, about, ...does) {
 
 function toolRow(tool, again) {
 	if (tool.here) return row(true, tool.name, say("Ready", "Siap"));
-	if (!tool.can) return row(false, tool.name, `${aboutOf(tool)}. ${say("It is not on this computer.", "Belum ada di komputer ini.")}`);
+	if (!tool.can) return row(false, tool.name, `${usedFor(tool)}. ${say("Not on this computer.", "Belum ada di komputer ini.")}`);
 	const get = button(say("Get it", "Ambil"), async () => {
 		get.disabled = true;
 		const why = await bringTools([tool], (share) => (get.textContent = `${Math.floor(share * 100)}%`));

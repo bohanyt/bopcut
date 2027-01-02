@@ -451,7 +451,7 @@ async function tellNeeds() {
 
 // By this name, not "localhost": the server listens there and nowhere else.
 const connect = (className) => {
-	const button = make("button", { type: "button", id: "ai", className, textContent: say("Let an AI edit too", "Biar AI ikut mengedit") });
+	const button = make("button", { type: "button", id: "ai", className, textContent: say("Connect your AI", "Hubungkan AI kamu") });
 	button.addEventListener("click", () => showConnect(`http://127.0.0.1:${location.port}`));
 	return button;
 };
