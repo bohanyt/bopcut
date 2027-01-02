@@ -18,4 +18,5 @@ green native rules 63s
 green subject daily-film 78s
 green server on the stand-in 99s
 green host 25s
+green subject scrub 62s
 note not run here, though their files changed: blood-beside, blood-fonts
