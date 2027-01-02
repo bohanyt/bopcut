@@ -2,6 +2,7 @@
 import { equal } from "../lib/checks.mjs";
 import { FILM, FLOOR, SIDE, SOUND, TITLES } from "../lib/page.mjs";
 import { big, clip, manyTracks, NESTED, SAMPLE, simple, track, video } from "../lib/project.mjs";
+import { scroll } from "./many.mjs";
 
 export const seconds = 150;
 
@@ -213,43 +214,82 @@ export default async function (page, check) {
 		equal(await selected(), 0, "selected after Escape");
 		return `${((then.scroll - first.scroll) / 120000).toFixed(1)} s in 0.7 s`;
 	});
-	await check("over hundreds of clips it stays fast, and so does what comes after", async () => {
-		await page.openProject(big(3000));
-		await page.look("all");
-		// 1,600 seconds at half a point each: every clip is in view.
-		await tab.mouse.move(SIDE + 860, 620);
+	/** Pulls a box from `from` to `to` in 120 pictures of the screen, and leaves it there. */
+	const pull = async (from, to) => {
+		await tab.mouse.move(...from);
 		await tab.mouse.down();
 		await tab.evaluate(watchFrames);
-		await tab.evaluate(async ([from, to, y0, y1]) => {
+		await tab.evaluate(async ([from, to]) => {
 			const surface = document.getElementById("surface");
 			for (let i = 1; i <= 120; i++) {
 				await new Promise(requestAnimationFrame);
 				// There, back a little, and on, as a hand does.
 				const way = (i + 8 * Math.sin(i / 6)) / 120;
-				surface.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, isPrimary: true, pointerId: 1, buttons: 1, clientX: from + (to - from) * way, clientY: y0 + (y1 - y0) * way }));
+				const [clientX, clientY] = from.map((v, k) => v + (to[k] - v) * way);
+				surface.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, isPrimary: true, pointerId: 1, buttons: 1, clientX, clientY }));
 			}
 			await new Promise(requestAnimationFrame);
-		}, [SIDE + 860, SIDE + 660, 620, TITLES]);
-		const pulled = await tab.evaluate(() => framesSeen());
-		await tab.mouse.move(SIDE + 660, TITLES);
+		}, [from, to]);
+		const seen = await tab.evaluate(() => framesSeen());
+		await tab.mouse.move(...to);
 		await page.wait();
+		return seen;
+	};
+	/** What one picture of it is made of: the message, the frame of the interface, drawing it, and what the page does then. */
+	const parts = (to) =>
+		tab.evaluate(async ([x, y]) => {
+			const { stepAlone, tell } = await import("./bridge.js");
+			const { redraw } = await import("./draw/renderer.js");
+			const spent = [0, 0, 0, 0];
+			const time = async (k, call) => {
+				const began = performance.now();
+				const got = await call();
+				spent[k] += performance.now() - began;
+				return got;
+			};
+			for (let i = 0; i < 20; i++) {
+				await new Promise(requestAnimationFrame);
+				await time(0, () => void tell({ kind: "lasso", x: x + 20 * (i % 2), y, ms: 0 }));
+				const began = performance.now();
+				const frame = stepAlone();
+				spent[1] += performance.now() - began;
+				const then = performance.now();
+				redraw(frame, false);
+				spent[2] += performance.now() - then;
+				await time(3, () => Promise.resolve());
+			}
+			return ["message", "frame", "drawing", "page"].map((name, k) => `${name} ${(spent[k] / 20).toFixed(1)}`).join(", ");
+		}, to);
+	const line = (many, { count, work, between }) => `${many} clips, ${count} pictures: work ${told(work)} ms, between them ${told(between)} ms (middle / 95% / worst)`;
+
+	await check("pulled over 500 of 600 clips it stays as fast as the screen", async () => {
+		await page.openProject(big(600));
+		const to = [SIDE + 60, TITLES];
+		const pulled = await pull([SIDE + 700, 620], to);
+		const many = await selected();
+		await page.look("fast");
+		const made = await parts(to);
+		await tab.mouse.up();
+		if (many < 500) throw Error(`only ${many} clips`);
+		const text = `${line(many, pulled)}; ${made}`;
+		console.log(`  ${text}`);
+		if (pulled.work[0] > 16.7) throw Error(text);
+		return text;
+	});
+	await check("with 3,000 clips in view it works too, and what comes after is quick", async () => {
+		await page.openProject(big(3000));
+		// 1,600 seconds at half a point each: every clip is in view.
+		const to = [SIDE + 660, TITLES];
+		const pulled = await pull([SIDE + 860, 620], to);
 		const many = await selected();
 		if (many < 500) throw Error(`only ${many} clips`);
 		await page.look("many");
+		const made = await parts(to);
 		await tab.evaluate(timeNext, "pointerup");
 		await tab.mouse.up();
 		await page.wait(400);
 		equal(await selected(), many, "selected after it was let go");
 		const release = await tab.evaluate(() => window.kept);
-		const where = await tab.evaluate(() => {
-			const { scene, picked } = editor.where();
-			const spent = (name, more) => {
-				const began = performance.now();
-				editor.host().message(name, { scene, clips: picked, at: 1200000, lang: "en", ...more });
-				return performance.now() - began;
-			};
-			return ["place", "sound", "looks", "animation", "text", "shapes", "model", "moments", "cutout"].map((name) => `${name} ${spent(`${name}.panel`, { place: "settings" }).toFixed(0)}`).join(", ");
-		});
 		const going = await tab.evaluate(() => {
 			const { scene } = editor.where();
 			const began = performance.now();
@@ -264,27 +304,29 @@ export default async function (page, check) {
 			return performance.now() - began;
 		});
 		await page.wait(300);
-		const left = (await report()).clips;
-		equal(left, 3000 - many, "clips after Delete");
+		equal((await report()).clips, 3000 - many, "clips after Delete");
 		await page.key("Control+z");
 		equal((await report()).clips, 3000, "clips after undo");
 		// All of them held and moved, as one.
-		await page.drag([SIDE + 860, 620], [SIDE + 660, TITLES]);
-		const [px, py] = [SIDE + 760, FILM];
-		await tab.mouse.move(px, py);
+		await page.drag([SIDE + 860, 620], to);
+		const [x, y] = [SIDE + 760, FILM];
+		await tab.mouse.move(x, y);
 		await tab.mouse.down();
-		await tab.mouse.move(px + 30, py);
+		await tab.mouse.move(x + 30, y);
 		await tab.evaluate(timeNext, "pointermove");
-		await tab.mouse.move(px + 40, py);
+		await tab.mouse.move(x + 40, y);
 		const held = await tab.evaluate(() => window.kept);
-		const went = (await report()).selected;
+		equal(await selected(), many, "held clips");
 		await page.key("Escape");
 		await tab.mouse.up();
 		await page.wait(300);
-		const line = `${many} clips, ${pulled.count} frames: work ${told(pulled.work)} ms, between frames ${told(pulled.between)} ms (middle / 95% / worst); let go ${release.toFixed(0)} ms (${where}); a move of the playhead ${going.toFixed(0)} ms; Delete ${deleted.toFixed(0)} ms; a move of ${went} held clips ${held.toFixed(0)} ms`;
-		console.log(`  ${line}`);
-		if (pulled.work[0] > 25) throw Error(line);
-		return line;
+		const text = `${line(many, pulled)}; ${made}; let go ${release.toFixed(0)} ms, a move of the playhead ${going.toFixed(0)}, Delete ${deleted.toFixed(0)}, a move of all of them ${held.toFixed(0)}`;
+		// The same view while it scrolls, with the same clips to draw.
+		const scrolls = await tab.evaluate(scroll, [600, FILM]);
+		console.log(`  ${text}; scrolling there: ${scrolls}`);
+		const usual = Number(/work ([\d.]+)/.exec(scrolls)[1]);
+		if (pulled.work[0] > 2 * usual + 10) throw Error(`${text}; scrolling there: ${scrolls}`);
+		return text;
 	});
 	await check("no errors in the tab", () => page.noErrors());
 }
