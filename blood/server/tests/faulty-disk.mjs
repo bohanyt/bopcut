@@ -97,6 +97,10 @@ export function faultyDisk(real) {
 		keepAs(from, to) {
 			return op("keep", to, () => real.keepAs(from, to));
 		},
+		async changed(path) {
+			alive();
+			return real.changed(path);
+		},
 		async isThere(path) {
 			alive();
 			return real.isThere(path);

@@ -5,10 +5,13 @@
 // server holds no handle, and a rename is never in the way of an open file.
 
 import { existsSync } from "node:fs";
-import { copyFile, link, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
+import { copyFile, link, mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 
 /** What a file system says that has no second name for a file. */
-const NO_LINKS = new Set(["EPERM", "ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EACCES"]);
+const NO_LINKS = new Set(["EPERM", "ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EXDEV", "EACCES", "EISDIR", "EMLINK"]);
+
+/** Whether a failure says that, and no other name can be given here: then a copy is made. */
+export const hasNoLinks = (error) => NO_LINKS.has(error?.code);
 
 /** How long a rename waits between its tries, in ms: 1.6 s in all. */
 const TRIES = [20, 50, 100, 200, 400, 800];
@@ -66,7 +69,7 @@ export const disk = {
 			return true;
 		} catch (error) {
 			if (error.code === "EEXIST") return false;
-			if (!NO_LINKS.has(error.code)) throw error;
+			if (!hasNoLinks(error)) throw error;
 		} finally {
 			await rm(draft, { force: true }).catch(() => {});
 		}
@@ -119,17 +122,32 @@ export const disk = {
 		await renameSoon(from, to);
 	},
 
-	/** Gives the bytes of a file a second name, in place of what had it. What is put in the first one's place later is no change of this one. */
+	/**
+	 * Gives the bytes of a file a second name, in place of what had it. What is put in the first one's place later is no
+	 * change of this one. It is a help and never waited for: when another program holds the old one, it fails at once.
+	 */
 	async keepAs(from, to) {
 		const beside = `${to}.new`;
 		await rm(beside, { force: true });
 		try {
 			await link(from, beside);
 		} catch (error) {
-			if (!NO_LINKS.has(error.code)) throw error;
+			if (!hasNoLinks(error)) throw error;
 			await copyFile(from, beside);
+			const file = await open(beside, "r+");
+			await file.sync().finally(() => file.close());
 		}
-		await renameSoon(beside, to);
+		try {
+			await rename(beside, to);
+		} catch (error) {
+			await rm(beside, { force: true }).catch(() => {});
+			throw error;
+		}
+	},
+
+	/** When a file was written last, in milliseconds since 1970. 0 when it is not there. */
+	async changed(path) {
+		return (await stat(path).catch(() => null))?.mtimeMs ?? 0;
 	},
 
 	/** No error when it is not there. */

@@ -15,7 +15,7 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { whoOf } from "../web/host/host.js";
-import { failure, toBytes } from "../web/host/message.js";
+import { failure, idsIn, spokenOf, TAKEN, toBytes, toText } from "../web/host/message.js";
 import { disk as realDisk, renameSoon, whyNotWritten } from "./disk.js";
 import { FORMAT } from "./format.js";
 import { Lock } from "./lock.js";
@@ -24,7 +24,7 @@ import { isNewer, isProject, makeProject, Store } from "./store.js";
 import { Versions } from "./versions.js";
 
 const HELD = "Your changes stay in this window and are written as soon as that works again.";
-const REFUSALS_KEPT = 32;
+const REFUSALS_KEPT = 256;
 
 const later = (run, after) => {
 	const timer = setTimeout(run, after);
@@ -36,6 +36,18 @@ function sameBytes(a, b) {
 	if (a.length !== b.length) return false;
 	for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
 	return true;
+}
+
+/**
+ * A step put something in under an id that somebody else gave first, so it was refused. Until its writer heard of that,
+ * the steps it makes speak of its own clip by that id, and here it is the other one's: `clashes` has those ids by the
+ * writer, and the number of the step up to which it did not hear of them.
+ */
+function noteClash(clashes, host, bytes, answer) {
+	if (answer.answer !== "refused" || !TAKEN.test(answer.why ?? "")) return;
+	const { writer, edits } = JSON.parse(toText(bytes));
+	const ids = idsIn(edits);
+	if (ids.length) clashes.set(writer, { ids: new Set([...(clashes.get(writer)?.ids ?? []), ...ids]), until: host.state().last });
 }
 
 export class Room {
@@ -54,6 +66,8 @@ export class Room {
 	saves = 0;
 
 	#owed = [];
+	/** See `noteClash`. */
+	#clashes;
 	/** The save of a file that was put right or that an older version wrote, until the first step. `old`: what that one wrote. */
 	#right = null;
 	#working = null;
@@ -65,7 +79,8 @@ export class Room {
 	#retryTimer = null;
 	#closeTimer = null;
 
-	constructor({ id, host, store, opened, place, build, options, onClose, versions }) {
+	constructor({ id, host, store, opened, place, build, options, onClose, versions, clashes }) {
+		this.#clashes = clashes;
 		this.onClose = onClose;
 		this.versions = versions;
 		this.id = id;
@@ -106,25 +121,22 @@ export class Room {
 		const repaired = first.ok && !sameBytes(first.text, opened.text);
 		const isOlder = opened.format < options.format;
 		let place = host.journal.place;
+		const clashes = new Map();
 		for (const record of opened.records) {
-			const done =
-				record.k === "step"
-					? host.propose(record.body)
-					: record.k === "pass"
-						? host.pass(record.writer, record.seq)
-						: { ok: true };
+			const done = played(host, record);
+			if (record.k === "step" && done.ok) noteClash(clashes, host, record.body, done);
 			if (!done.ok) {
 				host.dispose();
 				await store.close();
 				throw new Refusal("broken", `The step log of this project can't be played: ${done.why}`);
 			}
 		}
-		if (!repaired && !isOlder) return new Room({ id, host, store, opened, place, build, options, onClose, versions });
+		if (!repaired && !isOlder) return new Room({ id, host, store, opened, place, build, options, onClose, versions, clashes });
 		// Somebody who only looks at a project does not change its file. The text that was put right
 		// waits, and goes to the disk just before the first step does.
 		const right = host.save({ length: true });
 		place = right.place;
-		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose, versions });
+		const room = new Room({ id, host, store, opened: { ...opened, records: [] }, place, build, options, onClose, versions, clashes });
 		room.#right = { ...right, old: isOlder ? { text: opened.text, format: opened.format } : null };
 		return room;
 	}
@@ -138,24 +150,28 @@ export class Room {
 		try {
 			if (host.ready) await host.ready;
 			const before = await store.before();
-			let text = null;
-			let back = "";
+			/** What the pair gives: `{ text, at, isNow, isWhole }`. `isNow`: the log of now goes on from it. */
+			let pair = null;
 			if (before && host.open(before.text, { as: "log", last: before.last, answered: before.answered }).ok) {
-				let { isAll } = before;
-				for (const { last, records } of before.parts) {
-					if (host.state().last !== last) continue;
-					isAll = records.every((record) => (record.k === "step" ? host.propose(record.body) : record.k === "pass" ? host.pass(record.writer, record.seq) : { ok: true }).ok) && isAll;
+				let [isNow, isWhole] = [false, true];
+				for (const part of before.parts) {
+					if (host.state().last !== part.last) continue;
+					isWhole = part.records.every((record) => played(host, record).ok) && !part.isCut && isWhole;
+					isNow ||= part.isNow;
 				}
 				const saved = host.broken ? { ok: false } : host.save({ length: true });
-				if (saved.ok) [text, back] = [saved.text, isAll ? "Everything in it is back." : "It is back as it was saved last."];
+				if (saved.ok) pair = { text: saved.text, at: before.at, isNow, isWhole };
 			}
-			if (!text) {
-				const found = newestThatOpens(makeHost, versions, id);
-				if (!found) return "";
-				[text, back] = [found.text, `This is the version of ${found.at.slice(0, 16).replace("T", " ")} (UTC).`];
-			}
-			const aside = await store.replace(damaged, text);
-			return `The project's file was ${aside ? "damaged" : "gone"}. ${back}${aside ? ` The damaged file is kept as ${aside}.` : ""}`;
+			// A version of the editor that knows of no pair may have saved since: then the newest of all there is counts.
+			const version = pair?.isNow ? null : newestThatOpens(makeHost, versions, id);
+			if (!pair && !version) return "";
+			const isVersion = !pair || (!!version && Date.parse(version.at) > pair.at);
+			const isAll = !isVersion && pair.isNow && pair.isWhole;
+			const at = isVersion ? version.at : new Date(pair.at).toISOString();
+			const back = isAll ? "Everything in it is back." : !isVersion && pair.isNow ? "It is back as it was saved last." : `This is the version of ${at.slice(0, 16).replace("T", " ")} (UTC).`;
+			const { aside, log } = await store.replace(damaged, isVersion ? version.text : pair.text, { isAll });
+			if (aside) return `The project's file was damaged. ${back} The damaged file is kept as ${aside}${log && `, the changes since then as ${log}`}.`;
+			return `The project's file was gone. ${back}${log && ` The changes since then are kept as ${log}.`}`;
 		} catch (error) {
 			await store.close();
 			if (error?.name === "Refusal") throw error;
@@ -199,7 +215,8 @@ export class Room {
 		if (this.closing) return Promise.resolve(failure("again", "This project is closing here: ask again."));
 		this.touch();
 		const bytes = toBytes(step);
-		const answer = this.host.propose(bytes);
+		const clash = this.#clashes.size ? this.#clashOf(bytes) : null;
+		const answer = clash ?? this.host.propose(bytes);
 		if (this.host.broken) {
 			this.#fail();
 			return Promise.resolve(failure("again", "The project is loaded again here: ask again."));
@@ -209,13 +226,31 @@ export class Room {
 		// A step nobody could read changed nothing.
 		if (!who) return Promise.resolve(answer);
 		// A step that made the module fail was left out there, and counts as answered.
-		const record = answer.trap
+		if (!clash) noteClash(this.#clashes, this.host, bytes, answer);
+		const record = answer.trap || clash
 			? { k: "pass", writer: who.writer, seq: who.seq }
 			: { k: "step", body: bytes };
 		return new Promise((resolve) => {
 			this.#owed.push({ record, answer, who, resolve });
 			this.#work();
 		});
+	}
+
+	/** The refusal of a step that speaks of a clip of its writer by an id which is somebody else's here (`noteClash`), or null. */
+	#clashOf(bytes) {
+		const who = whoOf(bytes);
+		const clash = who && this.#clashes.get(who.writer);
+		if (!clash) return null;
+		const { base, edits } = JSON.parse(toText(bytes));
+		if (!(base < clash.until)) {
+			this.#clashes.delete(who.writer);
+			return null;
+		}
+		const id = spokenOf(edits, clash.ids);
+		const answered = this.host.state().answered.find(([name]) => name === who.writer)?.[1] ?? 0;
+		// One that comes again, or too early, is the module's to answer.
+		if (id === null || who.seq !== answered + 1 || !this.host.pass(who.writer, who.seq).ok) return null;
+		return { v: 1, ok: true, answer: "refused", why: `"${id}" is there already` };
 	}
 
 	/**
@@ -555,6 +590,9 @@ export class Room {
 }
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+
+/** Does again what a record of the log says. */
+const played = (host, record) => (record.k === "step" ? host.propose(record.body) : record.k === "pass" ? host.pass(record.writer, record.seq) : { ok: true });
 
 /** The newest earlier version (versions.js) that opens: `{ at, text }`, or null. */
 function newestThatOpens(makeHost, versions, id) {

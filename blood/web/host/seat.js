@@ -33,26 +33,14 @@
 
 import { whoOf } from "./host.js";
 import { keep, putBack, withoutThose } from "./keep.js";
-import { toBytes, toText } from "./message.js";
+import { idsIn, renamed, TAKEN, toBytes, toText } from "./message.js";
 
 const AWAY = "The server refused this step while this window could not hear it.";
 const LOST = "The connection to the server was lost. Your changes stay in this window.";
 const BACK = "The server is heard again. Nothing is lost.";
 
-/** What the log says when somebody else gave a new clip or track this id first. */
-const TAKEN = /^"([^"]+)" is there already$/;
-/** So often is a step done again under other ids: a clip and its track can both be taken. */
+/** So often is a step done again under other ids, when those are taken too. */
 const AGAIN = 4;
-
-/** The edits of a step with another id for what it put in as `id`, and for what is named after that. */
-function renamed(edits, id, to) {
-	const other = (value) => {
-		if (typeof value === "string") return value === id ? to : value.startsWith(`${id}:`) ? to + value.slice(id.length) : value;
-		if (Array.isArray(value)) return value.map(other);
-		return value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, other(one)])) : value;
-	};
-	return other(edits);
-}
 
 export class Seat {
 	/** Whether the seat hears the server now. */
@@ -87,6 +75,8 @@ export class Seat {
 	#kept = null;
 	/** The kept steps the server answered while no page was there, as `{ seq, step, isOut }`: with `isOut` the history has none of its own. */
 	#answeredAway = [];
+	/** What this writer put in under an id that somebody else gave first: its id now, by that one. */
+	#names = new Map();
 
 	/**
 	 * `mode`: "forced" for a person, "strict" for an agent. `onTell({ kind, why, label })` gets what
@@ -330,8 +320,9 @@ export class Seat {
 				for (const { seq, step, isOut } of this.#answeredAway) {
 					const kept = head.refused?.find((told) => told.seq === seq);
 					if (!kept || this.host.pending.has(seq)) continue;
-					const { label, undo, redo } = JSON.parse(toText(step));
+					const { label, edits, undo, redo } = JSON.parse(toText(step));
 					if (isOut && !undo && !redo) {
+						if (this.mode === "forced" && this.#again({ label, edits }, kept.why)) continue;
 						this.#tell({ kind: "refused", seq, label, why: kept.why ?? AWAY });
 						continue;
 					}
@@ -404,19 +395,23 @@ export class Seat {
 	}
 
 	/**
-	 * Two people put something in at the same moment, and it got the same id in both windows: the one that came later is
-	 * done again under an id of this writer. Answers whether it was that, and is done.
+	 * Two people put something in at the same moment, and it got the same id in both windows: the step that came later is
+	 * done again under ids of this writer, and so are its steps after that, which the log refuses for the same reason
+	 * (room.js): else they would change what the other one put in. Answers whether it was that, and is done.
 	 */
-	#again({ label, edits, undo, redo }, why) {
-		if (undo || redo || !Array.isArray(edits)) return false;
-		let says = why;
+	#again({ label, edits }, why) {
+		const [, other] = TAKEN.exec(why ?? "") ?? [];
+		if (!Array.isArray(edits) || !other) return false;
+		for (const id of idsIn(edits)) this.#names.set(id, `${id}-${this.writer}`);
+		// A page that loaded again has not heard of it: the name is the same.
+		if (!this.#names.has(other)) this.#names.set(other, `${other}-${this.writer}`);
 		for (let tries = 0; tries < AGAIN; tries += 1) {
-			const [, id] = TAKEN.exec(says ?? "") ?? [];
-			if (!id) return false;
-			edits = renamed(edits, id, `${id}-${this.writer}`);
-			const done = this.run(label, edits);
+			const done = this.run(label, renamed(edits, this.#names));
 			if (done.ok) return true;
-			says = done.why;
+			const [, taken] = TAKEN.exec(done.why ?? "") ?? [];
+			const mine = [...this.#names].filter(([, name]) => name === taken);
+			if (!mine.length) return false;
+			for (const [id, name] of mine) this.#names.set(id, `${name}-${this.writer}`);
 		}
 		return false;
 	}
