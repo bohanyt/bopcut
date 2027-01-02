@@ -876,7 +876,8 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 
 /* The earlier versions (versions.js). */
 #versions { width: 420px; }
-#versions ul { flex: 1; min-height: 60px; max-height: 50dvh; margin: 0; padding: var(--gap); overflow-y: auto; list-style: none; }
+/* As high before the list has come as with it: else a press on the button below would meet a version that moved there. */
+#versions ul { flex: 1 1 240px; min-height: 60px; max-height: 50dvh; margin: 0; padding: var(--gap); overflow-y: auto; list-style: none; }
 #versions li button:not(.signed, .key) { display: flex; align-items: center; gap: var(--edge); width: 100%; background: none; text-align: start; }
 #versions li button:not(.signed, .key):hover { background: var(--menu-hover); }
 #versions li .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }

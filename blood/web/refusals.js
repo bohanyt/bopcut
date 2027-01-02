@@ -323,6 +323,14 @@ const LINES = {
 	"\"{1}\": {2}": "\"{1}\": {2}",
 };
 
+/** What `project` says of a step that does not fit any more, with ids in it: for a person. */
+const CLASHES = [
+	[/^there is no (scene|track|clip|note|".*" on the clip)/, ["It is not there any more.", "Itu sudah tidak ada."]],
+	[/^(.+ changed in the meantime$|the step doesn't say what it replaces$|".*" is there already$)/, ["Somebody else changed it meanwhile.", "Sementara itu sudah diubah di tempat lain."]],
+	[/^(clip ".*" would lie on clip|the main track would )/, ["Another clip is there now.", "Sekarang ada klip lain di situ."]],
+];
+const clashIn = (line) => CLASHES.find(([pattern]) => pattern.test(line))?.[1];
+
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 let patterns = null;
 
@@ -338,7 +346,7 @@ export function indonesianOf(line) {
 		const found = pattern.exec(line);
 		if (found) return indonesian.replace(/\{(\d)\}/g, (_, at) => indonesianOf(found[at]) ?? found[at]);
 	}
-	return null;
+	return clashIn(line)?.[1] ?? null;
 }
 
 /** Lines that an agent reads as they are, and that speak of the person: here as one says it to them. */
@@ -350,7 +358,7 @@ const TO_THEM = {
 /** The server's line in the page's language. */
 export const inWords = (line) => {
 	if (typeof line !== "string") return line;
-	return document.documentElement.lang === "id" ? (indonesianOf(line) ?? line) : (TO_THEM[line] ?? line);
+	return document.documentElement.lang === "id" ? (indonesianOf(line) ?? line) : (TO_THEM[line] ?? clashIn(line)?.[0] ?? line);
 };
 
 /** A failure with the server's reason. */

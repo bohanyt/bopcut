@@ -74,8 +74,12 @@ export function versionsDialog(surface) {
 		if (dialog.open && !dialog.contains(document.activeElement)) save.focus();
 	};
 
+	let asked = 0;
 	async function fill() {
+		const mine = ++asked;
 		const { versions } = await ask();
+		// Another one was kept meanwhile, and a list with that comes.
+		if (mine !== asked) return;
 		const when = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
 		list.replaceChildren(
 			...versions.map((one) => {
@@ -120,7 +124,10 @@ export function versionsDialog(surface) {
 		close.ariaLabel = say("Close", "Tutup");
 		save.firstChild.textContent = say("Save this one", "Simpan yang ini");
 		list.replaceChildren();
+		line.textContent = "";
 		dialog.showModal();
-		tries(fill);
+		save.focus();
+		// The buttons can be pressed before the list is there.
+		fill().catch((error) => (line.textContent = error.message));
 	};
 }

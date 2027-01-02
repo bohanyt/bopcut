@@ -663,7 +663,7 @@ function hear(from, { kind, why: english, label, got }) {
 	// It stopped for good: another version, a project that is gone.
 	if (from.stopped) setTrouble(why);
 	const about = ABOUT_STEP[kind];
-	send({ kind: "note", text: about ? `"${label}" ${say(...about)}. ${why}` : why });
+	send({ kind: "note", text: about ? `${say(`"${label}"`, "Langkahmu")} ${say(...about)}. ${why}` : why });
 }
 
 function setTrouble(line) {

@@ -411,6 +411,62 @@ export default async function (page, check, { steps }) {
 		return `${result}, back after ${times.join(", ")} ms`;
 	});
 
+	await check("a step that is taken back after the connection was lost is said, in words for a person", async () => {
+		const wire = await page.tab.context().newCDPSession(page.tab);
+		const cut = (offline) => wire.send("Network.emulateNetworkConditions", { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+		await wire.send("Network.enable");
+		const { clips: before } = await page.report();
+		const since = [page, other, third].map((tab) => tab.errors.length);
+		await steps.stop();
+		for (const tab of [page, other]) await tab.until(() => document.getElementById("link"), "the line about the connection", 15000);
+		const was = await page.tab.evaluate(() => editor.projectText());
+		const mine = await page.clip("Reaction");
+		await page.chooseInMenu(mine.x + 20, "Hide", FILM);
+		if (was === (await page.tab.evaluate(() => editor.projectText()))) throw Error("nothing was changed without the server");
+		// Meanwhile somebody else deletes that clip, and is heard first.
+		await other.click((await other.clip("Reaction")).x + 20, FILM);
+		await other.key("Delete");
+		await cut(true);
+		await steps.start();
+		await clips(third, before - 1);
+		await cut(false);
+		await page.until(() => !document.getElementById("link"), "the line to go", 30000);
+		await page.wait(600);
+		const note = await page.tab.evaluate(() => document.querySelector("#note:not([hidden])")?.textContent ?? "");
+		[page, other, third].forEach((tab, i) => tab.errors.splice(since[i]));
+		await clips(page, before - 1);
+		await other.key("Control+z");
+		await clips(page, before);
+		equal(note, '"Hide" was taken back. It is not there any more.', "what the page says");
+		await wire.detach();
+		return note;
+	});
+
+	await check("a version can be kept before the list of them has come, and its button stays where it is", async () => {
+		const { tab } = page;
+		let go;
+		const held = new Promise((next) => (go = next));
+		const list = (url) => /\/versions\//.test(url.pathname);
+		const many = Array.from({ length: 6 }, (_, i) => ({ id: `v${i}`, at: new Date(Date.UTC(2027, 0, 2, 9, i)).toISOString(), kind: "saved" }));
+		const answer = async (route) => {
+			if (route.request().method() !== "GET") return route.continue();
+			await held;
+			await route.fulfill({ json: { ok: true, versions: many } });
+		};
+		await tab.route(list, answer);
+		await page.press("Project", "#head");
+		await page.press("Earlier versions", "#menu");
+		const top = () => tab.locator("#versions .go").boundingBox();
+		const before = await top();
+		await page.press("Save this one", "#versions");
+		go();
+		await tab.locator("#versions li button").first().waitFor({ timeout: 5000 });
+		equal(await tab.locator("#versions li button").count(), many.length, "versions in the list");
+		equal((await top()).y, before.y, "how low its button is");
+		await tab.unroute(list, answer);
+		await page.key("Escape");
+	});
+
 	await check("an earlier version is kept, and comes back in one step for everybody", async () => {
 		const { tab } = page;
 		const open = async () => {
