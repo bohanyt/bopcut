@@ -229,6 +229,8 @@ try {
 	await page.bringToFront();
 	await page.click('#bar [data-key="script"]');
 	await page.fill("#script textarea", "Nobody saved this yet.");
+	// The page tells the server of it in a moment, and this press comes from outside the browser, sooner than any hand.
+	await sleep(1000);
 	assert.deepEqual((await say({ take: third })).taking.waits, ["typed"]);
 	await sleep(1500);
 	assert.equal((await state()).id, second);
