@@ -41,3 +41,4 @@ red subject graphics 13s
     |   graphics took 6.0 s
     | 
     | 4 checks, 1 failed, 7 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green subject pictures 5s
