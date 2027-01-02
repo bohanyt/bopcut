@@ -62,3 +62,5 @@ green subject clips 6s
 green subject captions 21s
 green subject visitor 44s
 green subject files 12s
+green subject graphics 7s
+green subject cards 49s
