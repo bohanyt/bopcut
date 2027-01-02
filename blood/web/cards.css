@@ -67,6 +67,8 @@
 .tops { --strip: var(--panel); }
 .tops :is(#tabs, #title, #stage) { background: var(--strip); border-bottom: 1px solid var(--line); }
 .tops :is(#tabs, #title) { justify-content: flex-start; gap: 2px; padding: 0 4px; }
+/* The arrow lies beside the last one, which could not be pressed under it. */
+.tops :is(#tabs, #title).more { padding-right: 28px; }
 .tops :is(#tabs, #title) button[role="tab"].signed { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; height: 100%; padding: 0 9px; border-radius: 0; color: var(--quiet); font: 400 12px var(--letters); }
 .tops :is(#tabs, #title) button[role="tab"].signed::after { content: attr(aria-label); white-space: nowrap; }
 .tops :is(#tabs, #title) button[role="tab"].signed svg { flex: none; width: 15px; height: 15px; }
@@ -74,6 +76,10 @@
 .tops :is(#tabs, #title) button[role="tab"].signed[aria-selected="true"] { color: var(--ink); }
 .tops:is([data-style="premiere-pro"], [data-style="after-effects"]) :is(#tabs, #title) button[role="tab"].signed svg { display: none; }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed { flex: 1 0 auto; max-width: 96px; flex-direction: column; gap: 4px; padding: 0 6px; font-size: 10.5px; box-shadow: none; }
+@media (max-width: 1500px) {
+	.tops:is([data-style="capcut"], [data-style="filmora"]) #tabs { gap: 0; }
+	.tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed { padding: 0 3px; }
+}
 .tops:is([data-style="capcut"], [data-style="filmora"]) #tabs button[role="tab"].signed svg { width: 18px; height: 18px; }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #title button[role="tab"].signed { font-size: 12.6px; box-shadow: none; }
 .tops:is([data-style="capcut"], [data-style="filmora"]) #title button[role="tab"].signed svg { display: none; }
