@@ -75,3 +75,4 @@ red sources pictures 8s
     | ok     a kind that is not painted yet is left out and named once: Graphics of the kind "made-up" are not drawn yet.
     | 1 failed
 green subject long 137s
+green sources video 49s
