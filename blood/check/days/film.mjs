@@ -35,9 +35,13 @@ export function filmIs({ file, project, long, moments, seen, pictures, number })
 	let [heard, silent] = [0, 0];
 	for (const clip of scene.tracks.main.elements) {
 		if (clip.name !== "recording.mp4" || clip.params.muted || clip.retime) continue;
-		const second = Math.floor((clip.trimStart + clip.duration / 2) / S);
-		const at = clip.startTime / S + second + 0.15 - clip.trimStart / S;
-		if (second + 0.1 < clip.trimStart / S || second + 0.45 > (clip.trimStart + clip.duration) / S || !speaksAt(second + 0.15) || !speaksAt(second + 0.4)) continue;
+		// One that plays backwards counts its time from the end of its file.
+		const back = clip.params["place.back"];
+		const [first, last] = [clip.trimStart / S, (clip.trimStart + clip.duration) / S];
+		const second = Math.floor(back ? back / S - (first + last) / 2 : (first + last) / 2);
+		const begins = back ? back / S - second - 0.4 : second + 0.15;
+		const at = clip.startTime / S + begins - first;
+		if (begins - 0.05 < first || begins + 0.3 > last || !speaksAt(second + 0.15) || !speaksAt(second + 0.4)) continue;
 		// What has a voice of its own may lie over it.
 		if (all.some((one) => one.type === "audio" && one.name !== "song.mp3" && one.startTime < (at + 0.3) * S && one.startTime + one.duration > at * S)) continue;
 		const piece = sound.subarray(Math.round(at * rate), Math.round((at + 0.25) * rate));
