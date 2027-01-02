@@ -1,11 +1,12 @@
 // The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
 // (sources/show.js). While it plays, the playhead follows the sound.
-import { keptQuality, openFilm, projectText, ready, send, where } from "./bridge.js";
+import { keptQuality, openFilm, playsAt, projectText, ready, send, where } from "./bridge.js";
 import { goneFont } from "./get-font.js";
 import { held } from "./hands.js";
 import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, nearestTo, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
+import { pictureCame } from "./quiet.js";
 import { ear, onHeardOtherwise } from "./sound/ear.js";
 import { make as effects, ready as effectsReady } from "./sound/sound.js";
 import * as drawer from "./sources/show.js";
@@ -23,6 +24,8 @@ const SHARPEST_IN_HAND = 2;
 const MOST_LOSSES = 5;
 /** The seconds it waits each time before it asks for another card: three minutes, as a browser may give none for two. */
 const WAITS = [0, 0.5, 1, 2, 4, 8, 15, 30, 60, 60];
+/** Where a computer is too slow for the film, the playhead on the timeline moves this often, in milliseconds. */
+const SELDOM = 250;
 /** What cannot be shown is said after so many milliseconds, if it is still so. */
 const SOON = 400;
 const { Show } = drawer;
@@ -55,6 +58,8 @@ export class Screen {
 	/** The playhead this told the interface, or was told by it. */
 	#at = -1;
 	#told = new Set();
+	/** A whole picture was there. */
+	#isSeen = false;
 	/** The clock of what is told next. */
 	#telling = null;
 	/** The state of the parts when the selected texts were measured last, and whether that is to come. */
@@ -76,6 +81,7 @@ export class Screen {
 		this.#inside = inside;
 		this.#take(device);
 		onHeardOtherwise(() => this.#show?.changed());
+		playsAt(() => this.#passed());
 		showLevels().catch((error) => console.info(`No meter: ${error.message}`));
 	}
 
@@ -212,20 +218,36 @@ export class Screen {
 			send({ kind: "note", text: error.message });
 		});
 		let last = -1;
+		let told = -Infinity;
 		const follow = () => {
 			if (run !== this.#run || show !== this.#show) return;
 			const at = Math.round(show.time * SECOND);
 			// The interface is drawn once for each picture of the film: more often costs as much as the film itself. On a
 			// phone the tracks run under the playhead, as smoothly as the screen can. The end lies between two pictures.
 			const picture = Math.floor((at / SECOND) * this.#rate + 0.001);
-			if (at !== this.#at && (picture !== last || held().phone || !show.playing)) {
+			// The timeline is as large as the window, and to put it on the screen can take longer than the film: one that is
+			// behind comes first. Before a press the place is told in any case.
+			const now = performance.now();
+			const isDue = show.isBehind ? now - told >= SELDOM : picture !== last || held().phone;
+			if (at !== this.#at && (isDue || !show.playing)) {
 				last = picture;
+				told = now;
 				this.#at = at;
 				sendQuick({ kind: "playedTo", at });
 			}
 			requestAnimationFrame(follow);
 		};
 		requestAnimationFrame(follow);
+	}
+
+	/** Where the film is while it plays forwards and the interface does not know that, in ticks, or null. */
+	#passed() {
+		const show = this.#show;
+		if (!this.#plays || this.#back || !show?.playing) return null;
+		const at = Math.round(show.time * SECOND);
+		if (at === this.#at) return null;
+		this.#at = at;
+		return at;
 	}
 
 	/** Stops at once, without waiting for the next frame. */
@@ -294,7 +316,14 @@ export class Screen {
 	}
 
 	#hear({ kind }) {
-		if (kind === "picture") this.#measure();
+		if (kind === "picture") {
+			this.#measure();
+			// The page starts with a project in which there is nothing.
+			if (!this.#isSeen && this.#show?.isSettled && this.#film?.seconds > 0) {
+				this.#isSeen = true;
+				pictureCame();
+			}
+		}
 		if (kind === "note") this.#tellSoon();
 	}
 
@@ -374,6 +403,11 @@ export class Screen {
 	/** The picture that is shown now or that of another film, as large as asked. */
 	still(how) {
 		return this.#show.still(how);
+	}
+
+	/** Several pictures of a film that stays as it is: see `stills` of the drawer. */
+	stills(how) {
+		return this.#show.stills(how);
 	}
 
 	/** What it shows, for the checks. */

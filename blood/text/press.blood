@@ -19,7 +19,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     v.text("scene", s.id)
     if rest_after(key, "style:") is .Some(name) {
         if ids.is_empty() { return new_text(ask, p, "add", name, talk)? }
-        free_only(s, ids, talk)?
+        ids = free_ones(s, ids, talk)?
         let there = wardrobe(ask, p)
         let look = style_named(there, name)?
         look.set(WORN, .Text(if saved_look(there, name).is_some() { name.clone() } else { titled(name.lower()) }))
@@ -76,15 +76,15 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         v.flag("fit", true)
         return again(p, "fill", v)?
     }
-    let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
-    let c = s.clip(first) ?? fail stop(NO_SCENE)
+    if ids.is_empty() { fail stop(talk.say("Select a text first.", "Pilih teksnya dulu.")) }
     if key == "fontGet" || key == "fontOther" {
         // The page fetches it, or opens its list (web/get-font.js).
         v.json("needs", "[\"font\"]")
-        if key == "fontGet" { v.text("font", word_of(c, "fontFamily")) }
+        if key == "fontGet" { if s.clip(ids[0]) is .Some(one) { v.text("font", word_of(one, "fontFamily")) } }
         return feature.says(v)
     }
-    free_only(s, ids, talk)?
+    ids = free_ones(s, ids, talk)?
+    let c = s.clip(ids[0]) ?? fail stop(NO_SCENE)
     if rest_after(key, "word:") is .Some(which) { return mark_one(p, s, c, which) }
     if rest_after(key, "place:") is .Some(spot) { return persons_step(p, "Place", stood(p, s, others_of(s, ids), spot)) }
     if key == "apart" {
@@ -112,7 +112,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             return persons_step(p, "Only this caption", move edits)
         }
         "split" => {
-            v.text("clip", first)
+            v.text("clip", ids[0])
             v.json("at", playhead(ask)?)
             let words = shown_words(c)
             let at = tempo.Time.of(ticks_at(ask)?).to_seconds()
@@ -120,7 +120,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             return again(p, "split", v)?
         }
         "merge" => {
-            v.text("clip", first)
+            v.text("clip", ids[0])
             return again(p, "merge", v)?
         }
         _ => return .Unknown,
@@ -158,27 +158,27 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         return again(p, "count", v)?
     }
     if rest_after(key, "field:") is .Some(field) { return fill_typed(ask, p, s, field, given, talk)? }
-    let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
-    let c = s.clip(first) ?? fail stop(NO_SCENE)
-    free_only(s, ids, talk)?
+    if ids.is_empty() { fail stop(talk.say("Select a text first.", "Pilih teksnya dulu.")) }
+    ids = free_ones(s, ids, talk)?
+    let c = s.clip(ids[0]) ?? fail stop(NO_SCENE)
     let look = project.Params.new()
     let frame = frame_of(p, s)
     match key {
         "words" => {
             if value.is_empty() { fail stop(talk.say("A text needs words. Delete the clip to take it away.", "Teks harus ada katanya. Hapus klipnya kalau mau dihilangkan.")) }
             if given == words_text(c) { return feature.says(feature.Values.new()) }
-            v.text("clip", first)
+            v.text("clip", ids[0])
             v.text("text", given)
             return again(p, "fix", v)?
         }
         "save" => {
             if value.is_empty() { return feature.says(feature.Values.new()) }
-            v.text("clip", first)
+            v.text("clip", ids[0])
             v.text("name", value)
             // Without it only this project would have the style.
             hand_on(ask, mut v)
             // The text has that style from now on, and with a caption all those of its track.
-            let worn = timeline.claimed(p, wearing(s, "${first}", others_of(s, ["${first}"]), "${value}"))
+            let worn = timeline.claimed(p, wearing(s, "${ids[0]}", others_of(s, ["${ids[0]}"]), "${value}"))
             return match again(p, "save", v)? {
                 .Does { label, edits, values } => {
                     let all = edits.clone()
@@ -272,9 +272,12 @@ priv fn number_typed(value: str, talk: Talk) -> f64 fails { Stop } {
     x
 }
 
-/// Refuses when one of the selected texts is locked.
-priv fn free_only(s: project.Scene, ids: Vec<str>, talk: Talk) fails { Stop } {
+/// Those of the selected texts that can change: the locked ones stay as they are. Refuses when that is all of them.
+priv fn free_ones(s: project.Scene, ids: Vec<str>, talk: Talk) -> Vec<str> fails { Stop } {
+    let free: Vec<str> = [id.clone() for id in ids if !(s.clip(id) is .Some(c) && is_shut(s, c))]
+    if !free.is_empty() { return free }
     for id in ids { if s.clip(id) is .Some(c) { if is_shut(s, c) { fail stop(talk.say("\"${short(words_text(c))}\" is locked. Unlock it first.", "\"${short(words_text(c))}\" dikunci. Buka kuncinya dulu.")) } } }
+    free
 }
 
 priv fn ticks_at(ask: std.json.DocNode) -> i64 fails { Stop } {
@@ -286,16 +289,20 @@ priv fn ticks_at(ask: std.json.DocNode) -> i64 fails { Stop } {
 /// The playhead in seconds, with all its digits: a new text begins on its frame.
 priv fn playhead(ask: std.json.DocNode) -> str fails { Stop } { exactly(tempo.Time.of(ticks_at(ask)?)) }
 
-/// A text that is asked for at the end of the film is for its last seconds, as after playing it to the end: behind it there is
-/// nothing to read it on.
+/// A text that is asked for at the very end, as after playing the film to it, is for the last seconds of its pictures: behind
+/// them there is nothing to read it on. Anywhere else it begins at the playhead, also on black while a song goes on.
 priv const LAST_SECONDS: tempo.Time = tempo.Time { ticks: 360000 }
 
 /// Where a new text begins. The flag says that this is not the playhead.
 priv fn start_in(ask: std.json.DocNode, s: project.Scene) -> (tempo.Time, bool) fails { Stop } {
     let at = tempo.Time.of(ticks_at(ask)?)
     let end = tempo.Time.ZERO
-    for c in s.tracks.main.clips { end = end.max(c.end()) }
-    if end > tempo.Time.ZERO && at >= end { (end.sub(LAST_SECONDS).max(tempo.Time.ZERO), true) } else { (at, false) }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if place is .Audio(_) || t.hidden || t.kind == .Effect { continue }
+        for c in t.clips { if !c.hidden { end = end.max(c.end()) } }
+    }
+    if end > tempo.Time.ZERO && at >= s.duration() { (end.sub(LAST_SECONDS).max(tempo.Time.ZERO), true) } else { (at, false) }
 }
 
 priv fn exactly(at: tempo.Time) -> str {

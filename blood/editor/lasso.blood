@@ -119,6 +119,8 @@ fn Editor.end_lasso(mut s: Editor, x: f32, y: f32) {
     s.mind_lasso()
     let l = std.mem.take(mut s.lasso) ?? return
     if l.on { s.end_slide(true); return }
+    // "Select more" ends with a press beside every clip.
+    if s.gathers { s.select_all([]) }
     if !l.more && !s.fingers { s.seek(std.num.min(l.from, s.length)) }
 }
 

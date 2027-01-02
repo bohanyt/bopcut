@@ -36,6 +36,10 @@ same("an hour of clocks that are not alike is no hole", layOut(pieces(36000, (n)
 const skipped = pieces(30);
 skipped.splice(10, 2);
 same("frames that never came are a hole", [layOut(skipped, 8000).lost, layOut(skipped, 8000).parts[10].at], [1600, 9600]);
+const kept = pieces(30);
+kept[28].samples = new Int16Array(2000).fill(29);
+kept[29].samples = new Int16Array(160).fill(30);
+same("what was kept when a page was closed reaches further than a shorter piece after it", layOut(kept, 8000).length, 24400);
 same("no pieces at all", layOut([], 8000), { parts: [], length: 0, lost: 0 });
 
 within("the frame of a moment", frameAt(pieces(30, (n) => (n % 3 ? 30 : 0)), 8000, 5e11 + 120 + 500), 3999, 4001);

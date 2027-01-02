@@ -37,7 +37,7 @@ priv fn volume_parts(mut sheet: Sheet, p: project.Project, clips: Vec<project.Cl
     let time: Option<tempo.Time> = if clips.len() == 1 { time_inside(c, now) } else { .None }
     let keyed: str = if time is .Some(at) { if key_near(p, c, at).is_some() { "on" } else { "off" } } else { "" }
     let has_keys = !volume_keys(c).is_empty()
-    add_number(mut sheet, "volume", "Volume", shared(clips, { one => level_of(one) }), if has_keys { whole.clone() } else { Slider { keyed: keyed.clone(), ..whole.clone() } })
+    add_shared(mut sheet, "volume", "Volume", clips, if has_keys { whole.clone() } else { Slider { keyed: keyed.clone(), ..whole.clone() } }, { one => level_of(one) })
     if has_keys && time is .Some(at) { add_number(mut sheet, "volumeHere", "Volume at the playhead", .Some(volume_at(c, at)), Slider { keyed, ..whole }) }
 }
 

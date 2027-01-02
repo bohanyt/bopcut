@@ -133,6 +133,25 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		equal((await page.report()).selected, 1, "selected clips");
 	});
 
+	await check("two fingers on the picture size the clip around its middle, in one step", async () => {
+		await page.until(() => document.querySelector("#handles polygon"), "the box around the clip");
+		const box = () =>
+			tab.evaluate(() => {
+				const [a, b, c] = document.querySelector("#handles polygon").getAttribute("points").split(" ").map((point) => point.split(",").map(Number));
+				return { wide: b[0] - a[0], x: (a[0] + c[0]) / 2, y: (a[1] + c[1]) / 2 };
+			});
+		const before = await box();
+		const [left, top, right, bottom] = (await at("#preview"))["#preview"];
+		const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+		await hand.pinch([[x - 40, y], [x + 40, y]], [[x - 20, y], [x + 20, y]]);
+		await page.wait(200);
+		const after = await box();
+		if (Math.abs(after.wide / before.wide - 0.5) > 0.03) throw Error(`${before.wide} wide before, ${after.wide} after half as far apart`);
+		if (Math.hypot(after.x - before.x, after.y - before.y) > 2) throw Error(`its middle went from ${before.x}, ${before.y} to ${after.x}, ${after.y}`);
+		await press("player", "undo");
+		equal(Math.round((await box()).wide), Math.round(before.wide), "width after one undo");
+	});
+
 	await check("with a clip selected the row has what can be done to it, and split does it", async () => {
 		await page.look(`${as}-selected`);
 		// To the middle of the clip: a press on the ruler.

@@ -595,7 +595,9 @@ const PARTS = {
 					const pieces = await ask(store.transaction("pieces").objectStore("pieces").getAll());
 					store.close();
 					const last = pieces.at(-1);
-					return { play: takes[0].play, late: takes[0].late, end: last.ms + (last.samples.length / takes[0].rate) * 1000 };
+					// The one from before may still be there: a browser that is shut right after it was kept forgets it the next time.
+					const { play, late, rate } = takes.find(({ id }) => id === last.take);
+					return { play, late, end: last.ms + (last.samples.length / rate) * 1000 };
 				});
 				const opened = await openProject(second, editor, id);
 				await until(async () => (await recorderOf(opened)) === "recovery", "the take to be found");

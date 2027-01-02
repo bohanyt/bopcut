@@ -179,6 +179,8 @@ pub struct Editor {
     /// Somebody types on the picture of a phone whose keyboard is up: the picture has the room of the tracks and of the
     /// buttons under them.
     pub writes: bool = false
+    /// A phone lies on its side, and its keyboard leaves room for one field.
+    pub typing: bool = false
     /// Whether a press selects one more, see `Command.Gather`.
     gathers: bool = false
     /// While fingers pull the film, see `touch.blood`: the exact time in the middle, and the one before.
@@ -546,7 +548,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
         .Shape { media, json } => s.shapes.insert(move media, move json)
-        .Hands { fingers, phone, sideways } => s.take_in_hands(fingers, phone, sideways)
+        .Hands { fingers, phone, sideways, typing } => s.take_in_hands(fingers, phone, sideways, typing)
         .Slide { dx, dy } => s.slide(dx, dy)
         .Slid { stays } => s.end_slide(stays)
         .Pinch { closer } => s.pinch(closer)

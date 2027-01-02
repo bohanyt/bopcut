@@ -21,9 +21,20 @@ const stored = () =>
 			const hurried = Object.keys(localStorage).filter((name) => name.startsWith("bopcut-voice:end:")).map((name) => JSON.parse(localStorage.getItem(name)));
 			const ends = [...pieces.map(({ ms, samples }) => [ms, samples.length]), ...hurried.flatMap(({ pieces }) => pieces.map(({ ms, samples }) => [ms, atob(samples).length / 2]))];
 			const until = Math.max(0, ...ends.map(([ms, count]) => ms + (count / takes[0].rate) * 1000));
-			done({ takes: takes.length, until, long: until - (takes[0]?.play ?? hurried[0]?.take.play), left: Number(localStorage.getItem("left")) });
+			done({ takes: takes.length, pieces: pieces.length + hurried.length, until, long: until - (takes[0]?.play ?? hurried[0]?.take.play), left: Number(localStorage.getItem("left")) });
 		};
 	});
+
+/** Once a take is in the project the browser has nothing of it any more, whichever thread stored it. */
+async function isForgotten(page) {
+	let left;
+	for (let i = 0; i < 50; i++) {
+		left = await page.evaluate(stored);
+		if (!left.takes && !left.pieces) return;
+		await page.waitForTimeout(100);
+	}
+	throw Error(`${left.takes} takes and ${left.pieces} pieces are still in the browser`);
+}
 
 export default async function (first, check, { steps }) {
 	for (const how of ["closed", "loaded again"]) {
@@ -63,6 +74,7 @@ export default async function (first, check, { steps }) {
 			// And no moment of it is there twice.
 			const lies = await other.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.audio.flatMap(({ elements }) => elements).find(({ params }) => params?.["voice.takes"]).duration / 120);
 			if (!(Math.abs(lies - long) < 120)) throw Error(`${Math.round(long)} ms were said, and ${Math.round(lies)} ms are in the film`);
+			await isForgotten(other);
 			if (next) {
 				await other.evaluate((id) => editor.openShared(id), next.id);
 				await other.waitForFunction(() => document.querySelector("#script li button")?.textContent.includes("another film"), null, { timeout: 9000 });
@@ -120,6 +132,7 @@ export default async function (first, check, { steps }) {
 		await idle();
 		await due("A01");
 		equal((await takes()).length, 2, "the takes after Escape");
+		await isForgotten(tab);
 	});
 
 	await check("a word of a line far down is corrected where it stands, by the keys alone", async () => {

@@ -225,7 +225,7 @@ export function voiceCard(recorder, script) {
 				const one = button(does(key), isFirst ? "first" : "");
 				one.dataset.key = key;
 				const isLine = isWhole && key === "over";
-				one.textContent = key === "retry" ? say(...retryName(what)) : isLine ? say("This line again", "Ulangi baris ini") : say(english, indonesian);
+				one.textContent = isLine ? say("This line again", "Ulangi baris ini") : key === "retry" ? say(...retryName(what)) : say(english, indonesian);
 				if (key === "again") one.dataset.tip = againTip();
 				if (key === "listen") one.dataset.tip = listenTip();
 				if (key === "stop" && isFirst) one.prepend(make("i"));

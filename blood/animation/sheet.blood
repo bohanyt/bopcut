@@ -159,6 +159,17 @@ pub fn Sheet.number(mut sheet: Sheet, key: str, en: str, id: str, now: Option<f6
     sheet.put("number", key, label, v)
 }
 
+/// A number of several clips: the one all of them have, and that of the first, from which a person goes on where they differ.
+pub struct Common { pub now: Option<f64>, pub first: f64 }
+
+/// The same for the number of several clips.
+pub fn Sheet.shared(mut sheet: Sheet, key: str, en: str, id: str, of: Common, slider: Slider) {
+    let label = sheet.say(en, id)
+    let v = numbered(of.now, slider)
+    if of.now.is_none() { v.number("first", of.first * slider.scale) }
+    sheet.put("number", key, label, v)
+}
+
 priv fn numbered(now: Option<f64>, slider: Slider) -> feature.Values {
     let v = feature.Values.new()
     v.text("side", if now is .Some(x) { num(x * slider.scale) } else { "" })
@@ -193,6 +204,14 @@ pub fn Sheet.need_free(sheet: Sheet, s: project.Scene, ids: Vec<str>) fails { St
         if is_own { fail sheet.stop("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu.") }
         fail sheet.stop("This track is locked. Unlock it first.", "Track ini dikunci. Buka kuncinya dulu.")
     }
+}
+
+/// Those of the clips that can change: the locked ones stay as they are, as when several are moved or deleted. Refuses in the
+/// language of the page when that is all of them.
+pub fn Sheet.free_ones(sheet: Sheet, s: project.Scene, ids: Vec<str>) -> Vec<str> fails { Stop } {
+    let free: Vec<str> = [id.clone() for id in ids if !is_locked(s, id)]
+    if free.is_empty() { sheet.need_free(s, ids)? }
+    free
 }
 
 /// The selected clips that are in the scene. One an agent took away in between is left out.
@@ -290,13 +309,18 @@ pub fn same_of(s: project.Scene, ids: Vec<str>, f: project.Clip -> str) -> str {
 }
 
 /// The number all these clips have.
-pub fn same_number(s: project.Scene, ids: Vec<str>, f: project.Clip -> f64) -> Option<f64> {
-    let out: Option<f64> = .None
+pub fn same_number(s: project.Scene, ids: Vec<str>, f: project.Clip -> f64) -> Common {
+    let out = Common { now: .None, first: 0.0 }
     for id in ids {
         let c = s.clip(id) ?? continue
         let x = f(c)
-        if out is .Some(was) { if was != x { return .None } }
-        out = .Some(x)
+        if out.now.is_none() {
+            out.now = .Some(x)
+            out.first = x
+        } else if x != out.first {
+            out.now = .None
+            return out
+        }
     }
     out
 }
@@ -341,6 +365,8 @@ priv fn plain_value(c: project.Clip, f: Found, time: tempo.Time) -> project.Valu
 pub struct Setting {
     /// None when the clips differ.
     pub value: Option<project.Value>
+    /// That of the first clip.
+    pub first: Option<project.Value>
     /// "on" with a keyframe at the playhead, "off" without, "away" while the playhead is beside a clip; empty where there can be none.
     pub mark: str
     pub limits: picture.Limits
@@ -350,7 +376,7 @@ pub struct Setting {
 
 /// None when one of the clips has no such setting.
 pub fn setting_now(p: project.Project, s: project.Scene, ids: Vec<str>, name: str, at: tempo.Time) -> Option<Setting> {
-    let out = Setting { value: .None, mark: "", limits: picture.Limits.NONE, follows: false }
+    let out = Setting { value: .None, first: .None, mark: "", limits: picture.Limits.NONE, follows: false }
     let differs = false
     let keyed: u64 = 0
     let over: u64 = 0
@@ -363,6 +389,7 @@ pub fn setting_now(p: project.Project, s: project.Scene, ids: Vec<str>, name: st
         let x = plain_value(c, f, at.sub(c.start).clamp(tempo.Time.ZERO, c.duration))
         // A size is shown without its sign, which only mirrors.
         if is_size(name) { if x.number() is .Some(n) { x = .Number(std.f64.abs(n)) } }
+        if out.first.is_none() { out.first = .Some(x.clone()) }
         if out.value is .Some(was) { if was != x { differs = true } }
         out.value = .Some(x)
         if here(c, at) is .Some(time) {
@@ -392,7 +419,11 @@ pub fn Sheet.setting(mut sheet: Sheet, p: project.Project, s: project.Scene, ids
         let color = feature.Values.new()
         color.text("side", if now.value is .Some(x) { x.text() ?? "" } else { "" })
         color
-    } else { numbered(if now.value is .Some(x) { x.number() } else { .None }, slider) }
+    } else {
+        let number = numbered(if now.value is .Some(x) { x.number() } else { .None }, slider)
+        if now.value.is_none() && now.first is .Some(x) { if x.number() is .Some(n) { number.number("first", n * slider.scale) } }
+        number
+    }
     if !is_text {
         // The slider goes as far as is usual. What is typed may go as far as the setting can.
         let lowest = kept_in(name, now.limits, std.f64.NEG_INFINITY) * slider.scale

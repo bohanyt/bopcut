@@ -29,3 +29,9 @@ test "takes in a long film" {
     let c = long_film()
     for n in 0..TIMES { for i in 1..7 { assert line_again(mut c, "l${i * 9}", "w$n-$i", if n % 2 == 0 { "3" } else { "1" }).starts_with("ok ") } }
 }
+
+test "a locked picture at the end of a long film keeps all before it, in one look" {
+    let c = long_film()
+    c.project.scenes[0].tracks.main.clips[235].locked = true
+    for n in 0..TIMES { assert line_again(mut c, "l5", "w$n", if n % 2 == 0 { "3" } else { "2" }).starts_with("ok ") }
+}

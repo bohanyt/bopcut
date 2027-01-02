@@ -504,8 +504,6 @@
 .script .ask:not(.signed) { align-self: flex-start; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
 .script .ask:hover { background: var(--button); }
 .script header .told { padding: 4px 8px 2px; }
-/* How loud it is lies on the line over the text, so that nothing moves when a take begins. */
-.script header .level { position: absolute; inset: auto 0 -1px; height: 3px; border-radius: 0; background: none; }
 /* What a new voice of the whole script changed (new-voice.js). */
 .script .new-voice { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .script .new-voice .all { flex: 1; min-height: 0; padding: 10px 12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--button-pressed) transparent; }
@@ -525,6 +523,8 @@
 .script .new-voice .former[aria-pressed="true"] { border-color: transparent; background: var(--ink); color: var(--panel); }
 .script .new-voice button:disabled { opacity: 0.5; }
 .script .new-voice .buttons { flex: none; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--line); }
+/* How loud it is lies on the line over the text, so that nothing moves when a take begins. */
+.script header .level { position: absolute; inset: auto 0 -1px; height: 3px; border-radius: 0; background: none; }
 
 /* Nothing is selected: what to do, and what the film is like. */
 .cards #details:has([data-key="nothing"]) { flex: 1; flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: 10px; padding: 16px; border: 0; }

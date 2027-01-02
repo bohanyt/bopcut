@@ -314,3 +314,11 @@ priv fn as_stage(c: project.Client, id: str, kind: str) -> project.Client {
 test "a camera and a lamp have no look of a picture" {
     for kind in ["camera3d", "light3d", "ground3d"] { assert !panel_of(as_stage(project.Client.alone(film()), "one", kind), r#""one""#).contains("blend") }
 }
+
+test "of several clips the locked one keeps its looks" {
+    let p = film()
+    p.scenes[0].tracks.main.clips[0].locked = true
+    let c = project.Client.alone(p)
+    assert wrote(mut c, r#""one","two""#, "blend", "screen") == "ok Blend mode"
+    assert c.project.scenes[0].tracks.main.clips[0].changed == 0 && c.project.scenes[0].tracks.main.clips[1].changed > 0
+}

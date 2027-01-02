@@ -139,27 +139,55 @@ try {
 	const worked = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]], settings: { compOn: true, compThreshold: -30, satOn: true } }, { ...tone([[0, 0.5, 0], [4, 0.5, 6]], { keepsPitch: true }), clip: "c2" }], from: 0, seconds: 1.6 });
 	t.check(worked.worst < 1e-3 && worked.compared > 40000 && worked.late === 0 && worked.notes.length === 0, "played with effects and at another speed, it is the mix of an export too", `at most ${worked.worst.toExponential(1)} apart (at ${worked.worstAt.toFixed(4)} s), ${worked.late} pieces late, ready ${(worked.lead * 1000).toFixed(0)} ms ahead at least ${JSON.stringify(worked.apart)} ${worked.notes.join(" ")}`);
 
-	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
-	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
-	const hours = await read("long.wav");
-	t.check(hours.lengths.join() === Array(7).fill(480000).join() && hours.off < 1e-4 && hours.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${hours.lengths.join(", ")}, at most ${hours.off.toExponential(1)} from the tone it should be`);
-	const middle = await read("long.wav", { from: 8.5, to: 21 });
-	t.check(middle.lengths.join() === "480000,120000" && middle.off < 1e-4, "and so has a part of it", `${middle.lengths.join(", ")}, at most ${middle.off.toExponential(1)} off`);
-	const own = await read("tone44.wav");
-	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
-	const small = await read("clicks.m4a", { level: 0.4 });
-	t.check([24000, 48000, 72000, 96000].every((want) => small.clicks.some((at) => Math.abs(at - want) <= 48)), "clicks of a compressed file are within a millisecond of their place", small.clicks.join(" "));
-
 	// Somebody turns a clip down, and off, while it plays: no step in the wave.
 	// Pieces of the mix meet where the wave is at its top.
 	const loud = (gain) => tone([[0, gain, 1 / 1760], [4, gain, 4 + 1 / 1760]]);
 	const turns = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0.1)], [loud(1)], []] });
 	t.check(turns.most < 1.5 * step && turns.levels.some((v) => Math.abs(v - AMP) < 0.001) && turns.levels.some((v) => Math.abs(v - AMP / 10) < 0.001) && turns.levels.at(-2) === 0, "another volume while it plays comes without a click", `steps up to ${(turns.most / step).toFixed(2)} of the tone's own, levels ${turns.levels.map((v) => v.toFixed(3)).join(" ")}`);
 
+	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
+	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
+	const all = await read("long.wav");
+	t.check(all.lengths.join() === Array(7).fill(480000).join() && all.off < 1e-4 && all.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${all.lengths.join(", ")}, at most ${all.off.toExponential(1)} from the tone it should be`);
+	const inner = await read("long.wav", { from: 8.5, to: 21 });
+	t.check(inner.lengths.join() === "480000,120000" && inner.off < 1e-4, "and so has a part of it", `${inner.lengths.join(", ")}, at most ${inner.off.toExponential(1)} off`);
+	const own = await read("tone44.wav");
+	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
+	for (const name of ["clicks.m4a", "clicks.mp3"]) {
+		const small = await read(name, { level: 0.4 });
+		const [second, near] = [small.rate, small.rate / 1000];
+		t.check([0.5, 1, 1.5, 2].every((want) => small.clicks.some((at) => Math.abs(at - want * second) <= near)), `${name}: measured, clicks of a compressed file are within a millisecond of their place`, `${small.clicks.join(" ")} at ${small.rate}`);
+	}
+	// Who speaks in a 5.1 recording is in the middle: a pause is looked for in what one hears.
+	const middle = await read("six.wav", { hz: 500 });
+	t.check(middle.tone.every((v) => Math.abs(db(v / 0.1) + 3) < 0.3), "measured, the voice in the middle of six channels is there on both sides", `${middle.tone.map((v) => db(v / 0.1).toFixed(1)).join(" and ")} dB`);
+
 	// A recording with a damaged place is heard before and behind it, and what listens is told.
 	const hurt = await read("hurt.m4a");
 	const silent = hurt.levels.map((x, i) => [x, i]).filter(([x]) => x < 0.05).map(([, i]) => i);
 	t.check(hurt.lengths.join() === "480000,480000,480000,480000" && hurt.faults.length > 0 && silent.length <= 6 && silent.every((at) => at > 15 && at < 25) && hurt.progress === 1, "a file with a damaged place is heard around it", `damaged near ${hurt.faults.map((x) => x.toFixed(1)).join(", ")} s, silent in the seconds ${silent.join(", ")}`);
+	const four = { ...tone([[0, 0.5, 0], [4, 0.5, 4]]), clip: "c2" };
+	const through = await tab.evaluate((x) => window.check.live(x), { sounds: [four], from: 0, seconds: 3.9, stops: [1400, 2000] });
+	t.check(through.worst < 1e-4 && through.late === 0 && through.compared > 150000, "a page that can do nothing for 2 seconds in the middle has made enough sound before", `${through.compared} samples compared, at most ${through.worst.toExponential(1)} apart (at ${through.worstAt.toFixed(2)} s), ${through.late} pieces late`);
+
+	const behind = await tab.evaluate((x) => window.check.live(x), { sounds: [four], from: 0, seconds: 3.9, stops: [0, 2800] });
+	const last = Math.max(0, ...behind.apart.map(({ to }) => to / 48000));
+	t.check(behind.stale <= 1 && last < 3.3, "after a longer stop at the start it goes on with what plays now, and makes nothing that is past", `${behind.stale} pieces made in vain, silent until ${last.toFixed(2)} s`);
+
+	const film = { clip: "c1", name: "sound.mp4", points: [[0, 1, 0], [2.5, 1, 2.5]] };
+	for (const isAlone of [false, true]) {
+		const got = await tab.evaluate((x) => window.check.live(x), { sounds: [film], from: 0, seconds: 2, isAlone });
+		t.check(got.worst < 1e-3 && got.loudest > 0.05 && got.inPage > 0 === isAlone && got.notes.length === 0, isAlone ? "where no worker starts, the page decodes it all the same" : "what plays is decoded beside the page", `${got.inPage} decoders in the page, at most ${got.worst.toExponential(1)} apart, the loudest is ${got.loudest.toFixed(2)} ${got.notes.join(" ")}`);
+	}
+	const begins = await tab.evaluate((x) => window.check.live(x), { sounds: [four, { clip: "c1", name: "clicks.wav", points: [[0.4, 0.001, 1], [3, 0.001, 3.6]] }], from: 0, seconds: 1, slow: { "clicks.wav": 2500 } });
+	t.check(begins.waited < 1200, "a film goes on as soon as its first sound is there, whatever comes later", `after ${begins.waited.toFixed(0)} ms`);
+
+	const full = await tab.evaluate((x) => window.check.live(x), { sounds: [four, { clip: "c1", name: "tone44.wav", points: [[1, 0.5, 0], [3, 0.5, 2]] }], from: 0, seconds: 2.5, noRoomFor: 4.01 * 44100 });
+	t.check(full.compared > 80000 && full.worst < 0.07 && full.notes.length === 1 && full.notes[0].startsWith("This sound is not heard here"), "where there is no memory for a sound it is named, and the others go on", `at most ${full.worst.toExponential(1)} apart (at ${full.worstAt.toFixed(2)} s), ${full.notes.join(" ")}`);
+
+	// The clicks would begin at 1 s; their file comes a second later than that.
+	const alone = await tab.evaluate((x) => window.check.live(x), { sounds: [four, { clip: "c1", name: "clicks.wav", points: [[1, 0.001, 1], [4, 0.001, 4]] }], from: 0, seconds: 3, slow: { "clicks.wav": 2200 } });
+	t.check(alone.worst < 0.0011 && alone.compared > 100000, "a file that is slow to come holds no other sound up", `at most ${alone.worst.toExponential(1)} apart (at ${alone.worstAt.toFixed(2)} s)`);
 
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));
