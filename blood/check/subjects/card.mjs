@@ -82,7 +82,21 @@ export default async function (first, check, { steps }) {
 		const picture = streams.find((one) => one.codec_type === "video");
 		equal(`${picture.codec_name} ${picture.width} x ${picture.height}, ${picture.nb_frames}`, `h264 960 x 540, ${PICTURES}`, "the picture");
 		equal(streams.some((one) => one.codec_type === "audio"), true, "a sound in it");
-		return { lines: await tab.evaluate(() => window.lines), by: /encoded by ([\w ]+)/.exec(said.findLast((line) => line.startsWith("Export:")))?.[1] };
+		return { ...seenIn(await file.path()), lines: await tab.evaluate(() => window.lines), by: /encoded by ([\w ]+)/.exec(said.findLast((line) => line.startsWith("Export:")))?.[1] };
+	};
+	/** The sound of a file, and the colours of its corner in each second. */
+	const seenIn = (file) => {
+		const read = (...words) => execFileSync("ffmpeg", ["-v", "error", "-i", file, ...words, "-"], { maxBuffer: 1 << 26 });
+		return {
+			sound: read("-vn", "-ac", "2", "-ar", "48000", "-f", "s16le"),
+			colours: [...read("-an", "-vf", "fps=1,crop=64:64:0:0,scale=1:1:flags=area:in_color_matrix=bt709,format=rgb24", "-f", "rawvideo")],
+		};
+	};
+	/** That a film has the pictures and the sound of another one. */
+	const isLike = (one, other, what) => {
+		equal(one.sound.equals(other.sound), true, `the sound is that of ${what} (${one.sound.length} and ${other.sound.length} bytes)`);
+		equal(one.colours.length, other.colours.length, `as many seconds as ${what}`);
+		equal(one.colours.every((value, i) => Math.abs(value - other.colours[i]) <= 3), true, `the colours of ${what} (${one.colours} and ${other.colours})`);
 	};
 	const isGpu = (line) => /^\d+% · GPU$/.test(line);
 
@@ -90,8 +104,10 @@ export default async function (first, check, { steps }) {
 		let runs = card();
 		const one = await open("short");
 		const english = { about: "About", size: "Size" };
+		let byCard = null;
+		let begunAgain = null;
 		await check("an export is encoded by the card by itself, and the line says so", async () => {
-			const { lines, by } = await exported(one, english);
+			const { lines, by } = (byCard = await exported(one, english));
 			equal(by, "h264_nvenc", "who encoded");
 			equal(lines.some(isGpu), true, `a line with GPU (${lines.slice(0, 6).join(" | ")})`);
 			equal(films().length, 1, "the films the card got");
@@ -104,17 +120,19 @@ export default async function (first, check, { steps }) {
 		});
 		await check("when the card fails in the middle the person has the whole film, and no line of a fault", async () => {
 			runs = card({ CARD_FAILS: "middle", CARD_AFTER: "40" });
-			const { lines, by } = await exported(one, english);
+			const { lines, by } = (begunAgain = await exported(one, english));
 			equal(by, "the browser", "who encoded");
 			equal(lines.some(isGpu) && !isGpu(lines.findLast((line) => /%/.test(line))), true, "GPU at first, and no more at the end");
 			equal(lines.every((line) => /^(Getting ready|\d+%( · GPU)?|Done: .*)$/.test(line)), true, `the lines (${[...new Set(lines)].filter((line) => !/%/.test(line)).join(" | ")})`);
 			equal(runs(), 0, "what still runs");
 		});
-		await check("with no card it is as before, without a word", async () => {
+		await check("with no card it is as before, without a word, and the others have the same pictures and sound", async () => {
 			card({ CARD_FAILS: "none" });
-			const { lines, by } = await exported(one, english);
-			equal(by, "the browser", "who encoded");
-			equal(lines.some((line) => /GPU/.test(line)), false, "a word of it");
+			const plain = await exported(one, english);
+			equal(plain.by, "the browser", "who encoded");
+			equal(plain.lines.some((line) => /GPU/.test(line)), false, "a word of it");
+			isLike(byCard, plain, "the browser's");
+			isLike(begunAgain, plain, "the one that did not begin again");
 		});
 		await one.page.noErrors();
 		await one.page.close();
