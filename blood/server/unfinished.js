@@ -60,9 +60,9 @@ export class Coming {
 
 	#markOf = (project, name) => `${this.outside.copies(project)}/.coming-${this.owner.pid}-${name}.part`;
 
-	/** Before a file gets its name. */
+	/** Before a file gets its name. A disk that takes no mark is no reason to refuse the file. */
 	async begins(project, name) {
-		await writeFile(this.#markOf(project, name), "");
+		await writeFile(this.#markOf(project, name), "").catch(() => {});
 		if (!this.#marks.has(project)) this.#marks.set(project, new Set());
 		this.#marks.get(project).add(name);
 	}
