@@ -8,7 +8,7 @@ import { clip, simple, video } from "../lib/project.mjs";
 import { person } from "../space/made-up.mjs";
 import { MADE_GAME, madeJar, madeLitematic } from "../../server/tests/made-blocks.mjs";
 
-export const seconds = 320;
+export const seconds = 380;
 
 const BASE = simple([clip("v0", "Walk", video("m1"), 0, 8000)], []);
 
@@ -203,8 +203,7 @@ export default async function (page, check, { steps }) {
 		const box = await page.clip((await the((one) => one.type === "compound", "the 3D scene")).name);
 		await tab.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
 		await page.until(() => editor.report().path === 2, "the scene to open");
-		// This style leaves the ending of a file out.
-		await select({ name: "figure" });
+		await select((await clips()).find(({ name }) => name.startsWith("figure")));
 		await page.wait(300);
 		equal(await tool(), "move", "the handles after a 3 outside");
 	});
@@ -249,6 +248,66 @@ export default async function (page, check, { steps }) {
 		if (!(await grabs()).includes(`aim:${at.id}`)) throw Error(`the camera is not selected: ${await grabs()}`);
 		await inBar("free");
 		await page.setStyle("plain", "en");
+	});
+
+	await check("the camera gets a keyframe of all of where it stands by one press, and one view more leaves the others", async () => {
+		const camera = () => the((one) => one.type === "graphic" && one.id.endsWith("-camera"), "the camera");
+		const value = (key) => tab.locator(`#settings .row:has(.name:text-is("${key}")) input:not([type="range"])`).first().inputValue().then(Number);
+		await select(await camera());
+		await inTab("3D");
+		await page.go(0);
+		await page.wait(200);
+		const first = await value("Camera elevation");
+		await inBar("key");
+		await page.wait(300);
+		const keyed = Object.keys((await camera()).animations ?? {});
+		equal(keyed.filter((path) => /^(transform\.position[XYZ]|params\.camera(Orbit|Elevation|Roll|Distance))$/.test(path)).length, 7, "settings with a keyframe");
+		await page.go(2);
+		await page.wait(200);
+		await page.key("Shift+F");
+		await page.wait(400);
+		const picture = await boxOf("#preview");
+		await page.drag([picture.x + picture.width * 0.5, picture.y + picture.height * 0.5], [picture.x + picture.width * 0.5 + 60, picture.y + picture.height * 0.5 + 70]);
+		await page.key("4");
+		await page.wait(500);
+		equal(await tab.locator("#scene-hands .told").isVisible(), false, "the free view after the keyframe");
+		const second = await value("Camera elevation");
+		if (Math.abs(second - first) < 3) throw Error(`it stands as before: ${first} and ${second}`);
+		await page.go(0);
+		await page.wait(200);
+		near(await value("Camera elevation"), first, "how high it stands at the first keyframe");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal(Object.keys((await camera()).animations ?? {}).length, 0, "settings with keyframes after two undos");
+	});
+
+	await check("a camera and a lamp show no settings that do nothing to them", async () => {
+		const shown = () => tab.evaluate(() => [...document.querySelectorAll("#settings .name")].filter((one) => one.checkVisibility()).map((one) => one.textContent));
+		for (const [what, one] of [["camera", await the(({ type, id }) => type === "graphic" && id.endsWith("-camera"), "the camera")], ["lamp", (await clips()).find(({ params }) => params?.lightKind === "directional" || params?.lightKind === "spot")]]) {
+			await select(one);
+			const tabs = await tab.evaluate(() => [...document.querySelectorAll("#title [role=tab]")].map((one) => one.textContent.trim()));
+			if (tabs.some((name) => /Effects|Mask/.test(name))) throw Error(`the ${what} has the tabs ${tabs}`);
+			for (const name of tabs) {
+				await inTab(name);
+				const names = await shown();
+				const useless = names.filter((name) => ["Scale", "Rotate", "Blend mode", "Mask", ...(what === "camera" ? ["Opacity"] : [])].includes(name));
+				if (useless.length) throw Error(`the ${what} has ${useless} under ${name}`);
+			}
+		}
+	});
+
+	await check("what is put into an open 3D scene begins at the playhead, and is typed further away than its slider goes", async () => {
+		const before = (await clips()).map(({ id }) => id);
+		await page.go(1);
+		await bringIn("figure.glb", person());
+		const added = (await clips()).filter(({ id }) => !before.includes(id));
+		equal(added.map(({ startTime }) => startTime).join(), "120000", "where it begins");
+		await inTab("Transform");
+		await field("Position Z", -6000);
+		near((await clips()).find(({ id }) => id === added[0].id).params["transform.positionZ"], -6000, "how far back it stands");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal((await clips()).length, before.length, "clips after two undos");
 	});
 
 	await check("a title gets letters in 3D with a depth, and is flat again", async () => {

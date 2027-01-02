@@ -45,9 +45,9 @@ export function sceneHands(surface, player, place) {
 	const layer = Object.assign(document.createElement("div"), { id: "scene-hands", hidden: true });
 	layer.append(picture, readout, told, outside);
 	document.body.append(layer);
-	const views = { frame: lookAtPicked, give: giveView, free: () => (view ? leave() : look(scene?.camera)) };
+	const views = { frame: lookAtPicked, give: () => giveView(false), key: () => giveView(true), free: () => (view ? leave() : look(scene?.camera)) };
 	const does = (what) => (views[what] ? views[what]() : choose(what));
-	const bar = sceneBar(does);
+	const bar = sceneBar(does, () => surface.focus({ preventScroll: true }));
 	outside.addEventListener("pointerdown", (event) => event.stopPropagation());
 	outside.addEventListener("click", lookAtPicked);
 
@@ -183,7 +183,7 @@ export function sceneHands(surface, player, place) {
 				: only === filming && !view
 					? say("You are looking through this camera. Turn on the free view to move it.", "Kamu melihat lewat kamera ini. Aktifkan tampilan bebas untuk menggesernya.")
 					: "";
-		bar.show({ tool, onlyMoves: !!only && only.kind !== "card" && only.kind !== "model", isFree: !!view, why, floating: !isDocked });
+		bar.show({ tool, onlyMoves: !!only && only.kind !== "card" && only.kind !== "model", isFree: !!view, films: !!filming, why, floating: !isDocked });
 	}
 
 	function choose(what) {
@@ -212,12 +212,15 @@ export function sceneHands(surface, player, place) {
 		look(framed(scene.sight, all.flatMap((thing) => placesOf(thing, scene.sight.canvas))));
 	}
 
-	/** The camera of this moment gets the view, and the picture stays. Without one a camera is added. */
-	function giveView() {
-		if (!view) return;
-		const { set, to } = viewNumbers(view);
-		given = { revision: state.revision, frames: 0 };
-		send({ kind: "hold", does: "scene-view", fields: JSON.stringify({ view: { ...set, ...to } }), held: false });
+	/**
+	 * The camera of this moment gets the view, and the picture stays. Without one a camera is added. `isKey`: as a keyframe
+	 * of all of where it stands, and seen through the camera that is where it is.
+	 */
+	function giveView(isKey) {
+		if (!view && !isKey) return;
+		const { set, to } = view ? viewNumbers(view) : {};
+		given = { revision: state.revision, frames: 0, isKey };
+		send({ kind: "hold", does: "scene-view", fields: JSON.stringify({ view: { ...set, ...to }, ...(isKey && { keys: true }) }), held: false });
 	}
 
 	const step = (what, change, isHeld) => send({ kind: "hold", does: `scene-${what}`, fields: JSON.stringify({ ...change, what: what === "resize" ? "size" : what }), held: isHeld });
@@ -462,7 +465,7 @@ export function sceneHands(surface, player, place) {
 				cuts = cutsOf(slot);
 			}
 			if (given && state.revision !== given.revision) {
-				send({ kind: "note", text: say("The camera now has this view.", "Kamera sekarang memakai tampilan ini.") });
+				send({ kind: "note", text: given.isKey ? say("Camera keyframe added.", "Keyframe kamera ditambahkan.") : say("The camera now has this view.", "Kamera sekarang memakai tampilan ini.") });
 				leave();
 			} else if (given && ++given.frames > 5) given = null;
 			lay();
