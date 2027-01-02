@@ -55,7 +55,8 @@ test "a caption with keyframes for its place goes alone" {
 }
 
 test "of several captions that are selected only those go along with the one a hand has" {
-    for (among, others) in [("\"one\",\"two\",\"shut\"", 98), ("\"one\",\"shut\"", 498)] {
+    let all: Vec<(str, i64)> = [("\"one\",\"two\",\"shut\"", 98), ("\"one\",\"shut\"", 498)]
+    for (among, others) in all {
         let c = row_of_captions()
         let _ = hand(mut c, "drag", "{\"clip\":\"one\",\"at\":0.5,\"dx\":0,\"dy\":-400,\"captions\":true,\"among\":[$among]}")
         assert heights(c) == "one 48, two $others, own 448, shut 448"
