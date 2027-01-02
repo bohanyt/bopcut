@@ -1104,7 +1104,7 @@ export class Agents {
 			over: "The newer one took the place of the one here, which is among its earlier versions.",
 			beside: "The one here was edited, so the newer one came in beside it.",
 		}[made] ?? (isNewer ? 'It was here already and nothing was made. It changed in the older editor since: "newer":true brings that.' : "It was here already and nothing was made.");
-		return { ok: true, do: "takeover", got: { project, made: made || false, ...(isNewer && { newer: true }), missing, fonts }, text: `ok project=${project}. ${[how, ...lacks].join(" ")}${made && !lacks.length ? " Nothing is missing." : ""}` };
+		return { ok: true, do: "takeover", got: { project, made: made || false, ...(isNewer && { newer: true }), ...(missing.length && { missing }), ...(fonts.length && { fonts }) }, text: [how, ...lacks, ...(made && !lacks.length ? ["Nothing is missing."] : [])].join(" ") };
 	}
 
 	// An agent's seat at a project
