@@ -27,6 +27,8 @@ export function parts(day) {
 	/** Drags a file of the bin to a second, above the clips of the main track, on it or under everything. */
 	async function dragFile(name, second, where) {
 		await openTab("Media");
+		// The main track may be scrolled out of view.
+		await pick((await main())[0]);
 		await key("Shift+z");
 		await wait(250);
 		await go(second);
@@ -118,6 +120,7 @@ export function parts(day) {
 			await go(between(0.3, (await length()) - 4));
 			await openTab("Text", "Teks");
 			const before = await count();
+			await known();
 			await pressAt(`#bin [data-key="${any(["style:Bold", "style:Pop", "style:Box", "title"])}"]`);
 			await becomes("a text", (_, now) => now.length === before + 1);
 			await wait(300);
@@ -129,7 +132,7 @@ export function parts(day) {
 			await go((await p.report()).playhead / S + 0.5);
 			await becomes("the words", (_, now) => now.some(({ params }) => params.content === words));
 			// Higher in the picture, with the mouse.
-			const made = (await clips()).filter(({ params }) => params.content === words).at(-1);
+			const made = (await clips()).find(({ id }) => !day.ids.has(id));
 			const box = await page.locator("#preview").boundingBox();
 			const { width, height } = await p.report();
 			const fit = Math.min(box.width / width, box.height / height);
@@ -140,6 +143,7 @@ export function parts(day) {
 			return words;
 		},
 		async captions() {
+			await day.hear();
 			await key("Escape");
 			await openTab("Captions", "Caption");
 			const before = await clips();
@@ -152,7 +156,9 @@ export function parts(day) {
 		},
 		async zoom() {
 			const list = await main();
-			const piece = any(list.filter(({ duration }) => duration > S));
+			// One that has keyframes already loses one where a second press falls on it.
+			const piece = any(list.filter(({ duration, animations }) => duration > S && !Object.keys(animations ?? {}).length));
+			if (!piece) return "every long piece has keyframes";
 			await pick(piece);
 			await go(piece.startTime / S + 0.1);
 			await pressAt('#settings [data-key="scale"] .mark');
@@ -252,9 +258,9 @@ export function parts(day) {
 			await key("Delete");
 			await becomes("one piece less", ({ tracks }) => tracks.main.elements.length === list.length - 1);
 			const now = await main();
-			const one = any(now.slice(1, -2).filter(({ duration }) => duration > S));
+			const one = any(now.slice(1, -2).filter(({ duration }) => duration > S)) ?? now.toSorted((a, b) => b.duration - a.duration)[0];
 			await pick(one);
-			await go(end(one) / S - 0.3);
+			await go(end(one) / S - Math.min(0.3, one.duration / S / 2));
 			await key("w");
 			await becomes("a shorter piece", (_, all) => all.find(({ id }) => id === one.id).duration < one.duration);
 			const after = await main();
@@ -357,6 +363,8 @@ export function parts(day) {
 				await day.agent([{ do: "split", clip: theirs.id, at: Number(middle.toFixed(3)) }]);
 				await day.agent([{ do: "looks.look", clips: [theirs.id], look: "warm" }]);
 			})();
+			// It is waited for below; until then nobody else hears that it failed.
+			work.catch(() => {});
 			await pick(mine);
 			await setting("opacity", Math.round(between(70, 95)));
 			await go(mine.startTime / S);

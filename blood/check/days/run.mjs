@@ -101,6 +101,16 @@ day.agent = async (ops) => {
 	return answer.text;
 };
 
+/** The words of every file that has none yet are given: what hears them is another program's work, and not this check's. */
+day.hear = async () => {
+	const { files } = await (await fetch(`${at}/media/${day.id}`)).json();
+	for (const file of files.filter(({ kind, heard }) => (kind === "video" || kind === "audio") && !heard)) {
+		const words = file.name === "recording.mp4" ? JSON.parse(readFileSync(`${media}/recording.json`, "utf8")) : [];
+		const kept = await (await fetch(`${at}/media/${day.id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ do: "words", media: file.id, words, heard: [[0, Math.ceil(file.duration)]] }) })).json();
+		if (!kept.ok) throw Error(`${file.name}: ${kept.why}`);
+	}
+};
+
 let p = null;
 let does = null;
 async function openPage(where) {
@@ -367,6 +377,26 @@ async function killed() {
 	return `the page said "${says}"`;
 }
 
+/** The server is away while the person looks at places that nothing was fetched for yet. Later they look as in a new page. */
+async function lookedWhileAway() {
+	await reopened();
+	const moments = await momentsOf();
+	isAway = true;
+	await killServer();
+	for (const second of moments) {
+		await p.go(second);
+		await p.wait(250);
+	}
+	await startServer();
+	await p.until(() => window.editor.seat().online, null, 30000);
+	await p.wait(500);
+	isAway = false;
+	const number = String(steps).padStart(2, "0");
+	const now = await stillsAt(moments, `${number}-back`);
+	await reopened();
+	samePictures(await stillsAt(moments, `${number}-new`), now, moments, "after the server was away the preview is not the one of a new page");
+}
+
 /** A clip is held with the mouse while the server goes and comes back, and is let go of after that. */
 async function heldWhileKilled() {
 	const list = await p.main();
@@ -554,7 +584,7 @@ async function exported(number) {
 const DRESS = ["titles", "captions", "zoom", "three", "transition", "music", "photos", "phone", "sounds", "voice", "ai", "pieces", "nudges", "transition", "zoom", "titles"];
 const LATER = ["titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
 const SHORT_DAY = ["titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
-const beside = { undo: () => undone(30), kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
+const beside = { undo: () => undone(30), kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
 
 await openPage(`${at}/`);
 const begun = Date.now();
@@ -567,13 +597,7 @@ try {
 	await isOpen();
 	day.id = new URL(p.page.url()).searchParams.get("shared");
 	await part("bring-in", () => does.bringIn());
-	// The words are given: what hears them is another program's work, and not this check's.
-	const { files } = await (await fetch(`${at}/media/${day.id}`)).json();
-	for (const file of files.filter(({ kind }) => kind !== "image")) {
-		const words = file.name === "recording.mp4" ? JSON.parse(readFileSync(`${media}/recording.json`, "utf8")) : [];
-		const kept = await (await fetch(`${at}/media/${day.id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ do: "words", media: file.id, words, heard: [[0, Math.ceil(file.duration)]] }) })).json();
-		if (!kept.ok) throw Error(`${file.name}: ${kept.why}`);
-	}
+	await day.hear();
 	await part("cut", () => does.cut());
 	if ((await p.main()).length < 4) throw Error("there is no film to work on");
 	first = await measure();
@@ -581,7 +605,7 @@ try {
 	for (let number = 1; number <= days; number++) {
 		const own = only ?? (number > 1 ? LATER : short ? SHORT_DAY : DRESS);
 		const order = only ? own.filter((name) => name !== "again") : shuffled(own);
-		if (!only) for (const name of short ? ["undo", "kill", "second", "typing"] : Object.keys(beside)) order.splice(Math.floor(order.length * (0.4 + 0.6 * chance())), 0, name);
+		if (!only) for (const name of short ? ["undo", "kill", "second", "typing", "away"] : Object.keys(beside)) order.splice(Math.floor(order.length * (0.4 + 0.6 * chance())), 0, name);
 		console.log(`\nDay ${number}: ${order.join(" ")}`);
 		for (const name of order) await part(name, beside[name] ?? does[name]);
 		const moments = await momentsOf();
