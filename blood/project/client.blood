@@ -120,7 +120,7 @@ pub fn Client.run(mut c: Client, label: str, move edits: Vec<Edit>, mode: Mode) 
 priv fn Client.keep(mut c: Client, label: str, mode: Mode, move origin: Origin, move edits: str, move wire_back: str, move was: Vec<str>, move back: Vec<Edit>) -> u64 {
     let seq = c.next
     c.next += 1
-    if origin is .Fresh { c.did(Kept { id: step_id(c.writer, seq), label: label.clone(), edits: edits.clone(), back: wire_back.clone() }) }
+    if origin is .Fresh { c.did(Kept { id: step_id(c.writer, seq), label: label.clone(), edits: packed(edits), back: packed(wire_back) }) }
     if c.alone { return seq }
     let after: u64 = if c.waiting.is_empty() { 0 } else { c.waiting[0].seq }
     let turn: u64 = if c.turn > 0 && c.turn < seq { c.turn } else { 0 }
@@ -180,7 +180,7 @@ pub fn Client.undone(c: Client, most: u64) -> Vec<Past> { past_list(c.history.un
 pub fn Client.changed_by(c: Client, step: u64, at: u64) -> Option<Past> {
     let id = step_id(c.writer, step)
     let i = c.history.done.find_index({ k => k.id == id }) ?? return .None
-    let edits: Vec<Edit> = read_edits_text(c.history.done[i].back) catch { _damage => return .None }
+    let edits: Vec<Edit> = read_edits_text(unpacked(c.history.done[i].back)) catch { _damage => return .None }
     if at >= edits.len() { return .None }
     let thing = edits[at].thing()
     let part = edits[at].part()
@@ -196,13 +196,13 @@ priv fn Client.undo_at(mut c: Client, i: u64, mode: Mode) -> Option<u64> fails {
     let kept = c.history.done.try_remove(i) ?? return .None
     let how = c.mode_for(kept, mode)
     // The undo replaces what the step made: its edits. It does what took the step back.
-    let done = try c.again_as(kept.back, kept.edits, how)
+    let edits = unpacked(kept.back)
+    let wire_back = unpacked(kept.edits)
+    let done = try c.again_as(edits, wire_back, how)
     match move done {
         .Ok(back) => {
             let id = kept.id.clone()
             let label = kept.label.clone()
-            let edits = kept.back.clone()
-            let wire_back = kept.edits.clone()
             let was = match try read_edits_text(wire_back) { .Ok(forth) => was_of(forth), .Err(_) => [] }
             history_undid(mut c.history, move kept)
             .Some(c.keep(label, how, .Undo(id), move edits, move wire_back, move was, move back))
@@ -226,13 +226,15 @@ pub fn Client.redo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused
     let asked: Mode = if i + 1 < c.history.undone.len() { .Strict } else { mode }
     let kept = c.history.undone.try_remove(i) ?? return .None
     let how = c.mode_for(kept, asked)
-    let done = try c.again_as(kept.edits, kept.back, how)
+    let edits = unpacked(kept.edits)
+    let old = unpacked(kept.back)
+    let done = try c.again_as(edits, old, how)
     match move done {
         .Ok(back) => {
             let id = kept.id.clone()
             let label = kept.label.clone()
-            let edits = kept.edits.clone()
-            let wire_back = std.mem.replace(mut kept.back, edits_text(back))
+            let wire_back = move old
+            kept.back = packed(edits_text(back))
             let was = match try read_edits_text(wire_back) { .Ok(old) => was_of(old), .Err(_) => [] }
             history_last(mut c.history, move kept)
             .Some(c.keep(label, how, .Redo(id), move edits, move wire_back, move was, move back))
@@ -397,7 +399,7 @@ pub fn Client.receive(mut c: Client, number: u64, text: str) -> Outcome fails { 
         if seq >= c.next { c.next = seq + 1 }
         match origin {
             .Fresh => if fresh_text.is_empty() { history_set_back(mut c.history, id, edits_text(back)) } else {
-                c.did(Kept { id, label, edits: move fresh_text, back: edits_text(back) })
+                c.did(Kept { id, label, edits: packed(fresh_text), back: packed(edits_text(back)) })
             },
             .Redo(of) => history_redone(mut c.history, of, edits_text(back)),
             .Undo(of) => history_is_undone(mut c.history, of),
@@ -405,7 +407,7 @@ pub fn Client.receive(mut c: Client, number: u64, text: str) -> Outcome fails { 
     } else if follows {
         let said = match origin { .Fresh => label.clone(), .Undo(_) => "Undo $label", .Redo(_) => "Redo $label" }
         let at = c.history.done.find_index({ k => c.waits(k.id) }) ?? c.history.done.len()
-        history_came(mut c.history, at, turn, Kept { id: step_id(writer, seq), label: said, by, edits: move fresh_text, back: edits_text(back) })
+        history_came(mut c.history, at, turn, Kept { id: step_id(writer, seq), label: said, by, edits: packed(fresh_text), back: packed(edits_text(back)) })
     } else {
         match origin {
             .Fresh => {}
@@ -434,7 +436,7 @@ pub fn Client.missed(mut c: Client, text: str) fails { BadStep } {
             if own_of(s) is .Some(id) { if later.find_index({ x => x == id }) is .Some(i) { let _ = later.try_remove(i) } }
             match s.origin {
                 .Fresh => if history_has(c.history, s.id()) { history_set_back(mut c.history, s.id(), move back) } else {
-                    c.did(Kept { id: s.id(), label: s.label.clone(), edits: edits_text(s.edits), back })
+                    c.did(Kept { id: s.id(), label: s.label.clone(), edits: packed(edits_text(s.edits)), back: packed(back) })
                 },
                 .Redo(of) => history_redone(mut c.history, of, move back),
                 .Undo(of) => history_is_undone(mut c.history, of),
@@ -443,7 +445,7 @@ pub fn Client.missed(mut c: Client, text: str) fails { BadStep } {
         }
         if is_agent(s.writer) && !is_agent(c.writer) {
             let at = c.history.done.find_index({ k => later.contains(k.id) || c.waits(k.id) }) ?? c.history.done.len()
-            history_came(mut c.history, at, s.turn, Kept { id: s.id(), label: said_of(s), by: s.by.clone(), edits: edits_text(s.edits), back })
+            history_came(mut c.history, at, s.turn, Kept { id: s.id(), label: said_of(s), by: s.by.clone(), edits: packed(edits_text(s.edits)), back: packed(back) })
             continue
         }
         match s.origin {
@@ -497,7 +499,7 @@ pub fn Client.take_up(mut c: Client, text: str) -> Outcome fails { BadStep } {
     let wire_back = if opt_at(n, "back").is_some() { raw_json(n.get("back") ?? n) } else { "[]" }
     let id = step_id(c.writer, s.seq)
     if s.origin is .Fresh && !history_has(c.history, id) {
-        c.did(Kept { id, label: s.label.clone(), edits: edits.clone(), back: wire_back.clone() })
+        c.did(Kept { id, label: s.label.clone(), edits: packed(edits), back: packed(wire_back) })
     }
     if s.seq >= c.next { c.next = s.seq + 1 }
     let at = c.waiting.len()

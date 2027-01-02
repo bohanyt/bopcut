@@ -123,6 +123,8 @@ priv struct Ask {
     person: bool
     /// `setHistory`: the project has steps that the history knows nothing of.
     gap: bool
+    /// `history`: what is long in it may be packed, as the one who asks gives it back to a module of this version.
+    packed: bool
 }
 
 priv fn line_end(data: [u8]) -> u64 {
@@ -148,7 +150,7 @@ priv fn read_ask(line: [u8]) -> Ask fails { Wrong } {
         why: text_or(n, "why", ""), mode
         number: count_or(n, "number", 0), seq: count_or(n, "seq", 0), seen: count_or(n, "seen", 0), next: count_or(n, "next", 1)
         last: count_or(n, "last", 0), answered: pairs_of(n, "answered")
-        step: count_or(n, "step", 0), length: flag_or(n, "length"), person: is_person(n), gap: flag_or(n, "gap")
+        step: count_or(n, "step", 0), length: flag_or(n, "length"), person: is_person(n), gap: flag_or(n, "gap"), packed: flag_or(n, "packed")
     }
 }
 
@@ -659,7 +661,7 @@ priv fn Session.history(mut s: Session, ask: Ask, body: [u8]) {
 priv fn Session.history_of(mut s: Session, mut c: project.Client, ask: Ask, body: [u8]) {
     if ask.name == "history" {
         let h = head(true)
-        let text = c.history.json()
+        let text = if ask.packed { c.history.small_json() } else { c.history.json() }
         s.put_with(move h, text)
     } else {
         match try read_history(body) {

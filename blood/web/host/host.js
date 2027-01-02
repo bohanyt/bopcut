@@ -373,7 +373,8 @@ export class Host {
 		if (this.role !== "writer" && this.role !== "alone") return false;
 		const saved = this.#read("save");
 		if (!saved.head.ok || !saved.head.quiet) return false;
-		const history = this.#read("history");
+		// Half a megabyte for each cut that closes up a long film: packed, as only a module of this build gets it back.
+		const history = this.#read("history", { packed: true });
 		if (!history.head.ok) return false;
 		const { seen, next } = saved.head;
 		const fields =

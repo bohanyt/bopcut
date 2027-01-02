@@ -328,6 +328,7 @@ A person's tab, a second tab and an agent are writers. Each sends steps to one `
 | `log.blood` | `Log.propose(text)` answers `Accepted`, `Known`, `Refused`, `Gap` or `Bad`; `since`, `forget` |
 | `client.blood` | A writer's side: `run`, `undo`, `redo`, the open step, `receive`, `refused` |
 | `history.blood` | What a writer can undo and redo, as text |
+| `packed.blood` | That text in a sixth of its room where it is long: a cut that closes up two hours has an edit for every clip |
 | `room_tests.blood` | A log with several writers and mail in any order, for tests |
 
 - A step is `writer`, `seq` (that writer's count from 1), `base`, `label`, `mode`, `origin`, `edits` and `back`. Its id is `writer#seq`.
@@ -472,7 +473,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | `receive` | `number` | a step of the log | `told` |
 | `refused` | `seq`, `why` | | `told` |
 | `takeUp` | | a step this writer made before it was loaded again | |
-| `history` | | | the history as JSON after the first line |
+| `history` | `packed`: long lists of edits may come packed (`project/packed.blood`), for the journal alone | | the history as JSON after the first line |
 | `missed` | | a list of steps of the log | |
 | `setHistory` | `gap`: the project has steps which the history knows nothing of | the history | |
 | `propose` | | a step | `answer`: `accepted` (`number`, `overwrote`; the step follows as every writer gets it), `known`, `refused` (`at`, `why`, `by`, `now`), `gap` (`want`), `bad` (`why`) |
