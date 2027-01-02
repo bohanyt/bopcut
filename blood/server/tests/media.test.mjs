@@ -430,7 +430,8 @@ test("a copy with the project, a file that is missing and found again, and one t
 	assert.equal(await one(agents, { do: "media.rename", media: "take-1-2", name: "B: roll?" }), "1 media.rename: ok media=take-1-2 name=B_ roll_");
 	assert.equal(await one(agents, { do: "media.remove", media: "take-1" }), '1 media.remove: The file "take-1" is played by take. Delete those clips first, or leave the file.');
 	assert.equal(await one(agents, { do: "media.remove", media: "take-1-2" }), "1 media.remove: ok media=take-1-2");
-	for (let i = 0; i < 100 && existsSync(copy); i += 1) await new Promise((done) => setTimeout(done, 20));
+	assert.equal(existsSync(copy), true, "the copy can come back");
+	await agents.removed.end(() => true);
 	assert.equal(existsSync(copy), false, "the copy goes with the file");
 	assert.equal(existsSync(`${at.more}/take 1.mp4`), true, "the file it was copied from stays");
 
@@ -583,7 +584,7 @@ test("a page sends a file, brings one in and takes it out, and everybody hears t
 	assert.equal(tab.host.seen, 0, "none of it is a step");
 });
 
-test("files a person takes out of the bin come back with their words, until the space is cleared", TIME, async (t) => {
+test("files a person takes out of the bin together come back together, each to its place", TIME, async (t) => {
 	const { root, rooms, agents, outside } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
 	const web = await serve(rooms, { also: [mediaHandler(agents)] });
@@ -591,43 +592,35 @@ test("files a person takes out of the bin come back with their words, until the 
 	const url = `${web.at}/media/my-files`;
 	const send = (method, more, body) => fetch(`${url}${more}`, { method, body }).then(async (got) => [got.status, await got.json()]);
 	const ask = (what) => send("POST", "", JSON.stringify(what)).then(([, got]) => got);
-	const list = () => fetch(url).then((got) => got.json());
-	const ids = async () => (await list()).files.map(({ id }) => id).join();
-	for (const name of ["one.mp4", "two.mp4", "three.mp4"]) await send("PUT", `?name=${name}`, name);
+	const ids = async () => (await (await fetch(url)).json()).files.map(({ id }) => id).join();
+	for (const name of ["one.mp4", "two.mp4", "three.mp4", "four.mp4"]) await send("PUT", `?name=${name}`, name);
 	const words = [{ text: "so", start: 0.5, end: 0.8 }];
 	outside.setWords("my-files", "one", words);
-	outside.setLoud("my-files", "one", { db: [1] });
 	assert.equal(await one(agents, { do: "place", media: "two", duration: 4, id: "take" }), "1 place: ok clip=take");
 
 	// One that a clip plays stays. What another window took out already is no reason to stop.
-	assert.deepEqual(await ask({ do: "take", media: ["one", "two", "three", "nothing"] }), { ok: true, gone: ["one", "three"], stay: ["two"] });
-	assert.equal(await ids(), "two");
-	assert.deepEqual((await list()).removed.map(({ id }) => id), ["one", "three"]);
-	assert.equal(outside.words("my-files", "one"), null, "another file with its id would have its words");
+	const taken = await ask({ do: "take", media: ["three", "two", "one", "nothing"] });
+	assert.deepEqual(taken, { ok: true, gone: ["three", "one"], stay: ["two"], keys: ["file/my-files/three", "file/my-files/one"] });
+	assert.equal(await ids(), "two,four");
 	assert.equal(readFileSync(`${root}/my-files/media/one.mp4`, "utf8"), "one.mp4");
-	// Each comes back to its place, with what was known of it. The second time there is nothing to do.
-	assert.deepEqual(await ask({ do: "back", media: ["one", "three"] }), { ok: true, back: ["three", "one"] });
-	assert.equal(await ids(), "one,two,three");
-	assert.deepEqual([outside.words("my-files", "one"), outside.loud("my-files", "one")], [words, { db: [1] }]);
+	assert.deepEqual(agents.removed.backAll(taken.keys).map(({ id }) => id), ["one", "three"]);
+	assert.equal(await ids(), "one,two,three,four");
+	assert.deepEqual(outside.words("my-files", "one"), words);
 	assert.equal(await (await fetch(`${url}/three`)).text(), "three.mp4");
-	assert.deepEqual(await ask({ do: "back", media: ["one", "three"] }), { ok: true, back: [] });
-	assert.equal((await list()).removed, undefined);
+	// What is there by now, as with its clip, was not in vain.
+	assert.equal(agents.removed.backAll(taken.keys).length, 2);
 
 	// Another file of its name came meanwhile. It does not take the place of the one on the disk, and both are there.
-	await ask({ do: "take", media: ["three"] });
+	const { keys } = await ask({ do: "take", media: ["three"] });
 	assert.equal((await send("PUT", "?name=three.mp4", "another three"))[1].media, "three-2");
-	assert.deepEqual(await ask({ do: "back", media: ["three"] }), { ok: true, back: ["three"] });
+	agents.removed.backAll(keys);
 	assert.equal(await (await fetch(`${url}/three`)).text(), "three.mp4");
 	assert.equal(await (await fetch(`${url}/three-2`)).text(), "another three");
 
-	// Only the person clears them, and then nothing says any more that they could come back.
 	await ask({ do: "take", media: ["one", "three"] });
-	const old = new Date(Date.now() - 3600000);
-	for (const name of ["one", "two", "three"]) await utimes(`${root}/my-files/media/${name}.mp4`, old, old);
-	assert.equal(await clear(root, "my-files", outside), "one.mp4".length + "three.mp4".length);
-	assert.deepEqual(outside.removed("my-files"), []);
-	assert.deepEqual(await ask({ do: "back", media: ["one"] }), { ok: true, back: [] });
-	assert.equal(await ids(), "two,three-2");
+	assert.equal(await agents.removed.end(() => true), "one.mp4".length + "three.mp4".length);
+	assert.throws(() => agents.removed.backAll(taken.keys), /gone for good/);
+	assert.equal(await ids(), "two,four,three-2");
 	assert.equal((await send("POST", "", '{"do":"take","media":"two"}'))[0], 422);
 });
 
@@ -902,7 +895,10 @@ test("files that the list lost with an older copy are taken up again under the i
 	// Loose before the copy was written, and that is no news.
 	await writeFile(`${folder}/long ago.png`, "picture");
 	await sleep(2600);
-	outside.setKept("old", "media", { files: [] });
+	// Thrown away is not lost.
+	const gone = { id: "gone", name: "gone.png", kind: "image", copied: true, path: `${folder}/gone.png` };
+	outside.setKept("old", "media", { files: [], removed: [{ at: Date.now(), list: "files", name: "gone", item: gone }] }, { isWhole: true });
+	await writeFile(`${folder}/gone.png`, "picture");
 	await writeFile(`${folder}/Trip.mp4`, "the trip");
 	await writeFile(`${folder}/robot (2).glb`, glb({ scenes: [{ nodes: [0] }], nodes: [{ name: "Head" }] }));
 	await writeFile(`${folder}/new.png`, "picture");
@@ -924,6 +920,7 @@ test("files that the list lost with an older copy are taken up again under the i
 	await utimes(`${folder}/odd.txt`, hourAgo, hourAgo);
 	assert.equal(await clear(root, "old", outside), 0);
 	assert.ok(existsSync(`${folder}/odd.txt`));
+	assert.deepEqual([outside.away("old"), existsSync(gone.path)], [["gone"], true]);
 	tab.leave();
 });
 

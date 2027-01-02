@@ -18,7 +18,8 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - `recorder.do({ do: "whole" })` reads the whole script in one go, and pressed again ends it. The film does not play. `recorder.mark()` when another line is on screen, and `"over"` for the same line once more. `lines.js` hears when a line was said (`onward()`), and cuts the take into lines at its end. The take goes to `whole()` and not onto the timeline as a clip.
 - `recorder.follow()` when the project changed: which takes there are, and which one plays, is read from there.
 - A take goes into the project as soon as it is made, so it lies on the timeline and can be heard there. `"review"` then lasts until a person is done with it: `{ do: "again" }` makes another take of the same clip, `{ do: "listen" }` plays it, `{ do: "swap", value: 1 }` lets another one play, and `{ do: "keep" }` ends it, with its pauses closed when that was asked for. A take that nobody wants is undone or deleted as any clip.
-- `recorder.do({ do: "anew" })` is for a take that can't be kept, as a silent one: it goes, and the same one begins again.
+- `recorder.do({ do: "discard" })` throws away a take that is not in the project. It lies aside in the store of the browser for 30 days (`aside()`, `putBack(id)`, `end(id)`), and `page.aside(take)` hears of it. One that the store never had, and one that is silent, goes at once.
+- `recorder.do({ do: "anew" })` is for a take that can't be kept, as a silent one: it goes as with `"discard"`, and the same one begins again.
 - `recorder.do({ do: "over" })` is for a line that was misread: what was said so far goes, and the take begins again where it began, with the microphone on all the while. `recorder.goesBack` is true until the film plays again.
 - `recorder.stop()` when the film is paused or the playhead moved while it records. Not when the film just ends: people speak on.
 - `recorder.busy` says that something was said which is not in the project yet: ask before the page closes.
@@ -62,7 +63,7 @@ recorder.look(); // a project was opened: is there a voice that never got into i
 - **When the store is full or closed,** as in a private window, the pieces stay in memory until the page closes.
 - **When it is saved,** the browser forgets a take only after the server has the step with its clip. A step that was refused, as when another window put something in that place, is done again. Who keeps a take whose clip is gone since, as after an undo, gets it back.
 - **A server that answers and is not heard:** each step can be done again. The file is looked up by its name and what is in it before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
-- **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Start over", and "Throw away" where it could not be saved, throw it away, and "Record it again" keeps the last one as another take.
+- **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Start over" throws it away, and after 30 days "Discard", and "Record again" where it could not be saved, and "Record it again" keeps the last one as another take.
 
 ## Microphones that come and go
 

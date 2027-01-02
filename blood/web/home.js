@@ -7,9 +7,10 @@ import { openDropped } from "./dropped-folders.js";
 import { draggedIn, holdsFiles, holdsLink, linkIn } from "./drop-parse.js";
 import { elsewhereOn } from "./elsewhere.js";
 import { askNew } from "./home-new.js";
-import { askAway, askName, showAbout, showMenu } from "./home-asks.js";
+import { askAway, askName, showAbout, showMenu, showRemoved } from "./home-asks.js";
 import { lengthOf } from "./project-facts.js";
 import { olderOn } from "./older.js";
+import { goneLine, offerBack, removedNow } from "./removed.js";
 import { inWords } from "./refusals.js";
 import { hasServer } from "./server-there.js";
 import { download } from "./save-as.js";
@@ -185,7 +186,24 @@ async function withAll(some, work) {
 }
 const copyAll = (some) => withAll(some, (one) => ask(one, "POST", { copy: true }));
 const putAway = (some) => withAll(some, (one) => ask(one, "POST", { archived: !one.archived }));
-const removeAll = (some) => askAway(some.map(({ name }) => name), () => withAll(some, (one) => (alone ? alone.remove(one.id).catch((error) => tell(`${one.name}: ${error.message}`)) : ask(one, "DELETE"))));
+const removeAll = (some) =>
+	askAway(some.map(({ name }) => name), async () => {
+		const gone = [];
+		await withAll(some, async (one) => {
+			const key = alone ? await alone.remove(one.id).catch((error) => tell(`${one.name}: ${error.message}`)) : (await ask(one, "DELETE"))?.key;
+			if (key) gone.push([key, one.name]);
+		});
+		if (gone.length) offerBack(goneLine(gone.length === 1 ? gone[0][1] : say(`${gone.length} of your projects`, `${gone.length} proyekmu`)), gone.map(([key]) => key), { after: show });
+	});
+
+/** What can still come back: a button under the list, when there is something. */
+const thrown = byId("removed");
+thrown.addEventListener("click", () => showRemoved(show).catch((error) => tell(error.message)));
+async function lookRemoved() {
+	const count = (await removedNow().catch(() => [])).length;
+	thrown.hidden = !count;
+	thrown.textContent = `${say("Recently deleted", "Baru dihapus")} (${count})`;
+}
 
 function actionsOf(project) {
 	const one = [project];
@@ -356,6 +374,7 @@ let shown = "";
 async function show() {
 	// The list does not wait for them.
 	there?.look();
+	lookRemoved();
 	elsewhere?.look();
 	const all = alone ? await alone.projects() : await fetch("projects?names=1", { cache: "no-store" }).then((response) => response.json(), () => ({ why: true })).then((answer) => answer.projects ?? (tell(say("Could not load your projects. Is the editor still running?", "Daftar proyek tidak bisa dimuat. Apa editornya masih jalan?")), null));
 	// Who comes back to the same list keeps the place and the pictures.

@@ -24,12 +24,15 @@ import { copyFile, link, mkdir, open, readdir, readFile, rm, stat, statfs, write
 import { basename, extname, resolve } from "node:path";
 import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
+import { removedIn } from "../web/removed-lists.js";
 import { FORMAT as FORMAT_NOW } from "./format.js";
 import { pictureIn } from "./picture.js";
 import { cameIn } from "./outside.js";
+import { REMOVED } from "./removed-name.js";
 import { Refusal } from "./refusal.js";
 import { isDevice } from "./names.js";
 import { isNewer, isSent, makeProject } from "./store.js";
+import { namedIn } from "./templates.js";
 import { examine, shortOf, takeOver } from "./takeover.js";
 import { Versions } from "./versions.js";
 
@@ -120,7 +123,8 @@ export async function packed(id, text, { outside, files, media = true }) {
 	const bin = outside.kept(id, "media");
 	if (bin) {
 		const told = [];
-		for (const { path, copied: _, ...file } of bin.files ?? []) {
+		const { removed: _away, ...rest } = bin;
+		for (const { path, copied: _, original: _made, ...file } of bin.files ?? []) {
 			// Where it was is nobody else's: its name is enough to look for it.
 			const one = { ...file, path: basename(String(path ?? "")) };
 			told.push(one);
@@ -137,7 +141,7 @@ export async function packed(id, text, { outside, files, media = true }) {
 			const number = parts.filter((part) => part.from).length + 1;
 			parts.push({ path: `project/media/${number}${extname(real).toLowerCase()}`, from: real, size, id: file.id, name: basename(real) });
 		}
-		parts.push({ path: "project/kept/media.json", body: encoder.encode(JSON.stringify({ ...bin, files: told })) });
+		parts.push({ path: "project/kept/media.json", body: encoder.encode(JSON.stringify({ ...rest, files: told })) });
 	}
 	const listed = (sums) =>
 		encoder.encode(JSON.stringify({ format: FORMAT, version: VERSION, id, name, media, files: parts.map((part, i) => ({ path: part.path, bytes: part.body?.length ?? part.size, sha256: sums[i], ...(part.id && { id: part.id, name: part.name }) })), missing }));
@@ -313,7 +317,7 @@ async function checked(list, got, { root, beside, makeHost, facts, has }) {
 		let value = JSON.parse(decoder.decode(body));
 		if (path === "project/kept/media.json") {
 			// A file that did not come along has only its name: it is missing, and can be found again.
-			value = { ...value, files: (value.files ?? []).map(sentFile).map(({ path: was, copied: _, ...file }) => (told.has(file.id) ? { ...file, path: `${root}/${id}/media/${told.get(file.id)}`, copied: true } : { ...file, path: basename(String(was ?? "")) })) };
+			value = { ...value, removed: undefined, files: (value.files ?? []).map(sentFile).map(({ path: was, copied: _, original: _made, ...file }) => (told.has(file.id) ? { ...file, path: `${root}/${id}/media/${told.get(file.id)}`, copied: true } : { ...file, path: basename(String(was ?? "")) })) };
 		}
 		// An agent takes the brief for the person's own words, and these may be somebody else's (brief.js).
 		if (path === "project/kept/brief.json") value = { ...value, sent: true };
@@ -363,7 +367,7 @@ async function sizeOf(folder, but) {
  * The files in a folder and the folders in it, each once however many names it has there:
  * `[{ key, size, names, others }]`, `key` the file itself whatever its name, `others` how many names it has elsewhere.
  */
-async function filesIn(folder) {
+export async function filesIn(folder) {
 	const files = new Map();
 	const walk = async (inside) => {
 		for (const one of await readdir(`${folder}${inside}`, { withFileTypes: true }).catch(() => [])) {
@@ -383,12 +387,18 @@ async function filesIn(folder) {
 	return [...files].map(([key, { size, names, links }]) => ({ key, size, names, others: Math.max(0, links - names.length) }));
 }
 
+/** One file as `filesIn` says it, in a list, or none when it is not there. */
+export async function fileAt(path) {
+	const facts = await stat(path, { bigint: true }).catch(() => null);
+	return facts ? [{ key: facts.ino ? `${facts.dev}:${facts.ino}` : path, size: Number(facts.size), names: [path], others: facts.ino ? Number(facts.nlink) - 1 : 0 }] : [];
+}
+
 const together = (files) => files.reduce((sum, { size }) => sum + size, 0);
 
 /**
  * What takes space, looked at when somebody asks: `projects` as `[{ id, bytes, shared, media, versions, films, loose }]`,
  * the largest first, `shared`, what several projects have, each file once, `fetching`, what lies there of links,
- * `library`, the person's own sounds and styles, `models`, and `left`, what was deleted and could not be removed then.
+ * `library`, the person's own sounds and styles, `models`, `removed`, the projects that were thrown away and can come back, and `left`, what was deleted and could not be removed then.
  * Of a project `bytes` is what comes free when it is deleted, `media`, `versions`, `films` (what was exported into its
  * folder) and `loose` are parts of it, and `shared` is what others have too, which stays. `loose` are copies in a
  * project's folder that its bin does not have. Files in the folders a person opened are theirs, and not counted.
@@ -410,8 +420,12 @@ export async function space(root, ids, outside, { app, data } = {}) {
 	projects.sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
 	const [fetching, library, models] = [await sizeOf(`${root}/.fetch`), await sizeOf(`${root}/.library`), await sizeOf(`${root}/.models`)];
 	let left = 0;
+	// What only projects have that were thrown away, each file once: one that is in a project too is counted there.
+	const thrown = new Map();
+	for (const name of await readdir(root)) if (REMOVED.test(name)) for (const { key, size } of await filesIn(`${root}/${name}`)) if (!several.has(key)) thrown.set(key.startsWith("/") ? name + key : key, size);
+	const removed = [...thrown.values()].reduce((sum, size) => sum + size, 0);
 	for (const name of await leftIn(root)) left += await sizeOf(name);
-	return { projects, shared: [...several.values()].reduce((sum, size) => sum + size, 0), fetching, library, models, left, ...(app && { app: await sizeOf(app, data) }) };
+	return { projects, shared: [...several.values()].reduce((sum, size) => sum + size, 0), fetching, library, models, left, removed, ...(app && { app: await sizeOf(app, data) }) };
 }
 
 /** The folders of deleted projects that are still there, and of projects that never came in whole. */
@@ -428,14 +442,17 @@ async function leftIn(root) {
 /** Takes what was left behind away. Answers how many bytes that made free. */
 export async function clearLeft(root) {
 	let bytes = 0;
-	for (const folder of await leftIn(root)) {
-		const before = await filesIn(folder);
-		// A file that is still in use stays for the next time.
-		await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
-		const still = new Set((await filesIn(folder)).map(({ key }) => key));
-		bytes += together(before.filter(({ key, others }) => !others && !still.has(key)));
-	}
+	for (const folder of await leftIn(root)) bytes += await leftOf(folder);
 	return bytes;
+}
+
+/** Takes one such folder away. Answers how many bytes that made free. */
+export async function leftOf(folder) {
+	const before = await filesIn(folder);
+	// A file that is still in use stays for the next time.
+	await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+	const still = new Set((await filesIn(folder)).map(({ key }) => key));
+	return together(before.filter(({ key, others }) => !others && !still.has(key)));
 }
 
 /**
@@ -546,12 +563,18 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 	const all = await readdir(root);
 	let next = wanted;
 	for (let count = 2; all.includes(next); count++) next = `${wanted}-${count}`;
+	// What was thrown away there is not thrown away here: it stays out, but for what this text plays.
+	const { ids } = namedIn(JSON.parse(bytes.toString("utf8")).scenes);
+	const nameOf = (file) => basename(String(file?.path ?? "").replaceAll("\\", "/"));
+	const thrown = removedIn(await readFile(`${root}/${id}/kept/media.json`, "utf8").then(JSON.parse).catch(() => null));
+	const played = thrown.filter(({ name }) => ids.has(name)).map(({ item }) => item);
+	const out = new Set(thrown.filter(({ name, item }) => item?.copied && !ids.has(name)).map(({ item }) => nameOf(item)));
 	const beside = `${root}/.opened-${randomUUID()}`;
 	try {
 		await mkdir(`${beside}/media`, { recursive: true });
 		const has = new Set();
 		for (const one of await readdir(`${root}/${id}/media`, { withFileTypes: true }).catch(() => [])) {
-			if (!one.isFile() || one.name.endsWith(".part")) continue;
+			if (!one.isFile() || one.name.endsWith(".part") || out.has(one.name)) continue;
 			has.add(one.name);
 			const [was, is] = [`${root}/${id}/media/${one.name}`, `${beside}/media/${one.name}`];
 			await link(was, is).catch(() => copyFile(was, is));
@@ -561,10 +584,10 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 				if (!one.isFile() || !one.name.endsWith(".json")) continue;
 				let body = await readFile(`${root}/${id}/${folder}/${one.name}`, "utf8");
 				if (folder === "kept" && one.name === "media.json") {
-					const said = JSON.parse(body);
+					const { removed: _, ...said } = JSON.parse(body);
 					const own = `${root}/${id}/media/`;
 					// Its own files are known by their names: the folder may be written in another way there, or have been moved.
-					const files = (Array.isArray(said.files) ? said.files : []).map((file) => {
+					const files = [...(Array.isArray(said.files) ? said.files : []), ...played].map((file) => {
 						const path = String(file.path ?? "").replaceAll("\\", "/");
 						const name = path.slice(path.lastIndexOf("/") + 1);
 						return path.startsWith(own) || (file.copied && has.has(name)) ? { ...file, path: `${root}/${next}/media/${name}` } : file;
@@ -589,14 +612,14 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 }
 
 /**
- * Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone, and so is one
- * that came while a list was written which is lost now (`cameBack` of outside.js). Without the list of its files nobody
- * knows which are loose: then none is.
+ * Whether a file in a project's own folder is one nothing knows of, also not as one that was thrown away (removed.js). One
+ * that is just being sent is left alone, and so is one that came while a list was written which is lost now (`cameBack` of
+ * outside.js). Without the list of its files nobody knows which are loose: then none is.
  */
 function looseIn(outside, id) {
-	const files = outside.kept(id, "media")?.files;
-	if (!Array.isArray(files)) return () => false;
-	const known = new Set(files.map((file) => basename(String(file.path ?? ""))));
+	const bin = outside.kept(id, "media");
+	if (!Array.isArray(bin?.files)) return () => false;
+	const known = new Set([...bin.files, ...removedIn(bin).map(({ item }) => item)].map((file) => basename(String(file?.path ?? ""))));
 	const back = outside.cameBack?.(id);
 	return (name) => !known.has(name) && !name.endsWith(".part") && !(back && cameIn(back, `${outside.copies(id)}/${name}`));
 }
@@ -615,6 +638,5 @@ export async function clear(root, id, outside) {
 		// One that another project has too stays there.
 		if (facts.nlink <= 1) bytes += facts.size;
 	}
-	outside.forgetCleared(id);
 	return bytes;
 }

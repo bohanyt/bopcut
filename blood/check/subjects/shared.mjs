@@ -680,7 +680,9 @@ export default async function (page, check, { steps }) {
 		await line("Short clip").locator(".signed").click();
 		await page.look("storage-delete");
 		await line("Short clip").locator(".bad").click();
-		await line("Short clip").waitFor({ state: "detached" });
+		await tab.locator("#storage li.project", { hasText: "Short clip" }).waitFor({ state: "detached" });
+		// It lies aside, and is in the same window.
+		await tab.locator("#storage .removed li", { hasText: "Short clip" }).waitFor();
 		await page.key("Escape");
 		equal(await tab.locator("#storage").isVisible(), false, "the window after Escape");
 		return (await rows()).join("; ");

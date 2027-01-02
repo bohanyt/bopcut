@@ -625,10 +625,48 @@ export class Recorder {
 	}
 
 	async #discard() {
-		if (this.#phase !== "recovery") return;
+		// A second press while it is laid aside finds no take any more.
+		if (this.#phase !== "recovery" || !this.#take) return;
 		this.#turn++;
-		await this.#forget();
+		const aside = await this.#throwAway();
+		this.#rest();
+		if (aside) this.#page.aside?.(aside);
 		await this.look();
+	}
+
+	/** A person wants the take no more. Answers with it when it lies aside and can come back. */
+	async #throwAway() {
+		// What only a take that is being recorded has can't be stored.
+		const { turn, ends, slept, clocks, ...take } = this.#take;
+		// Where nobody spoke there is nothing to have back.
+		const isSilent = this.#made?.problem === "take-silent";
+		this.#take = null;
+		this.#made = null;
+		try {
+			if (!isSilent && (await this.#keep.setAside(take, { isCut: take.isCut }))) return take;
+		} catch {
+			// The store does not answer: it stays where it is, and is asked about again.
+			return null;
+		}
+		await this.#keep.drop(take.id);
+		return null;
+	}
+
+	/** The takes that were thrown away and can come back: `[{ id, name, project, away }]`. */
+	aside() {
+		return this.#keep.aside();
+	}
+
+	/** Puts one back: the recorder asks again what becomes of it, where its project is open. */
+	async putBack(id) {
+		const isBack = await this.#keep.putBack(id);
+		if (isBack) await this.look();
+		return isBack;
+	}
+
+	/** Forgets one for good. */
+	end(id) {
+		return this.#keep.end(id);
 	}
 
 	/** A take that is no good goes, and the same one begins again at once. */
@@ -636,10 +674,9 @@ export class Recorder {
 		const take = this.#take;
 		if (this.#phase !== "recovery" || !take) return;
 		const turn = ++this.#turn;
-		this.#take = null;
-		this.#made = null;
+		const goes = this.#throwAway();
 		this.#show("setup", "opening");
-		await this.#keep.drop(take.id);
+		await goes;
 		if (turn !== this.#turn) return;
 		const { again = null, instead = false, at } = take;
 		this.#whole = !!take.whole;
@@ -908,7 +945,7 @@ export class Recorder {
 			this.#rest();
 		}
 		// Nor kept.
-		if (this.#phase === "recovery" && this.#take.project !== this.#page.place().project) this.#leave();
+		if (this.#phase === "recovery" && this.#take && this.#take.project !== this.#page.place().project) this.#leave();
 		if (this.#phase !== "idle") return;
 		const turn = this.#turn;
 		for (const kept of await this.#keep.left(this.#page.place().project)) {
@@ -919,10 +956,12 @@ export class Recorder {
 				await this.#keep.drop(kept.id);
 				continue;
 			}
-			const take = { ...kept, state: "done" };
+			// Nobody ended it: its end is in the file of its thread as long as the take is not kept.
+			const isCut = kept.isCut || kept.state === "recording";
+			const take = { ...kept, state: "done", ...(isCut && { isCut }) };
 			let made;
 			try {
-				made = await this.#build(take, { isCut: kept.state === "recording" });
+				made = await this.#build(take, { isCut });
 			} catch {
 				// It can't be read now. That is no empty take: it stays for the next time.
 				continue;

@@ -777,7 +777,8 @@ function step(buttons, by) {
 function strip(box, part, surface) {
 	box.addEventListener("click", (event) => {
 		const button = event.target.closest("button");
-		if (!button || isOff(button)) return;
+		// The row of the chosen files does its own (choosing.js).
+		if (!button || isOff(button) || button.closest("#chosen")) return;
 		// The interface knows nothing of the program it is in.
 		if (part === "header" && button.dataset.key === "update") return showUpdate();
 		if (part === "header" && button.dataset.key === "changes") return openChanges();
