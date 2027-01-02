@@ -56,3 +56,4 @@ green subject cards 47s
 green subject like 12s
 green subject notes 6s
 green subject keys 20s
+green subject panels 22s
