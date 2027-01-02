@@ -200,7 +200,8 @@ const PARTS = {
 			await tile.click({ button: "right" });
 			await page.getByText("Convert again", { exact: true }).click();
 			for (const end = Date.now() + 40000; (await kept()).stamp === first.stamp; await sleep(300)) if (Date.now() > end) throw Error("it is the same file as before");
-			await until(() => !document.querySelector(".coming"));
+			// The link that was refused before keeps its line until somebody closes it.
+			await until(() => !document.querySelector(".coming:not(.failed)"));
 			return `${first.width} x ${first.height}, ${first.duration} s`;
 		});
 		await step("a line is recorded", async () => {
