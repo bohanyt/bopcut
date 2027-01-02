@@ -74,8 +74,7 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
     sheet.toggle("flip", "Top to bottom", "Atas-bawah", all_mirrored(s, ids, false))
     // In a 3D scene what is nearer covers what is behind it, whichever track it is on.
     if !s.is_3d() {
-        let up = ids.any({ id => room_around(s, id).0 })
-        let down = ids.any({ id => room_around(s, id).1 })
+        let (up, down) = room_around(s, ids)
         sheet.title("layers", "Layer", "Lapisan")
         sheet.button("layer:front", "Bring to front", "Ke paling depan", up)
         sheet.button("layer:forward", "Bring forward", "Maju selapis", up)
@@ -210,16 +209,39 @@ priv fn is_mirrored(s: project.Scene, c: project.Clip, across: bool) -> bool {
 
 priv fn all_mirrored(s: project.Scene, ids: Vec<str>, across: bool) -> bool { !ids.any({ id => if s.clip(id) is .Some(c) { !is_mirrored(s, c, across) } else { false } }) }
 
-/// Whether another clip lies over this one while it shows, and whether one lies under it that it can go below: the
+/// The clips of a track by when they start, each with the latest end up to it: whether one plays in a stretch of time
+/// is found without looking at all of them.
+priv fn stretches_of(t: project.Track) -> Vec<(i64, i64)> {
+    let out = [(c.start.ticks, c.end().ticks) for c in t.clips]
+    out.sort_by_key { x => x.0 }
+    for i in 1..out.len() { out[i].1 = std.num.max(out[i].1, out[i - 1].1) }
+    out
+}
+
+priv fn plays_within(all: Vec<(i64, i64)>, from: i64, to: i64) -> bool {
+    let low: u64 = 0
+    let high = all.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if all[middle].0 < to { low = middle + 1 } else { high = middle }
+    }
+    low > 0 && all[low - 1].1 > from
+}
+
+/// Whether another clip lies over one of these while it shows, and whether one lies under one that it can go below: the
 /// main track is always the lowest.
-priv fn room_around(s: project.Scene, id: str) -> (bool, bool) {
-    let c = s.clip(id) ?? return (false, false)
-    let mine = layer_of(s, id) ?? return (false, false)
+priv fn room_around(s: project.Scene, ids: Vec<str>) -> (bool, bool) {
+    let rows = [stretches_of(t) for t in s.tracks.overlay]
     let up = false
     let down = false
-    for i in 0..s.tracks.overlay.len() {
-        if i == mine || !s.tracks.overlay[i].clips.any({ x => x.start < c.end() && c.start < x.end() }) { continue }
-        if i < mine { up = true } else { down = true }
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let mine = layer_of(s, id) ?? continue
+        for i in 0..rows.len() {
+            if i == mine || (if i < mine { up } else { down }) || !plays_within(rows[i], c.start.ticks, c.end().ticks) { continue }
+            if i < mine { up = true } else { down = true }
+        }
+        if up && down { break }
     }
     (up, down)
 }

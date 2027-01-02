@@ -141,20 +141,25 @@ try {
 
 	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
 	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
-	const measured = await read("long.wav");
-	t.check(measured.lengths.join() === Array(7).fill(480000).join() && measured.off < 1e-4 && measured.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${measured.lengths.join(", ")}, at most ${measured.off.toExponential(1)} from the tone it should be`);
-	const stretch = await read("long.wav", { from: 8.5, to: 21 });
-	t.check(stretch.lengths.join() === "480000,120000" && stretch.off < 1e-4, "and so has a part of it", `${stretch.lengths.join(", ")}, at most ${stretch.off.toExponential(1)} off`);
-	const asItIs = await read("tone44.wav");
-	t.check(asItIs.rate === 44100 && asItIs.lengths.join() === "176400" && asItIs.off < 1e-4, "at the rate of the file", `${asItIs.rate}: ${asItIs.lengths.join()}, at most ${asItIs.off.toExponential(1)} off`);
-	const packed = await read("clicks.m4a", { level: 0.4 });
-	t.check([24000, 48000, 72000, 96000].every((want) => packed.clicks.some((at) => Math.abs(at - want) <= 48)), "clicks of a compressed file are within a millisecond of their place", packed.clicks.join(" "));
+	const hours = await read("long.wav");
+	t.check(hours.lengths.join() === Array(7).fill(480000).join() && hours.off < 1e-4 && hours.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${hours.lengths.join(", ")}, at most ${hours.off.toExponential(1)} from the tone it should be`);
+	const middle = await read("long.wav", { from: 8.5, to: 21 });
+	t.check(middle.lengths.join() === "480000,120000" && middle.off < 1e-4, "and so has a part of it", `${middle.lengths.join(", ")}, at most ${middle.off.toExponential(1)} off`);
+	const own = await read("tone44.wav");
+	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
+	const small = await read("clicks.m4a", { level: 0.4 });
+	t.check([24000, 48000, 72000, 96000].every((want) => small.clicks.some((at) => Math.abs(at - want) <= 48)), "clicks of a compressed file are within a millisecond of their place", small.clicks.join(" "));
 
 	// Somebody turns a clip down, and off, while it plays: no step in the wave.
 	// Pieces of the mix meet where the wave is at its top.
 	const loud = (gain) => tone([[0, gain, 1 / 1760], [4, gain, 4 + 1 / 1760]]);
 	const turns = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0.1)], [loud(1)], []] });
 	t.check(turns.most < 1.5 * step && turns.levels.some((v) => Math.abs(v - AMP) < 0.001) && turns.levels.some((v) => Math.abs(v - AMP / 10) < 0.001) && turns.levels.at(-2) === 0, "another volume while it plays comes without a click", `steps up to ${(turns.most / step).toFixed(2)} of the tone's own, levels ${turns.levels.map((v) => v.toFixed(3)).join(" ")}`);
+
+	// A recording with a damaged place is heard before and behind it, and what listens is told.
+	const hurt = await read("hurt.m4a");
+	const silent = hurt.levels.map((x, i) => [x, i]).filter(([x]) => x < 0.05).map(([, i]) => i);
+	t.check(hurt.lengths.join() === "480000,480000,480000,480000" && hurt.faults.length > 0 && silent.length <= 6 && silent.every((at) => at > 15 && at < 25) && hurt.progress === 1, "a file with a damaged place is heard around it", `damaged near ${hurt.faults.map((x) => x.toFixed(1)).join(", ")} s, silent in the seconds ${silent.join(", ")}`);
 
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));

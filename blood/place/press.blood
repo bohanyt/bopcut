@@ -193,7 +193,7 @@ priv fn layer(mut t: animation.Turn, s: project.Scene, ids: Vec<str>, to: str) -
     let is_up = to == "front" || to == "forward"
     let able: Vec<str> = []
     for id in ids {
-        let (up, down) = room_around(s, id)
+        let (up, down) = room_around(s, [id.clone()])
         if (is_up && up) || (!is_up && down) { able.push(id.clone()) }
     }
     if able.is_empty() { return t.done("Change order") }

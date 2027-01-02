@@ -44,6 +44,10 @@ ffmpeg $q -f lavfi -i "aevalsrc='0.125*sin(2*PI*440*t)':s=48000:d=70" -c:a pcm_s
 ffmpeg $q -f lavfi -i "aevalsrc='0.8*lt(mod(t,0.5),0.002)+0.4*between(t,0.1,0.102)':s=48000:d=4" -c:a pcm_s16le "$out/clicks.wav"
 ffmpeg $q -i "$out/clicks.wav" -c:a aac -b:a 128k "$out/clicks.m4a"
 ffmpeg $q -i "$out/clicks.wav" -ar 44100 -c:a libmp3lame -b:a 192k -metadata title=Clicks "$out/clicks.mp3"
+# The same tone for 40 seconds, with half a second in the middle that is not sound any more.
+ffmpeg $q -f lavfi -i "aevalsrc='0.125*sin(2*PI*440*t)':s=48000:d=40" -c:a aac -b:a 96k "$out/hurt.m4a"
+half=$(($(wc -c < "$out/hurt.m4a") / 2))
+head -c 3000 "$out/big.png" | dd of="$out/hurt.m4a" bs=1 seek="$half" conv=notrunc status=none
 ffmpeg $q -f lavfi -i "aevalsrc='0.25*sin(2*PI*440*t)|0':s=48000:d=2" -c:a pcm_s16le "$out/left.wav"
 # The same tone for nine seconds as phones, recorders and sites pack it: each kind has its own times for its packets.
 ffmpeg $q -f lavfi -i "aevalsrc='0.125*sin(2*PI*440*t)':s=48000:d=9" -ac 2 -c:a pcm_s16le "$out/nine.wav"

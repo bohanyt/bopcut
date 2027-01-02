@@ -145,8 +145,8 @@ test "layers: over and under the others, and never under the main track" {
     assert pressed(mut c, r#""photo""#, "layer:front") == "ok Change order" && layer_of(c.project.scenes[0], "photo") == .Some(0)
     assert pressed(mut c, r#""photo""#, "layer:front") == "same"
     assert pressed(mut c, r#""photo""#, "layer:back") == "ok Change order"
-    assert !room_around(c.project.scenes[0], "photo").1 && layer_of(c.project.scenes[0], "photo") != .Some(c.project.scenes[0].tracks.overlay.len())
-    assert pressed(mut c, r#""hey""#, "layer:backward") == "ok Change order" && !room_around(c.project.scenes[0], "box").0
+    assert !room_around(c.project.scenes[0], ["photo"]).1 && layer_of(c.project.scenes[0], "photo") != .Some(c.project.scenes[0].tracks.overlay.len())
+    assert pressed(mut c, r#""hey""#, "layer:backward") == "ok Change order" && !room_around(c.project.scenes[0], ["box"]).0
 }
 
 test "speed, a ramp, and the pitch" {

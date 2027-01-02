@@ -281,12 +281,13 @@ report.describe = async (kind, name) => {
 /** The sound of a file as it is read to be measured: where it is louder than `level`, and how far it is from the tone of the files at most. */
 report.pieces = async (name, { from = 0, to = Infinity, level = 0.5 } = {}) => {
 	const sound = await openSound(address("media", name));
-	const out = { rate: sound.rate, lengths: [], clicks: [], off: 0, progress: 0 };
+	const out = { rate: sound.rate, lengths: [], clicks: [], levels: [], off: 0, progress: 0 };
 	let at = Math.round(from * sound.rate);
 	let last = -Infinity;
 	for await (const piece of sound.pieces(from, to, { progress: (share) => (out.progress = share) })) {
 		const left = piece.getChannelData(0);
 		out.lengths.push(left.length);
+		for (let i = 0; i < left.length; i += sound.rate) out.levels.push(left.subarray(i, i + sound.rate).reduce((most, x) => Math.max(most, Math.abs(x)), 0));
 		for (let i = 0; i < left.length; i++) {
 			const now = at + i;
 			out.off = Math.max(out.off, Math.abs(left[i] - 0.125 * Math.sin((2 * Math.PI * 440 * now) / sound.rate)));
@@ -296,6 +297,7 @@ report.pieces = async (name, { from = 0, to = Infinity, level = 0.5 } = {}) => {
 		}
 		at += left.length;
 	}
+	out.faults = sound.faults;
 	sound.close();
 	return out;
 };

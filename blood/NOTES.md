@@ -50,6 +50,8 @@ node check/run.mjs                                # clicks through the page in C
 PART=1/3 node check/run.mjs                       # the first of three parts of the subjects, as the build server shares them
 CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
+CORE_WASM=core.wasm node check/long/growth.mjs    # how the work of an edit grows when the film is four times as long
+node check/long/media.mjs FOLDER 120              # two cameras and two microphones of a talk of two hours, made up, with the faults of real recorders
 ```
 
 Whole working days on the real server, which is killed in between, with footage made up by `media.sh` (`core.wasm` and `reel.wasm` in `blood/`, `web/editor.wasm` built, the packages in `node_modules/`, or `PROGRAM` naming a folder that has them):

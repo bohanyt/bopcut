@@ -146,9 +146,10 @@ priv fn clips_in(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No
     let named = field_texts(ask, "clips")?
     for id in field_texts(ask, "clip")? { named.push(id.clone()) }
     let out: Vec<str> = []
+    let met: Set<str> = Set.new()
     for id in named {
         if s.clip(id).is_none() { fail no_clip(s, id) }
-        if !out.contains(id) { out.push(id.clone()) }
+        if met.insert(id.clone()) { out.push(id.clone()) }
     }
     out
 }
