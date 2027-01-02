@@ -200,6 +200,31 @@ export default async function (first, check, { steps }) {
 		await page.look("inside");
 		return `${drawers} drawers`;
 	});
+	await check("while the editor is on its way the page says so in the person's language, and when it can't come too", async () => {
+		const address = tab.url().split("?")[0];
+		const said = [];
+		for (const [lang, stops] of [["en-US", false], ["id-ID", false], ["id-ID", true]]) {
+			const context = await tab.context().browser().newContext({ locale: lang, viewport: { width: 1366, height: 768 } });
+			try {
+				const slow = await context.newPage();
+				await slow.route("**/editor.wasm", async (route) => {
+					await new Promise((done) => setTimeout(done, 2500));
+					await route.continue().catch(() => {});
+				});
+				if (stops) await slow.route("**/film.js", (route) => route.abort());
+				await slow.goto(address, { waitUntil: "commit" });
+				await slow.waitForTimeout(stops ? 2500 : 1500);
+				const line = slow.locator("#starting");
+				if (!(await line.isVisible())) throw Error("the page is empty");
+				said.push(await line.textContent());
+				await slow.screenshot({ path: `${page.picture}-starting-${said.length}.png` });
+				if (!stops) await line.waitFor({ state: "detached", timeout: 15000 });
+			} finally {
+				await context.close();
+			}
+		}
+		equal(said.join("|"), "Starting the editor…|Menyiapkan editor…|Editornya tidak bisa dimuat. Muat ulang halamannya.", "what it says");
+	});
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();
 }
