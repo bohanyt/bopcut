@@ -201,8 +201,12 @@ export default async function (page, check) {
 	await check("a curve shaped by hand is kept beside the ready ones, used again and taken away", async () => {
 		const mark = tab.locator('#settings [data-key="scale"] .mark');
 		await page.seek(14000);
-		await mark.click();
+		// Another size there: between two equal ones there is no way to shape.
+		const size = tab.locator('#settings [data-key="scale"] input[role="spinbutton"]');
+		await size.fill("150");
+		await size.press("Enter");
 		await page.wait();
+		equal(await mark.getAttribute("aria-pressed"), "true", `the second keyframe (${await note()})`);
 		await page.press("Previous keyframe", "#settings");
 		const graph = tab.locator("#settings .easing .graph");
 		if (!(await graph.isVisible())) await tab.locator("#settings button.more", { hasText: "More keyframes" }).click();

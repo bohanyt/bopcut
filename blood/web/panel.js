@@ -180,7 +180,9 @@ export function panelIn(box, surface, act) {
 	);
 	box.addEventListener("click", ({ target, detail }) => {
 		// A press with the pointer leaves the keys with the timeline.
-		if (detail > 0 && target.closest("button")) hands.back();
+		const button = detail > 0 && target.closest("button");
+		// A file that can be chosen with others keeps them, for Shift with the arrows (choosing.js). Its plus gives them back.
+		if (button && (button.dataset.many === undefined || inHand().fingers || target.closest(".add"))) hands.back();
 	});
 	box.addEventListener("keydown", (event) => {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;

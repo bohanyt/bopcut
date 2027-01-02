@@ -4,7 +4,7 @@
 import { onFrame } from "./bridge.js";
 import { allChosen, choose, choosesFrom, hasTiles, isChosen, keyOf, nowChosen, stretch, tileAt, tiles, toggle } from "./chosen.js";
 import { held } from "./hands.js";
-import { keysFirst, toEditor, typesIn } from "./keys.js";
+import { keysFirst, toEditor, toolOf, typesIn } from "./keys.js";
 import { TILE } from "./panel.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
@@ -24,15 +24,17 @@ function rowBelow({ add, goes, menu }) {
 		made.addEventListener("click", does);
 		return made;
 	};
-	const close = button("none", "close", () => choose([]));
-	const go = button("add", "", () => add(allChosen()));
-	const more = button("more", "menu", () => menu(allChosen(), more));
+	const close = button("chosen none", "close", () => choose([]));
+	const go = button("chosen add", "", () => add(allChosen()));
+	const more = button("chosen menu", "menu", () => menu(allChosen(), more));
 	const row = Object.assign(document.createElement("div"), { id: "chosen", role: "toolbar", hidden: true });
 	row.append(close, count, go, more);
 	return {
 		row,
 		show() {
 			row.hidden = !nowChosen().taps || !hasTiles();
+			// It stands where the bar of a phone is else (phone.css).
+			row.parentNode.classList.toggle("choosing", !row.hidden);
 			if (row.hidden) return;
 			const all = allChosen();
 			// They are gone, as after they were removed.
@@ -41,7 +43,7 @@ function rowBelow({ add, goes, menu }) {
 			go.textContent = say("Add", "Tambah");
 			go.hidden = !all.some(goes);
 			close.ariaLabel = say("Choose none", "Batal pilih");
-			more.ariaLabel = say("More", "Lainnya");
+			more.ariaLabel = say("Menu of the chosen files", "Menu file yang dipilih");
 			row.ariaLabel = say("Chosen files", "File yang dipilih");
 		},
 	};
@@ -187,6 +189,8 @@ function takesKey(event, bin, { remove }) {
 	if (!tile && target !== bin) return false;
 	const withCtrl = event.ctrlKey || event.metaKey;
 	if (event.altKey) return false;
+	// Whoever pressed one file with the pointer goes on with the timeline: these keys are still the editor's.
+	const isOne = allChosen().length < 2 && !(tile && tile.matches(":focus-visible"));
 	if (key === " ") {
 		if (withCtrl && tile) {
 			if (!event.repeat) toggle(keyOf(tile));
@@ -196,6 +200,11 @@ function takesKey(event, bin, { remove }) {
 		if (withCtrl || shiftKey || (tile && tile.matches(":focus-visible"))) return false;
 		toEditor(event);
 		return true;
+	}
+	if (isOne && !withCtrl && !shiftKey) {
+		// Enter would press the file, and add it.
+		if (key === "Enter") return !toolOf(event);
+		if (/^(Arrow|Home|End|Delete|Backspace)/.test(key)) return false;
 	}
 	if (withCtrl) {
 		if (shiftKey || key.toLowerCase() !== "a" || !tiles().length) return false;

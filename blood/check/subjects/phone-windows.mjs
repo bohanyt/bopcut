@@ -182,12 +182,12 @@ export default async function (computer, check, { steps }) {
 		await hand.drag([x, y], [x, y - 60]);
 		equal(await said(), "2 dipilih", "after scrolling");
 		await page.look("files-chosen");
-		await hand.press(key("chosen", "more"));
+		await hand.press(key("chosen", "chosen menu"));
 		await fits("#tile-menu");
 		await page.look("menu-of-files");
 		await tab.keyboard.press("Escape");
 		await gone("#tile-menu");
-		await hand.press(key("chosen", "add"));
+		await hand.press(key("chosen", "chosen add"));
 		await page.until((count) => editor.report().clips === count, "the clips", 10000, clips + 2);
 		await gone("#chosen");
 		if (await box("#sheet")) await hand.press(key("sheet", "close"));
@@ -199,7 +199,7 @@ export default async function (computer, check, { steps }) {
 		await hand.hold(...(await hand.where(tile(0))), 650);
 		await page.wait(300);
 		await hand.press("#tile-menu button");
-		await hand.press(key("chosen", "none"));
+		await hand.press(key("chosen", "chosen none"));
 		await gone("#chosen");
 		await hand.press(key("sheet", "close"));
 	});

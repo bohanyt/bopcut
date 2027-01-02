@@ -135,7 +135,7 @@ function itemsOfMany(keys) {
 	const unheard = keys.filter(canGetWords);
 	if (unheard.length) items.push([unheard.length < keys.length ? say(`Get words of ${unheard.length}`, `Ambil kata dari ${unheard.length}`) : say("Get words", "Ambil kata"), () => hearAll(unheard)]);
 	const files = filesOf(keys);
-	if (files.length) items.push([say(`Remove ${files.length}`, `Keluarkan ${files.length}`), () => removeAll(files)]);
+	if (files.length) items.push([say(`Remove ${files.length} from the project`, `Keluarkan ${files.length} dari proyek`), () => removeAll(files)]);
 	return items;
 }
 

@@ -324,7 +324,7 @@ export default async function (first, check, { steps }) {
 		await page.wait(500);
 		await page.press("Media", "#tabs");
 		const tile = (name) => tab.locator(`#bin button.tile[aria-label^="${name}"]`);
-		await tile("host.mp4").click({ modifiers: ["Control"] });
+		await tile("host.mp4").click();
 		await tile("guest.mp4").click({ modifiers: ["Control"] });
 		equal(await tab.locator('#bin button.tile[aria-pressed="true"]').count(), 2, "the chosen files");
 		await page.look("chosen");
@@ -358,8 +358,7 @@ export default async function (first, check, { steps }) {
 	const face = (i) => tiles.nth(i).locator(".face");
 	/** What stands in the open scene: the name, the kind, and the start and the end in seconds. */
 	const placed = () => tab.evaluate(() => {
-		const { scenes, currentSceneId } = JSON.parse(editor.projectText());
-		const { overlay, main, audio } = scenes.find(({ id }) => id === currentSceneId).tracks;
+		const { overlay, main, audio } = JSON.parse(editor.projectText()).scenes.find(({ name }) => name === "From Media").tracks;
 		return [...overlay, main, ...audio].flatMap(({ elements }) => elements).map(({ name, type, startTime, duration }) => ({ name, type, from: startTime / 120000, to: (startTime + duration) / 120000 })).sort((one, other) => one.from - other.from);
 	});
 	const fills = async (count, what) => {
@@ -376,6 +375,7 @@ export default async function (first, check, { steps }) {
 		equal(await chosen(), all.slice(0, 3).join(), "up to the one pressed with Shift");
 		await face(1).click({ modifiers: ["Control"] });
 		equal(await chosen(), [all[0], all[2]].join(), "without the one pressed with Ctrl");
+		await face(3).click();
 		await page.key("Control+a");
 		equal(await chosen(), all.join(), "after Ctrl+A");
 		await page.look("all-chosen");
@@ -387,6 +387,10 @@ export default async function (first, check, { steps }) {
 		equal(await chosen(), all.slice(0, 3).join(), "after two times Shift with an arrow");
 		await page.key("Shift+ArrowLeft");
 		equal(await chosen(), all.slice(0, 2).join(), "one back");
+		// After a plain press the arrows are still the timeline's, and the file stays the one that is chosen.
+		await face(1).click();
+		await page.key("ArrowRight");
+		equal(await chosen(), all[1], "after an arrow alone");
 		// From the empty ground to the middle of the first file.
 		const ground = await tab.evaluate(() => {
 			const panel = document.querySelector("#bin .panel");
@@ -457,7 +461,7 @@ export default async function (first, check, { steps }) {
 		await face(2).click({ button: "right" });
 		const said = await lines();
 		await page.look("menu-of-many");
-		for (const line of ["Add 4 to the timeline", "Make a multicam clip", "Remove 4"]) if (!said.includes(line)) throw Error(`no "${line}" in ${said.join(", ")}`);
+		for (const line of ["Add 4 to the timeline", "Make a multicam clip", "Remove 4 from the project"]) if (!said.includes(line)) throw Error(`no "${line}" in ${said.join(", ")}`);
 		if (said.some((line) => line.startsWith("Rename"))) throw Error("a new name for four files");
 		await tab.locator("#tile-menu button", { hasText: "Add 4" }).click();
 		await fills(4, "after the menu");
@@ -485,6 +489,11 @@ export default async function (first, check, { steps }) {
 		equal((await placed()).map(({ name, from }) => `${name} ${from}`).sort().join(), "one.wav 0,two.wav 0", "the sounds");
 		await page.key("Control+z");
 		await fills(0, "after one undo");
+		// Folders are open for every project: the other subjects want none.
+		const folder = tab.locator("#bin .more", { hasText: "More sounds" });
+		await folder.click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Close folder" }).click();
+		await folder.waitFor({ state: "detached" });
 	});
 
 	await check("no errors in the tab", () => page.noErrors());

@@ -74,6 +74,8 @@ body.fingers {
 #chosen[hidden], #chosen [hidden], .panel[hidden] + #chosen { display: none; }
 #chosen span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chosen button { flex: none; height: 44px; }
+/* The bar lies over the end of the sheet. What it adds is not wanted meanwhile. */
+.phone #bin.choosing { z-index: 2; }
 #chosen button.signed { width: 44px; }
 #chosen button.go { padding: 0 18px; background: var(--accent); color: #fff; }
 .fingers .panel .easing .row .keep { height: 40px; padding: 0 14px; }
