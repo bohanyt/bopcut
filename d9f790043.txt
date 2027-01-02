@@ -1,4 +1,4 @@
-try-w3-along2 d9f790043b8de40c4167373acb315b8069166dbf running 2027-01-02T05:39:52Z -
+try-w3-along2 d9f790043b8de40c4167373acb315b8069166dbf red 2027-01-02T05:39:52Z 2027-01-02T05:51:56Z
 green check 2s
 green packages beside the page 0s
 green native sound 24s
@@ -23,3 +23,58 @@ green subject pictures 4s
 green subject sounds 18s
 green subject lines 45s
 green host and server 606s
+red subject film 431s
+    ! FAIL  the film is exported as a video, and can be stopped  (locator.click: Timeout 30000ms exceeded.)  at film.mjs:500
+    ! FAIL  the sound alone is exported as loud as asked for, and the film as a GIF  (locator.focus: Timeout 30000ms exceeded.)  at film.mjs:534
+    ! FAIL  a film is written without its sound, and what was chosen is there again after a reload  (waited too long for the plan)  at film.mjs:591
+    ! FAIL  the timeline goes to another editor as a file, and what stays behind is told  (locator.selectOption: Timeout 30000ms exceeded.)  at film.mjs:640
+    ! FAIL  a cover takes its picture out of the video  (no button "Make a cover")  at film.mjs:662
+    ! FAIL  the preview is drawn with fewer pixels, and a frame is saved as a file  (no button "Quarter")  at film.mjs:679
+    ! FAIL  the tiles of the effects show what they do  (waited too long for the tiles)  at film.mjs:698
+    ! FAIL  a green screen finds its color, and the tones of the frame stand behind the curves  (locator.click: Timeout 30000ms exceeded.)  at film.mjs:729
+    ! FAIL  a shape drawn on the picture cuts the film out, its curves too  (no button "Draw a mask…")  at film.mjs:758
+    ! FAIL  a text follows a thing in the video  (no button "Transform")  at film.mjs:789
+    ! FAIL  a face stays in the middle after one click on its nose, and one undo takes it back  (no button "Follow the face…")  at film.mjs:834
+    ! FAIL  a box around a thing in the video fills the half below with it, and the rest is above  (no button "Transform")  at film.mjs:880
+    ! 38 checks, 12 failed, 364 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    L plays twice as fast at the second press, J goes back, and K stops  (1.98 and -0.99 of its speed)
+    |   ok    it ends at the end of the film
+    |   ok    the preview goes on after the graphics card went away
+    |   ok    the whole editor and its export window in the style that is used most  (12 pictures)
+    |   FAIL  the film is exported as a video, and can be stopped  (locator.click: Timeout 30000ms exceeded.)  at film.mjs:500
+    |           - waiting for locator('#export .go')
+    |           - locator resolved to <button hidden="" class="go" type="button">…</button>
+    |           - attempting click action
+    |           - element is not visible
+    |           - retrying click action
+    |           - waiting 20ms
+    |           - element is not visible
+    |           - retrying click action
+    |   FAIL  the sound alone is exported as loud as asked for, and the film as a GIF  (locator.focus: Timeout 30000ms exceeded.)  at film.mjs:534
+    |           - waiting for locator('input[aria-label="Note text"]')
+    |   FAIL  a film is written without its sound, and what was chosen is there again after a reload  (waited too long for the plan)  at film.mjs:591
+    |   FAIL  the timeline goes to another editor as a file, and what stays behind is told  (locator.selectOption: Timeout 30000ms exceeded.)  at film.mjs:640
+    |           - waiting for locator('#export select[aria-label="Format"]')
+    |           - locator resolved to <select aria-label="Format">…</select>
+    |           - attempting select option action
+    |           - element is not visible
+    |           - retrying select option action
+    |           - waiting 20ms
+    |           - element is not visible
+    |           - retrying select option action
+    |   FAIL  a cover takes its picture out of the video  (no button "Make a cover")  at film.mjs:662
+    |   FAIL  the preview is drawn with fewer pixels, and a frame is saved as a file  (no button "Quarter")  at film.mjs:679
+    |   FAIL  the tiles of the effects show what they do  (waited too long for the tiles)  at film.mjs:698
+    |   FAIL  a green screen finds its color, and the tones of the frame stand behind the curves  (locator.click: Timeout 30000ms exceeded.)  at film.mjs:729
+    |           - waiting for locator('#settings [data-key^="is:green-screen"]').first()
+    |   FAIL  a shape drawn on the picture cuts the film out, its curves too  (no button "Draw a mask…")  at film.mjs:758
+    |   FAIL  a text follows a thing in the video  (no button "Transform")  at film.mjs:789
+    |   FAIL  a face stays in the middle after one click on its nose, and one undo takes it back  (no button "Follow the face…")  at film.mjs:834
+    |   FAIL  a box around a thing in the video fills the half below with it, and the rest is above  (no button "Transform")  at film.mjs:880
+    |   ok    a double press opens a file: In, Out and its words say which part goes on the timeline
+    |   ok    cutting out stands among the effects of a video, people too where the person has a program for that
+    |   ok    another project takes the place of this one
+    |   warning: [.WebGL-0x3604079a5e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: [.WebGL-0x360409af7000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: [.WebGL-0x3604079a8200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
