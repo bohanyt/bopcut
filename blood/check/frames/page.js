@@ -145,7 +145,9 @@ report.film = ({ id, text, files, pictures, shares = [1], asked = [{}], plays = 
 							if (now === seen) continue;
 							quiet = performance.now();
 							seen = now;
-							if (still.every((x, i) => Math.abs(x - now[i]) < 2)) break;
+							// What is still on its way may look the same, such as a video below another one: it has to come, too.
+							const { sources, spaces } = show.stats.left;
+							if (sources + spaces === 0 && still.every((x, i) => Math.abs(x - now[i]) < 2)) break;
 						}
 						took.shown += performance.now() - t0;
 						(took.each ??= []).push(Math.round(performance.now() - t0));

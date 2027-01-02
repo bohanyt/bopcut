@@ -26,8 +26,9 @@ const DAILY = `plain media-turned.mp4 media-clear.webm effect-cutout captions co
 const LIMITS = {
 	// The preview and the picture an export is made of come from the same code: rounding alone.
 	drawn: { most: 2, shift: 0.1 },
-	// Without a card the export is drawn on a 2D canvas, which makes pictures smaller in a way of its own.
-	plainly: { most: 255, shift: 0.5 },
+	// Without a card the export is drawn on a 2D canvas, which makes pictures smaller in a way of its own: single points may be
+	// quite another, a square of them not.
+	plainly: { most: 255, worst: 30, shift: 0.5 },
 	// A small preview: the browser sets small letters up to half a point elsewhere.
 	small: { worst: 24, shift: 1 },
 	// An encoder loses fine noise. Another colour, contrast or moment is far more than that.
@@ -133,7 +134,7 @@ async function pictures(film) {
 	if (drawn.length) {
 		const limit = LIMITS[isPlain ? "plainly" : "drawn"];
 		lines.push(`the preview  ${show(worstOf(drawn))}`);
-		if (drawn.some((one) => one.most > limit.most || shift(one) > limit.shift)) wrong.push("the preview shows another picture than the export is made of");
+		if (drawn.some((one) => one.most > limit.most || one.worst > (limit.worst ?? 255) || shift(one) > limit.shift)) wrong.push("the preview shows another picture than the export is made of");
 	}
 	if (small.length) {
 		const worst = limits.small ?? LIMITS.small.worst;
@@ -164,7 +165,7 @@ async function pictures(film) {
 
 	if (film.plays) {
 		const off = made.played.filter((one) => one.off > LIMITS.played);
-		lines.push(`played, ${made.played.length} pictures looked at`);
+		lines.push(`played, ${made.played.length} pictures looked at, so many pictures off: ${made.played.map(({ near }) => near).join(" ")}`);
 		if (made.played.length < 2) wrong.push("nothing was seen while it played");
 		for (const one of off) wrong.push(`while it plays, picture ${one.index} is another one: ${f(one.off * 100, 2)} % of its points`);
 	}
