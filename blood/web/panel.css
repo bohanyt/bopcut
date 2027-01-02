@@ -60,16 +60,6 @@
 .panel .lines textarea { display: block; height: auto; min-height: 58px; padding: 6px 8px; resize: vertical; line-height: 1.45; }
 .panel ::placeholder { color: var(--quiet); opacity: 0.7; }
 
-/* One line that opens a list. */
-.panel .choice select {
-	appearance: none;
-	padding-right: 22px;
-	text-overflow: ellipsis;
-	background-image: linear-gradient(45deg, transparent 50%, var(--quiet) 50%), linear-gradient(-45deg, transparent 50%, var(--quiet) 50%);
-	background-position: right 12px center, right 8px center;
-	background-size: 4px 4px;
-	background-repeat: no-repeat;
-}
 .panel option { background: var(--menu); color: var(--ink); }
 
 /* A number: its slider, the number itself, the mark of a keyframe. */
@@ -80,7 +70,7 @@
 .panel .number .box:focus-within { border-color: var(--accent); }
 .panel .number .box input { flex: 1; height: 100%; padding: 0; border: 0; background: none; text-align: end; font-variant-numeric: tabular-nums; }
 .panel .number .box input:not(:focus) { cursor: ew-resize; }
-.panel .unit { flex: none; margin-inline-start: 2px; color: var(--quiet); font: 400 var(--quiet-text) var(--letters); }
+.panel .unit { flex: none; margin-inline-start: 2px; color: color-mix(in srgb, currentColor 70%, transparent); font: 400 var(--quiet-text) var(--letters); }
 .panel input[type="range"] {
 	appearance: none;
 	grid-column: 2;
@@ -137,7 +127,7 @@
 .panel .marked { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
 .panel .marked .mark { grid-column: 2; }
 .panel .knob { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--button-pressed); }
-.panel .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); transition: transform 0.12s; }
+.panel .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform 0.12s; }
 .panel [aria-checked="true"] .knob { background: var(--accent); }
 .panel [aria-checked="true"] .knob::after { transform: translateX(12px); }
 
@@ -153,6 +143,8 @@
 .panel .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 /* Many of them stand in columns. */
 .panel .buttons:has(> :nth-child(5)) { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+/* Five have longer names, which take one line. */
+.panel .buttons:has(> :nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(140px, 50% - 3px), 1fr)); }
 .panel .buttons button {
 	display: flex;
 	align-items: center;
@@ -197,12 +189,12 @@
 .panel .sample .word { max-width: 100%; padding: 0.08em 0.2em; font-size: 14px; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: break-word; paint-order: stroke fill; }
 .panel .sample .word span { paint-order: stroke fill; }
 /* Takes the style away. It shows on the tile under the pointer, or that has the keys. */
-.panel button.sample { position: relative; }
-.panel .sample .away { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(0 0 0 / 0.7); color: #fff; opacity: 0; }
+.panel button.sample, .panel .easing .ways button { position: relative; }
+.panel :is(.sample, .ways) .away { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgb(0 0 0 / 0.7); color: #fff; opacity: 0; }
 .panel .sample .away[hidden] { display: none; }
-.panel .sample .away svg { width: 9px; height: 9px; }
-.panel .sample .away:hover { background: #d92d20; }
-.panel .sample:is(:hover, :focus-visible) .away { opacity: 1; }
+.panel :is(.sample, .ways) .away svg { width: 9px; height: 9px; }
+.panel :is(.sample, .ways) .away:hover { background: #d92d20; }
+.panel :is(.sample, .ways button):is(:hover, :focus-visible) .away { opacity: 1; }
 
 /* A curve that is drawn by hand, with a dot for each of its channels. */
 .panel .curve .row { grid-template-columns: minmax(0, 1fr) auto; }
@@ -224,6 +216,10 @@
 .panel .easing .ways button { display: grid; justify-items: center; gap: 2px; height: auto; min-width: 0; padding: 6px 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--quiet); font: 400 10.5px/1.2 var(--letters); }
 .panel .easing .ways button svg { width: 40px; height: 24px; }
 .panel .easing .ways button path { fill: none; stroke: currentColor; stroke-width: 1.5px; }
+.panel .easing .ways button .away svg { width: 9px; height: 9px; }
+.panel .easing .row .keep { grid-column: 2 / -1; justify-self: end; height: 22px; min-width: 0; padding: 0 8px; border-radius: var(--radius); background: var(--button); font: 500 var(--quiet-text) var(--letters); }
+.panel .easing .row .keep:hover { background: var(--button-hover); }
+.panel .easing .row .keep.none { visibility: hidden; }
 .panel .easing .ways button:hover { background: var(--button); color: var(--ink); }
 .panel .easing .ways button[aria-pressed="true"] { background: var(--button); color: var(--accent); }
 .panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
@@ -249,13 +245,13 @@
 .panel button.pick { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; background: var(--button); }
 .panel button.pick:hover { background: var(--button-hover); }
 .panel button.pick svg { width: 15px; height: 15px; }
-.panel button.pick[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.panel button.pick[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 
 /* What is drawn straight over the preview. */
 .panel .draws { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .panel button.drawn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 48px; min-width: 0; padding: 0 2px; background: var(--button); font: 500 var(--quiet-text) var(--letters); }
 .panel button.drawn:hover { background: var(--button-hover); }
-.panel button.drawn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.panel button.drawn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .panel button.drawn svg { width: 16px; height: 16px; }
 .panel button.drawn .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container (width < 290px) { .panel .draws { grid-template-columns: repeat(2, minmax(0, 1fr)); } .panel button.drawn { flex-direction: row; gap: 7px; height: 30px; } }
@@ -277,6 +273,10 @@
 .panel button.tile:is(:hover, :focus-visible) .add { opacity: 1; }
 .panel button.tile:hover .face { box-shadow: inset 0 0 0 1px var(--menu-line); }
 .panel button.tile[aria-pressed="true"] .face { box-shadow: 0 0 0 2px var(--accent); }
+/* Several files in the hand at once (chosen.js). */
+.panel .face .count { position: absolute; top: 4px; left: 4px; min-width: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font: 600 12px/20px var(--letters); text-align: center; }
+.panel:focus { outline: none; }
+#pulled { position: fixed; z-index: 1; box-sizing: border-box; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
 .panel .tile .label { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--quiet-text) var(--letters); }
 
 /* A narrow place: a name stands over its slider. */

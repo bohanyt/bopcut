@@ -148,6 +148,7 @@ export async function startSteps(wasm) {
 			if (other >= 0 && take) return others[other](request, response);
 			if (pathname === "/agent/mcp" && take) return programs(request, response);
 			// The header of the page hears of no program with an AI.
+			if (pathname === "/agent/at" && take) return programs(request, response);
 			if (pathname === "/agent/now") {
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, ai: null, work: null, now: Date.now() }));
 				return true;
@@ -175,6 +176,14 @@ export async function startSteps(wasm) {
 		},
 		/** A program that calls itself `name` and comes over the protocol. Answers `(id, ops)`, which does `ops` in one call. */
 		async program(name) {
+			const call = await this.tools(name);
+			return async (id, ops) => {
+				const { text, isError } = await call("do", { project: id, ops });
+				if (isError) throw Error(text.slice(0, 400));
+			};
+		},
+		/** The same with all it can call: `(tool, arguments)` answers `{ text, pictures, isError }`, as the program gets them. */
+		async tools(name) {
 			let session = "";
 			let calls = 0;
 			const ask = async (method, params) => {
@@ -185,9 +194,9 @@ export async function startSteps(wasm) {
 				return result;
 			};
 			await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name, version: "1" } });
-			return async (id, ops) => {
-				const { content, isError } = await ask("tools/call", { name: "do", arguments: { project: id, ops } });
-				if (isError) throw Error(content.map(({ text = "" }) => text).join(" ").slice(0, 400));
+			return async (tool, given) => {
+				const { content, isError = false } = await ask("tools/call", { name: tool, arguments: given });
+				return { text: content.map(({ text = "" }) => text).join("\n"), pictures: content.filter(({ type }) => type === "image").map(({ data }) => Buffer.from(data, "base64")), isError };
 			};
 		},
 		/** What an agent does with its tool "do". Fails with what it is told when that is no. */

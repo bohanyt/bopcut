@@ -58,13 +58,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "day", "ad", "countdown", "facts", "tier", "versus", "wish", "trailer", "tale", "reply", "cast", "rating", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "meme", "script", "photos", "beat", "velocity", "news", "steps", "screen", "reaction", "lyrics", "game", "replay", "notice", "invite", "catalog", "fix", "collage", "censor", "any"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk", "vlog", "day", "ad", "countdown", "facts", "tier", "versus", "wish", "trailer", "tale", "reply", "cast", "rating", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "meme", "script", "photos", "beat", "velocity", "news", "steps", "screen", "reaction", "lyrics", "game", "replay", "notice", "invite", "catalog", "fix", "collage", "censor", "any", "3d"].includes(topic) ? 1350 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// Each whole job is named with what it is for, and not one operation to read about: a model reads every name it sees.
-	for (const list of ["script", "short", "talk", "vlog", "day", "ad", "countdown", "facts", "tier", "versus", "wish", "trailer", "tale", "reply", "cast", "rating", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "meme", "reaction", "photos", "beat", "velocity", "news", "steps", "screen", "lyrics", "game", "replay", "notice", "invite", "catalog", "fix", "collage", "censor", "any"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
+	for (const list of ["script", "short", "talk", "vlog", "day", "ad", "countdown", "facts", "tier", "versus", "wish", "trailer", "tale", "reply", "cast", "rating", "before", "quote", "join", "translate", "audio", "quiz", "chat", "green", "shorts", "versions", "change", "joke", "meme", "reaction", "photos", "beat", "velocity", "news", "steps", "screen", "lyrics", "game", "replay", "notice", "invite", "catalog", "fix", "collage", "censor", "any", "3d"]) assert.match(first.text, new RegExp(`\\n${list}: .+\\n`));
 	assert.doesNotMatch(first.text, /Topics:|\nmedia:|\nAlso:/);
 	const topics = guides.get("topics");
 	// The agent's own topics come first; other packages add theirs after them.
@@ -275,6 +275,8 @@ test("every sample line of the guides runs, in the order of the topics", TIME, a
 	for (const topic of guides.names.filter((name) => !name.includes("."))) {
 		// What a topic's operations need is made first: an agent never reads these lines.
 		for (const example of [...guides.before(topic), ...guides.examples(topic)]) {
+			// Nobody draws the film or listens here: films.test.mjs and check/subjects do.
+			if ((example.do === "view" && "at" in example) || example.do === "text.hear") continue;
 			// There are no files here to take a picture from.
 			const got = await agents.tool("do", { ops: [example.do === "freeze" ? { ...example, image: "still" } : example] });
 			assert.equal(got.ok, true, `${topic}: ${JSON.stringify(example)} -> ${got.text ?? got.why}\n${(await agents.tool("read")).text}`);

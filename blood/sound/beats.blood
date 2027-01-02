@@ -63,6 +63,9 @@ priv fn beats_for(p: project.Project, c: project.Clip) -> Option<Beats> {
     .None
 }
 
+/// Whether somebody found the beats of what a clip plays.
+pub fn has_beats(p: project.Project, c: project.Clip) -> bool { beats_for(p, c).is_some() }
+
 /// The beats of one file, from the first clip that keeps them.
 priv struct Kept { source: str, beats: Beats }
 

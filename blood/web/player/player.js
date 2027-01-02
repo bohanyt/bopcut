@@ -12,6 +12,17 @@ import { Reader } from "../frame/read.js";
 import { Drawer } from "../gpu/drawer.js";
 import { Join } from "./join.js";
 
+/** Takes the motion blur out of a frame of the reader. The next picture is read anew, with it. */
+function still(frame) {
+	for (const { layer, from, to } of frame.items)
+		for (const one of [layer, from, to]) {
+			if (!one) continue;
+			one.motion.length = 0;
+			if (one.frame) still(one.frame);
+		}
+	return frame;
+}
+
 /** A layer as it is. */
 const WHOLE = { x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] };
 
@@ -21,6 +32,8 @@ export class Player {
 	#frame = null;
 	/** The joining of frames that show soon: nothing of it is drawn. */
 	#soon = null;
+	/** What is read now is only on the way to another picture: it gets no motion blur. */
+	isBrief = false;
 	#luts = new Set();
 	#lutOf;
 	#sources;
@@ -57,6 +70,11 @@ export class Player {
 		this.#luts.delete(id);
 	}
 
+	#read(memory, at) {
+		const read = this.#reader.read(memory, at);
+		return this.isBrief ? still(read) : read;
+	}
+
 	#begins() {
 		this.drawer.firsts.length = 0;
 		this.drawer.fonts = this.#sources.fontsCame ?? 0;
@@ -68,7 +86,7 @@ export class Player {
 	 */
 	show(memory, at = 0, target) {
 		this.#begins();
-		this.#frame = this.#join.frame(this.#reader.read(memory, at));
+		this.#frame = this.#join.frame(this.#read(memory, at));
 		return this.drawer.draw(this.#frame, target);
 	}
 
@@ -78,7 +96,7 @@ export class Player {
 	 */
 	prepare(memory, at = 0) {
 		this.#begins();
-		this.#frame = this.#join.frame(this.#reader.read(memory, at));
+		this.#frame = this.#join.frame(this.#read(memory, at));
 		return this.left;
 	}
 

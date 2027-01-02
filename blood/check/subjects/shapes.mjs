@@ -56,6 +56,7 @@ export default async function (page, check) {
 		await page.settle();
 		await page.seek(2000);
 		await page.press("Shapes", "#tabs");
+		equal(await tab.locator("#bin .draws button").evaluateAll((all) => all.filter((one) => !one.querySelector("svg")).map((one) => one.textContent).join()), "", "those without a drawing");
 		await page.press("Box", "#bin .draws");
 		await page.look("waits");
 		await page.press("Box", "#bin .draws");

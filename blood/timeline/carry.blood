@@ -1,0 +1,46 @@
+/// Copied clips as the text of a small project, for another window of the editor or another project.
+namespace timeline
+
+/// The scene of that project with the clips, and the one with what they follow. No other scene has such an id.
+priv const CARRIED: str = "copied:clips"
+priv const FOLLOWED: str = "copied:held"
+
+/// What `copied_from` reads. The files that the clips play keep the ids they have here.
+pub fn Copied.text(from: Copied) -> str {
+    let s = project.Scene { id: CARRIED.clone(), is_main: true, tracks: project.Tracks { main: project.Track { id: "main", kind: .Video } } }
+    if from.poses.deep { s.space = .Some("3d") }
+    for x in from.clips {
+        if x.on_main { s.tracks.main.id = x.track.clone(); s.tracks.main.clips.push(x.clip.clone()); continue }
+        let sound = x.kind == .Audio
+        let found = if sound { s.tracks.audio.find_index({ t => t.id == x.track }) } else { s.tracks.overlay.find_index({ t => t.id == x.track }) }
+        let row = project.Track { id: x.track.clone(), kind: x.kind.clone(), clips: [x.clip.clone()], audio_fx: x.audio_fx.clone() }
+        if found is .Some(i) {
+            if sound { s.tracks.audio[i].clips.push(x.clip.clone()) } else { s.tracks.overlay[i].clips.push(x.clip.clone()) }
+        } else if sound { s.tracks.audio.push(move row) } else { s.tracks.overlay.push(move row) }
+    }
+    if from.clips.find({ x => x.on_main }) is .Some(x) { s.tracks.main.audio_fx = x.audio_fx.clone() }
+    let held = project.Scene { id: FOLLOWED.clone(), tracks: project.Tracks { main: project.Track { id: "main", kind: .Video, clips: from.poses.clips.clone() } } }
+    let out = project.Project {
+        metadata: project.Metadata { id: from.project.clone() }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: from.poses.frame.clone() ?? project.DEFAULT_CANVAS }
+        scenes: [move s, move held]
+    }
+    for inner in from.insides { out.scenes.push(inner.clone()) }
+    out.current_scene = CARRIED.clone()
+    project.save(out)
+}
+
+/// The clips of such a text, as taken along in another project. None when it is no such text.
+pub fn copied_from(text: str) -> Option<Copied> {
+    let p = project.open(text) catch { _ => return .None }
+    let s = p.scene(CARRIED) ?? return .None
+    let out = Copied { poses: Poses { deep: s.is_3d(), frame: .Some(p.settings.canvas.clone()) } }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips { out.clips.push(CopiedClip { clip: c.clone(), track: t.id.clone(), on_main: place == .Main, kind: t.kind.clone(), audio_fx: t.audio_fx.clone() }) }
+    }
+    for inner in p.scenes {
+        if inner.id == FOLLOWED { out.poses.clips = inner.tracks.main.clips.clone() } else if inner.id != CARRIED { out.insides.push(inner.clone()) }
+    }
+    if out.clips.is_empty() { .None } else { .Some(move out) }
+}

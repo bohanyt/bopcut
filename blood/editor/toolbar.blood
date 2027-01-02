@@ -123,6 +123,7 @@ fn tool_msg(tool: str) -> Option<Msg> {
         "space-move" => .Some(Msg.Choose(Command.InSpace { does: .Move }))
         "space-turn" => .Some(Msg.Choose(Command.InSpace { does: .Turn }))
         "space-scale" => .Some(Msg.Choose(Command.InSpace { does: .Scale }))
+        "space-key" => .Some(Msg.Choose(Command.InSpace { does: .Key }))
         "space-frame" => .Some(Msg.Choose(Command.InSpace { does: .Frame }))
         "space-free" => .Some(Msg.Choose(Command.InSpace { does: .Free }))
         _ => .None

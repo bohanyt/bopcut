@@ -94,6 +94,11 @@ The voices that a person recorded here, a line each, with every take of them and
 == sound.lines
 Which lines of a script are recorded, by the codes they begin with, as A01.
 {"do":"sound.lines"}
+== sound.script
+The whole script spoken anew, or by another voice: "media" is one recording of it, the lines in any order. Each line of the film gets its part, and pictures, titles, captions, music and notes follow. Ask first:
+{"do":"sound.script","media":"voice-3","check":true}
+It tells which lines are new, not read, read twice or otherwise, and how long the film gets. Without "check" it is done, as one step. "keep":["A07"] leaves a line its former take.
+[media] The words of the recording say which line is where: media.words or text.hear first.
 == sound.choose_take
 Another take of a recorded voice, by its number. It gets the place of the one that plays.
 {"do":"sound.choose_take","clip":"voice","take":1}

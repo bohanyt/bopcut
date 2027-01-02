@@ -29,6 +29,8 @@ const LINES = {
 	"the disk is nearly full": "disk hampir penuh",
 	"No small copies can be made ({1}).": "Salinan kecil tidak bisa dibuat ({1}).",
 	"The file is empty.": "File ini kosong.",
+	"The file \"{1}\" is not where it was. Find it in the project it was copied from, then paste again.": "File \"{1}\" sudah tidak di tempatnya. Cari dulu di proyek asalnya, lalu tempel lagi.",
+	"A file of \"{1}\" did not come. Try again later.": "Satu file dari \"{1}\" tidak sampai. Coba lagi nanti.",
 	"The file is not where it was.": "File ini sudah tidak di tempatnya.",
 	"The file has changed since.": "File ini sudah berubah.",
 	"The file can't be read now ({1}).": "File ini belum bisa dibaca ({1}).",
@@ -56,6 +58,7 @@ const LINES = {
 	"So many fonts are not fetched at once.": "Font sebanyak ini tidak diambil sekaligus.",
 	"The disk is nearly full.": "Disknya hampir penuh.",
 	"Google Fonts can't be reached now. Try again later.": "Google Fonts sedang tidak bisa dihubungi. Coba lagi nanti.",
+	"A file of \"{1}\" did not come. Try again later.": "Satu berkas \"{1}\" tidak sampai. Coba lagi nanti.",
 	"What came for \"{1}\" can't be read as a font: {2}.": "Yang datang untuk \"{1}\" tidak terbaca sebagai font: {2}.",
 	"A file of \"{1}\" did not come. Try again later.": "Sebuah file \"{1}\" tidak datang. Coba lagi nanti.",
 	"\"{1}\" can't be kept on the disk ({2}).": "\"{1}\" tidak bisa disimpan di disk ({2}).",
@@ -192,6 +195,9 @@ const LINES = {
 	"The program that separates a voice wrote no {1}.": "Program pemisah suaranya tidak menulis hasilnya ({1}).",
 	"The {1} that the program wrote is no sound.": "Hasil dari program pemisahnya bukan suara ({1}).",
 	"The {1} is {2} s long and the sound {3} s, so it would not line up.": "Hasilnya {2} detik dan suaranya {3} detik, jadi tidak akan pas ({1}).",
+	"No words were heard in this recording, so nobody can tell which line is where.": "Tidak terdengar kata-kata di rekaman ini, jadi belum jelas baris mana ada di mana.",
+	"None of the script's lines is said in this recording. Nothing changes.": "Tidak ada baris naskah yang diucapkan di rekaman ini. Tidak ada yang berubah.",
+	"Locked, or in a clip that can't be cut, so they keep their former voice: {1}. Nothing else is said in \"{2}\", and nothing changes.": "Terkunci, atau di klip yang tidak bisa dipotong, jadi suaranya tetap: {1}. Tidak ada baris lain di \"{2}\", dan tidak ada yang berubah.",
 	"Nobody speaks in what was heard of \"{1}\", so there is no voice to take apart.": "Tidak ada yang bicara di \"{1}\", jadi tidak ada suara untuk dipisah.",
 	"\"{1}\" has no words yet, and they tell when nobody speaks. Make captions of it first, or send its words with media.words; then this again.": "\"{1}\" belum didengarkan, jadi belum tahu kapan tidak ada yang bicara. Buat takarirnya dulu, lalu ulangi.",
 	"Only {1} s of \"{2}\" were listened to. Make captions of the rest first, or send a part inside of that.": "Dari \"{2}\" baru detik {1} yang didengarkan. Buat takarir sisanya dulu.",
@@ -265,6 +271,7 @@ const LINES = {
 	"The server runs another version of the editor.": "Servernya menjalankan versi editor yang lain.",
 	"The server refused this step.": "Server menolak langkah ini.",
 	"The server refused this step while this window could not hear it.": "Server menolak langkah ini saat jendela ini terputus.",
+	"The connection to the server was lost. Your changes stay in this window.": "Sambungan ke server terputus. Perubahanmu tetap ada di jendela ini.",
 	"The server is heard again. Nothing is lost.": "Server tersambung lagi. Tidak ada yang hilang.",
 	"A change made before this page loaded again can't be done any more: {1}": "Perubahan sebelum halaman dimuat ulang tidak bisa dilakukan lagi: {1}",
 	"The server failed: {1}": "Servernya gagal: {1}",
@@ -337,8 +344,17 @@ export function indonesianOf(line) {
 	return null;
 }
 
+/** Lines that an agent reads as they are, and that speak of the person: here as one says it to them. */
+const TO_THEM = {
+	"The server can't fetch links: yt-dlp is not installed on this computer. The person can install it, or bring the file in from a folder.": "Links need yt-dlp, which is not on this computer.",
+	"The folder of the older editor is not known. The person chooses it under Setup, on the first page.": "The folder of the older editor is not known. Choose it under Setup, on the first page.",
+};
+
 /** The server's line in the page's language. */
-export const inWords = (line) => (document.documentElement.lang === "id" && typeof line === "string" ? (indonesianOf(line) ?? line) : line);
+export const inWords = (line) => {
+	if (typeof line !== "string") return line;
+	return document.documentElement.lang === "id" ? (indonesianOf(line) ?? line) : (TO_THEM[line] ?? line);
+};
 
 /** A failure with the server's reason. */
 export const refusedFor = (why, more) => Object.assign(Error(inWords(why)), { english: why }, more);

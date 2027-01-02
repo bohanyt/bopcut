@@ -2,14 +2,14 @@
 // the camera, scene changes. The arithmetic is that of the page (`web/measure`); the pictures come from FFmpeg, small, in
 // a thread of its own. What was measured is kept beside the project (outside.js), so asking again costs nothing.
 
-import { pathOf, shakeOf } from "../web/measure/measure.js";
+import { cutsOf, pathOf, shakeOf } from "../web/measure/measure.js";
 import { inThread } from "./thread.js";
 
 /** The rows a message takes back, by what it needs: the kind of measuring, and how its answer is written. */
 const ROWS = {
 	path: ["follow", pathOf],
 	shake: ["shake", shakeOf],
-	cuts: ["cuts", ({ cuts }) => cuts.map(({ time, sure, lasts }) => [time, sure, lasts].map((n) => Math.round(n * 1000) / 1000))],
+	cuts: ["cuts", cutsOf],
 };
 /** What `follow` is asked beside the part. */
 const PICK = ["at", "x", "y", "width", "height", "face", "area", "known"];
@@ -24,6 +24,8 @@ export const MEASURES = new Set(Object.keys(ROWS));
 export async function rowsOf(what, path, wish, { signal, told, ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg", ffprobe = process.env.BLOOD_FFPROBE || "ffprobe" } = {}) {
 	const [kind, written] = ROWS[what];
 	const wishes = Object.fromEntries(["from", "to", ...(what === "path" ? PICK : [])].filter((name) => wish[name] !== undefined).map((name) => [name, wish[name]]));
+	// The faint ones too: the message decides which count, and another sensitivity needs no second look.
+	if (what === "cuts") wishes.faint = true;
 	const { answer } = await inThread(new URL("./measure-worker.js", import.meta.url), { kind, path, wishes, ffmpeg, ffprobe }, {
 		signal,
 		told: ({ share }) => told?.({ part: share }),

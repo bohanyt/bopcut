@@ -141,6 +141,13 @@ pub fn texts(ask: std.json.DocNode, key: str) -> Option<Vec<str>> fails { Wrong 
     if whole { return .Some(move out) }
     fail Wrong { why: "\"${key}\" is a list of texts, as \"${key}\":[\"a1\",\"a2\"]." }
 }
+/// The ids as a set, to ask of every clip of a scene whether it is among them.
+pub fn set_of(ids: Vec<str>) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for id in ids { let _ = out.insert(id.clone()) }
+    out
+}
+
 
 /// Whether the message has the field, with a value.
 pub fn has(ask: std.json.DocNode, key: str) -> bool {

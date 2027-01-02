@@ -192,8 +192,10 @@ priv fn write_bare(mut w: Writer, layout: Layout, names: [str], field: (mut Writ
         let plain = layout.order.contains(name)
         let at = w.out.len()
         let start = open_field(mut w, names[i])
-        w.listed = if odd is .Some(k) { !layout.extras[k].usual.is_empty() } else { plain }
-        w.fresh = !plain && odd.is_none() && !layout.opened
+        // Whether the file named a field that says nothing, as "animations":{} or "hidden":false, is no difference: a
+        // log that was opened from the file names it still, and the writer who made the clip never did.
+        w.listed = false
+        w.fresh = false
         field(mut w, names[i])
         if odd is .Some(k) {
             let written: [u8] = layout.extras[k].usual

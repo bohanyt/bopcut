@@ -57,6 +57,10 @@ export function fillNeeds() {
 			setTimeout(() => closePauses(got).catch((error) => note(error.message)));
 			return;
 		}
+		if (got?.needs?.includes("shots")) {
+			setTimeout(() => import("./shots.js").then(({ openShots }) => openShots(got)).catch((error) => note(error.message)));
+			return;
+		}
 		if (got?.needs?.includes("icon")) {
 			setTimeout(() => import("./icon-window.js").then(({ openIcons }) => openIcons()).catch((error) => note(error.message)));
 			return;
@@ -495,7 +499,7 @@ async function plainSound(source, name, hear, more, settings = {}, [from, to] = 
 	if (sound === undefined) return soundOfFile(source, name, hear, more, settings, [from, to], silent);
 	if (!sound) return silent ? silent() : null;
 	try {
-		return await hear(sound.pieces(from, to, more), { rate: sound.rate, faults: () => [] });
+		return await hear(sound.pieces(from, to, more), { rate: sound.rate, faults: () => sound.faults });
 	} catch (error) {
 		if (more.signal?.aborted) throw error;
 		throw Error(say("Part of this sound could not be read. Try again.", "Sebagian suara ini tidak terbaca. Coba lagi."));

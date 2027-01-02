@@ -37,6 +37,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 `drag`, `resize` and `turn` take what a clip is grouped with along, unless `"alone":true`. `"snap":8` lets them stop at the frame and its middle from 8 pixels away (degrees for `turn`), `"safe":true` or a box of shares adds the safe part of the frame, and `"others":true` other clips. The answer's `lines` are what to draw.
 
+**Captions stand as one.** `captions.blood`. With `"captions":true`, as the editor sends it, `drag`, `resize` and `turn` of one caption take the others of its track along, and so does the tab: the same way, the same number of times as large, with their lower edges still in one line. Not along go one that a person changes by itself (`text.alone`), and those that are locked, hidden or have keyframes for their place. Several that are selected go alone.
+
 **A drag in a host.** Send every step of the drag with the project as it was when the drag began, and the whole way of the pointer. The edits of the answer replace those of the step before. An answer without edits (`Says`) means that nothing moves: the clips are back where they were.
 
 **Sizes.** A project doesn't say how large a file is, nor how large a text is drawn. The server adds the sizes of the files itself (`wants.txt`), so an agent sends none. Another host adds them to the message: `"sizes"` has the pixels of a file by the id of the media, or the size of a text at scale 1 by the id of its clip; `"areas"` the part `[left,top,right,bottom]` of a clip that has something in it, for a compound clip that is mostly empty. Where a size is needed and missing, the refusal says which one to send.
@@ -153,6 +155,7 @@ With `from` there is also `"known":{"at":4.9,"x":0.31,"y":0.22}`: where the thin
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
 | The tab for place and size: what it shows, and each press | `panel_tests` |
+| Of a camera, a light and the ground of a 3D scene only what does something to them, a camera's turn where it came with one; no layers in a 3D scene | `panel_tests` "a camera, a light and a ground show only" |
 | The speed drawn as a line: x is the part of the file that plays, y 0 is 0.1x, 0.5 is 1x, 1 is 10x | the speed is a line that is drawn |
 | The line where a clip is faster than that | a clip faster than the line can show stays as fast where the line is not touched |
 | The slider of the speed: 0.1 to 100, 1 to 10 in its middle third, and from where on there is no sound | the slider of the speed goes by factors to a hundred |

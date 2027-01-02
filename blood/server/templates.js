@@ -52,7 +52,7 @@ export function namedIn(template) {
 	return { played, ids, families };
 }
 
-const familyOf = (file) => (file.kind === "font" && typeof file.family === "string" ? file.family.trim().toLowerCase() : null);
+export const familyOf = (file) => (file.kind === "font" && typeof file.family === "string" ? file.family.trim().toLowerCase() : null);
 
 async function shaOf(path) {
 	const sum = createHash("sha256");

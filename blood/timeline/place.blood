@@ -42,7 +42,8 @@ pub fn add(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, to
 }
 
 /// Puts in new clips one after another: those for the main track after its end, sounds and others from `at` on. On a
-/// locked main track only the others go in, and it is refused when there are none.
+/// locked main track only the others go in, and it is refused when there are none. In a 3D scene all of them go in from
+/// `at` on.
 pub fn add_all(s: project.Scene, how: How, mut ids: Ids, clips: Vec<project.Clip>, at: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let main = main_row(w)
@@ -55,7 +56,7 @@ pub fn add_all(s: project.Scene, how: How, mut ids: Ids, clips: Vec<project.Clip
         if shows(clip, s.id) { fail .InsideItself }
         let c = clip.clone()
         c.id = new_clip_id(s, w, mut ids)
-        if kind != w.rows[main].kind {
+        if kind != w.rows[main].kind || s.is_3d() {
             let k = next.find_index({ x => x.0 == kind }) ?? next.len()
             if k == next.len() { next.push((move kind, at.max(tempo.Time.ZERO))) }
             c.start = next[k].1

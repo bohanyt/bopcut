@@ -25,19 +25,16 @@ priv struct Press { at: f64, key: Tap }
 /// Keys that are one sound, and the frame of the timeline it begins on.
 priv struct Typed { start: tempo.Time, keys: Vec<Press>, length: f64 }
 
-/// For each letter of a text, in reading order, whether a space or a new line comes before it.
-priv fn spaces_in(text: str) -> Vec<bool> {
-    let out: Vec<bool> = []
+/// What is typed of a text, in reading order: its letters and its spaces, each with a time of its own, as the picture
+/// shows them (`web/sources/text.js`). A new line has none.
+priv fn taps_in(text: str) -> Vec<Tap> {
+    let out: Vec<Tap> = []
     let raw: [u8] = text
-    let after = false
     let i: u64 = 0
     while i < text.len() {
         let next = std.text.next_grapheme(text, i)
         if next <= i { break }
-        if raw[i] == ' ' || raw[i] == '\n' || raw[i] == '\r' || raw[i] == '\t' { after = true } else {
-            out.push(after && !out.is_empty())
-            after = false
-        }
+        if raw[i] == ' ' { out.push(.Space) } else if raw[i] != '\n' && raw[i] != '\r' { out.push(.Letter) }
         i = next
     }
     out
@@ -61,8 +58,8 @@ priv fn when_typed(c: project.Clip, from: f64, to: f64, all: u64, goal: u64, gro
 priv fn keys_in(c: project.Clip) -> Vec<Press> {
     let is_typed = c.params.text("animation.in") == .Some("typewriter") || c.params.text("animation.out") == .Some("typewriter")
     if !is_typed && !c.animations.any({ a => a.path == "typewriter" }) { return [] }
-    let spaces = spaces_in(c.params.text("content") ?? "")
-    let all = spaces.len()
+    let taps = taps_in(c.params.text("content") ?? "")
+    let all = taps.len()
     if all == 0 { return [] }
     let end = c.duration.to_seconds()
     let looks = std.num.min(std.f64.ceil(end / LOOK).to_i64().to_u64(), MOST_LOOKS)
@@ -76,28 +73,16 @@ priv fn keys_in(c: project.Clip) -> Vec<Press> {
         let now = typed_letters(c, to, all)
         while was < now {
             was += 1
-            let at = when_typed(c, from, to, all, was, true)
-            add_space(mut raw, at, spaces[was - 1])
-            raw.push(Press { at, key: .Letter })
+            raw.push(Press { at: when_typed(c, from, to, all, was, true), key: taps[was - 1] })
         }
         while was > now {
             was -= 1
-            let at = when_typed(c, from, to, all, was, false)
-            // The space before the letter that went last.
-            add_space(mut raw, at, was + 1 < all && spaces[was + 1])
-            raw.push(Press { at, key: .Back })
+            raw.push(Press { at: when_typed(c, from, to, all, was, false), key: .Back })
         }
     }
     let out: Vec<Press> = []
     for x in raw { if out.is_empty() || x.at - out[out.len() - 1].at >= KEY_GAP - 0.0005 { out.push(x) } }
     out
-}
-
-/// A space takes no time of its own on the screen: its key is heard between the letters beside it, when there is room.
-priv fn add_space(mut out: Vec<Press>, at: f64, is_there: bool) {
-    if !is_there || out.is_empty() { return }
-    let before = out[out.len() - 1].at
-    if at - before >= 2.0 * KEY_GAP && at - before < PART_GAP { out.push(Press { at: (before + at) / 2.0, key: .Space }) }
 }
 
 /// The sounds of a text. Each begins on the frame at or before its first key.

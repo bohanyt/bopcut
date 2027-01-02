@@ -175,6 +175,16 @@ export default async function (page, check) {
 		if (!said.includes("Video") || !said.includes("0:11.0 to 0:16.0")) throw Error(said);
 	});
 
+	await check("with several clips selected their settings begin at the top", async () => {
+		await page.setStyle("bopcut", "en");
+		await page.key("Control+a");
+		await page.settle();
+		const { height } = await tab.locator("#details").boundingBox();
+		if (height > 60) throw Error(`the line that counts them is ${height} px high`);
+		await page.key("Escape");
+		await page.setStyle("plain", "en");
+	});
+
 	await check("the bin has the project's files, and one goes on the timeline", async () => {
 		const tiles = await tab.locator("#bin .tile .label").allTextContents();
 		equal(tiles.length, 7, `files (${tiles.join(", ")})`);

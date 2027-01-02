@@ -137,3 +137,52 @@ jobs:
           path: ${{ runner.temp }}/pictures
           retention-days: 3
           if-no-files-found: ignore
+
+  day:
+    name: a short working day (${{ matrix.seed }})
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # An even one speaks English, an odd one Indonesian.
+        seed: [2, 31]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the editor
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-hour-editor
+          path: ${{ runner.temp }}
+
+      - name: Install what plays and draws
+        run: |
+          sh blood/check/install.sh ffmpeg libvulkan1
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+
+      - name: Work in it, and kill its server in between
+        run: |
+          tar -xzf "$RUNNER_TEMP/editor.tar.gz" -C "$RUNNER_TEMP"
+          export PROGRAM="$(dirname "$(dirname "$(find "$RUNNER_TEMP/bopcut-next/versions" -path '*/blood/app/app.js')")")"
+          export VK_DRIVER_FILES=/opt/google/chrome/vk_swiftshader_icd.json VK_ICD_FILENAMES=/opt/google/chrome/vk_swiftshader_icd.json
+          export PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs"
+          export CHROME_ARGS="--enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist"
+          sh blood/check/days/media.sh "$RUNNER_TEMP/footage" short > /dev/null
+          node blood/check/days/run.mjs "$RUNNER_TEMP/footage" "$RUNNER_TEMP/pictures"
+        env:
+          SHORT: 1
+          SEED: ${{ matrix.seed }}
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-day-pictures-${{ matrix.seed }}
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
