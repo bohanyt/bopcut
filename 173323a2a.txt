@@ -114,3 +114,4 @@ red subject phone-windows 25s
     |   phone-windows took 24.2 s
     | 
     | 12 checks, 3 failed, 25 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green subject again 20s
