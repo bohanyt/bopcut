@@ -52,6 +52,13 @@ CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the 
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
 
+Whole working days on the real server, which is killed in between, with footage made up by `media.sh` (`core.wasm` and `reel.wasm` in `blood/`, `web/editor.wasm` built, the packages in `node_modules/`, or `PROGRAM` naming a folder that has them):
+
+```sh
+sh check/days/media.sh FOOTAGE short && SHORT=1 SEED=2 node check/days/run.mjs FOOTAGE PICTURES   # one day in under five minutes
+sh check/days/media.sh FOOTAGE && DAYS=3 node check/days/run.mjs FOOTAGE PICTURES                 # 20 minutes of footage, three days on one project
+```
+
 The module of one project, and its host:
 
 ```sh
