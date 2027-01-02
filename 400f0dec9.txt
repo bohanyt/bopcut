@@ -56,3 +56,4 @@ red sources long 175s
     | ok     nothing failed unseen
     | 1 failed
 green sources hour 153s
+green subject again 19s
