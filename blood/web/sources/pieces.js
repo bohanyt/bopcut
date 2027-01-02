@@ -1,4 +1,4 @@
-// The sound of a whole file, or of some seconds of it, for who only measures it: as it is in the file, at its own rate,
+// The sound of a whole file, or of some seconds of it, for who only measures it: as the player hears it, at its own rate,
 // one piece after the other. `Mix` plays it through a graph for playing, which takes four times as long: with a talk of two
 // hours from four recordings that is minutes.
 //
@@ -7,7 +7,9 @@
 //   sound.close();
 
 import { AudioSampleSink } from "mediabunny";
+import { sidesOf } from "../sound/sides.js";
 import { openInput } from "./files.js";
+import { mp3Front } from "./mp3-front.js";
 
 const CACHE = 16 * 1024 * 1024;
 /** Seconds of a piece. */
@@ -25,7 +27,8 @@ class Piece {
 
 /** `number` is which audio track of the file, from 0. Fails where this browser can't decode it. */
 export async function openSound(address, { number = 0 } = {}) {
-	const input = openInput(await address, { cache: CACHE });
+	const where = await address;
+	const input = openInput(where, { cache: CACHE });
 	try {
 		const track = (number && (await input.getAudioTracks())[number]) || (await input.getPrimaryAudioTrack());
 		if (!track) {
@@ -35,7 +38,8 @@ export async function openSound(address, { number = 0 } = {}) {
 		if (!(await track.canDecode())) throw Error(`this browser cannot decode it${track.codec ? ` (${track.codec})` : ""}`);
 		const rate = track.sampleRate;
 		const seconds = await track.computeDuration();
-		return { rate, seconds, close: () => input.dispose(), pieces: (from, to, how) => pieces(new AudioSampleSink(track), rate, track.numberOfChannels, Math.min(from, seconds), Math.min(to, seconds), how) };
+		const front = track.codec === "mp3" ? (await mp3Front(where)) / rate : 0;
+		return { rate, seconds, close: () => input.dispose(), pieces: (from, to, how) => pieces(new AudioSampleSink(track), rate, track.numberOfChannels, front, Math.min(from, seconds), Math.min(to, seconds), how) };
 	} catch (error) {
 		input.dispose();
 		throw error;
@@ -43,7 +47,7 @@ export async function openSound(address, { number = 0 } = {}) {
 }
 
 /** Together they are as long as the stretch. Where the file has no sound between two others they are silent. */
-async function* pieces(sink, rate, count, from, to, { signal, progress } = {}) {
+async function* pieces(sink, rate, count, front, from, to, { signal, progress } = {}) {
 	const [first, last] = [Math.round(from * rate), Math.round(to * rate)];
 	const size = PIECE * rate;
 	let begin = first;
@@ -57,20 +61,24 @@ async function* pieces(sink, rate, count, from, to, { signal, progress } = {}) {
 		return piece;
 	};
 	let one = new Float32Array(0);
-	for await (const sample of sink.samples(from, to)) {
+	for await (const sample of sink.samples(from + front, to + front)) {
 		try {
 			signal?.throwIfAborted();
 			const long = sample.numberOfFrames;
-			const at = Math.round(sample.timestamp * rate);
+			const at = Math.round((sample.timestamp - front) * rate);
 			while (begin < last && at >= begin + now[0].length) yield done();
 			if (one.length < long) one = new Float32Array(long);
 			// Most lie in one piece, some across the joint of two.
 			for (let skip = Math.max(0, begin - at); begin < last && skip < long; ) {
 				const [into, many] = [at + skip - begin, Math.min(long - skip, begin + now[0].length - at - skip)];
-				for (let c = 0; c < now.length; c++) {
-					sample.copyTo(one, { planeIndex: Math.min(c, sample.numberOfChannels - 1), format: "f32-planar" });
-					now[c].set(one.subarray(skip, skip + many), into);
-				}
+				for (const side of now) side.fill(0, into, into + many);
+				sidesOf(sample.numberOfChannels).forEach((parts, planeIndex) => {
+					if (!parts.some(Boolean)) return;
+					sample.copyTo(one, { planeIndex, format: "f32-planar" });
+					now.forEach((side, c) => {
+						if (parts[c]) for (let i = 0; i < many; i++) side[into + i] += parts[c] * one[skip + i];
+					});
+				});
 				skip += many;
 				if (into + many === now[0].length) yield done();
 			}

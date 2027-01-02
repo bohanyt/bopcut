@@ -153,8 +153,14 @@ try {
 	t.check(inner.lengths.join() === "480000,120000" && inner.off < 1e-4, "and so has a part of it", `${inner.lengths.join(", ")}, at most ${inner.off.toExponential(1)} off`);
 	const own = await read("tone44.wav");
 	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
-	const small = await read("clicks.m4a", { level: 0.4 });
-	t.check([24000, 48000, 72000, 96000].every((want) => small.clicks.some((at) => Math.abs(at - want) <= 48)), "clicks of a compressed file are within a millisecond of their place", small.clicks.join(" "));
+	for (const name of ["clicks.m4a", "clicks.mp3"]) {
+		const small = await read(name, { level: 0.4 });
+		const [second, near] = [small.rate, small.rate / 1000];
+		t.check([0.5, 1, 1.5, 2].every((want) => small.clicks.some((at) => Math.abs(at - want * second) <= near)), `${name}: measured, clicks of a compressed file are within a millisecond of their place`, `${small.clicks.join(" ")} at ${small.rate}`);
+	}
+	// Who speaks in a 5.1 recording is in the middle: a pause is looked for in what one hears.
+	const middle = await read("six.wav", { hz: 500 });
+	t.check(middle.tone.every((v) => Math.abs(db(v / 0.1) + 3) < 0.3), "measured, the voice in the middle of six channels is there on both sides", `${middle.tone.map((v) => db(v / 0.1).toFixed(1)).join(" and ")} dB`);
 
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));
