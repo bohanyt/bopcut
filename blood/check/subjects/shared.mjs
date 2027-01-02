@@ -604,6 +604,8 @@ export default async function (page, check, { steps }) {
 			await steps.make(at, JSON.stringify(text));
 			fs.mkdirSync(`${steps.root}/${at}/media`, { recursive: true });
 			fs.writeFileSync(`${steps.root}/${at}/media/take.mp4`, large);
+			// Only what its list does not name is a file nothing uses, and without a list nothing is.
+			steps.fill(at, []);
 			if (name === "Long talk") fs.writeFileSync(`${steps.root}/${at}/media/other.mp4`, Buffer.alloc(2e6, 9));
 		}
 		// What came a moment ago is left alone.

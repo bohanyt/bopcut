@@ -18,6 +18,38 @@ export const toBytes = (value) =>
 
 export const toText = (bytes) => decoder.decode(bytes);
 
+/** What the log says of a step that puts in what is there: somebody else gave a new clip or track this id first. */
+export const TAKEN = /^"([^"]+)" is there already$/;
+
+/** The ids of what edits put in: clips, tracks with their clips, notes. */
+export const idsIn = (edits) =>
+	(Array.isArray(edits) ? edits : []).filter((edit) => /^insert/.test(edit?.do)).flatMap(({ value }) => [value?.id, ...(Array.isArray(value?.elements) ? value.elements.map((one) => one?.id) : [])]).filter((id) => typeof id === "string" && id);
+
+/** Edits with each id of `names` in place of what it stands for there, also in what is named after it ("text-3:content:0"). */
+export function renamed(value, names) {
+	if (typeof value === "string") {
+		const end = value.indexOf(":");
+		const [id, rest] = end < 0 ? [value, ""] : [value.slice(0, end), value.slice(end)];
+		return names.has(id) ? names.get(id) + rest : value;
+	}
+	if (Array.isArray(value)) return value.map((one) => renamed(one, names));
+	return value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, renamed(one, names)])) : value;
+}
+
+/** The first of `ids` that edits speak of, or null. */
+export function spokenOf(value, ids) {
+	if (typeof value === "string") {
+		const end = value.indexOf(":");
+		const id = end < 0 ? value : value.slice(0, end);
+		return ids.has(id) ? id : null;
+	}
+	for (const one of value && typeof value === "object" ? Object.values(value) : []) {
+		const found = spokenOf(one, ids);
+		if (found !== null) return found;
+	}
+	return null;
+}
+
 /** The bytes of the call `name` with the fields of its first line and what follows it. */
 export function encodeCall(name, fields, body) {
 	const line = encoder.encode(

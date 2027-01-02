@@ -2,8 +2,14 @@ name: Blood fonts
 
 # The fonts of texts (blood/web/fonts) in Chrome: a text waits for its font in the preview, a still picture and an
 # export. The painter's own checks run too where it changes. The pictures are kept for a few days under "Artifacts".
+# Started by hand with "google" it only fetches one public family from the real Google Fonts. No push ever does that.
 on:
   workflow_dispatch:
+    inputs:
+      google:
+        description: only fetch one family from the real Google Fonts
+        type: boolean
+        default: false
   push:
     branches: [blood-model]
     paths: ['blood/web/fonts/**', 'blood/web/sources/**', 'blood/check/fonts/**', 'blood/server/font-file.js', 'blood/text/fonts.blood', 'blood/export/places.blood', '.github/workflows/blood-fonts.yml']
@@ -20,8 +26,23 @@ defaults:
     working-directory: blood/check/sources
 
 jobs:
+  google:
+    name: one family from the real Google Fonts
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.google }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch it as the editor does
+        run: node ../fonts/real.mjs
+
   fonts:
     name: fonts, ${{ matrix.part }}
+    if: ${{ !inputs.google }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:

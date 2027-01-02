@@ -36,6 +36,9 @@ priv fn Editor.addressed(s: Editor, place: str, feature: str) -> (str, str) {
     if feature == "transitions" { return ("looks", ",\"tab\":\"transitions\"") }
     let both = shell.tabs_in(s.settings.kind, .Bin).any({ one => one.feature == "transitions" })
     if feature == "looks" && place == "bin" && both { return ("looks", ",\"tab\":\"effects\"") }
+    if feature == "text" && place == "settings" && s.fixed is .Some((id, was, now)) && s.picked.len() == 1 && s.picked.contains(id) {
+        return ("text", ",\"heard\":${std.json.encode(was)},\"written\":${std.json.encode(now)}")
+    }
     (feature.clone(), "")
 }
 
@@ -182,10 +185,11 @@ pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
     out
 }
 
-/// The tabs of the settings in their order: for a sound the first is Sound, for a transition the effects, where it is.
+/// The tabs of the settings in their order: for a sound the first is Sound, for a transition the effects, where it is, and
+/// for a camera, a lamp or the ground of a 3D scene what makes it one.
 priv fn Editor.tabs_beside(s: Editor) -> Vec<shell.Tab> {
     let all = shell.tabs_in(s.settings.kind, .Settings)
-    let front = if s.picks_sounds() { "sound" } else if s.picks_transitions() { "looks" } else { return all }
+    let front = if s.picks_sounds() { "sound" } else if s.picks_transitions() { "looks" } else if s.picks_stage() { "model" } else { return all }
     let first = [one.clone() for one in all if one.feature == front]
     first.append_move([one.clone() for one in all if one.feature != front])
     first
@@ -193,6 +197,16 @@ priv fn Editor.tabs_beside(s: Editor) -> Vec<shell.Tab> {
 
 priv fn Editor.picks_transitions(s: Editor) -> bool {
     for id in s.picked.items_view() { if s.scene().clip(id) is .Some(c) { if c.links.transition_of.is_none() { return false } } }
+    !s.picked.is_empty()
+}
+
+/// Cameras, lamps or grounds of a 3D scene, and nothing else.
+priv fn Editor.picks_stage(s: Editor) -> bool {
+    for id in s.picked.items_view() {
+        let c = s.scene().clip(id) ?? continue
+        let .Graphic(kind) = c.content else { return false }
+        if !(kind == "camera3d" || kind == "light3d" || kind == "ground3d") { return false }
+    }
     !s.picked.is_empty()
 }
 
@@ -256,10 +270,16 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
         s.open_step("Settings")
         s.sliding = true
     }
+    let writes = d.feature == "text" && d.does == "typed" && d.key == "words"
+    let before = if writes && s.one_text() is .Some((_, text)) { text.clone() } else { "" }
     let about = s.about(s.playhead)
     let was = s.work.project.current_scene.clone()
     let cuts = s.transitions()
     s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", d.text)
+    if writes && !d.held {
+        s.fixed = s.one_word_since(before)
+        s.panels_for = ""
+    }
     if d.does == "press" && d.key.starts_with("cut:") { s.play_new(cuts) }
     if d.feature != "scenes" { return }
     s.follow_cut(was)
@@ -270,11 +290,33 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
     }
 }
 
+/// The selected text and its words, when it is one alone.
+priv fn Editor.one_text(s: Editor) -> Option<(str, str)> {
+    if s.picked.len() != 1 { return .None }
+    let ids = s.picked.items()
+    let c = s.scene().clip(ids[0])?
+    if !(c.content is .Text(_)) { return .None }
+    .Some((ids[0].clone(), c.params.text("content") ?? ""))
+}
+
+/// Whether one word of the selected text is written another way than before, and no other.
+priv fn Editor.one_word_since(s: Editor, before: str) -> Option<(str, str, str)> {
+    let (id, text) = s.one_text()?
+    let old = std.text.split_whitespace(before)
+    let new = std.text.split_whitespace(text)
+    if old.len() != new.len() { return .None }
+    let other = [i for i in 0..old.len() if old[i] != new[i]]
+    if other.len() == 1 { .Some((id, old[other[0]].clone(), new[other[0]].clone())) } else { .None }
+}
+
 /// A tile of a panel was let go at this point of the window.
 fn Editor.panel_drop(mut s: Editor, feature: str, key: str, x: f32, y: f32) {
     s.note = ""
     s.settings.used_cut(key)
+    s.landing = .None
     let (at, track) = s.spot_at(x, y)
+    // Over the picture an effect is for what is seen there, and not a layer of its own.
+    if s.over_picture(x, y) && feature == "looks" && s.main_at(at).is_some() { track = s.scene().tracks.main.id.clone() }
     let more = "\"place\":\"bin\",\"key\":${std.json.encode(key)},\"track\":${std.json.encode(track)}"
     let about = s.about(at)
     let cuts = s.transitions()

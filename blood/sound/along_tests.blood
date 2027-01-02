@@ -611,3 +611,88 @@ test "a picture that comes in before its line stays behind the one before it in 
     assert said_again(mut c, "w", "0.4").starts_with("ok ") && spans(c.project, "main") == "p2 2.067-2.1, p3 2.1-4.2"
     assert said_again(mut c, "x", "1.2").starts_with("ok ") && whole_film(c.project) == before
 }
+
+/// Everything goes `by` seconds on, with the lines and the notes.
+priv fn move_all(mut c: project.Client, by: f64) -> bool {
+    let edits: Vec<project.Edit> = []
+    for place in c.project.scenes[0].clips_where({ _ => true }) { if c.project.scenes[0].clip_at(place) is .Some(x) { edits.push(project.Edit.set_clip("s", x.id, .Start(x.start.add(at(by))))) } }
+    for n in c.project.scenes[0].notes {
+        let new = n.clone()
+        new.time = new.time.add(at(by))
+        edits.push(.In { scene: "s", edit: .ReplaceNote { id: n.key.clone(), note: Box.new(move new), only_place: true } })
+    }
+    by_hand(mut c, .Some(edits))
+}
+
+test "when several lines were said again, the former length of each brings the film back in any order" {
+    let song = talked([(0.0, 2.0), (2.0, 4.0)], [], [clip_from("song", .Sound("tune"), 0.0, 5.0)])
+    let title = talked([(0.0, 2.0), (2.0, 5.0)], [text_from("t", 1.7, 1.3)], [])
+    let picture = talked([(0.0, 2.0), (2.0, 5.0)], [picture_from("f", 0.0, 4.0)], [])
+    let films: Vec<project.Client> = [song, title, picture]
+    let said: Vec<Vec<(str, str)>> = [
+        [("l2", "3"), ("l1", "6"), ("l2", "2"), ("l1", "2")]
+        [("l1", "8"), ("l2", "0.125"), ("l1", "2"), ("l2", "3")]
+        [("l2", "2"), ("l1", "6"), ("l2", "3"), ("l1", "2")]
+    ]
+    for i in 0..films.len() {
+        let c = films[i].clone()
+        let before = whole_film(c.project)
+        for k in 0..said[i].len() { assert line_again(mut c, said[i][k].0, "w$k", said[i][k].1).starts_with("ok ") }
+        assert whole_film(c.project) == before && !project.save(c.project).contains("voice.was")
+    }
+}
+
+test "a film that was moved as a whole between two takes still comes back" {
+    let song = clip_from("song", .Sound("tune"), 2.0, 10.0)
+    volume_of(mut song, [(0.0, 0.0), (7.0, -3.0), (8.5, -1.0)])
+    let c = talked([(2.0, 12.0)], [picture_from("A", 2.0, 3.0), picture_from("B", 5.0, 4.0), video_from("C", 9.0, 3.0, 4.0)], [song])
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "texts", kind: .Text, clips: [text_from("t", 9.0, 1.0)] })
+    c.project.scenes[0].notes = [project.Note { time: at(8.0), id: .Some("n"), key: "n" }]
+    for length in ["4", "20"] {
+        let before = whole_film(c.project)
+        assert line_again(mut c, "l1", "w$length", length).starts_with("ok ") && move_all(mut c, 2.0)
+        assert send(mut c, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && move_all(mut c, -2.0)
+        assert whole_film(c.project) == before && !project.save(c.project).contains("voice.was") && !project.save(c.project).contains("voice.notes")
+    }
+}
+
+test "what an earlier version kept of a clip is read" {
+    // As it was kept when the line from 2 to 12 got 4 seconds long, in ticks.
+    let text = r#"{"lines":[{"line":"l1","begins":240000,"from":[1,360000,1200000],"to":[1,840000,1200000],"joined":1}],"clip":"B","start":384000,"length":192000,"trim":0,"shows":192000}"#
+    for by in [0.0f64, 3.0] {
+        let b = picture_from("B", 3.2 + by, 1.6)
+        b.params.set(WAS, .Json(text.clone()))
+        let k = recall(b) ?? { assert false; return }
+        assert k.lines[0].begins == at(2.0 + by) && k.lines[0].tied.to.at == at(7.0)
+    }
+}
+
+test "a line in pieces that was said again as a whole, or got shorter pauses, is as long for the other lines as it was" {
+    let song = clip_from("song", .Sound("tune"), 0.0, 4.0)
+    let c = talked([(0.0, 2.0), (2.0, 4.0)], [video_from("v", 0.0, 4.0, 60.0)], [song])
+    assert split_by_hand(mut c, "l2", 3.0)
+    assert recorded(mut c, "w", "6", "\"again\":\"l2\",\"instead\":true").starts_with("ok ") && over_lines(c.project) == "v 0-8 | song 0-8"
+    assert line_again(mut c, "l1", "x", "1").starts_with("ok ") && over_lines(c.project) == "v 0-7 | song 0-7"
+    let d = talked([(0.0, 2.0), (2.0, 5.0)], [video_from("v", 0.0, 5.0, 60.0)], [clip_from("song", .Sound("tune"), 0.0, 5.0)])
+    assert send(mut d, "tighten", r#"{"clip":"l2","person":true,"whole":true,"at":2,"pauses":[[2,3]]}"#).starts_with("ok ") && over_lines(d.project) == "v 0-4.167 | song 0-4.167"
+    assert line_again(mut d, "l1", "x", "1").starts_with("ok ") && over_lines(d.project) == "v 0-3.167 | song 0-3.167"
+}
+
+test "what is kept for a line in pieces counts from the end of the last one" {
+    // The song is over a second after the last line, which ends with the song once the first line is longer.
+    let c = talked([(0.0, 2.0), (2.0, 4.0)], [], [clip_from("song", .Sound("tune"), 0.0, 5.0)])
+    assert split_by_hand(mut c, "l2", 3.0)
+    assert line_again(mut c, "l1", "x", "3").starts_with("ok ") && spans(c.project, "music") == "song 0-5"
+    assert recorded(mut c, "w", "6", "\"again\":\"l2\",\"instead\":true").starts_with("ok ") && spans(c.project, "voice") == "l1 0-3, l2 3-9" && spans(c.project, "music") == "song 0-5"
+}
+
+test "a person's take leaves no mark on another line of an agent, so that it can say that one again" {
+    let c = talked([(0.0, 2.0), (2.0, 4.0), (4.0, 6.0)], [], [])
+    for i in 0..3 { c.project.scenes[0].tracks.audio[1].clips[i].agent_id = .Some("l${i + 1}") }
+    // Of a note that is gone: it goes with the next take of any line.
+    c.project.scenes[0].tracks.audio[1].clips[1].params.set(NOTES, .Json(r#"[{"note":"n","from":[0,0,0],"to":[0,0,0],"at":0,"length":0}]"#))
+    assert line_again(mut c, "l1", "x", "3").starts_with("ok ") && spans(c.project, "voice") == "l1 0-3, l2 3-5, l3 5-7"
+    assert !project.save(c.project).contains("voice.notes")
+    for id in ["l2", "l3"] { if c.project.scenes[0].clip(id) is .Some(x) { assert x.human_fields.is_none() } else { assert false } }
+    assert send(mut c, "take", r#"{"media":"v","length":4,"name":"Take v","again":"l2"}"#).starts_with("ok ") && spans(c.project, "voice") == "l1 0-3, l2 3-7, l3 7-9"
+}

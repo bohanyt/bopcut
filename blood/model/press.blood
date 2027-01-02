@@ -74,6 +74,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let at = animation.playhead(ask)?
     if animation.after_word(key, "character:") is .Some(name) { return put_free(ask, p, s, "press", name, "")? }
     if s.is_3d() && animation.picked(ask, s)?.is_empty() { return press_inside(p, s, key)? }
+    if key == "into" && !s.is_3d() { return share_space(ask, p, s, sheet)? }
     let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
     let t = animation.turn_of(p)
     if animation.after_word(key, "keyed ") is .Some(name) {
@@ -155,14 +156,20 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         }
         return t.done("3D look")
     }
-    if key == "into" && (kind == .Alone || (kind == .Letters && !s.is_3d())) {
-        let v = animation.for_clips(s, ids)
-        v.text("now", animation.field_text(ask, "now")? ?? "")
-        tell(mut t, "scene", v)?
-        t.select_new()
-        return t.done("Put in a 3D scene")
-    }
     .Unknown
+}
+
+/// The selected clips, of any kind, go into one 3D scene.
+priv fn share_space(ask: std.json.DocNode, p: project.Project, s: project.Scene, sheet: animation.Sheet) -> feature.Reply fails { animation.Stop } {
+    let ids = animation.picked(ask, s)?
+    if !ids.any({ id => can_stand(p, s, id) }) { fail animation.stop(sheet.say("Select something that is seen: a video, a picture, a text or a model.", "Pilih sesuatu yang terlihat: video, gambar, teks, atau model.")) }
+    sheet.need_free(s, ids)?
+    let t = animation.turn_of(p)
+    let v = animation.for_clips(s, ids)
+    v.text("now", animation.field_text(ask, "now")? ?? "")
+    tell(mut t, "scene", v)?
+    t.select_new()
+    t.done("Put in a 3D scene")
 }
 
 /// `model.typed`: a number, a color, or the item of a list. The value follows the first line of the message.

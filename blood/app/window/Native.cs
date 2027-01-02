@@ -16,6 +16,10 @@ static class Native
 	public const int Restore = 9;
 	[DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr window);
 
+	[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool MoveFileEx(string from, string to, uint how);
+	/// <summary>Puts a file in the place of another in one go. False when that one is open in a program: both stay then.</summary>
+	public static bool Replace(string from, string to) => MoveFileEx(from, to, 1);
+
 	[DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int what, ref int value, int size);
 	const int DarkOfOld = 19, Dark = 20, Caption = 35;
 

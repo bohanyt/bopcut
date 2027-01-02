@@ -1,7 +1,11 @@
 // Takes that are not in the project yet, kept in this browser piece by piece while somebody speaks: after a crash, a
-// closed page or a server that went away they are still here.
+// closed page or a server that went away they are still here. The page has the first hour or so of a take in its memory too: a
+// person may have the browser forget what it stored in the middle of it.
 
 const NAME = "bopcut-voice";
+
+/** So much of a take stays in memory though it is stored, in bytes. */
+const MEMORY = 300e6;
 
 const done = (request) =>
 	new Promise((resolve, reject) => {
@@ -30,13 +34,27 @@ export class Keeper {
 	/** What could not be stored, or not yet: it stays in memory, so that a full disk loses nothing while the page is open. */
 	#takes = new Map();
 	#pieces = new Map();
+	/** Which of the pieces are in memory only. */
+	#loose = new Set();
+	/** The takes of which memory let go of a part. */
+	#parted = new Set();
 	#held = new Map();
 
 	constructor({ store = globalThis.indexedDB, locks = globalThis.navigator?.locks } = {}) {
-		this.#store = Promise.resolve()
-			.then(() => open(store))
-			.catch(() => null);
+		const opens = () => {
+			this.#store = Promise.resolve()
+				.then(() => open(store))
+				// The browser closes it when it forgets all, or when the disk is full.
+				.then((opened) => Object.assign(opened, { onclose: opens }))
+				.catch(() => null);
+		};
+		opens();
 		this.#locks = locks;
+	}
+
+	/** What the store answers to `ask(store)`. It throws when the store can't be read: that is not the same as nothing. */
+	async #all(name, ask = (one) => one.getAll()) {
+		return done(ask((await this.#store).transaction(name).objectStore(name)));
 	}
 
 	async #write(names, work) {
@@ -61,7 +79,7 @@ export class Keeper {
 
 	/** Whether something is in the memory of this page only: a full disk, or a browser that stores nothing. */
 	get isLoose() {
-		return [...this.#pieces.values()].some((pieces) => pieces.size > 0);
+		return this.#loose.size > 0;
 	}
 
 	/** Works on a take: no other page takes it for one that was left behind. False when another one has it. */
@@ -81,26 +99,33 @@ export class Keeper {
 		const mine = this.#pieces.get(id) ?? new Map();
 		this.#pieces.set(id, mine);
 		mine.set(n, piece);
-		if (await this.#write(["pieces"], (all) => all.objectStore("pieces").put({ take: id, n, ...piece }))) mine.delete(n);
+		const name = `${id} ${n}`;
+		this.#loose.add(name);
+		if (!(await this.#write(["pieces"], (all) => all.objectStore("pieces").put({ take: id, n, ...piece })))) return;
+		this.#loose.delete(name);
+		if (n * piece.samples.byteLength <= MEMORY) return;
+		mine.delete(n);
+		this.#parted.add(id);
 	}
 
-	/** All pieces of a take in their order. */
+	/** All pieces of a take in their order. Throws when they can't be read now: who took that for an empty take would throw it away. */
 	async read(id) {
 		// First what is in memory: a piece that gets stored meanwhile is then in both, not in neither.
-		const all = new Map(this.#pieces.get(id));
-		const store = await this.#store;
-		if (store) {
-			const range = IDBKeyRange.bound([id, 0], [id, Infinity]);
-			const stored = await done(store.transaction("pieces").objectStore("pieces").getAll(range));
+		const mine = this.#pieces.get(id);
+		const all = new Map(mine);
+		try {
+			const stored = await this.#all("pieces", (pieces) => pieces.getAll(IDBKeyRange.bound([id, 0], [id, Infinity])));
 			for (const { n, frame, ms, samples } of stored) all.set(n, { frame, ms, samples });
+		} catch (error) {
+			// This page recorded it, and has all of it.
+			if (!mine || this.#parted.has(id)) throw error;
 		}
 		return [...all].sort(([a], [b]) => a - b).map(([, piece]) => piece);
 	}
 
 	/** The takes of a project that no page is working on, the oldest first. */
 	async left(project) {
-		const store = await this.#store;
-		const stored = store ? await done(store.transaction("takes").objectStore("takes").getAll()) : [];
+		const stored = await this.#all("takes").catch(() => []);
 		const all = new Map([...stored.map((take) => [take.id, take]), ...this.#takes]);
 		const used = new Set(((await this.#locks?.query())?.held ?? []).map((lock) => lock.name));
 		return [...all.values()]
@@ -116,6 +141,8 @@ export class Keeper {
 		});
 		this.#takes.delete(id);
 		this.#pieces.delete(id);
+		this.#parted.delete(id);
+		for (const name of this.#loose) if (name.startsWith(`${id} `)) this.#loose.delete(name);
 		this.#held.get(id)?.();
 		this.#held.delete(id);
 	}

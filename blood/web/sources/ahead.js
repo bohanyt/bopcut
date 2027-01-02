@@ -109,10 +109,17 @@ export class Ahead {
 			this.#cast = cast;
 			if (!fresh?.size) continue;
 			const plan = { nth, seconds: nth / fps, fresh, works: new Map(), isNear: false, isDone: false, isFull: false, hasRooms: false, steps: 0, opened: null, waits: null };
+			plan.isBehind = (words) => this.#isMadeBefore(plan, words);
 			this.#plans.push(plan);
 			if (plan.seconds - now <= NEAR) this.#open(plan);
 		}
 		return false;
+	}
+
+	/** Whether a plan for an earlier frame is at getting all of this ready in 3D. */
+	#isMadeBefore(plan, words) {
+		const earlier = this.#plans.slice(0, Math.max(0, this.#plans.indexOf(plan)));
+		return earlier.some(({ isDone, works }) => !isDone && [...works.values()].some(({ round }) => round && words.every((each) => round.words.includes(each))));
 	}
 
 	#frame(nth) {

@@ -36,6 +36,8 @@ const SLOW_LIMIT = 16 * 1024 * 1024;
 const SLOW_AFTER = 15000;
 /** How long the rest of a refused body is waited for before the connection is cut. */
 const LINGER = 10000;
+/** A caller that stops in the middle of what it sends, as a phone that left the network, is let go after so long. */
+const SILENT = 120000;
 
 /** Whether a browser sent this for a page of another site. */
 export function foreign(request) {
@@ -105,6 +107,10 @@ export function bodyOf(request, response, largest, tooMuch = "This is too large 
 			resolve(out);
 		};
 		request.on("error", reject);
+		// A page that was killed says nothing more, also when that was before anybody listened here.
+		const left = () => reject(Object.assign(Error("The caller left."), { left: true }));
+		if (request.destroyed) return left();
+		request.on("close", left);
 		if (Number(request.headers["content-length"]) > largest) return tooLarge();
 		request.on("data", take);
 		request.on("end", whole);
@@ -220,12 +226,24 @@ function listen(room, url, response, { slowLimit, slowAfter }) {
 	if (over) leave();
 }
 
+/** Ends a request of which nothing came between two looks. However long the whole of it takes. */
+function endWhenSilent(request, every) {
+	let read = -1;
+	const look = setInterval(() => {
+		if (request.complete) return clearInterval(look);
+		if (request.socket.bytesRead === read) request.destroy();
+		read = request.socket.bytesRead;
+	}, every);
+	look.unref();
+	request.once("close", () => clearInterval(look));
+}
+
 /**
  * A server of its own, on this computer only. Answers `{ url, port, close() }`; `url` is what
  * `httpLink` takes. Port 0 takes a free one. `also` are more functions like `handler`'s, asked in
  * their order for what was not for the steps (the agents' calls, agent-http.js).
  */
-export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", also = [], ...limits } = {}) {
+export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", also = [], silentAfter = SILENT, ...limits } = {}) {
 	const steps = handler(rooms, { prefix, ...limits });
 	const handle = async (request, response) => {
 		if (await steps(request, response)) return true;
@@ -234,7 +252,10 @@ export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", 
 	};
 	// Some callers offer HTTP/2 with every request ("Upgrade: h2c"). Those are answered as any other.
 	const shouldUpgradeCallback = ({ headers }) => String(headers.upgrade).toLowerCase() === "websocket";
-	const server = createServer({ shouldUpgradeCallback }, (request, response) => {
+	// Node would end every request that takes longer than five minutes, as a film from a phone does. The head of one still has to
+	// come within a minute: left out, it would have no end either.
+	const server = createServer({ shouldUpgradeCallback, requestTimeout: 0, headersTimeout: 60000 }, (request, response) => {
+		if (request.method !== "GET" && request.method !== "HEAD") endWhenSilent(request, silentAfter);
 		handle(request, response).then(
 			(taken) => {
 				if (taken) return;

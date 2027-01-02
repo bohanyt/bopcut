@@ -172,6 +172,48 @@ export default async function (page, check, { steps }) {
 			equal(await arrows(), before, "arrows after the free view");
 		});
 
+	await check("1, 2 and 3 take the handles, F and Shift+F look around, and Escape leaves the free view before the scene", async () => {
+		const tool = () => tab.evaluate(() => [...document.querySelectorAll('.scene-bar .tools [aria-pressed="true"]')].map(({ dataset }) => dataset.key).join());
+		const free = () => tab.locator("#scene-hands .told").isVisible();
+		const taken = [];
+		for (const key of ["2", "3", "1"]) {
+			await page.key(key);
+			taken.push(await tool());
+		}
+		equal(taken.join(), "turn,scale,move", "the handles after 2, 3 and 1");
+		equal(await tab.locator('.scene-bar [data-key="turn"]').getAttribute("data-tip"), "Turn  2", "the tip of a button");
+		await page.key("f");
+		await page.wait(300);
+		equal(await free(), true, "the free view after F");
+		await page.key("Shift+F");
+		await page.wait(300);
+		equal(await free(), false, "the free view after Shift+F");
+		await page.key("Shift+F");
+		await page.wait(300);
+		const states = [];
+		for (let i = 0; i < 3; i++) {
+			await page.key("Escape");
+			await page.wait(300);
+			const { selected, path } = await page.report();
+			states.push(`${selected} selected, ${(await free()) ? "free" : "camera"}, ${path} deep`);
+		}
+		equal(states.join("; "), "0 selected, free, 2 deep; 0 selected, camera, 2 deep; 1 selected, camera, 1 deep", "after each Escape");
+		// Out here they are no keys.
+		await page.key("3");
+		const box = await page.clip((await the((one) => one.type === "compound", "the 3D scene")).name);
+		await tab.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+		await page.until(() => editor.report().path === 2, "the scene to open");
+		// The scene opens at its top, and the track of the model is the last one.
+		const camera = await page.clip("Camera");
+		await tab.mouse.move(camera.x + camera.width / 2, camera.y + camera.height / 2);
+		await tab.mouse.wheel(0, 1000);
+		const figure = (await clips()).find(({ name }) => name.startsWith("figure"));
+		await page.until((name) => [...document.querySelectorAll("#access button")].some(({ ariaLabel }) => ariaLabel.startsWith(`${name}, `)), "the track of the model", 20000, figure.name);
+		await select(figure);
+		await page.wait(300);
+		equal(await tool(), "move", "the handles after a 3 outside");
+	});
+
 	await check("beside the picture the camera is seen in the free view, and taken", async () => {
 		await inBar("free");
 		await page.wait(300);

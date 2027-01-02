@@ -33,10 +33,14 @@
 
 import { whoOf } from "./host.js";
 import { keep, putBack, withoutThose } from "./keep.js";
-import { toBytes, toText } from "./message.js";
+import { idsIn, renamed, TAKEN, toBytes, toText } from "./message.js";
 
 const AWAY = "The server refused this step while this window could not hear it.";
+const LOST = "The connection to the server was lost. Your changes stay in this window.";
 const BACK = "The server is heard again. Nothing is lost.";
+
+/** So often is a step done again under other ids, when those are taken too. */
+const AGAIN = 4;
 
 export class Seat {
 	/** Whether the seat hears the server now. */
@@ -63,12 +67,16 @@ export class Seat {
 	#notLet = null;
 	/** How often in a row it could not listen. Hearing the server ends the row. */
 	#failures = 0;
+	/** Why it is away, as it was told last. */
+	#said = "";
 	/** Whether "offline" was told and "online" not yet. */
 	#away = false;
 	/** What a page before this one kept, until the project is loaded. */
 	#kept = null;
 	/** The kept steps the server answered while no page was there, as `{ seq, step, isOut }`: with `isOut` the history has none of its own. */
 	#answeredAway = [];
+	/** What this writer put in under an id that somebody else gave first: its id now, by that one. */
+	#names = new Map();
 
 	/**
 	 * `mode`: "forced" for a person, "strict" for an agent. `onTell({ kind, why, label })` gets what
@@ -175,13 +183,15 @@ export class Seat {
 				why = await this.#listen();
 				if (this.#needLoad) why = "load";
 				this.#failures = why === "closed" || why === "failed" ? this.#failures + 1 : 0;
-				if (this.#failures === 1 && !this.stopped) this.#offline(this.#notLet ?? "The connection to the server was lost. Your changes stay in this window.");
+				// The server may be there again and the project still not, for another reason.
+				if (!this.stopped && (this.#failures === 1 || (this.#notLet && this.#failures && this.#notLet !== this.#said))) this.#offline(this.#notLet ?? LOST);
 				this.#notLet = null;
 			} catch (error) {
 				if (error.kind === "build") return this.#stop("build", error.message);
 				if (["damage", "gone", "notOurs", "call"].includes(error.kind)) return this.#stop(error.kind, error.message);
 				this.#failures += 1;
-				if (this.#failures === 1) this.#offline(error.message);
+				const why = error.kind === "offline" ? LOST : `${error.message} Your changes stay in this window.`;
+				if (this.#failures === 1 || (error.kind !== "offline" && why !== this.#said)) this.#offline(why);
 			}
 			this.online = false;
 			if (this.stopped) break;
@@ -192,6 +202,7 @@ export class Seat {
 
 	#offline(why) {
 		this.#away = true;
+		this.#said = why;
 		this.#tell({ kind: "offline", why });
 	}
 
@@ -309,8 +320,9 @@ export class Seat {
 				for (const { seq, step, isOut } of this.#answeredAway) {
 					const kept = head.refused?.find((told) => told.seq === seq);
 					if (!kept || this.host.pending.has(seq)) continue;
-					const { label, undo, redo } = JSON.parse(toText(step));
+					const { label, edits, undo, redo } = JSON.parse(toText(step));
 					if (isOut && !undo && !redo) {
+						if (this.mode === "forced" && this.#again({ label, edits }, kept.why)) continue;
 						this.#tell({ kind: "refused", seq, label, why: kept.why ?? AWAY });
 						continue;
 					}
@@ -375,9 +387,33 @@ export class Seat {
 	}
 
 	#refused(seq, why) {
+		const step = this.host.pending.get(seq);
 		const got = this.host.refused(seq, why);
 		if (!got.ok) return this.#loadAgain();
-		for (const told of got.told ?? []) this.#tell(told);
+		const isBack = this.mode === "forced" && step && this.#again(JSON.parse(toText(step)), why);
+		for (const told of got.told ?? []) if (!(isBack && told.kind === "refused")) this.#tell(told);
+	}
+
+	/**
+	 * Two people put something in at the same moment, and it got the same id in both windows: the step that came later is
+	 * done again under ids of this writer, and so are its steps after that, which the log refuses for the same reason
+	 * (room.js): else they would change what the other one put in. Answers whether it was that, and is done.
+	 */
+	#again({ label, edits }, why) {
+		const [, other] = TAKEN.exec(why ?? "") ?? [];
+		if (!Array.isArray(edits) || !other) return false;
+		for (const id of idsIn(edits)) this.#names.set(id, `${id}-${this.writer}`);
+		// A page that loaded again has not heard of it: the name is the same.
+		if (!this.#names.has(other)) this.#names.set(other, `${other}-${this.writer}`);
+		for (let tries = 0; tries < AGAIN; tries += 1) {
+			const done = this.run(label, renamed(edits, this.#names));
+			if (done.ok) return true;
+			const [, taken] = TAKEN.exec(done.why ?? "") ?? [];
+			const mine = [...this.#names].filter(([, name]) => name === taken);
+			if (!mine.length) return false;
+			for (const [id, name] of mine) this.#names.set(id, `${name}-${this.writer}`);
+		}
+		return false;
 	}
 
 	/** This side can't follow the log any more: take the server's text, and keep what waits. */
@@ -436,6 +472,8 @@ export class Seat {
 	// Telling
 
 	#tell(told) {
+		// It waits for the log's word, and is done again then (`#again`).
+		if (told.kind === "setAside" && this.mode === "forced" && TAKEN.test(told.why ?? "")) return;
 		this.onTell?.(told);
 	}
 
