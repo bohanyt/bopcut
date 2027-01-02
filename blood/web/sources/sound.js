@@ -121,8 +121,9 @@ export class Mix {
 			const parts = (first = []);
 			const until = performance.now() + WAITS_FIRST * 1000;
 			const came = (part) => {
-				parts.push(part);
-				if (run.base !== null && this.#run === run && run.epoch === epoch) this.#schedule(run, [part], 0, frames);
+				const isSame = this.#run === run && run.epoch === epoch;
+				if (isSame || run.base === null) parts.push(part);
+				if (isSame && run.base !== null) this.#schedule(run, [part], 0, frames);
 			};
 			await inTime(this.#window(seconds, frames * speed, came), () => (until - performance.now()) / 1000);
 			if (this.#run !== run) return;
@@ -217,11 +218,13 @@ export class Mix {
 	/** It stopped a while ago: most of what was decoded goes. */
 	rest() {
 		if (this.#run) return;
-		for (const { blocks } of this.#files.values())
+		for (const { blocks, rest } of this.#files.values()) {
+			rest();
 			for (const [index, block] of [...blocks].slice(0, -KEPT_AT_REST)) {
 				block.leave();
 				blocks.delete(index);
 			}
+		}
 	}
 
 	/**
@@ -319,27 +322,30 @@ export class Mix {
 				const { epoch } = run;
 				const isSame = () => this.#run === run && run.epoch === epoch;
 				this.#foresee(run.from + (index * WINDOW + SOON) * run.speed, frames * run.speed);
-				const [seconds, count] = [run.from + index * WINDOW * run.speed, frames * run.speed];
-				// Right after a change each sound turns from what was going to play here into what it is now.
-				const before = run.turn?.index === index ? run.turn.parts : null;
-				const turn = (from, to) => turned(from, to, Math.round(SOFTLY * this.rate) * run.speed);
+				const turn = run.turn?.index === index ? run.turn : null;
+				const soft = Math.round(SOFTLY * this.rate);
 				const parts = [];
 				run.parts.set(index, parts);
-				for (const old of run.parts.keys()) if (old < index - Math.ceil(FURTHEST / WINDOW) - 4) run.parts.delete(old);
-				const put = (part) => {
+				for (const old of run.parts.keys()) if (old < now - 1) run.parts.delete(old);
+				const made = this.#window(run.from + index * WINDOW * run.speed, frames * run.speed, (part) => {
 					if (!isSame()) return;
 					parts.push(part);
-					this.#schedule(run, before ? turn(before.filter(({ sound }) => sound.key === part.sound.key), [part]) : [part], index * WINDOW, frames, index);
-				};
-				if (before) {
-					const now = new Set(this.#taken(Math.floor(seconds * SECOND), Math.ceil((seconds + count / this.rate) * SECOND)).map(({ key }) => key));
-					const gone = before.filter(({ sound }) => !now.has(sound.key));
-					if (gone.length) this.#schedule(run, turn(gone, []), index * WINDOW, frames, index);
-				}
-				await inTime(this.#window(seconds, count, put), () => index * WINDOW - passed() - WAITS);
+					this.#schedule(run, [turn ? turned(part, ofSame(turn.parts, part), soft * run.speed) : part], index * WINDOW, frames, index);
+				});
+				if (turn)
+					made.then(() => {
+						if (!isSame()) return;
+						const gone = turn.parts.filter((part) => !ofSame(parts, part));
+						this.#schedule(run, gone.map((part) => faded(part, soft * run.speed)), index * WINDOW, frames, index);
+					}, () => {});
+				await inTime(made, () => index * WINDOW - passed() - WAITS);
 				if (this.#run !== run) return;
 				// Changed meanwhile: this piece is on the list once more.
-				if (run.epoch !== epoch && run.next === index + 1) run.next = index;
+				if (isSame()) continue;
+				if (run.next === index + 1) {
+					run.next = index;
+					run.turn = turn ?? run.turn;
+				}
 			}
 			// Tracks and clips that fell silent let go of their nodes.
 			const now = run.context.currentTime;
@@ -358,7 +364,7 @@ export class Mix {
 		for (const sound of this.#taken(Math.floor(seconds * SECOND), Math.ceil((seconds + frames / this.rate) * SECOND))) {
 			if (sound.keepsPitch) continue;
 			const file = this.#file(sound.kind, sound.name, sound.track);
-			for (const { low, high } of spans(sound.points, seconds, frames, this.rate)) this.#range(file, low - 0.02 - OVER, high + 0.02, true).catch(() => {});
+			for (const { low, high } of spans(sound.points, seconds, frames, this.rate)) this.#range(file, low - 0.02, high + 0.02, true).catch(() => {});
 		}
 	}
 
@@ -607,10 +613,12 @@ export class Mix {
 	}
 
 	/** What the worker says of a file. */
-	#heard({ key, is, index, at, left, right, why, ...facts }) {
+	#heard({ key, is, block: id, index, at, left, right, why, ...facts }) {
 		const file = [...this.#files.values()].find((one) => one.id === key);
 		if (!file) return;
-		const block = file.blocks.get(index);
+		const kept = file.blocks.get(index);
+		// Another one of that place may have been left meanwhile.
+		const block = kept?.id === id ? kept : null;
 		if (is === "part") block?.put(at, left, right ?? left);
 		else if (is === "end") block?.ends(why);
 		else if (is === "changed") this.#isOther(file);
@@ -637,6 +645,7 @@ export class Mix {
 				if (worker) worker.postMessage({ key: file.id, does: "close" });
 				else file.sound?.close();
 			};
+			file.rest = () => (worker ? worker.postMessage({ key: file.id, does: "rest" }) : file.sound?.rest());
 			this.#files.set(key, file);
 			file.opened = (async () => {
 				try {
@@ -676,8 +685,8 @@ export class Mix {
 		if (file.state !== "open" || !(to >= from)) return false;
 		const [first, last] = [Math.max(0, Math.floor(from / BLOCK)), Math.max(0, Math.floor(to / BLOCK))];
 		const waits = [];
-		const long = file.frames + file.over;
-		for (let i = first; i <= last; i++) waits.push(this.#block(file, i, isLive ? Math.min(long, Math.ceil((to - i * BLOCK) * file.rate) + 2) : long));
+		const all = file.frames + file.over;
+		for (let i = first; i <= last; i++) waits.push(this.#block(file, i, isLive ? Math.min(all, Math.ceil((to - i * BLOCK) * file.rate) + 2) : all));
 		await Promise.all(waits);
 		return true;
 	}
@@ -703,7 +712,8 @@ export class Mix {
 	}
 
 	#newBlock(file, index) {
-		const block = { left: new Float32Array(file.frames + file.over), right: new Float32Array(file.frames + file.over), there: 0, isWhole: false, waits: [] };
+		const long = file.frames + file.over;
+		const block = { id: ++ids, left: new Float32Array(long), right: new Float32Array(long), there: 0, isWhole: false, waits: [] };
 		const tell = () => (block.waits = block.waits.filter(({ count, done }) => (block.isWhole || block.there >= count ? done() : true)));
 		block.put = (at, left, right) => {
 			block.left.set(left, at);
@@ -719,11 +729,11 @@ export class Mix {
 			tell();
 		};
 		const decoding = file.worker ? null : new Decoding(file.sound, index, block);
-		block.want = (count) => (decoding ? decoding.want(count) : file.worker.postMessage({ key: file.id, does: "want", index, count }));
+		block.want = (count) => (decoding ? decoding.want(count) : file.worker.postMessage({ key: file.id, does: "want", block: block.id, index, count }));
 		// Who still waits for it gets what there is.
 		block.leave = () => {
 			if (decoding) decoding.leave();
-			else file.worker.postMessage({ key: file.id, does: "leave", index });
+			else file.worker.postMessage({ key: file.id, does: "leave", block: block.id });
 			block.isWhole = true;
 			tell();
 		};
@@ -731,7 +741,7 @@ export class Mix {
 	}
 }
 
-/** The files a worker has open are told apart by these. */
+/** The files a worker has open, and their blocks, are told apart by these. */
 let ids = 0;
 
 /** Waits for `made`, but no longer than `left()` says, in seconds: asked again when that is over, as the clock may stand. */
@@ -761,21 +771,21 @@ function trackOf(settings) {
 	return number > 0 ? number : 0;
 }
 
-/** The sounds of a piece after a change, which begin as those that were there before it and turn into them within `count` samples. */
-function turned(before, after, count) {
-	const silence = (sound) => ({ sound, left: new Float32Array(after[0]?.left.length ?? before[0].left.length), right: new Float32Array(after[0]?.left.length ?? before[0].left.length) });
-	const of = (parts, { sound }) => parts.find((one) => one.sound.key === sound.key);
-	const gone = before.filter((part) => !of(after, part)).map(({ sound }) => silence(sound));
-	return [...after, ...gone].map((part) => {
-		const was = of(before, part);
-		const side = (name) => {
-			const out = part[name].slice();
-			for (let i = 0; i < count; i++) out[i] = (out[i] * i + (was?.[name][i] ?? 0) * (count - i)) / count;
-			return out;
-		};
-		return { sound: part.sound, left: side("left"), right: side("right") };
-	});
+/** The one of `parts` that is of the same sound. */
+const ofSame = (parts, { sound }) => parts.find((one) => one.sound.key === sound.key);
+
+/** A sound after a change, which begins as `was`, the same sound before it or nothing, and turns into itself within `count` samples. */
+function turned(part, was, count) {
+	const side = (name) => {
+		const out = part[name].slice();
+		for (let i = 0; i < count; i++) out[i] = (out[i] * i + (was?.[name][i] ?? 0) * (count - i)) / count;
+		return out;
+	};
+	return { sound: part.sound, left: side("left"), right: side("right") };
 }
+
+/** A sound that is gone after a change: it falls silent within `count` samples. */
+const faded = (part, count) => turned({ sound: part.sound, left: new Float32Array(part.left.length), right: new Float32Array(part.left.length) }, part, count);
 
 /** Takes a strip out of the mix. */
 function take(strip) {

@@ -133,7 +133,9 @@ fn Editor.follow_insides(mut s: Editor) {
     if here == s.insides.seen { return }
     let next = s.look_inside()
     next.seen = move here
-    next.told = next.text == s.insides.text && s.insides.told
+    let same = next.text == s.insides.text
+    next.told = same && s.insides.told
+    if !same { s.looks += 1 }
     s.insides = move next
 }
 

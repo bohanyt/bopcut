@@ -180,6 +180,8 @@ $env:FFPROBE = ($tools -split ";" | ForEach-Object { "$_\ffprobe.exe" } | Where-
 # What somebody has from their phone.
 if (-not $ffmpeg) { "there is no FFmpeg, so there is no film"; exit 1 }
 & $ffmpeg -v error -nostdin -y -f lavfi -i testsrc2=s=720x1280:r=30:d=6 -f lavfi -i sine=440:d=6 -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -movflags +faststart "$downloads\film.mp4"
+# As an old camera writes it: no browser plays that.
+& $ffmpeg -v error -nostdin -y -f lavfi -i testsrc2=s=640x480:r=25:d=4 -f lavfi -i sine=330:d=4 -c:v mpeg4 -vtag xvid -c:a libmp3lame "$downloads\camera.avi"
 
 "== opened by the shortcut"
 Do-Step "the window is there within seconds, and no other one was seen" {
