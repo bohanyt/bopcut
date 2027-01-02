@@ -169,7 +169,7 @@ function Open-Window {
 # comes from the editor.
 if ($Times) {
 	function Get-Ends { @(Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "Download to .*: \w+" }) }
-	$stood = $untold = 0
+	$stood = 0
 	for ($n = 1; $n -le $Times; $n++) {
 		try {
 			if (-not $first -or $first.HasExited) {
@@ -213,15 +213,14 @@ if ($Times) {
 			$first = $null
 			Start-Sleep 2
 		}
-		$odd = @(Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "stands still|does not say so" })
+		$odd = @(Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "stands still" })
 		if ($odd) {
-			$untold++
 			$odd | ForEach-Object { "    $_" }
 			Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 } | ForEach-Object { "    $($_.Name) has $((Get-Item $_.FullName -Stream * | ForEach-Object { "$($_.Stream) $($_.Length)" }) -join ', ')" }
 		}
 		Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 -or $_.Name -match "crdownload|\.tmp$" } | Remove-Item -Force -ErrorAction SilentlyContinue
 	}
-	"$stood of $Times stood still, and $untold were whole without a word of the browser"
+	"$stood of $Times stood still"
 	exit [int]($stood -gt 0)
 }
 
@@ -384,6 +383,12 @@ Step "closing asks" {
 	Use-Page busy-
 	Start-Sleep 1
 	if ($first.HasExited) { throw "FAILED it stays after Windows did not end after all" }
+	# It is over while the box is there, and nobody presses anything.
+	Use-Page busy-export
+	[void]$first.CloseMainWindow()
+	Test-That "it asks once more" (Wait-For 15 { Get-Box "Keep it open" })
+	Use-Page busy-
+	Test-That "the box goes by itself when it is over, and the window closes" ($first.WaitForExit(15000))
 }
 
 Step "the editor falls over, and a take is kept" {
@@ -466,7 +471,7 @@ Step "a download is not lost" {
 	Use-Page large
 	[void]$first.CloseMainWindow()
 	Test-That "the window waits for a download and closes" ($first.WaitForExit(120000))
-	Test-Download "a large file is there, whole" "^large.*\.zip$" 250000000
+	Test-Download "a large file is there, whole" "^large.*\.zip$" 800000000
 }
 
 Step "the window is ended hard" {

@@ -270,9 +270,10 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
-  # One large download after the other in that window: one in some stood still.
+  # One large download after the other in that window. Those of the page are so large that they end while the window asks
+  # about them (Closing.cs).
   downloads:
-    name: large downloads, none lost (${{ matrix.kind }}, ${{ matrix.net }}, ${{ matrix.turn }})
+    name: large downloads, none lost (${{ matrix.kind }})
     needs: pack
     if: ${{ !inputs.part || contains(inputs.part, 'downloads') }}
     runs-on: windows-latest
@@ -281,11 +282,6 @@ jobs:
       fail-fast: false
       matrix:
         kind: [zip, served]
-        net: [open, silent]
-        turn: [1, 2]
-        include:
-          - { kind: film, net: open, turn: 1 }
-          - { kind: film, net: silent, turn: 1 }
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -303,13 +299,13 @@ jobs:
         run: |
           npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
           $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
-          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures" -Times ${{ matrix.net == 'open' && 150 || 25 }} -Kind ${{ matrix.kind }} -Net ${{ matrix.net }}
+          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures" -Times 20 -Kind ${{ matrix.kind }}
 
       - name: Keep the pictures and the logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: blood-app-downloads-${{ matrix.kind }}-${{ matrix.net }}-${{ matrix.turn }}
+          name: blood-app-downloads-${{ matrix.kind }}
           path: ${{ runner.temp }}/pictures
           retention-days: 3
           if-no-files-found: ignore

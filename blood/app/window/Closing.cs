@@ -151,6 +151,9 @@ sealed class Closing
 	async Task<string> Going(bool isEnding)
 	{
 		string what = await GoingInPage(isEnding);
+		// The page's answer comes inside of a call of the browser, and until that is over nothing else of the browser comes: no
+		// other answer, and no word that a download is done. A box that was opened in it waited for both for ever.
+		await Task.Yield();
 		bool isSaving = saving.IsGoing;
 		return what != "" ? what : saving.Failed.Count > 0 ? Lost : isSaving ? "download" : "";
 	}

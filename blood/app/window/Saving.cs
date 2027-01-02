@@ -27,7 +27,7 @@ sealed class Saving
 
 	/// <summary>Those that did not come, in words for the person, since they were asked for last.</summary>
 	public readonly List<string> Failed = new List<string>();
-	/// <summary>Whether one is on its way. Each is looked at: the word that one is done does not always come (`IsWhole`).</summary>
+	/// <summary>Whether one is on its way. Each is looked at: the word that one is done does not always come.</summary>
 	public bool IsGoing
 	{
 		get
@@ -85,37 +85,10 @@ sealed class Saving
 		}
 	}
 
-	/// <summary>
-	/// Whether one is done though the browser does not say so, which is one in some hundred large ones: it stands still, and the
-	/// file has its name and all its bytes, and nobody writes it any more. Who believed the browser waited for ever.
-	/// </summary>
-	bool IsWhole(CoreWebView2DownloadOperation one)
-	{
-		if (!far.TryGetValue(one, out (long Bytes, DateTime Since, bool IsTold) last) || last.Bytes <= 0 || one.BytesReceived != last.Bytes || DateTime.UtcNow - last.Since < TimeSpan.FromSeconds(2)) return false;
-		// None when who sends it did not say.
-		long all = Convert.ToInt64((object)one.TotalBytesToReceive);
-		if (all > 0 && all != last.Bytes) return false;
-		try
-		{
-			// Until it is whole it has another name, and the browser has it open to write.
-			using (var file = new FileStream(one.ResultFilePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)) return file.Length == last.Bytes;
-		}
-		catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
-		{
-			return false;
-		}
-	}
-
 	void Changed(CoreWebView2DownloadOperation one)
 	{
-		bool isSaid = one.State != CoreWebView2DownloadState.InProgress;
-		if (!(isSaid || IsWhole(one)) || !going.Remove(one)) return;
+		if (one.State == CoreWebView2DownloadState.InProgress || !going.Remove(one)) return;
 		far.Remove(one);
-		if (!isSaid)
-		{
-			Program.Log($"Download to {one.ResultFilePath}: whole, and the browser does not say so");
-			return;
-		}
 		Program.Log($"Download to {one.ResultFilePath}: {one.State}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
 		if (one.State != CoreWebView2DownloadState.Interrupted || one.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled) return;
 		string name = Path.GetFileName(one.ResultFilePath);
