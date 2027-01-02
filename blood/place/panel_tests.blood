@@ -267,3 +267,23 @@ test "a clip that shows only a box stays so, unless it is the one that is select
     assert wrote(mut c, r#""clip""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face" && c.project.scenes[0].clip("next-face").is_none()
     assert wrote(mut c, r#""next""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face" && half_at(c, "next") == .Top && half_at(c, "next-face") == .Bottom
 }
+
+test "of several clips the locked ones stay, and a number they differ in names that of the first" {
+    let p = film()
+    p.scenes[0].tracks.overlay[0].locked = true
+    p.scenes[0].tracks.main.clips[1].locked = true
+    let c = project.Client.alone(p)
+    let all = r#""hey","box","photo""#
+    assert wrote(mut c, all, "scale", "50").starts_with("ok ")
+    assert number(c, "box", "transform.scaleX") == 0.5 && number(c, "photo", "transform.scaleX") == 0.5 && number(c, "hey", "transform.scaleX") == -999.0
+    assert pressed(mut c, all, "keyed x").starts_with("ok ") && clip(c, "hey").animations.is_empty() && !clip(c, "box").animations.is_empty()
+    assert wrote(mut c, r#""clip","next""#, "speed", "2").starts_with("ok ") && clip(c, "clip").retime.is_some() && clip(c, "next").retime.is_none()
+    assert wrote(mut c, r#""hey","next""#, "opacity", "50").ends_with("is locked. Unlock it first.")
+    // Where they differ an arrow key goes on from here.
+    let d = alone()
+    let said = match message(d.project, "panel", asked(r#""box","photo""#, 0, "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert !said.contains(r#""first":"#)
+    assert wrote(mut d, r#""box""#, "turn", "30").starts_with("ok ")
+    said = match message(d.project, "panel", asked(r#""box","photo""#, 0, "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert said.contains(r#""first":30"#)
+}

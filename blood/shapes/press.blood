@@ -89,9 +89,8 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         return feature.says(v)
     }
     if animation.after_word(key, "wave:") is .Some(style) { return press_wave(ask, p, s, style)? }
-    let ids = mine_in(s, animation.picked(ask, s)?)
+    let ids = sheet.free_ones(s, mine_in(s, animation.picked(ask, s)?))?
     if ids.is_empty() { fail sheet.nothing_picked() }
-    sheet.need_free(s, ids)?
     if key == "hear" { return hear_again(p, s, ids)? }
     let t = animation.turn_of(p)
     if animation.after_word(key, "keyed ") is .Some(name) {
@@ -126,9 +125,8 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         return put_tile(ask, p, s, "emoji:${sign}", at)?
     }
     if animation.after_word(key, "on:") is .Some(name) { return put_drawn(ask, p, s, name, value, at)? }
-    let ids = mine_in(s, animation.picked(ask, s)?)
+    let ids = sheet.free_ones(s, mine_in(s, animation.picked(ask, s)?))?
     if ids.is_empty() { fail sheet.nothing_picked() }
-    sheet.need_free(s, ids)?
     if key == "goesWith" { return place.leader_chosen(ask, sheet, p, s, ids, value, at)? }
     let t = animation.turn_of(p)
     if key == "scale" {

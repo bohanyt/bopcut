@@ -301,3 +301,11 @@ test "a click on the background sets the color of the chroma key" {
     assert wrote(mut c, r#""one""#, "keyColor:one:green-screen", "0.1 0.2 #12c050") == "ok Set color" && clip(c, "one").effects[0].params.text("color") == .Some("#12c050")
     assert wrote(mut c, r#""one""#, "keyColor:one:green-screen", "0.1 0.2") == "Click the background in the picture."
 }
+
+test "of several clips the locked one keeps its looks" {
+    let p = film()
+    p.scenes[0].tracks.main.clips[0].locked = true
+    let c = project.Client.alone(p)
+    assert wrote(mut c, r#""one","two""#, "blend", "screen") == "ok Blend mode"
+    assert c.project.scenes[0].tracks.main.clips[0].changed == 0 && c.project.scenes[0].tracks.main.clips[1].changed > 0
+}

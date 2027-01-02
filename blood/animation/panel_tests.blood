@@ -257,3 +257,11 @@ test "a text that types itself offers a cursor and its sound, and no other does"
     assert shown(c, asked(r#""hook","word""#, 0, "")).contains("|switch cursor=|")
     assert !shown(c, asked(r#""hook","box""#, 0, "")).contains("button typing")
 }
+
+test "of several clips the locked one stays as it is" {
+    let p = film()
+    p.scenes[0].tracks.overlay[1].locked = true
+    let c = project.Client.alone(p)
+    assert pressed(mut c, r#""box","dot""#, 120000, "keyed x").starts_with("ok")
+    assert c.project.scenes[0].tracks.overlay[1].changed == 0
+}

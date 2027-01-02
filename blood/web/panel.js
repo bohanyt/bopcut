@@ -883,6 +883,8 @@ function number(first, hands) {
 	const { element, name } = row("number", ...controls.filter(Boolean));
 	let step = 1;
 	let kept = "";
+	/** Where the clips differ: the value of the first, from which a step or a pull goes on. */
+	let start = "";
 	/** The value that is shown, with all of its digits. */
 	let value = "";
 	const fit = (value) => {
@@ -936,7 +938,7 @@ function number(first, hands) {
 			const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
 			if (!by) return;
 			event.preventDefault();
-			pull(further(valueAt(slider.value), by, event.shiftKey));
+			pull(further(value === "" && start ? start : valueAt(slider.value), by, event.shiftKey));
 		});
 		slider.addEventListener("keyup", () => isHeld(key) && settle(key, value));
 	}
@@ -950,7 +952,7 @@ function number(first, hands) {
 		const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
 		if (by) {
 			event.preventDefault();
-			const from = given() ?? (kept || fit(0));
+			const from = given() ?? (kept || start || fit(0));
 			pull(further(from, by, event.shiftKey));
 			return;
 		}
@@ -967,7 +969,7 @@ function number(first, hands) {
 	input.addEventListener("pointerdown", (event) => {
 		if (event.button || document.activeElement === input || input.disabled) return;
 		event.preventDefault();
-		const from = Number(given() ?? fit(0));
+		const from = Number(given() ?? (start || fit(0)));
 		let moved = false;
 		const move = ({ clientX, shiftKey }) => {
 			const by = clientX - event.clientX;
@@ -999,6 +1001,7 @@ function number(first, hands) {
 			input.ariaLabel = part.label;
 			if (least !== undefined) input.ariaValueMin = least;
 			if (most !== undefined) input.ariaValueMax = most;
+			start = String(part.first ?? "");
 			input.disabled = part.on === false;
 			if (slider) {
 				slider.ariaLabel = part.label;
