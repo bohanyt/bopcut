@@ -19,6 +19,7 @@ import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { headOfHdr } from "./hdr.js";
 import { LARGEST_LOTTIE, lottieFacts } from "../web/sources/lottie-facts.js";
 import { alike, copyOne, shareOne } from "./same.js";
+import { Coming, sentName } from "./unfinished.js";
 
 const FOLDERS = ".folders.json";
 /** The largest folder of newer files that is looked through. */
@@ -251,6 +252,8 @@ export class Files {
 	constructor({ root, outside, folders = [], probe = ffprobe, still = ffmpegStill, video = ffmpegVideo }) {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.outside = outside;
+		/** The files that have their name in a project and are in no list yet (unfinished.js). */
+		this.coming = new Coming(outside);
 		this.probe = probe;
 		this.still = still;
 		this.video = video;
@@ -473,7 +476,11 @@ export class Files {
 		await mkdir(folder, { recursive: true });
 		const to = `${folder}/${name}`;
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
-		await copyOne(this.root, path, to);
+		await this.coming.begins(project, name);
+		await copyOne(this.root, path, to).catch((error) => {
+			this.coming.ends(project, name);
+			throw error;
+		});
 		return slashes(to);
 	}
 
@@ -481,12 +488,14 @@ export class Files {
 	async place(project) {
 		const folder = this.outside.copies(project);
 		await mkdir(folder, { recursive: true });
+		await this.coming.clear(project);
+		// A version of the editor that did not write whose it is, and one whose number another program has now.
 		for (const name of await readdir(folder)) {
 			if (!/^\.sent-.*\.part$/.test(name)) continue;
 			const old = await stat(`${folder}/${name}`).catch(() => null);
 			if (old && Date.now() - old.mtimeMs > 86400000) await rm(`${folder}/${name}`, { force: true }).catch(() => {});
 		}
-		return slashes(`${folder}/.sent-${randomUUID()}.part`);
+		return slashes(`${folder}/${sentName(randomUUID())}`);
 	}
 
 	/** Gives a file that was sent its name in the project's own folder, and answers where it is. */
@@ -495,7 +504,11 @@ export class Files {
 		const to = `${folder}/${name}`;
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
 		await mkdir(folder, { recursive: true });
-		await renameSoon(part, to);
+		await this.coming.begins(project, name);
+		await renameSoon(part, to).catch((error) => {
+			this.coming.ends(project, name);
+			throw error;
+		});
 		await shareOne(this.root, to);
 		return slashes(await realpath(to));
 	}
@@ -508,7 +521,9 @@ export class Files {
 	/** Takes a copy away again. Only what lies in the project's own folder goes. */
 	async drop(project, path) {
 		const real = await realpath(path).catch(() => null);
-		if (real && below(await this.own(project), real)) await rm(real, { force: true });
+		if (!real || !below(await this.own(project), real)) return;
+		await rm(real, { force: true });
+		this.coming.ends(project, basename(real));
 	}
 
 	/** The project's own folder for files, where it really is. */

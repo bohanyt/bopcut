@@ -178,6 +178,9 @@ export function aboutOf(id, file) {
 }
 
 export class Outside {
+	/** Who is told when something was kept: `heard(project, pack)`. */
+	hears = [];
+
 	constructor({ root }) {
 		this.root = root.replace(/[\\/]+$/, "");
 	}
@@ -199,6 +202,12 @@ export class Outside {
 
 	setKept(project, pack, value) {
 		write(this.#in(project, "kept", pack, PACKAGE), value, { copy: true });
+		for (const heard of this.hears) heard(project, pack);
+	}
+
+	/** Whether there is such a file, also one that can't be read. */
+	hasKept(project, pack) {
+		return existsSync(this.#in(project, "kept", pack, PACKAGE));
 	}
 
 	library(pack) {

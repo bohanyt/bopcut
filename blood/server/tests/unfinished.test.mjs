@@ -1,0 +1,71 @@
+// A server that is ended hard in the middle of a file: the next one takes away what was half done, and nothing else.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { Files } from "../files.js";
+import { Outside } from "../outside.js";
+import { Store, makeProject } from "../store.js";
+import { clearDrafts } from "../unfinished.js";
+import { tempRoot } from "./setup.mjs";
+
+/** The number of a process that is over, and this one's parent, which goes on. */
+const GONE = spawnSync(process.execPath, ["-e", ""]).pid;
+const THERE = process.ppid;
+const ID = "0c2f1e8a-1111-4222-8333-444455556666";
+
+test("what a server was sending or naming when it ended goes, and a file that only nobody knows stays", async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	const folder = outside.copies("p");
+	mkdirSync(folder, { recursive: true });
+	const put = (...names) => names.forEach((name) => writeFileSync(join(folder, name), "x"));
+	outside.setKept("p", "media", { files: [{ id: "kept", name: "kept.mp4", path: `${folder}/kept.mp4` }, { id: "named", name: "named.mp4", path: `${folder}/named.mp4` }] });
+	put("kept.mp4", "named.mp4", "halfway.mp4", "loose.mp4", "theirs.mp4");
+	put(`.sent-${GONE}-${ID}.part`, `.sent-${THERE}-${ID}.part`, `.coming-${GONE}-named.mp4.part`, `.coming-${GONE}-halfway.mp4.part`, `.coming-${THERE}-theirs.mp4.part`, `.coming-${GONE}-copy.mp4.part`, "copy.mp4.part");
+	const files = new Files({ root, outside });
+	await files.coming.clear("p");
+	assert.deepEqual(readdirSync(folder).sort(), [`.coming-${THERE}-theirs.mp4.part`, `.sent-${THERE}-${ID}.part`, "kept.mp4", "loose.mp4", "named.mp4", "theirs.mp4"].sort());
+});
+
+test("without a list that can be read, no file goes", async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	const folder = outside.copies("p");
+	mkdirSync(folder, { recursive: true });
+	mkdirSync(join(root, "p/kept"), { recursive: true });
+	writeFileSync(join(root, "p/kept/media.json"), "{");
+	for (const name of ["a.mp4", `.coming-${GONE}-a.mp4.part`]) writeFileSync(join(folder, name), "x");
+	await new Files({ root, outside }).coming.clear("p");
+	assert.ok(existsSync(join(folder, "a.mp4")));
+});
+
+test("a file that arrives leaves no mark once it is in the list, or was taken away again", async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	const files = new Files({ root, outside });
+	const folder = outside.copies("p");
+	for (const name of ["one.mp4", "two.mp4"]) {
+		const part = await files.place("p");
+		writeFileSync(part, name);
+		await files.settle("p", part, name);
+	}
+	assert.equal(readdirSync(folder).filter((name) => name.startsWith(".coming-")).length, 2);
+	outside.setKept("p", "media", { files: [{ id: "one", name: "one.mp4", path: `${folder}/one.mp4` }] });
+	await files.drop("p", `${folder}/two.mp4`);
+	assert.deepEqual(readdirSync(folder), ["one.mp4"]);
+});
+
+test("drafts of small files and of a save go when the project is opened", async () => {
+	const root = await tempRoot();
+	const folder = `${root}/p`;
+	await makeProject(folder, new TextEncoder().encode("{}"));
+	mkdirSync(`${folder}/kept`);
+	for (const name of ["project.json.new", "owner.json.new", `lock-7.${GONE}-abc.new`, `kept/media.json.${GONE}-3.new`, `kept/media.json.${THERE}-3.new`]) writeFileSync(`${folder}/${name}`, "{");
+	const store = new Store(folder);
+	await store.open();
+	await clearDrafts(folder);
+	await store.close();
+	assert.deepEqual([...readdirSync(folder), ...readdirSync(`${folder}/kept`)].filter((name) => name.endsWith(".new")), [`media.json.${THERE}-3.new`]);
+});

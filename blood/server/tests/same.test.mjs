@@ -34,7 +34,8 @@ test("a video in two projects is one file with two names, and stays when the fir
 	assert.equal(await numberOf(await files.settle("three", part, "sent.mp4")), await numberOf(first));
 	assert.notEqual(await numberOf(await files.copy("two", `${footage}/other.mp4`, "other.mp4")), await numberOf(first));
 	assert.notEqual(await numberOf(await files.copy("one", `${footage}/small.mp4`, "small.mp4")), await numberOf(await files.copy("two", `${footage}/small.mp4`, "small.mp4")));
-	assert.deepEqual((await readdir(`${root}/two/media`)).sort(), ["other.mp4", "small.mp4", "take.mp4"]);
+	// Nobody put them into a list here, so each still has its mark (unfinished.js).
+	assert.deepEqual((await readdir(`${root}/two/media`)).filter((name) => !name.startsWith(".coming-")).sort(), ["other.mp4", "small.mp4", "take.mp4"]);
 	await writeFile(`${footage}/film.mp4`, "written over");
 	await rm(`${root}/one`, { recursive: true });
 	assert.ok((await readFile(second)).equals(film));
