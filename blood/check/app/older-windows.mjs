@@ -89,7 +89,11 @@ await check("a clone in the person's own folder is found, with a space and lette
 		const { ok, id: here, made, why } = await editor.ask("/older", { take: last.projects[0].folder });
 		assert.deepEqual([ok, made, here], [true, "new", id], why);
 		assert.ok((await plays(editor, id)).every((status) => status === 206));
-		assert.equal(statSync(`${editor.data}/projects/${id}/media/${file}.mp4`).nlink, 2, "on one disk a film is one file with two names");
+		const own = `${editor.data}/projects/${id}/media`;
+		const films = readdirSync(own);
+		assert.equal(films.length, 1);
+		const [mine, theirs] = [`${own}/${films[0]}`, `${data}/projects/${id}/media/${file}.mp4`].map((path) => statSync(path, { bigint: true }));
+		assert.deepEqual([mine.nlink, mine.ino], [2n, theirs.ino], "on one disk a film is one file with two names");
 		assert.deepEqual(await editor.ask(`/elsewhere?project=${id}`), { ok: true, files: 0, bytes: 0 });
 		assert.deepEqual(await everything(data, true), before, "their folder is as it was");
 		return `first answer after ${ms} ms, found after ${all} ms`;
