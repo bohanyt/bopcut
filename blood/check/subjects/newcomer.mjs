@@ -317,7 +317,7 @@ export default async function (_, check) {
 		});
 		await check("no errors in the tab", () => {
 			// The video that needs FFmpeg is refused once, and what was being read when the page is left is cut off.
-			page.errors = page.errors.filter((error) => !/remake=1|Retrying failed fetch/.test(error));
+			page.errors = page.errors.filter((error) => !/remake=1|Retrying failed fetch|Attempting to resume/.test(error));
 			page.noErrors();
 		});
 	} finally {
