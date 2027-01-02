@@ -43,3 +43,4 @@ red subject both 36s
     |   both took 34.6 s
     | 
     | 11 checks, 3 failed, 36 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green server on the stand-in 89s
