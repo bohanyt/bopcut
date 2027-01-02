@@ -15,5 +15,6 @@ green subject menu 12s
 green native interface 87s
 green native rules 121s
 green subject again 18s
+green subject daily-film 116s
 note firefox was not run: Firefox can't be fetched here
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
