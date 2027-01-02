@@ -12,3 +12,4 @@ green frames without a page 0s
 green native picture text 13s
 green page test 2s
 green subject menu 10s
+green subject daily 27s
