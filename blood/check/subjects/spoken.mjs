@@ -6,7 +6,10 @@ import { reader } from "../lib/reader.mjs";
 
 export const seconds = 180;
 
-/** What the store of the browser has of the takes, and when the page before ended, in milliseconds of the clock. */
+/**
+ * What the browser has of the takes, in its store and in what the page wrote when it went, and when that was, in
+ * milliseconds of the clock. `long` is how long the last take is from where its film began.
+ */
 const stored = () =>
 	new Promise((done, fail) => {
 		const asked = indexedDB.open("bopcut-voice");
@@ -15,17 +18,23 @@ const stored = () =>
 			const all = (name) => new Promise((got) => (asked.result.transaction(name).objectStore(name).getAll().onsuccess = ({ target }) => got(target.result)));
 			const [takes, pieces] = [await all("takes"), await all("pieces")];
 			asked.result.close();
-			const last = pieces.toSorted((a, b) => a.frame - b.frame).at(-1);
-			done({ takes: takes.length, until: last ? last.ms + (last.samples.length / takes[0].rate) * 1000 : 0, left: Number(localStorage.getItem("left")) });
+			const hurried = Object.keys(localStorage).filter((name) => name.startsWith("bopcut-voice:end:")).map((name) => JSON.parse(localStorage.getItem(name)));
+			const ends = [...pieces.map(({ ms, samples }) => [ms, samples.length]), ...hurried.flatMap(({ pieces }) => pieces.map(({ ms, samples }) => [ms, atob(samples).length / 2]))];
+			const until = Math.max(0, ...ends.map(([ms, count]) => ms + (count / takes[0].rate) * 1000));
+			done({ takes: takes.length, until, long: until - (takes[0]?.play ?? hurried[0]?.take.play), left: Number(localStorage.getItem("left")) });
 		};
 	});
 
 export default async function (first, check, { steps }) {
 	for (const how of ["closed", "loaded again"]) {
 		await check(`the page is ${how} while somebody speaks and it is busy: the last word is stored, and comes back with one press`, async () => {
-			const { page, tab, id, countIn, enter, is } = await reader(first, steps, "spoken", "en-US", "A01. One line.\n\nA02. Another one.");
+			const { page, tab, id, countIn, enter, is, pick } = await reader(first, steps, "spoken", "en-US", "A01. One line.\n\nA02. Another one.");
 			const address = tab.url();
+			// Another project, with a script of its own of which nothing was said.
+			const next = how === "closed" ? null : await reader(first, steps, "next", "en-US", "A01. Of another film.\n\nA02. Its second line.");
+			await next?.page.close();
 			await countIn(0);
+			await pick("A02");
 			await enter();
 			await is("recording");
 			// As in a long film: the page has no time for what comes in.
@@ -39,7 +48,7 @@ export default async function (first, check, { steps }) {
 			else tab.on("dialog", (dialog) => dialog.accept());
 			// A page that reads the store and nothing else.
 			await other.goto(new URL("../check/voice/page.html?project=none", address).href);
-			const { takes, until, left } = await other.evaluate(stored);
+			const { takes, until, long, left } = await other.evaluate(stored);
 			equal(takes, 1, "takes in the store");
 			// The sound comes every fiftieth of a second, and has to get there.
 			if (!(left > 0) || left - until > 50) throw Error(`the last ${Math.round(left - until)} ms are gone`);
@@ -51,6 +60,15 @@ export default async function (first, check, { steps }) {
 			await other.locator("#voice-during .first").click();
 			await other.locator('#voice-during[data-phase="review"]').waitFor({ timeout: 9000 });
 			equal(await other.evaluate(() => editor.projectText().split('"voice.takes"').length - 1), 1, "clips with a voice");
+			// And no moment of it is there twice.
+			const lies = await other.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.audio.flatMap(({ elements }) => elements).find(({ params }) => params?.["voice.takes"]).duration / 120);
+			if (!(Math.abs(lies - long) < 120)) throw Error(`${Math.round(long)} ms were said, and ${Math.round(lies)} ms are in the film`);
+			if (next) {
+				await other.evaluate((id) => editor.openShared(id), next.id);
+				await other.waitForFunction(() => document.querySelector("#script li button")?.textContent.includes("another film"), null, { timeout: 9000 });
+				await other.waitForTimeout(300);
+				equal(await other.locator("#script li[aria-current] small").textContent(), "A01", "the line at which the next script opens");
+			}
 			await tab.context().close();
 			return `its last ${Math.max(0, Math.round(left - until))} ms are gone`;
 		});
@@ -110,6 +128,24 @@ export default async function (first, check, { steps }) {
 		equal(await field.isVisible(), true, "the field after Escape");
 		await tab.keyboard.press("Control+Enter");
 		await page.until((line) => document.querySelector("#script li[aria-current] button").textContent === line && !document.querySelector("#script ol").hidden, "the line with its new words", 5000, `A33${words(33).slice(0, -1)}, and this.`);
+	});
+
+	await check("a script from Windows is corrected at the line that is read too", async () => {
+		// There the end of a line is two letters.
+		const isIn = await tab.evaluate(async (text) => {
+			const [{ serverRoot }, { scriptText }] = await Promise.all(["./projects.js", "./script.js"].map((name) => import(new URL(name, location.href))));
+			const etag = (await fetch(serverRoot("script"))).headers.get("etag");
+			const answer = await fetch(serverRoot("script"), { method: "PUT", headers: { "content-type": "application/json", "if-match": etag }, body: JSON.stringify({ text }) });
+			for (let i = 0; answer.ok && i < 50 && scriptText() !== text; i++) await new Promise((done) => setTimeout(done, 100));
+			return scriptText() === text;
+		}, script.replaceAll("\n", "\r\n"));
+		equal(isIn, true, "the script from Windows is open");
+		await pick("A20");
+		await tab.keyboard.press("F2");
+		const before = await tab.locator("#script textarea").evaluate((field) => field.value.slice(0, field.selectionStart).split("\n").at(-1));
+		equal(before, `A20. ${words(20)}`, "where one types");
+		await tab.keyboard.press("Escape");
+		await due("A20");
 	});
 
 	await check("opened again the script stands behind the last line that was said", async () => {

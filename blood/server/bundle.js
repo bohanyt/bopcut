@@ -26,6 +26,7 @@ import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { FORMAT as FORMAT_NOW } from "./format.js";
 import { pictureIn } from "./picture.js";
+import { cameIn } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { isDevice } from "./names.js";
 import { isNewer, isSent, makeProject } from "./store.js";
@@ -586,12 +587,17 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 	return next;
 }
 
-/** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. Without the list of its files nobody knows which are loose: then none is. */
+/**
+ * Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone, and so is one
+ * that came while a list was written which is lost now (`cameBack` of outside.js). Without the list of its files nobody
+ * knows which are loose: then none is.
+ */
 function looseIn(outside, id) {
 	const files = outside.kept(id, "media")?.files;
 	if (!Array.isArray(files)) return () => false;
 	const known = new Set(files.map((file) => basename(String(file.path ?? ""))));
-	return (name) => !known.has(name) && !name.endsWith(".part");
+	const back = outside.cameBack?.(id);
+	return (name) => !known.has(name) && !name.endsWith(".part") && !(back && cameIn(back, `${outside.copies(id)}/${name}`));
 }
 
 /** Takes the loose copies of a project away. Answers how many bytes that made free. */

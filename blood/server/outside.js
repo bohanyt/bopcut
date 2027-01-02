@@ -39,10 +39,34 @@ export const LARGEST_TEMPLATE = 256 << 10;
 const MOST_TEMPLATES = 300;
 
 const COPY = ".copy";
+const BACK = ".back";
+/** Two times of a disk within this are one moment: a stick counts in steps of two seconds. Milliseconds. */
+const NEAR = 2000;
 let writes = 0;
 
-/** The value in a small JSON file, or null. */
-export function read(file) {
+/** What is known of a list that came back from its copy (`Outside.cameBack`), or null. */
+function backOf(file) {
+	try {
+		return JSON.parse(readFileSync(`${file}${BACK}`, "utf8"));
+	} catch {
+		return null;
+	}
+}
+
+/** Whether a file came to the disk while a list was written down that is lost now: after its copy, and before that took its place. */
+export function cameIn({ since, until }, path) {
+	const about = statSync(path, { throwIfNoEntry: false });
+	if (!about?.isFile()) return false;
+	// A file that was copied or got a second name can have the time of the one it came from: any of its times counts.
+	const { mtimeMs, ctimeMs, birthtimeMs } = about;
+	return Math.max(mtimeMs, ctimeMs, birthtimeMs) >= since - NEAR && Math.min(mtimeMs, birthtimeMs || Infinity) <= until + NEAR;
+}
+
+/**
+ * The value in a small JSON file, or null. `back(since)` is called when it can't be read and its copy counts, written at
+ * `since`, in milliseconds: what came into the file after that is not in it. Without a copy that is 0.
+ */
+export function read(file, back = () => {}) {
 	const bytes = existsSync(file) ? readFileSync(file) : null;
 	if (bytes)
 		try {
@@ -50,11 +74,14 @@ export function read(file) {
 		} catch {
 			// Its copy, below.
 		}
-	return existsSync(`${file}${COPY}`) ? fromCopy(file, bytes) : null;
+	const has = existsSync(`${file}${COPY}`);
+	const value = has ? fromCopy(file, bytes, back) : null;
+	if (value === null && (bytes || has)) back(0);
+	return value;
 }
 
 /** What the copy of a file says that is spoilt (`bytes`) or gone. It takes its place. Null when it can't be read either. */
-function fromCopy(file, bytes) {
+function fromCopy(file, bytes, back) {
 	let text;
 	let value;
 	try {
@@ -63,6 +90,7 @@ function fromCopy(file, bytes) {
 	} catch {
 		return null;
 	}
+	back(statSync(`${file}${COPY}`).mtimeMs);
 	// The spoilt one gets a second name first, and its own goes over to the good one in one go: at no moment is there none.
 	const aside = `${file}.damaged-${Date.now()}`;
 	try {
@@ -193,8 +221,37 @@ export class Outside {
 	}
 
 	kept(project, pack) {
-		const value = read(this.#in(project, "kept", pack, PACKAGE));
+		const file = this.#in(project, "kept", pack, PACKAGE);
+		const value = read(file, pack === "media" ? (since) => this.#back(file, since) : undefined);
 		return pack === "media" ? atHome(value, `${this.root}/${project}`) : value;
+	}
+
+	/** Writes down that the list of the files came back from its copy, before it does: who stops here finds it spoilt again. */
+	#back(file, since) {
+		const was = backOf(file);
+		try {
+			writeFileSync(`${file}${BACK}`, JSON.stringify({ since: Math.min(since, was?.since ?? Infinity), until: Date.now() }));
+		} catch {
+			// Nothing can be written: then the copy does not take its place either.
+		}
+	}
+
+	/**
+	 * Whether the list of the files of a project came back from its copy: `{ since, until, done }`, else null. Files that came
+	 * into the folder in that time may be named nowhere (`cameIn`): agents.js takes them up again, then it is `done`.
+	 */
+	cameBack(project) {
+		const file = this.#in(project, "kept", "media", PACKAGE);
+		if (!existsSync(file) && !existsSync(`${file}${COPY}`)) return null;
+		this.kept(project, "media");
+		return backOf(file);
+	}
+
+	/** They were looked at. What could not be taken up still is no loose file. */
+	lookedAfter(project) {
+		const file = this.#in(project, "kept", "media", PACKAGE);
+		const was = backOf(file);
+		if (was) put(`${file}${BACK}`, JSON.stringify({ ...was, done: true }));
 	}
 
 	setKept(project, pack, value) {
@@ -246,7 +303,7 @@ export class Outside {
 	setTemplate(id, file) {
 		if (typeof id !== "string" || !isTemplate(id)) throw new Refusal("call", `A template can't be kept as "${String(id).slice(0, 60)}". Send another name.`);
 		if (file && Buffer.byteLength(JSON.stringify(file)) > LARGEST_TEMPLATE) throw new Refusal("call", `This template is larger than ${LARGEST_TEMPLATE >> 10} kB. Save fewer clips.`);
-		write(`${this.root}/.library/templates/${id}.json`, file, { flush: true });
+		write(`${this.root}/.library/templates/${id}.json`, file, { copy: true });
 	}
 
 	/** The words of a file, or null. */
@@ -256,7 +313,7 @@ export class Outside {
 	}
 
 	setWords(project, file, list) {
-		write(this.#in(project, "words", file, FILE), Array.isArray(list) && list.length ? list : null);
+		write(this.#in(project, "words", file, FILE), Array.isArray(list) && list.length ? list : null, { copy: true, flush: false });
 	}
 
 	/** How loud a file is, once it was measured, or null. */

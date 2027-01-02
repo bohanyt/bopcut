@@ -2,6 +2,7 @@
 // the page is loaded again in the middle, the server goes away, or the microphone is pulled out.
 //   PLAYWRIGHT=<playwright-core's index.mjs> node blood/check/voice/page-run.mjs
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -69,7 +70,8 @@ const server = http.createServer(async (request, response) => {
 	const file = path.join(root, pathname);
 	const known = TYPES[path.extname(file)];
 	if (!known || !file.startsWith(root + path.sep) || !fs.existsSync(file)) return response.writeHead(404).end();
-	response.writeHead(200, { "content-type": known }).end(fs.readFileSync(file));
+	// As the editor sends its pages: only such a page shares memory with the thread of the microphone.
+	response.writeHead(200, { "content-type": known, "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" }).end(fs.readFileSync(file));
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const address = `http://127.0.0.1:${server.address().port}/check/voice/page.html`;
@@ -102,11 +104,8 @@ function placeIn(take, rate, from, count = 4800) {
 
 const driver = process.env.PLAYWRIGHT;
 const { chromium } = await import(driver ? pathToFileURL(driver).href : "playwright-core");
-const chrome = await chromium.launch({
-	channel: "chrome",
-	headless: true,
-	args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${microphone}`],
-});
+const ARGS = ["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${microphone}`];
+const chrome = await chromium.launch({ channel: "chrome", headless: true, args: ARGS });
 const context = await chrome.newContext({ permissions: ["microphone"] });
 
 async function open(project) {
@@ -179,6 +178,78 @@ const parts = {
 		await one.page.waitForFunction(() => window.check?.ready, null, { timeout: 10000 });
 		check("then it is forgotten", (await one.page.evaluate(() => window.check.state())).phase === "idle");
 		await one.page.close();
+	},
+	async "the page is closed in the middle of a word"() {
+		for (const [project, isBusy] of [["closed", false], ["closed-busy", true]]) {
+			const one = await open(project);
+			check("the page can share memory", await one.page.evaluate(() => crossOriginIsolated));
+			await begin(one);
+			await one.wait(600);
+			await one.page.evaluate((isBusy) => {
+				localStorage.removeItem("said");
+				if (isBusy) window.check.deaf();
+			}, isBusy);
+			await one.wait(1400);
+			const gone = one.page.waitForEvent("close");
+			await one.page.close({ runBeforeUnload: true });
+			await gone;
+			const again = await open(project);
+			const said = Number(await again.page.evaluate(() => localStorage.getItem("said")));
+			check("the page was told that it goes", said > 1.9, `${said} s`);
+			check("the take is found", (await again.until("recovery")).told === "before");
+			await again.does("retry");
+			await again.until("review");
+			const [file] = bins.get(project);
+			const take = samplesIn(file);
+			const rate = rateOf(file);
+			within(`all ${said.toFixed(2)} s that were said are there`, take.length / rate - said, -0.1, 0.1, " s");
+			// The last tenth of a second of it too, in its place after what was said a second before.
+			const late = (from) => placeIn(take, rate, from).at - from;
+			const around = spokenIn(rate).length;
+			const [before, end] = [late(take.length - 4800 - rate), late(take.length - 4800)];
+			check("and its end is in its place", Math.abs(((end - before + 1.5 * around) % around) - around / 2) <= 2, `${before} ${end}`);
+			await again.page.close();
+		}
+	},
+	async "the browser is ended hard while somebody speaks"() {
+		// A browser of its own, with a folder that stays. In every second round its page draws all the time.
+		const own = path.join(folder, "profile");
+		const lost = { quiet: [], drawing: [] };
+		const before = { quiet: [], drawing: [] };
+		for (let round = 0; round < 20; round++) {
+			const how = round % 2 ? "drawing" : "quiet";
+			const project = `killed-${round}`;
+			const start = async () => {
+				const mine = await chromium.launchPersistentContext(own, { channel: "chrome", headless: true, args: ARGS, permissions: ["microphone"] });
+				const page = await mine.newPage();
+				await page.goto(`${address}?project=${project}`);
+				await page.waitForFunction(() => window.check?.ready, null, { timeout: 15000 });
+				return { mine, one: { page, does: (what, value) => page.evaluate(([w, v]) => window.check.do(w, v), [what, value]), until: (phase) => page.waitForFunction((want) => window.check.state().phase === want, phase, { timeout: 15000, polling: 20 }) } };
+			};
+			const first = await start();
+			await begin(first.one);
+			const played = await first.one.page.evaluate(() => window.check.played());
+			if (how === "drawing") await first.one.page.evaluate(() => window.check.draws());
+			await new Promise((done) => setTimeout(done, 900 + Math.random() * 1200));
+			const at = Date.now();
+			execFileSync("pkill", ["-9", "-f", own]);
+			await first.mine.close().catch(() => {});
+			const second = await start();
+			const { end } = await second.one.page.evaluate(() => window.check.stored());
+			await second.one.until("recovery");
+			await second.one.does("retry");
+			await second.one.until("review");
+			const [file] = bins.get(project);
+			const take = samplesIn(file);
+			lost[how].push(at - played - (take.length / rateOf(file)) * 1000);
+			before[how].push(at - end);
+			// It is what was said, to its end.
+			within(`round ${round + 1}, ${how}: the end is what was said`, placeIn(take, rateOf(file), take.length - 4800).alike, 0.98, 1.001);
+			await second.mine.close();
+		}
+		const told = (all) => all.map((ms) => Math.round(ms)).sort((a, b) => a - b).join(" ");
+		for (const how of ["quiet", "drawing"]) console.log(`${how}: lost ${told(lost[how])} ms; the pieces alone would have lost ${told(before[how])} ms`);
+		within("at most a tenth of a second is lost", Math.max(...lost.quiet, ...lost.drawing), -50, 100, " ms");
 	},
 	async "the connection ends"() {
 		const one = await open("away");

@@ -1,6 +1,6 @@
 // node --test "blood/server/tests/*.test.mjs"     (CORE_WASM=path/to/core-check.wasm for the real module)
 import assert from "node:assert/strict";
-import { cp, mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { clip, makeProject, random, rename } from "../../web/host/tests/made-up.mjs";
 import { disk as realDisk, hasNoLinks } from "../disk.js";
@@ -719,6 +719,32 @@ test("on a full disk two tabs put a text in under the same id and change it: eac
 	assert.equal(textOf((await next.open("p")).host), now);
 });
 
+test("after a clash of tracks a tab can put a text on the other one's track, and it stays there", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const tabs = ["tab-1", "tab-2"].map((name) => makeSeat(rooms, "p", name));
+	await joinAll(tabs);
+	const scene = JSON.parse(textOf(tabs[0].host)).scenes[0].id;
+	const tracks = () => JSON.parse(textOf(room.host)).scenes[0].tracks.overlay;
+	const trackOf = (text) => tracks().find(({ elements }) => elements.some(({ params }) => params?.content === text))?.id;
+	for (const [i, tab] of tabs.entries()) assert.ok(tab.message("text.title", { scene, text: `First of ${i}`, start: 10 * i, duration: 2 }).ok);
+	await allSettled(room, tabs);
+	const track = trackOf("First of 0");
+	assert.notEqual(trackOf("First of 1"), track);
+	// Both put one more on the track of the first tab, at the same moment: their ids clash again.
+	for (const [i, tab] of tabs.entries()) {
+		const made = tab.message("text.title", { scene, text: `Second of ${i}`, start: 30 + 10 * i, duration: 2, track });
+		assert.ok(made.ok, made.why);
+	}
+	await allSettled(room, tabs);
+	assert.deepEqual([trackOf("Second of 0"), trackOf("Second of 1")], [track, track]);
+	assert.deepEqual(tabs.flatMap(({ tells }) => tells.filter(({ kind }) => ["refused", "setAside", "dropped"].includes(kind))), []);
+	for (const tab of tabs) tab.leave();
+});
+
 test("two tabs delete different clips of the main track at once, each closing its gap: no gap is left", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	const made = JSON.parse(makeProject(4));
@@ -924,6 +950,8 @@ test("a file that can't be read is made again from what it was made of, with eve
 		...["half", "zeros", "empty", "gone"].map((how) => [[spoil("project.json", how)], texts[2], /^The project's file was (damaged|gone)\. Everything in it is back\./]),
 		[[spoil("project.json", "zeros"), spoil("steps.log", "zeros")], texts[1], /This is the version of \d{4}-\d\d-\d\d \d\d:\d\d \(UTC\)\. The damaged file is kept as project\.damaged-\d+\.json, the changes since then as steps\.aside-\d+\.log\.$/],
 		[[spoil("project.json", "zeros"), spoil("steps.log", "gone")], texts[1], /This is the version of \d{4}-\d\d-\d\d \d\d:\d\d \(UTC\)\. The damaged file is kept as project\.damaged-\d+\.json\.$/],
+		// The log that goes with the text before is gone too: that text alone is an older state, and better than none.
+		[[spoil("project.json", "zeros"), spoil("steps.before.log", "zeros")], texts[0], /This is the version of .* \(UTC\)\. The damaged file is kept as project\.damaged-\d+\.json, the changes since then as steps\.aside-\d+\.log\.$/],
 		[[spoil("steps.log", "zeros")], texts[1], /^The last changes could not be read\. What is left of them is kept as steps\.damaged-\d+\.log\.$/],
 		[[spoil("steps.log", "empty")], texts[1], /^The last changes are gone\. The project is as it was saved last\.$/],
 		[[spoil("steps.log", "gone")], texts[1], /^The last changes are gone\. The project is as it was saved last\.$/],
@@ -994,12 +1022,13 @@ test("a version that knows of no pair saved since: the newest there is counts, a
 	// One version back: it saves as the one before did, and leaves the pair as it is.
 	const [, , last] = await work(["three", "four", "five"]);
 	await Promise.all(pair.map((name, i) => writeFile(`${folder}/${name}`, kept[i])));
-	const hourAgo = new Date(Date.now() - 3600_000);
-	await utimes(`${folder}/steps.before.log`, hourAgo, hourAgo);
 	await writeFile(`${folder}/project.json`, Buffer.alloc(900));
-	await cp(folder, `${root}/q`, { recursive: true, preserveTimestamps: true });
-	// The editor keeps the project as it is before an AI works at it: that is newer than the pair.
-	new Versions({ root }).add("q", { at: new Date(Date.now() - 60_000).toISOString(), kind: "draft" }, last);
+	await cp(folder, `${root}/q0`, { recursive: true });
+	// The editor keeps the project as it is before an AI works at it: that is newer than the pair. Then somebody copies the
+	// folder to another disk, and every file in it has the time of that.
+	new Versions({ root }).add("q0", { at: new Date().toISOString(), kind: "draft" }, last);
+	await sleep(20);
+	await cp(`${root}/q0`, `${root}/q`, { recursive: true });
 	const rooms = makeRooms(root);
 	t.after(() => rooms.close());
 	for (const [id, want] of [["p", second], ["q", last]]) {
@@ -1009,6 +1038,106 @@ test("a version that knows of no pair saved since: the newest there is counts, a
 		assert.match(room.notes[0].why, /^The project's file was damaged\. This is the version of .* \(UTC\)\. The damaged file is kept as project\.damaged-\d+\.json, the changes since then as steps\.aside-\d+\.log\.$/);
 		assert.ok((await readdir(`${root}/${id}`)).includes(/steps\.aside-\d+\.log/.exec(room.notes[0].why)[0]));
 	}
+});
+
+test("the log of the text before could not be kept: that text counts, and not the version of long ago", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	new Versions({ root }).add("p", { at: "2026-01-02T03:04:05.000Z", kind: "draft" }, makeProject(2));
+	let isHeld = false;
+	const disk = { ...realDisk, keepAs: async (from, to) => (isHeld && to.endsWith(".log") ? Promise.reject(Object.assign(Error("held"), { code: "EPERM" })) : realDisk.keepAs(from, to)) };
+	const rooms = makeRooms(root, { disk });
+	const room = await rooms.open("p");
+	const tab = makeSeat(rooms, "p", "tab-1");
+	await joinAll([tab]);
+	const texts = [];
+	for (const name of ["one", "two", "three"]) {
+		isHeld = name === "three";
+		tab.run(name, [rename("c0", name)]);
+		await allSettled(room, [tab]);
+		assert.equal((await room.flush()).ok, true);
+		texts.push(textOf(room.host));
+	}
+	tab.leave();
+	await rooms.close();
+	await writeFile(`${root}/p/project.json`, Buffer.alloc(500));
+	const next = makeRooms(root);
+	t.after(() => next.close());
+	assert.equal(textOf((await next.open("p")).host), texts[1]);
+});
+
+test("a damaged project on a full disk: no try leaves a file, and with room it opens", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const first = makeRooms(root);
+	const room = await first.open("p");
+	const tab = makeSeat(first, "p", "tab-1");
+	await joinAll([tab]);
+	for (const name of ["one", "two"]) {
+		tab.run(name, [rename("c0", name)]);
+		await allSettled(room, [tab]);
+		await room.flush();
+	}
+	tab.leave();
+	await first.close();
+	await cp(`${root}/p`, `${root}/log`, { recursive: true });
+	await writeFile(`${root}/p/project.json`, Buffer.alloc(900));
+	await writeFile(`${root}/log/steps.log`, Buffer.alloc(900));
+	// The little file of the lock still has room, as on a real disk, and what comes of a large one is half of it.
+	let isFull = true;
+	const disk = {
+		...realDisk,
+		async write(path, bytes) {
+			if (!isFull || bytes.length < 300) return realDisk.write(path, bytes);
+			await realDisk.write(path, bytes.subarray(0, bytes.length >> 1));
+			throw Object.assign(Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+		},
+	};
+	const rooms = makeRooms(root, { disk });
+	t.after(() => rooms.close());
+	for (const id of ["p", "log"]) {
+		const files = async () => (await readdir(`${root}/${id}`)).filter((name) => !name.startsWith("lock-")).sort();
+		const before = await files();
+		for (let tries = 0; tries < 3; tries += 1) await assert.rejects(rooms.open(id));
+		assert.deepEqual(await files(), before, id);
+	}
+	isFull = false;
+	for (const id of ["p", "log"]) assert.equal((await rooms.open(id)).notes.length, 1, id);
+});
+
+test("a log that is damaged in its middle is told and kept once, and the steps before that are there", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const disk = faultyDisk(realDisk);
+	const first = makeRooms(root, { disk });
+	const room = await first.open("p");
+	const tab = makeSeat(first, "p", "tab-1");
+	await joinAll([tab]);
+	let after = "";
+	for (const [i, name] of ["one", "two", "three", "four"].entries()) {
+		tab.run(name, [rename("c0", name)]);
+		await allSettled(room, [tab]);
+		if (!i) after = textOf(room.host);
+	}
+	disk.state.dead = true;
+	tab.leave();
+	const log = await readFile(`${root}/p/steps.log`);
+	const second = log.indexOf('\n{"k":"step"', log.indexOf('\n{"k":"step"') + 5);
+	log.fill(0, second + 110, second + 130);
+	await writeFile(`${root}/p/steps.log`, log);
+	for (const count of [1, 0, 0]) {
+		// Nobody makes a step, and it ends without a word: nothing is saved in between.
+		const mine = faultyDisk(realDisk);
+		const rooms = makeRooms(root, { disk: mine });
+		const now = await rooms.open("p");
+		assert.equal(textOf(now.host), after);
+		assert.equal(now.notes.length, count);
+		mine.state.dead = true;
+		const names = await readdir(`${root}/p`);
+		assert.equal(names.filter((name) => name.startsWith("steps.damaged-")).length, 1);
+		await rooms.close();
+	}
+	await first.close();
 });
 
 test("the text before could not be kept once: the pair of it and its log stays together", TIME, async (t) => {
