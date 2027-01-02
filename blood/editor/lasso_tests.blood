@@ -1,0 +1,193 @@
+/// A box pulled over the empty part of the timeline.
+namespace editor.window_tests
+
+/// The page tells where the pointer is while there is a box.
+fn Page.box_to(mut p: Page, x: f32, y: f32, ms: u64) { p.tell("{\"kind\":\"lasso\",\"x\":$x,\"y\":$y,\"ms\":$ms}") }
+fn Page.box(p: Page) -> f64 { p.app.report()[18] }
+
+/// One clip at 0 to 4 s and one at 5 to 9 s, under a text of 9 s.
+fn two_and_words() -> Page {
+    let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000), clip_json(2, "two", video("m1"), 5000, 4000)])
+    open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "words", TEXT, 0, 9000)])], main, [])]))
+}
+
+test "a box selects what it touches, and is no step" {
+    let p = two_and_words()
+    let r = p.rect(clip(1, 2))
+    let (x, y) = (r.x - 20.0, r.y + 10.0) // Between the two.
+    p.at(ui.engine.EV_DOWN, x, y)
+    p.at(ui.engine.EV_MOVE, x + 3.0, y)
+    assert p.picked() == "" && p.box() == 1.0 // No more than a press that shakes.
+    p.at(ui.engine.EV_MOVE, x + 50.0, y)
+    assert p.picked() == "c2"
+    p.at(ui.engine.EV_MOVE, x + 50.0, DOWN + 10.0) // Up to the track of the text.
+    assert p.picked() == "c2 c3"
+    p.at(ui.engine.EV_MOVE, x + 50.0, y)
+    p.at(ui.engine.EV_UP, x + 50.0, y)
+    assert p.picked() == "c2" && p.app.work.undo_label().is_none() && p.app.playhead == 0 && p.box() == 0.0
+    // Nothing follows the pointer any more.
+    p.at(ui.engine.EV_MOVE, x - 50.0, y)
+    assert p.picked() == "c2"
+}
+
+test "with Ctrl or Shift a box adds to what is selected, and a press there changes nothing" {
+    let p = two_and_words()
+    let r = p.rect(clip(1, 2))
+    let (x, y) = (r.x - 20.0, r.y + 10.0)
+    p.press(clip(1, 2))
+    for mods in [1u32, 2u32] {
+        p.send(ui.engine.EV_DOWN, mods, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+        p.send(ui.engine.EV_UP, mods, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+        assert p.picked() == "c2" && p.app.playhead == 0
+    }
+    p.send(ui.engine.EV_DOWN, 2, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    p.send(ui.engine.EV_MOVE, 2, ((x - 100.0) * 16.0).to_i32(), (y * 16.0).to_i32())
+    assert p.picked() == "c1 c2"
+    p.send(ui.engine.EV_MOVE, 2, ((x - 10.0) * 16.0).to_i32(), (y * 16.0).to_i32())
+    assert p.picked() == "c2"
+    p.send(ui.engine.EV_UP, 2, ((x - 100.0) * 16.0).to_i32(), (y * 16.0).to_i32())
+    assert p.picked() == "c1 c2"
+}
+
+test "a press on empty ground deselects, and the playhead goes there when it is let go" {
+    let p = two_and_words()
+    p.press(clip(1, 2))
+    let r = p.rect(clip(1, 2))
+    let (x, y) = (r.x - 20.0, r.y + 10.0)
+    let at = p.app.x_of(600000) / 5.0 // Points in a second.
+    p.at(ui.engine.EV_DOWN, x, y)
+    assert p.picked() == "" && p.app.playhead == 0
+    p.at(ui.engine.EV_UP, x + 2.0, y)
+    let want = 600000 - (20.0 / at * 120000.0).to_i64()
+    assert p.app.playhead > want - 4001 && p.app.playhead < want + 4001
+    // Beyond the last clip it is the end of the film.
+    p.at(ui.engine.EV_DOWN, r.x + r.w + 15.0, y)
+    p.at(ui.engine.EV_UP, r.x + r.w + 15.0, y)
+    assert p.app.playhead == p.app.length
+}
+
+test "Escape and a window that loses the focus give back what was selected" {
+    let p = two_and_words()
+    let r = p.rect(clip(1, 2))
+    let (x, y) = (r.x - 20.0, r.y + 10.0)
+    for way in 0..2u64 {
+        p.press(clip(1, 1))
+        p.at(ui.engine.EV_DOWN, x, y)
+        p.at(ui.engine.EV_MOVE, x + 50.0, y)
+        assert p.picked() == "c2"
+        if way == 0 { p.key(27, 0) } else { p.send(ui.engine.EV_BLUR, 0, 0, 0) }
+        assert p.picked() == "c1" && p.box() == 0.0
+        p.at(ui.engine.EV_MOVE, x + 60.0, y)
+        p.at(ui.engine.EV_UP, x + 60.0, y)
+        assert p.picked() == "c1" && p.app.playhead == 0
+    }
+}
+
+test "the tracks go along while the pointer rests at an edge, and the box keeps where it began" {
+    let p = open_with(big_project(PER_TRACK))
+    p.app.zoom = 28 // 40 points a second
+    p.redraw()
+    let low = DOWN + p.app.rows_h() + 20.0
+    p.at(ui.engine.EV_DOWN, SIDE + 100.0, low)
+    p.box_to(SIDE + 300.0, DOWN + 10.0, 0)
+    // From 2.5 s to 7.5 s, on three tracks.
+    assert p.app.picked.len() == 18 && p.box() == 1.0 && p.app.scroll == 0
+    p.box_to(SIDE + 300.0, DOWN + 40.0, 0)
+    assert p.app.picked.len() == 12
+    p.box_to(990.0, DOWN + 10.0, 0)
+    assert p.box() == 2.0 && p.app.scroll == 0
+    for _ in 0..60u64 { p.box_to(990.0, DOWN + 10.0, 16) }
+    assert p.app.scroll > editor.SECOND && p.app.picked.contains("c2") && !p.shows(clip(0, 2)) && !p.app.picked.contains("c1")
+    let many = p.app.picked.len()
+    assert many > 66 && many % 3 == 0
+    // Back at the left edge it goes to the start, and there it stops.
+    for _ in 0..200u64 { p.box_to(SIDE + 2.0, DOWN + 10.0, 50) }
+    assert p.app.scroll == 0 && p.box() == 1.0 && p.app.picked.contains("c0") && !p.app.picked.contains("c3")
+    // The far end comes into view, and no more than that.
+    for _ in 0..4000u64 {
+        if p.box() != 2.0 && p.app.scroll > 0 { break }
+        p.box_to(1200.0, DOWN + 10.0, 50)
+    }
+    assert p.box() == 1.0 && p.app.scroll < p.app.length && p.shows(clip(0, PER_TRACK - 1)) && p.app.picked.len() == 3 * (PER_TRACK - 2)
+    p.at(ui.engine.EV_UP, 1200.0, DOWN + 10.0)
+    p.tool("delete")
+    assert p.app.clips == 6
+    p.tool("undo")
+    assert p.app.clips == 3 * PER_TRACK && p.app.work.undo_label().is_none()
+}
+
+test "a box goes down over more tracks than are in view" {
+    let p = open_with(many_tracks(20))
+    let r = p.rect(clip(1, 101))
+    let x = r.x + r.w + 60.0
+    p.at(ui.engine.EV_DOWN, x, r.y + 10.0)
+    for _ in 0..200u64 { p.box_to(x - 100.0, 1000.0, 50) }
+    assert p.app.down > 0.0 && p.box() == 1.0 && p.app.picked.len() == 40 && !p.app.picked.contains("c100")
+    p.key(27, 0)
+    assert p.picked() == ""
+}
+
+test "locked and hidden clips are in it, and groups come whole, as with a press" {
+    let p = open()
+    p.press(clip(1, 1))
+    p.press_too(clip(2, 9))
+    p.app.group()
+    p.app.switch_state("t1", .Locked)
+    p.app.switch_state("t1", .Hidden)
+    p.redraw()
+    let r = p.rect(clip(0, 5)) // The title, 1.0 to 2.8 s.
+    p.at(ui.engine.EV_DOWN, r.x + r.w + 20.0, r.y + 10.0)
+    p.box_to(r.x + r.w - 5.0, r.y + 10.0, 0)
+    assert p.picked() == "c5"
+    p.box_to(r.x + r.w - 5.0, p.rect(clip(1, 1)).y + 10.0, 0)
+    assert p.picked() == "c1 c2 c5 c9"
+    p.at(ui.engine.EV_UP, r.x + r.w - 5.0, p.rect(clip(1, 1)).y + 10.0)
+    // What is locked stays when the rest goes.
+    p.tool("delete")
+    assert p.app.scene().clip("c5").is_some() && p.app.scene().clip("c1").is_none() && p.app.scene().clip("c9").is_none()
+}
+
+test "it selects in an open compound clip too" {
+    let p = open_with(nested("inner"))
+    let r = p.rect(clip(1, 2))
+    p.at(ui.engine.EV_DOWN, r.x + r.w + 30.0, r.y + 10.0)
+    p.at(ui.engine.EV_MOVE, r.x + r.w - 20.0, r.y + 10.0)
+    p.at(ui.engine.EV_UP, r.x + r.w - 20.0, r.y + 10.0)
+    assert p.picked() == "c2"
+}
+
+test "several clips of the main track that are deleted together close their gaps in one step" {
+    let main: Vec<str> = []
+    for i in 1..7u64 { main.push(clip_json(i, "clip $i", video("m1"), (i.to_i64() - 1) * 2000, 2000)) }
+    let p = open_with(closing_gaps(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], track_json("m", "", "video", main), [])])))
+    p.press(clip(0, 2))
+    p.press_too(clip(0, 3))
+    p.press_too(clip(0, 5))
+    p.tool("delete")
+    assert p.app.clips == 3 && p.spot(1) == (0, 2000) && p.spot(4) == (2000, 2000) && p.spot(6) == (4000, 2000)
+    p.tool("undo")
+    assert p.app.clips == 6 && p.spot(6) == (10000, 2000) && p.app.work.undo_label().is_none()
+}
+
+test "a finger that lay still beside every clip pulls a box" {
+    let p = in_hand(390.0, 844.0)
+    let r = p.rect(clip(1, 1))
+    let (x, y) = (r.x - 60.0, r.y + r.h / 2.0) // Before the start of the film.
+    p.finger("take", x, y)
+    p.finger("rest", x, y)
+    assert p.picked() == "" && p.box() == 0.0
+    p.finger("take", x, y)
+    p.box_to(r.x + 10.0, y, 0)
+    assert p.picked() == "c1" && p.app.drag.is_none()
+    p.finger("leave", r.x + 10.0, y)
+    assert p.picked() == "" && p.app.playhead == 0
+    p.finger("take", x, y)
+    p.finger("move", r.x + 10.0, y)
+    p.finger("drop", r.x + 10.0, y)
+    assert p.picked() == "c1" && p.app.playhead == 0 && p.box() == 0.0 && p.app.work.undo_label().is_none()
+    // At an edge the film is pulled along, and stays where it came to.
+    p.finger("take", x, y)
+    for _ in 0..20u64 { p.box_to(388.0, y, 16) }
+    p.finger("drop", 388.0, y)
+    assert p.app.playhead > 0 && p.app.aim.is_none() && p.app.picked.len() > 1
+}

@@ -26,6 +26,7 @@ import { hearPaste } from "./links.js";
 import { showTips } from "./tips.js";
 import { feelTimeline } from "./touch.js";
 import { passRightClicks } from "./pointer.js";
+import { pullBoxes } from "./lasso.js";
 import { keepFound } from "./finding.js";
 import { keepPart } from "./posing.js";
 import { fillNeeds } from "./needs.js";
@@ -88,6 +89,7 @@ passRightClicks(surface);
 scrollQuick(surface);
 comeCloser(surface);
 feelTimeline(surface);
+pullBoxes(surface);
 acceptDrops(surface);
 
 // The host looks at the size of the window only, and not whether it moved to a finer screen.

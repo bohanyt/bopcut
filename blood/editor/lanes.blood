@@ -683,7 +683,7 @@ fn draw_marks_over(s: Editor, w: f32, h: f32, mut v: ui.View<Msg>) {
                     v.col_at("row", k, ui.Box { h: px(shown), justify: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v => draw_row_marks(s, k, w, mut v) }
                 }
             }
-            if s.lanes.frame is .Some(f) && f.moved { draw_frame(s, f, w, mut v) }
+            if s.lanes.frame is .Some(f) && f.moved { v.col("frame", ui.Box { h: .Fill }) { mut v => draw_box(s, (s.x_of(f.x0), s.x_of(f.x1)), (f.y0 - s.down, f.y1 - s.down), w, h, mut v) } }
         }
     }
 }
@@ -817,21 +817,6 @@ priv fn draw_turns(s: Editor, t: project.Track, r: Row, shown: Vec<u64>, w: f32,
                     v.canvas_static("sign", ui.Size { w: TURN_W, h: TURN_W }) { mut g => diamond(mut g, TURN_W / 2.0, TURN_W / 2.0, 3.8, rgb(0xffffff)) }
                 }
             }
-        }
-    }
-}
-
-priv fn draw_frame(s: Editor, f: MarkFrame, w: f32, mut v: ui.View<Msg>) {
-    let a = std.num.clamp(s.x_of(std.num.min(f.x0, f.x1)), 0.0, w)
-    let b = std.num.clamp(s.x_of(std.num.max(f.x0, f.x1)), a, w)
-    let top = std.num.max(std.num.min(f.y0, f.y1) - s.down, 0.0)
-    let low = std.num.max(std.num.max(f.y0, f.y1) - s.down, top)
-    let accent = s.theme.menu_hover
-    v.col("frame", ui.Box { h: .Fill }) { mut v =>
-        v.spacer("y", .Fill, px(top))
-        v.row("row", ui.Box { h: px(low - top) }) { mut v =>
-            v.spacer("x", px(a), .Fill)
-            v.rect("box", ui.Box { w: px(b - a), h: px(low - top), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(accent, 0.18)), border: .Some(rgb(accent)), border_w: 1.0 }) })
         }
     }
 }

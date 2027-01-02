@@ -454,6 +454,19 @@ async function fingersOnTracks(page, check) {
 		await hand.press(key("bar", "leave"));
 	});
 
+	await check("beside every clip a long press pulls a box, and the film stays", async () => {
+		await press0();
+		const clip = await phone.clip("Opening");
+		const [x, high] = [clip.x - 70, clip.y + clip.height / 2];
+		await pull([x, high], [clip.x + 20, high], { rests: 600, during: () => phone.look("tracks-box") });
+		const now = await report();
+		equal([now.selected, now.playhead, now.box].join(), "1,0,0", "selected clips, the time and the box");
+		await hand.press(key("bar", "leave"));
+		// Without lying still first it pulls the film, which is at its start, and selects nothing.
+		await pull([x, high], [clip.x + 20, high]);
+		equal((await report()).selected, 0, "selected by a finger that went at once");
+	});
+
 	await check("a fine trim from the menu is the next drag, and the film stays", async () => {
 		await hand.tap(...(await middleOf("Opening")));
 		await hand.press(key("bar", "more"));
