@@ -65,3 +65,7 @@ green subject sounds 18s
 green subject text 6s
 green subject tracks 11s
 green subject voices 20s
+green subject words 24s
+green subject waves 30s
+green sound, as nodes 10s
+green sources text 3s
