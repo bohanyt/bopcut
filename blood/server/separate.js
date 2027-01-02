@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ffprobe } from "./files.js";
 import { commandOf, run } from "./matte-http.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { Refusal } from "./refusal.js";
 import { inThread } from "./thread.js";
 
@@ -30,7 +31,7 @@ export const ownSeparate = (env = process.env) => commandOf(env.BLOOD_SEPARATE |
 /** What FFmpeg is started with to write a part of a file as a WAV that is exactly so long. What is missing of it is silence. */
 export function cutFor(path, to, { track = 0, from, until, channels }) {
 	const long = (until - from).toFixed(6);
-	return ["-v", "error", "-nostdin", "-y", "-ss", from.toFixed(6), "-t", long, "-i", path, "-map", `0:a:${track}`, "-af", `aresample=48000:async=1:first_pts=0,apad,atrim=end_sample=${Math.round((until - from) * 48000)}`, "-ac", String(channels), "-c:a", "pcm_s16le", "-bitexact", "-map_metadata", "-1", "-f", "wav", to];
+	return ["-v", "error", "-nostdin", "-y", "-ss", from.toFixed(6), "-t", long, ...ONLY_MEDIA, "-i", path, "-map", `0:a:${track}`, "-af", `aresample=48000:async=1:first_pts=0,apad,atrim=end_sample=${Math.round((until - from) * 48000)}`, "-ac", String(channels), "-c:a", "pcm_s16le", "-bitexact", "-map_metadata", "-1", "-f", "wav", to];
 }
 
 /**

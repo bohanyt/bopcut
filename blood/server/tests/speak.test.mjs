@@ -180,12 +180,13 @@ test("a page asks who speaks, and keeps, tries and removes the key", TIME, async
 	await new Promise((done) => server.listen(0, "127.0.0.1", done));
 	t.after(() => server.close());
 	const at = `http://127.0.0.1:${server.address().port}/speak`;
-	const ask = async (message, headers = {}) => {
+	const ask = async (message, headers = { origin: new URL(at).origin }) => {
 		const response = await fetch(at, message ? { method: "POST", body: JSON.stringify(message), headers } : { headers });
 		return [response.status, await response.json()];
 	};
 	assert.deepEqual((await ask())[1].by, null);
 	assert.deepEqual((await ask({ key: "made-up" }))[0], 422);
+	assert.deepEqual((await ask({ key: GOOGLE_KEY }, {}))[0], 403, "a program gives no key for the person");
 	const [status, kept] = await ask({ key: GOOGLE_KEY });
 	assert.deepEqual([status, kept.by, kept.hint], [200, "google", "1234"]);
 	assert.ok(!JSON.stringify(kept).includes(GOOGLE_KEY));
@@ -336,7 +337,7 @@ test("a page sends a sound to be heard, and only its own pages may", TIME, async
 	const at = `http://127.0.0.1:${server.address().port}/speak`;
 	const { serviceAt } = await import("../../web/speech/service.js");
 	assert.equal(await serviceAt(at)(), null);
-	const kept = await (await fetch(`${at}/words`, { method: "POST", body: JSON.stringify({ key: GROQ_KEY }) })).json();
+	const kept = await (await fetch(`${at}/words`, { method: "POST", headers: { origin: new URL(at).origin }, body: JSON.stringify({ key: GROQ_KEY }) })).json();
 	assert.deepEqual(kept, { ok: true, by: "groq", name: "Groq", hint: "5678", from: "here" });
 	assert.equal((await fetch(`${at}/words`, { method: "POST", body: '{"test":true}' })).status, 200);
 	const service = await serviceAt(at)();

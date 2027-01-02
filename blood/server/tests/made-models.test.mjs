@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { test } from "node:test";
+import { deflateSync } from "node:zlib";
 import { glbJsonRange } from "../../web/space/act/glb.js";
 import { readOwnCharacter } from "../../web/space/act/figure.js";
 import { readPlace } from "../../web/space/act/own-place.js";
@@ -191,4 +192,18 @@ test("an agent has a character drawn, a place built and a face put on, each kept
 	assert.match(await why({ do: "model.add", set: "room", sky: "night" }), /There is no sky over "room"/);
 	assert.match(await why({ do: "model.stickers", clip: "ann", pack: "nobody" }), /"pack" is "basic", or a folder with your stickers and a pack\.json\./);
 	assert.deepEqual(names(), before);
+});
+
+test("a small picture that holds far more than it says is none", () => {
+	const good = Buffer.from(drawSkin({}));
+	assert.equal(readPng(good).width, 64);
+	const part = (type, body) => {
+		const head = Buffer.alloc(8);
+		head.writeUInt32BE(body.length);
+		head.write(type, 4);
+		return Buffer.concat([head, body, Buffer.alloc(4)]);
+	};
+	const swollen = Buffer.concat([good.subarray(0, 33), part("IDAT", deflateSync(Buffer.alloc(64 << 20))), part("IEND", Buffer.alloc(0))]);
+	assert.ok(swollen.length < 100000);
+	assert.equal(readPng(swollen), null);
 });

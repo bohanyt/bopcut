@@ -26,7 +26,7 @@ test("a page reads and keeps the script, and never over one it has not seen", as
 	const at = `${web.at}/script/${made.project}`;
 	const first = await fetch(at);
 	assert.deepEqual(await first.json(), { ok: true, text: null, before: false });
-	const put = (text, headers = {}) => fetch(at, { method: "PUT", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ text }) });
+	const put = (text, headers = {}) => fetch(at, { method: "PUT", headers: { "content-type": "application/json", origin: web.at, ...headers }, body: JSON.stringify({ text }) });
 	const kept = await put("A01. Hello", { "if-match": first.headers.get("etag") });
 	assert.equal(kept.status, 200);
 	const etag = kept.headers.get("etag");
@@ -40,7 +40,7 @@ test("a page reads and keeps the script, and never over one it has not seen", as
 	assert.match((await agents.tool("do", { project: made.project, ops: [{ do: "script.read" }] })).text, /A02\. Bye/);
 	assert.equal((await agents.tool("do", { project: made.project, ops: [{ do: "script.set", text: "A01. a\nA01. b" }] })).ok, false);
 	// What the person wrote is a press away, also after the agent wrote twice.
-	const send = async (body) => (await fetch(at, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+	const send = async (body) => (await fetch(at, { method: "PUT", headers: { "content-type": "application/json", origin: web.at }, body: JSON.stringify(body) })).json();
 	assert.equal((await agents.tool("do", { project: made.project, ops: [{ do: "script.set", text: "A01. Third" }] })).ok, true);
 	assert.deepEqual(await send({ back: true }), { ok: true, text: "A01. Hello", before: true });
 	assert.equal((await agents.tool("do", { project: made.project, ops: [{ do: "script.set", text: "A01. Fourth" }] })).ok, true);
@@ -60,5 +60,6 @@ test("a page reads and keeps the script, and never over one it has not seen", as
 	// No list takes it back, so it stands in none that is done as one.
 	assert.match((await agents.tool("do", { project: made.project, one: true, ops: [{ do: "script.set", text: "A01. x" }] })).text, /Send it alone/);
 	assert.equal((await fetch(`${web.at}/script/nothing`)).status, 404);
+	assert.equal((await fetch(at, { method: "PUT", body: '{"text":"A01. No page sends this"}' })).status, 403);
 	assert.equal((await fetch(at, { method: "PUT", headers: { origin: "http://elsewhere.example", "content-type": "application/json" }, body: "{}" })).status, 403);
 });

@@ -59,6 +59,15 @@ test "a word that was written another way is offered for the other texts that ha
     assert !shown(c, r#"{"place":"settings","clips":["cap-1"],"at":0,"lang":"en"}"#).contains("elsewhere")
 }
 
+test "a text that is asked for at the end of the film lies over its last seconds" {
+    let c = tall()
+    c.project.scenes[0].tracks.main.clips.push(project.Clip { id: "film", content: .Video("film"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(8.0) })
+    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":960000,"lang":"en"}"#) == r#"ok {"select":["text-1"],"at":600000}"#
+    assert texts(c.project) == "5-8 Your text"
+    // Before the end it begins at the playhead.
+    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":840000,"lang":"en"}"#).starts_with("ok ") && texts(c.project).contains("7-10 Your text")
+}
+
 test "the settings show the selected text, and nothing without one" {
     let c = captioned()
     assert shown(c, r#"{"place":"settings","clips":["take"],"at":0,"lang":"en"}"#) == "||" && shown(c, r#"{"place":"settings","clips":[],"at":0}"#) == "||"

@@ -9,9 +9,9 @@ import { inThread } from "./thread.js";
 const work = new URL("./hear-worker.js", import.meta.url);
 const FFMPEG = () => process.env.BLOOD_FFMPEG || "ffmpeg";
 
-/** How loud a file is: `{ step, levels, quiet }`, as `web/sound/loud.js` says it. */
-export async function loudOf(path, { signal, ffmpeg = FFMPEG() } = {}) {
-	return (await inThread(work, { what: "loud", path, ffmpeg }, { signal, longest: 1800000, tooLong: "This recording is too long to measure.", fell: "It can't be measured" })).loud;
+/** How loud a file is: `{ step, levels, quiet }`, as `web/sound/loud.js` says it. With its `seconds`, `told({ part })` hears how far it is. */
+export async function loudOf(path, { signal, seconds, told, ffmpeg = FFMPEG() } = {}) {
+	return (await inThread(work, { what: "loud", path, seconds, ffmpeg }, { signal, told: ({ share }) => told?.({ part: share }), longest: 1800000, tooLong: "This recording is too long to measure.", fell: "It can't be measured" })).loud;
 }
 
 /** How loud a file is, 25 times a second, as `shapes.wave` keeps it (`Waving` in `web/sound/loud.js`). `track`: which of its audio tracks. */
