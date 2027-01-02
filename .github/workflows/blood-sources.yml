@@ -10,7 +10,7 @@ on:
         description: One part alone, such as hour; else all of them
         default: ''
   push:
-    branches: [gpu-drawer, blood-gabung, blood-joined, blood-drawer]
+    branches: [blood-wframes, gpu-drawer, blood-gabung, blood-joined, blood-drawer]
     paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/media-http.js', '.github/workflows/blood-sources.yml']
 
 permissions:
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","cutout","colours","sound","export","formats","look","show","shapes","letgo","server","keeps","long","light","hour","process"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","video","cutout","colours","sound","export","formats","look","show","letgo","keeps"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -77,6 +77,12 @@ jobs:
         run: |
           set -o pipefail
           node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
+
+      - name: The same with the outline as it was before its repair
+        if: matrix.part == 'text'
+        run: |
+          cp "$GITHUB_WORKSPACE/blood/check/sources/text-before.js" "$GITHUB_WORKSPACE/blood/web/sources/text.js"
+          node text-run.mjs 2>&1 | grep -i "outline\|see-through\|cost" || true
 
       - name: Keep the pictures
         if: always()

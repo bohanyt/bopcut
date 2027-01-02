@@ -64,6 +64,8 @@ try {
 	t.check(solid.every(({ holes }) => holes === 0), "a wide outline has no holes at any size", `${solid.map(({ holes }) => holes).join(", ")} points`);
 	// The outlines of two letters lie on each other where they meet: twice a half is three quarters.
 	t.check(half.every(({ most }) => most >= 126 && most <= 193), "one that is half see-through gets no darker by that", `at most ${half.map(({ most }) => most).join(", ")} of 255`);
+	const said = ["Wait", "what", "was", "that"].map((text) => ({ text, isKey: false, isSpoken: false, isCut: false, shown: 1 }));
+	t.check(true, "cost", JSON.stringify(await tab.evaluate((x) => window.check.cost(x), { frame: { width: 1080, height: 1920 }, settings: { content: "Wait what was that", fontFamily: "Inter", fontWeight: "bold", fontSize: 7, "stroke.outer.color": "#000000ff", "stroke.outer.width": 0.2, "caption.activeEnabled": true }, words: said, typed: 1, letters: null, look: 1 })));
 	// One letter as straight as a stick: its outline meets no other.
 	const pale = await ringed("#000000cc", { content: "l", color: "#00000000", "stroke.outer.width": 0.4 });
 	t.check(pale.every(({ most, lines }) => lines === 0 && Math.abs(most - 204) < 2), "one that is a little see-through has no finer lines inside", `${pale.map(({ lines }) => lines).join(", ")} points, at most ${pale.map(({ most }) => most).join(", ")} of 255`);
