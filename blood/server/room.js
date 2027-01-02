@@ -84,8 +84,9 @@ export class Room {
 	}
 
 	/** Reads the folder, opens its text in a new module, and plays the steps the log has since. */
-	static async open({ id, store, makeHost, build, options, onClose, versions, recovered }) {
+	static async open({ id, store, makeHost, build, options, onClose, versions, recovered, replaced }) {
 		const opened = await store.open();
+		if (replaced) opened.notes.push({ kind: "changedOutside", why: replaced });
 		if (recovered) opened.notes = [recovered];
 		const host = makeHost();
 		if (host.ready) await host.ready;
@@ -556,6 +557,8 @@ export class Rooms {
 	#going = new Set();
 	/** Those that lie closed for a moment, each with the promise of its end (`within`). */
 	#shut = new Map();
+	/** What a window that had a project open is told once it was replaced by another text. */
+	#replaced = new Map();
 
 	/**
 	 * `makeHost()` answers a new host for one project (web/host/host.js); `build` is the hash of
@@ -617,7 +620,9 @@ export class Rooms {
 					options: this.options,
 					onClose: forget,
 					versions: this.versions,
+					replaced: this.#replaced.get(id),
 				});
+				this.#replaced.delete(id);
 				pending = made;
 				this.#rooms.set(id, made);
 				made.catch(forget);
@@ -691,9 +696,9 @@ export class Rooms {
 
 	/**
 	 * Closes a project, has `work(folder)` change what lies in its folder, and answers what that answers. Who asks for the
-	 * project meanwhile waits, and who listened to it comes again by itself.
+	 * project meanwhile waits, and who listened to it comes again by itself. When the work answers something, they hear `why`.
 	 */
-	async within(id, work) {
+	async within(id, work, why) {
 		const folder = this.folderOf(id);
 		while (this.#shut.has(id)) await this.#shut.get(id);
 		let open;
@@ -702,7 +707,9 @@ export class Rooms {
 			await (await this.#rooms.get(id)?.catch(() => null))?.close();
 			const lock = await Lock.take(folder, { disk: this.disk, owner: this.owner });
 			try {
-				return await work(folder);
+				const answer = await work(folder);
+				if (answer && why) this.#replaced.set(id, why);
+				return answer;
 			} finally {
 				await lock.free();
 			}

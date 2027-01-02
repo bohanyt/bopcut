@@ -27,8 +27,9 @@ import { kindOf } from "./files.js";
 import { FORMAT as FORMAT_NOW } from "./format.js";
 import { pictureIn } from "./picture.js";
 import { Refusal } from "./refusal.js";
+import { isDevice } from "./names.js";
 import { isNewer, makeProject } from "./store.js";
-import { examine, takeOver } from "./takeover.js";
+import { examine, shortOf, takeOver } from "./takeover.js";
 import { Versions } from "./versions.js";
 
 const FORMAT = "bopcut-steps-project";
@@ -42,6 +43,8 @@ const SMALL = 512 * 1048576;
 /** What stays free on the disk after a project was opened. */
 const SPARE = 256 * 1048576;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+/** The other editor allows longer ones. */
+const ID_BEFORE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const PLACES = /^project\/(project\.json|kept\/[a-z][a-z0-9]*\.json|words\/[\p{L}\p{N}_-]{1,60}\.json|media\/\d{1,6}\.[a-z0-9]{1,5})$/u;
 
 /** What is read of a file of the editor before this one: the text, the files, and what is known of them. */
@@ -218,6 +221,7 @@ export async function unpacked(stream, { root, makeHost, facts = async () => ({}
 			const { path, size } = readHead(block);
 			const isKept = path === LIST || PLACES.test(path) || PLACES_BEFORE.test(path);
 			if (list || got.has(path) || (!isKept && !LEFT_BEFORE.test(path))) throw damaged(`it holds "${path.slice(0, 80)}", which has no place in it`);
+			if (isDevice(basename(path))) throw damaged(`it holds "${path.slice(0, 80)}", which has no place in it`);
 			const small = !path.startsWith("project/media/") || path.startsWith("project/media/_metadata/");
 			if (small && size > SMALL) throw damaged("a part of it is too large");
 			const { bavail, bsize } = await statfs(root);
@@ -262,7 +266,7 @@ async function checked(list, got, { root, beside, makeHost, facts, has }) {
 	if (strange) throw damaged(`it holds "${strange.slice(0, 80)}", which has no place in it`);
 	if (!(list.version <= (isBefore ? BEFORE_VERSION : VERSION))) throw damaged("it is from a newer version of the editor");
 	const { files } = list;
-	if (!ID.test(String(list.id)) || !Array.isArray(files)) throw damaged("its list makes no sense");
+	if (!(isBefore ? ID_BEFORE : ID).test(String(list.id)) || !Array.isArray(files)) throw damaged("its list makes no sense");
 	const text = got.get("project/project.json")?.body;
 	if (!text || files.length !== got.size || new Set(files.map((one) => one?.path)).size !== got.size) throw damaged("its list and what is in it are not the same");
 	for (const { path, bytes, size = bytes, sha256 } of files) {
@@ -270,9 +274,9 @@ async function checked(list, got, { root, beside, makeHost, facts, has }) {
 		if (!one || one.size !== size || one.sum !== sha256) throw damaged(`"${String(path).slice(0, 80)}" in it is not what its list says`);
 	}
 	const isTaken = (id) => stat(`${root}/${id}`).then(() => true, () => false);
-	let id = list.id;
+	let id = shortOf(list.id);
 	for (let next = 2; await isTaken(id); next++) id = `${list.id.slice(0, 70)}-${next}`;
-	if (isBefore) return await before(id, got, { root, beside, makeHost, facts, has });
+	if (isBefore) return await before(id, list.id, got, { root, beside, makeHost, facts, has });
 	const host = makeHost();
 	const names = [];
 	const told = new Map();
@@ -309,7 +313,7 @@ async function checked(list, got, { root, beside, makeHost, facts, has }) {
 }
 
 /** Lays the folder of the editor before this one out again, and takes the project over from there. */
-async function before(id, got, { root, beside, makeHost, facts, has }) {
+async function before(id, of, got, { root, beside, makeHost, facts, has }) {
 	const folder = `${beside}/projects/${id}`;
 	await mkdir(folder, { recursive: true });
 	await renameSoon(`${beside}/media`, `${folder}/media`);
@@ -317,10 +321,13 @@ async function before(id, got, { root, beside, makeHost, facts, has }) {
 	for (const [path, { body }] of got) if (body) await writeFile(`${folder}/${path.slice(8)}`, body);
 	const one = await examine({ data: beside, id, root, makeHost, has });
 	if (one.refused) throw damaged(one.refused);
+	// When its text was written there, and not when it was laid out here. Which folder it lay in nobody knows.
+	const updated = Date.parse(JSON.parse(decoder.decode(one.text)).metadata?.updatedAt);
+	const origin = { of, folder: undefined, stamp: undefined, rest: undefined, at: updated > 0 ? updated : undefined };
 	const known = async (path) => ({ ...(await facts(path)), unread: undefined });
-	await takeOver(one, { root, how: "link", facts: known }).catch((error) => {
+	await takeOver(one, { root, how: "link", facts: known, origin }).catch((error) => {
 		if (error?.kind !== "drive") throw error;
-		return takeOver(one, { root, how: "copy", facts: known });
+		return takeOver(one, { root, how: "copy", facts: known, origin });
 	});
 	return { id, name: one.name, media: one.files.length, missing: one.missing, ...(one.wanted.length && { wanted: one.wanted }) };
 }
