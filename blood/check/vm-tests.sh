@@ -14,13 +14,13 @@ cd "$(dirname "$0")/.."
 BLOOD=${BLOOD:-blood}
 export BLOOD_DB="${BLOOD_DB:-${TMPDIR:-/tmp}/blood-vm-tests}"
 mkdir -p check/vm
-for part in tempo project picture timeline editor; do
+cp workspace.blood check/vm/
+for part in $(sed -n 's/^Workspace.*members: \[\([^]]*\)\].*/\1/p' check/vm/workspace.blood | tr -d '",' | sed 's|pkg/[*]*||'); do
   rm -rf "check/vm/$part"
   cp -r "$part" check/vm/
   # The other packages run their own tests.
   [ "$part" = editor ] || find "check/vm/$part" -name '*_tests.blood' -delete
 done
-printf 'Workspace { members: ["tempo", "project", "timeline", "picture", "editor", "pkg/**"], toolchain: "0.0.30" }\n' > check/vm/workspace.blood
 # The toolkit's twin is only made again when pkg/ is newer than it.
 if [ ! -s check/vm/changed.txt ] || [ -n "$(find pkg -newer check/vm/changed.txt -type f | head -1)" ]; then
   rm -rf check/vm/pkg
