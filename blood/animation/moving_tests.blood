@@ -474,4 +474,9 @@ test "a slow zoom that names no clip is on all photos of the main track, and on 
     for t in c.project.scenes[0].tracks.main.clips { assert t.effects.any({ e => e.kind == "zoom" }) == (t.id == "take") }
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
+    // One that somebody put there by hand stays, and is named.
+    let _ = send(mut c, "zoom", r#"{"clip":"take","amount":180}"#)
+    let by_hand = project.save(c.project)
+    assert send(mut c, "zoom", r#"{"slow":true}"#) == "All photos have a zoom already. To change them name them: \"clips\":[\"take\"]." && project.save(c.project) == by_hand
+    assert send(mut c, "zoom", r#"{"clip":"take","slow":true}"#).starts_with("ok ")
 }
