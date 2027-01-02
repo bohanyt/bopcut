@@ -73,16 +73,6 @@ jobs:
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
 
-      # What a check compares with: the line before films were got ready, and that work before its first repairs.
-      - name: Take two earlier trees
-        if: matrix.part == 'still'
-        run: |
-          for one in before=dd922f950e642bd4f5e008208b1b2ee636999fbe first=f0f473d463b0dc7e014339345dd70ac3d729f80f; do
-            mkdir -p "$SCRATCH/${one%%=*}"
-            git -C "$GITHUB_WORKSPACE" fetch --quiet --depth 1 https://github.com/${{ github.repository }} "${one#*=}"
-            git -C "$GITHUB_WORKSPACE" archive FETCH_HEAD blood/web | tar -x -C "$SCRATCH/${one%%=*}"
-          done
-
       - name: Check
         if: matrix.part != 'server'
         run: |
