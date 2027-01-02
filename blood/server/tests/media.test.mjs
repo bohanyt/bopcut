@@ -3,7 +3,7 @@
 // agent reaches it (the package `media`):
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/media.test.mjs
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -671,6 +671,20 @@ test("a 3D model comes into the bin, and a message about it is told what is in i
 	agents.wants.add("agent", "say: file, words", "a check");
 	const { fields } = await agents.givenTo("my-files", "agent.say", { media: "hero", mood: "glad" });
 	assert.deepEqual([fields.media, fields.mood, fields.file, fields.words], ["hero", "glad", { parts: ["Left_Arm"], animations: [] }, undefined]);
+});
+
+test("a copy that leaves the list is marked before: a server that ends in between leaves no file that nobody knows", TIME, async (t) => {
+	const { root, at, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Leaves" }, { do: "media.add", path: `${at.more}/take 1.mp4`, copy: true }] });
+	const folder = `${root}/leaves/media`;
+	assert.deepEqual(readdirSync(folder), ["take 1.mp4"]);
+	let then = null;
+	outside.hears.push((project, pack) => void (pack === "media" && (then ??= readdirSync(folder))));
+	const [{ id }] = outside.kept("leaves", "media").files;
+	assert.match(await one(agents, { do: "media.remove", media: id }), /^1 media\.remove: ok/);
+	assert.equal(then.filter((name) => /^\.coming-.*-take 1\.mp4\.part$/.test(name)).length, 1, `a mark among ${then}`);
+	for (let i = 0; i < 100 && readdirSync(folder).length; i += 1) await new Promise((done) => setTimeout(done, 20));
+	assert.deepEqual(readdirSync(folder), []);
 });
 
 test("a file of colours comes into the bin, and is put on no track", TIME, async (t) => {

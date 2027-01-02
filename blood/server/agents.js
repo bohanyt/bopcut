@@ -3469,7 +3469,9 @@ export class Agents {
 			const were = (this.outside.kept(project, "media")?.files ?? []).filter((file) => out.includes(file.id));
 			step.back.push(() => this.#inBinAgain(project, were));
 		}
+		const copies = out.length ? [got.copy, ...(got.drops ?? [])].filter(Boolean) : [];
 		if (got.kept !== undefined && things.has("kept")) {
+			for (const path of copies) this.files.coming.leaves(project, path);
 			this.outside.setKept(project, pack, got.kept);
 			// The pages show the bin: they ask for it again.
 			if (pack === "media") this.rooms.tell?.(project, { e: "files" });
@@ -3494,7 +3496,6 @@ export class Agents {
 		}
 		if (out.length) {
 			// What was heard in a file goes with it, and its copy in the project's folder.
-			const copies = [got.copy, ...(got.drops ?? [])].filter(Boolean);
 			for (const id of out) step?.worded?.delete(id);
 			const go = () => {
 				// In one step another file may have come under the same name since, with its own words, or the same one again.

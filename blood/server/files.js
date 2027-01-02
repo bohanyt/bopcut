@@ -539,6 +539,8 @@ export class Files {
 	/** Takes a copy away again. Only what lies in the project's own folder goes. */
 	async drop(project, path) {
 		const real = await realpath(path).catch(() => null);
+		// Somebody else took it away before.
+		if (!real && !existsSync(path) && resolve(path) === resolve(this.outside.copies(project), basename(path))) this.coming.ends(project, basename(path));
 		if (!real || !below(await this.own(project), real)) return;
 		await this.#away(project, real);
 	}

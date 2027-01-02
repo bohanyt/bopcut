@@ -5,15 +5,17 @@
 //   kept/media.json.PID-N.new, lock-N.PID-….new    a small file that had not got its name yet
 //   media/.sent-PID-HOST-….part                    a file that was being sent or made
 //   media/.coming-PID-HOST-NAME.part               empty. NAME lies in the folder already and is not in the list of the
-//                                                  files yet: whoever brought it in had no answer, and brings it again
+//                                                  files yet: whoever brought it in had no answer, and brings it again.
+//                                                  Or it is not in the list any more, and was about to be taken away
 //
 // A process number may belong to another program by now. Then it stays until a later start. HOST stands for the computer:
 // in a folder that two of them share, as on a network drive or in one that is synchronised, nobody here can ask whether
 // a process of the other one is there. What is not of this computer stays.
 
 import { createHash } from "node:crypto";
-import { rmSync } from "node:fs";
+import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import { thisProcess } from "./lock.js";
 
 const DRAFT = /\.(\d+)-[0-9a-z]+\.new$/;
@@ -76,6 +78,19 @@ export class Coming {
 		if (!this.#marks.has(project)) this.#marks.set(project, new Set());
 		this.#marks.get(project).add(name);
 		await writeFile(this.#markOf(project, name), "").catch(() => {});
+	}
+
+	/** Before the list lets go of a file that goes too: what is not in it then is taken away, by the next server if not by this one. */
+	leaves(project, path) {
+		const name = basename(path);
+		try {
+			if (!existsSync(path) || realpathSync(dirname(path)) !== realpathSync(this.outside.copies(project))) return;
+			if (!this.#marks.has(project)) this.#marks.set(project, new Set());
+			this.#marks.get(project).add(name);
+			writeFileSync(this.#markOf(project, name), "");
+		} catch {
+			// The list can't be written either then.
+		}
 	}
 
 	/** It is in the list, or gone again. */
