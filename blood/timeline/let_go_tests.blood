@@ -5,7 +5,7 @@ priv const FULL: str = "text t: w 0-5\ngraphic g: z 0-5\nvideo v: p 1-2\nmain m:
 
 priv fn let_it_go(content: project.Content, from: f64, to: f64, over: str) -> str needs { std.test.Asserts } fails { Refusal, project.Refused } {
     let s = scene_of(FULL)
-    look(after(s, let_go(s, steady(), mut fresh(), project.Clip { id: "", content, start: sec(from), duration: sec(to - from) }, over)?)?)
+    look(after(s, let_go(s, steady(), mut fresh(), project.Clip { id: "", content: content.clone(), start: sec(from), duration: sec(to - from) }, over)?)?)
 }
 
 test "a picture that is let go on a clip gets a track next to that one, below captions and titles" {

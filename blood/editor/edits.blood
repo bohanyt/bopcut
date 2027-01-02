@@ -769,7 +769,8 @@ priv fn Editor.put_aimed(mut s: Editor, to: u64, label: str, clips: Vec<project.
     let new: Vec<str> = []
     let at = w.at
     let track = w.track.clone()
-    let _ = s.put(scene, s.begun_with(to, clips)) catch { why => { s.drop_step(); fail why } }
+    let begun = s.begun_with(to, clips)
+    let _ = s.put(scene, move begun) catch { why => { s.drop_step(); fail why } }
     for c in clips {
         let sounds = c.content is .Sound(_)
         let one = c.clone()
@@ -885,6 +886,7 @@ priv fn Editor.place_drop(mut s: Editor, drop: u64) {
     for c in clips { at = std.num.min(at, s.begins_at(to, c, at)) }
     let edits = timeline.add_all(s.work.project.scenes[to], timeline.How.of(s.work.project), mut s.ids, clips, time(at)) catch { why => { s.note = why.message(); return } }
     let new = timeline.new_clips(edits)
-    edits.append_move(s.begun_with(to, clips))
+    let begun = s.begun_with(to, clips)
+    edits.append_move(move begun)
     s.put_there(to, label, move edits, move new, move note)
 }

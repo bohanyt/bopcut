@@ -16,7 +16,7 @@ pub fn let_go(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip,
         clip.start = clip.start.max(tempo.Time.ZERO)
         to = if w.order.find_index({ row => w.rows[row].id == over }) is .Some(held) { beside(s, w, clip, held) } else { on_top(s, w, clip) }
     }
-    add(s, how, mut ids, move clip, move to)?
+    add(s, how, mut ids, move clip, to)?
 }
 
 priv fn has_room(s: project.Scene, w: Work, row: u64, c: project.Clip) -> bool { !w.rows[row].locked && !is_unseen(s, w.rows[row]) && is_free(w, row, c.start, c.end()) }
