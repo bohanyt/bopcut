@@ -18,3 +18,4 @@ green subject menu 11s
 green scripts 56s
 green subject daily-film 96s
 green subject arrivals 7s
+green subject both 32s
