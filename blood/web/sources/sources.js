@@ -36,6 +36,8 @@ export class Sources {
 	#exact;
 	/** Goes up when something has arrived. */
 	#arrived = 0;
+	/** The same without frames of videos and what 3D waits for: what is painted once goes by it. */
+	#stills = 0;
 	#luts = new Map();
 	#blocks = new Map();
 	#waits = new Set();
@@ -61,20 +63,26 @@ export class Sources {
 		this.#exact = exact;
 		this.#near = near;
 		const more = { address: this.#address, changed: this.#changed };
-		this.texts = new Texts(more);
-		this.graphics = new Graphics(more);
+		const still = { address: this.#address, changed: () => this.#stillCame() };
+		this.texts = new Texts(still);
+		this.graphics = new Graphics(still);
 		this.emoji = new Emoji();
-		this.pictures = new Pictures({ ...more, most: photoBytes });
+		this.pictures = new Pictures({ ...still, most: photoBytes });
 		this.videos = new Videos({ ...more, exact, small: (source, most, keep) => this.player?.small(source, most, keep) ?? null });
 		this.cutouts = new Cutouts({ videos: this.videos, pictures: this.pictures, exact });
 		/** The sources of a frame that shows soon. */
 		this.soon = new Soon(this, isSolid);
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
 		const standing = (read, frame) => this.texts.standing(read, frame);
-		this.threeD = space?.({ ...more, exact, flat, standing, soon: this.soon, arrived: () => this.#arrived }) ?? null;
+		this.threeD = space?.({ ...more, exact, flat, standing, soon: this.soon, arrived: (isStill) => (isStill ? this.#stills : this.#arrived) }) ?? null;
 		for (const one of [this.texts, this.graphics, this.emoji, this.videos, this.threeD]) if (one) one.firsts = this.firsts;
 		// The player calls these by themselves.
 		for (const name of ["begin", "layer", "cutout", "plate", "picture", "lut", "space", "hasLetters"]) this[name] = this[name].bind(this);
+	}
+
+	#stillCame() {
+		this.#stills++;
+		this.#changed();
 	}
 
 	begin() {
@@ -202,7 +210,7 @@ export class Sources {
 				const response = await fetch(address);
 				if (!response.ok) throw Error(`the server answers ${response.status}`);
 				this.#luts.set(name, await response.text());
-				this.#changed();
+				this.#stillCame();
 			} catch (e) {
 				this.#note(name, `This colour table cannot be read: ${e?.message ?? e}.`);
 			}

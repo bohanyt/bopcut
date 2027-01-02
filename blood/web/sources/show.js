@@ -5,6 +5,7 @@ import { isProgram, Plain } from "../player/plain.js";
 import { Player } from "../player/player.js";
 import { Ahead } from "./ahead.js";
 import { breaks } from "./breaks.js";
+import { Chase } from "./chase.js";
 import { exportFilm } from "./export.js";
 import { savedFrame } from "./frame.js";
 import { exportGif } from "./gif.js";
@@ -209,6 +210,15 @@ export class Show {
 	#rests = 0;
 	#calms = 0;
 	#stale = true;
+	/** Draws a paused film when the card has time for it: see chase.js. */
+	#chase = new Chase({ draw: () => this.#catchUp(), queue: () => this.#device.queue });
+	/** Another moment was asked for, and its picture is not drawn yet. */
+	#isMoved = false;
+	/** It goes on moving: a picture was drawn since it stood last. */
+	#goesOn = false;
+	/** The second whose picture the canvas has, and whether that one is without its motion blur. */
+	#shown = 0;
+	#isBrief = false;
 	#noted = 0;
 	#isClosed = false;
 	#quality;
@@ -245,6 +255,7 @@ export class Show {
 
 	#use(device) {
 		this.#device = device;
+		this.#chase.anew();
 		this.#context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: "opaque" });
 		const { width, height } = this.#canvas;
 		if (this.#player) this.#player.rebuild(device);
@@ -294,6 +305,11 @@ export class Show {
 		return this.#playing !== 0;
 	}
 
+	/** The second whose picture the canvas has: another one than `time` while a new picture is on its way. */
+	get shown() {
+		return this.#shown;
+	}
+
 	/** What is not as it should be, in plain words: `{ name, problem }`. */
 	get notes() {
 		return [...this.#sources.notes, ...this.#mix.notes];
@@ -303,6 +319,12 @@ export class Show {
 	get stats() {
 		const { pictures, videos } = this.#sources;
 		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late, standIns: this.#sources.stood, firsts: [...this.#sources.firsts, ...this.#player.drawer.firsts], photos: pictures.count, photoBytes: pictures.bytes, decoders: videos.stats.open, videoFiles: videos.files, soundFiles: this.#mix.files };
+	}
+
+	/** For who looks into a picture that does not come: what it still waits for, and what each decoder is at. */
+	get waits() {
+		const { pace } = this.#sources.videos;
+		return { time: this.#seconds, shown: this.#shown, isStale: this.#stale, isBrief: this.#isBrief, pace, left: { ...this.#player.left }, isWaiting: this.#sources.waiting, chase: this.#chase.state, videos: this.#sources.videos.state() };
 	}
 
 	/** Writes down the `most` slowest pictures while it plays, and what was made for each, in `measured`: see slowest.js. 0 ends it. */
@@ -354,17 +376,46 @@ export class Show {
 
 	/** Shows the picture of a second. While it plays, it goes on from there. */
 	at(seconds) {
+		if (this.#goTo(seconds)) return;
+		this.#draw();
+		this.#calm();
+	}
+
+	/**
+	 * The same for who says one moment after another, as a key that is held and a playhead that is pulled do. `time` is the
+	 * newest at once; its picture comes when the one before is done, and of those in between none is begun.
+	 */
+	follow(seconds) {
+		if (this.#goTo(seconds)) return;
+		this.#isMoved = true;
+		this.#chase.ask();
+	}
+
+	/** True when it plays, and goes on from there by itself. */
+	#goTo(seconds) {
 		// Where it was stopped, what stands in for a late video goes on until that is there. Anywhere else only the video shows.
 		const isSame = tickOf(this.#film, seconds) === tickOf(this.#film, this.#seconds);
 		if (!isSame && !(this.#justStopped && Math.abs(momentOf(seconds) - this.#seconds) < STOPPED)) this.#sources.standsIn = false;
 		this.#justStopped = false;
 		this.#seconds = momentOf(seconds);
 		if (this.#playing) this.play(this.#seconds).catch(() => {});
-		else {
-			this.#pace("jump");
-			this.#draw();
-			this.#calm();
-		}
+		else this.#pace("jump");
+		return this.playing;
+	}
+
+	/** Draws what was asked for last. */
+	#catchUp() {
+		if (this.#isClosed || this.playing) return null;
+		const isMoving = this.#sources.videos.pace === "jump";
+		// Where a whole picture is slow one on the way has no motion blur: that would be seen for a moment, and hold up the next one.
+		// The first one is whole, for it can be the only one.
+		this.#player.isBrief = isMoving && this.#goesOn && this.#chase.isSlow;
+		const isDrawn = this.#draw(this.#stale);
+		this.#player.isBrief = false;
+		this.#goesOn = isMoving;
+		if (isMoving && this.#isMoved) this.#calm();
+		this.#isMoved = false;
+		return isDrawn ? (this.#isBrief ? "brief" : "whole") : null;
 	}
 
 	/**
@@ -381,12 +432,14 @@ export class Show {
 		clearTimeout(this.#calms);
 		const { videos } = this.#sources;
 		videos.pace = name;
-		if (!this.#isClosed && name === "still" && videos.hasLight) this.#again();
+		if (name !== "jump") this.#goesOn = false;
+		if (!this.#isClosed && name === "still" && (videos.hasLight || this.#isBrief)) this.#again();
 	}
 
 	/** Plays from a second on, else from where it stands, `speed` times as fast (1, 2 or 4). Resolves when the sound starts. */
 	async play(seconds = this.time, speed = this.#speed) {
 		const run = ++this.#runs;
+		this.#chase.forget();
 		this.#mix.stop();
 		this.#speed = speed;
 		this.#playing = run;
@@ -471,6 +524,13 @@ export class Show {
 		this.#ahead.anew();
 		this.#look(this.#seconds);
 		this.#mix.changed();
+	}
+
+	/** The same where it can change many times in a row, as with a key that is held: only the last of it is drawn. */
+	changedAgain() {
+		if (this.#playing) return this.changed();
+		this.#sources.standsIn = false;
+		this.#again();
 	}
 
 	/** The open 3D scene is seen from there in place of through its camera, in this canvas only: see README.md. */
@@ -641,6 +701,7 @@ export class Show {
 		this.#isClosed = true;
 		this.stop();
 		cancelAnimationFrame(this.#wants);
+		this.#chase.close();
 		clearTimeout(this.#calms);
 		clearTimeout(this.#rests);
 		this.#mix.close();
@@ -656,7 +717,9 @@ export class Show {
 	/** The same moment once more, with what has arrived: at the next picture of the screen, however much came. */
 	#again() {
 		this.#stale = true;
-		if (!this.#wants && !this.#isClosed)
+		if (this.#isClosed) return;
+		if (!this.playing) return this.#chase.ask();
+		if (!this.#wants)
 			this.#wants = requestAnimationFrame(() => {
 				this.#wants = 0;
 				if (this.#stale) this.#draw(true);
@@ -675,6 +738,7 @@ export class Show {
 			this.#lookAnew();
 		}
 		const ticks = tickOf(film, this.#seconds);
+		this.#shown = this.#seconds;
 		// The screen has more pictures than the film: for the same one nothing is asked.
 		if (ticks === this.#ticks && !always && !this.#stale) return false;
 		const began = this.#slowest ? performance.now() : 0;
@@ -693,6 +757,7 @@ export class Show {
 			}
 		}
 		this.#stale = false;
+		this.#isBrief = this.#player.isBrief;
 		this.#player.again(this.#context.getCurrentTexture());
 		this.#slowest?.drew(performance.now() - began, [...this.#sources.firsts, ...this.#player.drawer.firsts]);
 		this.#told({ kind: "picture", seconds: this.#seconds });

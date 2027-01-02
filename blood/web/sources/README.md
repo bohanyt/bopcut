@@ -24,6 +24,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `breaks.js` | Breaks in long work, so that the computer stays usable |
 | `look.js` | `lookThrough`: a finished file beside its timeline |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
+| `chase.js` | draws a paused film whose playhead moves faster than its pictures come |
 | `ahead.js`, `cast.js`, `soon.js`, `early.js` | gets ready what shows soon: when, what is new in a frame, its sources, what was painted early |
 | `rooms.js` | the rooms in the module's memory that frames and sounds are written into |
 | `slowest.js` | the slowest pictures while a film plays, and what had to be made in each |
@@ -53,9 +54,11 @@ show.close();
 | `use(device)` | Goes on with the page's next device after its own was lost |
 | `resize(width, height)` | Sets the canvas and draws again. Keep the shape of the film. Fewer pixels are quicker: texts are painted for the size they are seen at |
 | `at(seconds)` | Shows that moment at once with what is there. What is still on its way comes into the picture when it arrives; nothing has to be called again. While playing it goes on from there |
+| `follow(seconds)` | The same for who says one moment after another: see "A playhead that moves" |
 | `play(seconds)` | Plays, with the clock of the sound leading the picture. Resolves when the sound starts. Fails when the browser wants a click first |
 | `stop()` | Stops picture and sound at once. Answers the second |
 | `changed()` | Asks the film for its picture and sounds once more. Call it after every change of the project; it costs one frame. Sound that is already on its way is mixed anew |
+| `changedAgain()` | The same where it can change many times in a row, as with a key that is held: only the last of it is drawn |
 | `forget(name)` | A file has other bytes or is back: it is read again |
 | `lookFrom(camera)` | The open 3D scene is seen from there in place of through its camera, in this canvas only: `still`, `save` and `export` never are. `camera` as `cameraOf` in `web/space/scene.js` answers one; `null` goes back |
 | `textSizes([clip, …])` | How large texts stand in the picture that is shown now, such as for lining them up: `{ clip: [width, height] }`, in pixels of the frame before the clip's own scale. It is the block of letters, or its box when it has one, without outline and shadow, and all of it also while its letters are still coming. A clip that is not in the picture is left out. When a font arrives sizes change: ask again after `"picture"` |
@@ -67,7 +70,7 @@ show.close();
 | `export(…)` | See below |
 | `close()` | Lets go of everything. Not of a `device` or a `film` you gave |
 
-`show.time`, `show.playing`, `show.notes`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, sound effects that could not be loaded, kinds that are not drawn. Show them; the film goes on without those parts.
+`show.time`, `show.playing`, `show.shown`, `show.notes`. `shown` is the second of the picture that the canvas has: with `follow` it can be behind `time`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, sound effects that could not be loaded, kinds that are not drawn. Show them; the film goes on without those parts.
 
 `told({ kind })` is called when something happened by itself: `"picture"` with its `seconds` each time the canvas has a new picture, so also when something arrived, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again, or the device the page gave is gone.
 
@@ -76,6 +79,12 @@ show.close();
 `show.quality = "full"`, `"half"`, `"quarter"` or `"automatic"`; `QUALITIES` is the list. It is a setting of the page and stands in no project. `half` draws half the width and half the height. **Give the canvas its size on the page with CSS** and tell `resize` the pixels there is room for, as always: `show` sets `canvas.width` and `canvas.height` to its share of them, and the browser stretches the picture. Texts, boxes and `textSizes` stay where they are. `still`, `save` and `export` are full whatever is set. With `weak` given to `open`, for a phone, `automatic` begins at half while it plays, and takes more when that went well for a while.
 
 `automatic` is full while it stands still. While it plays it goes a step down when more than one picture in eight is missing over 0.7 seconds, and a step up again after 4 smooth seconds; when that was too much, it waits twice as long before the next try, up to a minute. A step down that did not bring the pictures at least 15 % sooner is taken back, and none is tried for 5 seconds, then 10, up to a minute; and no step leaves less than 50,000 points, which are never what is slow. The next play begins with the step the last one ended with. `show.share` is what is drawn now: 1, 0.5 or 0.25.
+
+### A playhead that moves
+
+A key that is held and a playhead that is pulled ask for more pictures than a slow computer draws. `follow(seconds)` only writes down the newest place (`time` is that at once); `chase.js` draws it with the next frame of the screen, and not before the card is done with the picture before. So nothing queues up, and of the places in between none is begun. A picture that takes the page more than 8 ms is drawn after that frame of the screen, so that the time and the playhead are seen first.
+
+Where a whole picture takes more than 40 ms with the card, those on the way have no motion blur, which can be 32 pictures of a 3D scene for one. The first one is whole, as it may be the only one. 200 ms after the last one it is drawn whole. Everything else is the same, and so is its size: texts and flat clips of a 3D scene are painted for the size they are seen at, and another one would have all of them painted anew. `at` draws at once and whole, as it always did; `still`, `save` and `export` know nothing of this.
 
 ### What is got ready
 
@@ -198,7 +207,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 - `address(kind, name)`, as above, and `changed()`: call it when something arrived and the same moment looks different now.
 - `exact`: true for a still or an export. Then answer nothing until everything of the moment is there.
-- `arrived()`: a number that is another one when a picture, a font or a file has come: a flat clip whose settings are the same can look different then.
+- `arrived(isStill)`: a number that is another one when a picture, a font, a file or a frame of a video has come: a flat clip whose settings are the same can look different then. `isStill`: for a picture or a text by itself, which no frame of a video changes.
 - `soon`: what `soonLayer` and `soonSpace` ask for the flat clips of a space that shows soon: see `soon.js`.
 - `standing(layer, frame)`: where the letters of a text stand, for one with a thickness: see `Texts.standing` in `text.js`.
 - `flat(layer, frame, scale, keep)`: the picture of a flat clip in the space (video, text, sticker, compound clip) with its effects and masks: `{ texture, width, height }`, or nothing yet. `width` and `height` are how large it stands, in pixels of the frame, with its `scale x` and `scale y` in it and the room a glow takes. Place, turns, opacity and mirroring (a scale below 0) are yours. `scale` is how many pixels you want for one of the frame. Hand the last answer in as `keep`, one for each layer and frame: its texture is used again, or destroyed and replaced. Destroy it when the clip is gone.

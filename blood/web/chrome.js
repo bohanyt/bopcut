@@ -14,6 +14,7 @@ import { binHead, isList } from "./bin-head.js";
 import { chrome, inject, keepSettings, onFrame, report, send, wake } from "./bridge.js";
 import { exportDialog, exported, onExport } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
+import { goesQuick } from "./quick.js";
 import { levels } from "./levels.js";
 import { awayCard } from "./away.js";
 import { likeDialog } from "./like.js";
@@ -427,11 +428,12 @@ export function showPageChrome(surface, player, recordKey) {
 	onFrame(({ state, surfaces }) => {
 		corner = surface.getBoundingClientRect();
 		let changed = state.chrome !== seen;
-		if (!state.playing) rest = "";
+		const runs = state.playing || goesQuick();
+		if (!runs) rest = "";
 		if (changed) {
 			seen = state.chrome;
 			const laid = chrome();
-			if (laid && state.playing && onlyTime(laid)) changed = false;
+			if (laid && runs && onlyTime(laid)) changed = false;
 			else if (laid) show(laid);
 		}
 		const slot = (id) => surfaces.find((slot) => slot.slotId === id);

@@ -77,21 +77,27 @@ const of = (tree, file) => import(`${trees[tree]}/${file}`);
 let [show, film, told] = [null, null, () => {}];
 /** Who draws 3D for `show`. */
 let space = null;
+/** When the last picture was drawn: what comes late to a film that stands is drawn once the card is done with the one before. */
+let drawn = 0;
 /** Waits until the picture that stands is whole. A space shows without a model that is on its way, and nothing is missing then: so that is asked for too, and for two looks one after the other. */
 const whole = async () => {
 	const until = performance.now() + 20000;
 	for (let looks = 0; looks < 2 && performance.now() < until; ) {
 		await pause(250);
 		const { sources, spaces } = show.stats.left;
-		looks = sources || spaces || space?.waiting ? 0 : looks + 1;
+		looks = sources || spaces || space?.waiting || performance.now() - drawn < 250 ? 0 : looks + 1;
 	}
 };
+function hears(one) {
+	if (one.kind === "picture") drawn = performance.now();
+	told(one);
+}
 report.open = async ({ tree = "now", text, files }) => {
 	show?.close();
 	film?.close();
 	const [{ openFilm, Show }, { space3d }] = await Promise.all([of(tree, "sources/show.js"), of(tree, "space/source.js")]);
 	film = openFilm(instance.exports, text, { files });
-	show = await Show.open({ canvas, film, address, space: (given) => (space = space3d(given)), told: (one) => told(one) });
+	show = await Show.open({ canvas, film, address, space: (given) => (space = space3d(given)), told: (one) => hears(one) });
 };
 
 /** Plays a part at its own speed or another: the longest waits for a picture of the screen, and what was counted up to each picture of the film. */

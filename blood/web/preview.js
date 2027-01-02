@@ -141,6 +141,9 @@ export function addPreview(surface) {
 		get picture() {
 			return view.picture;
 		},
+		get waits() {
+			return view.waits ?? null;
+		},
 		get sounds() {
 			return view.sounds;
 		},

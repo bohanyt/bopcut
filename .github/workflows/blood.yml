@@ -210,7 +210,7 @@ jobs:
           - part: upright
             subjects: upright together-film from-link titles
           - part: alone
-            subjects: alone kept kept-list
+            subjects: alone kept kept-list scrub
           - part: website
             subjects: visitor large
           - part: newcomer
