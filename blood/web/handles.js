@@ -249,7 +249,11 @@ export function showHandles(surface, player) {
 		before = counts ? { x: event.clientX, y: event.clientY, at: event.timeStamp } : null;
 		if (!counts || !isSecond) return;
 		const kind = kindOf(was.ids[0]);
-		if (kind === "text") openWords(undefined, before);
+		if (kind === "text") {
+			// One of a group is meant alone.
+			if (where().picked?.length > 1) send({ kind: "alone", clip: was.ids[0] });
+			openWords(undefined, before);
+		}
 		else if (kind === "scene") openField(placeOf(was.ids[0]), at(event));
 	});
 	function giveUp() {
