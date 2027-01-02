@@ -288,6 +288,7 @@ export function habits(day) {
 		async playing() {
 			await go(0);
 			await key("Escape");
+			const was = await text();
 			const before = (await main()).length;
 			await key("Space");
 			for (let i = 0; i < 3; i++) {
@@ -301,8 +302,9 @@ export function habits(day) {
 			await wait(600);
 			const cuts = (await main()).length - before;
 			if (!cuts) throw Error("no cut was made while it played");
-			for (let i = 0; i < cuts; i++) await does("Control+z");
-			if ((await main()).length !== before) throw Error("the cuts are not taken back");
+			// A press on a cut of the main track may cut only what lies above it: that is a step too.
+			for (let i = 0; i < 3 && plain(await text()) !== plain(was); i++) await does("Control+z");
+			same(was, await text(), "after the cuts are taken back");
 			return `${cuts} cuts while it played`;
 		},
 		/** Everything after the playhead is taken and moved on by frames. */
