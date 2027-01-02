@@ -61,7 +61,8 @@ export function openGroup(menu, button) {
 		one.hidden = true;
 		one.previousElementSibling.ariaExpanded = "false";
 	}
-	if (!isGroup(button)) return null;
+	// The pointer rested on a line of a menu that is another one by now.
+	if (!isGroup(button) || button.parentNode !== menu) return null;
 	const beside = button.nextElementSibling;
 	button.ariaExpanded = "true";
 	beside.hidden = false;
