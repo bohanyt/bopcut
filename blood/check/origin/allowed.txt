@@ -6,6 +6,7 @@
 
 # Words every editor has for these actions and things. One word cannot be anybody's.
 text Split
+text Shift
 text Delete
 text Rename
 text Undo
