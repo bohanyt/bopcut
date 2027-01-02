@@ -15,3 +15,5 @@ green subject menu 11s
 green subject chrome 12s
 green subject daily 30s
 green subject shots 29s
+green subject styles 42s
+green scripts 75s
