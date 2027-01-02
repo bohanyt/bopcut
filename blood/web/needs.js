@@ -453,8 +453,23 @@ function trackOf(key) {
 	return [id, nth ? { "sound.track": Number(nth) } : {}];
 }
 
+/** What was listened to, by file and parts: an hour takes the better part of a minute. So many are kept. */
+const louds = new Map();
+const LOUDS = 12;
+
 /** How loud a file is (sound/loud.js), and only `parts` of it when they are given, `[from, to]` in seconds. */
-async function loudOf(key, parts, { signal, progress }) {
+async function loudOf(key, parts, how) {
+	const name = JSON.stringify([media.get(trackOf(key)[0])?.url, key, parts ?? null]);
+	const known = louds.get(name);
+	if (known) return known;
+	const loud = await listened(key, parts, how);
+	if (how.signal?.aborted) return loud;
+	louds.set(name, loud);
+	if (louds.size > LOUDS) louds.delete(louds.keys().next().value);
+	return loud;
+}
+
+async function listened(key, parts, { signal, progress }) {
 	const [{ Loudly, soundless }, { each }] = await Promise.all([import("./sound/loud.js"), import("./sound/measure.js")]);
 	const [id, settings] = trackOf(key);
 	const file = media.get(id);

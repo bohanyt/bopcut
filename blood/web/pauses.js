@@ -107,7 +107,9 @@ export async function openPauses(got, goOn, listen) {
 			}
 			if (stop.signal.aborted) return;
 		}
-		known = await givenBy(name, fields, () => !stop.signal.aborted);
+		// What was heard here the server does not listen to once more. Of the rest it says how far it is.
+		const far = (part) => (line.textContent = `${say("Listening", "Mendengarkan")}${part ? ` ${Math.floor(part * 100)}%` : ""}`);
+		known = await givenBy(name, files.length ? { ...fields, loud } : fields, () => !stop.signal.aborted, far);
 		if (stop.signal.aborted) return;
 		// What the server knows of files that were not listened to now stays.
 		if (files.length) fields.loud = known.fields.loud = { ...known.fields.loud, ...loud };

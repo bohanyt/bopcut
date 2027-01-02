@@ -2143,7 +2143,7 @@ export class Agents {
 			if (!ids.includes(file.id) || (file.kind !== "video" && file.kind !== "audio") || file.audio === 0 || this.outside.loud(project, file.id)) continue;
 			const path = typeof file.path === "string" ? await this.files.find(project, file.path).catch(() => null) : null;
 			if (!path) continue;
-			const loud = await this.#inTime(`loud ${project} ${path}`, until, (how) => this.loud(path, how), { holds: 60000, says: "being measured" });
+			const loud = await this.#inTime(`loud ${project} ${path}`, until, (how) => this.loud(path, { ...how, seconds: file.duration }), { holds: 60000, says: "being measured" });
 			this.outside.setLoud(project, file.id, loud);
 		}
 	}
@@ -2444,7 +2444,7 @@ export class Agents {
 			}
 			if ((things.has("loud") || things.has("chat")) && !ONLY_KNOWN.has(full)) {
 				const files = this.#soundsIn(seat, full, op);
-				const works = [things.has("loud") && op.loud === undefined && this.#measured(project, files, until), things.has("chat") && this.#chatted(project, files, until)];
+				const works = [things.has("loud") && this.#measured(project, files.filter((id) => !(op.loud && Object.hasOwn(op.loud, id))), until), things.has("chat") && this.#chatted(project, files, until)];
 				// Both go on at the same time. Without them the package goes by the words alone, and says so.
 				for (const { reason } of await Promise.allSettled(works)) if (reason && (reason.name !== "Refusal" || reason.fetching)) throw reason;
 			}
