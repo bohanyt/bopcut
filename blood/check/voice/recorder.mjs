@@ -512,6 +512,11 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const second = bench({ keep: new Keeper({ store, locks: null, quick }) });
 	await second.recorder.look();
 	same("opened again the take is there", second.is, "recovery before");
+	await second.press("discard");
+	same("thrown away it lies aside, its end too, and the quick place is free", [second.is, written.size, disk.takes.size], ["idle", 0, 1]);
+	const [{ id }] = await second.recorder.aside();
+	check("it comes back", await second.recorder.putBack(id));
+	same("and is asked about again", second.is, "recovery before");
 	await second.press("retry");
 	same("with its end", Math.round(second.sent.length * 10) / 10, 3.3);
 	same("and then nothing of it stays", [written.size, disk.takes.size, disk.pieces.size], [0, 0, 0]);
