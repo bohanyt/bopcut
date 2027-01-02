@@ -285,7 +285,8 @@ export function parts(day) {
 		},
 		/** A clip is locked, and what is refused then is said in the person's words. */
 		async locked() {
-			const one = any((await main()).filter(({ duration }) => duration > S / 2));
+			const all = await main();
+			const one = any(all.filter(({ duration }) => duration > S / 2)) ?? all.toSorted((a, b) => b.duration - a.duration)[0];
 			const { place } = await pick(one);
 			await page.mouse.click(...place, { button: "right" });
 			await press(t("Lock", "Kunci"), "#menu");
@@ -372,7 +373,7 @@ export function parts(day) {
 			const list = await main();
 			// The person's is long enough to be hit, and the one of the AI to be cut.
 			const theirs = list.slice(3).toSorted((a, b) => b.duration - a.duration)[0];
-			const mine = list.slice(1).find(({ id, duration }) => id !== theirs.id && duration > S / 2);
+			const mine = list.slice(1).filter(({ id }) => id !== theirs.id).toSorted((a, b) => (b.duration > S / 2) - (a.duration > S / 2))[0];
 			const middle = (theirs.startTime + theirs.duration / 2) / S;
 			const text = `AI ${Math.floor(chance() * 1000)}`;
 			const last = await length();

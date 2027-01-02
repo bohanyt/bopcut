@@ -88,6 +88,8 @@ const context = await browserOf();
 /** What the pages said that is an error. While the server is away they may say that they can't reach it. */
 let wrong = [];
 let isAway = false;
+/** The browser may tell of a read that was cut off when the server is back already. */
+let backSince = 0;
 const AWAY = /ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_INCOMPLETE_CHUNKED|ERR_CONTENT_LENGTH_MISMATCH|ERR_SOCKET_NOT_CONNECTED|ERR_ABORTED|WebSocket connection|Failed to fetch|NetworkError/;
 function listenTo(page) {
 	page.on("pageerror", (error) => (isAway && AWAY.test(String(error))) || wrong.push(String(error.stack ?? error).split("\n").slice(0, 3).join(" ")));
@@ -95,7 +97,7 @@ function listenTo(page) {
 		// Without a card nothing is drawn, and no picture of such a day proves anything.
 		if (line.text().startsWith("No other graphics card")) wrong.push(line.text());
 		const text = `${line.text()} ${line.location().url ?? ""}`.slice(0, 300);
-		if (line.type() === "error" && !(isAway && AWAY.test(text))) wrong.push(text);
+		if (line.type() === "error" && !((isAway || Date.now() - backSince < 5000) && AWAY.test(text))) wrong.push(text);
 	});
 	page.on("crash", () => wrong.push("the page crashed"));
 }
@@ -142,6 +144,8 @@ const address = () => `${at}/web/?shared=${day.id}`;
 const plain = (text) =>
 	JSON.stringify(JSON.parse(text), (name, value) => {
 		if (name === "metadata") return { ...value, duration: 0, updatedAt: 0 };
+		// A note that comes back where another writer put one meanwhile stands behind that in the list, and where it was in the film.
+		if (name === "bookmarks") value = value?.toSorted((a, b) => a.time - b.time || String(a.id).localeCompare(String(b.id)));
 		if (!value || typeof value !== "object" || Array.isArray(value)) return value;
 		return Object.fromEntries(Object.keys(value).sort().filter((key) => !(key === "animations" && !Object.keys(value[key] ?? {}).length)).map((key) => [key, value[key]]));
 	});
@@ -215,6 +219,7 @@ Object.assign(day, {
 			await p.page.evaluate(() => window.editor.seat().settled());
 			await p.wait(300);
 			isAway = false;
+	backSince = Date.now();
 		},
 	},
 });
@@ -452,6 +457,7 @@ async function killed() {
 	await p.go(last * 0.9);
 	await p.whole();
 	isAway = false;
+	backSince = Date.now();
 	same(while_, await p.text(), "after the server came back");
 	if (!says) throw Error("nothing says that the server is gone");
 	if (english.length) throw Error(english.join("; "));
@@ -473,6 +479,7 @@ async function lookedWhileAway() {
 	await p.until(() => window.editor.seat().online, null, 30000);
 	await p.wait(500);
 	isAway = false;
+	backSince = Date.now();
 	const number = String(steps).padStart(2, "0");
 	const now = await stillsAt(moments, `${number}-back`);
 	await reopened();
@@ -493,6 +500,7 @@ async function heldWhileKilled() {
 	await p.page.mouse.up();
 	await p.wait(300);
 	isAway = false;
+	backSince = Date.now();
 	if ((await p.main()).length !== list.length) throw Error(`${(await p.main()).length} pieces after that, and ${list.length} before`);
 }
 
@@ -562,6 +570,7 @@ async function killedWhileFilesCome() {
 	await p.until(() => window.editor.seat().online, null, 30000);
 	await p.wait(1500);
 	isAway = false;
+	backSince = Date.now();
 	const files = async () => (await (await fetch(`${at}/media/${day.id}`)).json()).files.filter(({ name }) => name.startsWith("late"));
 	for (let i = 0; i < 3 && (await files()).length < 2; i++) {
 		await drop();
@@ -682,7 +691,7 @@ async function exported(number) {
 
 const DRESS = ["titles", "captions", "zoom", "three", "transition", "music", "photos", "phone", "sounds", "voice", "ai", "pieces", "nudges", "transition", "zoom", "titles"];
 const LATER = ["locked", "titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
-const HABITS = ["branch", "reload", "offline", "tabs", "speed", "freeze", "compound", "carry", "range", "recaption", "sound", "bin", "playing", "shove", "onPhone", "regret", "all", "square", "version", "pauses", "captionsAgain", "aiCut", "heldUndo", "small", "reverse", "oneFile"];
+const HABITS = ["branch", "reload", "offline", "tabs", "speed", "freeze", "compound", "carry", "range", "recaption", "sound", "bin", "playing", "shove", "onPhone", "regret", "all", "square", "version", "pauses", "captionsAgain", "aiCut", "heldUndo", "apartAgain", "far", "small", "reverse", "oneFile"];
 const SHORT_DAY = ["locked", "titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
 const beside = { undo: longUndone, kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
 

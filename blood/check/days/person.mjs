@@ -122,12 +122,12 @@ export function person(page, { tongue, pictures }) {
 					if (!one.ariaLabel.startsWith(`${clip.name}, `)) continue;
 					const span = /, ([\d:.]+) \D+ ([\d:.]+)/.exec(one.ariaLabel);
 					const { x, y, width, height } = one.getBoundingClientRect();
-					// The label has tenths, cut off.
-					const off = span ? Math.abs(at(span[1]) + 0.05 - clip.from) : 1e9;
+					// The label has tenths, cut off. Two very short ones can begin in the same one: then they end apart.
+					const off = span ? Math.max(Math.abs(at(span[1]) + 0.05 - clip.from), Math.abs(at(span[2]) + 0.05 - clip.to)) : 1e9;
 					if (!best || off < best.off) best = { x, y, width, height, off, says: one.ariaLabel };
 				}
 				return best;
-			}, { name: clip.name, from: clip.startTime / S });
+			}, { name: clip.name, from: clip.startTime / S, to: (clip.startTime + clip.duration) / S });
 			// Its middle has to be seen: below the ruler and above the lower edge.
 			const middle = found ? found.y + found.height / 2 : 0;
 			const hides = !found || found.off >= 0.06 ? null : middle < bar.y + bar.height + 46 ? -60 : middle > page.viewportSize().height - 26 ? 60 : 0;
@@ -140,7 +140,8 @@ export function person(page, { tongue, pictures }) {
 			if (found && found.off < 0.06 && found.width >= 14) {
 				const from = await page.evaluate(() => document.querySelector("#bar").getBoundingClientRect().x + 146);
 				const [left, right] = [Math.max(found.x, from), Math.min(found.x + found.width, page.viewportSize().width)];
-				const place = [left + Math.min(40, (right - left) / 2), found.y + found.height / 2];
+				// Its keyframes stand in its upper half, and a press on one is about that.
+				const place = [left + Math.min(40, (right - left) / 2), found.y + found.height * 0.7];
 				await page.mouse.click(...place, how);
 				await wait(80);
 				return { ...found, place };

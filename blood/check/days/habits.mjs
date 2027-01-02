@@ -42,7 +42,12 @@ export function habits(day) {
 		const [from, to] = [clip.trimStart / S, (clip.trimStart + clip.duration) / S];
 		return { ...clip, name: clip.caption.words.filter((one) => one.end > from && one.start < to).map((one) => one.text).join(" ") };
 	};
-	const long = async () => (await main()).filter(({ duration, locked, type }) => duration > S && !locked && type === "video");
+	/** Pieces worth doing something with: the long ones, and the longest when a film of many days has none left. */
+	const long = async () => {
+		const all = (await main()).filter(({ locked, type }) => !locked && type === "video");
+		const out = all.filter(({ duration }) => duration > S);
+		return out.length ? out : all.toSorted((a, b) => b.duration - a.duration).slice(0, 2);
+	};
 
 	return {
 		/** Many like to go back some steps and try something else. What they went back from is gone then, and the rest stays. */
@@ -157,6 +162,7 @@ export function habits(day) {
 			await wait(150);
 			const line = page.locator("#menu button", { hasText: t("Freeze frame", "Bekukan") }).first();
 			if (!(await line.isVisible())) return (await key("Escape"), "its button is elsewhere");
+			if (await line.evaluate((one) => one.disabled || one.ariaDisabled === "true")) return (await key("Escape"), "something else stands there");
 			await line.click();
 			await becomes("a frozen frame", (_, now) => now.length > all, 20000);
 			await oneStep(before, "a frozen frame");
@@ -284,17 +290,16 @@ export function habits(day) {
 			await key("Escape");
 			const before = (await main()).length;
 			await key("Space");
-			let cuts = 0;
 			for (let i = 0; i < 3; i++) {
-				await wait(700 + chance() * 500);
-				const was = (await main()).length;
+				await wait(900 + chance() * 500);
 				await key("Control+Shift+b");
-				await wait(200);
-				if ((await main()).length > was) cuts++;
 			}
 			const { playhead } = await p.report();
 			await key("Space");
 			if (!(playhead > S / 2)) throw Error(`the film stands at ${playhead / S} s`);
+			// A busy computer does the last one a moment later.
+			await wait(600);
+			const cuts = (await main()).length - before;
 			if (!cuts) throw Error("no cut was made while it played");
 			for (let i = 0; i < cuts; i++) await does("Control+z");
 			if ((await main()).length !== before) throw Error("the cuts are not taken back");
@@ -305,7 +310,10 @@ export function habits(day) {
 			const before = await text();
 			const loose = (await clips()).filter(({ type, caption, locked }) => type === "text" && !caption && !locked);
 			if (!loose.length) return "no text";
-			const one = any(loose);
+			// One that has room after it.
+			const all = await clips();
+			const one = any(loose.filter((text) => !all.some((next) => next.track === text.track && next.startTime >= end(text) && next.startTime < end(text) + S)));
+			if (!one) return "no text has room";
 			await pick(one);
 			await page.keyboard.down("Alt");
 			for (let i = 0; i < 12; i++) await page.keyboard.down("ArrowRight"), await wait(30);
@@ -329,6 +337,13 @@ export function habits(day) {
 				const now = await other.report();
 				// The piece under the playhead is tapped, and then the button.
 				const piece = (await main()).find((one) => one.startTime <= (now.playhead ?? 0) && end(one) > now.playhead);
+				// With many tracks the main one is below the edge.
+				const line = await other.page.locator("#surface").boundingBox();
+				for (let i = 0; i < 20 && !(await other.inView(piece.name)).some(({ y, height }) => height > 20 && y + height < other.page.viewportSize().height - 70); i++) {
+					await other.page.mouse.move(line.x + 200, other.page.viewportSize().height - 200);
+					await other.page.mouse.wheel(0, 60);
+					await wait(120);
+				}
 				const at = await other.page.evaluate(({ name, from }) => {
 					const starts = (one) => /, ([\d:.]+) /.exec(one.ariaLabel)[1].split(":").reduce((sum, part) => sum * 60 + Number(part), 0.05);
 					const all = [...document.querySelectorAll("#access button")].filter((one) => one.ariaLabel.startsWith(`${name}, `));
@@ -468,6 +483,65 @@ export function habits(day) {
 			if (now.filter(({ type }) => type === "video").length < before) throw Error("pieces are gone");
 			return `${done} of 60 texts`;
 		},
+		/** Two tabs lose the server, both go on with the same pieces, and it comes back: then both show one project. */
+		async apartAgain() {
+			const other = await day.another();
+			try {
+				const list = await long();
+				const both = any(list);
+				const mine = list.find(({ id }) => id !== both.id) ?? both;
+				await day.server.away();
+				const does2 = async (how) => {
+					const was = plain(await other.text());
+					await how();
+					for (let i = 0; i < 60 && plain(await other.text()) === was; i++) await wait(40);
+					if (plain(await other.text()) === was) throw Error("nothing happened in the second tab");
+				};
+				await other.page.bringToFront();
+				await does2(async () => (await other.pick(both), await other.key("Delete")));
+				await does2(async () => (await other.go(0.5), await other.key("m"), await other.key("Escape")));
+				await page.bringToFront();
+				await go((both.startTime + both.duration / 2) / S);
+				await does("Control+Shift+b", "a cut without the server");
+				await pick(mine);
+				await does("Control+d", "a copy without the server");
+				await day.server.back();
+				await other.page.waitForFunction(() => window.editor.seat().online, null, { timeout: 30000, polling: 50 });
+				for (const one of [other, p, other]) await one.page.evaluate(() => window.editor.seat().settled());
+				for (let i = 0; i < 50 && plain(await text()) !== plain(await other.text()); i++) await wait(100);
+				same(await text(), await other.text(), "two tabs that worked without the server");
+				await page.screenshot({ path: `${day.pictures}/${day.label()}-together.png` });
+				const now = plain(await text());
+				await key("Control+z");
+				await wait(500);
+				if (plain(await text()) === now) throw Error(`undo does nothing after that. The page says "${await p.note()}"`);
+				await p.page.evaluate(() => window.editor.seat().settled());
+				for (let i = 0; i < 50 && plain(await text()) !== plain(await other.text()); i++) await wait(100);
+				same(await text(), await other.text(), "two tabs after undo");
+			} finally {
+				await other.page.close();
+				await page.bringToFront();
+			}
+		},
+		/** All the way back to where the page was opened, and on to the end again. */
+		async far() {
+			const now = await text();
+			const press = async (keys) => {
+				let [was, count, same] = [await text(), 0, 0];
+				while (same < 4 && count < 400) {
+					await key(keys);
+					await wait(25);
+					const is = await text();
+					if (is === was) same++;
+					else [was, same] = [is, 0], count++;
+				}
+				return count;
+			};
+			const back = await press("Control+z");
+			const on = await press("Control+Shift+z");
+			day.same(now, await text(), `${back} steps back and ${on} on`);
+			return `${back} steps back and ${on} on`;
+		},
 		/** A held key goes back far, and a held key comes again. */
 		async heldUndo() {
 			const last = await length();
@@ -496,7 +570,7 @@ export function habits(day) {
 			try {
 				await wait(500);
 				await pick((await main())[1]);
-				await page.screenshot({ path: `${day.pictures}/${day.label()}-small.png` });
+				await page.screenshot({ path: `${day.pictures}/${day.label()}-in-a-small-window.png` });
 				const before = await text();
 				await does("Control+d", "a copy in a small window");
 				same(before, await does("Control+z"), "undo in a small window");
