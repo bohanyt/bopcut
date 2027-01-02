@@ -215,6 +215,8 @@ export default async function (first, check, { steps }) {
 				await slow.goto(address, { waitUntil: "commit" });
 				await slow.waitForTimeout(stops ? 2500 : 1500);
 				const line = slow.locator("#starting");
+				// It tries again by itself first.
+				if (stops) await line.filter({ hasText: "Muat ulang" }).waitFor({ timeout: 20000 });
 				if (!(await line.isVisible())) throw Error("the page is empty");
 				said.push(await line.textContent());
 				await slow.screenshot({ path: `${page.picture}-starting-${said.length}.png` });
@@ -224,6 +226,26 @@ export default async function (first, check, { steps }) {
 			}
 		}
 		equal(said.join("|"), "Starting the editor…|Menyiapkan editor…|Editornya tidak bisa dimuat. Muat ulang halamannya.", "what it says");
+	});
+	await check("when the editor is ended while a page loads, the page says so, and goes on by itself when it is there again", async () => {
+		const address = tab.url().split("?")[0];
+		const context = await tab.context().browser().newContext({ locale: "en-US" });
+		try {
+			for (const file of ["film.js", "editor.wasm"]) {
+				const one = await context.newPage();
+				let isAway = true;
+				// The page itself came before, and now nobody answers.
+				await one.route("**/*", (route) => (isAway && (route.request().url().endsWith(file) || one.hasFallen) ? ((one.hasFallen = true), route.abort()) : route.continue()));
+				await one.goto(address, { waitUntil: "commit" });
+				await one.locator("#starting", { hasText: "This page goes on when it does." }).waitFor({ timeout: 15000 });
+				await one.waitForTimeout(1500);
+				isAway = false;
+				await one.waitForFunction(() => window.editor?.report() && !document.getElementById("starting"), null, { timeout: 20000 });
+				await one.close();
+			}
+		} finally {
+			await context.close();
+		}
 	});
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();

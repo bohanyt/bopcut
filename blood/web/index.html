@@ -36,8 +36,20 @@
 		lang ||= navigator.languages.some((one) => one.startsWith("id")) || /^Asia\/(Jakarta|Pontianak|Makassar|Ujung_Pandang|Jayapura)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone) ? "id" : "en";
 		const say = (english, indonesian) => (line.textContent = lang === "id" ? indonesian : english);
 		say("Starting the editor…", "Menyiapkan editor…");
-		setTimeout(say, 15000, "Still starting. The first time takes longest.", "Masih disiapkan. Pertama kali memang paling lama.");
-		window.startingFailed = () => say("The editor could not be loaded. Reload the page.", "Editornya tidak bisa dimuat. Muat ulang halamannya.");
+		const long = setTimeout(say, 15000, "Still starting. The first time takes longest.", "Masih disiapkan. Pertama kali memang paling lama.");
+		// As when it was ended while the page loaded: the page comes again once somebody answers, but not for ever.
+		window.startingFailed = () => {
+			clearTimeout(long);
+			let tries = 3;
+			try {
+				tries = Number(sessionStorage.getItem("editor.starts"));
+				sessionStorage.setItem("editor.starts", tries + 1);
+			} catch {}
+			if (tries >= 3) return say("The editor could not be loaded. Reload the page.", "Editornya tidak bisa dimuat. Muat ulang halamannya.");
+			say("The editor does not answer. This page goes on when it does.", "Editornya tidak menjawab. Halaman ini lanjut begitu dijawab.");
+			const ask = () => fetch(location.href, { cache: "no-store" }).then(({ ok }) => (ok ? location.reload() : setTimeout(ask, 1000)), () => setTimeout(ask, 1000));
+			setTimeout(ask, 500);
+		};
 	}
 </script>
 <script type="module" src="main.js" onerror="startingFailed()"></script>

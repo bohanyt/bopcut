@@ -72,13 +72,22 @@ const firstFrame = new Promise((done) => onFrame(done));
 /** The line of index.html for the time before the first frame. */
 const started = () => document.getElementById("starting")?.remove();
 const host = await start().catch((error) => {
-	started();
-	fail(error);
+	// The server went away while the page loaded, in the words of each browser.
+	if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) startingFailed();
+	else {
+		started();
+		fail(error);
+	}
 	throw error;
 });
 hostedBy(host.send);
 await firstFrame;
 started();
+try {
+	sessionStorage.removeItem("editor.starts");
+} catch {
+	// Nothing is kept there.
+}
 onHeld((held) => send({ kind: "hands", ...held }));
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
