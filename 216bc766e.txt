@@ -44,3 +44,5 @@ red subject older 40s
     | 11 checks, 2 failed, 18 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 green subject spoken 30s
 green subject shots 38s
+green subject shared 54s
+green subject titles 63s
