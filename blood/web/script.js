@@ -8,7 +8,7 @@ import { isShared, onScript, openId, serverRoot, sharedSeat } from "./projects.j
 import { canKeep, chooseLine, countNow, dropTake, endedAt, listen, recordAgain, recorderTells, recordingNow, recordLine, saveTake, startOver, tryAgain } from "./recording.js";
 import { endOfLine, repeatedCodes, scriptLines, withCodes } from "./script-lines.js";
 import { sign } from "./signs.js";
-import { againTip, isTrouble, listenTip, overTip, retryName, toldLine } from "./voice-card.js";
+import { againTip, isLow, isTrouble, listenTip, overTip, retryName, toldLine } from "./voice-card.js";
 import { say } from "./words.js";
 
 const KEPT = "editor.script";
@@ -69,6 +69,8 @@ export const placeOfLine = () => (lineInView() ? findPlace() : null);
 export const keepCodes = () => saveCodes();
 /** The button for the next thing to do gets the focus, unless somebody types. */
 export const focusRecord = () => takeFocus();
+/** How loud the microphone is, under the buttons: who reads looks there. The recorder moves it. */
+export const scriptMeter = document.createElement("i");
 /** And is pressed. */
 export const pressRecord = () => pressIt();
 let goTo = () => {};
@@ -206,7 +208,8 @@ export function scriptCard(place, surface) {
 	tools.addEventListener("click", ({ detail }) => detail && takeFocus());
 	/** What is wrong with the microphone or the take, where the recorder has no window of its own. */
 	const trouble = make("p", { className: "told", role: "status", hidden: true });
-	const head = make("header", {}, make("div", { className: "top" }, title, back, edit, again, close), tools, trouble);
+	const heard = make("div", { className: "level", ariaHidden: "true" }, scriptMeter);
+	const head = make("header", {}, make("div", { className: "top" }, title, back, edit, again, close), tools, trouble, heard);
 	const list = make("ol");
 	const hint = make("p", { className: "hint" });
 	const copy = make("button", { type: "button", className: "ask" });
@@ -276,7 +279,7 @@ export function scriptCard(place, surface) {
 		drop.textContent = say("Discard", "Buang");
 		save.hidden = !isStuck || !canKeep();
 		save.textContent = say("Save WAV", "Simpan WAV");
-		over.hidden = phase !== "recording";
+		over.hidden = heard.hidden = phase !== "recording";
 		over.textContent = say("Start over", "Ulang dari awal");
 		over.dataset.tip = overTip();
 		retake.hidden = !isKept;
@@ -288,7 +291,7 @@ export function scriptCard(place, surface) {
 		else delete hearIt.dataset.tip;
 		// There is room for what is done with a take.
 		roll.hidden = smaller.hidden = larger.hidden = isKept || isStuck;
-		trouble.textContent = isTrouble(tells) || (tells && phase === "recovery") ? toldLine(tells) : "";
+		trouble.textContent = isTrouble(tells) || isLow(phase, tells) || (tells && phase === "recovery") ? toldLine(tells) : "";
 		trouble.hidden = !trouble.textContent;
 		hint.hidden = !!now;
 		hint.textContent = !isShared() ? say("A script needs a project on the server.", "Naskah cuma bisa untuk proyek di server.") : say("No script yet. Write it here, a line for each thing you say, as \"A01. Hello\", or let an AI write it.", "Belum ada naskah. Tulis di sini, satu baris untuk tiap kalimat, misalnya \"A01. Halo\", atau minta AI menulisnya.");

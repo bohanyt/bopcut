@@ -118,8 +118,8 @@ export const recordingNow = () => recorder?.state.phase ?? "idle";
 
 /** The line of the script that is in view when a take begins (script.js), as `sound.take_name` takes it. */
 let lineNow = () => null;
-/** And its card: `{ isOpen(), turn(), line(), show(line), find(code), text(), focus(), press(), place(), keep() }`. */
-let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, find() {}, text: () => "", focus() {}, press() {}, place: () => null, keep() {} };
+/** And its card: `{ isOpen(), turn(), line(), show(line), find(code), text(), focus(), press(), place(), keep(), meter }`, which shows how loud the microphone is. */
+let scriptOf = { isOpen: () => false, turn() {}, line: () => 0, show() {}, find() {}, text: () => "", focus() {}, press() {}, place: () => null, keep() {}, meter: document.createElement("i") };
 /** The places in the script where the take began and ended. */
 let begunAt = 0;
 let endsAt = 0;
@@ -281,7 +281,7 @@ export function recordVoices(view) {
 		over: () => scriptOf.show(begunAt),
 	});
 
-	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus() });
+	card = voiceCard(recorder, { isOpen: () => scriptOf.isOpen(), turn: () => scriptOf.turn(), focus: () => scriptOf.focus(), meter: () => scriptOf.meter });
 
 	onMade(({ ok, got }) => {
 		// The answer comes in the middle of a frame.

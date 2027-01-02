@@ -8,7 +8,7 @@ const S = 120_000;
 const bed = { id: "c1", name: "Tone", type: "audio", sourceType: "upload", mediaId: "a1", startTime: 0, duration: 90 * S, sourceDuration: 90 * S, trimStart: 0, trimEnd: 0, params: {} };
 const FILM = () => JSON.stringify(project("Script", [scene("s", "Main scene", [], track("t1", "Main", "video", []), [track("t2", "Tone", "audio", [bed])], { isMain: true })]));
 
-/** Runs in the page before anything else: a microphone in which somebody speaks until `speaks(false)`. */
+/** Runs in the page before anything else: a microphone in which somebody speaks until `speaks(false)`, or as loud as `speaks(0.1)`. */
 export function speaker() {
 	// When the page ended, before anything of it does what it does then.
 	addEventListener("pagehide", () => localStorage.setItem("left", String(Date.now())), true);
@@ -17,7 +17,7 @@ export function speaker() {
 	window.opensAfter = 0;
 	const all = [];
 	window.speaks = (on) => {
-		level = on ? 0.3 : 0;
+		level = on === true ? 0.3 : Number(on);
 		for (const one of all) one.gain.value = level;
 	};
 	const open = async () => {

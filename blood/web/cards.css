@@ -453,7 +453,7 @@
 #script { display: block; }
 .script { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; white-space: normal; font: 400 12.6px var(--letters); }
 .script [hidden] { display: none !important; }
-.script header { flex: none; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.script header { position: relative; flex: none; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .script .top { display: flex; align-items: center; gap: 4px; }
 .script h2 { flex: 1; min-width: 0; margin: 0; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12.6px var(--letters); }
 .script h2 b { margin-right: 8px; font-weight: 500; }
@@ -492,6 +492,8 @@
 .script .ask:not(.signed) { align-self: flex-start; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; }
 .script .ask:hover { background: var(--button); }
 .script header .told { padding: 4px 8px 2px; }
+/* How loud it is lies on the line over the text, so that nothing moves when a take begins. */
+.script header .level { position: absolute; inset: auto 0 -1px; height: 3px; border-radius: 0; background: none; }
 
 /* Nothing is selected: what to do, and what the film is like. */
 .cards #details:has([data-key="nothing"]) { flex: 1; flex-direction: column; flex-wrap: nowrap; justify-content: center; gap: 10px; padding: 16px; border: 0; }
