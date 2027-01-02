@@ -200,6 +200,33 @@ body.fingers {
 .fingers :is(.aside, .speech) :is(button:not(.word), select, input:not([type="range"], [type="checkbox"], [type="radio"])) { min-height: 44px; }
 .fingers .aside-small { min-height: 44px; }
 .fingers #tile-name { height: 44px; }
+.fingers .script :is(button.signed, .edit, .record:not(.signed), .ask:not(.signed), .buttons button:not(.signed)) { min-width: 44px; height: 44px; }
+
+/* What the cards make small for a pointer (cards.css). */
+.fingers.cards #head :is(button, .ai) { min-width: 44px; height: 44px; }
+.fingers.cards #player :is([data-key="sharp"], [data-key="closer"]) { height: 44px; }
+.fingers.cards:not(.tops) :is(#tabs, #title) button[role="tab"].signed { width: 40px; height: 44px; }
+.fingers #bin-places button { height: 44px; }
+.fingers #bin-head .tools { gap: 0; height: 48px; padding: 0 4px; }
+.fingers #bin-head .tools button.signed { width: 40px; height: 44px; }
+.fingers #bin-head .import { height: 44px; margin-left: 2px; }
+.fingers #bin-head .import svg { display: none; }
+.fingers #bin-head :is(.orders, .kinds, .filters) button, .fingers #bin-head .web button.signed { min-width: 40px; height: 44px; }
+.fingers #bin-head :is(input, .web input) { height: 44px; }
+.fingers #bin-head label svg { top: 15px; }
+
+/* The cards of a tablet: play stands in the middle only where it has room beside the rest. */
+@container (width < 820px) { .fingers.cards #player:not(:has([data-key="to-start"])) [data-key="play"] { position: static; translate: none; } }
+@container (width < 1100px) {
+	.fingers.cards #player:has([data-key="to-start"]) :is([data-key="to-start"], [data-key="frame-back"], [data-key="play"], [data-key="frame-on"], [data-key="to-end"])[data-key] { position: static; translate: none; }
+	.fingers.cards #player:has([data-key="to-start"]) .time:not(.now) { display: none; }
+}
+@container (width >= 1100px) {
+	.fingers.cards #player [data-key="to-start"][data-key] { translate: calc(-50% - 96px) 0; }
+	.fingers.cards #player [data-key="frame-back"][data-key] { translate: calc(-50% - 48px) 0; }
+	.fingers.cards #player [data-key="frame-on"][data-key] { translate: calc(-50% + 48px) 0; }
+	.fingers.cards #player [data-key="to-end"][data-key] { translate: calc(-50% + 96px) 0; }
+}
 
 .phone :is(#dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again, #projects, #export, #versions, #rules, #storage, #links) {
 	width: 100%;
