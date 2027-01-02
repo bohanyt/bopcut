@@ -23,3 +23,7 @@ green subject pictures 5s
 green subject needs 28s
 green subject sounds 19s
 green subject many 35s
+green subject voices 24s
+green subject links 62s
+green sound, as nodes 10s
+green subject waves 34s
