@@ -22,3 +22,6 @@ green subject styles 41s
 green subject needs 27s
 green subject visitor 38s
 green subject panels 23s
+green sound, as nodes 11s
+green sources text 3s
+green sources pictures 4s
