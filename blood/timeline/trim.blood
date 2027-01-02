@@ -375,7 +375,8 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     w.pieces[new].asked = true
     w.pieces[new].cut_from = .Some(w.pieces[i].cut_from ?? i)
     w.pieces[i].duration = by
-    w.pieces[i].trim_end = w.pieces[i].trim_end.add(end.sub(middle))
+    // Cut after its file has ended there is nothing more to take off.
+    w.pieces[i].trim_end = w.pieces[i].trim_end.add(end.sub(middle).max(tempo.Time.ZERO))
     forget_end(s, mut w, i)
     w.pieces[i].touched = true
     w.pieces[i].asked = true
