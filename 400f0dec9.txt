@@ -1,4 +1,4 @@
-try-w10-shots 400f0dec92bf2dc598a6ab55fffd6be951bda664 running 2027-01-02T09:32:49Z -
+try-w10-shots 400f0dec92bf2dc598a6ab55fffd6be951bda664 red 2027-01-02T09:32:49Z 2027-01-02T09:44:53Z
 second pass from 2027-01-02T09:32:49Z for what the first had no time for
 green check 12s
 green packages beside the page 1s
@@ -60,4 +60,31 @@ green subject again 19s
 green subject cards 41s
 green subject clips 7s
 green subject files 13s
-not run (time): subject start, subject long, subject film, subject parts
+red sources light 496s (fails on this machine with cloud/next too: not counted)
+    ! FAILS  without light copies: page.evaluate: Error: no answer after 90 s
+    ! Failed to load resource: the server responded with a status of 404 (Not Found)
+    ! 1 failed
+    ---- log
+    | ok     without light copies: each jump shows its frame: 123.8 ms in the middle, 160.2 at most
+    | ok     without light copies: jumping about leaves few frames: at most 1 decoders and 9 frames of 112 MB; page and card 1485 MB, empty 698, at rest 1476; empty: 0/0, jump 1: 1/9, jump 2: 1/9, jump 3: 1/9, jump 4: 1/9, jump 5: 1/9, jump 6: 1/9, jump 7: 1/9, jump 8: 1/9, jump 9: 1/9, jump 10: 1/9, jump 11: 1/9, jump 12: 1/9, at rest: 1/9
+    |        without light copies, at most: when at rest, textures 27, textureMB 434.7, buffers 1, frames 9, sounds 0, bitmaps 0, decoders 1, clocks 0, frameMB 112, moduleMB 1.5, heap 4.3, bytes 18.1, page 429, own 295, shared 14, card 1047
+    | FAILS  without light copies: page.evaluate: Error: no answer after 90 s
+    |     at http://127.0.0.1:5168/check/sources/readers.js:11:115
+    |     at ask (slot1/tree/blood/check/sources/light-run.mjs:46:32)
+    |     at run (slot1/tree/blood/check/sources/light-run.mjs:68:20)
+    |     at async file://slot1/tree/blood/check/sources/light-run.mjs:138:17
+    | Failed to load resource: the server responded with a status of 404 (Not Found)
+    | ok     with light copies: each jump shows its frame: 56.8 ms in the middle, 1265 at most
+    | ok     with light copies: jumping about leaves few frames: at most 6 decoders and 62 frames of 277.9 MB; page and card 1812 MB, empty 723, at rest 1812; empty: 0/0, jump 1: 4/35, jump 2: 3/35, jump 3: 2/14, jump 4: 2/22, jump 5: 4/35, jump 6: 4/44, jump 7: 5/57, jump 8: 6/62, jump 9: 3/35, jump 10: 5/49, jump 11: 3/35, jump 12: 5/56, at rest: 1/9
+    |        with light copies, at most: when at rest, textures 45, textureMB 417.3, buffers 1, frames 9, sounds 0, bitmaps 0, decoders 1, clocks 0, frameMB 112, moduleMB 1.5, heap 4.6, bytes 17.4, page 809, own 219, shared 462, card 1003
+    | ok     with light copies: dragged along the timeline: 117 pictures in 20.5 s, 117 of 122 from a light copy, 0 from the file, 0 frames of it decoded; 129.9 MB of frames in 2 decoders
+    | ok     with light copies: at rest the file itself shows, and the right frame of it: light after 99.4 ms, itself after 452.4; light after 22.7 ms, itself after 358.3; light after 9.8 ms, itself after 447.5; light after 38.6 ms, itself after 346.6; light after 32.1 ms, itself after 286.9; itself after 2.8
+    | ok     a step to the next frame shows the file at once
+    | ok     dragged where one picture takes 0.25 seconds to draw: it is not taken for being at rest: 39 pictures in 9.3 s, 38 of 40 from a light copy, 0 from the file, 0 frames of it decoded; 147.9 MB of frames in 3 decoders
+    | ok     with light copies: played: 6.1 pictures a second, 13 of 13 from a light copy, 52.5 MB of frames in 3 decoders at most
+    | ok     a copy that the server made of a .ts that begins at 5 seconds shows the same frames: [[6,6],[21,21],[36,36],[81,81]]
+    | ok     copies that go away while they play: the files go on: fff, then 234, 1756, 228.2, 55.7 ms; at rest the file after 211
+    | ok     with light copies: nothing is left when it is closed: {"textures":0,"textureMB":0,"buffers":0,"frames":0,"sounds":0,"bitmaps":1,"decoders":0,"clocks":0,"frameMB":0,"moduleMB":1.507328}
+    | ok     with light copies: nothing failed unseen
+    | 1 failed
+not run (time): subject start, subject long, subject film, subject parts, sources process (cut off)
