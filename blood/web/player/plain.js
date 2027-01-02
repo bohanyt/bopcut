@@ -5,22 +5,19 @@
 //   const plain = new Plain(1920, 1080);
 //   if (plain.can(frame)) plain.draw(frame); // the frame `Drawer.draw` takes; `plain.canvas` has the picture
 
+import { isProgram } from "../gpu/card.js";
 import { colorInto } from "../gpu/color.js";
 import { isMoved } from "../gpu/drawer.js";
 import { EFFECTS } from "../gpu/effects.js";
 import { gradientCanvas } from "../gpu/gradient.js";
+
+export { isProgram };
 
 /** Compound clips inside each other, at most, as in the drawer. */
 const DEEPEST = 8;
 /** What an effect asks about its tables: none of them rests by itself here. */
 const TABLES = { curves: () => true, lut: () => true };
 const WHOLE = [0, 0, 1, 1];
-
-/** Whether WebGPU is a program here, and no card: everything it draws costs the processor. */
-export function isProgram(device) {
-	const { isFallbackAdapter, vendor, architecture, description } = device?.adapterInfo ?? {};
-	return !!isFallbackAdapter || /swiftshader|llvmpipe|lavapipe|basic render/i.test(`${vendor} ${architecture} ${description}`);
-}
 
 const isGradient = (back) => typeof back === "string" && back.includes("gradient(");
 const sizeOf = (image) => [image.displayWidth ?? image.videoWidth ?? image.naturalWidth ?? image.width, image.displayHeight ?? image.videoHeight ?? image.naturalHeight ?? image.height];

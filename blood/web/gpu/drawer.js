@@ -1,6 +1,7 @@
 // Draws a frame: a list of layers, adjustments and transitions, as plain objects. README.md has the exact
 // objects it takes, the colour space, and where each formula comes from.
 
+import { isProgram } from "./card.js";
 import { colorInto, curveTable, readCube } from "./color.js";
 import { Dry, DryShapes } from "./dry.js";
 import { BLUR_SIGMA, blurred, EFFECTS } from "./effects.js";
@@ -129,7 +130,9 @@ export class Drawer {
 		this.#env.tables = this.#tables;
 		this.#last = null;
 		this.#query = null;
-		this.#takes = null;
+		// Without a card an export draws most pictures on a 2D canvas (web/player/plain.js), which reads the colours of a
+		// small video a little otherwise than WebGPU: then all of them are read there, or they would change in the middle of a film.
+		this.#takes = isProgram(device) ? false : null;
 		this.#asked = null;
 		this.#leave();
 		this.#leave = whenLost(device, (info) => {

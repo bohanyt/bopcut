@@ -20,14 +20,14 @@ import films, { FILES } from "./films.mjs";
 import { apart, behind, heardIn, RATE, rawSound } from "./sounds.mjs";
 
 const DAILY = `plain media-turned.mp4 media-clear.webm effect-cutout captions compound-half speed-ramp speed-backwards model-turns space lens-blur lens-glow
-	size-361x641 rate-29.97-f60.mp4 file-part-29.97 file-fps-24 file-gif file-mixed play-letters play-moves play-space sound-film-fast sound-reverb sound-robot sound-compound`.split(/\s+/);
+	size-361x641 rate-29.97-f60.mp4 file-part-29.97 file-fps-24 file-gif file-mixed file-no-card play-letters play-moves play-space sound-film-fast sound-reverb sound-robot sound-compound`.split(/\s+/);
 
 /** What a person may be asked not to see: levels of 255, as the mean of 8 by 8 points. */
 const LIMITS = {
 	// The preview and the picture an export is made of come from the same code: rounding alone.
 	drawn: { most: 2, shift: 0.1 },
-	// Without a card the export has its videos through another reader, whose colours are softer at their edges.
-	plainly: { most: 255, shift: 1.5 },
+	// Without a card the export is drawn on a 2D canvas, which makes pictures smaller in a way of its own.
+	plainly: { most: 255, shift: 0.5 },
 	// A small preview: an edge lies at most half a point elsewhere.
 	small: { worst: 16, shift: 1 },
 	// An encoder loses fine noise. Another colour, contrast or moment is far more than that.

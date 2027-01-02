@@ -42,7 +42,7 @@ export function project({ width = 360, height = 640, fps = [30, 1], background =
 
 const size = (id, width, height, more = {}) => ({ id, width, height, ...more });
 export const FILES = [
-	...["wide.mp4", "f24.mp4", "f2397.mp4", "f25.mp4", "f2997.mp4", "f50.mp4", "f60.mp4", "untold.mp4", "full.mp4", "uneven.mp4", "green.mp4", "hlg.webm", "pq.webm", "lying.mp4", "mask.mp4"].map((id) => size(id, 640, 360, { silent: true })),
+	...["wide.mp4", "f24.mp4", "f2397.mp4", "f25.mp4", "f2997.mp4", "f50.mp4", "f60.mp4", "small-sd.mp4", "full.mp4", "uneven.mp4", "green.mp4", "hlg.webm", "pq.webm", "lying.mp4", "mask.mp4"].map((id) => size(id, 640, 360, { silent: true })),
 	size("heard.mp4", 640, 360),
 	size("tall.mp4", 360, 640, { silent: true }), size("turned.mp4", 360, 640, { silent: true }),
 	size("clear.webm", 320, 320, { silent: true }),
@@ -98,7 +98,7 @@ const join = (kind, more = {}) => {
 // Nothing but a picture, and each kind of file.
 add("plain", { main: [base()] });
 add("plain-wide", { width: 640, height: 360, main: [video("v", 0, 1)] });
-for (const media of ["untold.mp4", "full.mp4", "turned.mp4", "uneven.mp4", "hlg.webm", "pq.webm", "photo.png", "photo.jpg"]) {
+for (const media of ["small-sd.mp4", "full.mp4", "turned.mp4", "uneven.mp4", "hlg.webm", "pq.webm", "photo.png", "photo.jpg"]) {
 	const isStill = media.startsWith("photo");
 	add(`media-${media}`, { main: [isStill ? image("v", 0, 1, { media }) : video("v", 0, 1, { media, long: /hlg|pq/.test(media) ? 1 : 3, from: media === "uneven.mp4" ? 0.6 : 0 })] });
 }
@@ -199,6 +199,8 @@ for (const [name, asked] of Object.entries({
 })) add(`file-${name}`, { ...busy }, { group: "files", pictures: [10], shares: [1], asked: [{ looks: look, ...asked }] });
 // Without a card, plain pictures are drawn on a 2D canvas and the others by the drawer, all in one file.
 add("file-mixed", join("wipe"), { group: "files", isPlain: true, pictures: [2], shares: [1], asked: [{ looks: [0, 10, 14, 15, 18, 25, 29, 30, 34] }] });
+// A small video whose colours are those of an old television: with an effect in its middle it must not change them.
+add("file-no-card", { width: 640, height: 360, main: [video("v", 0, 1, { media: "small-sd.mp4", long: 3 })], over: [adjust("x", 0.5, 1, "vignette", { intensity: 1 })] }, { group: "files", isPlain: true, pictures: [5, 20], shares: [1], asked: [{ looks: [0, 13, 16, 29] }] });
 add("file-part-29.97", { ...busy, fps: [30000, 1001] }, { group: "files", pictures: [10], shares: [1], asked: [{ looks: look, from: 21 * 1001 / 30000, to: 50 * 1001 / 30000 }, { looks: look, from: 21 * 1001 / 30000, to: 50 * 1001 / 30000, fps: 25 }] });
 
 // Sounds: each way a clip can sound, alone. A tone that moves says where one is.

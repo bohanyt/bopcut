@@ -28,7 +28,7 @@ film f60.mp4 640 360 60 4 &
 # A phone held upright: a wide file that says "turn me".
 film lying.mp4 640 360 30 3 &
 # Says nothing of its colours, and writes them as the browser takes those of a small picture.
-ffmpeg $q -f lavfi -i "$(moving 640 360 30 3)" -vf "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p" $x "$out/untold.mp4" &
+ffmpeg $q -f lavfi -i "$(moving 640 360 30 3)" -vf "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p" $x "$out/small-sd.mp4" &
 wait
 ffmpeg $q -display_rotation 90 -i "$out/lying.mp4" -c copy "$out/turned.mp4"
 # From black to white with all steps, as phones write them.
