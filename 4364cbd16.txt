@@ -42,3 +42,39 @@ red native agent core place review scenes sound story timeline 114s
 green subject agents 62s
 green subject daily-film 90s
 green subject again 16s
+red subject away 244s
+    ! FAIL  a photo, letters and letters in 3D that could not be fetched while the server was away are there once it is back  (waited too long for both to be missed; Failed to load resource: net::ERR_FAILED http://127.0.0.1:5049/media/away-mye35d6z/red, asked for by a Fetch of frames.js:55 openPicture < frames.js:28 frameOf < frames.js:20 ; Failed to load resource: net::ERR_FAILED http://127.0.0.1:5049/
+    ! 2 checks, 1 failed, 21 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    | To eliminate this warning, add "type": "module" to slot1/tree/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | away
+    |   FAIL  a photo, letters and letters in 3D that could not be fetched while the server was away are there once it is back  (waited too long for both to be missed; Failed to load resource: net::ERR_FAILED http://127.0.0.1:5049/media/away-mye35d6z/red, asked for by a Fetch of frames.js:55 openPicture < frames.js:28 frameOf < frames.js:20 ; Failed to load resource: net::ERR_FAILED http://127.0.0.1:504
+    |   ok    no errors in the page
+    |   away took 20.0 s
+    | 
+    | 2 checks, 1 failed, 21 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject both 272s
+    ! FAIL  the AI lays the film out anew: what the person corrected stays, and the AI hears what that was  (the AI was told "1 delete: A person set params.content on the clip "t1". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with "over":true.)  at both.mjs:43
+    ! FAIL  all that the AI did goes back with one press, and one undo has it again  (waited too long for the header to say "11 AI changes")  at both.mjs:156
+    ! FAIL  the film as the person corrected it is an earlier version  (the AI was told "1 review.versions: ok versions=1 gone=)  at both.mjs:43
+    ! 11 checks, 3 failed, 34 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    | 
+    | both
+    |   ok    the AI deletes the clip in the person's hand: the page says who did, and one undo brings it back  (7 clips in 1 scene)
+    |   ok    the AI cuts the clip whose end the person holds: the end is let go, and the clip is as the AI left it  (8 clips in 1 scene)
+    |   FAIL  the AI lays the film out anew: what the person corrected stays, and the AI hears what that was  (the AI was told "1 delete: A person set params.content on the clip "t1". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with "over":true.)  at both.mjs:43
+    |   FAIL  all that the AI did goes back with one press, and one undo has it again  (waited too long for the header to say "11 AI changes")  at both.mjs:156
+    |   FAIL  the film as the person corrected it is an earlier version  (the AI was told "1 review.versions: ok versions=1 gone=)  at both.mjs:43
+    |   ok    a text that the person wrote and the AI then takes away is in the list, and comes back as they wrote it  (9 clips in 1 scene)
+    |   ok    what the person took back or turned down is told to the AI too
+    |   ok    what the AI did with the page closed can go back at once, and what the person did since asks first  (8 clips in 1 scene)
+    |   ok    what the AI writes to the person is said once, also when it came while the page was closed
+    |   ok    two programs are told of each other, and the person's undo takes back one call at a time  (8 clips in 1 scene)
+    |   ok    no errors in the page
+    |   both took 33.7 s
+    | 
+    | 11 checks, 3 failed, 34 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+not run (time): subject clips, subject tracks, sound, subject kept-list, subject first, subject words, sound, as nodes, subject projects, subject times, subject kept, subject film
