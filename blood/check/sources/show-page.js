@@ -375,7 +375,8 @@ report.lose = () =>
 			const second = await Show.open({ canvas: other, film: openFilm(await module(), report.text, { files: report.files }), address, told: (one) => one.kind === "picture" && pictures.push(shown(other)) });
 			second.at(0.5);
 			await whole(second, 0.5);
-			const before = await pictures.at(-1);
+			// All that were begun are read before the card goes: what is not would fail with it.
+			const before = (await Promise.all(pictures)).at(-1);
 			pictures.length = 0;
 			device.destroy();
 			while (!pictures.length) await pause(20);
