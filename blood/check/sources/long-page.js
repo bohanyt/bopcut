@@ -17,26 +17,38 @@ async function module() {
 	return (wasm = instance.exports);
 }
 /** What is held now, and how far the export is. */
-report.now = () => ({ share: report.share, ...held(), moduleMB: wasm ? wasm.memory.buffer.byteLength / 1e6 : 0 });
+report.now = () => ({ share: report.share, minute: minutes.length, ...held(), moduleMB: wasm ? wasm.memory.buffer.byteLength / 1e6 : 0 });
 
 report.old = () => old();
 
-report.write = ({ text, files, name }) =>
+/** When each minute of the film came to the encoder, in milliseconds from the start: its pictures, as the sound runs ahead of them. */
+let minutes = [];
+let began = 0;
+const { encode } = VideoEncoder.prototype;
+VideoEncoder.prototype.encode = function (frame, how) {
+	const minute = Math.floor(frame.timestamp / 60e6);
+	if (began && minute === minutes.length) minutes.push(Math.round(performance.now() - began));
+	return encode.call(this, frame, how);
+};
+
+/** `most`: so many seconds it may take. What else there is goes to the export as it is. */
+report.write = ({ text, files, name, most = 700, ...how }) =>
 	limited(
 		(async () => {
 			const film = openFilm(await module(), text, { files });
 			const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
 			const show = await Show.open({ canvas, film, address });
 			const file = await (await navigator.storage.getDirectory()).getFileHandle(name, { create: true });
-			const began = performance.now();
-			const made = await show.export({ file, progress: (share) => (report.share = share) });
+			minutes = [];
+			began = performance.now();
+			const made = await show.export({ file, ...how, progress: (share) => (report.share = share) });
 			const ms = Math.round(performance.now() - began);
 			show.close();
 			film.close();
 			await kept(name, await file.getFile());
-			return { made, ms, left: held() };
+			return { made, ms, minutes, left: held() };
 		})(),
-		700,
+		most,
 	);
 
 /**

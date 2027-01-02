@@ -263,7 +263,7 @@ export default async function (page, check) {
 		await page.click(opening.x + 20, opening.y + opening.height / 2, { button: "right" });
 		const lines = await tab.evaluate(() => [...document.querySelectorAll("#menu button .label")].filter((one) => one.getClientRects().length).map((one) => one.textContent));
 		equal(lines.slice(0, 5).join(), "Copy,Cut,Delete,Paste attributes,Duplicate", "the first lines of the menu of a clip");
-		equal(lines.slice(lines.indexOf("Split"), lines.indexOf("Split") + 3).join(), "Split,Detach sound,Replace…", "the lines about its file");
+		equal(lines.slice(lines.indexOf("Split"), lines.indexOf("Split") + 4).join(), "Split,Split into shots…,Detach sound,Replace…", "the lines about its file");
 		await page.look("capcut-clip-menu");
 		await page.key("Escape");
 		// S is not CapCut's key for a split.

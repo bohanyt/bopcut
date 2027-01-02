@@ -335,6 +335,21 @@ pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: temp
     finish(s, how, mut ids, move w)?
 }
 
+/// Cuts the clips at each of these times, as `split` with `Keep.Both` does at one: the first part keeps the id.
+pub fn split_at_all(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, times: Vec<tempo.Time>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    let order = times.clone()
+    order.sort_by({ a, b => a.cmp(b) })
+    for i in picked {
+        // The words of a clip that is cut as well are shared out with it.
+        if leader(s, w, i) is .Some(j) && picked.contains(j) && old_clip(s, w, i).links.caption_of.is_some() { continue }
+        let part = i
+        for at in order { if can_cut(how, w.pieces[part], at) { part = cut_in_two(s, mut w, mut ids, part, at) } }
+    }
+    finish(s, how, mut ids, move w)?
+}
+
 /// Cuts the piece at `at` and answers the part after it.
 priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: tempo.Time) -> u64 {
     let end = piece_media_end(s, w, i)

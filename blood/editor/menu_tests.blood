@@ -87,7 +87,7 @@ fn first_level(mut p: Page, kind: shell.Kind) -> str {
 
 test "the menu of a clip has its lines where CapCut has them, in that style" {
     let p = open()
-    assert first_level(mut p, .CapCut).starts_with("copy cut delete paste-settings duplicate compound split sound swap mute hide lock transition")
+    assert first_level(mut p, .CapCut).starts_with("copy cut delete paste-settings duplicate compound split shots sound swap mute hide lock transition")
     assert first_level(mut p, .Own).starts_with("split cut copy duplicate")
     assert p.app.lay_out().menu[p.app.lay_out().menu.len() - 1].key == "delete"
 }

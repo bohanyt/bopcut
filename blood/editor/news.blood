@@ -106,6 +106,8 @@ pub enum News {
     Go { scene: str, at: i64 }
     /// Shows this cut of the project, one that a message of the page just made.
     OpenCut { scene: str }
+    /// Where this clip would be cut into its shots, see `shots.blood`. Without a clip nothing is marked any more.
+    Shots { clip: str, at: Vec<i64>, off: Vec<bool> }
     /// Plays these parts of a scene one after another, from and to in ticks, and opens it for that.
     PlayParts { scene: str, parts: Vec<i64> }
     /// The clock while playing.

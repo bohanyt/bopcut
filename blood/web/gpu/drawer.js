@@ -912,7 +912,8 @@ export class Drawer {
 			if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
 			this.#flat.clearRect(0, 0, width, height);
 			this.#flat.drawImage(image, 0, 0, width, height);
-			return put(canvas);
+			// Such a card is a program, and bytes reach it four times as fast as a canvas does (check/sources/card-run.mjs).
+			return device.queue.writeTexture({ texture }, this.#multiplied(this.#flat.getImageData(0, 0, width, height)), { bytesPerRow: width * 4 }, [width, height]);
 		}
 		device.pushErrorScope("validation");
 		let popped;

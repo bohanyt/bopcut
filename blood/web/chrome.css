@@ -643,6 +643,18 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 :is(#like, #cameras, #icons, #pauses, #save-it, #template, #again) button.go { background: var(--accent); font-weight: 600; }
 :is(#like, #cameras, #icons, #pauses, #save-it, #template, #again) button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
+/* The cuts a video has already (shots.js). */
+.speech.shots .settings:not([hidden]) { display: flex; flex-direction: column; gap: 4px; }
+.speech.shots .settings label { display: flex; justify-content: space-between; gap: var(--gap); }
+.speech.shots [type="range"] { width: 100%; margin: 0 0 4px; accent-color: var(--accent); }
+.speech.shots ul { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.speech.shots li { flex: none; display: flex; align-items: center; gap: var(--gap); min-height: var(--control); content-visibility: auto; contain-intrinsic-size: auto 30px; }
+.speech.shots li label { flex: 1; display: flex; align-items: center; gap: 10px; }
+.speech.shots [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.speech.shots li button { background: none; }
+.speech.shots li button:hover { background: var(--button); }
+.speech.shots button:disabled { opacity: var(--off); }
+
 /* A template of the selected clips, and its name (templates.js). */
 #template { width: 380px; }
 #template h2 { font-weight: 600; }

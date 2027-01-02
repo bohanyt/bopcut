@@ -6,7 +6,7 @@ namespace editor
 struct Stand { key: str, sign: str, part: u8, group: str = "" }
 
 /// A line that is not here comes after those of "Edit".
-const STANDS: [Stand; 41] = [
+const STANDS: [Stand; 42] = [
     Stand { key: "open", sign: "folder-open", part: 0 }
     Stand { key: "relink", sign: "link", part: 0 }
     Stand { key: "split", sign: "split", part: 1 }
@@ -31,6 +31,7 @@ const STANDS: [Stand; 41] = [
     Stand { key: "paste", sign: "cut", part: 0, group: "Edit" }
     Stand { key: "paste-settings", sign: "brush", part: 0, group: "Edit" }
     Stand { key: "speed", sign: "speed", part: 1, group: "Edit" }
+    Stand { key: "shots", sign: "split", part: 1, group: "Edit" }
     Stand { key: "reverse", sign: "reverse", part: 1, group: "Edit" }
     Stand { key: "slow", sign: "speed", part: 1, group: "Edit" }
     Stand { key: "fine", sign: "", part: 1, group: "Edit" }
@@ -51,7 +52,7 @@ const STANDS: [Stand; 41] = [
 ]
 /// Where that program has the lines of its first level: what is copied and deleted first, then a clip's parts, its sound
 /// and its file. The lines that are not here stand as in the other styles.
-const AS_CAPCUT: [Stand; 21] = [
+const AS_CAPCUT: [Stand; 22] = [
     Stand { key: "open", sign: "folder-open", part: 0 }
     Stand { key: "relink", sign: "link", part: 0 }
     Stand { key: "angles", sign: "camera", part: 0 }
@@ -67,6 +68,7 @@ const AS_CAPCUT: [Stand; 21] = [
     Stand { key: "line up", sign: "line-up", part: 2 }
     Stand { key: "multicam", sign: "camera", part: 2 }
     Stand { key: "split", sign: "split", part: 3 }
+    Stand { key: "shots", sign: "split", part: 3 }
     Stand { key: "sound", sign: "wave", part: 3 }
     Stand { key: "swap", sign: "transitions", part: 3 }
     Stand { key: "mute", sign: "volume", part: 4 }

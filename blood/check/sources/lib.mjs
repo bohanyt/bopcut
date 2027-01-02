@@ -46,13 +46,9 @@ export function serve({ before = null } = {}) {
 		}
 		// A check hands over a file it made: it is kept in SCRATCH/out, where the checks after it can read it.
 		if (request.method === "PUT" && /^\/scratch\/out\/[\w.-]+$/.test(name)) {
-			const parts = [];
-			request.on("data", (part) => parts.push(part));
-			request.on("end", () => {
-				fs.mkdirSync(path.join(scratch, "out"), { recursive: true });
-				fs.writeFileSync(file, Buffer.concat(parts));
-				response.writeHead(204).end();
-			});
+			fs.mkdirSync(path.join(scratch, "out"), { recursive: true });
+			// A long film is half a gigabyte: it goes to the disk as it comes.
+			request.pipe(fs.createWriteStream(file)).on("finish", () => response.writeHead(204).end());
 			return;
 		}
 		if (!path.resolve(file).startsWith(path.resolve(base) + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
@@ -99,14 +95,14 @@ function sent(stream, response, count) {
 	stream.pipe(response);
 }
 
-/** Chrome with a page of the checks in it. `gpu` asks for the software graphics card the drawer's checks use. */
-export async function open(page, { gpu = false } = {}) {
+/** Chrome with a page of the checks in it. `launch` goes to the driver as it is. `gpu` asks for the software graphics card the drawer's checks use. */
+export async function open(page, { gpu = false, launch = {} } = {}) {
 	const from = process.env.PLAYWRIGHT;
 	const { chromium } = await import(from ? pathToFileURL(from).href : "playwright-core");
 	// Text without coloured edges, so that the same text is the same pixels wherever it is drawn.
 	const args = ["--autoplay-policy=no-user-gesture-required", "--disable-lcd-text"];
 	if (gpu) args.push("--enable-unsafe-webgpu", ...(process.env.CHROME_ARGS ?? "--enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist").split(" ").filter(Boolean));
-	const chrome = await chromium.launch({ channel: "chrome", headless: true, args });
+	const chrome = await chromium.launch({ channel: "chrome", headless: true, args, ...launch });
 	const tab = await chrome.newPage();
 	const said = [];
 	tab.on("console", (m) => said.push(m.text()));

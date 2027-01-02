@@ -57,6 +57,10 @@ export function fillNeeds() {
 			setTimeout(() => closePauses(got).catch((error) => note(error.message)));
 			return;
 		}
+		if (got?.needs?.includes("shots")) {
+			setTimeout(() => import("./shots.js").then(({ openShots }) => openShots(got)).catch((error) => note(error.message)));
+			return;
+		}
 		if (got?.needs?.includes("icon")) {
 			setTimeout(() => import("./icon-window.js").then(({ openIcons }) => openIcons()).catch((error) => note(error.message)));
 			return;

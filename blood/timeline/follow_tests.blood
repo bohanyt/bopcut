@@ -67,6 +67,14 @@ test "a split clip shares out its caption" {
     assert words_said(alone.tracks.overlay[0].clips[1]) == words_said(s.tracks.overlay[0].clips[0]) && alone.tracks.overlay[0].clips[1].links.caption_of == .Some("a")
 }
 
+test "a clip that is cut at several times shares out its caption" {
+    let s = spoken()
+    let out = after(s, split_at_all(s, steady(), mut fresh(), ["a"], [sec(1.9), sec(3.9)])?)?
+    let row = out.tracks.overlay[0]
+    assert [words_said(c) for c in row.clips] == ["one 1-1.8", "two 2-2.8, three 3-3.8", "four 4-4.8"]
+    assert row.clips[0].links.caption_of == .Some("a") && row.clips[1].links.caption_of == .Some("n1") && row.clips[2].links.caption_of == .Some("n2")
+}
+
 /// Two clips with a crossfade of a second over the cut at 4 s.
 priv fn faded() -> project.Scene {
     let s = scene_of("video v: x 4-5 +4\nmain m: a 0-4, b 4-8")
