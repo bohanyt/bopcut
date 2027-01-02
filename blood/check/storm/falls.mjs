@@ -228,12 +228,25 @@ export const FALLS = {
 		const [tab] = world.tabs;
 		await again(world, tab, () => tab.reload({ timeout: 20000 }));
 	},
-	/** The person goes to another page and comes back. */
-	async away(world) {
+	/** The person goes to another page and comes back: to the very page that waited there, or to a new one. */
+	async away(world, random) {
 		const [tab] = world.tabs;
 		await again(world, tab, async () => {
 			await tab.goto(`${world.at}/`);
-			await tab.goBack({ timeout: 20000 });
+			await later(random.pick([0, 300]));
+			if (random.below(2)) await tab.goBack({ timeout: 20000, waitUntil: "commit" });
+			else await tab.goto(world.address, { timeout: 20000 });
+		});
+	},
+	/** The page is loaded again and again, before the one before it was there: by somebody who is in a hurry. */
+	async hurry(world, random) {
+		const [tab] = world.tabs;
+		await again(world, tab, async () => {
+			for (let n = 1 + random.below(4); n > 0; n -= 1) {
+				await tab.evaluate(() => setTimeout(() => location.reload())).catch(() => {});
+				await later(random.below(random.pick([60, 400, 900])));
+			}
+			await tab.goto(world.address, { timeout: 20000 });
 		});
 	},
 	/** The tab is closed, and the project opened in another one. */
@@ -361,7 +374,7 @@ export const FALLS = {
 	},
 };
 
-const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2, power: 4, frozen: 2, deaf: 2, twin: 2, spoilt: 2, gone: 2, trap: 2, middle: 3, version: 2 };
+const OFTEN = { reload: 4, away: 2, hurry: 2, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2, power: 4, frozen: 2, deaf: 2, twin: 2, spoilt: 2, gone: 2, trap: 2, middle: 3, version: 2 };
 /** FALLS=power,twin lets only those fall. */
 const only = process.env.FALLS?.split(",");
 const ALL = Object.entries(OFTEN).filter(([name]) => !only || only.includes(name)).flatMap(([name, often]) => Array(often).fill(name));
