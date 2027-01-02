@@ -39,7 +39,7 @@ async function record({ name, times = [0], ops }) {
 	if (said.applied !== true && !(said.ok > 0)) throw Error(`the draft: ${JSON.stringify(said).slice(0, 900)}`);
 	let made = await tool("get_frames", { projectId, times, format: "png" });
 	const until = Date.now() + 240_000;
-	while (made.jobId && !/done|failed|cancelled/.test(made.status ?? "") && Date.now() < until) made = await tool("get_job", { projectId, jobId: made.jobId, waitSeconds: 20 });
+	while (made.jobId && !/done|failed|cancelled/.test(made.status ?? "") && Date.now() < until) made = await tool("get_job", { jobId: made.jobId, waitSeconds: 20 });
 	const paths = made.paths ?? [];
 	if (paths.length !== times.length) throw Error(`${paths.length} pictures of ${times.length}: ${JSON.stringify(made).slice(0, 900)}`);
 	paths.forEach((from, i) => fs.copyFileSync(from, path.join(out, `${name}-${i}.png`)));
