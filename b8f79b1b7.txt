@@ -1,4 +1,4 @@
-try-wstorm b8f79b1b7c920d07ad8f5dea1607f867b326cbe4 running 2027-01-02T11:46:15Z -
+try-wstorm b8f79b1b7c920d07ad8f5dea1607f867b326cbe4 red 2027-01-02T11:46:15Z 2027-01-02T11:58:19Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 2s
 green packages beside the page 0s
@@ -22,3 +22,27 @@ green subject agents 60s
 green subject cameras 54s
 green host and server 686s
 green subject finish 17s
+red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject older (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject projects (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shared (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject phone-windows (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject pace (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject weak (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject fonts (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+red subject left (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+red subject newcomer (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  files of no use are named, and the next one is taken all the same  (cdpSession.detach: Protocol error (Target.detachFromTarget): No session with given id)  at newcomer.mjs:120
+    ! FAIL  videos of an iPhone ask for FFmpeg once, are seen waiting, also one dropped meanwhile, and are all there after a yes  (browserContext.newCDPSession: page: no object with guid page@cf400491216e219a52e1b80b5e934997)  at newcomer.mjs:111
+    ---- log
+    | To eliminate this warning, add "type": "module" to slot1/tree/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | newcomer
+    |   FAIL  files of no use are named, and the next one is taken all the same  (cdpSession.detach: Protocol error (Target.detachFromTarget): No session with given id)  at newcomer.mjs:120
+    |   FAIL  videos of an iPhone ask for FFmpeg once, are seen waiting, also one dropped meanwhile, and are all there after a yes  (browserContext.newCDPSession: page: no object with guid page@cf400491216e219a52e1b80b5e934997)  at newcomer.mjs:111
+    |   ok    no errors in the tab
+not run (time): sources server, subject parts, sources letgo, sources look, subject together-film, subject together, sources cutout, subject stills, space joints, subject shapes, sources hour, sources pictures, sound, subject lines, subject new-voice, subject halves, subject phone-panels, sources light, space characters, subject pictures, space acted, space film3d, subject editing, space building, subject away, space model, space space, subject scenes, subject dropped, subject tracks, subject long, subject stored, subject cards, subject again, subject graphics, subject styles, subject start, subject heard-words, subject box, subject texts, sources sound, sources colours, subject film, sources formats, subject speed, subject voices, subject clips, sources keeps, subject scrub, subject waves, subject marks, subject rests, subject files, subject keys, subject text, subject words, sources video, space film, subject notes, subject kept, sources show, subject first, subject panels, subject times, subject preview, sources shapes, subject phone, sources export, space smooth, sources long, space still, sources text, subject sounds, subject moments, sound, as nodes, subject chrome, subject phone-film, subject captions, subject kept-list, space letters, sources process, space answer, subject many, subject like
