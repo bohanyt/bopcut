@@ -18,5 +18,52 @@ green subject chrome 12s
 green subject daily-film 81s
 green host modules 192s
 green subject finish 20s
+red server on the stand-in 108s
+    ! not ok 300 - a bright recording (arib-std-b67) has the colours of an ordinary screen afterwards, and is not washed out
+    ! error: |-
+    ! not ok 301 - a bright recording (smpte2084) has the colours of an ordinary screen afterwards, and is not washed out
+    ! error: |-
+    ! --- FAILED: the server on the stand-in
+    ---- log
+    |   ...
+    | # (node:1014) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://host/blood/web/script-lines.js is not specified and it doesn't parse as CommonJS.
+    | # Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+    | # To eliminate this warning, add "type": "module" to host/package.json.
+    | # (Use `node --trace-warnings ...` to show where the warning was created)
+    | # [Parsed_zscale_1 @ 0x5618051f2b00] code 3074: no path between colorspaces
+    | #     Last message repeated 7 times
+    | # [fc\#0 @ 0x56180510d540] Error while filtering: Generic error in an external library
+    | # Failed to inject frame into filter network: Generic error in an external library
+    | # Error while filtering: Generic error in an external library
+    | # [out\#0/mp4 @ 0x5618051eda80] Nothing was written into output file, because at least one of its streams received no packets.
+    | # Subtest: a bright recording (arib-std-b67) has the colours of an ordinary screen afterwards, and is not washed out
+    | not ok 300 - a bright recording (arib-std-b67) has the colours of an ordinary screen afterwards, and is not washed out
+    |   ---
+    |   duration_ms: 243.154225
+    |   type: 'test'
+    |   location: 'host/blood/server/tests/playable.test.mjs:50:2'
+    |   failureType: 'testCodeFailure'
+    |   error: |-
+    |     Command failed: ffmpeg -v error -nostdin -y -f lavfi -i color=0xc8785a:s=128x256:r=30:d=1,format=gbrp -f lavfi -i color=0x3c8c3c:s=128x256:r=30:d=1,format=gbrp -f lavfi -i color=0x466ebe:s=128x256:r=30:d=1,format=gbrp -f lavfi -i color=0x808080:s=128x256:r=30:d=1,format=gbrp -f lavfi -i color=0x
+    |     [Parsed_zscale_1 @ 0x5618051f2b00] code 3074: no path between colorspaces
+    |         Last message repeated 7 times
+    |     [fc#0 @ 0x56180510d540] Error while filtering: Generic error in an external library
+    |     Failed to inject frame into filter network: Generic error in an external library
+    |     Error while filtering: Generic error in an external library
+    |     [out#0/mp4 @ 0x5618051eda80] Nothing was written into output file, because at least one of its streams received no packets.
+    |     
+    |   code: 'ERR_TEST_FAILURE'
+    |   stack: |-
+    |     genericNodeError (node:internal/errors:983:15)
+    |     wrappedFn (node:internal/errors:537:14)
+    |     checkExecSyncError (node:child_process:916:11)
+    |     execFileSync (node:child_process:952:15)
+    |     ffmpeg (file://host/blood/server/tests/playable.test.mjs:21:29)
+    |     bright (file://host/blood/server/tests/playable.test.mjs:38:2)
+    |     TestContext.<anonymous> (file://host/blood/server/tests/playable.test.mjs:52:3)
+    |     async Test.run (node:internal/test_runner/test:1054:7)
+    |     async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+    |   ...
+    | # [Parsed_zscale_1 @ 0x5570d3270a80] code 3074: no path between colorspaces
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
