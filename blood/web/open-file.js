@@ -134,11 +134,17 @@ export async function openFile(file) {
 			return { id, name: file.name, what: "image", seconds: PICTURE, url, width, height };
 		}
 		const opened = await openVideo(url);
-		const seconds = await lengthOf(opened);
-		// A video file can hold only sound.
-		const { videoWidth: width, videoHeight: height } = opened;
-		if (!width) return { id, name: file.name, what: "sound", seconds, url };
-		return { id, name: file.name, what: "video", seconds, url, width, height };
+		try {
+			const seconds = await lengthOf(opened);
+			// A video file can hold only sound.
+			const { videoWidth: width, videoHeight: height } = opened;
+			if (!width) return { id, name: file.name, what: "sound", seconds, url };
+			return { id, name: file.name, what: "video", seconds, url, width, height };
+		} finally {
+			// It would go on reading, and fail with an error in the page when the address is taken back.
+			opened.removeAttribute("src");
+			opened.load();
+		}
 	} catch (error) {
 		URL.revokeObjectURL(url);
 		if (kind !== "image" && (await isCutOff(file)))
