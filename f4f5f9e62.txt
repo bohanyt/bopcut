@@ -1,4 +1,4 @@
-try-wrenew2 f4f5f9e62c56661fce7e9962207b12b9ce099dbc running 2027-01-02T10:09:16Z -
+try-wrenew2 f4f5f9e62c56661fce7e9962207b12b9ce099dbc green 2027-01-02T10:09:16Z 2027-01-02T10:21:20Z
 second pass from 2027-01-02T10:09:16Z for what the first had no time for
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
@@ -51,4 +51,5 @@ green host and server 648s
 green sources export 3s
 green sources formats 13s
 green sources sound 48s
-not run (time): sources hour, sources letgo, subject stills, space letters, subject parts, sources shapes, sources process, space characters, space model, subject pictures, subject times, subject kept, space still, subject again, space building, subject kept-list, sources light, subject stored, subject heard-words, subject together-film, subject words, space smooth, subject newcomer, space space, subject lines, subject captions, subject notes, sources long, subject many, subject first, space joints, subject rests, sources server, space answer, subject film, subject clips, subject styles, subject long, space film3d, subject together, space acted, subject waves, space film, subject moments, sources keeps
+green subject start 8s
+not run (time): sources hour, sources letgo, subject stills, space letters, subject parts, sources shapes, sources process, space characters, space model, subject pictures, subject times, subject kept, space still, subject again, space building, subject kept-list, sources light, subject stored, subject heard-words, subject together-film, subject words, space smooth, subject newcomer, space space, subject lines, subject captions, subject notes, sources long, subject many, subject first, space joints, subject rests, sources server, space answer, subject film, subject clips, subject styles, subject long, space film3d, subject together, space acted, subject waves, space film, subject moments, sources keeps, sources look (cut off), sources show (cut off)
