@@ -116,7 +116,8 @@ export default async function (first, check, { steps }) {
 		const playing = await sentNow();
 		await clear();
 		await page.key("Space");
-		await page.wait(1200);
+		// A busy computer takes longer for it. What did not come is told below.
+		await page.until(() => sent.includes("frame") && sent.includes("canvas"), "the picture at rest", 10000).catch(() => {});
 		const resting = await sentNow();
 		equal([playing.frame ?? 0, playing.canvas ?? 0].join(), "0,0", "frames and canvases that take long, while it plays");
 		// What stands still is made as an export is.
