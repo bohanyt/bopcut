@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         side: [main, next]
-        part: ['^[012]', '^[3456]']
+        part: ['^7', '^8']
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
