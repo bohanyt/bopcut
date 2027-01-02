@@ -333,6 +333,8 @@ function under(event, count) {
 function offerMenu(event) {
 	const mine = now;
 	const { field } = mine;
+	// Else the keys would go to the page, and that ends it.
+	event.preventDefault();
 	const here = under(event, 1);
 	if (here[0] < field.selectionStart || here[0] > field.selectionEnd) choose(here, here);
 	mine.underButton = true;
