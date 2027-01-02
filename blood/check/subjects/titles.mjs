@@ -546,6 +546,31 @@ export default async function (first, check) {
 		if (!(turned > 5 && turned < 90)) throw Error(`the handle turns it by ${turned}`);
 	});
 
+	await check("a text that goes over the edge of the frame says so until it is back inside", async () => {
+		await page.openProject(empty("Edge", TALL, [clip("x", "Title", TEXT, 0, 4000, white("Judul", { "transform.positionX": 480 })), clip("y", "Below", TEXT, 4000, 2000, white("Di dalam"))]));
+		await page.go(1);
+		await page.wait(300);
+		const preview = await tab.locator("#preview").boundingBox();
+		await page.click(preview.x + preview.width * 0.94, preview.y + preview.height / 2);
+		const line = tab.locator("#outside:visible");
+		await line.waitFor({ timeout: 3000 });
+		equal(await line.textContent(), "Part of this text is outside the frame", "what is said");
+		await page.look("outside");
+		const box = await tab.locator("#handles.outside polygon.box").boundingBox();
+		// By its part that is still to be seen.
+		const from = [Math.max(box.x + 6, preview.x + 6), box.y + box.height / 2];
+		await tab.mouse.move(...from);
+		await tab.mouse.down();
+		await tab.mouse.move(from[0] - preview.width * 0.35, from[1], { steps: 8 });
+		await tab.mouse.up();
+		await page.wait(300);
+		equal(await tab.locator("#outside:visible").count(), 0, "lines once it is inside");
+		await page.key("Control+z");
+		await line.waitFor({ timeout: 3000 });
+		await page.key("Escape");
+		await line.waitFor({ state: "hidden", timeout: 3000 });
+	});
+
 	await check("a text that leaves letter by letter or word by word goes from its first to its last", async () => {
 		const leaves = (id, start, kind) => clip(id, kind, TEXT, start, 2000, white("Satu dua tiga", { fontSize: 10, "animation.out": kind, "animation.outDuration": 0.8 }));
 		await page.openProject(empty("Leaves", WIDE, [leaves("a", 0, "letters"), leaves("b", 2000, "words-pop")]));

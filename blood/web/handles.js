@@ -4,7 +4,7 @@
 import { report, send, where } from "./bridge.js";
 import { ABOVE, boxesOf, cursorOf, held, isIn, turned } from "./box.js";
 import { isBusy, isChanging, onOver } from "./over.js";
-import { clipsAt, isDeep, kindOf, placeOf } from "./placed.js";
+import { clipsAt, isDeep, isStill, kindOf, placeOf } from "./placed.js";
 import { held as inHand } from "./hands.js";
 import { isPosing, onPosing } from "./posing.js";
 import { cutsOf } from "./stand.js";
@@ -56,7 +56,9 @@ export function showHandles(surface, player) {
 	const ground = draw("rect", { class: "ground" });
 	layer.append(ground, lines, boxes, stem, ...sides, ...corners, turner, spinner);
 	layer.style.display = "none";
-	document.body.append(layer);
+	// Said as soon as it is so, and not first by an export.
+	const outside = Object.assign(document.createElement("div"), { id: "outside", role: "status", hidden: true });
+	document.body.append(layer, outside);
 
 	let answer = "";
 	let state = null;
@@ -87,6 +89,17 @@ export function showHandles(surface, player) {
 		return [((event.clientX - left) / width - 0.5) * wide, ((event.clientY - top) / height - 0.5) * high];
 	};
 
+	/** A text that goes over the edge of the frame has another colour, and a line over the preview that says so. */
+	function sayOutside(isOut) {
+		layer.classList.toggle("outside", isOut);
+		outside.hidden = !isOut;
+		if (!isOut) return;
+		const words = say("Part of this text is outside the frame", "Sebagian teks ini di luar frame");
+		if (outside.textContent !== words) outside.textContent = words;
+		const [left, top, width] = room;
+		Object.assign(outside.style, { left: `${left + width / 2}px`, top: `${top + cuts[0] + 8}px`, maxWidth: `${width - 16}px` });
+	}
+
 	/** Lays the box, the handles and the lines over the preview. */
 	function lay() {
 		const isOn = !!room && !isBusy() && !isAway;
@@ -94,7 +107,7 @@ export function showHandles(surface, player) {
 		if (now === last) return;
 		last = now;
 		layer.style.display = isOn ? "" : "none";
-		if (!isOn) return;
+		if (!isOn) return void (outside.hidden = true);
 		const [left, top, width, height] = room;
 		const [wide, high] = [width + 2 * MARGIN, height + 2 * MARGIN];
 		Object.assign(layer.style, { left: `${left - MARGIN}px`, top: `${top - MARGIN}px`, width: `${wide}px`, height: `${high}px`, clipPath: cuts.some(Boolean) ? `inset(${cuts.map((cut) => `${cut && cut + MARGIN}px`).join(" ")})` : "" });
@@ -115,7 +128,7 @@ export function showHandles(surface, player) {
 		const kind = list.length === 1 ? kindOf(list[0].clip) : null;
 		for (const one of [...sides, ...corners, turner, stem, spinner]) one.style.display = shown ? "" : "none";
 		lines.replaceChildren();
-		if (!shown) return;
+		if (!shown) return sayOutside(false);
 		const [halfWide, halfHigh] = [(shown.width * scale) / 2, (shown.height * scale) / 2];
 		const middle = on([shown.x, shown.y]);
 		const spot = (dx, dy) => {
@@ -143,6 +156,7 @@ export function showHandles(surface, player) {
 			const [x, y] = held(spot(0, reach), [width, height]);
 			return x >= 0 && y >= 0 && x <= width && y <= height && !coversBox([x, y], middle, halfWide, halfHigh, shown.turn);
 		};
+		sayOutside(list.length === 1 && isStill(list[0].clip) && cornersOf(list[0]).some(([x, y]) => x < -1 || y < -1 || x > width + 1 || y > height + 1));
 		if (!press?.isDrag) isUnder = !isFree(-halfHigh - ABOVE) && isFree(under);
 		const reach = isUnder ? under : -halfHigh - ABOVE;
 		const edge = spot(0, isUnder ? halfHigh : -halfHigh);
