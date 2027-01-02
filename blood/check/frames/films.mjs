@@ -194,8 +194,8 @@ for (const [width, height] of [[360, 640], [361, 641], [480, 480], [607, 1080], 
 const busy = { main: [video("v", 0, 2, { media: "tall.mp4" })], over: [text("t", 0, 2, "Edge", { ...SMALL, "animation.in": "fade" }, { animations: { "transform.positionX": keys([0, -100], [2, 100]) } }), image("c", 0.5, 1.5, { params: { "transform.scaleX": 0.4, "transform.scaleY": 0.4, "transform.positionY": 180, "animation.in": "pop" } })] };
 const look = [0, 1, 2, 3, 11, 12, 13];
 for (const [name, asked] of Object.entries({
-	webm: { as: "webm" }, gif: { as: "gif", fps: 10, width: 180, height: 320, colors: "better", looks: look.slice(0, 6) }, "gif-smaller": { as: "gif", fps: 10, width: 180, height: 320, looks: look.slice(0, 6) },
-	"fps-60": { fps: 60 }, "fps-24": { fps: 24 }, "fps-25": { fps: 25 }, "fps-50": { fps: 50 }, part: { from: 0.7, to: 1.6 }, "part-60": { from: 0.7, to: 1.6, fps: 60 }, small: { width: 180, height: 320 }, large: { width: 1080, height: 1920, looks: [0, 13] },
+	webm: { as: "webm" }, ...Object.fromEntries([60, 24, 25, 50].map((fps) => [`fps-${fps}`, { fps }])), gif: { as: "gif", fps: 10, width: 180, height: 320, colors: "better", looks: look.slice(0, 6) }, "gif-smaller": { as: "gif", fps: 10, width: 180, height: 320, looks: look.slice(0, 6) },
+	part: { from: 0.7, to: 1.6 }, "part-60": { from: 0.7, to: 1.6, fps: 60 }, small: { width: 180, height: 320 }, large: { width: 1080, height: 1920, looks: [0, 13] },
 })) add(`file-${name}`, { ...busy }, { group: "files", pictures: [10], shares: [1], asked: [{ looks: look, ...asked }] });
 // Without a card, plain pictures are drawn on a 2D canvas and the others by the drawer, all in one file.
 add("file-mixed", join("wipe"), { group: "files", isPlain: true, pictures: [2], shares: [1], asked: [{ looks: [0, 10, 14, 15, 18, 25, 29, 30, 34] }] });
