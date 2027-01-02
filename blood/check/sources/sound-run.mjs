@@ -118,10 +118,10 @@ try {
 
 	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
 	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
-	const long = await read("long.wav");
-	t.check(long.lengths.join() === Array(7).fill(480000).join() && long.off < 1e-4 && long.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${long.lengths.join(", ")}, at most ${long.off.toExponential(1)} from the tone it should be`);
-	const part = await read("long.wav", { from: 8.5, to: 21 });
-	t.check(part.lengths.join() === "480000,120000" && part.off < 1e-4, "and so has a part of it", `${part.lengths.join(", ")}, at most ${part.off.toExponential(1)} off`);
+	const hours = await read("long.wav");
+	t.check(hours.lengths.join() === Array(7).fill(480000).join() && hours.off < 1e-4 && hours.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${hours.lengths.join(", ")}, at most ${hours.off.toExponential(1)} from the tone it should be`);
+	const middle = await read("long.wav", { from: 8.5, to: 21 });
+	t.check(middle.lengths.join() === "480000,120000" && middle.off < 1e-4, "and so has a part of it", `${middle.lengths.join(", ")}, at most ${middle.off.toExponential(1)} off`);
 	const own = await read("tone44.wav");
 	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
 	const small = await read("clicks.m4a", { level: 0.4 });
