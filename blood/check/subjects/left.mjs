@@ -85,6 +85,24 @@ export default async function (page, check, { steps }) {
 		await first.tab.close();
 	});
 
+	await check("the process of the tab that ended takes its time to go: the next one waits for it, and has its steps", async () => {
+		const id = await project();
+		const { after } = await leaves(id);
+		// As the system does while it writes down why a process fell: the name is not free yet.
+		await page.tab.evaluate((id) => {
+			const begins = `editor.left.${id}.`;
+			const key = Object.keys(localStorage).find((name) => name.startsWith(begins));
+			return new Promise((has) => navigator.locks.request(`editor.writer ${id} ${key.slice(begins.length)}`, () => (has(), new Promise((done) => (window.letGo = done)))));
+		}, id);
+		await steps.start();
+		const second = await next();
+		await page.tab.evaluate(() => void setTimeout(() => window.letGo(), 1000));
+		await second.openShared(id);
+		await second.settled();
+		equal(await countOf(second), after, "clips in the next tab");
+		await second.tab.close();
+	});
+
 	await check("one that can't be read does not hide the others", async () => {
 		const id = await project();
 		const { after } = await leaves(id);
@@ -108,14 +126,14 @@ export default async function (page, check, { steps }) {
 		const why = await page.tab.evaluate(async (id) => {
 			const { projectLine } = await import(new URL("project-list.js", location.href).href);
 			return new Promise((done) => {
-				const line = projectLine({ id, name: id }, { gone: () => done(""), fails: done });
+				const line = projectLine({ id, name: id }, { gone: () => done(line.remove()), fails: done });
 				document.body.append(line);
 				line.querySelector(".delete, [data-sign=delete], .tools button:last-child").click();
 				line.querySelector("button.bad").click();
 				setTimeout(done, 5000, "nothing came of it");
-			}).finally(() => document.body.lastElementChild.remove());
+			});
 		}, id);
-		equal(why, "", "why it is not deleted");
+		equal(why, undefined, "why it is not deleted");
 		await steps.make(id, JSON.stringify(SAMPLE));
 		const second = await next();
 		await second.openShared(id);

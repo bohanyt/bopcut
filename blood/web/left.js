@@ -96,7 +96,8 @@ const namesOf = (project) => Array.from({ length: storage.length }, (_, i) => st
 
 /**
  * What a page that is gone kept of this project, as `take` of host/keep.js gives it, or null. `isFree(writer)` answers
- * whether no page has that name any more, and holds it then. It stays kept until `Waiting.tookOver` of the new page.
+ * whether no page has that name any more, and holds it then: it may wait for one that is just ending. What is found stays
+ * kept until `Waiting.tookOver` of the new page.
  */
 export async function leftBy(project, isFree) {
 	let names = [];
@@ -107,8 +108,12 @@ export async function leftBy(project, isFree) {
 	}
 	for (const name of names)
 		try {
-			const value = JSON.parse(storage.getItem(name));
-			if (value?.v === 1 && value.steps?.length && name === keyOf(project, value.writer) && (await isFree(value.writer))) return value;
+			const read = () => JSON.parse(storage.getItem(name));
+			const value = read();
+			if (value?.v !== 1 || !value.steps?.length || name !== keyOf(project, value.writer) || !(await isFree(value.writer))) continue;
+			// The server may have answered that page before it ended.
+			const now = read();
+			if (now) return now;
 		} catch {
 			// Another version wrote it.
 		}

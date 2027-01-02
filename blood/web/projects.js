@@ -146,7 +146,8 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	// The page may be loaded once more before anybody has it.
 	coming = own && { seat: { keep: () => putBack(storage, id, own) }, id };
 	// Or what a tab that is gone could not send any more: that counts more than the history of a page that owes nothing.
-	const left = own?.steps.length ? null : await leftBy(id, (writer) => !!navigator.locks && holdName(`${id} ${writer}`));
+	// The process of a tab that fell may take a second to go, and has the name until then.
+	const left = own?.steps.length ? null : await leftBy(id, (writer) => !!navigator.locks && holdName(`${id} ${writer}`, LEAVES));
 	const found = left ?? own;
 	const writer = await ownName(id, found?.writer);
 	// A tab that was made twice while it showed another page remembers the same as the first: that one goes on with it.

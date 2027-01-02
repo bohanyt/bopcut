@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 const kept = new Map();
 Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (name) => kept.get(name) ?? null, setItem: (name, value) => void kept.set(name, value), removeItem: (name) => void kept.delete(name) } });
-const { Waiting } = await import("../../web/left.js");
+const { leftBy, Waiting } = await import("../../web/left.js");
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const step = new TextEncoder().encode("{}");
@@ -34,4 +34,13 @@ test("while somebody works and the server answers, nothing is read or written do
 	await sleep(1000);
 	assert.equal(kept.size, 0);
 	waiting.end();
+});
+
+test("what a page kept counts as it is once that page is gone: the server may have answered it while the next one waited", async () => {
+	const name = "editor.left.p.tab-2";
+	const keeps = (...steps) => kept.set(name, JSON.stringify({ v: 1, writer: "tab-2", steps }));
+	keeps("one", "two");
+	assert.deepEqual((await leftBy("p", async () => (keeps("two"), true))).steps, ["two"]);
+	assert.equal(await leftBy("p", async () => false), null);
+	assert.equal(await leftBy("p", async () => kept.delete(name)), null);
 });
