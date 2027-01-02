@@ -154,11 +154,12 @@ fn Editor.cut_side(mut s: Editor, keep: timeline.Keep, label: str, closes: bool)
     let ids = if closes && s.picked.is_empty() { here.clone() } else { s.picked.items() }
     if ids.is_empty() { s.note = "Select a clip first"; return }
     let edits = timeline.split(s.work.project.scenes[s.here], how, mut s.ids, ids, at, keep) catch { why => { s.note = why.message(); return } }
+    s.joined = .None
     if !s.run(label, move edits) || keep == .Left { return }
     // The rest came closer: the playhead goes with it, so that playing on shows the join.
     let join = at
     for id in here { if ids.contains(id) { if s.scene().clip(id) is .Some(c) { if c.start < join { join = c.start } } } }
-    if join < at { s.show_time(join.ticks) }
+    if join < at { s.joined = .Some((label.clone(), at.ticks, join.ticks)); s.show_time(join.ticks) }
 }
 
 /// Deletes the selected clips, and what comes after them on their tracks closes up.
@@ -390,6 +391,8 @@ fn Editor.undo(mut s: Editor) {
     let step = s.takes("undo")
     let scene = s.scene().id.clone()
     let before = s.standing(scene)
+    // With its cut a join goes, and the playhead is back where the cut was made, if it is there still.
+    let back: Option<i64> = if std.mem.take(mut s.joined) is .Some(one) && s.playhead == one.2 && s.work.undo_label() == .Some(one.0) { .Some(one.1) } else { .None }
     s.undo_step() catch {
         _why => {
             // The step stays done, and the next undo takes the one before it. It comes again after those.
@@ -399,7 +402,10 @@ fn Editor.undo(mut s: Editor) {
         }
     }
     s.follow_cut(was)
-    if s.work.project.current_scene == was { s.pick_undone(scene, before) }
+    if s.work.project.current_scene == was {
+        s.pick_undone(scene, before)
+        if back is .Some(at) { s.show_time(at) }
+    }
 }
 
 /// Every clip of a scene, which undo may have taken away, with its track and its start, and whether it is selected.
