@@ -157,7 +157,11 @@ function lookSoon() {
 	timer = setTimeout(look, QUIET);
 }
 
-/** What the list was before clips went back, and after it, by the id of that step: undo has those clips again, and the list too. */
+/** The project as it is, without what is in the person's hand: a clip goes back to where they let go of it. */
+const settledBytes = () => open.seat.host.save({ settled: true }).text?.slice() ?? projectBytes();
+
+/** What the list was before clips went back, and after it, by the id of that step: undo has those clips again, and the list
+ * too. Of what an AI did and the person took back with undo it is the one for redo. */
 const listsOf = new Map();
 /** What the person kept since, by key: it is not asked about again when a list is there again. */
 const keptSince = new Set();
@@ -172,6 +176,8 @@ const isNew = (step) => !known.has(idOf(step)) && !!known.add(idOf(step));
 /** A step of somebody who is no AI. */
 function byPerson(step) {
 	if (!isNew(step)) return;
+	// Undo took back what an AI did: redo has its changes again, and they are to be answered as before.
+	if (/^agent[-#]/.test(step.undo ?? "")) return void listsOf.set(step.undo, { before: "", after: open.list.written() });
 	const lists = listsOf.get(step.undo ?? step.redo);
 	if (lists) {
 		if (step.undo) lists.after = open.list.written();
@@ -201,7 +207,7 @@ onStep(({ writer, body }) => {
 	if (writer?.startsWith("agent")) {
 		// What it does now is not in those lists.
 		forget();
-		list.agent(stepIn(body), projectBytes);
+		list.agent(stepIn(body), settledBytes);
 	}
 	else if (list.size || listsOf.size) byPerson(stepIn(body));
 	lookSoon();

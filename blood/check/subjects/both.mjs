@@ -76,10 +76,35 @@ export default async function (page, check, { steps }) {
 		await page.look("deleted-in-hand");
 		await tab.mouse.move(x + 90, y, { steps: 2 });
 		await tab.mouse.up();
+		equal(await note(), 'Helper app deleted "MIDDLE". Undo brings it back', "the page after the hand went on and let go");
 		equal(await one("t2"), undefined, "the clip");
 		await allTheSame(page, steps, id);
 		await page.key("Control+z");
 		equal((await one("t2"))?.startTime, 4 * S, "where the clip is after one undo");
+		// The list has it where it was too, and not where it was held.
+		await page.key("Control+Shift+z");
+		await page.until(() => !editor.projectText().includes("MIDDLE"), "the clip to go again");
+		await counts("1 AI change");
+		await page.key("Control+z");
+		await counts("");
+		// Done again it is to be answered again.
+		await page.key("Control+Shift+z");
+		await counts("1 AI change");
+		await page.press("1 AI change", "#head");
+		await page.press("Keep all", "#changes");
+		await counts("");
+		await tab.mouse.move(...(await middle("END")));
+		await tab.mouse.down();
+		const [ex, ey] = await middle("END");
+		await tab.mouse.move(ex + 50, ey, { steps: 4 });
+		await ai(id, [{ do: "delete", clip: "t3" }]);
+		await page.until(() => /"END"/.test(document.querySelector("#note")?.textContent ?? ""), "the page to say it", 8000);
+		await tab.mouse.up();
+		await counts("1 AI change");
+		await page.press("1 AI change", "#head");
+		await list.locator('li[data-clip="t3"]').getByText("Undo", { exact: true }).click();
+		equal((await one("t3"))?.startTime, 9 * S, "where the other one is after Undo in the list");
+		equal(await list.isVisible(), false, "the list, when nothing is left");
 		return allTheSame(page, steps, id);
 	});
 
@@ -206,6 +231,22 @@ export default async function (page, check, { steps }) {
 		await counts("");
 		equal(await film_(), theirs, "the film");
 		return allTheSame(page, steps, id);
+	});
+
+	await check("what the AI writes to the person is said once, also when it came while the page was closed", async () => {
+		await begin();
+		await does([{ do: "note", text: "Is the hook strong enough?", start: 1 }]);
+		await page.until(() => document.querySelector("#note")?.textContent === "AI: Is the hook strong enough?", "the question", 8000);
+		await page.look("it-asks");
+		await tab.evaluate(() => editor.openProject(editor.projectText()));
+		await page.wait(300);
+		await does([{ do: "text", clip: "t2", text: "AWAY" }, { do: "note", text: "The end needs a picture", start: 9 }]);
+		await page.openShared(id);
+		await tab.locator("#away").waitFor();
+		equal(await tab.locator("#away p").textContent(), 'The AI changed 1 place while you were away. It wrote: "The end needs a picture"', "the line");
+		// What they had seen before they left is nothing new.
+		await counts("1 AI change");
+		await page.look("it-wrote");
 	});
 
 	await check("two programs are told of each other, and the person's undo takes back one call at a time", async () => {

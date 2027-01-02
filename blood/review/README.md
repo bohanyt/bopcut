@@ -29,7 +29,7 @@ The page lists the edits that wait with the function `waiting`: each with its te
 
 ## Versions
 
-The server keeps the files (`server/versions.js`), in the folder `versions` of the project. It keeps one before the first change of an agent's draft (`draft`), before `review.restore` (`restore`), and when a page or an agent asks for one. A draft ends after ten minutes, when the agent sends another `label`, or when a person changed something: what they did is then in a version of its own. An agent and a page name a version by its id, as `"version":"v3"`, or two for `compare` as `"from":"v1","to":"v3"`: the server takes the id out and sends the text of that project after the first line of the message, and the list as `versions`: `[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]`.
+The server keeps the files (`server/versions.js`), in the folder `versions` of the project. It keeps one before the first change of an agent's draft (`draft`), before `review.restore` (`restore`), and when a page or an agent asks for one. A draft ends after ten minutes, when the agent sends another `label`, or when a person changed something or left the project: what they did and saw is then in a version of its own. An agent and a page name a version by its id, as `"version":"v3"`, or two for `compare` as `"from":"v1","to":"v3"`: the server takes the id out and sends the text of that project after the first line of the message, and the list as `versions`: `[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]`.
 
 | Message | Fields | Answers |
 |---|---|---|

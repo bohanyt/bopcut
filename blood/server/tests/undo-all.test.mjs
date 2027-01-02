@@ -93,3 +93,30 @@ for (const closes of [false, true])
 			}
 		}
 	});
+
+test("what a person made of a clip of the AI stays when all else goes, also when the AI only moved it along since", TIME, async () => {
+	const host = makeHost();
+	if (host.ready) await host.ready;
+	assert.equal(host.open(JSON.stringify({ ...project("Short", [scene("s", "Main scene", [], track("m", "Main track", "video", []), [], { isMain: true })]) }), { as: "writer", writer: "agent", seen: 0, next: 1 }).ok, true);
+	const list = new ChangeList();
+	const changesOf = (text) => host.message("review.changes", {}, text).got.changes;
+	const send = ({ do: name, ...fields }, by) => {
+		const before = host.save().text.slice();
+		const answer = host.message(name.includes(".") ? name : `agent.${name}`, fields, undefined, "strict");
+		assert.equal(answer.ok, true, `${name}: ${answer.why}`);
+		for (const step of answer.send ?? []) by(JSON.parse(toText(step)), () => before);
+	};
+	const ai = (...ops) => ops.forEach((op) => send(op, (...step) => list.agent(...step)));
+	const person = (...ops) => ops.forEach((op) => send({ ...op, person: true }, (step) => list.person(step)));
+	const words = () => Object.values(clipsIn(toText(host.save().text))).map(({ id, params }) => `${id} ${params.content ?? ""}`.trim()).sort().join(", ");
+	ai(...FILM);
+	person({ do: "text", clip: "t3", text: "MINE" }, { do: "text", clip: "t2", text: "MINE TOO" });
+	// Along with the film, and taken away.
+	ai({ do: "cut", from: 0, to: 2, keep: ["a1"] }, { ...gone("t2"), over: true });
+	const rows = list.rows(changesOf);
+	assert.deepEqual(rows.filter(({ clip }) => /^t/.test(clip)).map(({ clip, how, name }) => `${clip} ${how} ${name}`), ["t2 gone MINE TOO"]);
+	const [fields, text] = list.all(rows.filter((row) => row.mine));
+	assert.equal(host.message("review.back_all", { ...fields, person: true }, text, "forced").ok, true);
+	assert.equal(words(), "t2 MINE TOO, t3 MINE");
+	host.dispose?.();
+});

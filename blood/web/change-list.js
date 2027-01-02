@@ -128,7 +128,10 @@ export class ChangeList {
 				else rows.push({ ...row, mine: one.mine === "place" ? row.fields.some(({ name }) => name === "start" || name === "track") : !!one.mine });
 			}
 		}
-		this.#drop([...this.#open.keys()].filter((key) => !there.has(key)));
+		const nothing = [...this.#open].filter(([key]) => !there.has(key));
+		// What a person had made of one that is not in the list stays when the others go.
+		for (const [key, { mine, theirs }] of nothing) if (theirs || (mine && mine !== "place")) this.#kept.add(key);
+		this.#drop(nothing.map(([key]) => key));
 		return rows;
 	}
 

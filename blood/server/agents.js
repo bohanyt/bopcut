@@ -1458,8 +1458,10 @@ export class Agents {
 		const named = typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "";
 		const start = results.length;
 		// What a person did since is in a version of its own: going back to it keeps that.
+		// So is what the agent does once they have left: what they saw already is none of it.
 		const { persons } = place;
-		let draft = !named && place.draft && place.draft.persons === persons && Date.now() - place.draft.since < this.draftLasts ? place.draft : null;
+		const isLeft = place.draft && this.rooms.left?.get(project) >= place.draft.since;
+		let draft = !named && place.draft && !isLeft && place.draft.persons === persons && Date.now() - place.draft.since < this.draftLasts ? place.draft : null;
 		let before = null;
 		if (!draft) {
 			this.#gather(seat, project);
