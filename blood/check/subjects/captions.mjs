@@ -1,7 +1,7 @@
 // The text tools by hand: templates, styles of captions, animation, important words, writing systems, and Keep and Reject.
 import { equal } from "../lib/checks.mjs";
 import { FILM } from "../lib/page.mjs";
-import { SAMPLE, TEXT, clip, simple, track, video } from "../lib/project.mjs";
+import { SAMPLE, TEXT, clip, simple, sound, track, video } from "../lib/project.mjs";
 
 export const seconds = 360;
 
@@ -23,6 +23,14 @@ const TALK = simple(
 /** The same caption, whose words show from the first on. */
 const SAID = structuredClone(TALK);
 Object.assign(SAID.scenes[0].tracks.overlay[0].elements[0], { trimStart: 0, trimEnd: 0 });
+
+/** Two recordings that take turns, and captions of both on one track. */
+const said = (id, name, of, start) => clip(id, name, TEXT, start, 1000, { captionOf: of, trimStart: 0, trimEnd: 0, caption: { words: name.split(" ").map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.5 })), approximate: false }, params: { content: name } });
+const DIALOG = simple(
+	[clip("c", "opening.webm", video("v1"), 0, 8000)],
+	[track("t", "Captions", "text", [said("d1", "Satu dua", "n1", 0), said("d2", "Tiga empat", "n2", 1500), said("d3", "Lima enam", "n1", 3000)])],
+	[track("a1", "First", "audio", [clip("n1", "one.wav", sound("a1"), 0, 8000)]), track("a2", "Second", "audio", [clip("n2", "two.wav", sound("a2"), 0, 8000)])],
+);
 
 const STYLES = [
 	["Bold", (p) => p["caption.activeEnabled"] === true || p.fontWeight === "bold"],
@@ -241,6 +249,23 @@ export default async function (page, check, { steps }) {
 		equal(await halves(), "0+500 Hello (Hello) | 500+1500 friends. (friends.)", `the halves (${await note()})`);
 		await page.key("Control+z");
 		equal(await halves(), "0+2000 Hello friends. (Hello,friends.)", "after undo");
+	});
+
+	await check("one of two speakers gets an own look by a press, for all that they say, and a step back takes it away", async () => {
+		await page.openProject(DIALOG);
+		await select("Satu dua");
+		const own = tab.locator('#settings button[data-key="apart"]');
+		equal((await own.textContent()).trim(), "Give this speaker an own look", "the button");
+		await own.click();
+		await page.wait();
+		const rows = async () => (await project()).scenes[0].tracks.overlay.map(({ elements }) => elements.map(({ id, params }) => `${id}${params["background.enabled"] ? " in a box" : ""}`).join(", ")).join(" | ");
+		equal(await rows(), "d1, d3 | d2", `the tracks (${await note()})`);
+		await tab.locator('#settings .sample[data-key="style:Box"]').click();
+		await page.wait();
+		equal(await rows(), "d1 in a box, d3 in a box | d2", "with a style on it");
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal(await rows(), "d1, d2, d3", "after two steps back");
 	});
 
 	await check("a style that is saved from a caption is the one the captions wear", async () => {
