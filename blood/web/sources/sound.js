@@ -335,7 +335,7 @@ export class Mix {
 						if (!isSame()) return;
 						const gone = turn.parts.filter((part) => !ofSame(parts, part));
 						this.#schedule(run, gone.map((part) => faded(part, soft * run.speed)), index * WINDOW, frames, index);
-					});
+					}, () => {});
 				await inTime(made, () => index * WINDOW - passed() - WAITS);
 				if (this.#run !== run) return;
 				// Changed meanwhile: this piece is on the list once more.
