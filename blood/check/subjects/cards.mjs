@@ -436,7 +436,8 @@ async function brief(first, check, steps) {
 async function voices(first, check, steps) {
 	const id = `said-${Date.now().toString(36)}`;
 	const bed = { id: "c1", name: "Tone", type: "audio", sourceType: "upload", mediaId: "a1", startTime: 0, duration: 30 * S, sourceDuration: 30 * S, trimStart: 0, trimEnd: 0, params: {} };
-	await steps.make(id, JSON.stringify(project("Said", [scene("s", "Main scene", [], track("t1", "Video", "video", []), [track("t2", "Tone", "audio", [bed])], { isMain: true })])));
+	const words = { id: "w1", name: "Words", type: "text", startTime: 20 * S, duration: 5 * S, trimStart: 0, trimEnd: 0, params: { content: "Words" } };
+	await steps.make(id, JSON.stringify(project("Said", [scene("s", "Main scene", [track("t3", "Text", "text", [words])], track("t1", "Video", "video", []), [track("t2", "Tone", "audio", [bed])], { isMain: true })])));
 	steps.fill(id, [{ id: "a1", name: "tone.wav", kind: "audio", duration: 30, bytes: wav(30, tone(0.05)) }]);
 	const page = await first.another({ project: null });
 	const { tab } = page;
@@ -468,7 +469,12 @@ async function voices(first, check, steps) {
 		await page.look("voice-window");
 		await button("#voice-before", "Record").click();
 		await button("#voice-during", "Stop recording").waitFor({ timeout: 8000 });
+		// Enter opens the words of a selected text, but not while a take is made: the film would stop, and the take with it.
+		const text = await page.clip("Words");
+		await page.click(text.x + text.width / 2, text.y + text.height / 2);
+		await tab.keyboard.press("Enter");
 		await page.wait(1500);
+		equal([(await page.report()).playing, await tab.locator("#typed-in").count()].join(), "true,0", "whether the film plays, and fields for typing");
 		await page.look("voice-recording");
 		await button("#voice-during", "Stop recording").click();
 		await button("#voice-during", "Done").waitFor({ timeout: 8000 });
