@@ -5,7 +5,7 @@
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node ten-run.mjs
 //   LARGE=1    1920 by 1080, with the effect for four seconds of each minute; else 640 by 360 with the effect from end to end
-//   MINUTES=1  a shorter one, for a try
+//   MINUTES=4  another length than ten: in 1920 by 1080 without a graphics card ten take longer than an hour
 
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -78,23 +78,29 @@ const mean = (list) => list.reduce((sum, x) => sum + x, 0) / Math.max(1, list.le
 const total = SECONDS * FPS;
 try {
 	const samples = [];
+	const began = performance.now();
 	let isOver = false;
 	const watching = (async () => {
 		while (!isOver) {
 			const one = { ...(await tab.evaluate(() => window.check.now())), ...(await memoryOf(tab)) };
 			if (one.share > 0 && one.share < 1) samples.push(one);
+			// How far it was, should it not come to its end.
+			if (one.minute > (samples.at(-2)?.minute ?? 0)) console.log(`       minute ${one.minute} begun after ${round((performance.now() - began) / 1000)} s: page ${one.page} MB, card ${one.card} MB, ${one.decoders} decoders`);
 			await new Promise((done) => setTimeout(done, isLarge ? 4000 : 6000));
 		}
 	})();
 	// As loud as the page asks for by itself when a place to post it is chosen: that listens to the whole film first.
-	const { made, ms, minutes, left } = await tab.evaluate((x) => window.check.write(x), { text: film, files, name: "ten.mp4", width, height, loudness: -14, ceiling: -1, most: 2700 }).finally(() => (isOver = true));
+	const { made, ms, minutes, left } = await tab.evaluate((x) => window.check.write(x), { text: film, files, name: "ten.mp4", width, height, loudness: -14, ceiling: -1, most: 2400 }).finally(() => (isOver = true));
 	await watching;
 	t.check(made.frames === total && made.size > 1e6, `a film of ${MINUTES} minutes with ${count - 1} cuts is written, ${width} by ${height}`, `${total} pictures in ${round(ms / 60000)} minutes, ${round(made.size / 1e6)} MB, ${made.plainly} of them without a shader; ${made.notes.map((one) => one.problem).join(" ")}`);
 	console.log(`       milliseconds for a picture: ${["asking", "waiting", "drawing", "reading", "pictures", "encoding"].map((name) => `${name} ${round(made.times[name] / total, 2)}`).join(", ")}; the sound was done after ${round(made.times.sound / 1000)} s`);
 
 	const took = minutes.map((at, i) => ((minutes[i + 1] ?? ms) - at) / 1000);
 	console.log(`       seconds for each minute of the film: ${took.map((one) => round(one)).join(", ")}; the first picture after ${round(minutes[0] / 1000)}`);
-	if (MINUTES >= 6) t.check(mean(took.slice(-3)) < 1.25 * mean(took.slice(1, 4)), "the last minutes take as long as the first ones", `${round(mean(took.slice(-3)))} s against ${round(mean(took.slice(1, 4)))}`);
+	// The first one has the shaders to make and the files to open.
+	const some = Math.max(1, Math.floor((MINUTES - 1) / 3));
+	const [early, late] = [took.slice(1, 1 + some), took.slice(-some)].map(mean);
+	if (MINUTES >= 3) t.check(late < 1.25 * early, "the last minutes take as long as the first ones", `${round(late)} s against ${round(early)}`);
 
 	const part = (from, to) => samples.filter(({ share }) => share >= from && share < to);
 	const parts = { start: part(0, 0.25), middle: part(0.4, 0.6), end: part(0.8, 1) };

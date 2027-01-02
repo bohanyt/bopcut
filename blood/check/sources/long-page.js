@@ -17,7 +17,7 @@ async function module() {
 	return (wasm = instance.exports);
 }
 /** What is held now, and how far the export is. */
-report.now = () => ({ share: report.share, ...held(), moduleMB: wasm ? wasm.memory.buffer.byteLength / 1e6 : 0 });
+report.now = () => ({ share: report.share, minute: minutes.length, ...held(), moduleMB: wasm ? wasm.memory.buffer.byteLength / 1e6 : 0 });
 
 report.old = () => old();
 

@@ -1,7 +1,7 @@
 name: Blood long export
 
 # A film of ten minutes with 300 cuts written by the page and read again by ffmpeg (blood/check/sources/ten-run.mjs), small
-# with an effect from end to end, and in 1920 by 1080; and an export in a page nobody sees. It takes up to an hour, so it
+# with an effect from end to end, and four minutes of it in 1920 by 1080; and an export in a page nobody sees. It takes up to an hour, so it
 # is not among the parts of "Blood sources".
 on:
   workflow_dispatch:
@@ -76,7 +76,7 @@ jobs:
       matrix:
         include:
           - { name: ten minutes with an effect from end to end, part: ten }
-          - { name: ten minutes in 1080p, part: ten, large: 1 }
+          - { name: four minutes in 1080p, part: ten, large: 1, minutes: 4 }
           - { name: a page nobody sees, part: unseen }
     steps:
       - name: Checkout repository
@@ -115,6 +115,7 @@ jobs:
           node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
         env:
           LARGE: ${{ matrix.large }}
+          MINUTES: ${{ matrix.minutes || 10 }}
 
       - name: Keep the pictures
         if: always()
