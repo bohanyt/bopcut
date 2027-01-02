@@ -32,6 +32,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.typing` | `clip`; `volume`, `track`, `typing` | A click for each letter of a text that types itself, on the track `Typing` or the first of `Typing 2`, … that is free |
 | `sound.beep` | `parts`, or `from` and `to`; `clip`, `clips`, `volume`, `typing` | A tone in place of what is said then, on the track `Beep` or the first of `Beep 2`, … that is free. The clips that say it are silent for that long: those that are named, or what is heard then on the main track. Without an end it is 0.6 s |
 | `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
+| `sound.script` | `media`, `script`, `length`; `lines`, `keep`, `check`, `at`, `name` | One recording of the whole script: each line of the film gets its part of it, and the film follows. See "The whole script again" |
 | `sound.takes` | `clip` | The voices that were recorded here, each with its takes. A voice cut into pieces is one voice: "in 3 clips" |
 | `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file. Answers how long it is |
 | `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at`, `plays` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`, and `plays`, the file: only when nobody changed the clip since, nor plays another take. Then the silence after the last word goes too |
@@ -68,7 +69,8 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
 | `voice.was` | On a clip that a take moved so that what it belongs to can't be read from its place any more: for each such line what it was tied to, its volume keys too, and how much its file is too short. It counts only while the clip is as the take left it: another id, start, length, trim or speed, and it is ignored, and gone with the next take |
 | `voice.notes` | The same for free notes over a line, on the clip of the line |
-| `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them |
+| `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them. `"part":[from,length,file]`, in ticks, for a take that is a part of its file |
+| `voice.caption` | On a caption: when it and its words were shown with each take of its line, so that a former take has it back |
 | `sound.typing` | The text whose typing this sound is, by its id |
 | `sound.beep` | This sound is a beep of `sound.beep`: another one at its moment takes its place |
 | `sound.track` | Which audio track of the recording plays, from 1. Left out for the first, 0 |
@@ -128,6 +130,17 @@ The captions of a clip go when another take plays in it, for they have the words
 What lies over the lines goes along (`along.blood`). A clip of another track that begins with a line, or between it and the next, moves as far as that line. After the last line that is what follows within two seconds, and all after it; what ends with the film goes on ending with it, and a fade at the end of a song goes with that. So does one that comes in up to half a second before it and is over it for longer than before it. One over the line that is said again gets longer or shorter with it, and one that ends with a line, or touched the next clip, still does. When less than a quarter of a second of a picture in it would be left, all in it move closer together, and a title is over with its line; a longer take brings them back. What was put to the end of the last line goes with that end, and so does all after it. A song or a long video under everything stays, and so do the clips under a new line; the volume keys over moved lines and the notes go along. `"stays":true` in the answer means that something could not: it is locked, or a clip that stays is in its way. `"gap":true` means that a video or a song is too short for the lines now, or that two pictures that touched don't any more, `"apart":true` that a transition does not show, for its two clips no longer touch. Where a file was too short it shows again when they do.
 
 A new take stands on the track of the take before it while that has room, so that what is said line after line stays together. `sound.lines` tells which lines of a script are on the timeline, by the names of the takes that play.
+
+### The whole script again
+
+`sound.script` (`script.blood`) gives every line its part of one file, in one step: read in one go at the microphone, by another voice, or brought in. A take is a part of its file then, and the former ones stay to choose. Each line is done as if it were said again alone, so the same things go along; `script_tests` compares the two on random films. What `along.blood` remembers for every line after every take is done once for all, which makes 200 lines a matter of two seconds.
+
+- **Which seconds are which line.** `"lines":[["A01",0.2,3.1]]` says so, as the recorder does. Without it the words of the file are compared with the script (`match.blood`): the last whole reading of a line counts, the order does not matter, and a line needs half of its words. Nothing is guessed in silence. The answer tells `missing` (not read, so what says them stays), `again`, `differs`, `besides` (said, and in no line), `added` (it had no voice, and was put between its neighbours), `locked`, `speed` (a clip with another speed plays at the recorded one now), and `rough`.
+- **The voice that is there.** Lines go by the codes in the names of the takes. A take of several lines is cut into them, by its words, or by its letters, which is `rough`. A voice that came as a file is found by its words.
+- **Captions** of a line go to the words of the new voice. Where those are not known they are spread over the line (`spread`) and marked as a guess.
+- `"check":true` answers the same and changes nothing. `"keep":["A07"]` leaves a line its former take, with the new one among its takes. `voices` has each line that changed: `{"line","clip","at","end","was"}` in seconds.
+
+In the page, the card of the script has "Record all again" and "Voice from a file" (`web/new-voice.js`).
 
 ## Lining up by sound
 
@@ -270,6 +283,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Lining up: who stays, what moves along, trimmed, not sure, in place already, only measured | `lineup_tests` |
 | Finding: order, licences, using, credits, the tab | `find_tests` |
 | Takes of a voice: where one goes, again, choosing, tightening, names, files for a script, the recorder's parts | `takes_tests` |
+| The whole script again: one step, the same lengths change nothing, former takes bring all back, captions, a take of several lines, a voice that came as a file | `script_tests`; which words are which line: `match_tests`; in the page: `check/subjects/new-voice.mjs` |
 | What a person set, locked clips | `effects_tests`: "a locked clip stays…" |
 | Fields of the wrong kind, numbers and switches in quotes, `null` | `effects_tests`: "a field of the wrong kind…" |
 | Every line of the guide runs, and does what it says | `guide_tests` |

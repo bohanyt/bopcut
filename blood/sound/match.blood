@@ -1,0 +1,293 @@
+/// Which words of a recording say which line of a script. Somebody reads many lines in one go: one is misread and said
+/// again, one is left out, something is said in between. Of a line that is said several times the last whole reading
+/// counts. What belongs to no line is told, never put into one.
+namespace sound
+
+/// A word of the recording, with its seconds in the file.
+priv struct FileWord { key: str, text: str, from: f64, to: f64 }
+
+/// The words of a file: `"words":{"take":[["so",0.5,0.8]]}`, which the server fills in. Something like "web-site" is two.
+priv fn file_words(ask: std.json.DocNode, file: str) -> Vec<FileWord> {
+    let out: Vec<FileWord> = []
+    let files = ask.get("words") ?? return out
+    if !files.is_object() { return out }
+    let list = files.get(file) ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        if !item.is_array() { continue }
+        let text = ""
+        let times: Vec<f64> = []
+        let parts = item.elems()
+        while parts.next(item) is .Some(part) {
+            if part.as_str() is .Some(found) { text = "${found.trim()}" }
+            if part.as_f64() is .Some(x) { if x.is_finite() { times.push(x) } }
+        }
+        if times.len() < 2 || times[0] < 0.0 || times[1] < times[0] { continue }
+        let keys = words_in(text)
+        for i in 0..keys.len() {
+            let step = (times[1] - times[0]) / keys.len().to_f64()
+            out.push(FileWord { key: keys[i].clone(), text: if i == 0 { text.clone() } else { "" }, from: times[0] + step * i.to_f64(), to: times[0] + step * (i + 1).to_f64() })
+        }
+    }
+    out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    out
+}
+
+/// How a line was read: from the word `first` to `last` of the recording, and the share of its words that were said.
+@derive(Copy)
+priv struct Reading { line: u64, first: u64, last: u64, cover: f64, misread: bool = false }
+
+/// What was said besides the lines: words of the recording from `first` to `last`.
+@derive(Copy)
+priv struct Besides { first: u64, last: u64 }
+
+/// `again` are lines that were begun or said more than once.
+priv struct Matched { readings: Vec<Reading> = [], again: Vec<u64> = [], besides: Vec<Besides> = [] }
+
+priv const SAYS_SAME: i32 = 4
+priv const SAYS_LIKE: i32 = 2
+/// A line counts as said when so much of it was.
+priv const ENOUGH: f64 = 0.5
+/// The longest script and recording that are compared: words times words.
+priv const MOST_PAIRS: u64 = 100000000
+/// A word that was heard as another one belongs to the line beside it when it is this near, in seconds.
+priv const NEAR_WORD: f64 = 0.6
+
+/// Whether two words are one, heard or written a little differently.
+priv fn is_like(a: str, b: str) -> bool {
+    let one = [c for c in a.chars()]
+    let two = [c for c in b.chars()]
+    let most = std.num.max(one.len(), two.len())
+    let least = std.num.min(one.len(), two.len())
+    if least < 4 || most - least > most / 4 { return false }
+    let row: Vec<u64> = [i for i in 0..two.len() + 1]
+    for i in 0..one.len() {
+        let left = row[0]
+        row[0] = i + 1
+        for k in 0..two.len() {
+            let here = std.num.min(std.num.min(row[k], row[k + 1]) + 1, left + (if one[i] == two[k] { 0 } else { 1 }))
+            left = row[k + 1]
+            row[k + 1] = here
+        }
+    }
+    row[two.len()] * 4 <= most
+}
+
+/// The words of both as numbers, and which pairs of them are the same or nearly so.
+priv struct Pairs { said: Vec<u64>, wide: u64, points: Vec<i32> }
+
+priv fn pairs_of(written: Vec<str>, heard: Vec<FileWord>) -> (Vec<u64>, Pairs) {
+    let numbers: Map<str, u64> = Map.new()
+    let texts: Vec<str> = []
+    let out: Vec<u64> = []
+    for w in written {
+        let n = numbers.get_cloned(w) ?? texts.len()
+        if n == texts.len() {
+            numbers.insert(w.clone(), n)
+            texts.push(w.clone())
+        }
+        out.push(n)
+    }
+    let others: Map<str, u64> = Map.new()
+    let wide = texts.len()
+    let points: Vec<i32> = []
+    let said: Vec<u64> = []
+    let count: u64 = 0
+    for w in heard {
+        let n = others.get_cloned(w.key) ?? count
+        if n == count {
+            others.insert(w.key.clone(), n)
+            count += 1
+            for t in texts { points.push(if t == w.key { SAYS_SAME } else if is_like(t, w.key) { SAYS_LIKE } else { 0 }) }
+        }
+        said.push(n)
+    }
+    (out, Pairs { said, wide, points })
+}
+
+priv fn Pairs.at(p: Pairs, written: u64, heard: u64) -> i32 { p.points[p.said[heard] * p.wide + written] }
+
+/// Which word of the recording says each of the written ones, in their order, or `NOWHERE`. `inner` says of each place
+/// between two written words whether it is inside a line: words in between cost something there. Where two ways are as
+/// good, the later words count.
+priv fn say_each(written: Vec<u64>, inner: Vec<bool>, p: Pairs, from: u64, to: u64) -> Vec<u64> {
+    let n = written.len()
+    let m = to - from
+    let out: Vec<u64> = [NOWHERE for _ in 0..n]
+    if n == 0 || m == 0 { return out }
+    let wide = m + 1
+    let way: Vec<u8> = [0u8 for _ in 0..(n + 1) * wide]
+    let row: Vec<i32> = [0 for _ in 0..wide]
+    for j in 1..wide { way[j] = 2 }
+    for i in 1..n + 1 {
+        let left = row[0]
+        row[0] = row[0] - 1
+        way[i * wide] = 1
+        let cost: i32 = if inner[i] { 1 } else { 0 }
+        for j in 1..wide {
+            let points = p.at(written[i - 1], from + j - 1)
+            let best = row[j] - 1
+            let by: u8 = 1
+            let skips = row[j - 1] - cost
+            if skips >= best {
+                best = skips
+                by = 2
+            }
+            if points > 0 && left + points >= best {
+                best = left + points
+                by = 3
+            }
+            left = row[j]
+            row[j] = best
+            way[i * wide + j] = by
+        }
+    }
+    let i = n
+    let j = m
+    while i > 0 {
+        let by = way[i * wide + j]
+        if by == 3 {
+            i -= 1
+            j -= 1
+            out[i] = from + j
+        } else if by == 2 { j -= 1 } else { i -= 1 }
+    }
+    out
+}
+
+/// The reading that these words of a line make, when it is enough of it, close together.
+priv fn reading_of(line: u64, at: Vec<u64>, written: Vec<u64>, p: Pairs) -> Option<Reading> {
+    let first = NOWHERE
+    let last: u64 = 0
+    let points: i32 = 0
+    let count: u64 = 0
+    for k in 0..at.len() {
+        if at[k] == NOWHERE { continue }
+        if first == NOWHERE { first = at[k] }
+        last = at[k]
+        count += 1
+        points += p.at(written[k], at[k])
+    }
+    if count == 0 { return .None }
+    let cover = points.to_f64() / (SAYS_SAME.to_i64() * at.len().to_i64()).to_f64()
+    let long = last - first + 1
+    if cover < ENOUGH || count * 2 < long { return .None }
+    .Some(Reading { line, first, last, cover, misread: long > count + 1 })
+}
+
+/// Compares the lines with the recording.
+priv fn match_lines(lines: Vec<str>, heard: Vec<FileWord>) -> Matched fails { No } {
+    let words: Vec<str> = []
+    let inner: Vec<bool> = [false]
+    let begins: Vec<u64> = []
+    for text in lines {
+        begins.push(words.len())
+        let own = words_in(text)
+        for k in 0..own.len() {
+            words.push(own[k].clone())
+            inner.push(k + 1 < own.len())
+        }
+    }
+    begins.push(words.len())
+    if words.len() * heard.len() > MOST_PAIRS { fail no("The script and the recording are too long to be compared at once. Send them in two parts.") }
+    let (written, p) = pairs_of(words, heard)
+    let at = say_each(written, inner, p, 0, heard.len())
+    let found: Vec<Option<Reading>> = []
+    let used: Vec<bool> = [false for _ in heard]
+    for k in 0..lines.len() {
+        let one = reading_of(k, [at[i] for i in begins[k]..begins[k + 1]], [written[i] for i in begins[k]..begins[k + 1]], p)
+        if one is .Some(r) { for i in r.first..r.last + 1 { used[i] = true } }
+        found.push(one)
+    }
+    let out = Matched {}
+    // What was said out of its turn: a line from earlier once more, lines in another order, and begun ones.
+    let i: u64 = 0
+    while i < heard.len() {
+        if used[i] {
+            i += 1
+            continue
+        }
+        let end = i
+        while end < heard.len() && !used[end] { end += 1 }
+        let best: Option<Reading> = .None
+        let begun: Option<u64> = .None
+        let most: u64 = 1
+        for k in 0..lines.len() {
+            let own: Vec<u64> = [written[x] for x in begins[k]..begins[k + 1]]
+            if own.is_empty() { continue }
+            let here: Vec<bool> = [x > 0 && x < own.len() for x in 0..own.len() + 1]
+            let places = say_each(own, here, p, i, end)
+            if reading_of(k, places, own, p) is .Some(r) {
+                let is_better = match best { .Some(b) => r.cover * own.len().to_f64() > b.cover * (begins[b.line + 1] - begins[b.line]).to_f64(), .None => true }
+                if is_better { best = .Some(r) }
+            }
+            let count: u64 = 0
+            for x in places { if x != NOWHERE { count += 1 } }
+            if count > most || (count == most && count == 1 && begun.is_none() && end - i == 1) {
+                most = count
+                begun = .Some(k)
+            }
+        }
+        if best is .Some(r) {
+            for x in r.first..r.last + 1 { used[x] = true }
+            let keeps = false
+            if found[r.line] is .Some(old) {
+                if !out.again.contains(r.line) { out.again.push(r.line) }
+                keeps = old.first > r.first || old.cover > r.cover + 0.1
+            }
+            if !keeps { found[r.line] = .Some(r) }
+            // What is left of it on both sides is looked at again.
+            continue
+        }
+        if begun is .Some(k) && most * 2 >= end - i { if !out.again.contains(k) { out.again.push(k) } } else { out.besides.push(Besides { first: i, last: end - 1 }) }
+        i = end
+    }
+    // A first or last word that was heard as another one belongs to the line all the same.
+    for k in 0..lines.len() {
+        let r = found[k] ?? continue
+        let own = begins[k + 1] - begins[k]
+        let places = say_each([written[x] for x in begins[k]..begins[k + 1]], [x > 0 && x < own for x in 0..own + 1], p, r.first, r.last + 1)
+        let lead: u64 = 0
+        while lead < own && places[lead] == NOWHERE { lead += 1 }
+        let tail: u64 = 0
+        while tail < own && places[own - 1 - tail] == NOWHERE { tail += 1 }
+        while lead > 0 && r.first > 0 && !used[r.first - 1] && heard[r.first].from - heard[r.first - 1].to < NEAR_WORD {
+            r.first -= 1
+            lead -= 1
+            used[r.first] = true
+        }
+        while tail > 0 && r.last + 1 < heard.len() && !used[r.last + 1] && heard[r.last + 1].from - heard[r.last].to < NEAR_WORD {
+            r.last += 1
+            tail -= 1
+            used[r.last] = true
+        }
+        out.readings.push(r)
+    }
+    let left: Vec<Besides> = []
+    for one in out.besides {
+        let first = one.first
+        let last = one.last
+        while first <= last && used[first] { first += 1 }
+        while last > first && used[last] { last -= 1 }
+        if first <= last && !used[first] { left.push(Besides { first, last }) }
+    }
+    out.besides = left
+    out
+}
+
+/// Seconds of silence that stay before the first word of a line and after its last one.
+priv const BEFORE_LINE: f64 = 0.06
+priv const AFTER_LINE: f64 = 0.12
+
+/// The seconds of the file that a reading takes, without a part of another word.
+priv fn span_of(r: Reading, heard: Vec<FileWord>, length: f64) -> (f64, f64) {
+    let from = heard[r.first].from - BEFORE_LINE
+    if r.first > 0 { from = std.f64.max(from, heard[r.first - 1].to) }
+    let to = heard[r.last].to + AFTER_LINE
+    if r.last + 1 < heard.len() { to = std.f64.min(to, heard[r.last + 1].from) }
+    (std.f64.max(std.f64.min(from, heard[r.first].from), 0.0), std.f64.min(std.f64.max(to, heard[r.last].to), length))
+}
+
+/// Words of the recording as they were said.
+priv fn said_between(heard: Vec<FileWord>, first: u64, last: u64) -> str { std.text.join([heard[i].text.clone() for i in first..last + 1 if !heard[i].text.is_empty()], " ") }

@@ -3199,6 +3199,7 @@ export class Agents {
 		}
 		if (outside.places) filled.places = outside.places;
 		if (things.has("now")) filled.now = this.now();
+		if (things.has("script")) filled.script = scriptOf(this, project) ?? "";
 		if (things.has("tools")) own.tools = this.tools;
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
