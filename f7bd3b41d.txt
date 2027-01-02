@@ -20,3 +20,8 @@ green subject daily-film 92s
 green subject fonts 36s
 green subject newcomer 108s
 green subject older 10s
+red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+not run (time): subject captions, sources process, space answer, subject parts, sources light, subject phone-film, sources long, subject waves, sources cutout, space building, subject cards, sources look, subject phone, subject shapes, subject pictures, space joints, sound, subject start, subject projects, subject new-voice, subject scenes, space characters, sources keeps, sources colours, subject chrome, subject first, space still, sources text, space space, sources formats, space acted, subject stills, subject stored, subject heard-words, subject clips, sources hour, subject together-film, subject like, subject keys, subject notes, space film3d, subject cameras, space letters, subject phone-windows, subject texts, sound, as nodes, space model, subject preview, subject rests, subject text, subject film, sources video, space film, sources shapes, sources show, subject styles, subject voices, subject agents, subject lines, subject files, subject sounds, subject long, sources pictures, sources server, sources export, space smooth, subject dropped, subject together, subject words, subject moments, sources sound, sources letgo, subject again
