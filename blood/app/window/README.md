@@ -9,6 +9,7 @@
 | `MainWindow.cs` | The window: what the page may do, where links go, what the browser's own keys and menus do not |
 | `Saving.cs` | Files that leave the editor: downloads, and Windows' own window to save an export in, which gives the page a real file. Over a film from before it is one beside it, which takes its place when it is whole |
 | `Closing.cs` | Closing loses nothing: what goes on in the page is waited for, or the person is asked |
+| `Where.cs` | Tells the page where a file lies that the person dropped or chose, which a browser does not |
 | `Waiting.cs` | What is seen until the page is there, and when it does not come |
 | `Place.cs` | Where the window was, and full screen |
 | `Native.cs` | What Windows has and .NET does not say |

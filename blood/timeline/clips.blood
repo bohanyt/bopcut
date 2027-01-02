@@ -101,30 +101,45 @@ pub fn name_after_file(p: project.Project, file: str) -> Vec<project.Edit> {
 }
 
 /// The frame for a scene that shows nothing yet, after the picture that comes first, `width` by `height` as it is seen: a
-/// video from a phone stands, and so does the film. A `still` picture gives only its shape, as photos are larger than films and
-/// stickers smaller. Nothing where somebody chose a frame, which any but the usual one is, where another cut shows something in
-/// it already, and for a compound clip.
-pub fn frame_after_file(p: project.Project, scene: u64, width: f64, height: f64, still: bool) -> Vec<project.Edit> {
+/// video from a phone stands, and so does the film. A large one gives its shape and not its size, which weak computers could
+/// not play; the export can still be as large as the file. `rate` is its pictures a second, or 0: the nearest usual one is
+/// that of the film. A `still` picture gives only its shape, as photos are larger than films and stickers smaller. Nothing
+/// where somebody chose a frame, which any but the usual one is unless a file gave it, where another cut shows something in it
+/// already, and for a compound clip.
+pub fn frame_after_file(p: project.Project, scene: u64, width: f64, height: f64, rate: f64, still: bool) -> Vec<project.Edit> {
     let s = p.scenes[scene]
     // A cut without a frame of its own has that of the project.
     let shows = p.scenes.any({ one => (one.id == s.id || (s.is_main && one.canvas.is_none() && !one.is_compound())) && shows_something(one) })
-    if shows || p.settings.canvas != project.DEFAULT_CANVAS || p.settings.canvas_chosen || s.canvas.is_some() || s.is_compound() || s.is_3d() || width < SMALLEST_SIDE || height < SMALLEST_SIDE { return [] }
+    if shows || p.settings.canvas_chosen || s.canvas.is_some() || s.is_compound() || s.is_3d() || width < SMALLEST_SIDE || height < SMALLEST_SIDE { return [] }
+    if p.settings.canvas != project.DEFAULT_CANVAS && p.settings.original_canvas != Option.Some(p.settings.canvas) { return [] }
     if still && std.num.max(width / height, height / width) > WIDEST { return [] }
-    let by = if still { STILL_SIDE / std.num.min(width, height) } else { std.num.min(LARGEST_SIDE / std.num.max(width, height), 1.0) }
+    let by = USUAL_SIDE / std.num.min(width, height)
+    if !still { by = std.num.min(by, 1.0) }
     let size = project.Size { width: even(width * by), height: even(height * by) }
-    if size == p.settings.canvas { return [] }
     if !s.is_main { return [.In { scene: s.id.clone(), edit: .SetScene { change: .Canvas(.Some(size)) } }] }
+    let fps = if !still && rate > 0.0 { usual_rate(rate) } else { p.settings.fps }
+    if size == p.settings.canvas && fps == p.settings.fps { return [] }
     let new = p.settings.clone()
     new.canvas = size
+    new.original_canvas = .Some(size)
+    new.fps = fps
     [.SetSettings { settings: Box.new(move new) }]
 }
 
 priv fn shows_something(s: project.Scene) -> bool { !s.tracks.main.clips.is_empty() || s.tracks.overlay.any({ t => !t.clips.is_empty() }) }
 
-/// Of a picture that gives a film its frame, in pixels: what a graphics card can draw, and the shorter side for a still one.
-priv const LARGEST_SIDE: f64 = 8192.0
+/// The usual rate that is nearest. A phone writes one that wavers a little, and a slow motion 120 or 240.
+priv fn usual_rate(rate: f64) -> tempo.Rate {
+    let best = tempo.Rate.AT_30
+    for one in [tempo.Rate.AT_24, tempo.Rate.AT_25, tempo.Rate.AT_30, tempo.Rate.AT_50, tempo.Rate.AT_60] {
+        if std.f64.abs(one.per_second() - rate) < std.f64.abs(best.per_second() - rate) { best = one }
+    }
+    best
+}
+
+/// Of a picture that gives a film its frame, in pixels: the least, and the shorter side of a film.
 priv const SMALLEST_SIDE: f64 = 16.0
-priv const STILL_SIDE: f64 = 1080.0
+priv const USUAL_SIDE: f64 = 1080.0
 /// A picture so many times longer than it is wide is a banner or a logo.
 priv const WIDEST: f64 = 2.4
 
