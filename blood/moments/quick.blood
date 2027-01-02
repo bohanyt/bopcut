@@ -36,21 +36,28 @@ priv fn has_words(ask: std.json.DocNode, file: str) -> bool {
 
 /// A recording with words speaks, and so does one that a caption belongs to. A sound from a library is music, and so is
 /// one whose beats were found. Of any other nobody knows yet.
-/// `captioned` is from `with_captions`.
-priv fn heard_as(ask: std.json.DocNode, s: project.Scene, c: project.Clip, captioned: Set<str>) -> Heard {
+/// `known` is from `speaking_in`.
+priv fn heard_as(s: project.Scene, c: project.Clip, known: Speaking) -> Heard {
     if !is_heard(c) { return .Nothing }
     if s.track(s.track_of(c.id) ?? "") is .Some(t) { if t.muted || t.hidden { return .Nothing } }
     if c.content is .LibrarySound(_) || c.params.get_view("sound.beats").is_some() { return .Music }
-    if c.params.get_view("voice.takes").is_some() || has_words(ask, file_of(c)) { return .Speech }
-    if captioned.contains(c.id) { .Speech } else { .Unread }
+    if c.params.get_view("voice.takes").is_some() || known.files.contains(file_of(c)) { return .Speech }
+    if known.clips.contains(c.id) { .Speech } else { .Unread }
 }
 
-/// The clips that captions belong to.
-priv fn with_captions(s: project.Scene) -> Set<str> {
-    let out: Set<str> = Set.new()
+/// The clips that captions belong to, and the files whose words are known.
+priv struct Speaking { clips: Set<str> = Set.new(), files: Set<str> = Set.new() }
+
+/// Every clip and every file is looked at once: a long film has thousands of clips of a few files.
+priv fn speaking_in(ask: std.json.DocNode, s: project.Scene) -> Speaking {
+    let out = Speaking {}
+    let met: Set<str> = Set.new()
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
-        for c in t.clips { if c.content is .Text(_) && c.links.caption_of is .Some(id) { let _ = out.insert(id.clone()) } }
+        for c in t.clips {
+            if c.content is .Text(_) && c.links.caption_of is .Some(id) { let _ = out.clips.insert(id.clone()) }
+            if is_heard(c) && met.insert(file_of(c)) && has_words(ask, file_of(c)) { let _ = out.files.insert(file_of(c)) }
+        }
     }
     out
 }
@@ -94,11 +101,11 @@ priv fn lies_over_video(s: project.Scene, c: project.Clip) -> bool {
 priv fn tools_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     let is_first = true
-    let captioned = with_captions(s)
+    let known = speaking_in(ask, s)
     for id in ids {
         if is_locked(s, id) { continue }
         let c = s.clip(id) ?? continue
-        let own = fitting(heard_as(ask, s, c, captioned), c)
+        let own = fitting(heard_as(s, c, known), c)
         if is_first { out = own } else { out.retain({ x => own.contains(x) }) }
         is_first = false
     }
@@ -221,14 +228,16 @@ priv fn pauses_asked(ask: std.json.DocNode, p: project.Project, s: project.Scene
     let voices: Vec<str> = if known { [] } else { ids.clone() }
     let others: Vec<str> = []
     let beside: Vec<str> = []
-    let captioned = with_captions(s)
+    let speaking = speaking_in(ask, s)
+    let own = feature.set_of(ids)
+    let said: Map<str, bool> = Map.new()
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         if t.muted || t.hidden { continue }
         for c in t.clips {
-            if !is_heard(c) || ids.contains(c.id) { continue }
-            if known && !words_of(ask, file_of(c)).is_empty() && !sound.plays_other_track(c) { continue }
-            match heard_as(ask, s, c, captioned) {
+            if !is_heard(c) || own.contains(c.id) { continue }
+            if known && is_said(ask, mut said, file_of(c)) && !sound.plays_other_track(c) { continue }
+            match heard_as(s, c, speaking) {
                 .Speech => voices.push(c.id.clone()),
                 .Unread => if !is_sound(c) { others.push(c.id.clone()) } else if plays_beside(s, c, ids) { beside.push(c.id.clone()) },
                 _ => {}
@@ -260,9 +269,18 @@ priv fn plays_beside(s: project.Scene, c: project.Clip, ids: Vec<str>) -> bool {
     false
 }
 
+/// Whether `"words"` has the words of a file. Each file is read once.
+priv fn is_said(ask: std.json.DocNode, mut said: Map<str, bool>, file: str) -> bool {
+    if (try said.get(file)) is .Ok(known) { return known }
+    let now = !words_of(ask, file).is_empty()
+    said.insert(file.clone(), now)
+    now
+}
+
 /// Whether all that is said in these clips is known.
 priv fn knows_words(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
-    for id in ids { if s.clip(id) is .Some(c) { if words_of(ask, file_of(c)).is_empty() || sound.plays_other_track(c) { return false } } }
+    let said: Map<str, bool> = Map.new()
+    for id in ids { if s.clip(id) is .Some(c) { if !is_said(ask, mut said, file_of(c)) || sound.plays_other_track(c) { return false } } }
     let v = feature.Values.new()
     v.text("scene", s.id)
     v.json("clips", list_json(ids))

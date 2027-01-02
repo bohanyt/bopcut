@@ -167,7 +167,8 @@ priv fn in_groups(s: project.Scene, settings: project.Settings, how: How, mut id
             let c = out.clip(x.id) ?? return .None
             if c.start != x.start || c.duration != x.duration || "${out.track_of(x.id) ?? ""}" != x.track { return .None }
         }
-        for place in out.track_places() { if now.track(out.track_at(place)?.id).is_none() { return .None } }
+        bring_new(mut now.tracks.overlay, out.tracks.overlay)
+        bring_new(mut now.tracks.audio, out.tracks.audio)
 
         for place in now.track_places() {
             let (id, clips) = match place {
@@ -210,6 +211,19 @@ priv fn in_groups(s: project.Scene, settings: project.Settings, how: How, mut id
     now.tracks.overlay.retain({ t => !t.clips.is_empty() || was_empty(s, t.id) })
     now.tracks.audio.retain({ t => !t.clips.is_empty() || was_empty(s, t.id) })
     .Some(move now)
+}
+
+/// A track that the cuts made, as for a caption that met the next one, stands where it stands there. Its clips come later.
+priv fn bring_new(mut now: Vec<project.Track>, out: Vec<project.Track>) {
+    let at = now.len()
+    for k in 0..out.len() {
+        let t = out[out.len() - 1 - k]
+        if now.find_index({ x => x.id == t.id }) is .Some(i) {
+            at = i
+            continue
+        }
+        now.insert(at, project.Track { id: t.id.clone(), kind: t.kind.clone(), name: t.name.clone() }) catch { NotFound => {} }
+    }
 }
 
 priv fn was_empty(s: project.Scene, id: str) -> bool { if s.track(id) is .Some(t) { t.clips.is_empty() } else { false } }
