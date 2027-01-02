@@ -226,10 +226,14 @@ export default async function (_, check) {
 		equal(await cards(), "Not saved: This browser keeps nothing here, as in a private window. When you close this tab, your work is gone.", "what it says");
 		await page.look("refused");
 		const asked = new Promise((done) => page.tab.once("dialog", (dialog) => (dialog.accept(), done(dialog.type()))));
+		const gone = page.tab.waitForEvent("close", { timeout: 20000 });
 		await page.tab.close({ runBeforeUnload: true });
-		equal(await asked, "beforeunload", "what the browser asks when the tab is closed");
-		await browser.context().unroute("**/alone/worker.js");
 		page = one;
+		equal(await asked, "beforeunload", "what the browser asks when the tab is closed");
+		// It goes a moment after the answer. Until then it counts as one of the browser's tabs, and what is asked of all of
+		// them fails with "browser has been closed".
+		await gone;
+		await browser.context().unroute("**/alone/worker.js");
 	});
 
 	await check("saving makes neither editing nor playing slower", async () => {
