@@ -15,7 +15,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { put, read } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { hashOf } from "./store.js";
-import { briefIn, examine, fontsIn, isEdited, placeOf, preferencesIn, restIn, scriptIn, shortOf, stampOf, takeOver, takePreferences, thumbnailIn } from "./takeover.js";
+import { briefIn, examine, fontsIn, isEdited, LONGEST_ID, placeOf, preferencesIn, restIn, scriptIn, shortOf, stampOf, takeOver, takePreferences, thumbnailIn } from "./takeover.js";
 
 const KEPT = ".older.json";
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -53,6 +53,18 @@ const timeIn = (stamp) => Number(String(stamp).split(":")[1]);
 /** Of projects that lie in two folders as they are, each one time. */
 const onceEach = (all) => all.filter((one, n) => !all.slice(0, n).some(({ id, stamp }) => id === one.id && stamp === one.stamp));
 
+/** When a project here was made, as its text says. */
+async function madeIn(path) {
+	const made = (text) => /"createdAt":\s*"([^"]*)"/.exec(text.slice(text.indexOf('"metadata"') >>> 0))?.[1];
+	const file = await open(path);
+	try {
+		const { bytesRead, buffer } = await file.read(Buffer.alloc(HEAD), 0, HEAD, 0);
+		return made(buffer.toString("utf8", 0, bytesRead)) ?? JSON.parse(await file.readFile("utf8")).metadata?.createdAt;
+	} finally {
+		await file.close();
+	}
+}
+
 /** What a list says of a project, out of the summary that the other editor keeps, or the beginning of its file. Null for one that is not whole now. */
 async function aboutOf(folder, size) {
 	const file = await open(`${folder}/project.json`);
@@ -77,7 +89,7 @@ async function aboutOf(folder, size) {
 	const { name: before, duration: long, has3dScene } = summary?.metadata ?? {};
 	const name = named ? JSON.parse(named) : before;
 	const duration = Number(inHead(/"duration":\s*([\d.]+)/) ?? long);
-	const made = inHead(/"createdAt":\s*"([^"]*)"/);
+	const made = inHead(/"createdAt":\s*"([^"]*)"/) ?? summary?.metadata?.createdAt;
 	return { ...(made && { made }), name: typeof name === "string" && name.trim() ? name : basename(folder), ...(duration > 0 && { seconds: Math.round(duration / 120) / 1000 }), ...(has3dScene && { deep: true }) };
 }
 
@@ -150,8 +162,10 @@ export class Older {
 	async #places() {
 		const [out, seen, others, gone] = [[], new Set([await placeOf(dirname(this.#root))]), [], []];
 		const add = async ({ data, more = [] }, chosen) => {
+			if (!(await isFolder(`${data}/projects`))) return false;
 			const key = await placeOf(data);
-			if (seen.has(key) || !(await isFolder(`${data}/projects`))) return false;
+			// The same by another name, as a program and its folder "workspace".
+			if (seen.has(key)) return true;
 			seen.add(key);
 			out.push({ data: slashes(data), key, more, chosen });
 			return true;
@@ -190,21 +204,32 @@ export class Older {
 
 	// Which there are
 
-	/** The projects of this editor that came from there, by their name there: `Map(id → [{ id, from, at }])`, the latest first. `at` is when the original was written. */
+	/** The projects of this editor that came from there, by their name there: `Map(id → [{ id, from, at, made }])`, the latest first. `at` is when the original was written, `made` when the project was made. */
 	async #here() {
 		const out = new Map();
-		const names = (await readdir(this.#root).catch(() => [])).filter((name) => ID.test(name));
+		// One with a longer name can't be opened here, so it is not here.
+		const names = (await readdir(this.#root).catch(() => [])).filter((name) => ID.test(name) && name.length <= LONGEST_ID);
 		const owners = await Promise.all(names.map(async (name) => ((await isFile(`${this.#root}/${name}/project.json`)) ? readFile(`${this.#root}/${name}/owner.json`, "utf8").then(JSON.parse).catch(() => null) : null)));
 		for (const [n, id] of names.entries()) {
 			const from = owners[n]?.from;
 			// A second one that was made here of one that came has no time of an original, nor the name of one.
 			if (from?.what !== "copy" || !from.of || (!from.stamp && !from.at && id !== from.of && !/-again(-\d+)?$/.test(id))) continue;
-			// Of one that was copied before that was written down: when it was copied.
-			const at = from.stamp ? timeIn(from.stamp) : (from.at ?? (await stat(`${this.#root}/${id}/owner.json`).then(({ mtimeMs }) => mtimeMs, () => 0)));
-			out.set(from.of, [...(out.get(from.of) ?? []), { id, from, at }]);
+			// An original whose time lies in the future is as old as its copy: what is done there after that is later.
+			const copied = from.when ?? (await stat(`${this.#root}/${id}/owner.json`).then(({ mtimeMs }) => mtimeMs, () => 0));
+			const at = Math.min(from.stamp ? timeIn(from.stamp) : (from.at ?? copied), copied);
+			// One that was copied before that was written down says it in its own text.
+			const made = from.created ?? (await this.#madeAt(`${this.#root}/${id}/project.json`).catch(() => undefined));
+			out.set(from.of, [...(out.get(from.of) ?? []), { id, from, at, made }]);
 		}
 		for (const all of out.values()) all.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
 		return out;
+	}
+
+	/** `madeIn`, read again when the file is another. */
+	async #madeAt(path) {
+		const stamp = stampOf(await stat(path));
+		if (this.#known.get(path)?.stamp !== stamp) this.#known.set(path, { stamp, made: await madeIn(path) });
+		return this.#known.get(path).made;
 	}
 
 	/** Those of `here` that are as the project `one` there is now. Its file is read only when its time is another. */
@@ -229,19 +254,21 @@ export class Older {
 	/**
 	 * Which project here is the project `one` there, `{ id, from }`, or null, and whether there is a newer one there. Two
 	 * folders can have a project of one name: they are two, unless one lies in both, or the folder it came from has it no
-	 * more and both were made at the same moment. One that is another but not later is no newer one.
+	 * more and both were made at the same moment. One that is another but not later is no newer one. `isSure` is false when it
+	 * was copied before its folder was written down and there is more than one it may be from: it is never replaced then.
 	 */
 	async #standing(one, here, all) {
 		const known = here.get(one.id) ?? [];
 		const same = await this.#sameAs(known, one);
 		for (const each of same) if (await this.#hasRest(one, each.from)) return { mine: each, newer: false };
 		if (same.length) return { mine: same[0], newer: true };
-		const [mine = null] = known.filter(({ from }) => {
-			if (from.created && one.made && from.created !== one.made) return false;
+		const [mine = null] = known.filter(({ from, made }) => {
+			if (made && one.made && made !== one.made) return false;
 			if (!from.folder || from.folder === one.place.key) return true;
-			return !!from.created && !!one.made && !all.some(({ id, place }) => id === one.id && place.key === from.folder);
+			return !!made && !!one.made && !all.some(({ id, place }) => id === one.id && place.key === from.folder);
 		});
-		return { mine, newer: !!mine && timeIn(one.stamp) > mine.at };
+		const isSure = !!mine?.from.folder || onceEach(all).filter(({ id }) => id === one.id).length === 1;
+		return { mine, newer: !!mine && timeIn(one.stamp) > mine.at, isSure };
 	}
 
 	/** Every project there, the one changed last first: `[{ id, place, folder, path, stamp, changed, … }]`. */
@@ -289,11 +316,11 @@ export class Older {
 		const standings = await Promise.all(shown.map((one) => (here.has(one.id) ? this.#standing(one, here, all).catch(() => ({ mine: here.get(one.id)[0], newer: false })) : {})));
 		const [projects, newer] = [[], {}];
 		for (const [n, one] of shown.entries()) {
-			const { mine, newer: isNewer } = standings[n];
+			const { mine, newer: isNewer, isSure = true } = standings[n];
 			if (!mine) {
 				const { place: _, path: _path, stamp: _stamp, made: _made, away, ...about } = one;
 				if (!away) projects.push(about);
-			} else if (isNewer) newer[mine.id] ??= { of: one.folder, edited: await isEdited(`${this.#root}/${mine.id}`, mine.from).catch(() => true) };
+			} else if (isNewer) newer[mine.id] ??= { of: one.folder, edited: !isSure || (await isEdited(`${this.#root}/${mine.id}`, mine.from).catch(() => true)) };
 		}
 		return { folders: places.map(({ data, chosen }) => ({ path: data, ...(chosen && { chosen }), projects: all.filter(({ place }) => place.data === data).length })), others, gone, projects, newer };
 	}
@@ -342,7 +369,7 @@ export class Older {
 		}
 		const { id, folder } = one;
 		const { data, more } = one.place;
-		const { mine, newer: isNewer } = await this.#standing(one, here, all);
+		const { mine, newer: isNewer, isSure = true } = await this.#standing(one, here, all);
 		if (mine && !(newer && isNewer)) return { id: mine.id, made: false, ...(isNewer && { newer: true }) };
 		const { rooms, files, makeHost } = this.#agents;
 		const root = this.#root;
@@ -381,11 +408,11 @@ export class Older {
 			made = "new";
 		} else {
 			const isMine = async (folder) => !(await isEdited(folder, mine.from));
-			if (await isMine(`${root}/${mine.id}`)) {
+			if (isSure && (await isMine(`${root}/${mine.id}`))) {
 				await this.#agents.keepVersion(mine.id, { label });
 				as = await rooms.within(mine.id, async (folder) => ((await isMine(folder)) ? copy({ as: mine.id, over: true }) : null), "The newer one of the older editor took the place of this project.");
 				if (as) this.#tell(mine.id);
-				made = "over";
+				made = as && "over";
 			}
 			if (!as) {
 				as = await copy({ as: await this.#free(`${id.slice(0, 70)}-again`), again: true });
