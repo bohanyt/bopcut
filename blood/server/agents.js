@@ -110,6 +110,9 @@ const SHEET = Symbol("sheet");
 const NOTES = Symbol("notes");
 /** The shorter side of a copy that comes first, in points: it is there in seconds. */
 const LIGHT = 360;
+/** Where the person was last is known of so many projects, and for so long, in milliseconds. */
+const MOST_POINTED = 20;
+const POINTED_FOR = 30 * 60000;
 /** So many texts are read aloud with one operation. */
 const MOST_TEXTS = 100;
 /** How long a page waits for what is being fetched, before it hears how far that is. */
@@ -1234,9 +1237,6 @@ export class Agents {
 		});
 	}
 
-	/** The cuts of the project with clips, as `[id, name]`, when there are several: the open one first. */
-	#otherCuts(seat, project) {
-		const read = this.#send(seat, project, { do: "scenes.read" }, false);
 	/** A page tells where the person is: `{ project, scene, at, clips }` (web/pointed.js). */
 	pointed({ project, scene, at, clips } = {}) {
 		if (typeof project !== "string" || typeof scene !== "string" || !(at >= 0) || !Array.isArray(clips)) return;
@@ -1254,6 +1254,9 @@ export class Agents {
 		return `\nThe person is at ${Math.round(one.at * 100) / 100} s${named ? ` and has selected ${named}` : ", with nothing selected"}: that is "here" and "this".`;
 	}
 
+	/** The cuts of the project with clips, as `[id, name]`, when there are several: the open one first. */
+	#otherCuts(seat, project) {
+		const read = this.#send(seat, project, { do: "scenes.read" }, false);
 		if (!read.ok) return null;
 		const cuts = (read.text ?? "")
 			.split("\n")
@@ -2570,10 +2573,10 @@ export class Agents {
 	}
 
 	/** What is being fetched now, or was and nobody has heard of it yet. */
+	#pointed = new Map();
 	#jobs = new Map();
 
 	/**
-	#pointed = new Map();
 	 * What `work({ signal, told })` answers, when it is there before the moment `until`. Otherwise it goes on,
 	 * and this throws how far it is; the same `key` again waits for the same work. `holds`: how long
 	 * the answer is given again, in milliseconds; without it the first one to hear it is the last.
