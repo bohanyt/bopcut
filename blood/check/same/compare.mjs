@@ -13,7 +13,7 @@ const [W, H] = [540, 960];
 
 const raw = (args) => execFileSync("ffmpeg", ["-v", "error", "-nostdin", ...args, "-"], { maxBuffer: 1 << 30 });
 /** The points of a picture file, or of the moment `at` of a film. */
-export const pointsOf = (file, at = null) => raw(["-i", file, "-vf", `${at === null ? "" : `select='gte(t,${at - 0.001})',`}scale=${W}:${H}:flags=area,format=rgb24`, "-frames:v", "1", "-f", "rawvideo"]);
+export const pointsOf = (file, at = null) => raw([...(at > 0 ? ["-ss", String(at - 0.01)] : []), "-i", file, "-vf", `scale=${W}:${H}:flags=area,format=rgb24`, "-frames:v", "1", "-f", "rawvideo"]);
 
 /** `share`: the part of all points that are another one; `box` where they are, in points of the film; `mean` of 255 over all. */
 export function apart(a, b) {
