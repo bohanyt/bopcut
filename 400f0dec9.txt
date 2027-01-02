@@ -38,7 +38,7 @@ green sources server 4s
 green sources letgo 15s
 green sources show 69s
 green sources keeps 72s
-red sources long 175s (fails on this machine with cloud/next too: not counted)
+red sources long 175s
     ! FAILS  the memory stays flat while it is written: 56 looks, grown by: textures 0, textureMB 0, buffers 0, frames -0.89, sounds 0, bitmaps 0, decoders 0, moduleMB 0, heap 0.55, page 10.78, card 332.56
     ! 1 failed
     ---- log
@@ -60,3 +60,4 @@ green subject again 19s
 green subject cards 41s
 green subject clips 7s
 green subject files 13s
+not run (time): subject start, subject long, subject film, subject parts
