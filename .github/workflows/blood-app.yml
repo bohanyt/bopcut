@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: only these jobs, such as "setup newcomer" (linux, windows, window, safe, setup, newcomer, takeover), or nothing for all
+        description: only these jobs, such as "setup newcomer" (linux, windows, window, downloads, safe, setup, newcomer, takeover, disks), or nothing for all
         default: ''
   push:
     branches: ['blood-host', 'blood-host-*', 'blood-gabung']
@@ -307,6 +307,46 @@ jobs:
           node blood\check\app\safe.mjs ${{ matrix.part }} $home_ "$env:RUNNER_TEMP\safe" "$env:RUNNER_TEMP\versions\releases"
           exit $LASTEXITCODE
 
+  # One large download after the other in that window. Those of the page are so large that they end while the window asks
+  # about them (Closing.cs).
+  downloads:
+    name: large downloads, none lost (${{ matrix.kind }})
+    needs: pack
+    if: ${{ !inputs.part || contains(inputs.part, 'downloads') }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [zip, served]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      - name: Download them
+        shell: powershell
+        run: |
+          npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
+          $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
+          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures" -Times 20 -Kind ${{ matrix.kind }}
+
+      - name: Keep the pictures and the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-app-downloads-${{ matrix.kind }}
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
   # The editor as a program that Windows installs. A trial: nobody signed it, so it is made, tried and deleted in one job
   # and is no artifact.
   setup:
@@ -494,6 +534,40 @@ jobs:
           tar -xzf bopcut-next-linux-x64/bopcut-next-linux-x64.tar.gz
           tar -xzf present-projects/data.tar.gz
           node "$GITHUB_WORKSPACE/blood/check/app/takeover.mjs" "$PWD/bopcut-next" "$PWD/data" "$PWD/new" "$PWD/present-projects/holiday.bopcut"
+
+  # What only Windows has: letters of disks, two names of one file, and a second disk that is pulled while it is read.
+  disks:
+    name: from other folders and disks, on Windows
+    needs: pack
+    if: ${{ !inputs.part || contains(inputs.part, 'disks') }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      - name: Bring projects here
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          $base = "https://github.com/${{ github.repository }}/releases/download/editor-builds"
+          Invoke-WebRequest -UseBasicParsing "$base/newest.txt" -OutFile "$env:RUNNER_TEMP\newest.txt"
+          $commit = [regex]::Match((Get-Content -Raw "$env:RUNNER_TEMP\newest.txt"), "[0-9a-f]{7,40}").Value
+          Invoke-WebRequest -UseBasicParsing "$base/bopcut-$commit-win32-x64.tar.gz" -OutFile "$env:RUNNER_TEMP\present.tar.gz"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\present" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xzf "$env:RUNNER_TEMP\present.tar.gz" -C "$env:RUNNER_TEMP\present"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node blood\check\app\older-windows.mjs "$env:RUNNER_TEMP\packed\bopcut-next" "$env:RUNNER_TEMP\disks" "$env:RUNNER_TEMP\present"
+          exit $LASTEXITCODE
 
   # The same from the first page and with one call of an AI, on Windows: the editor finds their folder by its settings.
   older:
