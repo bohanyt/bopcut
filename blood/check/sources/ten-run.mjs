@@ -107,8 +107,12 @@ try {
 	const names = ["heap", "bytes", "page", "card", "moduleMB", "textures", "textureMB", "buffers", "frames", "sounds", "bitmaps", "decoders"];
 	for (const [name, list] of Object.entries(parts)) console.log(`       held at the ${name}: ${names.map((one) => `${one} ${round(mean(list.map((sample) => sample[one])))}`).join(", ")}`);
 	const grown = (name, from = "middle") => mean(parts.end.map((one) => one[name])) - mean(parts[from].map((one) => one[name]));
-	const bounds = { heap: 4, bytes: 30, page: 60, card: 60, moduleMB: 0.1, textures: 6, textureMB: 20, buffers: 6, sounds: 10, bitmaps: 2, frames: 24, decoders: 2 };
-	t.check(Object.values(parts).every((list) => list.length > 1) && Object.entries(bounds).every(([name, bound]) => grown(name) <= bound), "what is held does not grow from the middle to the end", `${samples.length} looks; ${names.map((name) => `${name} ${round(grown(name))}`).join(", ")}; from the start to the end: page ${round(grown("page", "start"))}, card ${round(grown("card", "start"))} MB`);
+	// Pictures that were sent to the card stay there for when they come again, up to 512 MB (web/sources/README.md).
+	const bounds = { heap: 4, bytes: 30, page: 60, moduleMB: 0.1, textures: isLarge ? 60 : 6, textureMB: isLarge ? 500 : 20, buffers: 6, sounds: 10, bitmaps: 2, frames: 24, decoders: 2 };
+	// The program in place of the card keeps some kilobytes of each pass and each group by itself, also where nothing of ours
+	// runs (card-run.mjs): that is not ours to give back.
+	const ours = grown("card") - grown("textureMB") - 0.4 * total * (isLarge ? 0.05 : 0.016);
+	t.check(Object.values(parts).every((list) => list.length > 1) && ours < 40 && Object.entries(bounds).every(([name, bound]) => grown(name) <= bound), "what is held does not grow from the middle to the end", `${samples.length} looks; ${names.map((name) => `${name} ${round(grown(name))}`).join(", ")}; from the start to the end: page ${round(grown("page", "start"))}, card ${round(grown("card", "start"))} MB`);
 	const most = (name) => Math.max(...samples.map((one) => one[name]));
 	t.check(most("decoders") <= 16, "few decoders are open at once, those of sounds among them", `${most("decoders")} at most, with ${most("frames")} pictures of ${round(most("frameMB"))} MB; the page had ${most("page")} MB at most, the program in place of the card ${most("card")}`);
 	t.check(Object.values({ ...left, textureMB: 0 }).every((n) => n === 0), "nothing is left of it after", JSON.stringify(left));

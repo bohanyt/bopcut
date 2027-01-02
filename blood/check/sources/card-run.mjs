@@ -12,6 +12,7 @@ const KINDS = {
 	canvas: "a 2D canvas sent to it",
 	bytes: "the same as bytes",
 	group: "a pass with a new group of pictures",
+	frame: "a picture for an encoder out of a 2D canvas",
 };
 const t = tally();
 const { server } = await serve();
@@ -31,7 +32,11 @@ try {
 				})());
 				const { device, width, height, row, texture, view, layout, buffer, ink } = own;
 				for (let i = 0; i < count; i++) {
-					if (kind === "canvas" || kind === "bytes") {
+					if (kind === "frame") {
+						ink.fillStyle = `rgb(${i % 256} 90 120)`;
+						ink.fillRect(0, 0, width, height);
+						new VideoFrame(ink.canvas, { timestamp: 0, alpha: "discard" }).close();
+					} else if (kind === "canvas" || kind === "bytes") {
 						ink.fillStyle = `rgb(${i % 256} 90 120)`;
 						ink.fillRect(0, 0, width, height);
 						if (kind === "canvas") device.queue.copyExternalImageToTexture({ source: ink.canvas }, { texture, premultipliedAlpha: true }, [width, height]);
