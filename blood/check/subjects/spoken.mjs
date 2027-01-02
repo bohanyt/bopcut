@@ -6,7 +6,7 @@ import { reader } from "../lib/reader.mjs";
 
 export const seconds = 180;
 
-/** What the store of the browser has of the takes, and when the page before ended, in milliseconds of the clock. */
+/** What the browser has of the takes, in its store and in what a page writes at once when it goes (keep.js), and when the page before ended, in milliseconds of the clock. */
 const stored = () =>
 	new Promise((done, fail) => {
 		const asked = indexedDB.open("bopcut-voice");
@@ -15,8 +15,10 @@ const stored = () =>
 			const all = (name) => new Promise((got) => (asked.result.transaction(name).objectStore(name).getAll().onsuccess = ({ target }) => got(target.result)));
 			const [takes, pieces] = [await all("takes"), await all("pieces")];
 			asked.result.close();
-			const last = pieces.toSorted((a, b) => a.frame - b.frame).at(-1);
-			done({ takes: takes.length, until: last ? last.ms + (last.samples.length / takes[0].rate) * 1000 : 0, left: Number(localStorage.getItem("left")) });
+			const quick = Object.keys(localStorage).filter((name) => name.startsWith("bopcut-voice:end:")).flatMap((name) => JSON.parse(localStorage.getItem(name)).pieces);
+			// Two bytes a sample, as letters.
+			const ends = [...pieces.map(({ ms, samples }) => [ms, samples.length]), ...quick.map(({ ms, samples }) => [ms, atob(samples).length / 2])];
+			done({ takes: takes.length, until: Math.max(0, ...ends.map(([ms, count]) => ms + (count / takes[0].rate) * 1000)), left: Number(localStorage.getItem("left")) });
 		};
 	});
 
